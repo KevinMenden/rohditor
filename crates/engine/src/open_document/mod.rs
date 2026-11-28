@@ -12,6 +12,7 @@ mod camera_look;
 mod lens;
 mod mask_tint;
 mod noise;
+mod paste;
 mod picks;
 mod presets;
 mod sections;
