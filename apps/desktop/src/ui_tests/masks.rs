@@ -4,9 +4,10 @@ use rohditor_edit::{
     BrushMask, BrushStroke, LinearGradient, LocalSettings, MaskComponent, MaskLayer, MaskMode,
     MaskPoint, MaskShape, RadialGradient,
 };
-use rohditor_engine::tools::{MaskAction, MaskEditMode, ToolKind};
+use rohditor_engine::tools::{MaskAction, MaskEditMode, RangeKind, ToolKind};
 
 use super::*;
+use crate::panels::masks::Shape;
 
 fn layers(harness: &mut Harness) -> Vec<MaskLayer> {
     harness.with_session(|session, _| {
@@ -38,10 +39,14 @@ fn pan(harness: &mut Harness) -> Option<[f32; 2]> {
     harness.with_session(|session, _| session.document().map(|d| d.preview.view.pan()))
 }
 
-/// Choose a new mask's shape and draw it.
-fn draw(harness: &mut Harness, entry: &str, from: (f32, f32), to: (f32, f32)) {
-    harness.click("dropdown:new-mask");
-    harness.click(&format!("menu:{entry}"));
+/// Start a new mask of a shape with its button in the panel header.
+fn new_mask(harness: &mut Harness, shape: Shape) {
+    harness.click(&format!("button:{}", shape.button_id()));
+}
+
+/// Start a new mask of a shape and draw it.
+fn draw(harness: &mut Harness, shape: Shape, from: (f32, f32), to: (f32, f32)) {
+    new_mask(harness, shape);
     drag(harness, from, to, px(0.0));
 }
 
@@ -68,6 +73,34 @@ fn assert_at(point: MaskPoint, x: f32, y: f32) {
 
 #[test]
 #[ignore = "requires a wgpu adapter and ROHDITOR_RAW"]
+fn every_shape_has_a_button_that_starts_its_mask() {
+    let Some((mut harness, ..)) = opened("masks-buttons") else {
+        return;
+    };
+    harness.keys("m");
+    for shape in Shape::ALL {
+        let expected = match shape {
+            Shape::Linear => MaskEditMode::CreateLinear,
+            Shape::Radial => MaskEditMode::CreateRadial,
+            Shape::Brush => MaskEditMode::Paint { erase: false },
+            // Made at once, from the whole photo.
+            Shape::Range(RangeKind::Luminance) => MaskEditMode::Select,
+            Shape::Range(RangeKind::Color) => MaskEditMode::PickColor,
+        };
+        let before = layers(&mut harness).len();
+        new_mask(&mut harness, shape);
+        assert_eq!(mode(&mut harness), expected, "{shape:?}");
+        if expected == MaskEditMode::Select {
+            assert_eq!(layers(&mut harness).len(), before + 1, "{shape:?}");
+        } else {
+            harness.capture(&format!("masks-making-{}", shape.button_id()));
+            harness.keys("escape");
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires a wgpu adapter and ROHDITOR_RAW"]
 fn a_gradient_is_drawn_and_its_sliders_change_only_a_part_of_the_photo() {
     let Some((mut harness, ..)) = opened("masks-linear") else {
         return;
@@ -75,9 +108,8 @@ fn a_gradient_is_drawn_and_its_sliders_change_only_a_part_of_the_photo() {
     harness.keys("m");
     harness.find("masks-panel");
     harness.capture("masks-empty");
-    harness.click("dropdown:new-mask");
+    new_mask(&mut harness, Shape::Linear);
     harness.capture("masks-new");
-    harness.click("menu:New linear gradient");
     assert_eq!(mode(&mut harness), MaskEditMode::CreateLinear);
     harness.find("mask-creation");
     // Escape only ends the drawing.
@@ -85,7 +117,7 @@ fn a_gradient_is_drawn_and_its_sliders_change_only_a_part_of_the_photo() {
     assert_eq!(mode(&mut harness), MaskEditMode::Select);
     assert_eq!(harness.lookup("mask-creation"), None);
 
-    draw(&mut harness, "New linear gradient", (0.3, 0.2), (0.6, 0.4));
+    draw(&mut harness, Shape::Linear, (0.3, 0.2), (0.6, 0.4));
     let drawn = layers(&mut harness);
     assert_eq!(drawn.len(), 1);
     assert_at(linear(&drawn[0], 0).start, 0.3, 0.2);
@@ -128,7 +160,7 @@ fn gradients_are_changed_by_their_handles_and_selected_by_their_pins() {
         return;
     };
     harness.keys("m");
-    draw(&mut harness, "New linear gradient", (0.2, 0.2), (0.2, 0.6));
+    draw(&mut harness, Shape::Linear, (0.2, 0.2), (0.2, 0.6));
     drag(&mut harness, (0.2, 0.6), (0.3, 0.7), px(3.0));
     let line = linear(&layers(&mut harness)[0], 0);
     assert_at(line.start, 0.2, 0.2);
@@ -139,7 +171,7 @@ fn gradients_are_changed_by_their_handles_and_selected_by_their_pins() {
     assert_at(line.start, 0.25, 0.2);
     assert_at(line.end, 0.35, 0.7);
 
-    draw(&mut harness, "New radial gradient", (0.7, 0.5), (0.8, 0.5));
+    draw(&mut harness, Shape::Radial, (0.7, 0.5), (0.8, 0.5));
     let circle = radial(&layers(&mut harness)[1]);
     assert_at(circle.center, 0.7, 0.5);
     assert!((circle.radius_x - 0.1).abs() < 2.0e-3, "{circle:?}");
@@ -199,8 +231,8 @@ fn the_list_renames_orders_disables_and_deletes_masks() {
         return;
     };
     harness.keys("m");
-    draw(&mut harness, "New linear gradient", (0.2, 0.2), (0.2, 0.6));
-    draw(&mut harness, "New radial gradient", (0.7, 0.5), (0.8, 0.5));
+    draw(&mut harness, Shape::Linear, (0.2, 0.2), (0.2, 0.6));
+    draw(&mut harness, Shape::Radial, (0.7, 0.5), (0.8, 0.5));
     assert_eq!(names(&mut harness), ["Mask 1", "Mask 2"]);
     let [first, second] = [0, 1].map(|index| layers(&mut harness)[index].id);
 
@@ -258,7 +290,7 @@ fn shapes_are_added_combined_inverted_and_deleted() {
         return;
     };
     harness.keys("m");
-    draw(&mut harness, "New linear gradient", (0.2, 0.2), (0.2, 0.6));
+    draw(&mut harness, Shape::Linear, (0.2, 0.2), (0.2, 0.6));
     harness.click("dropdown:new-component");
     harness.capture("masks-add");
     harness.click("menu:Subtract radial gradient");
@@ -296,8 +328,8 @@ fn sliders_belong_to_the_mask_they_were_changed_for() {
         return;
     };
     harness.keys("m");
-    draw(&mut harness, "New linear gradient", (0.2, 0.2), (0.2, 0.6));
-    draw(&mut harness, "New radial gradient", (0.7, 0.5), (0.8, 0.5));
+    draw(&mut harness, Shape::Linear, (0.2, 0.2), (0.2, 0.6));
+    draw(&mut harness, Shape::Radial, (0.7, 0.5), (0.8, 0.5));
     let [first, second] = [0, 1].map(|index| layers(&mut harness)[index].id);
     let contrast = |harness: &mut Harness| -> Vec<f32> {
         let layers = layers(harness);
@@ -434,8 +466,7 @@ fn a_brush_paints_and_erases() {
     };
     harness.keys("m");
     let before = harness.capture("masks-unpainted");
-    harness.click("dropdown:new-mask");
-    harness.click("menu:New brush");
+    new_mask(&mut harness, Shape::Brush);
     harness.find("mask-creation");
     assert_eq!(mode(&mut harness), MaskEditMode::Paint { erase: false });
 
@@ -501,8 +532,7 @@ fn the_brush_is_set_by_keys_and_sliders() {
         harness.with_session(|session, _| session.masks().expect("the tool is active").brush)
     };
     harness.keys("m");
-    harness.click("dropdown:new-mask");
-    harness.click("menu:New brush");
+    new_mask(&mut harness, Shape::Brush);
     let first = brush(&mut harness);
     harness.keys("]");
     assert!(brush(&mut harness).radius > first.radius);
@@ -608,8 +638,7 @@ fn luminance_ranges_are_set_on_their_bar_and_by_their_rows() {
         other => panic!("not a luminance range: {other:?}"),
     };
     harness.keys("m");
-    harness.click("dropdown:new-mask");
-    harness.click("menu:New luminance range");
+    new_mask(&mut harness, Shape::Range(RangeKind::Luminance));
     assert_eq!(layers(&mut harness).len(), 1);
     harness.wait_until("the measured mask", |session| session.mask_tint().is_some());
 
@@ -645,7 +674,7 @@ fn luminance_ranges_are_set_on_their_bar_and_by_their_rows() {
     assert!(layers(&mut harness).is_empty());
 
     // It refines another shape.
-    draw(&mut harness, "New radial gradient", (0.5, 0.5), (0.8, 0.5));
+    draw(&mut harness, Shape::Radial, (0.5, 0.5), (0.8, 0.5));
     harness.click("dropdown:new-component");
     harness.capture("masks-refine");
     harness.click("menu:Intersect luminance range");
@@ -676,8 +705,7 @@ fn color_ranges_are_picked_on_the_photo() {
         }
     };
     harness.keys("m");
-    harness.click("dropdown:new-mask");
-    harness.click("menu:New color range");
+    new_mask(&mut harness, Shape::Range(RangeKind::Color));
     assert_eq!(mode(&mut harness), MaskEditMode::PickColor);
     harness.find("mask-creation");
     click_with(&mut harness, (0.3, 0.3), Modifiers::default());
@@ -720,7 +748,7 @@ fn the_selected_mask_is_tinted_unless_hidden() {
         |harness: &mut Harness| harness.with_session(|session, _| session.mask_tint().is_some());
     harness.keys("m");
     let before = harness.capture("masks-no-tint");
-    draw(&mut harness, "New linear gradient", (0.5, 0.2), (0.5, 0.6));
+    draw(&mut harness, Shape::Linear, (0.5, 0.2), (0.5, 0.6));
     harness.draw();
     let after = harness.capture("masks-tint");
     let change = |harness: &mut Harness, shot, place| {

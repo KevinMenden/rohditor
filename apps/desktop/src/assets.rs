@@ -31,6 +31,10 @@ pub enum Icon {
     EyeOff,
     Invert,
     Brush,
+    Linear,
+    Radial,
+    Luminance,
+    ColorRange,
     Settings,
     Activity,
 }
@@ -62,6 +66,10 @@ impl Icon {
             Self::EyeOff => "eye-off.svg",
             Self::Invert => "invert.svg",
             Self::Brush => "brush.svg",
+            Self::Linear => "linear.svg",
+            Self::Radial => "radial.svg",
+            Self::Luminance => "luminance.svg",
+            Self::ColorRange => "color-range.svg",
             Self::Settings => "settings.svg",
             Self::Activity => "activity.svg",
         }
@@ -105,6 +113,10 @@ impl AssetSource for Assets {
             "eye-off.svg",
             "invert.svg",
             "brush.svg",
+            "linear.svg",
+            "radial.svg",
+            "luminance.svg",
+            "color-range.svg",
             "settings.svg",
             "activity.svg",
         ];
