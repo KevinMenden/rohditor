@@ -123,7 +123,7 @@ impl MasksPanel {
         }
     }
 
-    fn header(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn header(&self) -> impl IntoElement + use<> {
         div()
             .flex()
             .flex_none()
@@ -134,7 +134,7 @@ impl MasksPanel {
             .border_b_1()
             .border_color(theme().border)
             .child("Masks")
-            .child(self.new_mask(cx))
+            .child(self.new_mask_buttons())
     }
 
     /// What the pointer does on the photo, while it makes a shape.
@@ -248,7 +248,7 @@ impl Render for MasksPanel {
             .border_l_1()
             .border_color(theme.border)
             .child(drag_tracker(cx.entity()))
-            .child(self.header(cx))
+            .child(self.header())
             .children(self.creation())
             .child(
                 self.control_list("mask-controls", "Masks and their adjustments", cx)
