@@ -6,8 +6,8 @@ use rohditor_core::PreviewOptions;
 use rohditor_engine::coordinator::RenderCoordinator;
 use rohditor_engine::open_document::OpenDocument;
 use rohditor_engine::preview::{
-    DocumentPreview, PreviewOutcome, PreviewRequest, PreviewRuntime, ProcessorPreference,
-    WgpuContext,
+    DocumentPreview, MessageUpdate, PreviewOutcome, PreviewRequest, PreviewRuntime,
+    ProcessorPreference, WgpuContext,
 };
 use rohditor_engine::settings::AppSettings;
 
@@ -109,7 +109,52 @@ impl Renderer {
         outcome.error.apply(&mut document.error);
         outcome.warning.apply(&mut document.warning);
         display.sync(&document.preview);
+        self.follow_comparison(document, display);
         result
+    }
+
+    /// Keep the comparison's reference in line with the edit, after any preview operation of the
+    /// edit. Cheap while the reference is unchanged.
+    pub fn follow_comparison(&mut self, document: &mut OpenDocument, display: &mut DisplaySlot) {
+        let changed = document.update_comparison(self.preview_options());
+        if let Some(comparison) = document.comparison.as_mut() {
+            let outcome = self.runtime.queue_comparison(
+                &self.coordinator,
+                &document.preview,
+                comparison,
+                changed,
+            );
+            apply_comparison_outcome(document, outcome);
+        }
+        display.sync_reference(document.comparison.as_ref());
+    }
+
+    /// Run an engine preview operation on the comparison's reference, if one is shown.
+    pub fn run_comparison(
+        &mut self,
+        document: &mut OpenDocument,
+        display: &mut DisplaySlot,
+        operation: impl FnOnce(
+            &mut PreviewRuntime,
+            &RenderCoordinator,
+            &mut DocumentPreview,
+            &PreviewRequest,
+        ) -> PreviewOutcome,
+    ) {
+        let Some(comparison) = document.comparison.as_mut() else {
+            return;
+        };
+        let Some(request) = comparison.request().cloned() else {
+            return;
+        };
+        let outcome = operation(
+            &mut self.runtime,
+            &self.coordinator,
+            comparison.preview_mut(),
+            &request,
+        );
+        apply_comparison_outcome(document, outcome);
+        display.sync_reference(document.comparison.as_ref());
     }
 
     /// Advance the histogram readback and completion tracking of the displayed GPU frame; returns
@@ -129,4 +174,12 @@ impl Renderer {
     pub fn release_gpu(&mut self) {
         self.runtime = PreviewRuntime::new(ProcessorPreference::Cpu, None);
     }
+}
+
+/// The comparison is an aid: its failures are warnings, and the edit's error stays.
+fn apply_comparison_outcome(document: &mut OpenDocument, outcome: PreviewOutcome) {
+    if let MessageUpdate::Set(message) = outcome.error {
+        document.warning = Some(format!("The comparison could not be rendered: {message}"));
+    }
+    outcome.warning.apply(&mut document.warning);
 }

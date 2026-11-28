@@ -7,6 +7,7 @@
 
 mod albums;
 mod color;
+mod comparison;
 mod crop;
 mod detail;
 mod driver;

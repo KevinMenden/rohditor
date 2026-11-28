@@ -5,6 +5,8 @@
 //! display texture is exposed as a plain `wgpu::TextureView` that the
 //! frontend registers with whatever toolkit it uses.
 
+use std::sync::Arc;
+
 use rohditor_demosaic::DemosaicAlgorithm;
 use rohditor_edit::{EditRecipe, OpticsAdjustments};
 use rohditor_gpu::{
@@ -74,7 +76,8 @@ impl GpuRuntime {
 
 /// The resident GPU source a document renders from.
 pub enum GpuDocumentSource {
-    Reduced(Box<GpuPreviewSource>),
+    /// Shared, so a comparison's reference can render from the edit's source.
+    Reduced(Arc<GpuPreviewSource>),
     Full(Box<GpuSpatialFullSource>),
 }
 

@@ -34,6 +34,13 @@ impl OpenDocument {
                     self.preview.status = Some((self.edits.revision(), detail));
                 }
             }
+            JobKind::Comparison => {
+                if let Some(comparison) = self.comparison.as_mut()
+                    && preview_ticket.is_some_and(|ticket| comparison.accepts(ticket))
+                {
+                    comparison.job_report(revision, Some(detail));
+                }
+            }
             JobKind::Export => {
                 if let Some(activity) = self.export_status.as_mut()
                     && export_id == Some(activity.id)
@@ -115,6 +122,17 @@ impl OpenDocument {
                     self.preview.status = None;
                 }
                 current
+            }
+            JobKind::Comparison => {
+                // The edit stays usable: report it as a warning, not an error.
+                if self
+                    .comparison
+                    .as_mut()
+                    .is_some_and(|comparison| comparison.job_report(revision, None))
+                {
+                    self.warning = Some(format!("The comparison could not be rendered: {message}"));
+                }
+                return;
             }
             JobKind::Export => {
                 let current = self.export_status.as_ref().map(|job| job.id) == export_id;

@@ -31,6 +31,9 @@ impl Session {
     }
 
     fn process_worker_event(&mut self, event: WorkerEvent) {
+        let Some(event) = self.process_reference_event(event) else {
+            return;
+        };
         match event {
             WorkerEvent::Progress {
                 document_id,

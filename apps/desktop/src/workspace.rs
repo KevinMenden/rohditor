@@ -21,8 +21,8 @@ use crate::actions::{
     RefreshFolders, RemoveFromAlbum, ResetAdjustments, ResetCrop, ResetSection, Save, SavePreset,
     SearchAdjustments, SelectAllPhotos, SetCropAspect, SetHighlightMethod, SetLensProfile,
     SetRendering, SetWhiteBalance, ShowAlbums, ShowFiles, SortPhotos, ToggleClipping,
-    ToggleCommandPalette, ToggleDevelop, ToggleDiagnostics, ToggleFiles, ToggleFilmstrip, Undo,
-    WORKSPACE_CONTEXT, ZoomToFit,
+    ToggleCommandPalette, ToggleComparison, ToggleDevelop, ToggleDiagnostics, ToggleFiles,
+    ToggleFilmstrip, Undo, WORKSPACE_CONTEXT, ZoomToFit,
 };
 use crate::library::Library;
 use crate::panels::albums::{AlbumCommands, AlbumsPanel};
@@ -302,6 +302,11 @@ impl Workspace {
             }))
             .on_action(cx.listener(|this, _: &ActualPixels, _, cx| {
                 this.viewport.update(cx, Viewport::actual_pixels);
+            }))
+            .on_action(cx.listener(|this, action: &ToggleComparison, _, cx| {
+                let mode = action.0;
+                this.session
+                    .update(cx, |session, cx| session.toggle_comparison(mode, cx));
             }))
             .on_action(cx.listener(|this, _: &ToggleFiles, _, cx| {
                 this.files_open = !this.files_open;

@@ -4,6 +4,7 @@
 //! and timers arrive through [`Session::tick`].
 
 mod clipping;
+mod comparison;
 mod display;
 mod editing;
 mod events;
@@ -40,6 +41,7 @@ use rohditor_engine::persistence;
 use rohditor_engine::presets::PresetStore;
 use rohditor_engine::preview::WgpuContext;
 use rohditor_engine::tools::ActiveTool;
+use rohditor_engine::view::ComparisonView;
 use rohditor_neural::NeuralDemosaicer;
 
 pub use display::Display;
@@ -83,6 +85,8 @@ pub struct Session {
     profiles: CameraProfileRegistry,
     presets: Presets,
     tool: ActiveTool,
+    /// Whether and how the viewport compares the edit with its reference.
+    comparison: ComparisonView,
     /// A picked mixer colour that is not announced yet.
     picked_channel: Option<usize>,
     mask_tint: mask_tint::MaskTint,
@@ -124,6 +128,7 @@ impl Session {
             profiles,
             presets: Presets::new(presets),
             tool: ActiveTool::default(),
+            comparison: ComparisonView::default(),
             picked_channel: None,
             mask_tint: mask_tint::MaskTint::default(),
             next_document_id: 1,
@@ -197,6 +202,8 @@ impl Session {
             document.error = Some(error);
         }
         self.document = Some(document);
+        // The mode stays while photos are switched.
+        self.start_comparison();
         cx.emit(PhotoOpened(path));
         cx.notify();
     }

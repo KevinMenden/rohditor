@@ -7,6 +7,7 @@ use rohditor_edit::{
 };
 use rohditor_engine::catalog::library::LibrarySort;
 use rohditor_engine::tools::CropAspect;
+use rohditor_engine::view::ComparisonMode;
 
 use crate::panels::adjustments::{
     HIGHLIGHT_METHODS, RENDERINGS, method_label, rendering_label, sections,
@@ -104,6 +105,11 @@ pub struct SetLensProfile(pub LensProfileSelection);
 #[derive(Debug, Clone, PartialEq, Eq, Action)]
 #[action(namespace = rohditor, no_json)]
 pub struct SetCropAspect(pub CropAspect);
+
+/// Compare the edit with its reference in this mode, or stop when it is shown already.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Action)]
+#[action(namespace = rohditor, no_json)]
+pub struct ToggleComparison(pub ComparisonMode);
 
 /// Choose the order of the photos shown.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Action)]
@@ -213,6 +219,21 @@ pub fn commands() -> Vec<Command> {
         command("view: zoom to fit", Some("ctrl-0"), ZoomToFit),
         command("view: actual pixels (1:1)", Some("ctrl-1"), ActualPixels),
         command("view: toggle clipping overlay", Some("j"), ToggleClipping),
+        command(
+            "view: compare before",
+            Some("\\"),
+            ToggleComparison(ComparisonMode::Before),
+        ),
+        command(
+            "view: compare split",
+            Some("y"),
+            ToggleComparison(ComparisonMode::Split),
+        ),
+        command(
+            "view: compare side by side",
+            Some("shift-y"),
+            ToggleComparison(ComparisonMode::SideBySide),
+        ),
         command("view: toggle files panel", Some("ctrl-b"), ToggleFiles),
         command("view: files", None, ShowFiles),
         command("view: albums", None, ShowAlbums),
@@ -357,11 +378,11 @@ pub fn bind_keys(cx: &mut App) {
     panels::albums::bind_keys(cx);
 }
 
-/// Commands with a plain letter as their key leave it alone in text inputs.
+/// Commands with a character as their key (shifted or not) leave it alone in text inputs.
 fn letters_to_type() -> Vec<KeyBinding> {
     let letters = commands().into_iter().filter_map(|command| command.key);
     letters
-        .filter(|key| key.len() == 1)
+        .filter(|key| key.strip_prefix("shift-").unwrap_or(key).len() == 1)
         .chain(BRUSH_SIZE_KEYS)
         .map(|key| KeyBinding::new(key, NoAction, Some(ui::text_input::CONTEXT)))
         .collect()

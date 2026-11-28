@@ -1,13 +1,18 @@
 //! Bounded newest-wins preview scheduling, independent of RAW decoding and
 //! export execution. Keeping this state machine isolated makes cancellation
 //! and coalescing behavior testable without growing the worker implementation.
+//!
+//! Every preview lane (see [`PreviewLane`]) keeps at most one pending job, and
+//! a newer job only replaces or cancels work of its own lane, so a comparison
+//! render never cancels the edit's preview or the other way round. The worker
+//! runs one job at a time and takes the edited lane first.
 
 use std::sync::{Mutex, MutexGuard, mpsc};
 
 use rohditor_core::CancellationToken;
 
 use super::{PreviewJob, PreviewQueueStats, WorkerRequest};
-use crate::document::PreviewTicket;
+use crate::document::{PreviewLane, PreviewTicket};
 
 #[derive(Debug)]
 struct ActivePreview {
@@ -15,12 +20,34 @@ struct ActivePreview {
     cancellation: CancellationToken,
 }
 
+impl ActivePreview {
+    /// Cancel the job; returns whether that is a new cancellation request.
+    fn cancel(&self) -> bool {
+        let new = !self.cancellation.is_cancelled();
+        self.cancellation.cancel();
+        new
+    }
+}
+
 #[derive(Debug, Default)]
 struct PreviewMailboxState {
-    pending: Option<PreviewJob>,
+    /// Indexed by [`PreviewLane::index`].
+    pending: [Option<PreviewJob>; 2],
     active: Option<ActivePreview>,
     wake_queued: bool,
     stats: PreviewQueueStats,
+}
+
+impl PreviewMailboxState {
+    fn count_cancellation(&mut self, new: bool) {
+        if new {
+            self.stats.cancellation_requests = self.stats.cancellation_requests.saturating_add(1);
+        }
+    }
+
+    fn has_pending(&self) -> bool {
+        self.pending.iter().any(Option::is_some)
+    }
 }
 
 #[derive(Debug, Default)]
@@ -48,22 +75,36 @@ impl PreviewMailbox {
     ) -> Result<(), String> {
         let mut state = self.lock();
         state.stats.requested = state.stats.requested.saturating_add(1);
+        let lane = job.ticket.lane;
 
+        // Work for another document is no longer wanted at all; work for this
+        // document only when the new job supersedes it in the same lane.
+        let superseded = |ticket: PreviewTicket| {
+            ticket.document_id != job.ticket.document_id
+                || (ticket.lane == lane && should_replace_preview(ticket, job.ticket))
+        };
         if let Some(active) = &state.active
-            && (active.ticket.document_id != job.ticket.document_id
-                || should_replace_preview(active.ticket, job.ticket))
-            && !active.cancellation.is_cancelled()
+            && superseded(active.ticket)
         {
-            active.cancellation.cancel();
-            state.stats.cancellation_requests = state.stats.cancellation_requests.saturating_add(1);
+            let new = active.cancel();
+            state.count_cancellation(new);
+        }
+        for other in PreviewLane::ALL.into_iter().filter(|other| *other != lane) {
+            if state.pending[other.index()]
+                .as_ref()
+                .is_some_and(|pending| pending.ticket.document_id != job.ticket.document_id)
+            {
+                state.pending[other.index()] = None;
+                state.stats.coalesced = state.stats.coalesced.saturating_add(1);
+            }
         }
 
-        let replace_pending = state.pending.as_ref().is_none_or(|pending| {
-            pending.ticket.document_id != job.ticket.document_id
-                || should_replace_preview(pending.ticket, job.ticket)
-        });
-        if replace_pending {
-            if state.pending.replace(job).is_some() {
+        let slot = &mut state.pending[lane.index()];
+        if slot
+            .as_ref()
+            .is_none_or(|pending| superseded(pending.ticket))
+        {
+            if slot.replace(job).is_some() {
                 state.stats.coalesced = state.stats.coalesced.saturating_add(1);
             }
         } else {
@@ -79,23 +120,29 @@ impl PreviewMailbox {
 
         if requests.send(WorkerRequest::PreviewAvailable).is_err() {
             let mut state = self.lock();
-            state.pending = None;
+            state.pending = Default::default();
             state.wake_queued = false;
             return Err("the background CPU worker stopped unexpectedly".to_owned());
         }
         Ok(())
     }
 
-    pub(super) fn take(&self) -> Option<ScheduledPreview> {
+    /// The next job to run, the edited lane first. `more` is set when another
+    /// job stays pending: the caller must then wake the worker once more.
+    pub(super) fn take(&self) -> Option<(ScheduledPreview, bool)> {
         let mut state = self.lock();
-        state.wake_queued = false;
-        let job = state.pending.take()?;
+        let job = PreviewLane::ALL
+            .into_iter()
+            .find_map(|lane| state.pending[lane.index()].take());
+        let more = state.has_pending();
+        state.wake_queued = more;
+        let job = job?;
         let cancellation = CancellationToken::new();
         state.active = Some(ActivePreview {
             ticket: job.ticket,
             cancellation: cancellation.clone(),
         });
-        Some(ScheduledPreview { job, cancellation })
+        Some((ScheduledPreview { job, cancellation }, more))
     }
 
     pub(super) fn finish(&self, ticket: PreviewTicket, completion: PreviewCompletion) {
@@ -120,40 +167,42 @@ impl PreviewMailbox {
         }
     }
 
-    pub(super) fn abandon(&self, document_id: u64) {
+    /// Drop and cancel the document's work in `lane`, or in every lane.
+    pub(super) fn abandon(&self, document_id: u64, lane: Option<PreviewLane>) {
         let mut state = self.lock();
-        if state
-            .pending
-            .as_ref()
-            .is_some_and(|job| job.ticket.document_id == document_id)
-        {
-            state.pending = None;
-            state.stats.coalesced = state.stats.coalesced.saturating_add(1);
+        let matches = |ticket: PreviewTicket| {
+            ticket.document_id == document_id && lane.is_none_or(|lane| ticket.lane == lane)
+        };
+        for slot in 0..state.pending.len() {
+            if state.pending[slot]
+                .as_ref()
+                .is_some_and(|job| matches(job.ticket))
+            {
+                state.pending[slot] = None;
+                state.stats.coalesced = state.stats.coalesced.saturating_add(1);
+            }
         }
         if let Some(active) = &state.active
-            && active.ticket.document_id == document_id
-            && !active.cancellation.is_cancelled()
+            && matches(active.ticket)
         {
-            active.cancellation.cancel();
-            state.stats.cancellation_requests = state.stats.cancellation_requests.saturating_add(1);
+            let new = active.cancel();
+            state.count_cancellation(new);
         }
     }
 
     pub(super) fn cancel_all(&self) {
         let mut state = self.lock();
-        state.pending = None;
-        if let Some(active) = &state.active
-            && !active.cancellation.is_cancelled()
-        {
-            active.cancellation.cancel();
-            state.stats.cancellation_requests = state.stats.cancellation_requests.saturating_add(1);
+        state.pending = Default::default();
+        if let Some(active) = &state.active {
+            let new = active.cancel();
+            state.count_cancellation(new);
         }
     }
 
     pub(super) fn stats(&self) -> PreviewQueueStats {
         let state = self.lock();
         PreviewQueueStats {
-            pending: state.pending.is_some(),
+            pending: state.has_pending(),
             active: state.active.is_some(),
             ..state.stats
         }

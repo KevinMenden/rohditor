@@ -27,7 +27,7 @@ use crate::coordinator::{
     PreparedGpuSource, PreviewBackend, PreviewResolution, RenderCoordinator,
     WorkerPreviewDiagnostics,
 };
-use crate::document::{PreviewIntent, PreviewTicket};
+use crate::document::{PreviewIntent, PreviewLane, PreviewTicket};
 use crate::preview_cache::PreviewCacheHits;
 use crate::settings::AppSettings;
 
@@ -300,7 +300,10 @@ impl PreviewRuntime {
                 }
             };
         }
-        self.note_cpu_only_stage(&recipe);
+        if preview.lane() == PreviewLane::Edited {
+            // The note is about the edit, not about a comparison's reference.
+            self.note_cpu_only_stage(&recipe);
+        }
         if self.gpu.is_some() && gpu_supports_recipe(&recipe) {
             let gpu_base_is_current = preview.gpu.as_ref().is_some_and(|resident| {
                 gpu_base_algorithm_matches(
@@ -311,7 +314,7 @@ impl PreviewRuntime {
                     && resident.source.optics_matches_recipe(&recipe.optics)
             });
             if gpu_base_is_current {
-                coordinator.cancel_preview(preview.document_id());
+                coordinator.cancel_preview(preview.document_id(), preview.lane());
                 return self.render_gpu_preview(coordinator, preview, request);
             }
             preview.status = Some((
@@ -391,7 +394,7 @@ impl PreviewRuntime {
         if !supported {
             return (false, PreviewOutcome::default());
         }
-        coordinator.cancel_preview(preview.document_id());
+        coordinator.cancel_preview(preview.document_id(), preview.lane());
         self.render_resident(
             coordinator,
             preview,
@@ -582,7 +585,7 @@ impl PreviewRuntime {
                     let frame = processor
                         .render(&source, &request.recipe, output_policy, reusable_frame)
                         .map_err(|error| error.to_string())?;
-                    Ok((GpuDocumentSource::Reduced(Box::new(source)), frame))
+                    Ok((GpuDocumentSource::Reduced(Arc::new(source)), frame))
                 }
                 // Source 1:1 development completed on the worker in
                 // cancellable row bands; the UI only adopts its result.

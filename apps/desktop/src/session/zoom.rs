@@ -19,8 +19,10 @@ impl Session {
     }
 
     /// Show one photo pixel per device pixel. The photo is rendered again at source resolution,
-    /// and the view jumps to 100% when that frame arrives.
+    /// and the view jumps to 100% when that frame arrives. Comparisons are of the fitted preview,
+    /// so this one ends.
     pub fn show_actual_size(&mut self, cx: &mut Context<Self>) {
+        self.leave_comparison();
         let Some(document) = self.document.as_mut() else {
             return;
         };

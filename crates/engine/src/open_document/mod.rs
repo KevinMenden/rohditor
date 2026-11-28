@@ -9,6 +9,7 @@
 //! adds only its own presentation state (textures, overlays, panel models).
 
 mod camera_look;
+mod comparison;
 mod lens;
 mod mask_tint;
 mod noise;
@@ -36,7 +37,7 @@ pub use noise::{NoisePurpose, NoiseState, NoiseSuggestion};
 
 use crate::autosave::Autosave;
 use crate::document::{EditSession, PreviewIntent, PreviewTicket};
-use crate::preview::DocumentPreview;
+use crate::preview::{ComparisonPreview, DocumentPreview};
 
 /// An export in flight for the document.
 #[derive(Debug)]
@@ -56,6 +57,8 @@ pub struct OpenDocument {
     pub edits: EditSession,
     /// Preview tickets, resident GPU frame, histogram, view and diagnostics.
     pub preview: DocumentPreview,
+    /// The reference of a before/after comparison, while one is shown.
+    pub comparison: Option<ComparisonPreview>,
     pub open_status: Option<String>,
     pub export_status: Option<ExportActivity>,
     pub lens_profiles: Arc<LensProfiles>,
@@ -84,6 +87,7 @@ impl OpenDocument {
             frame: None,
             edits: EditSession::from_saved(recipe),
             preview: DocumentPreview::new(id),
+            comparison: None,
             open_status: Some("Opening RAW file".to_owned()),
             export_status: None,
             lens_profiles: Arc::default(),
@@ -116,12 +120,17 @@ impl OpenDocument {
     }
 
     /// Whether the shown picture is final for now: the photo is open, the preview and its
-    /// histogram match the current edits, and no camera look fit is about to change them.
+    /// histogram match the current edits, no camera look fit is about to change them, and a
+    /// comparison's reference is rendered.
     pub fn is_settled(&self) -> bool {
         self.open_status.is_none()
             && self.preview.status.is_none()
             && self.preview.histogram_revision == Some(self.edits.revision())
             && !self.camera_look_pending()
+            && self
+                .comparison
+                .as_ref()
+                .is_none_or(ComparisonPreview::is_settled)
     }
 
     pub fn ticket(&self) -> PreviewTicket {

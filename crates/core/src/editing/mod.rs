@@ -4,6 +4,7 @@
 //! caller owns undo/revision handling.
 
 mod auto_tone;
+mod comparison;
 mod mixer_sampling;
 mod noise_reduction;
 mod patch;
@@ -11,6 +12,7 @@ mod range_sampling;
 mod white_balance;
 
 pub use auto_tone::auto_tone;
+pub use comparison::comparison_reference;
 pub use mixer_sampling::sample_mixer_channel;
 pub use noise_reduction::{estimate_noise_profile, with_default_noise_reduction};
 pub use patch::developed_patch;

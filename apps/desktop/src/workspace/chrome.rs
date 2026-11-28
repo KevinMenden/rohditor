@@ -5,12 +5,13 @@ use gpui::{
     div, prelude::*, px,
 };
 use rohditor_engine::catalog::CatalogSource;
-use rohditor_engine::view::ViewState;
+use rohditor_engine::view::{ComparisonMode, ViewState};
 
 use super::Workspace;
 use crate::actions::{
     ActualPixels, CloseFile, Export, OpenSettings, Quit, Redo, ToggleClipping,
-    ToggleCommandPalette, ToggleDevelop, ToggleFiles, ToggleFilmstrip, Undo, ZoomToFit,
+    ToggleCommandPalette, ToggleComparison, ToggleDevelop, ToggleFiles, ToggleFilmstrip, Undo,
+    ZoomToFit,
 };
 use crate::assets::Icon;
 use crate::theme::{SMALL_FONT_SIZE, STATUS_BAR_HEIGHT, TAB_HEIGHT, TITLE_BAR_HEIGHT, theme};
@@ -175,6 +176,9 @@ impl Workspace {
                     .gap_3()
                     .children(details.map(text))
                     .children(zoom.map(|zoom| self.zoom_dropdown(zoom)))
+                    .when(session.document().is_some(), |bar| {
+                        bar.child(self.comparison_dropdown(session.comparison().mode()))
+                    })
                     .child(
                         command_button("toggle-clipping", Icon::Clipping, ToggleClipping, true)
                             .when(session.clipping_shown(), |button| button.bg(theme.selected)),
@@ -185,6 +189,23 @@ impl Workspace {
                             .when(self.develop_open, |button| button.bg(theme.selected)),
                     ),
             )
+    }
+
+    /// Before/after: the mode shown, and every mode to choose; the shown one turns it off.
+    fn comparison_dropdown(&self, mode: Option<ComparisonMode>) -> impl IntoElement + use<> {
+        let value = mode.map_or("Compare", ComparisonMode::label);
+        dropdown(
+            "compare",
+            "Compare",
+            value,
+            self.overlays.clone(),
+            move |_, _| {
+                ComparisonMode::ALL
+                    .into_iter()
+                    .map(|one| MenuEntry::command(ToggleComparison(one)).checked(mode == Some(one)))
+                    .collect()
+            },
+        )
     }
 
     fn zoom_dropdown(&self, zoom: String) -> impl IntoElement + use<> {
