@@ -164,7 +164,7 @@ fn read_tiff(path: &Path) -> Result<tiff::decoder::Decoder<std::fs::File>, Box<d
 #[test]
 fn tiff_round_trips_pixels_profile_and_metadata_for_every_depth_and_compression()
 -> Result<(), Box<dyn Error>> {
-    use tiff::decoder::DecodingResult;
+    use tiff::decoder::{DecodingResult, ifd::Value};
     use tiff::tags::{IfdPointer, Tag};
 
     let outputs = TempDirectory::new("tiff")?;
@@ -244,6 +244,9 @@ fn tiff_round_trips_pixels_profile_and_metadata_for_every_depth_and_compression(
                 }
                 assert_eq!(decoder.get_tag_ascii_string(Tag::Make)?, "Sony");
                 assert_eq!(decoder.get_tag_ascii_string(Tag::Model)?, "ILCE-6400");
+                // The pixels are already upright, so the orientation tag must
+                // not rotate them a second time even though the source is rotated.
+                assert_eq!(decoder.get_tag_unsigned::<u16>(Tag::Orientation)?, 1);
                 let exif_offset = decoder.get_tag_u64(Tag::ExifDirectory)?;
                 let exif = decoder.read_directory(IfdPointer(exif_offset))?;
                 let mut exif = decoder.read_directory_tags(&exif);
@@ -255,6 +258,14 @@ fn tiff_round_trips_pixels_profile_and_metadata_for_every_depth_and_compression(
                     exif.get_tag_ascii_string(Tag::from_u16_exhaustive(0x9003))?,
                     "2026:08:29 12:34:56"
                 );
+                // RATIONAL entries are built by hand: exposure 1/125 s, f/2.8, 35 mm.
+                for (tag, expected) in [
+                    (0x829a, Value::Rational(1, 125)),
+                    (0x829d, Value::Rational(28, 10)),
+                    (0x920a, Value::Rational(35, 1)),
+                ] {
+                    assert_eq!(exif.get_tag(Tag::from_u16_exhaustive(tag))?, expected);
+                }
                 assert_eq!(
                     exif.get_tag_unsigned::<u32>(Tag::from_u16_exhaustive(0xa003))?,
                     height as u32
