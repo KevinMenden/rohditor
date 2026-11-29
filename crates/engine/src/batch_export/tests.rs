@@ -1,0 +1,664 @@
+// Tests unwrap freely; a failure panics with a useful backtrace anyway.
+#![allow(clippy::unwrap_used)]
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use rohditor_core::{
+    CollisionPolicy, CpuPipeline, ExportFolder, ExportNaming, ExportSettings, FileNameTemplate,
+    PhotoNameInfo, RenderOptions,
+};
+use rohditor_edit::EditRecipe;
+use rohditor_image::Orientation;
+use rohditor_raw::{
+    CameraColorMatrix, CameraMatrixOrigin, CaptureMetadata, CfaPattern, EncodedPreview,
+    LevelPattern, PhotometricInterpretation, RawDecoder, RawError, RawFileInfo, RawFrame,
+    RawSession,
+};
+
+use super::runner::BatchRunner;
+use super::*;
+use crate::persistence;
+
+static NEXT_DIRECTORY: AtomicU64 = AtomicU64::new(0);
+
+/// A scratch folder holding stand-ins for RAW files. The fake decoder never
+/// reads them; they only need to exist so the sidecar lives next to them.
+struct TestDirectory(PathBuf);
+
+impl TestDirectory {
+    fn new() -> Self {
+        let id = NEXT_DIRECTORY.fetch_add(1, Ordering::Relaxed);
+        let path =
+            std::env::temp_dir().join(format!("rohditor-batch-export-{}-{id}", std::process::id()));
+        fs::create_dir(&path).unwrap();
+        Self(path)
+    }
+
+    fn photo(&self, name: &str) -> PathBuf {
+        let path = self.0.join(name);
+        fs::write(&path, b"raw").unwrap();
+        path
+    }
+
+    fn output(&self, name: &str) -> PathBuf {
+        self.0.join(name)
+    }
+
+    fn files_with_extension(&self, extension: &str) -> Vec<String> {
+        let mut names: Vec<String> = fs::read_dir(&self.0)
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|entry| entry.path().extension().is_some_and(|ext| ext == extension))
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+}
+
+impl Drop for TestDirectory {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Decodes every path to the same tiny frame, except the names it is told to
+/// fail on (or to panic on).
+#[derive(Default)]
+struct FakeDecoder {
+    failing: Vec<&'static str>,
+    panicking: Vec<&'static str>,
+    decoded: Mutex<Vec<String>>,
+    decodes: AtomicUsize,
+}
+
+impl FakeDecoder {
+    fn failing(names: &[&'static str]) -> Self {
+        Self {
+            failing: names.to_vec(),
+            ..Self::default()
+        }
+    }
+
+    fn decoded(&self) -> Vec<String> {
+        self.decoded.lock().unwrap().clone()
+    }
+}
+
+impl RawDecoder for FakeDecoder {
+    fn open(&self, path: &Path) -> Result<Box<dyn RawSession>, RawError> {
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        self.decoded.lock().unwrap().push(name.clone());
+        self.decodes.fetch_add(1, Ordering::Relaxed);
+        if self.panicking.contains(&name.as_str()) {
+            panic!("decoder bug on {name}");
+        }
+        if self.failing.contains(&name.as_str()) {
+            return Err(RawError::Corrupt {
+                path: path.to_path_buf(),
+                reason: "damaged fixture".to_owned(),
+            });
+        }
+        Ok(Box::new(FakeSession))
+    }
+}
+
+struct FakeSession;
+
+impl RawSession for FakeSession {
+    fn probe(&mut self) -> Result<RawFileInfo, RawError> {
+        Ok(fake_frame().info)
+    }
+
+    fn decode(&mut self) -> Result<RawFrame, RawError> {
+        Ok(fake_frame())
+    }
+
+    fn embedded_preview(&mut self) -> Result<Option<EncodedPreview>, RawError> {
+        Ok(None)
+    }
+}
+
+fn fake_frame() -> RawFrame {
+    let (width, height) = (4, 4);
+    // Asymmetric, so a wrong layout would show.
+    let mosaic: Vec<u16> = (0..width * height)
+        .map(|index| match (index / width % 2, index % width % 2) {
+            (0, 0) => 20_000,
+            (1, 1) => 40_000,
+            _ => 30_000,
+        })
+        .collect();
+    RawFrame {
+        info: RawFileInfo {
+            format: "synthetic".to_owned(),
+            make: "Rohditor".to_owned(),
+            model: "Batch fixture".to_owned(),
+            clean_make: "Rohditor".to_owned(),
+            clean_model: "Batch fixture".to_owned(),
+            source_size_bytes: 4,
+            source_identity: None,
+            width,
+            height,
+            components_per_pixel: 1,
+            source_bits_per_sample: Some(16),
+            decoded_bits_per_sample: 16,
+            compression: None,
+            active_area: None,
+            crop_area: None,
+            photometric_interpretation: PhotometricInterpretation::Cfa {
+                pattern: CfaPattern {
+                    name: "RGGB".to_owned(),
+                    width: 2,
+                    height: 2,
+                },
+            },
+            black_levels: LevelPattern {
+                values: vec![0.0; 4],
+                repeat_width: 2,
+                repeat_height: 2,
+                components_per_pixel: 1,
+            },
+            white_levels: vec![u16::MAX.into()],
+            as_shot_white_balance: [Some(1.0); 4],
+            xyz_to_camera: [[0.0; 3]; 4],
+            color_matrices: vec![CameraColorMatrix {
+                illuminant: "D65".to_owned(),
+                values: vec![1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+                origin: CameraMatrixOrigin::DecoderDatabase,
+            }],
+            orientation: Orientation::Normal,
+            capture: CaptureMetadata::default(),
+            embedded_preview: None,
+        },
+        row_stride: width,
+        mosaic: Arc::from(mosaic),
+    }
+}
+
+fn naming(collision: CollisionPolicy) -> ExportNaming {
+    ExportNaming {
+        collision,
+        ..ExportNaming::default()
+    }
+}
+
+/// Plan `photos` as `BatchExport::start` does and run the batch on this
+/// thread. `on_event` sees every event as it is emitted.
+fn run_with(
+    decoder: &Arc<FakeDecoder>,
+    naming: ExportNaming,
+    photos: &[PathBuf],
+    cancel: &AtomicBool,
+    mut on_event: impl FnMut(&BatchEvent),
+) -> (Vec<BatchEvent>, BatchSummary) {
+    let request = BatchRequest {
+        photos: photos
+            .iter()
+            .map(|photo| PhotoNameInfo::from_path(photo))
+            .collect(),
+        settings: ExportSettings::default(),
+        naming,
+        render_options: RenderOptions::default(),
+        prefer_gpu: false,
+    };
+    let prepared = Prepared::new(&request).unwrap();
+    let runner = BatchRunner::new(
+        decoder.clone(),
+        CpuPipeline::default(),
+        prepared.settings,
+        request.render_options,
+        false,
+    );
+    let mut events = Vec::new();
+    let summary = runner.run(prepared.sources, prepared.plans, cancel, &mut |event| {
+        on_event(&event);
+        events.push(event);
+    });
+    (events, summary)
+}
+
+fn run(
+    decoder: &Arc<FakeDecoder>,
+    naming: ExportNaming,
+    photos: &[PathBuf],
+) -> (Vec<BatchEvent>, BatchSummary) {
+    run_with(decoder, naming, photos, &AtomicBool::new(false), |_| {})
+}
+
+fn outcomes(summary: &BatchSummary) -> Vec<&FileOutcome> {
+    summary.files.iter().map(|file| &file.outcome).collect()
+}
+
+fn exported(outcome: &FileOutcome) -> bool {
+    matches!(outcome, FileOutcome::Exported { .. })
+}
+
+#[test]
+fn photos_are_exported_in_order_with_ordered_events() {
+    let directory = TestDirectory::new();
+    let photos = ["c.arw", "a.arw", "b.arw"].map(|name| directory.photo(name));
+    let decoder = Arc::new(FakeDecoder::default());
+
+    let (events, summary) = run(&decoder, naming(CollisionPolicy::Skip), &photos);
+
+    assert_eq!(decoder.decoded(), ["c.arw", "a.arw", "b.arw"]);
+    assert_eq!(summary.total, 3);
+    assert_eq!((summary.exported(), summary.failed()), (3, 0));
+    assert!(!summary.cancelled);
+    assert_eq!(
+        directory.files_with_extension("png"),
+        ["a-edited.png", "b-edited.png", "c-edited.png"]
+    );
+    assert_eq!(
+        summary
+            .files
+            .iter()
+            .map(|file| file.source.clone())
+            .collect::<Vec<_>>(),
+        photos
+    );
+
+    // Per photo: started, some progress, finished; then one summary at the end.
+    let mut shape = Vec::new();
+    for event in &events {
+        match event {
+            BatchEvent::FileStarted { index, total, .. } => {
+                assert_eq!(*total, 3);
+                shape.push(format!("start {index}"));
+            }
+            BatchEvent::FileProgress { index, .. } => shape.push(format!("progress {index}")),
+            BatchEvent::FileFinished { index, .. } => shape.push(format!("finish {index}")),
+            BatchEvent::Finished(_) => shape.push("done".to_owned()),
+        }
+    }
+    let starts: Vec<&String> = shape.iter().filter(|s| s.starts_with("start")).collect();
+    assert_eq!(starts, ["start 0", "start 1", "start 2"]);
+    assert_eq!(shape.last().map(String::as_str), Some("done"));
+    let first_finish = shape.iter().position(|s| s == "finish 0").unwrap();
+    let second_start = shape.iter().position(|s| s == "start 1").unwrap();
+    assert!(first_finish < second_start, "photos never overlap");
+    assert!(matches!(events.last(), Some(BatchEvent::Finished(last)) if *last == summary));
+}
+
+#[test]
+fn a_failing_photo_in_the_middle_does_not_stop_the_batch() {
+    let directory = TestDirectory::new();
+    let photos = ["a.arw", "broken.arw", "c.arw"].map(|name| directory.photo(name));
+    let decoder = Arc::new(FakeDecoder::failing(&["broken.arw"]));
+
+    let (_, summary) = run(&decoder, naming(CollisionPolicy::Skip), &photos);
+
+    let results = outcomes(&summary);
+    assert!(exported(results[0]));
+    assert!(
+        matches!(results[1], FileOutcome::Failed { reason } if reason.contains("damaged fixture")),
+        "the reason names the problem: {:?}",
+        results[1]
+    );
+    assert!(exported(results[2]));
+    assert_eq!((summary.exported(), summary.failed()), (2, 1));
+    assert_eq!(
+        directory.files_with_extension("png"),
+        ["a-edited.png", "c-edited.png"]
+    );
+}
+
+#[test]
+fn a_panic_in_one_photo_is_reported_and_the_batch_carries_on() {
+    let directory = TestDirectory::new();
+    let photos = ["boom.arw", "ok.arw"].map(|name| directory.photo(name));
+    let decoder = Arc::new(FakeDecoder {
+        panicking: vec!["boom.arw"],
+        ..FakeDecoder::default()
+    });
+
+    let (_, summary) = run(&decoder, naming(CollisionPolicy::Skip), &photos);
+
+    let results = outcomes(&summary);
+    assert!(matches!(results[0], FileOutcome::Failed { reason } if reason.contains("decoder bug")));
+    assert!(exported(results[1]));
+}
+
+#[test]
+fn a_damaged_sidecar_fails_its_photo_instead_of_exporting_defaults() {
+    let directory = TestDirectory::new();
+    let photos = ["bad.arw", "good.arw"].map(|name| directory.photo(name));
+    fs::write(persistence::sidecar_path(&photos[0]).unwrap(), b"not json").unwrap();
+    let decoder = Arc::new(FakeDecoder::default());
+
+    let (_, summary) = run(&decoder, naming(CollisionPolicy::Skip), &photos);
+
+    let results = outcomes(&summary);
+    assert!(
+        matches!(results[0], FileOutcome::Failed { reason } if reason.contains("recipe")),
+        "{:?}",
+        results[0]
+    );
+    assert!(exported(results[1]));
+    assert_eq!(directory.files_with_extension("png"), ["good-edited.png"]);
+}
+
+#[test]
+fn a_missing_sidecar_uses_the_default_recipe_and_says_so() {
+    let directory = TestDirectory::new();
+    let edited = directory.photo("edited.arw");
+    let plain = directory.photo("plain.arw");
+    let mut recipe = EditRecipe::default();
+    recipe.light.exposure_ev = 1.0;
+    persistence::save_recipe(&edited, &recipe).unwrap();
+    let decoder = Arc::new(FakeDecoder::default());
+
+    let (_, summary) = run(&decoder, naming(CollisionPolicy::Skip), &[edited, plain]);
+
+    let origins: Vec<RecipeOrigin> = summary
+        .files
+        .iter()
+        .map(|file| match &file.outcome {
+            FileOutcome::Exported { recipe, .. } => *recipe,
+            other => panic!("not exported: {other:?}"),
+        })
+        .collect();
+    assert_eq!(origins, [RecipeOrigin::Saved, RecipeOrigin::Default]);
+    // The saved +1 EV must reach the file: the two renders of the same
+    // sensor data differ.
+    assert_ne!(
+        fs::read(directory.output("edited-edited.png")).unwrap(),
+        fs::read(directory.output("plain-edited.png")).unwrap()
+    );
+}
+
+#[test]
+fn an_existing_file_is_skipped_and_left_alone_under_the_skip_policy() {
+    let directory = TestDirectory::new();
+    let photos = ["a.arw", "b.arw"].map(|name| directory.photo(name));
+    let taken = directory.output("a-edited.png");
+    fs::write(&taken, b"earlier export").unwrap();
+    let decoder = Arc::new(FakeDecoder::default());
+
+    let (_, summary) = run(&decoder, naming(CollisionPolicy::Skip), &photos);
+
+    assert!(matches!(
+        outcomes(&summary)[0],
+        FileOutcome::SkippedExisting { destination } if *destination == taken
+    ));
+    assert!(exported(outcomes(&summary)[1]));
+    assert_eq!((summary.exported(), summary.skipped()), (1, 1));
+    assert_eq!(fs::read(&taken).unwrap(), b"earlier export");
+    assert_eq!(decoder.decodes.load(Ordering::Relaxed), 1, "no work wasted");
+}
+
+#[test]
+fn collisions_rename_or_overwrite_as_the_policy_says() {
+    let directory = TestDirectory::new();
+    let photos = [directory.photo("a.arw")];
+    fs::write(directory.output("a-edited.png"), b"earlier export").unwrap();
+    let decoder = Arc::new(FakeDecoder::default());
+
+    let (_, renamed) = run(&decoder, naming(CollisionPolicy::AutoRename), &photos);
+    assert!(matches!(
+        outcomes(&renamed)[0],
+        FileOutcome::Exported { destination, .. } if destination.ends_with("a-edited-1.png")
+    ));
+    assert_eq!(
+        fs::read(directory.output("a-edited.png")).unwrap(),
+        b"earlier export"
+    );
+
+    let (_, replaced) = run(&decoder, naming(CollisionPolicy::Overwrite), &photos);
+    assert!(exported(outcomes(&replaced)[0]));
+    assert_ne!(
+        fs::read(directory.output("a-edited.png")).unwrap(),
+        b"earlier export"
+    );
+}
+
+#[test]
+fn photos_with_the_same_name_never_overwrite_each_other() {
+    let directory = TestDirectory::new();
+    let other = TestDirectory::new();
+    let photos = [directory.photo("same.arw"), other.photo("same.arw")];
+    let destination = TestDirectory::new();
+    let naming = ExportNaming {
+        destination: rohditor_core::ExportDestination {
+            folder: ExportFolder::Fixed(destination.0.clone()),
+            subfolder: None,
+        },
+        collision: CollisionPolicy::Overwrite,
+        ..ExportNaming::default()
+    };
+    let decoder = Arc::new(FakeDecoder::default());
+
+    let (_, summary) = run(&decoder, naming, &photos);
+
+    assert_eq!(summary.exported(), 2);
+    assert_eq!(
+        destination.files_with_extension("png"),
+        ["same-edited-1.png", "same-edited.png"]
+    );
+}
+
+#[test]
+fn the_sequence_number_follows_the_position_in_the_batch() {
+    let directory = TestDirectory::new();
+    let photos = ["x.arw", "broken.arw", "z.arw"].map(|name| directory.photo(name));
+    let naming = ExportNaming {
+        template: FileNameTemplate::parse("shot-{seq:3}").unwrap(),
+        ..ExportNaming::default()
+    };
+    let decoder = Arc::new(FakeDecoder::failing(&["broken.arw"]));
+
+    run(&decoder, naming, &photos);
+
+    assert_eq!(
+        directory.files_with_extension("png"),
+        ["shot-001.png", "shot-003.png"]
+    );
+}
+
+#[test]
+fn cancelling_between_photos_leaves_the_rest_untouched() {
+    let directory = TestDirectory::new();
+    let photos = ["a.arw", "b.arw", "c.arw"].map(|name| directory.photo(name));
+    let decoder = Arc::new(FakeDecoder::default());
+    let cancel = AtomicBool::new(false);
+
+    let (_, summary) = run_with(
+        &decoder,
+        naming(CollisionPolicy::Skip),
+        &photos,
+        &cancel,
+        |event| {
+            if matches!(event, BatchEvent::FileFinished { index: 0, .. }) {
+                cancel.store(true, Ordering::Relaxed);
+            }
+        },
+    );
+
+    assert!(summary.cancelled);
+    assert_eq!(summary.files.len(), 1);
+    assert_eq!(summary.exported(), 1);
+    assert_eq!(summary.not_exported_after_cancel(), 2);
+    assert_eq!(decoder.decoded(), ["a.arw"], "later photos are not opened");
+    assert_eq!(directory.files_with_extension("png"), ["a-edited.png"]);
+}
+
+#[test]
+fn cancelling_inside_a_photo_leaves_no_output_for_it() {
+    let directory = TestDirectory::new();
+    let photos = ["a.arw", "b.arw"].map(|name| directory.photo(name));
+    let decoder = Arc::new(FakeDecoder::default());
+    let cancel = AtomicBool::new(false);
+
+    let (_, summary) = run_with(
+        &decoder,
+        naming(CollisionPolicy::Skip),
+        &photos,
+        &cancel,
+        |event| {
+            // After the first photo is developed, before it is written.
+            if matches!(
+                event,
+                BatchEvent::FileProgress {
+                    index: 0,
+                    stage: BatchStage::Developing
+                }
+            ) {
+                cancel.store(true, Ordering::Relaxed);
+            }
+        },
+    );
+
+    assert!(summary.cancelled);
+    assert_eq!(outcomes(&summary), [&FileOutcome::Cancelled]);
+    assert_eq!(summary.not_exported_after_cancel(), 2);
+    assert!(directory.files_with_extension("png").is_empty());
+    // Nothing partial either: the transactional write leaves no temporary file.
+    let leftovers = fs::read_dir(&directory.0)
+        .unwrap()
+        .filter_map(Result::ok)
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .filter(|name| name != "a.arw" && name != "b.arw")
+        .collect::<Vec<_>>();
+    assert!(leftovers.is_empty(), "unexpected files: {leftovers:?}");
+}
+
+#[test]
+fn a_batch_without_photos_or_with_a_bad_subfolder_does_not_start() {
+    let pipeline = || CpuPipeline::default();
+    let decoder: Arc<dyn RawDecoder> = Arc::new(FakeDecoder::default());
+    let request = |photos: Vec<PhotoNameInfo>, subfolder: Option<&str>| BatchRequest {
+        photos,
+        settings: ExportSettings::default(),
+        naming: ExportNaming {
+            destination: rohditor_core::ExportDestination {
+                folder: ExportFolder::NextToSource,
+                subfolder: subfolder.map(str::to_owned),
+            },
+            ..ExportNaming::default()
+        },
+        render_options: RenderOptions::default(),
+        prefer_gpu: false,
+    };
+
+    let none = BatchExport::start(
+        request(Vec::new(), None),
+        pipeline(),
+        decoder.clone(),
+        crate::wake::noop(),
+    );
+    assert!(matches!(none, Err(BatchError::NoPhotos)));
+
+    let photos = vec![PhotoNameInfo::from_path(Path::new("/x/a.arw"))];
+    let bad = BatchExport::start(
+        request(photos, Some("../escape")),
+        pipeline(),
+        decoder,
+        crate::wake::noop(),
+    );
+    assert!(matches!(bad, Err(BatchError::Naming(_))));
+}
+
+#[test]
+fn a_started_batch_reports_events_and_wakes_the_frontend() {
+    let directory = TestDirectory::new();
+    let photos = ["a.arw", "b.arw"].map(|name| directory.photo(name));
+    let wakes = Arc::new(AtomicUsize::new(0));
+    let wake: WakeFn = {
+        let wakes = Arc::clone(&wakes);
+        Arc::new(move || {
+            wakes.fetch_add(1, Ordering::Relaxed);
+        })
+    };
+    let request = BatchRequest {
+        photos: photos
+            .iter()
+            .map(|photo| PhotoNameInfo::from_path(photo))
+            .collect(),
+        settings: ExportSettings::default(),
+        naming: ExportNaming::default(),
+        render_options: RenderOptions::default(),
+        prefer_gpu: false,
+    };
+
+    let batch = BatchExport::start(
+        request,
+        CpuPipeline::default(),
+        Arc::new(FakeDecoder::default()),
+        wake,
+    )
+    .unwrap();
+    // Keep every event, not just the last one.
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let mut events = Vec::new();
+    while !matches!(events.last(), Some(BatchEvent::Finished(_))) {
+        events.extend(batch.try_events());
+        assert!(Instant::now() < deadline, "the batch did not finish");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let Some(BatchEvent::Finished(summary)) = events.last().cloned() else {
+        unreachable!("the loop ends on Finished");
+    };
+    let finished = events
+        .iter()
+        .filter(|event| matches!(event, BatchEvent::Finished(_)))
+        .count();
+    assert_eq!(finished, 1, "Finished comes once, and last");
+    let finishes: Vec<usize> = events
+        .iter()
+        .filter_map(|event| match event {
+            BatchEvent::FileFinished { index, .. } => Some(*index),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(finishes, [0, 1]);
+
+    assert_eq!(summary.exported(), 2);
+    assert!(wakes.load(Ordering::Relaxed) > 0);
+    assert_eq!(
+        directory.files_with_extension("png"),
+        ["a-edited.png", "b-edited.png"]
+    );
+}
+
+#[test]
+fn a_file_that_appears_after_planning_is_not_overwritten() {
+    let directory = TestDirectory::new();
+    let photo = directory.photo("a.arw");
+    let request = BatchRequest {
+        photos: vec![PhotoNameInfo::from_path(&photo)],
+        settings: ExportSettings::default(),
+        naming: naming(CollisionPolicy::Skip),
+        render_options: RenderOptions::default(),
+        prefer_gpu: false,
+    };
+    // Planned while the destination is free ...
+    let prepared = Prepared::new(&request).unwrap();
+    // ... and taken by someone else before the photo's turn.
+    let taken = directory.output("a-edited.png");
+    fs::write(&taken, b"written meanwhile").unwrap();
+    let runner = BatchRunner::new(
+        Arc::new(FakeDecoder::default()),
+        CpuPipeline::default(),
+        prepared.settings,
+        request.render_options,
+        false,
+    );
+
+    let summary = runner.run(
+        prepared.sources,
+        prepared.plans,
+        &AtomicBool::new(false),
+        &mut |_| {},
+    );
+
+    assert!(matches!(
+        outcomes(&summary)[0],
+        FileOutcome::Failed { reason } if reason.contains("already exists")
+    ));
+    assert_eq!(fs::read(&taken).unwrap(), b"written meanwhile");
+}

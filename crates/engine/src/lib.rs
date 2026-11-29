@@ -11,6 +11,7 @@
 
 pub mod albums;
 pub mod autosave;
+pub mod batch_export;
 pub mod camera_profiles;
 pub mod catalog;
 pub mod coordinator;

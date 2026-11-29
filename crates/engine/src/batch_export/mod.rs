@@ -1,0 +1,288 @@
+//! Export many photos one after another, each with its saved recipe.
+//!
+//! A batch is UI-free: a frontend builds a [`BatchRequest`], starts a
+//! [`BatchExport`] and polls its [`BatchEvent`]s (it is woken through the same
+//! [`WakeFn`] as the other workers).
+//!
+//! * Photos are processed strictly in order on one background thread, which
+//!   keeps a single [`rohditor_gpu::FallbackExporter`] for the whole batch so
+//!   the GPU device and its buffers are reused. Only the photo being exported
+//!   is held in memory.
+//! * Output paths are planned up front with [`rohditor_core::BatchPlanner`], so
+//!   a photo's sequence number depends only on its position and two photos
+//!   never write the same file. A file that someone else creates after the
+//!   planning is never replaced (unless the policy is `Overwrite`): that one
+//!   photo fails with "already exists" and the batch carries on.
+//! * A photo that fails (corrupt RAW, unreadable sidecar, write error, even a
+//!   panic) is reported and the batch carries on.
+//! * [`BatchExport::cancel`] stops before the next stage of the current photo;
+//!   the output is only written at the very end, transactionally, so no
+//!   partial file is left behind.
+//!
+//! The batch runs on its own thread, not the single-photo export worker, so a
+//! long batch never blocks an interactive export or the previews.
+
+mod runner;
+#[cfg(test)]
+mod tests;
+
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, mpsc};
+use std::thread;
+use std::time::Duration;
+
+use rohditor_core::{
+    BatchPlanner, CpuPipeline, ExportError, ExportNaming, ExportReport, ExportSettings,
+    NamingError, PhotoNameInfo, PlannedExport, RenderOptions,
+};
+use rohditor_raw::RawDecoder;
+use thiserror::Error;
+
+use crate::wake::WakeFn;
+use runner::BatchRunner;
+
+/// What to export and how.
+#[derive(Debug, Clone)]
+pub struct BatchRequest {
+    /// The photos, in export order. Fill in the capture date and camera when
+    /// known (they feed the `{date}` and `{camera}` name tokens); a bare
+    /// [`PhotoNameInfo::from_path`] is enough otherwise.
+    pub photos: Vec<PhotoNameInfo>,
+    pub settings: ExportSettings,
+    /// File names, destination folder and collision policy. Its collision
+    /// policy replaces the one in `settings`, so the two can never disagree.
+    pub naming: ExportNaming,
+    pub render_options: RenderOptions,
+    pub prefer_gpu: bool,
+}
+
+/// Why a batch could not start.
+#[derive(Debug, Error)]
+pub enum BatchError {
+    #[error("there are no photos to export")]
+    NoPhotos,
+    #[error(transparent)]
+    Settings(#[from] ExportError),
+    #[error(transparent)]
+    Naming(#[from] NamingError),
+    #[error("could not start the batch export thread: {0}")]
+    Thread(#[source] std::io::Error),
+}
+
+/// The step the current photo is in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BatchStage {
+    Decoding,
+    /// A photo without a saved recipe is profiled for its default noise
+    /// reduction, which needs a full-resolution demosaic.
+    EstimatingNoise,
+    Developing,
+    Encoding,
+}
+
+/// Where the photo's recipe came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RecipeOrigin {
+    /// The photo's saved sidecar.
+    Saved,
+    /// The photo has no sidecar: the defaults a newly opened photo starts from.
+    Default,
+}
+
+/// What rendered the photo.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Processor {
+    Gpu,
+    Cpu {
+        /// Why the GPU was not used, when it was asked for.
+        gpu_error: Option<String>,
+    },
+}
+
+/// The result for one photo.
+#[derive(Debug, Clone, PartialEq)]
+pub enum FileOutcome {
+    Exported {
+        destination: PathBuf,
+        report: ExportReport,
+        recipe: RecipeOrigin,
+        processor: Processor,
+        elapsed: Duration,
+    },
+    /// The destination exists and the collision policy is to skip.
+    SkippedExisting {
+        destination: PathBuf,
+    },
+    Failed {
+        reason: String,
+    },
+    /// The batch was cancelled while this photo was being exported.
+    Cancelled,
+}
+
+/// One photo of the batch and what happened to it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FileReport {
+    pub source: PathBuf,
+    pub outcome: FileOutcome,
+}
+
+/// Progress of a batch, in order. `index` is the photo's position in the
+/// request.
+#[derive(Debug, Clone, PartialEq)]
+pub enum BatchEvent {
+    FileStarted {
+        index: usize,
+        total: usize,
+        source: PathBuf,
+    },
+    FileProgress {
+        index: usize,
+        stage: BatchStage,
+    },
+    FileFinished {
+        index: usize,
+        report: FileReport,
+    },
+    /// Always the last event.
+    Finished(BatchSummary),
+}
+
+/// How a batch ended.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BatchSummary {
+    /// The photos in the request.
+    pub total: usize,
+    /// One entry per photo that was started, in order.
+    pub files: Vec<FileReport>,
+    pub cancelled: bool,
+}
+
+impl BatchSummary {
+    pub fn exported(&self) -> usize {
+        self.count(|outcome| matches!(outcome, FileOutcome::Exported { .. }))
+    }
+
+    pub fn skipped(&self) -> usize {
+        self.count(|outcome| matches!(outcome, FileOutcome::SkippedExisting { .. }))
+    }
+
+    pub fn failed(&self) -> usize {
+        self.count(|outcome| matches!(outcome, FileOutcome::Failed { .. }))
+    }
+
+    /// Photos that were never reached because of a cancel, including the one
+    /// that was interrupted.
+    pub fn not_exported_after_cancel(&self) -> usize {
+        self.total - self.files.len()
+            + self.count(|outcome| matches!(outcome, FileOutcome::Cancelled))
+    }
+
+    fn count(&self, matches: impl Fn(&FileOutcome) -> bool) -> usize {
+        self.files
+            .iter()
+            .filter(|file| matches(&file.outcome))
+            .count()
+    }
+}
+
+/// A request with its settings checked and every output path planned.
+struct Prepared {
+    settings: ExportSettings,
+    sources: Vec<PathBuf>,
+    /// `plans[i]` is where `sources[i]` goes, or why that cannot be decided.
+    plans: Vec<Result<PlannedExport, String>>,
+}
+
+impl Prepared {
+    fn new(request: &BatchRequest) -> Result<Self, BatchError> {
+        if request.photos.is_empty() {
+            return Err(BatchError::NoPhotos);
+        }
+        let mut settings = request.settings;
+        settings.collision = request.naming.collision;
+        settings.validate()?;
+        let mut planner = BatchPlanner::new(request.naming.clone(), settings.format)?;
+        let plans = request
+            .photos
+            .iter()
+            .map(|photo| planner.plan(photo).map_err(|error| error.to_string()))
+            .collect();
+        let sources = request
+            .photos
+            .iter()
+            .map(|photo| photo.source.clone())
+            .collect();
+        Ok(Self {
+            settings,
+            sources,
+            plans,
+        })
+    }
+}
+
+/// A running batch. Dropping it cancels the batch; the thread ends after the
+/// stage it is in.
+pub struct BatchExport {
+    events: mpsc::Receiver<BatchEvent>,
+    cancel: Arc<AtomicBool>,
+}
+
+impl BatchExport {
+    /// Plan the output paths and start exporting in the background.
+    ///
+    /// `pipeline` and `decoder` are the same ones an interactive session uses
+    /// (the pipeline carries the lens database and the neural demosaicer).
+    pub fn start(
+        request: BatchRequest,
+        pipeline: CpuPipeline,
+        decoder: Arc<dyn RawDecoder>,
+        wake: WakeFn,
+    ) -> Result<Self, BatchError> {
+        let Prepared {
+            settings,
+            sources,
+            plans,
+        } = Prepared::new(&request)?;
+
+        let (sender, events) = mpsc::channel();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let runner = BatchRunner::new(
+            decoder,
+            pipeline,
+            settings,
+            request.render_options,
+            request.prefer_gpu,
+        );
+        let cancelled = Arc::clone(&cancel);
+        thread::Builder::new()
+            .name("rohditor-batch-export".to_owned())
+            .spawn(move || {
+                runner.run(sources, plans, &cancelled, &mut |event| {
+                    // The receiver is gone when the handle was dropped.
+                    if sender.send(event).is_ok() {
+                        wake();
+                    }
+                });
+            })
+            .map_err(BatchError::Thread)?;
+        Ok(Self { events, cancel })
+    }
+
+    /// Stop after the stage of the current photo. The batch still ends with
+    /// [`BatchEvent::Finished`].
+    pub fn cancel(&self) {
+        self.cancel.store(true, Ordering::Relaxed);
+    }
+
+    pub fn try_events(&self) -> impl Iterator<Item = BatchEvent> + '_ {
+        self.events.try_iter()
+    }
+}
+
+impl Drop for BatchExport {
+    fn drop(&mut self) {
+        self.cancel();
+    }
+}
