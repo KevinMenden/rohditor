@@ -224,14 +224,19 @@ fn encode(
                     source,
                 })
         }
-        (ExportFormat::Tiff { compression, .. }, image) => {
-            tiff_output::encode_tiff(writer, image, compression, &icc_profile, metadata).map_err(
-                |source| ExportError::TiffEncoding {
-                    path: destination.to_owned(),
-                    source,
-                },
-            )
-        }
+        (ExportFormat::Tiff { compression, .. }, image) => tiff_output::encode_tiff(
+            writer,
+            image,
+            width,
+            height,
+            compression,
+            &icc_profile,
+            metadata,
+        )
+        .map_err(|source| ExportError::TiffEncoding {
+            path: destination.to_owned(),
+            source,
+        }),
         _ => Err(ExportError::WrongBitDepth {
             required: format.bit_depth().bits(),
             actual: image.bit_depth().bits(),
