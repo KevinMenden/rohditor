@@ -24,8 +24,8 @@ use super::look_report::fit_recipe_camera_tone;
 use super::model::NeuralArgs;
 use super::output::write_stdout;
 use super::values::{
-    CliCropPolicy, CliDemosaic, CliHighlightMethod, CliMetadata, CliOrientation, CliOutputGamut,
-    CliPngBitDepth, CliRenderingProfile, ExportProcessor, RgbMultipliers,
+    CliBitDepth, CliCropPolicy, CliDemosaic, CliHighlightMethod, CliMetadata, CliOrientation,
+    CliOutputGamut, CliRenderingProfile, CliTiffCompression, ExportProcessor, RgbMultipliers,
 };
 use arguments::{
     develop_export_settings, optics_adjustments, validate_highlight_options,
@@ -75,7 +75,8 @@ pub(super) struct DevelopArguments {
     pub(super) no_lens_tca: bool,
     pub(super) orientation: Option<CliOrientation>,
     pub(super) jpeg_quality: Option<u8>,
-    pub(super) png_bit_depth: Option<CliPngBitDepth>,
+    pub(super) bit_depth: Option<CliBitDepth>,
+    pub(super) tiff_compression: Option<CliTiffCompression>,
     pub(super) long_edge: Option<u32>,
     pub(super) fit: Option<(u32, u32)>,
     pub(super) output_sharpen: Option<OutputSharpening>,

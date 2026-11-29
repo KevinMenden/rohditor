@@ -2,7 +2,7 @@
 
 use rohditor_image::{DisplayColorSpace, RgbPrimaries};
 
-use super::align_to_four;
+use super::exif::align_to_four;
 
 /// Colorants of one RGB space: each primary as D50-adapted XYZ, the form ICC
 /// profiles store (white point `wtpt` is D50 in every profile we write).

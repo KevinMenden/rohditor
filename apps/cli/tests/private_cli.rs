@@ -166,7 +166,7 @@ fn inspect_extract_and_develop_cover_the_private_corpus() -> Result<(), Box<dyn 
 
     let png16 = outputs.path().join("DSC00851-16.png");
     let png16_export = run_cli(
-        &["develop", "--png-bit-depth", "16", "--dither"],
+        &["develop", "--bit-depth", "16", "--dither"],
         &[deterministic_sample.as_path(), png16.as_path()],
     )?;
     assert_success(&png16_export, "16-bit PNG develop");

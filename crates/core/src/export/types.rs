@@ -13,8 +13,16 @@ pub const JPEG_QUALITY_DEFAULT: u8 = 90;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ExportFormat {
-    Jpeg { quality: u8 },
-    Png { bit_depth: PngBitDepth },
+    Jpeg {
+        quality: u8,
+    },
+    Png {
+        bit_depth: PngBitDepth,
+    },
+    Tiff {
+        bit_depth: OutputBitDepth,
+        compression: TiffCompression,
+    },
 }
 
 impl ExportFormat {
@@ -28,6 +36,7 @@ impl ExportFormat {
             Self::Png {
                 bit_depth: PngBitDepth::Sixteen,
             } => OutputBitDepth::Sixteen,
+            Self::Tiff { bit_depth, .. } => bit_depth,
         }
     }
 
@@ -36,6 +45,7 @@ impl ExportFormat {
         match self {
             Self::Jpeg { .. } => "JPEG",
             Self::Png { .. } => "PNG",
+            Self::Tiff { .. } => "TIFF",
         }
     }
 
@@ -45,6 +55,7 @@ impl ExportFormat {
         match self {
             Self::Jpeg { .. } => "jpg",
             Self::Png { .. } => "png",
+            Self::Tiff { .. } => "tif",
         }
     }
 
@@ -55,6 +66,9 @@ impl ExportFormat {
                 extension.eq_ignore_ascii_case("jpg") || extension.eq_ignore_ascii_case("jpeg")
             }
             Self::Png { .. } => extension.eq_ignore_ascii_case("png"),
+            Self::Tiff { .. } => {
+                extension.eq_ignore_ascii_case("tif") || extension.eq_ignore_ascii_case("tiff")
+            }
         }
     }
 }
@@ -68,9 +82,22 @@ pub enum PngBitDepth {
     Sixteen,
 }
 
+/// Lossless compression of TIFF strips. Compressed output uses the horizontal
+/// predictor, which helps smooth photographic data considerably.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TiffCompression {
+    None,
+    Lzw,
+    #[default]
+    Deflate,
+}
+
 /// Integer sample depth required by an export format.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum OutputBitDepth {
+    #[default]
     Eight,
     Sixteen,
 }

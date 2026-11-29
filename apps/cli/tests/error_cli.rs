@@ -17,9 +17,12 @@ fn unsupported_and_truncated_inputs_exit_with_errors() -> Result<(), Box<dyn Err
     let wrong_extension = Command::new(env!("CARGO_BIN_EXE_rohditor-cli"))
         .arg("develop")
         .arg(&unsupported)
-        .arg(truncated.path().with_extension("tiff"))
+        .arg(truncated.path().with_extension("bmp"))
         .output()?;
-    assert_error_contains(&wrong_extension, ".jpg, .jpeg, or .png extension");
+    assert_error_contains(
+        &wrong_extension,
+        ".jpg, .jpeg, .png, .tif, or .tiff extension",
+    );
 
     let jpeg_option_for_png = Command::new(env!("CARGO_BIN_EXE_rohditor-cli"))
         .arg("develop")
@@ -30,14 +33,14 @@ fn unsupported_and_truncated_inputs_exit_with_errors() -> Result<(), Box<dyn Err
         .output()?;
     assert_error_contains(&jpeg_option_for_png, "--jpeg-quality can only be used");
 
-    let png_option_for_jpeg = Command::new(env!("CARGO_BIN_EXE_rohditor-cli"))
+    let depth_option_for_jpeg = Command::new(env!("CARGO_BIN_EXE_rohditor-cli"))
         .arg("develop")
-        .arg("--png-bit-depth")
+        .arg("--bit-depth")
         .arg("16")
         .arg(&unsupported)
         .arg(truncated.path().with_extension("jpg"))
         .output()?;
-    assert_error_contains(&png_option_for_jpeg, "--png-bit-depth can only be used");
+    assert_error_contains(&depth_option_for_jpeg, "--bit-depth can only be used");
 
     let invalid_recipe = Command::new(env!("CARGO_BIN_EXE_rohditor-cli"))
         .arg("develop")

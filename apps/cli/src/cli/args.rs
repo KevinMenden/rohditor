@@ -15,8 +15,8 @@ use rohditor_edit::{
 use super::detail_compare::DetailStage;
 use super::model::{ModelCommand, NeuralArgs};
 use super::values::{
-    CliCropPolicy, CliDemosaic, CliHighlightMethod, CliMetadata, CliOrientation, CliOutputGamut,
-    CliPngBitDepth, CliRenderingProfile, ExportProcessor, RgbMultipliers,
+    CliBitDepth, CliCropPolicy, CliDemosaic, CliHighlightMethod, CliMetadata, CliOrientation,
+    CliOutputGamut, CliRenderingProfile, CliTiffCompression, ExportProcessor, RgbMultipliers,
 };
 
 #[derive(Debug, Parser)]
@@ -244,9 +244,13 @@ pub(super) enum Command {
         )]
         jpeg_quality: Option<u8>,
 
-        /// Integer sample depth; PNG only (default: 8).
+        /// Integer sample depth; PNG and TIFF only (default: 8).
         #[arg(long, value_enum, value_name = "8|16")]
-        png_bit_depth: Option<CliPngBitDepth>,
+        bit_depth: Option<CliBitDepth>,
+
+        /// TIFF strip compression; TIFF only (default: deflate).
+        #[arg(long, value_enum)]
+        tiff_compression: Option<CliTiffCompression>,
 
         /// Resize so the longer edge has this many pixels (never upscales).
         #[arg(long, value_name = "PIXELS", conflicts_with = "fit", value_parser = clap::value_parser!(u32).range(1..))]

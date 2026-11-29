@@ -4,7 +4,9 @@ use std::str::FromStr;
 
 use anyhow::Result;
 use clap::ValueEnum;
-use rohditor_core::{ExportMetadataPolicy, OutputPolicy, PngBitDepth, RawCropPolicy};
+use rohditor_core::{
+    ExportMetadataPolicy, OutputBitDepth, OutputPolicy, PngBitDepth, RawCropPolicy, TiffCompression,
+};
 use rohditor_demosaic::DemosaicAlgorithm;
 use rohditor_edit::{HighlightMethod, RenderingProfileSelection};
 use rohditor_gpu::ExportBackend;
@@ -133,18 +135,44 @@ pub(super) enum CliOrientation {
 }
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
-pub(super) enum CliPngBitDepth {
+pub(super) enum CliBitDepth {
     #[value(name = "8", alias = "eight")]
     Eight,
     #[value(name = "16", alias = "sixteen")]
     Sixteen,
 }
 
-impl From<CliPngBitDepth> for PngBitDepth {
-    fn from(value: CliPngBitDepth) -> Self {
+impl From<CliBitDepth> for PngBitDepth {
+    fn from(value: CliBitDepth) -> Self {
         match value {
-            CliPngBitDepth::Eight => Self::Eight,
-            CliPngBitDepth::Sixteen => Self::Sixteen,
+            CliBitDepth::Eight => Self::Eight,
+            CliBitDepth::Sixteen => Self::Sixteen,
+        }
+    }
+}
+
+impl From<CliBitDepth> for OutputBitDepth {
+    fn from(value: CliBitDepth) -> Self {
+        match value {
+            CliBitDepth::Eight => Self::Eight,
+            CliBitDepth::Sixteen => Self::Sixteen,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+pub(super) enum CliTiffCompression {
+    None,
+    Lzw,
+    Deflate,
+}
+
+impl From<CliTiffCompression> for TiffCompression {
+    fn from(value: CliTiffCompression) -> Self {
+        match value {
+            CliTiffCompression::None => Self::None,
+            CliTiffCompression::Lzw => Self::Lzw,
+            CliTiffCompression::Deflate => Self::Deflate,
         }
     }
 }

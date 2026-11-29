@@ -45,7 +45,7 @@ fn format_components(components: rohditor_core::CorrectionComponents) -> String 
 pub(super) fn format_quality(format: ExportFormat) -> String {
     match format {
         ExportFormat::Jpeg { quality } => format!(" (quality {quality})"),
-        ExportFormat::Png { .. } => String::new(),
+        ExportFormat::Png { .. } | ExportFormat::Tiff { .. } => String::new(),
     }
 }
 

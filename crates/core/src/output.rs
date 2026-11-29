@@ -1,9 +1,14 @@
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, BufWriter, Write};
+use std::io::{self, BufWriter, Seek, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::export::ExportError;
+
+/// What an encoder writes to: sequential for JPEG and PNG, seekable for TIFF,
+/// which back-patches directory offsets.
+pub(crate) trait WriteSeek: Write + Seek {}
+impl<T: Write + Seek + ?Sized> WriteSeek for T {}
 
 static TEMPORARY_FILE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
@@ -74,7 +79,7 @@ pub(crate) fn write_transactionally<F>(
     write: F,
 ) -> Result<u64, ExportError>
 where
-    F: FnOnce(&mut dyn Write) -> Result<(), ExportError>,
+    F: FnOnce(&mut dyn WriteSeek) -> Result<(), ExportError>,
 {
     if !overwrite && path_entry_exists(destination)? {
         return Err(ExportError::AlreadyExists {

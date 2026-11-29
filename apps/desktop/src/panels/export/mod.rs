@@ -6,8 +6,8 @@ use gpui::{
     App, Context, DismissEvent, Div, Entity, EventEmitter, FocusHandle, Focusable, IntoElement,
     Render, Role, SharedString, Window, div, prelude::*, px,
 };
-use rohditor_core::{OutputMedium, OutputSharpening, OutputSharpeningStrength};
-use rohditor_engine::export_options::{ExportKind, ExportOptions, PngDepth, SizeMode};
+use rohditor_core::{OutputMedium, OutputSharpening, OutputSharpeningStrength, TiffCompression};
+use rohditor_engine::export_options::{BitDepth, ExportKind, ExportOptions, SizeMode};
 
 use crate::session::Session;
 use crate::theme::{RADIUS, SMALL_FONT_SIZE, theme};
@@ -19,8 +19,17 @@ use crate::ui::text_input::TextInput;
 use crate::ui::toggle::toggle;
 use fields::Fields;
 
-const KINDS: [(ExportKind, &str); 2] = [(ExportKind::Jpeg, "JPEG"), (ExportKind::Png, "PNG")];
-const DEPTHS: [(PngDepth, &str); 2] = [(PngDepth::Eight, "8-bit"), (PngDepth::Sixteen, "16-bit")];
+const KINDS: [(ExportKind, &str); 3] = [
+    (ExportKind::Jpeg, "JPEG"),
+    (ExportKind::Png, "PNG"),
+    (ExportKind::Tiff, "TIFF"),
+];
+const DEPTHS: [(BitDepth, &str); 2] = [(BitDepth::Eight, "8-bit"), (BitDepth::Sixteen, "16-bit")];
+const COMPRESSIONS: [(TiffCompression, &str); 3] = [
+    (TiffCompression::None, "None"),
+    (TiffCompression::Lzw, "LZW"),
+    (TiffCompression::Deflate, "Deflate"),
+];
 const SIZES: [(SizeMode, &str); 3] = [
     (SizeMode::Original, "Original"),
     (SizeMode::LongEdge, "Long edge"),
@@ -131,17 +140,27 @@ impl ExportDialog {
             self.set(cx, |options, kind| options.kind = kind),
         );
         let detail = match kind {
-            ExportKind::Jpeg => row("JPEG quality", number_field(&self.fields.quality)),
-            ExportKind::Png => row(
-                "Bit depth",
-                choice(
-                    "depth",
-                    "Bit depth",
-                    &DEPTHS,
-                    self.options.png_depth,
-                    self.set(cx, |options, depth| options.png_depth = depth),
-                ),
-            ),
+            ExportKind::Jpeg => {
+                div().child(row("JPEG quality", number_field(&self.fields.quality)))
+            }
+            ExportKind::Png => div().child(self.depth_row(cx)),
+            ExportKind::Tiff => div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .child(self.depth_row(cx))
+                .child(row(
+                    "Compression",
+                    choice(
+                        "compression",
+                        "Compression",
+                        &COMPRESSIONS,
+                        self.options.tiff_compression,
+                        self.set(cx, |options, compression| {
+                            options.tiff_compression = compression;
+                        }),
+                    ),
+                )),
         };
         div()
             .flex()
@@ -149,6 +168,20 @@ impl ExportDialog {
             .gap_2()
             .child(row("Format", format))
             .child(detail)
+    }
+
+    /// Integer sample depth, shared by PNG and TIFF.
+    fn depth_row(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        row(
+            "Bit depth",
+            choice(
+                "depth",
+                "Bit depth",
+                &DEPTHS,
+                self.options.bit_depth,
+                self.set(cx, |options, depth| options.bit_depth = depth),
+            ),
+        )
     }
 
     /// Output size: original, long edge, or bounding box. Never upscales.
