@@ -10,7 +10,9 @@
 //!   is held in memory.
 //! * Output paths are planned up front with [`rohditor_core::BatchPlanner`], so
 //!   a photo's sequence number depends only on its position and two photos
-//!   never write the same file.
+//!   never write the same file. A file that someone else creates after the
+//!   planning is never replaced (unless the policy is `Overwrite`): that one
+//!   photo fails with "already exists" and the batch carries on.
 //! * A photo that fails (corrupt RAW, unreadable sidecar, write error, even a
 //!   panic) is reported and the batch carries on.
 //! * [`BatchExport::cancel`] stops before the next stage of the current photo;

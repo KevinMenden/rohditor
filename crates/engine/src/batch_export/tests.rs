@@ -592,17 +592,30 @@ fn a_started_batch_reports_events_and_wakes_the_frontend() {
         wake,
     )
     .unwrap();
+    // Keep every event, not just the last one.
     let deadline = Instant::now() + Duration::from_secs(60);
-    let summary = loop {
-        if let Some(BatchEvent::Finished(summary)) = batch
-            .try_events()
-            .find(|event| matches!(event, BatchEvent::Finished(_)))
-        {
-            break summary;
-        }
+    let mut events = Vec::new();
+    while !matches!(events.last(), Some(BatchEvent::Finished(_))) {
+        events.extend(batch.try_events());
         assert!(Instant::now() < deadline, "the batch did not finish");
         std::thread::sleep(Duration::from_millis(10));
+    }
+    let Some(BatchEvent::Finished(summary)) = events.last().cloned() else {
+        unreachable!("the loop ends on Finished");
     };
+    let finished = events
+        .iter()
+        .filter(|event| matches!(event, BatchEvent::Finished(_)))
+        .count();
+    assert_eq!(finished, 1, "Finished comes once, and last");
+    let finishes: Vec<usize> = events
+        .iter()
+        .filter_map(|event| match event {
+            BatchEvent::FileFinished { index, .. } => Some(*index),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(finishes, [0, 1]);
 
     assert_eq!(summary.exported(), 2);
     assert!(wakes.load(Ordering::Relaxed) > 0);
@@ -610,4 +623,42 @@ fn a_started_batch_reports_events_and_wakes_the_frontend() {
         directory.files_with_extension("png"),
         ["a-edited.png", "b-edited.png"]
     );
+}
+
+#[test]
+fn a_file_that_appears_after_planning_is_not_overwritten() {
+    let directory = TestDirectory::new();
+    let photo = directory.photo("a.arw");
+    let request = BatchRequest {
+        photos: vec![PhotoNameInfo::from_path(&photo)],
+        settings: ExportSettings::default(),
+        naming: naming(CollisionPolicy::Skip),
+        render_options: RenderOptions::default(),
+        prefer_gpu: false,
+    };
+    // Planned while the destination is free ...
+    let prepared = Prepared::new(&request).unwrap();
+    // ... and taken by someone else before the photo's turn.
+    let taken = directory.output("a-edited.png");
+    fs::write(&taken, b"written meanwhile").unwrap();
+    let runner = BatchRunner::new(
+        Arc::new(FakeDecoder::default()),
+        CpuPipeline::default(),
+        prepared.settings,
+        request.render_options,
+        false,
+    );
+
+    let summary = runner.run(
+        prepared.sources,
+        prepared.plans,
+        &AtomicBool::new(false),
+        &mut |_| {},
+    );
+
+    assert!(matches!(
+        outcomes(&summary)[0],
+        FileOutcome::Failed { reason } if reason.contains("already exists")
+    ));
+    assert_eq!(fs::read(&taken).unwrap(), b"written meanwhile");
 }
