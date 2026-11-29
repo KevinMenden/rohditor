@@ -22,8 +22,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use rohditor_core::{
-    CameraCalibration, ResolvedCameraColour, WhiteBalanceCoordinates, default_recipe,
-    resolve_camera_colour, with_default_noise_reduction,
+    CameraCalibration, ResolvedCameraColour, StartingWhiteBalance, WhiteBalanceCoordinates,
+    resolve_camera_colour, starting_recipe,
 };
 use rohditor_edit::{
     CameraProfileSelection, EditRecipe, TEMPERATURE_RANGE, TINT_RANGE, WhiteBalance,
@@ -185,8 +185,8 @@ impl OpenDocument {
     /// The recipe the document is reset to: camera-specific white balance, plus
     /// the noise reduction derived from its own noise estimate when it has one.
     pub fn default_recipe(&self) -> EditRecipe {
-        with_default_noise_reduction(
-            default_recipe(self.as_shot_coordinates()),
+        starting_recipe(
+            StartingWhiteBalance::Coordinates(self.as_shot_coordinates()),
             self.noise.default_profile(),
         )
     }

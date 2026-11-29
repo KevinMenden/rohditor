@@ -16,8 +16,8 @@ mod tests;
 
 use std::path::{Path, PathBuf};
 
-use rohditor_core::default_recipe;
-use rohditor_edit::{EditRecipe, RecipeSection, WhiteBalance};
+use rohditor_core::{StartingWhiteBalance, starting_recipe};
+use rohditor_edit::{EditRecipe, RecipeSection};
 
 use crate::persistence;
 use crate::presets::{ApplyOptions, Preset, PresetError};
@@ -151,7 +151,5 @@ fn paste_to_sidecar(
 /// as it is. So the white balance is stored as the camera's, which is resolved
 /// when the photo is rendered; the noise reduction stays off until chosen.
 fn unsaved_photo_recipe() -> EditRecipe {
-    let mut recipe = default_recipe(None);
-    recipe.color.white_balance = WhiteBalance::AsShot;
-    recipe
+    starting_recipe(StartingWhiteBalance::AsShot, None)
 }
