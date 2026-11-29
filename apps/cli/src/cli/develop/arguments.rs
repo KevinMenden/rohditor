@@ -5,7 +5,7 @@ use std::path::Path;
 use anyhow::{Context, Result, bail};
 use rohditor_core::{
     CollisionPolicy, DitherMode, ExportFormat, ExportSettings, JPEG_QUALITY_DEFAULT, OutputSize,
-    WhiteBalanceCoordinates,
+    TiffCompression, WhiteBalanceCoordinates,
 };
 use rohditor_edit::{
     HIGHLIGHT_THRESHOLD_RANGE, LensProfileSelection, OpticsAdjustments, TEMPERATURE_RANGE,
@@ -13,7 +13,7 @@ use rohditor_edit::{
 };
 
 use super::DevelopArguments;
-use crate::cli::values::{CliHighlightMethod, CliPngBitDepth};
+use crate::cli::values::{CliBitDepth, CliHighlightMethod};
 
 pub(super) fn white_balance_from_arguments(
     arguments: &DevelopArguments,
@@ -109,27 +109,37 @@ pub(super) fn develop_export_settings(
         .extension()
         .and_then(|value| value.to_str())
         .unwrap_or_default();
-    let format = if extension.eq_ignore_ascii_case("jpg") || extension.eq_ignore_ascii_case("jpeg")
-    {
-        if arguments.png_bit_depth.is_some() {
-            bail!("--png-bit-depth can only be used with a .png destination");
-        }
+    let is_jpeg = extension.eq_ignore_ascii_case("jpg") || extension.eq_ignore_ascii_case("jpeg");
+    let is_png = extension.eq_ignore_ascii_case("png");
+    let is_tiff = extension.eq_ignore_ascii_case("tif") || extension.eq_ignore_ascii_case("tiff");
+    if !is_jpeg && arguments.jpeg_quality.is_some() {
+        bail!("--jpeg-quality can only be used with a .jpg or .jpeg destination");
+    }
+    if is_jpeg && arguments.bit_depth.is_some() {
+        bail!("--bit-depth can only be used with a .png, .tif or .tiff destination");
+    }
+    if !is_tiff && arguments.tiff_compression.is_some() {
+        bail!("--tiff-compression can only be used with a .tif or .tiff destination");
+    }
+    let bit_depth = arguments.bit_depth.unwrap_or(CliBitDepth::Eight);
+    let format = if is_jpeg {
         ExportFormat::Jpeg {
             quality: arguments.jpeg_quality.unwrap_or(JPEG_QUALITY_DEFAULT),
         }
-    } else if extension.eq_ignore_ascii_case("png") {
-        if arguments.jpeg_quality.is_some() {
-            bail!("--jpeg-quality can only be used with a .jpg or .jpeg destination");
-        }
+    } else if is_png {
         ExportFormat::Png {
-            bit_depth: arguments
-                .png_bit_depth
-                .unwrap_or(CliPngBitDepth::Eight)
-                .into(),
+            bit_depth: bit_depth.into(),
+        }
+    } else if is_tiff {
+        ExportFormat::Tiff {
+            bit_depth: bit_depth.into(),
+            compression: arguments
+                .tiff_compression
+                .map_or_else(TiffCompression::default, Into::into),
         }
     } else {
         bail!(
-            "developed output {} must use a .jpg, .jpeg, or .png extension",
+            "developed output {} must use a .jpg, .jpeg, .png, .tif, or .tiff extension",
             output.display()
         );
     };
@@ -162,12 +172,14 @@ mod tests {
 
     use clap::Parser;
 
+    use rohditor_core::OutputBitDepth;
+
     use super::*;
     use crate::cli::args::{Cli, Command};
     use crate::cli::model::NeuralArgs;
     use crate::cli::values::{
         CliCropPolicy, CliDemosaic, CliHighlightMethod, CliMetadata, CliOutputGamut,
-        CliRenderingProfile, ExportProcessor, RgbMultipliers,
+        CliRenderingProfile, CliTiffCompression, ExportProcessor, RgbMultipliers,
     };
 
     #[test]
@@ -213,7 +225,8 @@ mod tests {
             no_lens_tca: false,
             orientation: None,
             jpeg_quality: None,
-            png_bit_depth: None,
+            bit_depth: None,
+            tiff_compression: None,
             long_edge: None,
             fit: None,
             output_sharpen: None,
@@ -223,7 +236,31 @@ mod tests {
         };
         assert!(develop_export_settings(Path::new("developed.PNG"), &base).is_ok());
         assert!(develop_export_settings(Path::new("developed.jpg"), &base).is_ok());
-        assert!(develop_export_settings(Path::new("developed.tiff"), &base).is_err());
+        assert!(develop_export_settings(Path::new("developed.bmp"), &base).is_err());
+
+        // TIFF takes a depth and a compression; neither applies to the other formats.
+        let tiff = develop_export_settings(Path::new("developed.TIF"), &base).expect("tiff");
+        assert_eq!(
+            tiff.format,
+            ExportFormat::Tiff {
+                bit_depth: OutputBitDepth::Eight,
+                compression: TiffCompression::Deflate,
+            }
+        );
+        let mut sixteen = base.clone();
+        sixteen.bit_depth = Some(CliBitDepth::Sixteen);
+        sixteen.tiff_compression = Some(CliTiffCompression::Lzw);
+        assert_eq!(
+            develop_export_settings(Path::new("developed.tiff"), &sixteen)
+                .expect("tiff")
+                .format,
+            ExportFormat::Tiff {
+                bit_depth: OutputBitDepth::Sixteen,
+                compression: TiffCompression::Lzw,
+            }
+        );
+        assert!(develop_export_settings(Path::new("developed.png"), &sixteen).is_err());
+        assert!(develop_export_settings(Path::new("developed.jpg"), &sixteen).is_err());
 
         let values = RgbMultipliers::from_str("1.2,1.0,0.8").expect("valid multipliers");
         assert_eq!((values.red, values.green, values.blue), (1.2, 1.0, 0.8));

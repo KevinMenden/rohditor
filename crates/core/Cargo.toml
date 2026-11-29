@@ -19,11 +19,12 @@ rohditor-image = { path = "../image" }
 rohditor-look = { path = "../look" }
 rohditor-mask = { path = "../mask" }
 # Only the executor types: frontends that load models enable `onnx-runtime`.
-rohditor-neural = { path = "../neural", default-features = false }
+rohditor-neural = { path = "../neural" }
 rohditor-optics = { path = "../optics" }
 rohditor-raw = { path = "../raw" }
 serde.workspace = true
 thiserror.workspace = true
+tiff.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]

@@ -6,7 +6,8 @@ use std::path::Path;
 
 use rohditor_core::{
     CollisionPolicy, DitherMode, ExportFormat, ExportMetadataPolicy, ExportSettings,
-    FileNameTemplate, OutputSharpening, OutputSize, PhotoNameInfo, PngBitDepth,
+    FileNameTemplate, OutputBitDepth, OutputSharpening, OutputSize, PhotoNameInfo, PngBitDepth,
+    TiffCompression,
 };
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -14,10 +15,12 @@ pub enum ExportKind {
     #[default]
     Jpeg,
     Png,
+    Tiff,
 }
 
+/// Integer sample depth of the formats that offer a choice (PNG and TIFF).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum PngDepth {
+pub enum BitDepth {
     #[default]
     Eight,
     Sixteen,
@@ -37,7 +40,8 @@ pub enum SizeMode {
 pub struct ExportOptions {
     pub kind: ExportKind,
     pub jpeg_quality: u8,
-    pub png_depth: PngDepth,
+    pub bit_depth: BitDepth,
+    pub tiff_compression: TiffCompression,
     pub size_mode: SizeMode,
     pub long_edge: u32,
     pub fit_width: u32,
@@ -54,7 +58,8 @@ impl ExportOptions {
         Self {
             kind: ExportKind::Jpeg,
             jpeg_quality,
-            png_depth: PngDepth::Eight,
+            bit_depth: BitDepth::Eight,
+            tiff_compression: TiffCompression::Deflate,
             size_mode: SizeMode::Original,
             long_edge: 2048,
             fit_width: 2048,
@@ -74,10 +79,17 @@ impl ExportOptions {
                     quality: self.jpeg_quality,
                 },
                 ExportKind::Png => ExportFormat::Png {
-                    bit_depth: match self.png_depth {
-                        PngDepth::Eight => PngBitDepth::Eight,
-                        PngDepth::Sixteen => PngBitDepth::Sixteen,
+                    bit_depth: match self.bit_depth {
+                        BitDepth::Eight => PngBitDepth::Eight,
+                        BitDepth::Sixteen => PngBitDepth::Sixteen,
                     },
+                },
+                ExportKind::Tiff => ExportFormat::Tiff {
+                    bit_depth: match self.bit_depth {
+                        BitDepth::Eight => OutputBitDepth::Eight,
+                        BitDepth::Sixteen => OutputBitDepth::Sixteen,
+                    },
+                    compression: self.tiff_compression,
                 },
             },
             dithering: if self.dither {
@@ -129,7 +141,8 @@ mod tests {
         let settings = ExportOptions {
             kind: ExportKind::Png,
             jpeg_quality: 42,
-            png_depth: PngDepth::Sixteen,
+            bit_depth: BitDepth::Sixteen,
+            tiff_compression: TiffCompression::None,
             size_mode: SizeMode::Fit,
             long_edge: 1000,
             fit_width: 1200,
@@ -156,6 +169,26 @@ mod tests {
                 width: 1200,
                 height: 800
             }
+        );
+    }
+
+    #[test]
+    fn tiff_options_share_the_bit_depth_and_carry_the_compression() {
+        let mut options = ExportOptions::with_jpeg_quality(90);
+        options.kind = ExportKind::Tiff;
+        options.bit_depth = BitDepth::Sixteen;
+        options.tiff_compression = TiffCompression::Lzw;
+        assert_eq!(
+            options.core().format,
+            ExportFormat::Tiff {
+                bit_depth: OutputBitDepth::Sixteen,
+                compression: TiffCompression::Lzw,
+            }
+        );
+        assert_eq!(options.extension(), "tif");
+        assert_eq!(
+            options.suggested_file_name(Path::new("/photos/DSC00001.ARW")),
+            "DSC00001-edited.tif"
         );
     }
 

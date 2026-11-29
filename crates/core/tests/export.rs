@@ -7,7 +7,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use image::{ColorType, ImageDecoder, ImageReader};
 use rohditor_core::{
     CollisionPolicy, DitherMode, ExportFormat, ExportImage, ExportMetadataPolicy, ExportSettings,
-    OutputSize, PngBitDepth, export_image, paths_refer_to_same_file, write_output_bytes,
+    OutputBitDepth, OutputSize, PngBitDepth, TiffCompression, export_image,
+    paths_refer_to_same_file, write_output_bytes,
 };
 use rohditor_image::{DisplayColorSpace, DisplayRgbImage, Orientation};
 use rohditor_raw::{
@@ -145,6 +146,144 @@ fn png16_contains_native_sixteen_bit_samples() -> Result<(), Box<dyn Error>> {
     let decoded_samples = decoded.into_rgb16().into_raw();
     assert_eq!(decoded_samples, samples);
     assert!(decoded_samples.iter().any(|value| value % 257 != 0));
+    Ok(())
+}
+
+/// A pattern that never repeats within a row or between strips, so a wrong
+/// strip offset, predictor or byte order shows up as a pixel mismatch.
+fn pattern_samples(width: usize, height: usize) -> Vec<u16> {
+    (0..width * height * 3)
+        .map(|index| ((index * 73 + index / 7 + 19) % 65_536) as u16)
+        .collect()
+}
+
+fn read_tiff(path: &Path) -> Result<tiff::decoder::Decoder<std::fs::File>, Box<dyn Error>> {
+    Ok(tiff::decoder::Decoder::new(std::fs::File::open(path)?)?)
+}
+
+#[test]
+fn tiff_round_trips_pixels_profile_and_metadata_for_every_depth_and_compression()
+-> Result<(), Box<dyn Error>> {
+    use tiff::decoder::DecodingResult;
+    use tiff::tags::{IfdPointer, Tag};
+
+    let outputs = TempDirectory::new("tiff")?;
+    // Wide enough and tall enough that the image spans several strips, with a
+    // height that is not a multiple of the strip height.
+    let (width, height) = (257, 1_501);
+    let samples16 = pattern_samples(width, height);
+    let samples8 = samples16
+        .iter()
+        .map(|&value| (value >> 8) as u8)
+        .collect::<Vec<_>>();
+    let source = source_info();
+
+    for bit_depth in [OutputBitDepth::Eight, OutputBitDepth::Sixteen] {
+        for compression in [
+            TiffCompression::None,
+            TiffCompression::Lzw,
+            TiffCompression::Deflate,
+        ] {
+            for metadata in [ExportMetadataPolicy::Safe, ExportMetadataPolicy::None] {
+                let image = match bit_depth {
+                    OutputBitDepth::Eight => ExportImage::Rgb8(DisplayRgbImage::new(
+                        width,
+                        height,
+                        width * 3,
+                        DisplayColorSpace::SRGB,
+                        samples8.clone(),
+                    )?),
+                    OutputBitDepth::Sixteen => ExportImage::Rgb16(DisplayRgbImage::new(
+                        width,
+                        height,
+                        width * 3,
+                        DisplayColorSpace::SRGB,
+                        samples16.clone(),
+                    )?),
+                };
+                let path = outputs
+                    .path()
+                    .join(format!("{bit_depth:?}-{compression:?}-{metadata:?}.TIF"));
+                let report = export_image(
+                    &path,
+                    &image,
+                    &source,
+                    ExportSettings {
+                        format: ExportFormat::Tiff {
+                            bit_depth,
+                            compression,
+                        },
+                        metadata,
+                        ..ExportSettings::default()
+                    },
+                )?;
+                assert_eq!(report.bit_depth, bit_depth);
+                assert_eq!(
+                    report.metadata_embedded,
+                    metadata == ExportMetadataPolicy::Safe
+                );
+
+                let mut decoder = read_tiff(&path)?;
+                assert_eq!(decoder.dimensions()?, (width as u32, height as u32));
+                assert!(decoder.strip_count()? > 1, "expected several strips");
+                match (decoder.read_image()?, bit_depth) {
+                    (DecodingResult::U8(decoded), OutputBitDepth::Eight) => {
+                        assert!(decoded == samples8, "{path:?}");
+                    }
+                    (DecodingResult::U16(decoded), OutputBitDepth::Sixteen) => {
+                        assert!(decoded == samples16, "{path:?}");
+                    }
+                    (other, _) => return Err(format!("unexpected sample type {other:?}").into()),
+                }
+
+                assert_valid_srgb_profile(&decoder.get_tag_u8_vec(Tag::IccProfile)?);
+                if metadata == ExportMetadataPolicy::None {
+                    assert!(decoder.find_tag(Tag::Make)?.is_none());
+                    assert!(decoder.find_tag(Tag::ExifDirectory)?.is_none());
+                    continue;
+                }
+                assert_eq!(decoder.get_tag_ascii_string(Tag::Make)?, "Sony");
+                assert_eq!(decoder.get_tag_ascii_string(Tag::Model)?, "ILCE-6400");
+                let exif_offset = decoder.get_tag_u64(Tag::ExifDirectory)?;
+                let exif = decoder.read_directory(IfdPointer(exif_offset))?;
+                let mut exif = decoder.read_directory_tags(&exif);
+                assert_eq!(
+                    exif.get_tag_unsigned::<u16>(Tag::from_u16_exhaustive(0x8827))?,
+                    640
+                );
+                assert_eq!(
+                    exif.get_tag_ascii_string(Tag::from_u16_exhaustive(0x9003))?,
+                    "2026:08:29 12:34:56"
+                );
+                assert_eq!(
+                    exif.get_tag_unsigned::<u32>(Tag::from_u16_exhaustive(0xa003))?,
+                    height as u32
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn tiff_uses_the_destination_extension_and_the_requested_depth() -> Result<(), Box<dyn Error>> {
+    let outputs = TempDirectory::new("tiff-settings")?;
+    let image = ExportImage::Rgb8(rgb8_pattern(8, 8)?);
+    let tiff = ExportSettings {
+        format: ExportFormat::Tiff {
+            bit_depth: OutputBitDepth::Sixteen,
+            compression: TiffCompression::default(),
+        },
+        ..ExportSettings::default()
+    };
+    assert!(tiff.validate_destination(Path::new("photo.tiff")).is_ok());
+    assert!(tiff.validate_destination(Path::new("photo.tif")).is_ok());
+    assert!(tiff.validate_destination(Path::new("photo.png")).is_err());
+
+    // An 8-bit image cannot satisfy a 16-bit TIFF, and nothing is written.
+    let path = outputs.path().join("wrong-depth.tif");
+    assert!(export_image(&path, &image, &source_info(), tiff).is_err());
+    assert!(!path.exists());
     Ok(())
 }
 

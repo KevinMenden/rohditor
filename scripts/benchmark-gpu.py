@@ -116,7 +116,7 @@ def run_sample(binary, raw, algorithm, capture, backend, lens_profile, output_di
             str(binary), "develop", str(raw), str(destination),
             "--processor", backend, "--demosaic", algorithm,
             "--highlight-reconstruction", "clip", "--metadata", "none",
-            "--png-bit-depth", "8", "--lens-profile", lens_profile,
+            "--bit-depth", "8", "--lens-profile", lens_profile,
         ]
         if capture:
             command.append("--capture-sharpening")

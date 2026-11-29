@@ -60,7 +60,7 @@ pub use export::{
     ExportFormat, ExportImage, ExportMetadataPolicy, ExportNaming, ExportReport, ExportSettings,
     FileNameTemplate, JPEG_QUALITY_DEFAULT, JPEG_QUALITY_MAX, JPEG_QUALITY_MIN, NamingError,
     OutputBitDepth, OutputMedium, OutputSharpening, OutputSharpeningStrength, OutputSize,
-    PhotoNameInfo, PlannedExport, PngBitDepth, export_image,
+    PhotoNameInfo, PlannedExport, PngBitDepth, TiffCompression, export_image,
 };
 pub use geometry::{OutputGeometry, ResolvedCropRect};
 pub use highlight::HighlightDiagnostics;
