@@ -9,11 +9,11 @@ use std::time::Instant;
 
 use rohditor_core::{
     CpuPipeline, ExportSettings, NEURAL_FALLBACK_DEMOSAIC, PlannedExport, RenderOptions,
-    default_recipe, estimate_noise_profile, export_image, paths_refer_to_same_file,
-    with_default_noise_reduction,
+    StartingWhiteBalance, estimate_noise_profile, export_image, paths_refer_to_same_file,
+    starting_recipe,
 };
 use rohditor_demosaic::DemosaicAlgorithm;
-use rohditor_edit::{EditRecipe, WhiteBalance};
+use rohditor_edit::EditRecipe;
 use rohditor_gpu::{ExportBackend, ExportRender, FallbackExporter};
 use rohditor_raw::RawDecoder;
 
@@ -223,8 +223,6 @@ impl BatchRunner {
     /// The white balance stays As Shot, which the renderer resolves from the
     /// file (the editor shows the same balance as Temperature/Tint sliders).
     fn default_recipe(&self, frame: &rohditor_raw::RawFrame) -> EditRecipe {
-        let mut recipe = default_recipe(None);
-        recipe.color.white_balance = WhiteBalance::AsShot;
         // The profile describes the sensor noise the classic filters see, so
         // the neural demosaic is not needed (or wanted) for it.
         let options = RenderOptions {
@@ -240,7 +238,7 @@ impl BatchRunner {
                     tracing::warn!(%error, "noise estimate failed; noise reduction stays off");
                     None
                 });
-        with_default_noise_reduction(recipe, profile.as_ref())
+        starting_recipe(StartingWhiteBalance::AsShot, profile.as_ref())
     }
 }
 

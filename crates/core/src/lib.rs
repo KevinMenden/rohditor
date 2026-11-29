@@ -49,9 +49,10 @@ pub use cpu::{
 };
 pub use cpu_only::cpu_only_stage_reason;
 pub use editing::{
-    WhiteBalanceMode, WhiteBalanceModeMemory, auto_tone, color_sample_srgb, default_recipe,
-    developed_patch, estimate_noise_profile, sample_color_range, sample_mixer_channel,
-    white_balance_from_camera_sample, with_default_noise_reduction,
+    StartingWhiteBalance, WhiteBalanceMode, WhiteBalanceModeMemory, auto_tone, color_sample_srgb,
+    default_recipe, developed_patch, estimate_noise_profile, sample_color_range,
+    sample_mixer_channel, starting_recipe, white_balance_from_camera_sample,
+    with_default_noise_reduction,
 };
 pub use error::PipelineError;
 pub use export::{
