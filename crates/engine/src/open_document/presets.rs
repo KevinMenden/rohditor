@@ -73,19 +73,31 @@ impl OpenDocument {
 
     /// `base` with the preset, and whether its optics were left out.
     fn with_preset(&self, preset: &Preset, base: &EditRecipe, amount: f32) -> (EditRecipe, bool) {
-        let mut options = ApplyOptions {
+        let options = ApplyOptions {
             amount,
             ..ApplyOptions::default()
         };
-        let mut next = preset.apply(base, &options);
+        self.apply_leaving_out_missing_lens(base, options, |options| preset.apply(base, options))
+    }
+
+    /// The result of `apply` on `base`, made with the camera profile followed,
+    /// and whether the optics were left out. The optics are left out when the
+    /// result selects a lens profile that the photo does not have, since that
+    /// could not be rendered.
+    pub(super) fn apply_leaving_out_missing_lens(
+        &self,
+        base: &EditRecipe,
+        mut options: ApplyOptions,
+        apply: impl Fn(&ApplyOptions) -> EditRecipe,
+    ) -> (EditRecipe, bool) {
+        let mut next = apply(&options);
         let lens = &next.optics.profile;
-        // A lens profile that the photo does not have could not be rendered.
         if *lens != base.optics.profile
             && *lens != LensProfileSelection::Off
             && self.lens_profiles.profile(lens).is_none()
         {
             options.unavailable.push(RecipeSection::Optics);
-            next = preset.apply(base, &options);
+            next = apply(&options);
         }
         let left_out = !options.unavailable.is_empty();
         (self.follow_camera_profile(base, next), left_out)

@@ -15,6 +15,7 @@ pub mod batch_export;
 pub mod camera_profiles;
 pub mod catalog;
 pub mod coordinator;
+pub mod copy_paste;
 pub mod diagnostics;
 pub mod document;
 pub mod export_options;

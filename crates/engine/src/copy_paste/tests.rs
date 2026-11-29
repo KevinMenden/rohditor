@@ -1,0 +1,194 @@
+// Tests unwrap freely; a failure panics with a useful backtrace anyway.
+#![allow(clippy::unwrap_used)]
+
+use std::fs::{self, File};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use rohditor_edit::{EditRecipe, RecipeSection as Section, WhiteBalance};
+
+use super::*;
+
+static NEXT_DIRECTORY: AtomicU64 = AtomicU64::new(0);
+
+/// A scratch folder with empty stand-ins for RAW files, which is all the paste
+/// needs of them.
+struct TestDirectory(PathBuf);
+
+impl TestDirectory {
+    fn new() -> Self {
+        let id = NEXT_DIRECTORY.fetch_add(1, Ordering::Relaxed);
+        let path =
+            std::env::temp_dir().join(format!("rohditor-copy-paste-{}-{id}", std::process::id()));
+        fs::create_dir(&path).unwrap();
+        Self(path)
+    }
+
+    fn photo(&self, name: &str) -> PathBuf {
+        let path = self.0.join(name);
+        File::create(&path).unwrap();
+        path
+    }
+}
+
+impl Drop for TestDirectory {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Asymmetric values in Tone, Presence, Saturation and White balance.
+fn edited() -> EditRecipe {
+    let mut recipe = EditRecipe::default();
+    recipe.light.exposure_ev = 1.0;
+    recipe.light.contrast = 0.2;
+    recipe.presence.clarity = 0.4;
+    recipe.color.saturation = 0.3;
+    recipe.color.white_balance = WhiteBalance::TemperatureTint {
+        temperature: 4800.0,
+        tint: 0.12,
+    };
+    recipe
+}
+
+fn copied() -> CopiedSettings {
+    CopiedSettings::new(
+        Path::new("source.arw"),
+        &edited(),
+        &[Section::Tone, Section::Presence],
+    )
+    .unwrap()
+}
+
+fn saved(photo: &Path) -> EditRecipe {
+    persistence::load_recipe(photo).unwrap().unwrap()
+}
+
+fn outcomes(results: &[PhotoPaste]) -> Vec<&PasteOutcome> {
+    results.iter().map(|paste| &paste.outcome).collect()
+}
+
+#[test]
+fn a_copy_needs_a_section_and_a_valid_recipe() {
+    assert!(CopiedSettings::new(Path::new("a.arw"), &edited(), &[]).is_err());
+    let mut invalid = edited();
+    invalid.light.exposure_ev = f32::NAN;
+    assert!(CopiedSettings::new(Path::new("a.arw"), &invalid, &[Section::Tone]).is_err());
+}
+
+#[test]
+fn a_copy_starts_without_the_sections_of_one_photo() {
+    let sections = CopiedSettings::default_sections();
+    assert!(sections.contains(&Section::Tone));
+    assert!(sections.contains(&Section::ToneCurve));
+    assert!(sections.iter().all(|section| !section.is_photo_specific()));
+}
+
+#[test]
+fn pasting_onto_five_photos_writes_only_the_copied_sections() {
+    let directory = TestDirectory::new();
+    let photos: Vec<PathBuf> = (0..5)
+        .map(|index| directory.photo(&format!("photo{index}.arw")))
+        .collect();
+    // The first photo has edits of its own, in and outside the copied sections.
+    let mut own = EditRecipe::default();
+    own.light.exposure_ev = -0.5;
+    own.light.highlights = -0.3;
+    own.color.saturation = 1.5;
+    persistence::save_recipe(&photos[0], &own).unwrap();
+
+    let results = paste_to_sidecars(&copied(), &photos, None);
+
+    assert_eq!(results.len(), 5);
+    assert!(
+        results
+            .iter()
+            .all(|paste| paste.outcome == PasteOutcome::Pasted)
+    );
+    assert_eq!(
+        results.iter().map(|paste| &paste.photo).collect::<Vec<_>>(),
+        photos.iter().collect::<Vec<_>>()
+    );
+    for photo in &photos {
+        let recipe = saved(photo);
+        assert_eq!(recipe.light, edited().light, "tone is pasted");
+        assert_eq!(recipe.presence, edited().presence, "presence is pasted");
+        assert_ne!(
+            recipe.color.white_balance,
+            edited().color.white_balance,
+            "white balance was not copied"
+        );
+    }
+    // Sections that were not copied stay as they were.
+    let first = saved(&photos[0]);
+    assert_eq!(first.color.saturation, 1.5);
+    assert_eq!(
+        saved(&photos[1]).color.saturation,
+        EditRecipe::default().color.saturation
+    );
+}
+
+#[test]
+fn a_photo_without_a_sidecar_keeps_the_cameras_white_balance() {
+    let directory = TestDirectory::new();
+    let photo = directory.photo("new.arw");
+    assert!(persistence::load_recipe(&photo).unwrap().is_none());
+
+    let results = paste_to_sidecars(&copied(), std::slice::from_ref(&photo), None);
+
+    assert_eq!(outcomes(&results), [&PasteOutcome::Pasted]);
+    assert_eq!(saved(&photo).color.white_balance, WhiteBalance::AsShot);
+}
+
+#[test]
+fn a_chosen_subset_of_the_copied_sections_is_pasted() {
+    let directory = TestDirectory::new();
+    let photo = directory.photo("subset.arw");
+
+    paste_to_sidecars(
+        &copied(),
+        std::slice::from_ref(&photo),
+        Some(&[Section::Presence]),
+    );
+
+    let recipe = saved(&photo);
+    assert_eq!(recipe.presence, edited().presence);
+    assert_eq!(recipe.light, EditRecipe::default().light);
+}
+
+#[test]
+fn one_failing_photo_does_not_stop_the_others() {
+    let directory = TestDirectory::new();
+    let missing = directory.0.join("missing.arw");
+    let broken = directory.photo("broken.arw");
+    let broken_sidecar = persistence::sidecar_path(&broken).unwrap();
+    fs::write(&broken_sidecar, b"not a sidecar").unwrap();
+    let fine = directory.photo("fine.arw");
+    let photos = [missing, broken.clone(), fine.clone()];
+
+    let results = paste_to_sidecars(&copied(), &photos, None);
+
+    assert!(matches!(results[0].outcome, PasteOutcome::Failed(_)));
+    assert!(matches!(results[1].outcome, PasteOutcome::Failed(_)));
+    assert_eq!(results[2].outcome, PasteOutcome::Pasted);
+    assert_eq!(saved(&fine).light, edited().light);
+    assert_eq!(
+        fs::read(&broken_sidecar).unwrap(),
+        b"not a sidecar",
+        "a sidecar that cannot be read is not replaced"
+    );
+}
+
+#[test]
+fn pasting_what_a_photo_already_has_writes_nothing() {
+    let directory = TestDirectory::new();
+    let photo = directory.photo("same.arw");
+    paste_to_sidecars(&copied(), std::slice::from_ref(&photo), None);
+    let sidecar = persistence::sidecar_path(&photo).unwrap();
+    let written = fs::metadata(&sidecar).unwrap().modified().unwrap();
+
+    let results = paste_to_sidecars(&copied(), std::slice::from_ref(&photo), None);
+
+    assert_eq!(outcomes(&results), [&PasteOutcome::Unchanged]);
+    assert_eq!(fs::metadata(&sidecar).unwrap().modified().unwrap(), written);
+}
