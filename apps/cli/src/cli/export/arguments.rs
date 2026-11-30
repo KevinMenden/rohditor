@@ -59,7 +59,9 @@ impl From<CliCollision> for CollisionPolicy {
 #[derive(Debug, Clone, Args)]
 pub(in crate::cli) struct ExportArguments {
     /// RAW files, folders of RAW files, or quoted glob patterns such as
-    /// 'shoot/**/*.ARW'. Output file names are printed on stdout.
+    /// 'shoot/**/*.ARW'. A file named explicitly is exported whatever its
+    /// extension; one that is not a RAW file is reported as failed. Output
+    /// file names are printed on stdout.
     #[arg(value_name = "INPUT", required = true)]
     pub(super) inputs: Vec<PathBuf>,
 

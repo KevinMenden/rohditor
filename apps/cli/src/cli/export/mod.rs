@@ -13,7 +13,9 @@ use std::sync::{Arc, mpsc};
 use anyhow::{Context, Result, bail};
 use rohditor_core::{CpuPipeline, OpticsService, PhotoNameInfo};
 use rohditor_engine::WakeFn;
-use rohditor_engine::batch_export::{BatchEvent, BatchExport, BatchSummary};
+use rohditor_engine::batch_export::{
+    BatchEvent, BatchExport, BatchRequest, BatchSummary, FileOutcome,
+};
 use rohditor_raw::{RawDecoder, RawlerDecoder};
 
 use super::output::write_stdout;
@@ -82,7 +84,7 @@ fn photo_info(decoder: &dyn RawDecoder, file: &std::path::Path) -> PhotoNameInfo
 
 /// Run the batch to its end, logging each photo as it finishes.
 fn run_batch(
-    request: rohditor_engine::batch_export::BatchRequest,
+    request: BatchRequest,
     pipeline: CpuPipeline,
     decoder: Arc<dyn RawDecoder>,
     log: &mut dyn Write,
@@ -105,11 +107,7 @@ fn run_batch(
                     // The batch is the job; a closed log or stdout (a broken
                     // pipe, say) must not stop it, or cancel the photos left.
                     let _ = writeln!(log, "{}", describe_file(index + 1, total, &report));
-                    if let rohditor_engine::batch_export::FileOutcome::Exported {
-                        destination,
-                        ..
-                    } = &report.outcome
-                    {
+                    if let FileOutcome::Exported { destination, .. } = &report.outcome {
                         let _ = write_stdout(&destination.display().to_string());
                     }
                 }
