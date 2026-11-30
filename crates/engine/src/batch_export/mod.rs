@@ -36,6 +36,8 @@ use rohditor_core::{
     BatchPlanner, CpuPipeline, ExportError, ExportNaming, ExportReport, ExportSettings,
     NamingError, PhotoNameInfo, PlannedExport, RenderOptions,
 };
+use rohditor_edit::{EditError, EditRecipe};
+use rohditor_gpu::ExportBackend;
 use rohditor_raw::RawDecoder;
 use thiserror::Error;
 
@@ -54,7 +56,21 @@ pub struct BatchRequest {
     /// policy replaces the one in `settings`, so the two can never disagree.
     pub naming: ExportNaming,
     pub render_options: RenderOptions,
-    pub prefer_gpu: bool,
+    /// Which processor renders; the GPU may fall back to the CPU, unless it
+    /// is required.
+    pub backend: ExportBackend,
+    pub recipe: RecipeSource,
+}
+
+/// Where each photo's recipe comes from.
+#[derive(Debug, Clone, Default)]
+pub enum RecipeSource {
+    /// Each photo's own sidecar, or the defaults of a newly opened photo when
+    /// it has none.
+    #[default]
+    Sidecar,
+    /// The same recipe for every photo, ignoring sidecars.
+    Fixed(Box<EditRecipe>),
 }
 
 /// Why a batch could not start.
@@ -64,6 +80,8 @@ pub enum BatchError {
     NoPhotos,
     #[error(transparent)]
     Settings(#[from] ExportError),
+    #[error("the recipe for the batch is invalid: {0}")]
+    Recipe(#[source] EditError),
     #[error(transparent)]
     Naming(#[from] NamingError),
     #[error("could not start the batch export thread: {0}")]
@@ -88,6 +106,8 @@ pub enum RecipeOrigin {
     Saved,
     /// The photo has no sidecar: the defaults a newly opened photo starts from.
     Default,
+    /// The recipe the whole batch was asked to use.
+    Fixed,
 }
 
 /// What rendered the photo.
@@ -190,6 +210,7 @@ impl BatchSummary {
 /// A request with its settings checked and every output path planned.
 struct Prepared {
     settings: ExportSettings,
+    recipe: RecipeSource,
     sources: Vec<PathBuf>,
     /// `plans[i]` is where `sources[i]` goes, or why that cannot be decided.
     plans: Vec<Result<PlannedExport, String>>,
@@ -203,6 +224,9 @@ impl Prepared {
         let mut settings = request.settings;
         settings.collision = request.naming.collision;
         settings.validate()?;
+        if let RecipeSource::Fixed(recipe) = &request.recipe {
+            recipe.validate().map_err(BatchError::Recipe)?;
+        }
         let mut planner = BatchPlanner::new(request.naming.clone(), settings.format)?;
         let plans = request
             .photos
@@ -216,6 +240,7 @@ impl Prepared {
             .collect();
         Ok(Self {
             settings,
+            recipe: request.recipe.clone(),
             sources,
             plans,
         })
@@ -242,6 +267,7 @@ impl BatchExport {
     ) -> Result<Self, BatchError> {
         let Prepared {
             settings,
+            recipe,
             sources,
             plans,
         } = Prepared::new(&request)?;
@@ -252,8 +278,9 @@ impl BatchExport {
             decoder,
             pipeline,
             settings,
+            recipe,
             request.render_options,
-            request.prefer_gpu,
+            request.backend,
         );
         let cancelled = Arc::clone(&cancel);
         thread::Builder::new()

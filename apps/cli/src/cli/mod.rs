@@ -5,6 +5,7 @@ mod demosaic_npy;
 mod detail_compare;
 mod detail_corpus;
 mod develop;
+mod export;
 mod extract_preview;
 mod highlight_compare;
 mod inspect;
@@ -29,6 +30,7 @@ use demosaic_npy::{DemosaicNpy, demosaic_npy};
 use detail_compare::{StageSettings, detail_compare};
 use detail_corpus::detail_corpus;
 use develop::{DevelopArguments, develop};
+use export::export;
 use extract_preview::extract_preview;
 use highlight_compare::highlight_compare;
 use inspect::inspect;
@@ -159,6 +161,7 @@ pub(crate) fn run() -> Result<()> {
                 force,
             },
         ),
+        Command::Export(arguments) => export(&arguments),
         Command::QualityCrops {
             manifest,
             corpus,

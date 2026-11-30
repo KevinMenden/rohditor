@@ -12,6 +12,7 @@ use rohditor_core::{
     PhotoNameInfo, RenderOptions,
 };
 use rohditor_edit::EditRecipe;
+use rohditor_gpu::ExportBackend;
 use rohditor_image::Orientation;
 use rohditor_raw::{
     CameraColorMatrix, CameraMatrixOrigin, CaptureMetadata, CfaPattern, EncodedPreview,
@@ -204,15 +205,17 @@ fn run_with(
         settings: ExportSettings::default(),
         naming,
         render_options: RenderOptions::default(),
-        prefer_gpu: false,
+        backend: ExportBackend::Cpu,
+        recipe: RecipeSource::Sidecar,
     };
     let prepared = Prepared::new(&request).unwrap();
     let runner = BatchRunner::new(
         decoder.clone(),
         CpuPipeline::default(),
         prepared.settings,
+        prepared.recipe,
         request.render_options,
-        false,
+        ExportBackend::Cpu,
     );
     let mut events = Vec::new();
     let summary = runner.run(prepared.sources, prepared.plans, cancel, &mut |event| {
@@ -542,7 +545,8 @@ fn a_batch_without_photos_or_with_a_bad_subfolder_does_not_start() {
             ..ExportNaming::default()
         },
         render_options: RenderOptions::default(),
-        prefer_gpu: false,
+        backend: ExportBackend::Cpu,
+        recipe: RecipeSource::Sidecar,
     };
 
     let none = BatchExport::start(
@@ -582,7 +586,8 @@ fn a_started_batch_reports_events_and_wakes_the_frontend() {
         settings: ExportSettings::default(),
         naming: ExportNaming::default(),
         render_options: RenderOptions::default(),
-        prefer_gpu: false,
+        backend: ExportBackend::Cpu,
+        recipe: RecipeSource::Sidecar,
     };
 
     let batch = BatchExport::start(
@@ -634,7 +639,8 @@ fn a_file_that_appears_after_planning_is_not_overwritten() {
         settings: ExportSettings::default(),
         naming: naming(CollisionPolicy::Skip),
         render_options: RenderOptions::default(),
-        prefer_gpu: false,
+        backend: ExportBackend::Cpu,
+        recipe: RecipeSource::Sidecar,
     };
     // Planned while the destination is free ...
     let prepared = Prepared::new(&request).unwrap();
@@ -645,8 +651,9 @@ fn a_file_that_appears_after_planning_is_not_overwritten() {
         Arc::new(FakeDecoder::default()),
         CpuPipeline::default(),
         prepared.settings,
+        prepared.recipe,
         request.render_options,
-        false,
+        ExportBackend::Cpu,
     );
 
     let summary = runner.run(
@@ -661,4 +668,88 @@ fn a_file_that_appears_after_planning_is_not_overwritten() {
         FileOutcome::Failed { reason } if reason.contains("already exists")
     ));
     assert_eq!(fs::read(&taken).unwrap(), b"written meanwhile");
+}
+
+#[test]
+fn a_fixed_recipe_replaces_every_sidecar() {
+    let directory = TestDirectory::new();
+    let photos = ["a.arw", "b.arw"].map(|name| directory.photo(name));
+    // Neither the damaged sidecar nor the saved one may matter.
+    fs::write(persistence::sidecar_path(&photos[0]).unwrap(), b"not json").unwrap();
+    let mut saved = EditRecipe::default();
+    saved.light.exposure_ev = -2.0;
+    persistence::save_recipe(&photos[1], &saved).unwrap();
+    let mut fixed = EditRecipe::default();
+    fixed.light.exposure_ev = 1.0;
+
+    let render = |recipe: &RecipeSource, photo: &Path, name: &str| {
+        let request = BatchRequest {
+            photos: vec![PhotoNameInfo::from_path(photo)],
+            settings: ExportSettings::default(),
+            naming: ExportNaming {
+                template: FileNameTemplate::parse(name).unwrap(),
+                ..ExportNaming::default()
+            },
+            render_options: RenderOptions::default(),
+            backend: ExportBackend::Cpu,
+            recipe: recipe.clone(),
+        };
+        let prepared = Prepared::new(&request).unwrap();
+        let summary = BatchRunner::new(
+            Arc::new(FakeDecoder::default()),
+            CpuPipeline::default(),
+            prepared.settings,
+            prepared.recipe,
+            request.render_options,
+            request.backend,
+        )
+        .run(
+            prepared.sources,
+            prepared.plans,
+            &AtomicBool::new(false),
+            &mut |_| {},
+        );
+        summary.files.into_iter().next().unwrap().outcome
+    };
+
+    let fixed_source = RecipeSource::Fixed(Box::new(fixed));
+    for (index, photo) in photos.iter().enumerate() {
+        let outcome = render(&fixed_source, photo, &format!("fixed{index}"));
+        assert!(
+            matches!(
+                outcome,
+                FileOutcome::Exported {
+                    recipe: RecipeOrigin::Fixed,
+                    ..
+                }
+            ),
+            "{outcome:?}"
+        );
+    }
+    // Both photos got the +1 EV render, not their own (or a broken) sidecar.
+    let first = fs::read(directory.output("fixed0.png")).unwrap();
+    assert_eq!(first, fs::read(directory.output("fixed1.png")).unwrap());
+    render(&RecipeSource::Sidecar, &photos[1], "saved");
+    assert_ne!(first, fs::read(directory.output("saved.png")).unwrap());
+}
+
+#[test]
+fn an_invalid_fixed_recipe_stops_the_batch_before_it_starts() {
+    let directory = TestDirectory::new();
+    let photo = directory.photo("a.arw");
+    let mut recipe = EditRecipe::default();
+    recipe.light.exposure_ev = 99.0;
+    let request = BatchRequest {
+        photos: vec![PhotoNameInfo::from_path(&photo)],
+        settings: ExportSettings::default(),
+        naming: ExportNaming::default(),
+        render_options: RenderOptions::default(),
+        backend: ExportBackend::Cpu,
+        recipe: RecipeSource::Fixed(Box::new(recipe)),
+    };
+
+    assert!(matches!(
+        Prepared::new(&request),
+        Err(BatchError::Recipe(_))
+    ));
 }

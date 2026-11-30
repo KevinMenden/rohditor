@@ -13,6 +13,7 @@ use rohditor_edit::{
 };
 
 use super::detail_compare::DetailStage;
+use super::export::ExportArguments;
 use super::model::{ModelCommand, NeuralArgs};
 use super::values::{
     CliBitDepth, CliCropPolicy, CliDemosaic, CliHighlightMethod, CliMetadata, CliOrientation,
@@ -278,6 +279,9 @@ pub(super) enum Command {
         force: bool,
     },
 
+    /// Develop and export many RAW files at once with their saved recipes.
+    Export(ExportArguments),
+
     /// Emit named 100% and 200% neutral crops for Phase 9 quality review.
     QualityCrops {
         /// JSON manifest containing private source names and crop coordinates.
@@ -503,7 +507,7 @@ fn parse_pair(value: &str, expected: &str) -> Result<[f32; 2], String> {
 }
 
 /// Parse `WxH` (e.g. `2048x1365`) with both sides at least one pixel.
-fn parse_fit_box(value: &str) -> Result<(u32, u32), String> {
+pub(super) fn parse_fit_box(value: &str) -> Result<(u32, u32), String> {
     let (width, height) = value
         .split_once(['x', 'X'])
         .ok_or_else(|| "expected WIDTHxHEIGHT, e.g. 2048x1365".to_owned())?;
@@ -518,7 +522,7 @@ fn parse_fit_box(value: &str) -> Result<(u32, u32), String> {
 }
 
 /// Parse `MEDIUM[:STRENGTH]`, e.g. `screen` or `glossy:high`.
-fn parse_output_sharpening(value: &str) -> Result<OutputSharpening, String> {
+pub(super) fn parse_output_sharpening(value: &str) -> Result<OutputSharpening, String> {
     let (medium, strength) = value.split_once(':').unwrap_or((value, "standard"));
     let medium = match medium.to_ascii_lowercase().as_str() {
         "screen" => OutputMedium::Screen,
