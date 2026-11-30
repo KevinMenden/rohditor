@@ -102,14 +102,15 @@ fn run_batch(
         for event in batch.try_events() {
             match event {
                 BatchEvent::FileFinished { index, report } => {
-                    // A closed log (a broken pipe) must not stop the batch.
+                    // The batch is the job; a closed log or stdout (a broken
+                    // pipe, say) must not stop it, or cancel the photos left.
                     let _ = writeln!(log, "{}", describe_file(index + 1, total, &report));
                     if let rohditor_engine::batch_export::FileOutcome::Exported {
                         destination,
                         ..
                     } = &report.outcome
                     {
-                        write_stdout(&destination.display().to_string())?;
+                        let _ = write_stdout(&destination.display().to_string());
                     }
                 }
                 BatchEvent::Finished(summary) => return Ok(summary),

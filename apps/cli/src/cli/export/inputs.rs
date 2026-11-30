@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
-use rohditor_catalog::list_folder;
+use rohditor_catalog::{list_folder, scan_files};
 
 /// Every input in order, each file once. A file named explicitly is taken as
 /// it is (the decoder decides whether it is a RAW); folders and glob patterns
@@ -31,8 +31,9 @@ pub(super) fn resolve_inputs(inputs: &[PathBuf], recursive: bool) -> Result<Vec<
             bail!("{} does not exist", input.display());
         }
     }
+    // The same file under two spellings (`a.ARW`, `./a.ARW`) counts once.
     let mut seen = HashSet::new();
-    files.retain(|file| seen.insert(file.clone()));
+    files.retain(|file| seen.insert(file.canonicalize().unwrap_or_else(|_| file.clone())));
     Ok(files)
 }
 
@@ -63,7 +64,12 @@ fn files_matching(pattern: &str) -> Result<Vec<PathBuf>> {
             files.push(path);
         }
     }
-    Ok(files)
+    // Natural order, like the files of a folder, so `{seq}` numbers do not
+    // depend on how the photos were named on the command line.
+    Ok(scan_files(&files)
+        .iter()
+        .map(|file| file.path().to_owned())
+        .collect())
 }
 
 #[cfg(test)]
@@ -145,6 +151,11 @@ mod tests {
         ];
         let files = resolve_inputs(&inputs, false).unwrap();
         assert_eq!(names(&shoot.0, &files), ["b2.arw", "notes.txt", "a.ARW"]);
+
+        // Another spelling of the same file is the same file.
+        let respelled = shoot.0.join("sub").join("..").join("a.ARW");
+        let files = resolve_inputs(&[shoot.path("a.ARW"), respelled], false).unwrap();
+        assert_eq!(names(&shoot.0, &files), ["a.ARW"]);
     }
 
     #[test]
@@ -156,7 +167,7 @@ mod tests {
 
         let pattern = shoot.0.join("b*.arw");
         let files = resolve_inputs(&[pattern], false).unwrap();
-        assert_eq!(names(&shoot.0, &files), ["b10.arw", "b2.arw"]);
+        assert_eq!(names(&shoot.0, &files), ["b2.arw", "b10.arw"]);
     }
 
     #[test]
