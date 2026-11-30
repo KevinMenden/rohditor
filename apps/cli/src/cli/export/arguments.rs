@@ -1,0 +1,230 @@
+//! The `export` options and how they map to the engine's batch request.
+
+use std::path::PathBuf;
+
+use anyhow::{Context, Result, bail};
+use clap::{Args, ValueEnum};
+use rohditor_core::{
+    CollisionPolicy, DitherMode, ExportDestination, ExportFolder, ExportFormat, ExportNaming,
+    ExportSettings, FileNameTemplate, JPEG_QUALITY_DEFAULT, JPEG_QUALITY_MAX, JPEG_QUALITY_MIN,
+    OutputSharpening, OutputSize, PhotoNameInfo, RenderOptions, TiffCompression,
+};
+use rohditor_engine::batch_export::{BatchRequest, RecipeSource};
+use rohditor_engine::persistence::load_recipe_file;
+
+use crate::cli::args::{parse_fit_box, parse_output_sharpening};
+use crate::cli::model::NeuralArgs;
+use crate::cli::values::{
+    CliBitDepth, CliCropPolicy, CliDemosaic, CliMetadata, CliOutputGamut, CliTiffCompression,
+    ExportProcessor,
+};
+
+#[derive(Debug, Clone, Copy, Default, ValueEnum)]
+pub(super) enum CliFormat {
+    #[default]
+    Jpeg,
+    Png,
+    Tiff,
+}
+
+/// What to do when an output file already exists.
+#[derive(Debug, Clone, Copy, Default, ValueEnum)]
+pub(super) enum CliCollision {
+    /// Leave the existing file alone and skip that photo.
+    #[default]
+    Skip,
+    /// Replace the existing file.
+    Overwrite,
+    /// Write `name-1`, `name-2`, ... instead.
+    Rename,
+}
+
+impl From<CliCollision> for CollisionPolicy {
+    fn from(value: CliCollision) -> Self {
+        match value {
+            CliCollision::Skip => Self::Skip,
+            CliCollision::Overwrite => Self::Overwrite,
+            CliCollision::Rename => Self::AutoRename,
+        }
+    }
+}
+
+/// Export many RAW files with the engine's batch queue, the same one the
+/// desktop app uses.
+///
+/// Each photo is developed with its saved recipe (the `.rohdit` sidecar next
+/// to it), or with the defaults a newly opened photo starts from when it has
+/// none. A photo that fails is reported and the batch carries on; the exit
+/// status is non-zero when any photo failed.
+#[derive(Debug, Clone, Args)]
+pub(in crate::cli) struct ExportArguments {
+    /// RAW files, folders of RAW files, or quoted glob patterns such as
+    /// 'shoot/**/*.ARW'. Output file names are printed on stdout.
+    #[arg(value_name = "INPUT", required = true)]
+    pub(super) inputs: Vec<PathBuf>,
+
+    /// Also export the RAW files in the subfolders of the folders given.
+    #[arg(short, long)]
+    pub(super) recursive: bool,
+
+    /// Use this recipe file for every photo instead of its own sidecar. Any
+    /// `.rohdit` sidecar can serve as one.
+    #[arg(long, value_name = "FILE.rohdit")]
+    recipe: Option<PathBuf>,
+
+    /// Output format.
+    #[arg(long, value_enum, default_value_t = CliFormat::Jpeg)]
+    format: CliFormat,
+
+    /// Folder for the exports (default: next to each source photo).
+    #[arg(long, value_name = "DIR")]
+    destination: Option<PathBuf>,
+
+    /// File name without extension. Tokens: {name}, {seq}, {seq:4} (zero
+    /// padded), {date} and {camera}.
+    #[arg(long, value_name = "TEMPLATE", default_value = "{name}-edited")]
+    name_template: String,
+
+    /// What to do when an output file already exists.
+    #[arg(long, value_enum, default_value_t = CliCollision::Skip)]
+    on_collision: CliCollision,
+
+    /// JPEG quality from 1 (smallest) to 100 (highest); JPEG only.
+    #[arg(
+        long,
+        value_name = "1-100",
+        value_parser = clap::value_parser!(u8).range(i64::from(JPEG_QUALITY_MIN)..=i64::from(JPEG_QUALITY_MAX))
+    )]
+    jpeg_quality: Option<u8>,
+
+    /// Integer sample depth; PNG and TIFF only (default: 8).
+    #[arg(long, value_enum, value_name = "8|16")]
+    bit_depth: Option<CliBitDepth>,
+
+    /// TIFF strip compression; TIFF only (default: deflate).
+    #[arg(long, value_enum)]
+    tiff_compression: Option<CliTiffCompression>,
+
+    /// Resize so the longer edge has this many pixels (never upscales).
+    #[arg(long, value_name = "PIXELS", conflicts_with = "fit", value_parser = clap::value_parser!(u32).range(1..))]
+    long_edge: Option<u32>,
+
+    /// Resize to fit inside a WxH bounding box (never upscales).
+    #[arg(long, value_name = "WxH", value_parser = parse_fit_box)]
+    fit: Option<(u32, u32)>,
+
+    /// Sharpen after resizing: MEDIUM[:STRENGTH] with medium screen, matte
+    /// or glossy and strength low, standard (default) or high.
+    #[arg(long, value_name = "MEDIUM[:STRENGTH]", value_parser = parse_output_sharpening)]
+    output_sharpen: Option<OutputSharpening>,
+
+    /// Apply deterministic ordered dithering before integer quantization.
+    #[arg(long)]
+    dither: bool,
+
+    /// Preserve selected safe capture EXIF fields or omit source metadata.
+    #[arg(long, value_enum, default_value_t = CliMetadata::Safe)]
+    metadata: CliMetadata,
+
+    /// Color execution backend. `auto` uses the GPU and falls back to the CPU.
+    #[arg(long, value_enum, default_value_t = ExportProcessor::Auto)]
+    processor: ExportProcessor,
+
+    /// CPU demosaic algorithm.
+    #[arg(long, value_enum, default_value_t = CliDemosaic::Amaze)]
+    pub(super) demosaic: CliDemosaic,
+
+    #[command(flatten)]
+    pub(super) neural: NeuralArgs,
+
+    /// RAW sensor crop policy, applied before normalization.
+    #[arg(long, value_enum, default_value_t = CliCropPolicy::Recommended)]
+    crop: CliCropPolicy,
+
+    /// Target sRGB gamut handling after rendering and creative edits.
+    #[arg(long, value_enum, default_value_t = CliOutputGamut::Clip)]
+    output_gamut: CliOutputGamut,
+}
+
+impl ExportArguments {
+    /// Everything but the photos: format and size, naming, recipe and render
+    /// choices. Rejects inconsistent options before any file is touched.
+    pub(super) fn request(&self, photos: Vec<PhotoNameInfo>) -> Result<BatchRequest> {
+        let settings = self.export_settings()?;
+        let template =
+            FileNameTemplate::parse(&self.name_template).context("invalid --name-template")?;
+        let recipe = match &self.recipe {
+            Some(path) => RecipeSource::Fixed(Box::new(
+                load_recipe_file(path).context("could not load --recipe")?,
+            )),
+            None => RecipeSource::Sidecar,
+        };
+        Ok(BatchRequest {
+            photos,
+            settings,
+            naming: ExportNaming {
+                template,
+                destination: ExportDestination {
+                    folder: self
+                        .destination
+                        .clone()
+                        .map_or(ExportFolder::NextToSource, ExportFolder::Fixed),
+                    subfolder: None,
+                },
+                collision: self.on_collision.into(),
+                ..ExportNaming::default()
+            },
+            render_options: RenderOptions {
+                raw_crop_policy: self.crop.into(),
+                demosaic: self.demosaic.into(),
+                output_policy: self.output_gamut.into(),
+            },
+            backend: self.processor.into(),
+            recipe,
+        })
+    }
+
+    fn export_settings(&self) -> Result<ExportSettings> {
+        let format = match self.format {
+            CliFormat::Jpeg => ExportFormat::Jpeg {
+                quality: self.jpeg_quality.unwrap_or(JPEG_QUALITY_DEFAULT),
+            },
+            CliFormat::Png => ExportFormat::Png {
+                bit_depth: self.bit_depth.unwrap_or(CliBitDepth::Eight).into(),
+            },
+            CliFormat::Tiff => ExportFormat::Tiff {
+                bit_depth: self.bit_depth.unwrap_or(CliBitDepth::Eight).into(),
+                compression: self
+                    .tiff_compression
+                    .map_or_else(TiffCompression::default, Into::into),
+            },
+        };
+        let is_jpeg = matches!(self.format, CliFormat::Jpeg);
+        if !is_jpeg && self.jpeg_quality.is_some() {
+            bail!("--jpeg-quality can only be used with --format jpeg");
+        }
+        if is_jpeg && self.bit_depth.is_some() {
+            bail!("--bit-depth can only be used with --format png or tiff");
+        }
+        if !matches!(self.format, CliFormat::Tiff) && self.tiff_compression.is_some() {
+            bail!("--tiff-compression can only be used with --format tiff");
+        }
+        Ok(ExportSettings {
+            format,
+            dithering: if self.dither {
+                DitherMode::Ordered8x8
+            } else {
+                DitherMode::None
+            },
+            metadata: self.metadata.into(),
+            // The request's naming carries the real policy.
+            collision: CollisionPolicy::default(),
+            size: match (self.long_edge, self.fit) {
+                (Some(pixels), _) => OutputSize::LongEdge { pixels },
+                (None, Some((width, height))) => OutputSize::Fit { width, height },
+                (None, None) => OutputSize::Original,
+            },
+            sharpening: self.output_sharpen,
+        })
+    }
+}

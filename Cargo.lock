@@ -5125,8 +5125,10 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "clap",
+ "glob",
  "image",
  "rohditor-camera-profile",
+ "rohditor-catalog",
  "rohditor-core",
  "rohditor-demosaic",
  "rohditor-detail",

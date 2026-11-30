@@ -19,6 +19,7 @@ use rohditor_raw::RawDecoder;
 
 use super::{
     BatchEvent, BatchStage, BatchSummary, FileOutcome, FileReport, Processor, RecipeOrigin,
+    RecipeSource,
 };
 use crate::persistence;
 
@@ -40,6 +41,7 @@ pub(super) struct BatchRunner {
     /// Kept for the whole batch, so the GPU device is created once.
     exporter: FallbackExporter,
     settings: ExportSettings,
+    recipe: RecipeSource,
     render_options: RenderOptions,
     backend: ExportBackend,
 }
@@ -49,20 +51,18 @@ impl BatchRunner {
         decoder: Arc<dyn RawDecoder>,
         pipeline: CpuPipeline,
         settings: ExportSettings,
+        recipe: RecipeSource,
         render_options: RenderOptions,
-        prefer_gpu: bool,
+        backend: ExportBackend,
     ) -> Self {
         Self {
             decoder,
             pipeline,
             exporter: FallbackExporter::default(),
             settings,
+            recipe,
             render_options,
-            backend: if prefer_gpu {
-                ExportBackend::PreferGpu
-            } else {
-                ExportBackend::Cpu
-            },
+            backend,
         }
     }
 
@@ -172,16 +172,19 @@ impl BatchRunner {
             .map_err(|error| Stop::failed("could not decode the RAW", error))?;
         running()?;
 
-        // A sidecar that exists but cannot be used is a failure, never a
-        // silent fall back to defaults that would discard the user's edits.
-        let (recipe, origin) = match persistence::load_recipe(source)
-            .map_err(|error| Stop::failed("could not load the recipe", error))?
-        {
-            Some(recipe) => (recipe, RecipeOrigin::Saved),
-            None => {
-                progress(BatchStage::EstimatingNoise);
-                (self.default_recipe(&frame), RecipeOrigin::Default)
-            }
+        let (recipe, origin) = match &self.recipe {
+            RecipeSource::Fixed(recipe) => ((**recipe).clone(), RecipeOrigin::Fixed),
+            // A sidecar that exists but cannot be used is a failure, never a
+            // silent fall back to defaults that would discard the user's edits.
+            RecipeSource::Sidecar => match persistence::load_recipe(source)
+                .map_err(|error| Stop::failed("could not load the recipe", error))?
+            {
+                Some(recipe) => (recipe, RecipeOrigin::Saved),
+                None => {
+                    progress(BatchStage::EstimatingNoise);
+                    (self.default_recipe(&frame), RecipeOrigin::Default)
+                }
+            },
         };
         running()?;
 

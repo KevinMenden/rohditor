@@ -95,21 +95,31 @@ pub fn sidecar_path(source: &Path) -> Result<PathBuf, PersistenceError> {
 
 /// Load the saved recipe for a source, if its sidecar exists.
 pub fn load_recipe(source: &Path) -> Result<Option<EditRecipe>, PersistenceError> {
-    let path = sidecar_path(source)?;
-    let bytes = match fs::read(&path) {
-        Ok(bytes) => bytes,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-        Err(source) => return Err(PersistenceError::Read { path, source }),
-    };
+    match load_recipe_file(&sidecar_path(source)?) {
+        Ok(recipe) => Ok(Some(recipe)),
+        Err(PersistenceError::Read { source, .. }) if source.kind() == io::ErrorKind::NotFound => {
+            Ok(None)
+        }
+        Err(error) => Err(error),
+    }
+}
+
+/// Load and validate the recipe stored in one sidecar-format file, wherever it
+/// lives. A sidecar copied elsewhere can be applied to other photos this way.
+pub fn load_recipe_file(path: &Path) -> Result<EditRecipe, PersistenceError> {
+    let bytes = fs::read(path).map_err(|source| PersistenceError::Read {
+        path: path.to_owned(),
+        source,
+    })?;
     let project = serde_json::from_slice::<ProjectFile>(&bytes).map_err(|source| {
         PersistenceError::Parse {
-            path: path.clone(),
+            path: path.to_owned(),
             source,
         }
     })?;
     if project.format_version != PROJECT_FORMAT_VERSION {
         return Err(PersistenceError::UnsupportedFormat {
-            path,
+            path: path.to_owned(),
             actual: project.format_version,
             expected: PROJECT_FORMAT_VERSION,
         });
@@ -117,8 +127,11 @@ pub fn load_recipe(source: &Path) -> Result<Option<EditRecipe>, PersistenceError
     let recipe = project.recipe;
     recipe
         .validate()
-        .map_err(|source| PersistenceError::InvalidRecipe { path, source })?;
-    Ok(Some(recipe))
+        .map_err(|source| PersistenceError::InvalidRecipe {
+            path: path.to_owned(),
+            source,
+        })?;
+    Ok(recipe)
 }
 
 /// Persist the current recipe without touching the source RAW file.
@@ -368,6 +381,22 @@ mod tests {
             load_recipe(&directory.source()).expect("missing sidecar"),
             None
         );
+    }
+
+    #[test]
+    fn a_recipe_file_loads_from_any_path_and_must_exist() {
+        let directory = TestDirectory::new();
+        let mut expected = EditRecipe::default();
+        expected.light.exposure_ev = -0.5;
+        let saved = save_recipe(&directory.source(), &expected).expect("save recipe");
+        let copy = directory.0.join("shared-look.rohdit");
+        fs::copy(&saved, &copy).expect("copy sidecar");
+
+        assert_eq!(load_recipe_file(&copy).expect("load copy"), expected);
+        assert!(matches!(
+            load_recipe_file(&directory.0.join("absent.rohdit")),
+            Err(PersistenceError::Read { .. })
+        ));
     }
 
     #[test]
