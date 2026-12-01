@@ -1,5 +1,6 @@
 //! The window: title bar, docks, tab, viewport and status bar.
 
+mod batch_status;
 mod chrome;
 mod left_dock;
 mod masks;
@@ -11,18 +12,21 @@ use gpui::{
     Render, Role, Stateful, StyleRefinement, Window, div, prelude::*,
 };
 
+use std::path::PathBuf;
+
+use rohditor_engine::batch_export::BatchSummary;
 use rohditor_engine::tools::{CropToolSession, MaskToolSession, Picker, ToolKind};
 
 use crate::actions::{
     ActualPixels, AddToAlbum, ApplyPreset, ApplyTool, AutoNoiseReduction, AutoTone, CancelTool,
-    ChooseLens, CloseFile, CropTool, EditTool, Export, FlipCrop, FocusAdjustments, FocusPhoto,
-    ImportCameraProfile, LockCrop, NewAlbum, NextPhoto, OpenFile, OpenFolder, OpenSettings,
-    PAINTING_CONTEXT, PHOTO_CONTEXT, PickMixerColor, PickWhiteBalance, PreviousPhoto, Quit, Redo,
-    RefreshFolders, RemoveFromAlbum, ResetAdjustments, ResetCrop, ResetSection, Save, SavePreset,
-    SearchAdjustments, SelectAllPhotos, SetCropAspect, SetHighlightMethod, SetLensProfile,
-    SetRendering, SetWhiteBalance, ShowAlbums, ShowFiles, SortPhotos, TargetTone, ToggleClipping,
-    ToggleCommandPalette, ToggleDevelop, ToggleDiagnostics, ToggleFiles, ToggleFilmstrip, Undo,
-    WORKSPACE_CONTEXT, ZoomToFit,
+    ChooseLens, CloseFile, CropTool, EditTool, Export, ExportPhotos, ExportSelection, FlipCrop,
+    FocusAdjustments, FocusPhoto, ImportCameraProfile, LockCrop, NewAlbum, NextPhoto, OpenFile,
+    OpenFolder, OpenSettings, PAINTING_CONTEXT, PHOTO_CONTEXT, PickMixerColor, PickWhiteBalance,
+    PreviousPhoto, Quit, Redo, RefreshFolders, RemoveFromAlbum, ResetAdjustments, ResetCrop,
+    ResetSection, Save, SavePreset, SearchAdjustments, SelectAllPhotos, SetCropAspect,
+    SetHighlightMethod, SetLensProfile, SetRendering, SetWhiteBalance, ShowAlbums, ShowFiles,
+    SortPhotos, TargetTone, ToggleClipping, ToggleCommandPalette, ToggleDevelop, ToggleDiagnostics,
+    ToggleFiles, ToggleFilmstrip, Undo, WORKSPACE_CONTEXT, ZoomToFit,
 };
 use crate::library::Library;
 use crate::panels::albums::{AlbumCommands, AlbumsPanel};
@@ -31,12 +35,12 @@ use crate::panels::controls::FocusControls as _;
 use crate::panels::crop::CropPanel;
 use crate::panels::develop::DevelopPanel;
 use crate::panels::diagnostics::DiagnosticsPanel;
-use crate::panels::export::ExportDialog;
+use crate::panels::export::{BatchSummaryDialog, ExportDialog};
 use crate::panels::file_tree::FileTreePanel;
 use crate::panels::filmstrip::FilmstripPanel;
 use crate::panels::masks::MasksPanel;
 use crate::panels::settings::SettingsDialog;
-use crate::session::Session;
+use crate::session::{BatchEnded, Session};
 use crate::theme::{FILMSTRIP_HEIGHT, UI_FONT_SIZE, theme};
 use crate::ui::confirm::Confirm;
 use crate::ui::keys::{FocusNext, FocusPrevious};
@@ -105,6 +109,14 @@ impl Workspace {
         })
         .detach();
         cx.observe(&library, |_, _, cx| cx.notify()).detach();
+        cx.subscribe_in(
+            &session,
+            window,
+            |this, _, BatchEnded(result), window, cx| {
+                this.batch_ended(result, window, cx);
+            },
+        )
+        .detach();
         let album_commands = AlbumCommands {
             library: library.clone(),
             overlays: overlays.clone(),
@@ -209,8 +221,11 @@ impl Workspace {
         });
     }
 
-    /// Ask how to export the open photo, once it can be exported.
+    /// Ask how to export the photos selected, or else the open photo, once it can be exported.
     fn open_export(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.library.read(cx).selected_count() > 1 {
+            return self.open_export_selection(window, cx);
+        }
         if !self.session.read(cx).export_ready() {
             return;
         }
@@ -225,6 +240,65 @@ impl Workspace {
         });
     }
 
+    fn open_export_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let photos = self.library.read(cx).selected_photos();
+        self.open_batch_export(photos, window, cx);
+    }
+
+    /// Ask how to export `photos`, and then export them in the background.
+    fn open_batch_export(
+        &mut self,
+        photos: Vec<PathBuf>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let problem = if photos.is_empty() {
+            Some("No photos are selected.")
+        } else if self.session.read(cx).batch().is_some() {
+            Some("A batch export is already running.")
+        } else {
+            None
+        };
+        if let Some(problem) = problem {
+            self.overlays.update(cx, |overlays, cx| {
+                overlays.toast(ToastKind::Error, problem.to_owned(), cx);
+            });
+            return;
+        }
+        let session = self.session.clone();
+        self.overlays.update(cx, |overlays, cx| {
+            let (options, naming) = {
+                let session = session.read(cx);
+                (
+                    session.export_options().clone(),
+                    session.batch_naming().clone(),
+                )
+            };
+            let dialog =
+                cx.new(|cx| ExportDialog::for_batch(session, options, &naming, photos, cx));
+            overlays.show_dialog(dialog, window, cx);
+        });
+    }
+
+    /// Tell what a batch did, or why it did not start.
+    fn batch_ended(
+        &mut self,
+        result: &Result<BatchSummary, String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.overlays.update(cx, |overlays, cx| match result {
+            Ok(summary) => {
+                let dialog = cx.new(|cx| BatchSummaryDialog::new(summary.clone(), cx));
+                overlays.show_dialog(dialog, window, cx);
+            }
+            Err(error) => {
+                let text = format!("The export could not start: {error}");
+                overlays.toast(ToastKind::Error, text, cx);
+            }
+        });
+    }
+
     fn open_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let session = self.session.clone();
         self.overlays.update(cx, |overlays, cx| {
@@ -235,11 +309,11 @@ impl Workspace {
 
     /// Whether nothing would be lost by quitting now. Asks the user otherwise.
     fn may_quit(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let exporting = self
-            .session
-            .read(cx)
-            .document()
-            .is_some_and(|document| document.export_status.is_some());
+        let session = self.session.read(cx);
+        let exporting = session.batch().is_some()
+            || session
+                .document()
+                .is_some_and(|document| document.export_status.is_some());
         if exporting {
             self.overlays.update(cx, |overlays, cx| {
                 let question = cx.new(|cx| {
@@ -285,6 +359,12 @@ impl Workspace {
             ToggleClipping => |session, cx| session.toggle_clipping(cx),
         );
         root.on_action(cx.listener(|this, _: &Export, window, cx| this.open_export(window, cx)))
+            .on_action(cx.listener(|this, _: &ExportSelection, window, cx| {
+                this.open_export_selection(window, cx);
+            }))
+            .on_action(cx.listener(|this, action: &ExportPhotos, window, cx| {
+                this.open_batch_export(action.0.clone(), window, cx);
+            }))
             .on_action(cx.listener(|this, _: &OpenSettings, window, cx| {
                 this.open_settings(window, cx);
             }))

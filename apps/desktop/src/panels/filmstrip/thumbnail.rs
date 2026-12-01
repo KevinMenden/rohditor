@@ -10,7 +10,7 @@ use gpui::{
 
 use super::FilmstripPanel;
 use crate::assets::Icon;
-use crate::panels::photo_menu::{add_to_album, path_entries, remove_from_album};
+use crate::panels::photo_menu::{add_to_album, export_selection, path_entries, remove_from_album};
 use crate::theme::{RADIUS, SMALL_FONT_SIZE, theme};
 use crate::ui::button::icon;
 use crate::ui::test_id::TestId as _;
@@ -88,7 +88,7 @@ impl FilmstripPanel {
     ) {
         self.library
             .update(cx, |library, cx| library.select_for_menu(path, cx));
-        let mut entries = vec![add_to_album()];
+        let mut entries = vec![add_to_album(), export_selection()];
         if self.library.read(cx).shown_album().is_some() {
             entries.push(remove_from_album());
         }

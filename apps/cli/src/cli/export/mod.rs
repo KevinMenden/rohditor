@@ -11,10 +11,10 @@ use std::io::{self, Write};
 use std::sync::{Arc, mpsc};
 
 use anyhow::{Context, Result, bail};
-use rohditor_core::{CpuPipeline, OpticsService, PhotoNameInfo};
+use rohditor_core::{CpuPipeline, OpticsService};
 use rohditor_engine::WakeFn;
 use rohditor_engine::batch_export::{
-    BatchEvent, BatchExport, BatchRequest, BatchSummary, FileOutcome,
+    BatchEvent, BatchExport, BatchRequest, BatchSummary, FileOutcome, photo_info,
 };
 use rohditor_raw::{RawDecoder, RawlerDecoder};
 
@@ -69,17 +69,6 @@ fn run(
         bail!("{} of {} files failed", summary.failed(), summary.total);
     }
     Ok(())
-}
-
-/// What the `{date}` and `{camera}` name tokens need. A file that cannot be
-/// read is left bare; the export reports why it failed.
-fn photo_info(decoder: &dyn RawDecoder, file: &std::path::Path) -> PhotoNameInfo {
-    let mut photo = PhotoNameInfo::from_path(file);
-    if let Ok(info) = decoder.probe(file) {
-        photo.capture_date = info.capture.captured_at;
-        photo.camera_model = Some(info.clean_model);
-    }
-    photo
 }
 
 /// Run the batch to its end, logging each photo as it finishes.

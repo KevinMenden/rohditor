@@ -3,14 +3,14 @@
 mod commands;
 
 use gpui::{
-    App, Context, FocusHandle, IntoElement, KeyBinding, MouseButton, MouseDownEvent, Pixels, Point,
-    Render, Role, ScrollStrategy, SharedString, UniformListScrollHandle, Window, actions, div,
-    prelude::*, px, uniform_list,
+    Action, App, Context, FocusHandle, IntoElement, KeyBinding, MouseButton, MouseDownEvent,
+    Pixels, Point, Render, Role, ScrollStrategy, SharedString, UniformListScrollHandle, Window,
+    actions, div, prelude::*, px, uniform_list,
 };
 
 pub use commands::AlbumCommands;
 
-use crate::actions::NewAlbum;
+use crate::actions::{ExportPhotos, NewAlbum};
 use crate::assets::Icon;
 use crate::theme::{RADIUS, SMALL_FONT_SIZE, theme};
 use crate::ui::button::{button, icon};
@@ -102,7 +102,20 @@ impl AlbumsPanel {
                 run(&commands, album.clone(), window, cx);
             })
         };
+        let photos = self
+            .commands
+            .library
+            .read(cx)
+            .albums()
+            .iter()
+            .find(|candidate| candidate.name() == album)
+            .map(|album| album.photos().to_vec())
+            .unwrap_or_default();
+        let export = MenuEntry::new("Export Photos…", move |window, cx| {
+            window.dispatch_action(ExportPhotos(photos.clone()).boxed_clone(), cx);
+        });
         let entries = vec![
+            export,
             entry("Rename…", AlbumCommands::rename).key(Some("F2".into())),
             entry("Delete…", AlbumCommands::delete).key(Some("Delete".into())),
         ];

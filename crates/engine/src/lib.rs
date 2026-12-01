@@ -24,6 +24,7 @@ pub mod models;
 pub mod named_files;
 pub mod open_document;
 pub mod persistence;
+pub mod pipeline;
 pub mod presets;
 pub mod preview;
 pub mod preview_cache;
