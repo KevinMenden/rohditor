@@ -29,6 +29,7 @@ actions!(
         RemoveFromAlbum,
         Save,
         Export,
+        ExportSelection,
         Undo,
         Redo,
         ResetAdjustments,
@@ -78,6 +79,12 @@ actions!(
         Quit,
     ]
 );
+
+/// Export these photos with one set of options. `ExportSelection` is the same for the selected
+/// photos.
+#[derive(Debug, Clone, PartialEq, Eq, Action)]
+#[action(namespace = rohditor, no_json)]
+pub struct ExportPhotos(pub Vec<std::path::PathBuf>);
 
 /// Restore the photo's defaults in one section.
 #[derive(Debug, Clone, PartialEq, Eq, Action)]
@@ -150,6 +157,11 @@ pub fn commands() -> Vec<Command> {
         command("file: close", Some("ctrl-w"), CloseFile),
         command("file: save edits", Some("ctrl-s"), Save),
         command("file: export", Some("ctrl-e"), Export),
+        command(
+            "file: export selected photos",
+            Some("ctrl-shift-e"),
+            ExportSelection,
+        ),
         command("photo: next", Some("right"), NextPhoto),
         command("photo: previous", Some("left"), PreviousPhoto),
         command("photo: select all", Some("ctrl-a"), SelectAllPhotos),

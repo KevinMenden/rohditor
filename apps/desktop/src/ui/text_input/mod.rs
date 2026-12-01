@@ -87,7 +87,12 @@ impl TextInput {
     }
 
     pub fn clear(&mut self, cx: &mut Context<Self>) {
-        self.buffer = Buffer::new(String::new());
+        self.set_text(String::new(), cx);
+    }
+
+    /// Replace everything, with `text` selected.
+    pub fn set_text(&mut self, text: String, cx: &mut Context<Self>) {
+        self.buffer = Buffer::new(text);
         cx.emit(Changed);
         cx.notify();
     }

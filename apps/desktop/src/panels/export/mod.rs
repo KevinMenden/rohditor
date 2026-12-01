@@ -1,6 +1,9 @@
-//! The export dialog: format, size, sharpening and metadata, then where to save.
+//! The export dialog: format, size, sharpening and metadata, then where to save. For several
+//! photos it also asks for the folder, the file names and what to do about existing files.
 
+mod batch;
 mod fields;
+mod summary;
 
 use gpui::{
     App, Context, DismissEvent, Div, Entity, EventEmitter, FocusHandle, Focusable, IntoElement,
@@ -17,7 +20,9 @@ use crate::ui::keys::{Cancel, Confirm};
 use crate::ui::test_id::TestId as _;
 use crate::ui::text_input::TextInput;
 use crate::ui::toggle::toggle;
+use batch::BatchPane;
 use fields::Fields;
+pub use summary::BatchSummaryDialog;
 
 const KINDS: [(ExportKind, &str); 3] = [
     (ExportKind::Jpeg, "JPEG"),
@@ -52,6 +57,8 @@ pub struct ExportDialog {
     focus: FocusHandle,
     options: ExportOptions,
     fields: Fields,
+    /// Set when the dialog exports several photos.
+    batch: Option<BatchPane>,
     error: Option<String>,
 }
 
@@ -79,6 +86,7 @@ impl ExportDialog {
             focus: cx.focus_handle(),
             options,
             fields,
+            batch: None,
             error: None,
         }
     }
@@ -90,6 +98,9 @@ impl ExportDialog {
             self.error = Some(error);
             cx.notify();
             return;
+        }
+        if self.batch.is_some() {
+            return self.start_batch(options, cx);
         }
         cx.emit(DismissEvent);
         self.session
@@ -269,6 +280,16 @@ impl ExportDialog {
 
     fn switches(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let options = &self.options;
+        // A batch chooses what to do about existing files with its own control.
+        let overwrite = self.batch.is_none().then(|| {
+            self.flag(
+                cx,
+                "overwrite",
+                "Allow replacing an existing file",
+                options.overwrite,
+                |options| options.overwrite ^= true,
+            )
+        });
         div()
             .flex()
             .flex_col()
@@ -286,19 +307,18 @@ impl ExportDialog {
                 options.safe_metadata,
                 |options| options.safe_metadata ^= true,
             ))
-            .child(self.flag(
-                cx,
-                "overwrite",
-                "Allow replacing an existing file",
-                options.overwrite,
-                |options| options.overwrite ^= true,
-            ))
+            .children(overwrite)
     }
 }
 
 impl Render for ExportDialog {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = theme();
+        let (title, accept) = match self.photo_count() {
+            None => ("Export".to_owned(), "Export…"),
+            Some(1) => ("Export 1 photo".to_owned(), "Export"),
+            Some(count) => (format!("Export {count} photos"), "Export"),
+        };
         div()
             .id("export-dialog")
             .role(Role::Dialog)
@@ -317,11 +337,12 @@ impl Render for ExportDialog {
             .border_color(theme.border)
             .bg(theme.elevated)
             .shadow_lg()
-            .child("Export")
+            .child(title)
             .child(self.format(cx))
             .child(self.size(cx))
             .child(self.sharpening(cx))
             .child(self.switches(cx))
+            .children(self.batch_section(cx))
             .children(self.error.clone().map(|error| {
                 div()
                     .test_id("export-error")
@@ -342,7 +363,7 @@ impl Render for ExportDialog {
                     ))
                     .child(button(
                         "accept",
-                        "Export…",
+                        accept,
                         cx.listener(|this, _, _, cx| this.accept(cx)),
                     )),
             )

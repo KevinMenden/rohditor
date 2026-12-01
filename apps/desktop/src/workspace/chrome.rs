@@ -77,7 +77,7 @@ impl Workspace {
                         "export",
                         Icon::Export,
                         Export,
-                        session.export_ready(),
+                        session.export_ready() || self.library.read(cx).selected_count() > 1,
                     ))
                     .child(command_button(
                         "settings",
@@ -165,6 +165,7 @@ impl Workspace {
                         command_button("toggle-filmstrip", Icon::Filmstrip, ToggleFilmstrip, true)
                             .when(self.filmstrip_open, |button| button.bg(theme.selected)),
                     )
+                    .children(self.batch_status(cx))
                     .child(div().min_w_0().truncate().text_color(color).child(message)),
             )
             .child(

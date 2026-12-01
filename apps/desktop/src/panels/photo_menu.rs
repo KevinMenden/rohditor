@@ -4,7 +4,7 @@ use std::path::Path;
 
 use gpui::{Action, ClipboardItem};
 
-use crate::actions::{AddToAlbum, RemoveFromAlbum};
+use crate::actions::{AddToAlbum, ExportSelection, RemoveFromAlbum};
 use crate::ui::menu::MenuEntry;
 
 pub fn path_entries(path: &Path) -> Vec<MenuEntry> {
@@ -20,6 +20,11 @@ pub fn path_entries(path: &Path) -> Vec<MenuEntry> {
 /// Adds the selected photos to an album.
 pub fn add_to_album() -> MenuEntry {
     entry("Add to Album…", AddToAlbum)
+}
+
+/// Exports the selected photos with one set of options.
+pub fn export_selection() -> MenuEntry {
+    entry("Export Selection…", ExportSelection)
 }
 
 /// Removes the selected photos from the album shown.

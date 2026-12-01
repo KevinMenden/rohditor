@@ -731,16 +731,7 @@ fn worker_loop(
 ) {
     let mut abandoned = HashSet::new();
     let mut preview_cache = PreviewCache::default();
-    let mut pipeline = match OpticsService::load_bundled() {
-        Ok(service) => CpuPipeline::new(Arc::new(service)),
-        Err(error) => {
-            tracing::warn!(%error, "Lensfun database unavailable; optics profiles are disabled");
-            CpuPipeline::default()
-        }
-    };
-    if let Some(model) = neural_model {
-        pipeline = pipeline.with_neural(model);
-    }
+    let pipeline = crate::pipeline::session_pipeline(neural_model);
     let mut neural = neural_worker::NeuralStage::start(&pipeline, requests);
     let noise_profiles = noise_worker::start(pipeline.clone(), sender.clone(), wake.clone());
     let exports = export_worker::start(pipeline.clone(), sender.clone(), wake.clone());
