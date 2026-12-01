@@ -55,10 +55,10 @@ impl BatchPane {
             .map(|folder| folder.display().to_string());
         let template = field("File name", "File name", naming.template.clone());
         let folder = field("Folder", "Next to each photo", folder.unwrap_or_default());
-        // The date and camera of the first photo are only known from the file.
+        // Bare until `ExportDialog::for_batch` has read the date and camera from the file.
         let first = photos
             .first()
-            .map(|photo| photo_info(&RawlerDecoder::default(), photo))
+            .map(|photo| PhotoNameInfo::from_path(photo))
             .unwrap_or_default();
         Self {
             photos,
@@ -114,6 +114,7 @@ impl ExportDialog {
         cx: &mut Context<Self>,
     ) -> Self {
         let mut dialog = Self::new(session, options, cx);
+        let first = photos.first().cloned();
         dialog.batch = Some(BatchPane::new(
             photos,
             naming,
@@ -123,7 +124,28 @@ impl ExportDialog {
             },
             cx,
         ));
+        if let Some(first) = first {
+            dialog.probe_first_photo(first, cx);
+        }
         dialog
+    }
+
+    /// The date and camera of the first photo are only known from the file, which can be slow to
+    /// read (a network drive), so the example name is bare until the probe returns.
+    fn probe_first_photo(&mut self, photo: PathBuf, cx: &mut Context<Self>) {
+        let probed =
+            cx.background_spawn(async move { photo_info(&RawlerDecoder::default(), &photo) });
+        cx.spawn(async move |this, cx| {
+            let info = probed.await;
+            // The dialog may have been closed meanwhile.
+            let _ = this.update(cx, |dialog, cx| {
+                if let Some(batch) = dialog.batch.as_mut() {
+                    batch.first = info;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
     }
 
     pub(super) fn photo_count(&self) -> Option<usize> {
