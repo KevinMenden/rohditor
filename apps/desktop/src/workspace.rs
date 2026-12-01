@@ -20,7 +20,7 @@ use crate::actions::{
     PAINTING_CONTEXT, PHOTO_CONTEXT, PickMixerColor, PickWhiteBalance, PreviousPhoto, Quit, Redo,
     RefreshFolders, RemoveFromAlbum, ResetAdjustments, ResetCrop, ResetSection, Save, SavePreset,
     SearchAdjustments, SelectAllPhotos, SetCropAspect, SetHighlightMethod, SetLensProfile,
-    SetRendering, SetWhiteBalance, ShowAlbums, ShowFiles, SortPhotos, ToggleClipping,
+    SetRendering, SetWhiteBalance, ShowAlbums, ShowFiles, SortPhotos, TargetTone, ToggleClipping,
     ToggleCommandPalette, ToggleDevelop, ToggleDiagnostics, ToggleFiles, ToggleFilmstrip, Undo,
     WORKSPACE_CONTEXT, ZoomToFit,
 };
@@ -280,6 +280,7 @@ impl Workspace {
             ApplyTool => |session, cx| if session.drafting() { session.apply_tool(cx) },
             PickWhiteBalance => |session, cx| session.toggle_picker(Picker::WhiteBalance, cx),
             PickMixerColor => |session, cx| session.toggle_picker(Picker::ColorMixer, cx),
+            TargetTone => |session, cx| session.toggle_picker(Picker::ToneTarget, cx),
             ImportCameraProfile => |session, cx| session.prompt_camera_profile(cx),
             ToggleClipping => |session, cx| session.toggle_clipping(cx),
         );

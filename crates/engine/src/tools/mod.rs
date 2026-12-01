@@ -7,6 +7,7 @@
 mod crop;
 mod masks;
 mod switching;
+mod tone_target;
 
 pub use crop::{CropAspect, CropHandle, CropToolSession};
 pub use masks::{
@@ -16,6 +17,7 @@ pub use masks::{
     tint_pixels,
 };
 pub(crate) use masks::{TintPlan, TintSource, plan_tint};
+pub use tone_target::{TONE_TARGET_OUTPUT_PER_PIXEL, ToneTargetDrag};
 
 use rohditor_edit::EditRecipe;
 
@@ -33,6 +35,9 @@ pub enum ToolKind {
 pub enum Picker {
     WhiteBalance,
     ColorMixer,
+    /// Grabs the tone curve at the tone under the pointer; see [`ToneTargetDrag`]. Unlike the
+    /// other pickers it stays on after a press, until it is switched off.
+    ToneTarget,
 }
 
 /// The single active tool together with its transient (non-recipe) state.

@@ -6,6 +6,7 @@ mod crop;
 mod masks;
 pub mod overlay;
 mod picker;
+mod tone_target;
 mod welcome;
 
 use std::sync::Arc;
@@ -25,6 +26,7 @@ use crop::CropOverlay;
 use masks::MaskOverlay;
 use overlay::{Overlay, pair};
 use picker::PickerOverlay;
+use tone_target::ToneTargetOverlay;
 use welcome::welcome;
 
 /// Pixels per wheel line, for mice that report lines.
@@ -75,6 +77,7 @@ impl Viewport {
                 Box::new(CropOverlay(session.clone())),
                 Box::new(MaskOverlay::new(session.clone())),
                 Box::new(PickerOverlay(session.clone())),
+                Box::new(ToneTargetOverlay(session.clone())),
             ],
             session,
             bounds: Bounds::default(),

@@ -45,12 +45,15 @@ mod neural_worker;
 mod noise_worker;
 #[path = "range_jobs.rs"]
 mod range_jobs;
+#[path = "tone_sample.rs"]
+mod tone_sample;
 
 pub use camera_look_worker::CameraLookJob;
 pub use mixer_sample::MixerSampleJob;
 pub use neural_worker::NeuralResult;
 pub use noise_worker::NoiseProfileJob;
 pub use range_jobs::{ColorSampleJob, MaskOverlayJob};
+pub use tone_sample::ToneSampleJob;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum JobKind {
@@ -259,6 +262,11 @@ pub enum WorkerEvent {
         ticket: PreviewTicket,
         channel: Result<usize, String>,
     },
+    /// The input of the tone curve under a press of the tone targeting tool.
+    ToneSampled {
+        ticket: PreviewTicket,
+        input: Result<f32, String>,
+    },
     /// The colour under a click of the colour-range picker.
     ColorRangeSampleReady {
         ticket: PreviewTicket,
@@ -371,6 +379,7 @@ pub enum WorkerRequest {
     PreviewAvailable,
     SampleWhiteBalance(Box<WhiteBalanceSampleJob>),
     SampleColorMixer(Box<MixerSampleJob>),
+    SampleTone(Box<ToneSampleJob>),
     SampleColorRange(Box<ColorSampleJob>),
     RenderMaskOverlay(Box<MaskOverlayJob>),
     FitCameraLook(Box<CameraLookJob>),
@@ -568,6 +577,25 @@ impl RenderCoordinator {
         options: PreviewOptions,
     ) -> Result<(), String> {
         self.send(WorkerRequest::SampleColorMixer(Box::new(MixerSampleJob {
+            ticket,
+            frame,
+            recipe,
+            position,
+            options,
+        })))
+    }
+
+    /// Find the tone curve input under `position` (`0..1` over the image as shown). The result
+    /// arrives as [`WorkerEvent::ToneSampled`].
+    pub fn sample_tone(
+        &self,
+        ticket: PreviewTicket,
+        frame: Arc<RawFrame>,
+        recipe: EditRecipe,
+        position: (f64, f64),
+        options: PreviewOptions,
+    ) -> Result<(), String> {
+        self.send(WorkerRequest::SampleTone(Box::new(ToneSampleJob {
             ticket,
             frame,
             recipe,
@@ -869,6 +897,23 @@ fn worker_loop(
                     send_event(&sender, &wake, event);
                 }
             }
+            WorkerRequest::SampleTone(mut job) => {
+                job.options = neural.route(
+                    job.ticket.document_id,
+                    &job.frame,
+                    &job.recipe,
+                    job.options,
+                    &preview_cache,
+                    false,
+                );
+                if !abandoned.contains(&job.ticket.document_id) {
+                    let event = WorkerEvent::ToneSampled {
+                        ticket: job.ticket,
+                        input: tone_sample::curve_input(&job, &pipeline, &mut preview_cache),
+                    };
+                    send_event(&sender, &wake, event);
+                }
+            }
             WorkerRequest::SampleColorRange(mut job) => {
                 job.options = neural.route(
                     job.ticket.document_id,
@@ -989,6 +1034,7 @@ impl WorkerRequest {
             Self::EstimateNoise(job) => Some(job.document_id),
             Self::SampleWhiteBalance(job) => Some(job.ticket.document_id),
             Self::SampleColorMixer(job) => Some(job.ticket.document_id),
+            Self::SampleTone(job) => Some(job.ticket.document_id),
             Self::SampleColorRange(job) => Some(job.ticket.document_id),
             Self::RenderMaskOverlay(job) => Some(job.ticket.document_id),
             Self::NeuralFinished(result) => Some(result.document_id()),

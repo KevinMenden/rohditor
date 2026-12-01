@@ -273,6 +273,11 @@ impl Session {
                     .current(ticket.document_id)
                     .and_then(|document| document.color_mixer_picked(ticket, channel));
             }
+            WorkerEvent::ToneSampled { ticket, input } => {
+                self.tone_sampled = self
+                    .current(ticket.document_id)
+                    .and_then(|document| document.tone_picked(ticket, input));
+            }
             WorkerEvent::ColorRangeSampleReady {
                 ticket,
                 pick,

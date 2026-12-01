@@ -9,7 +9,7 @@ use super::DevelopPanel;
 use super::choices::Choice;
 use super::control::Control;
 use super::filter::has_effect;
-use crate::actions::{AutoNoiseReduction, PickMixerColor, PickWhiteBalance};
+use crate::actions::{AutoNoiseReduction, PickMixerColor, PickWhiteBalance, TargetTone};
 use crate::assets::Icon;
 use crate::panels::adjustments::{Adjustment, Group, Section, section_hint};
 use crate::panels::controls::{
@@ -231,6 +231,10 @@ impl DevelopPanel {
             RecipeSection::ColorMixer => (
                 Picker::ColorMixer,
                 command_button("pick-mixer-color", Icon::Pipette, PickMixerColor, true),
+            ),
+            RecipeSection::ToneCurve => (
+                Picker::ToneTarget,
+                command_button("target-tone", Icon::TargetedAdjustment, TargetTone, true),
             ),
             _ => return None,
         };
