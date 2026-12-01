@@ -6,6 +6,7 @@
 //! instead of a compiled scenario.
 
 mod albums;
+mod batch_export;
 mod color;
 mod crop;
 mod detail;

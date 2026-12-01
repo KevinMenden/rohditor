@@ -22,6 +22,7 @@
 //! The batch runs on its own thread, not the single-photo export worker, so a
 //! long batch never blocks an interactive export or the previews.
 
+mod naming;
 mod runner;
 #[cfg(test)]
 mod tests;
@@ -42,6 +43,7 @@ use rohditor_raw::RawDecoder;
 use thiserror::Error;
 
 use crate::wake::WakeFn;
+pub use naming::{BatchNaming, DEFAULT_TEMPLATE, photo_info};
 use runner::BatchRunner;
 
 /// What to export and how.

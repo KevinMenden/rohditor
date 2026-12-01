@@ -3,6 +3,7 @@
 //! Owns no widgets. Views observe the [`Session`] entity and call its methods; worker wake-ups
 //! and timers arrive through [`Session::tick`].
 
+mod batch;
 mod clipping;
 mod display;
 mod editing;
@@ -30,6 +31,8 @@ use anyhow::{Result, anyhow};
 use gpui::{Context, EventEmitter, Task};
 use rohditor_core::default_recipe;
 use rohditor_edit::EditRecipe;
+use rohditor_engine::WakeFn;
+use rohditor_engine::batch_export::BatchNaming;
 use rohditor_engine::camera_profiles::CameraProfileRegistry;
 use rohditor_engine::catalog::CatalogState;
 use rohditor_engine::coordinator::RenderCoordinator;
@@ -42,6 +45,7 @@ use rohditor_engine::preview::WgpuContext;
 use rohditor_engine::tools::ActiveTool;
 use rohditor_neural::NeuralDemosaicer;
 
+pub use batch::{BatchEnded, BatchProgress};
 pub use display::Display;
 use display::DisplaySlot;
 pub use editing::EditPhase;
@@ -60,6 +64,9 @@ pub struct SessionWorkers {
     coordinator: RenderCoordinator,
     saves: Saves,
     woken: Woken,
+    /// Wakes the session for the batch export, which has a worker of its own.
+    wake: WakeFn,
+    neural: Option<Arc<NeuralDemosaicer>>,
 }
 
 impl SessionWorkers {
@@ -67,9 +74,12 @@ impl SessionWorkers {
     pub fn start(neural: Option<Arc<NeuralDemosaicer>>) -> Result<Self> {
         let (wake, woken) = wake::channel();
         Ok(Self {
-            coordinator: RenderCoordinator::with_neural(wake, neural).map_err(|e| anyhow!(e))?,
+            coordinator: RenderCoordinator::with_neural(wake.clone(), neural.clone())
+                .map_err(|e| anyhow!(e))?,
             saves: Saves::start()?,
             woken,
+            wake,
+            neural,
         })
     }
 }
@@ -90,6 +100,12 @@ pub struct Session {
     next_export_id: u64,
     /// What the export dialog chose last.
     export_options: ExportOptions,
+    /// What the batch export dialog chose last, besides the options above.
+    batch_naming: BatchNaming,
+    /// The batch export that is running.
+    batch: Option<batch::ActiveBatch>,
+    wake: WakeFn,
+    neural: Option<Arc<NeuralDemosaicer>>,
     _wake: Task<()>,
     timer: Option<Task<()>>,
 }
@@ -129,6 +145,10 @@ impl Session {
             next_document_id: 1,
             next_export_id: 1,
             export_options: export::default_options(),
+            batch_naming: BatchNaming::default(),
+            batch: None,
+            wake: workers.wake,
+            neural: workers.neural,
             _wake: workers.woken.run(cx, Self::tick),
             timer: None,
         }
@@ -259,6 +279,7 @@ impl Session {
     /// Process everything that arrived since the last call and schedule the next one.
     pub fn tick(&mut self, cx: &mut Context<Self>) {
         self.process_worker_events();
+        self.process_batch_events(cx);
         self.announce_pick(cx);
         self.saves.process_results(self.document.as_mut());
         let mut delays = Vec::new();
