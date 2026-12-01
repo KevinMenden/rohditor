@@ -1,6 +1,7 @@
 //! Passes clicks on the photo to the active picker.
 
 use gpui::{App, Context, CursorStyle, Entity, MouseDownEvent, Pixels, Point, Window};
+use rohditor_engine::tools::Picker;
 use rohditor_engine::view::ImagePlacement;
 
 use super::Viewport;
@@ -11,7 +12,12 @@ pub struct PickerOverlay(pub Entity<Session>);
 
 impl PickerOverlay {
     fn reacts(&self, position: Point<Pixels>, photo: ImagePlacement, cx: &App) -> bool {
-        self.0.read(cx).picker().is_some() && photo.contains(pair(position))
+        // The tone targeting tool drags instead; see `ToneTargetOverlay`.
+        self.0
+            .read(cx)
+            .picker()
+            .is_some_and(|picker| picker != Picker::ToneTarget)
+            && photo.contains(pair(position))
     }
 }
 

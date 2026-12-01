@@ -29,6 +29,7 @@ impl OpenDocument {
             Picker::ColorMixer => {
                 coordinator.sample_color_mixer(ticket, frame, recipe, position, options)
             }
+            Picker::ToneTarget => coordinator.sample_tone(ticket, frame, recipe, position, options),
         });
     }
 
@@ -85,6 +86,16 @@ impl OpenDocument {
         channel: Result<usize, String>,
     ) -> Option<usize> {
         self.take_pick(ticket, channel)
+    }
+
+    /// The tone under a press of the tone targeting tool arrived. Returns the input of the tone
+    /// curve to grab.
+    pub fn tone_picked(
+        &mut self,
+        ticket: PreviewTicket,
+        input: Result<f32, String>,
+    ) -> Option<f32> {
+        self.take_pick(ticket, input)
     }
 
     /// A sample for a colour range arrived. It edits the range that `session` picks for. Returns
@@ -158,6 +169,20 @@ mod tests {
         let (mut document, ticket) = picking();
         assert_eq!(document.color_mixer_picked(ticket, Ok(3)), Some(3));
         assert_eq!(document.color_mixer_picked(ticket, Ok(3)), None);
+    }
+
+    #[test]
+    fn a_tone_is_settled_once_and_only_for_the_recipe_it_was_sampled_with() {
+        let (mut document, ticket) = picking();
+        assert_eq!(document.tone_picked(ticket, Ok(0.4)), Some(0.4));
+        assert_eq!(document.tone_picked(ticket, Ok(0.4)), None);
+
+        let (mut document, ticket) = picking();
+        let mut next = document.edits.recipe().clone();
+        next.light.exposure_ev = 0.5;
+        assert!(document.edits.set_discrete(next));
+        assert_eq!(document.tone_picked(ticket, Ok(0.4)), None);
+        assert!(!document.is_picking(), "another press can follow");
     }
 
     #[test]

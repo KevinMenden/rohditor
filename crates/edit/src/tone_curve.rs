@@ -19,6 +19,9 @@ use crate::{EditError, monotone_spline};
 pub const TONE_CURVE_MAX_POINTS: usize = 16;
 /// Smallest horizontal distance between neighbouring points.
 pub const TONE_CURVE_MIN_SPACING: f32 = 0.01;
+/// How close, on the input axis, a point must be for [`ToneCurve::with_point_grabbed`]
+/// to take it instead of adding another.
+pub const TONE_CURVE_GRAB_RADIUS: f32 = 0.05;
 /// Rounding allowance on the spacing, so a point moved right up to its
 /// neighbour stays valid.
 const SPACING_TOLERANCE: f32 = 1.0e-5;
@@ -142,6 +145,27 @@ impl ToneCurve {
         let mut next = self.clone();
         next.points.insert(index, [input, self.evaluate(input)]);
         Some((next, index))
+    }
+
+    /// The point a drag on the photo grabs at the tone `input` (on the curve's
+    /// input axis): the nearest movable point within [`TONE_CURVE_GRAB_RADIUS`],
+    /// or else a new point on the curve at `input`. `None` if the curve is full
+    /// or `input` is too close to an end point. The curve is only changed by
+    /// the point that was added; move the point with [`Self::with_point_moved`].
+    #[must_use]
+    pub fn with_point_grabbed(&self, input: f32) -> Option<(Self, usize)> {
+        if !input.is_finite() {
+            return None;
+        }
+        let nearest = (0..self.points.len())
+            .filter(|&index| self.is_movable(index))
+            .map(|index| (index, (self.points[index][0] - input).abs()))
+            .filter(|&(_, distance)| distance <= TONE_CURVE_GRAB_RADIUS)
+            .min_by(|left, right| left.1.total_cmp(&right.1));
+        match nearest {
+            Some((index, _)) => Some((self.clone(), index)),
+            None => self.with_point_added(input),
+        }
     }
 
     /// Whether the point can be moved or removed: every point but the ends.
@@ -357,6 +381,44 @@ mod tests {
         let removed = added.with_point_removed(index);
         assert_eq!(removed, curve);
         assert_eq!(curve.with_point_removed(4), curve, "ends stay");
+    }
+
+    #[test]
+    fn a_drag_on_the_photo_grabs_the_nearest_point_or_adds_one() {
+        let curve = s_curve();
+        // Nearest wins when two are in range: 0.5 is closer to 0.52 than 0.25 is.
+        let (same, index) = curve.with_point_grabbed(0.52).expect("point in range");
+        assert_eq!((same, index), (curve.clone(), 2));
+
+        // Nothing within the radius of 0.62: a point goes on the curve there.
+        let (added, index) = curve.with_point_grabbed(0.62).expect("room for it");
+        assert_eq!(index, 3);
+        assert_eq!(added.points.len(), curve.points.len() + 1);
+        assert!((added.evaluate(0.62) - curve.evaluate(0.62)).abs() < 1.0e-6);
+
+        // The ends never move, and a full curve takes no more points.
+        assert!(curve.with_point_grabbed(0.005).is_none());
+        assert!(curve.with_point_grabbed(f32::NAN).is_none());
+        let crowded: Vec<_> = (1..TONE_CURVE_MAX_POINTS - 1)
+            .map(|index| [index as f32 / 16.0, index as f32 / 16.0])
+            .collect();
+        let full = ToneCurve::through(&crowded);
+        assert_eq!(full.points.len(), TONE_CURVE_MAX_POINTS);
+        assert!(full.with_point_grabbed(0.5 + 0.03).is_some(), "takes 0.5");
+    }
+
+    #[test]
+    fn a_grabbed_point_follows_the_drag_up_to_its_neighbours() {
+        let (grabbed, index) = s_curve().with_point_grabbed(0.5).expect("point");
+        let up = grabbed.with_point_moved(index, [0.5, 0.6]);
+        assert_eq!(up.points[index], [0.5, 0.6]);
+        assert!(up.evaluate(0.5) > s_curve().evaluate(0.5));
+        up.validate().expect("valid");
+        // Dragged far past the neighbour above, it stops at that neighbour.
+        let top = grabbed.with_point_moved(index, [0.5, 3.0]);
+        assert_eq!(top.points[index], [0.5, 0.84]);
+        let bottom = grabbed.with_point_moved(index, [0.5, -3.0]);
+        assert_eq!(bottom.points[index], [0.5, 0.18]);
     }
 
     #[test]

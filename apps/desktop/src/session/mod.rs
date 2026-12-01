@@ -19,6 +19,7 @@ mod profiles;
 mod renderer;
 mod saving;
 mod settings;
+mod tone_target;
 mod tools;
 mod upload;
 mod zoom;
@@ -42,7 +43,7 @@ use rohditor_engine::open_document::OpenDocument;
 use rohditor_engine::persistence;
 use rohditor_engine::presets::PresetStore;
 use rohditor_engine::preview::WgpuContext;
-use rohditor_engine::tools::ActiveTool;
+use rohditor_engine::tools::{ActiveTool, ToneTargetDrag};
 use rohditor_neural::NeuralDemosaicer;
 
 pub use batch::{BatchEnded, BatchProgress};
@@ -95,6 +96,10 @@ pub struct Session {
     tool: ActiveTool,
     /// A picked mixer colour that is not announced yet.
     picked_channel: Option<usize>,
+    /// The press of the tone targeting tool that is being dragged.
+    tone_drag: Option<ToneTargetDrag>,
+    /// The tone under the press that arrived from the worker and is not grabbed yet.
+    tone_sampled: Option<f32>,
     mask_tint: mask_tint::MaskTint,
     next_document_id: u64,
     next_export_id: u64,
@@ -141,6 +146,8 @@ impl Session {
             presets: Presets::new(presets),
             tool: ActiveTool::default(),
             picked_channel: None,
+            tone_drag: None,
+            tone_sampled: None,
             mask_tint: mask_tint::MaskTint::default(),
             next_document_id: 1,
             next_export_id: 1,
@@ -281,6 +288,7 @@ impl Session {
         self.process_worker_events();
         self.process_batch_events(cx);
         self.announce_pick(cx);
+        self.grab_sampled_tone(cx);
         self.saves.process_results(self.document.as_mut());
         self.begin_batch(cx);
         let mut delays = Vec::new();
