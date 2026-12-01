@@ -282,6 +282,7 @@ impl Session {
         self.process_batch_events(cx);
         self.announce_pick(cx);
         self.saves.process_results(self.document.as_mut());
+        self.begin_batch(cx);
         let mut delays = Vec::new();
         if let Some(document) = self.document.as_mut() {
             self.tool.sync(document.edits.recipe());

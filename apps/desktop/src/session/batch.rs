@@ -38,7 +38,18 @@ pub struct BatchProgress {
 /// The batch that is running. It has no export yet while the photos are being probed.
 pub struct ActiveBatch {
     progress: BatchProgress,
+    /// Probed and ready, but held back until the queued sidecar saves are on disk.
+    prepared: Option<PreparedBatch>,
     export: Option<BatchExport>,
+}
+
+/// What the batch needs to start, once the photos are probed.
+struct PreparedBatch {
+    photos: Vec<PhotoNameInfo>,
+    pipeline: CpuPipeline,
+    decoder: Arc<dyn RawDecoder>,
+    options: ExportOptions,
+    naming: BatchNaming,
 }
 
 impl Session {
@@ -75,6 +86,7 @@ impl Session {
                 current: None,
                 cancelling: false,
             },
+            prepared: None,
             export: None,
         });
 
@@ -92,23 +104,47 @@ impl Session {
             let (infos, pipeline, decoder) = prepared.await;
             // Gone only while the application quits.
             let _ = this.update(cx, |session, cx| {
-                session.begin_batch(infos, pipeline, decoder, options, naming, cx);
+                session.prepare_batch(
+                    PreparedBatch {
+                        photos: infos,
+                        pipeline,
+                        decoder,
+                        options,
+                        naming,
+                    },
+                    cx,
+                );
             });
         })
         .detach();
         cx.notify();
     }
 
-    fn begin_batch(
-        &mut self,
-        photos: Vec<PhotoNameInfo>,
-        pipeline: CpuPipeline,
-        decoder: Arc<dyn RawDecoder>,
-        options: ExportOptions,
-        naming: BatchNaming,
-        cx: &mut Context<Self>,
-    ) {
+    /// The photos are probed: start the export as soon as the sidecars are saved.
+    fn prepare_batch(&mut self, prepared: PreparedBatch, cx: &mut Context<Self>) {
+        if let Some(batch) = self.batch.as_mut() {
+            batch.prepared = Some(prepared);
+        }
+        self.begin_batch(cx);
+    }
+
+    /// Start the export once no sidecar save is in flight. The batch reads the sidecars from disk,
+    /// and `save_now` only queues the open photo's edits. Called again from `tick` while waiting.
+    pub(super) fn begin_batch(&mut self, cx: &mut Context<Self>) {
+        if self.saves.pending() {
+            return;
+        }
         let Some(batch) = self.batch.as_mut() else {
+            return;
+        };
+        let Some(PreparedBatch {
+            photos,
+            pipeline,
+            decoder,
+            options,
+            naming,
+        }) = batch.prepared.take()
+        else {
             return;
         };
         if batch.progress.cancelling {
