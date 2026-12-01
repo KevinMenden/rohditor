@@ -65,7 +65,7 @@ pub fn sample_curve_input(
 
 #[cfg(test)]
 mod tests {
-    use rohditor_edit::RenderingProfileSelection;
+    use rohditor_edit::{GeometryAdjustments, NormalizedCropRect, RenderingProfileSelection};
     use rohditor_image::LinearRgbSpace;
 
     use super::*;
@@ -121,5 +121,45 @@ mod tests {
         recipe.light.tone_curve = ToneCurve::through(&[[0.4, 0.7]]);
         recipe.color.saturation = 0.0;
         assert_eq!(sample(&recipe, 0.2), Some(brighter));
+    }
+
+    #[test]
+    fn the_tone_is_read_where_the_point_is_after_orientation_and_crop() {
+        let dark = linear_srgb_to_srgb(0.05);
+        let light = linear_srgb_to_srgb(0.5);
+
+        // Turned half a revolution, the displayed left is the stored right: the light half.
+        let mut turned = neutral();
+        turned.geometry.orientation_override = Some(Orientation::Rotate180);
+        let at = |recipe: &EditRecipe, x| {
+            sample_curve_input(&image(), Orientation::Normal, recipe, (x, 0.5))
+        };
+        assert!((at(&turned, 0.2).expect("inside") - light).abs() < 1.0e-4);
+        assert!((at(&turned, 0.8).expect("inside") - dark).abs() < 1.0e-4);
+
+        // A source stored rotated is read through its orientation too.
+        let stored = sample_curve_input(&image(), Orientation::Rotate180, &neutral(), (0.2, 0.5));
+        assert!((stored.expect("inside") - light).abs() < 1.0e-4);
+
+        // Cropped to the left (dark) half, even the displayed right edge stays in the dark half;
+        // cropped to the right (light) half, the displayed left side is light.
+        let mut cropped = neutral();
+        cropped.geometry = GeometryAdjustments {
+            crop: Some(NormalizedCropRect {
+                left: 0.0,
+                top: 0.0,
+                right: 0.5,
+                bottom: 1.0,
+            }),
+            ..GeometryAdjustments::default()
+        };
+        assert!((at(&cropped, 0.8).expect("inside") - dark).abs() < 1.0e-4);
+        cropped.geometry.crop = Some(NormalizedCropRect {
+            left: 0.5,
+            top: 0.0,
+            right: 1.0,
+            bottom: 1.0,
+        });
+        assert!((at(&cropped, 0.2).expect("inside") - light).abs() < 1.0e-4);
     }
 }
