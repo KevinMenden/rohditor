@@ -67,18 +67,39 @@ impl Session {
         let to_write: Vec<PathBuf> = unsettled(&photos, &slots);
         self.tick(cx);
         if to_write.is_empty() {
-            return cx.emit(SettingsPasted(fill_in_order(slots, Vec::new())));
+            return cx.emit(SettingsPasted(fill_in_order(&photos, slots, Vec::new())));
         }
+        let to_paste = copied.clone();
         let written =
-            cx.background_spawn(async move { paste_to_sidecars(&copied, &to_write, None) });
+            cx.background_spawn(async move { paste_to_sidecars(&to_paste, &to_write, None) });
         cx.spawn(async move |this, cx| {
             let written = written.await;
             // Gone only while the application quits.
-            let _ = this.update(cx, |_, cx| {
-                cx.emit(SettingsPasted(fill_in_order(slots, written)));
+            let _ = this.update(cx, |session, cx| {
+                let report = fill_in_order(&photos, slots, written);
+                session.paste_onto_photo_opened_meanwhile(&report, &copied);
+                session.tick(cx);
+                cx.emit(SettingsPasted(report));
             });
         })
         .detach();
+    }
+
+    /// A photo can be opened while its sidecar is being written: it then loaded the old sidecar,
+    /// and its next autosave would overwrite the paste. Paste onto the document as well, which
+    /// does nothing if it already loaded the new sidecar.
+    fn paste_onto_photo_opened_meanwhile(
+        &mut self,
+        report: &[PhotoPaste],
+        copied: &CopiedSettings,
+    ) {
+        let open = self.document.as_ref().map(|document| document.path.clone());
+        let written_open = report.iter().any(|paste| {
+            paste.outcome == PasteOutcome::Pasted && open.as_deref() == Some(paste.photo.as_path())
+        });
+        if written_open {
+            self.paste_onto_open(copied);
+        }
     }
 
     fn paste_onto_open(&mut self, copied: &CopiedSettings) -> PasteOutcome {
@@ -100,12 +121,24 @@ fn unsettled(photos: &[PathBuf], slots: &[Option<PhotoPaste>]) -> Vec<PathBuf> {
     empty.map(|(photo, _)| photo.clone()).collect()
 }
 
-/// The slots with the empty ones filled by `written`, which has one entry per empty slot, in order.
-fn fill_in_order(slots: Vec<Option<PhotoPaste>>, written: Vec<PhotoPaste>) -> Vec<PhotoPaste> {
+/// The slots of `photos` with the empty ones filled by `written`, which has one entry per empty
+/// slot, in order. A photo that got no entry is reported as failed instead of vanishing.
+fn fill_in_order(
+    photos: &[PathBuf],
+    slots: Vec<Option<PhotoPaste>>,
+    written: Vec<PhotoPaste>,
+) -> Vec<PhotoPaste> {
     let mut written = written.into_iter();
-    slots
-        .into_iter()
-        .filter_map(|slot| slot.or_else(|| written.next()))
+    photos
+        .iter()
+        .zip(slots)
+        .map(|(photo, slot)| {
+            slot.or_else(|| written.next())
+                .unwrap_or_else(|| PhotoPaste {
+                    photo: photo.clone(),
+                    outcome: PasteOutcome::Failed("the paste gave no result".to_owned()),
+                })
+        })
         .collect()
 }
 
@@ -134,9 +167,17 @@ mod tests {
             [PathBuf::from("a"), PathBuf::from("c")]
         );
 
-        let report = fill_in_order(slots, vec![pasted("a"), pasted("c")]);
+        let report = fill_in_order(&photos, slots, vec![pasted("a"), pasted("c")]);
         let names: Vec<_> = report.iter().map(|paste| paste.photo.clone()).collect();
         assert_eq!(names, photos);
+    }
+
+    #[test]
+    fn a_photo_without_a_result_is_reported_as_failed() {
+        let photos: Vec<PathBuf> = ["a", "b"].map(PathBuf::from).to_vec();
+        let report = fill_in_order(&photos, vec![None, None], vec![pasted("a")]);
+        assert_eq!(report.len(), 2);
+        assert!(matches!(report[1].outcome, PasteOutcome::Failed(_)));
     }
 
     #[test]
