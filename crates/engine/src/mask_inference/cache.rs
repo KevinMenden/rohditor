@@ -1,0 +1,59 @@
+//! Finished masks, least recently used first out, within a byte budget.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use rohditor_neural::ModelId;
+
+use super::{MaskKind, MaskResult};
+
+/// A mask is only valid for the photo, the kind and the exact model that made
+/// it: another model file has another [`ModelId`], so it never hits.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct MaskKey {
+    pub photo: PathBuf,
+    pub kind: MaskKind,
+    pub model: ModelId,
+}
+
+pub(super) struct MaskCache {
+    budget: usize,
+    /// Least recently used first.
+    entries: Vec<(MaskKey, Arc<MaskResult>)>,
+}
+
+impl MaskCache {
+    pub(super) const fn new(budget: usize) -> Self {
+        Self {
+            budget,
+            entries: Vec::new(),
+        }
+    }
+
+    pub(super) fn get(&mut self, key: &MaskKey) -> Option<Arc<MaskResult>> {
+        let index = self.entries.iter().position(|(stored, _)| stored == key)?;
+        let entry = self.entries.remove(index);
+        let result = Arc::clone(&entry.1);
+        self.entries.push(entry);
+        Some(result)
+    }
+
+    /// A result bigger than the whole budget is not kept.
+    pub(super) fn insert(&mut self, key: MaskKey, result: Arc<MaskResult>) {
+        self.entries.retain(|(stored, _)| *stored != key);
+        if result.map.byte_size() > self.budget {
+            return;
+        }
+        self.entries.push((key, result));
+        while self.resident_bytes() > self.budget {
+            self.entries.remove(0);
+        }
+    }
+
+    fn resident_bytes(&self) -> usize {
+        self.entries
+            .iter()
+            .map(|(_, result)| result.map.byte_size())
+            .sum()
+    }
+}

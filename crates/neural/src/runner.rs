@@ -1,8 +1,9 @@
-//! The inference boundary: one tile in, one tile out.
+//! The inference boundary: one tensor in, one tensor out.
 //!
 //! Tiling, packing and stitching never see the backend. ONNX Runtime on the CPU
 //! is the first implementation (`ort_runner.rs`); a second one (tract, WGSL)
-//! only has to implement [`TileRunner`].
+//! only has to implement [`TileRunner`]. Demosaicing runs it once per tile;
+//! segmentation runs it once per photo.
 
 use crate::NeuralError;
 
@@ -80,8 +81,14 @@ impl TileTensor {
 
 /// Runs the network on one packed tile.
 ///
-/// Input is the contract's `[1, 4, h/2, w/2]` balanced mosaic; output must be
-/// `[1, 3, h, w]` balanced linear RGB.
+/// For demosaicing the input is the contract's `[1, 4, h/2, w/2]` balanced
+/// mosaic and the output `[1, 3, h, w]` balanced linear RGB. For segmentation
+/// see [`crate::Segmenter`].
 pub trait TileRunner: Send + Sync {
     fn run_tile(&self, input: &TileTensor) -> Result<TileTensor, NeuralError>;
+
+    /// Where inference runs, for status displays and logs.
+    fn description(&self) -> String {
+        "custom backend".to_owned()
+    }
 }
