@@ -118,6 +118,7 @@ impl Worker {
             photo: request.photo.clone(),
             kind: request.kind,
             model: segmenter.model_id(),
+            proxy_size: (request.proxy.width(), request.proxy.height()),
         };
         if let Some(cached) = self.cache.get(&key) {
             info!(photo = %request.photo.display(), "mask served from the cache");

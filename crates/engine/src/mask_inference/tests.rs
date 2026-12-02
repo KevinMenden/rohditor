@@ -158,7 +158,18 @@ impl Fixture {
 
 fn request(photo: &str, kind: MaskKind) -> MaskRequest {
     // 6x2: not square, so a stretch back to the proxy is visible.
-    let proxy = DisplayRgbImage::new(6, 2, 18, DisplayColorSpace::SRGB, vec![100; 36]).unwrap();
+    request_sized(photo, kind, 6, 2)
+}
+
+fn request_sized(photo: &str, kind: MaskKind, width: usize, height: usize) -> MaskRequest {
+    let proxy = DisplayRgbImage::new(
+        width,
+        height,
+        width * 3,
+        DisplayColorSpace::SRGB,
+        vec![100; width * height * 3],
+    )
+    .unwrap();
     MaskRequest {
         photo: photo.into(),
         kind,
@@ -227,6 +238,23 @@ fn masks_are_cached_by_photo_kind_and_model() {
     ready(fixture.run(request("b.arw", MaskKind::Sky)));
     ready(fixture.run(request("a.arw", MaskKind::Subject)));
     assert_eq!(fixture.passes(), 3);
+}
+
+#[test]
+fn a_cached_mask_is_never_returned_at_another_proxy_size() {
+    let fixture = Fixture::new();
+    let wide = ready(fixture.run(request_sized("a.arw", MaskKind::Sky, 6, 2)));
+    assert_eq!((wide.map.width(), wide.map.height()), (6, 2));
+
+    // Same photo and kind, a taller proxy: a miss, with a mask of that size.
+    let tall = ready(fixture.run(request_sized("a.arw", MaskKind::Sky, 2, 5)));
+    assert!(!tall.from_cache);
+    assert_eq!((tall.map.width(), tall.map.height()), (2, 5));
+
+    // Each size has its own entry.
+    let again = ready(fixture.run(request_sized("a.arw", MaskKind::Sky, 6, 2)));
+    assert!(again.from_cache);
+    assert_eq!((again.map.width(), again.map.height()), (6, 2));
 }
 
 #[test]

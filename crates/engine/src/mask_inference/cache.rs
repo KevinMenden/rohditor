@@ -7,13 +7,16 @@ use rohditor_neural::ModelId;
 
 use super::{MaskKind, MaskResult};
 
-/// A mask is only valid for the photo, the kind and the exact model that made
-/// it: another model file has another [`ModelId`], so it never hits.
+/// A mask is only valid for the photo, the kind, the exact model that made
+/// it and the proxy size it was stretched to: another model file has another
+/// [`ModelId`], so it never hits, and a mask is never returned at the wrong size.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct MaskKey {
     pub photo: PathBuf,
     pub kind: MaskKind,
     pub model: ModelId,
+    /// Width and height of the proxy, which is the size of the mask.
+    pub proxy_size: (usize, usize),
 }
 
 pub(super) struct MaskCache {
