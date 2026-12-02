@@ -114,6 +114,10 @@ impl Worker {
             return Err(Stopped::Cancelled);
         }
 
+        // The model is loaded before the cache lookup on purpose: the cache key needs the
+        // `ModelId`, and after `models_changed()` the file may differ, so the id must come from
+        // the file this service will actually use. A hash-only lookup before loading could skip
+        // the load for cached masks later.
         let key = MaskKey {
             photo: request.photo.clone(),
             kind: request.kind,
