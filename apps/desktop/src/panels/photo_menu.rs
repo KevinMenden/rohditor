@@ -4,7 +4,7 @@ use std::path::Path;
 
 use gpui::{Action, ClipboardItem};
 
-use crate::actions::{AddToAlbum, ExportSelection, RemoveFromAlbum};
+use crate::actions::{AddToAlbum, ExportSelection, PasteSettings, RemoveFromAlbum, SyncSettings};
 use crate::ui::menu::MenuEntry;
 
 pub fn path_entries(path: &Path) -> Vec<MenuEntry> {
@@ -25,6 +25,16 @@ pub fn add_to_album() -> MenuEntry {
 /// Exports the selected photos with one set of options.
 pub fn export_selection() -> MenuEntry {
     entry("Export Selection…", ExportSelection)
+}
+
+/// Pastes the copied settings onto the selected photos.
+pub fn paste_settings() -> MenuEntry {
+    entry("Paste Settings", PasteSettings)
+}
+
+/// Makes the selected photos match the open one.
+pub fn sync_settings() -> MenuEntry {
+    entry("Sync Settings…", SyncSettings)
 }
 
 /// Removes the selected photos from the album shown.

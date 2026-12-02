@@ -2,6 +2,7 @@
 
 mod batch_status;
 mod chrome;
+mod copy_paste;
 mod left_dock;
 mod masks;
 mod notifications;
@@ -19,14 +20,15 @@ use rohditor_engine::tools::{CropToolSession, MaskToolSession, Picker, ToolKind}
 
 use crate::actions::{
     ActualPixels, AddToAlbum, ApplyPreset, ApplyTool, AutoNoiseReduction, AutoTone, CancelTool,
-    ChooseLens, CloseFile, CropTool, EditTool, Export, ExportPhotos, ExportSelection, FlipCrop,
-    FocusAdjustments, FocusPhoto, ImportCameraProfile, LockCrop, NewAlbum, NextPhoto, OpenFile,
-    OpenFolder, OpenSettings, PAINTING_CONTEXT, PHOTO_CONTEXT, PickMixerColor, PickWhiteBalance,
-    PreviousPhoto, Quit, Redo, RefreshFolders, RemoveFromAlbum, ResetAdjustments, ResetCrop,
-    ResetSection, Save, SavePreset, SearchAdjustments, SelectAllPhotos, SetCropAspect,
-    SetHighlightMethod, SetLensProfile, SetRendering, SetWhiteBalance, ShowAlbums, ShowFiles,
-    SortPhotos, TargetTone, ToggleClipping, ToggleCommandPalette, ToggleDevelop, ToggleDiagnostics,
-    ToggleFiles, ToggleFilmstrip, Undo, WORKSPACE_CONTEXT, ZoomToFit,
+    ChooseLens, CloseFile, CopySettings, CropTool, EditTool, Export, ExportPhotos, ExportSelection,
+    FlipCrop, FocusAdjustments, FocusPhoto, ImportCameraProfile, LockCrop, NewAlbum, NextPhoto,
+    OpenFile, OpenFolder, OpenSettings, PAINTING_CONTEXT, PHOTO_CONTEXT, PasteSettings,
+    PickMixerColor, PickWhiteBalance, PreviousPhoto, Quit, Redo, RefreshFolders, RemoveFromAlbum,
+    ResetAdjustments, ResetCrop, ResetSection, Save, SavePreset, SearchAdjustments,
+    SelectAllPhotos, SetCropAspect, SetHighlightMethod, SetLensProfile, SetRendering,
+    SetWhiteBalance, ShowAlbums, ShowFiles, SortPhotos, SyncSettings, TargetTone, ToggleClipping,
+    ToggleCommandPalette, ToggleDevelop, ToggleDiagnostics, ToggleFiles, ToggleFilmstrip, Undo,
+    WORKSPACE_CONTEXT, ZoomToFit,
 };
 use crate::library::Library;
 use crate::panels::albums::{AlbumCommands, AlbumsPanel};
@@ -40,7 +42,7 @@ use crate::panels::file_tree::FileTreePanel;
 use crate::panels::filmstrip::FilmstripPanel;
 use crate::panels::masks::MasksPanel;
 use crate::panels::settings::SettingsDialog;
-use crate::session::{BatchEnded, Session};
+use crate::session::{BatchEnded, Session, SettingsPasted};
 use crate::theme::{FILMSTRIP_HEIGHT, UI_FONT_SIZE, theme};
 use crate::ui::confirm::Confirm;
 use crate::ui::keys::{FocusNext, FocusPrevious};
@@ -114,6 +116,14 @@ impl Workspace {
             window,
             |this, _, BatchEnded(result), window, cx| {
                 this.batch_ended(result, window, cx);
+            },
+        )
+        .detach();
+        cx.subscribe_in(
+            &session,
+            window,
+            |this, _, SettingsPasted(photos), window, cx| {
+                this.settings_pasted(photos, window, cx);
             },
         )
         .detach();
@@ -365,6 +375,9 @@ impl Workspace {
             .on_action(cx.listener(|this, action: &ExportPhotos, window, cx| {
                 this.open_batch_export(action.0.clone(), window, cx);
             }))
+            .on_action(cx.listener(|this, _: &CopySettings, window, cx| this.open_copy(window, cx)))
+            .on_action(cx.listener(|this, _: &PasteSettings, _, cx| this.paste_copied(cx)))
+            .on_action(cx.listener(|this, _: &SyncSettings, window, cx| this.open_sync(window, cx)))
             .on_action(cx.listener(|this, _: &OpenSettings, window, cx| {
                 this.open_settings(window, cx);
             }))

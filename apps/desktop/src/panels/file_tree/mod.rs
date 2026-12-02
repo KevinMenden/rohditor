@@ -12,7 +12,9 @@ use rohditor_engine::catalog::folder_tree::{TreeNavigation, TreeRowKind};
 
 use crate::actions::{OpenFolder, RefreshFolders};
 use crate::library::Library;
-use crate::panels::photo_menu::{add_to_album, export_selection, path_entries};
+use crate::panels::photo_menu::{
+    add_to_album, export_selection, paste_settings, path_entries, sync_settings,
+};
 use crate::session::Session;
 use crate::theme::{SMALL_FONT_SIZE, theme};
 use crate::ui::button::button;
@@ -131,6 +133,8 @@ impl FileTreePanel {
                 .update(cx, |library, cx| library.select_for_menu(path, cx));
             entries.push(add_to_album());
             entries.push(export_selection());
+            entries.push(paste_settings());
+            entries.push(sync_settings());
         }
         entries.extend(path_entries(path));
         if matches!(kind, TreeRowKind::Folder { .. }) {

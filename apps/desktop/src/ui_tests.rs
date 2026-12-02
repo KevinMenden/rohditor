@@ -8,6 +8,7 @@
 mod albums;
 mod batch_export;
 mod color;
+mod copy_paste;
 mod crop;
 mod detail;
 mod driver;
