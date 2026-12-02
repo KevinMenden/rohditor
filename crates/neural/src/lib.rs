@@ -9,6 +9,9 @@
 //! This crate knows nothing about RAW decoding, recipes or the UI. It owns
 //! model verification, packing, tiling, stitching, the highlight fallback blend
 //! and cancellation between tiles; inference sits behind [`TileRunner`].
+//!
+//! It also runs segmentation models ([`Segmenter`]) that turn a proxy render
+//! of a photo into a soft mask (AI masks, epic #160).
 
 mod error;
 mod highlights;
@@ -18,6 +21,7 @@ mod model;
 mod ort_runner;
 mod pack;
 mod runner;
+mod segment;
 
 use std::fmt;
 
@@ -31,6 +35,7 @@ pub use model::{CONTRACT_VERSION, ModelFile, ModelId};
 pub use ort_runner::{Backend, OrtRunner};
 pub use pack::Balance;
 pub use runner::{TileRunner, TileTensor};
+pub use segment::{MaskMap, MaskOutput, SegmentationSpec, Segmenter};
 
 use layout::Canvas;
 

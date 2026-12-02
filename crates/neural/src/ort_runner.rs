@@ -44,11 +44,32 @@ pub struct OrtRunner {
     // `Session::run` needs `&mut`; tiles are sequential, so a lock is free.
     session: Mutex<Session>,
     backend: Backend,
+    /// Which of the model's outputs is returned.
+    output_index: usize,
 }
 
 impl OrtRunner {
-    /// A session on exactly `backend`; fails if it is unavailable.
+    /// A session on exactly `backend`; fails if it is unavailable. The model
+    /// must have one input and one output.
     pub fn new(model: &ModelFile, backend: Backend) -> Result<Self, NeuralError> {
+        Self::open(model, backend, None)
+    }
+
+    /// Like [`Self::new`] for a model with several outputs, returning output
+    /// `output_index` (segmentation models also export auxiliary maps).
+    pub fn new_with_output(
+        model: &ModelFile,
+        backend: Backend,
+        output_index: usize,
+    ) -> Result<Self, NeuralError> {
+        Self::open(model, backend, Some(output_index))
+    }
+
+    fn open(
+        model: &ModelFile,
+        backend: Backend,
+        output_index: Option<usize>,
+    ) -> Result<Self, NeuralError> {
         let mut builder = base_builder()?;
         if backend == Backend::Gpu {
             builder = builder
@@ -56,26 +77,48 @@ impl OrtRunner {
                 .map_err(runtime)?;
         }
         let session = builder.commit_from_memory(model.bytes()).map_err(runtime)?;
-        if session.inputs().len() != 1 || session.outputs().len() != 1 {
+        let outputs = session.outputs().len();
+        let valid = session.inputs().len() == 1
+            && match output_index {
+                None => outputs == 1,
+                Some(index) => index < outputs,
+            };
+        if !valid {
             return Err(NeuralError::Runtime {
                 reason: format!(
-                    "the model has {} inputs and {} outputs, expected one each",
+                    "the model has {} inputs and {outputs} outputs, expected one input and {}",
                     session.inputs().len(),
-                    session.outputs().len()
+                    output_index.map_or_else(
+                        || "one output".to_owned(),
+                        |index| format!("an output {index}")
+                    )
                 ),
             });
         }
         Ok(Self {
             session: Mutex::new(session),
             backend,
+            output_index: output_index.unwrap_or(0),
         })
     }
 
     /// The GPU if it works, otherwise the CPU.
     pub fn preferring_gpu(model: &ModelFile) -> Result<Self, NeuralError> {
-        Self::new(model, Backend::Gpu).or_else(|error| {
+        Self::preferring(model, None)
+    }
+
+    /// [`Self::preferring_gpu`] for a model with several outputs.
+    pub fn preferring_gpu_with_output(
+        model: &ModelFile,
+        output_index: usize,
+    ) -> Result<Self, NeuralError> {
+        Self::preferring(model, Some(output_index))
+    }
+
+    fn preferring(model: &ModelFile, output_index: Option<usize>) -> Result<Self, NeuralError> {
+        Self::open(model, Backend::Gpu, output_index).or_else(|error| {
             tracing::warn!(%error, "neural inference falls back to the CPU");
-            Self::new(model, Backend::Cpu)
+            Self::open(model, Backend::Cpu, output_index)
         })
     }
 
@@ -106,7 +149,9 @@ impl TileRunner for OrtRunner {
             reason: "the inference session was poisoned by an earlier panic".to_owned(),
         })?;
         let outputs = session.run(ort::inputs![tensor]).map_err(runtime)?;
-        let (shape, data) = outputs[0].try_extract_tensor::<f32>().map_err(runtime)?;
+        let (shape, data) = outputs[self.output_index]
+            .try_extract_tensor::<f32>()
+            .map_err(runtime)?;
         let dims: Vec<usize> = shape
             .iter()
             .map(|&d| usize::try_from(d).unwrap_or(0))
@@ -118,6 +163,10 @@ impl TileRunner for OrtRunner {
                 actual: dims,
             }),
         }
+    }
+
+    fn description(&self) -> String {
+        self.backend.to_string()
     }
 }
 

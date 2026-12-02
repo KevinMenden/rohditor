@@ -4,19 +4,19 @@ use thiserror::Error;
 /// Failures of neural reconstruction and model loading.
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum NeuralError {
-    #[error("neural demosaicing was cancelled")]
+    #[error("neural inference was cancelled")]
     Cancelled,
 
-    #[error("the neural demosaic model {path} is not installed")]
+    #[error("the neural model {path} is not installed")]
     ModelMissing { path: String },
 
-    #[error("could not read the neural demosaic model {path}: {reason}")]
+    #[error("could not read the neural model {path}: {reason}")]
     ModelUnreadable { path: String, reason: String },
 
-    #[error("invalid neural demosaic input: {reason}")]
+    #[error("invalid neural input: {reason}")]
     InvalidInput { reason: String },
 
-    #[error("the neural demosaic model returned {actual:?}, expected {expected:?}")]
+    #[error("the neural model returned {actual:?}, expected {expected:?}")]
     UnexpectedOutputShape {
         expected: [usize; 3],
         actual: Vec<usize>,

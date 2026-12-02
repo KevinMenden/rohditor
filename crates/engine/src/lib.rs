@@ -20,6 +20,7 @@ pub mod diagnostics;
 pub mod document;
 pub mod export_options;
 pub mod library_file;
+pub mod mask_inference;
 pub mod models;
 pub mod named_files;
 pub mod open_document;
