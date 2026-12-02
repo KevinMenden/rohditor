@@ -5,6 +5,7 @@
 
 mod batch;
 mod clipping;
+mod copy_paste;
 mod display;
 mod editing;
 mod events;
@@ -37,6 +38,7 @@ use rohditor_engine::batch_export::BatchNaming;
 use rohditor_engine::camera_profiles::CameraProfileRegistry;
 use rohditor_engine::catalog::CatalogState;
 use rohditor_engine::coordinator::RenderCoordinator;
+use rohditor_engine::copy_paste::CopiedSettings;
 use rohditor_engine::diagnostics::{Diagnostics, DiagnosticsSources};
 use rohditor_engine::export_options::ExportOptions;
 use rohditor_engine::open_document::OpenDocument;
@@ -47,6 +49,7 @@ use rohditor_engine::tools::{ActiveTool, ToneTargetDrag};
 use rohditor_neural::NeuralDemosaicer;
 
 pub use batch::{BatchEnded, BatchProgress};
+pub use copy_paste::{SettingsPasted, without as without_photo};
 pub use display::Display;
 use display::DisplaySlot;
 pub use editing::EditPhase;
@@ -93,6 +96,8 @@ pub struct Session {
     saves: Saves,
     profiles: CameraProfileRegistry,
     presets: Presets,
+    /// The settings that a paste applies.
+    copied: Option<CopiedSettings>,
     tool: ActiveTool,
     /// A picked mixer colour that is not announced yet.
     picked_channel: Option<usize>,
@@ -144,6 +149,7 @@ impl Session {
             saves: workers.saves,
             profiles,
             presets: Presets::new(presets),
+            copied: None,
             tool: ActiveTool::default(),
             picked_channel: None,
             tone_drag: None,

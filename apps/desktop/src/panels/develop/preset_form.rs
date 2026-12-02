@@ -2,17 +2,17 @@
 
 use gpui::{
     App, Context, DismissEvent, Entity, EventEmitter, FocusHandle, Focusable, IntoElement, Render,
-    Role, SharedString, Window, div, prelude::*, px, relative,
+    Role, SharedString, Window, div, prelude::*, px,
 };
 use rohditor_edit::RecipeSection;
 
+use crate::panels::section_toggles::section_toggles;
 use crate::session::Session;
 use crate::theme::{RADIUS, SMALL_FONT_SIZE, theme};
 use crate::ui::button::button;
 use crate::ui::keys::{Cancel, Confirm};
 use crate::ui::test_id::TestId as _;
 use crate::ui::text_input::{Changed, TextInput};
-use crate::ui::toggle::toggle;
 
 enum Purpose {
     /// Every section, and whether it goes into the preset.
@@ -108,19 +108,9 @@ impl PresetForm {
             return None;
         };
         let form = cx.entity();
-        let toggles = sections.iter().enumerate().map(|(index, (section, on))| {
-            let form = form.clone();
-            let toggle = toggle(section.label(), section.label(), *on, move |_, cx| {
-                form.update(cx, |form, cx| form.toggle(index, cx));
-            });
-            div().w(relative(0.5)).child(toggle)
-        });
-        Some(
-            div()
-                .flex()
-                .flex_wrap()
-                .children(toggles.collect::<Vec<_>>()),
-        )
+        Some(section_toggles(sections, move |index, cx| {
+            form.update(cx, |form, cx| form.toggle(index, cx));
+        }))
     }
 }
 
