@@ -1,5 +1,8 @@
 //! The tone curve editor, on sRGB-encoded axes with the histogram behind it.
 //!
+//! One selector above the graph picks the curve: the luminance curve (RGB) or the red, green or
+//! blue curve. The graph, its points and the rows below always act on the picked one.
+//!
 //! A press on a point selects and drags it, a press elsewhere adds a point on the curve there and
 //! drags that, Shift drags finer, and a double click on a point removes it. With the focus, the
 //! horizontal arrows move the selected point sideways, Page Up and Page Down move it up and down,
@@ -11,7 +14,7 @@ use gpui::{
     relative,
 };
 use rohditor_core::Histogram;
-use rohditor_edit::{ParameterRange, ToneCurve};
+use rohditor_edit::{CurveChannel, EditRecipe, ParameterRange, ToneCurve};
 
 use super::DevelopPanel;
 use super::control::Control;
@@ -21,7 +24,7 @@ use crate::panels::controls::{
 };
 use crate::session::EditPhase;
 use crate::theme::{RADIUS, theme};
-use crate::ui::histogram::histogram_backdrop;
+use crate::ui::histogram::{channel_color, histogram_backdrop};
 use crate::ui::slider::Format;
 use crate::ui::test_id::TestId as _;
 
@@ -40,8 +43,105 @@ const POINT_RANGE: ParameterRange = ParameterRange {
     neutral: 0.0,
 };
 
+/// The curves the selector offers, in order: `None` is the luminance curve.
+const CURVE_CHOICES: [(Option<CurveChannel>, &str); 4] = [
+    (None, "RGB"),
+    (Some(CurveChannel::Red), "R"),
+    (Some(CurveChannel::Green), "G"),
+    (Some(CurveChannel::Blue), "B"),
+];
+
 impl DevelopPanel {
+    /// The curve the editor shows in `recipe`.
+    pub(super) fn curve_of<'a>(&self, recipe: &'a EditRecipe) -> &'a ToneCurve {
+        match self.curve_channel {
+            Some(channel) => recipe.light.channel_curves.curve(channel),
+            None => &recipe.light.tone_curve,
+        }
+    }
+
+    /// The curve editor: the selector and the graph under it.
     pub(super) fn tone_curve(
+        &self,
+        recipe: &EditRecipe,
+        histogram: Option<&Histogram>,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(3.0))
+            .child(self.curve_selector(recipe, cx))
+            .child(self.curve_graph(self.curve_of(recipe), histogram, cx))
+    }
+
+    /// Switch the editor to another curve. Its points are not the ones that were selected.
+    pub(super) fn select_curve_channel(
+        &mut self,
+        channel: Option<CurveChannel>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.curve_channel != channel {
+            self.curve_channel = channel;
+            self.curve_point = None;
+            cx.notify();
+        }
+    }
+
+    /// RGB, R, G and B: a dot marks a curve that is edited.
+    fn curve_selector(&self, recipe: &EditRecipe, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = theme();
+        let buttons: Vec<_> = CURVE_CHOICES
+            .into_iter()
+            .map(|(channel, label)| {
+                let selected = self.curve_channel == channel;
+                let edited = match channel {
+                    Some(channel) => !recipe.light.channel_curves.curve(channel).is_identity(),
+                    None => !recipe.light.tone_curve.is_identity(),
+                };
+                div()
+                    .id(label)
+                    .role(Role::RadioButton)
+                    .aria_label(label)
+                    .aria_selected(selected)
+                    .test_id(format!("curve-channel:{label}"))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .gap(px(4.0))
+                    .flex_1()
+                    .h(px(22.0))
+                    .rounded(RADIUS)
+                    .text_xs()
+                    .cursor_pointer()
+                    .when(selected, |button| button.bg(theme.selected))
+                    .hover(move |style| style.bg(theme.hover))
+                    .child(
+                        div()
+                            .text_color(channel.map_or(theme.text, channel_color))
+                            .child(label),
+                    )
+                    .child(
+                        div()
+                            .size(px(4.0))
+                            .rounded_full()
+                            .when(edited, |dot| dot.bg(theme.accent)),
+                    )
+                    .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.select_curve_channel(channel, cx);
+                    }))
+            })
+            .collect();
+        div()
+            .id("curve-channels")
+            .role(Role::RadioGroup)
+            .aria_label("Curve")
+            .flex()
+            .children(buttons)
+    }
+
+    fn curve_graph(
         &self,
         curve: &ToneCurve,
         histogram: Option<&Histogram>,
@@ -103,8 +203,11 @@ impl DevelopPanel {
                 this.nudge_curve(0.0, STEP, cx);
             }))
             .on_action(cx.listener(move |this, _: &ResetValue, _, cx| this.reset(control, cx)))
-            .child(histogram_backdrop(histogram))
-            .child(graph(curve.clone()))
+            .child(histogram_backdrop(histogram, self.curve_channel))
+            .child(graph(
+                curve.clone(),
+                self.curve_channel.map_or(theme.accent, channel_color),
+            ))
             .children(handles)
             .child(press_area(cx.entity()))
     }
@@ -145,12 +248,15 @@ impl DevelopPanel {
 
     fn current_curve(&self, cx: &App) -> Option<ToneCurve> {
         let document = self.session.read(cx).document()?;
-        Some(document.edits.recipe().light.tone_curve.clone())
+        Some(self.curve_of(document.edits.recipe()).clone())
     }
 
     fn set_curve(&self, curve: ToneCurve, phase: EditPhase, cx: &mut Context<Self>) {
-        self.session
-            .update(cx, |session, cx| session.set_tone_curve(curve, phase, cx));
+        let channel = self.curve_channel;
+        self.session.update(cx, |session, cx| match channel {
+            Some(channel) => session.set_channel_curve(channel, curve, phase, cx),
+            None => session.set_tone_curve(curve, phase, cx),
+        });
     }
 
     fn press_curve(
@@ -303,8 +409,9 @@ fn to_screen(bounds: Bounds<Pixels>, [x, y]: [f32; 2]) -> Point<Pixels> {
     bounds.bottom_left() + point(bounds.size.width * x, -bounds.size.height * y)
 }
 
-/// The grid, the diagonal of the identity and the curve, which uses the pipeline's evaluation.
-fn graph(curve: ToneCurve) -> impl IntoElement {
+/// The grid, the diagonal of the identity and the curve in `color`, which uses the pipeline's
+/// evaluation.
+fn graph(curve: ToneCurve, color: Hsla) -> impl IntoElement {
     canvas(
         |_, _, _| (),
         move |bounds, (), window, _| {
@@ -320,7 +427,7 @@ fn graph(curve: ToneCurve) -> impl IntoElement {
                 .map(|step| f32::from(step) / f32::from(SEGMENTS))
                 .map(|x| [x, curve.evaluate(x)])
                 .collect();
-            stroke(bounds, &points, 1.5, theme.accent, window);
+            stroke(bounds, &points, 1.5, color, window);
         },
     )
     .absolute()

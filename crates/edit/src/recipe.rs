@@ -25,8 +25,8 @@ pub use rendering::{
 };
 
 use crate::{
-    CaptureSharpening, Defringe, FalseColorSuppression, LocalAdjustments, NoiseReduction,
-    PresenceAdjustments, ToneCurve,
+    CaptureSharpening, ChannelCurves, Defringe, FalseColorSuppression, LocalAdjustments,
+    NoiseReduction, PresenceAdjustments, ToneCurve,
 };
 use color_adjustments::*;
 use color_settings::WhiteBalance;
@@ -399,6 +399,9 @@ pub(super) mod light_settings {
         pub blacks: f32,
         #[serde(default)]
         pub tone_curve: ToneCurve,
+        /// Per-channel curves, applied right after `tone_curve`.
+        #[serde(default)]
+        pub channel_curves: ChannelCurves,
     }
 
     impl Default for LightAdjustments {
@@ -411,6 +414,7 @@ pub(super) mod light_settings {
                 whites: WHITES_RANGE.neutral,
                 blacks: BLACKS_RANGE.neutral,
                 tone_curve: ToneCurve::default(),
+                channel_curves: ChannelCurves::default(),
             }
         }
     }
@@ -610,6 +614,7 @@ impl EditRecipe {
         validate_parameter("light.whites", self.light.whites, WHITES_RANGE)?;
         validate_parameter("light.blacks", self.light.blacks, BLACKS_RANGE)?;
         self.light.tone_curve.validate()?;
+        self.light.channel_curves.validate()?;
         validate_parameter("color.saturation", self.color.saturation, SATURATION_RANGE)?;
         validate_parameter("color.vibrance", self.color.vibrance, VIBRANCE_RANGE)?;
         for channel in self.color.hsl.channels {

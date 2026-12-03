@@ -63,6 +63,12 @@ fn benchmark_adjustments(criterion: &mut Criterion) {
             recipe.light.tone_curve = ToneCurve::through(&[[0.25, 0.3], [0.6, 0.62], [0.9, 0.86]]);
             recipe
         }),
+        ("channel_curves_2560x1703", {
+            let mut recipe = neutral_recipe();
+            recipe.light.channel_curves.red = ToneCurve::through(&[[0.3, 0.35], [0.8, 0.82]]);
+            recipe.light.channel_curves.blue = ToneCurve::through(&[[0.4, 0.34]]);
+            recipe
+        }),
         ("hsl_2560x1703", {
             let mut recipe = neutral_recipe();
             recipe.color.hsl.channels[0].hue = 0.2;

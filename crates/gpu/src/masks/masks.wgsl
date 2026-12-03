@@ -13,6 +13,7 @@
 //                           shape, combine mode, invert, then the shape's
 //                           parameters (see `masks/tables.rs`)
 //   TONE_CURVE_OFFSET       global tone curve LUT (preview.wgsl)
+//   CHANNEL_CURVE_OFFSET    red, green and blue curve LUTs, after it (preview.wgsl)
 // The storage buffer is shared because the staged export already uses every
 // storage binding a shader stage is guaranteed.
 const MASK_LAYERS_OFFSET: u32 = 135168u;
@@ -262,5 +263,5 @@ fn develop_masked(look: vec3<f32>, source: vec2<u32>) -> vec3<f32> {
             * mask_word(MASK_LAYERS_OFFSET + layer * MASK_LAYER_WORDS);
     }
     let rendered = apply_camera_chroma(apply_base_rendering(apply_mask_exposure(look, &alphas)));
-    return apply_mask_display(apply_tone_curve(apply_light_tone(rendered)), &alphas);
+    return apply_mask_display(apply_tone_curves(apply_light_tone(rendered)), &alphas);
 }

@@ -3,9 +3,9 @@ use rayon::prelude::*;
 use rohditor_color::{REC2020_LUMINANCE, linear_srgb_to_srgb, local_white_balance_gains};
 use rohditor_demosaic::WhiteBalanceGains;
 use rohditor_edit::{
-    CameraChroma, ColorGradingAdjustments, EditRecipe, HSL_CHANNEL_COUNT, HslAdjustments,
-    LightToneLut, TEMPERATURE_RANGE, TINT_RANGE, ToneCurveLut, WHITE_BALANCE_MULTIPLIER_RANGE,
-    WhiteBalance,
+    CameraChroma, ChannelCurveLuts, ColorGradingAdjustments, EditRecipe, HSL_CHANNEL_COUNT,
+    HslAdjustments, LightToneLut, TEMPERATURE_RANGE, TINT_RANGE, ToneCurveLut,
+    WHITE_BALANCE_MULTIPLIER_RANGE, WhiteBalance,
 };
 use rohditor_image::{
     DisplayColorSpace, DisplayRgbImage, LinearRgbImage, LinearRgbSpace, MosaicImage, Orientation,
@@ -439,6 +439,7 @@ pub(super) mod adjustments {
         let light_tone_lut = has_light_tone.then(|| LightToneLut::new(&light));
         let tone_curve_lut =
             (!light.tone_curve.is_identity()).then(|| ToneCurveLut::new(&light.tone_curve));
+        let channel_curve_luts = ChannelCurveLuts::new(&light.channel_curves);
         let has_saturation = (color.saturation - 1.0).abs() > f32::EPSILON || color.vibrance != 0.0;
         let has_hsl = color.hsl.channels.iter().any(|channel| {
             channel.hue != 0.0 || channel.saturation != 0.0 || channel.luminance != 0.0
@@ -496,6 +497,9 @@ pub(super) mod adjustments {
                         }
                         if let Some(tone_curve_lut) = &tone_curve_lut {
                             apply_tone_curve(pixel, tone_curve_lut);
+                        }
+                        if let Some(channel_curve_luts) = &channel_curve_luts {
+                            channel_curve_luts.apply(pixel);
                         }
                         if let Some(local) = local {
                             local.apply_display(pixel, alphas, x, rendition);
@@ -2047,6 +2051,45 @@ mod tests {
         }
         assert!(luminance(&image.data()[..3]) > 0.05, "shadows are lifted");
         assert_eq!(&image.data()[6..], &source[6..], "above 1.0 is untouched");
+    }
+
+    #[test]
+    fn channel_curves_move_only_their_channel_and_follow_the_luminance_curve() {
+        // Asymmetric channels, with an HDR sample that must stay untouched.
+        let source = vec![0.05, 0.1, 0.2, 0.4, 0.2, 0.1, 1.6, 1.4, 1.2];
+        let mut image = LinearRgbImage::new(3, 1, 9, LinearRgbSpace::Rec2020D65, source.clone())
+            .expect("valid image");
+        let mut recipe = neutral_recipe();
+        recipe.light.channel_curves.blue = ToneCurve::through(&[[0.3, 0.45], [0.7, 0.72]]);
+        apply_adjustments(&mut image, &recipe).expect("valid recipe");
+        let lut = ToneCurveLut::new(&recipe.light.channel_curves.blue);
+        for (pixel, before) in image.data().chunks(3).zip(source.chunks(3)) {
+            assert_eq!(pixel[0], before[0], "red is untouched");
+            assert_eq!(pixel[1], before[1], "green is untouched");
+            assert!(
+                (pixel[2] - lut.sample(before[2])).abs() < 1.0e-6,
+                "{pixel:?}"
+            );
+        }
+        assert!(image.data()[2] > source[2], "blue is lifted");
+        assert_eq!(&image.data()[6..], &source[6..], "above 1.0 is untouched");
+
+        // The channel curve acts on the result of the luminance curve.
+        let mut both = LinearRgbImage::new(3, 1, 9, LinearRgbSpace::Rec2020D65, source.clone())
+            .expect("valid image");
+        recipe.light.tone_curve = ToneCurve::through(&[[0.25, 0.4], [0.6, 0.65]]);
+        apply_adjustments(&mut both, &recipe).expect("valid recipe");
+        let mut luminance_only =
+            LinearRgbImage::new(3, 1, 9, LinearRgbSpace::Rec2020D65, source).expect("valid image");
+        recipe.light.channel_curves = Default::default();
+        apply_adjustments(&mut luminance_only, &recipe).expect("valid recipe");
+        for (pixel, toned) in both.data().chunks(3).zip(luminance_only.data().chunks(3)) {
+            assert!((pixel[0] - toned[0]).abs() < 1.0e-6);
+            assert!(
+                (pixel[2] - lut.sample(toned[2])).abs() < 1.0e-6,
+                "{pixel:?}"
+            );
+        }
     }
 
     #[test]

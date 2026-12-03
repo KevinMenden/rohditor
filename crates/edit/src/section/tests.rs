@@ -19,6 +19,12 @@ fn every_recipe_field_belongs_to_exactly_one_section() {
         "recipe.rendering.profile.process_version",
         "recipe.light.tone_curve.points[0][0]",
         "recipe.light.tone_curve.points[0][1]",
+        "recipe.light.channel_curves.red.points[0][0]",
+        "recipe.light.channel_curves.red.points[0][1]",
+        "recipe.light.channel_curves.green.points[0][0]",
+        "recipe.light.channel_curves.green.points[0][1]",
+        "recipe.light.channel_curves.blue.points[0][0]",
+        "recipe.light.channel_curves.blue.points[0][1]",
     ];
     for path in leaves(&defaults).keys() {
         assert!(
@@ -414,4 +420,27 @@ fn section_names_round_trip_through_serde_and_have_labels() {
         serde_json::to_string(&RecipeSection::HighlightReconstruction).expect("serialize section"),
         "\"highlight_reconstruction\""
     );
+}
+
+#[test]
+fn the_tone_curve_section_resets_and_blends_the_channel_curves_too() {
+    let defaults = EditRecipe::default();
+    let mut edited = EditRecipe::default();
+    edited.light.channel_curves.green = ToneCurve::through(&[[0.4, 0.6]]);
+    let section = [RecipeSection::ToneCurve];
+    assert!(RecipeSection::ToneCurve.is_changed(&edited, &defaults));
+    assert!(!RecipeSection::Tone.is_changed(&edited, &defaults));
+    assert_eq!(
+        copy_sections(&edited, &defaults, &section)
+            .light
+            .channel_curves,
+        defaults.light.channel_curves
+    );
+    // Points at the same inputs move halfway; the curves differ in outputs only.
+    let mut base = EditRecipe::default();
+    base.light.channel_curves.green = ToneCurve::through(&[[0.4, 0.4]]);
+    let half = blend_sections(&base, &edited, &section, 0.5);
+    let point = half.light.channel_curves.green.points[1];
+    assert_eq!(point[0], 0.4);
+    assert!((point[1] - 0.5).abs() < 1.0e-6, "{point:?}");
 }

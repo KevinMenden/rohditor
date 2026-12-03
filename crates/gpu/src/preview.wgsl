@@ -9,7 +9,8 @@ struct PreviewParameters {
     blacks: f32,
     // 1 when the tone curve LUT in adjustment_tables is not the identity.
     tone_curve_active: u32,
-    unused_tone_curve_0: u32,
+    // Bit n is set when channel n (red, green, blue) has a curve that is not the identity.
+    channel_curves_active: u32,
     unused_tone_curve_1: u32,
     unused_tone_curve_2: u32,
     orientation: u32,
@@ -310,10 +311,13 @@ fn apply_base_rendering(pixel: vec3<f32>) -> vec3<f32> {
 
 // First word of the tone curve LUT in adjustment_tables (masks/tables.rs).
 const TONE_CURVE_OFFSET: u32 = 151296u;
+// First word of the red channel curve LUT; green and blue follow, one LUT apart.
+const CHANNEL_CURVE_OFFSET: u32 = 155392u;
+const TONE_CURVE_LUT_SIZE: u32 = 4096u;
 
 // rohditor_edit::ToneCurveLut::sample: 4096 entries over linear 0..=1, with
-// values outside that range passed through.
-fn tone_curve_value(input: f32) -> f32 {
+// values outside that range passed through. `offset` is the LUT's first word.
+fn tone_curve_value(offset: u32, input: f32) -> f32 {
     if input < 0.0 || input > 1.0 {
         return input;
     }
@@ -321,8 +325,8 @@ fn tone_curve_value(input: f32) -> f32 {
     let lower = u32(floor(position));
     let upper = min(lower + 1u, 4095u);
     return mix(
-        adjustment_tables[TONE_CURVE_OFFSET + lower],
-        adjustment_tables[TONE_CURVE_OFFSET + upper],
+        adjustment_tables[offset + lower],
+        adjustment_tables[offset + upper],
         position - f32(lower),
     );
 }
@@ -332,11 +336,34 @@ fn apply_tone_curve(pixel: vec3<f32>) -> vec3<f32> {
         return pixel;
     }
     let current = dot(pixel, vec3<f32>(0.2627, 0.6780, 0.0593));
-    let adjusted_luminance = tone_curve_value(current);
+    let adjusted_luminance = tone_curve_value(TONE_CURVE_OFFSET, current);
     if adjusted_luminance == current {
         return pixel;
     }
     return apply_luminance_delta(pixel, current, adjusted_luminance);
+}
+
+// rohditor_edit::ChannelCurveLuts::apply: each channel with a curve goes
+// through its own LUT; the others are left exactly as they are.
+fn apply_channel_curves(pixel: vec3<f32>) -> vec3<f32> {
+    if parameters.channel_curves_active == 0u {
+        return pixel;
+    }
+    var result = pixel;
+    for (var channel = 0u; channel < 3u; channel += 1u) {
+        if (parameters.channel_curves_active & (1u << channel)) != 0u {
+            result[channel] = tone_curve_value(
+                CHANNEL_CURVE_OFFSET + channel * TONE_CURVE_LUT_SIZE,
+                pixel[channel],
+            );
+        }
+    }
+    return result;
+}
+
+// The luminance curve, then the channel curves on its result.
+fn apply_tone_curves(pixel: vec3<f32>) -> vec3<f32> {
+    return apply_channel_curves(apply_tone_curve(pixel));
 }
 
 fn color_saturation(pixel: vec3<f32>, luminance: f32) -> f32 {
@@ -513,7 +540,7 @@ fn develop_camera_color(camera_native: vec3<f32>, source: vec2<u32>) -> vec3<f32
     let look = apply_profile_look(base);
     if parameters.mask_layer_count == 0u {
         let rendered = apply_camera_chroma(apply_base_rendering(look * parameters.exposure_gain));
-        return apply_color_controls(apply_tone_curve(apply_light_tone(rendered)));
+        return apply_color_controls(apply_tone_curves(apply_light_tone(rendered)));
     }
     return apply_color_controls(develop_masked(look, source));
 }

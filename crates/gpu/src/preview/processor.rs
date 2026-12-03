@@ -14,8 +14,8 @@ use rohditor_core::{
 };
 use rohditor_demosaic::WhiteBalanceGains;
 use rohditor_edit::{
-    EditRecipe, HighlightAdjustments, LensProfileSelection, LightToneLut,
-    RenderingProfileSelection, ToneCurveLut, WhiteBalance,
+    ChannelCurveLuts, CurveChannel, EditRecipe, HighlightAdjustments, LensProfileSelection,
+    LightToneLut, RenderingProfileSelection, TONE_CURVE_LUT_SIZE, ToneCurveLut, WhiteBalance,
 };
 use rohditor_image::{LinearRgbSpace, Orientation};
 use wgpu::util::DeviceExt;
@@ -811,6 +811,20 @@ impl GpuPreviewProcessor {
                 (tables::TONE_CURVE_OFFSET * size_of::<f32>()) as u64,
                 bytemuck::cast_slice(ToneCurveLut::new(&recipe.light.tone_curve).values()),
             );
+        }
+        // Channels with an identity curve are skipped by the shader, so their tables may be stale.
+        if let Some(luts) = ChannelCurveLuts::new(&recipe.light.channel_curves) {
+            for channel in CurveChannel::ALL {
+                if let Some(lut) = luts.lut(channel) {
+                    let offset =
+                        tables::CHANNEL_CURVE_OFFSET + channel.index() * TONE_CURVE_LUT_SIZE;
+                    self.queue.write_buffer(
+                        &self.adjustment_tables,
+                        (offset * size_of::<f32>()) as u64,
+                        bytemuck::cast_slice(lut.values()),
+                    );
+                }
+            }
         }
         masks.upload(&self.queue, &self.adjustment_tables);
         if let Some(lut) = base_rendering_lut(&recipe.rendering) {
@@ -1862,8 +1876,13 @@ fn build_parameters(
     words[5] = recipe.light.shadows.to_bits();
     words[6] = recipe.light.whites.to_bits();
     words[7] = recipe.light.blacks.to_bits();
-    // Words 9 to 11 are unused; the curve itself is a LUT in adjustment_tables.
+    // The curves themselves are LUTs in adjustment_tables.
     words[8] = u32::from(!recipe.light.tone_curve.is_identity());
+    // One bit for each channel with a curve; words 10 and 11 are unused.
+    words[9] = CurveChannel::ALL
+        .iter()
+        .filter(|&&channel| !recipe.light.channel_curves.curve(channel).is_identity())
+        .fold(0, |bits, channel| bits | (1 << channel.index()));
     words[12] = orientation_code(orientation);
     words[13] = source_dimensions.0;
     words[14] = source_dimensions.1;
@@ -2023,6 +2042,8 @@ pub(crate) mod tests {
         recipe.light.whites = 0.1;
         recipe.light.blacks = -0.1;
         recipe.light.tone_curve = ToneCurve::through(&[[0.2, 0.25], [0.8, 0.77]]);
+        recipe.light.channel_curves.red = ToneCurve::through(&[[0.4, 0.5]]);
+        recipe.light.channel_curves.blue = ToneCurve::through(&[[0.6, 0.5]]);
         recipe.color.saturation = 1.25;
         recipe.color.vibrance = 0.4;
         recipe.geometry.orientation_override = Some(Orientation::Rotate90);
@@ -2042,6 +2063,8 @@ pub(crate) mod tests {
             Matrix3::identity(),
             None,
         );
+        assert_eq!(parameters[8], 1, "luminance curve is active");
+        assert_eq!(parameters[9], 0b101, "red and blue curves are active");
         assert_eq!(parameters[12], 5);
         assert_eq!(parameters[13..17], [7, 5, 5, 7]);
         assert_eq!(parameters[20], 1);
@@ -3262,6 +3285,19 @@ pub(crate) mod tests {
         controls.push(("tone_curve", recipe));
 
         let mut recipe = neutral_recipe();
+        // Asymmetric: all three curves differ, so a swapped pair of channels would show.
+        recipe.light.channel_curves.red = ToneCurve::through(&[[0.2, 0.3], [0.7, 0.72]]);
+        recipe.light.channel_curves.green = ToneCurve::through(&[[0.5, 0.42]]);
+        recipe.light.channel_curves.blue = ToneCurve::through(&[[0.15, 0.08], [0.85, 0.93]]);
+        controls.push(("channel_curves", recipe));
+
+        let mut recipe = neutral_recipe();
+        // The luminance curve and a single channel curve together.
+        recipe.light.tone_curve = ToneCurve::through(&[[0.3, 0.4], [0.75, 0.7]]);
+        recipe.light.channel_curves.blue = ToneCurve::through(&[[0.4, 0.5]]);
+        controls.push(("tone_and_channel_curves", recipe));
+
+        let mut recipe = neutral_recipe();
         recipe.color.saturation = 1.35;
         controls.push(("saturation", recipe));
 
@@ -3292,6 +3328,8 @@ pub(crate) mod tests {
         recipe.light.whites = 0.25;
         recipe.light.blacks = -0.2;
         recipe.light.tone_curve = ToneCurve::through(&[[0.25, 0.3], [0.6, 0.58], [0.85, 0.88]]);
+        recipe.light.channel_curves.red = ToneCurve::through(&[[0.5, 0.55]]);
+        recipe.light.channel_curves.blue = ToneCurve::through(&[[0.5, 0.46]]);
         recipe.color.saturation = 1.2;
         recipe.color.vibrance = 0.35;
         recipe.color.white_balance = WhiteBalance::ManualMultipliers {

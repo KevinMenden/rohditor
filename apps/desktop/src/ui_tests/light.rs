@@ -108,6 +108,34 @@ fn the_tone_curve_gets_points_that_are_dragged_and_removed() {
 
 #[test]
 #[ignore = "requires a wgpu adapter and ROHDITOR_RAW"]
+fn the_channel_selector_edits_the_red_green_and_blue_curves() {
+    let Some((mut harness, ..)) = opened("curve-channels") else {
+        return;
+    };
+    harness.click("section:ToneCurve");
+    harness.click("curve-channel:B");
+
+    // A press on the diagonal adds a point to the blue curve only.
+    let toe = on_graph(&mut harness, [0.5, 0.5]);
+    drag(&mut harness, toe, point(px(0.0), px(-18.0)));
+    let edited = recipe(&mut harness);
+    assert_eq!(edited.light.tone_curve.points.len(), 2, "luminance is kept");
+    assert_eq!(edited.light.channel_curves.red.points.len(), 2);
+    assert_eq!(edited.light.channel_curves.green.points.len(), 2);
+    assert_eq!(edited.light.channel_curves.blue.points.len(), 3);
+    assert!(edited.light.channel_curves.blue.points[1][1] > 0.5);
+    harness.wait_until("the edited preview", settled);
+    harness.capture("channel-curve-blue");
+
+    // Back on RGB the graph shows the untouched luminance curve, and one undo step undoes the drag.
+    harness.click("curve-channel:RGB");
+    assert_eq!(harness.lookup("curve-point:1"), None);
+    harness.keys("ctrl-z");
+    assert!(recipe(&mut harness).light.channel_curves.is_identity());
+}
+
+#[test]
+#[ignore = "requires a wgpu adapter and ROHDITOR_RAW"]
 fn the_highlight_method_is_chosen_and_has_its_own_threshold() {
     let Some((mut harness, ..)) = opened("highlights") else {
         return;

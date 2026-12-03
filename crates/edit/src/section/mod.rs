@@ -26,7 +26,7 @@ pub use changes::changed_sections;
 pub enum RecipeSection {
     /// Exposure, contrast, highlights, shadows, whites and blacks.
     Tone,
-    /// The four-region tone curve.
+    /// The luminance tone curve and the red, green and blue curves.
     ToneCurve,
     /// Texture, clarity and dehaze.
     Presence,

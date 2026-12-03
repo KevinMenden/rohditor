@@ -112,12 +112,12 @@ impl DevelopPanel {
         let open = self.is_open(Control::Section(section.section), cx);
         let curve = open && curve;
         let curve_rows = if curve {
-            self.tone_curve_rows(&recipe.light.tone_curve, cx)
+            self.tone_curve_rows(self.curve_of(recipe), cx)
         } else {
             Vec::new()
         };
         let histogram = self.model.histogram.as_ref();
-        let curve = curve.then(|| self.tone_curve(&recipe.light.tone_curve, histogram, cx));
+        let curve = curve.then(|| self.tone_curve(recipe, histogram, cx));
         let mixer = open
             && section.section == RecipeSection::ColorMixer
             && !self.edited_only

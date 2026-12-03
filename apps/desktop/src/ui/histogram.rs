@@ -1,7 +1,8 @@
 //! RGB histogram drawn as translucent filled curves.
 
-use gpui::{Bounds, Hsla, IntoElement, PathBuilder, Pixels, canvas, point, prelude::*, px, rgba};
+use gpui::{Bounds, Hsla, IntoElement, PathBuilder, Pixels, canvas, point, prelude::*, px, rgb};
 use rohditor_core::Histogram;
+use rohditor_edit::CurveChannel;
 
 /// Height of every bin relative to the highest. The outermost bins collect clipped pixels and
 /// would flatten the rest, so they do not set the scale.
@@ -20,24 +21,49 @@ fn peak(histogram: &Histogram) -> u64 {
         .unwrap_or(0)
 }
 
+/// How opaque a channel's filled histogram is: low, so the three show through each other.
+const FILL_ALPHA: f32 = 112.0 / 255.0;
+
+/// The colour of a channel's histogram and of its curve line, opaque.
+pub fn channel_color(channel: CurveChannel) -> Hsla {
+    match channel {
+        CurveChannel::Red => rgb(0xd96066),
+        CurveChannel::Green => rgb(0x6fbf73),
+        CurveChannel::Blue => rgb(0x5f93e0),
+    }
+    .into()
+}
+
 pub fn histogram(histogram: Option<&Histogram>) -> impl IntoElement + use<> {
-    channels(histogram).w_full().h(px(84.0))
+    channels(histogram, None).w_full().h(px(84.0))
 }
 
-/// The histogram filling its parent, behind what else it holds.
-pub fn histogram_backdrop(histogram: Option<&Histogram>) -> impl IntoElement + use<> {
-    channels(histogram).absolute().size_full()
+/// The histogram filling its parent, behind what else it holds. With `only`, one channel's.
+pub fn histogram_backdrop(
+    histogram: Option<&Histogram>,
+    only: Option<CurveChannel>,
+) -> impl IntoElement + use<> {
+    channels(histogram, only).absolute().size_full()
 }
 
-fn channels(histogram: Option<&Histogram>) -> gpui::Canvas<()> {
+fn channels(histogram: Option<&Histogram>, only: Option<CurveChannel>) -> gpui::Canvas<()> {
     let channels: Vec<(Vec<f32>, Hsla)> = histogram
         .map(|histogram| {
             let peak = peak(histogram);
-            vec![
-                (heights(&histogram.red, peak), rgba(0xd9606670).into()),
-                (heights(&histogram.green, peak), rgba(0x6fbf7370).into()),
-                (heights(&histogram.blue, peak), rgba(0x5f93e070).into()),
+            [
+                (CurveChannel::Red, &histogram.red),
+                (CurveChannel::Green, &histogram.green),
+                (CurveChannel::Blue, &histogram.blue),
             ]
+            .into_iter()
+            .filter(|(channel, _)| only.is_none_or(|only| only == *channel))
+            .map(|(channel, bins)| {
+                (
+                    heights(bins, peak),
+                    channel_color(channel).opacity(FILL_ALPHA),
+                )
+            })
+            .collect()
         })
         .unwrap_or_default();
     canvas(

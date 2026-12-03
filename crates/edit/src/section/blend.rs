@@ -21,9 +21,9 @@
 //! recipes is valid.
 
 use crate::{
-    CaptureSharpening, ClipAdjustments, ColorGradingAdjustments, Defringe, FalseColorSuppression,
-    HighlightAdjustments, HslChannelAdjustments, NoiseReduction, OpposedAdjustments,
-    PresenceAdjustments, ToneCurve, WhiteBalance,
+    CaptureSharpening, ChannelCurves, ClipAdjustments, ColorGradingAdjustments, Defringe,
+    FalseColorSuppression, HighlightAdjustments, HslChannelAdjustments, NoiseReduction,
+    OpposedAdjustments, PresenceAdjustments, ToneCurve, WhiteBalance,
 };
 use crate::{EditRecipe, RecipeSection};
 
@@ -168,6 +168,12 @@ fn blend_section(
         RecipeSection::ToneCurve => {
             blended.light.tone_curve =
                 mix.tone_curve(&base.light.tone_curve, &preset.light.tone_curve);
+            let (b, p) = (&base.light.channel_curves, &preset.light.channel_curves);
+            blended.light.channel_curves = ChannelCurves {
+                red: mix.tone_curve(&b.red, &p.red),
+                green: mix.tone_curve(&b.green, &p.green),
+                blue: mix.tone_curve(&b.blue, &p.blue),
+            };
         }
         RecipeSection::Presence => {
             let (b, p) = (base.presence, preset.presence);

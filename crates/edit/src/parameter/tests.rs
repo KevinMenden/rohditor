@@ -64,6 +64,7 @@ fn every_number_of_a_recipe_is_a_parameter() {
         "recipe.geometry",
         "recipe.local",
         "recipe.light.tone_curve",
+        "recipe.light.channel_curves",
     ];
     for path in changed_paths(&copied, &edited) {
         assert!(

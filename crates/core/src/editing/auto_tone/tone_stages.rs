@@ -13,7 +13,7 @@ const SEARCH_ITERATIONS: usize = 32;
 
 /// Base rendering, Light controls, and tone curve in pipeline order.
 ///
-/// Masks and colour adjustments are not modelled: they either affect only part
+/// Channel curves, masks and colour adjustments are not modelled: they either affect only part
 /// of the frame or barely move luminance, so they are left to the fact that
 /// the histogram already includes them.
 pub(super) struct ToneStages<'a> {

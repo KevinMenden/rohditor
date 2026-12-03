@@ -3,7 +3,7 @@
 use gpui::Context;
 use rohditor_core::auto_tone;
 use rohditor_edit::{
-    EditRecipe, GradingTint, GradingTones, HighlightMethod, Parameter, RecipeSection,
+    CurveChannel, EditRecipe, GradingTint, GradingTones, HighlightMethod, Parameter, RecipeSection,
     RenderingProfileSelection, ToneCurve, WhiteBalancePreset,
 };
 use rohditor_engine::document::EditSession;
@@ -63,6 +63,21 @@ impl Session {
         if let Some(document) = self.document.as_ref() {
             let mut next = document.edits.recipe().clone();
             next.light.tone_curve = curve;
+            self.edit(next, phase, false, cx);
+        }
+    }
+
+    /// Replace one of the red, green or blue curves, as [`Self::set_parameter`].
+    pub fn set_channel_curve(
+        &mut self,
+        channel: CurveChannel,
+        curve: ToneCurve,
+        phase: EditPhase,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(document) = self.document.as_ref() {
+            let mut next = document.edits.recipe().clone();
+            next.light.channel_curves = next.light.channel_curves.with_curve(channel, curve);
             self.edit(next, phase, false, cx);
         }
     }
