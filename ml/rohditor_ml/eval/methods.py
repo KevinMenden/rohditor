@@ -1,8 +1,9 @@
 """The methods under evaluation: Rohditor's classic demosaics (through
 `rohditor-cli demosaic-npy`) and trained network variants.
 
-Every method maps a batch of same-sized cases to balanced linear RGB
-`[N, 3, H, W]`.
+Every method maps a batch of same-sized cases (mosaics `[N, H, W]`, gains
+`[N, 3]` and noise levels `[N, 2]` as `(K, sigma)`) to balanced linear RGB
+`[N, 3, H, W]`. Only noise-map networks use the noise levels.
 """
 
 from __future__ import annotations
@@ -36,7 +37,7 @@ class Classic:
             return self.algorithm
         return f"{self.algorithm}+nr(c{self.chroma:g},l{self.luminance:g})"
 
-    def run(self, mosaics: np.ndarray, gains: np.ndarray) -> np.ndarray:
+    def run(self, mosaics: np.ndarray, gains: np.ndarray, noise: np.ndarray | None = None) -> np.ndarray:
         with tempfile.TemporaryDirectory(prefix="rohditor-eval-") as tmp:
             tmp = Path(tmp)
             np.save(tmp / "mosaic.npy", mosaics.astype(np.float32))
@@ -59,13 +60,23 @@ class Network:
     device: torch.device
     batch: int = 16
 
-    def run(self, mosaics: np.ndarray, gains: np.ndarray) -> np.ndarray:
+    @property
+    def needs_noise(self) -> bool:
+        return getattr(self.model, "noise_map", None) is not None
+
+    def run(self, mosaics: np.ndarray, gains: np.ndarray, noise: np.ndarray | None = None) -> np.ndarray:
         packed = np.stack([pack(m) * packed_gains(g) for m, g in zip(mosaics, gains, strict=True)])
+        if self.needs_noise and noise is None:
+            raise ValueError(f"{self.name} has a noise map and needs the noise level of every case")
         outputs = []
         with torch.no_grad():
             for i in range(0, len(packed), self.batch):
-                x = torch.from_numpy(packed[i : i + self.batch]).to(self.device)
-                outputs.append(self.model(x).float().cpu().numpy())
+                batch = slice(i, i + self.batch)
+                inputs = [packed[batch]]
+                if self.needs_noise:
+                    inputs += [noise[batch], gains[batch]]
+                inputs = [torch.from_numpy(np.ascontiguousarray(x, np.float32)).to(self.device) for x in inputs]
+                outputs.append(self.model(*inputs).float().cpu().numpy())
         return np.concatenate(outputs)
 
 

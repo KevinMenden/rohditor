@@ -6,7 +6,8 @@
 Writes `ml/runs/eval/`: `scores.csv` (every case and method), `report.md`
 (tables, the RCD + noise-reduction baseline chosen per tier, the go/no-go gate),
 `summary.json`, and 100% crops under `crops/` (`crops/private/` for the private
-corpus, visual only).
+corpus, visual only). The denoise-strength baselines (#253, `strength`) go to
+`strength.csv`, `strength.md` and `crops/strength/`.
 """
 
 from __future__ import annotations
@@ -30,6 +31,7 @@ from .metrics import scores
 from .private import private_crops
 from .report import BASELINE, METRICS, add_best_baseline, aggregate, gate, markdown
 from .sets import build_sets
+from .strength import STRENGTHS, aggregate_strength, evaluate_strength, strength_markdown
 
 # (chroma, luminance) strengths tried for the RCD + noise-reduction baseline.
 NR_SETTINGS = [(0.25, 0.0), (0.5, 0.25), (0.5, 0.5), (0.75, 0.75), (1.0, 1.0)]
@@ -46,9 +48,10 @@ def evaluate(cases, methods, crop_count: int) -> tuple[list[dict], dict]:
         print(f"  {set_name} / {tier}: {len(group)} cases")
         mosaics = np.stack([c.mosaic for c in group])
         gains = np.stack([c.gains for c in group])
+        noise = np.array([c.noise for c in group], np.float32)
         crop_ids = {c.id for c in group[:crop_count]} if set_name != "charts" else {c.id for c in group}
         for method in methods:
-            outputs = method.run(mosaics, gains)
+            outputs = method.run(mosaics, gains, noise)
             for case, output in zip(group, outputs, strict=True):
                 rows.append({"set": set_name, "tier": tier, "id": case.id, "method": method.name,
                              **scores(output, case.target, case.mask, case.binned)})
@@ -80,6 +83,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--crops", type=int, default=2, help="crops per set and tier")
     parser.add_argument("--private-limit", type=int, default=None, help="private raws to crop (0: none)")
     parser.add_argument("--device", default="auto")
+    parser.add_argument("--strengths", type=float, nargs="*", default=list(STRENGTHS),
+                        help="denoise strengths for the blend / add-back baselines (none: skip them)")
     args = parser.parse_args(argv)
 
     ensure_cli()
@@ -89,6 +94,7 @@ def main(argv: list[str] | None = None) -> int:
         model, config, _ = load_trained(run_dir)
         networks.append(Network(config["variant"], model.to(device), device))
     plain, nr = classic_methods(NR_SETTINGS)
+    rcd = next(m for m in plain if m.name == "rcd")
 
     noise_doc = json.loads(args.noise_params.read_text(encoding="utf-8"))
     cases = build_sets(args.npy_dir, noise_doc, args.sweep_camera, COUNTS)
@@ -114,11 +120,21 @@ def main(argv: list[str] | None = None) -> int:
     (args.out_dir / "summary.json").write_text(json.dumps(summary, indent=1) + "\n", encoding="utf-8")
     write_crops(args.out_dir, cases, kept, chosen, names)
 
+    if args.strengths:
+        strength_rows = evaluate_strength(cases, networks, rcd, args.strengths, args.out_dir / "crops" / "strength")
+        with (args.out_dir / "strength.csv").open("w", newline="", encoding="utf-8") as file:
+            writer = csv.DictWriter(file, ["set", "tier", "id", "method", "a", *METRICS])
+            writer.writeheader()
+            writer.writerows(strength_rows)
+        (args.out_dir / "strength.md").write_text(strength_markdown(aggregate_strength(strength_rows)), encoding="utf-8")
+
     if args.private_limit != 0:
         middle = nr[len(nr) // 2]
-        count = private_crops([plain[1], middle, *networks], args.out_dir / "crops" / "private", args.private_limit)
+        count = private_crops([rcd, middle, *networks], args.out_dir / "crops" / "private", args.private_limit)
         print(f"{count} private crops (visual only, never publish)")
     print((args.out_dir / "report.md").read_text(encoding="utf-8"))
+    if args.strengths:
+        print((args.out_dir / "strength.md").read_text(encoding="utf-8"))
     return 0
 
 

@@ -1,0 +1,7 @@
+# Smoke ablation of #253, variant B: the v1 smoke run plus the noise-map input.
+# Compare against `runs/smoke` (same data, schedule and seed).
+base: unet_v1_smoke.yaml
+variant: smoke-noisemap
+model:
+  version: 2
+  noise_map: true

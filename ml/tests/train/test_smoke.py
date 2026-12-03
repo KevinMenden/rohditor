@@ -9,7 +9,7 @@ import pytest
 torch = pytest.importorskip("torch")
 
 from rohditor_ml.data.bayer import mosaic_from_rgb  # noqa: E402
-from rohditor_ml.train.dataset import SplitData, training_noise_doc  # noqa: E402
+from rohditor_ml.train.dataset import Mix, SplitData, training_noise_doc  # noqa: E402
 from rohditor_ml.train.trainer import Trainer  # noqa: E402
 
 P = 64
@@ -21,12 +21,13 @@ NOISE = {"cameras": {"cam a": {"log_k_points": [-9.0, -7.0],
 
 def _store(root, split, n=6):
     rng = np.random.default_rng(len(split))
+    noisy = {"role": "noisy", "camera": "cam a", "noise_profile": "cam a", "truth": "edge_aware_demosaic"}
     files = [
-        {"license": "CC-BY-4.0", "truth": "pixelshift", "noise_profile": "pooled"},
-        {"license": "CC0-1.0", "truth": "bin2_edge_aware", "noise_profile": "cam a"},
-        {"license": "CC-BY-SA-4.0", "truth": "bin2_edge_aware", "noise_profile": "cam a"},
-        {"license": "CC-BY-SA-4.0", "truth": "edge_aware_demosaic", "noise_profile": "cam a"},
-        {"license": "CC0-1.0", "truth": "edge_aware_demosaic", "noise_profile": "cam a"},
+        {"license": "CC-BY-4.0", "truth": "pixelshift", "noise_profile": "pooled", "camera": "ps"},
+        {"license": "CC0-1.0", "truth": "bin2_edge_aware", "noise_profile": "cam a", "camera": "cam a"},
+        {"license": "CC-BY-SA-4.0", "truth": "bin2_edge_aware", "noise_profile": "cam a", "camera": "cam a"},
+        {"name": "a.arw", "license": "CC-BY-SA-4.0", "iso": 800, "noise_estimate": {"iso": 800, "k": 4e-4}, **noisy},
+        {"name": "b.arw", "license": "CC0-1.0", "iso": 3200, "noise_estimate": {"iso": 3200, "k": 1.6e-3}, **noisy},
     ]
     root.mkdir(parents=True, exist_ok=True)
     (root / "manifest.json").write_text(json.dumps({"files": files, "holdout_camera": "held out"}))
@@ -53,10 +54,10 @@ def store(tmp_path):
 
 
 def test_license_filter_selects_the_variant(store):
-    data = SplitData.load(store / "npy", "train", {"CC0-1.0", "CC-BY-4.0"})
+    data = SplitData.load(store / "npy", "train", {"CC0-1.0", "CC-BY-4.0"}, NOISE)
     assert list(data.pixelshift) == [0, 3] and list(data.binned) == [1, 4]
     assert list(data.real_indices) == [1, 3, 5]
-    full = SplitData.load(store / "npy", "train", {"CC0-1.0", "CC-BY-4.0", "CC-BY-SA-4.0"})
+    full = SplitData.load(store / "npy", "train", {"CC0-1.0", "CC-BY-4.0", "CC-BY-SA-4.0"}, NOISE)
     assert len(full.binned) == 4 and len(full.real_indices) == 6
 
 
@@ -64,21 +65,41 @@ def test_holdout_camera_never_supplies_training_noise():
     assert set(training_noise_doc(NOISE, "held out")["cameras"]) == {"cam a"}
 
 
+MIX = Mix(0.0, 0.5, 0.0, 48, 0.25)
+
+
 def test_samples_have_contract_shapes(store):
-    data = SplitData.load(store / "npy", "train", {"CC0-1.0", "CC-BY-4.0"})
+    data = SplitData.load(store / "npy", "train", {"CC0-1.0", "CC-BY-4.0"}, NOISE)
     rng = np.random.default_rng(0)
-    clean = data.clean_sample(0, NOISE, 48, 0.25, rng)
+    clean = data.clean_sample(0, NOISE, MIX, rng)
     assert clean.input.shape == (4, 24, 24) and clean.target.shape == (3, 48, 48) and not clean.real
-    real = data.real_sample(1, 48, rng)
+    assert clean.noise.shape == (2,) and clean.gains.shape == (3,)
+    real = data.real_sample(1, MIX, rng)
     assert real.mask.shape == (1, 48, 48) and real.real
 
 
-def test_a_few_training_steps_on_cpu(store, tmp_path):
+def test_real_pairs_get_their_camera_iso_level(store):
+    data = SplitData.load(store / "npy", "train", {"CC0-1.0", "CC-BY-4.0"}, NOISE)
+    real = data.real_sample(1, MIX, np.random.default_rng(0))  # file 4: ISO 3200
+    assert real.noise[0] == pytest.approx(1.6e-3, rel=1e-5)
+    # Read noise from the fitted curve, constant in electrons beyond its end.
+    assert real.noise[1] == pytest.approx(1.6e-3 * np.exp(-6.5 + 7.0), rel=1e-5)
+    jittered = data.real_sample(1, Mix(0.0, 0.5, 0.0, 48, 0.25, noise_jitter=0.2), np.random.default_rng(0))
+    assert jittered.noise[0] != pytest.approx(real.noise[0])
+
+
+def test_missing_noise_level_is_an_error(store):
+    with pytest.raises(ValueError, match="no noise level"):
+        SplitData.load(store / "npy", "train", {"CC0-1.0", "CC-BY-4.0"}, {"cameras": {}})
+
+
+@pytest.mark.parametrize("noise_map", [False, True])
+def test_a_few_training_steps_on_cpu(store, tmp_path, noise_map):
     config = {
         "variant": "smoke-test", "licenses": ["CC0-1.0", "CC-BY-4.0"],
-        "model": {"channels": [8, 16, 32, 64]},
+        "model": {"channels": [8, 16, 32, 64], "noise_map": noise_map},
         "data": {"npy_dir": str(store / "npy"), "noise_params": str(store / "noise.json"), "crop": 48,
-                 "exposure_min": 0.25, "pixelshift_fraction": 0.5, "procedural_fraction": 0.3, "limit_patches": None, "workers": 0},
+                 "exposure_min": 0.25, "pixelshift_fraction": 0.5, "procedural_fraction": 0.3, "noise_jitter": 0.2, "limit_patches": None, "workers": 0},
         "train": {"seed": 0, "batch_size": 2, "weight_decay": 1e-4, "bf16": True, "grad_clip": 1.0,
                   "log_every": 2, "val_every": 3, "checkpoint_every": 3, "val_clean": 2, "val_real": 2},
         "stages": [{"name": "synthetic", "steps": 3, "lr": 1e-3, "warmup": 1, "real_fraction": 0.0},

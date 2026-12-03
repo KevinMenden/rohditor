@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import math
 import time
@@ -36,7 +37,7 @@ class Stage:
 
 
 def build_model(config: dict) -> UNet:
-    return UNet(tuple(config["model"]["channels"]))
+    return UNet(tuple(config["model"]["channels"]), noise_map=config["model"].get("noise_map", False))
 
 
 def describe_model(model: UNet) -> tuple[int, float]:
@@ -56,8 +57,8 @@ class Trainer:
         self.noise_doc = training_noise_doc(noise, manifest.get("holdout_camera"))
         licenses = set(config["licenses"])
         limit, seed = data_cfg.get("limit_patches"), self.train_cfg["seed"]
-        self.train_data = SplitData.load(root, "train", licenses, limit, seed)
-        self.val_data = SplitData.load(root, "val", licenses, limit, seed)
+        self.train_data = SplitData.load(root, "train", licenses, self.noise_doc, limit, seed)
+        self.val_data = SplitData.load(root, "val", licenses, self.noise_doc, limit, seed)
         print(f"train: {self.train_data.describe()}\nval:   {self.val_data.describe()}")
         if data_cfg.get("warm_cache", True):
             started = time.time()
@@ -77,7 +78,8 @@ class Trainer:
 
     def _mix(self, stage: Stage) -> Mix:
         d = self.config["data"]
-        return Mix(stage.real_fraction, d["pixelshift_fraction"], d["procedural_fraction"], d["crop"], d["exposure_min"])
+        return Mix(stage.real_fraction, d["pixelshift_fraction"], d["procedural_fraction"], d["crop"], d["exposure_min"],
+                   d.get("noise_jitter", 0.0))
 
     def checkpoint(self, name: str) -> None:
         save_checkpoint(
@@ -104,15 +106,19 @@ class Trainer:
                           pin_memory=self.device.type == "cuda", persistent_workers=workers > 0,
                           prefetch_factor=4 if workers > 0 else None)
 
-    def _forward(self, inputs: torch.Tensor) -> torch.Tensor:
+    def _forward(self, inputs: torch.Tensor, noise: torch.Tensor, gains: torch.Tensor) -> torch.Tensor:
+        """The model on one batch; the noise level and gains only reach noise-map models."""
+        extra = (noise, gains) if self.model.noise_map is not None else ()
         with torch.autocast(self.device.type, dtype=torch.bfloat16, enabled=self.autocast):
-            return self.model(inputs)
+            return self.model(inputs, *extra)
 
     def run(self) -> None:
         val_set = None
         while self.stage_index < len(self.stages):
             stage = self.stages[self.stage_index]
-            val_set = val_set or fixed_samples(self.val_data, self._mix(stage), self.noise_doc,
+            # Validation sees the true noise level: no jitter.
+            val_mix = dataclasses.replace(self._mix(stage), noise_jitter=0.0)
+            val_set = val_set or fixed_samples(self.val_data, val_mix, self.noise_doc,
                                                self.train_cfg["val_clean"], self.train_cfg["val_real"], seed=1)
             print(f"stage {self.stage_index} ({stage.name}): steps {self.stage_step}..{stage.steps}")
             self._run_stage(stage, val_set)
@@ -130,11 +136,11 @@ class Trainer:
             torch.cuda.reset_peak_memory_stats()
         batches = iter(self._loader(stage))
         while self.stage_step < stage.steps:
-            inputs, target, mask, real = (t.to(self.device, non_blocking=True) for t in next(batches))
+            inputs, target, mask, real, noise, gains = (t.to(self.device, non_blocking=True) for t in next(batches))
             lr = stage.lr_at(self.stage_step)
             for group in self.optimizer.param_groups:
                 group["lr"] = lr
-            loss = loss_per_sample(self._forward(inputs), target, mask, real).mean()
+            loss = loss_per_sample(self._forward(inputs, noise, gains), target, mask, real).mean()
             self.optimizer.zero_grad(set_to_none=True)
             loss.backward()
             torch.nn.utils.clip_grad_norm_(self.model.parameters(), cfg["grad_clip"])
@@ -167,9 +173,9 @@ class Trainer:
         clean = [s for s in val_set if s[3] < 0.5][:count]
         real = [s for s in val_set if s[3] > 0.5][:count]
         for kind, samples in (("synthetic", clean), ("real", real)):
-            for i, (inputs, target, _, _) in enumerate(samples):
-                inputs = inputs[None].to(self.device)
-                output = self._forward(inputs)[0]
+            for i, (inputs, target, _, _, noise, gains) in enumerate(samples):
+                inputs, noise, gains = (t[None].to(self.device) for t in (inputs, noise, gains))
+                output = self._forward(inputs, noise, gains)[0]
                 strip = preview_strip(self.model.bilinear(inputs)[0], output, target.to(self.device))
                 self.log.image(f"val_{kind}/{i}", strip.cpu(), self.global_step)
         self.model.train()
@@ -180,8 +186,9 @@ class Trainer:
         losses, psnrs, reals = [], [], []
         size = self.train_cfg["batch_size"]
         for i in range(0, len(val_set), size):
-            inputs, target, mask, real = (torch.stack(t).to(self.device) for t in zip(*val_set[i : i + size], strict=True))
-            output = self._forward(inputs)
+            inputs, target, mask, real, noise, gains = (torch.stack(t).to(self.device)
+                                                        for t in zip(*val_set[i : i + size], strict=True))
+            output = self._forward(inputs, noise, gains)
             losses.append(loss_per_sample(output, target, mask, real).cpu())
             psnrs.append(psnr(output, target, mask, real).cpu())
             reals.append(real.cpu())

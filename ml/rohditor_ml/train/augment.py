@@ -69,3 +69,9 @@ def random_gains(rng: np.random.Generator) -> np.ndarray:
 def packed_gains(gains: np.ndarray) -> np.ndarray:
     """`[R, G, B]` gains as a `[4, 1, 1]` multiplier for packed `[R, G1, G2, B]` planes."""
     return np.array([gains[0], gains[1], gains[1], gains[2]], np.float32)[:, None, None]
+
+
+def jitter_level(level: tuple[float, float], log_std: float, rng: np.random.Generator) -> np.ndarray:
+    """`(K, sigma)` as told to a noise-map model: each off by an independent lognormal
+    factor, so the model tolerates a wrong estimate at inference. -> float32 `[2]`."""
+    return (np.asarray(level, np.float64) * np.exp(rng.normal(0.0, log_std, 2))).astype(np.float32)

@@ -1,10 +1,10 @@
 import numpy as np
 import pytest
 
-from rohditor_ml.data.noise import NoiseParams, NoiseSample
+from rohditor_ml.data.noise import NoiseParams, NoiseSample, file_noise_levels, measured_k
 from rohditor_ml.eval.metrics import scores
 from rohditor_ml.eval.report import BASELINE, add_best_baseline, aggregate, gate
-from rohditor_ml.eval.sets import charts, iso_noise, measured_k, slanted_edge, tier_key, zone_plate
+from rohditor_ml.eval.sets import charts, iso_noise, slanted_edge, tier_key, zone_plate
 
 PARAMS = NoiseParams((-9.0, -5.0), (-8.0, -5.0), 0.0, 0.4)
 BASE_NOISE = NoiseSample(1e-4, 3e-4, 0.0, (0.0,) * 4)
@@ -38,6 +38,20 @@ def test_iso_tiers_follow_the_measured_gains():
     assert [t for t, _ in tiers] == ["iso100", "iso400", "iso6400"]
     assert tiers[1][1].k == pytest.approx(np.exp(np.interp(np.log(400), np.log([100, 1600]), np.log([1.1e-4, 1.6e-3]))))
     assert tiers[2][1].k == pytest.approx(6.4e-3) and tiers[2][1].sigma > tiers[0][1].sigma
+
+
+def test_noise_levels_of_real_files_come_from_camera_and_iso():
+    files = [{"camera": "cam", "role": "noisy", "iso": iso, "noise_estimate": {"iso": iso, "k": k}}
+             for iso, k in ((100, 1e-4), (100, 1.2e-4), (1600, 1.6e-3))]
+    files.append({"camera": "cam", "role": "noisy", "iso": 400})  # no estimate of its own
+    files.append({"camera": "unfitted", "role": "noisy", "iso": 100, "noise_estimate": {"iso": 100, "k": 1.0}})
+    files.append({"camera": "cam", "role": "clean", "iso": 100})
+    levels = file_noise_levels(files, {"cameras": {"cam": PARAMS.to_dict()}})
+    assert set(levels) == {0, 1, 2, 3}
+    assert levels[0] == levels[1] and levels[0][0] == pytest.approx(1.1e-4)
+    k400 = np.exp(np.interp(np.log(400), np.log([100, 1600]), np.log([1.1e-4, 1.6e-3])))
+    assert levels[3][0] == pytest.approx(k400)
+    assert levels[3][1] == pytest.approx(np.exp(PARAMS.log_sigma(np.log(k400))))
 
 
 def test_tier_labels_sort_by_iso():

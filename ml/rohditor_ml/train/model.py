@@ -9,6 +9,11 @@ convolutions per level, LeakyReLU(0.2), 2x2 max-pool down, bilinear upsample +
 `PixelShuffle(2)` to full resolution. A fixed bilinear demosaic of the input is
 added at the end, so the network only learns the correction.
 
+With `noise_map=True` (#253) the network is also told how noisy the file is:
+the scalars `noise = [K, sigma]` (the sensor's `Var(y) = K x + sigma^2`, in
+contract units) and the white-balance `gains = [R, G, B]` become a fixed
+per-photosite noise map (`NoiseMap`), concatenated to the input planes.
+
 Only convolution, LeakyReLU, max-pool, upsample, concatenation, PixelShuffle and
 (for the fixed bilinear branch) reflect padding are used, so the model can later
 be ported to shaders. No normalisation layers, no attention.
@@ -21,6 +26,11 @@ import torch.nn.functional as F
 from torch import nn
 
 DEFAULT_CHANNELS = (32, 64, 128, 256)
+# The noise map is log(sigma) shifted and scaled to about unit range: across the
+# fitted cameras, log(sigma) runs from about -9.7 (base-ISO read noise) to about
+# -1.5 (shot noise of a bright, strongly balanced channel at the top ISO).
+LOG_SIGMA_CENTER = -6.0
+LOG_SIGMA_SCALE = 2.0
 
 
 def _conv(cin: int, cout: int) -> nn.Sequential:
@@ -57,11 +67,35 @@ class BilinearDemosaic(nn.Module):
         return F.conv2d(F.pad(sparse, (1, 1, 1, 1), mode="reflect"), self.kernel, groups=3)
 
 
-class UNet(nn.Module):
-    def __init__(self, channels: tuple[int, ...] = DEFAULT_CHANNELS):
+class NoiseMap(nn.Module):
+    """Fixed (non-trained) noise level per packed photosite, FFDNet-style.
+
+    A balanced value `y_b = g y` has `Var(y_b) = g K x_b + g^2 sigma^2`, where
+    `x_b` is its clean balanced value. That is estimated by a 3x3 mean of the
+    same plane, so little of the noise itself leaks into the map; negative means
+    (black-level undershoot) get read noise only. Output: `[B, 4, H/2, W/2]`
+    encoded `log(sigma_c)`.
+    """
+
+    def __init__(self):
         super().__init__()
+        self.register_buffer("box", torch.full((4, 1, 3, 3), 1.0 / 9.0), persistent=False)
+
+    def forward(self, packed: torch.Tensor, noise: torch.Tensor, gains: torch.Tensor) -> torch.Tensor:
+        mean = F.conv2d(F.pad(packed, (1, 1, 1, 1), mode="reflect"), self.box, groups=4)
+        g = torch.stack([gains[:, 0], gains[:, 1], gains[:, 1], gains[:, 2]], dim=1)[:, :, None, None]
+        k, sigma = noise[:, 0, None, None, None], noise[:, 1, None, None, None]
+        variance = g * k * mean.clamp_min(0.0) + (g * sigma) ** 2
+        # The floor only guards a zero sigma (log(0)); real read noise is far above it.
+        return (0.5 * torch.log(variance.clamp_min(1e-20)) - LOG_SIGMA_CENTER) / LOG_SIGMA_SCALE
+
+
+class UNet(nn.Module):
+    def __init__(self, channels: tuple[int, ...] = DEFAULT_CHANNELS, noise_map: bool = False):
+        super().__init__()
+        self.noise_map = NoiseMap() if noise_map else None
         self.encoders = nn.ModuleList()
-        cin = 4
+        cin = 8 if noise_map else 4
         for cout in channels:
             self.encoders.append(_block(cin, cout))
             cin = cout
@@ -84,9 +118,20 @@ class UNet(nn.Module):
         """Full-resolution H and W must be multiples of this (2 for packing, 2 per pool)."""
         return 2 ** len(self.encoders)
 
-    def forward(self, packed: torch.Tensor) -> torch.Tensor:
+    def example_inputs(self, height: int, width: int, device: torch.device | str = "cpu") -> tuple[torch.Tensor, ...]:
+        """Zero inputs for a full-resolution `height` x `width` image: the packed mosaic,
+        plus a typical noise level and white balance when the model has a noise map."""
+        packed = torch.zeros(1, 4, height // 2, width // 2, device=device)
+        if self.noise_map is None:
+            return (packed,)
+        noise = torch.tensor([[1e-3, 1e-3]], device=device)
+        gains = torch.tensor([[2.0, 1.0, 1.5]], device=device)
+        return packed, noise, gains
+
+    def forward(self, packed: torch.Tensor, noise: torch.Tensor | None = None,
+                gains: torch.Tensor | None = None) -> torch.Tensor:
         skips = []
-        x = packed
+        x = packed if self.noise_map is None else torch.cat([packed, self.noise_map(packed, noise, gains)], dim=1)
         for i, encoder in enumerate(self.encoders):
             if i:
                 x = self.pool(x)
@@ -118,7 +163,7 @@ def macs_per_megapixel(model: UNet, size: int = 256) -> float:
     handles = [m.register_forward_hook(hook) for m in model.modules() if isinstance(m, nn.Conv2d)]
     try:
         with torch.no_grad():
-            model(torch.zeros(1, 4, size // 2, size // 2, device=next(model.parameters()).device))
+            model(*model.example_inputs(size, size, next(model.parameters()).device))
     finally:
         for handle in handles:
             handle.remove()

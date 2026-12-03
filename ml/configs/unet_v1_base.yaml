@@ -4,6 +4,7 @@ model:
   name: unet_v1
   version: 1
   channels: [32, 64, 128, 256]
+  noise_map: false                # true: the network is told the noise level (#253, model.NoiseMap)
 
 data:
   npy_dir: data/npy               # relative to ml/; built by `python -m rohditor_ml.train.store`
@@ -12,6 +13,7 @@ data:
   exposure_min: 0.25              # downward-only exposure scale, log-uniform in [min, 1]
   pixelshift_fraction: 0.4        # share of full-resolution pixel-shift truth among clean samples
   procedural_fraction: 0.1        # share of procedural hard edges and gratings among clean samples (train/procedural.py)
+  noise_jitter: 0.2               # lognormal std of the (K, sigma) told to noise-map models (a wrong estimate at inference)
   limit_patches: null             # cap per index list (pixel-shift, binned, real), for smoke runs
   warm_cache: true                # read the train arrays once up front (random reads from a cold cache starve the GPU)
   workers: 10
