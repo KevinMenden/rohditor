@@ -67,10 +67,13 @@ impl ToneCurve {
 
     /// Check the contract the evaluation and the editing rely on.
     pub fn validate(&self) -> Result<(), EditError> {
-        let error = |reason: String| EditError {
-            field: "light.tone_curve.points",
-            reason,
-        };
+        self.validate_as("light.tone_curve.points")
+    }
+
+    /// [`Self::validate`], naming `field` in the error so a curve held
+    /// elsewhere in the recipe reports where it is.
+    pub(crate) fn validate_as(&self, field: &'static str) -> Result<(), EditError> {
+        let error = |reason: String| EditError { field, reason };
         let count = self.points.len();
         if !(2..=TONE_CURVE_MAX_POINTS).contains(&count) {
             return Err(error(format!(

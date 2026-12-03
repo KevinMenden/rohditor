@@ -20,7 +20,9 @@ const COMPONENT_WORDS: usize = PARAMETERS + 4 + MAX_COLOR_SAMPLES * 3;
 /// The global tone curve LUT, after the mask records.
 pub(crate) const TONE_CURVE_OFFSET: usize =
     COMPONENTS_OFFSET + MAX_MASK_LAYERS * MAX_MASK_COMPONENTS * COMPONENT_WORDS;
-const TABLE_WORDS: usize = TONE_CURVE_OFFSET + TONE_CURVE_LUT_SIZE;
+/// The red, green and blue curve LUTs, one after the other, after the global curve.
+pub(crate) const CHANNEL_CURVE_OFFSET: usize = TONE_CURVE_OFFSET + TONE_CURVE_LUT_SIZE;
+const TABLE_WORDS: usize = CHANNEL_CURVE_OFFSET + 3 * TONE_CURVE_LUT_SIZE;
 
 /// Size of the fixed adjustment table buffer. Fixing it at the recipe limits means no per-render
 /// allocation, and the bytes are part of the processor's own reservation.
@@ -246,6 +248,15 @@ mod tests {
             include_str!("../preview.wgsl").contains(&constant),
             "preview.wgsl lacks {constant}"
         );
+    }
+
+    #[test]
+    fn the_channel_curve_offset_matches_the_preview_shader() {
+        let constant = format!("CHANNEL_CURVE_OFFSET: u32 = {CHANNEL_CURVE_OFFSET}u");
+        let size = format!("TONE_CURVE_LUT_SIZE: u32 = {TONE_CURVE_LUT_SIZE}u");
+        let shader = include_str!("../preview.wgsl");
+        assert!(shader.contains(&constant), "preview.wgsl lacks {constant}");
+        assert!(shader.contains(&size), "preview.wgsl lacks {size}");
     }
 
     #[test]

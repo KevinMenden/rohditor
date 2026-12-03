@@ -2,6 +2,7 @@
 
 mod camera_chroma;
 mod camera_tone;
+mod channel_curves;
 mod color;
 mod defringe;
 mod false_color;
@@ -27,6 +28,7 @@ mod white_balance_preset;
 
 pub use camera_chroma::*;
 pub use camera_tone::*;
+pub use channel_curves::*;
 pub use color::*;
 pub use defringe::*;
 pub use false_color::*;

@@ -13,8 +13,9 @@ use rohditor_core::{
 use rohditor_core::{DatabaseProvenance, LensProfileSummary};
 use rohditor_demosaic::DemosaicAlgorithm;
 use rohditor_edit::{
-    DetailSettings, EditRecipe, HighlightMethod, LensProfileSelection, LocalAdjustments,
-    MAX_LOCAL_DETAIL_VARIANTS, MaskLayer, RenderingProfileSelection, WhiteBalance,
+    CurveChannel, DetailSettings, EditRecipe, HighlightMethod, LensProfileSelection,
+    LocalAdjustments, MAX_LOCAL_DETAIL_VARIANTS, MaskLayer, RenderingProfileSelection,
+    WhiteBalance,
 };
 use rohditor_image::{DisplayRgbImage, Orientation};
 use rohditor_neural::ModelId;
@@ -145,6 +146,12 @@ impl PreviewCacheKeys {
                 .tone_curve
                 .points
                 .iter()
+                .flatten()
+                .map(|value| value.to_bits())
+                .collect(),
+            channel_curve_bits: CurveChannel::ALL
+                .iter()
+                .flat_map(|&channel| &recipe.light.channel_curves.curve(channel).points)
                 .flatten()
                 .map(|value| value.to_bits())
                 .collect(),
@@ -497,6 +504,8 @@ struct AdjustedPreviewKey {
     whites_bits: u32,
     blacks_bits: u32,
     tone_curve_bits: Vec<u32>,
+    /// Red, green and blue curve points in turn.
+    channel_curve_bits: Vec<u32>,
     saturation_bits: u32,
     vibrance_bits: u32,
     hsl_bits: Vec<u32>,

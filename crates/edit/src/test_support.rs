@@ -25,6 +25,9 @@ pub(crate) fn fully_edited() -> EditRecipe {
     light.whites = 0.15;
     light.blacks = -0.1;
     light.tone_curve = ToneCurve::through(&[[0.2, 0.28], [0.45, 0.4], [0.8, 0.85]]);
+    light.channel_curves.red = ToneCurve::through(&[[0.3, 0.35]]);
+    light.channel_curves.green = ToneCurve::through(&[[0.5, 0.45], [0.7, 0.75]]);
+    light.channel_curves.blue = ToneCurve::through(&[[0.15, 0.1]]);
 
     let color = &mut recipe.color;
     color.camera_profile = CameraProfileSelection::Matrix(MatrixCameraProfile {

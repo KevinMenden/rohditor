@@ -2,7 +2,7 @@
 
 use rohditor_color::{REC2020_LUMINANCE, linear_srgb_to_srgb};
 use rohditor_edit::{
-    ColorAdjustments, EditRecipe, LocalAdjustments, PresenceAdjustments, ToneCurve,
+    ChannelCurves, ColorAdjustments, EditRecipe, LocalAdjustments, PresenceAdjustments, ToneCurve,
 };
 use rohditor_image::{LinearRgbImage, Orientation};
 
@@ -14,8 +14,8 @@ use crate::cpu::apply_adjustments;
 ///
 /// `image` is the linear Rec.2020 image as it enters the adjustment stage (a preview base) and
 /// `display_position` a position `0..1` over the image as shown. The mean of a small patch is
-/// used, so sensor noise does not pick a speckle. Colour adjustments and masks come after the
-/// curve or touch only part of the frame, so they are left out, as is the curve itself.
+/// used, so sensor noise does not pick a speckle. Channel curves, colour adjustments and masks come
+/// after the curve or touch only part of the frame, so they are left out, as is the curve itself.
 ///
 /// `None` outside the image, and where the patch has no finite luminance.
 #[must_use]
@@ -41,6 +41,7 @@ pub fn sample_curve_input(
     let mut patch = LinearRgbImage::new(width, height, width * 3, image.space(), pixels).ok()?;
     let mut before_curve = recipe.clone();
     before_curve.light.tone_curve = ToneCurve::default();
+    before_curve.light.channel_curves = ChannelCurves::default();
     before_curve.color = ColorAdjustments::default();
     before_curve.presence = PresenceAdjustments::default();
     before_curve.local = LocalAdjustments::default();

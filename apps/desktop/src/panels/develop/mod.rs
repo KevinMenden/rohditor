@@ -24,7 +24,7 @@ use gpui::{
     div, prelude::*,
 };
 use rohditor_core::Histogram;
-use rohditor_edit::{EditRecipe, RecipeSection};
+use rohditor_edit::{CurveChannel, EditRecipe, RecipeSection};
 use rohditor_engine::open_document::{LensProfiles, NoiseSuggestion};
 use rohditor_engine::tools::Picker;
 
@@ -111,7 +111,9 @@ pub struct DevelopPanel {
     edited_only: bool,
     /// The colour whose mixer sliders are listed.
     mixer_channel: usize,
-    /// The selected point of the tone curve, by index.
+    /// The channel whose curve the tone curve editor shows; `None` is the luminance curve (RGB).
+    curve_channel: Option<CurveChannel>,
+    /// The selected point of that curve, by index.
     curve_point: Option<usize>,
     wheel_picture: Arc<RenderImage>,
     /// The focus of each listed preset.
@@ -169,6 +171,7 @@ impl DevelopPanel {
             search,
             edited_only: false,
             mixer_channel: 0,
+            curve_channel: None,
             curve_point: None,
             wheel_picture: wheels::wheel_picture(),
             preset_focus: HashMap::new(),
