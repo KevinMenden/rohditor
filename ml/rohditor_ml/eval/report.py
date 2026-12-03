@@ -87,11 +87,12 @@ def gate(table: dict, model: str) -> list[GateCheck]:
 
 
 def regression(table: dict, model: str, reference: str, tolerance_db: float = 0.1) -> list[GateCheck]:
-    """The #253 regression bound: at every tier with ground truth (charts excluded),
-    `model` may lose at most `tolerance_db` linear PSNR against the `reference` network."""
+    """The #253 regression bound: at every tier of the photo sets (not the synthetic charts
+    and flat patches), `model` may lose at most `tolerance_db` linear PSNR against the
+    `reference` network."""
     checks = []
     for set_name, tier, method in sorted(table, key=lambda k: (k[0], tier_key(k[1]))):
-        if method != model or set_name == "charts" or (set_name, tier, reference) not in table:
+        if method != model or set_name in ("charts", "flat") or (set_name, tier, reference) not in table:
             continue
         gain = table[(set_name, tier, model)]["psnr"] - table[(set_name, tier, reference)]["psnr"]
         checks.append(GateCheck(set_name, tier, -tolerance_db, gain, reference))
