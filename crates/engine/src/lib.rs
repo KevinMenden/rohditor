@@ -19,6 +19,7 @@ pub mod copy_paste;
 pub mod diagnostics;
 pub mod document;
 pub mod export_options;
+pub mod export_processor;
 pub mod library_file;
 pub mod mask_inference;
 pub mod models;

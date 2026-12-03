@@ -14,7 +14,7 @@ use rohditor_core::{
 };
 use rohditor_demosaic::DemosaicAlgorithm;
 use rohditor_edit::EditRecipe;
-use rohditor_gpu::{ExportBackend, ExportRender, FallbackExporter};
+use rohditor_gpu::{ExportBackend, FallbackExporter};
 use rohditor_raw::RawDecoder;
 
 use super::{
@@ -204,12 +204,7 @@ impl BatchRunner {
                 |error| tracing::warn!(%error, "GPU export failed; using CPU reference"),
             )
             .map_err(|error| Stop::failed("could not develop the photo", error))?;
-        let processor = match &rendered {
-            ExportRender::Gpu { .. } => Processor::Gpu,
-            ExportRender::Cpu { gpu_error, .. } => Processor::Cpu {
-                gpu_error: gpu_error.clone(),
-            },
-        };
+        let processor = Processor::from(&rendered);
         let image = rendered.into_image();
         // Last chance to stop without touching the destination.
         running()?;

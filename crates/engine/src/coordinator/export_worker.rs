@@ -107,8 +107,9 @@ fn process_export(
             );
         },
     );
-    let image = match rendered {
+    let (image, processor) = match rendered {
         Ok(rendered) => {
+            let processor = Processor::from(&rendered);
             if let ExportRender::Gpu {
                 result,
                 capabilities,
@@ -126,7 +127,7 @@ fn process_export(
                     "GPU export color processing complete"
                 );
             }
-            rendered.into_image()
+            (rendered.into_image(), processor)
         }
         Err(error) => {
             send_failure(
@@ -157,6 +158,7 @@ fn process_export(
             info!(
                 elapsed_ms = elapsed.as_millis(),
                 bytes = report.bytes_written,
+                processor = %processor,
                 "export complete"
             );
             send_event(
@@ -168,6 +170,7 @@ fn process_export(
                     recipe_revision: job.recipe_revision,
                     destination: job.destination,
                     report,
+                    processor,
                     elapsed,
                 },
             );
