@@ -22,7 +22,8 @@ def measured_k(files: list[dict], camera: str) -> dict[float, float]:
     by_iso: dict[float, list[float]] = defaultdict(list)
     for record in files:
         estimate = record.get("noise_estimate")
-        if record["camera"] == camera and estimate:
+        # A failed fit (k <= 0) would make the log-log table NaN for the whole camera.
+        if record["camera"] == camera and estimate and estimate["k"] > 0:
             by_iso[estimate["iso"]].append(estimate["k"])
     return {iso: float(np.median(ks)) for iso, ks in sorted(by_iso.items())}
 

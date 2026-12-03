@@ -33,7 +33,9 @@ def test_iso_tiers_follow_the_measured_gains():
     files = [{"camera": "cam", "noise_estimate": {"iso": iso, "k": k}}
              for iso, k in ((100, 1e-4), (100, 1.2e-4), (1600, 1.6e-3), (6400, 6.4e-3))]
     files.append({"camera": "other", "noise_estimate": {"iso": 100, "k": 1.0}})
+    files.append({"camera": "cam", "noise_estimate": {"iso": 3200, "k": -1e-3}})  # failed fit: ignored
     k_by_iso = measured_k(files, "cam")
+    assert 3200 not in k_by_iso
     assert k_by_iso[100] == pytest.approx(1.1e-4)
     tiers = iso_noise(PARAMS, k_by_iso, (100, 400, 6400))
     assert [t for t, _ in tiers] == ["iso100", "iso400", "iso6400"]
