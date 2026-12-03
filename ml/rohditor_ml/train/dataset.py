@@ -51,7 +51,9 @@ class SplitData:
 
     @classmethod
     def load(cls, root: Path, split: str, licenses: set[str], noise_doc: dict, limit: int | None = None,
-             seed: int = 0) -> SplitData:
+             seed: int = 0, require_levels: bool = True) -> SplitData:
+        """`require_levels`: real pairs must have a noise level (noise-map models are told it). Without it, files
+        lacking one get a zero level, which models without a noise map never read."""
         manifest = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
         files = manifest["files"]
         allowed = np.array([f["license"] in licenses for f in files])
@@ -74,7 +76,9 @@ class SplitData:
         if data.real is not None:
             data.real_indices = pick(np.flatnonzero(allowed[np.asarray(data.real.file_index)]))
             missing = {int(i) for i in np.asarray(data.real.file_index)[data.real_indices]} - set(data.levels)
-            if missing:
+            if missing and not require_levels:
+                data.levels.update({i: (0.0, 0.0) for i in missing})
+            elif missing:
                 names = ", ".join(files[i]["name"] for i in sorted(missing)[:3])
                 raise ValueError(f"{len(missing)} noisy files have no noise level (camera fit and estimates): {names}")
         return data

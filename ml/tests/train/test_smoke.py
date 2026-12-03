@@ -93,6 +93,12 @@ def test_missing_noise_level_is_an_error(store):
         SplitData.load(store / "npy", "train", {"CC0-1.0", "CC-BY-4.0"}, {"cameras": {}})
 
 
+def test_missing_noise_level_is_tolerated_without_a_noise_map(store):
+    data = SplitData.load(store / "npy", "train", {"CC0-1.0", "CC-BY-4.0"}, {"cameras": {}}, require_levels=False)
+    sample = data.real_sample(1, MIX, np.random.default_rng(0))
+    assert list(sample.noise) == [0.0, 0.0]
+
+
 @pytest.mark.parametrize("noise_map", [False, True])
 def test_a_few_training_steps_on_cpu(store, tmp_path, noise_map):
     config = {

@@ -82,6 +82,11 @@ class NoiseMap(nn.Module):
         self.register_buffer("box", torch.full((4, 1, 3, 3), 1.0 / 9.0), persistent=False)
 
     def forward(self, packed: torch.Tensor, noise: torch.Tensor, gains: torch.Tensor) -> torch.Tensor:
+        # Always fp32, so bf16 training sees the same map as the fp32 ONNX export and eval.
+        with torch.autocast(packed.device.type, enabled=False):
+            return self._map(packed.float(), noise.float(), gains.float())
+
+    def _map(self, packed: torch.Tensor, noise: torch.Tensor, gains: torch.Tensor) -> torch.Tensor:
         mean = F.conv2d(F.pad(packed, (1, 1, 1, 1), mode="reflect"), self.box, groups=4)
         g = torch.stack([gains[:, 0], gains[:, 1], gains[:, 1], gains[:, 2]], dim=1)[:, :, None, None]
         k, sigma = noise[:, 0, None, None, None], noise[:, 1, None, None, None]

@@ -57,8 +57,9 @@ class Trainer:
         self.noise_doc = training_noise_doc(noise, manifest.get("holdout_camera"))
         licenses = set(config["licenses"])
         limit, seed = data_cfg.get("limit_patches"), self.train_cfg["seed"]
-        self.train_data = SplitData.load(root, "train", licenses, self.noise_doc, limit, seed)
-        self.val_data = SplitData.load(root, "val", licenses, self.noise_doc, limit, seed)
+        needs_levels = bool(config["model"].get("noise_map", False))
+        self.train_data = SplitData.load(root, "train", licenses, self.noise_doc, limit, seed, needs_levels)
+        self.val_data = SplitData.load(root, "val", licenses, self.noise_doc, limit, seed, needs_levels)
         print(f"train: {self.train_data.describe()}\nval:   {self.val_data.describe()}")
         if data_cfg.get("warm_cache", True):
             started = time.time()

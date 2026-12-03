@@ -93,3 +93,14 @@ def test_noise_map_model_takes_the_noise_level():
     assert parameter_count(model) - parameter_count(UNet((8, 16, 32, 64))) == 4 * 8 * 9
     # Under 1% more MACs than v1 (issue #253).
     assert macs_per_megapixel(UNet(noise_map=True)) < 1.01 * macs_per_megapixel(UNet())
+
+
+def test_noise_map_is_fp32_under_autocast():
+    rng = np.random.default_rng(1)
+    packed = torch.from_numpy(rng.random((1, 4, 16, 16), dtype=np.float32) * 0.05)
+    level = torch.tensor([[1e-3, 5e-4]]), torch.tensor([[2.0, 1.0, 1.7]])
+    expected = NoiseMap()(packed, *level)
+    with torch.autocast("cpu", dtype=torch.bfloat16):
+        out = NoiseMap()(packed, *level)
+    assert out.dtype == torch.float32
+    torch.testing.assert_close(out, expected)
