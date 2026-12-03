@@ -1,0 +1,18 @@
+# The v1 model (no noise map) on the full data with stage 1 doubled. Private like
+# `full` (includes CC BY-SA 4.0): never published, attached to a release or shipped.
+# v1's validation PSNR was still rising ~0.2 dB per 100k steps when its cosine
+# schedule ran out; the noise-map input was neutral in the #253 smoke ablation, so
+# this run only trains longer. ~18.5 h on the RX 9070 XT.
+base: unet_v1_full.yaml
+variant: full-long
+stages:
+  - name: synthetic
+    steps: 600000
+    lr: 3.0e-4
+    warmup: 2000
+    real_fraction: 0.0
+  - name: real
+    steps: 30000
+    lr: 3.0e-5
+    warmup: 500
+    real_fraction: 0.3
