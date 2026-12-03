@@ -1,0 +1,20 @@
+# #253, variant B at full size. Private like `full` (includes CC BY-SA 4.0): never
+# published, attached to a release or shipped. Adds the noise-map input and doubles
+# stage 1 (v1's validation PSNR was still rising ~0.2 dB per 100k steps when the
+# cosine schedule ran out). ~18.5 h on the RX 9070 XT.
+base: unet_v1_full.yaml
+variant: full-noisemap
+model:
+  version: 2
+  noise_map: true
+stages:
+  - name: synthetic
+    steps: 600000
+    lr: 3.0e-4
+    warmup: 2000
+    real_fraction: 0.0
+  - name: real
+    steps: 30000
+    lr: 3.0e-5
+    warmup: 500
+    real_fraction: 0.3
