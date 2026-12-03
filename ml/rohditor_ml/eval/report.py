@@ -1,5 +1,5 @@
 """Aggregating per-case scores into tables, the RCD + noise-reduction baseline and
-the go/no-go gate."""
+the go/no-go gate (against that baseline, and against a reference network)."""
 
 from __future__ import annotations
 
@@ -14,12 +14,34 @@ METRICS = ("psnr", "ssim", "psnr_display", "ssim_display")
 BASELINE = "rcd+nr(best)"
 
 
-def aggregate(rows: list[dict]) -> dict[tuple[str, str, str], dict]:
-    """Mean of every metric per (set, tier, method), plus the case count."""
-    groups: dict[tuple[str, str, str], list[dict]] = defaultdict(list)
+def aggregate(rows: list[dict], sweep: str | None = None) -> dict[tuple, dict]:
+    """Mean of every metric per (set, tier, method), plus the case count. With `sweep`,
+    that row field (a strength, a noise-level factor) is a fourth key."""
+    groups: dict[tuple, list[dict]] = defaultdict(list)
     for row in rows:
-        groups[(row["set"], row["tier"], row["method"])].append(row)
+        key = (row["set"], row["tier"], row["method"])
+        groups[key + (row[sweep],) if sweep else key].append(row)
     return {key: {"n": len(g), **{m: float(np.mean([r[m] for r in g])) for m in METRICS}} for key, g in groups.items()}
+
+
+def sweep_markdown(table: dict, label: str) -> list[str]:
+    """Lines of one table per set from `aggregate(rows, sweep)`: a row per method and
+    sweep value (column `label`), a column per tier; PSNR dB linear / display."""
+    lines = []
+    for set_name in sorted({k[0] for k in table}):
+        keys = [k for k in table if k[0] == set_name]
+        tiers = sorted({k[1] for k in keys}, key=tier_key)
+        lines += [f"## {set_name}", "", f"| method | {label} | " + " | ".join(tiers) + " |",
+                  "|---|---|" + "---|" * len(tiers)]
+        for method in sorted({k[2] for k in keys}):
+            for value in sorted({k[3] for k in keys}):
+                cells = []
+                for tier in tiers:
+                    v = table.get((set_name, tier, method, value))
+                    cells.append(f"{v['psnr']:.2f} / {v['psnr_display']:.2f}" if v else "")
+                lines.append(f"| {method} | {value:g} | " + " | ".join(cells) + " |")
+        lines.append("")
+    return lines
 
 
 def add_best_baseline(table: dict, candidates: list[str], select_by: str = "psnr") -> dict[tuple[str, str], str]:
@@ -40,8 +62,9 @@ def add_best_baseline(table: dict, candidates: list[str], select_by: str = "psnr
 class GateCheck:
     set: str
     tier: str
-    required_db: float  # minimum PSNR gain over the baseline (negative: allowed loss)
+    required_db: float  # minimum PSNR gain over `against` (negative: allowed loss)
     gain_db: float
+    against: str = BASELINE
 
     @property
     def passed(self) -> bool:
@@ -63,13 +86,26 @@ def gate(table: dict, model: str) -> list[GateCheck]:
     return checks
 
 
+def regression(table: dict, model: str, reference: str, tolerance_db: float = 0.1) -> list[GateCheck]:
+    """The #253 regression bound: at every tier with ground truth (charts excluded),
+    `model` may lose at most `tolerance_db` linear PSNR against the `reference` network."""
+    checks = []
+    for set_name, tier, method in sorted(table, key=lambda k: (k[0], tier_key(k[1]))):
+        if method != model or set_name == "charts" or (set_name, tier, reference) not in table:
+            continue
+        gain = table[(set_name, tier, model)]["psnr"] - table[(set_name, tier, reference)]["psnr"]
+        checks.append(GateCheck(set_name, tier, -tolerance_db, gain, reference))
+    return checks
+
+
 def markdown(table: dict, chosen: dict, gates: dict[str, list[GateCheck]], methods: list[str]) -> str:
     lines = ["# Neural demosaic evaluation", ""]
     for variant, checks in gates.items():
         verdict = "PASS" if checks and all(c.passed for c in checks) else "FAIL"
-        lines += [f"## Gate: `{variant}` {verdict}", "", "| set | tier | required dB | gain dB | |", "|---|---|---|---|---|"]
-        lines += [f"| {c.set} | {c.tier} | {c.required_db:+.1f} | {c.gain_db:+.2f} | {'ok' if c.passed else 'MISS'} |"
-                  for c in checks]
+        lines += [f"## Gate: `{variant}` {verdict}", "", "| set | tier | against | required dB | gain dB | |",
+                  "|---|---|---|---|---|---|"]
+        lines += [f"| {c.set} | {c.tier} | {c.against} | {c.required_db:+.1f} | {c.gain_db:+.2f} | "
+                  f"{'ok' if c.passed else 'MISS'} |" for c in checks]
         lines.append("")
     lines += ["Charts (zone plate, slanted edge) have no numeric gate: check `crops/charts_*.png` for artifacts.", ""]
     for set_name in sorted({s for s, _, _ in table}):

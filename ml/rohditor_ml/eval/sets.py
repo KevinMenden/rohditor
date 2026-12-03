@@ -8,6 +8,8 @@
   plus its clean patches with synthetic noise at its own measured ISOs.
 * `charts`: a synthetic zone plate and slanted edge, where aliasing and
   zippering show.
+* `flat`: uniform grey patches at the sweep's noise levels, where the grain a
+  denoise strength leaves is measured (`strength.evaluate_linearity`).
 
 Inputs are contract-scaled RGGB mosaics *before* white balance plus the gains,
 so the classic baselines get exactly what Rohditor's pipeline would; targets are
@@ -138,6 +140,21 @@ def charts(size: int, base: NoiseSample, seed: int) -> list[Case]:
     return cases
 
 
+FLAT_LEVELS = (0.05, 0.2)  # balanced grey values of the flat patches
+
+
+def flat_patches(size: int, tiers: list[tuple[str, NoiseSample]], seed: int) -> list[Case]:
+    cases = []
+    for tier_index, (tier, noise) in enumerate(tiers):
+        for value in FLAT_LEVELS:
+            target = np.full((3, size, size), value, np.float32)
+            mosaic = mosaic_from_rgb(target / CHART_GAINS[:, None, None])
+            noisy = apply_noise(mosaic, noise, np.random.default_rng([seed, 2, tier_index, int(value * 1000)]))
+            cases.append(Case("flat", tier, f"v{value:g}", noisy, CHART_GAINS, target, (noise.k, noise.sigma),
+                              clean_mosaic=mosaic))
+    return cases
+
+
 def build_sets(npy_dir: Path, noise_doc: dict, sweep_camera: str, counts: dict[str, int], seed: int = 0) -> list[Case]:
     manifest = json.loads((npy_dir / "manifest.json").read_text(encoding="utf-8"))
     files, holdout = manifest["files"], manifest["holdout_camera"]
@@ -164,4 +181,5 @@ def build_sets(npy_dir: Path, noise_doc: dict, sweep_camera: str, counts: dict[s
     cases += _real("unseen_camera_real", unseen_real, np.arange(len(unseen_real)), files, levels)
 
     cases += charts(256, sweep[0][1], seed)
+    cases += flat_patches(128, sweep, seed)
     return cases
