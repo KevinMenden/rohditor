@@ -14,6 +14,11 @@
 //! true on non-square frames. Lengths in the recipe are in long-edge units and are multiplied by
 //! `max(width, height)`.
 //!
+//! # Coverage planes
+//!
+//! Brushes and raster masks cannot be evaluated from a few numbers in a shader. [`PlaneCoverage`]
+//! rasterizes them for a renderer that uploads the result.
+//!
 //! # Range components
 //!
 //! Luminance and colour ranges select by image content. The pipeline measures a per-pixel
@@ -27,17 +32,20 @@ mod color_range;
 mod linear;
 mod luminance;
 mod math;
+mod plane;
 mod prepared;
 mod radial;
+mod raster;
 mod reference;
 mod resolved;
 #[cfg(test)]
 mod test_support;
 
 pub use area::MaskArea;
+pub use plane::{PlaneCoverage, reads_coverage_plane};
 pub use prepared::PreparedMask;
 pub use reference::{ReferenceNeeds, ReferenceRow};
-pub use resolved::{BrushCoverage, ResolvedComponent, ResolvedShape, resolve_component};
+pub use resolved::{ResolvedComponent, ResolvedShape, resolve_component};
 
 use thiserror::Error;
 

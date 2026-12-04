@@ -14,7 +14,7 @@ use criterion::{BenchmarkId, Criterion, Throughput, black_box, criterion_group, 
 use rayon::prelude::*;
 use rohditor_edit::{
     BrushMask, BrushStroke, ColorRange, ColorSample, LinearGradient, LocalSettings, LuminanceRange,
-    MaskComponent, MaskLayer, MaskMode, MaskPoint, MaskShape, RadialGradient,
+    MaskComponent, MaskLayer, MaskMode, MaskPoint, MaskShape, RadialGradient, RasterMask,
 };
 use rohditor_mask::{MaskFrame, PreparedMask, ReferenceRow};
 
@@ -102,6 +102,18 @@ fn painted(count: usize) -> MaskShape {
     MaskShape::Brush(BrushMask { strokes })
 }
 
+/// A 1024x683 map of soft blobs, the largest size a subject mask is stored at.
+fn raster() -> MaskShape {
+    let (width, height) = (1024_u32, 683_u32);
+    let alpha: Vec<u8> = (0..width * height)
+        .map(|i| {
+            let (x, y) = ((i % width) as f32 / 40.0, (i / width) as f32 / 40.0);
+            (127.5 + 127.5 * (x.sin() * y.cos())) as u8
+        })
+        .collect();
+    MaskShape::Raster(RasterMask::new(width, height, alpha).expect("bench fixture"))
+}
+
 fn cases() -> Vec<(&'static str, MaskLayer)> {
     vec![
         (
@@ -143,6 +155,7 @@ fn cases() -> Vec<(&'static str, MaskLayer)> {
                 tolerance: 0.4,
             })),
         ),
+        ("raster-1024", layer(raster())),
         ("brush-50x200", layer(brush())),
         ("brush-10", layer(painted(10))),
         ("brush-100", layer(painted(100))),

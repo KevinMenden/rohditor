@@ -568,7 +568,7 @@ pub struct GpuPreviewProcessor {
     pub(crate) profile_tables: wgpu::Buffer,
     /// The global Light tone LUT and the mask tables (`masks.wgsl`).
     adjustment_tables: wgpu::Buffer,
-    /// Bound when a recipe has no brushes.
+    /// Bound when a recipe has no brushes or raster masks.
     empty_coverage: wgpu::TextureView,
     /// Brush planes of the fit preview, kept between renders. `render` takes `&self`.
     fit_coverage: Mutex<FitCoverage>,
@@ -788,13 +788,13 @@ impl GpuPreviewProcessor {
     /// pixels. They live in buffers shared by every render, so they are
     /// rewritten before each one: the base rendering may be Standard, a fitted
     /// camera tone, or unused (Neutral skips the table in the shader). Returns
-    /// the brushes that still need coverage planes.
+    /// the brushes and raster masks that still need coverage planes.
     pub(crate) fn upload_recipe_tables<'recipe>(
         &self,
         recipe: &'recipe EditRecipe,
         look: Option<&ProfileLook>,
         frame: (u32, u32),
-    ) -> Result<Vec<&'recipe rohditor_edit::BrushMask>, GpuPreviewError> {
+    ) -> Result<Vec<&'recipe rohditor_edit::MaskShape>, GpuPreviewError> {
         let masks = MaskTables::resolve(recipe, frame)?;
         if let Some(look) = look {
             self.upload_profile_tables(look);
@@ -834,7 +834,7 @@ impl GpuPreviewProcessor {
                 bytemuck::cast_slice(lut.values()),
             );
         }
-        Ok(masks.brushes)
+        Ok(masks.planes)
     }
 
     /// Upload a DCP profile's tables. The shader reads the header words in the
@@ -856,7 +856,7 @@ impl GpuPreviewProcessor {
     }
 
     /// Whether the GPU implements every stage of a recipe. Downstream
-    /// adjustments all have shaders; a recipe with very many brush components
+    /// adjustments all have shaders; a recipe with very many brush or raster mask components
     /// is CPU-only (see [`rohditor_core::cpu_only_stage_reason`]). Source
     /// provenance and device capabilities are checked separately when rendering.
     #[must_use]
@@ -1193,11 +1193,11 @@ impl GpuPreviewProcessor {
         );
         self.queue
             .write_buffer(&self.parameters, 0, bytemuck::cast_slice(&parameters));
-        let brushes =
+        let planes =
             self.upload_recipe_tables(recipe, resolved.profile_look.as_ref(), source_dimensions)?;
         let mut coverage = BandCoverage::new(
             &self.device,
-            &brushes,
+            &planes,
             source_dimensions,
             output_geometry,
             FULL_OUTPUT_BAND_ROWS,
@@ -1421,8 +1421,7 @@ impl GpuPreviewProcessor {
         );
         self.queue
             .write_buffer(&self.parameters, 0, bytemuck::cast_slice(&parameters));
-        let brushes =
-            self.upload_recipe_tables(recipe, profile_look.as_ref(), source_dimensions)?;
+        let planes = self.upload_recipe_tables(recipe, profile_look.as_ref(), source_dimensions)?;
         let coverage = self
             .fit_coverage
             .lock()
@@ -1430,7 +1429,7 @@ impl GpuPreviewProcessor {
             .update(
                 &self.device,
                 &self.queue,
-                &brushes,
+                &planes,
                 source_dimensions,
                 crate::spatial::resources::DEFAULT_BUDGET,
             )?;

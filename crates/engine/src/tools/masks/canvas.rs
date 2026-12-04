@@ -63,7 +63,10 @@ impl MaskToolSession {
                 feather: at(MaskHandle::RadialFeather)?,
                 inner: 1.0 - f64::from(radial.feather),
             }),
-            MaskShape::Brush(_) | MaskShape::Luminance(_) | MaskShape::Color(_) => None,
+            MaskShape::Brush(_)
+            | MaskShape::Luminance(_)
+            | MaskShape::Color(_)
+            | MaskShape::Raster(_) => None,
         }
     }
 
@@ -128,8 +131,8 @@ fn layer_anchor(layer: &MaskLayer) -> Option<MaskPoint> {
             .iter()
             .find_map(|stroke| stroke.points.first())
             .copied(),
-        // A range has no position to pin.
-        MaskShape::Luminance(_) | MaskShape::Color(_) => None,
+        // A range or a stored map has no position to pin.
+        MaskShape::Luminance(_) | MaskShape::Color(_) | MaskShape::Raster(_) => None,
     }
 }
 

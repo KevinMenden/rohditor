@@ -2,17 +2,16 @@
 //!
 //! [`PreparedMask`](crate::PreparedMask) evaluates a layer on the CPU. The GPU colour pass runs
 //! the same formulas in a shader, so it takes the same resolved numbers from here instead of
-//! deriving them a second time. A brush is the exception: strokes stay on the CPU and reach the
-//! shader as a coverage plane, rasterized with [`BrushCoverage`].
+//! deriving them a second time. Brushes and raster masks are the exception: they stay on the CPU
+//! and reach the shader as coverage planes, rasterized with [`PlaneCoverage`](crate::PlaneCoverage).
 
-use rohditor_edit::{BrushMask, MaskComponent, MaskMode, MaskShape};
+use rohditor_edit::{MaskComponent, MaskMode, MaskShape};
 
-use crate::brush::PreparedBrush;
 use crate::color_range::{LIGHTNESS_WEIGHT, PreparedColor};
 use crate::linear::PreparedLinear;
 use crate::luminance::PreparedLuminance;
 use crate::radial::PreparedRadial;
-use crate::{MaskArea, MaskError, MaskFrame};
+use crate::{MaskError, MaskFrame};
 
 /// One component's combine mode, inversion and resolved shape.
 #[derive(Debug, Clone, PartialEq)]
@@ -37,8 +36,9 @@ pub enum ResolvedShape {
         inv_radius_y: f32,
         feather: f32,
     },
-    /// Read from a coverage plane instead of being evaluated from parameters.
-    Brush,
+    /// Read from a coverage plane (a brush or a raster mask) instead of being evaluated from
+    /// parameters.
+    Plane,
     Luminance {
         low: f32,
         high: f32,
@@ -53,8 +53,9 @@ pub enum ResolvedShape {
     },
 }
 
-/// Resolves one component for `frame`. Brush strokes are not touched, so this stays cheap enough
-/// to run for every render; [`BrushCoverage::prepare`] reports a degenerate brush.
+/// Resolves one component for `frame`. Brush strokes and raster maps are not touched, so this stays
+/// cheap enough to run for every render; [`PlaneCoverage::prepare`](crate::PlaneCoverage::prepare)
+/// reports a degenerate one.
 ///
 /// # Errors
 /// [`MaskError`] for values that would produce NaN alpha.
@@ -81,7 +82,7 @@ pub fn resolve_component(
                 feather: radial.feather,
             }
         }
-        MaskShape::Brush(_) => ResolvedShape::Brush,
+        MaskShape::Brush(_) | MaskShape::Raster(_) => ResolvedShape::Plane,
         MaskShape::Luminance(range) => {
             let range = PreparedLuminance::prepare(range)?;
             ResolvedShape::Luminance {
@@ -106,46 +107,4 @@ pub fn resolve_component(
         invert: component.invert,
         shape,
     })
-}
-
-/// One brush component resolved to pixel space, rasterized a row span at a time.
-#[derive(Debug, Clone)]
-pub struct BrushCoverage(PreparedBrush);
-
-impl BrushCoverage {
-    /// Places the dabs of every stroke of `brush` for `frame`.
-    ///
-    /// # Errors
-    /// [`MaskError`] for a degenerate stroke, or a brush too dense for this frame.
-    pub fn prepare(brush: &BrushMask, frame: MaskFrame) -> Result<Self, MaskError> {
-        PreparedBrush::prepare(brush, frame).map(Self)
-    }
-
-    /// As [`Self::prepare`], to evaluate only `area`: strokes that do not reach it are left out.
-    ///
-    /// # Errors
-    /// As [`Self::prepare`].
-    pub fn prepare_area(
-        brush: &BrushMask,
-        frame: MaskFrame,
-        area: &MaskArea,
-    ) -> Result<Self, MaskError> {
-        let strokes = brush
-            .strokes
-            .iter()
-            .filter(|stroke| area.is_reached_by(stroke, frame));
-        PreparedBrush::prepare_strokes(strokes, frame).map(Self)
-    }
-
-    /// Writes the brush's alpha (before the component's `invert`) for the `out.len()` pixels of
-    /// row `y` starting at column `x_start`. `keep` is scratch a caller can reuse across rows.
-    pub fn evaluate_row(&self, y: usize, x_start: usize, out: &mut [f32], keep: &mut Vec<f32>) {
-        self.0.evaluate_row(y, x_start, out, keep);
-    }
-
-    /// Bytes held by the placed dabs.
-    #[must_use]
-    pub fn bytes(&self) -> usize {
-        self.0.bytes()
-    }
 }

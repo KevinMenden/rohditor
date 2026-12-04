@@ -125,7 +125,8 @@ impl Reach {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::BrushCoverage;
+    use crate::PlaneCoverage;
+    use rohditor_edit::MaskShape;
 
     const FRAME: MaskFrame = MaskFrame {
         width: 120,
@@ -149,7 +150,8 @@ mod tests {
     }
 
     fn evaluate(brush: &BrushMask, area: &MaskArea) -> Vec<Vec<f32>> {
-        let coverage = BrushCoverage::prepare_area(brush, FRAME, area).unwrap();
+        let shape = MaskShape::Brush(brush.clone());
+        let coverage = PlaneCoverage::prepare_area(&shape, FRAME, area).unwrap();
         let mut keep = Vec::new();
         area.rows
             .clone()

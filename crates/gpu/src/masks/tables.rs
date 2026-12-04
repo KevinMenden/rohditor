@@ -3,10 +3,10 @@
 //! `masks.wgsl` documents the word layout and repeats its constants; a test keeps them equal.
 
 use rohditor_edit::{
-    BrushMask, EditRecipe, LIGHT_TONE_LUT_SIZE, LightAdjustments, LightToneLut, MAX_COLOR_SAMPLES,
+    EditRecipe, LIGHT_TONE_LUT_SIZE, LightAdjustments, LightToneLut, MAX_COLOR_SAMPLES,
     MAX_MASK_COMPONENTS, MAX_MASK_LAYERS, MaskLayer, MaskMode, MaskShape, TONE_CURVE_LUT_SIZE,
 };
-use rohditor_mask::{MaskFrame, ResolvedShape, resolve_component};
+use rohditor_mask::{MaskFrame, ResolvedShape, reads_coverage_plane, resolve_component};
 
 use crate::GpuPreviewError;
 
@@ -61,12 +61,12 @@ struct LayerTone {
     lut: Box<LightToneLut>,
 }
 
-/// One render's mask tables, ready for upload, and the brushes they read as coverage planes.
+/// One render's mask tables, ready for upload, and the brushes and raster masks they read as coverage planes.
 pub(crate) struct MaskTables<'recipe> {
     /// From [`LAYERS_OFFSET`], up to the last used component record.
     records: Vec<f32>,
     tones: Vec<LayerTone>,
-    pub(crate) brushes: Vec<&'recipe BrushMask>,
+    pub(crate) planes: Vec<&'recipe MaskShape>,
 }
 
 impl<'recipe> MaskTables<'recipe> {
@@ -82,7 +82,7 @@ impl<'recipe> MaskTables<'recipe> {
         let mut tables = Self {
             records: Vec::new(),
             tones: Vec::new(),
-            brushes: Vec::new(),
+            planes: Vec::new(),
         };
         let count = active_layers(recipe).count();
         if count == 0 {
@@ -150,9 +150,9 @@ impl<'recipe> MaskTables<'recipe> {
             };
             record[2] = f32::from(u8::from(resolved.invert));
             let (shape, parameters) = record.split_at_mut(PARAMETERS);
-            shape[0] = pack_shape(&resolved.shape, self.brushes.len(), parameters);
-            if let MaskShape::Brush(brush) = &component.shape {
-                self.brushes.push(brush);
+            shape[0] = pack_shape(&resolved.shape, self.planes.len(), parameters);
+            if reads_coverage_plane(&component.shape) {
+                self.planes.push(&component.shape);
             }
         }
         Ok(())
@@ -178,9 +178,9 @@ impl<'recipe> MaskTables<'recipe> {
     }
 }
 
-/// Writes a shape's parameters and returns its shape code. `brush_plane` is the plane this shape
-/// reads if it is a brush.
-fn pack_shape(shape: &ResolvedShape, brush_plane: usize, out: &mut [f32]) -> f32 {
+/// Writes a shape's parameters and returns its shape code. `plane` is the coverage plane this
+/// shape reads if it is a brush or raster mask.
+fn pack_shape(shape: &ResolvedShape, plane: usize, out: &mut [f32]) -> f32 {
     let mut write = |values: &[f32]| out[..values.len()].copy_from_slice(values);
     match shape {
         ResolvedShape::Linear { start, direction } => {
@@ -206,8 +206,8 @@ fn pack_shape(shape: &ResolvedShape, brush_plane: usize, out: &mut [f32]) -> f32
             ]);
             1.0
         }
-        ResolvedShape::Brush => {
-            write(&[brush_plane as f32]);
+        ResolvedShape::Plane => {
+            write(&[plane as f32]);
             2.0
         }
         ResolvedShape::Luminance {
@@ -314,7 +314,10 @@ mod tests {
                             end: MaskPoint { x: 1.0, y: 0.5 },
                         }),
                     ),
-                    component(MaskMode::Subtract, MaskShape::Brush(BrushMask::default())),
+                    component(
+                        MaskMode::Subtract,
+                        MaskShape::Brush(rohditor_edit::BrushMask::default()),
+                    ),
                     component(
                         MaskMode::Intersect,
                         MaskShape::Luminance(LuminanceRange {
@@ -348,7 +351,7 @@ mod tests {
     fn packs_active_layers_into_consecutive_slots_with_their_components() {
         let recipe = recipe();
         let tables = MaskTables::resolve(&recipe, (100, 50)).expect("test fixture");
-        assert_eq!(tables.brushes.len(), 1);
+        assert_eq!(tables.planes.len(), 1);
         assert_eq!(
             &tables.records[..7],
             &[0.5, 1.0, 0.0, 0.0, 0.75, 0.0, 3.0],

@@ -411,7 +411,7 @@ impl GpuExportProcessor {
             0,
             bytemuck::cast_slice(&parameters),
         );
-        let brushes = self.processor.upload_recipe_tables(
+        let planes = self.processor.upload_recipe_tables(
             recipe,
             resolved.profile_look.as_ref(),
             (source_width, source_height),
@@ -421,7 +421,7 @@ impl GpuExportProcessor {
             return self.render_staged(
                 source,
                 geometry,
-                &brushes,
+                &planes,
                 target,
                 depth,
                 dithering,
@@ -432,7 +432,7 @@ impl GpuExportProcessor {
         }
         let mut coverage = BandCoverage::new(
             &self.processor.device,
-            &brushes,
+            &planes,
             (source_width, source_height),
             geometry,
             BAND_ROWS,
@@ -755,14 +755,14 @@ impl GpuExportProcessor {
             0,
             bytemuck::cast_slice(&parameters),
         );
-        let brushes = self.processor.upload_recipe_tables(
+        let planes = self.processor.upload_recipe_tables(
             recipe,
             profile_look.as_ref(),
             source.source_dimensions(),
         )?;
         let mut coverage = BandCoverage::new(
             &self.processor.device,
-            &brushes,
+            &planes,
             source.source_dimensions(),
             geometry,
             BAND_ROWS,

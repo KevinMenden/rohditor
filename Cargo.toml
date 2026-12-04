@@ -32,6 +32,7 @@ publish = false
 
 [workspace.dependencies]
 anyhow = "1.0"
+base64 = "0.22"
 bytemuck = "1.25"
 clap = { version = "4.5", features = ["derive"] }
 criterion = "=0.5.1"

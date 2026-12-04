@@ -5,7 +5,7 @@
 
 use rohditor_edit::{
     BrushMask, BrushStroke, LinearGradient, LocalSettings, MaskComponent, MaskLayer, MaskMode,
-    MaskPoint, MaskShape, RadialGradient,
+    MaskPoint, MaskShape, RadialGradient, RasterMask,
 };
 use rohditor_mask::{MaskFrame, PreparedMask, ReferenceRow};
 
@@ -115,4 +115,18 @@ fn brush_is_resolution_independent() {
         }),
     )]);
     assert!(max_difference(&layer) < 0.03);
+}
+
+#[test]
+fn raster_is_resolution_independent() {
+    // A smooth 5x3 ramp with an asymmetric bump, so a flipped or transposed read is far off.
+    let alpha: Vec<u8> = (0..15)
+        .map(|i| (i % 5) * 40 + (i / 5) * 20 + u8::from(i == 7) * 30)
+        .collect();
+    let layer = layer(vec![(
+        MaskMode::Add,
+        false,
+        MaskShape::Raster(RasterMask::new(5, 3, alpha).expect("test fixture")),
+    )]);
+    assert!(max_difference(&layer) < 0.02);
 }

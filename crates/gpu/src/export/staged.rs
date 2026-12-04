@@ -106,7 +106,7 @@ impl GpuExportProcessor {
         &self,
         source: &crate::GpuSpatialFullSource,
         geometry: OutputGeometry,
-        brushes: &[&rohditor_edit::BrushMask],
+        planes: &[&rohditor_edit::MaskShape],
         target: (usize, usize),
         depth: OutputBitDepth,
         dithering: DitherMode,
@@ -158,7 +158,7 @@ impl GpuExportProcessor {
         let source_dimensions = description.source_dimensions();
         let mut coverage = BandCoverage::new(
             device,
-            brushes,
+            planes,
             (source_dimensions.0 as u32, source_dimensions.1 as u32),
             geometry,
             developed_rows,
