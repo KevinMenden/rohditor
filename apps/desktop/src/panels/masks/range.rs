@@ -49,7 +49,10 @@ impl MasksPanel {
         let graphic = match shape {
             MaskShape::Luminance(range) => self.luminance(range, cx).into_any_element(),
             MaskShape::Color(range) => self.colors(range).into_any_element(),
-            MaskShape::Linear(_) | MaskShape::Radial(_) | MaskShape::Brush(_) => return None,
+            MaskShape::Linear(_)
+            | MaskShape::Radial(_)
+            | MaskShape::Brush(_)
+            | MaskShape::Raster(_) => return None,
         };
         let rows: Vec<_> = RangeSlider::ALL
             .into_iter()

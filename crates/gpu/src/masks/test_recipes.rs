@@ -6,6 +6,7 @@ use rohditor_raw::RawFrame;
 use rohditor_edit::{
     BrushMask, BrushStroke, ColorRange, ColorSample, EditRecipe, LinearGradient, LocalSettings,
     LuminanceRange, MaskComponent, MaskLayer, MaskMode, MaskPoint, MaskShape, RadialGradient,
+    RasterMask,
 };
 
 /// A mosaic with colour: each CFA site follows its own ramp, so hue changes across the frame and
@@ -77,6 +78,18 @@ pub(crate) fn brush(offset: f32) -> MaskShape {
             stroke(vec![point(0.3 + offset, 0.1), point(0.35, 0.45)], true),
         ],
     })
+}
+
+/// A 5x3 map, neither square nor symmetric, with a hard edge and a bright spot off centre, so a
+/// flipped or transposed plane cannot pass and the bilinear resampling is exercised.
+pub(crate) fn raster() -> MaskShape {
+    #[rustfmt::skip]
+    let alpha = vec![
+          0,  40, 120, 255, 255,
+          0, 200, 255,  60,   0,
+        255, 255,  90,   0,  30,
+    ];
+    MaskShape::Raster(RasterMask::new(5, 3, alpha).expect("test fixture"))
 }
 
 pub(crate) fn luminance() -> MaskShape {
@@ -170,6 +183,7 @@ pub(crate) fn mask_recipes(
         ("linear", vec![layer(add(linear()), every_slider())]),
         ("radial", vec![layer(add(radial()), every_slider())]),
         ("brush", vec![layer(add(brush(0.0)), every_slider())]),
+        ("raster", vec![layer(add(raster()), every_slider())]),
         ("luminance", vec![layer(add(luminance()), every_slider())]),
         ("color", vec![layer(add(color(sample)), every_slider())]),
         (
@@ -198,6 +212,17 @@ pub(crate) fn mask_recipes(
                     component(MaskMode::Subtract, false, brush(0.1)),
                 ],
                 every_slider(),
+            )],
+        ),
+        (
+            "raster combined with a brush and a range",
+            vec![layer(
+                vec![
+                    component(MaskMode::Add, false, raster()),
+                    component(MaskMode::Subtract, false, brush(0.1)),
+                    component(MaskMode::Intersect, true, luminance()),
+                ],
+                exposure,
             )],
         ),
         (

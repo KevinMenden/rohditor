@@ -9,6 +9,7 @@ use crate::color_range::PreparedColor;
 use crate::linear::PreparedLinear;
 use crate::luminance::PreparedLuminance;
 use crate::radial::PreparedRadial;
+use crate::raster::PreparedRaster;
 use crate::reference::{ReferenceNeeds, ReferenceRow};
 use crate::{MaskError, MaskFrame};
 
@@ -59,6 +60,7 @@ enum PreparedShape {
     Brush(PreparedBrush),
     Luminance(PreparedLuminance),
     Color(PreparedColor),
+    Raster(PreparedRaster),
 }
 
 impl PreparedShape {
@@ -221,6 +223,9 @@ impl PreparedComponent {
                 PreparedShape::Luminance(PreparedLuminance::prepare(range)?)
             }
             MaskShape::Color(range) => PreparedShape::Color(PreparedColor::prepare(range)?),
+            MaskShape::Raster(raster) => {
+                PreparedShape::Raster(PreparedRaster::prepare(raster, frame)?)
+            }
         };
         Ok(Self {
             mode: component.mode,
@@ -244,6 +249,7 @@ impl PreparedComponent {
             PreparedShape::Brush(brush) => brush.evaluate_row(y, x_start, out, keep),
             PreparedShape::Luminance(range) => range.evaluate_row(reference.luminance, out),
             PreparedShape::Color(range) => range.evaluate_row(reference.oklab, out),
+            PreparedShape::Raster(raster) => raster.evaluate_row(y, x_start, out),
         }
         if self.invert {
             for alpha in out.iter_mut() {

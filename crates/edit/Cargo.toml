@@ -9,6 +9,7 @@ publish.workspace = true
 rohditor-color = { path = "../color" }
 rohditor-camera-profile = { path = "../camera-profile" }
 rohditor-image = { path = "../image" }
+base64.workspace = true
 serde.workspace = true
 thiserror.workspace = true
 

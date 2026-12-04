@@ -1,13 +1,15 @@
-//! Brush coverage planes for the colour pass.
+//! Coverage planes for the colour pass: one per brush or raster mask component.
 //!
 //! The planes hold `R16Uint` alpha, which needs no optional device feature and resolves alpha
-//! about thirty times finer than a half float does near 1. There is one plane per brush
-//! component, because components combine in order with whatever surrounds them.
+//! about thirty times finer than a half float does near 1. There is one plane per brush or
+//! raster component, because components combine in order with whatever surrounds them. The
+//! planes are rasterized on the CPU with the same maths as the CPU stage, so the shader only
+//! reads them.
 
 use rayon::prelude::*;
 use rohditor_core::OutputGeometry;
-use rohditor_edit::BrushMask;
-use rohditor_mask::{BrushCoverage, MaskArea, MaskFrame};
+use rohditor_edit::MaskShape;
+use rohditor_mask::{MaskArea, MaskFrame, PlaneCoverage};
 
 use crate::GpuPreviewError;
 use crate::memory::Reservation;
@@ -55,14 +57,14 @@ impl FrameRect {
     }
 }
 
-/// Rasterizes the rectangle of `brush` into `out`, one row per chunk.
-fn rasterize(brush: &BrushCoverage, rect: FrameRect, out: &mut [u16]) {
+/// Rasterizes the rectangle of `plane` into `out`, one row per chunk.
+fn rasterize(plane: &PlaneCoverage, rect: FrameRect, out: &mut [u16]) {
     out.par_chunks_mut(rect.width as usize)
         .enumerate()
         .for_each_init(
             || (vec![0.0_f32; rect.width as usize], Vec::new()),
             |(row, keep), (y, plane_row)| {
-                brush.evaluate_row(rect.y as usize + y, rect.x as usize, row, keep);
+                plane.evaluate_row(rect.y as usize + y, rect.x as usize, row, keep);
                 for (texel, alpha) in plane_row.iter_mut().zip(row.iter()) {
                     *texel = (alpha.clamp(0.0, 1.0) * 65535.0).round() as u16;
                 }
@@ -71,11 +73,11 @@ fn rasterize(brush: &BrushCoverage, rect: FrameRect, out: &mut [u16]) {
 }
 
 fn prepare(
-    brush: &BrushMask,
+    shape: &MaskShape,
     frame: MaskFrame,
     area: &MaskArea,
-) -> Result<BrushCoverage, GpuPreviewError> {
-    BrushCoverage::prepare_area(brush, frame, area).map_err(|error| GpuPreviewError::InvalidInput {
+) -> Result<PlaneCoverage, GpuPreviewError> {
+    PlaneCoverage::prepare_area(shape, frame, area).map_err(|error| GpuPreviewError::InvalidInput {
         reason: error.to_string(),
     })
 }
@@ -166,7 +168,7 @@ impl Planes {
 
 fn create_texture(device: &wgpu::Device, size: (u32, u32), count: u32) -> wgpu::Texture {
     device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("rohditor brush coverage planes"),
+        label: Some("rohditor coverage planes"),
         size: wgpu::Extent3d {
             width: size.0,
             height: size.1,
@@ -188,7 +190,7 @@ fn array_view(texture: &wgpu::Texture) -> wgpu::TextureView {
     })
 }
 
-/// What the shader's coverage binding sees for a recipe without brushes.
+/// What the shader's coverage binding sees for a recipe without brushes or raster masks.
 pub(crate) fn empty_view(device: &wgpu::Device) -> wgpu::TextureView {
     array_view(&create_texture(device, (1, 1), 1))
 }
@@ -200,24 +202,24 @@ pub(crate) struct FitCoverage(Option<FitPlanes>);
 
 struct FitPlanes {
     planes: Planes,
-    brushes: Vec<BrushMask>,
+    shapes: Vec<MaskShape>,
 }
 
 impl FitCoverage {
-    /// Brings the planes up to date with `brushes` and returns the view to bind, if any.
+    /// Brings the planes up to date with `shapes` and returns the view to bind, if any.
     pub(crate) fn update(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
-        brushes: &[&BrushMask],
+        shapes: &[&MaskShape],
         frame: (u32, u32),
         budget: u64,
     ) -> Result<Option<wgpu::TextureView>, GpuPreviewError> {
-        if brushes.is_empty() {
+        if shapes.is_empty() {
             self.0 = None;
             return Ok(None);
         }
-        let count = brushes.len() as u32;
+        let count = shapes.len() as u32;
         let reusable = self
             .0
             .as_ref()
@@ -227,12 +229,12 @@ impl FitCoverage {
             self.0 = None;
             self.0 = Some(FitPlanes {
                 planes: Planes::new(device, frame, count, budget)?,
-                brushes: Vec::new(),
+                shapes: Vec::new(),
             });
         }
         let fit = self.0.as_mut().expect("the planes were just ensured");
-        let stale: Vec<usize> = (0..brushes.len())
-            .filter(|&plane| fit.brushes.get(plane) != Some(brushes[plane]))
+        let stale: Vec<usize> = (0..shapes.len())
+            .filter(|&plane| fit.shapes.get(plane) != Some(shapes[plane]))
             .collect();
         // Painting rewrites up to one plane per move, so one plane of staging stays reserved. Nothing
         // uploaded before this render is still waiting for its staging by now.
@@ -242,29 +244,29 @@ impl FitCoverage {
             .release_to(settled.min(fit.planes.reserved_bytes()));
         if !stale.is_empty() {
             // Prepare everything first: a failure must not leave a plane holding strokes that
-            // `fit.brushes` does not list, which a later render would take for up to date.
+            // `fit.shapes` does not list, which a later render would take for up to date.
             let mask_frame = mask_frame(frame);
             let changed = stale.iter().filter_map(|&plane| {
-                let area = match fit.brushes.get(plane) {
-                    Some(shown) => MaskArea::changed(shown, brushes[plane], mask_frame)?,
+                let area = match fit.shapes.get(plane) {
+                    Some(shown) => MaskArea::changed_shape(shown, shapes[plane], mask_frame)?,
                     None => MaskArea::whole(mask_frame),
                 };
                 Some((plane, area))
             });
             let prepared = changed
                 .map(|(plane, area)| {
-                    let brush = prepare(brushes[plane], mask_frame, &area)?;
-                    Ok((plane, FrameRect::of_area(&area), brush))
+                    let coverage = prepare(shapes[plane], mask_frame, &area)?;
+                    Ok((plane, FrameRect::of_area(&area), coverage))
                 })
                 .collect::<Result<Vec<_>, GpuPreviewError>>()?;
-            for (plane, rect, brush) in &prepared {
+            for (plane, rect, coverage) in &prepared {
                 let mut texels = vec![0_u16; rect.texels()];
-                rasterize(brush, *rect, &mut texels);
+                rasterize(coverage, *rect, &mut texels);
                 let origin = (rect.x, rect.y);
                 fit.planes
                     .write(queue, *plane as u32, origin, *rect, &texels);
             }
-            fit.brushes = brushes.iter().map(|brush| (*brush).clone()).collect();
+            fit.shapes = shapes.iter().map(|shape| (*shape).clone()).collect();
         }
         Ok(Some(fit.planes.view.clone()))
     }
@@ -273,19 +275,19 @@ impl FitCoverage {
 /// Planes for one band of output rows at a time, for full-resolution work.
 pub(crate) struct BandCoverage {
     geometry: OutputGeometry,
-    brushes: Vec<BrushCoverage>,
+    coverages: Vec<PlaneCoverage>,
     planes: Option<Planes>,
-    /// One plane of the largest band; reused across bands and brushes.
+    /// One plane of the largest band; reused across bands and planes.
     texels: Vec<u16>,
     uploaded_bytes: u64,
 }
 
 impl BandCoverage {
     /// Reserves planes for bands of up to `max_rows` output rows of `geometry`. Nothing is
-    /// allocated for a recipe without brushes.
+    /// allocated for a recipe without brushes or raster masks.
     pub(crate) fn new(
         device: &wgpu::Device,
-        brushes: &[&BrushMask],
+        shapes: &[&MaskShape],
         frame: (u32, u32),
         geometry: OutputGeometry,
         max_rows: u32,
@@ -293,12 +295,12 @@ impl BandCoverage {
     ) -> Result<Self, GpuPreviewError> {
         let mut coverage = Self {
             geometry,
-            brushes: Vec::new(),
+            coverages: Vec::new(),
             planes: None,
             texels: Vec::new(),
             uploaded_bytes: 0,
         };
-        if brushes.is_empty() {
+        if shapes.is_empty() {
             return Ok(coverage);
         }
         let largest = FrameRect::of_output_rows(
@@ -309,19 +311,19 @@ impl BandCoverage {
         coverage.planes = Some(Planes::new(
             device,
             (largest.width, largest.height),
-            brushes.len() as u32,
+            shapes.len() as u32,
             budget,
         )?);
         let frame = mask_frame(frame);
-        coverage.brushes = brushes
+        coverage.coverages = shapes
             .iter()
-            .map(|brush| prepare(brush, frame, &MaskArea::whole(frame)))
+            .map(|shape| prepare(shape, frame, &MaskArea::whole(frame)))
             .collect::<Result<_, _>>()?;
         coverage.texels = vec![0; largest.texels()];
         Ok(coverage)
     }
 
-    /// The view to bind, if this recipe has brushes.
+    /// The view to bind, if this recipe has brushes or raster masks.
     pub(crate) fn view(&self) -> Option<&wgpu::TextureView> {
         self.planes.as_ref().map(|planes| &planes.view)
     }
@@ -341,11 +343,11 @@ impl BandCoverage {
         };
         let rect = FrameRect::of_output_rows(self.geometry, first_row, rows);
         let texels = &mut self.texels[..rect.texels()];
-        for (plane, brush) in self.brushes.iter().enumerate() {
-            rasterize(brush, rect, texels);
+        for (plane, coverage) in self.coverages.iter().enumerate() {
+            rasterize(coverage, rect, texels);
             planes.write(queue, plane as u32, (0, 0), rect, texels);
         }
-        self.uploaded_bytes += self.brushes.len() as u64 * rect.texels() as u64 * BYTES_PER_TEXEL;
+        self.uploaded_bytes += self.coverages.len() as u64 * rect.texels() as u64 * BYTES_PER_TEXEL;
         queue.write_buffer(
             parameters,
             (super::tables::COVERAGE_ORIGIN_WORD * size_of::<u32>()) as u64,
@@ -360,7 +362,7 @@ impl BandCoverage {
 
     /// CPU bytes held: the placed dabs and one plane of scratch.
     pub(crate) fn cpu_bytes(&self) -> u64 {
-        let dabs: usize = self.brushes.iter().map(BrushCoverage::bytes).sum();
+        let dabs: usize = self.coverages.iter().map(PlaneCoverage::bytes).sum();
         (dabs + self.texels.len() * size_of::<u16>()) as u64
     }
 
@@ -372,7 +374,7 @@ impl BandCoverage {
 
 #[cfg(test)]
 mod tests {
-    use rohditor_edit::{BrushStroke, MaskPoint, NormalizedCropRect};
+    use rohditor_edit::{BrushMask, BrushStroke, MaskPoint, NormalizedCropRect};
     use rohditor_image::Orientation;
 
     use super::*;
@@ -423,8 +425,8 @@ mod tests {
             width: 64,
             height: 48,
         };
-        let brush = BrushCoverage::prepare(
-            &BrushMask {
+        let brush = PlaneCoverage::prepare(
+            &MaskShape::Brush(BrushMask {
                 strokes: vec![BrushStroke {
                     points: vec![MaskPoint { x: 0.2, y: 0.3 }, MaskPoint { x: 0.8, y: 0.7 }],
                     radius: 0.1,
@@ -432,7 +434,7 @@ mod tests {
                     flow: 0.8,
                     erase: false,
                 }],
-            },
+            }),
             frame,
         )
         .expect("test fixture");

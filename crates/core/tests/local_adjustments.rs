@@ -9,7 +9,7 @@ use rohditor_core::{
 };
 use rohditor_edit::{
     BrushMask, BrushStroke, EditRecipe, LinearGradient, LocalSettings, MaskComponent, MaskLayer,
-    MaskMode, MaskPoint, MaskShape, NormalizedCropRect, RadialGradient,
+    MaskMode, MaskPoint, MaskShape, NormalizedCropRect, RadialGradient, RasterMask,
 };
 use rohditor_image::{CfaColor, Orientation};
 use rohditor_raw::{
@@ -206,6 +206,77 @@ fn crop_and_orientation_do_not_move_the_mask_relative_to_the_content() -> Result
     }
 
     let mut rotated_recipe = masked_recipe();
+    rotated_recipe.geometry.orientation_override = Some(Orientation::Rotate180);
+    let rotated = pipeline.render(&frame, &rotated_recipe, RenderOptions::default())?;
+    for y in 0..HEIGHT {
+        for x in 0..WIDTH {
+            assert_eq!(
+                green(&rotated.image, x, y),
+                green(&full.image, WIDTH - 1 - x, HEIGHT - 1 - y),
+                "{x},{y}"
+            );
+        }
+    }
+    Ok(())
+}
+
+/// Darkens the top-left of the frame with a 2x2 raster map that selects only its first texel, so
+/// the mask is neither symmetric nor square-cornered the same way twice.
+fn raster_recipe() -> EditRecipe {
+    let mut recipe = EditRecipe::default();
+    recipe.local.layers.push(MaskLayer {
+        id: LAYER_ID,
+        name: "Top left".to_owned(),
+        enabled: true,
+        opacity: 1.0,
+        components: vec![MaskComponent {
+            mode: MaskMode::Add,
+            invert: false,
+            shape: MaskShape::Raster(
+                RasterMask::new(2, 2, vec![255, 0, 0, 0]).expect("test fixture"),
+            ),
+        }],
+        settings: LocalSettings {
+            exposure_ev: -2.0,
+            ..LocalSettings::default()
+        },
+    });
+    recipe
+}
+
+#[test]
+fn a_raster_mask_lands_in_the_right_corner_and_follows_crop_and_orientation()
+-> Result<(), Box<dyn Error>> {
+    let frame = flat_frame();
+    let pipeline = CpuPipeline::default();
+    let full = pipeline.render(&frame, &raster_recipe(), RenderOptions::default())?;
+    // Only the top-left corner is darkened.
+    let corner = |x, y| green(&full.image, x, y);
+    let clear = corner(WIDTH - 1, HEIGHT - 1);
+    assert!(corner(0, 0) + 20 < clear, "{} vs {clear}", corner(0, 0));
+    for (x, y) in [(WIDTH - 1, 0), (0, HEIGHT - 1)] {
+        assert!(corner(x, y) >= clear.saturating_sub(2), "corner {x},{y}");
+    }
+
+    let mut cropped_recipe = raster_recipe();
+    cropped_recipe.geometry.crop = Some(NormalizedCropRect {
+        left: 0.25,
+        top: 0.25,
+        right: 0.75,
+        bottom: 0.75,
+    });
+    let cropped = pipeline.render(&frame, &cropped_recipe, RenderOptions::default())?;
+    for y in 0..cropped.image.height() {
+        for x in 0..cropped.image.width() {
+            assert_eq!(
+                green(&cropped.image, x, y),
+                green(&full.image, x + WIDTH / 4, y + HEIGHT / 4),
+                "{x},{y}"
+            );
+        }
+    }
+
+    let mut rotated_recipe = raster_recipe();
     rotated_recipe.geometry.orientation_override = Some(Orientation::Rotate180);
     let rotated = pipeline.render(&frame, &rotated_recipe, RenderOptions::default())?;
     for y in 0..HEIGHT {

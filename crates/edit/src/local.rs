@@ -22,8 +22,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     BLACKS_RANGE, CONTRAST_RANGE, ColorRange, EXPOSURE_EV_RANGE, EditError, HIGHLIGHTS_RANGE,
-    LocalDetail, LuminanceRange, MAX_LOCAL_DETAIL_VARIANTS, ParameterRange, SHADOWS_RANGE,
-    WHITES_RANGE, local_detail_count,
+    LocalDetail, LuminanceRange, MAX_LOCAL_DETAIL_VARIANTS, MAX_RASTER_MASKS, ParameterRange,
+    RasterMask, SHADOWS_RANGE, WHITES_RANGE, local_detail_count,
 };
 
 /// Most mask layers in one recipe.
@@ -150,6 +150,8 @@ pub enum MaskShape {
     Luminance(LuminanceRange),
     /// Selects by OkLab distance of the reference pixel to sampled colours.
     Color(ColorRange),
+    /// A stored alpha map over the developed frame; see `local_raster`.
+    Raster(RasterMask),
 }
 
 impl MaskShape {
@@ -161,6 +163,7 @@ impl MaskShape {
             Self::Brush(_) => "Brush",
             Self::Luminance(_) => "Luminance range",
             Self::Color(_) => "Color range",
+            Self::Raster(_) => "Raster mask",
         }
     }
 }
@@ -347,6 +350,13 @@ impl LocalAdjustments {
                 ));
             }
         }
+        let rasters: usize = self.layers.iter().map(MaskLayer::raster_count).sum();
+        if rasters > MAX_RASTER_MASKS {
+            return Err(error(
+                "local.layers.components.shape.raster",
+                format!("at most {MAX_RASTER_MASKS} raster masks per recipe"),
+            ));
+        }
         if local_detail_count(&self.layers) > MAX_LOCAL_DETAIL_VARIANTS {
             return Err(error(
                 "local.layers.settings.detail",
@@ -366,6 +376,13 @@ impl MaskLayer {
                 _ => 0,
             })
             .sum()
+    }
+
+    fn raster_count(&self) -> usize {
+        self.components
+            .iter()
+            .filter(|component| matches!(component.shape, MaskShape::Raster(_)))
+            .count()
     }
 
     fn validate(&self) -> Result<(), EditError> {
@@ -450,6 +467,7 @@ impl MaskShape {
             }
             Self::Luminance(range) => range.validate()?,
             Self::Color(range) => range.validate()?,
+            Self::Raster(raster) => raster.validate()?,
             Self::Brush(brush) => {
                 if brush.strokes.len() > MAX_BRUSH_STROKES {
                     return Err(error(
@@ -621,6 +639,51 @@ mod tests {
         assert_eq!(
             serde_json::from_str::<EditRecipe>(&json).expect("deserialize"),
             recipe
+        );
+    }
+
+    fn raster(side: u32) -> MaskShape {
+        let alpha = vec![128_u8; side as usize * side as usize];
+        MaskShape::Raster(RasterMask::new(side, side, alpha).expect("test fixture"))
+    }
+
+    #[test]
+    fn raster_masks_round_trip_through_the_recipe() {
+        let recipe = recipe_with(vec![layer(1, vec![linear(), raster(4)])]);
+        recipe.validate().expect("valid");
+        let json = serde_json::to_string(&recipe).expect("serialize");
+        assert!(json.contains(r#""kind":"raster""#));
+        assert_eq!(
+            serde_json::from_str::<EditRecipe>(&json).expect("deserialize"),
+            recipe
+        );
+    }
+
+    #[test]
+    fn rejects_a_raster_that_was_edited_into_an_invalid_state() {
+        let MaskShape::Raster(mut mask) = raster(4) else {
+            unreachable!("raster() builds a raster");
+        };
+        mask.width = 5;
+        assert_eq!(
+            rejected_field(vec![layer(1, vec![MaskShape::Raster(mask)])]),
+            "local.layers.components.shape.raster"
+        );
+    }
+
+    #[test]
+    fn caps_the_number_of_raster_masks_per_recipe() {
+        let ok = |count: usize| layer(1, vec![raster(2); count]);
+        assert!(recipe_with(vec![ok(MAX_RASTER_MASKS)]).validate().is_ok());
+        // The cap counts every layer, not each on its own.
+        let split = vec![ok(MAX_RASTER_MASKS), {
+            let mut other = ok(1);
+            other.id = 2;
+            other
+        }];
+        assert_eq!(
+            rejected_field(split),
+            "local.layers.components.shape.raster"
         );
     }
 

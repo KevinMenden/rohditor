@@ -6,13 +6,14 @@
 //! rest of the session. Add a stage here when it lands on the CPU first, and
 //! remove it when its GPU port does.
 
-use rohditor_edit::{EditRecipe, MaskShape};
+use rohditor_edit::EditRecipe;
+use rohditor_mask::reads_coverage_plane;
 
-/// Most brush components the GPU colour pass takes. Each is a coverage plane as large as the
+/// Most brush and raster mask components the GPU colour pass takes. Each is a coverage plane as large as the
 /// fit preview (17 MiB reserved at the default size, with its upload staging), so many more
 /// could exhaust the GPU budget, which ends GPU rendering for the session. They render on the
 /// CPU instead.
-const GPU_MAX_BRUSH_COMPONENTS: usize = 16;
+const GPU_MAX_PLANE_COMPONENTS: usize = 16;
 
 /// Why `recipe` has to run on the CPU, or `None` if every stage has a GPU path.
 /// A stage that lands on the CPU first is listed here until its port.
@@ -24,21 +25,23 @@ pub fn cpu_only_stage_reason(recipe: &EditRecipe) -> Option<&'static str> {
     if recipe.presence.is_active() {
         return Some("texture, clarity and dehaze are not available on the GPU");
     }
-    let brushes = recipe
+    let planes = recipe
         .local
         .layers
         .iter()
         .filter(|layer| layer.is_active())
         .flat_map(|layer| &layer.components)
-        .filter(|component| matches!(component.shape, MaskShape::Brush(_)))
+        .filter(|component| reads_coverage_plane(&component.shape))
         .count();
-    (brushes > GPU_MAX_BRUSH_COMPONENTS)
-        .then_some("more than 16 brush components are not available on the GPU")
+    (planes > GPU_MAX_PLANE_COMPONENTS)
+        .then_some("more than 16 brush and raster mask components are not available on the GPU")
 }
 
 #[cfg(test)]
 mod tests {
-    use rohditor_edit::{BrushMask, LocalSettings, MaskComponent, MaskLayer, MaskMode};
+    use rohditor_edit::{
+        BrushMask, LocalSettings, MaskComponent, MaskLayer, MaskMode, MaskShape, RasterMask,
+    };
 
     use super::*;
 
@@ -94,7 +97,7 @@ mod tests {
 
     #[test]
     fn masks_have_a_gpu_path_until_brushes_would_exhaust_it() {
-        let mut recipe = recipe_with_brushes(GPU_MAX_BRUSH_COMPONENTS);
+        let mut recipe = recipe_with_brushes(GPU_MAX_PLANE_COMPONENTS);
         assert_eq!(cpu_only_stage_reason(&recipe), None);
         recipe
             .local
@@ -103,11 +106,30 @@ mod tests {
         let reason = cpu_only_stage_reason(&recipe).expect("one brush over the limit");
         // A `&'static str` cannot format the constant, so hold the two together here.
         assert!(
-            reason.contains(&format!("more than {GPU_MAX_BRUSH_COMPONENTS} ")),
+            reason.contains(&format!("more than {GPU_MAX_PLANE_COMPONENTS} ")),
             "{reason}"
         );
         // Only active layers need planes.
         recipe.local.layers[1].enabled = false;
         assert_eq!(cpu_only_stage_reason(&recipe), None);
+    }
+
+    #[test]
+    fn raster_masks_count_towards_the_plane_limit_like_brushes() {
+        let component = |shape| MaskComponent {
+            mode: MaskMode::Add,
+            invert: false,
+            shape,
+        };
+        let raster = || MaskShape::Raster(RasterMask::new(1, 1, vec![255]).expect("test fixture"));
+        let half = GPU_MAX_PLANE_COMPONENTS / 2;
+        let mut recipe = recipe_with_brushes(half);
+        recipe.local.layers[0]
+            .components
+            .extend((0..half).map(|_| component(raster())));
+        // Exactly at the limit with both kinds mixed.
+        assert_eq!(cpu_only_stage_reason(&recipe), None);
+        recipe.local.layers[0].components.push(component(raster()));
+        assert!(cpu_only_stage_reason(&recipe).is_some());
     }
 }
