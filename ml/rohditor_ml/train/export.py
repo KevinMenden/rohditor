@@ -3,9 +3,11 @@
     uv run --group train python -m rohditor_ml.train.export --run-dir runs/shippable
 
 The ONNX graph has dynamic height and width (opset 18), and is verified with
-onnxruntime against PyTorch at a few sizes before anything is written.
-`model.json` records the contract, cost, the ONNX hash, the training commit and
-every dataset source with its license.
+onnxruntime against PyTorch at a few sizes before anything is written. A
+noise-map model (#253) has two more inputs, `noise` `[1, 2]` and `gains`
+`[1, 3]` (see `contract.json`). `model.json` records the contract, the graph
+inputs, cost, the ONNX hash, the training commit and every dataset source with
+its license.
 
 The `shippable` export is published as a GitHub release asset (weights GPL-3.0,
 dataset attribution in `model.json`); `full` stays local and is never attached
@@ -54,15 +56,31 @@ def load_trained(run_dir: Path) -> tuple[torch.nn.Module, dict, str]:
     return model.eval(), state["config"], state["git_commit"]
 
 
+def input_names(model: torch.nn.Module) -> list[str]:
+    """The ONNX graph inputs, in the order of `forward`'s arguments."""
+    return ["mosaic", "noise", "gains"] if model.noise_map is not None else ["mosaic"]
+
+
 def export_onnx(model: torch.nn.Module, path: Path) -> None:
-    example = torch.zeros(1, 4, 64, 64)
+    example = model.example_inputs(128, 128)
     height, width = torch.export.Dim("height", min=1), torch.export.Dim("width", min=1)
-    # Half-resolution dims must stay multiples of 8 (three 2x2 pools).
+    # Half-resolution dims must stay multiples of 8 (three 2x2 pools); noise and gains are fixed-size.
+    dynamic = {"packed": {2: 8 * height, 3: 8 * width}}
+    if model.noise_map is not None:
+        dynamic |= {"noise": None, "gains": None}
     program = torch.onnx.export(
-        model, (example,), dynamo=True, opset_version=OPSET, input_names=["mosaic"], output_names=["rgb"],
-        dynamic_shapes={"packed": {2: 8 * height, 3: 8 * width}},
+        model, example, dynamo=True, opset_version=OPSET, input_names=input_names(model), output_names=["rgb"],
+        dynamic_shapes=dynamic,
     )
     program.save(str(path))
+
+
+def _random_inputs(model: torch.nn.Module, h: int, w: int, rng: np.random.Generator) -> dict[str, np.ndarray]:
+    inputs = {"mosaic": (rng.random((1, 4, h // 2, w // 2)) * 1.2 - 0.05).astype(np.float32)}
+    if model.noise_map is not None:
+        inputs["noise"] = np.exp(rng.uniform([-9.0, -9.0], [-5.0, -5.0]))[None].astype(np.float32)
+        inputs["gains"] = np.array([[rng.uniform(1, 4), 1.0, rng.uniform(1, 4.5)]], np.float32)
+    return inputs
 
 
 def verify_onnx(model: torch.nn.Module, path: Path) -> float:
@@ -73,12 +91,12 @@ def verify_onnx(model: torch.nn.Module, path: Path) -> float:
     rng = np.random.default_rng(0)
     worst = 0.0
     for h, w in CHECK_SIZES:
-        packed = (rng.random((1, 4, h // 2, w // 2)) * 1.2 - 0.05).astype(np.float32)
+        inputs = _random_inputs(model, h, w, rng)
         with torch.no_grad():
-            expected = model(torch.from_numpy(packed)).numpy()
-        (actual,) = session.run(None, {"mosaic": packed})
+            expected = model(*(torch.from_numpy(x) for x in inputs.values())).numpy()
+        (actual,) = session.run(None, inputs)
         if actual.shape != (1, 3, h, w):
-            raise AssertionError(f"onnx output {actual.shape} for input {packed.shape}")
+            raise AssertionError(f"onnx output {actual.shape} for input {inputs['mosaic'].shape}")
         worst = max(worst, float(np.abs(actual - expected).max()))
     if worst > TOLERANCE:
         raise AssertionError(f"onnxruntime differs from PyTorch by {worst:.2e} (> {TOLERANCE})")
@@ -101,7 +119,8 @@ def model_card(model: torch.nn.Module, config: dict, commit: str, onnx_path: Pat
         "variant": variant,
         "version": config["model"]["version"],
         "weights_license": WEIGHTS_LICENSE.get(variant, "private"),
-        "contract": {k: CONTRACT[k] for k in ("version", "input", "output", "scaling", "white_balance")},
+        "contract": {k: CONTRACT[k] for k in ("version", "input", "noise_input", "output", "scaling", "white_balance")},
+        "inputs": input_names(model),
         "tiling": CONTRACT["tiling"],
         "dynamic_shapes": True,
         "size_multiple": model.size_multiple,

@@ -4,7 +4,15 @@ import pytest
 torch = pytest.importorskip("torch")
 
 from rohditor_ml.data.bayer import mosaic_from_rgb, pack  # noqa: E402
-from rohditor_ml.train.model import BilinearDemosaic, UNet, macs_per_megapixel, parameter_count  # noqa: E402
+from rohditor_ml.train.model import (  # noqa: E402
+    LOG_SIGMA_CENTER,
+    LOG_SIGMA_SCALE,
+    BilinearDemosaic,
+    NoiseMap,
+    UNet,
+    macs_per_megapixel,
+    parameter_count,
+)
 
 
 def test_shapes_and_budget():
@@ -49,3 +57,50 @@ def test_red_and_blue_are_not_swapped():
     rgb[0] = 1.0  # pure red scene
     out = _bilinear(rgb)
     assert out[0].min() > 0.99 and out[2].max() < 1e-6
+
+
+def test_noise_map_matches_the_noise_model():
+    # Constant planes: the 3x3 mean is the value itself, so the map is exact.
+    values = torch.tensor([0.2, 0.5, 0.5, -0.01])  # R, G1, G2, B (B below black: read noise only)
+    packed = values[None, :, None, None].expand(1, 4, 6, 6)
+    k, sigma, gains = 2e-3, 1e-3, np.array([2.0, 1.0, 1.5])
+    out = NoiseMap()(packed, torch.tensor([[k, sigma]]), torch.from_numpy(gains[None].astype(np.float32)))
+    g = gains[[0, 1, 1, 2]]
+    expected = np.sqrt(g * k * np.maximum(values.numpy(), 0) + (g * sigma) ** 2)
+    np.testing.assert_allclose(out[0, :, 0, 0].numpy(), (np.log(expected) - LOG_SIGMA_CENTER) / LOG_SIGMA_SCALE,
+                               rtol=1e-5)
+    assert torch.all(out == out[:, :, :1, :1])
+
+
+def test_noise_map_ignores_most_of_the_noise_itself():
+    rng = np.random.default_rng(0)
+    flat = np.full((1, 4, 32, 32), 0.3, np.float32)
+    noisy = flat + rng.normal(0, 0.02, flat.shape).astype(np.float32)
+    level = torch.tensor([[1e-3, 1e-3]]), torch.tensor([[1.0, 1.0, 1.0]])
+    clean_map = NoiseMap()(torch.from_numpy(flat), *level)
+    noisy_map = NoiseMap()(torch.from_numpy(noisy), *level)
+    # The 3x3 mean cuts the noise std by 3; in encoded log-sigma units the map barely moves.
+    assert float((noisy_map - clean_map).abs().max()) < 0.03
+
+
+def test_noise_map_model_takes_the_noise_level():
+    model = UNet((8, 16, 32, 64), noise_map=True)
+    assert model.encoders[0][0][0].in_channels == 8
+    out = model(*model.example_inputs(32, 48))
+    assert out.shape == (1, 3, 32, 48)
+    # Still starts as bilinear, and the map adds no trained parameters.
+    torch.testing.assert_close(out, BilinearDemosaic()(model.example_inputs(32, 48)[0]))
+    assert parameter_count(model) - parameter_count(UNet((8, 16, 32, 64))) == 4 * 8 * 9
+    # Under 1% more MACs than v1 (issue #253).
+    assert macs_per_megapixel(UNet(noise_map=True)) < 1.01 * macs_per_megapixel(UNet())
+
+
+def test_noise_map_is_fp32_under_autocast():
+    rng = np.random.default_rng(1)
+    packed = torch.from_numpy(rng.random((1, 4, 16, 16), dtype=np.float32) * 0.05)
+    level = torch.tensor([[1e-3, 5e-4]]), torch.tensor([[2.0, 1.0, 1.7]])
+    expected = NoiseMap()(packed, *level)
+    with torch.autocast("cpu", dtype=torch.bfloat16):
+        out = NoiseMap()(packed, *level)
+    assert out.dtype == torch.float32
+    torch.testing.assert_close(out, expected)

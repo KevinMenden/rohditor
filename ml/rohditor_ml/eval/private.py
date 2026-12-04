@@ -2,7 +2,8 @@
 
 It has no ground truth, so there are no metrics: each raw yields a few 100%
 crops with every method side by side. The output stays under `ml/runs/`
-(git-ignored) and must not be published.
+(git-ignored) and must not be published. Noise-map networks are left out: the
+noise level of an arbitrary raw needs the mosaic-plane estimator (#253 follow-up).
 """
 
 from __future__ import annotations
@@ -27,6 +28,7 @@ def crop_origins(h: int, w: int) -> list[tuple[int, int]]:
 
 def private_crops(methods: list, out_dir: Path, limit: int | None = None) -> int:
     files = sorted(p for p in PRIVATE_DIR.glob("*") if p.suffix.lower() in RAW_SUFFIXES)[:limit]
+    methods = [m for m in methods if not getattr(m, "needs_noise", False)]
     written = 0
     for path in files:
         try:

@@ -19,7 +19,7 @@ def test_images_are_seeded_in_range_and_varied():
 
 
 def test_sample_is_balanced_like_the_photo_samples():
-    sample = procedural_sample(NOISE, 64, 1.0, np.random.default_rng(3))
+    sample = procedural_sample(NOISE, 64, 1.0, 0.0, np.random.default_rng(3))
     assert sample.input.shape == (4, 32, 32) and sample.target.shape == (3, 64, 64)
     assert sample.mask.shape == (1, 64, 64) and not sample.real
     # Input and target are both balanced: the input is the target's mosaic plus (low) noise.
