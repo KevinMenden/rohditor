@@ -42,11 +42,20 @@ impl Grain {
                 "grain needs a mosaic and an image of the same size",
             ));
         }
+        // Border mirroring (`layout::mirror`) needs at least two samples a side.
+        if width < 2 || height < 2 {
+            return Err(NeuralError::invalid_input(
+                "grain needs a frame of at least 2x2 photosites",
+            ));
+        }
         let pattern = mosaic.pattern();
         let channels = parity_channels(pattern);
         let (stride, rgb_stride) = (mosaic.row_stride(), denoised.row_stride());
         let (samples, rgb) = (mosaic.data(), denoised.data());
-        let mut residual = allocate_zeroed_f32(width * height)?;
+        let samples_len = width
+            .checked_mul(height)
+            .ok_or_else(|| NeuralError::invalid_input("grain size overflowed"))?;
+        let mut residual = allocate_zeroed_f32(samples_len)?;
         residual
             .par_chunks_mut(width)
             .enumerate()
@@ -216,6 +225,43 @@ mod tests {
             .add_to(&mut exact, 1.0)
             .expect("add");
         assert_eq!(exact.data(), denoised.data());
+    }
+
+    /// Frames of two or three photosites per side take the mirrored border for
+    /// every pixel; the full grain must still land on the right channel.
+    #[test]
+    fn tiny_frames_restore_every_photosite() {
+        for (width, height) in [(2, 2), (2, 5), (3, 2), (3, 3)] {
+            for pattern in [BayerPattern::Rggb, BayerPattern::Grbg, BayerPattern::Bggr] {
+                let denoised = image(width, height);
+                let mosaic = sampled(&denoised, pattern, 0.03);
+                let grain = Grain::measure(&mosaic, &denoised).expect("grain");
+                let mut restored = denoised.clone();
+                grain.add_to(&mut restored, 1.0).expect("add");
+                for y in 0..height {
+                    for x in 0..width {
+                        let channel = pattern.color_at(x, y).channel_index();
+                        let value = restored.pixel(x, y).expect("pixel")[channel];
+                        assert!(
+                            (value - *mosaic.sample(x, y)).abs() < 1e-6,
+                            "{pattern:?} {width}x{height} ({x}, {y})"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn frames_too_small_to_mirror_are_rejected() {
+        for (width, height) in [(1, 1), (1, 4), (3, 1)] {
+            let denoised = image(width, height);
+            let mosaic = sampled(&denoised, BayerPattern::Rggb, 0.0);
+            assert!(
+                Grain::measure(&mosaic, &denoised).is_err(),
+                "{width}x{height}"
+            );
+        }
     }
 
     /// Interior pixels against the Python kernel: a red-site value spreads
