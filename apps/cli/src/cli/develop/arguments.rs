@@ -209,6 +209,7 @@ mod tests {
             chroma_nr: 0.0,
             luma_nr: 0.0,
             luma_nr_detail: 0.5,
+            neural_denoise: 1.0,
             capture_sharpening: false,
             capture_amount: 0.5,
             capture_radius: 0.6,

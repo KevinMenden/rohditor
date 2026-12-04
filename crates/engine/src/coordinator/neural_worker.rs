@@ -347,6 +347,52 @@ mod tests {
         assert!(next_result(&finished).result.is_ok());
     }
 
+    /// The cached neural source applies the denoise strength itself, so a new
+    /// strength develops another image without a second neural pass.
+    #[test]
+    fn a_new_denoise_strength_reuses_the_neural_source() {
+        let pipeline = neural_pipeline();
+        let (requests, finished) = mpsc::channel();
+        let (events, _received) = mpsc::channel();
+        let wake = crate::wake::noop();
+        let mut stage = NeuralStage::start(&pipeline, requests);
+        let mut cache = PreviewCache::default();
+        let frame = Arc::new(super::super::tests::fake_frame());
+        let mut recipe = EditRecipe::default();
+        recipe.raw.highlights.method = HighlightMethod::Off;
+        let options = neural_options();
+        let keys = PreviewCacheKeys::new_for_pipeline(5, &frame, &recipe, options, &pipeline);
+        cache.prepare(&keys, &frame);
+        stage.route(5, &frame, &recipe, options, &cache, true);
+        stage.finish(*next_result(&finished), &mut cache, &events, &wake);
+
+        let mut develop = |strength: f32| {
+            recipe.noise_reduction.neural = strength;
+            let routed = stage.route(5, &frame, &recipe, options, &cache, true);
+            assert_eq!(routed.render.demosaic, DemosaicAlgorithm::Neural);
+            let keys = PreviewCacheKeys::new_for_pipeline(5, &frame, &recipe, options, &pipeline);
+            cache
+                .prepare_spatial(
+                    &pipeline,
+                    &frame,
+                    &recipe,
+                    options,
+                    &keys,
+                    false,
+                    &CancellationToken::new(),
+                )
+                .expect("spatial")
+                .image()
+                .data()
+                .to_vec()
+        };
+        let denoised = develop(1.0);
+        let grainy = develop(0.0);
+        assert_ne!(denoised, grainy);
+        assert_eq!(develop(1.0), denoised);
+        assert!(finished.try_recv().is_err(), "no second neural pass");
+    }
+
     #[test]
     fn without_a_model_neural_requests_get_the_stand_in() {
         let pipeline = CpuPipeline::default();

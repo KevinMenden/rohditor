@@ -21,6 +21,9 @@ fn every_parameter_changes_only_itself_and_keeps_the_recipe_valid() {
         // Small enough not to pull the other end of a hue range along.
         let target = if matches!(parameter, Parameter::FalseColorSteps) {
             2.0
+        } else if current >= range.maximum {
+            // Defaults at the top (the neural denoise strength) can only go down.
+            current - (current - range.minimum) * 0.02
         } else {
             current + (range.maximum - current) * 0.02
         };

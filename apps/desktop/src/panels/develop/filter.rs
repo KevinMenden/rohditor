@@ -49,7 +49,7 @@ impl DevelopPanel {
         cx: &Context<Self>,
     ) -> bool {
         let parameter = adjustment.parameter;
-        if !applies(parameter, recipe) {
+        if !applies(parameter, recipe, self.model.neural) {
             return false;
         }
         // A slider must not vanish while it is changed.
@@ -176,12 +176,14 @@ impl DevelopPanel {
     }
 }
 
-/// Whether the parameter does something with the choices made in `recipe`.
-fn applies(parameter: Parameter, recipe: &EditRecipe) -> bool {
+/// Whether the parameter does something with the choices made in `recipe`, and
+/// whether the `neural` demosaic is selected (a setting, not part of the recipe).
+fn applies(parameter: Parameter, recipe: &EditRecipe, neural: bool) -> bool {
     let method = recipe.raw.highlights.method;
     match parameter {
         Parameter::HighlightClipThreshold => method == HighlightMethod::Clip,
         Parameter::HighlightDetectionThreshold => method == HighlightMethod::Opposed,
+        Parameter::NeuralDenoise => neural,
         _ => true,
     }
 }
@@ -234,7 +236,18 @@ mod tests {
         ] {
             let mut recipe = EditRecipe::default();
             recipe.raw.highlights.method = method;
-            assert_eq!([clip, detection].map(|p| applies(p, &recipe)), applying);
+            assert_eq!(
+                [clip, detection].map(|p| applies(p, &recipe, false)),
+                applying
+            );
         }
+    }
+
+    #[test]
+    fn the_neural_denoise_strength_needs_the_neural_demosaic() {
+        let recipe = EditRecipe::default();
+        assert!(!applies(Parameter::NeuralDenoise, &recipe, false));
+        assert!(applies(Parameter::NeuralDenoise, &recipe, true));
+        assert!(applies(Parameter::LuminanceNoiseReduction, &recipe, false));
     }
 }

@@ -1,15 +1,16 @@
-//! 24 MP neural demosaic through ONNX Runtime, on the GPU (WebGPU) and the CPU.
+//! 24 MP neural demosaic through ONNX Runtime, on the GPU (WebGPU) and the CPU,
+//! and the denoise-strength step that runs on its result.
 //!
 //! The model is not in git: point `ROHDITOR_NEURAL_MODEL` at a `model.onnx`
 //! with an absolute path (benches run in the crate directory), otherwise the
-//! benchmark is skipped.
+//! network benchmark is skipped.
 //!
 //!     ROHDITOR_NEURAL_MODEL=$PWD/ml/runs/shippable/export/model.onnx \
 //!         cargo bench -p rohditor-neural
 
 use criterion::{Criterion, criterion_group, criterion_main};
-use rohditor_image::{BayerPattern, MosaicImage};
-use rohditor_neural::{Backend, NeuralDemosaicer};
+use rohditor_image::{BayerPattern, LinearRgbImage, LinearRgbSpace, MosaicImage};
+use rohditor_neural::{Backend, Grain, NeuralDemosaicer};
 
 const WIDTH: usize = 6000;
 const HEIGHT: usize = 4000;
@@ -55,5 +56,33 @@ fn bench(c: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(benches, bench);
+/// Measuring the grain once per neural pass, and adding it back on every
+/// strength change, on a flat stand-in for the network's output.
+fn bench_grain(c: &mut Criterion) {
+    let mosaic = mosaic();
+    let denoised = LinearRgbImage::new(
+        WIDTH,
+        HEIGHT,
+        3 * WIDTH,
+        LinearRgbSpace::CameraNative,
+        vec![0.25; 3 * WIDTH * HEIGHT],
+    )
+    .expect("image");
+    let grain = Grain::measure(&mosaic, &denoised).expect("grain");
+    let mut group = c.benchmark_group("grain");
+    group.sample_size(10);
+    group.bench_function("measure_24mp", |b| {
+        b.iter(|| Grain::measure(&mosaic, &denoised).expect("grain"));
+    });
+    group.bench_function("add_24mp", |b| {
+        b.iter_batched_ref(
+            || denoised.clone(),
+            |image| grain.add_to(image, 0.5).expect("add"),
+            criterion::BatchSize::LargeInput,
+        );
+    });
+    group.finish();
+}
+
+criterion_group!(benches, bench, bench_grain);
 criterion_main!(benches);

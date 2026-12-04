@@ -114,7 +114,7 @@ pub(super) fn prepare_base(
     cancellation: &CancellationToken,
 ) -> Result<DemosaicedBase, PipelineError> {
     let peak = validate_peak(frame, recipe, options, variants)?;
-    let source = prepare_camera_source(pipeline, frame, recipe, options, cancellation)?;
+    let source = prepare_camera_source(pipeline, frame, recipe, options, false, cancellation)?;
     let optics = pipeline.optics_service().map(AsRef::as_ref);
 
     let copies_started = Instant::now();

@@ -156,6 +156,8 @@ pub const GROUPS: [Group; 4] = [
             Section {
                 section: RecipeSection::NoiseReduction,
                 adjustments: &[
+                    // Listed only while the neural demosaic is selected.
+                    Adjustment::amount(Parameter::NeuralDenoise, "Neural denoise"),
                     Adjustment::amount(Parameter::ChromaNoiseReduction, "Color"),
                     Adjustment::amount(Parameter::LuminanceNoiseReduction, "Luminance"),
                     Adjustment::amount(Parameter::LuminanceDetail, "Luminance detail"),
@@ -211,7 +213,8 @@ pub const fn section_hint(section: RecipeSection) -> Option<&'static str> {
     match section {
         RecipeSection::NoiseReduction => Some(
             "Removes color noise, then luminance noise. More luminance detail keeps more fine \
-             texture, and some grain. Best judged at 1:1.",
+             texture, and some grain. With the neural demosaic, less neural denoise puts part of \
+             the noise it removed back as natural grain. Best judged at 1:1.",
         ),
         RecipeSection::CaptureSharpening => {
             Some("Recovers fine detail lost in the lens and the sensor. Best judged at 1:1.")

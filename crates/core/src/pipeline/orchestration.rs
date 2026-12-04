@@ -24,7 +24,7 @@ use crate::cpu::{
     render_display_srgb8_dithered_with_geometry_and_diagnostics,
     render_display_srgb16_with_geometry_and_diagnostics, render_sharpened_export,
 };
-use crate::demosaic::demosaic_cancellable;
+use crate::demosaic::{Demosaiced, demosaic_cancellable};
 use crate::export_resize::crop_and_resize;
 use crate::highlight::{HighlightDiagnostics, apply_cancellable as apply_highlight_cancellable};
 use crate::resample::resize_area_with_plan_cancellable;
@@ -1242,6 +1242,8 @@ pub(super) mod render {
 mod camera_source;
 #[path = "extended_export.rs"]
 mod extended_export;
+#[path = "neural_frame.rs"]
+mod neural_frame;
 pub use extended_export::ExtendedRenderResult;
 #[path = "local_detail.rs"]
 mod local_detail;
@@ -1430,13 +1432,16 @@ fn prepare_base_cancellable(
     let normalized = highlighted.mosaic;
 
     let demosaic_started = Instant::now();
+    let strength = recipe.noise_reduction.neural;
     let mut linear = demosaic_cancellable(
         pipeline.neural(),
         &normalized,
         sensor.demosaic_balance(),
         sensor.demosaic().algorithm(),
+        strength < 1.0,
         cancellation,
-    )?;
+    )?
+    .at_strength(strength)?;
     let demosaic = demosaic_started.elapsed();
     drop(normalized);
     let capture = super::detail::apply(

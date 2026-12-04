@@ -59,6 +59,7 @@ pub(super) struct DevelopArguments {
     pub(super) chroma_nr: f32,
     pub(super) luma_nr: f32,
     pub(super) luma_nr_detail: f32,
+    pub(super) neural_denoise: f32,
     pub(super) capture_sharpening: bool,
     pub(super) capture_amount: f32,
     pub(super) capture_radius: f32,
@@ -142,6 +143,7 @@ pub(super) fn develop(file: &Path, output: &Path, arguments: DevelopArguments) -
         chroma: arguments.chroma_nr,
         luminance: arguments.luma_nr,
         luminance_detail: arguments.luma_nr_detail,
+        neural: arguments.neural_denoise,
     };
     recipe.capture_sharpening = rohditor_edit::CaptureSharpening {
         enabled: arguments.capture_sharpening,

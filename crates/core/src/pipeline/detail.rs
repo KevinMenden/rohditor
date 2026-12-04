@@ -59,6 +59,8 @@ impl DetailProvenance {
                 } else {
                     NoiseReduction::default().luminance_detail
                 },
+                // The neural demosaic's strength acts before this stage.
+                neural: NoiseReduction::default().neural,
                 ..settings.noise_reduction
             });
         let capture_sharpening = settings

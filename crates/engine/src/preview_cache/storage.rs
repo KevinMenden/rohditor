@@ -98,6 +98,7 @@ impl PreviewCacheKeys {
             raw_crop_policy: options.render.raw_crop_policy,
             max_long_edge: options.max_long_edge,
             algorithm: options.render.demosaic,
+            neural_denoise: neural_model.map(|_| recipe.noise_reduction.neural.to_bits()),
             neural_model,
             highlight: HighlightKey::from_recipe(recipe),
             optics: OpticsKey::from_frame_recipe(frame, recipe, database_fingerprint, provenance),
@@ -222,6 +223,8 @@ struct ReconstructedCameraRgbKey {
     algorithm: DemosaicAlgorithm,
     /// The model behind [`DemosaicAlgorithm::Neural`]; `None` for classic ones.
     neural_model: Option<ModelId>,
+    /// Its denoise strength, which a neural camera source applies itself.
+    neural_denoise: Option<u32>,
     highlight: HighlightKey,
     optics: OpticsKey,
     reconstruction_version: u8,

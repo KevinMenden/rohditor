@@ -1,5 +1,6 @@
 //! Noise reduction, sharpening, moiré and defringe.
 
+use rohditor_demosaic::DemosaicAlgorithm;
 use rohditor_edit::{EditRecipe, Parameter};
 use rohditor_engine::open_document::NoiseSuggestion;
 
@@ -55,6 +56,30 @@ fn auto_restores_the_suggested_noise_reduction() {
     assert_eq!(recipe(&mut harness), before, "it is one undo step");
     harness.wait_until("the edited preview", settled);
     harness.capture("noise");
+}
+
+/// The neural denoise slider is listed only while the neural demosaic is selected (a
+/// setting, not part of the recipe), and lowers the strength.
+#[test]
+#[ignore = "requires a wgpu adapter and ROHDITOR_RAW"]
+fn the_neural_denoise_slider_needs_the_neural_demosaic() {
+    let Some(mut harness) = opened_tall("neural-denoise") else {
+        return;
+    };
+    harness.find("adjustment:ChromaNoiseReduction");
+    assert_eq!(harness.lookup("adjustment:NeuralDenoise"), None);
+    harness.with_session(|session, cx| {
+        session.change_settings(
+            |settings| settings.set_demosaic(DemosaicAlgorithm::Neural),
+            cx,
+        );
+    });
+    harness.draw();
+    drag(&mut harness, Parameter::NeuralDenoise, -100.0);
+    let strength = recipe(&mut harness).noise_reduction.neural;
+    assert!(strength < 1.0, "{strength}");
+    harness.wait_until("the edited preview", settled);
+    harness.capture("neural-denoise");
 }
 
 #[test]

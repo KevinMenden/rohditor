@@ -82,6 +82,7 @@ pub(crate) fn run() -> Result<()> {
             chroma_nr,
             luma_nr,
             luma_nr_detail,
+            neural_denoise,
             capture_sharpening,
             capture_amount,
             capture_radius,
@@ -134,6 +135,7 @@ pub(crate) fn run() -> Result<()> {
                 chroma_nr,
                 luma_nr,
                 luma_nr_detail,
+                neural_denoise,
                 capture_sharpening,
                 capture_amount,
                 capture_radius,
@@ -243,6 +245,7 @@ pub(crate) fn run() -> Result<()> {
                 chroma,
                 luminance,
                 luminance_detail,
+                ..NoiseReduction::default()
             },
             force,
         }),
