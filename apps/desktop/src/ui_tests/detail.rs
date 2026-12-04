@@ -82,6 +82,37 @@ fn the_neural_denoise_slider_needs_the_neural_demosaic() {
     harness.capture("neural-denoise");
 }
 
+/// Dragging the strength changes the shown photo: the resident GPU base was made at
+/// another strength, so it must be rebuilt (it was reused, and nothing changed).
+#[test]
+#[ignore = "requires a wgpu adapter and ROHDITOR_RAW"]
+fn the_neural_denoise_slider_changes_the_preview() {
+    let Some((photo, _)) = scratch_photos("neural-preview") else {
+        return;
+    };
+    let mut harness = Harness::with_neural_model(size(px(1440.0), px(1800.0)));
+    harness.open(photo);
+    harness.wait_until("the neural preview", |session| {
+        settled(session)
+            && session
+                .document()
+                .is_some_and(|document| document.preview.neural_ready)
+    });
+    let area = harness.find("viewport");
+    let before = harness.capture("neural-denoised");
+    drag(&mut harness, Parameter::NeuralDenoise, -200.0);
+    assert!(recipe(&mut harness).noise_reduction.neural < 1.0);
+    harness.wait_until("the edited preview", settled);
+    let after = harness.capture("neural-grain");
+    let scale = before.width() as f32 / 1440.0;
+    let pixel = |logical: Pixels| (logical.as_f32() * scale) as u32;
+    let changed = (pixel(area.top())..pixel(area.bottom()))
+        .flat_map(|y| (pixel(area.left())..pixel(area.right())).map(move |x| (x, y)))
+        .filter(|&(x, y)| before.get_pixel(x, y) != after.get_pixel(x, y))
+        .count();
+    assert!(changed > 1000, "only {changed} viewport pixels changed");
+}
+
 #[test]
 #[ignore = "requires a wgpu adapter and ROHDITOR_RAW"]
 fn detail_sliders_change_the_photo() {

@@ -180,6 +180,8 @@ pub struct SpatialCompletionDescription {
     highlight_white_balance: WhiteBalance,
     highlight_diagnostics: HighlightDiagnostics,
     detail: Option<crate::DetailProvenance>,
+    /// Neural denoise strength of the pixels; `None` without the neural demosaic.
+    neural_denoise: Option<f32>,
     defringe: Option<crate::DefringeProvenance>,
     /// Optics and defringe are already part of the pixels this describes.
     defringe_baked: bool,
@@ -255,6 +257,20 @@ impl SpatialCompletionDescription {
     #[must_use]
     pub const fn detail(&self) -> Option<crate::DetailProvenance> {
         self.detail
+    }
+
+    /// Neural denoise strength of the pixels; `None` without the neural demosaic.
+    #[must_use]
+    pub const fn neural_denoise(&self) -> Option<f32> {
+        self.neural_denoise
+    }
+
+    /// Whether the described pixels have the recipe's detail stage and neural
+    /// denoise strength.
+    #[must_use]
+    pub fn matches_capture_recipe(&self, recipe: &EditRecipe) -> bool {
+        self.detail == crate::DetailProvenance::for_recipe(recipe)
+            && neural_denoise_matches(self.neural_denoise, recipe)
     }
 
     /// This description for pixels that went through optics and defringe
@@ -338,6 +354,8 @@ pub struct ReconstructedPreview {
     highlight_white_balance: WhiteBalance,
     highlight_diagnostics: HighlightDiagnostics,
     detail: Option<crate::DetailProvenance>,
+    /// Neural denoise strength of the pixels; `None` without the neural demosaic.
+    neural_denoise: Option<f32>,
     detail_scratch_bytes: usize,
     optics_provenance: Option<OpticsProvenance>,
     optics_output_bytes: usize,
@@ -413,12 +431,19 @@ impl ReconstructedPreview {
         self.detail
     }
 
+    /// Neural denoise strength of the pixels; `None` without the neural demosaic.
+    #[must_use]
+    pub const fn neural_denoise(&self) -> Option<f32> {
+        self.neural_denoise
+    }
+
     pub const fn detail_scratch_bytes(&self) -> usize {
         self.detail_scratch_bytes
     }
 
     pub fn matches_capture_recipe(&self, recipe: &EditRecipe) -> bool {
         self.detail == crate::DetailProvenance::for_recipe(recipe)
+            && neural_denoise_matches(self.neural_denoise, recipe)
     }
 
     pub const fn highlight_diagnostics(&self) -> HighlightDiagnostics {
@@ -556,6 +581,8 @@ pub struct DemosaicedBase {
     highlight_white_balance: WhiteBalance,
     highlight_diagnostics: HighlightDiagnostics,
     detail: Option<crate::DetailProvenance>,
+    /// Neural denoise strength of the pixels; `None` without the neural demosaic.
+    neural_denoise: Option<f32>,
     detail_scratch_bytes: usize,
     /// One developed copy per distinct local detail setting; see [`LocalDetailImage`].
     local_detail: Vec<LocalDetailImage>,
@@ -602,12 +629,19 @@ impl DemosaicedBase {
         self.detail
     }
 
+    /// Neural denoise strength of the pixels; `None` without the neural demosaic.
+    #[must_use]
+    pub const fn neural_denoise(&self) -> Option<f32> {
+        self.neural_denoise
+    }
+
     pub const fn detail_scratch_bytes(&self) -> usize {
         self.detail_scratch_bytes
     }
 
     pub fn matches_capture_recipe(&self, recipe: &EditRecipe) -> bool {
         self.detail == crate::DetailProvenance::for_recipe(recipe)
+            && neural_denoise_matches(self.neural_denoise, recipe)
     }
 
     pub const fn highlight_diagnostics(&self) -> HighlightDiagnostics {
@@ -1245,6 +1279,7 @@ mod extended_export;
 #[path = "neural_frame.rs"]
 mod neural_frame;
 pub use extended_export::ExtendedRenderResult;
+pub use neural_frame::neural_denoise_matches;
 #[path = "local_detail.rs"]
 mod local_detail;
 #[path = "local_work.rs"]
@@ -1335,6 +1370,7 @@ fn prepare_demosaiced_preview_owned(
         highlight_white_balance: reconstructed.highlight_white_balance,
         highlight_diagnostics: reconstructed.highlight_diagnostics,
         detail: reconstructed.detail,
+        neural_denoise: reconstructed.neural_denoise,
         detail_scratch_bytes: reconstructed.detail_scratch_bytes,
         local_detail: Vec::new(),
         optics_provenance: reconstructed.optics_provenance.clone(),
@@ -1528,6 +1564,8 @@ fn prepare_base_cancellable(
         highlight_white_balance: recipe.color.white_balance,
         highlight_diagnostics,
         detail: capture.provenance,
+        neural_denoise: (sensor.demosaic().algorithm() == DemosaicAlgorithm::Neural)
+            .then_some(strength),
         detail_scratch_bytes: capture.scratch_bytes,
         local_detail: Vec::new(),
         optics_provenance,

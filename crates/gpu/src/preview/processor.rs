@@ -69,6 +69,7 @@ pub struct GpuPreviewSource {
     white_balance: WhiteBalance,
     highlight_adjustments: HighlightAdjustments,
     detail: Option<rohditor_core::DetailProvenance>,
+    neural_denoise: Option<f32>,
     optics_provenance: Option<OpticsProvenance>,
     white_balance_dynamic: bool,
     white_balance_gains: WhiteBalanceGains,
@@ -139,7 +140,9 @@ impl GpuPreviewSource {
         recipe: &EditRecipe,
         allow_stale_clip_white_balance: bool,
     ) -> bool {
-        if self.detail != rohditor_core::DetailProvenance::for_recipe(recipe) {
+        if self.detail != rohditor_core::DetailProvenance::for_recipe(recipe)
+            || !rohditor_core::neural_denoise_matches(self.neural_denoise, recipe)
+        {
             return false;
         }
         if !highlight_adjustments_match(self.highlight_adjustments, recipe.raw.highlights) {
@@ -229,6 +232,7 @@ pub struct GpuPreviewUpload {
     white_balance: WhiteBalance,
     highlight_adjustments: HighlightAdjustments,
     detail: Option<rohditor_core::DetailProvenance>,
+    neural_denoise: Option<f32>,
     optics_provenance: Option<OpticsProvenance>,
     white_balance_dynamic: bool,
     white_balance_gains: WhiteBalanceGains,
@@ -270,6 +274,7 @@ impl GpuPreviewUpload {
             white_balance: base.white_balance(),
             highlight_adjustments: base.highlight_adjustments(),
             detail: base.detail(),
+            neural_denoise: base.neural_denoise(),
             optics_provenance: base.optics_provenance().cloned(),
             white_balance_dynamic: false,
             white_balance_gains: WhiteBalanceGains::identity(),
@@ -356,6 +361,7 @@ impl GpuPreviewUpload {
             white_balance,
             highlight_adjustments: reconstructed.highlight_adjustments(),
             detail: reconstructed.detail(),
+            neural_denoise: reconstructed.neural_denoise(),
             optics_provenance: reconstructed.optics_provenance().cloned(),
             white_balance_dynamic,
             white_balance_gains: gains,
@@ -958,6 +964,7 @@ impl GpuPreviewProcessor {
             white_balance: upload.white_balance,
             highlight_adjustments: upload.highlight_adjustments,
             detail: upload.detail,
+            neural_denoise: upload.neural_denoise,
             optics_provenance: upload.optics_provenance,
             white_balance_dynamic: upload.white_balance_dynamic,
             white_balance_gains: upload.white_balance_gains,
@@ -975,7 +982,7 @@ impl GpuPreviewProcessor {
         recipe: &EditRecipe,
     ) -> Result<GpuPreviewSource, GpuPreviewError> {
         let description = &preview.description;
-        if description.detail() != rohditor_core::DetailProvenance::for_recipe(recipe)
+        if !description.matches_capture_recipe(recipe)
             || description.defringe() != rohditor_core::DefringeProvenance::for_recipe(recipe)
             || !highlight_adjustments_match(
                 description.highlight_adjustments(),
@@ -1009,6 +1016,7 @@ impl GpuPreviewProcessor {
             white_balance: recipe.color.white_balance,
             highlight_adjustments: description.highlight_adjustments(),
             detail: description.detail(),
+            neural_denoise: description.neural_denoise(),
             optics_provenance: description.optics().provenance().cloned(),
             white_balance_dynamic,
             white_balance_gains: resolved.white_balance_gains,
@@ -1104,7 +1112,7 @@ impl GpuPreviewProcessor {
             })?;
         Self::require_supported_stages(recipe)?;
         let description = &source.description;
-        if description.detail() != rohditor_core::DetailProvenance::for_recipe(recipe)
+        if !description.matches_capture_recipe(recipe)
             || description.defringe() != rohditor_core::DefringeProvenance::for_recipe(recipe)
             || !highlight_adjustments_match(
                 description.highlight_adjustments(),

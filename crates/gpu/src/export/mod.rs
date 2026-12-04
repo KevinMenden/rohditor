@@ -354,7 +354,7 @@ impl GpuExportProcessor {
         spatial_metrics: crate::SpatialMetrics,
     ) -> Result<GpuExportResult, GpuPreviewError> {
         let description = &source.description;
-        if description.detail() != rohditor_core::DetailProvenance::for_recipe(recipe)
+        if !description.matches_capture_recipe(recipe)
             || description.defringe() != rohditor_core::DefringeProvenance::for_recipe(recipe)
             || !highlight_adjustments_match(
                 description.highlight_adjustments(),

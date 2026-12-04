@@ -112,6 +112,8 @@ impl CpuPipeline {
             highlight_white_balance: source.sensor.white_balance(),
             highlight_diagnostics: diagnostics,
             detail: crate::DetailProvenance::for_recipe(&source.recipe),
+            // The GPU sensor never runs the neural demosaic.
+            neural_denoise: None,
             defringe: crate::DefringeProvenance::for_recipe(&source.recipe),
             defringe_baked: false,
             preparation_timings: timings,

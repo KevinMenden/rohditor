@@ -6,10 +6,20 @@
 
 use std::sync::Arc;
 
+use rohditor_edit::EditRecipe;
 use rohditor_image::LinearRgbImage;
 use rohditor_neural::Grain;
 
 use crate::PipelineError;
+
+/// Whether pixels developed at neural denoise strength `applied` (`None`: not
+/// by the neural demosaic, which no strength changes) serve `recipe`. Retained
+/// sources must check this besides their detail provenance, which leaves the
+/// strength out because it acts before the detail stage.
+#[must_use]
+pub fn neural_denoise_matches(applied: Option<f32>, recipe: &EditRecipe) -> bool {
+    applied.is_none_or(|strength| strength == recipe.noise_reduction.neural)
+}
 
 #[derive(Debug, Clone)]
 pub(super) struct NeuralFrame {

@@ -65,8 +65,26 @@ impl Harness {
         Self::start(window, device::shared_context)
     }
 
+    /// The neural demosaic selected, with the tiny test model of `rohditor-neural`.
+    fn with_neural_model(window: Size<Pixels>) -> Self {
+        let path =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/neural/tests/data/tiny.onnx");
+        let model = rohditor_neural::NeuralDemosaicer::load(&path, rohditor_neural::Backend::Cpu)
+            .expect("the tiny test model loads");
+        Self::start_with(window, device::shared_context, Some(Arc::new(model)))
+    }
+
     /// Previews render on the device of `gpu`, or on the CPU without one.
     fn start(window: Size<Pixels>, gpu: fn() -> Option<WgpuContext>) -> Self {
+        Self::start_with(window, gpu, None)
+    }
+
+    /// With a `neural` model, the neural demosaic is the selected one.
+    fn start_with(
+        window: Size<Pixels>,
+        gpu: fn() -> Option<WgpuContext>,
+        neural: Option<Arc<rohditor_neural::NeuralDemosaicer>>,
+    ) -> Self {
         let mut cx = HeadlessAppContext::with_platform(
             Arc::new(gpui_wgpu::CosmicTextSystem::new("Noto Sans")),
             Arc::new(assets::Assets),
@@ -81,14 +99,22 @@ impl Harness {
         let window = cx
             .open_window(size, |window, cx| {
                 let session = cx.new(|cx| {
-                    let workers = SessionWorkers::start(None).expect("the engine starts");
+                    let mut settings = rohditor_engine::settings::AppSettings::default();
+                    if neural.is_some() {
+                        settings.set_demosaic(rohditor_demosaic::DemosaicAlgorithm::Neural);
+                    }
+                    let model_id = neural
+                        .as_ref()
+                        .map(|model| model.model_id())
+                        .ok_or_else(|| "no model is installed".to_owned());
+                    let workers = SessionWorkers::start(neural.clone()).expect("the engine starts");
                     let settings = StartupSettings {
-                        settings: rohditor_engine::settings::AppSettings::default(),
+                        settings,
                         processor: rohditor_engine::preview::ProcessorPreference::Auto,
                         config: Some(config.clone()),
                         // The neural model is installed next to the settings.
                         data: Some(config.join("data")),
-                        neural: Err("no model is installed".to_owned()),
+                        neural: model_id,
                         warning: None,
                     };
                     let profiles =

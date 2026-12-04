@@ -15,7 +15,7 @@ pub(crate) mod sensor;
 mod types;
 pub use orchestration::{
     CapturedCameraSource, DemosaicedCameraSource, LocalDetailImage, SensorCameraMetadata,
-    local_detail_variants,
+    local_detail_variants, neural_denoise_matches,
 };
 pub use sensor::{NormalizationContract, SensorCrop, SensorDevelopmentDescription};
 

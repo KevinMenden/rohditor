@@ -92,6 +92,11 @@ impl DemosaicedCameraSource {
     pub fn decoded_raw_bytes(&self) -> usize {
         self.decoded_raw_bytes
     }
+    /// The neural denoise strength of `image`; `None` without the neural demosaic.
+    fn neural_denoise(&self) -> Option<f32> {
+        (self.options.render.demosaic == DemosaicAlgorithm::Neural)
+            .then_some(self.recipe.noise_reduction.neural)
+    }
     pub fn detail_contract(&self) -> Result<DetailContract, PipelineError> {
         DetailContract::new(&self.recipe, self.demosaic_balance, self.gains)
     }
@@ -300,6 +305,7 @@ fn describe_spatial_completion(
         highlight_white_balance: source.recipe.color.white_balance,
         highlight_diagnostics: source.highlight_diagnostics,
         detail: DetailProvenance::for_recipe(&source.recipe),
+        neural_denoise: source.neural_denoise(),
         defringe: crate::DefringeProvenance::for_recipe(&source.recipe),
         defringe_baked: false,
         preparation_timings: source.timings,
@@ -647,6 +653,7 @@ pub(super) fn complete_camera_source(
         highlight_white_balance: recipe.color.white_balance,
         highlight_diagnostics,
         detail: capture.provenance,
+        neural_denoise: description.neural_denoise,
         detail_scratch_bytes: capture.scratch_bytes,
         optics_provenance,
         optics_output_bytes,

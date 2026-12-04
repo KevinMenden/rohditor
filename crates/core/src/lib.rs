@@ -74,7 +74,7 @@ pub use pipeline::{
     NOISE_REDUCTION_ALGORITHM_VERSION, NormalizationContract, OutputPolicy, PreviewOptions,
     RawCropPolicy, ReconstructedPreview, RenderOptions, RenderResult, SensorCameraMetadata,
     SensorCrop, SensorDevelopmentDescription, SpatialCompletionDescription, SpatialOptics,
-    StageTimings, detail_is_active, local_detail_variants,
+    StageTimings, detail_is_active, local_detail_variants, neural_denoise_matches,
 };
 pub use rendering::{
     BASE_RENDERING_LUT_SIZE, BaseRenderingLut, HDR_SHOULDER_KNEE, ROHDITOR_STANDARD_MIDDLE_GRAY,

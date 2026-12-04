@@ -190,3 +190,36 @@ fn frame() -> RawFrame {
         mosaic: Arc::from(samples),
     }
 }
+
+/// Retained results remember the strength they were developed at, so a cache
+/// that only compares recipes (the resident GPU preview) rebuilds for a new
+/// one. Classic demosaics have no strength and serve every recipe.
+#[test]
+fn developed_pixels_only_match_their_own_strength() -> Result<(), Box<dyn Error>> {
+    let (pipeline, _) = pipeline();
+    let frame = frame();
+    let cancel = CancellationToken::new();
+    for (demosaic, serves_another) in [
+        (DemosaicAlgorithm::Neural, false),
+        (DemosaicAlgorithm::Amaze, true),
+    ] {
+        let options = options(demosaic);
+        let source = pipeline.prepare_camera_source(&frame, &recipe(0.3), options, &cancel)?;
+        let description = pipeline.describe_spatial_completion(&source, &cancel)?;
+        let reconstructed =
+            pipeline.prepare_preview_reconstruction(&frame, &recipe(0.3), options)?;
+        assert!(description.matches_capture_recipe(&recipe(0.3)));
+        assert!(reconstructed.matches_capture_recipe(&recipe(0.3)));
+        assert_eq!(
+            description.matches_capture_recipe(&recipe(1.0)),
+            serves_another,
+            "{demosaic:?}"
+        );
+        assert_eq!(
+            reconstructed.matches_capture_recipe(&recipe(1.0)),
+            serves_another,
+            "{demosaic:?}"
+        );
+    }
+    Ok(())
+}
