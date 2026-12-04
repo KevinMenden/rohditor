@@ -95,12 +95,27 @@ mod base64_bytes {
     use base64::engine::general_purpose::STANDARD;
     use serde::{Deserialize, Deserializer, Serializer};
 
+    use crate::local_raster::MAX_RASTER_LONG_EDGE;
+
+    /// Base64 length of the largest legal map (a square one at the size cap).
+    const MAX_ENCODED_BYTES: usize =
+        (MAX_RASTER_LONG_EDGE as usize * MAX_RASTER_LONG_EDGE as usize).div_ceil(3) * 4;
+
     pub(super) fn serialize<S: Serializer>(bytes: &Arc<[u8]>, out: S) -> Result<S::Ok, S::Error> {
         out.serialize_str(&STANDARD.encode(bytes))
     }
 
     pub(super) fn deserialize<'de, D: Deserializer<'de>>(input: D) -> Result<Arc<[u8]>, D::Error> {
         let text = String::deserialize(input)?;
+        // Bound the size before decoding, so a corrupt or hostile sidecar cannot make us
+        // allocate the decoded bytes of an arbitrarily long string. `validate` checks the
+        // exact size against the dimensions afterwards.
+        if text.len() > MAX_ENCODED_BYTES {
+            return Err(serde::de::Error::custom(format!(
+                "mask data is {} bytes of base64, at most {MAX_ENCODED_BYTES} are allowed",
+                text.len()
+            )));
+        }
         STANDARD
             .decode(text)
             .map(Arc::from)
@@ -141,6 +156,21 @@ mod tests {
         assert!(RasterMask::new(MAX_RASTER_LONG_EDGE, 1, vec![0; 1024]).is_ok());
         assert!(RasterMask::new(3, 2, vec![0; 5]).is_err());
         assert!(RasterMask::new(3, 2, vec![0; 7]).is_err());
+    }
+
+    #[test]
+    fn oversized_data_is_rejected_before_decoding() {
+        let huge = "A".repeat(1_398_104 + 4);
+        let json = format!(r#"{{"width":1,"height":1,"alpha":"{huge}"}}"#);
+        let error = serde_json::from_str::<RasterMask>(&json).expect_err("too long");
+        assert!(error.to_string().contains("at most"), "{error}");
+        // The largest legal map still fits.
+        let largest = RasterMask::new(1024, 1024, vec![7; 1024 * 1024]).expect("fixture");
+        let json = serde_json::to_string(&largest).expect("serialize");
+        assert_eq!(
+            serde_json::from_str::<RasterMask>(&json).expect("fits"),
+            largest
+        );
     }
 
     #[test]

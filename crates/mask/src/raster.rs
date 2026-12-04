@@ -62,6 +62,13 @@ impl PreparedRaster {
             &self.map.alpha[start..start + width]
         };
         let (top, bottom) = (row(rows.first), row(rows.second));
+        // `zip` would silently leave the tail of `out` stale for a span past the frame.
+        debug_assert!(
+            x_start + out.len() <= self.columns.len(),
+            "columns {x_start}.. + {} reach past the frame width {}",
+            out.len(),
+            self.columns.len()
+        );
         for (alpha, columns) in out.iter_mut().zip(&self.columns[x_start..]) {
             let (a, b) = (columns.first as usize, columns.second as usize);
             let upper = lerp(f32::from(top[a]), f32::from(top[b]), columns.weight);
