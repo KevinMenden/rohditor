@@ -39,7 +39,9 @@ pub fn cpu_only_stage_reason(recipe: &EditRecipe) -> Option<&'static str> {
 
 #[cfg(test)]
 mod tests {
-    use rohditor_edit::{BrushMask, LocalSettings, MaskComponent, MaskLayer, MaskMode, MaskShape};
+    use rohditor_edit::{
+        BrushMask, LocalSettings, MaskComponent, MaskLayer, MaskMode, MaskShape, RasterMask,
+    };
 
     use super::*;
 
@@ -110,5 +112,24 @@ mod tests {
         // Only active layers need planes.
         recipe.local.layers[1].enabled = false;
         assert_eq!(cpu_only_stage_reason(&recipe), None);
+    }
+
+    #[test]
+    fn raster_masks_count_towards_the_plane_limit_like_brushes() {
+        let component = |shape| MaskComponent {
+            mode: MaskMode::Add,
+            invert: false,
+            shape,
+        };
+        let raster = || MaskShape::Raster(RasterMask::new(1, 1, vec![255]).expect("test fixture"));
+        let half = GPU_MAX_PLANE_COMPONENTS / 2;
+        let mut recipe = recipe_with_brushes(half);
+        recipe.local.layers[0]
+            .components
+            .extend((0..half).map(|_| component(raster())));
+        // Exactly at the limit with both kinds mixed.
+        assert_eq!(cpu_only_stage_reason(&recipe), None);
+        recipe.local.layers[0].components.push(component(raster()));
+        assert!(cpu_only_stage_reason(&recipe).is_some());
     }
 }
