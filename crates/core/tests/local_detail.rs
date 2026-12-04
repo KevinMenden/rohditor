@@ -98,6 +98,7 @@ fn frame_of(width: usize, height: usize) -> RawFrame {
 /// Fully masks x < 0.4, not at all x > 0.6.
 fn layer(id: u32, detail: LocalDetail) -> MaskLayer {
     MaskLayer {
+        refine: Default::default(),
         id,
         name: format!("Layer {id}"),
         enabled: true,

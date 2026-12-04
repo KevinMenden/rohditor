@@ -93,6 +93,7 @@ fn flat_frame() -> RawFrame {
 fn masked_recipe() -> EditRecipe {
     let mut recipe = EditRecipe::default();
     recipe.local.layers.push(MaskLayer {
+        refine: Default::default(),
         id: LAYER_ID,
         name: "Left".to_owned(),
         enabled: true,
@@ -225,6 +226,7 @@ fn crop_and_orientation_do_not_move_the_mask_relative_to_the_content() -> Result
 fn raster_recipe() -> EditRecipe {
     let mut recipe = EditRecipe::default();
     recipe.local.layers.push(MaskLayer {
+        refine: Default::default(),
         id: LAYER_ID,
         name: "Top left".to_owned(),
         enabled: true,
@@ -296,6 +298,7 @@ fn a_raster_mask_lands_in_the_right_corner_and_follows_crop_and_orientation()
 fn brushed_recipe() -> EditRecipe {
     let mut recipe = EditRecipe::default();
     recipe.local.layers.push(MaskLayer {
+        refine: Default::default(),
         id: LAYER_ID,
         name: "Brush".to_owned(),
         enabled: true,
@@ -419,6 +422,7 @@ fn working_set_accounts_for_prepared_masks_only_when_they_are_active() -> Result
 
     let mut recipe = masked_recipe();
     recipe.local.layers.push(MaskLayer {
+        refine: Default::default(),
         id: 9,
         name: "Spot".to_owned(),
         enabled: true,
@@ -442,5 +446,71 @@ fn working_set_accounts_for_prepared_masks_only_when_they_are_active() -> Result
     let masked = pipeline.render(&frame, &recipe, RenderOptions::default())?;
     assert!(masked.memory.local_adjustment_bytes > 0);
     assert!(masked.memory.estimated_peak_bytes >= plain.memory.estimated_peak_bytes);
+    Ok(())
+}
+
+/// `masked_recipe` with the soft edge refined against the photo.
+fn refined_recipe(strength: f32) -> EditRecipe {
+    let mut recipe = masked_recipe();
+    recipe.local.layers[0].refine = rohditor_edit::EdgeRefinement {
+        radius: 0.02,
+        strength,
+    };
+    recipe
+}
+
+#[test]
+fn edge_refinement_on_a_flat_photo_changes_nothing_at_any_resolution() -> Result<(), Box<dyn Error>>
+{
+    let frame = flat_frame();
+    let pipeline = CpuPipeline::default();
+    for max_long_edge in [32, WIDTH] {
+        let options = PreviewOptions {
+            render: RenderOptions::default(),
+            max_long_edge,
+        };
+        let plain = pipeline.render_preview(&frame, &refined_recipe(0.0), options)?;
+        let refined = pipeline.render_preview(&frame, &refined_recipe(1.0), options)?;
+        assert_eq!(
+            refined.image.data(),
+            plain.image.data(),
+            "{max_long_edge} px"
+        );
+        // The refined plane is a full-frame buffer the working-set estimate has to see.
+        let plane = refined.image.width() * refined.image.height() * size_of::<f32>();
+        assert!(
+            refined.memory.local_adjustment_bytes >= plain.memory.local_adjustment_bytes + plane
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn a_cached_base_keeps_the_refined_plane_between_slider_changes() -> Result<(), Box<dyn Error>> {
+    let frame = flat_frame();
+    let pipeline = CpuPipeline::default();
+    let options = PreviewOptions {
+        render: RenderOptions::default(),
+        max_long_edge: 64,
+    };
+    let mut recipe = refined_recipe(1.0);
+    let base = pipeline.prepare_preview_base(&frame, &recipe, options)?;
+    let empty = base.buffer_bytes();
+
+    pipeline.render_preview_from_base(&base, &recipe, options.render.output_policy)?;
+    let plane = 64 * 48 * size_of::<f32>();
+    assert_eq!(base.buffer_bytes(), empty + plane);
+
+    // Sliders, opacity and the layer's own settings reuse the plane (and never add another).
+    recipe.light.exposure_ev = 0.4;
+    recipe.local.layers[0].opacity = 0.6;
+    recipe.local.layers[0].settings.exposure_ev = -1.0;
+    pipeline.render_preview_from_base(&base, &recipe, options.render.output_policy)?;
+    assert_eq!(base.buffer_bytes(), empty + plane);
+
+    // A recipe without refinement lets go of it.
+    recipe.local.layers[0].refine.strength = 0.0;
+    pipeline.render_preview_from_base(&base, &recipe, options.render.output_policy)?;
+    assert_eq!(base.buffer_bytes(), empty);
     Ok(())
 }

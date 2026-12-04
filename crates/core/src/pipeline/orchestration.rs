@@ -18,8 +18,8 @@ use crate::color::{
     CameraCalibration, CameraProfileKey, camera_profile_key, resolve_camera_colour,
 };
 use crate::cpu::{
-    Rendition, apply_adjustments_with_local, apply_camera_color_transform_cancellable,
-    apply_white_balance_cancellable, preview_dimensions,
+    RefinedMaskCache, Rendition, apply_adjustments_with_local,
+    apply_camera_color_transform_cancellable, apply_white_balance_cancellable, preview_dimensions,
     render_display_srgb8_cancellable_with_geometry,
     render_display_srgb8_dithered_with_geometry_and_diagnostics,
     render_display_srgb16_with_geometry_and_diagnostics, render_sharpened_export,
@@ -559,6 +559,8 @@ pub struct DemosaicedBase {
     detail_scratch_bytes: usize,
     /// One developed copy per distinct local detail setting; see [`LocalDetailImage`].
     local_detail: Vec<LocalDetailImage>,
+    /// Edge-refined mask planes of this image, kept between renders; see `cpu::refined_masks`.
+    refined_masks: RefinedMaskCache,
     optics_provenance: Option<OpticsProvenance>,
     optics_output_bytes: usize,
     optics_scratch_bytes: usize,
@@ -661,7 +663,8 @@ impl DemosaicedBase {
         self.preparation_peak_bytes
     }
 
-    /// Bytes held by the scene-linear RGB image buffer and its local detail copies.
+    /// Bytes held by the scene-linear RGB image buffer, its local detail copies and its refined
+    /// mask planes.
     #[must_use]
     pub fn buffer_bytes(&self) -> usize {
         self.image
@@ -669,6 +672,7 @@ impl DemosaicedBase {
             .len()
             .saturating_mul(size_of::<f32>())
             .saturating_add(local_detail::images_bytes(&self.local_detail))
+            .saturating_add(self.refined_masks.bytes())
     }
 
     /// This base with the developed copies its recipe's mask layers blend in.
@@ -985,7 +989,7 @@ pub(super) mod render {
                 .checked_mul(size_of::<f32>())
                 .ok_or_else(|| dimension_overflow(base.image.width(), base.image.height()))?;
             let geometry = output_geometry(base.image(), base.source_orientation, recipe)?;
-            let local = LocalWork::prepare(base, recipe)?;
+            let local = LocalWork::prepare(base, recipe, cancellation)?;
             let mut memory = memory_estimate(
                 base,
                 size_of::<u8>(),
@@ -1073,7 +1077,7 @@ pub(super) mod render {
             let total_started = Instant::now();
             let mut base = prepare_base_cancellable(self, frame, recipe, options, cancellation)?;
             let geometry = output_geometry(&base.image, base.source_orientation, recipe)?;
-            let local = LocalWork::prepare(&base, recipe)?;
+            let local = LocalWork::prepare(&base, recipe, cancellation)?;
             let memory = memory_estimate(
                 &base,
                 size_of::<u8>(),
@@ -1152,7 +1156,7 @@ pub(super) mod render {
             let mut geometry = output_geometry(&base.image, base.source_orientation, recipe)?;
             let (output_width, output_height) = geometry.output_dimensions();
             let target = size.resolve(output_width, output_height);
-            let local = LocalWork::prepare(&base, recipe)?;
+            let local = LocalWork::prepare(&base, recipe, &CancellationToken::new())?;
             let memory = memory_estimate(
                 &base,
                 bit_depth.bytes_per_sample(),
@@ -1335,6 +1339,7 @@ fn prepare_demosaiced_preview_owned(
         detail: reconstructed.detail,
         detail_scratch_bytes: reconstructed.detail_scratch_bytes,
         local_detail: Vec::new(),
+        refined_masks: RefinedMaskCache::default(),
         optics_provenance: reconstructed.optics_provenance.clone(),
         optics_output_bytes: reconstructed.optics_output_bytes,
         optics_scratch_bytes: reconstructed.optics_scratch_bytes,
@@ -1525,6 +1530,7 @@ fn prepare_base_cancellable(
         detail: capture.provenance,
         detail_scratch_bytes: capture.scratch_bytes,
         local_detail: Vec::new(),
+        refined_masks: RefinedMaskCache::default(),
         optics_provenance,
         optics_output_bytes,
         optics_scratch_bytes,
@@ -1632,7 +1638,7 @@ fn render_base(
     validate_base_recipe(&base, recipe)?;
     let output_policy = options.output_policy;
     let geometry = output_geometry(&base.image, base.source_orientation, recipe)?;
-    let local = LocalWork::prepare(&base, recipe)?;
+    let local = LocalWork::prepare(&base, recipe, &CancellationToken::new())?;
     let memory = memory_estimate(
         &base,
         size_of::<u8>(),

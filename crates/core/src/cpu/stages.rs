@@ -14,6 +14,7 @@ use rohditor_image::{
 use rohditor_raw::{RawFileInfo, RawFrame};
 
 use super::local_stage::{LocalStage, RowAlphas};
+use super::refined_masks::{RefineSource, RefinedMaskCache};
 use super::rendition::Rendition;
 use crate::color::{
     CameraColorTransform, DisplayOutputTransform, LINEAR_REC2020_TO_XYZ_D65,
@@ -349,13 +350,14 @@ pub(super) mod adjustments {
         if !crate::local_detail_variants(recipe).is_empty() {
             return Err(local_detail_refused());
         }
-        let local = LocalStage::prepare(recipe, image.width(), image.height(), &|_| None)?;
+        let cancellation = CancellationToken::new();
+        let local = prepare_local(image, recipe, &cancellation)?;
         apply_adjustments_with_local(
             image,
             recipe,
             local.as_ref(),
             Rendition::Extended { headroom },
-            &CancellationToken::new(),
+            &cancellation,
         )
     }
 
@@ -371,8 +373,27 @@ pub(super) mod adjustments {
         recipe: &EditRecipe,
         cancellation: &CancellationToken,
     ) -> Result<(), PipelineError> {
-        let local = LocalStage::prepare(recipe, image.width(), image.height(), &|_| None)?;
+        let local = prepare_local(image, recipe, cancellation)?;
         apply_adjustments_with_local(image, recipe, local.as_ref(), Rendition::Sdr, cancellation)
+    }
+
+    /// The mask layers of `recipe` for `image`, which also serves as the image that edge
+    /// refinement works on. There is no developed base to keep refined planes in, so they live
+    /// for this call only.
+    fn prepare_local(
+        image: &LinearRgbImage<f32>,
+        recipe: &EditRecipe,
+        cancellation: &CancellationToken,
+    ) -> Result<Option<LocalStage>, PipelineError> {
+        let cache = RefinedMaskCache::default();
+        let refine = RefineSource::new(image, recipe, &cache, cancellation);
+        LocalStage::prepare(
+            recipe,
+            image.width(),
+            image.height(),
+            &|_| None,
+            Some(&refine),
+        )
     }
 
     /// The adjustment stage with its mask layers already resolved. Render paths prepare the

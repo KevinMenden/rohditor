@@ -22,6 +22,14 @@ pub fn cpu_only_stage_reason(recipe: &EditRecipe) -> Option<&'static str> {
     if !crate::local_detail_variants(recipe).is_empty() {
         return Some("local noise reduction, moiré and sharpening are not available on the GPU");
     }
+    if recipe
+        .local
+        .layers
+        .iter()
+        .any(|layer| layer.is_active() && layer.refine.is_active())
+    {
+        return Some("edge refinement of masks is not available on the GPU");
+    }
     if recipe.presence.is_active() {
         return Some("texture, clarity and dehaze are not available on the GPU");
     }
@@ -72,9 +80,21 @@ mod tests {
         assert!(cpu_only_stage_reason(&recipe).is_some());
     }
 
+    #[test]
+    fn edge_refinement_runs_on_the_cpu_only_for_an_active_layer() {
+        let mut recipe = recipe_with_brushes(1);
+        assert_eq!(cpu_only_stage_reason(&recipe), None);
+        recipe.local.layers[0].refine.strength = 0.7;
+        assert!(cpu_only_stage_reason(&recipe).is_some_and(|r| r.contains("edge refinement")));
+        // A layer that is switched off does no work.
+        recipe.local.layers[0].enabled = false;
+        assert_eq!(cpu_only_stage_reason(&recipe), None);
+    }
+
     fn recipe_with_brushes(count: usize) -> EditRecipe {
         let mut recipe = EditRecipe::default();
         recipe.local.layers.push(MaskLayer {
+            refine: Default::default(),
             id: 0,
             name: "Painted".to_owned(),
             enabled: true,

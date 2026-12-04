@@ -14,6 +14,7 @@ use crate::document::EditSession;
 fn recipe_with_layer() -> EditRecipe {
     let mut recipe = EditRecipe::default();
     recipe.local.layers.push(MaskLayer {
+        refine: Default::default(),
         id: 0,
         name: "Mask 1".to_owned(),
         enabled: true,
@@ -338,6 +339,7 @@ fn holding_alt_at_the_press_erases_from_the_selected_brush() {
 fn a_brush_press_that_hits_a_limit_leaves_no_gesture_open() {
     let mut recipe = EditRecipe::default();
     recipe.local.layers.push(MaskLayer {
+        refine: Default::default(),
         components: vec![MaskComponent {
             mode: MaskMode::Add,
             invert: false,

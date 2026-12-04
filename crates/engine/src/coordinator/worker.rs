@@ -2298,6 +2298,7 @@ mod tests {
         let masked = |ev: f32| {
             let mut recipe = base_recipe.clone();
             recipe.local.layers.push(MaskLayer {
+                refine: Default::default(),
                 id: 3,
                 name: "Left".to_owned(),
                 enabled: true,
@@ -2374,6 +2375,7 @@ mod tests {
         let mut recipe = EditRecipe::default();
         recipe.raw.highlights.method = HighlightMethod::Off;
         recipe.local.layers.push(MaskLayer {
+            refine: Default::default(),
             id: 3,
             name: "Left".to_owned(),
             enabled: true,

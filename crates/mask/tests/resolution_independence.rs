@@ -25,6 +25,7 @@ fn point(x: f32, y: f32) -> MaskPoint {
 
 fn layer(components: Vec<(MaskMode, bool, MaskShape)>) -> MaskLayer {
     MaskLayer {
+        refine: Default::default(),
         id: 0,
         name: String::new(),
         enabled: true,

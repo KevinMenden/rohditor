@@ -62,6 +62,7 @@ pub(super) fn add_component(
     }
     let id = next.local.next_layer_id();
     next.local.layers.push(MaskLayer {
+        refine: Default::default(),
         id,
         name: format!("Mask {}", id + 1),
         enabled: true,

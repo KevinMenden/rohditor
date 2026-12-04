@@ -9,7 +9,8 @@ use rohditor_edit::{
     BLACKS_RANGE, CONTRAST_RANGE, EXPOSURE_EV_RANGE, EditRecipe, HIGHLIGHTS_RANGE,
     LOCAL_FALSE_COLOR_RANGE, LOCAL_NOISE_REDUCTION_RANGE, LOCAL_SATURATION_RANGE,
     LOCAL_SHARPENING_RANGE, LOCAL_TEMPERATURE_RANGE, LOCAL_TINT_RANGE, MASK_OPACITY_RANGE,
-    MAX_MASK_NAME_BYTES, MaskLayer, MaskMode, ParameterRange, SHADOWS_RANGE, WHITES_RANGE,
+    MAX_MASK_NAME_BYTES, MaskLayer, MaskMode, ParameterRange, REFINE_RADIUS_RANGE,
+    REFINE_STRENGTH_RANGE, SHADOWS_RANGE, WHITES_RANGE,
 };
 
 use super::range::RangeSlider;
@@ -32,11 +33,15 @@ pub enum LocalSlider {
     LuminanceNoise,
     FalseColor,
     Sharpening,
+    /// Edge refinement window, long-edge units.
+    EdgeRadius,
+    /// How far the mask moves to the photo's edges.
+    EdgeStrength,
 }
 
 impl LocalSlider {
     /// In the order the panel shows them.
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 16] = [
         Self::Opacity,
         Self::Exposure,
         Self::Temperature,
@@ -51,6 +56,8 @@ impl LocalSlider {
         Self::LuminanceNoise,
         Self::FalseColor,
         Self::Sharpening,
+        Self::EdgeRadius,
+        Self::EdgeStrength,
     ];
 
     pub const fn label(self) -> &'static str {
@@ -69,6 +76,8 @@ impl LocalSlider {
             Self::LuminanceNoise => "Luminance noise",
             Self::FalseColor => "Moiré",
             Self::Sharpening => "Sharpening",
+            Self::EdgeRadius => "Radius",
+            Self::EdgeStrength => "Refine edges",
         }
     }
 
@@ -97,6 +106,8 @@ impl LocalSlider {
             Self::ChromaNoise | Self::LuminanceNoise => LOCAL_NOISE_REDUCTION_RANGE,
             Self::FalseColor => LOCAL_FALSE_COLOR_RANGE,
             Self::Sharpening => LOCAL_SHARPENING_RANGE,
+            Self::EdgeRadius => REFINE_RADIUS_RANGE,
+            Self::EdgeStrength => REFINE_STRENGTH_RANGE,
         }
     }
 
@@ -117,6 +128,8 @@ impl LocalSlider {
             Self::LuminanceNoise => settings.detail.luminance_noise,
             Self::FalseColor => settings.detail.false_color_steps as f32,
             Self::Sharpening => settings.detail.sharpening,
+            Self::EdgeRadius => layer.refine.radius,
+            Self::EdgeStrength => layer.refine.strength,
         }
     }
 
@@ -138,6 +151,8 @@ impl LocalSlider {
             // Whole passes; `range` has checked that this fits.
             Self::FalseColor => settings.detail.false_color_steps = value.round() as i8,
             Self::Sharpening => settings.detail.sharpening = value,
+            Self::EdgeRadius => layer.refine.radius = value,
+            Self::EdgeStrength => layer.refine.strength = value,
         }
     }
 }
@@ -148,16 +163,19 @@ pub enum LocalSection {
     Light,
     Color,
     Detail,
+    /// Edge-aware refinement of the mask itself. It uses the CPU.
+    Edges,
 }
 
 impl LocalSection {
-    pub const ALL: [Self; 3] = [Self::Light, Self::Color, Self::Detail];
+    pub const ALL: [Self; 4] = [Self::Light, Self::Color, Self::Detail, Self::Edges];
 
     pub const fn label(self) -> &'static str {
         match self {
             Self::Light => "Light",
             Self::Color => "Color",
             Self::Detail => "Detail",
+            Self::Edges => "Edges",
         }
     }
 
@@ -182,6 +200,7 @@ impl LocalSection {
                 LocalSlider::FalseColor,
                 LocalSlider::Sharpening,
             ],
+            Self::Edges => &[LocalSlider::EdgeStrength, LocalSlider::EdgeRadius],
         }
     }
 

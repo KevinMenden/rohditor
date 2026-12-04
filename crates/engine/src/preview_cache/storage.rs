@@ -537,6 +537,7 @@ impl LocalKey {
                 .iter()
                 .filter(|layer| layer.is_active())
                 .map(|layer| MaskLayer {
+                    refine: Default::default(),
                     id: 0,
                     name: String::new(),
                     ..layer.clone()

@@ -845,6 +845,7 @@ fn painted(strokes: u16) -> MaskLayer {
         erase: false,
     };
     MaskLayer {
+        refine: Default::default(),
         id: 0,
         name: "Painted".to_owned(),
         enabled: true,

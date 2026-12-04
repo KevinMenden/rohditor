@@ -261,6 +261,7 @@ mod tests {
         let mut recipe = EditRecipe::default();
         recipe.light.exposure_ev = 1.0;
         recipe.local.layers.push(crate::MaskLayer {
+            refine: Default::default(),
             id: 0,
             name: String::new(),
             enabled: true,
@@ -279,6 +280,7 @@ mod tests {
 
     fn layer(id: u32, luminance_noise: f32) -> crate::MaskLayer {
         crate::MaskLayer {
+            refine: Default::default(),
             id,
             name: String::new(),
             enabled: true,

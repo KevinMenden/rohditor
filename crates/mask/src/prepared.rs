@@ -1,6 +1,7 @@
 //! One mask layer resolved to pixel space, evaluated row by row.
 
 use std::ops::Range;
+use std::sync::Arc;
 
 use rohditor_edit::{MaskComponent, MaskLayer, MaskMode, MaskShape};
 
@@ -44,6 +45,8 @@ pub struct PreparedMask {
     opacity: f32,
     components: Vec<PreparedComponent>,
     needs: ReferenceNeeds,
+    /// The layer's alpha at full opacity, refined to image edges; see [`Self::with_refined`].
+    refined: Option<Arc<[f32]>>,
 }
 
 #[derive(Debug, Clone)]
@@ -106,7 +109,34 @@ impl PreparedMask {
             opacity: layer.opacity.clamp(0.0, 1.0),
             components,
             needs,
+            refined: None,
         })
+    }
+
+    /// This mask with `opacity` (clamped to `0..=1`) in place of the layer's.
+    #[must_use]
+    pub fn with_opacity(mut self, opacity: f32) -> Self {
+        self.opacity = opacity.clamp(0.0, 1.0);
+        self
+    }
+
+    /// This mask reading `alpha` instead of evaluating its components: the layer's alpha at
+    /// full opacity for the whole frame, row-major, after [`refine_alpha`](crate::refine_alpha).
+    /// The opacity still applies, and the mask needs no reference any more.
+    ///
+    /// # Panics
+    ///
+    /// If `alpha` does not hold one value per pixel of the frame.
+    #[must_use]
+    pub fn with_refined(mut self, alpha: Arc<[f32]>) -> Self {
+        assert_eq!(
+            alpha.len(),
+            self.frame.width * self.frame.height,
+            "the refined alpha must fill the frame"
+        );
+        self.refined = Some(alpha);
+        self.needs = ReferenceNeeds::default();
+        self
     }
 
     /// The reference values this mask reads. When [`ReferenceNeeds::any`] is false, pass
@@ -151,6 +181,14 @@ impl PreparedMask {
             "OkLab reference must match the column range"
         );
 
+        if let Some(refined) = &self.refined {
+            let start = y * self.frame.width + x_range.start;
+            for (out, alpha) in out.iter_mut().zip(&refined[start..start + x_range.len()]) {
+                *out = alpha * self.opacity;
+            }
+            return;
+        }
+
         let mut scratch = RowScratch::default();
         // A leading Add component writes straight into `out` (max(0, c) == c); anything else
         // starts from an all-zero accumulator.
@@ -187,6 +225,10 @@ impl PreparedMask {
     #[must_use]
     pub fn bytes(&self) -> usize {
         std::mem::size_of::<Self>()
+            + self
+                .refined
+                .as_ref()
+                .map_or(0, |plane| std::mem::size_of_val(&**plane))
             + std::mem::size_of_val(self.components.as_slice())
             + self
                 .components
@@ -309,6 +351,7 @@ mod tests {
 
     fn layer(opacity: f32, components: Vec<MaskComponent>) -> MaskLayer {
         MaskLayer {
+            refine: Default::default(),
             id: 0,
             name: String::new(),
             enabled: true,
@@ -395,6 +438,45 @@ mod tests {
             [2, 11, 18, 26].map(|x| at(&outside_b, x)),
             [0.0, 1.0, 0.0, 0.0]
         );
+    }
+
+    #[test]
+    fn a_refined_plane_replaces_the_components_and_keeps_the_opacity() {
+        let plane: Vec<f32> = (0..FRAME.width * FRAME.height)
+            .map(|i| (i % 5) as f32 / 4.0)
+            .collect();
+        let mask = PreparedMask::prepare(
+            &layer(0.5, vec![component(MaskMode::Add, false, left())]),
+            FRAME,
+        )
+        .unwrap();
+        let before = mask.bytes();
+        let refined = mask.with_refined(plane.clone().into());
+        assert_eq!(
+            refined.bytes() - before,
+            plane.len() * std::mem::size_of::<f32>()
+        );
+        assert!(!refined.reference_needs().any());
+        let got = plane_of(FRAME, |y, x, out| {
+            refined.evaluate_row(y, x..x + out.len(), ReferenceRow::NONE, out)
+        });
+        for (got, plane) in got.iter().zip(&plane) {
+            assert_eq!(*got, plane * 0.5);
+        }
+        // Row pieces read the same values as whole rows.
+        let mut piece = [0.0; 7];
+        refined.evaluate_row(3, 11..18, ReferenceRow::NONE, &mut piece);
+        let start = 3 * FRAME.width + 11;
+        assert!(
+            piece
+                .iter()
+                .zip(&plane[start..])
+                .all(|(p, v)| *p == v * 0.5)
+        );
+        // The unit-opacity copy the pipeline refines against.
+        let unit = refined.with_opacity(1.0);
+        unit.evaluate_row(3, 11..18, ReferenceRow::NONE, &mut piece);
+        assert!(piece.iter().zip(&plane[start..]).all(|(p, v)| p == v));
     }
 
     #[test]

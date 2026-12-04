@@ -26,6 +26,9 @@
 //! function the adjustment stage passes in. That function is what keeps the reference free of
 //! local terms, so one mask never changes what another one selects.
 //!
+//! A layer with edge refinement reads its alpha from a full-frame plane instead of evaluating
+//! its components per row: see `refined_masks`, which also caches the plane between renders.
+//!
 //! A recipe without active layers never creates a [`LocalStage`], so the pipeline output is
 //! bit-identical to a build without masks.
 
@@ -37,6 +40,7 @@ use rohditor_image::LinearRgbImage;
 use rohditor_mask::{MaskError, MaskFrame, PreparedMask, ReferenceNeeds};
 
 use super::range_reference::{ReferenceRows, row_bytes};
+use super::refined_masks::RefineSource;
 use super::rendition::Rendition;
 use super::stages::adjustments::{apply_light_tone, luminance};
 use crate::PipelineError;
@@ -91,11 +95,14 @@ pub(crate) struct SceneTerms {
 impl LocalStage {
     /// Resolves the active layers of `recipe` for a `width` x `height` developed frame, or
     /// `None` when no layer would change pixels. `detail_image` finds the copy a layer blends in.
+    /// `refine` supplies the image that layers with edge refinement are refined against; such a
+    /// layer is an error without it. The caller calls `RefineSource::finish` afterwards.
     pub(crate) fn prepare(
         recipe: &EditRecipe,
         width: usize,
         height: usize,
         detail_image: &dyn Fn(&MaskLayer) -> Option<Arc<LinearRgbImage<f32>>>,
+        refine: Option<&RefineSource<'_>>,
     ) -> Result<Option<Self>, PipelineError> {
         if !recipe.local.is_active() {
             return Ok(None);
@@ -123,7 +130,7 @@ impl LocalStage {
                     reason: "the local detail copy has another size than the frame".to_owned(),
                 });
             }
-            let layer = StageLayer::prepare(layer, frame, detail)?;
+            let layer = StageLayer::prepare(layer, frame, detail, refine)?;
             stage.reference = stage.reference.union(layer.mask.reference_needs());
             if layer.has_scene_term() {
                 stage.scene.push(index);
@@ -285,9 +292,19 @@ impl StageLayer {
         layer: &MaskLayer,
         frame: MaskFrame,
         detail: Option<Arc<LinearRgbImage<f32>>>,
+        refine: Option<&RefineSource<'_>>,
     ) -> Result<Self, PipelineError> {
         let settings = &layer.settings;
-        let mask = PreparedMask::prepare(layer, frame).map_err(mask_error)?;
+        let mut mask = PreparedMask::prepare(layer, frame).map_err(mask_error)?;
+        if layer.refine.is_active() {
+            let source = refine
+                .filter(|source| source.matches_frame(frame.width, frame.height))
+                .ok_or_else(|| PipelineError::InvalidRecipe {
+                    field: "local.layers.refine",
+                    reason: "edge refinement needs the developed image of this frame".to_owned(),
+                })?;
+            mask = source.refine(layer, mask)?;
+        }
         let has_tone = settings.contrast != 0.0
             || settings.highlights != 0.0
             || settings.shadows != 0.0

@@ -181,6 +181,7 @@ mod tests {
     fn recipe_with_layer() -> EditRecipe {
         let mut recipe = EditRecipe::default();
         recipe.local.layers.push(MaskLayer {
+            refine: Default::default(),
             id: 0,
             name: "Mask 1".to_owned(),
             enabled: true,

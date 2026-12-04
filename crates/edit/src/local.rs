@@ -21,9 +21,9 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    BLACKS_RANGE, CONTRAST_RANGE, ColorRange, EXPOSURE_EV_RANGE, EditError, HIGHLIGHTS_RANGE,
-    LocalDetail, LuminanceRange, MAX_LOCAL_DETAIL_VARIANTS, MAX_RASTER_MASKS, ParameterRange,
-    RasterMask, SHADOWS_RANGE, WHITES_RANGE, local_detail_count,
+    BLACKS_RANGE, CONTRAST_RANGE, ColorRange, EXPOSURE_EV_RANGE, EdgeRefinement, EditError,
+    HIGHLIGHTS_RANGE, LocalDetail, LuminanceRange, MAX_LOCAL_DETAIL_VARIANTS, MAX_RASTER_MASKS,
+    ParameterRange, RasterMask, SHADOWS_RANGE, WHITES_RANGE, local_detail_count,
 };
 
 /// Most mask layers in one recipe.
@@ -107,6 +107,9 @@ pub struct MaskLayer {
     /// `0.0..=1.0`, scales the combined mask.
     pub opacity: f32,
     pub components: Vec<MaskComponent>,
+    /// Snaps the combined mask to the image's edges; see `local_refine`.
+    #[serde(default)]
+    pub refine: EdgeRefinement,
     #[serde(default)]
     pub settings: LocalSettings,
 }
@@ -414,6 +417,7 @@ impl MaskLayer {
         for component in &self.components {
             component.shape.validate()?;
         }
+        self.refine.validate()?;
         self.settings.validate()
     }
 }
@@ -602,6 +606,7 @@ mod tests {
 
     fn layer(id: u32, shapes: Vec<MaskShape>) -> MaskLayer {
         MaskLayer {
+            refine: Default::default(),
             id,
             name: format!("Mask {id}"),
             enabled: true,
@@ -685,6 +690,42 @@ mod tests {
             rejected_field(split),
             "local.layers.components.shape.raster"
         );
+    }
+
+    #[test]
+    fn edge_refinement_round_trips_and_a_layer_without_it_loads_unrefined() {
+        let mut refined = layer(1, vec![linear()]);
+        refined.refine = EdgeRefinement {
+            radius: 0.01,
+            strength: 0.8,
+        };
+        let recipe = recipe_with(vec![refined]);
+        recipe.validate().expect("valid");
+        let json = serde_json::to_value(&recipe).expect("serialize");
+        assert_eq!(json["local"]["layers"][0]["refine"]["strength"], 0.8f32);
+        assert_eq!(
+            serde_json::from_value::<EditRecipe>(json.clone()).expect("deserialize"),
+            recipe
+        );
+
+        // Recipes saved before the field existed.
+        let mut old = json;
+        old["local"]["layers"][0]
+            .as_object_mut()
+            .expect("object")
+            .remove("refine");
+        let loaded: EditRecipe = serde_json::from_value(old).expect("deserialize");
+        assert!(!loaded.local.layers[0].refine.is_active());
+    }
+
+    #[test]
+    fn rejects_an_edge_refinement_outside_its_range() {
+        let mut bad = layer(1, vec![linear()]);
+        bad.refine.strength = 1.5;
+        assert_eq!(rejected_field(vec![bad]), "local.layers.refine.strength");
+        let mut bad = layer(1, vec![linear()]);
+        bad.refine.radius = 0.0;
+        assert_eq!(rejected_field(vec![bad]), "local.layers.refine.radius");
     }
 
     #[test]

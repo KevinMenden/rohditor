@@ -102,6 +102,7 @@ pub(crate) fn fully_edited() -> EditRecipe {
     });
 
     recipe.local.layers.push(MaskLayer {
+        refine: Default::default(),
         id: 3,
         name: "Sky".to_owned(),
         enabled: true,

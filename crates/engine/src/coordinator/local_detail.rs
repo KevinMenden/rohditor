@@ -91,6 +91,7 @@ mod tests {
 
     fn layer(id: u32, end_x: f32, sharpening: f32) -> MaskLayer {
         MaskLayer {
+            refine: Default::default(),
             id,
             name: String::new(),
             enabled: true,
