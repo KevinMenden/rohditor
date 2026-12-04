@@ -65,12 +65,18 @@ impl Harness {
         Self::start(window, device::shared_context)
     }
 
-    /// The neural demosaic selected, with the tiny test model of `rohditor-neural`.
+    /// The neural demosaic selected, with the model at `ROHDITOR_NEURAL_MODEL`, or else the
+    /// tiny test model of `rohditor-neural`.
     fn with_neural_model(window: Size<Pixels>) -> Self {
-        let path =
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/neural/tests/data/tiny.onnx");
-        let model = rohditor_neural::NeuralDemosaicer::load(&path, rohditor_neural::Backend::Cpu)
-            .expect("the tiny test model loads");
+        let path = std::env::var_os("ROHDITOR_NEURAL_MODEL").map_or_else(
+            || {
+                Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("../../crates/neural/tests/data/tiny.onnx")
+            },
+            PathBuf::from,
+        );
+        let model = rohditor_neural::NeuralDemosaicer::load(&path, rohditor_neural::Backend::Gpu)
+            .expect("the neural model loads");
         Self::start_with(window, device::shared_context, Some(Arc::new(model)))
     }
 

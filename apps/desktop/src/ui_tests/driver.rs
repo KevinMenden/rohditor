@@ -23,6 +23,8 @@
 //! shot NAME               # NAME.png and NAME.txt, after the preview has settled
 //! ```
 //!
+//! With `ROHDITOR_NEURAL_MODEL` set to a `model.onnx`, the neural demosaic is selected.
+//!
 //! Output goes to `ROHDITOR_SHOTS`, or `rohditor-desktop-shots` in the temp directory. A failing
 //! step also writes `error.png` and `error.txt`.
 
@@ -139,7 +141,12 @@ impl Driver {
             .unwrap_or_else(|| std::env::temp_dir().join("rohditor-desktop-shots"));
         std::fs::create_dir_all(&output).expect("the output folder");
         Self {
-            harness: Harness::sized(window),
+            // A real model shows the neural demosaic.
+            harness: if std::env::var_os("ROHDITOR_NEURAL_MODEL").is_some() {
+                Harness::with_neural_model(window)
+            } else {
+                Harness::sized(window)
+            },
             output,
             pointer: point(px(0.0), px(0.0)),
             pressed: false,
