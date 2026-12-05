@@ -55,6 +55,23 @@ fn settings_are_used_and_saved_at_once() {
     assert_eq!(harness.lookup("settings-dialog"), None);
 }
 
+#[test]
+#[ignore = "requires a wgpu adapter"]
+fn the_palette_chooses_the_demosaic() {
+    let mut harness = Harness::new();
+    harness.keys("ctrl-shift-p d e m o s a i c");
+    harness.capture("palette-demosaic");
+    harness.keys("space r c d enter");
+    assert_eq!(demosaic(&mut harness), DemosaicAlgorithm::Rcd);
+    assert!(saved(&harness).contains("\"demosaic\": \"rcd\""));
+
+    // Without an installed model, Neural is refused with a toast.
+    harness.keys("ctrl-shift-p d e m o s a i c space n e u r a l enter");
+    assert_eq!(demosaic(&mut harness), DemosaicAlgorithm::Rcd);
+    harness.find("toast");
+    harness.capture("palette-demosaic-neural");
+}
+
 /// The test model of `rohditor-neural`.
 fn tiny_model() -> std::path::PathBuf {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR"))

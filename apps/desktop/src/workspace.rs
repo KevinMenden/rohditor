@@ -15,6 +15,7 @@ use gpui::{
 
 use std::path::PathBuf;
 
+use rohditor_demosaic::DemosaicAlgorithm;
 use rohditor_engine::batch_export::BatchSummary;
 use rohditor_engine::tools::{CropToolSession, MaskToolSession, Picker, ToolKind};
 
@@ -25,7 +26,7 @@ use crate::actions::{
     OpenFile, OpenFolder, OpenSettings, PAINTING_CONTEXT, PHOTO_CONTEXT, PasteSettings,
     PickMixerColor, PickWhiteBalance, PreviousPhoto, Quit, Redo, RefreshFolders, RemoveFromAlbum,
     ResetAdjustments, ResetCrop, ResetSection, Save, SavePreset, SearchAdjustments,
-    SelectAllPhotos, SetCropAspect, SetHighlightMethod, SetLensProfile, SetRendering,
+    SelectAllPhotos, SetCropAspect, SetDemosaic, SetHighlightMethod, SetLensProfile, SetRendering,
     SetWhiteBalance, ShowAlbums, ShowFiles, SortPhotos, SyncSettings, TargetTone, ToggleClipping,
     ToggleCommandPalette, ToggleDevelop, ToggleDiagnostics, ToggleFiles, ToggleFilmstrip, Undo,
     WORKSPACE_CONTEXT, ZoomToFit,
@@ -42,7 +43,7 @@ use crate::panels::file_tree::FileTreePanel;
 use crate::panels::filmstrip::FilmstripPanel;
 use crate::panels::masks::MasksPanel;
 use crate::panels::settings::SettingsDialog;
-use crate::session::{BatchEnded, Session, SettingsPasted};
+use crate::session::{BatchEnded, ModelInstall, Session, SettingsPasted};
 use crate::theme::{FILMSTRIP_HEIGHT, UI_FONT_SIZE, theme};
 use crate::ui::confirm::Confirm;
 use crate::ui::keys::{FocusNext, FocusPrevious};
@@ -228,6 +229,28 @@ impl Workspace {
                 let palette = cx.new(command_palette);
                 overlays.show_dialog(palette, window, cx);
             }
+        });
+    }
+
+    /// Use and save a demosaic algorithm. Neural without a loaded model is refused with a toast,
+    /// as the settings dialog does not offer it then.
+    fn set_demosaic(&mut self, algorithm: DemosaicAlgorithm, cx: &mut Context<Self>) {
+        let session = self.session.read(cx);
+        if algorithm == DemosaicAlgorithm::Neural
+            && let Some(reason) = session.neural_unavailable()
+        {
+            let text = if matches!(session.model_install(), Some(ModelInstall::Installed(_))) {
+                "Neural can be chosen after Rohditor restarts with the installed model.".to_owned()
+            } else {
+                format!("Neural is unavailable: {reason}. Install a model in the settings.")
+            };
+            self.overlays.update(cx, |overlays, cx| {
+                overlays.toast(ToastKind::Error, text, cx);
+            });
+            return;
+        }
+        self.session.update(cx, |session, cx| {
+            session.change_settings(|settings| settings.set_demosaic(algorithm), cx);
         });
     }
 
@@ -435,6 +458,9 @@ impl Workspace {
                 this.develop.update(cx, |panel, cx| {
                     panel.choose(Session::auto_noise_reduction, cx);
                 });
+            }))
+            .on_action(cx.listener(|this, action: &SetDemosaic, _, cx| {
+                this.set_demosaic(action.0, cx);
             }))
             .on_action(cx.listener(|this, action: &SetHighlightMethod, _, cx| {
                 this.develop.update(cx, |panel, cx| {

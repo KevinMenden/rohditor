@@ -1,6 +1,7 @@
 //! Everything the user can do by key, button or command palette.
 
 use gpui::{Action, App, KeyBinding, NoAction, SharedString, actions};
+use rohditor_demosaic::DemosaicAlgorithm;
 use rohditor_edit::{
     HighlightMethod, LensProfileSelection, MaskMode, RecipeSection, RenderingProfileSelection,
     WhiteBalancePreset,
@@ -12,6 +13,7 @@ use crate::panels::adjustments::{
     HIGHLIGHT_METHODS, RENDERINGS, method_label, rendering_label, sections,
 };
 use crate::panels::masks::Shape;
+use crate::panels::settings::DEMOSAICS;
 use crate::{panels, ui};
 
 actions!(
@@ -120,6 +122,11 @@ pub struct SetCropAspect(pub CropAspect);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Action)]
 #[action(namespace = rohditor, no_json)]
 pub struct SortPhotos(pub LibrarySort);
+
+/// Choose the demosaic algorithm, an app setting used for every photo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Action)]
+#[action(namespace = rohditor, no_json)]
+pub struct SetDemosaic(pub DemosaicAlgorithm);
 
 /// Make a new mask of a shape.
 #[derive(Debug, Clone, PartialEq, Eq, Action)]
@@ -294,6 +301,10 @@ pub fn commands() -> Vec<Command> {
             rendering_label(rendering).to_lowercase()
         );
         command(name, None, SetRendering(rendering))
+    }));
+    commands.extend(DEMOSAICS.into_iter().map(|(algorithm, label)| {
+        let name = format!("settings: demosaic {}", label.to_lowercase());
+        command(name, None, SetDemosaic(algorithm))
     }));
     commands
 }
