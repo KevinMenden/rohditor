@@ -23,7 +23,8 @@ use crate::ui::text_input::{Changed, TextInput};
 use crate::ui::toggle::switch;
 use entries::{SECTIONS, Setting};
 
-const DEMOSAICS: [(DemosaicAlgorithm, &str); 4] = [
+/// The demosaic algorithms to choose from, also in the command palette.
+pub const DEMOSAICS: [(DemosaicAlgorithm, &str); 4] = [
     (DemosaicAlgorithm::MalvarHeCutler, "Malvar-He-Cutler"),
     (DemosaicAlgorithm::Rcd, "RCD"),
     (DemosaicAlgorithm::Amaze, "AMaZE"),
