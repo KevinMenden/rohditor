@@ -1,5 +1,5 @@
 use rayon::prelude::*;
-use rohditor_image::{LinearRgbImage, allocate_zeroed_f32};
+use rohditor_image::{LinearRgbImage, LinearRgbSpace, allocate_zeroed_f32};
 
 use crate::{CancellationToken, PipelineError};
 
@@ -238,21 +238,57 @@ pub(crate) fn resize_area_with_plan_cancellable(
     cancellation: &CancellationToken,
 ) -> Result<LinearRgbImage<f32>, PipelineError> {
     cancellation.checkpoint()?;
-    let source_width = image.width();
-    let source_height = image.height();
-    let (planned_width, planned_height) = plan.source_dimensions();
-    let (target_width, target_height) = plan.target_dimensions();
-    if (source_width, source_height) != (planned_width, planned_height) {
-        return Err(invalid_dimensions(
-            source_width,
-            source_height,
-            image.row_stride(),
-            "area reduction plan does not match its source image",
-        ));
-    }
-    if (source_width, source_height) == (target_width, target_height) {
+    check_plan_matches(&image, plan)?;
+    if (image.width(), image.height()) == plan.target_dimensions() {
         return Ok(image);
     }
+    let intermediate = reduce_columns(&image, plan, cancellation)?;
+    let space = image.space();
+    // Free the source before the second pass allocates the output.
+    drop(image);
+    reduce_rows(intermediate, space, plan, cancellation)
+}
+
+/// [`resize_area_with_plan_cancellable`] for a caller that keeps its image, such as a cached
+/// base. Same result; the source stays alive during the second pass.
+pub(crate) fn resize_area_borrowed_cancellable(
+    image: &LinearRgbImage<f32>,
+    plan: &AreaReductionPlan,
+    cancellation: &CancellationToken,
+) -> Result<LinearRgbImage<f32>, PipelineError> {
+    cancellation.checkpoint()?;
+    check_plan_matches(image, plan)?;
+    if (image.width(), image.height()) == plan.target_dimensions() {
+        return Ok(image.clone());
+    }
+    let intermediate = reduce_columns(image, plan, cancellation)?;
+    reduce_rows(intermediate, image.space(), plan, cancellation)
+}
+
+fn check_plan_matches(
+    image: &LinearRgbImage<f32>,
+    plan: &AreaReductionPlan,
+) -> Result<(), PipelineError> {
+    if (image.width(), image.height()) == plan.source_dimensions() {
+        Ok(())
+    } else {
+        Err(invalid_dimensions(
+            image.width(),
+            image.height(),
+            image.row_stride(),
+            "area reduction plan does not match its source image",
+        ))
+    }
+}
+
+/// First pass: reduce every source row to the target width.
+fn reduce_columns(
+    image: &LinearRgbImage<f32>,
+    plan: &AreaReductionPlan,
+    cancellation: &CancellationToken,
+) -> Result<Vec<f32>, PipelineError> {
+    let source_height = image.height();
+    let (target_width, _) = plan.target_dimensions();
     let intermediate_stride = target_width.checked_mul(3).ok_or_else(|| {
         invalid_dimensions(target_width, source_height, 0, "RGB stride overflowed")
     })?;
@@ -288,9 +324,18 @@ pub(crate) fn resize_area_with_plan_cancellable(
             Ok(())
         })?;
     cancellation.checkpoint()?;
-    let space = image.space();
-    drop(image);
+    Ok(intermediate)
+}
 
+/// Second pass: reduce the columns-reduced rows to the target height.
+fn reduce_rows(
+    intermediate: Vec<f32>,
+    space: LinearRgbSpace,
+    plan: &AreaReductionPlan,
+    cancellation: &CancellationToken,
+) -> Result<LinearRgbImage<f32>, PipelineError> {
+    let (target_width, target_height) = plan.target_dimensions();
+    let intermediate_stride = target_width * 3;
     let output_stride = intermediate_stride;
     let output_elements = output_stride.checked_mul(target_height).ok_or_else(|| {
         invalid_dimensions(

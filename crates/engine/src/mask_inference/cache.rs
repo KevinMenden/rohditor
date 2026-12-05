@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use rohditor_neural::ModelId;
 
-use super::{MaskKind, MaskResult};
+use super::{AiMaskKind, MaskResult};
 
 /// A mask is only valid for the photo, the kind, the exact model that made
 /// it and the proxy size it was stretched to: another model file has another
@@ -13,7 +13,7 @@ use super::{MaskKind, MaskResult};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct MaskKey {
     pub photo: PathBuf,
-    pub kind: MaskKind,
+    pub kind: AiMaskKind,
     pub model: ModelId,
     /// Width and height of the proxy, which is the size of the mask.
     pub proxy_size: (usize, usize),

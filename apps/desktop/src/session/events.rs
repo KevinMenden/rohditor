@@ -297,6 +297,8 @@ impl Session {
             WorkerEvent::MaskOverlayFailed { ticket, layer, .. } => {
                 self.mask_measured(ticket, layer, None);
             }
+            // The proxy of an AI mask: the desktop does not start AI masks yet.
+            WorkerEvent::MaskProxyReady { .. } | WorkerEvent::MaskProxyFailed { .. } => {}
             // The background neural pass finished; show it instead of the stand-in.
             WorkerEvent::NeuralDemosaicReady { document_id } => {
                 if let Some(document) = self.current(document_id) {

@@ -4,6 +4,7 @@
 //! caller owns undo/revision handling.
 
 mod auto_tone;
+mod mask_proxy;
 mod mixer_sampling;
 mod noise_reduction;
 mod patch;
@@ -12,6 +13,7 @@ mod tone_sampling;
 mod white_balance;
 
 pub use auto_tone::auto_tone;
+pub use mask_proxy::{MaskProxy, is_effectively_empty, render_mask_proxy};
 pub use mixer_sampling::sample_mixer_channel;
 pub use noise_reduction::{estimate_noise_profile, with_default_noise_reduction};
 pub use patch::developed_patch;

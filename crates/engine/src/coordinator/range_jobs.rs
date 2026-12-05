@@ -35,13 +35,13 @@ use crate::wake::WakeFn;
 #[derive(Debug, Clone)]
 pub(super) struct Liveness {
     /// Cancelled when the document is abandoned.
-    cancellation: CancellationToken,
+    pub(super) cancellation: CancellationToken,
     /// For jobs that a later one replaces: the shared counter and this job's number in it.
     generation: Option<(Arc<AtomicU64>, u64)>,
 }
 
 impl Liveness {
-    fn is_stale(&self) -> bool {
+    pub(super) fn is_stale(&self) -> bool {
         self.cancellation.is_cancelled()
             || self
                 .generation
@@ -75,6 +75,11 @@ impl RangeJobControl {
             cancellation: self.token_for(document_id),
             generation: None,
         }
+    }
+
+    /// For a mask proxy: dropped only if the document closes.
+    pub(super) fn proxy(&self, document_id: u64) -> Liveness {
+        self.sample(document_id)
     }
 
     /// For an overlay: also dropped by any overlay requested after it.

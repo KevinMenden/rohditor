@@ -77,7 +77,7 @@ _Avoid_: clipping
 ### Edit model
 
 **Recipe**:
-The validated, versioned set of edits for one photo, never containing pixels.
+The validated, versioned set of edits for one photo. It holds no image pixels; the only embedded data is the low-resolution map of a raster **Component**.
 _Avoid_: edit settings, history state
 
 **Adjustments**:
@@ -132,7 +132,7 @@ All **Mask layers** of a **Recipe** with their sliders.
 A **Component** selected by luminance or color from the **Working space** pixels.
 
 **AI mask**:
-A raster **Component** produced by a segmentation model from a **Proxy**.
+A raster **Component** produced by a segmentation model (Subject or Sky) from a **Proxy**. It records its kind in the **Recipe**, so reopening a photo runs no model and "Detect again" knows which one to use (`AiMaskKind`, `RasterMask` in `rohditor-edit`).
 
 ### Execution
 
@@ -157,7 +157,7 @@ _Avoid_: thumbnail, proxy
 A full-resolution **Render** written to a file transactionally.
 
 **Proxy**:
-A small stand-in image, such as the one fed to a segmentation model.
+A small stand-in image, such as the one fed to a segmentation model: a neutral (unedited), upright render of the **Developed frame** of at most 1024 px on the long edge (`MaskProxy` in `rohditor-core`).
 
 **Ticket**:
 The identity on every async preview request, used to drop stale results.

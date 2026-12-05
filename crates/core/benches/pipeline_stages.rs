@@ -4,14 +4,15 @@ use criterion::{BatchSize, Criterion, Throughput, criterion_group, criterion_mai
 use rohditor_core::{
     CancellationToken, OutputGeometry, OutputPolicy, RawCropPolicy, apply_adjustments,
     apply_adjustments_extended, normalize_raw_preview, render_display_srgb8,
-    render_display_srgb8_with_geometry, render_extended_linear_with_geometry,
+    render_display_srgb8_with_geometry, render_extended_linear_with_geometry, render_mask_proxy,
 };
 use rohditor_edit::{
-    BrushMask, BrushStroke, ColorRange, ColorSample, EditRecipe, LinearGradient, LocalSettings,
-    LuminanceRange, MaskComponent, MaskLayer, MaskMode, MaskPoint, MaskShape,
+    AiMaskKind, BrushMask, BrushStroke, ColorRange, ColorSample, EditRecipe, LinearGradient,
+    LocalSettings, LuminanceRange, MaskComponent, MaskLayer, MaskMode, MaskPoint, MaskShape,
     RenderingProfileSelection, ToneCurve,
 };
 use rohditor_image::{LinearRgbImage, LinearRgbSpace, Orientation, RgbPrimaries};
+use rohditor_neural::MaskMap;
 
 mod common;
 
@@ -385,12 +386,47 @@ fn flat_linear_image(width: usize, height: usize) -> LinearRgbImage<f32> {
     ))
 }
 
+/// The proxy an AI mask is segmented from, and the way its answer comes back.
+fn benchmark_mask_proxy(criterion: &mut Criterion) {
+    const PROXY_EDGE: usize = 1_024;
+    let base = representative_linear_image();
+    let mut group = criterion.benchmark_group("mask_proxy");
+    group.throughput(Throughput::Elements(
+        (PREVIEW_WIDTH * PREVIEW_HEIGHT) as u64,
+    ));
+    group.bench_function("render_2560x1703_to_1024", |bencher| {
+        bencher.iter(|| {
+            must(render_mask_proxy(
+                black_box(&base),
+                Orientation::Rotate90,
+                PROXY_EDGE,
+                &CancellationToken::new(),
+            ))
+        });
+    });
+    // The answer for that proxy (rotated, so 683x1024): the scatter back to the developed frame.
+    let proxy = must(render_mask_proxy(
+        &base,
+        Orientation::Rotate90,
+        PROXY_EDGE,
+        &CancellationToken::new(),
+    ));
+    let (width, height) = (proxy.image.width(), proxy.image.height());
+    let map = must(MaskMap::new(width, height, vec![0.5; width * height]));
+    group.throughput(Throughput::Elements((width * height) as u64));
+    group.bench_function("raster_mask_683x1024", |bencher| {
+        bencher.iter(|| must(black_box(&proxy).raster_mask(black_box(&map), AiMaskKind::Subject)));
+    });
+    group.finish();
+}
+
 criterion_group!(
     benches,
     benchmark_normalization,
     benchmark_adjustments,
     benchmark_local_adjustments,
     benchmark_output_conversion,
-    benchmark_hdr_rendition
+    benchmark_hdr_rendition,
+    benchmark_mask_proxy
 );
 criterion_main!(benches);
