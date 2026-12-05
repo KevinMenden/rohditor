@@ -15,7 +15,7 @@ The deep-module vocabulary and the deletion test below are adapted from Matt Poc
 reworked for an unattended weekly run on this Rust workspace and extended with function-size,
 docstring and clean-code lenses.
 
-Read `AGENTS.md` first. It is the source of truth for layering, placement rules and what the
+Read `AGENTS.md` and `CONTEXT.md` (the project glossary) first. It is the source of truth for layering, placement rules and what the
 project values (small modules, clear crate homes, comments where reasoning is non-obvious).
 
 ## Vocabulary
@@ -106,6 +106,10 @@ file and function or type that you actually read.
 - Dead code, stale `TODO`s, commented-out code, feature flags nothing sets.
 - Inconsistent patterns for the same job across crates (two ways to do cancellation, two
   ways to report progress); suggest converging on the better one.
+- Drift from `CONTEXT.md`: a name, doc comment or UI string that uses a term the glossary
+  rejects ("Avoid"), or one word for two glossary concepts (e.g. "profile", "reference",
+  "preview" unqualified), or a concept missing from the glossary that several places now name
+  differently. Report it with the glossary term to converge on, or the glossary entry to add.
 - Tests that only exercise symmetric inputs (see the asymmetric-test rule in AGENTS.md) in
   code where a transposed or flipped bug would hide.
 

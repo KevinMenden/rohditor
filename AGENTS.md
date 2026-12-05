@@ -1,5 +1,9 @@
 # Project guidelines
 
+Read [CONTEXT.md](CONTEXT.md) first: the glossary of project terms (image states, pipeline stages,
+recipe, masks, profiles, CPU/GPU). Use its canonical terms in code, comments, docs, issues and PRs,
+and update it in the same PR when you introduce or change a concept.
+
 Focus on good maintainabiliy when writing code. Create crates or modules where suitable. 
 Make modules if that's a good fit. Split files where they get too long.
 Write multiple functions where it makes sense to split up a bigger one.
