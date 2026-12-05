@@ -93,7 +93,7 @@ white balance and camera color, adjustments, output conversion.
 
 - **Camera profile**: how camera-native RGB becomes working space: the decoder's matrix (Automatic) or an
   installed DCP, chosen by `CameraProfileSelection` (`crates/camera-profile`). _Avoid_: color profile,
-  input profile, ICC profile (we do not use ICC).
+  input profile, ICC profile (ICC profiles are only embedded in exports, never used as a camera profile).
 - **Rendering profile**: the fixed base tone and color rendering applied after camera color:
   **Neutral** (identity), **Standard** (default curve), **Matched** (fitted per photo to the
   camera's own JPEG) (`RenderingProfileSelection`). _Avoid_: base curve, film profile.
