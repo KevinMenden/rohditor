@@ -28,7 +28,7 @@ describe a buffer without saying which state it is in.
   scene-linear into display-referred. _Avoid_: display-encoded, output RGB, sRGB image (sRGB is
   one display color space, not the state).
 - **Extended linear RGB**: linear, display-referred, values above 1.0 up to a headroom, for
-  HDR output (`ExtendedLinearRgbImage`, `crates/gainmap`). Not scene-linear.
+  HDR output (`ExtendedLinearRgbImage`, `crates/image`, used by `crates/gainmap`). Not scene-linear.
 
 ## Pipeline
 
@@ -41,7 +41,7 @@ white balance and camera color, adjustments, output conversion.
 - **Normalize**: crop to the active area, subtract black level, scale to the white level, giving
   an `f32` mosaic (`crates/core/src/cpu/normalize.rs`).
 - **Highlight handling**: the RAW-stage treatment of clipped sensor channels, chosen by
-  `HighlightMethod` (Clip by default, Off, Opposed) in `crates/highlight`. It is destructive and runs
+  `HighlightMethod` (Clip by default, Off, Opposed) (`crates/edit`), implemented in `crates/highlight`. It is destructive and runs
   before demosaic. _Avoid_: highlight reconstruction, highlight recovery, for the stage; the
   `Highlights` tone slider is a different thing (see Edit model).
 - **Clipping**: sensor or output values at their maximum. The display **clipping mask**
@@ -92,7 +92,7 @@ white balance and camera color, adjustments, output conversion.
 "Profile" is overloaded. Always qualify it.
 
 - **Camera profile**: how camera-native RGB becomes working space: the decoder's matrix (Automatic) or an
-  installed DCP, chosen by `CameraProfileSelection` (`crates/camera-profile`). _Avoid_: color profile,
+  installed DCP, chosen by `CameraProfileSelection` (`crates/edit`; DCP parsing in `crates/camera-profile`). _Avoid_: color profile,
   input profile, ICC profile (ICC profiles are only embedded in exports, never used as a camera profile).
 - **Rendering profile**: the fixed base tone and color rendering applied after camera color:
   **Neutral** (identity), **Standard** (default curve), **Matched** (fitted per photo to the
