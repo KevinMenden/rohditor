@@ -37,6 +37,8 @@ mod camera_look_worker;
 mod export_worker;
 #[path = "local_detail.rs"]
 mod local_detail;
+#[path = "mask_proxy.rs"]
+mod mask_proxy;
 #[path = "mixer_sample.rs"]
 mod mixer_sample;
 #[path = "neural_worker.rs"]
@@ -49,6 +51,7 @@ mod range_jobs;
 mod tone_sample;
 
 pub use camera_look_worker::CameraLookJob;
+pub use mask_proxy::{MASK_PROXY_LONG_EDGE, MaskProxyJob};
 pub use mixer_sample::MixerSampleJob;
 pub use neural_worker::NeuralResult;
 pub use noise_worker::NoiseProfileJob;
@@ -289,6 +292,15 @@ pub enum WorkerEvent {
         layer: u32,
         message: String,
     },
+    /// The proxy image a mask is segmented from.
+    MaskProxyReady {
+        ticket: PreviewTicket,
+        proxy: Arc<rohditor_core::MaskProxy>,
+    },
+    MaskProxyFailed {
+        ticket: PreviewTicket,
+        message: String,
+    },
     /// The luma noise profile of a document's demosaiced frame. `Ok(None)`
     /// means the frame is too small to profile.
     NoiseProfileReady {
@@ -382,6 +394,7 @@ pub enum WorkerRequest {
     SampleTone(Box<ToneSampleJob>),
     SampleColorRange(Box<ColorSampleJob>),
     RenderMaskOverlay(Box<MaskOverlayJob>),
+    RenderMaskProxy(Box<MaskProxyJob>),
     FitCameraLook(Box<CameraLookJob>),
     EstimateNoise(Box<NoiseProfileJob>),
     Export(Box<ExportJob>),
@@ -644,6 +657,25 @@ impl RenderCoordinator {
             layer,
             options,
             liveness: self.range_jobs.overlay(ticket.document_id),
+        })))
+    }
+
+    /// Render the proxy a segmentation model is run on, from the document's developed image.
+    /// The result arrives as [`WorkerEvent::MaskProxyReady`]. Later edits do not make it stale,
+    /// only closing the document does.
+    pub fn render_mask_proxy(
+        &self,
+        ticket: PreviewTicket,
+        frame: Arc<RawFrame>,
+        recipe: EditRecipe,
+        options: PreviewOptions,
+    ) -> Result<(), String> {
+        self.send(WorkerRequest::RenderMaskProxy(Box::new(MaskProxyJob {
+            ticket,
+            frame,
+            recipe,
+            options,
+            liveness: self.range_jobs.proxy(ticket.document_id),
         })))
     }
 
@@ -943,6 +975,25 @@ fn worker_loop(
                     );
                 }
             }
+            WorkerRequest::RenderMaskProxy(mut job) => {
+                job.options = neural.route(
+                    job.ticket.document_id,
+                    &job.frame,
+                    &job.recipe,
+                    job.options,
+                    &preview_cache,
+                    false,
+                );
+                if !abandoned.contains(&job.ticket.document_id) {
+                    mask_proxy::process_mask_proxy(
+                        *job,
+                        &sender,
+                        &wake,
+                        &pipeline,
+                        &mut preview_cache,
+                    );
+                }
+            }
             WorkerRequest::FitCameraLook(job) => {
                 let (document_id, camera_profile) = (job.document_id, job.camera_profile.clone());
                 let submitted = camera_looks
@@ -1028,6 +1079,7 @@ impl WorkerRequest {
             Self::SampleTone(job) => Some(job.ticket.document_id),
             Self::SampleColorRange(job) => Some(job.ticket.document_id),
             Self::RenderMaskOverlay(job) => Some(job.ticket.document_id),
+            Self::RenderMaskProxy(job) => Some(job.ticket.document_id),
             Self::NeuralFinished(result) => Some(result.document_id()),
             Self::PreviewAvailable | Self::Shutdown | Self::CaptureDevice { .. } => None,
         }
