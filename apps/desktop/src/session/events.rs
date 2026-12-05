@@ -195,6 +195,7 @@ impl Session {
                 recipe_revision,
                 destination,
                 report,
+                processor,
                 elapsed,
             } => {
                 if let Some(document) = self.current(document_id) {
@@ -203,6 +204,7 @@ impl Session {
                         recipe_revision,
                         &destination,
                         &report,
+                        &processor,
                         elapsed,
                     );
                 }
