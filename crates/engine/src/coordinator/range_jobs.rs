@@ -275,6 +275,7 @@ mod tests {
         let mut recipe = EditRecipe::default();
         recipe.raw.highlights.method = HighlightMethod::Off;
         recipe.local.layers.push(MaskLayer {
+            refine: Default::default(),
             id: LAYER,
             name: "Range".to_owned(),
             enabled: true,

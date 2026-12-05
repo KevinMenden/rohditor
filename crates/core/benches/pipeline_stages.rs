@@ -172,6 +172,7 @@ fn local_settings() -> LocalSettings {
 
 fn layer(id: u32, shape: MaskShape) -> MaskLayer {
     MaskLayer {
+        refine: Default::default(),
         id,
         name: String::new(),
         enabled: true,

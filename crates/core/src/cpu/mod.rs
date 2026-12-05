@@ -15,6 +15,9 @@ mod presence;
 mod range_reference;
 #[cfg(test)]
 mod range_tests;
+#[cfg(test)]
+mod refine_tests;
+mod refined_masks;
 mod rendition;
 mod sharpened_output;
 mod stages;
@@ -47,6 +50,7 @@ pub use mask_overlay::{
 };
 pub(crate) use normalize::preview_dimensions;
 pub(crate) use presence::presence_stage_bytes;
+pub(crate) use refined_masks::{RefineSource, RefinedMaskCache, refine_peak_bytes};
 pub(crate) use rendition::Rendition;
 pub(crate) use sharpened_output::{render_sharpened_export, sharpened_output_bytes};
 pub use stages::raw_crop_dimensions;

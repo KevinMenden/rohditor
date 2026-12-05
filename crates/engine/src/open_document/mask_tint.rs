@@ -150,6 +150,7 @@ mod tests {
 
     fn layer(shape: MaskShape) -> MaskLayer {
         MaskLayer {
+            refine: Default::default(),
             id: 3,
             name: "Mask".to_owned(),
             enabled: true,

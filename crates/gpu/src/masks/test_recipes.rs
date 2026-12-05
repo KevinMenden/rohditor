@@ -125,6 +125,7 @@ pub(crate) fn component(mode: MaskMode, invert: bool, shape: MaskShape) -> MaskC
 
 pub(crate) fn layer(components: Vec<MaskComponent>, settings: LocalSettings) -> MaskLayer {
     MaskLayer {
+        refine: Default::default(),
         id: 0,
         name: String::new(),
         enabled: true,
@@ -140,6 +141,7 @@ pub(crate) fn with_unique_ids(layers: Vec<MaskLayer>) -> Vec<MaskLayer> {
         .into_iter()
         .enumerate()
         .map(|(index, layer)| MaskLayer {
+            refine: Default::default(),
             id: index as u32,
             ..layer
         })
@@ -243,6 +245,7 @@ pub(crate) fn mask_recipes(
                 layer(add(linear()), exposure),
                 layer(add(brush(0.0)), display),
                 MaskLayer {
+                    refine: Default::default(),
                     opacity: 0.5,
                     ..layer(add(radial()), every_slider())
                 },

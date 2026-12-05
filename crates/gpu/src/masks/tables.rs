@@ -277,6 +277,7 @@ mod tests {
 
     fn layer(enabled: bool, components: Vec<MaskComponent>) -> MaskLayer {
         MaskLayer {
+            refine: Default::default(),
             id: 0,
             name: String::new(),
             enabled,

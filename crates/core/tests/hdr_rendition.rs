@@ -212,6 +212,7 @@ fn range_masks_select_the_same_pixels_in_both_renditions() {
     // mask measured on the brighter HDR reference would select them more fully.
     let mut recipe = EditRecipe::default();
     recipe.local.layers.push(MaskLayer {
+        refine: Default::default(),
         id: 1,
         name: "Highlights".to_owned(),
         enabled: true,

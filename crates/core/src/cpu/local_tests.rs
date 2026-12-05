@@ -58,6 +58,7 @@ pub(super) fn linear(start_x: f32, end_x: f32) -> MaskShape {
 
 pub(super) fn layer(id: u32, shape: MaskShape, settings: LocalSettings) -> MaskLayer {
     MaskLayer {
+        refine: Default::default(),
         id,
         name: format!("layer {id}"),
         enabled: true,
@@ -123,7 +124,7 @@ fn neutral_disabled_zero_opacity_and_empty_layers_are_bit_identical_to_no_layers
 
     assert!(!recipe.local.is_active());
     assert!(
-        LocalStage::prepare(&recipe, WIDTH, HEIGHT, &|_| None)
+        LocalStage::prepare(&recipe, WIDTH, HEIGHT, &|_| None, None)
             .expect("prepares")
             .is_none()
     );
@@ -384,7 +385,7 @@ fn stage_bytes_grow_with_layers_and_frame_width() {
         .local
         .layers
         .push(layer(0, linear(0.2, 0.8), settings));
-    let one = LocalStage::prepare(&recipe, 100, 50, &|_| None)
+    let one = LocalStage::prepare(&recipe, 100, 50, &|_| None, None)
         .expect("valid test fixture")
         .expect("valid test fixture")
         .bytes();
@@ -392,11 +393,11 @@ fn stage_bytes_grow_with_layers_and_frame_width() {
         .local
         .layers
         .push(layer(1, linear(0.2, 0.8), settings));
-    let two = LocalStage::prepare(&recipe, 100, 50, &|_| None)
+    let two = LocalStage::prepare(&recipe, 100, 50, &|_| None, None)
         .expect("valid test fixture")
         .expect("valid test fixture")
         .bytes();
-    let wide = LocalStage::prepare(&recipe, 1000, 50, &|_| None)
+    let wide = LocalStage::prepare(&recipe, 1000, 50, &|_| None, None)
         .expect("valid test fixture")
         .expect("valid test fixture")
         .bytes();
@@ -547,12 +548,18 @@ fn adjusted_with_copy(
         .iter()
         .map(|(id, copy)| (*id, Arc::new(copy.clone())))
         .collect();
-    let stage = LocalStage::prepare(recipe, image.width(), image.height(), &|layer| {
-        copies
-            .iter()
-            .find(|(id, _)| *id == layer.id)
-            .map(|(_, copy)| Arc::clone(copy))
-    })
+    let stage = LocalStage::prepare(
+        recipe,
+        image.width(),
+        image.height(),
+        &|layer| {
+            copies
+                .iter()
+                .find(|(id, _)| *id == layer.id)
+                .map(|(_, copy)| Arc::clone(copy))
+        },
+        None,
+    )
     .expect("prepares")
     .expect("active");
     let mut working = image.clone();
@@ -714,7 +721,9 @@ fn a_copy_of_another_size_is_refused() {
         .local
         .layers
         .push(layer(0, linear(0.2, 0.8), detail_settings()));
-    assert!(LocalStage::prepare(&recipe, WIDTH, HEIGHT, &|_| Some(Arc::clone(&wrong))).is_err());
+    assert!(
+        LocalStage::prepare(&recipe, WIDTH, HEIGHT, &|_| Some(Arc::clone(&wrong)), None).is_err()
+    );
 }
 
 #[test]

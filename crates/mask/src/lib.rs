@@ -19,6 +19,12 @@
 //! Brushes and raster masks cannot be evaluated from a few numbers in a shader. [`PlaneCoverage`]
 //! rasterizes them for a renderer that uploads the result.
 //!
+//! # Edge refinement
+//!
+//! A guided filter ([`refine_alpha`]) snaps a whole alpha plane to the edges of a guide image.
+//! It needs the full frame, so it is not part of row evaluation: the pipeline evaluates a layer
+//! into a plane, refines it, and hands the result back with [`PreparedMask::with_refined`].
+//!
 //! # Range components
 //!
 //! Luminance and colour ranges select by image content. The pipeline measures a per-pixel
@@ -37,6 +43,7 @@ mod prepared;
 mod radial;
 mod raster;
 mod reference;
+mod refine;
 mod resolved;
 #[cfg(test)]
 mod test_support;
@@ -45,6 +52,7 @@ pub use area::MaskArea;
 pub use plane::{PlaneCoverage, reads_coverage_plane};
 pub use prepared::PreparedMask;
 pub use reference::{ReferenceNeeds, ReferenceRow};
+pub use refine::{REFINE_SCRATCH_PLANES, refine_alpha};
 pub use resolved::{ResolvedComponent, ResolvedShape, resolve_component};
 
 use thiserror::Error;

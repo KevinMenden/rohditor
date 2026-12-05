@@ -7,9 +7,9 @@
 
 use rohditor_edit::EditRecipe;
 
-use super::{DemosaicedBase, local_detail};
-use crate::PipelineError;
-use crate::cpu::{LocalStage, presence_stage_bytes};
+use super::{DemosaicedBase, local_detail, validate_working_set};
+use crate::cpu::{LocalStage, RefineSource, presence_stage_bytes, refine_peak_bytes};
+use crate::{CancellationToken, PipelineError};
 
 /// Mask layers of one render, prepared for the developed frame.
 #[derive(Debug, Default)]
@@ -23,15 +23,27 @@ impl LocalWork {
     pub(super) fn prepare(
         base: &DemosaicedBase,
         recipe: &EditRecipe,
+        cancellation: &CancellationToken,
     ) -> Result<Self, PipelineError> {
         let images = &base.local_detail;
+        let (width, height) = (base.image.width(), base.image.height());
+        // Refining a layer allocates several full-frame planes: refuse before the first one.
+        let refine_peak = refine_peak_bytes(recipe, width, height);
+        if refine_peak > 0 {
+            validate_working_set(base.buffer_bytes().saturating_add(refine_peak))?;
+        }
+        let refine = RefineSource::new(&base.image, recipe, &base.refined_masks, cancellation);
+        let stage = LocalStage::prepare(
+            recipe,
+            width,
+            height,
+            &|layer| local_detail::image_for_layer(images, recipe, layer),
+            Some(&refine),
+        )?;
+        // Also when no layer is active any more, so the cache lets go of planes of removed ones.
+        refine.finish();
         Ok(Self {
-            stage: LocalStage::prepare(
-                recipe,
-                base.image.width(),
-                base.image.height(),
-                &|layer| local_detail::image_for_layer(images, recipe, layer),
-            )?,
+            stage,
             detail_bytes: local_detail::images_bytes(images),
             presence_bytes: presence_stage_bytes(recipe, base.image.width(), base.image.height()),
         })

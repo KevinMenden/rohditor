@@ -19,6 +19,8 @@ pub(super) fn local_slider(slider: LocalSlider) -> Slider {
         LocalSlider::Opacity => Format::Amount,
         LocalSlider::Exposure => Format::Stops,
         LocalSlider::FalseColor => Format::Count,
+        LocalSlider::EdgeStrength => Format::Amount,
+        LocalSlider::EdgeRadius => Format::Size,
         _ => Format::Percent,
     };
     let ramp = match slider {
@@ -80,6 +82,14 @@ impl MasksPanel {
                          photo once more for each different setting, up to \
                          {MAX_LOCAL_DETAIL_VARIANTS} per photo."
                     ),
+                    None,
+                ))
+            })
+            .when(section == LocalSection::Edges, |title| {
+                title.tooltip(tooltip(
+                    "Snaps the whole mask to the edges of the photo, which helps soft or loosely \
+                     painted masks. It uses the CPU. The radius is a share of the long edge."
+                        .to_owned(),
                     None,
                 ))
             })

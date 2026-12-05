@@ -13,10 +13,11 @@
 use criterion::{BenchmarkId, Criterion, Throughput, black_box, criterion_group, criterion_main};
 use rayon::prelude::*;
 use rohditor_edit::{
-    BrushMask, BrushStroke, ColorRange, ColorSample, LinearGradient, LocalSettings, LuminanceRange,
-    MaskComponent, MaskLayer, MaskMode, MaskPoint, MaskShape, RadialGradient, RasterMask,
+    BrushMask, BrushStroke, ColorRange, ColorSample, EdgeRefinement, LinearGradient, LocalSettings,
+    LuminanceRange, MaskComponent, MaskLayer, MaskMode, MaskPoint, MaskShape, RadialGradient,
+    RasterMask,
 };
-use rohditor_mask::{MaskFrame, PreparedMask, ReferenceRow};
+use rohditor_mask::{MaskFrame, PreparedMask, ReferenceRow, refine_alpha};
 
 const FRAMES: [(&str, usize, usize); 3] = [
     ("fit-2560x1707", 2_560, 1_707),
@@ -30,6 +31,7 @@ fn point(x: f32, y: f32) -> MaskPoint {
 
 fn layer(shape: MaskShape) -> MaskLayer {
     MaskLayer {
+        refine: Default::default(),
         id: 0,
         name: String::new(),
         enabled: true,
@@ -232,5 +234,34 @@ fn bench_prepare(c: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(benches, bench_evaluate, bench_prepare);
+/// Edge refinement of one layer's whole alpha plane against a synthetic guide. The pipeline
+/// pays this once per refined layer and caches the result, so it is a cache-miss cost.
+fn bench_refine(c: &mut Criterion) {
+    let mut group = c.benchmark_group("mask_refine");
+    group.sample_size(10);
+    for (frame_name, width, height) in FRAMES {
+        let frame = MaskFrame { width, height };
+        let guide: Vec<f32> = (0..width * height)
+            .map(|i| (((i % width) / 37 + (i / width) / 29) % 2) as f32 * 0.6 + 0.2)
+            .collect();
+        let alpha: Vec<f32> = (0..width * height)
+            .map(|i| ((i % width) as f32 / width as f32 * 3.0).fract())
+            .collect();
+        for radius in [0.004, 0.02] {
+            let refine = EdgeRefinement {
+                radius,
+                strength: 1.0,
+            };
+            group.throughput(Throughput::Elements((width * height) as u64));
+            group.bench_with_input(
+                BenchmarkId::new(format!("radius-{radius}"), frame_name),
+                &refine,
+                |b, refine| b.iter(|| black_box(refine_alpha(&alpha, &guide, frame, refine))),
+            );
+        }
+    }
+    group.finish();
+}
+
+criterion_group!(benches, bench_evaluate, bench_prepare, bench_refine);
 criterion_main!(benches);

@@ -170,6 +170,7 @@ mod tests {
         EditRecipe {
             local: LocalAdjustments {
                 layers: vec![MaskLayer {
+                    refine: Default::default(),
                     id: 1,
                     name: "Range".to_owned(),
                     enabled: true,
