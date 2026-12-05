@@ -75,6 +75,7 @@ pub(crate) fn fully_edited() -> EditRecipe {
     recipe.noise_reduction.chroma = 0.5;
     recipe.noise_reduction.luminance = 0.4;
     recipe.noise_reduction.luminance_detail = 0.7;
+    recipe.noise_reduction.neural = 0.6;
 
     recipe.capture_sharpening.enabled = true;
     recipe.capture_sharpening.amount = 0.6;

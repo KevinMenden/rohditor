@@ -1,5 +1,6 @@
 //! Typed full-resolution camera-native preparation, capture, and CPU completion.
 use super::super::sensor::SensorDevelopmentDescription;
+use super::neural_frame::NeuralFrame;
 use super::*;
 use crate::{DetailContract, DetailProvenance};
 use rohditor_raw::RawFileInfo;
@@ -8,7 +9,11 @@ use rohditor_raw::RawFileInfo;
 #[derive(Debug, Clone)]
 pub struct DemosaicedCameraSource {
     identity: CameraSourceIdentity,
+    /// For the neural demosaic, at the recipe's denoise strength.
     image: Arc<LinearRgbImage<f32>>,
+    /// The neural demosaic's full-strength frame and grain, so a new strength
+    /// does not run the network again. Only interactive sources keep it.
+    neural: Option<NeuralFrame>,
     info: RawFileInfo,
     recipe: EditRecipe,
     options: PreviewOptions,
@@ -34,9 +39,14 @@ pub struct CapturedCameraSource {
 impl DemosaicedCameraSource {
     pub fn buffer_bytes(&self) -> usize {
         std::mem::size_of_val(self.image.data())
+            + self
+                .neural
+                .as_ref()
+                .map_or(0, |neural| neural.extra_bytes(&self.image))
     }
 
     /// Reuse demosaic only if every reconstruction dependency still matches.
+    /// A neural source is recomposed at the recipe's denoise strength.
     pub fn with_recipe(
         mut self,
         recipe: &EditRecipe,
@@ -62,6 +72,11 @@ impl DemosaicedCameraSource {
             recipe.color.white_balance,
         )?
         .white_balance_gains;
+        if let Some(neural) = &mut self.neural
+            && let Some(image) = neural.recompose(recipe.noise_reduction.neural)?
+        {
+            self.image = image;
+        }
         self.recipe = recipe.clone();
         self.options = options;
         self.timings = StageTimings::default();
@@ -76,6 +91,11 @@ impl DemosaicedCameraSource {
     }
     pub fn decoded_raw_bytes(&self) -> usize {
         self.decoded_raw_bytes
+    }
+    /// The neural denoise strength of `image`; `None` without the neural demosaic.
+    fn neural_denoise(&self) -> Option<f32> {
+        (self.options.render.demosaic == DemosaicAlgorithm::Neural)
+            .then_some(self.recipe.noise_reduction.neural)
     }
     pub fn detail_contract(&self) -> Result<DetailContract, PipelineError> {
         DetailContract::new(&self.recipe, self.demosaic_balance, self.gains)
@@ -213,7 +233,7 @@ impl CpuPipeline {
         options: PreviewOptions,
         cancellation: &CancellationToken,
     ) -> Result<DemosaicedCameraSource, PipelineError> {
-        prepare_camera_source(self, frame, recipe, options, cancellation)
+        prepare_camera_source(self, frame, recipe, options, true, cancellation)
     }
 
     pub fn complete_camera_source(
@@ -285,6 +305,7 @@ fn describe_spatial_completion(
         highlight_white_balance: source.recipe.color.white_balance,
         highlight_diagnostics: source.highlight_diagnostics,
         detail: DetailProvenance::for_recipe(&source.recipe),
+        neural_denoise: source.neural_denoise(),
         defringe: crate::DefringeProvenance::for_recipe(&source.recipe),
         defringe_baked: false,
         preparation_timings: source.timings,
@@ -294,11 +315,15 @@ fn describe_spatial_completion(
     })
 }
 
+/// With `keep_grain`, a neural source keeps what it needs to change its
+/// denoise strength later (see [`NeuralFrame`]); otherwise it is composed at
+/// the recipe's strength once.
 pub(super) fn prepare_camera_source(
     pipeline: &CpuPipeline,
     frame: &RawFrame,
     recipe: &EditRecipe,
     options: PreviewOptions,
+    keep_grain: bool,
     cancellation: &CancellationToken,
 ) -> Result<DemosaicedCameraSource, PipelineError> {
     let total_started = Instant::now();
@@ -351,19 +376,35 @@ pub(super) fn prepare_camera_source(
     let mosaic = highlighted.mosaic;
 
     let demosaic_started = Instant::now();
-    let full_linear = demosaic_cancellable(
+    let strength = recipe.noise_reduction.neural;
+    let demosaiced = demosaic_cancellable(
         pipeline.neural(),
         &mosaic,
         sensor.demosaic_balance(),
         sensor.demosaic().algorithm(),
+        keep_grain || strength < 1.0,
         cancellation,
     )?;
-    let demosaic = demosaic_started.elapsed();
     drop(mosaic);
+    let (image, neural) = match demosaiced.grain {
+        Some(grain) if keep_grain => {
+            let (neural, image) = NeuralFrame::new(demosaiced.image, grain, strength)?;
+            (image, Some(neural))
+        }
+        grain => {
+            let demosaiced = Demosaiced {
+                image: demosaiced.image,
+                grain,
+            };
+            (Arc::new(demosaiced.at_strength(strength)?), None)
+        }
+    };
+    let demosaic = demosaic_started.elapsed();
 
     Ok(DemosaicedCameraSource {
         identity: CameraSourceIdentity::default(),
-        image: Arc::new(full_linear),
+        image,
+        neural,
         info: frame.info.clone(),
         recipe: recipe.clone(),
         options,
@@ -420,7 +461,7 @@ pub(super) fn prepare_reconstructed_preview(
     cancellation: &CancellationToken,
 ) -> Result<ReconstructedPreview, PipelineError> {
     super::super::detail::validate_working_set(frame, recipe)?;
-    let source = prepare_camera_source(pipeline, frame, recipe, options, cancellation)?;
+    let source = prepare_camera_source(pipeline, frame, recipe, options, false, cancellation)?;
     complete_camera_source(
         pipeline.optics_service().map(AsRef::as_ref),
         source.capture_cpu(cancellation)?,
@@ -442,6 +483,7 @@ pub(super) fn complete_camera_source(
     } = captured;
     let DemosaicedCameraSource {
         image: full_linear,
+        neural,
         info,
         recipe,
         options: _,
@@ -455,6 +497,8 @@ pub(super) fn complete_camera_source(
         demosaic_balance,
         ..
     } = source;
+    // Its full-strength frame may share the image, which would force a copy below.
+    drop(neural);
     // Validate before copy-on-write, optics, or reduction allocate. Two image
     // buffers cover either optics input/output or a reduction pass. A retained
     // capture cache adds a third buffer at the same lifetime.
@@ -609,6 +653,7 @@ pub(super) fn complete_camera_source(
         highlight_white_balance: recipe.color.white_balance,
         highlight_diagnostics,
         detail: capture.provenance,
+        neural_denoise: description.neural_denoise,
         detail_scratch_bytes: capture.scratch_bytes,
         optics_provenance,
         optics_output_bytes,

@@ -56,12 +56,27 @@ struct NeuralSource {
     source: DemosaicedCameraSource,
 }
 
+/// A camera source after the detail stage. Unlike its `source` key, it covers
+/// the neural denoise strength, which changes the source's image in place.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct CaptureKey {
     source: PreCaptureKey,
+    neural_denoise: Option<u32>,
     settings: DetailKey,
     ceilings: [u32; 3],
     gpu: bool,
+}
+
+impl CaptureKey {
+    fn new(source: PreCaptureKey, keys: &PreviewCacheKeys, ceilings: [f32; 3], gpu: bool) -> Self {
+        Self {
+            source,
+            neural_denoise: keys.reconstructed.neural_denoise,
+            settings: keys.reconstructed.detail.clone(),
+            ceilings: ceilings.map(f32::to_bits),
+            gpu,
+        }
+    }
 }
 
 #[derive(Default)]
@@ -180,12 +195,7 @@ impl SpatialCache {
             cpu.prepare_camera_source(frame, recipe, options, cancellation)?
         };
         let contract = source.detail_contract()?;
-        let capture_key = CaptureKey {
-            source: key.clone(),
-            settings: keys.reconstructed.detail.clone(),
-            ceilings: contract.ceilings().map(f32::to_bits),
-            gpu: false,
-        };
+        let capture_key = CaptureKey::new(key.clone(), keys, contract.ceilings(), false);
         if self
             .captured
             .as_ref()
@@ -388,12 +398,7 @@ impl SpatialCache {
             }
         };
         let contract = source.detail_contract().map_err(gpu_error)?;
-        let capture_key = CaptureKey {
-            source: key.clone(),
-            settings: keys.reconstructed.detail.clone(),
-            ceilings: contract.ceilings().map(f32::to_bits),
-            gpu: true,
-        };
+        let capture_key = CaptureKey::new(key.clone(), keys, contract.ceilings(), true);
         if self
             .gpu_captured
             .as_ref()
@@ -495,12 +500,7 @@ impl SpatialCache {
             });
         }
         let contract = metadata.detail_contract().map_err(gpu_error)?;
-        let key = CaptureKey {
-            source: key,
-            settings: keys.reconstructed.detail.clone(),
-            ceilings: contract.ceilings().map(f32::to_bits),
-            gpu: true,
-        };
+        let key = CaptureKey::new(key, keys, contract.ceilings(), true);
         if self
             .sensor_source
             .as_ref()

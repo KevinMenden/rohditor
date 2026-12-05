@@ -3,10 +3,12 @@
 //! Classic algorithms run in `rohditor-demosaic`. [`DemosaicAlgorithm::Neural`]
 //! is only described there; it runs here through the pipeline's loaded
 //! `rohditor-neural` model, with a classic result blended in near saturation.
+//! Its result is fully denoised; the recipe's denoise strength
+//! (`noise_reduction.neural`) puts part of the removed noise back ([`Grain`]).
 
 use rohditor_demosaic::{DemosaicAlgorithm, WhiteBalanceGains};
 use rohditor_image::{LinearRgbImage, MosaicImage};
-use rohditor_neural::{NeuralDemosaicer, blend_highlights, needs_highlight_fallback};
+use rohditor_neural::{Grain, NeuralDemosaicer, blend_highlights, needs_highlight_fallback};
 
 use crate::{CancellationToken, PipelineError};
 
@@ -15,13 +17,35 @@ use crate::{CancellationToken, PipelineError};
 /// so the switch only changes the non-highlight areas.
 pub const NEURAL_FALLBACK_DEMOSAIC: DemosaicAlgorithm = DemosaicAlgorithm::Amaze;
 
+/// A demosaiced image. For the neural demosaic it is fully denoised, and
+/// `grain`, when asked for, holds the noise the network removed.
+#[derive(Debug)]
+pub(crate) struct Demosaiced {
+    pub image: LinearRgbImage<f32>,
+    pub grain: Option<Grain>,
+}
+
+impl Demosaiced {
+    /// The image at denoise `strength` (1: fully denoised), without the grain.
+    pub(crate) fn at_strength(self, strength: f32) -> Result<LinearRgbImage<f32>, PipelineError> {
+        let Self { mut image, grain } = self;
+        if let Some(grain) = grain {
+            grain.add_to(&mut image, 1.0 - strength)?;
+        }
+        Ok(image)
+    }
+}
+
+/// Demosaic `mosaic`. With `measure_grain`, a neural result also keeps the
+/// noise it removed; classic algorithms never have any.
 pub(crate) fn demosaic_cancellable(
     neural: Option<&NeuralDemosaicer>,
     mosaic: &MosaicImage<f32>,
     balance: WhiteBalanceGains,
     algorithm: DemosaicAlgorithm,
+    measure_grain: bool,
     cancellation: &CancellationToken,
-) -> Result<LinearRgbImage<f32>, PipelineError> {
+) -> Result<Demosaiced, PipelineError> {
     let span = tracing::info_span!(
         "cpu.demosaic",
         width = mosaic.width(),
@@ -33,9 +57,16 @@ pub(crate) fn demosaic_cancellable(
         let neural = neural.ok_or_else(|| PipelineError::NeuralUnavailable {
             reason: "no neural demosaic model is loaded".to_owned(),
         })?;
-        return neural_cancellable(neural, mosaic, balance, cancellation);
+        let image = neural_cancellable(neural, mosaic, balance, cancellation)?;
+        let grain = measure_grain
+            .then(|| Grain::measure(mosaic, &image))
+            .transpose()?;
+        return Ok(Demosaiced { image, grain });
     }
-    classic_cancellable(mosaic, balance, algorithm, cancellation)
+    Ok(Demosaiced {
+        image: classic_cancellable(mosaic, balance, algorithm, cancellation)?,
+        grain: None,
+    })
 }
 
 fn classic_cancellable(
@@ -89,6 +120,7 @@ mod tests {
             &mosaic,
             WhiteBalanceGains::identity(),
             DemosaicAlgorithm::MalvarHeCutler,
+            false,
             &cancellation,
         )
         .expect_err("cancelled reconstruction must stop");
@@ -104,6 +136,7 @@ mod tests {
             &mosaic,
             WhiteBalanceGains::identity(),
             DemosaicAlgorithm::Neural,
+            false,
             &CancellationToken::new(),
         )
         .expect_err("no model");
@@ -149,9 +182,11 @@ mod tests {
             &mosaic,
             balance,
             DemosaicAlgorithm::Neural,
+            false,
             &CancellationToken::new(),
         )
-        .expect("neural");
+        .expect("neural")
+        .image;
         let green = |x: usize, y: usize| image.pixel(x, y).expect("pixel")[1];
         // Far from the highlight: the network, undone by the green gain of 1.
         assert_eq!(green(2, 2), 0.05);

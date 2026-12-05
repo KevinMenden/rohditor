@@ -36,7 +36,8 @@ fn chroma_for_sigma(sigma: f32) -> f32 {
 
 /// `recipe` with the noise reduction a frame with this noise profile starts
 /// from. `None` (no estimate, e.g. a frame too small to profile) leaves it off.
-/// Only the noise-reduction settings change.
+/// Only the detail stage's noise-reduction settings change; the neural
+/// demosaic's denoise strength stays.
 #[must_use]
 pub fn with_default_noise_reduction(
     mut recipe: EditRecipe,
@@ -44,6 +45,7 @@ pub fn with_default_noise_reduction(
 ) -> EditRecipe {
     recipe.noise_reduction = NoiseReduction {
         chroma: noise.map_or(0.0, |noise| chroma_for_sigma(noise.sigma(REFERENCE_SIGNAL))),
+        neural: recipe.noise_reduction.neural,
         ..NoiseReduction::default()
     };
     recipe

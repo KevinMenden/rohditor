@@ -169,6 +169,10 @@ pub(super) enum Command {
         /// Fine texture the luminance noise reduction keeps (0 to 1; higher keeps more).
         #[arg(long, default_value_t = 0.5)]
         luma_nr_detail: f32,
+        /// Neural demosaic denoise strength (0 to 1; 1 is fully denoised, lower
+        /// puts part of the removed noise back as grain). Only with `--demosaic neural`.
+        #[arg(long, default_value_t = 1.0)]
+        neural_denoise: f32,
 
         /// Enable source-resolution capture sharpening (eight RL iterations).
         #[arg(long)]

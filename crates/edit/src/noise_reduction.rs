@@ -20,8 +20,20 @@ pub const LUMINANCE_DETAIL_RANGE: ParameterRange = ParameterRange {
     neutral: 0.5,
 };
 
+/// Denoise strength of the neural demosaic: 1 keeps its fully denoised result,
+/// 0 puts all of the noise it removed back.
+pub const NEURAL_DENOISE_RANGE: ParameterRange = ParameterRange {
+    minimum: 0.0,
+    maximum: 1.0,
+    neutral: 1.0,
+};
+
 /// Source-resolution noise reduction, applied before capture sharpening
 /// (chroma first, then luminance).
+///
+/// `neural` is different: it sets how much of the noise the neural demosaic
+/// removed stays removed. It acts on the demosaic itself, before this stage,
+/// and only while the neural demosaic is selected.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct NoiseReduction {
@@ -32,6 +44,8 @@ pub struct NoiseReduction {
     /// Fine-texture preservation of the luminance filter in [0, 1]; higher
     /// keeps more texture (and noise). Has no effect while `luminance` is 0.
     pub luminance_detail: f32,
+    /// Neural demosaic denoise strength in [0, 1]; 1 is fully denoised.
+    pub neural: f32,
 }
 
 impl Default for NoiseReduction {
@@ -40,12 +54,14 @@ impl Default for NoiseReduction {
             chroma: CHROMA_NOISE_REDUCTION_RANGE.neutral,
             luminance: LUMINANCE_NOISE_REDUCTION_RANGE.neutral,
             luminance_detail: LUMINANCE_DETAIL_RANGE.neutral,
+            neural: NEURAL_DENOISE_RANGE.neutral,
         }
     }
 }
 
 impl NoiseReduction {
-    /// Whether any noise-reduction step has work to do.
+    /// Whether any step of the detail stage's noise reduction has work to do
+    /// (not the neural demosaic's strength, which is not part of that stage).
     #[must_use]
     pub fn is_active(self) -> bool {
         self.chroma_active() || self.luminance_active()
@@ -78,6 +94,7 @@ impl NoiseReduction {
                 self.luminance_detail,
                 LUMINANCE_DETAIL_RANGE,
             ),
+            ("noise_reduction.neural", self.neural, NEURAL_DENOISE_RANGE),
         ] {
             if !range.contains(value) {
                 return Err(EditError {
@@ -102,6 +119,7 @@ mod tests {
                 chroma: 0.4,
                 luminance: 0.6,
                 luminance_detail: 0.2,
+                neural: 0.3,
             },
             ..EditRecipe::default()
         };
@@ -134,6 +152,10 @@ mod tests {
                     luminance_detail: bad,
                     ..NoiseReduction::default()
                 },
+                NoiseReduction {
+                    neural: bad,
+                    ..NoiseReduction::default()
+                },
             ] {
                 assert!(broken.validate().is_err());
             }
@@ -153,6 +175,8 @@ mod tests {
                 chroma: 0.4,
                 luminance: 0.0,
                 luminance_detail: 0.5,
+                // Recipes from before the strength keep the full neural denoise.
+                neural: 1.0,
             }
         );
         assert!(migrated.noise_reduction.chroma_active());

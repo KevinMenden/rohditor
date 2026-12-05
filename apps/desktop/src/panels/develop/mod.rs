@@ -24,6 +24,7 @@ use gpui::{
     div, prelude::*,
 };
 use rohditor_core::Histogram;
+use rohditor_demosaic::DemosaicAlgorithm;
 use rohditor_edit::{CurveChannel, EditRecipe, RecipeSection};
 use rohditor_engine::open_document::{LensProfiles, NoiseSuggestion};
 use rohditor_engine::tools::Picker;
@@ -59,6 +60,8 @@ struct Model {
     presets: Arc<[PresetEntry]>,
     /// The name and amount of the preset that was applied last.
     applied_preset: Option<(SharedString, f32)>,
+    /// The neural demosaic is selected, so its denoise strength does something.
+    neural: bool,
 }
 
 impl Model {
@@ -91,6 +94,7 @@ impl Model {
             applied_preset: document
                 .applied_preset()
                 .map(|(name, amount)| (name.to_owned().into(), amount)),
+            neural: session.settings().demosaic() == DemosaicAlgorithm::Neural,
         }
     }
 }

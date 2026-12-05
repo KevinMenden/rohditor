@@ -17,9 +17,9 @@ use crate::{
     DEFRINGE_HUE_RANGE_DEGREES, EXPOSURE_EV_RANGE, EditRecipe, FALSE_COLOR_MAX_STEPS,
     HIGHLIGHT_THRESHOLD_RANGE, HIGHLIGHTS_RANGE, HSL_CHANNEL_COUNT, HSL_HUE_RANGE,
     HSL_LUMINANCE_RANGE, HSL_SATURATION_RANGE, LUMINANCE_DETAIL_RANGE,
-    LUMINANCE_NOISE_REDUCTION_RANGE, PRESENCE_RANGE, ParameterRange, RecipeSection,
-    SATURATION_RANGE, SHADOWS_RANGE, TEMPERATURE_RANGE, TINT_RANGE, VIBRANCE_RANGE, WHITES_RANGE,
-    WhiteBalance, with_hue_edge,
+    LUMINANCE_NOISE_REDUCTION_RANGE, NEURAL_DENOISE_RANGE, PRESENCE_RANGE, ParameterRange,
+    RecipeSection, SATURATION_RANGE, SHADOWS_RANGE, TEMPERATURE_RANGE, TINT_RANGE, VIBRANCE_RANGE,
+    WHITES_RANGE, WhiteBalance, with_hue_edge,
 };
 
 /// Values closer than this part of the range count as the same: dragging a
@@ -58,6 +58,8 @@ pub enum Parameter {
     ChromaNoiseReduction,
     LuminanceNoiseReduction,
     LuminanceDetail,
+    /// The neural demosaic's denoise strength; only it uses this.
+    NeuralDenoise,
     /// The sharpening amount, with 0 for switched off.
     CaptureAmount,
     CaptureRadius,
@@ -76,7 +78,7 @@ pub enum Parameter {
 
 impl Parameter {
     /// The parameters that exist once.
-    const SINGLE: [Self; 28] = [
+    const SINGLE: [Self; 29] = [
         Self::Temperature,
         Self::Tint,
         Self::Exposure,
@@ -95,6 +97,7 @@ impl Parameter {
         Self::ChromaNoiseReduction,
         Self::LuminanceNoiseReduction,
         Self::LuminanceDetail,
+        Self::NeuralDenoise,
         Self::CaptureAmount,
         Self::CaptureRadius,
         Self::CaptureNoise,
@@ -148,9 +151,10 @@ impl Parameter {
             Self::HighlightClipThreshold | Self::HighlightDetectionThreshold => {
                 RecipeSection::HighlightReconstruction
             }
-            Self::ChromaNoiseReduction | Self::LuminanceNoiseReduction | Self::LuminanceDetail => {
-                RecipeSection::NoiseReduction
-            }
+            Self::ChromaNoiseReduction
+            | Self::LuminanceNoiseReduction
+            | Self::LuminanceDetail
+            | Self::NeuralDenoise => RecipeSection::NoiseReduction,
             Self::CaptureAmount | Self::CaptureRadius | Self::CaptureNoise => {
                 RecipeSection::CaptureSharpening
             }
@@ -192,6 +196,7 @@ impl Parameter {
             Self::ChromaNoiseReduction => CHROMA_NOISE_REDUCTION_RANGE,
             Self::LuminanceNoiseReduction => LUMINANCE_NOISE_REDUCTION_RANGE,
             Self::LuminanceDetail => LUMINANCE_DETAIL_RANGE,
+            Self::NeuralDenoise => NEURAL_DENOISE_RANGE,
             // The recipe's neutral is the amount used once it is switched on.
             Self::CaptureAmount => ParameterRange {
                 neutral: CAPTURE_AMOUNT_RANGE.minimum,
@@ -242,6 +247,7 @@ impl Parameter {
             Self::ChromaNoiseReduction => recipe.noise_reduction.chroma,
             Self::LuminanceNoiseReduction => recipe.noise_reduction.luminance,
             Self::LuminanceDetail => recipe.noise_reduction.luminance_detail,
+            Self::NeuralDenoise => recipe.noise_reduction.neural,
             Self::CaptureAmount if recipe.capture_sharpening.enabled => {
                 recipe.capture_sharpening.amount
             }
@@ -322,6 +328,7 @@ impl Parameter {
             Self::ChromaNoiseReduction => recipe.noise_reduction.chroma = value,
             Self::LuminanceNoiseReduction => recipe.noise_reduction.luminance = value,
             Self::LuminanceDetail => recipe.noise_reduction.luminance_detail = value,
+            Self::NeuralDenoise => recipe.noise_reduction.neural = value,
             Self::CaptureAmount if value > 0.0 => {
                 capture.enabled = true;
                 capture.amount = value;

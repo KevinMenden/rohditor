@@ -1,5 +1,6 @@
 //! Noise reduction, sharpening, moiré and defringe.
 
+use rohditor_demosaic::DemosaicAlgorithm;
 use rohditor_edit::{EditRecipe, Parameter};
 use rohditor_engine::open_document::NoiseSuggestion;
 
@@ -55,6 +56,61 @@ fn auto_restores_the_suggested_noise_reduction() {
     assert_eq!(recipe(&mut harness), before, "it is one undo step");
     harness.wait_until("the edited preview", settled);
     harness.capture("noise");
+}
+
+/// The neural denoise slider is listed only while the neural demosaic is selected (a
+/// setting, not part of the recipe), and lowers the strength.
+#[test]
+#[ignore = "requires a wgpu adapter and ROHDITOR_RAW"]
+fn the_neural_denoise_slider_needs_the_neural_demosaic() {
+    let Some(mut harness) = opened_tall("neural-denoise") else {
+        return;
+    };
+    harness.find("adjustment:ChromaNoiseReduction");
+    assert_eq!(harness.lookup("adjustment:NeuralDenoise"), None);
+    harness.with_session(|session, cx| {
+        session.change_settings(
+            |settings| settings.set_demosaic(DemosaicAlgorithm::Neural),
+            cx,
+        );
+    });
+    harness.draw();
+    drag(&mut harness, Parameter::NeuralDenoise, -100.0);
+    let strength = recipe(&mut harness).noise_reduction.neural;
+    assert!(strength < 1.0, "{strength}");
+    harness.wait_until("the edited preview", settled);
+    harness.capture("neural-denoise");
+}
+
+/// Dragging the strength changes the shown photo: the resident GPU base was made at
+/// another strength, so it must be rebuilt (it was reused, and nothing changed).
+#[test]
+#[ignore = "requires a wgpu adapter and ROHDITOR_RAW"]
+fn the_neural_denoise_slider_changes_the_preview() {
+    let Some((photo, _)) = scratch_photos("neural-preview") else {
+        return;
+    };
+    let mut harness = Harness::with_neural_model(size(px(1440.0), px(1800.0)));
+    harness.open(photo);
+    harness.wait_until("the neural preview", |session| {
+        settled(session)
+            && session
+                .document()
+                .is_some_and(|document| document.preview.neural_ready)
+    });
+    let area = harness.find("viewport");
+    let before = harness.capture("neural-denoised");
+    drag(&mut harness, Parameter::NeuralDenoise, -200.0);
+    assert!(recipe(&mut harness).noise_reduction.neural < 1.0);
+    harness.wait_until("the edited preview", settled);
+    let after = harness.capture("neural-grain");
+    let scale = before.width() as f32 / 1440.0;
+    let pixel = |logical: Pixels| (logical.as_f32() * scale) as u32;
+    let changed = (pixel(area.top())..pixel(area.bottom()))
+        .flat_map(|y| (pixel(area.left())..pixel(area.right())).map(move |x| (x, y)))
+        .filter(|&(x, y)| before.get_pixel(x, y) != after.get_pixel(x, y))
+        .count();
+    assert!(changed > 1000, "only {changed} viewport pixels changed");
 }
 
 #[test]

@@ -241,6 +241,7 @@ fn blend_section(
                 chroma: mix.num(b.chroma, p.chroma),
                 luminance: mix.num(b.luminance, p.luminance),
                 luminance_detail: mix.num(b.luminance_detail, p.luminance_detail),
+                neural: mix.num(b.neural, p.neural),
             };
         }
         RecipeSection::CaptureSharpening => {

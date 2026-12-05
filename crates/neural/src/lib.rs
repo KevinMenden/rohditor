@@ -9,11 +9,14 @@
 //! This crate knows nothing about RAW decoding, recipes or the UI. It owns
 //! model verification, packing, tiling, stitching, the highlight fallback blend
 //! and cancellation between tiles; inference sits behind [`TileRunner`].
+//! [`Grain`] keeps the noise a reconstruction removed, so any part of it can
+//! be put back without running the network again (the denoise strength).
 //!
 //! It also runs segmentation models ([`Segmenter`]) that turn a proxy render
 //! of a photo into a soft mask (AI masks, epic #160).
 
 mod error;
+mod grain;
 mod highlights;
 mod layout;
 mod model;
@@ -28,6 +31,7 @@ use std::fmt;
 use rohditor_image::{LinearRgbImage, LinearRgbSpace, MosaicImage, allocate_zeroed_f32};
 
 pub use error::NeuralError;
+pub use grain::Grain;
 pub use highlights::{FALLBACK_FULL, FALLBACK_START, blend_highlights, needs_highlight_fallback};
 pub use layout::{SIZE_MULTIPLE, Tiling};
 pub use model::{CONTRACT_VERSION, ModelFile, ModelId};
