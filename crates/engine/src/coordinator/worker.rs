@@ -56,6 +56,8 @@ pub use mixer_sample::MixerSampleJob;
 pub use neural_worker::NeuralResult;
 pub use noise_worker::NoiseProfileJob;
 pub use range_jobs::{ColorSampleJob, MaskOverlayJob};
+#[cfg(test)]
+pub(crate) use tests::fake_frame;
 pub use tone_sample::ToneSampleJob;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -3120,7 +3122,7 @@ mod tests {
         }
     }
 
-    pub(super) fn fake_frame() -> RawFrame {
+    pub(crate) fn fake_frame() -> RawFrame {
         let width = 4;
         let height = 4;
         let mosaic = (0..width * height)

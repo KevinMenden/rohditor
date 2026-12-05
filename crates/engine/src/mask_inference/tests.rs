@@ -1,88 +1,12 @@
 #![allow(clippy::unwrap_used)]
-use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
-use std::sync::{Mutex, mpsc};
+use std::sync::atomic::Ordering;
+use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use rohditor_image::DisplayColorSpace;
-use rohditor_neural::{MaskOutput, ModelId, TileRunner, TileTensor};
 
+use super::testing::{FakeProvider, TIMEOUT};
 use super::*;
-
-const TIMEOUT: Duration = Duration::from_secs(10);
-
-/// What the fake network does, and what the test can see of it.
-struct Control {
-    calls: AtomicUsize,
-    fail: AtomicBool,
-    panic: AtomicBool,
-    /// When set, a network pass reports on `started` and waits on `release`.
-    gated: AtomicBool,
-    started: Mutex<mpsc::Sender<()>>,
-    release: Mutex<mpsc::Receiver<()>>,
-}
-
-struct FakeRunner(Arc<Control>);
-
-impl TileRunner for FakeRunner {
-    fn run_tile(&self, input: &TileTensor) -> Result<TileTensor, NeuralError> {
-        let control = &self.0;
-        control.calls.fetch_add(1, Ordering::SeqCst);
-        if control.gated.load(Ordering::SeqCst) {
-            control.started.lock().unwrap().send(()).unwrap();
-            control
-                .release
-                .lock()
-                .unwrap()
-                .recv_timeout(TIMEOUT)
-                .unwrap();
-        }
-        assert!(!control.panic.load(Ordering::SeqCst), "the network blew up");
-        if control.fail.load(Ordering::SeqCst) {
-            return Err(NeuralError::Runtime {
-                reason: "out of memory".to_owned(),
-            });
-        }
-        let size = input.height();
-        TileTensor::new(1, size, size, vec![0.25; size * size])
-    }
-
-    fn description(&self) -> String {
-        "fake backend".to_owned()
-    }
-}
-
-struct FakeProvider {
-    control: Arc<Control>,
-    loads: AtomicUsize,
-    /// Byte the next model's hash is filled with: another file, another model.
-    model_byte: AtomicU8,
-    missing: AtomicBool,
-}
-
-impl MaskModelProvider for FakeProvider {
-    fn load(&self, kind: AiMaskKind) -> Result<Segmenter, NeuralError> {
-        self.loads.fetch_add(1, Ordering::SeqCst);
-        if self.missing.load(Ordering::SeqCst) {
-            return Err(NeuralError::ModelMissing {
-                path: "/models/model.onnx".to_owned(),
-            });
-        }
-        let id = ModelId {
-            contract_version: 1,
-            sha256: [self.model_byte.load(Ordering::SeqCst); 32],
-        };
-        let spec = SegmentationSpec {
-            input_size: 4,
-            output: MaskOutput::Probability,
-            ..spec(kind)
-        };
-        Ok(Segmenter::new(
-            Box::new(FakeRunner(Arc::clone(&self.control))),
-            spec,
-            id,
-        ))
-    }
-}
 
 struct Fixture {
     service: MaskService,
@@ -98,21 +22,7 @@ impl Fixture {
     }
 
     fn with_limits(limits: MaskServiceLimits) -> Self {
-        let (started_sender, started) = mpsc::channel();
-        let (release, release_receiver) = mpsc::channel();
-        let provider = Arc::new(FakeProvider {
-            control: Arc::new(Control {
-                calls: AtomicUsize::new(0),
-                fail: AtomicBool::new(false),
-                panic: AtomicBool::new(false),
-                gated: AtomicBool::new(false),
-                started: Mutex::new(started_sender),
-                release: Mutex::new(release_receiver),
-            }),
-            loads: AtomicUsize::new(0),
-            model_byte: AtomicU8::new(1),
-            missing: AtomicBool::new(false),
-        });
+        let (provider, started, release) = FakeProvider::new();
         let service = MaskService::start(provider.clone(), limits, crate::wake::noop()).unwrap();
         Self {
             service,
@@ -123,7 +33,7 @@ impl Fixture {
     }
 
     fn passes(&self) -> usize {
-        self.provider.control.calls.load(Ordering::SeqCst)
+        self.provider.passes()
     }
 
     fn gate(&self) {

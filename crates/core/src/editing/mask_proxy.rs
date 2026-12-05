@@ -10,6 +10,8 @@
 //!   *developed frame* orientation, which is where a [`RasterMask`] lives, as an exact pixel
 //!   permutation: nothing is resampled.
 
+use std::sync::Arc;
+
 use rohditor_edit::{AiMaskKind, EditRecipe, RasterMask};
 use rohditor_image::{DisplayRgbImage, LinearRgbImage, Orientation, OrientationMap};
 use rohditor_neural::MaskMap;
@@ -27,7 +29,9 @@ const EMPTY_SHARE_PER_MILLE: usize = 1;
 #[derive(Debug, Clone)]
 pub struct MaskProxy {
     /// sRGB, as the models were trained on, with the source orientation applied.
-    pub image: DisplayRgbImage<u8>,
+    ///
+    /// Shared, so a segmentation request can hold it without copying the pixels.
+    pub image: Arc<DisplayRgbImage<u8>>,
     /// The orientation that was applied to turn the developed frame into `image`.
     orientation: Orientation,
     /// Size of the developed frame this proxy was reduced to, before orientation. A raster mask
@@ -58,7 +62,7 @@ pub fn render_mask_proxy(
     cancellation.checkpoint()?;
     let image = render_display_srgb8(&reduced, source_orientation, OutputPolicy::ClipToSrgb)?;
     Ok(MaskProxy {
-        image,
+        image: Arc::new(image),
         orientation: source_orientation,
         developed: (width, height),
     })
@@ -181,7 +185,7 @@ mod tests {
         )
         .expect("image");
         MaskProxy {
-            image,
+            image: Arc::new(image),
             orientation,
             developed,
         }

@@ -26,6 +26,8 @@
 mod cache;
 mod models;
 #[cfg(test)]
+pub(crate) mod testing;
+#[cfg(test)]
 mod tests;
 mod worker;
 
@@ -41,7 +43,7 @@ use rohditor_neural::{MaskMap, ModelId, NeuralError, SegmentationSpec, Segmenter
 use thiserror::Error;
 
 use crate::wake::WakeFn;
-pub use models::MaskModelDirectory;
+pub use models::{MaskModelDirectory, installed_mask_models};
 
 /// The input/output contract of the model that makes masks of `kind`.
 #[must_use]
