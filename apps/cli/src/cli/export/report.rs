@@ -3,9 +3,7 @@
 use std::io::Write;
 use std::path::Path;
 
-use rohditor_engine::batch_export::{
-    BatchSummary, FileOutcome, FileReport, Processor, RecipeOrigin,
-};
+use rohditor_engine::batch_export::{BatchSummary, FileOutcome, FileReport, RecipeOrigin};
 
 /// One line for a photo that has been dealt with. `number` counts from 1.
 pub(super) fn describe_file(number: usize, total: usize, file: &FileReport) -> String {
@@ -21,7 +19,7 @@ pub(super) fn describe_file(number: usize, total: usize, file: &FileReport) -> S
             "exported {source} -> {} ({}, {}, {:.1} s)",
             destination.display(),
             recipe_label(*recipe),
-            processor_label(processor),
+            processor,
             elapsed.as_secs_f64()
         ),
         FileOutcome::SkippedExisting { destination } => {
@@ -63,15 +61,5 @@ const fn recipe_label(origin: RecipeOrigin) -> &'static str {
         RecipeOrigin::Saved => "saved recipe",
         RecipeOrigin::Default => "default recipe",
         RecipeOrigin::Fixed => "--recipe",
-    }
-}
-
-fn processor_label(processor: &Processor) -> String {
-    match processor {
-        Processor::Gpu => "GPU".to_owned(),
-        Processor::Cpu { gpu_error: None } => "CPU".to_owned(),
-        Processor::Cpu {
-            gpu_error: Some(error),
-        } => format!("CPU, GPU unavailable: {error}"),
     }
 }

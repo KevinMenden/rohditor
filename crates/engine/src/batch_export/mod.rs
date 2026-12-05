@@ -42,6 +42,7 @@ use rohditor_gpu::ExportBackend;
 use rohditor_raw::RawDecoder;
 use thiserror::Error;
 
+use crate::export_processor::Processor;
 use crate::wake::WakeFn;
 pub use naming::{BatchNaming, DEFAULT_TEMPLATE, photo_info};
 use runner::BatchRunner;
@@ -110,16 +111,6 @@ pub enum RecipeOrigin {
     Default,
     /// The recipe the whole batch was asked to use.
     Fixed,
-}
-
-/// What rendered the photo.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Processor {
-    Gpu,
-    Cpu {
-        /// Why the GPU was not used, when it was asked for.
-        gpu_error: Option<String>,
-    },
 }
 
 /// The result for one photo.

@@ -135,7 +135,8 @@ mod tests {
     use std::time::Duration;
 
     use rohditor_core::{ExportReport, OutputBitDepth};
-    use rohditor_engine::batch_export::{FileReport, Processor, RecipeOrigin};
+    use rohditor_engine::batch_export::{FileReport, RecipeOrigin};
+    use rohditor_engine::export_processor::Processor;
 
     use super::*;
 

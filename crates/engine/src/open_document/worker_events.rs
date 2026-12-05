@@ -14,6 +14,7 @@ use rohditor_raw::{RawFileInfo, RawFrame};
 use super::{ExportActivity, OpenDocument};
 use crate::coordinator::JobKind;
 use crate::document::PreviewTicket;
+use crate::export_processor::Processor;
 
 impl OpenDocument {
     /// A worker reported what a running job is doing.
@@ -72,6 +73,7 @@ impl OpenDocument {
         recipe_revision: u64,
         destination: &Path,
         report: &ExportReport,
+        processor: &Processor,
         elapsed: Duration,
     ) -> bool {
         if self.export_status.as_ref().map(|job| job.id) != Some(export_id) {
@@ -80,7 +82,7 @@ impl OpenDocument {
         self.export_status = None;
         self.error = None;
         self.notice = Some(format!(
-            "Exported revision {recipe_revision} as {}-bit {}×{} ({} bytes) to {} in {:.2} s.",
+            "Exported revision {recipe_revision} as {}-bit {}×{} ({} bytes) to {} in {:.2} s on {processor}.",
             report.bit_depth.bits(),
             report.width,
             report.height,

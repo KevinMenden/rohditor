@@ -23,6 +23,7 @@ use rohditor_raw::{RawDecoder, RawFileInfo, RawFrame, RawSession, RawlerDecoder}
 use tracing::{info, info_span};
 
 use crate::document::PreviewTicket;
+use crate::export_processor::Processor;
 use crate::open_document::LensProfiles;
 use crate::preview_cache::{PreviewCache, PreviewCacheHits, PreviewCacheKeys};
 use crate::wake::WakeFn;
@@ -309,6 +310,8 @@ pub enum WorkerEvent {
         recipe_revision: u64,
         destination: PathBuf,
         report: ExportReport,
+        /// What rendered the export, including why the GPU was skipped.
+        processor: Processor,
         elapsed: Duration,
     },
     /// The background neural demosaic of a document finished; previews
