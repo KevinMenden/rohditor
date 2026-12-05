@@ -44,9 +44,11 @@ white balance and camera color, adjustments, output conversion.
   `HighlightMethod` (Clip by default, Off, Opposed) in `crates/highlight`. It is destructive and runs
   before demosaic. _Avoid_: highlight reconstruction, highlight recovery, for the stage; the
   `Highlights` tone slider is a different thing (see Edit model).
-- **Clipping**: sensor or output values at their maximum. The **clipping mask** is the
-  analysis that marks such pixels for display (`ClippingMask`, `crates/core/src/analysis`). It is unrelated to
-  mask layers and to the Clip highlight method; say "clipping overlay" in UI text.
+- **Clipping**: sensor or output values at their maximum. The display **clipping mask**
+  (`ClippingMask`, `crates/core/src/analysis`) marks such output pixels. A second type of the
+  same name in `crates/highlight` records which sensor sites highlight handling changed, for
+  diagnostics; say which one you mean. Neither is a mask layer or the Clip highlight method.
+  In UI text say "clipping overlay".
 - **Demosaic**: mosaic to camera-native linear RGB (`crates/demosaic`). Algorithms:
   AMaZE (default), RCD, MHC, bilinear, and neural joint demosaic and denoise (`crates/neural`).
 - **Capture sharpening**: optional deconvolution on camera-native RGB before optics.
