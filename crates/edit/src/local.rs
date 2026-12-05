@@ -166,7 +166,10 @@ impl MaskShape {
             Self::Brush(_) => "Brush",
             Self::Luminance(_) => "Luminance range",
             Self::Color(_) => "Color range",
-            Self::Raster(_) => "Raster mask",
+            Self::Raster(raster) => match raster.source {
+                Some(kind) => kind.label(),
+                None => "Raster mask",
+            },
         }
     }
 }
@@ -662,6 +665,16 @@ mod tests {
             serde_json::from_str::<EditRecipe>(&json).expect("deserialize"),
             recipe
         );
+    }
+
+    #[test]
+    fn an_ai_raster_is_labelled_by_its_model() {
+        let MaskShape::Raster(mask) = raster(2) else {
+            unreachable!("raster() builds a raster");
+        };
+        assert_eq!(MaskShape::Raster(mask.clone()).label(), "Raster mask");
+        let subject = MaskShape::Raster(mask.with_source(crate::AiMaskKind::Subject));
+        assert_eq!(subject.label(), "Subject");
     }
 
     #[test]
