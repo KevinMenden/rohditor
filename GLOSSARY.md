@@ -1,0 +1,175 @@
+# Rohditor
+
+A Linux-first RAW photo editor: a deterministic CPU development pipeline, optional GPU previews, and non-destructive edits stored as recipes. Write "color", not "colour", in new code and docs.
+
+## Language
+
+### Image states
+
+**Raw frame**:
+The decoded sensor data and its metadata, immutable once decoded.
+_Avoid_: RAW image, raw buffer
+
+**Mosaic**:
+One sample per photosite, laid out in the Bayer color-filter pattern.
+_Avoid_: sensor image, CFA image
+
+**Camera-native RGB**:
+A demosaiced **Scene-linear** image in the camera's own primaries, not yet white balanced.
+_Avoid_: camera RGB, camera space
+
+**Working space**:
+Linear Rec.2020/D65, where every edit adjustment runs.
+_Avoid_: working color space, internal space
+
+**Scene-linear**:
+Values proportional to light, with no transfer curve.
+_Avoid_: scene-referred, raw linear
+
+**Display RGB**:
+An output-ready, display-referred image encoded for a display color space such as sRGB or Display P3.
+_Avoid_: display-encoded, output RGB
+
+**Extended linear RGB**:
+A linear, display-referred image whose values may exceed 1.0, used for HDR output.
+
+### Pipeline
+
+**Develop**:
+Turn a **Raw frame** into a viewable image, from sensor to **Display RGB**.
+_Avoid_: process, convert
+
+**Render**:
+Turn a **Base** into **Display RGB** by applying adjustments and output conversion.
+
+**Base**:
+The cached, edit-independent image after demosaic, white balance and camera color conversion.
+_Avoid_: base image
+
+**Developed frame**:
+The image as it enters the adjustment stage, after optics and before orientation and crop.
+
+**Highlight handling**:
+The destructive treatment of clipped sensor channels before demosaic.
+_Avoid_: highlight reconstruction, highlight recovery
+
+**Clipping**:
+Sensor or output values at their maximum, shown to the user as the "clipping overlay".
+
+**Demosaic**:
+Turn a **Mosaic** into **Camera-native RGB**.
+
+**Capture sharpening**:
+Optional deconvolution on **Camera-native RGB**, distinct from output sharpening and the Presence sliders.
+
+**Optics**:
+Lens-profile correction of distortion, vignetting and chromatic aberration.
+_Avoid_: lens correction (user-facing label only)
+
+**Area reduction**:
+The exact downscale from sensor size to preview or export size.
+_Avoid_: downsample, resize
+
+**Gamut mapping**:
+Compressing out-of-gamut chroma into the output color space.
+_Avoid_: clipping
+
+### Edit model
+
+**Recipe**:
+The validated, versioned set of edits for one photo, never containing pixels.
+_Avoid_: edit settings, history state
+
+**Adjustments**:
+A group of recipe fields for one stage, made of settings the user changes with sliders.
+
+**Section**:
+The unit in which a **Recipe** is reset, copied, pasted and blended.
+_Avoid_: group, panel, tab
+
+**Preset**:
+A named partial **Recipe** covering some **Sections**, applied at a strength.
+
+**Sidecar**:
+The `.rohdit` file beside the RAW that stores its **Recipe**.
+_Avoid_: project file, XMP
+
+**Selection**:
+A choice among options stored in the **Recipe**, such as the rendering profile.
+_Avoid_: using it for a mask or a set of photos
+
+### Color and profiles
+
+**Camera profile**:
+How **Camera-native RGB** becomes **Working space**: the decoder's matrix or an installed DCP.
+_Avoid_: color profile, input profile, ICC profile
+
+**Rendering profile**:
+The base tone and color rendering applied after camera color: Neutral, Standard, or Matched.
+_Avoid_: base curve, film profile
+
+**Camera look**:
+The per-photo tone and chroma fitted to the camera's own JPEG for the Matched rendering.
+_Avoid_: matched look, JPEG look
+
+**White balance**:
+Temperature and tint, or manual multipliers, relative to As Shot.
+
+### Masks
+
+**Mask layer**:
+One named mask built from **Components**, with opacity, edge refinement and its own sliders.
+_Avoid_: selection, region, adjustment layer
+
+**Component**:
+One shape in a **Mask layer**, combined by Add, Subtract or Intersect and optionally inverted.
+_Avoid_: sub-mask, element
+
+**Local adjustments**:
+All **Mask layers** of a **Recipe** with their sliders.
+
+**Range mask**:
+A **Component** selected by luminance or color from the **Working space** pixels.
+
+**AI mask**:
+A raster **Component** produced by a segmentation model from a **Proxy**.
+
+### Execution
+
+**CPU reference**:
+The deterministic CPU implementation that defines correct output, which the **GPU path** must match.
+_Avoid_: CPU path, software path
+
+**GPU path**:
+The wgpu implementation of the same stages.
+
+**Fallback**:
+Running a request on the CPU because the GPU cannot, always observable and never silent.
+
+**Preview**:
+The interactive developed image, shown fitted to the window or at source scale (1:1).
+
+**Embedded preview**:
+The camera JPEG inside the RAW, shown first as a placeholder.
+_Avoid_: thumbnail, proxy
+
+**Export**:
+A full-resolution **Render** written to a file transactionally.
+
+**Proxy**:
+A small stand-in image, such as the one fed to a segmentation model.
+
+**Ticket**:
+The identity on every async preview request, used to drop stale results.
+
+### Library
+
+**Document**:
+The engine's open photo, with its edit session, decoded frame and preview state.
+_Avoid_: project, file (say "photo" in user-facing text)
+
+**Catalog**:
+Folder scanning and thumbnails, which never decode a sensor.
+
+**Album**:
+A named list of photos from any folder that only refers to them.

@@ -1,6 +1,6 @@
 # Project guidelines
 
-Read [CONTEXT.md](CONTEXT.md) first: the glossary of project terms (image states, pipeline stages,
+Read [GLOSSARY.md](GLOSSARY.md) first: the glossary of project terms (image states, pipeline stages,
 recipe, masks, profiles, CPU/GPU). Use its canonical terms in code, comments, docs, issues and PRs,
 and update it in the same PR when you introduce or change a concept.
 
