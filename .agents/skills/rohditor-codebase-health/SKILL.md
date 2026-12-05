@@ -15,8 +15,9 @@ The deep-module vocabulary and the deletion test below are adapted from Matt Poc
 reworked for an unattended weekly run on this Rust workspace and extended with function-size,
 docstring and clean-code lenses.
 
-Read `AGENTS.md` and `CONTEXT.md` (the project glossary) first. It is the source of truth for layering, placement rules and what the
-project values (small modules, clear crate homes, comments where reasoning is non-obvious).
+Read `AGENTS.md` first. It is the source of truth for layering, placement rules and what the
+project values (small modules, clear crate homes, comments where reasoning is non-obvious). Then read `CONTEXT.md`, the glossary of project
+terms.
 
 ## Vocabulary
 

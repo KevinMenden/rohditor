@@ -6,7 +6,8 @@ description: Review a pull request or diff in the rohditor RAW editor against th
 # Rohditor code review
 
 Review the change as a senior reviewer who knows this codebase. Read `AGENTS.md` first;
-it is the source of truth for layering and rules. Get the diff with `gh pr diff <n>`
+it is the source of truth for layering and rules. Then read `CONTEXT.md`, the glossary, and
+flag new names, comments or docs that use a term it rejects or one word for two of its concepts. Get the diff with `gh pr diff <n>`
 (or `git diff main...HEAD` locally) and read surrounding code when the diff alone is
 not enough to judge a change.
 
