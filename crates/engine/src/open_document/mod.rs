@@ -8,6 +8,7 @@
 //! reuses them instead of rewriting the guards. A frontend wraps this type and
 //! adds only its own presentation state (textures, overlays, panel models).
 
+mod ai_masks;
 mod camera_look;
 mod lens;
 mod mask_tint;
@@ -30,6 +31,7 @@ use rohditor_edit::{
 };
 use rohditor_raw::{RawFileInfo, RawFrame};
 
+pub use ai_masks::{AiMaskFailure, AiMaskStatus, AiMaskTarget};
 pub use camera_look::CameraLookState;
 pub use lens::LensProfiles;
 pub use mask_tint::TintUpdate;
@@ -72,6 +74,8 @@ pub struct OpenDocument {
     /// A picker's sample on its way from the worker.
     pending_pick: Option<PreviewTicket>,
     mask_tint: mask_tint::MaskTint,
+    /// The subject or sky mask being made, or why it failed.
+    ai_mask: ai_masks::AiMaskState,
 }
 
 impl OpenDocument {
@@ -97,6 +101,7 @@ impl OpenDocument {
             noise: NoiseState::default(),
             pending_pick: None,
             mask_tint: mask_tint::MaskTint::default(),
+            ai_mask: ai_masks::AiMaskState::default(),
         }
     }
 

@@ -31,11 +31,38 @@ pub const MAX_RASTER_LONG_EDGE: u32 = 1024;
 /// Most raster mask components in one recipe.
 pub const MAX_RASTER_MASKS: usize = 8;
 
+/// What an AI mask selects, which also picks the segmentation model that makes it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AiMaskKind {
+    /// The salient subject.
+    Subject,
+    Sky,
+}
+
+impl AiMaskKind {
+    /// Both kinds, in the order a UI lists them.
+    pub const ALL: [Self; 2] = [Self::Subject, Self::Sky];
+
+    /// The name of the mask, for the layer and its component.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Subject => "Subject",
+            Self::Sky => "Sky",
+        }
+    }
+}
+
 /// An 8-bit, single-channel alpha map over the developed frame: 0 is unselected, 255 selected.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RasterMask {
     pub width: u32,
     pub height: u32,
+    /// The model that produced the map, so the component can be named and detected again.
+    /// `None` for a map that is hand-made or imported.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<AiMaskKind>,
     /// `width * height` alpha values, row-major from the top-left. Base64 in the sidecar.
     #[serde(with = "base64_bytes")]
     pub alpha: Arc<[u8]>,
@@ -50,10 +77,18 @@ impl RasterMask {
         let mask = Self {
             width,
             height,
+            source: None,
             alpha: alpha.into(),
         };
         mask.validate()?;
         Ok(mask)
+    }
+
+    /// The same map, marked as made by the model of `kind`.
+    #[must_use]
+    pub fn with_source(mut self, kind: AiMaskKind) -> Self {
+        self.source = Some(kind);
+        self
     }
 
     pub(crate) fn validate(&self) -> Result<(), EditError> {
@@ -146,6 +181,33 @@ mod tests {
         )));
         let back: RasterMask = serde_json::from_str(&json).expect("deserialize");
         assert_eq!(back, mask);
+    }
+
+    #[test]
+    fn the_source_round_trips_and_is_omitted_when_unknown() {
+        let json = serde_json::to_string(&asymmetric()).expect("serialize");
+        assert!(!json.contains("source"), "{json}");
+
+        let sky = asymmetric().with_source(AiMaskKind::Sky);
+        let json = serde_json::to_string(&sky).expect("serialize");
+        assert!(json.contains(r#""source":"sky""#), "{json}");
+        let back: RasterMask = serde_json::from_str(&json).expect("deserialize");
+        assert_eq!(back.source, Some(AiMaskKind::Sky));
+        assert_eq!(back, sky);
+    }
+
+    #[test]
+    fn a_sidecar_from_before_the_source_field_still_loads() {
+        let old = r#"{"width":3,"height":2,"alpha":"ADJklsj/"}"#;
+        let mask: RasterMask = serde_json::from_str(old).expect("old sidecar");
+        assert_eq!(mask.source, None);
+        assert_eq!(mask.alpha.len(), 6);
+    }
+
+    #[test]
+    fn kinds_have_their_user_facing_names() {
+        assert_eq!(AiMaskKind::Subject.label(), "Subject");
+        assert_eq!(AiMaskKind::Sky.label(), "Sky");
     }
 
     #[test]

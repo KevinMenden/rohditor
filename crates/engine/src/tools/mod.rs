@@ -14,7 +14,7 @@ pub use masks::{
     Bracket, BrushKeySteps, BrushSettings, BrushSlider, ColorPick, HandleMarker, LayerEdit,
     LocalSection, LocalSlider, MaskAction, MaskEditMode, MaskHandle, MaskLimit, MaskOutline,
     MaskPin, MaskPointerEvents, MaskToolSession, MaskView, RangeKind, RangeSlider, SliderPhase,
-    tint_pixels,
+    add_ai_mask, ai_mask_room, replace_ai_mask, tint_pixels,
 };
 pub(crate) use masks::{TintPlan, TintSource, plan_tint};
 pub use tone_target::{TONE_TARGET_OUTPUT_PER_PIXEL, ToneTargetDrag};
