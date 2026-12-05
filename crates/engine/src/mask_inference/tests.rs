@@ -60,7 +60,7 @@ struct FakeProvider {
 }
 
 impl MaskModelProvider for FakeProvider {
-    fn load(&self, kind: MaskKind) -> Result<Segmenter, NeuralError> {
+    fn load(&self, kind: AiMaskKind) -> Result<Segmenter, NeuralError> {
         self.loads.fetch_add(1, Ordering::SeqCst);
         if self.missing.load(Ordering::SeqCst) {
             return Err(NeuralError::ModelMissing {
@@ -74,7 +74,7 @@ impl MaskModelProvider for FakeProvider {
         let spec = SegmentationSpec {
             input_size: 4,
             output: MaskOutput::Probability,
-            ..kind.spec()
+            ..spec(kind)
         };
         Ok(Segmenter::new(
             Box::new(FakeRunner(Arc::clone(&self.control))),
@@ -156,12 +156,12 @@ impl Fixture {
     }
 }
 
-fn request(photo: &str, kind: MaskKind) -> MaskRequest {
+fn request(photo: &str, kind: AiMaskKind) -> MaskRequest {
     // 6x2: not square, so a stretch back to the proxy is visible.
     request_sized(photo, kind, 6, 2)
 }
 
-fn request_sized(photo: &str, kind: MaskKind, width: usize, height: usize) -> MaskRequest {
+fn request_sized(photo: &str, kind: AiMaskKind, width: usize, height: usize) -> MaskRequest {
     let proxy = DisplayRgbImage::new(
         width,
         height,
@@ -194,7 +194,7 @@ fn failed(event: MaskEvent) -> MaskFailure {
 #[test]
 fn a_photo_is_segmented_and_reported() {
     let fixture = Fixture::new();
-    let ticket = fixture.service.request(request("a.arw", MaskKind::Sky));
+    let ticket = fixture.service.request(request("a.arw", AiMaskKind::Sky));
     let events = fixture.finished(1);
     assert!(matches!(
         events[..],
@@ -221,38 +221,38 @@ fn a_photo_is_segmented_and_reported() {
     assert_eq!((result.map.width(), result.map.height()), (6, 2));
     assert_eq!(result.execution_provider, "fake backend");
     assert!(!result.from_cache);
-    assert_eq!(result.kind, MaskKind::Sky);
+    assert_eq!(result.kind, AiMaskKind::Sky);
 }
 
 #[test]
 fn masks_are_cached_by_photo_kind_and_model() {
     let fixture = Fixture::new();
-    assert!(!ready(fixture.run(request("a.arw", MaskKind::Sky))).from_cache);
+    assert!(!ready(fixture.run(request("a.arw", AiMaskKind::Sky))).from_cache);
     assert_eq!(fixture.passes(), 1);
 
-    let cached = ready(fixture.run(request("a.arw", MaskKind::Sky)));
+    let cached = ready(fixture.run(request("a.arw", AiMaskKind::Sky)));
     assert!(cached.from_cache);
     assert_eq!(fixture.passes(), 1, "no network pass for a cached mask");
 
     // Another photo, and another kind of mask of the same photo, are misses.
-    ready(fixture.run(request("b.arw", MaskKind::Sky)));
-    ready(fixture.run(request("a.arw", MaskKind::Subject)));
+    ready(fixture.run(request("b.arw", AiMaskKind::Sky)));
+    ready(fixture.run(request("a.arw", AiMaskKind::Subject)));
     assert_eq!(fixture.passes(), 3);
 }
 
 #[test]
 fn a_cached_mask_is_never_returned_at_another_proxy_size() {
     let fixture = Fixture::new();
-    let wide = ready(fixture.run(request_sized("a.arw", MaskKind::Sky, 6, 2)));
+    let wide = ready(fixture.run(request_sized("a.arw", AiMaskKind::Sky, 6, 2)));
     assert_eq!((wide.map.width(), wide.map.height()), (6, 2));
 
     // Same photo and kind, a taller proxy: a miss, with a mask of that size.
-    let tall = ready(fixture.run(request_sized("a.arw", MaskKind::Sky, 2, 5)));
+    let tall = ready(fixture.run(request_sized("a.arw", AiMaskKind::Sky, 2, 5)));
     assert!(!tall.from_cache);
     assert_eq!((tall.map.width(), tall.map.height()), (2, 5));
 
     // Each size has its own entry.
-    let again = ready(fixture.run(request_sized("a.arw", MaskKind::Sky, 6, 2)));
+    let again = ready(fixture.run(request_sized("a.arw", AiMaskKind::Sky, 6, 2)));
     assert!(again.from_cache);
     assert_eq!((again.map.width(), again.map.height()), (6, 2));
 }
@@ -260,16 +260,16 @@ fn a_cached_mask_is_never_returned_at_another_proxy_size() {
 #[test]
 fn a_new_model_version_invalidates_the_cache() {
     let fixture = Fixture::new();
-    ready(fixture.run(request("a.arw", MaskKind::Sky)));
+    ready(fixture.run(request("a.arw", AiMaskKind::Sky)));
     assert_eq!(fixture.provider.loads.load(Ordering::SeqCst), 1);
 
     // Without a change, the loaded model is reused.
-    ready(fixture.run(request("b.arw", MaskKind::Sky)));
+    ready(fixture.run(request("b.arw", AiMaskKind::Sky)));
     assert_eq!(fixture.provider.loads.load(Ordering::SeqCst), 1);
 
     fixture.provider.model_byte.store(2, Ordering::SeqCst);
     fixture.service.models_changed();
-    let fresh = ready(fixture.run(request("a.arw", MaskKind::Sky)));
+    let fresh = ready(fixture.run(request("a.arw", AiMaskKind::Sky)));
     assert!(!fresh.from_cache, "the old model's mask must not be served");
     assert_eq!(fixture.provider.loads.load(Ordering::SeqCst), 2);
     assert_eq!(fresh.model.sha256, [2; 32]);
@@ -279,11 +279,11 @@ fn a_new_model_version_invalidates_the_cache() {
 fn a_new_request_supersedes_the_running_job_and_the_queued_one() {
     let fixture = Fixture::new();
     fixture.gate();
-    let first = fixture.service.request(request("a.arw", MaskKind::Sky));
+    let first = fixture.service.request(request("a.arw", AiMaskKind::Sky));
     fixture.wait_for_pass();
     // `first` is inside the network; `second` queues; `third` replaces it.
-    let second = fixture.service.request(request("b.arw", MaskKind::Sky));
-    let third = fixture.service.request(request("c.arw", MaskKind::Sky));
+    let second = fixture.service.request(request("b.arw", AiMaskKind::Sky));
+    let third = fixture.service.request(request("c.arw", AiMaskKind::Sky));
     fixture.release.send(()).unwrap();
     fixture.release.send(()).unwrap();
 
@@ -312,9 +312,9 @@ fn a_new_request_supersedes_the_running_job_and_the_queued_one() {
 fn cancel_stops_the_running_job_and_drops_the_queued_one() {
     let fixture = Fixture::new();
     fixture.gate();
-    let running = fixture.service.request(request("a.arw", MaskKind::Sky));
+    let running = fixture.service.request(request("a.arw", AiMaskKind::Sky));
     fixture.wait_for_pass();
-    let queued = fixture.service.request(request("b.arw", MaskKind::Sky));
+    let queued = fixture.service.request(request("b.arw", AiMaskKind::Sky));
     fixture.service.cancel();
     fixture.release.send(()).unwrap();
 
@@ -335,18 +335,18 @@ fn cancel_stops_the_running_job_and_drops_the_queued_one() {
         .control
         .gated
         .store(false, Ordering::SeqCst);
-    assert!(ready(fixture.run(request("a.arw", MaskKind::Sky))).from_cache);
+    assert!(ready(fixture.run(request("a.arw", AiMaskKind::Sky))).from_cache);
 }
 
 #[test]
 fn a_missing_model_fails_clearly_and_can_be_installed_later() {
     let fixture = Fixture::new();
     fixture.provider.missing.store(true, Ordering::SeqCst);
-    let failure = failed(fixture.run(request("a.arw", MaskKind::Subject)));
+    let failure = failed(fixture.run(request("a.arw", AiMaskKind::Subject)));
     assert_eq!(
         failure,
         MaskFailure::ModelMissing {
-            kind: MaskKind::Subject,
+            kind: AiMaskKind::Subject,
             path: "/models/model.onnx".to_owned()
         }
     );
@@ -358,7 +358,7 @@ fn a_missing_model_fails_clearly_and_can_be_installed_later() {
 
     // A failed load is not remembered: once installed, the next request works.
     fixture.provider.missing.store(false, Ordering::SeqCst);
-    ready(fixture.run(request("a.arw", MaskKind::Subject)));
+    ready(fixture.run(request("a.arw", AiMaskKind::Subject)));
 }
 
 #[test]
@@ -367,16 +367,16 @@ fn a_failing_or_panicking_model_does_not_stop_the_service() {
     let control = &fixture.provider.control;
 
     control.fail.store(true, Ordering::SeqCst);
-    let failure = failed(fixture.run(request("a.arw", MaskKind::Sky)));
+    let failure = failed(fixture.run(request("a.arw", AiMaskKind::Sky)));
     assert!(matches!(&failure, MaskFailure::Failed { reason } if reason.contains("out of memory")));
 
     control.fail.store(false, Ordering::SeqCst);
     control.panic.store(true, Ordering::SeqCst);
-    let failure = failed(fixture.run(request("a.arw", MaskKind::Sky)));
+    let failure = failed(fixture.run(request("a.arw", AiMaskKind::Sky)));
     assert!(matches!(&failure, MaskFailure::Failed { reason } if reason.contains("blew up")));
 
     control.panic.store(false, Ordering::SeqCst);
-    ready(fixture.run(request("a.arw", MaskKind::Sky)));
+    ready(fixture.run(request("a.arw", AiMaskKind::Sky)));
 }
 
 #[test]
@@ -386,7 +386,7 @@ fn a_proxy_over_the_limit_is_refused_without_running_the_model() {
         ..MaskServiceLimits::default()
     });
     // 6x2 = 12 pixels.
-    let failure = failed(fixture.run(request("a.arw", MaskKind::Sky)));
+    let failure = failed(fixture.run(request("a.arw", AiMaskKind::Sky)));
     assert_eq!(
         failure,
         MaskFailure::ProxyTooLarge {
@@ -406,13 +406,13 @@ fn the_cache_evicts_the_least_recently_used_mask_within_its_budget() {
         ..MaskServiceLimits::default()
     });
     for photo in ["a.arw", "b.arw"] {
-        ready(fixture.run(request(photo, MaskKind::Sky)));
+        ready(fixture.run(request(photo, AiMaskKind::Sky)));
     }
     // Touch `a`, so `b` is the oldest, then add `c`.
-    assert!(ready(fixture.run(request("a.arw", MaskKind::Sky))).from_cache);
-    ready(fixture.run(request("c.arw", MaskKind::Sky)));
-    assert!(ready(fixture.run(request("a.arw", MaskKind::Sky))).from_cache);
-    assert!(!ready(fixture.run(request("b.arw", MaskKind::Sky))).from_cache);
+    assert!(ready(fixture.run(request("a.arw", AiMaskKind::Sky))).from_cache);
+    ready(fixture.run(request("c.arw", AiMaskKind::Sky)));
+    assert!(ready(fixture.run(request("a.arw", AiMaskKind::Sky))).from_cache);
+    assert!(!ready(fixture.run(request("b.arw", AiMaskKind::Sky))).from_cache);
 }
 
 #[test]

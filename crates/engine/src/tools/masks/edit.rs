@@ -5,9 +5,9 @@
 
 use rohditor_edit::{
     BrushStroke, EditRecipe, LinearGradient, LocalSettings, MASK_OPACITY_RANGE, MASK_RADIUS_RANGE,
-    MASK_UNIT_RANGE, MAX_BRUSH_POINTS, MAX_MASK_COMPONENTS, MAX_MASK_LAYERS,
+    MASK_UNIT_RANGE, MAX_BRUSH_POINTS, MAX_MASK_COMPONENTS, MAX_MASK_LAYERS, MAX_RASTER_MASKS,
     MIN_LINEAR_GRADIENT_LENGTH, MIN_RADIAL_RADIUS, MaskComponent, MaskLayer, MaskMode, MaskShape,
-    RadialGradient,
+    RadialGradient, RasterMask,
 };
 
 use super::MaskLimit;
@@ -40,6 +40,10 @@ pub(super) fn add_component(
         invert: false,
         shape,
     };
+    // `LocalAdjustments::validate` caps the rasters of the whole recipe, not of one layer.
+    if matches!(component.shape, MaskShape::Raster(_)) && raster_count(recipe) >= MAX_RASTER_MASKS {
+        return Err(MaskLimit::RasterMasks);
+    }
     let existing = layer.and_then(|id| recipe.local.layer(id));
     if let Some(existing) = existing {
         if existing.components.len() >= MAX_MASK_COMPONENTS {
@@ -136,6 +140,17 @@ pub(super) fn set_component_mode(recipe: &mut EditRecipe, at: Placement, mode: M
     }
 }
 
+/// Swaps the map of a raster shape. `None` (and `shape` untouched) when it is not a raster.
+pub(super) fn set_raster(shape: &mut MaskShape, raster: RasterMask) -> Option<()> {
+    match shape {
+        MaskShape::Raster(current) => {
+            *current = raster;
+            Some(())
+        }
+        _ => None,
+    }
+}
+
 /// Stroke `stroke` of the brush component at `at`.
 pub(super) fn stroke_mut(
     recipe: &mut EditRecipe,
@@ -146,6 +161,17 @@ pub(super) fn stroke_mut(
         MaskShape::Brush(brush) => brush.strokes.get_mut(stroke),
         _ => None,
     }
+}
+
+/// Raster mask components in the whole recipe, which `LocalAdjustments::validate` caps.
+pub(super) fn raster_count(recipe: &EditRecipe) -> usize {
+    recipe
+        .local
+        .layers
+        .iter()
+        .flat_map(|layer| &layer.components)
+        .filter(|component| matches!(component.shape, MaskShape::Raster(_)))
+        .count()
 }
 
 /// Brush points in the whole recipe, which `LocalAdjustments::validate` caps.

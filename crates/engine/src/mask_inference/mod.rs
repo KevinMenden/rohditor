@@ -35,6 +35,7 @@ use std::thread;
 use std::time::Duration;
 
 use rohditor_core::CancellationToken;
+use rohditor_edit::AiMaskKind;
 use rohditor_image::DisplayRgbImage;
 use rohditor_neural::{MaskMap, ModelId, NeuralError, SegmentationSpec, Segmenter};
 use thiserror::Error;
@@ -42,28 +43,19 @@ use thiserror::Error;
 use crate::wake::WakeFn;
 pub use models::MaskModelDirectory;
 
-/// What a mask selects, which also picks the model.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum MaskKind {
-    /// The salient subject.
-    Subject,
-    Sky,
-}
-
-impl MaskKind {
-    /// The input/output contract of this kind's model.
-    pub const fn spec(self) -> SegmentationSpec {
-        match self {
-            Self::Subject => SegmentationSpec::SUBJECT,
-            Self::Sky => SegmentationSpec::SKY,
-        }
+/// The input/output contract of the model that makes masks of `kind`.
+#[must_use]
+pub const fn spec(kind: AiMaskKind) -> SegmentationSpec {
+    match kind {
+        AiMaskKind::Subject => SegmentationSpec::SUBJECT,
+        AiMaskKind::Sky => SegmentationSpec::SKY,
     }
 }
 
 /// Where segmentation models come from. Called on the service's thread, so
 /// loading a large model never blocks the caller.
 pub trait MaskModelProvider: Send + Sync {
-    fn load(&self, kind: MaskKind) -> Result<Segmenter, NeuralError>;
+    fn load(&self, kind: AiMaskKind) -> Result<Segmenter, NeuralError>;
 }
 
 /// Bounds of a [`MaskService`].
@@ -91,7 +83,7 @@ pub struct MaskRequest {
     /// Identifies the photo in the cache. RAW files are immutable, so the
     /// path is its identity.
     pub photo: PathBuf,
-    pub kind: MaskKind,
+    pub kind: AiMaskKind,
     /// Neutral proxy render of the photo. The mask has this size.
     pub proxy: Arc<DisplayRgbImage<u8>>,
 }
@@ -111,7 +103,7 @@ pub enum MaskStage {
 #[derive(Debug)]
 pub struct MaskResult {
     pub photo: PathBuf,
-    pub kind: MaskKind,
+    pub kind: AiMaskKind,
     pub model: ModelId,
     pub map: Arc<MaskMap>,
     /// Which execution provider ran the model, such as "GPU (WebGPU)".
@@ -126,17 +118,17 @@ pub struct MaskResult {
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum MaskFailure {
     #[error("the {} model is not installed ({path})", kind_name(*.kind))]
-    ModelMissing { kind: MaskKind, path: String },
+    ModelMissing { kind: AiMaskKind, path: String },
     #[error("the proxy has {pixels} pixels; at most {max} are segmented")]
     ProxyTooLarge { pixels: usize, max: usize },
     #[error("{reason}")]
     Failed { reason: String },
 }
 
-fn kind_name(kind: MaskKind) -> &'static str {
+fn kind_name(kind: AiMaskKind) -> &'static str {
     match kind {
-        MaskKind::Subject => "subject",
-        MaskKind::Sky => "sky",
+        AiMaskKind::Subject => "subject",
+        AiMaskKind::Sky => "sky",
     }
 }
 

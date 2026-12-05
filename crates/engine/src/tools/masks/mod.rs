@@ -25,6 +25,7 @@
 //! model stops an edit, the tool does not exceed it and reports it through
 //! [`MaskToolSession::limit_reached`].
 
+mod ai;
 mod brush;
 mod canvas;
 mod edit;
@@ -39,6 +40,7 @@ mod view;
 #[cfg(test)]
 mod tests;
 
+pub use ai::{add_ai_mask, ai_mask_room, replace_ai_mask};
 pub use brush::{BrushSettings, BrushSlider};
 pub use canvas::{MaskOutline, MaskPin};
 pub use handles::MaskHandle;
@@ -53,7 +55,7 @@ pub use view::MaskView;
 
 use rohditor_edit::{
     MAX_BRUSH_POINTS, MAX_BRUSH_STROKES, MAX_COLOR_SAMPLES, MAX_MASK_COMPONENTS, MAX_MASK_LAYERS,
-    MaskMode,
+    MAX_RASTER_MASKS, MaskMode,
 };
 use thiserror::Error;
 
@@ -92,6 +94,8 @@ pub enum MaskLimit {
     BrushPoints,
     #[error("A color range can have at most {MAX_COLOR_SAMPLES} samples")]
     ColorSamples,
+    #[error("A photo can have at most {MAX_RASTER_MASKS} AI masks")]
+    RasterMasks,
 }
 
 /// A point handle to draw, at a display position (`0..1` over the image on screen).

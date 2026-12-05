@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use rohditor_neural::{Backend, NeuralError, Segmenter};
 
-use super::{MaskKind, MaskModelProvider};
+use super::{AiMaskKind, MaskModelProvider, spec};
 
 /// Loads the models of `<root>/birefnet-lite` and `<root>/skyseg`, on the GPU
 /// when possible.
@@ -29,18 +29,18 @@ impl MaskModelDirectory {
 
     /// Where the model of `kind` is (or would be) installed.
     #[must_use]
-    pub fn path(&self, kind: MaskKind) -> PathBuf {
+    pub fn path(&self, kind: AiMaskKind) -> PathBuf {
         let folder = match kind {
-            MaskKind::Subject => "birefnet-lite",
-            MaskKind::Sky => "skyseg",
+            AiMaskKind::Subject => "birefnet-lite",
+            AiMaskKind::Sky => "skyseg",
         };
         self.root.join(folder).join("model.onnx")
     }
 }
 
 impl MaskModelProvider for MaskModelDirectory {
-    fn load(&self, kind: MaskKind) -> Result<Segmenter, NeuralError> {
-        Segmenter::load(&self.path(kind), kind.spec(), self.backend)
+    fn load(&self, kind: AiMaskKind) -> Result<Segmenter, NeuralError> {
+        Segmenter::load(&self.path(kind), spec(kind), self.backend)
     }
 }
 
@@ -52,11 +52,11 @@ mod tests {
     fn models_are_found_where_the_export_script_writes_them() {
         let directory = MaskModelDirectory::new(Path::new("/models"), Backend::Cpu);
         assert_eq!(
-            directory.path(MaskKind::Subject),
+            directory.path(AiMaskKind::Subject),
             Path::new("/models/birefnet-lite/model.onnx")
         );
         assert_eq!(
-            directory.path(MaskKind::Sky),
+            directory.path(AiMaskKind::Sky),
             Path::new("/models/skyseg/model.onnx")
         );
     }
@@ -65,7 +65,7 @@ mod tests {
     fn a_missing_model_is_reported_as_missing() {
         let directory = MaskModelDirectory::new(Path::new("/nonexistent"), Backend::Cpu);
         assert!(matches!(
-            directory.load(MaskKind::Sky),
+            directory.load(AiMaskKind::Sky),
             Err(NeuralError::ModelMissing { .. })
         ));
     }

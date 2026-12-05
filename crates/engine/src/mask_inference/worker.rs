@@ -12,7 +12,7 @@ use tracing::{info, warn};
 
 use super::cache::{MaskCache, MaskKey};
 use super::{
-    Job, MaskEvent, MaskFailure, MaskKind, MaskModelProvider, MaskResult, MaskServiceLimits,
+    AiMaskKind, Job, MaskEvent, MaskFailure, MaskModelProvider, MaskResult, MaskServiceLimits,
     MaskStage, MaskTicket, Shared,
 };
 
@@ -39,7 +39,7 @@ pub(super) struct Worker {
     limits: MaskServiceLimits,
     cache: MaskCache,
     /// Models stay loaded between jobs: loading takes seconds.
-    models: HashMap<MaskKind, Arc<Segmenter>>,
+    models: HashMap<AiMaskKind, Arc<Segmenter>>,
 }
 
 impl Worker {
@@ -170,7 +170,7 @@ impl Worker {
     }
 
     /// The loaded model of `kind`, loading it first when needed.
-    fn model(&mut self, kind: MaskKind, ticket: MaskTicket) -> Result<Arc<Segmenter>, Stopped> {
+    fn model(&mut self, kind: AiMaskKind, ticket: MaskTicket) -> Result<Arc<Segmenter>, Stopped> {
         if let Some(model) = self.models.get(&kind) {
             return Ok(Arc::clone(model));
         }
