@@ -4,9 +4,8 @@ The shared language of the codebase. Use these words in code, comments, docs, is
 When a term here has a rejected synonym, use the canonical one. If you need a concept that is
 missing or a definition is wrong, change this file in the same PR.
 
-Spelling: write **color** in new code and docs (the codebase has both; see "Known
-inconsistencies" in the PR that introduced this file). Do not rename existing items just for
-this.
+Spelling: write **color** in new code and docs (the codebase has both, and some public items
+use "colour"). Do not rename existing items just for this.
 
 ## Image states
 
@@ -97,7 +96,7 @@ white balance and camera color, adjustments, output conversion.
   **Neutral** (identity), **Standard** (default curve), **Matched** (fitted per photo to the
   camera's own JPEG) (`RenderingProfileSelection`). _Avoid_: base curve, film profile.
 - **Camera look**: the per-photo fitted tone and chroma that the Matched rendering uses
-  (`CameraLook`, `crates/look`). _Avoid_: matched look in new code, JPEG look.
+  (`CameraLook` in `crates/core`, fitted by `crates/look`). _Avoid_: matched look in new code, JPEG look.
 - **Lens profile**: a Lensfun entry used by optics. **Noise profile**: the estimated noise
   model for a photo (`NoiseProfile`).
 - **White balance**: temperature and tint, or manual multipliers, relative to **As Shot**.
