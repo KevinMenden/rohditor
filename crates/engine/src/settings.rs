@@ -26,6 +26,38 @@ pub struct AppSettings {
     /// reduction when it is noisy enough to matter. Photos with saved edits
     /// keep what they have.
     auto_noise_reduction: bool,
+    color_theme: ColorTheme,
+}
+
+/// The desktop's accent colors and the matching app icon. The photo surround stays neutral in
+/// every theme.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ColorTheme {
+    #[default]
+    Violet,
+    Ocean,
+    Citrus,
+    Ember,
+}
+
+impl ColorTheme {
+    pub const ALL: [Self; 4] = [Self::Violet, Self::Ocean, Self::Citrus, Self::Ember];
+
+    /// The name the settings file stores.
+    pub const fn stable_name(self) -> &'static str {
+        match self {
+            Self::Violet => "violet",
+            Self::Ocean => "ocean",
+            Self::Citrus => "citrus",
+            Self::Ember => "ember",
+        }
+    }
+
+    pub fn from_stable_name(name: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|theme| theme.stable_name() == name)
+    }
 }
 
 impl Default for AppSettings {
@@ -36,6 +68,7 @@ impl Default for AppSettings {
             output_policy: OutputPolicy::ClipToSrgb,
             cpu_only: false,
             auto_noise_reduction: true,
+            color_theme: ColorTheme::default(),
         }
     }
 }
@@ -74,6 +107,14 @@ impl AppSettings {
         self.auto_noise_reduction = enabled;
     }
 
+    pub const fn color_theme(self) -> ColorTheme {
+        self.color_theme
+    }
+
+    pub fn set_color_theme(&mut self, color_theme: ColorTheme) {
+        self.color_theme = color_theme;
+    }
+
     /// Whether going from `self` to `other` changes the developed pixels.
     /// The processor is chosen at startup, so `cpu_only` does not count, and
     /// automatic noise reduction only applies to photos opened afterwards.
@@ -107,6 +148,8 @@ struct StoredSettings {
     cpu_only: Option<bool>,
     #[serde(default)]
     auto_noise_reduction: Option<bool>,
+    #[serde(default)]
+    color_theme: Option<String>,
 }
 
 /// Load settings from `config_directory`; `None` means the application could
@@ -210,12 +253,16 @@ fn decode(bytes: &[u8]) -> Result<AppSettings, String> {
         "chroma_compress_to_srgb" => OutputPolicy::ChromaCompressToSrgb,
         value => return Err(format!("unknown output gamut policy {value:?}")),
     };
+    let theme = stored.color_theme.as_deref().unwrap_or("violet");
+    let color_theme = ColorTheme::from_stable_name(theme)
+        .ok_or_else(|| format!("unknown color theme {theme:?}"))?;
     Ok(AppSettings {
         schema_version: SCHEMA_VERSION,
         demosaic,
         output_policy,
         cpu_only: stored.cpu_only.unwrap_or(false),
         auto_noise_reduction: stored.auto_noise_reduction.unwrap_or(true),
+        color_theme,
     })
 }
 
@@ -238,6 +285,7 @@ fn save_to_path(path: &Path, settings: AppSettings) -> io::Result<()> {
         ),
         cpu_only: Some(settings.cpu_only),
         auto_noise_reduction: Some(settings.auto_noise_reduction),
+        color_theme: Some(settings.color_theme.stable_name().to_owned()),
     };
     let mut bytes = serde_json::to_vec_pretty(&stored).map_err(io::Error::other)?;
     bytes.push(b'\n');
@@ -347,6 +395,24 @@ mod tests {
         let text = fs::read_to_string(&path).expect("read saved settings");
         assert!(text.contains("\"auto_noise_reduction\": false"));
         assert_eq!(load_from_path(&path).settings, settings);
+    }
+
+    #[test]
+    fn color_theme_defaults_to_violet_and_round_trips() {
+        let defaults = decode(br#"{"schema_version":1}"#).expect("missing field uses default");
+        assert_eq!(defaults.color_theme(), ColorTheme::Violet);
+
+        for theme in ColorTheme::ALL {
+            let directory = TestDirectory::new();
+            let path = directory.path().join("settings.json");
+            let mut settings = AppSettings::default();
+            settings.set_color_theme(theme);
+            save_to_path(&path, settings).expect("save color theme");
+            let text = fs::read_to_string(&path).expect("read saved settings");
+            assert!(text.contains(&format!("\"color_theme\": \"{}\"", theme.stable_name())));
+            assert_eq!(load_from_path(&path).settings, settings);
+        }
+        assert!(decode(br#"{"schema_version":1,"color_theme":"neon"}"#).is_err());
     }
 
     #[test]

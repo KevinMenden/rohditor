@@ -1,7 +1,39 @@
 //! Colours and metrics: a quiet, flat, editor-like dark theme. The viewport is a neutral grey so
-//! the surround does not tint the photo.
+//! the surround does not tint the photo; the chosen color theme only sets the accent.
+
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use gpui::{Hsla, Pixels, px, rgb, rgba};
+use rohditor_engine::settings::ColorTheme;
+
+/// The color theme in use, as an index into [`ColorTheme::ALL`]. A process-wide value, because
+/// every view reads [`theme`] while it renders.
+static COLOR_THEME: AtomicUsize = AtomicUsize::new(0);
+
+/// Use `color_theme` from the next render on.
+pub fn set_color_theme(color_theme: ColorTheme) {
+    let index = ColorTheme::ALL
+        .iter()
+        .position(|&theme| theme == color_theme)
+        .unwrap_or(0);
+    COLOR_THEME.store(index, Ordering::Relaxed);
+}
+
+/// The color theme in use.
+pub fn color_theme() -> ColorTheme {
+    ColorTheme::ALL[COLOR_THEME.load(Ordering::Relaxed)]
+}
+
+/// The accent of each color theme, taken from its app icon's gradient and lightened enough to
+/// read on the dark panels.
+const fn accent(color_theme: ColorTheme) -> u32 {
+    match color_theme {
+        ColorTheme::Violet => 0x9d8cff,
+        ColorTheme::Ocean => 0x5aa8f0,
+        ColorTheme::Citrus => 0x6fd08c,
+        ColorTheme::Ember => 0xf2a057,
+    }
+}
 
 pub struct Theme {
     pub title_bar: Hsla,
@@ -25,6 +57,7 @@ pub struct Theme {
 }
 
 pub fn theme() -> Theme {
+    let accent = accent(color_theme());
     Theme {
         title_bar: rgb(0x2c2f36).into(),
         panel: rgb(0x23262c).into(),
@@ -38,8 +71,8 @@ pub fn theme() -> Theme {
         text: rgb(0xd5d9e0).into(),
         muted: rgb(0x98a0ad).into(),
         faint: rgb(0x656c79).into(),
-        accent: rgb(0x6ea8e6).into(),
-        fill: rgba(0x6ea8e633).into(),
+        accent: rgb(accent).into(),
+        fill: rgba((accent << 8) | 0x33).into(),
         warning: rgb(0xd9b36c).into(),
         error: rgb(0xd9737a).into(),
         success: rgb(0x93bf7a).into(),

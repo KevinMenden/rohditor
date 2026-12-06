@@ -3,6 +3,7 @@
 /// One row of the dialog.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Setting {
+    ColorTheme,
     Demosaic,
     NeuralModel,
     OutputGamut,
@@ -11,7 +12,8 @@ pub enum Setting {
 }
 
 /// The sections of the dialog, in order.
-pub const SECTIONS: [(&str, &[Setting]); 3] = [
+pub const SECTIONS: [(&str, &[Setting]); 4] = [
+    ("Appearance", &[Setting::ColorTheme]),
     (
         "Processing",
         &[
@@ -27,6 +29,7 @@ pub const SECTIONS: [(&str, &[Setting]); 3] = [
 impl Setting {
     pub const fn title(self) -> &'static str {
         match self {
+            Self::ColorTheme => "Color theme",
             Self::Demosaic => "Demosaic algorithm",
             Self::NeuralModel => "Neural model",
             Self::OutputGamut => "Output gamut mapping",
@@ -37,6 +40,10 @@ impl Setting {
 
     pub const fn description(self) -> &'static str {
         match self {
+            Self::ColorTheme => {
+                "The accent color, and the app icon when Rohditor is installed. The photo's \
+                 surround stays neutral grey."
+            }
             Self::Demosaic => {
                 "How the sensor's colour mosaic becomes full-colour pixels, for the preview, 1:1 \
                  and export. AMaZE is the default."
