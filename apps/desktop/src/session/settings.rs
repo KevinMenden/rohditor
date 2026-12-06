@@ -2,7 +2,7 @@
 //! and saved at once.
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use gpui::{AppContext as _, Context};
 use rohditor_demosaic::DemosaicAlgorithm;
@@ -167,11 +167,17 @@ impl Session {
         }
         let changes_pixels = self.renderer.settings.changes_pixels(next);
         if next.color_theme() != self.renderer.settings.color_theme() {
-            let (color_theme, data) = (next.color_theme(), self.settings_file.data.clone());
+            let data = self.settings_file.data.clone();
             // Every view reads the theme while it renders.
-            crate::theme::set_color_theme(color_theme);
-            cx.background_spawn(async move { update_installed_icon(color_theme, data.as_deref()) })
-                .detach();
+            crate::theme::set_color_theme(next.color_theme());
+            // Writes take turns and each reads the theme when its turn comes, not when it was
+            // queued, so quick changes always leave the latest theme's icon installed.
+            cx.background_spawn(async move {
+                static ICON_WRITE: Mutex<()> = Mutex::new(());
+                let _turn = ICON_WRITE.lock().unwrap_or_else(PoisonError::into_inner);
+                update_installed_icon(crate::theme::color_theme(), data.as_deref());
+            })
+            .detach();
             cx.refresh_windows();
         }
         self.renderer.settings = next;

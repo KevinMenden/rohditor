@@ -19,7 +19,8 @@ pub fn set_color_theme(color_theme: ColorTheme) {
     COLOR_THEME.store(index, Ordering::Relaxed);
 }
 
-fn color_theme() -> ColorTheme {
+/// The color theme in use.
+pub fn color_theme() -> ColorTheme {
     ColorTheme::ALL[COLOR_THEME.load(Ordering::Relaxed)]
 }
 
