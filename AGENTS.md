@@ -64,8 +64,8 @@ work queue; there is no separate tracking issue.
   priority.
 
 Find the next issue with `label:ready -label:in-progress` (for example
-`gh api -X GET 'repos/kevinmenden/rohditor/issues' -f labels=ready -f state=open`, then skip any
-that also has `in-progress`). Also skip epics and issues with an open PR or a `claude/` branch.
+`gh api -X GET repos/kevinmenden/rohditor/issues -f labels=ready -f state=open -f sort=created -f direction=asc`,
+then skip any that also has `in-progress`, and take `p1` before `p2`). Also skip epics and issues with an open PR or a `claude/` branch.
 
 To claim an issue, add `in-progress` and leave a comment saying who is working on it, before you
 start. When the PR merges (or you give up), remove `in-progress`; a PR that closes the issue does
