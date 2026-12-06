@@ -362,14 +362,14 @@ pub enum WorkerEvent {
     },
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct PreviewJob {
     pub ticket: PreviewTicket,
-    frame: Arc<RawFrame>,
-    recipe: EditRecipe,
-    options: PreviewOptions,
-    backend: PreviewBackend,
-    resolution: PreviewResolution,
+    pub(super) frame: Arc<RawFrame>,
+    pub(super) recipe: EditRecipe,
+    pub(super) options: PreviewOptions,
+    pub(super) backend: PreviewBackend,
+    pub(super) resolution: PreviewResolution,
 }
 
 #[derive(Debug)]
@@ -756,7 +756,7 @@ impl RenderCoordinator {
     }
 
     pub fn abandon(&self, document_id: u64) {
-        self.previews.abandon(document_id);
+        self.previews.abandon(document_id, None);
         self.range_jobs.cancel_document(document_id);
         drop(
             self.requests
@@ -764,8 +764,9 @@ impl RenderCoordinator {
         );
     }
 
-    pub fn cancel_preview(&self, document_id: u64) {
-        self.previews.abandon(document_id);
+    /// Drop the document's queued or running preview work in `lane`.
+    pub fn cancel_preview(&self, document_id: u64, lane: PreviewLane) {
+        self.previews.abandon(document_id, Some(lane));
     }
 
     pub fn try_events(&self) -> impl Iterator<Item = WorkerEvent> + '_ {
@@ -810,6 +811,7 @@ fn worker_loop(
     let mut abandoned = HashSet::new();
     let mut preview_cache = PreviewCache::default();
     let pipeline = crate::pipeline::session_pipeline(neural_model);
+    let requests_to_self = requests.clone();
     let mut neural = neural_worker::NeuralStage::start(&pipeline, requests);
     let noise_profiles = noise_worker::start(pipeline.clone(), sender.clone(), wake.clone());
     let exports = export_worker::start(pipeline.clone(), sender.clone(), wake.clone());
@@ -844,9 +846,14 @@ fn worker_loop(
                 );
             }
             WorkerRequest::PreviewAvailable => {
-                let Some(mut scheduled) = previews.take() else {
+                let Some((mut scheduled, more)) = previews.take() else {
                     continue;
                 };
+                if more {
+                    // Another lane's job waits behind this one. Queue its wake now,
+                    // so requests sent meanwhile still run in order.
+                    drop(requests_to_self.send(WorkerRequest::PreviewAvailable));
+                }
                 let ticket = scheduled.job.ticket;
                 scheduled.job.options = neural.route(
                     ticket.document_id,
@@ -900,7 +907,10 @@ fn worker_loop(
                         ),
                     }
                 };
-                previews.finish(ticket, completion);
+                if previews.finish(ticket, completion) {
+                    // A preempted comparison waits to run again.
+                    drop(requests_to_self.send(WorkerRequest::PreviewAvailable));
+                }
             }
             WorkerRequest::SampleWhiteBalance(mut job) => {
                 job.options = neural.route(
@@ -2279,7 +2289,7 @@ mod tests {
             Ok(WorkerRequest::PreviewAvailable)
         ));
         assert!(receiver.try_recv().is_err());
-        let selected = mailbox
+        let (selected, _) = mailbox
             .take()
             .expect("newest preview should remain pending");
         assert_eq!(selected.job.ticket.revision, 999);
@@ -2308,7 +2318,7 @@ mod tests {
             receiver.recv(),
             Ok(WorkerRequest::PreviewAvailable)
         ));
-        let active = mailbox.take().expect("active preview");
+        let (active, _) = mailbox.take().expect("active preview");
 
         mailbox.queue(job(2), &sender).expect("queue replacement");
 
@@ -2322,7 +2332,7 @@ mod tests {
         assert!(stats.pending);
 
         mailbox.finish(active.job.ticket, PreviewCompletion::Cancelled);
-        let replacement = mailbox.take().expect("replacement should run next");
+        let (replacement, _) = mailbox.take().expect("replacement should run next");
         assert_eq!(replacement.job.ticket.revision, 2);
     }
 
