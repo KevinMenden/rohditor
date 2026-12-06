@@ -1,89 +1,102 @@
+<!-- TODO(icon): the new app icon goes here, centered, ~128 px wide:
+<p align="center"><img src="assets/icon.svg" width="128" alt="Rohditor"></p>
+-->
+
 # Rohditor
 
-Rohditor is a Linux-first Rust RAW photo editor.
-It provides a deterministic CPU development pipeline, optional GPU previews,
-and a desktop editor plus headless CLI.
+**A fast, non-destructive RAW photo editor for Linux, written in Rust.**
 
-This is an ongoing project with many features still missing.
+Rohditor develops RAW files from the sensor up: your original is never touched, and every edit is a small, versioned recipe stored next to the photo. A GPU-accelerated preview keeps sliders responsive, and a deterministic CPU pipeline gives the same result everywhere.
 
-## Build and test
+<!-- TODO(hero): main window with a finished edit, ~1600 px wide, saved as docs/images/hero.png:
+<p align="center"><img src="docs/images/hero.png" alt="Rohditor editing a photo" width="900"></p>
+-->
+
+> **Status:** early and moving fast. The basics work well, many features are still missing, and nothing is stable yet. Wayland only for now.
+
+## Features
+
+- **Careful RAW development.** Highlight handling, AMaZE, RCD or Malvar-He-Cutler demosaicing, Lensfun lens corrections (distortion, vignetting, chromatic aberration) and camera color profiles (DCP).
+- **Editing in a wide-gamut linear working space.** Exposure and tone sliders, parametric tone curve, white balance, HSL mixer, color grading wheels, noise reduction, defringe and capture sharpening.
+- **Local adjustments.** Linear and radial gradients, brush, and luminance and color range masks, each with its own set of adjustments.
+- **Non-destructive by design.** Edits are saved as a recipe sidecar, with undo/redo, before/after comparison, copy and paste of settings, and presets.
+- **Built for many photos.** Folder browser, albums, filmstrip and batch export to JPEG, PNG and TIFF (8 or 16 bit).
+- **Responsive.** The RAW is developed once and cached, so slider edits only re-run the adjustment stages on a preview-size image, on the GPU when one is available.
+- **Modular.** The processing lives in reusable crates, separate from the UI. A headless CLI uses the same pipeline.
+
+<!-- TODO(screenshots): a row of 2-3 shots (docs/images/*.png), e.g. masks, color grading, library:
+<p align="center">
+  <img src="docs/images/masks.png" width="32%" alt="Local adjustments with a brush mask">
+  <img src="docs/images/grading.png" width="32%" alt="Color grading wheels">
+  <img src="docs/images/library.png" width="32%" alt="Folder browser and filmstrip">
+</p>
+-->
+
+<!-- TODO(video): 20-30 s clip or GIF of a full edit, uploaded via a GitHub issue/PR comment and the URL pasted on its own line here -->
+
+## Getting started
+
+You need a recent Rust toolchain (pinned in `rust-toolchain.toml`) and a Wayland session.
+
+```console
+cargo run --release -p rohditor-desktop                  # open the editor
+cargo run --release -p rohditor-desktop -- ~/Photos      # open a RAW file or folder
+```
+
+`--processor auto|gpu|cpu` picks the preview renderer; `--help` lists the rest.
+
+### Command line
+
+```console
+cargo run -p rohditor-cli -- inspect photo.ARW              # metadata
+cargo run --release -p rohditor-cli -- develop photo.ARW out.png
+```
+
+The CLI can also extract embedded previews, generate quality crops and verify decoding against LibRaw.
+
+## How it works
+
+Opening a RAW shows the embedded JPEG immediately, then replaces it with a developed preview. The expensive sensor stages run once at full resolution and are cached in layers, so an edit only re-runs what it invalidates.
+
+```mermaid
+flowchart LR
+    A["Decode<br/>RAW mosaic"] --> B["Highlights<br/>+ demosaic"]
+    B --> C["Optics<br/>corrections"]
+    C --> D["White balance<br/>+ color profile"]
+    D --> E["Edit<br/>adjustments"]
+    E --> F["Output<br/>sRGB"]
+```
+
+The full stage-by-stage diagram is in [docs/pipeline.md](docs/pipeline.md); terms are defined in [GLOSSARY.md](GLOSSARY.md).
+
+## Project layout
+
+Each layer depends only on the ones below it, so a frontend can enter the stack at any level.
+
+| Layer | Crates | Role |
+|---|---|---|
+| Building blocks | `raw`, `demosaic`, `highlight`, `optics`, `color`, `edit`, `mask`, `detail`, `gpu`, … | Algorithms and data types |
+| Default pipeline | `core` | CPU pipeline and recipe-level editing math |
+| App runtime | `engine` | Workers, caches, undo, sidecars, settings; toolkit-free |
+| Apps | `apps/desktop`, `apps/cli` | GPUI desktop editor and headless CLI |
+
+## Development
 
 ```console
 cargo build --workspace
-./scripts/check.sh
+./scripts/check.sh                                       # format, lint, tests, layering rules
 cargo bench -p rohditor-core --bench pipeline_stages
 ```
 
-The private camera corpus is intentionally not checked in. Opt-in validation:
+The private camera corpus is not checked in. Opt-in validation against it:
 
 ```console
 cargo test --release --workspace --tests -- --ignored --nocapture
 cargo test --release -p rohditor-gpu -- --ignored --nocapture
 ```
 
-## Run
-
-```console
-cargo run --release -p rohditor-desktop
-cargo run -p rohditor-cli -- inspect path/to/file.ARW
-cargo run --release -p rohditor-cli -- develop input.ARW output.png
-```
-
-The desktop app needs Wayland. It takes an optional RAW file or folder and supports
-`--processor auto|gpu|cpu`; `--help` lists the other options. The CLI also supports embedded-preview extraction,
-quality-crop generation, and LibRaw verification.
-
-Project guidelines live in [AGENTS.md](AGENTS.md); the implementation checklist is below.
-
-## What happens when a RAW is opened
-
-Opening a file runs on the engine's background worker thread
-(`crates/engine/src/coordinator/worker.rs`). The UI shows the embedded JPEG first
-and replaces it once the developed preview arrives. The steps up to `decode`
-run one after another.
-
-```mermaid
-flowchart TD
-    A["Open file<br/>RawlerDecoder::open: detect format"] --> B["probe<br/>metadata only, no pixel decode"]
-    B --> C["Optics match<br/>Lensfun profile lookup"]
-    C --> D["Embedded JPEG placeholder<br/>extract + decode + orient<br/>shown immediately"]
-    D --> E["decode<br/>full sensor mosaic, u16, ~24 MP<br/>(rawler, Sony ARW decompression)"]
-    E -->|RawReady| F["queue_preview<br/>newest request wins, older ones cancelled"]
-
-    F --> G{"Preview cache hit?<br/>decoded / reconstructed /<br/>demosaiced / adjusted"}
-    G -->|"adjusted hit"| Z["Copy cached image + histogram"]
-    G -->|miss| H{"GPU sensor path<br/>available?"}
-
-    subgraph SENSOR["Sensor development, always at full sensor resolution"]
-        direction TB
-        S1["Normalize<br/>crop, black/white level to f32 mosaic"] --> S2["Highlight handling<br/>Clip by default; Opposed optional"]
-        S2 --> S3["Demosaic<br/>AMaZE default; RCD / MHC optional<br/>mosaic to full-size linear RGB"]
-        S3 --> S4["Capture sharpening<br/>opt-in, masked Richardson-Lucy"]
-    end
-
-    H -->|"yes: wgpu"| GU["Upload mosaic to GPU<br/>run the same four stages in shaders"]
-    GU --> SENSOR
-    H -->|"no: CPU"| SENSOR
-
-    SENSOR --> O["Optics correction<br/>distortion / vignetting / TCA, if a profile matched"]
-    O --> R["Area-reduce to 2560 px long edge<br/>full-size image to preview size"]
-    R --> CC["White balance + camera color matrix<br/>to Rec.2020 linear<br/>cached as the DemosaicedBase"]
-    CC --> ADJ["Edit adjustments<br/>light, color, HSL, grading, tone curve"]
-    ADJ --> OUT["Output conversion<br/>Rec.2020 to sRGB 8-bit<br/>+ histogram"]
-    OUT --> UI["PreviewReady<br/>texture upload in the UI"]
-    Z --> UI
-```
-
-Everything left of "Area-reduce" runs on the full ~24 MP sensor, not on the
-2560 px preview, so a first open pays for normalize, highlight, demosaic, and
-optics at full size. Once the base is cached, slider edits only re-run the
-steps from "Edit adjustments" onwards on the small image.
-
-The cache is layered (`crates/engine/src/preview_cache/`) so an edit re-runs only
-what its recipe fields invalidate: changing exposure keeps the demosaiced base;
-changing the highlight method or demosaic algorithm rebuilds from the decoded
-mosaic.
+Contributor and agent guidelines live in [AGENTS.md](AGENTS.md).
 
 ## License
 
-Rohditor is licensed under the GNU General Public License, version 3 or (at your option) any later version. See [LICENSE](LICENSE).
+Rohditor is licensed under the GNU General Public License, version 3 or (at your option) any later version. See [LICENSE](LICENSE). Third-party notices are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
