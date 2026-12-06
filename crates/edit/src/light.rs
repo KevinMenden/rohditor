@@ -1,4 +1,4 @@
-use crate::LightAdjustments;
+use crate::{LightAdjustments, Parameter};
 
 /// Number of samples in the deterministic Light-control transfer function.
 ///
@@ -90,26 +90,59 @@ pub(crate) fn sample_lut(values: &[f32], input: f32) -> f32 {
 fn evaluate_light_tone(light: &LightAdjustments, input: f32) -> f32 {
     let mut output = protected_contrast(input, light.contrast);
 
+    // Blacks and Whites own the toe and shoulder endpoints. Moving toward a
+    // boundary is proportional to the remaining room, so no control can push
+    // an in-range luminance below zero or above one.
+    let [black, shadow, highlight, white] = regional_strengths(input);
+    output = bounded_move(output, light.shadows, shadow);
+    output = bounded_move(output, light.highlights, highlight);
+    output = bounded_move(output, light.blacks, black);
+    output = bounded_move(output, light.whites, white);
+    output.clamp(0.0, 1.0)
+}
+
+/// How strongly each regional control can move `input` (linear luminance, before contrast and the
+/// regional controls): its region weight times its strength, in the order Blacks, Shadows,
+/// Highlights, Whites.
+fn regional_strengths(input: f32) -> [f32; 4] {
     // Shadows and highlights are interior bell-shaped regions. They vanish at
     // the endpoints, leaving black/white point behavior to their named
     // controls and greatly reducing unintended cross-region movement.
     let shadow_weight = smoothstep(0.0, 0.16, input) * (1.0 - smoothstep(0.38, 0.68, input));
     let highlight_weight = smoothstep(0.32, 0.62, input) * (1.0 - smoothstep(0.84, 1.0, input));
-    output = bounded_move(output, light.shadows, SHADOW_STRENGTH * shadow_weight);
-    output = bounded_move(
-        output,
-        light.highlights,
-        HIGHLIGHT_STRENGTH * highlight_weight,
-    );
-
-    // Blacks and Whites own the toe and shoulder endpoints. Moving toward a
-    // boundary is proportional to the remaining room, so no control can push
-    // an in-range luminance below zero or above one.
     let black_weight = 1.0 - smoothstep(0.0, 0.32, input);
     let white_weight = smoothstep(0.68, 1.0, input);
-    output = bounded_move(output, light.blacks, BLACK_STRENGTH * black_weight);
-    output = bounded_move(output, light.whites, WHITE_STRENGTH * white_weight);
-    output.clamp(0.0, 1.0)
+    [
+        BLACK_STRENGTH * black_weight,
+        SHADOW_STRENGTH * shadow_weight,
+        HIGHLIGHT_STRENGTH * highlight_weight,
+        WHITE_STRENGTH * white_weight,
+    ]
+}
+
+/// The Light slider that moves a tone the most: Blacks, Shadows, Highlights or Whites, whichever
+/// has the largest region weight times strength there.
+///
+/// `input` is the linear luminance as it enters the Light controls (after exposure), clamped to
+/// `0..=1`. The regions mirror each other about 0.5, where Shadows and Highlights are equally
+/// strong; a tie goes to the first of Blacks, Shadows, Highlights, Whites.
+#[must_use]
+pub fn tone_slider_at(input: f32) -> Parameter {
+    const SLIDERS: [Parameter; 4] = [
+        Parameter::Blacks,
+        Parameter::Shadows,
+        Parameter::Highlights,
+        Parameter::Whites,
+    ];
+    let strengths = regional_strengths(input.clamp(0.0, 1.0));
+    let mut best = 0;
+    for (index, strength) in strengths.iter().enumerate() {
+        // Strictly greater, so a tie keeps the earlier slider.
+        if *strength > strengths[best] {
+            best = index;
+        }
+    }
+    SLIDERS[best]
 }
 
 fn protected_contrast(input: f32, contrast: f32) -> f32 {
@@ -261,5 +294,62 @@ mod tests {
         let lowered_whites = LightToneLut::new(&lowered_whites);
         assert!(lowered_whites.sample(1.0) < 1.0);
         assert!((lowered_whites.sample(0.2) - 0.2).abs() < 1.0e-5);
+    }
+
+    #[test]
+    fn the_slider_is_the_region_the_tone_is_in() {
+        // Deliberately not mirror pairs: Shadows and Highlights tie at 0.5.
+        for (input, slider) in [
+            (0.0, Parameter::Blacks),
+            (0.03, Parameter::Blacks),
+            (0.18, Parameter::Shadows),
+            (0.2, Parameter::Shadows),
+            (0.7, Parameter::Highlights),
+            (0.97, Parameter::Whites),
+            (1.0, Parameter::Whites),
+        ] {
+            assert_eq!(tone_slider_at(input), slider, "{input}");
+        }
+        // Out of range clamps to the nearest end.
+        assert_eq!(tone_slider_at(-0.1), Parameter::Blacks);
+        assert_eq!(tone_slider_at(1.5), Parameter::Whites);
+    }
+
+    #[test]
+    fn the_slider_moves_its_tone_at_least_as_much_as_any_other() {
+        let move_of = |parameter: Parameter, input: f32| {
+            let mut light = LightAdjustments::default();
+            match parameter {
+                Parameter::Blacks => light.blacks = 0.5,
+                Parameter::Shadows => light.shadows = 0.5,
+                Parameter::Highlights => light.highlights = 0.5,
+                Parameter::Whites => light.whites = 0.5,
+                _ => unreachable!(),
+            }
+            LightToneLut::new(&light).sample(input) - input
+        };
+        let sliders = [
+            Parameter::Blacks,
+            Parameter::Shadows,
+            Parameter::Highlights,
+            Parameter::Whites,
+        ];
+        // Skip the neighbourhood of the crossovers, where two sliders are about equally strong
+        // and the monotonic projection of the table can blur the comparison.
+        let crossovers = [0.078, 0.5, 0.923];
+        for step in 0..=100 {
+            let input = step as f32 / 100.0;
+            if crossovers.iter().any(|c| (input - c).abs() < 0.01) {
+                continue;
+            }
+            let chosen = move_of(tone_slider_at(input), input);
+            for other in sliders {
+                assert!(
+                    chosen >= move_of(other, input) - 1.0e-6,
+                    "{other:?} moves {input} more than {:?}",
+                    tone_slider_at(input)
+                );
+            }
+        }
     }
 }
