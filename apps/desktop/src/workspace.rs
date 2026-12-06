@@ -26,8 +26,8 @@ use crate::actions::{
     OpenFile, OpenFolder, OpenSettings, PAINTING_CONTEXT, PHOTO_CONTEXT, PasteSettings,
     PickMixerColor, PickWhiteBalance, PreviousPhoto, Quit, Redo, RefreshFolders, RemoveFromAlbum,
     ResetAdjustments, ResetCrop, ResetSection, Save, SavePreset, SearchAdjustments,
-    SelectAllPhotos, SetCropAspect, SetDemosaic, SetHighlightMethod, SetLensProfile, SetRendering,
-    SetWhiteBalance, ShowAlbums, ShowFiles, SortPhotos, SyncSettings, TargetTone,
+    SelectAllPhotos, SetColorTheme, SetCropAspect, SetDemosaic, SetHighlightMethod, SetLensProfile,
+    SetRendering, SetWhiteBalance, ShowAlbums, ShowFiles, SortPhotos, SyncSettings, TargetTone,
     TargetToneSliders, ToggleClipping, ToggleCommandPalette, ToggleDevelop, ToggleDiagnostics,
     ToggleFiles, ToggleFilmstrip, Undo, WORKSPACE_CONTEXT, ZoomToFit,
 };
@@ -462,6 +462,11 @@ impl Workspace {
             .on_action(cx.listener(|this, _: &AutoNoiseReduction, _, cx| {
                 this.develop.update(cx, |panel, cx| {
                     panel.choose(Session::auto_noise_reduction, cx);
+                });
+            }))
+            .on_action(cx.listener(|this, action: &SetColorTheme, _, cx| {
+                this.session.update(cx, |session, cx| {
+                    session.change_settings(|settings| settings.set_color_theme(action.0), cx);
                 });
             }))
             .on_action(cx.listener(|this, action: &SetDemosaic, _, cx| {

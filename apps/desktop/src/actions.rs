@@ -7,13 +7,14 @@ use rohditor_edit::{
     WhiteBalancePreset,
 };
 use rohditor_engine::catalog::library::LibrarySort;
+use rohditor_engine::settings::ColorTheme;
 use rohditor_engine::tools::CropAspect;
 
 use crate::panels::adjustments::{
     HIGHLIGHT_METHODS, RENDERINGS, method_label, rendering_label, sections,
 };
 use crate::panels::masks::Shape;
-use crate::panels::settings::DEMOSAICS;
+use crate::panels::settings::{COLOR_THEMES, DEMOSAICS};
 use crate::{panels, ui};
 
 actions!(
@@ -128,6 +129,11 @@ pub struct SortPhotos(pub LibrarySort);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Action)]
 #[action(namespace = rohditor, no_json)]
 pub struct SetDemosaic(pub DemosaicAlgorithm);
+
+/// Choose the color theme, an app setting.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Action)]
+#[action(namespace = rohditor, no_json)]
+pub struct SetColorTheme(pub ColorTheme);
 
 /// Make a new mask of a shape.
 #[derive(Debug, Clone, PartialEq, Eq, Action)]
@@ -311,6 +317,10 @@ pub fn commands() -> Vec<Command> {
     commands.extend(DEMOSAICS.into_iter().map(|(algorithm, label)| {
         let name = format!("settings: demosaic {}", label.to_lowercase());
         command(name, None, SetDemosaic(algorithm))
+    }));
+    commands.extend(COLOR_THEMES.into_iter().map(|(color_theme, label)| {
+        let name = format!("settings: color theme {}", label.to_lowercase());
+        command(name, None, SetColorTheme(color_theme))
     }));
     commands
 }

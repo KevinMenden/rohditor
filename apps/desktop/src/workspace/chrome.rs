@@ -2,7 +2,7 @@
 
 use gpui::{
     Context, CursorStyle, Decorations, Div, Hsla, IntoElement, MouseButton, ResizeEdge, Window,
-    div, prelude::*, px,
+    div, img, prelude::*, px,
 };
 use rohditor_engine::catalog::CatalogSource;
 use rohditor_engine::view::ViewState;
@@ -13,7 +13,9 @@ use crate::actions::{
     ToggleCommandPalette, ToggleDevelop, ToggleFiles, ToggleFilmstrip, Undo, ZoomToFit,
 };
 use crate::assets::Icon;
-use crate::theme::{SMALL_FONT_SIZE, STATUS_BAR_HEIGHT, TAB_HEIGHT, TITLE_BAR_HEIGHT, theme};
+use crate::theme::{
+    SMALL_FONT_SIZE, STATUS_BAR_HEIGHT, TAB_HEIGHT, TITLE_BAR_HEIGHT, color_theme, theme,
+};
 use crate::ui::button::{command_button, icon_button};
 use crate::ui::dropdown::dropdown;
 use crate::ui::menu::MenuEntry;
@@ -57,6 +59,11 @@ impl Workspace {
                     .items_center()
                     .gap_2()
                     .pl_1()
+                    .child(
+                        img(crate::app_icon::image(color_theme()))
+                            .id("app-icon")
+                            .size(px(20.0)),
+                    )
                     .child("Rohditor")
                     .children(folder.map(|name| div().text_color(theme.muted).child(name))),
             )

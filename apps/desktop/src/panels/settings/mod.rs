@@ -30,7 +30,7 @@ pub const DEMOSAICS: [(DemosaicAlgorithm, &str); 4] = [
     (DemosaicAlgorithm::Amaze, "AMaZE"),
     (DemosaicAlgorithm::Neural, "Neural"),
 ];
-const COLOR_THEMES: [(ColorTheme, &str); 4] = [
+pub const COLOR_THEMES: [(ColorTheme, &str); 4] = [
     (ColorTheme::Violet, "Violet"),
     (ColorTheme::Ocean, "Ocean"),
     (ColorTheme::Citrus, "Citrus"),

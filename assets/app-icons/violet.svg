@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
-  <!-- Rohditor: a pixel "R" lit on a sensor grid. -->
+  <!-- Rohditor, violet color theme: a pixel "R" lit on a sensor grid. -->
   <defs>
     <linearGradient id="light" gradientUnits="userSpaceOnUse" x1="40" y1="20" x2="216" y2="236"><stop offset=".05" stop-color="#7c5cff"/><stop offset=".55" stop-color="#ff5fa2"/><stop offset=".95" stop-color="#ffb86b"/></linearGradient>
     <clipPath id="tile"><rect width="256" height="256" rx="56"/></clipPath>

@@ -82,6 +82,23 @@ fn the_color_theme_changes_the_palette_and_is_saved() {
 
 #[test]
 #[ignore = "requires a wgpu adapter"]
+fn the_palette_chooses_the_color_theme() {
+    use rohditor_engine::settings::ColorTheme;
+
+    let mut harness = Harness::new();
+    harness.keys("ctrl-shift-p t h e m e space o c e a n enter");
+    assert_eq!(
+        harness.with_session(|session, _| session.settings().color_theme()),
+        ColorTheme::Ocean
+    );
+    assert!(saved(&harness).contains("\"color_theme\": \"ocean\""));
+    // The theme is process-wide; leave the default for the other tests.
+    harness.keys("ctrl-shift-p t h e m e space v i o l e t enter");
+    assert_eq!(crate::theme::color_theme(), ColorTheme::Violet);
+}
+
+#[test]
+#[ignore = "requires a wgpu adapter"]
 fn the_palette_chooses_the_demosaic() {
     let mut harness = Harness::new();
     harness.keys("ctrl-shift-p d e m o s a i c");

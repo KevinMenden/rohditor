@@ -27,7 +27,8 @@ else
 fi
 install -Dm644 "$project_root/assets/$desktop_id.desktop" \
     "$install_prefix/share/applications/$desktop_id.desktop"
-install -Dm644 "$project_root/assets/$desktop_id.svg" \
+# The Violet icon; the other color themes only show theirs inside the app.
+install -Dm644 "$project_root/assets/app-icons/violet.svg" \
     "$install_prefix/share/icons/hicolor/scalable/apps/$desktop_id.svg"
 
 if command -v update-desktop-database >/dev/null 2>&1; then
