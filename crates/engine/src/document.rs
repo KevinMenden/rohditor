@@ -85,6 +85,10 @@ struct Gesture {
 pub struct EditSession {
     recipe: EditRecipe,
     saved_recipe: EditRecipe,
+    /// The recipe the photo was opened with. Unlike `saved_recipe`, an autosave
+    /// does not move it, so a before/after comparison can show the photo as it
+    /// was when the session began.
+    opened_recipe: EditRecipe,
     revision: u64,
     undo: VecDeque<EditRecipe>,
     redo: VecDeque<EditRecipe>,
@@ -95,9 +99,16 @@ impl EditSession {
     pub fn from_saved(recipe: EditRecipe) -> Self {
         Self {
             saved_recipe: recipe.clone(),
+            opened_recipe: recipe.clone(),
             recipe,
             ..Self::default()
         }
+    }
+
+    /// The recipe the photo was opened with, followed by derived data (see
+    /// [`Self::apply_derived`]) but never by the user's edits.
+    pub const fn opened_recipe(&self) -> &EditRecipe {
+        &self.opened_recipe
     }
 
     pub const fn recipe(&self) -> &EditRecipe {
@@ -194,6 +205,10 @@ impl EditSession {
         if !self.is_dirty() {
             self.saved_recipe = next.clone();
         }
+        // Derived data belongs to the photo as opened, as long as it still is.
+        if self.recipe == self.opened_recipe {
+            self.opened_recipe = next.clone();
+        }
         self.recipe = next;
         self.advance_revision();
         true
@@ -203,6 +218,7 @@ impl EditSession {
     /// recipes to undo and redo to get it too.
     pub fn apply_derived_throughout(&mut self, update: impl Fn(&mut EditRecipe)) -> bool {
         self.undo.iter_mut().chain(&mut self.redo).for_each(&update);
+        update(&mut self.opened_recipe);
         self.apply_derived(update)
     }
 
@@ -217,6 +233,7 @@ impl EditSession {
         if recipe.validate().is_err() || self.is_dirty() {
             return false;
         }
+        self.opened_recipe = recipe.clone();
         if recipe == self.recipe {
             self.saved_recipe = recipe;
             return false;
@@ -424,6 +441,50 @@ mod tests {
             recipe.rendering.camera_chroma = Some(rohditor_edit::CameraChroma::STATIC_FALLBACK);
         }));
         assert!(edits.is_dirty());
+    }
+
+    #[test]
+    fn the_recipe_at_open_survives_edits_and_autosaves_but_follows_derived_data() {
+        let opened = exposed(0.25);
+        let mut edits = EditSession::from_saved(opened.clone());
+        assert_eq!(edits.opened_recipe(), &opened);
+
+        // Edits and the autosave that follows them leave it alone.
+        assert!(edits.set_discrete(exposed(1.0)));
+        let (revision, recipe) = (edits.revision(), edits.recipe().clone());
+        assert!(edits.mark_saved_if_current(revision, &recipe));
+        assert!(!edits.is_dirty());
+        assert_eq!(edits.opened_recipe(), &opened);
+
+        // Derived data that depends on the edits does not belong to the photo as opened,
+        // not even while the saved recipe is clean.
+        assert!(edits.apply_derived(|recipe| {
+            recipe.rendering.camera_tone = Some(rohditor_edit::CameraTone::static_fallback());
+        }));
+        assert_eq!(edits.opened_recipe(), &opened);
+
+        // Data that does not depend on the edits reaches it too.
+        assert!(edits.apply_derived_throughout(|recipe| recipe.noise_reduction.chroma = 0.5));
+        assert_eq!(edits.opened_recipe().noise_reduction.chroma, 0.5);
+        assert_eq!(edits.opened_recipe().light.exposure_ev, 0.25);
+
+        // Back at the opened recipe, derived data is the photo's again.
+        assert!(edits.reset_to(edits.opened_recipe().clone()));
+        assert!(edits.apply_derived(|recipe| {
+            recipe.rendering.camera_chroma = Some(rohditor_edit::CameraChroma::STATIC_FALLBACK);
+        }));
+        assert_eq!(edits.opened_recipe(), edits.recipe());
+    }
+
+    #[test]
+    fn a_new_clean_baseline_is_the_recipe_at_open() {
+        let mut edits = EditSession::from_saved(EditRecipe::default());
+        assert!(edits.replace_clean_baseline(exposed(0.5)));
+        assert_eq!(edits.opened_recipe(), &exposed(0.5));
+        // An edited session keeps both.
+        assert!(edits.set_discrete(exposed(1.0)));
+        assert!(!edits.replace_clean_baseline(exposed(0.7)));
+        assert_eq!(edits.opened_recipe(), &exposed(0.5));
     }
 
     #[test]

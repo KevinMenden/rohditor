@@ -176,6 +176,11 @@ impl DocumentPreview {
         }
     }
 
+    /// Whether the photo is to be shown without its crop.
+    pub const fn full_frame_requested(&self) -> bool {
+        self.full_frame_requested
+    }
+
     /// Whether the displayed frame is the whole photo, without its crop.
     pub const fn full_frame_shown(&self) -> bool {
         self.full_frame_shown

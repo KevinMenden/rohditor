@@ -10,6 +10,7 @@
 
 mod ai_masks;
 mod camera_look;
+mod comparison;
 mod lens;
 mod mask_tint;
 mod noise;
@@ -33,13 +34,14 @@ use rohditor_raw::{RawFileInfo, RawFrame};
 
 pub use ai_masks::{AiMaskFailure, AiMaskStatus, AiMaskTarget};
 pub use camera_look::CameraLookState;
+pub use comparison::{BeforeBaseline, ComparisonEvent};
 pub use lens::LensProfiles;
 pub use mask_tint::TintUpdate;
 pub use noise::{NoisePurpose, NoiseState, NoiseSuggestion};
 
 use crate::autosave::Autosave;
 use crate::document::{EditSession, PreviewIntent, PreviewTicket};
-use crate::preview::DocumentPreview;
+use crate::preview::{ComparisonPreview, DocumentPreview};
 
 /// An export in flight for the document.
 #[derive(Debug)]
@@ -59,6 +61,12 @@ pub struct OpenDocument {
     pub edits: EditSession,
     /// Preview tickets, resident GPU frame, histogram, view and diagnostics.
     pub preview: DocumentPreview,
+    /// The before of a before/after comparison, while one is shown.
+    comparison: Option<ComparisonPreview>,
+    before_baseline: BeforeBaseline,
+    /// The revision the next comparison's requests start at, so that results of
+    /// an ended comparison are never taken for the new one's.
+    comparison_revision: u64,
     pub open_status: Option<String>,
     pub export_status: Option<ExportActivity>,
     pub lens_profiles: Arc<LensProfiles>,
@@ -89,6 +97,9 @@ impl OpenDocument {
             frame: None,
             edits: EditSession::from_saved(recipe),
             preview: DocumentPreview::new(id),
+            comparison: None,
+            before_baseline: BeforeBaseline::default(),
+            comparison_revision: 0,
             open_status: Some("Opening RAW file".to_owned()),
             export_status: None,
             lens_profiles: Arc::default(),
@@ -122,12 +133,17 @@ impl OpenDocument {
     }
 
     /// Whether the shown picture is final for now: the photo is open, the preview and its
-    /// histogram match the current edits, and no camera look fit is about to change them.
+    /// histogram match the current edits, no camera look fit is about to change them, and a
+    /// comparison's before is rendered.
     pub fn is_settled(&self) -> bool {
         self.open_status.is_none()
             && self.preview.status.is_none()
             && self.preview.histogram_revision == Some(self.edits.revision())
             && !self.camera_look_pending()
+            && self
+                .comparison
+                .as_ref()
+                .is_none_or(ComparisonPreview::is_settled)
     }
 
     pub fn ticket(&self) -> PreviewTicket {
