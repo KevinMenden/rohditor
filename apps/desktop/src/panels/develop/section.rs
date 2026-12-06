@@ -3,13 +3,15 @@
 use gpui::{Context, IntoElement, Role, SharedString, Window, div, prelude::*, px};
 use rohditor_edit::{EditRecipe, LensCorrection, RecipeSection};
 use rohditor_engine::open_document::NoiseSuggestion;
-use rohditor_engine::tools::Picker;
+use rohditor_engine::tools::{Picker, ToneTarget};
 
 use super::DevelopPanel;
 use super::choices::Choice;
 use super::control::Control;
 use super::filter::has_effect;
-use crate::actions::{AutoNoiseReduction, PickMixerColor, PickWhiteBalance, TargetTone};
+use crate::actions::{
+    AutoNoiseReduction, PickMixerColor, PickWhiteBalance, TargetTone, TargetToneSliders,
+};
 use crate::assets::Icon;
 use crate::panels::adjustments::{Adjustment, Group, Section, section_hint};
 use crate::panels::controls::{
@@ -232,8 +234,17 @@ impl DevelopPanel {
                 Picker::ColorMixer,
                 command_button("pick-mixer-color", Icon::Pipette, PickMixerColor, true),
             ),
+            RecipeSection::Tone => (
+                Picker::ToneTarget(ToneTarget::Sliders),
+                command_button(
+                    "target-tone-sliders",
+                    Icon::TargetedAdjustment,
+                    TargetToneSliders,
+                    true,
+                ),
+            ),
             RecipeSection::ToneCurve => (
-                Picker::ToneTarget,
+                Picker::ToneTarget(ToneTarget::Curve),
                 command_button("target-tone", Icon::TargetedAdjustment, TargetTone, true),
             ),
             _ => return None,

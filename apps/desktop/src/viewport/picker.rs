@@ -16,7 +16,7 @@ impl PickerOverlay {
         self.0
             .read(cx)
             .picker()
-            .is_some_and(|picker| picker != Picker::ToneTarget)
+            .is_some_and(|picker| !matches!(picker, Picker::ToneTarget(_)))
             && photo.contains(pair(position))
     }
 }

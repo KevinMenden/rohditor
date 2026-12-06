@@ -47,6 +47,7 @@ actions!(
         PickWhiteBalance,
         PickMixerColor,
         TargetTone,
+        TargetToneSliders,
         EditTool,
         CropTool,
         LockCrop,
@@ -216,6 +217,11 @@ pub fn commands() -> Vec<Command> {
         command("develop: pick white balance", Some("w"), PickWhiteBalance),
         command("develop: pick mixer color", None, PickMixerColor),
         command("develop: adjust tone on the photo", Some("t"), TargetTone),
+        command(
+            "develop: adjust tone sliders on the photo",
+            Some("shift-t"),
+            TargetToneSliders,
+        ),
         command("tool: edit", Some("e"), EditTool),
         command("tool: crop", Some("c"), CropTool),
         command("crop: lock ratio", None, LockCrop),
@@ -388,11 +394,11 @@ pub fn bind_keys(cx: &mut App) {
     panels::albums::bind_keys(cx);
 }
 
-/// Commands with a plain letter as their key leave it alone in text inputs.
+/// Commands with a plain letter as their key, or a capital one, leave it alone in text inputs.
 fn letters_to_type() -> Vec<KeyBinding> {
     let letters = commands().into_iter().filter_map(|command| command.key);
     letters
-        .filter(|key| key.len() == 1)
+        .filter(|key| key.len() == 1 || key.starts_with("shift-"))
         .chain(BRUSH_SIZE_KEYS)
         .map(|key| KeyBinding::new(key, NoAction, Some(ui::text_input::CONTEXT)))
         .collect()
