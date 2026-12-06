@@ -1,18 +1,16 @@
-//! The app icon of each color theme, and keeping the installed icon in step with the theme.
+//! The app icon of each color theme, shown in the title bar.
 //!
-//! On Wayland a window cannot set its own icon: the compositor looks it up by the app id in the
-//! icon theme. So when Rohditor is installed (`scripts/install-desktop.sh`), the installed icon
-//! file is replaced with the chosen theme's. Docks that cache icons may show it after a restart.
+//! The desktop always shows the Violet icon that `scripts/install-desktop.sh` installs: on Wayland
+//! a window cannot set its own icon, and desktops cache the installed one. So the chosen theme's
+//! icon is only shown inside the app.
 
-use std::path::{Path, PathBuf};
+use std::sync::{Arc, LazyLock};
 
+use gpui::{Image, ImageFormat};
 use rohditor_engine::settings::ColorTheme;
-use rohditor_engine::storage;
 
-use crate::APPLICATION_ID;
-
-/// The SVG of `color_theme`'s icon. Violet is also the icon a fresh install gets.
-pub const fn svg(color_theme: ColorTheme) -> &'static [u8] {
+/// The SVG of `color_theme`'s icon.
+const fn svg(color_theme: ColorTheme) -> &'static [u8] {
     match color_theme {
         ColorTheme::Violet => include_bytes!("../../../assets/app-icons/violet.svg"),
         ColorTheme::Ocean => include_bytes!("../../../assets/app-icons/ocean.svg"),
@@ -21,24 +19,18 @@ pub const fn svg(color_theme: ColorTheme) -> &'static [u8] {
     }
 }
 
-/// Where the install script puts the icon below `$XDG_DATA_HOME`.
-pub fn installed_path(data_home: &Path) -> PathBuf {
-    data_home.join(format!("icons/hicolor/scalable/apps/{APPLICATION_ID}.svg"))
-}
+/// Made once, so the title bar does not copy and hash the SVG on every render.
+static ICONS: LazyLock<[Arc<Image>; 4]> = LazyLock::new(|| {
+    ColorTheme::ALL.map(|theme| Arc::new(Image::from_bytes(ImageFormat::Svg, svg(theme).to_vec())))
+});
 
-/// Replace the installed icon at `path` with `color_theme`'s. Nothing happens when Rohditor is
-/// not installed there, or the icon is already the theme's.
-pub fn update_installed(path: &Path, color_theme: ColorTheme) {
-    let wanted = svg(color_theme);
-    match std::fs::read(path) {
-        Ok(current) if current == wanted => {}
-        Ok(_) => {
-            if let Err(error) = storage::write_transactionally(path, wanted) {
-                log::warn!("could not update the app icon {}: {error}", path.display());
-            }
-        }
-        Err(_) => {}
-    }
+/// The icon of `color_theme`, for an `img` element.
+pub fn image(color_theme: ColorTheme) -> Arc<Image> {
+    let index = ColorTheme::ALL
+        .iter()
+        .position(|&theme| theme == color_theme)
+        .unwrap_or(0);
+    ICONS[index].clone()
 }
 
 #[cfg(test)]
@@ -53,24 +45,5 @@ mod tests {
                 assert_ne!(svg(theme), svg(*other));
             }
         }
-    }
-
-    #[test]
-    fn only_an_installed_icon_is_replaced() {
-        let directory =
-            std::env::temp_dir().join(format!("rohditor-app-icon-{}", std::process::id()));
-        let path = installed_path(&directory);
-        update_installed(&path, ColorTheme::Ember);
-        assert!(!path.exists(), "a missing icon is not installed");
-
-        std::fs::create_dir_all(path.parent().expect("icon directory"))
-            .expect("create icon directory");
-        std::fs::write(&path, svg(ColorTheme::Violet)).expect("install the icon");
-        update_installed(&path, ColorTheme::Ember);
-        assert_eq!(
-            std::fs::read(&path).expect("read the icon"),
-            svg(ColorTheme::Ember)
-        );
-        std::fs::remove_dir_all(&directory).expect("clean up");
     }
 }

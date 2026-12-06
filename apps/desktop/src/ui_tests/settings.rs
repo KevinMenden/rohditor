@@ -57,23 +57,44 @@ fn settings_are_used_and_saved_at_once() {
 
 #[test]
 #[ignore = "requires a wgpu adapter"]
-fn the_color_theme_changes_the_accent_and_is_saved() {
+fn the_color_theme_changes_the_palette_and_is_saved() {
     use rohditor_engine::settings::ColorTheme;
 
     let mut harness = Harness::new();
     harness.keys("ctrl-,");
     harness.find("setting:Color theme");
-    let violet = crate::theme::theme().accent;
+    let violet = crate::theme::theme();
     harness.click("choice:color-theme:Ember");
     assert_eq!(
         harness.with_session(|session, _| session.settings().color_theme()),
         ColorTheme::Ember
     );
     assert!(saved(&harness).contains("\"color_theme\": \"ember\""));
-    assert_ne!(crate::theme::theme().accent, violet);
+    let ember = crate::theme::theme();
+    assert_ne!(ember.accent, violet.accent);
+    assert_ne!(ember.panel, violet.panel);
+    // The photo's surround stays neutral.
+    assert_eq!(ember.viewport, violet.viewport);
     harness.capture("settings-color-theme");
-    // The accent is process-wide; leave the default for the other tests.
+    // The theme is process-wide; leave the default for the other tests.
     harness.click("choice:color-theme:Violet");
+}
+
+#[test]
+#[ignore = "requires a wgpu adapter"]
+fn the_palette_chooses_the_color_theme() {
+    use rohditor_engine::settings::ColorTheme;
+
+    let mut harness = Harness::new();
+    harness.keys("ctrl-shift-p t h e m e space o c e a n enter");
+    assert_eq!(
+        harness.with_session(|session, _| session.settings().color_theme()),
+        ColorTheme::Ocean
+    );
+    assert!(saved(&harness).contains("\"color_theme\": \"ocean\""));
+    // The theme is process-wide; leave the default for the other tests.
+    harness.keys("ctrl-shift-p t h e m e space v i o l e t enter");
+    assert_eq!(crate::theme::color_theme(), ColorTheme::Violet);
 }
 
 #[test]
