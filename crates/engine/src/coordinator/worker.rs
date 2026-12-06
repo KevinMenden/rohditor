@@ -419,6 +419,8 @@ pub enum WorkerRequest {
     /// Sent by the neural worker thread, not by frontends.
     NeuralFinished(Box<NeuralResult>),
     AbandonDocument(u64),
+    /// Drop the cached levels of the document's comparison lane.
+    ReleaseComparison(u64),
     Shutdown,
 }
 
@@ -769,6 +771,16 @@ impl RenderCoordinator {
         self.previews.abandon(document_id, Some(lane));
     }
 
+    /// End a comparison: drop its queued and running work and the levels the
+    /// worker cached for it. The edit's own cache is untouched.
+    pub fn end_comparison(&self, document_id: u64) {
+        self.cancel_preview(document_id, PreviewLane::Comparison);
+        drop(
+            self.requests
+                .send(WorkerRequest::ReleaseComparison(document_id)),
+        );
+    }
+
     pub fn try_events(&self) -> impl Iterator<Item = WorkerEvent> + '_ {
         self.events.try_iter()
     }
@@ -1079,6 +1091,9 @@ fn worker_loop(
                 abandoned.insert(document_id);
                 preview_cache.clear_document(document_id);
             }
+            WorkerRequest::ReleaseComparison(_) => {
+                preview_cache.release_lane(PreviewLane::Comparison);
+            }
             WorkerRequest::Shutdown => break,
         };
     }
@@ -1096,9 +1111,9 @@ fn request_belongs_to_abandoned_document(
 impl WorkerRequest {
     const fn document_id(&self) -> Option<u64> {
         match self {
-            Self::Open { document_id, .. } | Self::AbandonDocument(document_id) => {
-                Some(*document_id)
-            }
+            Self::Open { document_id, .. }
+            | Self::AbandonDocument(document_id)
+            | Self::ReleaseComparison(document_id) => Some(*document_id),
             Self::Export(job) => Some(job.document_id),
             Self::FitCameraLook(job) => Some(job.document_id),
             Self::EstimateNoise(job) => Some(job.document_id),
@@ -1310,7 +1325,8 @@ fn process_preview(
         &job.recipe,
         options,
         pipeline,
-    );
+    )
+    .for_lane(job.ticket.lane);
     let cache_hits = preview_cache.prepare(&keys, &job.frame);
     send_preview_progress(
         sender,
@@ -1508,7 +1524,8 @@ fn render_gpu_capture_source_scale(
         &job.recipe,
         options,
         pipeline,
-    );
+    )
+    .for_lane(job.ticket.lane);
     preview_cache.prepare(&keys, &job.frame);
     let reconstructed = preview_cache.prepare_spatial(
         pipeline,
@@ -1571,7 +1588,8 @@ fn process_gpu_base(
         &job.recipe,
         options,
         pipeline,
-    );
+    )
+    .for_lane(job.ticket.lane);
     let mut cache_hits = preview_cache.prepare(&keys, &job.frame);
     send_preview_progress(
         sender,
@@ -3341,3 +3359,7 @@ mod tests {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "comparison_tests.rs"]
+mod comparison_tests;
