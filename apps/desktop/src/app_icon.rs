@@ -63,10 +63,14 @@ mod tests {
         update_installed(&path, ColorTheme::Ember);
         assert!(!path.exists(), "a missing icon is not installed");
 
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(&path, svg(ColorTheme::Violet)).unwrap();
+        std::fs::create_dir_all(path.parent().expect("icon directory"))
+            .expect("create icon directory");
+        std::fs::write(&path, svg(ColorTheme::Violet)).expect("install the icon");
         update_installed(&path, ColorTheme::Ember);
-        assert_eq!(std::fs::read(&path).unwrap(), svg(ColorTheme::Ember));
-        std::fs::remove_dir_all(&directory).unwrap();
+        assert_eq!(
+            std::fs::read(&path).expect("read the icon"),
+            svg(ColorTheme::Ember)
+        );
+        std::fs::remove_dir_all(&directory).expect("clean up");
     }
 }
