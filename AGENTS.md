@@ -54,6 +54,29 @@ Placement rules:
 re-exports; no crate under `crates/` depends on `gpui` or another UI toolkit; `rohditor-cli`
 never depends on `rohditor-desktop`).
 
+## Picking up work (issue labels)
+
+Open issues carry labels that say whether an agent or person may start on them. This is the whole
+work queue; there is no separate tracking issue.
+
+- `ready`: scoped, unblocked, fits one PR. Only pick issues with this label.
+- `in-progress`: someone has claimed it. Never pick an issue that has it.
+- `blocked`: waiting on hardware (RX 9070 XT), a private corpus, model weights, or another
+  issue. The reason is in a comment.
+- `needs-decision`: Kevin has to decide something first. The question is in a comment.
+- `p1`, `p2`: order among `ready` issues. Take `p1` before `p2`, and the oldest first within a
+  priority.
+
+Find the next issue with `label:ready -label:in-progress` (for example
+`gh api -X GET repos/kevinmenden/rohditor/issues -f labels=ready -f state=open -f sort=created -f direction=asc`,
+then skip any that also has `in-progress`, and take `p1` before `p2`). Also skip epics and issues with an open PR or a `claude/` branch.
+
+To claim an issue, add `in-progress` and leave a comment saying who is working on it, before you
+start. When the PR merges (or you give up), remove `in-progress`; a PR that closes the issue does
+the rest. If you find an issue is not actually ready, remove `ready`, add `blocked` or
+`needs-decision`, and explain why in a comment. A PR that only does part of an issue says "Part of
+#N" and leaves the issue open.
+
 ## Rules
 
 -  Lower layers must not depend on the desktop UI. We want to be able to essentialy replace the UI if we wish to do so, still using the processing functionalities
