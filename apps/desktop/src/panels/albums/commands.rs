@@ -132,7 +132,16 @@ impl AlbumCommands {
 
     /// Remove the selected photos from the album shown.
     pub fn remove_selected(&self, cx: &mut App) {
-        let result = self.library.update(cx, Library::remove_from_album);
+        if let Some(album) = self.library.read(cx).shown_album().map(str::to_owned) {
+            self.remove_selected_from(&album, cx);
+        }
+    }
+
+    /// Remove the selected photos from an album.
+    pub fn remove_selected_from(&self, album: &str, cx: &mut App) {
+        let result = self
+            .library
+            .update(cx, |library, cx| library.remove_from_album(album, cx));
         if let Err(error) = result {
             self.toast(ToastKind::Error, error.to_string(), cx);
         }

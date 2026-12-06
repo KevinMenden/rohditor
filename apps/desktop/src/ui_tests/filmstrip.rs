@@ -30,29 +30,28 @@ fn in_view(harness: &mut Harness, name: &str) -> bool {
 
 #[test]
 #[ignore = "requires a wgpu adapter"]
-fn the_filmstrip_is_hidden_until_toggled_and_stepping_works_without_it() {
+fn the_filmstrip_is_shown_until_toggled_and_stepping_works_without_it() {
     let trip = scratch_tree("filmstrip-toggle");
     let mut harness = Harness::new();
     harness.open_folder(&trip);
-    assert_eq!(harness.lookup("filmstrip"), None);
-    harness.keys("right right");
-    assert_eq!(open_photo(&mut harness), Some(trip.join("b.arw")));
-
-    harness.keys("ctrl-j");
     for name in ["a", "b", "c"] {
         harness.find(&format!("thumbnail:{name}.arw"));
     }
-    harness.keys("right");
-    assert_eq!(open_photo(&mut harness), Some(trip.join("c.arw")));
+    harness.keys("right right");
+    assert_eq!(open_photo(&mut harness), Some(trip.join("b.arw")));
     harness.click("thumbnail:a.arw");
     assert_eq!(open_photo(&mut harness), Some(trip.join("a.arw")));
     // The click left the focus where it was.
     harness.keys("right");
     assert_eq!(open_photo(&mut harness), Some(trip.join("b.arw")));
 
-    harness.click("button:toggle-filmstrip");
+    harness.keys("ctrl-j");
     assert_eq!(harness.lookup("filmstrip"), None);
+    harness.keys("right");
+    assert_eq!(open_photo(&mut harness), Some(trip.join("c.arw")));
+
     harness.click("button:toggle-filmstrip");
+    harness.find("filmstrip");
     harness.click("button:close-filmstrip");
     assert_eq!(harness.lookup("filmstrip"), None);
 }
@@ -63,7 +62,6 @@ fn the_selection_is_shared_with_the_tree() {
     let trip = scratch_tree("filmstrip-selection");
     let mut harness = Harness::new();
     harness.open_folder(&trip);
-    harness.keys("ctrl-j");
     harness.click_with("thumbnail:a.arw", Modifiers::control());
     assert_eq!(harness.lookup("selected:1"), None, "nothing to count");
     harness.click_with("thumbnail:c.arw", Modifiers::shift());
@@ -91,7 +89,6 @@ fn the_order_is_chosen_in_the_header_and_the_palette() {
     let trip = scratch_tree("filmstrip-sort");
     let mut harness = Harness::new();
     harness.open_folder(&trip);
-    harness.keys("ctrl-j");
     let library = harness.library.clone();
     let sort = |harness: &mut Harness| harness.cx.update(|cx| library.read(cx).sort());
     harness.click("dropdown:sort");
@@ -122,7 +119,6 @@ fn missing_photos_are_shown_but_not_opened() {
         })
     });
     harness.wait_for_library("the album", |library| library.len() == 2);
-    harness.keys("ctrl-j");
     harness.click("thumbnail:gone.arw");
     assert_eq!(open_photo(&mut harness), None);
     harness.capture("filmstrip-missing");
@@ -136,7 +132,6 @@ fn missing_photos_are_shown_but_not_opened() {
 fn an_empty_folder_says_so() {
     let folder = scratch_many("empty", 0);
     let mut harness = Harness::new();
-    harness.keys("ctrl-j");
     harness.capture("filmstrip-nothing");
     let library = harness.library.clone();
     let path = folder.clone();
@@ -157,6 +152,8 @@ fn thousands_of_photos_scroll_and_the_open_one_is_followed() {
     let mut harness = Harness::new();
     harness.open_folder(&folder);
     harness.wait_for_library("the folder", |library| library.len() == 3000);
+    // Closed, so that opening it below has a photo to scroll to.
+    harness.keys("ctrl-j");
     let photo = folder.join("1500.arw");
     harness.with_session(|session, cx| session.open_file(photo, cx));
     harness.cx.run_until_parked();

@@ -42,7 +42,6 @@ fn albums_are_filled_from_the_tree_and_the_filmstrip() {
     let trip = scratch_tree("albums");
     let mut harness = Harness::new();
     harness.open_folder(&trip);
-    harness.keys("ctrl-j");
 
     // From the tree, several at once, into a new album.
     harness.click_with("file:a.arw", Modifiers::control());
@@ -169,4 +168,61 @@ fn the_shown_album_is_remembered() {
     harness.wait_for_library("the album", |library| {
         library.shown_album() == Some("best") && library.len() == 1
     });
+    // Its photos are listed.
+    let expanded = |library: &Library| library.album_tree().is_expanded("best");
+    assert!(library(&mut harness, expanded));
+}
+
+#[test]
+#[ignore = "requires a wgpu adapter"]
+fn the_albums_list_their_photos() {
+    let trip = scratch_tree("albums-tree");
+    let mut harness = Harness::new();
+    let entity = harness.library.clone();
+    harness.cx.update(|cx| {
+        entity.update(cx, |library, cx| {
+            let best = [trip.join("c.arw"), trip.join("a.arw")];
+            library
+                .create_album("best", &best, cx)
+                .expect("a new album");
+            let rest = [trip.join("a.arw")];
+            library
+                .create_album("rest", &rest, cx)
+                .expect("a new album");
+        });
+    });
+    harness.click("tab:Albums");
+    assert_eq!(harness.lookup("album:best/c.arw"), None, "collapsed");
+
+    // The chevron opens an album without showing it.
+    harness.click("album-chevron:best");
+    harness.find("album:best/c.arw");
+    let shown = |library: &Library| library.shown_album().map(str::to_owned);
+    assert_eq!(library(&mut harness, shown), None);
+
+    // A photo opens, and its album is shown.
+    harness.click("album:best/a.arw");
+    assert_eq!(open_photo(&mut harness), Some(trip.join("a.arw")));
+    harness.wait_for_library("the album", |library| {
+        library.shown_album() == Some("best") && !library.scanning() && library.len() == 2
+    });
+    harness.draw();
+    harness.capture("albums-tree");
+
+    // The same photo in another album is a row of its own.
+    harness.click("album:rest");
+    harness.find("album:rest/a.arw");
+    harness.click("album:rest/a.arw");
+    assert_eq!(library(&mut harness, shown).as_deref(), Some("rest"));
+
+    // Removing it from there leaves the other album as it was.
+    harness.right_click("album:rest/a.arw");
+    harness.click("menu:Remove from Album");
+    assert_eq!(harness.lookup("album:rest/a.arw"), None);
+    assert_eq!(photos_of(&mut harness, "best"), ["c.arw", "a.arw"]);
+
+    // A click on the album shown closes it.
+    harness.click("album:best");
+    harness.click("album:best");
+    assert_eq!(harness.lookup("album:best/c.arw"), None);
 }

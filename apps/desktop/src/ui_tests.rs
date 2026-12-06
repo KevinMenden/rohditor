@@ -284,9 +284,11 @@ impl Harness {
         let root = folder.to_path_buf();
         self.cx
             .update(|cx| library.update(cx, |library, cx| library.open_folder(root, cx)));
+        // In the tree and, as the filmstrip shows it, scanned.
         self.wait_for_library("the folder in the tree", |library| {
             let rows = library.tree().rows();
             library.folder() == Some(folder)
+                && !library.scanning()
                 && rows
                     .iter()
                     .any(|row| row.path.parent() == Some(folder) && row.is_photo())
@@ -618,7 +620,6 @@ fn the_palette_runs_commands_and_arrows_change_photos() {
     harness.keys("x backspace enter");
     assert_eq!(open(&mut harness).as_ref(), Some(&second));
     harness.wait_until("the second photo", settled);
-    harness.keys("ctrl-j");
     harness.draw();
     harness.wait_for_library("the thumbnails", |library| {
         [&first, &second]

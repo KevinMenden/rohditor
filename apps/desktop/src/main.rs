@@ -23,8 +23,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use anyhow::Result;
 use clap::Parser as _;
 use gpui::{
-    App, AppContext, Bounds, TitlebarOptions, WindowBounds, WindowDecorations, WindowOptions, px,
-    size,
+    App, AppContext, Bounds, Pixels, Size, TitlebarOptions, WindowBounds, WindowDecorations,
+    WindowOptions, px, size,
 };
 
 use rohditor_engine::camera_profiles::CameraProfileRegistry;
@@ -37,6 +37,8 @@ use crate::workspace::Workspace;
 /// The Wayland app id. It must match the installed desktop file and icon
 /// (`assets/io.github.kevin.rohditor.*`), or the compositor shows neither for the window.
 const APPLICATION_ID: &str = "io.github.kevin.rohditor";
+/// The window's size once it is no longer maximized, if the display is that large.
+const RESTORED_SIZE: Size<Pixels> = size(px(2560.0), px(1440.0));
 
 fn main() -> Result<ExitCode> {
     env_logger::init();
@@ -98,6 +100,18 @@ fn xdg_directory(variable: &str, fallback: &str) -> Option<PathBuf> {
     base.map(|base| base.join("rohditor"))
 }
 
+/// Centered on the main display and no larger than it.
+fn restored_bounds(cx: &App) -> Bounds<Pixels> {
+    let display = cx.primary_display().map(|display| display.bounds().size);
+    let restored = display.map_or(RESTORED_SIZE, |display| {
+        size(
+            RESTORED_SIZE.width.min(display.width),
+            RESTORED_SIZE.height.min(display.height),
+        )
+    });
+    Bounds::centered(None, restored, cx)
+}
+
 fn run(
     startup: Startup,
     settings: StartupSettings,
@@ -108,9 +122,8 @@ fn run(
         .with_assets(assets::Assets)
         .run(move |cx: &mut App| {
             actions::bind_keys(cx);
-            let bounds = Bounds::centered(None, size(px(1800.0), px(1200.0)), cx);
             let options = WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                window_bounds: Some(WindowBounds::Maximized(restored_bounds(cx))),
                 titlebar: Some(TitlebarOptions {
                     title: Some("Rohditor".into()),
                     appears_transparent: true,

@@ -15,6 +15,9 @@ use crate::named_files::{NamedFile, NamedFileError, NamedFiles, checked_name};
 
 #[cfg(test)]
 mod tests;
+mod tree;
+
+pub use tree::{AlbumTree, AlbumTreePlace, AlbumTreeRow};
 
 const ALBUM_FORMAT_VERSION: u32 = 1;
 
