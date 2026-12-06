@@ -1,6 +1,4 @@
-<!-- TODO(icon): the new app icon goes here, centered, ~128 px wide:
-<p align="center"><img src="assets/icon.svg" width="128" alt="Rohditor"></p>
--->
+<p align="center"><img src="assets/app-icons/violet.svg" width="128" alt="Rohditor"></p>
 
 # Rohditor
 
