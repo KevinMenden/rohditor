@@ -62,7 +62,7 @@ impl Workspace {
                     .child(
                         img(crate::app_icon::image(color_theme()))
                             .id("app-icon")
-                            .size(px(20.0)),
+                            .size(crate::app_icon::SIZE),
                     )
                     .child("Rohditor")
                     .children(folder.map(|name| div().text_color(theme.muted).child(name))),
