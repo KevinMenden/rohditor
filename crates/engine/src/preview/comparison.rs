@@ -1,0 +1,417 @@
+//! The before side of a before/after comparison.
+//!
+//! A [`ComparisonPreview`] is a second preview lane of a document
+//! ([`PreviewLane::Comparison`]) with its own tickets and revisions, so none of
+//! its results can be mistaken for the edit's preview. It renders only when
+//! what it shows changes (its recipe, the preview options, or the
+//! presentation), not on every edit of the photo.
+//!
+//! The before always renders on the CPU worker (see [`ComparisonRoute`]): the
+//! worker's cache keeps a level set for each lane, so a before that shares the
+//! edit's sensor work finds it there and a render of the before never evicts
+//! the edit's levels. It always shows the fitted preview; Source 1:1 is not
+//! compared.
+
+use std::sync::Arc;
+
+use rohditor_core::{Histogram, PreviewOptions};
+use rohditor_edit::EditRecipe;
+use rohditor_raw::RawFrame;
+use tracing::info;
+
+use super::{DocumentPreview, DocumentPreviewDiagnostics, PreviewRequest, PreviewSource};
+use crate::coordinator::{PreviewResolution, RenderCoordinator, WorkerPreviewDiagnostics};
+use crate::document::{PreviewIntent, PreviewLane, PreviewTicket};
+
+/// Why the before is not rendered from the edit's resident GPU source.
+const GPU_SHARING_MISSING: &str = "GPU comparison sharing not implemented yet";
+
+/// Which processor renders the before. A GPU route that shares the edit's
+/// resident source joins this later.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ComparisonRoute {
+    /// The CPU worker renders it. `reason` says why a GPU render was not used,
+    /// when one could otherwise have served.
+    Cpu { reason: Option<&'static str> },
+}
+
+/// The before frame of a before/after comparison and the request behind it.
+pub struct ComparisonPreview {
+    preview: DocumentPreview,
+    /// What the shown or pending before frame was asked for. Its revision
+    /// counts the comparison's own changes.
+    request: Option<PreviewRequest>,
+    /// The revision of the first request. Comparisons of one document continue
+    /// each other's count, so a late result of an ended comparison never
+    /// answers a new one.
+    first_revision: u64,
+    /// The edit is being dragged and the before would change with it: the shown
+    /// frame is kept (and reported as not current) until the drag ends.
+    held_back: bool,
+}
+
+impl ComparisonPreview {
+    /// A comparison of `document_id` whose request revisions start at
+    /// `first_revision`.
+    pub fn new(document_id: u64, first_revision: u64) -> Self {
+        Self {
+            preview: DocumentPreview::for_lane(document_id, PreviewLane::Comparison),
+            request: None,
+            first_revision,
+            held_back: false,
+        }
+    }
+
+    /// The revision a following comparison of the document must start at.
+    pub fn next_revision(&self) -> u64 {
+        self.request
+            .as_ref()
+            .map_or(self.first_revision, |request| {
+                request.revision.saturating_add(1)
+            })
+    }
+
+    /// Which processor renders the before.
+    pub const fn route(&self) -> ComparisonRoute {
+        ComparisonRoute::Cpu {
+            reason: Some(GPU_SHARING_MISSING),
+        }
+    }
+
+    /// The comparison lane's preview state: its frame, source and status.
+    pub const fn preview(&self) -> &DocumentPreview {
+        &self.preview
+    }
+
+    /// The request of the shown or pending before frame.
+    pub const fn request(&self) -> Option<&PreviewRequest> {
+        self.request.as_ref()
+    }
+
+    /// Whether a before frame is shown and answers the latest request, which
+    /// in turn is what the before should show now.
+    pub fn is_current(&self) -> bool {
+        self.preview.source.is_some() && self.preview.status.is_none() && !self.held_back
+    }
+
+    /// Whether no comparison work is in flight or waiting for the latest request.
+    pub fn is_settled(&self) -> bool {
+        self.request.is_some() && self.preview.status.is_none() && !self.held_back
+    }
+
+    /// Whether `recipe` shown like `edited` is what the latest request asked for.
+    fn asks_for(
+        &self,
+        edited: &DocumentPreview,
+        frame: &Arc<RawFrame>,
+        recipe: &EditRecipe,
+        options: PreviewOptions,
+    ) -> bool {
+        let presentation_changed = self.preview.full_frame_requested()
+            != edited.full_frame_requested()
+            || self.preview.neural_ready != edited.neural_ready;
+        !presentation_changed
+            && self.request.as_ref().is_some_and(|request| {
+                request.recipe == *recipe
+                    && request.options == options
+                    && request
+                        .frame
+                        .as_ref()
+                        .is_some_and(|shown| Arc::ptr_eq(shown, frame))
+            })
+    }
+
+    /// The before would change, but the edit is being dragged: keep the shown
+    /// frame, and report it as not current until [`Self::update`] catches up.
+    pub fn hold_back(
+        &mut self,
+        edited: &DocumentPreview,
+        frame: Option<&Arc<RawFrame>>,
+        recipe: &EditRecipe,
+        options: PreviewOptions,
+    ) {
+        self.held_back = frame.is_some_and(|frame| !self.asks_for(edited, frame, recipe, options));
+    }
+
+    /// Show `recipe` as the before, presented like `edited` (with or without
+    /// the crop). Returns whether the before must be rendered again: a new
+    /// request was made that [`Self::queue`] must send to the worker.
+    pub fn update(
+        &mut self,
+        edited: &DocumentPreview,
+        frame: Option<Arc<RawFrame>>,
+        recipe: EditRecipe,
+        options: PreviewOptions,
+    ) -> bool {
+        let Some(frame) = frame else {
+            return false;
+        };
+        self.held_back = false;
+        if self.asks_for(edited, &frame, &recipe, options) {
+            return false;
+        }
+        self.preview
+            .request_full_frame(edited.full_frame_requested());
+        self.preview.neural_ready = edited.neural_ready;
+        let revision = self.next_revision();
+        self.request = Some(PreviewRequest {
+            frame: Some(frame),
+            recipe,
+            revision,
+            options,
+            histogram_always: false,
+        });
+        true
+    }
+
+    /// Send the latest request to the CPU worker, behind the edit's own work.
+    pub fn queue(&mut self, coordinator: &RenderCoordinator) -> Result<(), String> {
+        let Some(request) = self.request.clone() else {
+            return Ok(());
+        };
+        let Some(frame) = request.frame.clone() else {
+            return Ok(());
+        };
+        let request = self.preview.presented(&request).into_owned();
+        let ticket = self
+            .preview
+            .begin_request(request.revision, PreviewIntent::CommittedFit);
+        self.preview.status = Some((
+            ticket.revision,
+            "Queued CPU preview of the before".to_owned(),
+        ));
+        info!(
+            document_id = ticket.document_id,
+            revision = ticket.revision,
+            route = ?self.route(),
+            "comparison queued on the CPU worker"
+        );
+        coordinator
+            .preview(ticket, frame, request.recipe, request.options)
+            .inspect_err(|_| self.preview.status = None)
+    }
+
+    /// Whether a worker result carrying `ticket` answers the latest request.
+    pub fn accepts(&self, ticket: PreviewTicket) -> bool {
+        self.request.as_ref().is_some_and(|request| {
+            self.preview
+                .accepts(request.revision, ticket, PreviewIntent::CommittedFit)
+        })
+    }
+
+    /// The worker finished a CPU before frame. Returns whether the frontend
+    /// should show its pixels.
+    pub fn cpu_frame_ready(
+        &mut self,
+        ticket: PreviewTicket,
+        resolution: PreviewResolution,
+        histogram: Histogram,
+        diagnostics: WorkerPreviewDiagnostics,
+    ) -> bool {
+        if resolution != PreviewResolution::Fit || !self.accepts(ticket) {
+            return false;
+        }
+        self.preview.release_gpu();
+        self.preview.source = Some(PreviewSource::developed(diagnostics.algorithm, false));
+        self.preview.diagnostics = Some(DocumentPreviewDiagnostics::cpu(diagnostics));
+        self.preview.cpu_frame_installed(histogram, ticket.revision);
+        self.preview.status = None;
+        true
+    }
+
+    /// The worker stopped: nothing is in flight any more.
+    pub fn worker_stopped(&mut self) {
+        self.preview.status = None;
+    }
+
+    /// The worker reported progress or a failure of a comparison job.
+    /// Returns whether it was about the latest request.
+    pub fn job_report(&mut self, revision: Option<u64>, detail: Option<String>) -> bool {
+        let current =
+            revision.is_some() && self.request.as_ref().map(|request| request.revision) == revision;
+        if current {
+            self.preview.status = detail.map(|detail| (revision.unwrap_or_default(), detail));
+        }
+        current
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rohditor_core::default_recipe;
+
+    use super::*;
+    use crate::coordinator::fake_frame;
+
+    fn update(
+        comparison: &mut ComparisonPreview,
+        edited: &DocumentPreview,
+        frame: &Arc<RawFrame>,
+        exposure: f32,
+    ) -> bool {
+        let mut recipe = default_recipe(None);
+        recipe.light.exposure_ev = exposure;
+        comparison.update(
+            edited,
+            Some(Arc::clone(frame)),
+            recipe,
+            PreviewOptions::default(),
+        )
+    }
+
+    fn diagnostics() -> WorkerPreviewDiagnostics {
+        use crate::coordinator::PreviewBackend;
+        use crate::preview_cache::PreviewCacheHits;
+        WorkerPreviewDiagnostics {
+            sensor_gpu: false,
+            backend: PreviewBackend::Cpu,
+            resolution: PreviewResolution::Fit,
+            algorithm: PreviewOptions::default().render.demosaic,
+            cache_hits: PreviewCacheHits::default(),
+            timings: Default::default(),
+            highlight_diagnostics: rohditor_core::HighlightDiagnostics::Off,
+            capture_cpu_recovery: false,
+            detail: None,
+            output_gamut_diagnostics: None,
+            memory: Default::default(),
+            cache_resident_bytes: 0,
+            workspace_reused: false,
+            optics_applied: None,
+            optics_used_infinity_distance_fallback: false,
+            optics_scale: None,
+        }
+    }
+
+    #[test]
+    fn the_before_renders_again_only_when_what_it_shows_changes() {
+        let frame = Arc::new(fake_frame());
+        let mut edited = DocumentPreview::new(3);
+        let mut comparison = ComparisonPreview::new(3, 0);
+        assert!(!comparison.update(
+            &edited,
+            None,
+            default_recipe(None),
+            PreviewOptions::default()
+        ));
+
+        assert!(update(&mut comparison, &edited, &frame, 0.0));
+        let first = comparison.request().map(|request| request.revision);
+        assert!(
+            !update(&mut comparison, &edited, &frame, 0.0),
+            "nothing changed"
+        );
+
+        assert!(
+            update(&mut comparison, &edited, &frame, 0.5),
+            "another recipe"
+        );
+        assert_ne!(comparison.request().map(|request| request.revision), first);
+
+        edited.request_full_frame(true);
+        assert!(
+            update(&mut comparison, &edited, &frame, 0.5),
+            "shown without the crop"
+        );
+        assert!(comparison.preview().full_frame_requested());
+
+        let reloaded = Arc::new(fake_frame());
+        assert!(
+            update(&mut comparison, &edited, &reloaded, 0.5),
+            "another decoded frame"
+        );
+    }
+
+    #[test]
+    fn a_later_comparison_continues_the_revisions_of_an_ended_one() {
+        let frame = Arc::new(fake_frame());
+        let edited = DocumentPreview::new(3);
+        let mut first = ComparisonPreview::new(3, 0);
+        assert!(update(&mut first, &edited, &frame, 0.0));
+        assert!(update(&mut first, &edited, &frame, 1.0));
+
+        let mut second = ComparisonPreview::new(3, first.next_revision());
+        assert!(update(&mut second, &edited, &frame, 1.0));
+        assert_eq!(second.request().map(|request| request.revision), Some(2));
+    }
+
+    #[test]
+    fn comparison_results_never_answer_the_edit_and_the_other_way_round() {
+        let frame = Arc::new(fake_frame());
+        let mut edited = DocumentPreview::new(5);
+        let mut comparison = ComparisonPreview::new(5, 0);
+        assert!(update(&mut comparison, &edited, &frame, 0.0));
+        let revision = comparison
+            .request()
+            .map(|request| request.revision)
+            .expect("requested");
+
+        // Both lanes start at the same revision and sequence.
+        let edit_ticket = edited.begin_request(revision, PreviewIntent::CommittedFit);
+        let comparison_ticket = comparison
+            .preview
+            .begin_request(revision, PreviewIntent::CommittedFit);
+        assert_eq!(comparison_ticket.lane, PreviewLane::Comparison);
+        assert!(comparison.accepts(comparison_ticket));
+        assert!(!comparison.accepts(edit_ticket));
+        assert!(!edited.accepts(revision, comparison_ticket, PreviewIntent::CommittedFit));
+
+        let fit = PreviewResolution::Fit;
+        assert!(!comparison.cpu_frame_ready(edit_ticket, fit, Histogram::default(), diagnostics()));
+        assert!(!comparison.cpu_frame_ready(
+            comparison_ticket,
+            PreviewResolution::SourceScale,
+            Histogram::default(),
+            diagnostics()
+        ));
+        assert!(!comparison.is_current());
+        assert!(comparison.cpu_frame_ready(
+            comparison_ticket,
+            fit,
+            Histogram::default(),
+            diagnostics()
+        ));
+        assert!(comparison.is_current());
+        assert!(comparison.preview().diagnostics.is_some());
+
+        // A newer request makes the shown frame's late results stale.
+        assert!(update(&mut comparison, &edited, &frame, 1.0));
+        assert!(!comparison.accepts(comparison_ticket));
+    }
+
+    #[test]
+    fn the_route_says_why_the_before_is_not_shared_on_the_gpu() {
+        let comparison = ComparisonPreview::new(1, 0);
+        assert_eq!(
+            comparison.route(),
+            ComparisonRoute::Cpu {
+                reason: Some("GPU comparison sharing not implemented yet")
+            }
+        );
+    }
+
+    #[test]
+    fn only_reports_about_the_latest_request_change_the_status() {
+        let frame = Arc::new(fake_frame());
+        let edited = DocumentPreview::new(1);
+        let mut comparison = ComparisonPreview::new(1, 0);
+        assert!(update(&mut comparison, &edited, &frame, 0.0));
+        assert!(update(&mut comparison, &edited, &frame, 1.0));
+        let latest = comparison.request().map(|request| request.revision);
+
+        assert!(
+            !comparison.job_report(latest.map(|revision| revision - 1), Some("old".to_owned()))
+        );
+        assert_eq!(comparison.preview().status, None);
+        assert!(comparison.job_report(latest, Some("Developing".to_owned())));
+        assert_eq!(
+            comparison
+                .preview()
+                .status
+                .as_ref()
+                .map(|(_, detail)| detail.as_str()),
+            Some("Developing")
+        );
+        assert!(comparison.job_report(latest, None));
+        assert_eq!(comparison.preview().status, None);
+    }
+}

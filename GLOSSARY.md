@@ -149,6 +149,17 @@ Running a request on the CPU because the GPU cannot, always observable and never
 **Preview**:
 The interactive developed image, shown fitted to the window or at source scale (1:1).
 
+**Comparison**:
+Showing a photo's **Preview** next to a second render of it, the **Before**. The engine renders both through the same pipeline and delivers them as separate results (`ComparisonPreview` in `rohditor-engine`).
+_Avoid_: compare mode, A/B
+
+**Before**:
+The recipe a **Comparison** renders as the other side. It takes the development of a baseline (the photo's default recipe, or the recipe it was opened with) and the framing and detail settings of the current edit: geometry, optics, highlight handling, false color, noise reduction, capture sharpening and defringe. Both renders then line up and share one sensor reconstruction. So the Before is not literally the old recipe when the user changed one of those settings (`before_recipe` in `rohditor-core`).
+_Avoid_: original, reference (**CPU reference** is a different thing)
+
+**Preview lane**:
+One of a document's two preview streams: the edit's, or the **Comparison**'s. Each lane has its own **Ticket** sequence, revisions and cached CPU levels, so a result can only answer its own lane, and the edit's lane is scheduled first (`PreviewLane` in `rohditor-engine`).
+
 **Embedded preview**:
 The camera JPEG inside the RAW, shown first as a placeholder.
 _Avoid_: thumbnail, proxy
@@ -160,7 +171,7 @@ A full-resolution **Render** written to a file transactionally.
 A small stand-in image, such as the one fed to a segmentation model: a neutral (unedited), upright render of the **Developed frame** of at most 1024 px on the long edge (`MaskProxy` in `rohditor-core`).
 
 **Ticket**:
-The identity on every async preview request, used to drop stale results.
+The identity on every async preview request, used to drop stale results. It names the document, the **Preview lane**, the revision and the sequence.
 
 ### Library
 

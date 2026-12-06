@@ -311,7 +311,7 @@ impl PreviewRuntime {
                     && resident.source.optics_matches_recipe(&recipe.optics)
             });
             if gpu_base_is_current {
-                coordinator.cancel_preview(preview.document_id());
+                coordinator.cancel_preview(preview.document_id(), preview.lane());
                 return self.render_gpu_preview(coordinator, preview, request);
             }
             preview.status = Some((
@@ -391,7 +391,7 @@ impl PreviewRuntime {
         if !supported {
             return (false, PreviewOutcome::default());
         }
-        coordinator.cancel_preview(preview.document_id());
+        coordinator.cancel_preview(preview.document_id(), preview.lane());
         self.render_resident(
             coordinator,
             preview,

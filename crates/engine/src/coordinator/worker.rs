@@ -22,7 +22,7 @@ use rohditor_image::{DisplayRgbImage, Orientation, OrientationMap};
 use rohditor_raw::{RawDecoder, RawFileInfo, RawFrame, RawSession, RawlerDecoder};
 use tracing::{info, info_span};
 
-use crate::document::PreviewTicket;
+use crate::document::{PreviewLane, PreviewTicket};
 use crate::export_processor::Processor;
 use crate::open_document::LensProfiles;
 use crate::preview_cache::{PreviewCache, PreviewCacheHits, PreviewCacheKeys};
@@ -65,7 +65,19 @@ pub use tone_sample::ToneSampleJob;
 pub enum JobKind {
     Open,
     Preview,
+    /// The before preview of a before/after comparison.
+    Comparison,
     Export,
+}
+
+impl JobKind {
+    /// The kind of a preview job of `lane`.
+    pub const fn preview(lane: PreviewLane) -> Self {
+        match lane {
+            PreviewLane::Edited => Self::Preview,
+            PreviewLane::Comparison => Self::Comparison,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -159,6 +171,7 @@ impl fmt::Display for JobKind {
         formatter.write_str(match self {
             Self::Open => "open",
             Self::Preview => "preview",
+            Self::Comparison => "comparison preview",
             Self::Export => "export",
         })
     }
@@ -349,14 +362,14 @@ pub enum WorkerEvent {
     },
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct PreviewJob {
     pub ticket: PreviewTicket,
-    frame: Arc<RawFrame>,
-    recipe: EditRecipe,
-    options: PreviewOptions,
-    backend: PreviewBackend,
-    resolution: PreviewResolution,
+    pub(super) frame: Arc<RawFrame>,
+    pub(super) recipe: EditRecipe,
+    pub(super) options: PreviewOptions,
+    pub(super) backend: PreviewBackend,
+    pub(super) resolution: PreviewResolution,
 }
 
 #[derive(Debug)]
@@ -406,6 +419,8 @@ pub enum WorkerRequest {
     /// Sent by the neural worker thread, not by frontends.
     NeuralFinished(Box<NeuralResult>),
     AbandonDocument(u64),
+    /// Drop the cached levels of the document's comparison lane.
+    ReleaseComparison(u64),
     Shutdown,
 }
 
@@ -743,7 +758,7 @@ impl RenderCoordinator {
     }
 
     pub fn abandon(&self, document_id: u64) {
-        self.previews.abandon(document_id);
+        self.previews.abandon(document_id, None);
         self.range_jobs.cancel_document(document_id);
         drop(
             self.requests
@@ -751,8 +766,19 @@ impl RenderCoordinator {
         );
     }
 
-    pub fn cancel_preview(&self, document_id: u64) {
-        self.previews.abandon(document_id);
+    /// Drop the document's queued or running preview work in `lane`.
+    pub fn cancel_preview(&self, document_id: u64, lane: PreviewLane) {
+        self.previews.abandon(document_id, Some(lane));
+    }
+
+    /// End a comparison: drop its queued and running work and the levels the
+    /// worker cached for it. The edit's own cache is untouched.
+    pub fn end_comparison(&self, document_id: u64) {
+        self.cancel_preview(document_id, PreviewLane::Comparison);
+        drop(
+            self.requests
+                .send(WorkerRequest::ReleaseComparison(document_id)),
+        );
     }
 
     pub fn try_events(&self) -> impl Iterator<Item = WorkerEvent> + '_ {
@@ -797,6 +823,7 @@ fn worker_loop(
     let mut abandoned = HashSet::new();
     let mut preview_cache = PreviewCache::default();
     let pipeline = crate::pipeline::session_pipeline(neural_model);
+    let requests_to_self = requests.clone();
     let mut neural = neural_worker::NeuralStage::start(&pipeline, requests);
     let noise_profiles = noise_worker::start(pipeline.clone(), sender.clone(), wake.clone());
     let exports = export_worker::start(pipeline.clone(), sender.clone(), wake.clone());
@@ -831,9 +858,14 @@ fn worker_loop(
                 );
             }
             WorkerRequest::PreviewAvailable => {
-                let Some(mut scheduled) = previews.take() else {
+                let Some((mut scheduled, more)) = previews.take() else {
                     continue;
                 };
+                if more {
+                    // Another lane's job waits behind this one. Queue its wake now,
+                    // so requests sent meanwhile still run in order.
+                    drop(requests_to_self.send(WorkerRequest::PreviewAvailable));
+                }
                 let ticket = scheduled.job.ticket;
                 scheduled.job.options = neural.route(
                     ticket.document_id,
@@ -887,7 +919,10 @@ fn worker_loop(
                         ),
                     }
                 };
-                previews.finish(ticket, completion);
+                if previews.finish(ticket, completion) {
+                    // A preempted comparison waits to run again.
+                    drop(requests_to_self.send(WorkerRequest::PreviewAvailable));
+                }
             }
             WorkerRequest::SampleWhiteBalance(mut job) => {
                 job.options = neural.route(
@@ -1056,6 +1091,9 @@ fn worker_loop(
                 abandoned.insert(document_id);
                 preview_cache.clear_document(document_id);
             }
+            WorkerRequest::ReleaseComparison(_) => {
+                preview_cache.release_lane(PreviewLane::Comparison);
+            }
             WorkerRequest::Shutdown => break,
         };
     }
@@ -1073,9 +1111,9 @@ fn request_belongs_to_abandoned_document(
 impl WorkerRequest {
     const fn document_id(&self) -> Option<u64> {
         match self {
-            Self::Open { document_id, .. } | Self::AbandonDocument(document_id) => {
-                Some(*document_id)
-            }
+            Self::Open { document_id, .. }
+            | Self::AbandonDocument(document_id)
+            | Self::ReleaseComparison(document_id) => Some(*document_id),
             Self::Export(job) => Some(job.document_id),
             Self::FitCameraLook(job) => Some(job.document_id),
             Self::EstimateNoise(job) => Some(job.document_id),
@@ -1287,7 +1325,8 @@ fn process_preview(
         &job.recipe,
         options,
         pipeline,
-    );
+    )
+    .for_lane(job.ticket.lane);
     let cache_hits = preview_cache.prepare(&keys, &job.frame);
     send_preview_progress(
         sender,
@@ -1333,7 +1372,7 @@ fn process_preview(
                     sender,
                     wake,
                     job.ticket.document_id,
-                    JobKind::Preview,
+                    JobKind::preview(job.ticket.lane),
                     Some(job.ticket.revision),
                     None,
                     format!("Could not prepare the CPU preview for display: {error}"),
@@ -1350,7 +1389,7 @@ fn process_preview(
                 sender,
                 wake,
                 job.ticket.document_id,
-                JobKind::Preview,
+                JobKind::preview(job.ticket.lane),
                 Some(job.ticket.revision),
                 None,
                 format!("CPU preview development failed: {error}"),
@@ -1441,7 +1480,7 @@ fn process_source_scale_preview(
                         sender,
                         wake,
                         job.ticket.document_id,
-                        JobKind::Preview,
+                        JobKind::preview(job.ticket.lane),
                         Some(job.ticket.revision),
                         None,
                         format!("Could not prepare the 1:1 image for display: {error}"),
@@ -1459,7 +1498,7 @@ fn process_source_scale_preview(
                 sender,
                 wake,
                 job.ticket.document_id,
-                JobKind::Preview,
+                JobKind::preview(job.ticket.lane),
                 Some(job.ticket.revision),
                 None,
                 format!("Source-scale preview development failed: {error}"),
@@ -1485,7 +1524,8 @@ fn render_gpu_capture_source_scale(
         &job.recipe,
         options,
         pipeline,
-    );
+    )
+    .for_lane(job.ticket.lane);
     preview_cache.prepare(&keys, &job.frame);
     let reconstructed = preview_cache.prepare_spatial(
         pipeline,
@@ -1548,7 +1588,8 @@ fn process_gpu_base(
         &job.recipe,
         options,
         pipeline,
-    );
+    )
+    .for_lane(job.ticket.lane);
     let mut cache_hits = preview_cache.prepare(&keys, &job.frame);
     send_preview_progress(
         sender,
@@ -2150,7 +2191,7 @@ fn send_preview_progress(
         wake,
         WorkerEvent::Progress {
             document_id: ticket.document_id,
-            job: JobKind::Preview,
+            job: JobKind::preview(ticket.lane),
             revision: Some(ticket.revision),
             preview_ticket: Some(ticket),
             export_id: None,
@@ -2223,42 +2264,22 @@ mod tests {
 
     #[test]
     fn newer_preview_replaces_only_the_same_document() {
-        let current = PreviewTicket {
-            document_id: 4,
-            revision: 8,
-            sequence: 8,
-        };
+        let current = PreviewTicket::edited(4, 8, 8);
         assert!(should_replace_preview(
             current,
-            PreviewTicket {
-                document_id: 4,
-                revision: 9,
-                sequence: 9,
-            }
+            PreviewTicket::edited(4, 9, 9)
         ));
         assert!(!should_replace_preview(
             current,
-            PreviewTicket {
-                document_id: 4,
-                revision: 7,
-                sequence: 7,
-            }
+            PreviewTicket::edited(4, 7, 7)
         ));
         assert!(!should_replace_preview(
             current,
-            PreviewTicket {
-                document_id: 5,
-                revision: 9,
-                sequence: 9,
-            }
+            PreviewTicket::edited(5, 9, 9)
         ));
         assert!(should_replace_preview(
             current,
-            PreviewTicket {
-                document_id: 4,
-                revision: 8,
-                sequence: 9,
-            }
+            PreviewTicket::edited(4, 8, 9)
         ));
     }
 
@@ -2266,11 +2287,7 @@ mod tests {
     fn preview_queue_keeps_only_the_newest_revision_for_one_document() {
         let frame = Arc::new(fake_frame());
         let job = |document_id, revision| PreviewJob {
-            ticket: PreviewTicket {
-                document_id,
-                revision,
-                sequence: revision,
-            },
+            ticket: PreviewTicket::edited(document_id, revision, revision),
             frame: Arc::clone(&frame),
             recipe: EditRecipe::default(),
             options: PreviewOptions::default(),
@@ -2290,7 +2307,7 @@ mod tests {
             Ok(WorkerRequest::PreviewAvailable)
         ));
         assert!(receiver.try_recv().is_err());
-        let selected = mailbox
+        let (selected, _) = mailbox
             .take()
             .expect("newest preview should remain pending");
         assert_eq!(selected.job.ticket.revision, 999);
@@ -2305,11 +2322,7 @@ mod tests {
     fn a_newer_preview_cancels_the_active_revision() {
         let frame = Arc::new(fake_frame());
         let job = |revision| PreviewJob {
-            ticket: PreviewTicket {
-                document_id: 4,
-                revision,
-                sequence: revision,
-            },
+            ticket: PreviewTicket::edited(4, revision, revision),
             frame: Arc::clone(&frame),
             recipe: EditRecipe::default(),
             options: PreviewOptions::default(),
@@ -2323,7 +2336,7 @@ mod tests {
             receiver.recv(),
             Ok(WorkerRequest::PreviewAvailable)
         ));
-        let active = mailbox.take().expect("active preview");
+        let (active, _) = mailbox.take().expect("active preview");
 
         mailbox.queue(job(2), &sender).expect("queue replacement");
 
@@ -2337,7 +2350,7 @@ mod tests {
         assert!(stats.pending);
 
         mailbox.finish(active.job.ticket, PreviewCompletion::Cancelled);
-        let replacement = mailbox.take().expect("replacement should run next");
+        let (replacement, _) = mailbox.take().expect("replacement should run next");
         assert_eq!(replacement.job.ticket.revision, 2);
     }
 
@@ -2377,11 +2390,7 @@ mod tests {
         };
         let develop = |revision: u64, recipe: EditRecipe, cache: &mut PreviewCache| {
             let job = PreviewJob {
-                ticket: PreviewTicket {
-                    document_id: 11,
-                    revision,
-                    sequence: revision,
-                },
+                ticket: PreviewTicket::edited(11, revision, revision),
                 frame: Arc::clone(&frame),
                 recipe,
                 options,
@@ -2476,11 +2485,7 @@ mod tests {
         initial_recipe.raw.highlights.method = HighlightMethod::Off;
         initial_recipe.capture_sharpening.enabled = true;
         let initial = PreviewJob {
-            ticket: PreviewTicket {
-                document_id: 9,
-                revision: 0,
-                sequence: 0,
-            },
+            ticket: PreviewTicket::edited(9, 0, 0),
             frame: Arc::clone(&frame),
             recipe: initial_recipe.clone(),
             options,
@@ -2502,11 +2507,7 @@ mod tests {
         .expect("initial preview should build its base");
 
         let adjusted = PreviewJob {
-            ticket: PreviewTicket {
-                document_id: 9,
-                revision: 1,
-                sequence: 1,
-            },
+            ticket: PreviewTicket::edited(9, 1, 1),
             frame,
             recipe: {
                 let mut recipe = initial_recipe;
@@ -2590,11 +2591,7 @@ mod tests {
         assert!(!white_balance_hits.demosaiced);
         assert!(!white_balance_hits.adjusted);
         let white_balance_job = PreviewJob {
-            ticket: PreviewTicket {
-                document_id: 9,
-                revision: 2,
-                sequence: 2,
-            },
+            ticket: PreviewTicket::edited(9, 2, 2),
             frame: Arc::clone(&adjusted.frame),
             recipe: white_balance_recipe,
             options,
@@ -2649,11 +2646,7 @@ mod tests {
             ..PreviewOptions::default()
         };
         let job = PreviewJob {
-            ticket: PreviewTicket {
-                document_id: 12,
-                revision: 3,
-                sequence: 3,
-            },
+            ticket: PreviewTicket::edited(12, 3, 3),
             frame: Arc::new(fake_frame()),
             recipe: EditRecipe::default(),
             options,
@@ -2690,15 +2683,7 @@ mod tests {
                 source,
                 diagnostics,
                 ..
-            } if *ticket
-                == PreviewTicket {
-                    document_id: 12,
-                    revision: 3,
-                    sequence: 3,
-                } =>
-            {
-                Some((source, diagnostics))
-            }
+            } if *ticket == PreviewTicket::edited(12, 3, 3) => Some((source, diagnostics)),
             _ => None,
         });
         let (source, diagnostics) =
@@ -2714,11 +2699,7 @@ mod tests {
                 .any(|event| matches!(event, WorkerEvent::PreviewReady { .. }))
         );
 
-        let source_ticket = PreviewTicket {
-            document_id: 12,
-            revision: 4,
-            sequence: 4,
-        };
+        let source_ticket = PreviewTicket::edited(12, 4, 4);
         let completion = process_gpu_base(
             PreviewJob {
                 ticket: source_ticket,
@@ -2832,11 +2813,7 @@ mod tests {
             ..PreviewOptions::default()
         };
         let job = PreviewJob {
-            ticket: PreviewTicket {
-                document_id: 13,
-                revision: 4,
-                sequence: 4,
-            },
+            ticket: PreviewTicket::edited(13, 4, 4),
             frame: Arc::new(fake_frame()),
             recipe: EditRecipe::default(),
             options,
@@ -3225,11 +3202,7 @@ mod tests {
         let snapshot = EditRecipe::default();
         coordinator
             .preview(
-                PreviewTicket {
-                    document_id: 17,
-                    revision: 0,
-                    sequence: 0,
-                },
+                PreviewTicket::edited(17, 0, 0),
                 Arc::clone(&frame),
                 snapshot.clone(),
                 PreviewOptions::default(),
@@ -3311,11 +3284,7 @@ mod tests {
         let mut cache = PreviewCache::default();
 
         let initial = PreviewJob {
-            ticket: PreviewTicket {
-                document_id: 71,
-                revision: 0,
-                sequence: 0,
-            },
+            ticket: PreviewTicket::edited(71, 0, 0),
             frame: Arc::clone(&frame),
             recipe: EditRecipe::default(),
             options,
@@ -3345,11 +3314,7 @@ mod tests {
             recipe.light.contrast = revision as f32 / 48.0;
             recipe.color.saturation = 0.8 + revision as f32 / 60.0;
             let job = PreviewJob {
-                ticket: PreviewTicket {
-                    document_id: 71,
-                    revision,
-                    sequence: revision,
-                },
+                ticket: PreviewTicket::edited(71, revision, revision),
                 frame: Arc::clone(&frame),
                 recipe,
                 options,
@@ -3394,3 +3359,7 @@ mod tests {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "comparison_tests.rs"]
+mod comparison_tests;

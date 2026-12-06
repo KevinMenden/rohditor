@@ -7,6 +7,7 @@
 //! one [`DocumentPreview`] per document, and register the GPU display texture
 //! ([`DocumentPreview::gpu_display`]) with their own toolkit.
 
+mod comparison;
 mod diagnostics;
 mod gpu;
 mod histogram;
@@ -15,6 +16,7 @@ mod runtime;
 mod source;
 mod state;
 
+pub use comparison::{ComparisonPreview, ComparisonRoute};
 pub use diagnostics::DocumentPreviewDiagnostics;
 pub use gpu::{GpuDocumentPreview, GpuDocumentSource, GpuRuntime, WgpuContext};
 pub use histogram::HistogramPoll;

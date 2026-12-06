@@ -299,11 +299,7 @@ mod tests {
     }
 
     fn ticket() -> PreviewTicket {
-        PreviewTicket {
-            document_id: 21,
-            revision: 4,
-            sequence: 4,
-        }
+        PreviewTicket::edited(21, 4, 4)
     }
 
     fn whole_range() -> MaskShape {

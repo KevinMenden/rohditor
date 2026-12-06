@@ -4,10 +4,36 @@ use rohditor_edit::EditRecipe;
 
 const HISTORY_LIMIT: usize = 100;
 
+/// Which of a document's preview streams a request belongs to. Each lane has
+/// its own revisions and sequence, so a result can only answer its own lane.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum PreviewLane {
+    /// The document's current edit.
+    #[default]
+    Edited,
+    /// The before of a before/after comparison.
+    Comparison,
+}
+
+impl PreviewLane {
+    pub const ALL: [Self; 2] = [Self::Edited, Self::Comparison];
+
+    /// Position in per-lane arrays.
+    pub const fn index(self) -> usize {
+        match self {
+            Self::Edited => 0,
+            Self::Comparison => 1,
+        }
+    }
+}
+
 /// Identity attached to every asynchronous preview request and result.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PreviewTicket {
     pub document_id: u64,
+    pub lane: PreviewLane,
+    /// The revision of the lane's recipe: the edit session's revision for
+    /// [`PreviewLane::Edited`], the comparison's own count otherwise.
     pub revision: u64,
     /// Monotonic presentation identity. A request without the crop may
     /// share a recipe revision with a committed fit request, so revision alone
@@ -16,8 +42,27 @@ pub struct PreviewTicket {
 }
 
 impl PreviewTicket {
-    pub const fn is_current(self, document_id: u64, revision: u64, sequence: u64) -> bool {
-        self.document_id == document_id && self.revision == revision && self.sequence == sequence
+    /// A ticket of the document's edited lane.
+    pub const fn edited(document_id: u64, revision: u64, sequence: u64) -> Self {
+        Self {
+            document_id,
+            lane: PreviewLane::Edited,
+            revision,
+            sequence,
+        }
+    }
+
+    pub fn is_current(
+        self,
+        document_id: u64,
+        lane: PreviewLane,
+        revision: u64,
+        sequence: u64,
+    ) -> bool {
+        self.document_id == document_id
+            && self.lane == lane
+            && self.revision == revision
+            && self.sequence == sequence
     }
 }
 
@@ -40,6 +85,10 @@ struct Gesture {
 pub struct EditSession {
     recipe: EditRecipe,
     saved_recipe: EditRecipe,
+    /// The recipe the photo was opened with. Unlike `saved_recipe`, an autosave
+    /// does not move it, so a before/after comparison can show the photo as it
+    /// was when the session began.
+    opened_recipe: EditRecipe,
     revision: u64,
     undo: VecDeque<EditRecipe>,
     redo: VecDeque<EditRecipe>,
@@ -50,9 +99,16 @@ impl EditSession {
     pub fn from_saved(recipe: EditRecipe) -> Self {
         Self {
             saved_recipe: recipe.clone(),
+            opened_recipe: recipe.clone(),
             recipe,
             ..Self::default()
         }
+    }
+
+    /// The recipe the photo was opened with, followed by derived data (see
+    /// [`Self::apply_derived`]) but never by the user's edits.
+    pub const fn opened_recipe(&self) -> &EditRecipe {
+        &self.opened_recipe
     }
 
     pub const fn recipe(&self) -> &EditRecipe {
@@ -149,6 +205,10 @@ impl EditSession {
         if !self.is_dirty() {
             self.saved_recipe = next.clone();
         }
+        // Derived data belongs to the photo as opened, as long as it still is.
+        if self.recipe == self.opened_recipe {
+            self.opened_recipe = next.clone();
+        }
         self.recipe = next;
         self.advance_revision();
         true
@@ -158,6 +218,7 @@ impl EditSession {
     /// recipes to undo and redo to get it too.
     pub fn apply_derived_throughout(&mut self, update: impl Fn(&mut EditRecipe)) -> bool {
         self.undo.iter_mut().chain(&mut self.redo).for_each(&update);
+        update(&mut self.opened_recipe);
         self.apply_derived(update)
     }
 
@@ -172,6 +233,7 @@ impl EditSession {
         if recipe.validate().is_err() || self.is_dirty() {
             return false;
         }
+        self.opened_recipe = recipe.clone();
         if recipe == self.recipe {
             self.saved_recipe = recipe;
             return false;
@@ -382,6 +444,50 @@ mod tests {
     }
 
     #[test]
+    fn the_recipe_at_open_survives_edits_and_autosaves_but_follows_derived_data() {
+        let opened = exposed(0.25);
+        let mut edits = EditSession::from_saved(opened.clone());
+        assert_eq!(edits.opened_recipe(), &opened);
+
+        // Edits and the autosave that follows them leave it alone.
+        assert!(edits.set_discrete(exposed(1.0)));
+        let (revision, recipe) = (edits.revision(), edits.recipe().clone());
+        assert!(edits.mark_saved_if_current(revision, &recipe));
+        assert!(!edits.is_dirty());
+        assert_eq!(edits.opened_recipe(), &opened);
+
+        // Derived data that depends on the edits does not belong to the photo as opened,
+        // not even while the saved recipe is clean.
+        assert!(edits.apply_derived(|recipe| {
+            recipe.rendering.camera_tone = Some(rohditor_edit::CameraTone::static_fallback());
+        }));
+        assert_eq!(edits.opened_recipe(), &opened);
+
+        // Data that does not depend on the edits reaches it too.
+        assert!(edits.apply_derived_throughout(|recipe| recipe.noise_reduction.chroma = 0.5));
+        assert_eq!(edits.opened_recipe().noise_reduction.chroma, 0.5);
+        assert_eq!(edits.opened_recipe().light.exposure_ev, 0.25);
+
+        // Back at the opened recipe, derived data is the photo's again.
+        assert!(edits.reset_to(edits.opened_recipe().clone()));
+        assert!(edits.apply_derived(|recipe| {
+            recipe.rendering.camera_chroma = Some(rohditor_edit::CameraChroma::STATIC_FALLBACK);
+        }));
+        assert_eq!(edits.opened_recipe(), edits.recipe());
+    }
+
+    #[test]
+    fn a_new_clean_baseline_is_the_recipe_at_open() {
+        let mut edits = EditSession::from_saved(EditRecipe::default());
+        assert!(edits.replace_clean_baseline(exposed(0.5)));
+        assert_eq!(edits.opened_recipe(), &exposed(0.5));
+        // An edited session keeps both.
+        assert!(edits.set_discrete(exposed(1.0)));
+        assert!(!edits.replace_clean_baseline(exposed(0.7)));
+        assert_eq!(edits.opened_recipe(), &exposed(0.5));
+    }
+
+    #[test]
     fn one_slider_gesture_has_many_revisions_but_one_undo_step() {
         let mut edits = EditSession::default();
         edits.begin_gesture();
@@ -442,14 +548,12 @@ mod tests {
 
     #[test]
     fn stale_or_foreign_preview_tickets_are_rejected() {
-        let ticket = PreviewTicket {
-            document_id: 7,
-            revision: 3,
-            sequence: 11,
-        };
-        assert!(ticket.is_current(7, 3, 11));
-        assert!(!ticket.is_current(7, 3, 12));
-        assert!(!ticket.is_current(7, 4, 11));
-        assert!(!ticket.is_current(8, 3, 11));
+        let ticket = PreviewTicket::edited(7, 3, 11);
+        let edited = PreviewLane::Edited;
+        assert!(ticket.is_current(7, edited, 3, 11));
+        assert!(!ticket.is_current(7, edited, 3, 12));
+        assert!(!ticket.is_current(7, edited, 4, 11));
+        assert!(!ticket.is_current(8, edited, 3, 11));
+        assert!(!ticket.is_current(7, PreviewLane::Comparison, 3, 11));
     }
 }

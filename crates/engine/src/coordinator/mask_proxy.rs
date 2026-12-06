@@ -90,11 +90,7 @@ mod tests {
     use super::*;
 
     fn ticket() -> PreviewTicket {
-        PreviewTicket {
-            document_id: 31,
-            revision: 2,
-            sequence: 2,
-        }
+        PreviewTicket::edited(31, 2, 2)
     }
 
     /// 8x4, not square, and stored sideways: displayed upright it is 4 wide and 8 tall.

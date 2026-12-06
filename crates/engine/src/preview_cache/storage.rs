@@ -21,6 +21,8 @@ use rohditor_image::{DisplayRgbImage, Orientation};
 use rohditor_neural::ModelId;
 use rohditor_raw::{RawFrame, SourceIdentity};
 
+use crate::document::PreviewLane;
+
 #[path = "spatial.rs"]
 mod spatial;
 pub use spatial::NeuralKey;
@@ -28,6 +30,8 @@ pub use spatial::NeuralKey;
 /// Explicit keys for the four preview cache levels defined in the roadmap.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PreviewCacheKeys {
+    /// The lane whose levels these keys address; see [`PreviewCache`].
+    lane: PreviewLane,
     decoded: DecodedRawKey,
     reconstructed: ReconstructedCameraRgbKey,
     demosaiced: DemosaicedBaseKey,
@@ -35,6 +39,13 @@ pub struct PreviewCacheKeys {
 }
 
 impl PreviewCacheKeys {
+    /// Address the levels of `lane`. Keys address the edited lane unless told otherwise.
+    #[must_use]
+    pub fn for_lane(mut self, lane: PreviewLane) -> Self {
+        self.lane = lane;
+        self
+    }
+
     #[cfg(test)]
     pub fn new(
         document_id: u64,
@@ -197,6 +208,7 @@ impl PreviewCacheKeys {
             output_policy_version: options.render.output_policy.algorithm_version(),
         };
         Self {
+            lane: PreviewLane::Edited,
             decoded,
             reconstructed,
             demosaiced,
@@ -611,19 +623,40 @@ pub struct AdjustedPreviewEntry {
     pub output_gamut_diagnostics: GamutMappingDiagnostics,
 }
 
+/// The levels a lane keeps of its own: what depends on the lane's recipe.
+#[derive(Debug, Default)]
+struct LaneLevels {
+    reconstructed: Option<ReconstructedEntry>,
+    demosaiced: Option<DemosaicedEntry>,
+    adjusted: Option<AdjustedPreviewEntry>,
+}
+
 /// Bounded one-document preview cache with deterministic cascading eviction.
-/// Each conceptual level retains at most one value.
+/// Each conceptual level retains at most one value per lane.
+///
+/// The decoded frame, the spatial source, the local detail copies and the
+/// workspace belong to the document. The reconstructed, demosaiced and adjusted
+/// levels exist once for the edited lane and once for the comparison lane, so
+/// rendering the before never evicts the edit's levels (or the other way
+/// round). A lookup tries the lane's own level first and then the other
+/// lane's: when both renders need the same reconstruction, base or picture, it
+/// is computed once. A level is only ever stored in the lane that built it.
 #[derive(Debug, Default)]
 pub struct PreviewCache {
     spatial: spatial::SpatialCache,
     decoded: Option<DecodedEntry>,
-    reconstructed: Option<ReconstructedEntry>,
     /// Reconstructions of the copies mask layers blend in, so changing one layer's detail
     /// sliders leaves the others' work alone. See [`Self::insert_local_detail`] for the bound.
     local_detail: Vec<LocalDetailEntry>,
-    demosaiced: Option<DemosaicedEntry>,
-    adjusted: Option<AdjustedPreviewEntry>,
+    /// Indexed by [`PreviewLane::index`].
+    lanes: [LaneLevels; 2],
     workspace: CpuPreviewWorkspace,
+}
+
+/// The lanes to look in for the levels of `lane`: its own first, then the other's.
+const fn lookup_order(lane: PreviewLane) -> [usize; 2] {
+    let own = lane.index();
+    [own, 1 - own]
 }
 
 impl PreviewCache {
@@ -640,8 +673,9 @@ impl PreviewCache {
     pub fn capture_recovery(&self) -> Option<&str> {
         self.spatial.recovery.as_deref()
     }
-    /// Install the current decoded source key and evict every downstream level
-    /// whose explicit key no longer matches.
+    /// Install the current decoded source key and evict every level of the
+    /// keys' lane whose explicit key no longer matches. The hits include the
+    /// levels of the other lane that the request can reuse.
     pub fn prepare(&mut self, keys: &PreviewCacheKeys, frame: &Arc<RawFrame>) -> PreviewCacheHits {
         let decoded = self
             .decoded
@@ -653,45 +687,49 @@ impl PreviewCache {
                 key: keys.decoded.clone(),
                 frame: Arc::clone(frame),
             });
-            self.reconstructed = None;
             self.local_detail.clear();
-            self.demosaiced = None;
-            self.adjusted = None;
+            self.lanes = Default::default();
         }
 
-        let reconstructed = self
+        let hits = PreviewCacheHits {
+            decoded,
+            reconstructed: self.reconstructed(keys).is_some(),
+            demosaiced: self.demosaiced(keys).is_some(),
+            adjusted: self.adjusted(keys).is_some(),
+        };
+
+        // Each level's key contains the key of the level above, so a level
+        // that no longer matches takes everything below it along.
+        let own = &mut self.lanes[keys.lane.index()];
+        if own
             .reconstructed
             .as_ref()
-            .is_some_and(|entry| entry.key == keys.reconstructed);
-        if !reconstructed {
-            self.reconstructed = None;
-            self.demosaiced = None;
-            self.adjusted = None;
+            .is_some_and(|entry| entry.key != keys.reconstructed)
+        {
+            *own = LaneLevels::default();
         }
-
-        let demosaiced = self
+        if own
             .demosaiced
             .as_ref()
-            .is_some_and(|entry| entry.key == keys.demosaiced);
-        if !demosaiced {
-            self.demosaiced = None;
-            self.adjusted = None;
+            .is_some_and(|entry| entry.key != keys.demosaiced)
+        {
+            own.demosaiced = None;
+            own.adjusted = None;
         }
-
-        let adjusted = self
+        if own
             .adjusted
             .as_ref()
-            .is_some_and(|entry| entry.key == keys.adjusted);
-        if !adjusted {
-            self.adjusted = None;
+            .is_some_and(|entry| entry.key != keys.adjusted)
+        {
+            own.adjusted = None;
         }
+        hits
+    }
 
-        PreviewCacheHits {
-            decoded,
-            reconstructed,
-            demosaiced,
-            adjusted,
-        }
+    /// Drop the levels of `lane`, for instance when a comparison ends. The
+    /// other lane's levels, and the document's shared work, stay.
+    pub fn release_lane(&mut self, lane: PreviewLane) {
+        self.lanes[lane.index()] = LaneLevels::default();
     }
 
     /// Whether a finished neural camera source matches `key`.
@@ -719,10 +757,13 @@ impl PreviewCache {
     }
 
     pub fn reconstructed(&self, keys: &PreviewCacheKeys) -> Option<&ReconstructedPreview> {
-        self.reconstructed
-            .as_ref()
-            .filter(|entry| entry.key == keys.reconstructed)
-            .map(|entry| &entry.preview)
+        lookup_order(keys.lane).into_iter().find_map(|lane| {
+            self.lanes[lane]
+                .reconstructed
+                .as_ref()
+                .filter(|entry| entry.key == keys.reconstructed)
+                .map(|entry| &entry.preview)
+        })
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -768,10 +809,8 @@ impl PreviewCache {
         rohditor_gpu::GpuPreviewError,
     > {
         self.workspace = CpuPreviewWorkspace::default();
-        self.reconstructed = None;
         self.local_detail.clear();
-        self.demosaiced = None;
-        self.adjusted = None;
+        self.lanes = Default::default();
         self.spatial
             .prepare_gpu(pipeline, frame, recipe, options, keys, cancellation)
     }
@@ -792,10 +831,8 @@ impl PreviewCache {
         rohditor_gpu::GpuPreviewError,
     > {
         self.workspace = CpuPreviewWorkspace::default();
-        self.reconstructed = None;
         self.local_detail.clear();
-        self.demosaiced = None;
-        self.adjusted = None;
+        self.lanes = Default::default();
         self.spatial
             .prepare_gpu_full(pipeline, frame, recipe, options, keys, cancellation)
     }
@@ -816,12 +853,13 @@ impl PreviewCache {
     }
 
     pub fn insert_reconstructed(&mut self, keys: &PreviewCacheKeys, preview: ReconstructedPreview) {
-        self.reconstructed = Some(ReconstructedEntry {
-            key: keys.reconstructed.clone(),
-            preview,
-        });
-        self.demosaiced = None;
-        self.adjusted = None;
+        self.lanes[keys.lane.index()] = LaneLevels {
+            reconstructed: Some(ReconstructedEntry {
+                key: keys.reconstructed.clone(),
+                preview,
+            }),
+            ..LaneLevels::default()
+        };
     }
 
     /// The reconstruction of a local detail copy; `keys` are those of its variant recipe.
@@ -871,24 +909,34 @@ impl PreviewCache {
     }
 
     pub fn demosaiced(&self, keys: &PreviewCacheKeys) -> Option<&DemosaicedBase> {
-        self.demosaiced
-            .as_ref()
-            .filter(|entry| entry.key == keys.demosaiced)
-            .map(|entry| &entry.base)
+        self.demosaiced_entry(keys).map(|entry| &entry.base)
+    }
+
+    fn demosaiced_entry(&self, keys: &PreviewCacheKeys) -> Option<&DemosaicedEntry> {
+        lookup_order(keys.lane).into_iter().find_map(|lane| {
+            self.lanes[lane]
+                .demosaiced
+                .as_ref()
+                .filter(|entry| entry.key == keys.demosaiced)
+        })
     }
 
     pub fn insert_demosaiced(&mut self, keys: &PreviewCacheKeys, base: DemosaicedBase) {
-        self.demosaiced = Some(DemosaicedEntry {
+        let own = &mut self.lanes[keys.lane.index()];
+        own.demosaiced = Some(DemosaicedEntry {
             key: keys.demosaiced.clone(),
             base,
         });
-        self.adjusted = None;
+        own.adjusted = None;
     }
 
     pub fn adjusted(&self, keys: &PreviewCacheKeys) -> Option<&AdjustedPreviewEntry> {
-        self.adjusted
-            .as_ref()
-            .filter(|entry| entry.key == keys.adjusted)
+        lookup_order(keys.lane).into_iter().find_map(|lane| {
+            self.lanes[lane]
+                .adjusted
+                .as_ref()
+                .filter(|entry| entry.key == keys.adjusted)
+        })
     }
 
     pub fn insert_adjusted(
@@ -898,7 +946,7 @@ impl PreviewCache {
         memory: MemoryEstimate,
         output_gamut_diagnostics: GamutMappingDiagnostics,
     ) {
-        self.adjusted = Some(AdjustedPreviewEntry {
+        self.lanes[keys.lane.index()].adjusted = Some(AdjustedPreviewEntry {
             key: keys.adjusted.clone(),
             image,
             memory,
@@ -911,14 +959,18 @@ impl PreviewCache {
         keys: &PreviewCacheKeys,
     ) -> Option<(&DemosaicedBase, &mut CpuPreviewWorkspace)> {
         let Self {
-            demosaiced,
-            workspace,
-            ..
+            lanes, workspace, ..
         } = self;
-        demosaiced
-            .as_ref()
-            .filter(|entry| entry.key == keys.demosaiced)
-            .map(|entry| (&entry.base, workspace))
+        lookup_order(keys.lane)
+            .into_iter()
+            .find_map(|lane| {
+                lanes[lane]
+                    .demosaiced
+                    .as_ref()
+                    .filter(|entry| entry.key == keys.demosaiced)
+                    .map(|entry| &entry.base)
+            })
+            .map(|base| (base, workspace))
     }
 
     pub fn workspace_reusable(&self, keys: &PreviewCacheKeys) -> bool {
@@ -947,27 +999,31 @@ impl PreviewCache {
         let decoded = self.decoded.as_ref().map_or(0, |entry| {
             entry.frame.mosaic.len().saturating_mul(size_of::<u16>())
         });
-        let reconstructed = self
-            .reconstructed
-            .as_ref()
-            .map_or(0, |entry| entry.preview.buffer_bytes());
         let local_detail = self.local_detail.iter().fold(0, |bytes: usize, entry| {
             bytes.saturating_add(entry.preview.buffer_bytes())
         });
-        let demosaiced = self
-            .demosaiced
-            .as_ref()
-            .map_or(0, |entry| entry.base.buffer_bytes());
-        let adjusted = self
-            .adjusted
-            .as_ref()
-            .map_or(0, |entry| entry.image.data().len());
+        let lanes = self.lanes.iter().fold(0, |bytes: usize, lane| {
+            let reconstructed = lane
+                .reconstructed
+                .as_ref()
+                .map_or(0, |entry| entry.preview.buffer_bytes());
+            let demosaiced = lane
+                .demosaiced
+                .as_ref()
+                .map_or(0, |entry| entry.base.buffer_bytes());
+            let adjusted = lane
+                .adjusted
+                .as_ref()
+                .map_or(0, |entry| entry.image.data().len());
+            bytes
+                .saturating_add(reconstructed)
+                .saturating_add(demosaiced)
+                .saturating_add(adjusted)
+        });
         decoded
             .saturating_add(self.spatial.resident_bytes())
-            .saturating_add(reconstructed)
             .saturating_add(local_detail)
-            .saturating_add(demosaiced)
-            .saturating_add(adjusted)
+            .saturating_add(lanes)
             .saturating_add(self.workspace.buffer_bytes())
     }
 }
