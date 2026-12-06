@@ -1,9 +1,10 @@
-//! Colours and metrics: a quiet, flat, editor-like dark theme. The viewport is a neutral grey so
-//! the surround does not tint the photo; the chosen color theme only sets the accent.
+//! Colours and metrics: a quiet, flat, editor-like dark theme. The chosen color theme sets the
+//! hue the UI's surfaces and text lean toward, and the accent. The viewport stays neutral grey in
+//! every theme, so the surround does not tint the photo.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use gpui::{Hsla, Pixels, px, rgb, rgba};
+use gpui::{Hsla, Pixels, hsla, px, rgb, rgba};
 use rohditor_engine::settings::ColorTheme;
 
 /// The color theme in use, as an index into [`ColorTheme::ALL`]. A process-wide value, because
@@ -24,14 +25,47 @@ pub fn color_theme() -> ColorTheme {
     ColorTheme::ALL[COLOR_THEME.load(Ordering::Relaxed)]
 }
 
-/// The accent of each color theme, taken from its app icon's gradient and lightened enough to
-/// read on the dark panels.
-const fn accent(color_theme: ColorTheme) -> u32 {
+/// What sets a color theme apart. Everything else (the lightness of each surface, the status
+/// colours, the viewport) is the same in every theme.
+struct Palette {
+    /// The hue the surfaces and text lean toward, in degrees, taken from the app icon.
+    hue: f32,
+    /// The HSL saturation of the surfaces and text. Warm hues look stronger on dark surfaces at
+    /// the same saturation, so they get less.
+    tint: f32,
+    /// Taken from the app icon's gradient and lightened enough to read on the dark panels.
+    accent: u32,
+}
+
+const fn palette(color_theme: ColorTheme) -> Palette {
     match color_theme {
-        ColorTheme::Violet => 0x9d8cff,
-        ColorTheme::Ocean => 0x5aa8f0,
-        ColorTheme::Citrus => 0x6fd08c,
-        ColorTheme::Ember => 0xf2a057,
+        ColorTheme::Violet => Palette {
+            hue: 250.0,
+            tint: 0.16,
+            accent: 0x9d8cff,
+        },
+        ColorTheme::Ocean => Palette {
+            hue: 215.0,
+            tint: 0.20,
+            accent: 0x5aa8f0,
+        },
+        ColorTheme::Citrus => Palette {
+            hue: 155.0,
+            tint: 0.12,
+            accent: 0x6fd08c,
+        },
+        ColorTheme::Ember => Palette {
+            hue: 22.0,
+            tint: 0.13,
+            accent: 0xf2a057,
+        },
+    }
+}
+
+impl Palette {
+    /// The theme's tinted grey at HSL `lightness`.
+    fn grey(&self, lightness: f32) -> Hsla {
+        hsla(self.hue / 360.0, self.tint, lightness, 1.0)
     }
 }
 
@@ -57,22 +91,23 @@ pub struct Theme {
 }
 
 pub fn theme() -> Theme {
-    let accent = accent(color_theme());
+    let palette = palette(color_theme());
     Theme {
-        title_bar: rgb(0x2c2f36).into(),
-        panel: rgb(0x23262c).into(),
-        editor: rgb(0x1e2126).into(),
+        title_bar: palette.grey(0.19),
+        panel: palette.grey(0.155),
+        editor: palette.grey(0.133),
+        // Neutral in every theme: the surround must not tint the photo.
         viewport: rgb(0x191919).into(),
-        elevated: rgb(0x292c33).into(),
-        element: rgb(0x2b2f37).into(),
-        hover: rgb(0x343943).into(),
-        selected: rgb(0x3b424e).into(),
-        border: rgb(0x373b44).into(),
-        text: rgb(0xd5d9e0).into(),
-        muted: rgb(0x98a0ad).into(),
-        faint: rgb(0x656c79).into(),
-        accent: rgb(accent).into(),
-        fill: rgba((accent << 8) | 0x33).into(),
+        elevated: palette.grey(0.18),
+        element: palette.grey(0.192),
+        hover: palette.grey(0.233),
+        selected: palette.grey(0.269),
+        border: palette.grey(0.241),
+        text: palette.grey(0.857),
+        muted: palette.grey(0.637),
+        faint: palette.grey(0.435),
+        accent: rgb(palette.accent).into(),
+        fill: rgba((palette.accent << 8) | 0x33).into(),
         warning: rgb(0xd9b36c).into(),
         error: rgb(0xd9737a).into(),
         success: rgb(0x93bf7a).into(),

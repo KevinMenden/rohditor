@@ -27,8 +27,7 @@ else
 fi
 install -Dm644 "$project_root/assets/$desktop_id.desktop" \
     "$install_prefix/share/applications/$desktop_id.desktop"
-# Violet is the default color theme; the app swaps this file when the theme changes.
-install -Dm644 "$project_root/assets/app-icons/violet.svg" \
+install -Dm644 "$project_root/assets/$desktop_id.svg" \
     "$install_prefix/share/icons/hicolor/scalable/apps/$desktop_id.svg"
 
 if command -v update-desktop-database >/dev/null 2>&1; then

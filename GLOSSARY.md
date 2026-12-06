@@ -192,5 +192,5 @@ A named list of photos from any folder that only refers to them. The Albums tab 
 ### Desktop app
 
 **Color theme**:
-The desktop's accent color and matching app icon: Violet (the default), Ocean, Citrus or Ember. It never tints the photo's neutral surround (`ColorTheme` in `rohditor-engine`'s settings).
+The desktop's palette: the hue its panels and text lean toward, and its accent color. Violet (the default), Ocean, Citrus or Ember. It never tints the photo's neutral surround (`ColorTheme` in `rohditor-engine`'s settings).
 _Avoid_: skin, color scheme

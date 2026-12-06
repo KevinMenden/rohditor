@@ -41,8 +41,8 @@ impl Setting {
     pub const fn description(self) -> &'static str {
         match self {
             Self::ColorTheme => {
-                "The accent color, and the app icon when Rohditor is installed. The photo's \
-                 surround stays neutral grey."
+                "The tint of the panels and text, and the accent color. The photo's surround \
+                 stays neutral grey."
             }
             Self::Demosaic => {
                 "How the sensor's colour mosaic becomes full-colour pixels, for the preview, 1:1 \

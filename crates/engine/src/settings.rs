@@ -29,8 +29,8 @@ pub struct AppSettings {
     color_theme: ColorTheme,
 }
 
-/// The desktop's accent colors and the matching app icon. The photo surround stays neutral in
-/// every theme.
+/// The desktop's palette: the tint of its panels and text, and its accent. The photo surround
+/// stays neutral in every theme.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ColorTheme {
     #[default]
