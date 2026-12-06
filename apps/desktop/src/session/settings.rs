@@ -4,10 +4,10 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use gpui::Context;
+use gpui::{AppContext as _, Context};
 use rohditor_demosaic::DemosaicAlgorithm;
 use rohditor_engine::preview::ProcessorPreference;
-use rohditor_engine::settings::{self, AppSettings};
+use rohditor_engine::settings::{self, AppSettings, ColorTheme};
 use rohditor_neural::{ModelId, NeuralDemosaicer};
 
 use super::Session;
@@ -62,6 +62,7 @@ impl StartupSettings {
         let save_warning = (settings != loaded.settings && settings == chosen)
             .then(|| save(config.as_deref(), settings))
             .flatten();
+        apply_color_theme(settings.color_theme(), data.as_deref());
         let startup = Self {
             settings,
             processor,
@@ -71,6 +72,19 @@ impl StartupSettings {
             warning: neural_warning.or(save_warning).or(loaded.warning),
         };
         (startup, model.ok())
+    }
+}
+
+/// Use `color_theme` in the UI and for the installed app icon.
+fn apply_color_theme(color_theme: ColorTheme, data: Option<&Path>) {
+    crate::theme::set_color_theme(color_theme);
+    update_installed_icon(color_theme, data);
+}
+
+/// `data` is `$XDG_DATA_HOME/rohditor`, so the installed icon lives below its parent.
+fn update_installed_icon(color_theme: ColorTheme, data: Option<&Path>) {
+    if let Some(data_home) = data.and_then(Path::parent) {
+        crate::app_icon::update_installed(&crate::app_icon::installed_path(data_home), color_theme);
     }
 }
 
@@ -152,6 +166,14 @@ impl Session {
             return;
         }
         let changes_pixels = self.renderer.settings.changes_pixels(next);
+        if next.color_theme() != self.renderer.settings.color_theme() {
+            let (color_theme, data) = (next.color_theme(), self.settings_file.data.clone());
+            // Every view reads the theme while it renders.
+            crate::theme::set_color_theme(color_theme);
+            cx.background_spawn(async move { update_installed_icon(color_theme, data.as_deref()) })
+                .detach();
+            cx.refresh_windows();
+        }
         self.renderer.settings = next;
         if changes_pixels {
             // A pick samples the pixels it was started on.

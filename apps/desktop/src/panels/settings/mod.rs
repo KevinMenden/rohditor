@@ -9,7 +9,7 @@ use gpui::{
 };
 use rohditor_core::OutputPolicy;
 use rohditor_demosaic::DemosaicAlgorithm;
-use rohditor_engine::settings::AppSettings;
+use rohditor_engine::settings::{AppSettings, ColorTheme};
 
 use crate::assets::Icon;
 use crate::session::{ModelInstall, Session};
@@ -29,6 +29,12 @@ pub const DEMOSAICS: [(DemosaicAlgorithm, &str); 4] = [
     (DemosaicAlgorithm::Rcd, "RCD"),
     (DemosaicAlgorithm::Amaze, "AMaZE"),
     (DemosaicAlgorithm::Neural, "Neural"),
+];
+const COLOR_THEMES: [(ColorTheme, &str); 4] = [
+    (ColorTheme::Violet, "Violet"),
+    (ColorTheme::Ocean, "Ocean"),
+    (ColorTheme::Citrus, "Citrus"),
+    (ColorTheme::Ember, "Ember"),
 ];
 const GAMUT_POLICIES: [(OutputPolicy, &str); 2] = [
     (OutputPolicy::ClipToSrgb, "Clip"),
@@ -209,6 +215,16 @@ impl SettingsDialog {
         let session = self.session.read(cx);
         let settings = session.settings();
         match setting {
+            Setting::ColorTheme => choice_except(
+                "color-theme",
+                setting.title(),
+                &COLOR_THEMES,
+                &[],
+                settings.color_theme(),
+                self.change(AppSettings::set_color_theme),
+            )
+            .justify_end()
+            .into_any_element(),
             Setting::Demosaic => {
                 let unavailable: &[DemosaicAlgorithm] = if session.neural_unavailable().is_some() {
                     &[DemosaicAlgorithm::Neural]

@@ -188,3 +188,9 @@ Folder scanning and thumbnails, which never decode a sensor.
 
 **Album**:
 A named list of photos from any folder that only refers to them. The Albums tab lists each album with its photos below it, as a tree (`AlbumTree` in `rohditor-engine`).
+
+### Desktop app
+
+**Color theme**:
+The desktop's accent color and matching app icon: Violet (the default), Ocean, Citrus or Ember. It never tints the photo's neutral surround (`ColorTheme` in `rohditor-engine`'s settings).
+_Avoid_: skin, color scheme

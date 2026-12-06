@@ -57,6 +57,27 @@ fn settings_are_used_and_saved_at_once() {
 
 #[test]
 #[ignore = "requires a wgpu adapter"]
+fn the_color_theme_changes_the_accent_and_is_saved() {
+    use rohditor_engine::settings::ColorTheme;
+
+    let mut harness = Harness::new();
+    harness.keys("ctrl-,");
+    harness.find("setting:Color theme");
+    let violet = crate::theme::theme().accent;
+    harness.click("choice:color-theme:Ember");
+    assert_eq!(
+        harness.with_session(|session, _| session.settings().color_theme()),
+        ColorTheme::Ember
+    );
+    assert!(saved(&harness).contains("\"color_theme\": \"ember\""));
+    assert_ne!(crate::theme::theme().accent, violet);
+    harness.capture("settings-color-theme");
+    // The accent is process-wide; leave the default for the other tests.
+    harness.click("choice:color-theme:Violet");
+}
+
+#[test]
+#[ignore = "requires a wgpu adapter"]
 fn the_palette_chooses_the_demosaic() {
     let mut harness = Harness::new();
     harness.keys("ctrl-shift-p d e m o s a i c");
