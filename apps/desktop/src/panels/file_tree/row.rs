@@ -2,7 +2,7 @@
 
 use gpui::{
     ClickEvent, Context, Hsla, IntoElement, MouseButton, MouseDownEvent, Role, Window, div,
-    prelude::*, px,
+    prelude::*,
 };
 use rohditor_engine::catalog::folder_tree::TreeRowKind;
 
@@ -12,10 +12,7 @@ use crate::theme::{RADIUS, theme};
 use crate::ui::button::icon;
 use crate::ui::test_id::TestId as _;
 use crate::ui::tooltip::tooltip;
-
-const HEIGHT: f32 = 24.0;
-const INDENT: f32 = 14.0;
-const CHEVRON: f32 = 16.0;
+use crate::ui::tree;
 
 impl FileTreePanel {
     pub(super) fn row(
@@ -66,9 +63,9 @@ impl FileTreePanel {
             .flex()
             .items_center()
             .gap_1()
-            .h(px(HEIGHT))
+            .h(tree::ROW_HEIGHT)
             .w_full()
-            .pl(px(4.0 + row.depth as f32 * INDENT))
+            .pl(tree::indent(row.depth))
             .pr_2()
             .rounded(RADIUS)
             .border_1()
@@ -123,19 +120,12 @@ impl FileTreePanel {
         color: Hsla,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let space = div().id("chevron").size(px(CHEVRON)).flex_none();
-        let Some(expanded) = expanded else {
-            return space;
-        };
+        let chevron = tree::chevron(expanded, color);
+        if expanded.is_none() {
+            return chevron;
+        }
         let folder = folder.to_path_buf();
-        let glyph = if expanded {
-            Icon::ChevronDown
-        } else {
-            Icon::ChevronRight
-        };
-        space
-            .relative()
-            .child(icon(glyph, color))
+        chevron
             .test_id(format!(
                 "chevron:{}",
                 folder.file_name().unwrap_or_default().to_string_lossy()

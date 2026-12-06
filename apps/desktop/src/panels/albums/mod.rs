@@ -1,34 +1,36 @@
-//! Left dock: the albums.
+//! Left dock: the albums, with their photos listed below them while expanded.
 
 mod commands;
+mod row;
+
+use std::path::PathBuf;
 
 use gpui::{
-    Action, App, Context, FocusHandle, IntoElement, KeyBinding, MouseButton, MouseDownEvent,
-    Pixels, Point, Render, Role, ScrollStrategy, SharedString, UniformListScrollHandle, Window,
-    actions, div, prelude::*, px, uniform_list,
+    Action, App, Context, Entity, FocusHandle, IntoElement, KeyBinding, Modifiers, MouseButton,
+    Pixels, Point, Render, Role, ScrollStrategy, UniformListScrollHandle, Window, actions, div,
+    prelude::*, uniform_list,
 };
+use rohditor_engine::albums::AlbumTreeRow;
+use rohditor_engine::catalog::folder_tree::TreeNavigation;
 
 pub use commands::AlbumCommands;
 
 use crate::actions::{ExportPhotos, NewAlbum};
-use crate::assets::Icon;
-use crate::theme::{RADIUS, SMALL_FONT_SIZE, theme};
-use crate::ui::button::{button, icon};
+use crate::session::Session;
+use crate::theme::{SMALL_FONT_SIZE, theme};
+use crate::ui::button::button;
 use crate::ui::keys::{Confirm, SelectNext, SelectPrevious};
 use crate::ui::menu::MenuEntry;
-use crate::ui::test_id::TestId as _;
+use crate::ui::tree::{self, Enter, First, Last, Leave};
 
 const CONTEXT: &str = "Albums";
-const ROW_HEIGHT: Pixels = px(24.0);
 
 actions!(albums, [RenameAlbum, DeleteAlbum]);
 
 pub fn bind_keys(cx: &mut App) {
+    tree::bind_keys(CONTEXT, cx);
     let context = Some(CONTEXT);
     cx.bind_keys([
-        KeyBinding::new("down", SelectNext, context),
-        KeyBinding::new("up", SelectPrevious, context),
-        KeyBinding::new("enter", Confirm, context),
         KeyBinding::new("f2", RenameAlbum, context),
         KeyBinding::new("delete", DeleteAlbum, context),
     ]);
@@ -36,60 +38,93 @@ pub fn bind_keys(cx: &mut App) {
 
 pub struct AlbumsPanel {
     commands: AlbumCommands,
-    /// The album the keys are about.
-    cursor: Option<String>,
+    session: Entity<Session>,
+    /// The open photo, which stands out.
+    open: Option<PathBuf>,
     focus: FocusHandle,
     scroll: UniformListScrollHandle,
 }
 
 impl AlbumsPanel {
-    pub fn new(commands: AlbumCommands, cx: &mut Context<Self>) -> Self {
+    pub fn new(commands: AlbumCommands, session: Entity<Session>, cx: &mut Context<Self>) -> Self {
         cx.observe(&commands.library, |_, _, cx| cx.notify())
             .detach();
+        cx.observe(&session, |panel, session, cx| {
+            let open = session.read(cx).document().map(|document| &document.path);
+            if panel.open.as_ref() != open {
+                panel.open = open.cloned();
+                cx.notify();
+            }
+        })
+        .detach();
         Self {
             commands,
-            cursor: None,
+            session,
+            open: None,
             focus: cx.focus_handle().tab_stop(true),
             scroll: UniformListScrollHandle::new(),
         }
     }
 
-    fn show(&mut self, album: &str, cx: &mut Context<Self>) {
-        self.cursor = Some(album.to_owned());
+    fn click_album(&self, album: &str, cx: &mut Context<Self>) {
         self.commands
             .library
-            .update(cx, |library, cx| library.show_album(album, cx));
-        cx.notify();
+            .update(cx, |library, cx| library.click_album(album, cx));
     }
 
-    /// Where the cursor is, unless its album is gone.
-    fn cursor_row(&self, cx: &App) -> Option<usize> {
-        let albums = self.commands.library.read(cx).albums();
-        let cursor = self.cursor.as_deref()?;
-        albums.iter().position(|album| album.name() == cursor)
+    /// Show the photo's album, select the photo and, on a plain click, open it.
+    fn click_photo(
+        &self,
+        album: &str,
+        photo: PathBuf,
+        modifiers: Modifiers,
+        cx: &mut Context<Self>,
+    ) {
+        let open = self.commands.library.update(cx, |library, cx| {
+            library.click_album_photo(album, &photo, modifiers, cx)
+        });
+        if open {
+            self.session
+                .update(cx, |session, cx| session.open_file(photo, cx));
+        }
     }
 
-    fn step(&mut self, forward: bool, cx: &mut Context<Self>) {
-        let row = match self.cursor_row(cx) {
-            None => 0,
-            Some(row) if forward => row + 1,
-            Some(row) => row.saturating_sub(1),
-        };
-        let albums = self.commands.library.read(cx).albums();
-        let Some(album) = albums.get(row) else {
-            return;
-        };
-        self.cursor = Some(album.name().to_owned());
-        self.scroll.scroll_to_item(row, ScrollStrategy::Nearest);
-        cx.notify();
+    fn navigate(&mut self, step: TreeNavigation, cx: &mut Context<Self>) {
+        let row = self.commands.library.update(cx, |library, cx| {
+            library.change_album_tree(|tree, albums| tree.navigate(step, albums), cx)
+        });
+        if let Some(row) = row {
+            self.scroll.scroll_to_item(row, ScrollStrategy::Nearest);
+        }
     }
 
-    /// The album at the cursor.
-    fn current(&self, cx: &App) -> Option<String> {
-        self.cursor_row(cx).and_then(|_| self.cursor.clone())
+    /// The row the keys are about.
+    fn current(&self, cx: &App) -> Option<AlbumTreeRow> {
+        let tree = self.commands.library.read(cx).album_tree();
+        tree.cursor_row().map(|row| tree.rows()[row].clone())
     }
 
-    fn show_menu(
+    /// The album at the cursor. Its photos do not count: F2 and Delete are
+    /// about albums.
+    fn current_album(&self, cx: &App) -> Option<String> {
+        match self.current(cx)? {
+            AlbumTreeRow::Album { name, .. } => Some(name),
+            AlbumTreeRow::Photo { .. } => None,
+        }
+    }
+
+    /// What a click on the cursor's row does.
+    fn confirm(&mut self, cx: &mut Context<Self>) {
+        match self.current(cx) {
+            Some(AlbumTreeRow::Album { name, .. }) => self.click_album(&name, cx),
+            Some(AlbumTreeRow::Photo { album, path, .. }) => {
+                self.click_photo(&album, path, Modifiers::default(), cx);
+            }
+            None => {}
+        }
+    }
+
+    fn show_album_menu(
         &self,
         album: &str,
         at: Point<Pixels>,
@@ -124,71 +159,7 @@ impl AlbumsPanel {
         });
     }
 
-    fn row(
-        &self,
-        index: usize,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> Option<impl IntoElement + use<>> {
-        let theme = theme();
-        let library = self.commands.library.read(cx);
-        let album = library.albums().get(index)?;
-        let name = SharedString::from(album.name().to_owned());
-        let count = album.photos().len();
-        let shown = library.shown_album() == Some(album.name());
-        let at_cursor =
-            self.focus.is_focused(window) && self.cursor.as_deref() == Some(album.name());
-        let (clicked, opened) = (name.clone(), name.clone());
-        let row = div()
-            .id(index)
-            .role(Role::ListItem)
-            .aria_label(name.clone())
-            .aria_selected(shown)
-            .relative()
-            .flex()
-            .items_center()
-            .gap_2()
-            .h(ROW_HEIGHT)
-            .w_full()
-            .px_2()
-            .rounded(RADIUS)
-            .border_1()
-            .border_color(if at_cursor {
-                theme.accent
-            } else {
-                gpui::transparent_black()
-            })
-            .cursor_pointer()
-            .text_color(if shown { theme.text } else { theme.muted })
-            .child(icon(
-                Icon::Album,
-                if shown { theme.accent } else { theme.muted },
-            ))
-            .child(div().flex_1().min_w_0().truncate().child(name.clone()))
-            .child(
-                div()
-                    .flex_none()
-                    .text_size(SMALL_FONT_SIZE)
-                    .text_color(theme.faint)
-                    .child(count.to_string()),
-            )
-            .test_id(format!("album:{name}"))
-            .on_click(cx.listener(move |this, _, _, cx| this.show(&clicked, cx)))
-            .on_mouse_down(
-                MouseButton::Right,
-                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                    this.show_menu(&opened, event.position, window, cx);
-                }),
-            );
-        let row = if shown {
-            row.bg(theme.selected)
-        } else {
-            row.hover(move |style| style.bg(theme.hover))
-        };
-        Some(div().w_full().px_1().child(row))
-    }
-
-    /// Instead of the list while there are no albums.
+    /// Instead of the tree while there are no albums.
     fn empty(&self) -> impl IntoElement + use<> {
         div()
             .flex()
@@ -203,7 +174,7 @@ impl AlbumsPanel {
             }))
     }
 
-    fn list(&self, count: usize, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn tree(&self, count: usize, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let list = uniform_list(
             "albums",
             count,
@@ -219,27 +190,39 @@ impl AlbumsPanel {
         .size_full()
         .py_1();
         div()
-            .id("album-list")
-            .role(Role::List)
+            .id("album-tree")
+            .role(Role::Tree)
             .aria_label("Albums")
             .key_context(CONTEXT)
             .track_focus(&self.focus)
             // A click leaves the arrow keys to the photo.
             .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
-            .on_action(cx.listener(|this, _: &SelectNext, _, cx| this.step(true, cx)))
-            .on_action(cx.listener(|this, _: &SelectPrevious, _, cx| this.step(false, cx)))
-            .on_action(cx.listener(|this, _: &Confirm, _, cx| {
-                if let Some(album) = this.current(cx) {
-                    this.show(&album, cx);
-                }
+            .on_action(cx.listener(|this, _: &SelectNext, _, cx| {
+                this.navigate(TreeNavigation::Down, cx);
             }))
+            .on_action(cx.listener(|this, _: &SelectPrevious, _, cx| {
+                this.navigate(TreeNavigation::Up, cx);
+            }))
+            .on_action(cx.listener(|this, _: &Leave, _, cx| {
+                this.navigate(TreeNavigation::Left, cx);
+            }))
+            .on_action(cx.listener(|this, _: &Enter, _, cx| {
+                this.navigate(TreeNavigation::Right, cx);
+            }))
+            .on_action(cx.listener(|this, _: &First, _, cx| {
+                this.navigate(TreeNavigation::Home, cx);
+            }))
+            .on_action(cx.listener(|this, _: &Last, _, cx| {
+                this.navigate(TreeNavigation::End, cx);
+            }))
+            .on_action(cx.listener(|this, _: &Confirm, _, cx| this.confirm(cx)))
             .on_action(cx.listener(|this, _: &RenameAlbum, window, cx| {
-                if let Some(album) = this.current(cx) {
+                if let Some(album) = this.current_album(cx) {
                     this.commands.rename(album, window, cx);
                 }
             }))
             .on_action(cx.listener(|this, _: &DeleteAlbum, window, cx| {
-                if let Some(album) = this.current(cx) {
+                if let Some(album) = this.current_album(cx) {
                     this.commands.delete(album, window, cx);
                 }
             }))
@@ -253,7 +236,7 @@ impl Render for AlbumsPanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = theme();
         let library = self.commands.library.read(cx);
-        let count = library.albums().len();
+        let count = library.album_tree().rows().len();
         let warnings = library.album_warnings().to_vec();
         div()
             .flex()
@@ -262,7 +245,7 @@ impl Render for AlbumsPanel {
             .child(if count == 0 {
                 self.empty().into_any_element()
             } else {
-                self.list(count, cx).into_any_element()
+                self.tree(count, cx).into_any_element()
             })
             .children(warnings.into_iter().map(|text| {
                 div()

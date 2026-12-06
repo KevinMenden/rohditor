@@ -187,4 +187,4 @@ _Avoid_: project, file (say "photo" in user-facing text)
 Folder scanning and thumbnails, which never decode a sensor.
 
 **Album**:
-A named list of photos from any folder that only refers to them.
+A named list of photos from any folder that only refers to them. The Albums tab lists each album with its photos below it, as a tree (`AlbumTree` in `rohditor-engine`).

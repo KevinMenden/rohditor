@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use anyhow::{Result, anyhow};
 use gpui::{Context, Entity, Task};
-use rohditor_engine::albums::AlbumStore;
+use rohditor_engine::albums::{AlbumStore, AlbumTree};
 use rohditor_engine::catalog::folder_tree::FolderTree;
 use rohditor_engine::catalog::library::LibraryState;
 use rohditor_engine::catalog::{CatalogCoordinator, CatalogEvent, CatalogSource, CatalogState};
@@ -45,6 +45,7 @@ pub struct Library {
     retired: RetiredImages,
     tree: FolderTree,
     albums: AlbumStore,
+    album_tree: AlbumTree,
     /// What is remembered, and where.
     file: LibraryFile,
     saved: LibraryFile,
@@ -78,10 +79,14 @@ impl Library {
         .detach();
         let file = config.as_deref().map(library_file::load);
         let file = file.unwrap_or_default();
+        let albums = AlbumStore::load(config.as_deref());
+        let mut album_tree = AlbumTree::default();
+        album_tree.sync(albums.albums());
         Self {
             coordinator: worker.coordinator,
             tree: FolderTree::new(file.roots.iter().cloned()),
-            albums: AlbumStore::load(config.as_deref()),
+            albums,
+            album_tree,
             saved: file.clone(),
             file,
             visible: None,
@@ -140,7 +145,10 @@ impl Library {
                 self.change_tree(expand, cx);
                 self.show_folder(folder, cx);
             }
-            Some(Shown::Album(name)) => self.show_album(&name, cx),
+            Some(Shown::Album(name)) => {
+                self.change_album_tree(|tree, albums| tree.expand(&name, albums), cx);
+                self.show_album(&name, cx);
+            }
             None => {}
         }
     }
@@ -154,13 +162,23 @@ impl Library {
             },
             cx,
         );
-        let shown = self
-            .catalog
-            .source()
-            .is_some_and(|source| source.contains(photo));
+        let shown = self.shows(photo);
         let parent = photo.parent();
         if !shown && let Some(folder) = parent.filter(|folder| !folder.as_os_str().is_empty()) {
             self.show_folder(folder.to_path_buf(), cx);
+        }
+    }
+
+    /// Whether what was last asked to be shown holds `photo`. The catalog may
+    /// still show what was before.
+    fn shows(&self, photo: &Path) -> bool {
+        match &self.file.shown {
+            Some(Shown::Folder(folder)) => photo.parent() == Some(folder),
+            Some(Shown::Album(name)) => self
+                .albums
+                .get(name)
+                .is_some_and(|album| album.photos().iter().any(|path| path == photo)),
+            None => false,
         }
     }
 

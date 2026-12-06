@@ -140,7 +140,7 @@ impl Workspace {
             });
         }
         Self {
-            albums: cx.new(|cx| AlbumsPanel::new(album_commands.clone(), cx)),
+            albums: cx.new(|cx| AlbumsPanel::new(album_commands.clone(), session.clone(), cx)),
             album_commands,
             files: cx.new(|cx| {
                 FileTreePanel::new(session.clone(), library.clone(), overlays.clone(), cx)
@@ -162,7 +162,7 @@ impl Workspace {
             files_open: true,
             left_tab: LeftTab::Files,
             diagnostics_open: false,
-            filmstrip_open: false,
+            filmstrip_open: true,
             develop_open: true,
             focus,
         }

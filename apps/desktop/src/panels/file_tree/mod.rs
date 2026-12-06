@@ -5,8 +5,8 @@ mod row;
 use std::path::{Path, PathBuf};
 
 use gpui::{
-    App, Context, Entity, FocusHandle, IntoElement, KeyBinding, MouseButton, Pixels, Point, Render,
-    Role, ScrollStrategy, UniformListScrollHandle, Window, actions, div, prelude::*, uniform_list,
+    App, Context, Entity, FocusHandle, IntoElement, MouseButton, Pixels, Point, Render, Role,
+    ScrollStrategy, UniformListScrollHandle, Window, div, prelude::*, uniform_list,
 };
 use rohditor_engine::catalog::folder_tree::{TreeNavigation, TreeRowKind};
 
@@ -22,22 +22,12 @@ use crate::ui::keys::{Confirm, SelectNext, SelectPrevious};
 use crate::ui::menu::MenuEntry;
 use crate::ui::overlays::Overlays;
 use crate::ui::test_id::TestId as _;
+use crate::ui::tree::{self, Enter, First, Last, Leave};
 
 const CONTEXT: &str = "FileTree";
 
-actions!(file_tree, [Leave, Enter, First, Last]);
-
 pub fn bind_keys(cx: &mut App) {
-    let context = Some(CONTEXT);
-    cx.bind_keys([
-        KeyBinding::new("down", SelectNext, context),
-        KeyBinding::new("up", SelectPrevious, context),
-        KeyBinding::new("left", Leave, context),
-        KeyBinding::new("right", Enter, context),
-        KeyBinding::new("home", First, context),
-        KeyBinding::new("end", Last, context),
-        KeyBinding::new("enter", Confirm, context),
-    ]);
+    tree::bind_keys(CONTEXT, cx);
 }
 
 pub struct FileTreePanel {
