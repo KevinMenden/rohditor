@@ -176,11 +176,7 @@ mod tests {
             self.revision += 1;
             let options = PreviewOptions::default();
             let job = PreviewJob {
-                ticket: PreviewTicket {
-                    document_id: 1,
-                    revision: self.revision,
-                    sequence: self.revision,
-                },
+                ticket: PreviewTicket::edited(1, self.revision, self.revision),
                 frame: Arc::clone(&self.frame),
                 recipe,
                 options,

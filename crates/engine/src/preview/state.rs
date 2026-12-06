@@ -16,7 +16,7 @@ use super::histogram::PendingGpuHistogram;
 use super::routing::{gpu_supports_recipe, preview_intent_matches_resolution};
 use super::{DocumentPreviewDiagnostics, PreviewRequest, PreviewSource};
 use crate::coordinator::PreviewResolution;
-use crate::document::{PreviewIntent, PreviewTicket};
+use crate::document::{PreviewIntent, PreviewLane, PreviewTicket};
 use crate::view::ViewState;
 
 /// Least time between the starts of two histogram readbacks, so a drag does
@@ -33,6 +33,7 @@ pub struct GpuDisplay<'a> {
 
 pub struct DocumentPreview {
     document_id: u64,
+    lane: PreviewLane,
     sequence: u64,
     intent: PreviewIntent,
     pub(super) gpu: Option<GpuDocumentPreview>,
@@ -67,9 +68,17 @@ pub struct DocumentPreview {
 }
 
 impl DocumentPreview {
+    /// The preview of the document's current edit.
     pub fn new(document_id: u64) -> Self {
+        Self::for_lane(document_id, PreviewLane::Edited)
+    }
+
+    /// The preview of one of the document's lanes. Only the edited lane reads
+    /// its histogram back; the other lanes are only looked at.
+    pub fn for_lane(document_id: u64, lane: PreviewLane) -> Self {
         Self {
             document_id,
+            lane,
             sequence: 0,
             intent: PreviewIntent::CommittedFit,
             gpu: None,
@@ -95,6 +104,10 @@ impl DocumentPreview {
         self.document_id
     }
 
+    pub const fn lane(&self) -> PreviewLane {
+        self.lane
+    }
+
     pub const fn intent(&self) -> PreviewIntent {
         self.intent
     }
@@ -103,6 +116,7 @@ impl DocumentPreview {
     pub const fn ticket(&self, revision: u64) -> PreviewTicket {
         PreviewTicket {
             document_id: self.document_id,
+            lane: self.lane,
             revision,
             sequence: self.sequence,
         }
@@ -117,7 +131,8 @@ impl DocumentPreview {
 
     /// Whether a result carrying `ticket` still answers the current request.
     pub fn accepts(&self, revision: u64, ticket: PreviewTicket, intent: PreviewIntent) -> bool {
-        ticket.is_current(self.document_id, revision, self.sequence) && self.intent == intent
+        ticket.is_current(self.document_id, self.lane, revision, self.sequence)
+            && self.intent == intent
     }
 
     /// Whether a prepared GPU source for `ticket` may still be adopted: it must
@@ -129,8 +144,7 @@ impl DocumentPreview {
         ticket: PreviewTicket,
         recipe: &EditRecipe,
     ) -> bool {
-        ticket.document_id == self.document_id
-            && self.ticket(revision) == ticket
+        self.ticket(revision) == ticket
             && preview_intent_matches_resolution(
                 self.intent,
                 if self.source_scale_requested {
@@ -277,7 +291,9 @@ impl DocumentPreview {
         self.mark_display_changed();
         let due = next_histogram(Instant::now(), self.histogram_started);
         self.full_frame_shown = self.full_frame_requested;
-        let wanted = resolution == PreviewResolution::Fit && !self.full_frame_shown;
+        let wanted = resolution == PreviewResolution::Fit
+            && !self.full_frame_shown
+            && self.lane == PreviewLane::Edited;
         self.histogram_due = (wanted || histogram_always).then_some((ticket, due));
         self.source = Some(if resolution == PreviewResolution::SourceScale {
             PreviewSource::OneToOneGpu
@@ -319,6 +335,30 @@ mod tests {
         let latest = preview.ticket(edits.revision());
         assert!(preview.gpu_upload_matches(edits.revision(), latest, edits.recipe()));
         assert!(!preview.gpu_upload_matches(edits.revision(), current, edits.recipe()));
+    }
+
+    #[test]
+    fn a_comparison_ticket_never_answers_the_edit_and_vice_versa() {
+        let recipe = EditRecipe::default();
+        let mut edited = DocumentPreview::new(5);
+        let mut comparison = DocumentPreview::for_lane(5, PreviewLane::Comparison);
+        // Same document, revision and sequence: only the lane differs.
+        let edit_ticket = edited.begin_request(2, PreviewIntent::CommittedFit);
+        let comparison_ticket = comparison.begin_request(2, PreviewIntent::CommittedFit);
+        assert_eq!(edit_ticket.sequence, comparison_ticket.sequence);
+        assert_eq!(edit_ticket.revision, comparison_ticket.revision);
+        assert_eq!(comparison_ticket.lane, PreviewLane::Comparison);
+
+        let intent = PreviewIntent::CommittedFit;
+        assert!(edited.accepts(2, edit_ticket, intent));
+        assert!(!edited.accepts(2, comparison_ticket, intent));
+        assert!(comparison.accepts(2, comparison_ticket, intent));
+        assert!(!comparison.accepts(2, edit_ticket, intent));
+
+        assert!(edited.gpu_upload_matches(2, edit_ticket, &recipe));
+        assert!(!edited.gpu_upload_matches(2, comparison_ticket, &recipe));
+        assert!(comparison.gpu_upload_matches(2, comparison_ticket, &recipe));
+        assert!(!comparison.gpu_upload_matches(2, edit_ticket, &recipe));
     }
 
     #[test]

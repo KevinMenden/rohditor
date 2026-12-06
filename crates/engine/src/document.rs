@@ -4,10 +4,36 @@ use rohditor_edit::EditRecipe;
 
 const HISTORY_LIMIT: usize = 100;
 
+/// Which of a document's preview streams a request belongs to. Each lane has
+/// its own revisions and sequence, so a result can only answer its own lane.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum PreviewLane {
+    /// The document's current edit.
+    #[default]
+    Edited,
+    /// The before of a before/after comparison.
+    Comparison,
+}
+
+impl PreviewLane {
+    pub const ALL: [Self; 2] = [Self::Edited, Self::Comparison];
+
+    /// Position in per-lane arrays.
+    pub const fn index(self) -> usize {
+        match self {
+            Self::Edited => 0,
+            Self::Comparison => 1,
+        }
+    }
+}
+
 /// Identity attached to every asynchronous preview request and result.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PreviewTicket {
     pub document_id: u64,
+    pub lane: PreviewLane,
+    /// The revision of the lane's recipe: the edit session's revision for
+    /// [`PreviewLane::Edited`], the comparison's own count otherwise.
     pub revision: u64,
     /// Monotonic presentation identity. A request without the crop may
     /// share a recipe revision with a committed fit request, so revision alone
@@ -16,8 +42,27 @@ pub struct PreviewTicket {
 }
 
 impl PreviewTicket {
-    pub const fn is_current(self, document_id: u64, revision: u64, sequence: u64) -> bool {
-        self.document_id == document_id && self.revision == revision && self.sequence == sequence
+    /// A ticket of the document's edited lane.
+    pub const fn edited(document_id: u64, revision: u64, sequence: u64) -> Self {
+        Self {
+            document_id,
+            lane: PreviewLane::Edited,
+            revision,
+            sequence,
+        }
+    }
+
+    pub fn is_current(
+        self,
+        document_id: u64,
+        lane: PreviewLane,
+        revision: u64,
+        sequence: u64,
+    ) -> bool {
+        self.document_id == document_id
+            && self.lane == lane
+            && self.revision == revision
+            && self.sequence == sequence
     }
 }
 
@@ -442,14 +487,12 @@ mod tests {
 
     #[test]
     fn stale_or_foreign_preview_tickets_are_rejected() {
-        let ticket = PreviewTicket {
-            document_id: 7,
-            revision: 3,
-            sequence: 11,
-        };
-        assert!(ticket.is_current(7, 3, 11));
-        assert!(!ticket.is_current(7, 3, 12));
-        assert!(!ticket.is_current(7, 4, 11));
-        assert!(!ticket.is_current(8, 3, 11));
+        let ticket = PreviewTicket::edited(7, 3, 11);
+        let edited = PreviewLane::Edited;
+        assert!(ticket.is_current(7, edited, 3, 11));
+        assert!(!ticket.is_current(7, edited, 3, 12));
+        assert!(!ticket.is_current(7, edited, 4, 11));
+        assert!(!ticket.is_current(8, edited, 3, 11));
+        assert!(!ticket.is_current(7, PreviewLane::Comparison, 3, 11));
     }
 }

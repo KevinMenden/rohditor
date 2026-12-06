@@ -35,6 +35,8 @@ impl OpenDocument {
                     self.preview.status = Some((self.edits.revision(), detail));
                 }
             }
+            // A comparison lane exists only once the comparison API is added.
+            JobKind::Comparison => {}
             JobKind::Export => {
                 if let Some(activity) = self.export_status.as_mut()
                     && export_id == Some(activity.id)
@@ -118,6 +120,7 @@ impl OpenDocument {
                 }
                 current
             }
+            JobKind::Comparison => return,
             JobKind::Export => {
                 let current = self.export_status.as_ref().map(|job| job.id) == export_id;
                 if current {
