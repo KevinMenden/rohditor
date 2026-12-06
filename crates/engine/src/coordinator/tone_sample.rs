@@ -2,13 +2,16 @@
 
 use std::sync::Arc;
 
-use rohditor_core::{CancellationToken, CpuPipeline, PreviewOptions, sample_curve_input};
+use rohditor_core::{
+    CancellationToken, CpuPipeline, PreviewOptions, sample_curve_input, sample_light_input,
+};
 use rohditor_edit::EditRecipe;
 use rohditor_raw::RawFrame;
 
 use super::range_jobs::with_base;
 use crate::document::PreviewTicket;
 use crate::preview_cache::PreviewCache;
+use crate::tools::ToneTarget;
 
 #[derive(Debug)]
 pub struct ToneSampleJob {
@@ -17,11 +20,14 @@ pub struct ToneSampleJob {
     pub(super) recipe: EditRecipe,
     /// Position `0..1` over the image as shown.
     pub(super) position: (f64, f64),
+    /// Which axis the tone is read on.
+    pub(super) target: ToneTarget,
     pub(super) options: PreviewOptions,
 }
 
-/// The tone curve's input at the job's position.
-pub(super) fn curve_input(
+/// The tone at the job's position, on the input axis of its target: the tone curve's, or the
+/// Light sliders'.
+pub(super) fn tone_input(
     job: &ToneSampleJob,
     pipeline: &CpuPipeline,
     preview_cache: &mut PreviewCache,
@@ -35,7 +41,11 @@ pub(super) fn curve_input(
         pipeline,
         preview_cache,
         |base| {
-            sample_curve_input(
+            let sample = match job.target {
+                ToneTarget::Curve => sample_curve_input,
+                ToneTarget::Sliders => sample_light_input,
+            };
+            sample(
                 base.image(),
                 base.source_orientation(),
                 &job.recipe,

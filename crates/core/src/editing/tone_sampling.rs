@@ -1,4 +1,4 @@
-//! Where a point of the photo sits on the tone curve's input axis.
+//! Where a point of the photo sits on the input axis of the tone curve and of the Light sliders.
 
 use rohditor_color::{REC2020_LUMINANCE, linear_srgb_to_srgb};
 use rohditor_edit::{
@@ -25,6 +25,45 @@ pub fn sample_curve_input(
     recipe: &EditRecipe,
     display_position: (f64, f64),
 ) -> Option<f32> {
+    let mut before_curve = recipe.clone();
+    before_curve.light.tone_curve = ToneCurve::default();
+    mean_luminance(image, source_orientation, before_curve, display_position)
+        .map(linear_srgb_to_srgb)
+}
+
+/// The tone a point of the photo has when it enters the Light sliders (Contrast, Highlights,
+/// Shadows, Whites and Blacks): its linear luminance after the exposure and base rendering, which
+/// is the axis their regions are defined on (see `tone_slider_at` in `rohditor-edit`).
+///
+/// Otherwise as [`sample_curve_input`]; the Light sliders and the tone curve are left out, so
+/// dragging one does not move the tone it is grabbed by.
+#[must_use]
+pub fn sample_light_input(
+    image: &LinearRgbImage<f32>,
+    source_orientation: Orientation,
+    recipe: &EditRecipe,
+    display_position: (f64, f64),
+) -> Option<f32> {
+    let mut before_light = recipe.clone();
+    let light = &mut before_light.light;
+    light.contrast = 0.0;
+    light.highlights = 0.0;
+    light.shadows = 0.0;
+    light.whites = 0.0;
+    light.blacks = 0.0;
+    light.tone_curve = ToneCurve::default();
+    mean_luminance(image, source_orientation, before_light, display_position)
+}
+
+/// The mean linear luminance, clamped to `0..=1`, of a small patch of `image` at
+/// `display_position` after `recipe` is applied with everything after the Light controls (and
+/// masks) removed. `recipe` must already be reduced to the stage the caller wants to read.
+fn mean_luminance(
+    image: &LinearRgbImage<f32>,
+    source_orientation: Orientation,
+    mut recipe: EditRecipe,
+    display_position: (f64, f64),
+) -> Option<f32> {
     let (columns, rows) = developed_patch(
         (image.width(), image.height()),
         source_orientation,
@@ -39,13 +78,11 @@ pub fn sample_curve_input(
         }
     }
     let mut patch = LinearRgbImage::new(width, height, width * 3, image.space(), pixels).ok()?;
-    let mut before_curve = recipe.clone();
-    before_curve.light.tone_curve = ToneCurve::default();
-    before_curve.light.channel_curves = ChannelCurves::default();
-    before_curve.color = ColorAdjustments::default();
-    before_curve.presence = PresenceAdjustments::default();
-    before_curve.local = LocalAdjustments::default();
-    apply_adjustments(&mut patch, &before_curve).ok()?;
+    recipe.light.channel_curves = ChannelCurves::default();
+    recipe.color = ColorAdjustments::default();
+    recipe.presence = PresenceAdjustments::default();
+    recipe.local = LocalAdjustments::default();
+    apply_adjustments(&mut patch, &recipe).ok()?;
 
     let mut total = 0.0;
     let mut count = 0u32;
@@ -60,8 +97,8 @@ pub fn sample_curve_input(
             count += 1;
         }
     }
-    // Average in linear light, then encode: the curve works on the encoded mean of the scene.
-    (count > 0).then(|| linear_srgb_to_srgb((total / count as f32).clamp(0.0, 1.0)))
+    // Average in linear light; callers encode the mean if they need to.
+    (count > 0).then(|| (total / count as f32).clamp(0.0, 1.0))
 }
 
 #[cfg(test)]
@@ -162,5 +199,35 @@ mod tests {
             bottom: 1.0,
         });
         assert!((at(&cropped, 0.2).expect("inside") - light).abs() < 1.0e-4);
+    }
+
+    fn sample_light(recipe: &EditRecipe, x: f64) -> Option<f32> {
+        sample_light_input(&image(), Orientation::Normal, recipe, (x, 0.5))
+    }
+
+    #[test]
+    fn the_light_tone_is_the_linear_luminance_where_the_point_is() {
+        let dark = sample_light(&neutral(), 0.2).expect("inside");
+        let light = sample_light(&neutral(), 0.8).expect("inside");
+        assert!((dark - 0.05).abs() < 1.0e-4, "{dark}");
+        assert!((light - 0.5).abs() < 1.0e-4, "{light}");
+        assert_eq!(sample_light(&neutral(), 1.2), None);
+    }
+
+    #[test]
+    fn the_light_tone_includes_exposure_but_not_the_light_controls_or_curve() {
+        let mut recipe = neutral();
+        recipe.light.exposure_ev = 1.0;
+        let brighter = sample_light(&recipe, 0.2).expect("inside");
+        assert!((brighter - 0.1).abs() < 1.0e-4, "{brighter}");
+
+        // What is being dragged must not move the point it is grabbed by.
+        recipe.light.shadows = 1.0;
+        recipe.light.contrast = 0.5;
+        recipe.light.highlights = -1.0;
+        recipe.light.whites = 1.0;
+        recipe.light.blacks = -1.0;
+        recipe.light.tone_curve = ToneCurve::through(&[[0.4, 0.7]]);
+        assert_eq!(sample_light(&recipe, 0.2), Some(brighter));
     }
 }

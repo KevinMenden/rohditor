@@ -52,7 +52,7 @@ pub use editing::{
     MaskProxy, StartingWhiteBalance, WhiteBalanceMode, WhiteBalanceModeMemory, auto_tone,
     before_recipe, color_sample_srgb, default_recipe, developed_patch, estimate_noise_profile,
     is_effectively_empty, render_mask_proxy, sample_color_range, sample_curve_input,
-    sample_mixer_channel, starting_recipe, white_balance_from_camera_sample,
+    sample_light_input, sample_mixer_channel, starting_recipe, white_balance_from_camera_sample,
     with_default_noise_reduction,
 };
 pub use error::PipelineError;

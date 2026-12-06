@@ -98,6 +98,10 @@ _Avoid_: project file, XMP
 A choice among options stored in the **Recipe**, such as the rendering profile.
 _Avoid_: using it for a mask or a set of photos
 
+**Tone targeting**:
+Dragging up or down on the photo to adjust the tone under the pointer: a point of the tone curve, or the Light slider (Blacks, Shadows, Highlights or Whites) that moves that tone most (`ToneTargetDrag` in `rohditor-engine`, `tone_slider_at` in `rohditor-edit`).
+_Avoid_: TAT
+
 ### Color and profiles
 
 **Camera profile**:

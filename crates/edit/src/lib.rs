@@ -50,7 +50,7 @@ pub use recipe::{
     EditError, EditRecipe, GeometryAdjustments, LIGHT_TONE_LUT_SIZE, LensCorrection,
     LensProfileSelection, LightToneLut, MatchedLook, NormalizedCropRect, OpticsAdjustments,
     ROHDITOR_MATCHED_PROCESS_VERSION, ROHDITOR_STANDARD_PROCESS_VERSION, RenderingAdjustments,
-    RenderingProfileSelection,
+    RenderingProfileSelection, tone_slider_at,
 };
 pub use section::{RecipeSection, blend_sections, changed_sections, copy_sections};
 pub use sharpening::*;

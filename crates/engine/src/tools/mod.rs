@@ -17,7 +17,10 @@ pub use masks::{
     add_ai_mask, ai_mask_room, replace_ai_mask, tint_pixels,
 };
 pub(crate) use masks::{TintPlan, TintSource, plan_tint};
-pub use tone_target::{TONE_TARGET_OUTPUT_PER_PIXEL, ToneTargetDrag};
+pub use tone_target::{
+    TONE_TARGET_OUTPUT_PER_PIXEL, TONE_TARGET_SLIDER_PER_PIXEL, ToneTarget, ToneTargetDrag,
+    ToneTargetEdit,
+};
 
 use rohditor_edit::EditRecipe;
 
@@ -35,9 +38,10 @@ pub enum ToolKind {
 pub enum Picker {
     WhiteBalance,
     ColorMixer,
-    /// Grabs the tone curve at the tone under the pointer; see [`ToneTargetDrag`]. Unlike the
-    /// other pickers it stays on after a press, until it is switched off.
-    ToneTarget,
+    /// Adjusts the tone curve or a Light slider at the tone under the pointer; see
+    /// [`ToneTargetDrag`]. Unlike the other pickers it stays on after a press, until it is
+    /// switched off.
+    ToneTarget(ToneTarget),
 }
 
 /// The single active tool together with its transient (non-recipe) state.

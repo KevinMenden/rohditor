@@ -281,7 +281,7 @@ pub enum WorkerEvent {
         ticket: PreviewTicket,
         channel: Result<usize, String>,
     },
-    /// The input of the tone curve under a press of the tone targeting tool.
+    /// The tone under a press of the tone targeting tool, on the axis of the job's target.
     ToneSampled {
         ticket: PreviewTicket,
         input: Result<f32, String>,
@@ -618,14 +618,15 @@ impl RenderCoordinator {
         })))
     }
 
-    /// Find the tone curve input under `position` (`0..1` over the image as shown). The result
-    /// arrives as [`WorkerEvent::ToneSampled`].
+    /// Find the tone under `position` (`0..1` over the image as shown) on the input axis of
+    /// `target`. The result arrives as [`WorkerEvent::ToneSampled`].
     pub fn sample_tone(
         &self,
         ticket: PreviewTicket,
         frame: Arc<RawFrame>,
         recipe: EditRecipe,
         position: (f64, f64),
+        target: crate::tools::ToneTarget,
         options: PreviewOptions,
     ) -> Result<(), String> {
         self.send(WorkerRequest::SampleTone(Box::new(ToneSampleJob {
@@ -633,6 +634,7 @@ impl RenderCoordinator {
             frame,
             recipe,
             position,
+            target,
             options,
         })))
     }
@@ -972,7 +974,7 @@ fn worker_loop(
                 if !abandoned.contains(&job.ticket.document_id) {
                     let event = WorkerEvent::ToneSampled {
                         ticket: job.ticket,
-                        input: tone_sample::curve_input(&job, &pipeline, &mut preview_cache),
+                        input: tone_sample::tone_input(&job, &pipeline, &mut preview_cache),
                     };
                     send_event(&sender, &wake, event);
                 }

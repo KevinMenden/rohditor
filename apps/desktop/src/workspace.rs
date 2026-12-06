@@ -17,7 +17,7 @@ use std::path::PathBuf;
 
 use rohditor_demosaic::DemosaicAlgorithm;
 use rohditor_engine::batch_export::BatchSummary;
-use rohditor_engine::tools::{CropToolSession, MaskToolSession, Picker, ToolKind};
+use rohditor_engine::tools::{CropToolSession, MaskToolSession, Picker, ToneTarget, ToolKind};
 
 use crate::actions::{
     ActualPixels, AddToAlbum, ApplyPreset, ApplyTool, AutoNoiseReduction, AutoTone, CancelTool,
@@ -27,9 +27,9 @@ use crate::actions::{
     PickMixerColor, PickWhiteBalance, PreviousPhoto, Quit, Redo, RefreshFolders, RemoveFromAlbum,
     ResetAdjustments, ResetCrop, ResetSection, Save, SavePreset, SearchAdjustments,
     SelectAllPhotos, SetCropAspect, SetDemosaic, SetHighlightMethod, SetLensProfile, SetRendering,
-    SetWhiteBalance, ShowAlbums, ShowFiles, SortPhotos, SyncSettings, TargetTone, ToggleClipping,
-    ToggleCommandPalette, ToggleDevelop, ToggleDiagnostics, ToggleFiles, ToggleFilmstrip, Undo,
-    WORKSPACE_CONTEXT, ZoomToFit,
+    SetWhiteBalance, ShowAlbums, ShowFiles, SortPhotos, SyncSettings, TargetTone,
+    TargetToneSliders, ToggleClipping, ToggleCommandPalette, ToggleDevelop, ToggleDiagnostics,
+    ToggleFiles, ToggleFilmstrip, Undo, WORKSPACE_CONTEXT, ZoomToFit,
 };
 use crate::library::Library;
 use crate::panels::albums::{AlbumCommands, AlbumsPanel};
@@ -387,7 +387,12 @@ impl Workspace {
             ApplyTool => |session, cx| if session.drafting() { session.apply_tool(cx) },
             PickWhiteBalance => |session, cx| session.toggle_picker(Picker::WhiteBalance, cx),
             PickMixerColor => |session, cx| session.toggle_picker(Picker::ColorMixer, cx),
-            TargetTone => |session, cx| session.toggle_picker(Picker::ToneTarget, cx),
+            TargetTone => |session, cx| {
+                session.toggle_picker(Picker::ToneTarget(ToneTarget::Curve), cx);
+            },
+            TargetToneSliders => |session, cx| {
+                session.toggle_picker(Picker::ToneTarget(ToneTarget::Sliders), cx);
+            },
             ImportCameraProfile => |session, cx| session.prompt_camera_profile(cx),
             ToggleClipping => |session, cx| session.toggle_clipping(cx),
         );

@@ -29,7 +29,9 @@ impl OpenDocument {
             Picker::ColorMixer => {
                 coordinator.sample_color_mixer(ticket, frame, recipe, position, options)
             }
-            Picker::ToneTarget => coordinator.sample_tone(ticket, frame, recipe, position, options),
+            Picker::ToneTarget(target) => {
+                coordinator.sample_tone(ticket, frame, recipe, position, target, options)
+            }
         });
     }
 
