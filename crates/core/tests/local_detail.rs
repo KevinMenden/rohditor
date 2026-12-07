@@ -1,6 +1,7 @@
 //! Local detail settings through the whole CPU pipeline: inside a mask the image is the one the
 //! global setting would give, outside it is untouched, in the preview and the export alike.
 
+use rohditor_core::{CancellationToken, CpuPreviewWorkspace};
 use std::error::Error;
 use std::sync::Arc;
 
@@ -337,10 +338,25 @@ fn a_base_without_the_copies_is_refused_rather_than_rendered_without_the_edit()
         },
     );
     let options = PreviewOptions::default();
-    let reconstructed = pipeline.prepare_preview_reconstruction(&frame, &recipe, options)?;
-    let base = pipeline.prepare_preview_base_from_reconstruction(&reconstructed, &recipe)?;
+    let reconstructed = pipeline.prepare_preview_reconstruction(
+        &frame,
+        &recipe,
+        options,
+        &CancellationToken::new(),
+    )?;
+    let base = pipeline.prepare_preview_base_from_reconstruction(
+        &reconstructed,
+        &recipe,
+        &CancellationToken::new(),
+    )?;
     assert!(matches!(
-        pipeline.render_preview_from_base(&base, &recipe, options.render.output_policy),
+        pipeline.render_preview_from_base(
+            &base,
+            &recipe,
+            options.render.output_policy,
+            &mut CpuPreviewWorkspace::default(),
+            &CancellationToken::new()
+        ),
         Err(PipelineError::InvalidRecipe { .. })
     ));
     Ok(())
@@ -428,10 +444,16 @@ fn private_local_noise_reduction_costs_and_matches() -> Result<(), Box<dyn Error
 
     // The fit preview: developing with a copy, then what an edit of the mask's shape costs.
     let started = Instant::now();
-    let plain_base = pipeline.prepare_preview_base(&frame, &EditRecipe::default(), options)?;
+    let plain_base = pipeline.prepare_preview_base(
+        &frame,
+        &EditRecipe::default(),
+        options,
+        &CancellationToken::new(),
+    )?;
     println!("fit base, no copy: {:?}", started.elapsed());
     let started = Instant::now();
-    let base = pipeline.prepare_preview_base(&frame, &recipe, options)?;
+    let base =
+        pipeline.prepare_preview_base(&frame, &recipe, options, &CancellationToken::new())?;
     println!(
         "fit base, one copy: {:?} (copy {:?})",
         started.elapsed(),
@@ -442,6 +464,8 @@ fn private_local_noise_reduction_costs_and_matches() -> Result<(), Box<dyn Error
         &plain_base,
         &EditRecipe::default(),
         options.render.output_policy,
+        &mut CpuPreviewWorkspace::default(),
+        &CancellationToken::new(),
     )?;
     println!("fit render, no mask: {:?}", started.elapsed());
     let mut moved = recipe.clone();
@@ -449,7 +473,13 @@ fn private_local_noise_reduction_costs_and_matches() -> Result<(), Box<dyn Error
         gradient.end.x = 0.7;
     }
     let started = Instant::now();
-    let masked = pipeline.render_preview_from_base(&base, &moved, options.render.output_policy)?;
+    let masked = pipeline.render_preview_from_base(
+        &base,
+        &moved,
+        options.render.output_policy,
+        &mut CpuPreviewWorkspace::default(),
+        &CancellationToken::new(),
+    )?;
     println!(
         "fit render, shape edit with blend: {:?}, {} bytes of copies and masks",
         started.elapsed(),

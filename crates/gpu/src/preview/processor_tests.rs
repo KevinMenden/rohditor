@@ -1,3 +1,4 @@
+use rohditor_core::{CancellationToken, CpuPreviewWorkspace};
 use rohditor_core::{CpuPipeline, DatabaseProvenance, LensProfileSummary, PreviewOptions};
 use rohditor_edit::{CameraProfileSelection, HighlightMethod, NormalizedCropRect, ToneCurve};
 use rohditor_raw::{RawDecoder, RawFrame, RawlerDecoder};
@@ -144,7 +145,12 @@ fn clipped_reconstruction_upload_rejects_dynamic_white_balance() {
     recipe.raw.highlights.method = HighlightMethod::Clip;
     let frame = synthetic_frame(Orientation::Normal);
     let reconstructed = CpuPipeline::default()
-        .prepare_preview_reconstruction(&frame, &recipe, PreviewOptions::default())
+        .prepare_preview_reconstruction(
+            &frame,
+            &recipe,
+            PreviewOptions::default(),
+            &CancellationToken::new(),
+        )
         .expect("synthetic clipped reconstruction should develop");
 
     let upload =
@@ -172,7 +178,12 @@ fn opposed_reconstruction_upload_keeps_dynamic_white_balance() {
     recipe.raw.highlights.method = HighlightMethod::Opposed;
     let frame = synthetic_frame(Orientation::Normal);
     let reconstructed = CpuPipeline::default()
-        .prepare_preview_reconstruction(&frame, &recipe, PreviewOptions::default())
+        .prepare_preview_reconstruction(
+            &frame,
+            &recipe,
+            PreviewOptions::default(),
+            &CancellationToken::new(),
+        )
         .expect("synthetic Opposed reconstruction should develop");
 
     let upload =
@@ -208,7 +219,7 @@ fn gpu_capture_sharpened_source_matches_cpu_and_rejects_stale_settings() {
         ..PreviewOptions::default()
     };
     let reconstructed = CpuPipeline::default()
-        .prepare_preview_reconstruction(&frame, &recipe, options)
+        .prepare_preview_reconstruction(&frame, &recipe, options, &CancellationToken::new())
         .expect("capture sharpening fixture should succeed");
     let source = processor
         .upload_prepared(
@@ -260,7 +271,7 @@ fn gpu_preview_matches_cpu_reference_for_every_exif_orientation() {
             ..PreviewOptions::default()
         };
         let reconstructed = CpuPipeline::default()
-            .prepare_preview_reconstruction(&frame, &recipe, options)
+            .prepare_preview_reconstruction(&frame, &recipe, options, &CancellationToken::new())
             .expect("synthetic reconstruction should develop");
         let source = processor
             .upload_prepared(
@@ -295,7 +306,7 @@ fn gpu_chroma_compression_matches_cpu_reference() {
     };
     options.render.output_policy = OutputPolicy::ChromaCompressToSrgb;
     let reconstructed = CpuPipeline::default()
-        .prepare_preview_reconstruction(&frame, &recipe, options)
+        .prepare_preview_reconstruction(&frame, &recipe, options, &CancellationToken::new())
         .expect("synthetic reconstruction should develop");
     let source = processor
         .upload_prepared(
@@ -385,7 +396,7 @@ fn gpu_profile_tables_match_cpu_reference_and_do_not_leak_between_renders() {
     recipes.push(plain);
     for recipe in &recipes {
         let reconstructed = CpuPipeline::default()
-            .prepare_preview_reconstruction(&frame, recipe, options)
+            .prepare_preview_reconstruction(&frame, recipe, options, &CancellationToken::new())
             .expect("synthetic reconstruction should develop");
         let source = processor
             .upload_prepared(
@@ -444,7 +455,12 @@ fn gpu_crop_matches_cpu_for_all_orientations_and_reuses_compatible_output_textur
     for orientation in all_test_orientations() {
         let frame = synthetic_frame(orientation);
         let reconstructed = CpuPipeline::default()
-            .prepare_preview_reconstruction(&frame, &base_recipe, options)
+            .prepare_preview_reconstruction(
+                &frame,
+                &base_recipe,
+                options,
+                &CancellationToken::new(),
+            )
             .expect("synthetic reconstruction should develop");
         let source = processor
             .upload_prepared(
@@ -502,7 +518,12 @@ fn gpu_preview_control_matrix_reports_cpu_parity() {
     for orientation in all_test_orientations() {
         let frame = synthetic_frame(orientation);
         let reconstructed = CpuPipeline::default()
-            .prepare_preview_reconstruction(&frame, &base_recipe, options)
+            .prepare_preview_reconstruction(
+                &frame,
+                &base_recipe,
+                options,
+                &CancellationToken::new(),
+            )
             .expect("synthetic reconstruction should develop");
         let source = processor
             .upload_prepared(
@@ -578,7 +599,7 @@ fn camera_native_gpu_source_applies_white_balance_without_reupload() {
     };
     let initial_recipe = standard_dynamic_recipe();
     let reconstructed = CpuPipeline::default()
-        .prepare_preview_reconstruction(&frame, &initial_recipe, options)
+        .prepare_preview_reconstruction(&frame, &initial_recipe, options, &CancellationToken::new())
         .expect("synthetic reconstruction should develop");
     let source = processor
         .upload_prepared(
@@ -628,7 +649,7 @@ fn clipped_gpu_source_renders_an_interactive_white_balance_draft() {
     };
     let initial_recipe = EditRecipe::default();
     let reconstructed = CpuPipeline::default()
-        .prepare_preview_reconstruction(&frame, &initial_recipe, options)
+        .prepare_preview_reconstruction(&frame, &initial_recipe, options, &CancellationToken::new())
         .expect("synthetic clipped reconstruction should develop");
     let source = processor
         .upload_prepared(
@@ -674,6 +695,7 @@ fn resident_gpu_source_accepts_downstream_edits_without_a_reupload() {
                 max_long_edge: 8,
                 ..PreviewOptions::default()
             },
+            &CancellationToken::new(),
         )
         .expect("synthetic base should develop");
     let source = processor
@@ -729,7 +751,7 @@ fn private_arw_gpu_preview_matches_cpu_reference_within_two_srgb_codes() {
     };
     let options = PreviewOptions::default();
     let reconstructed = CpuPipeline::default()
-        .prepare_preview_reconstruction(&frame, &recipe, options)
+        .prepare_preview_reconstruction(&frame, &recipe, options, &CancellationToken::new())
         .expect("private preview reconstruction should develop");
     let source = processor
         .upload_prepared(
@@ -791,7 +813,7 @@ fn private_arw_gpu_matches_cpu_with_a_real_adobe_dcp() {
         let mut recipe = EditRecipe::default();
         recipe.color.camera_profile = selection;
         let reconstructed = CpuPipeline::default()
-            .prepare_preview_reconstruction(&frame, &recipe, options)
+            .prepare_preview_reconstruction(&frame, &recipe, options, &CancellationToken::new())
             .expect("private preview reconstruction should develop");
         let upload = processor
             .upload_prepared(
@@ -842,7 +864,7 @@ fn private_arw_gpu_control_matrix_reports_cpu_parity() {
     let options = PreviewOptions::default();
     let base_recipe = standard_dynamic_recipe();
     let reconstructed = CpuPipeline::default()
-        .prepare_preview_reconstruction(&frame, &base_recipe, options)
+        .prepare_preview_reconstruction(&frame, &base_recipe, options, &CancellationToken::new())
         .expect("private preview reconstruction should develop");
     let source = processor
         .upload_prepared(
@@ -933,7 +955,7 @@ fn private_arw_cached_gpu_adjustment_performance_is_reported() {
     let options = PreviewOptions::default();
     let base_recipe = standard_dynamic_recipe();
     let reconstructed = CpuPipeline::default()
-        .prepare_preview_reconstruction(&frame, &base_recipe, options)
+        .prepare_preview_reconstruction(&frame, &base_recipe, options, &CancellationToken::new())
         .expect("private preview reconstruction should develop");
     let source = processor
         .upload_prepared(
@@ -997,7 +1019,13 @@ fn assert_gpu_frame_matches_cpu(
     gpu: &GpuPreviewFrame,
 ) {
     let cpu = CpuPipeline::default()
-        .render_preview_from_base(base, recipe, PreviewOptions::default().render.output_policy)
+        .render_preview_from_base(
+            base,
+            recipe,
+            PreviewOptions::default().render.output_policy,
+            &mut CpuPreviewWorkspace::default(),
+            &CancellationToken::new(),
+        )
         .expect("CPU reference should render")
         .image;
     let readback = processor

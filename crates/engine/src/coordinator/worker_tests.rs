@@ -1,3 +1,4 @@
+use rohditor_core::CancellationToken;
 use std::error::Error;
 use std::fs;
 use std::path::PathBuf;
@@ -491,7 +492,12 @@ fn white_balance_picker_samples_camera_native_patch_and_rejects_clipping() {
     let frame = fake_frame();
     let recipe = EditRecipe::default();
     let reconstructed = CpuPipeline::default()
-        .prepare_preview_reconstruction(&frame, &recipe, PreviewOptions::default())
+        .prepare_preview_reconstruction(
+            &frame,
+            &recipe,
+            PreviewOptions::default(),
+            &CancellationToken::new(),
+        )
         .expect("fixture reconstruction should succeed");
     let sample = sample_camera_native_patch(&reconstructed, &Default::default(), (0.5, 0.5))
         .expect("unclipped fixture patch should be sampleable");
@@ -508,7 +514,12 @@ fn white_balance_picker_samples_camera_native_patch_and_rejects_clipping() {
     let mut clip_off_recipe = recipe;
     clip_off_recipe.raw.highlights.method = HighlightMethod::Off;
     let reconstructed = CpuPipeline::default()
-        .prepare_preview_reconstruction(&clipped, &clip_off_recipe, PreviewOptions::default())
+        .prepare_preview_reconstruction(
+            &clipped,
+            &clip_off_recipe,
+            PreviewOptions::default(),
+            &CancellationToken::new(),
+        )
         .expect("clipped fixture reconstruction should succeed");
     assert!(sample_camera_native_patch(&reconstructed, &Default::default(), (0.5, 0.5)).is_err());
 }
@@ -524,7 +535,12 @@ fn white_balance_picker_follows_the_crop() {
     });
     frame.mosaic = ramp.collect::<Vec<_>>().into();
     let reconstructed = CpuPipeline::default()
-        .prepare_preview_reconstruction(&frame, &EditRecipe::default(), PreviewOptions::default())
+        .prepare_preview_reconstruction(
+            &frame,
+            &EditRecipe::default(),
+            PreviewOptions::default(),
+            &CancellationToken::new(),
+        )
         .expect("fixture reconstruction should succeed");
     // A position is over the cropped image: the middle of the right half.
     let cropped = rohditor_edit::GeometryAdjustments {

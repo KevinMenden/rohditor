@@ -242,7 +242,7 @@ fn capture_residency_and_exact_reduction_match_cpu_without_camera_readback() {
         .readback_display(&gpu_frame)
         .expect("diagnostic display readback");
     let expected = cpu
-        .render_source_scale_preview_cancellable(&frame, &recipe, options.render, &token)
+        .render_source_scale_preview(&frame, &recipe, options.render, &token)
         .expect("CPU source-scale reference");
     assert_eq!(
         (actual.width as usize, actual.height as usize),
@@ -996,7 +996,7 @@ fn source_scale_display_masks_match_cpu_with_orientation_and_crop() {
             .full_resolution_source(&resident, description, &token)
             .expect("full spatial source");
         let reference = cpu
-            .prepare_preview_base(&frame, &base, options)
+            .prepare_preview_base(&frame, &base, options, &CancellationToken::new())
             .expect("reference base");
         let sample = rohditor_core::sample_color_range(
             reference.image(),
@@ -1021,12 +1021,7 @@ fn source_scale_display_masks_match_cpu_with_orientation_and_crop() {
                     .readback_display(&gpu_frame)
                     .expect("diagnostic display readback");
                 let expected = cpu
-                    .render_source_scale_preview_cancellable(
-                        &frame,
-                        &recipe,
-                        options.render,
-                        &token,
-                    )
+                    .render_source_scale_preview(&frame, &recipe, options.render, &token)
                     .expect("CPU source-scale reference");
                 assert_eq!(
                     (actual.width as usize, actual.height as usize),

@@ -1,8 +1,8 @@
 //! Typed full-resolution camera-native preparation, capture, and CPU completion.
 
 use super::memory::{
-    PreviewPreparationInputs, dimension_overflow, estimated_highlight_scratch_bytes,
-    preview_preparation_peak, validate_preview_working_set, validate_working_set,
+    DevelopmentBuffers, dimension_overflow, estimated_highlight_scratch_bytes,
+    validate_preview_working_set, validate_working_set,
 };
 use super::neural_frame::NeuralFrame;
 use super::prepare::{
@@ -620,23 +620,20 @@ pub(super) fn complete_camera_source(
         .checked_mul(source_height)
         .and_then(|pixels| pixels.checked_mul(3 * size_of::<f32>()))
         .ok_or_else(|| dimension_overflow(source_width, source_height))?;
-    let preparation_peak_bytes = preview_preparation_peak(PreviewPreparationInputs {
-        decoded_raw_bytes,
-        normalized_mosaic_bytes,
-        full_linear_bytes,
-        highlight_scratch_bytes,
-        optics_output_bytes,
-        optics_scratch_bytes,
-        resample_intermediate_bytes,
-        reduced_linear_bytes,
-        unchanged_dimensions,
-    })?;
-    let preparation_peak_bytes = preparation_peak_bytes.max(
-        decoded_raw_bytes
-            .checked_add(full_linear_bytes)
-            .and_then(|n| n.checked_add(capture.scratch_bytes.max(defringe_scratch_bytes)))
-            .ok_or_else(|| dimension_overflow(source_width, source_height))?,
-    );
+    let buffers = DevelopmentBuffers {
+        decoded_raw: decoded_raw_bytes,
+        normalized_mosaic: normalized_mosaic_bytes,
+        highlight_scratch: highlight_scratch_bytes,
+        linear: full_linear_bytes,
+        optics_output: optics_output_bytes,
+        optics_scratch: optics_scratch_bytes,
+        detail_scratch: capture.scratch_bytes.max(defringe_scratch_bytes),
+    };
+    let mut preparation_peak_bytes = buffers.peak()?;
+    if !unchanged_dimensions {
+        preparation_peak_bytes = preparation_peak_bytes
+            .max(buffers.reduction_peak(resample_intermediate_bytes, reduced_linear_bytes)?);
+    }
     validate_working_set(preparation_peak_bytes)?;
 
     let resampling_started = Instant::now();

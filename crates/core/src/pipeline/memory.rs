@@ -239,62 +239,85 @@ pub(super) fn validate_preview_working_set(
     validate_working_set(conservative_peak)
 }
 
-pub(super) struct PreviewPreparationInputs {
-    pub(super) decoded_raw_bytes: usize,
-    pub(super) normalized_mosaic_bytes: usize,
-    pub(super) full_linear_bytes: usize,
-    pub(super) highlight_scratch_bytes: usize,
-    pub(super) optics_output_bytes: usize,
-    pub(super) optics_scratch_bytes: usize,
-    pub(super) resample_intermediate_bytes: usize,
-    pub(super) reduced_linear_bytes: usize,
-    pub(super) unchanged_dimensions: bool,
+/// Full-resolution buffers alive while a RAW frame is developed to linear
+/// RGB, in bytes. Both preparations (the full-resolution base and the preview
+/// reconstruction) size their working-set peak from it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(super) struct DevelopmentBuffers {
+    pub(super) decoded_raw: usize,
+    pub(super) normalized_mosaic: usize,
+    pub(super) highlight_scratch: usize,
+    /// One full-resolution linear RGB image.
+    pub(super) linear: usize,
+    pub(super) optics_output: usize,
+    pub(super) optics_scratch: usize,
+    /// Scratch of the in-place stages on the linear image: capture detail
+    /// and, on the preview path, defringe. They run one after another.
+    pub(super) detail_scratch: usize,
 }
 
-pub(super) fn preview_preparation_peak(
-    inputs: PreviewPreparationInputs,
-) -> Result<usize, PipelineError> {
-    let PreviewPreparationInputs {
-        decoded_raw_bytes,
-        normalized_mosaic_bytes,
-        full_linear_bytes,
-        highlight_scratch_bytes,
-        optics_output_bytes,
-        optics_scratch_bytes,
-        resample_intermediate_bytes,
-        reduced_linear_bytes,
-        unchanged_dimensions,
-    } = inputs;
-    let demosaic_peak = decoded_raw_bytes
-        .checked_add(normalized_mosaic_bytes)
-        .and_then(|bytes| bytes.checked_add(full_linear_bytes));
-    let highlight_peak = decoded_raw_bytes
-        .checked_add(normalized_mosaic_bytes)
-        .and_then(|bytes| bytes.checked_add(highlight_scratch_bytes));
-    let horizontal_peak = decoded_raw_bytes
-        .checked_add(full_linear_bytes)
-        .and_then(|bytes| bytes.checked_add(optics_output_bytes))
-        .and_then(|bytes| bytes.checked_add(optics_scratch_bytes))
-        .and_then(|bytes| bytes.checked_add(resample_intermediate_bytes));
-    let optics_peak = decoded_raw_bytes
-        .checked_add(full_linear_bytes)
-        .and_then(|bytes| bytes.checked_add(optics_output_bytes))
-        .and_then(|bytes| bytes.checked_add(optics_scratch_bytes));
-    let vertical_peak = decoded_raw_bytes
-        .checked_add(resample_intermediate_bytes)
-        .and_then(|bytes| bytes.checked_add(reduced_linear_bytes));
-    let demosaic_peak = demosaic_peak
-        .ok_or_else(|| dimension_overflow(0, 0))?
-        .max(highlight_peak.ok_or_else(|| dimension_overflow(0, 0))?)
-        .max(optics_peak.ok_or_else(|| dimension_overflow(0, 0))?);
-    let peak = if unchanged_dimensions {
-        demosaic_peak
-    } else {
-        let horizontal_peak = horizontal_peak.ok_or_else(|| dimension_overflow(0, 0))?;
-        let vertical_peak = vertical_peak.ok_or_else(|| dimension_overflow(0, 0))?;
-        demosaic_peak.max(horizontal_peak).max(vertical_peak)
-    };
-    Ok(peak)
+impl DevelopmentBuffers {
+    /// The highest live total from normalization through the in-place stages.
+    /// The decoded RAW stays alive throughout; the normalized mosaic is freed
+    /// after the demosaic.
+    pub(super) fn peak(&self) -> Result<usize, PipelineError> {
+        let Self {
+            decoded_raw,
+            normalized_mosaic,
+            highlight_scratch,
+            linear,
+            optics_output,
+            optics_scratch,
+            detail_scratch,
+        } = *self;
+        Ok(live(&[decoded_raw, normalized_mosaic, highlight_scratch])?
+            .max(live(&[decoded_raw, normalized_mosaic, linear])?)
+            .max(live(&[decoded_raw, linear, optics_output, optics_scratch])?)
+            .max(live(&[decoded_raw, linear, detail_scratch])?))
+    }
+
+    /// The peak of the full-resolution base. Unlike [`Self::peak`], it counts
+    /// the normalized mosaic as alive during optics, although the base path
+    /// frees it after the demosaic as well. The base has always been sized
+    /// this way; the over-estimate is kept so the working-set limit admits
+    /// exactly the same frames.
+    pub(super) fn base_peak(&self) -> Result<usize, PipelineError> {
+        let conservative_optics = live(&[
+            self.decoded_raw,
+            self.normalized_mosaic,
+            self.linear,
+            self.optics_output,
+            self.optics_scratch,
+        ])?;
+        Ok(self.peak()?.max(conservative_optics))
+    }
+
+    /// The peak of reducing the linear image to a preview: a horizontal pass
+    /// into `intermediate` bytes while the optics buffers are still alive,
+    /// then a vertical pass into `reduced` bytes.
+    pub(super) fn reduction_peak(
+        &self,
+        intermediate: usize,
+        reduced: usize,
+    ) -> Result<usize, PipelineError> {
+        let horizontal = live(&[
+            self.decoded_raw,
+            self.linear,
+            self.optics_output,
+            self.optics_scratch,
+            intermediate,
+        ])?;
+        let vertical = live(&[self.decoded_raw, intermediate, reduced])?;
+        Ok(horizontal.max(vertical))
+    }
+}
+
+/// The total size of buffers alive at the same time.
+fn live(buffers: &[usize]) -> Result<usize, PipelineError> {
+    buffers
+        .iter()
+        .try_fold(0_usize, |total, &bytes| total.checked_add(bytes))
+        .ok_or_else(|| dimension_overflow(0, 0))
 }
 
 pub(super) fn validate_working_set(estimated_bytes: usize) -> Result<(), PipelineError> {
@@ -314,5 +337,60 @@ pub(super) fn dimension_overflow(width: usize, height: usize) -> PipelineError {
         height,
         row_stride: width,
         reason: "memory-size calculation overflowed".to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::DevelopmentBuffers;
+    use crate::PipelineError;
+
+    // A 6000x4000 frame: u16 RAW, f32 mosaic, f32 RGB, reduced to 3000x2000.
+    const RAW: usize = 6_000 * 4_000 * 2;
+    const MOSAIC: usize = 6_000 * 4_000 * 4;
+    const LINEAR: usize = 6_000 * 4_000 * 12;
+    const INTERMEDIATE: usize = 3_000 * 4_000 * 12;
+    const REDUCED: usize = 3_000 * 2_000 * 12;
+
+    fn buffers(highlight: usize, optics: (usize, usize), detail: usize) -> DevelopmentBuffers {
+        DevelopmentBuffers {
+            decoded_raw: RAW,
+            normalized_mosaic: MOSAIC,
+            highlight_scratch: highlight,
+            linear: LINEAR,
+            optics_output: optics.0,
+            optics_scratch: optics.1,
+            detail_scratch: detail,
+        }
+    }
+
+    // The expected numbers are the ones the base and preview preparations
+    // computed before they shared `DevelopmentBuffers`.
+    #[test]
+    fn peaks_of_a_6000_by_4000_frame_with_optics() -> Result<(), PipelineError> {
+        let buffers = buffers(0, (LINEAR, 24_000_000), 0);
+        assert_eq!(buffers.base_peak()?, 744_000_000);
+        assert_eq!(buffers.peak()?, 648_000_000);
+        let reduction = buffers.reduction_peak(INTERMEDIATE, REDUCED)?;
+        assert_eq!(buffers.peak()?.max(reduction), 792_000_000);
+        Ok(())
+    }
+
+    #[test]
+    fn peaks_of_a_6000_by_4000_frame_with_highlight_and_detail_scratch() -> Result<(), PipelineError>
+    {
+        let buffers = buffers(600_000_000, (0, 0), 500_000_000);
+        assert_eq!(buffers.base_peak()?, 836_000_000);
+        assert_eq!(buffers.peak()?, 836_000_000);
+        let reduction = buffers.reduction_peak(INTERMEDIATE, REDUCED)?;
+        assert_eq!(reduction, 480_000_000);
+        Ok(())
+    }
+
+    #[test]
+    fn peaks_report_overflow_instead_of_wrapping() {
+        let buffers = buffers(usize::MAX, (0, 0), 0);
+        assert!(buffers.peak().is_err());
+        assert!(buffers.base_peak().is_err());
     }
 }

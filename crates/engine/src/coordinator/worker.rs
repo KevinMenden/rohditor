@@ -1199,12 +1199,7 @@ fn process_source_scale_preview(
         if job.backend == PreviewBackend::GpuBase && rohditor_core::detail_is_active(&job.recipe) {
             render_gpu_capture_source_scale(&job, pipeline, preview_cache, cancellation)
         } else {
-            pipeline.render_source_scale_preview_cancellable(
-                &job.frame,
-                &job.recipe,
-                options,
-                cancellation,
-            )
+            pipeline.render_source_scale_preview(&job.frame, &job.recipe, options, cancellation)
         };
     match result {
         Ok(result) => {
@@ -1290,13 +1285,13 @@ fn render_gpu_capture_source_scale(
         cancellation,
     )?;
     let preparation = reconstructed.timings();
-    let base = pipeline.prepare_preview_base_from_reconstruction_cancellable(
+    let base = pipeline.prepare_preview_base_from_reconstruction(
         &reconstructed,
         &job.recipe,
         cancellation,
     )?;
     drop(reconstructed);
-    let mut result = pipeline.render_preview_from_base_reusing_cancellable(
+    let mut result = pipeline.render_preview_from_base(
         &base,
         &job.recipe,
         options.render.output_policy,
@@ -1504,7 +1499,7 @@ fn develop_preview(
             "demosaiced base was unavailable after preparation",
         ));
     };
-    let mut result = pipeline.render_preview_from_base_reusing_cancellable(
+    let mut result = pipeline.render_preview_from_base(
         base,
         &job.recipe,
         options.render.output_policy,
@@ -1552,7 +1547,7 @@ fn ensure_preview_base(
         let reconstructed = preview_cache.reconstructed(keys).ok_or_else(|| {
             cache_invariant("reconstructed preview was unavailable before color conversion")
         })?;
-        let base = pipeline.prepare_preview_base_from_reconstruction_cancellable(
+        let base = pipeline.prepare_preview_base_from_reconstruction(
             reconstructed,
             &job.recipe,
             cancellation,

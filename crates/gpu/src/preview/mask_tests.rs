@@ -45,6 +45,7 @@ fn upload_fixture(
             &synthetic_frame(Orientation::Normal),
             &neutral_recipe(),
             PreviewOptions::default(),
+            &rohditor_core::CancellationToken::new(),
         )
         .expect("fixture base");
     let mut upload = GpuPreviewUpload::from_demosaiced_base(&base).expect("fixture upload");

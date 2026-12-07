@@ -66,7 +66,7 @@ fn private_spatial_display_parity_and_visual_crops() -> Result<(), Box<dyn Error
     )?;
     let gpu_full = display.readback_display(&full_frame)?;
     let cpu_full = cpu
-        .render_source_scale_preview_cancellable(&frame, &recipe, full_options.render, &token)?
+        .render_source_scale_preview(&frame, &recipe, full_options.render, &token)?
         .image;
     let full_error = display_error("Source 1:1", &gpu_full, &cpu_full)?;
 

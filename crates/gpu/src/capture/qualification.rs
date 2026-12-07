@@ -106,11 +106,10 @@ fn save_crops(
     label: &str,
     token: &CancellationToken,
 ) -> Result<(), Box<dyn Error>> {
-    let base =
-        cpu.prepare_preview_base_from_reconstruction_cancellable(&prepared, recipe, token)?;
+    let base = cpu.prepare_preview_base_from_reconstruction(&prepared, recipe, token)?;
     drop(prepared);
     let display = cpu
-        .render_preview_from_base_reusing_cancellable(
+        .render_preview_from_base(
             &base,
             recipe,
             OutputPolicy::ClipToSrgb,

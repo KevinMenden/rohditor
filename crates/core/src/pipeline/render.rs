@@ -7,7 +7,7 @@ use super::local_work::LocalWork;
 use super::memory::{dimension_overflow, memory_estimate, validate_working_set};
 use super::prepare::{
     CpuPreviewWorkspace, DemosaicedBase, ReconstructedPreview, prepare_base,
-    prepare_base_cancellable, prepare_demosaiced_preview, validate_base_recipe,
+    prepare_demosaiced_preview, validate_base_recipe,
 };
 use super::timings::StageTimings;
 use super::types::{ExportRenderResult, OutputPolicy, PreviewOptions, RenderOptions, RenderResult};
@@ -109,7 +109,7 @@ impl CpuPipeline {
         options: RenderOptions,
     ) -> Result<RenderResult, PipelineError> {
         let total_started = Instant::now();
-        let base = prepare_base(self, frame, recipe, options)?;
+        let base = prepare_base(self, frame, recipe, options, &CancellationToken::new())?;
         let mut result = render_base(base, recipe, options)?;
         result.timings.total = total_started.elapsed();
         Ok(result)
@@ -124,18 +124,9 @@ impl CpuPipeline {
     /// # Errors
     ///
     /// Returns [`PipelineError`] for invalid metadata, recipes, dimensions,
-    /// color transforms, allocation failures, or working-set limits.
+    /// color transforms, allocation failures, working-set limits, or
+    /// cancellation.
     pub fn prepare_preview_base(
-        &self,
-        frame: &RawFrame,
-        recipe: &EditRecipe,
-        options: PreviewOptions,
-    ) -> Result<DemosaicedBase, PipelineError> {
-        self.prepare_preview_base_cancellable(frame, recipe, options, &CancellationToken::new())
-    }
-
-    /// Build the preview base while observing a cooperative cancellation token.
-    pub fn prepare_preview_base_cancellable(
         &self,
         frame: &RawFrame,
         recipe: &EditRecipe,
@@ -154,12 +145,9 @@ impl CpuPipeline {
             );
         }
         let reconstructed =
-            self.prepare_preview_reconstruction_cancellable(frame, recipe, options, cancellation)?;
-        let mut base = self.prepare_preview_base_from_reconstruction_cancellable(
-            &reconstructed,
-            recipe,
-            cancellation,
-        )?;
+            self.prepare_preview_reconstruction(frame, recipe, options, cancellation)?;
+        let mut base =
+            self.prepare_preview_base_from_reconstruction(&reconstructed, recipe, cancellation)?;
         base.timings.absorb_preparation(&reconstructed.timings);
         Ok(base)
     }
@@ -167,21 +155,6 @@ impl CpuPipeline {
     /// Reconstruct and antialias a camera-native preview base for reuse across
     /// white-balance and downstream edit changes.
     pub fn prepare_preview_reconstruction(
-        &self,
-        frame: &RawFrame,
-        recipe: &EditRecipe,
-        options: PreviewOptions,
-    ) -> Result<ReconstructedPreview, PipelineError> {
-        self.prepare_preview_reconstruction_cancellable(
-            frame,
-            recipe,
-            options,
-            &CancellationToken::new(),
-        )
-    }
-
-    /// Cancellable form of [`Self::prepare_preview_reconstruction`].
-    pub fn prepare_preview_reconstruction_cancellable(
         &self,
         frame: &RawFrame,
         recipe: &EditRecipe,
@@ -197,64 +170,20 @@ impl CpuPipeline {
         &self,
         reconstructed: &ReconstructedPreview,
         recipe: &EditRecipe,
-    ) -> Result<DemosaicedBase, PipelineError> {
-        self.prepare_preview_base_from_reconstruction_cancellable(
-            reconstructed,
-            recipe,
-            &CancellationToken::new(),
-        )
-    }
-
-    /// Cancellable form of [`Self::prepare_preview_base_from_reconstruction`].
-    pub fn prepare_preview_base_from_reconstruction_cancellable(
-        &self,
-        reconstructed: &ReconstructedPreview,
-        recipe: &EditRecipe,
         cancellation: &CancellationToken,
     ) -> Result<DemosaicedBase, PipelineError> {
         prepare_demosaiced_preview(reconstructed, recipe, cancellation)
     }
 
     /// Apply downstream edits and output conversion to a reusable preview base.
+    /// `workspace` keeps the scene-linear working allocation between calls.
     ///
     /// # Errors
     ///
     /// Returns [`PipelineError`] when the recipe is invalid, its white balance
-    /// does not match the base, output conversion fails, or the retained-base
-    /// working set exceeds the configured limit.
+    /// does not match the base, output conversion fails, the retained-base
+    /// working set exceeds the configured limit, or the render is cancelled.
     pub fn render_preview_from_base(
-        &self,
-        base: &DemosaicedBase,
-        recipe: &EditRecipe,
-        output_policy: OutputPolicy,
-    ) -> Result<RenderResult, PipelineError> {
-        self.render_preview_from_base_reusing(
-            base,
-            recipe,
-            output_policy,
-            &mut CpuPreviewWorkspace::default(),
-        )
-    }
-
-    /// Apply downstream edits using a retained scene-linear working allocation.
-    pub fn render_preview_from_base_reusing(
-        &self,
-        base: &DemosaicedBase,
-        recipe: &EditRecipe,
-        output_policy: OutputPolicy,
-        workspace: &mut CpuPreviewWorkspace,
-    ) -> Result<RenderResult, PipelineError> {
-        self.render_preview_from_base_reusing_cancellable(
-            base,
-            recipe,
-            output_policy,
-            workspace,
-            &CancellationToken::new(),
-        )
-    }
-
-    /// Cancellable form of [`Self::render_preview_from_base_reusing`].
-    pub fn render_preview_from_base_reusing_cancellable(
         &self,
         base: &DemosaicedBase,
         recipe: &EditRecipe,
@@ -337,7 +266,7 @@ impl CpuPipeline {
         options: PreviewOptions,
     ) -> Result<RenderResult, PipelineError> {
         let total_started = Instant::now();
-        let base = self.prepare_preview_base(frame, recipe, options)?;
+        let base = self.prepare_preview_base(frame, recipe, options, &CancellationToken::new())?;
         let mut result = render_base(base, recipe, options.render)?;
         result.timings.total = total_started.elapsed();
         Ok(result)
@@ -350,7 +279,7 @@ impl CpuPipeline {
     /// linear buffer in place and releases it after output conversion. This
     /// keeps source-scale inspection within the Phase 9 transient-memory
     /// budget without making a 24 MP linear cache resident.
-    pub fn render_source_scale_preview_cancellable(
+    pub fn render_source_scale_preview(
         &self,
         frame: &RawFrame,
         recipe: &EditRecipe,
@@ -358,7 +287,7 @@ impl CpuPipeline {
         cancellation: &CancellationToken,
     ) -> Result<RenderResult, PipelineError> {
         let total_started = Instant::now();
-        let mut base = prepare_base_cancellable(self, frame, recipe, options, cancellation)?;
+        let mut base = prepare_base(self, frame, recipe, options, cancellation)?;
         let geometry = output_geometry(&base.image, base.source_orientation, recipe)?;
         let local = LocalWork::prepare(&base, recipe, cancellation)?;
         let memory = memory_estimate(
@@ -412,7 +341,7 @@ impl CpuPipeline {
         options: RenderOptions,
         cancellation: &CancellationToken,
     ) -> Result<ReconstructedPreview, PipelineError> {
-        self.prepare_preview_reconstruction_cancellable(
+        self.prepare_preview_reconstruction(
             frame,
             recipe,
             PreviewOptions {
@@ -435,7 +364,7 @@ impl CpuPipeline {
         sharpening: Option<OutputSharpening>,
     ) -> Result<ExportRenderResult, PipelineError> {
         let total_started = Instant::now();
-        let mut base = prepare_base(self, frame, recipe, options)?;
+        let mut base = prepare_base(self, frame, recipe, options, &CancellationToken::new())?;
         let mut geometry = output_geometry(&base.image, base.source_orientation, recipe)?;
         let (output_width, output_height) = geometry.output_dimensions();
         let target = size.resolve(output_width, output_height);

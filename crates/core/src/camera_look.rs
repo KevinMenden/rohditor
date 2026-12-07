@@ -1,5 +1,6 @@
 //! Fitting the Matched rendering (tone and color) to a photo's embedded camera JPEG.
 
+use crate::{CancellationToken, CpuPreviewWorkspace};
 use image::ImageFormat;
 use rohditor_edit::{
     CameraProfileSelection, EditRecipe, RenderingAdjustments, RenderingProfileSelection,
@@ -152,8 +153,14 @@ pub fn match_camera_look(
         max_long_edge: FIT_RENDER_LONG_EDGE,
     };
     let mut recipe = neutral_reference_recipe(camera_profile);
-    let base = pipeline.prepare_preview_base(frame, &recipe, options)?;
-    let neutral = pipeline.render_preview_from_base(&base, &recipe, OutputPolicy::ClipToSrgb)?;
+    let base = pipeline.prepare_preview_base(frame, &recipe, options, &CancellationToken::new())?;
+    let neutral = pipeline.render_preview_from_base(
+        &base,
+        &recipe,
+        OutputPolicy::ClipToSrgb,
+        &mut CpuPreviewWorkspace::default(),
+        &CancellationToken::new(),
+    )?;
 
     let (neutral_crop, camera_crop) = common_aspect_crops(
         (neutral.image.width(), neutral.image.height()),
@@ -169,7 +176,13 @@ pub fn match_camera_look(
     // equal brightness bins hold comparable pixels.
     recipe.rendering.profile = RenderingProfileSelection::MATCHED;
     recipe.rendering.camera_tone = Some(tone.tone.clone());
-    let toned = pipeline.render_preview_from_base(&base, &recipe, OutputPolicy::ClipToSrgb)?;
+    let toned = pipeline.render_preview_from_base(
+        &base,
+        &recipe,
+        OutputPolicy::ClipToSrgb,
+        &mut CpuPreviewWorkspace::default(),
+        &CancellationToken::new(),
+    )?;
     let chroma = fit_camera_chroma(&toned.image, neutral_crop, &camera, camera_crop);
     let chroma = match chroma {
         Ok(fit) => gate_chroma(pipeline, &base, &recipe, &toned.image, &camera, fit),
@@ -195,7 +208,13 @@ fn gate_chroma(
     let mut recipe = toned_recipe.clone();
     recipe.rendering.camera_chroma = Some(fit.chroma);
     let colored = pipeline
-        .render_preview_from_base(base, &recipe, OutputPolicy::ClipToSrgb)
+        .render_preview_from_base(
+            base,
+            &recipe,
+            OutputPolicy::ClipToSrgb,
+            &mut CpuPreviewWorkspace::default(),
+            &CancellationToken::new(),
+        )
         .ok();
     let (Some(before), Some(after)) = (
         mean_error(toned),

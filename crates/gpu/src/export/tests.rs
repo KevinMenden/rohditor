@@ -587,7 +587,11 @@ fn private_export_parity(
             .expect("export qualification fixture");
         for policy in [OutputPolicy::ClipToSrgb, OutputPolicy::ChromaCompressToSrgb] {
             let base = cpu
-                .prepare_preview_base_from_reconstruction(&prepared, &recipe)
+                .prepare_preview_base_from_reconstruction(
+                    &prepared,
+                    &recipe,
+                    &rohditor_core::CancellationToken::new(),
+                )
                 .expect("export qualification fixture");
             let mut linear = base.image().clone();
             drop(base);

@@ -4,7 +4,8 @@
 use super::local_detail;
 use super::local_detail::{LocalDetailImage, local_detail_variants};
 use super::memory::{
-    dimension_overflow, estimated_highlight_scratch_bytes, validate_base_working_set,
+    DevelopmentBuffers, dimension_overflow, estimated_highlight_scratch_bytes,
+    validate_base_working_set,
 };
 use super::neural_frame::neural_denoise_matches;
 use super::render::CpuPipeline;
@@ -17,7 +18,7 @@ use crate::cpu::{
 };
 use crate::demosaic::demosaic_cancellable;
 use crate::highlight::{HighlightDiagnostics, apply_cancellable as apply_highlight_cancellable};
-use crate::{CancellationToken, PipelineError};
+use crate::{CancellationToken, DetailProvenance, PipelineError};
 use rohditor_demosaic::{DemosaicAlgorithm, WhiteBalanceGains};
 use rohditor_edit::{
     CameraProfileSelection, EditRecipe, HighlightAdjustments, HighlightMethod, WhiteBalance,
@@ -43,7 +44,7 @@ pub struct ReconstructedPreview {
     pub(super) highlight_adjustments: HighlightAdjustments,
     pub(super) highlight_white_balance: WhiteBalance,
     pub(super) highlight_diagnostics: HighlightDiagnostics,
-    pub(super) detail: Option<crate::DetailProvenance>,
+    pub(super) detail: Option<DetailProvenance>,
     /// Neural denoise strength of the pixels; `None` without the neural demosaic.
     pub(super) neural_denoise: Option<f32>,
     pub(super) detail_scratch_bytes: usize,
@@ -117,7 +118,7 @@ impl ReconstructedPreview {
     }
 
     #[must_use]
-    pub const fn detail(&self) -> Option<crate::DetailProvenance> {
+    pub const fn detail(&self) -> Option<DetailProvenance> {
         self.detail
     }
 
@@ -132,7 +133,7 @@ impl ReconstructedPreview {
     }
 
     pub fn matches_capture_recipe(&self, recipe: &EditRecipe) -> bool {
-        self.detail == crate::DetailProvenance::for_recipe(recipe)
+        self.detail == DetailProvenance::for_recipe(recipe)
             && neural_denoise_matches(self.neural_denoise, recipe)
     }
 
@@ -241,7 +242,7 @@ pub struct DemosaicedBase {
     pub(super) highlight_adjustments: HighlightAdjustments,
     pub(super) highlight_white_balance: WhiteBalance,
     pub(super) highlight_diagnostics: HighlightDiagnostics,
-    pub(super) detail: Option<crate::DetailProvenance>,
+    pub(super) detail: Option<DetailProvenance>,
     /// Neural denoise strength of the pixels; `None` without the neural demosaic.
     pub(super) neural_denoise: Option<f32>,
     pub(super) detail_scratch_bytes: usize,
@@ -288,7 +289,7 @@ impl DemosaicedBase {
     }
 
     #[must_use]
-    pub const fn detail(&self) -> Option<crate::DetailProvenance> {
+    pub const fn detail(&self) -> Option<DetailProvenance> {
         self.detail
     }
 
@@ -303,7 +304,7 @@ impl DemosaicedBase {
     }
 
     pub fn matches_capture_recipe(&self, recipe: &EditRecipe) -> bool {
-        self.detail == crate::DetailProvenance::for_recipe(recipe)
+        self.detail == DetailProvenance::for_recipe(recipe)
             && neural_denoise_matches(self.neural_denoise, recipe)
     }
 
@@ -518,16 +519,8 @@ pub(super) fn prepare_demosaiced_preview_owned(
     })
 }
 
+/// Develop `frame` to the full-resolution base that renders and exports start from.
 pub(super) fn prepare_base(
-    pipeline: &CpuPipeline,
-    frame: &RawFrame,
-    recipe: &EditRecipe,
-    options: RenderOptions,
-) -> Result<DemosaicedBase, PipelineError> {
-    prepare_base_cancellable(pipeline, frame, recipe, options, &CancellationToken::new())
-}
-
-pub(super) fn prepare_base_cancellable(
     pipeline: &CpuPipeline,
     frame: &RawFrame,
     recipe: &EditRecipe,
@@ -567,44 +560,107 @@ pub(super) fn prepare_base_cancellable(
         crate::optics::optics_enabled(&recipe.optics),
     )?;
     let metadata_started = Instant::now();
-    let metadata_span = tracing::info_span!(
-        "cpu.metadata",
-        width = frame.info.width,
-        height = frame.info.height,
-        purpose = "full pipeline base"
-    );
-    let metadata_guard = metadata_span.enter();
-    let sensor = SensorDevelopmentDescription::from_frame(frame, recipe, options)?;
-    validate_optics_crop(options.raw_crop_policy, recipe)?;
-    let gains = sensor.white_balance_gains();
+    let sensor = {
+        let _span = tracing::info_span!(
+            "cpu.metadata",
+            width = frame.info.width,
+            height = frame.info.height,
+            purpose = "full pipeline base"
+        )
+        .entered();
+        let sensor = SensorDevelopmentDescription::from_frame(frame, recipe, options)?;
+        validate_optics_crop(options.raw_crop_policy, recipe)?;
+        sensor
+    };
     let metadata = metadata_started.elapsed();
-    drop(metadata_guard);
 
+    let developed = develop_full_linear(pipeline, frame, recipe, &sensor, cancellation)?;
+    let preparation_peak_bytes = developed.buffers.base_peak()?;
+    let DevelopedLinear {
+        image,
+        highlight_diagnostics,
+        detail,
+        optics_provenance,
+        buffers,
+        timings,
+    } = developed;
+    let mut timings = StageTimings {
+        metadata,
+        ..timings
+    };
+    timings.total = total_started.elapsed();
+
+    Ok(DemosaicedBase {
+        image,
+        source_orientation: frame.info.orientation,
+        white_balance: recipe.color.white_balance,
+        camera_profile: camera_profile_key(&recipe.color.camera_profile),
+        highlight_adjustments: recipe.raw.highlights,
+        highlight_white_balance: recipe.color.white_balance,
+        highlight_diagnostics,
+        detail,
+        neural_denoise: (sensor.demosaic().algorithm() == DemosaicAlgorithm::Neural)
+            .then_some(recipe.noise_reduction.neural),
+        detail_scratch_bytes: buffers.detail_scratch,
+        local_detail: Vec::new(),
+        refined_masks: RefinedMaskCache::default(),
+        optics_provenance,
+        optics_output_bytes: buffers.optics_output,
+        optics_scratch_bytes: buffers.optics_scratch,
+        timings,
+        decoded_raw_bytes: buffers.decoded_raw,
+        normalized_mosaic_bytes: buffers.normalized_mosaic,
+        highlight_scratch_bytes: buffers.highlight_scratch,
+        resample_intermediate_bytes: 0,
+        preparation_peak_bytes,
+    })
+}
+
+/// A frame developed to full-resolution linear Rec.2020, and what it took.
+struct DevelopedLinear {
+    image: LinearRgbImage<f32>,
+    highlight_diagnostics: HighlightDiagnostics,
+    detail: Option<DetailProvenance>,
+    optics_provenance: Option<OpticsProvenance>,
+    buffers: DevelopmentBuffers,
+    /// The stages from normalization through color conversion.
+    timings: StageTimings,
+}
+
+/// Run the base stages at full resolution: normalize, recover highlights,
+/// demosaic, capture detail, optics, then white balance and the camera
+/// color transform.
+fn develop_full_linear(
+    pipeline: &CpuPipeline,
+    frame: &RawFrame,
+    recipe: &EditRecipe,
+    sensor: &SensorDevelopmentDescription,
+    cancellation: &CancellationToken,
+) -> Result<DevelopedLinear, PipelineError> {
+    let gains = sensor.white_balance_gains();
     let normalization_started = Instant::now();
     let normalized = sensor.normalization().normalize_full(frame, cancellation)?;
     let normalization = normalization_started.elapsed();
-    let normalized_mosaic_bytes = sensor.normalization().normalized_mosaic_bytes()?;
-    let normalized_width = normalized.width();
-    let normalized_height = normalized.height();
+    let normalized_mosaic = sensor.normalization().normalized_mosaic_bytes()?;
+    let (normalized_width, normalized_height) = (normalized.width(), normalized.height());
 
     let highlight_started = Instant::now();
     let highlighted =
         apply_highlight_cancellable(normalized, sensor.highlight_execution(), cancellation)?;
     let highlight_processing = highlight_started.elapsed();
     let highlight_diagnostics = highlighted.diagnostics;
-    let highlight_scratch_bytes = estimated_highlight_scratch_bytes(
+    let highlight_scratch = estimated_highlight_scratch_bytes(
         recipe.raw.highlights.method,
         highlight_diagnostics,
         normalized_width,
         normalized_height,
     )?;
-    let normalized = highlighted.mosaic;
 
     let demosaic_started = Instant::now();
     let strength = recipe.noise_reduction.neural;
     let mut linear = demosaic_cancellable(
         pipeline.neural(),
-        &normalized,
+        &highlighted.mosaic,
         sensor.demosaic_balance(),
         sensor.demosaic().algorithm(),
         strength < 1.0,
@@ -612,7 +668,7 @@ pub(super) fn prepare_base_cancellable(
     )?
     .at_strength(strength)?;
     let demosaic = demosaic_started.elapsed();
-    drop(normalized);
+    drop(highlighted);
     let capture = super::detail::apply(
         &mut linear,
         recipe,
@@ -622,18 +678,15 @@ pub(super) fn prepare_base_cancellable(
     )?;
 
     let optics_started = Instant::now();
-    let optics_result = crate::optics::apply_cancellable(
+    let optics = crate::optics::apply_cancellable(
         pipeline.optics_service().map(AsRef::as_ref),
         &frame.info,
         &recipe.optics,
         linear,
         cancellation,
     )?;
-    linear = optics_result.image;
-    let optics_provenance = optics_result.provenance;
-    let optics_output_bytes = optics_result.output_bytes;
-    let optics_scratch_bytes = optics_result.scratch_bytes;
     let optics_timing = optics_started.elapsed();
+    let mut linear = optics.image;
 
     let color_started = Instant::now();
     apply_white_balance_cancellable(&mut linear, gains, cancellation)?;
@@ -644,73 +697,42 @@ pub(super) fn prepare_base_cancellable(
     )?;
     let color_conversion = color_started.elapsed();
 
-    let decoded_raw_bytes = frame
-        .mosaic
-        .len()
-        .checked_mul(size_of::<u16>())
-        .ok_or_else(|| dimension_overflow(frame.info.width, frame.info.height))?;
-    let linear_rgb_bytes = linear
-        .data()
-        .len()
-        .checked_mul(size_of::<f32>())
-        .ok_or_else(|| dimension_overflow(linear.width(), linear.height()))?;
-    let highlight_peak_bytes = decoded_raw_bytes
-        .checked_add(normalized_mosaic_bytes)
-        .and_then(|bytes| bytes.checked_add(highlight_scratch_bytes))
-        .ok_or_else(|| dimension_overflow(linear.width(), linear.height()))?;
-    let preparation_peak_bytes = decoded_raw_bytes
-        .checked_add(normalized_mosaic_bytes)
-        .and_then(|bytes| bytes.checked_add(linear_rgb_bytes))
-        .and_then(|bytes| bytes.checked_add(optics_output_bytes))
-        .and_then(|bytes| bytes.checked_add(optics_scratch_bytes))
-        .ok_or_else(|| dimension_overflow(linear.width(), linear.height()))?
-        .max(highlight_peak_bytes)
-        .max(
-            decoded_raw_bytes
-                .checked_add(linear_rgb_bytes)
-                .and_then(|n| n.checked_add(capture.scratch_bytes))
-                .ok_or_else(|| dimension_overflow(linear.width(), linear.height()))?,
-        );
-
-    let mut timings = StageTimings {
-        metadata,
-        normalization,
-        highlight_processing,
-        highlight_clipping: highlight_processing,
-        demosaic,
-        false_color: capture.false_color,
-        chroma_noise_reduction: capture.chroma_noise_reduction,
-        luminance_noise_reduction: capture.luminance_noise_reduction,
-        capture_sharpening: capture.capture_sharpening,
-        optics: optics_timing,
-        color_conversion,
-        ..StageTimings::default()
+    let buffers = DevelopmentBuffers {
+        decoded_raw: frame
+            .mosaic
+            .len()
+            .checked_mul(size_of::<u16>())
+            .ok_or_else(|| dimension_overflow(frame.info.width, frame.info.height))?,
+        normalized_mosaic,
+        highlight_scratch,
+        linear: linear
+            .data()
+            .len()
+            .checked_mul(size_of::<f32>())
+            .ok_or_else(|| dimension_overflow(linear.width(), linear.height()))?,
+        optics_output: optics.output_bytes,
+        optics_scratch: optics.scratch_bytes,
+        detail_scratch: capture.scratch_bytes,
     };
-    timings.total = total_started.elapsed();
-
-    Ok(DemosaicedBase {
+    Ok(DevelopedLinear {
         image: linear,
-        source_orientation: frame.info.orientation,
-        white_balance: recipe.color.white_balance,
-        camera_profile: camera_profile_key(&recipe.color.camera_profile),
-        highlight_adjustments: recipe.raw.highlights,
-        highlight_white_balance: recipe.color.white_balance,
         highlight_diagnostics,
         detail: capture.provenance,
-        neural_denoise: (sensor.demosaic().algorithm() == DemosaicAlgorithm::Neural)
-            .then_some(strength),
-        detail_scratch_bytes: capture.scratch_bytes,
-        local_detail: Vec::new(),
-        refined_masks: RefinedMaskCache::default(),
-        optics_provenance,
-        optics_output_bytes,
-        optics_scratch_bytes,
-        timings,
-        decoded_raw_bytes,
-        normalized_mosaic_bytes,
-        highlight_scratch_bytes,
-        resample_intermediate_bytes: 0,
-        preparation_peak_bytes,
+        optics_provenance: optics.provenance,
+        buffers,
+        timings: StageTimings {
+            normalization,
+            highlight_processing,
+            highlight_clipping: highlight_processing,
+            demosaic,
+            false_color: capture.false_color,
+            chroma_noise_reduction: capture.chroma_noise_reduction,
+            luminance_noise_reduction: capture.luminance_noise_reduction,
+            capture_sharpening: capture.capture_sharpening,
+            optics: optics_timing,
+            color_conversion,
+            ..StageTimings::default()
+        },
     })
 }
 

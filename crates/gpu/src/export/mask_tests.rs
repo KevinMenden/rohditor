@@ -19,6 +19,7 @@ fn frame_sample(cpu: &CpuPipeline, frame: &RawFrame, recipe: &EditRecipe) -> Col
                 render: RenderOptions::default(),
                 max_long_edge: frame.info.width.max(frame.info.height),
             },
+            &rohditor_core::CancellationToken::new(),
         )
         .expect("fixture base");
     sample_color_range(

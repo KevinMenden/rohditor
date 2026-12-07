@@ -57,7 +57,7 @@ pub(super) fn prepare_images(
         let reconstructed = preview_cache.local_detail(variant_keys).ok_or_else(|| {
             cache_invariant("a local detail copy was unavailable after preparing")
         })?;
-        let base = pipeline.prepare_preview_base_from_reconstruction_cancellable(
+        let base = pipeline.prepare_preview_base_from_reconstruction(
             reconstructed,
             variant,
             cancellation,
