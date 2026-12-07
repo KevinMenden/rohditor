@@ -69,11 +69,12 @@ work queue; there is no separate tracking issue.
 
 Find the next issue with `label:ready -label:in-progress` (for example
 `gh api -X GET repos/kevinmenden/rohditor/issues -f labels=ready -f state=open -f sort=created -f direction=asc`,
-then skip any that also has `in-progress`, and take `p1` before `p2`). Also skip epics and issues with an open PR or a `claude/` branch.
+then skip any that also has `in-progress`, and take `p1` before `p2`). Also skip epics and issues with an open PR or an existing branch that starts with the issue number (`<N>-`).
 
 To claim an issue, add `in-progress` and leave a comment saying who is working on it, before you
 start. When the PR merges (or you give up), remove `in-progress`; a PR that closes the issue does
-the rest. If you find an issue is not actually ready, remove `ready`, add `blocked` or
+the rest. Name the branch after the issue, starting with its number: `<N>-<short-slug>` (for example
+`173-subject-sky-masks`). If you find an issue is not actually ready, remove `ready`, add `blocked` or
 `needs-decision`, and explain why in a comment. A PR that only does part of an issue says "Part of
 #N" and leaves the issue open.
 
@@ -104,6 +105,7 @@ the rest. If you find an issue is not actually ready, remove `ready`, add `block
   training scripts or CI) don't need a bump. If `main` moved on in the meantime, rebase and
   re-bump on top of its version rather than keeping a stale or duplicate one.
 - Don't create extra documentation unless you are asked to do so.
+- Don't add "Generated with Claude Code" lines, `Co-Authored-By` trailers or session links to commit messages or PR descriptions.
 - This is currently pre-release and not stable. We don't need to be backwards compatible in anyway. Breaking changes and API changes are okay and the better option.
 
 - Think Before Coding
