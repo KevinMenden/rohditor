@@ -1,4 +1,4 @@
-//! Slider arithmetic: values, formatting, typed text, steps, relative drags and coloured tracks.
+//! Slider arithmetic: values, formatting, typed text, steps, relative drags and colored tracks.
 
 use rohditor_edit::ParameterRange;
 
@@ -105,7 +105,7 @@ impl Format {
     }
 }
 
-/// Colours along a track.
+/// Colors along a track.
 #[derive(Debug, Clone, Copy)]
 pub enum Ramp {
     /// At its start, at the neutral value and at its end.
@@ -115,7 +115,7 @@ pub enum Ramp {
 }
 
 impl Ramp {
-    /// Positions and colours, with the neutral value at `neutral`.
+    /// Positions and colors, with the neutral value at `neutral`.
     pub fn stops(self, neutral: f32) -> Vec<(f32, u32)> {
         match self {
             Self::Through([start, middle, end]) => {

@@ -1,7 +1,7 @@
 //! Worker jobs that read the developed image for the Masks tool.
 //!
-//! Luminance and colour ranges select on what the image looks like, so two things the Masks tool
-//! shows need pixels: the colour under the picker, and the overlay of a layer that has a range
+//! Luminance and color ranges select on what the image looks like, so two things the Masks tool
+//! shows need pixels: the color under the picker, and the overlay of a layer that has a range
 //! component. Both measure the *reference* (after the global exposure and base rendering, see
 //! `rohditor_core::sample_color_range`) on the cached preview base, so they cost one base
 //! preparation at most, and after that only the sampling.
@@ -67,7 +67,7 @@ impl RangeJobControl {
             .clone()
     }
 
-    /// For a colour sample: dropped only if the document closes.
+    /// For a color sample: dropped only if the document closes.
     pub(super) fn sample(&self, document_id: u64) -> Liveness {
         Liveness {
             cancellation: self.token_for(document_id),
@@ -102,7 +102,7 @@ impl RangeJobControl {
     }
 }
 
-/// The colour under a click of the colour-range picker.
+/// The color under a click of the color-range picker.
 #[derive(Debug)]
 pub struct ColorSampleJob {
     pub(super) ticket: PreviewTicket,
@@ -358,7 +358,7 @@ mod tests {
     }
 
     #[test]
-    fn the_picker_returns_the_colour_with_the_click_it_belongs_to() {
+    fn the_picker_returns_the_color_with_the_click_it_belongs_to() {
         let frame = Arc::new(fake_frame());
         let recipe = recipe_with_range(whole_range());
         let mut cache = PreviewCache::default();

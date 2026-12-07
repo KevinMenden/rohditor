@@ -1,10 +1,10 @@
-//! Separate red, green and blue curves, for colour grading through curves
+//! Separate red, green and blue curves, for color grading through curves
 //! (cross-processing, split toning by tone, white-point correction).
 //!
 //! Each channel curve is a [`ToneCurve`] with the same points, validation and
 //! editing, evaluated on the sRGB-encoded axes of that channel's linear value
 //! in the working space. They apply right after the luminance curve and before
-//! the colour adjustments, so a channel curve colours the tones the luminance
+//! the color adjustments, so a channel curve colors the tones the luminance
 //! curve has already shaped. Values outside `0..=1` pass through per channel,
 //! as for the luminance curve, which keeps HDR highlights and negative
 //! working samples.
@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{EditError, ToneCurve, ToneCurveLut};
 
-/// One of the colour channels a curve can act on.
+/// One of the color channels a curve can act on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum CurveChannel {
     Red,

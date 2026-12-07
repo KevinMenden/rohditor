@@ -1,11 +1,11 @@
-//! Chroma noise reduction: wavelet shrinkage of the colour-difference planes,
-//! guided by luma so colour does not bleed across luma edges.
+//! Chroma noise reduction: wavelet shrinkage of the color-difference planes,
+//! guided by luma so color does not bleed across luma edges.
 //!
 //! The image is balanced and split into `Y, C1 = R-G, C2 = B-G` (see
 //! [`split_opponent`]). `Y` is never filtered, so the luma of every written
 //! pixel is preserved up to float rounding. `C1` and `C2` go through a
 //! five-level edge-avoiding à-trous decomposition. Each detail band is
-//! soft-thresholded against the colour noise expected at that pixel's
+//! soft-thresholded against the color noise expected at that pixel's
 //! brightness (a Poisson–Gaussian fit from [`estimate_noise`](crate::estimate_noise))
 //! and summed back together with the residual.
 
@@ -19,9 +19,9 @@ use crate::{CancellationCheck, DetailError, NoiseProfile, Plane, mirror, split_o
 pub const CHROMA_LEVELS: usize = 5;
 const LEVELS: usize = CHROMA_LEVELS;
 /// Threshold multiplier per level (finer bands are noisier relative to the
-/// colour signal they hide).
+/// color signal they hide).
 const LEVEL_WEIGHTS: [f32; LEVELS] = [1.0, 0.8, 0.6, 0.4, 0.3];
-/// Threshold at `strength = 1`, in units of local colour-noise sigma.
+/// Threshold at `strength = 1`, in units of local color-noise sigma.
 const THRESHOLD_SIGMAS: f32 = 5.0;
 /// Luma differences up to this many luma-noise sigmas count as "same
 /// surface" and are averaged; larger ones are treated as edges.
@@ -47,8 +47,8 @@ pub struct ChromaDenoise {
     pub ceilings: [f32; 3],
     /// Noise of `image` for the same `balance` (see
     /// [`estimate_noise_profiles`](super::estimate_noise_profiles)). The luma
-    /// profile sets how strongly luma edges stop the colour averaging, the
-    /// chroma ones how much colour is noise.
+    /// profile sets how strongly luma edges stop the color averaging, the
+    /// chroma ones how much color is noise.
     pub noise: NoiseProfiles,
 }
 
@@ -57,7 +57,7 @@ pub struct ChromaDenoise {
 pub struct ChromaLevel {
     /// Tap spacing of the 3x3 binomial kernel.
     pub step: usize,
-    /// Multiplier of the local colour-noise sigma: the soft threshold.
+    /// Multiplier of the local color-noise sigma: the soft threshold.
     pub threshold_scale: f32,
 }
 
@@ -84,7 +84,7 @@ pub fn chroma_scratch_bytes(width: usize, height: usize) -> Option<usize> {
         .checked_mul(SCRATCH_PLANES * size_of::<f32>())
 }
 
-/// Reduce colour noise in `image` in place.
+/// Reduce color noise in `image` in place.
 ///
 /// Pixels with a non-finite channel are copied through, as are pixels at or
 /// above `ceilings`.
@@ -147,7 +147,7 @@ pub fn denoise_chroma(
     write_back(image, &luma, &accumulated, &params, cancellation)
 }
 
-/// The two colour planes that are filtered together (they share the
+/// The two color planes that are filtered together (they share the
 /// edge-stopping weights, which dominate the cost).
 struct Pair {
     c1: Plane,
@@ -175,7 +175,7 @@ struct Shrinkage {
 }
 
 impl Shrinkage {
-    /// Soft threshold for both colour planes at luma level `y`.
+    /// Soft threshold for both color planes at luma level `y`.
     fn thresholds(&self, y: f32, level_weight: f32) -> [f32; 2] {
         let scale = level_weight * self.strength * THRESHOLD_SIGMAS;
         [
@@ -379,7 +379,7 @@ fn soft_threshold(value: f32, threshold: f32) -> f32 {
     value.signum() * (value.abs() - threshold).max(0.0)
 }
 
-/// Rebuild RGB from the untouched luma and the filtered colour planes,
+/// Rebuild RGB from the untouched luma and the filtered color planes,
 /// skipping pixels that must keep their input values.
 fn write_back(
     image: &mut LinearRgbImage<f32>,
@@ -461,9 +461,9 @@ mod tests {
             })
     }
 
-    /// Camera RGB whose balanced version is `luma(x)` grey plus colour noise
+    /// Camera RGB whose balanced version is `luma(x)` grey plus color noise
     /// of `sigma` on C1/C2 only. Returns the image and the balanced luma.
-    fn colour_noise_image(w: usize, h: usize, stride: usize, sigma: f32) -> LinearRgbImage<f32> {
+    fn color_noise_image(w: usize, h: usize, stride: usize, sigma: f32) -> LinearRgbImage<f32> {
         let mut rng = Gauss(11);
         let mut data = vec![-7.0_f32; stride * h]; // padding sentinel
         for y in 0..h {
@@ -480,7 +480,7 @@ mod tests {
         LinearRgbImage::new(w, h, stride, LinearRgbSpace::CameraNative, data).unwrap()
     }
 
-    /// RMS of the balanced colour-difference planes.
+    /// RMS of the balanced color-difference planes.
     fn chroma_rms(image: &LinearRgbImage<f32>) -> f64 {
         let p = split_opponent(image, BALANCE).unwrap();
         let sum: f64 =
@@ -494,7 +494,7 @@ mod tests {
 
     #[test]
     fn zero_strength_is_a_no_op_and_bad_strength_is_rejected() {
-        let mut image = colour_noise_image(64, 48, 64 * 3, 0.02);
+        let mut image = color_noise_image(64, 48, 64 * 3, 0.02);
         let before = image.clone();
         let p = params(&image, 0.0);
         denoise_chroma(&mut image, p, &NeverCancelled).unwrap();
@@ -506,10 +506,10 @@ mod tests {
     }
 
     #[test]
-    fn halves_colour_noise_and_keeps_luma_and_padding() {
+    fn halves_color_noise_and_keeps_luma_and_padding() {
         // Asymmetric size with padded stride.
         let (w, h, stride) = (150, 90, 150 * 3 + 5);
-        let noisy = colour_noise_image(w, h, stride, 0.03);
+        let noisy = color_noise_image(w, h, stride, 0.03);
         let mut image = noisy.clone();
         let p = params(&image, 0.5);
         denoise_chroma(&mut image, p, &NeverCancelled).unwrap();
@@ -536,8 +536,8 @@ mod tests {
     }
 
     #[test]
-    fn colour_does_not_bleed_across_a_luma_edge() {
-        // Left half dark red, right half bright blue, plus colour noise.
+    fn color_does_not_bleed_across_a_luma_edge() {
+        // Left half dark red, right half bright blue, plus color noise.
         let (w, h) = (128, 64);
         let mut rng = Gauss(5);
         let mut data = Vec::new();
@@ -580,7 +580,7 @@ mod tests {
 
     #[test]
     fn non_finite_and_blown_pixels_pass_through_without_poisoning_neighbours() {
-        let mut image = colour_noise_image(96, 64, 96 * 3, 0.03);
+        let mut image = color_noise_image(96, 64, 96 * 3, 0.03);
         let nan_at = image.row_stride() * 20 + 40 * 3;
         image.data_mut()[nan_at] = f32::NAN;
         image.data_mut()[nan_at + 1] = f32::INFINITY;
@@ -615,7 +615,7 @@ mod tests {
 
     #[test]
     fn images_smaller_than_the_estimator_tile_have_no_profile() {
-        let image = colour_noise_image(10, 10, 30, 0.05);
+        let image = color_noise_image(10, 10, 30, 0.05);
         assert_eq!(
             estimate_noise_profiles(&image, BALANCE, &NeverCancelled).unwrap(),
             None
@@ -624,7 +624,7 @@ mod tests {
 
     #[test]
     fn cancellation_is_reported() {
-        let mut image = colour_noise_image(64, 64, 64 * 3, 0.02);
+        let mut image = color_noise_image(64, 64, 64 * 3, 0.02);
         let p = params(&image, 0.5);
         let result = denoise_chroma(&mut image, p, &|| true);
         assert_eq!(result.unwrap_err(), DetailError::Cancelled);

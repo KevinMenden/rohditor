@@ -1,7 +1,7 @@
 //! Regression test for the noise-derived default on a small synthetic fixture:
 //! the default must stay off for a clean frame, switch chroma reduction on for
-//! a noisy one, and that strength must actually remove colour noise without
-//! touching luma or adding colour.
+//! a noisy one, and that strength must actually remove color noise without
+//! touching luma or adding color.
 
 use rohditor_core::with_default_noise_reduction;
 use rohditor_demosaic::DemosaicAlgorithm;
@@ -58,7 +58,7 @@ fn default_is_off_when_clean_and_on_when_noisy() {
 }
 
 #[test]
-fn default_strength_removes_colour_noise_and_leaves_luma_alone() {
+fn default_strength_removes_color_noise_and_leaves_luma_alone() {
     let scene = scene();
     let (_, level) = NOISE_LEVELS[1];
     let noisy = input(&scene, Some(level));
@@ -89,10 +89,10 @@ fn default_strength_removes_colour_noise_and_leaves_luma_alone() {
         after.chroma_rmse
     );
     assert!(
-        after.colour_added <= before.colour_added,
-        "colour added {} -> {}",
-        before.colour_added,
-        after.colour_added
+        after.color_added <= before.color_added,
+        "color added {} -> {}",
+        before.color_added,
+        after.color_added
     );
     // The luma plane is rebuilt from RGB, so allow float round-off.
     assert!(

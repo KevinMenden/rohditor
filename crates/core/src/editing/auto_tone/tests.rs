@@ -165,7 +165,7 @@ fn crushed_blacks_are_never_lifted() {
     assert_eq!(next.light.blacks, 0.0);
 }
 
-/// A saturated colour close to clipping in one channel leaves luminance low.
+/// A saturated color close to clipping in one channel leaves luminance low.
 #[test]
 fn a_single_clipped_channel_blocks_exposure() {
     let mut data = Vec::new();

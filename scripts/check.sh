@@ -56,6 +56,13 @@ if grep -rEn 'pub use rohditor_' crates/engine/src; then
     exit 1
 fi
 
+# The project writes "color", not "colour" (see GLOSSARY.md), in identifiers, strings and comments.
+if grep -rIin 'colour' crates apps --include='*.rs' --include='*.wgsl' \
+    --exclude-dir=vendor --exclude-dir=target; then
+    echo 'found "colour": write "color"' >&2
+    exit 1
+fi
+
 cargo fmt --all --check
 # The vendored GPUI renderer (apps/desktop/vendor/gpui_wgpu) is a workspace member, as every
 # path dependency below the root is, but keeps its upstream lints. Its tests are off.

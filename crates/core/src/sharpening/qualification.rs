@@ -51,7 +51,7 @@ fn private_capture_comparison() -> Result<(), Box<dyn Error>> {
                 ..PreviewOptions::default()
             },
         )?;
-        let resolved = crate::resolve_camera_colour(
+        let resolved = crate::resolve_camera_color(
             source.calibration(),
             &recipe.color.camera_profile,
             recipe.color.white_balance,

@@ -36,10 +36,10 @@ pub enum RecipeSection {
     /// The HSL mixer.
     ColorMixer,
     ColorGrading,
-    /// The camera colour profile and the base rendering choice. The fitted
+    /// The camera color profile and the base rendering choice. The fitted
     /// look of that rendering is [`Self::CameraLook`].
     ColorProfile,
-    /// The per-photo fitted tone and colour of the Matched rendering. Derived
+    /// The per-photo fitted tone and color of the Matched rendering. Derived
     /// from the photo's embedded JPEG, so it is only meaningful for that photo.
     CameraLook,
     HighlightReconstruction,

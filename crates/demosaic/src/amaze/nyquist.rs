@@ -18,7 +18,7 @@ pub(super) struct NyquistArea {
     end_col: usize,
 }
 
-/// Compare the smoothed colour-difference energy with the smoothed CFA
+/// Compare the smoothed color-difference energy with the smoothed CFA
 /// gradient energy at each red/blue site. Where the former wins, the pixel is
 /// in a Nyquist texture region. Returns the (clamped) bounding box of such
 /// pixels, or `None` when the tile has none worth refining.
@@ -139,7 +139,7 @@ pub(super) fn area_interpolation(s: &mut AmazeScratch, pattern: BayerPattern, ar
                 }
             }
 
-            // Horizontal and vertical colour differences, and adaptive weight.
+            // Horizontal and vertical color differences, and adaptive weight.
             sumh = sumcfa - 0.5 * sumh;
             sumv = sumcfa - 0.5 * sumv;
             areawt *= 0.5;
@@ -150,7 +150,7 @@ pub(super) fn area_interpolation(s: &mut AmazeScratch, pattern: BayerPattern, ar
     }
 }
 
-/// Final green at red/blue sites from the colour differences and `hvwt`,
+/// Final green at red/blue sites from the color differences and `hvwt`,
 /// after letting `hvwt` follow the diagonal neighbours where they discriminate
 /// better. Rows are processed in order and `hvwt` is updated in place, as
 /// upstream does.
@@ -180,7 +180,7 @@ pub(super) fn populate_green(s: &mut AmazeScratch, pattern: BayerPattern) {
                 hvwt[i1] = alt;
             }
 
-            // Evaluate the colour difference and G (finally!).
+            // Evaluate the color difference and G (finally!).
             dgrb[i1] = intp(hvwt[i1], vcd[cc], hcd[cc]);
             green[cc] = cfa[cc] + dgrb[i1];
 

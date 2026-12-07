@@ -193,12 +193,12 @@ mod tests {
     fn prophoto_matrices_map_white_to_white_and_round_trip() {
         let (forward, inverse) = rec2020_prophoto_matrices().expect("matrices");
         close(forward.transform([1.0, 1.0, 1.0]), [1.0, 1.0, 1.0]);
-        let colour = [0.7, 0.2, 0.05];
-        close(inverse.transform(forward.transform(colour)), colour);
+        let color = [0.7, 0.2, 0.05];
+        close(inverse.transform(forward.transform(color)), color);
     }
 
     #[test]
-    fn identity_table_preserves_colour_including_over_range_values() {
+    fn identity_table_preserves_color_including_over_range_values() {
         let deltas = uniform(6, 4, 1, [0.0, 1.0, 1.0]);
         let table = DeltaTable {
             hue_divisions: 6,

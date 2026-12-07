@@ -19,7 +19,7 @@
 //! log domain), normalised to `[0, 1]`, raised to `gamma` and quantised to 8 bits. Decoding
 //! ([`apply_gain_map`]) inverts each step. This is the ISO 21496-1 / Ultra HDR formulation.
 //!
-//! A single luminance gain reproduces the HDR rendition's *luminance* exactly, and its colour
+//! A single luminance gain reproduces the HDR rendition's *luminance* exactly, and its color
 //! when hue is preserved. With non-zero offsets (the Ultra HDR default is 1/64) a dark channel
 //! of a saturated pixel overshoots slightly, as in every single-channel gain-map file.
 //!

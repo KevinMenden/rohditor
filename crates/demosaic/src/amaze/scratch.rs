@@ -23,20 +23,20 @@ pub(super) struct AmazeScratch {
     /// Vertical / horizontal gradient-based direction weights.
     pub(super) dirwts0: Vec<f32>,
     pub(super) dirwts1: Vec<f32>,
-    /// Vertically / horizontally interpolated colour differences (G - R, G - B).
+    /// Vertically / horizontally interpolated color differences (G - R, G - B).
     pub(super) vcd: Vec<f32>,
     pub(super) hcd: Vec<f32>,
-    /// Alternative (Hamilton-Adams) vertical / horizontal colour differences.
+    /// Alternative (Hamilton-Adams) vertical / horizontal color differences.
     pub(super) vcdalt: Vec<f32>,
     pub(super) hcdalt: Vec<f32>,
-    /// Square of the vertical-minus-horizontal colour difference.
+    /// Square of the vertical-minus-horizontal color difference.
     pub(super) cddiffsq: Vec<f32>,
     /// Differences of the up/down and left/right green interpolations.
     pub(super) dgintv: Vec<f32>,
     pub(super) dginth: Vec<f32>,
     /// Horizontal-versus-vertical weight (half).
     pub(super) hvwt: Vec<f32>,
-    /// Final colour differences G - R (`[0]`) and G - B (`[1]`) (half).
+    /// Final color differences G - R (`[0]`) and G - B (`[1]`) (half).
     pub(super) dgrb: [Vec<f32>; 2],
     /// Horizontal and vertical curvature of the interpolated green (half).
     pub(super) dgrb2_h: Vec<f32>,
@@ -44,7 +44,7 @@ pub(super) struct AmazeScratch {
     /// Gradients in the plus (NE/SW) and minus (NW/SE) directions (half).
     pub(super) delp: Vec<f32>,
     pub(super) delm: Vec<f32>,
-    /// Squared diagonal colour differences (half).
+    /// Squared diagonal color differences (half).
     pub(super) dgrbsq1m: Vec<f32>,
     pub(super) dgrbsq1p: Vec<f32>,
     /// Nyquist test statistic (half).

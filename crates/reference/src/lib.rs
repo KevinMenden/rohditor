@@ -1,6 +1,6 @@
 //! Dev-only harness that scores Rohditor's demosaicing against ground truth
 //! and against RawTherapee/darktable, and scores detail stages (noise
-//! reduction, false colour, defringe, sharpening) on synthetic scenes.
+//! reduction, false color, defringe, sharpening) on synthetic scenes.
 //! Nothing but developer tooling (the CLI's compare commands) may depend on it.
 
 #![cfg_attr(test, allow(clippy::unwrap_used))]

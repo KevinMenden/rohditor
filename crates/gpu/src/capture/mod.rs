@@ -1,4 +1,4 @@
-//! Full-resolution f32 detail bridge: false colour, noise reduction and capture
+//! Full-resolution f32 detail bridge: false color, noise reduction and capture
 //! sharpening on camera RGB. Scratch is local to one operation and reused
 //! across tiles, then released before color export allocates its source.
 use crate::GpuPreviewError;

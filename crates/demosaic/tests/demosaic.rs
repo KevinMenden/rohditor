@@ -692,8 +692,8 @@ fn rcd_is_identical_with_one_and_multiple_rayon_threads() -> Result<(), Box<dyn 
     Ok(())
 }
 
-/// Soft colour edge, ~5 degrees off horizontal, in an unbalanced raw-like
-/// colour space.
+/// Soft color edge, ~5 degrees off horizontal, in an unbalanced raw-like
+/// color space.
 fn soft_slanted_edge(x: usize, y: usize) -> [f32; 3] {
     let distance = (x as f32 - 128.0) * 0.087 + (y as f32 - 96.0) * 0.996;
     let t = ((distance + 1.5) / 3.0).clamp(0.0, 1.0);
@@ -725,7 +725,7 @@ fn interior_psnr(
 /// here against 42.9 dB for bilinear; the former simplified adaptation was
 /// only a few dB above bilinear on comparable edges.
 #[test]
-fn amaze_reconstructs_a_soft_colour_edge_far_better_than_bilinear() -> Result<(), Box<dyn Error>> {
+fn amaze_reconstructs_a_soft_color_edge_far_better_than_bilinear() -> Result<(), Box<dyn Error>> {
     let mosaic = mosaic_from_rgb(256, 192, BayerPattern::Rggb, soft_slanted_edge)?;
     let amaze = demosaic(&mosaic, UNBALANCED, DemosaicAlgorithm::Amaze)?;
     let bilinear = demosaic(&mosaic, UNBALANCED, DemosaicAlgorithm::Bilinear)?;
@@ -745,7 +745,7 @@ const UNBALANCED: WhiteBalanceGains = WhiteBalanceGains {
     blue: 2.6,
 };
 
-/// A textured colour image with dim red and blue, like raw sensor data.
+/// A textured color image with dim red and blue, like raw sensor data.
 fn textured_unbalanced(x: usize, y: usize) -> [f32; 3] {
     let (fx, fy) = (x as f32, y as f32);
     let detail = 0.04 * (0.9 * fx).sin() * (0.7 * fy).cos();

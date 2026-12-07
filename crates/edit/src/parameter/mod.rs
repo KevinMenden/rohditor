@@ -43,7 +43,7 @@ pub enum Parameter {
     Dehaze,
     Saturation,
     Vibrance,
-    /// Of one colour mixer channel, as the two below.
+    /// Of one color mixer channel, as the two below.
     HslHue(usize),
     HslSaturation(usize),
     HslLuminance(usize),

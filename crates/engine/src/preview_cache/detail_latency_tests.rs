@@ -2,7 +2,7 @@
 //!
 //! A detail slider changes the captured source, so every move redevelops the camera planes on
 //! the GPU before reducing them to the fit preview. This measures that, on a 24 MP frame, from
-//! the edit until the reduced preview exists. The colour pass and presentation come after it
+//! the edit until the reduced preview exists. The color pass and presentation come after it
 //! and do not depend on the detail settings, so they are not included.
 use std::time::Instant;
 

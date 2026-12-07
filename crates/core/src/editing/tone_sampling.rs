@@ -14,7 +14,7 @@ use crate::cpu::apply_adjustments;
 ///
 /// `image` is the linear Rec.2020 image as it enters the adjustment stage (a preview base) and
 /// `display_position` a position `0..1` over the image as shown. The mean of a small patch is
-/// used, so sensor noise does not pick a speckle. Channel curves, colour adjustments and masks come
+/// used, so sensor noise does not pick a speckle. Channel curves, color adjustments and masks come
 /// after the curve or touch only part of the frame, so they are left out, as is the curve itself.
 ///
 /// `None` outside the image, and where the patch has no finite luminance.
@@ -146,7 +146,7 @@ mod tests {
     }
 
     #[test]
-    fn the_tone_includes_exposure_but_not_the_curve_or_colour() {
+    fn the_tone_includes_exposure_but_not_the_curve_or_color() {
         let mut recipe = neutral();
         recipe.light.exposure_ev = 1.0;
         let brighter = sample(&recipe, 0.2).expect("inside");

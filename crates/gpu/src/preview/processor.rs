@@ -10,7 +10,7 @@ use rohditor_core::{
     BASE_RENDERING_LUT_SIZE, CameraCalibration, CameraProfileKey, CancellationToken,
     CorrectionComponents, DemosaicedBase, LINEAR_REC2020_TO_XYZ_D65, Matrix3, OpticsProvenance,
     OutputGeometry, OutputPolicy, ProfileLook, ReconstructedPreview, XYZ_D65_TO_LINEAR_SRGB,
-    base_rendering_lut, camera_profile_key, resolve_camera_colour, standard_base_rendering_lut,
+    base_rendering_lut, camera_profile_key, resolve_camera_color, standard_base_rendering_lut,
 };
 use rohditor_demosaic::WhiteBalanceGains;
 use rohditor_edit::{
@@ -169,7 +169,7 @@ impl GpuPreviewSource {
         true
     }
 
-    pub(crate) fn resolve_recipe_colour(
+    pub(crate) fn resolve_recipe_color(
         &self,
         recipe: &EditRecipe,
         allow_stale_clip_white_balance: bool,
@@ -180,7 +180,7 @@ impl GpuPreviewSource {
             });
         }
         if let Some(calibration) = &self.calibration {
-            let resolved = resolve_camera_colour(
+            let resolved = resolve_camera_color(
                 calibration,
                 &recipe.color.camera_profile,
                 recipe.color.white_balance,
@@ -322,7 +322,7 @@ impl GpuPreviewUpload {
                         .to_owned(),
             });
         }
-        let resolved = resolve_camera_colour(
+        let resolved = resolve_camera_color(
             reconstructed.calibration(),
             &recipe.color.camera_profile,
             recipe.color.white_balance,
@@ -988,7 +988,7 @@ impl GpuPreviewProcessor {
                 reason: "spatial GPU source provenance does not match the recipe".into(),
             });
         }
-        let resolved = resolve_camera_colour(
+        let resolved = resolve_camera_color(
             description.calibration(),
             &recipe.color.camera_profile,
             recipe.color.white_balance,
@@ -1047,7 +1047,7 @@ impl GpuPreviewProcessor {
     }
 
     /// Develop a full-resolution resident camera source directly into the
-    /// display texture. Optics and downstream colour processing remain on the
+    /// display texture. Optics and downstream color processing remain on the
     /// shared device; the only readback is the four-byte spatial failure flag.
     pub fn render_spatial_full(
         &self,
@@ -1122,7 +1122,7 @@ impl GpuPreviewProcessor {
                     .into(),
             });
         }
-        let resolved = resolve_camera_colour(
+        let resolved = resolve_camera_color(
             description.calibration(),
             &recipe.color.camera_profile,
             recipe.color.white_balance,
@@ -1234,8 +1234,8 @@ impl GpuPreviewProcessor {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let colour_bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("full-resolution GPU colour bindings"),
+        let color_bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("full-resolution GPU color bindings"),
             layout: &self.spatial_pipeline.get_bind_group_layout(0),
             entries: &[
                 wgpu::BindGroupEntry {
@@ -1314,7 +1314,7 @@ impl GpuPreviewProcessor {
                     timestamp_writes: None,
                 });
                 pass.set_pipeline(&self.spatial_pipeline);
-                pass.set_bind_group(0, &colour_bind_group, &[]);
+                pass.set_bind_group(0, &color_bind_group, &[]);
                 pass.set_bind_group(1, &output_bind_group, &[]);
                 pass.set_bind_group(2, &spatial_bind_group, &[]);
                 pass.dispatch_workgroups(workgroups_x, row_count.div_ceil(WORKGROUP_EDGE), 1);
@@ -1360,7 +1360,7 @@ impl GpuPreviewProcessor {
             });
         }
         let (white_balance_gains, camera_to_linear_rec2020, profile_look) =
-            source.resolve_recipe_colour(recipe, allow_stale_clip_white_balance)?;
+            source.resolve_recipe_color(recipe, allow_stale_clip_white_balance)?;
         let orientation = recipe
             .geometry
             .orientation_override

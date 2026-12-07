@@ -121,7 +121,7 @@ fn copying_all_sections_gives_the_source_but_keeps_the_schema_version() {
 }
 
 #[test]
-fn colour_profile_choice_and_fitted_look_are_separate_sections() {
+fn color_profile_choice_and_fitted_look_are_separate_sections() {
     let mut recipe = fully_edited();
     recipe.rendering.profile = RenderingProfileSelection::default();
     let mut source = EditRecipe::default();

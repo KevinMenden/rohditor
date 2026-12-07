@@ -44,7 +44,7 @@ fn row_image(pixels: &[[f32; 3]]) -> LinearRgbImage<f32> {
     .expect("one-row image")
 }
 
-/// Neutral and coloured pixels from deep shadow to far above diffuse white. The colours are
+/// Neutral and colored pixels from deep shadow to far above diffuse white. The colors are
 /// asymmetric so a swapped channel cannot pass.
 fn scene_pixels() -> Vec<[f32; 3]> {
     (0..=60)

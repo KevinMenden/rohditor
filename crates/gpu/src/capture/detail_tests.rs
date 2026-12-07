@@ -1,4 +1,4 @@
-//! CPU parity of the GPU detail passes (false colour, noise reduction) on
+//! CPU parity of the GPU detail passes (false color, noise reduction) on
 //! tiles that cross artificial halo edges.
 use super::tests::processor;
 use super::*;
@@ -12,7 +12,7 @@ const BALANCE: WhiteBalanceGains = WhiteBalanceGains {
     blue: 1.5,
 };
 
-/// Asymmetric noisy image with a luma edge, a colour speck and a blown pixel.
+/// Asymmetric noisy image with a luma edge, a color speck and a blown pixel.
 fn noisy_image(width: usize, height: usize) -> LinearRgbImage<f32> {
     let mut state = 0x2545_f491_u32;
     let mut noise = move || {
@@ -89,7 +89,7 @@ fn false_color_matches_cpu() {
     let _guard = crate::preview::test_support::gpu_test_guard();
     for steps in [1, 2, 5] {
         compare_to_cpu(
-            &format!("false colour x{steps}"),
+            &format!("false color x{steps}"),
             &contract(|r| r.false_color.steps = steps),
             64,
         );

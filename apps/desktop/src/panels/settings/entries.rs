@@ -45,7 +45,7 @@ impl Setting {
                  stays neutral grey."
             }
             Self::Demosaic => {
-                "How the sensor's colour mosaic becomes full-colour pixels, for the preview, 1:1 \
+                "How the sensor's color mosaic becomes full-color pixels, for the preview, 1:1 \
                  and export. AMaZE is the default."
             }
             Self::NeuralModel => {
@@ -53,10 +53,10 @@ impl Setting {
                  the installed model and takes effect after a restart."
             }
             Self::OutputGamut => {
-                "How colours outside sRGB are brought into it. Clipping is the most compatible."
+                "How colors outside sRGB are brought into it. Clipping is the most compatible."
             }
             Self::AutoNoiseReduction => {
-                "Estimate each new photo's noise and start noisy ones with colour noise \
+                "Estimate each new photo's noise and start noisy ones with color noise \
                  reduction; low-ISO photos are left alone. Photos with saved edits keep them."
             }
             Self::CpuOnly => {

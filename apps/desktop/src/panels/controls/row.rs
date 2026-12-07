@@ -236,7 +236,7 @@ pub trait SliderRows: ControlPanel {
 
 impl<P: ControlPanel> SliderRows for P {}
 
-/// The colours a value leads to, along the bottom of its row.
+/// The colors a value leads to, along the bottom of its row.
 fn track(ramp: Ramp, neutral: f32) -> impl IntoElement {
     let stops = ramp.stops(neutral);
     let parts: Vec<_> = stops

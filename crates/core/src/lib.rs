@@ -33,10 +33,10 @@ pub use camera_look::{CameraLook, CameraLookError, decode_camera_preview, match_
 pub use cancel::CancellationToken;
 pub use color::{
     CameraCalibration, CameraColorTransform, CameraProfileKey, CameraProfileProvenance,
-    LINEAR_REC2020_TO_XYZ_D65, Matrix3, ProfileLook, ResolvedCameraColour,
+    LINEAR_REC2020_TO_XYZ_D65, Matrix3, ProfileLook, ResolvedCameraColor,
     XYZ_D65_TO_LINEAR_REC2020, XYZ_D65_TO_LINEAR_SRGB, adapt_xyz_to_d65, camera_color_transform,
     camera_profile_key, clip_linear_srgb_for_output, convert_rec2020_to_display_srgb,
-    linear_srgb_to_srgb, oklab_to_linear_srgb, resolve_camera_colour, srgb_to_linear_srgb,
+    linear_srgb_to_srgb, oklab_to_linear_srgb, resolve_camera_color, srgb_to_linear_srgb,
 };
 pub use cpu::{
     HSL_CHANNEL_CENTERS, HSL_HUE_SHIFT_PER_FULL_VALUE, MaskAlphaImage, apply_adjustments,

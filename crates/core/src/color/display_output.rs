@@ -66,7 +66,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn p3_encoding_round_trips_a_p3_colour_that_srgb_must_compress() {
+    fn p3_encoding_round_trips_a_p3_color_that_srgb_must_compress() {
         // Saturated green inside P3 but outside sRGB, expressed in Rec.2020.
         let p3_linear = [0.05, 0.8, 0.12];
         let source = LINEAR_DISPLAY_P3_TO_XYZ_D65

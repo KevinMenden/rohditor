@@ -113,7 +113,7 @@ pub struct DevelopPanel {
     search: Entity<TextInput>,
     /// Hide what is at its default.
     edited_only: bool,
-    /// The colour whose mixer sliders are listed.
+    /// The color whose mixer sliders are listed.
     mixer_channel: usize,
     /// The channel whose curve the tone curve editor shows; `None` is the luminance curve (RGB).
     curve_channel: Option<CurveChannel>,

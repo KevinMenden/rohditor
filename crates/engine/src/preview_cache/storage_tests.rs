@@ -272,7 +272,7 @@ fn noise_reduction_recomputes_only_the_detail_stage() {
             .and_then(|d| d.noise_reduction)
             .is_some_and(|n| n.luminance == 0.4)
     );
-    // False colour runs first in the same stage and is reused like the rest.
+    // False color runs first in the same stage and is reused like the rest.
     recipe.false_color.steps = 2;
     let false_color = prepare(&recipe, &mut cache);
     assert!(
@@ -281,7 +281,7 @@ fn noise_reduction_recomputes_only_the_detail_stage() {
     );
     assert!(
         !false_color.timings().false_color.is_zero(),
-        "false colour ran"
+        "false color ran"
     );
     assert!(
         false_color
@@ -323,11 +323,11 @@ fn defringe_invalidates_the_reconstruction_but_not_the_captured_detail() {
     assert_ne!(off.adjusted, on.adjusted);
     // The capture cache is keyed on the detail steps alone.
     assert_eq!(off.reconstructed.detail, on.reconstructed.detail);
-    // The parked range of a colour that is off does not matter...
+    // The parked range of a color that is off does not matter...
     recipe.defringe.purple_hue = [100.0, 150.0];
     let parked = PreviewCacheKeys::new(1, &frame, &recipe, options);
     assert_eq!(on.reconstructed, parked.reconstructed);
-    // ...but an active colour's range does.
+    // ...but an active color's range does.
     recipe.defringe.green_hue = [100.0, 150.0];
     let moved = PreviewCacheKeys::new(1, &frame, &recipe, options);
     assert_ne!(on.reconstructed, moved.reconstructed);

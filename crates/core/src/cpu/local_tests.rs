@@ -197,7 +197,7 @@ fn local_exposure_rolls_off_through_the_base_curve_instead_of_clipping() {
 }
 
 #[test]
-fn temperature_shifts_colour_only_inside_the_mask() {
+fn temperature_shifts_color_only_inside_the_mask() {
     let image = flat_image(0.3);
     let mut recipe = neutral_recipe();
     recipe.local.layers.push(layer(

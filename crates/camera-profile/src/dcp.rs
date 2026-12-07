@@ -662,7 +662,7 @@ fn is_allowed_tag(tag: u16) -> bool {
             | TAG_PROFILE_LOOK_TABLE_ENCODING
             | TAG_PROFILE_TONE_CURVE
             // Only steers Adobe's automatic black-point handling, which
-            // Rohditor does not implement; it carries no colour data.
+            // Rohditor does not implement; it carries no color data.
             | TAG_DEFAULT_BLACK_RENDER
     )
 }

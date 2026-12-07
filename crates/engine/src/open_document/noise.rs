@@ -2,7 +2,7 @@
 //! Auto button.
 //!
 //! A newly opened photo (no saved edits, setting on) is profiled in the
-//! background. When the profile arrives the derived colour noise reduction
+//! background. When the profile arrives the derived color noise reduction
 //! becomes part of the document's *default* recipe: it is applied without
 //! entering undo history or dirtying the document, "Reset all" returns to it,
 //! and it does not count as a user adjustment. The same estimate backs the
@@ -190,7 +190,7 @@ impl OpenDocument {
         })
     }
 
-    /// Set the colour strength to the suggestion as an undoable user edit; the
+    /// Set the color strength to the suggestion as an undoable user edit; the
     /// luminance settings stay as the user left them. Says so where it can do
     /// nothing.
     fn apply_noise_suggestion_now(&mut self) -> bool {

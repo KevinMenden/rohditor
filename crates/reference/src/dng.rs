@@ -2,7 +2,7 @@
 //!
 //! The file is an uncompressed 16-bit single-strip DNG with black level 0
 //! and white level 65535, so every tool reads exactly the samples we wrote.
-//! The colour matrix and as-shot neutral are built from white-balance gains
+//! The color matrix and as-shot neutral are built from white-balance gains
 //! so that, after a tool applies its white balance, the output is
 //! `gains * camera` in linear sRGB. With unit gains the camera is linear sRGB.
 

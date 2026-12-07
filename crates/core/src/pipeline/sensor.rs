@@ -22,7 +22,7 @@ use rohditor_raw::{ImageRect, LevelPattern, PhotometricInterpretation, RawFileIn
 use super::{RawCropPolicy, RenderOptions};
 use crate::{
     CameraCalibration, CameraColorTransform, CameraProfileKey, CancellationToken, Matrix3,
-    PipelineError, camera_profile_key, resolve_camera_colour, white_balance_gains_from_calibration,
+    PipelineError, camera_profile_key, resolve_camera_color, white_balance_gains_from_calibration,
 };
 
 /// Resolved crop and Bayer phase for one sensor-development request.
@@ -310,7 +310,7 @@ impl SensorDevelopmentDescription {
         let calibration = CameraCalibration::from_raw_info(&frame.info);
         let profile_selection = recipe.color.camera_profile.clone();
         let white_balance = recipe.color.white_balance;
-        let resolved = resolve_camera_colour(&calibration, &profile_selection, white_balance)?;
+        let resolved = resolve_camera_color(&calibration, &profile_selection, white_balance)?;
         let highlight_adjustments = recipe.raw.highlights;
         let demosaic_balance = white_balance_gains_from_calibration(
             calibration.as_shot_white_balance,

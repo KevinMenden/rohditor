@@ -1,5 +1,5 @@
 use criterion::{BenchmarkId, Criterion, Throughput, black_box, criterion_group, criterion_main};
-use rohditor_detail::{FringeColour, FringeRemoval, NeverCancelled, NoiseProfile, remove_fringes};
+use rohditor_detail::{FringeColor, FringeRemoval, NeverCancelled, NoiseProfile, remove_fringes};
 use rohditor_image::{LinearRgbImage, LinearRgbSpace};
 
 /// Vertical dark/bright stripes of `period` pixels with 3 px purple/green
@@ -32,11 +32,11 @@ fn bench_defringe(c: &mut Criterion) {
     let mut group = c.benchmark_group("defringe");
     group.sample_size(10);
     let params = FringeRemoval {
-        purple: FringeColour {
+        purple: FringeColor {
             amount: 1.0,
             hue: [270.0, 330.0],
         },
-        green: FringeColour {
+        green: FringeColor {
             amount: 1.0,
             hue: [75.0, 150.0],
         },

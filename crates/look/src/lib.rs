@@ -7,7 +7,7 @@
 //!
 //! * [`fit_camera_tone`] fits a global tone curve by histogram matching, which
 //!   needs no pixel alignment between the two images.
-//! * [`fit_camera_chroma`] fits how colourful the camera renders each brightness,
+//! * [`fit_camera_chroma`] fits how colorful the camera renders each brightness,
 //!   again from distributions only.
 //! * [`Proxy`] and [`compare_proxies`] measure how far a rendering is from the
 //!   camera JPEG, and serve as the acceptance harness for any fit.

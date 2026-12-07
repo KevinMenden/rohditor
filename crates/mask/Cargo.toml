@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
-description = "Evaluates local-adjustment mask layers (linear and radial gradients, brush strokes, luminance and colour ranges) into per-pixel alpha, row by row, and refines it to image edges"
+description = "Evaluates local-adjustment mask layers (linear and radial gradients, brush strokes, luminance and color ranges) into per-pixel alpha, row by row, and refines it to image edges"
 
 [dependencies]
 rayon.workspace = true

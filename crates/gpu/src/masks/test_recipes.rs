@@ -9,7 +9,7 @@ use rohditor_edit::{
     RasterMask,
 };
 
-/// A mosaic with colour: each CFA site follows its own ramp, so hue changes across the frame and
+/// A mosaic with color: each CFA site follows its own ramp, so hue changes across the frame and
 /// the range masks have something to select.
 pub(crate) fn colored_frame(width: usize, height: usize, orientation: Orientation) -> RawFrame {
     let mut frame = crate::preview::test_support::synthetic_frame(orientation);
@@ -167,7 +167,7 @@ fn every_slider() -> LocalSettings {
     }
 }
 
-/// Every mask kind the issue names, on top of `base`. `sample` is a colour the fixture has.
+/// Every mask kind the issue names, on top of `base`. `sample` is a color the fixture has.
 pub(crate) fn mask_recipes(
     base: &EditRecipe,
     sample: ColorSample,

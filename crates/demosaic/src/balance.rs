@@ -1,7 +1,7 @@
 //! Channel balancing around reconstruction.
 //!
 //! Gradient- and ratio-based algorithms (RCD, AMaZE) build red and blue from
-//! green plus smoothed colour differences, and compare gradients across
+//! green plus smoothed color differences, and compare gradients across
 //! channels. On raw data red and blue typically sit at 0.4-0.5x of green, so
 //! green noise leaks into them and direction decisions are skewed. RawTherapee
 //! and darktable therefore scale the mosaic by the white-balance multipliers

@@ -1,4 +1,4 @@
-//! Colours and metrics: a quiet, flat, editor-like dark theme. The chosen color theme sets the
+//! Colors and metrics: a quiet, flat, editor-like dark theme. The chosen color theme sets the
 //! hue the UI's surfaces and text lean toward, and the accent. The viewport stays neutral grey in
 //! every theme, so the surround does not tint the photo.
 
@@ -26,7 +26,7 @@ pub fn color_theme() -> ColorTheme {
 }
 
 /// What sets a color theme apart. Everything else (the lightness of each surface, the status
-/// colours, the viewport) is the same in every theme.
+/// colors, the viewport) is the same in every theme.
 struct Palette {
     /// The hue the surfaces and text lean toward, in degrees, taken from the app icon.
     hue: f32,

@@ -22,7 +22,7 @@ pub struct AppSettings {
     /// Disables all GPU image processing. Read once at startup, so a change
     /// takes effect on the next launch.
     cpu_only: bool,
-    /// Estimate each newly opened photo's noise and start it with colour noise
+    /// Estimate each newly opened photo's noise and start it with color noise
     /// reduction when it is noisy enough to matter. Photos with saved edits
     /// keep what they have.
     auto_noise_reduction: bool,

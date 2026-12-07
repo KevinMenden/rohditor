@@ -9,13 +9,13 @@ use std::time::{Duration, Instant};
 
 use rohditor_demosaic::WhiteBalanceGains;
 use rohditor_detail::{
-    DetailError, FringeColour, FringeRemoval, defringe_scratch_bytes, estimate_luma_noise,
+    DetailError, FringeColor, FringeRemoval, defringe_scratch_bytes, estimate_luma_noise,
     remove_fringes,
 };
 use rohditor_edit::{CameraProfileSelection, Defringe, EditRecipe, WhiteBalance};
 use rohditor_image::LinearRgbImage;
 
-use crate::color::{CameraCalibration, resolve_camera_colour};
+use crate::color::{CameraCalibration, resolve_camera_color};
 use crate::{CancellationToken, PipelineError};
 
 /// Bump when the defringe output changes for the same settings.
@@ -57,8 +57,8 @@ pub(crate) fn scratch_bytes(
 /// image it defringes.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct DefringeContract {
-    purple: FringeColour,
-    green: FringeColour,
+    purple: FringeColor,
+    green: FringeColor,
     balance: [f32; 3],
     to_rec2020: [[f32; 3]; 3],
     ceilings: [f32; 3],
@@ -68,7 +68,7 @@ impl DefringeContract {
     /// `balance` is the as-shot demosaic balance and `ceilings` the detail
     /// stage's highlight ceilings. Hue is judged in the as-shot rendering
     /// of `calibration`, which keeps the result independent of white-balance
-    /// edits; a large white-balance change therefore shifts which colours the
+    /// edits; a large white-balance change therefore shifts which colors the
     /// final image shows as purple or green relative to the configured ranges.
     pub fn new(
         settings: Defringe,
@@ -77,11 +77,11 @@ impl DefringeContract {
         balance: [f32; 3],
         ceilings: [f32; 3],
     ) -> Result<Self, PipelineError> {
-        let as_shot = resolve_camera_colour(calibration, profile, WhiteBalance::AsShot)?;
-        let colour = |amount: f32, hue: [f32; 2]| FringeColour { amount, hue };
+        let as_shot = resolve_camera_color(calibration, profile, WhiteBalance::AsShot)?;
+        let color = |amount: f32, hue: [f32; 2]| FringeColor { amount, hue };
         Ok(Self {
-            purple: colour(settings.purple_amount, settings.purple_hue),
-            green: colour(settings.green_amount, settings.green_hue),
+            purple: color(settings.purple_amount, settings.purple_hue),
+            green: color(settings.green_amount, settings.green_hue),
             balance,
             to_rec2020: as_shot.camera_to_linear_rec2020.values(),
             ceilings,
@@ -89,12 +89,12 @@ impl DefringeContract {
     }
 
     #[must_use]
-    pub const fn purple(&self) -> FringeColour {
+    pub const fn purple(&self) -> FringeColor {
         self.purple
     }
 
     #[must_use]
-    pub const fn green(&self) -> FringeColour {
+    pub const fn green(&self) -> FringeColor {
         self.green
     }
 
@@ -114,7 +114,7 @@ impl DefringeContract {
         self.ceilings
     }
 
-    /// Whether any colour is corrected.
+    /// Whether any color is corrected.
     #[must_use]
     pub fn is_active(&self) -> bool {
         self.purple.amount > 0.0 || self.green.amount > 0.0

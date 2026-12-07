@@ -104,8 +104,8 @@ impl PreviewDiagnostics {
     pub fn summary(&self) -> Vec<String> {
         let mut lines = vec![
             format!("{} source · {} demosaic", self.source_state, self.algorithm),
-            format!("Camera colour: {}", self.profile),
-            format!("False colour: {}", self.false_color),
+            format!("Camera color: {}", self.profile),
+            format!("False color: {}", self.false_color),
             format!("Noise reduction: {}", self.noise_reduction),
             format!("Capture sharpening: {}", self.capture_sharpening),
             format!("Rendering profile: {}", self.rendering),
@@ -199,7 +199,7 @@ impl TimingDiagnostics {
             ("Normalization", self.normalization),
             ("Highlight processing", self.highlight_processing),
             ("Demosaic", self.demosaic),
-            ("False colour suppression", self.false_color),
+            ("False color suppression", self.false_color),
             ("Chroma noise reduction", self.chroma_noise_reduction),
             ("Luminance noise reduction", self.luminance_noise_reduction),
             ("Capture sharpening", self.capture_sharpening),

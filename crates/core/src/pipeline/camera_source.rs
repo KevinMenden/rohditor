@@ -66,7 +66,7 @@ impl DemosaicedCameraSource {
                 reason: "camera source reconstruction dependencies changed".into(),
             });
         }
-        self.gains = resolve_camera_colour(
+        self.gains = resolve_camera_color(
             &self.calibration,
             &recipe.color.camera_profile,
             recipe.color.white_balance,

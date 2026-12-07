@@ -1,6 +1,6 @@
 //! Shared detail filters on single-channel `f32` planes.
 //!
-//! Noise reduction, false-colour suppression, defringe and output sharpening
+//! Noise reduction, false-color suppression, defringe and output sharpening
 //! all need the same few building blocks: a wavelet decomposition, a median,
 //! a Gaussian and a noise estimate. This crate provides them without knowing
 //! anything about RAW metadata, edit recipes or UI state.
@@ -22,7 +22,7 @@ mod test_support;
 
 pub use atrous::{Decomposition, atrous_decompose, atrous_halo, edge_avoiding_decompose};
 pub use defringe::{
-    DEFRINGE_HALO, DILATE_RADIUS, EDGE_FRACTION, FringeColour, FringeRemoval, HUE_ROLLOFF,
+    DEFRINGE_HALO, DILATE_RADIUS, EDGE_FRACTION, FringeColor, FringeRemoval, HUE_ROLLOFF,
     LOCAL_MAX_RADIUS, NEIGHBOURHOOD_RADIUS, NEUTRAL_SATURATION, NOISE_SIGMAS, TRUSTED_SATURATION,
     defringe_scratch_bytes, remove_fringes,
 };

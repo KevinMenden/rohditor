@@ -79,7 +79,7 @@ fn fixture_sample(recipe: &EditRecipe) -> ColorSample {
         recipe,
         (0.4, 0.55),
     )
-    .expect("the fixture has colour there")
+    .expect("the fixture has color there")
 }
 
 fn global_edits() -> EditRecipe {

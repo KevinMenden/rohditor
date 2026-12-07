@@ -2,7 +2,7 @@
 //!
 //! Input channels are `[R, G1, G2, B]`: the photosites at `(0, 0)`, `(1, 0)`,
 //! `(0, 1)` and `(1, 1)` of each 2x2 block (the sub-pixel order of
-//! `PixelShuffle(2)`). Each sample is multiplied by its colour's gain before
+//! `PixelShuffle(2)`). Each sample is multiplied by its color's gain before
 //! the network, and the output is divided by it afterwards.
 
 use rohditor_image::MosaicImage;
@@ -38,8 +38,8 @@ impl Balance {
     }
 }
 
-/// Packed-channel colours: R, G1, G2, B.
-const PACKED_COLOUR: [usize; 4] = [0, 1, 1, 2];
+/// Packed-channel colors: R, G1, G2, B.
+const PACKED_COLOR: [usize; 4] = [0, 1, 1, 2];
 
 /// The balanced, packed network input for `window` of the canvas.
 pub(crate) fn pack(
@@ -61,7 +61,7 @@ pub(crate) fn pack(
                 for (sub_x, channel) in channel_pair.into_iter().enumerate() {
                     let source_x = canvas.source_x(window.x + 2 * px + sub_x);
                     data[channel * plane + py * half_w + px] =
-                        row[source_x] * balance.gains[PACKED_COLOUR[channel]];
+                        row[source_x] * balance.gains[PACKED_COLOR[channel]];
                 }
             }
         }
@@ -132,7 +132,7 @@ mod tests {
     }
 
     #[test]
-    fn packed_channels_hold_their_colour_and_gain() {
+    fn packed_channels_hold_their_color_and_gain() {
         let (width, height) = (38, 22);
         for pattern in [BayerPattern::Rggb, BayerPattern::Gbrg, BayerPattern::Bggr] {
             let mosaic = ramp_mosaic(width, height, pattern);
@@ -148,15 +148,15 @@ mod tests {
                 for (px, py) in [(0, 0), (20, 13), (half_w - 1, packed.height() - 1)] {
                     let (cx, cy) = (window.x + 2 * px + sub_x, window.y + 2 * py + sub_y);
                     let (x, y) = (canvas.source_x(cx), canvas.source_y(cy));
-                    let colour = pattern.color_at(x, y);
-                    let expected_colour = [
+                    let color = pattern.color_at(x, y);
+                    let expected_color = [
                         CfaColor::Red,
                         CfaColor::Green,
                         CfaColor::Green,
                         CfaColor::Blue,
                     ][channel];
-                    assert_eq!(colour, expected_colour);
-                    let gain = [2.0, 1.0, 3.0][colour.channel_index()];
+                    assert_eq!(color, expected_color);
+                    let gain = [2.0, 1.0, 3.0][color.channel_index()];
                     let value = packed.plane(channel)[py * half_w + px];
                     assert_eq!(value, *mosaic.sample(x, y) * gain);
                 }
@@ -164,7 +164,7 @@ mod tests {
         }
     }
 
-    /// Packing each tile and unpacking it again as RGB (every colour plane set
+    /// Packing each tile and unpacking it again as RGB (every color plane set
     /// to the balanced photosite value) must reproduce the mosaic exactly, on
     /// a non-square image whose sides are not multiples of 16.
     #[test]
@@ -197,7 +197,7 @@ mod tests {
     }
 
     /// Inverse of the packing: each full-resolution pixel takes its packed
-    /// sample in the plane of its colour (other planes stay 0).
+    /// sample in the plane of its color (other planes stay 0).
     /// The gains stay applied; `unpack_core` divides them out.
     fn unshuffle_to_rgb(packed: &TileTensor) -> TileTensor {
         let (half_w, half_h) = (packed.width(), packed.height());
@@ -206,9 +206,9 @@ mod tests {
         for y in 0..height {
             for x in 0..width {
                 let channel = (y % 2) * 2 + x % 2;
-                let colour = PACKED_COLOUR[channel];
+                let color = PACKED_COLOR[channel];
                 let value = packed.plane(channel)[(y / 2) * half_w + x / 2];
-                data[colour * width * height + y * width + x] = value;
+                data[color * width * height + y * width + x] = value;
             }
         }
         TileTensor::new(3, height, width, data).expect("rgb")

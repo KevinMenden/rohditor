@@ -12,23 +12,23 @@ use serde::{Deserialize, Serialize};
 use crate::local::{check, error};
 use crate::{EditError, MASK_UNIT_RANGE, ParameterRange};
 
-/// Most colour samples in one colour range.
+/// Most color samples in one color range.
 pub const MAX_COLOR_SAMPLES: usize = 8;
 
-/// Colour tolerance, `0..=1`. 0 selects only (nearly) the exact sampled colours; 1 selects
+/// Color tolerance, `0..=1`. 0 selects only (nearly) the exact sampled colors; 1 selects
 /// everything within [`COLOR_RANGE_MAX_DISTANCE`] of a sample in OkLab.
 pub const COLOR_TOLERANCE_RANGE: ParameterRange = ParameterRange {
     minimum: 0.0,
     maximum: 1.0,
     neutral: 0.3,
 };
-/// OkLab lightness of a colour sample.
+/// OkLab lightness of a color sample.
 pub const COLOR_SAMPLE_LIGHTNESS_RANGE: ParameterRange = ParameterRange {
     minimum: 0.0,
     maximum: 1.0,
     neutral: 0.5,
 };
-/// OkLab `a` and `b` of a colour sample. The sRGB gamut stays inside about `-0.34..=0.28`.
+/// OkLab `a` and `b` of a color sample. The sRGB gamut stays inside about `-0.34..=0.28`.
 pub const COLOR_SAMPLE_AB_RANGE: ParameterRange = ParameterRange {
     minimum: -0.5,
     maximum: 0.5,
@@ -62,7 +62,7 @@ impl Default for LuminanceRange {
     }
 }
 
-/// One sampled colour, in OkLab.
+/// One sampled color, in OkLab.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct ColorSample {
     pub lightness: f32,
@@ -70,7 +70,7 @@ pub struct ColorSample {
     pub b: f32,
 }
 
-/// Selects pixels whose colour is close to any of the sampled colours.
+/// Selects pixels whose color is close to any of the sampled colors.
 ///
 /// A range without samples selects nothing.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -136,7 +136,7 @@ impl ColorRange {
         if self.samples.len() > MAX_COLOR_SAMPLES {
             return Err(error(
                 "local.layers.components.shape.samples",
-                format!("at most {MAX_COLOR_SAMPLES} colour samples"),
+                format!("at most {MAX_COLOR_SAMPLES} color samples"),
             ));
         }
         for sample in &self.samples {
@@ -230,7 +230,7 @@ mod tests {
             serde_json::from_str::<EditRecipe>(&json).expect("deserialize"),
             recipe
         );
-        // A freshly created range and an empty colour range are valid recipes.
+        // A freshly created range and an empty color range are valid recipes.
         assert!(
             recipe_with(vec![
                 MaskShape::Luminance(LuminanceRange::default()),

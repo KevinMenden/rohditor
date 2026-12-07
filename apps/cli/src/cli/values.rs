@@ -55,7 +55,7 @@ pub(super) enum CliHighlightMethod {
 pub(super) enum CliRenderingProfile {
     Standard,
     Neutral,
-    /// Tone and colour fitted to the camera's embedded JPEG; falls back to a
+    /// Tone and color fitted to the camera's embedded JPEG; falls back to a
     /// typical camera look when the fit is not possible.
     #[default]
     Matched,

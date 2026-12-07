@@ -1,4 +1,4 @@
-//! The colours of the mixer. One is selected, and its sliders are listed below.
+//! The colors of the mixer. One is selected, and its sliders are listed below.
 
 use gpui::{Context, IntoElement, MouseButton, Role, Window, div, prelude::*, px, rgb};
 use rohditor_edit::{EditRecipe, HSL_CHANNEL_COUNT, Parameter, RecipeSection};
@@ -11,7 +11,7 @@ use crate::theme::{RADIUS, theme};
 use crate::ui::test_id::TestId as _;
 use crate::ui::tooltip::tooltip;
 
-/// The colour a parameter of the mixer belongs to.
+/// The color a parameter of the mixer belongs to.
 pub(super) const fn channel_of(parameter: Parameter) -> Option<usize> {
     match parameter {
         Parameter::HslHue(channel)
@@ -22,14 +22,14 @@ pub(super) const fn channel_of(parameter: Parameter) -> Option<usize> {
 }
 
 impl DevelopPanel {
-    /// Show the sliders of a colour picked on the photo.
+    /// Show the sliders of a color picked on the photo.
     pub(super) fn show_mixer_channel(
         &mut self,
         channel: usize,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        // What would hide the colours.
+        // What would hide the colors.
         self.controls
             .collapsed
             .remove(&Control::Section(RecipeSection::ColorMixer));

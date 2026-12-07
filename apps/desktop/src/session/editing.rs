@@ -43,7 +43,7 @@ impl Session {
         self.edit(next, phase, is_drafted(parameter), cx);
     }
 
-    /// Move a colour grading wheel, as [`Self::set_parameter`].
+    /// Move a color grading wheel, as [`Self::set_parameter`].
     pub fn set_grading(
         &mut self,
         tones: GradingTones,

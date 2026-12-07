@@ -25,19 +25,19 @@ fn options() -> OpposedOptions {
     }
 }
 
-/// RGGB mosaic whose 2x2 cell `(cx, cy)` holds the colour `colour(cx, cy)`
+/// RGGB mosaic whose 2x2 cell `(cx, cy)` holds the color `color(cx, cy)`
 /// (both greens equal).
 fn mosaic_from_cells(
     cells_wide: usize,
     cells_high: usize,
-    colour: impl Fn(usize, usize) -> [f32; 3],
+    color: impl Fn(usize, usize) -> [f32; 3],
 ) -> MosaicImage<f32> {
     let (width, height) = (cells_wide * 2, cells_high * 2);
     let mut data = vec![0.0; width * height];
     for y in 0..height {
         for x in 0..width {
             let channel = BayerPattern::Rggb.color_at(x, y).channel_index();
-            data[y * width + x] = colour(x / 2, y / 2)[channel];
+            data[y * width + x] = color(x / 2, y / 2)[channel];
         }
     }
     MosaicImage::new(width, height, width, BayerPattern::Rggb, data).expect("fixture")
@@ -54,7 +54,7 @@ fn reference(a: f32, b: f32) -> f32 {
 const INTERIOR: [f32; 3] = [0.7, 0.95, 0.6];
 const SHOULDER: [f32; 3] = [0.5, 0.8, 0.4];
 
-fn large_region_colour(cx: usize, cy: usize) -> [f32; 3] {
+fn large_region_color(cx: usize, cy: usize) -> [f32; 3] {
     let inside = |value: usize| (10..30).contains(&value);
     let near = |value: usize| (9..31).contains(&value);
     if inside(cx) && inside(cy) {
@@ -73,7 +73,7 @@ fn expected_green() -> f32 {
 
 #[test]
 fn deep_interior_of_a_large_region_is_estimated_from_its_border() {
-    let mosaic = mosaic_from_cells(40, 40, large_region_colour);
+    let mosaic = mosaic_from_cells(40, 40, large_region_color);
     let output = reconstruct_opposed(mosaic.clone(), options()).expect("reconstruction");
     // 20x20 cells x 2 green sites.
     assert_eq!(output.stats.suspected_clipped_sites, 800);
@@ -101,7 +101,7 @@ fn region_without_border_evidence_uses_the_image_wide_pool() {
         if (cx, cy) == (50, 20) {
             INTERIOR
         } else {
-            large_region_colour(cx, cy)
+            large_region_color(cx, cy)
         }
     });
     let output = reconstruct_opposed(mosaic, options()).expect("reconstruction");
@@ -135,7 +135,7 @@ fn isolated_region_without_any_border_evidence_falls_back() {
     assert_eq!(output.mosaic, mosaic);
 }
 
-// Two touching objects of opposite colour. Their dilated masks merge into a
+// Two touching objects of opposite color. Their dilated masks merge into a
 // single region, yet each must be reconstructed as if the other were absent.
 const WARM: [f32; 3] = [0.95, 0.8, 0.6];
 const WARM_SHOULDER: [f32; 3] = [0.8, 0.5, 0.25];
@@ -164,7 +164,7 @@ fn two_objects(with_cool: bool) -> MosaicImage<f32> {
 }
 
 #[test]
-fn touching_objects_do_not_borrow_each_others_colour() {
+fn touching_objects_do_not_borrow_each_others_color() {
     let both = reconstruct_opposed(two_objects(true), options()).expect("both objects");
     let warm_only = reconstruct_opposed(two_objects(false), options()).expect("warm object");
     // The warm object really is reconstructed ...
@@ -198,7 +198,7 @@ fn region_reconstruction_is_deterministic_across_thread_counts() {
         if (cx, cy) == (50, 20) {
             INTERIOR
         } else {
-            large_region_colour(cx, cy)
+            large_region_color(cx, cy)
         }
     });
     let run = |threads| {
@@ -214,7 +214,7 @@ fn region_reconstruction_is_deterministic_across_thread_counts() {
 
 #[test]
 fn every_checkpoint_of_the_region_passes_observes_cancellation() {
-    let mosaic = mosaic_from_cells(40, 40, large_region_colour);
+    let mosaic = mosaic_from_cells(40, 40, large_region_color);
     let total = AtomicUsize::new(0);
     reconstruct_opposed_cancellable(mosaic.clone(), options(), &|| {
         total.fetch_add(1, Ordering::Relaxed);

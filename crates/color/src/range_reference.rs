@@ -1,7 +1,7 @@
 //! What a pixel of the working space (linear Rec.2020/D65) looks like to a range mask.
 //!
 //! Luminance ranges select on sRGB-encoded luminance, which is how the photographer judges
-//! "bright" and "dark"; colour ranges select on OkLab distance, which tracks perceived colour
+//! "bright" and "dark"; color ranges select on OkLab distance, which tracks perceived color
 //! difference. The mask crate only sees these measured values (see `rohditor_mask::ReferenceRow`).
 
 use std::sync::OnceLock;
@@ -30,7 +30,7 @@ pub fn rec2020_encoded_luminance([red, green, blue]: [f32; 3]) -> f32 {
     }
 }
 
-/// OkLab `[L, a, b]` of a linear Rec.2020 pixel, through linear sRGB. Colours outside the sRGB
+/// OkLab `[L, a, b]` of a linear Rec.2020 pixel, through linear sRGB. Colors outside the sRGB
 /// gamut keep their (negative) sRGB components, so they stay distinct instead of being clipped.
 #[must_use]
 pub fn rec2020_to_oklab(rgb: [f32; 3]) -> [f32; 3] {

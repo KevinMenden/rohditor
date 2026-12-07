@@ -26,8 +26,8 @@ const TARGET_MEDIAN_CODE: f32 = 105.0;
 const MEDIAN_CORRECTION_STRENGTH: f32 = 0.5;
 const MAX_EXPOSURE_CHANGE_EV: f32 = 1.0;
 
-/// Exposure may raise the 99.5th percentile of the brightest colour channel up
-/// to this code and no further. Luminance alone would miss saturated colours.
+/// Exposure may raise the 99.5th percentile of the brightest color channel up
+/// to this code and no further. Luminance alone would miss saturated colors.
 const HIGHLIGHT_CEILING_CODE: f32 = 245.0;
 const BRIGHT_FRACTION: f32 = 0.995;
 
@@ -124,14 +124,14 @@ fn stops_between(from: f32, to: f32) -> f32 {
     (to / from).log2()
 }
 
-/// Exposure at which the brightest colour channel reaches the ceiling. Channels
+/// Exposure at which the brightest color channel reaches the ceiling. Channels
 /// are not luminance, but the tone stages scale them about equally, which is
 /// enough for a limit.
 ///
 /// A channel already at the ceiling may be clipped and says little about how
 /// far it is over, so the exposure in use is the most that can be justified.
 /// Answering zero instead would make a second Auto undo the first whenever a
-/// saturated colour outgrew the luminance model on the way up.
+/// saturated color outgrew the luminance model on the way up.
 fn highlight_room_ev(
     histogram: &Histogram,
     current_exposure_ev: f32,

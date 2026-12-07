@@ -1,4 +1,4 @@
-// Port of amaze/green.rs plus the tile population: gradients, colour
+// Port of amaze/green.rs plus the tile population: gradients, color
 // differences, bounding and the direction weight `hvwt`.
 
 // CPU `populate`: fill the CFA plane from the mosaic (mirrored beyond the image
@@ -59,10 +59,10 @@ fn adaptive_or(ratio: f32, centre: f32, fallback: f32) -> f32 {
     return select(fallback, centre * ratio, abs(1.0 - ratio) < ARTHRESH);
 }
 
-// Vertical and horizontal colour differences (G - R or G - B) using adaptive
+// Vertical and horizontal color differences (G - R or G - B) using adaptive
 // ratios, plus the Hamilton-Adams alternative.
 @compute @workgroup_size(64)
-fn colour_differences(@builtin(global_invocation_id) id: vec3<u32>) {
+fn color_differences(@builtin(global_invocation_id) id: vec3<u32>) {
     let pos = begin_pixels(id);
     let r = pos.y;
     let c = pos.x;
@@ -90,7 +90,7 @@ fn colour_differences(@builtin(global_invocation_id) id: vec3<u32>) {
     let w1_right = at(W1, r, c + 1);
     let w1_right2 = at(W1, r, c + 2);
 
-    // Colour ratios in each cardinal direction.
+    // Color ratios in each cardinal direction.
     let cru = up * (w0_up2 + w0_mid) / (w0_up2 * (EPS + cur) + w0_mid * (EPS + up2));
     let crd = down * (w0_down2 + w0_mid) / (w0_down2 * (EPS + cur) + w0_mid * (EPS + down2));
     let crl = left * (w1_left2 + w1_mid) / (w1_left2 * (EPS + cur) + w1_mid * (EPS + left2));
@@ -151,7 +151,7 @@ fn colour_differences(@builtin(global_invocation_id) id: vec3<u32>) {
     put(HCDALT, r, c, hcdalt);
 }
 
-// Bound a colour difference `d` (G - C) at a green site, where `cur` is the
+// Bound a color difference `d` (G - C) at a green site, where `cur` is the
 // green sample and `a`, `b` its two neighbours along the direction.
 fn bound_at_green(d: f32, cur: f32, a: f32, b: f32, clip_pt: f32) -> f32 {
     let g = -d + cur;
@@ -168,7 +168,7 @@ fn bound_at_green(d: f32, cur: f32, a: f32, b: f32, clip_pt: f32) -> f32 {
     return select(bounded, alt, g > clip_pt);
 }
 
-// Bound a colour difference `d` (G - C) at a red/blue site.
+// Bound a color difference `d` (G - C) at a red/blue site.
 fn bound_at_red_blue(d: f32, cur: f32, a: f32, b: f32, clip_pt: f32) -> f32 {
     let g = d + cur;
     let alt = median(g, a, b) - cur;
@@ -195,7 +195,7 @@ fn spread(a: f32, b: f32, c: f32) -> f32 {
     return 3.0 * (sqr(a) + sqr(b) + sqr(c)) - sqr(a + b + c);
 }
 
-// Ordered kernel: the vertical colour difference of row r reads the already
+// Ordered kernel: the vertical color difference of row r reads the already
 // bounded row r - 2 and the original row r + 2 of its own column, so one
 // invocation per column walks the rows in CPU order.
 @compute @workgroup_size(64)
@@ -226,7 +226,7 @@ fn bound_hcd(@builtin(global_invocation_id) id: vec3<u32>) {
     }
 }
 
-// Squared V-H colour difference at red/blue sites, from the bounded values.
+// Squared V-H color difference at red/blue sites, from the bounded values.
 @compute @workgroup_size(64)
 fn cddiffsq(@builtin(global_invocation_id) id: vec3<u32>) {
     let pos = begin_pixels(id);
@@ -244,7 +244,7 @@ fn direction_weights(@builtin(global_invocation_id) id: vec3<u32>) {
     let r = pos.x;
     let c = 2 * pos.y + green_at_even(r);
 
-    // Colour difference variances in the cardinal directions.
+    // Color difference variances in the cardinal directions.
     let v0 = at(VCD, r - 3, c);
     let v1 = at(VCD, r - 2, c);
     let v2 = at(VCD, r - 1, c);
@@ -275,7 +275,7 @@ fn direction_weights(@builtin(global_invocation_id) id: vec3<u32>) {
     let vcdvar = EPSSQ + vwt * dgrbvvard + (1.0 - vwt) * dgrbvvaru;
     let hcdvar = EPSSQ + hwt * dgrbhvarr + (1.0 - hwt) * dgrbhvarl;
 
-    // Fluctuations in up/down and left/right interpolations of colours.
+    // Fluctuations in up/down and left/right interpolations of colors.
     let fluct_u = at(DGINTV, r, c) + at(DGINTV, r - 1, c) + at(DGINTV, r - 2, c);
     let fluct_d = at(DGINTV, r, c) + at(DGINTV, r + 1, c) + at(DGINTV, r + 2, c);
     let fluct_l = at(DGINTH, r, c) + at(DGINTH, r, c - 1) + at(DGINTH, r, c - 2);

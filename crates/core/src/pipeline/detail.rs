@@ -1,6 +1,6 @@
 //! Source-resolution detail stage shared by fit previews and full-resolution
 //! renders. It runs on demosaiced camera RGB, before optics, in a fixed order:
-//! false-colour suppression (a demosaic clean-up, so it sees the raw demosaic
+//! false-color suppression (a demosaic clean-up, so it sees the raw demosaic
 //! output), chroma noise reduction, luminance noise reduction, then capture
 //! sharpening. Noise is profiled once, on the stage input.
 use std::time::{Duration, Instant};
@@ -23,7 +23,7 @@ use crate::{CancellationToken, PipelineError, sharpening};
 
 /// Bump when the noise-reduction output changes for the same settings.
 pub const NOISE_REDUCTION_ALGORITHM_VERSION: u16 = 1;
-/// Bump when the false-colour suppression output changes for the same settings.
+/// Bump when the false-color suppression output changes for the same settings.
 pub const FALSE_COLOR_ALGORITHM_VERSION: u16 = 1;
 
 /// Settings and implementation identity of an already processed base: every
@@ -183,7 +183,7 @@ pub(super) fn validate_working_set(
 
 /// Run the active detail steps in place on camera-native RGB.
 ///
-/// `balance` is the as-shot demosaic balance (noise reduction splits colour
+/// `balance` is the as-shot demosaic balance (noise reduction splits color
 /// against it, so white-balance edits never invalidate the result) and
 /// `gains` the user's white balance (it only shapes the highlight ceilings).
 pub(super) fn apply(
@@ -398,7 +398,7 @@ mod tests {
     fn provenance_ignores_the_parked_texture_setting() {
         let mut recipe = EditRecipe::default();
         assert_eq!(DetailProvenance::for_recipe(&recipe), None);
-        // False colour is detail work of its own.
+        // False color is detail work of its own.
         recipe.false_color.steps = 2;
         let false_color = DetailProvenance::for_recipe(&recipe).expect("active");
         assert_eq!(false_color.false_color, Some(recipe.false_color));

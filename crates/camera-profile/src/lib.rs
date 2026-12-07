@@ -78,7 +78,7 @@ pub struct MatrixCameraProfile {
     #[serde(default)]
     pub copyright: Option<String>,
     pub calibrations: Vec<MatrixCalibration>,
-    /// DCP `ProfileLookTable`: the profile author's colour look, independent
+    /// DCP `ProfileLookTable`: the profile author's color look, independent
     /// of the illuminant.
     #[serde(default)]
     pub look_table: Option<ProfileTable>,

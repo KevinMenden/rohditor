@@ -195,7 +195,7 @@ mod tests {
     };
 
     /// Asymmetric 5x3 linear image with values above 1, a negative sample
-    /// and a saturated colour, so gamut mapping and clamping are exercised.
+    /// and a saturated color, so gamut mapping and clamping are exercised.
     fn test_image() -> LinearRgbImage<f32> {
         let data = (0..5 * 3 * 3)
             .map(|i| match i {

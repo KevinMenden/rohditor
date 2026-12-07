@@ -285,7 +285,7 @@ impl WhiteBalanceGains {
 /// `balance` is the white balance the image will be viewed with (normally the
 /// as-shot gains). RCD and AMaZE reconstruct on a mosaic scaled by it, as
 /// RawTherapee and darktable do, because unbalanced channels degrade their
-/// direction and colour-difference decisions (see `balance.rs`). The scaling
+/// direction and color-difference decisions (see `balance.rs`). The scaling
 /// is undone afterwards, so the result is camera-native regardless of
 /// `balance` and white balance remains a separate later stage. Bilinear and
 /// Malvar-He-Cutler are linear and ignore it. Values are not clipped, so

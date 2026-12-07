@@ -27,7 +27,7 @@ fn frame_sample(cpu: &CpuPipeline, frame: &RawFrame, recipe: &EditRecipe) -> Col
         recipe,
         (0.35, 0.65),
     )
-    .expect("the fixture has colour there")
+    .expect("the fixture has color there")
 }
 
 #[test]
@@ -156,7 +156,7 @@ fn exported_masks_match_cpu_at_full_resolution_with_orientation_and_crop() {
     }
 }
 
-/// The prepared path takes the CPU's own reconstruction, so it isolates the colour pass and its
+/// The prepared path takes the CPU's own reconstruction, so it isolates the color pass and its
 /// masks from small GPU/CPU sensor differences. It also has its own band loop and bindings.
 #[test]
 #[ignore = "requires Vulkan; mask parity on a CPU-prepared source, without the GPU sensor stages"]

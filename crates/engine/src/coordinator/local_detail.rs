@@ -2,7 +2,7 @@
 //!
 //! The expensive part of a copy, its reconstruction, is cached per detail setting and independent
 //! of the masks: dragging one layer's detail slider costs one reconstruction, editing a mask's
-//! shape none, and a white-balance change only repeats the colour conversion.
+//! shape none, and a white-balance change only repeats the color conversion.
 
 use std::time::Instant;
 

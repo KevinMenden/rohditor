@@ -342,7 +342,7 @@ mod tests {
 
     #[test]
     fn p3_values_inside_p3_but_outside_srgb_are_preserved() {
-        // Saturated P3 green is outside sRGB but a valid P3 colour.
+        // Saturated P3 green is outside sRGB but a valid P3 color.
         let p3_green = [0.0, 0.9, 0.1];
         let mapped = compress_chroma(p3_green, OutputGamut::DisplayP3, 1.0);
         assert_eq!(mapped.status, GamutMapStatus::InGamut);
