@@ -1550,13 +1550,7 @@ fn render_gpu_capture_source_scale(
         &mut rohditor_core::CpuPreviewWorkspace::default(),
         cancellation,
     )?;
-    result.timings.normalization = preparation.normalization;
-    result.timings.highlight_processing = preparation.highlight_processing;
-    result.timings.highlight_clipping = preparation.highlight_clipping;
-    result.timings.demosaic = preparation.demosaic;
-    result.timings.capture_sharpening = preparation.capture_sharpening;
-    result.timings.optics = preparation.optics;
-    result.timings.total += preparation.total;
+    result.timings.absorb_preparation(&preparation);
     Ok(result)
 }
 
@@ -1804,7 +1798,7 @@ fn develop_preview(
         workspace,
         cancellation,
     )?;
-    add_stage_timings(&mut result.timings, base_timings);
+    result.timings += base_timings;
     let memory = result.memory;
     let timings = result.timings;
     let highlight_diagnostics = result.highlight_diagnostics;
@@ -1864,7 +1858,7 @@ fn ensure_preview_base(
             &job.recipe,
             cancellation,
         )?;
-        add_stage_timings(&mut timings, base.timings());
+        timings += base.timings();
         let images = local_detail::prepare_images(
             job,
             options,
@@ -1899,7 +1893,7 @@ fn ensure_preview_reconstruction(
             job.backend == PreviewBackend::GpuBase,
             cancellation,
         )?;
-        add_stage_timings(&mut timings, reconstructed.timings());
+        timings += reconstructed.timings();
         preview_cache.insert_reconstructed(keys, reconstructed);
     }
     cancellation.checkpoint()?;
@@ -2026,26 +2020,6 @@ fn sample_camera_native_patch(
         }
     }
     Ok(median)
-}
-
-fn add_stage_timings(target: &mut StageTimings, additional: StageTimings) {
-    target.metadata += additional.metadata;
-    target.normalization += additional.normalization;
-    target.highlight_processing += additional.highlight_processing;
-    target.highlight_clipping += additional.highlight_clipping;
-    target.demosaic += additional.demosaic;
-    target.false_color += additional.false_color;
-    target.chroma_noise_reduction += additional.chroma_noise_reduction;
-    target.luminance_noise_reduction += additional.luminance_noise_reduction;
-    target.capture_sharpening += additional.capture_sharpening;
-    target.local_detail += additional.local_detail;
-    target.optics += additional.optics;
-    target.defringe += additional.defringe;
-    target.resampling += additional.resampling;
-    target.color_conversion += additional.color_conversion;
-    target.adjustments += additional.adjustments;
-    target.output_conversion += additional.output_conversion;
-    target.total += additional.total;
 }
 
 fn optics_metrics(
