@@ -1,0 +1,73 @@
+//! The marks of a before/after comparison over the photo: the split divider and the labels
+//! that say which side is which.
+
+use gpui::{Div, IntoElement, ParentElement, Styled, div, px, relative};
+use rohditor_engine::open_document::BeforeBaseline;
+use rohditor_engine::view::{ComparisonMode, ComparisonView};
+
+use crate::theme::{SMALL_FONT_SIZE, theme};
+use crate::ui::test_id::TestId as _;
+
+/// Distance of a label from the viewport's top and from its side or the divider.
+const LABEL_INSET: f32 = 10.0;
+
+/// The divider and labels of `comparison`, laid over the whole viewport. `None` when not
+/// comparing. They take no input: the viewport handles the divider drag itself.
+pub fn marks(comparison: ComparisonView, baseline: Option<BeforeBaseline>) -> Option<Div> {
+    let mode = comparison.mode()?;
+    let layer = div().absolute().top_0().left_0().size_full();
+    let before = before_label(baseline);
+    let marks = match mode {
+        ComparisonMode::Before => layer.child(before.left(px(LABEL_INSET))),
+        ComparisonMode::Split => {
+            let split = comparison.split();
+            layer
+                .child(divider(split))
+                .child(before.right(relative(1.0 - split)).mr(px(LABEL_INSET)))
+                .child(
+                    label("After".to_owned(), "After")
+                        .left(relative(split))
+                        .ml(px(LABEL_INSET)),
+                )
+        }
+    };
+    Some(marks)
+}
+
+/// "Before", and what the before is while that is known.
+fn before_label(baseline: Option<BeforeBaseline>) -> Div {
+    let text = match baseline {
+        Some(BeforeBaseline::Default) => "Before · default".to_owned(),
+        Some(BeforeBaseline::AtOpen) => "Before · as opened".to_owned(),
+        None => "Before".to_owned(),
+    };
+    label(text, "Before")
+}
+
+fn divider(split: f32) -> impl IntoElement {
+    div()
+        .absolute()
+        .top_0()
+        .h_full()
+        .left(relative(split))
+        .ml(px(-1.0))
+        .w(px(2.0))
+        .bg(theme().text.opacity(0.8))
+        .test_id("comparison-divider")
+}
+
+/// A label showing `text`, found in tests as `comparison-label:{side}`.
+fn label(text: String, side: &'static str) -> Div {
+    let theme = theme();
+    div()
+        .absolute()
+        .top(px(LABEL_INSET))
+        .px_2()
+        .py_0p5()
+        .rounded_sm()
+        .bg(theme.editor.opacity(0.75))
+        .text_color(theme.text)
+        .text_size(SMALL_FONT_SIZE)
+        .child(text)
+        .test_id(format!("comparison-label:{side}"))
+}

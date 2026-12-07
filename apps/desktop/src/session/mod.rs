@@ -5,6 +5,7 @@
 
 mod batch;
 mod clipping;
+mod comparison;
 mod copy_paste;
 mod display;
 mod editing;
@@ -46,6 +47,7 @@ use rohditor_engine::persistence;
 use rohditor_engine::presets::PresetStore;
 use rohditor_engine::preview::WgpuContext;
 use rohditor_engine::tools::{ActiveTool, ToneTargetDrag};
+use rohditor_engine::view::ComparisonView;
 use rohditor_neural::NeuralDemosaicer;
 
 pub use batch::{BatchEnded, BatchProgress};
@@ -99,6 +101,8 @@ pub struct Session {
     /// The settings that a paste applies.
     copied: Option<CopiedSettings>,
     tool: ActiveTool,
+    /// Whether and how the viewport compares the edit with its before.
+    comparison: ComparisonView,
     /// A picked mixer colour that is not announced yet.
     picked_channel: Option<usize>,
     /// The press of the tone targeting tool that is being dragged.
@@ -151,6 +155,7 @@ impl Session {
             presets: Presets::new(presets),
             copied: None,
             tool: ActiveTool::default(),
+            comparison: ComparisonView::default(),
             picked_channel: None,
             tone_drag: None,
             tone_sampled: None,
@@ -202,6 +207,9 @@ impl Session {
         self.document.as_ref().is_some_and(|document| {
             document.open_status.is_some()
                 || document.preview.status.is_some()
+                || document
+                    .comparison()
+                    .is_some_and(|c| c.preview().status.is_some())
                 || document.export_status.is_some()
         })
     }
@@ -230,6 +238,8 @@ impl Session {
             document.error = Some(error);
         }
         self.document = Some(document);
+        // The mode stays while photos are switched.
+        self.start_comparison();
         cx.emit(PhotoOpened(path));
         cx.notify();
     }

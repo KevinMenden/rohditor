@@ -4,6 +4,10 @@
 //! can drive it from its own input events. Positions are relative to the
 //! viewport's center: a `pan` of `[0, 0]` shows the image centered.
 
+mod comparison;
+
+pub use comparison::{ComparisonLayout, ComparisonMode, ComparisonView, Pane, ViewRect};
+
 use crate::preview::PreviewSource;
 
 /// Smallest scale [`fit_scale`] returns, so a tiny viewport never collapses the image.

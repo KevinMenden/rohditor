@@ -31,6 +31,10 @@ impl Session {
     }
 
     fn process_worker_event(&mut self, event: WorkerEvent) {
+        // The before's frames must not reach the edit's handlers: they would drop them.
+        let Some(event) = self.process_comparison_event(event) else {
+            return;
+        };
         match event {
             WorkerEvent::Progress {
                 document_id,
