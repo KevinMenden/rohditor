@@ -419,8 +419,7 @@ fn gpu_preview_request_hands_a_resident_source_to_the_ui_without_cpu_display_con
     cache.configure_capture_device(adapter, device, queue, wgpu::TextureFormat::Rgba8Unorm);
     let completion = process_gpu_base(
         job,
-        &sender,
-        &crate::wake::noop(),
+        &EventSink::new(sender.clone(), crate::wake::noop()),
         &CancellationToken::new(),
         &pipeline,
         &mut cache,
@@ -459,8 +458,7 @@ fn gpu_preview_request_hands_a_resident_source_to_the_ui_without_cpu_display_con
             backend: PreviewBackend::GpuBase,
             resolution: PreviewResolution::SourceScale,
         },
-        &sender,
-        &crate::wake::noop(),
+        &EventSink::new(sender.clone(), crate::wake::noop()),
         &CancellationToken::new(),
         &pipeline,
         &mut cache,
@@ -567,8 +565,7 @@ fn source_scale_request_returns_full_crop_and_marks_one_to_one_diagnostics() {
     let pipeline = CpuPipeline::default();
     let completion = process_source_scale_preview(
         job,
-        &sender,
-        &crate::wake::noop(),
+        &EventSink::new(sender.clone(), crate::wake::noop()),
         &CancellationToken::new(),
         &pipeline,
         &mut PreviewCache::default(),
@@ -644,8 +641,7 @@ fn desktop_open_reuses_one_session_and_treats_preview_failure_as_optional() {
     process_open(
         41,
         Path::new("fixture.raw"),
-        &sender,
-        &crate::wake::noop(),
+        &EventSink::new(sender.clone(), crate::wake::noop()),
         &decoder,
         None,
     );
