@@ -3,11 +3,27 @@ use rohditor_core::{CpuPipeline, DatabaseProvenance, LensProfileSummary, Preview
 use rohditor_edit::{CameraProfileSelection, HighlightMethod, NormalizedCropRect, ToneCurve};
 use rohditor_raw::{RawDecoder, RawFrame, RawlerDecoder};
 
-use super::*;
+use crate::GpuPreviewError;
+use crate::preview::frame::GpuPreviewFrame;
+use crate::preview::parameters::{
+    PARAMETER_WORDS, PROFILE_LOOK_TABLE_OFFSET_FLOATS, build_parameters,
+};
+use crate::preview::processor::GpuPreviewProcessor;
+use crate::preview::readback::GpuDisplayReadback;
 use crate::preview::test_support::{
     gpu_control_matrix, gpu_test_guard, gpu_test_processor,
     gpu_test_processor_with_hardware_requirement, standard_dynamic_recipe, synthetic_frame,
 };
+use crate::preview::upload::pack_rgba32f;
+use crate::preview::upload::{GpuPreviewUpload, optics_provenance_matches};
+use rohditor_color::{CHROMA_COMPRESS_EPSILON, CHROMA_COMPRESS_SEARCH_ITERATIONS};
+use rohditor_core::{
+    CorrectionComponents, DemosaicedBase, Matrix3, OpticsProvenance, OutputGeometry, OutputPolicy,
+};
+use rohditor_demosaic::WhiteBalanceGains;
+use rohditor_edit::{EditRecipe, LensProfileSelection, RenderingProfileSelection, WhiteBalance};
+use rohditor_image::Orientation;
+use std::time::Duration;
 
 #[test]
 fn shader_parameters_match_the_cpu_orientation_and_transform_contract() {

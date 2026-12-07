@@ -17,9 +17,9 @@ use rohditor_image::{DisplayColorSpace, DisplayRgbImage};
 use rohditor_raw::RawFrame;
 
 use crate::masks::coverage::BandCoverage;
-use crate::preview::processor::{
-    GpuPreviewProcessor, WORKGROUP_EDGE, build_parameters, highlight_adjustments_match,
-};
+use crate::preview::parameters::build_parameters;
+use crate::preview::processor::{GpuPreviewProcessor, WORKGROUP_EDGE};
+use crate::preview::upload::highlight_adjustments_match;
 use crate::{GpuCapabilities, GpuPreviewError, GpuPreviewUpload};
 
 #[cfg(test)]

@@ -257,7 +257,7 @@ impl GpuSpatialFullSource {
 
     #[must_use]
     pub fn optics_matches_recipe(&self, adjustments: &rohditor_edit::OpticsAdjustments) -> bool {
-        crate::preview::processor::optics_provenance_matches(self.optics_provenance(), adjustments)
+        crate::preview::upload::optics_provenance_matches(self.optics_provenance(), adjustments)
     }
 }
 

@@ -1,12 +1,24 @@
 //! Color parity on asymmetric signed/HDR fixtures and a single resident source.
 use super::*;
+use crate::preview::frame::GpuPreviewFrame;
+use crate::preview::parameters::build_parameters;
+use crate::preview::processor::GpuPreviewProcessor;
 use crate::preview::test_support::{
     gpu_control_matrix, gpu_test_guard, gpu_test_processor, neutral_recipe, synthetic_frame,
 };
+use crate::preview::upload::GpuPreviewUpload;
+use crate::preview::upload::pack_rgba32f;
+use half::f16;
 use rohditor_core::{CancellationToken, CpuPreviewWorkspace};
 use rohditor_core::{CpuPipeline, PreviewOptions, apply_adjustments, render_display_srgb8};
+use rohditor_core::{Matrix3, OutputGeometry, OutputPolicy};
+use rohditor_demosaic::WhiteBalanceGains;
+use rohditor_edit::EditRecipe;
 use rohditor_image::LinearRgbImage;
+use rohditor_image::{LinearRgbSpace, Orientation};
 use rohditor_raw::{RawDecoder, RawlerDecoder};
+use std::sync::mpsc;
+use std::time::Instant;
 
 #[test]
 fn color_uniform_layout_preserves_all_controls_and_shared_constants() {
