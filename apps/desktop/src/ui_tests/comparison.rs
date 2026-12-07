@@ -1,0 +1,240 @@
+//! The before/after comparison: the toggle, the split and the before that follows the edit.
+
+use rohditor_engine::view::ComparisonMode;
+
+use super::*;
+
+/// The before is shown and nothing is rendering any more.
+fn compared(session: &Session) -> bool {
+    settled(session)
+        && session.before_display().is_some()
+        && session
+            .document()
+            .and_then(|document| document.comparison())
+            .is_some_and(|comparison| comparison.is_current())
+}
+
+fn before_revision(harness: &mut Harness) -> Option<u64> {
+    harness.with_session(|session, _| {
+        let comparison = session.document()?.comparison()?;
+        comparison.request().map(|request| request.revision)
+    })
+}
+
+fn mode(harness: &mut Harness) -> Option<ComparisonMode> {
+    harness.with_session(|session, _| session.comparison().mode())
+}
+
+fn no_before_left(harness: &mut Harness) -> bool {
+    harness.with_session(|session, _| {
+        session.before_display().is_none()
+            && session
+                .document()
+                .is_some_and(|document| document.comparison().is_none())
+    })
+}
+
+/// The points a quarter of the viewport's width left and right of its center.
+fn quarters(harness: &mut Harness) -> (Point<Pixels>, Point<Pixels>) {
+    let viewport = harness.find("viewport");
+    let offset = point(viewport.size.width / 4.0, px(0.0));
+    (viewport.center() - offset, viewport.center() + offset)
+}
+
+/// Brighten the edit, so that it differs from the before.
+fn brighten(harness: &mut Harness) {
+    let row = harness.find(EXPOSURE);
+    let value = point(row.right() - px(20.0), row.center().y);
+    harness.press(value, 1);
+    harness.release(value);
+    harness.keys("2 enter");
+    assert_eq!(harness.exposure(), 2.0);
+    harness.wait_until("the edited preview", settled);
+}
+
+#[test]
+#[ignore = "requires a wgpu adapter and ROHDITOR_RAW"]
+fn the_split_compares_the_edit_with_its_default_development() {
+    let Some((mut harness, _, second)) = opened("comparison") else {
+        return;
+    };
+    brighten(&mut harness);
+
+    harness.keys("y");
+    assert_eq!(mode(&mut harness), Some(ComparisonMode::Split));
+    harness.wait_until("the before", compared);
+    harness.find("comparison-label:Before");
+    harness.find("comparison-label:After");
+    let (before, edit) = harness.with_session(|session, _| {
+        let size = |display: &Display| (display.width, display.height);
+        (
+            session.before_display().map(size),
+            session.display().map(size),
+        )
+    });
+    println!("before {before:?}, edit {edit:?}");
+    let (left, right) = quarters(&mut harness);
+    let shot = harness.capture("comparison-split");
+    assert!(
+        brightness(&shot, left) + 20.0 < brightness(&shot, right),
+        "the before left of the divider is darker than the brightened edit"
+    );
+
+    // An edit of the development leaves the before alone.
+    let revision = before_revision(&mut harness);
+    harness.keys("ctrl-z");
+    harness.wait_until("the undone edit", compared);
+    assert_eq!(before_revision(&mut harness), revision);
+    harness.keys("ctrl-shift-z");
+    harness.wait_until("the redone edit", compared);
+
+    // The divider follows a drag, and nothing is rendered for it.
+    let state = |harness: &mut Harness| {
+        let revision = before_revision(harness);
+        harness.with_session(|session, _| {
+            let document = session.document().expect("open");
+            (
+                document.edits.revision(),
+                document.preview.status.clone(),
+                revision,
+            )
+        })
+    };
+    let rendering = state(&mut harness);
+    let divider = harness.find("comparison-divider").center();
+    harness.press(divider, 1);
+    harness.drag_to(divider + point(px(75.0), px(0.0)));
+    harness.drag_to(divider + point(px(150.0), px(0.0)));
+    harness.release(divider + point(px(150.0), px(0.0)));
+    let split = harness.with_session(|session, _| session.comparison().split());
+    assert!(split > 0.55, "the divider moved right: {split}");
+    assert_eq!(state(&mut harness), rendering, "no render for a divider");
+    let shot = harness.capture("comparison-split-moved");
+    assert!(brightness(&shot, harness.find("viewport").center()) + 20.0 < brightness(&shot, right));
+
+    // Both sides zoom together, and panning leaves the divider where it is.
+    let viewport = harness.find("viewport");
+    harness.scroll(viewport.center(), point(px(0.0), px(200.0)));
+    harness.wait_until("the zoomed comparison", compared);
+    assert!(harness.with_session(|session, _| {
+        session
+            .document()
+            .is_some_and(|document| !document.preview.view.is_fit())
+    }));
+    let divider = harness.find("comparison-divider");
+    let grab = point(divider.center().x - px(200.0), divider.center().y);
+    harness.press(grab, 1);
+    harness.drag_to(grab + point(px(40.0), px(10.0)));
+    harness.release(grab + point(px(40.0), px(10.0)));
+    assert_eq!(harness.find("comparison-divider"), divider);
+
+    // Source 1:1 keeps comparing: the before is the fitted frame, scaled into the edit's place.
+    harness.keys("ctrl-1");
+    harness.wait_until("the source-resolution frame", |session| {
+        session.document().is_some_and(|document| {
+            document.preview.status.is_none()
+                && document.preview.source == Some(PreviewSource::OneToOneGpu)
+        })
+    });
+    assert_eq!(mode(&mut harness), Some(ComparisonMode::Split));
+    harness.wait_until("the before at 1:1", compared);
+    let (left, right) = quarters(&mut harness);
+    let shot = harness.capture("comparison-split-1to1");
+    assert!(brightness(&shot, left) + 20.0 < brightness(&shot, right));
+    harness.keys("ctrl-0");
+    harness.wait_until("the fitted frame", compared);
+
+    // The clipping overlay is drawn on the edit's side only.
+    let area = harness.find("viewport");
+    let divider_x = harness.find("comparison-divider").center().x;
+    let plain = harness.capture("comparison-clipping-off");
+    harness.keys("j");
+    let tinted = harness.capture("comparison-clipping-on");
+    let scale = plain.width() as f32 / WINDOW.width.as_f32();
+    let (mut left_changed, mut right_changed) = (0, 0);
+    for y in (area.top().as_f32() * scale) as u32..(area.bottom().as_f32() * scale) as u32 {
+        for x in (area.left().as_f32() * scale) as u32..(area.right().as_f32() * scale) as u32 {
+            if plain.get_pixel(x, y) != tinted.get_pixel(x, y) {
+                if (x as f32) < divider_x.as_f32() * scale - 2.0 {
+                    left_changed += 1;
+                } else {
+                    right_changed += 1;
+                }
+            }
+        }
+    }
+    println!("tinted pixels: {left_changed} left, {right_changed} right of the divider");
+    assert_eq!(left_changed, 0, "nothing is tinted on the before");
+    assert!(right_changed > 1000, "the edit is tinted");
+    harness.keys("j");
+
+    // The mode stays for the next photo.
+    harness.open(second);
+    harness.wait_until("the next photo's before", compared);
+    assert_eq!(mode(&mut harness), Some(ComparisonMode::Split));
+
+    // Turning it off ends the comparison and frees the before's frame.
+    harness.keys("y");
+    assert_eq!(mode(&mut harness), None);
+    assert!(no_before_left(&mut harness));
+}
+
+#[test]
+#[ignore = "requires a wgpu adapter and ROHDITOR_RAW"]
+fn the_toggle_shows_the_before_in_place_of_the_edit() {
+    let Some((mut harness, ..)) = opened("comparison-toggle") else {
+        return;
+    };
+    brighten(&mut harness);
+    let viewport = harness.find("viewport");
+    let edited = harness.capture("comparison-edited");
+
+    harness.keys("\\");
+    assert_eq!(mode(&mut harness), Some(ComparisonMode::Before));
+    harness.wait_until("the before", compared);
+    harness.find("comparison-label:Before");
+    let shot = harness.capture("comparison-before");
+    assert!(brightness(&shot, viewport.center()) + 20.0 < brightness(&edited, viewport.center()));
+
+    harness.keys("\\");
+    assert_eq!(mode(&mut harness), None);
+    assert!(no_before_left(&mut harness));
+    harness.wait_until("the edit", settled);
+    assert!(harness.capture("comparison-restored") == edited);
+}
+
+#[test]
+#[ignore = "requires a wgpu adapter and ROHDITOR_RAW"]
+fn the_cpu_renders_the_before_through_the_worker() {
+    let Some((first, _)) = scratch_photos("comparison-cpu") else {
+        return;
+    };
+    let mut harness = Harness::start(WINDOW, || None);
+    harness.with_session(|session, cx| session.open_file(first, cx));
+    let shown = |session: &Session| {
+        session.document().is_some_and(|document| {
+            document.preview.status.is_none()
+                && document.edits.recipe().rendering.camera_tone.is_some()
+                && document.preview.histogram_revision == Some(document.edits.revision())
+                && document
+                    .comparison()
+                    .is_none_or(|comparison| comparison.is_current())
+        })
+    };
+    harness.wait_until("the developed preview", shown);
+    harness.keys("y");
+    harness.wait_until("the before", |session| {
+        shown(session) && session.before_display().is_some()
+    });
+    let source = harness.with_session(|session, _| {
+        session
+            .document()
+            .and_then(|document| document.comparison())
+            .and_then(|comparison| comparison.preview().source)
+    });
+    assert!(source.is_some_and(|source| !source.is_gpu()));
+    let shot = harness.capture("comparison-cpu");
+    let (left, right) = quarters(&mut harness);
+    // An unedited photo is its own before: both sides match.
+    assert!((brightness(&shot, left) - brightness(&shot, right)).abs() < 40.0);
+}
