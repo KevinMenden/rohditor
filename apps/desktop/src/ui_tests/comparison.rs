@@ -41,6 +41,16 @@ fn quarters(harness: &mut Harness) -> (Point<Pixels>, Point<Pixels>) {
     (viewport.center() - offset, viewport.center() + offset)
 }
 
+/// Whether the two shots are the same within `area`.
+fn same_in(area: Bounds<Pixels>, one: &image::RgbaImage, other: &image::RgbaImage) -> bool {
+    let scale = one.width() as f32 / WINDOW.width.as_f32();
+    let device = |value: Pixels| (value.as_f32() * scale) as u32;
+    (device(area.top())..device(area.bottom())).all(|y| {
+        (device(area.left())..device(area.right()))
+            .all(|x| one.get_pixel(x, y) == other.get_pixel(x, y))
+    })
+}
+
 /// Brighten the edit, so that it differs from the before.
 fn brighten(harness: &mut Harness) {
     let row = harness.find(EXPOSURE);
@@ -200,7 +210,9 @@ fn the_toggle_shows_the_before_in_place_of_the_edit() {
     assert_eq!(mode(&mut harness), None);
     assert!(no_before_left(&mut harness));
     harness.wait_until("the edit", settled);
-    assert!(harness.capture("comparison-restored") == edited);
+    // Only the photo area: the rest of the window may show hover or focus.
+    let restored = harness.capture("comparison-restored");
+    assert!(same_in(viewport, &edited, &restored), "the edit is back");
 }
 
 #[test]
