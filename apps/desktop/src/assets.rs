@@ -36,6 +36,8 @@ pub enum Icon {
     Radial,
     Luminance,
     ColorRange,
+    Subject,
+    Sky,
     Settings,
     Activity,
 }
@@ -72,6 +74,8 @@ impl Icon {
             Self::Radial => "radial.svg",
             Self::Luminance => "luminance.svg",
             Self::ColorRange => "color-range.svg",
+            Self::Subject => "subject.svg",
+            Self::Sky => "sky.svg",
             Self::Settings => "settings.svg",
             Self::Activity => "activity.svg",
         }
@@ -120,6 +124,8 @@ impl AssetSource for Assets {
             "radial.svg",
             "luminance.svg",
             "color-range.svg",
+            "subject.svg",
+            "sky.svg",
             "settings.svg",
             "activity.svg",
         ];

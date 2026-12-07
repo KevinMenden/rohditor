@@ -3,6 +3,7 @@
 //! Owns no widgets. Views observe the [`Session`] entity and call its methods; worker wake-ups
 //! and timers arrive through [`Session::tick`].
 
+mod ai_masks;
 mod batch;
 mod clipping;
 mod comparison;
@@ -42,6 +43,7 @@ use rohditor_engine::coordinator::RenderCoordinator;
 use rohditor_engine::copy_paste::CopiedSettings;
 use rohditor_engine::diagnostics::{Diagnostics, DiagnosticsSources};
 use rohditor_engine::export_options::ExportOptions;
+use rohditor_engine::mask_inference::{MaskModelProvider, MaskService, MaskServiceLimits};
 use rohditor_engine::open_document::OpenDocument;
 use rohditor_engine::persistence;
 use rohditor_engine::presets::PresetStore;
@@ -73,15 +75,23 @@ pub struct SessionWorkers {
     /// Wakes the session for the batch export, which has a worker of its own.
     wake: WakeFn,
     neural: Option<Arc<NeuralDemosaicer>>,
+    /// Runs the segmentation models of the AI masks (subject, sky).
+    masks: MaskService,
 }
 
 impl SessionWorkers {
-    /// `neural` is the model of the neural demosaic, if one is installed.
-    pub fn start(neural: Option<Arc<NeuralDemosaicer>>) -> Result<Self> {
+    /// `neural` is the model of the neural demosaic, if one is installed. `mask_models` is
+    /// where the segmentation models of the AI masks come from; nothing is loaded until a mask
+    /// is requested.
+    pub fn start(
+        neural: Option<Arc<NeuralDemosaicer>>,
+        mask_models: Arc<dyn MaskModelProvider>,
+    ) -> Result<Self> {
         let (wake, woken) = wake::channel();
         Ok(Self {
             coordinator: RenderCoordinator::with_neural(wake.clone(), neural.clone())
                 .map_err(|e| anyhow!(e))?,
+            masks: MaskService::start(mask_models, MaskServiceLimits::default(), wake.clone())?,
             saves: Saves::start()?,
             woken,
             wake,
@@ -120,6 +130,8 @@ pub struct Session {
     batch: Option<batch::ActiveBatch>,
     wake: WakeFn,
     neural: Option<Arc<NeuralDemosaicer>>,
+    /// Makes the AI masks of the open document.
+    masks: MaskService,
     _wake: Task<()>,
     timer: Option<Task<()>>,
 }
@@ -167,6 +179,7 @@ impl Session {
             batch: None,
             wake: workers.wake,
             neural: workers.neural,
+            masks: workers.masks,
             _wake: workers.woken.run(cx, Self::tick),
             timer: None,
         }
@@ -211,6 +224,9 @@ impl Session {
                     .comparison()
                     .is_some_and(|c| c.preview().status.is_some())
                 || document.export_status.is_some()
+                || document
+                    .ai_mask_status()
+                    .is_some_and(|status| status.is_running())
         })
     }
 
@@ -272,7 +288,9 @@ impl Session {
         self.save_now();
         self.display.clear();
         self.mask_tint.clear();
-        if let Some(document) = self.document.take() {
+        if let Some(mut document) = self.document.take() {
+            // The model should not go on for a photo that is not shown any more.
+            document.cancel_ai_mask(&self.masks);
             self.renderer.coordinator.abandon(document.id);
         }
         cx.notify();
@@ -302,6 +320,7 @@ impl Session {
     /// Process everything that arrived since the last call and schedule the next one.
     pub fn tick(&mut self, cx: &mut Context<Self>) {
         self.process_worker_events();
+        self.process_mask_events();
         self.process_batch_events(cx);
         self.announce_pick(cx);
         self.grab_sampled_tone(cx);
@@ -311,6 +330,10 @@ impl Session {
         if let Some(document) = self.document.as_mut() {
             self.tool.sync(document.edits.recipe());
             if document.sync_camera_look(&self.renderer.coordinator) {
+                self.renderer.queue_preview(document, &mut self.display);
+            }
+            // A mask that waited for a slider gesture to end joins the recipe now.
+            if document.sync_ai_mask(self.tool.masks_mut()) {
                 self.renderer.queue_preview(document, &mut self.display);
             }
             delays.extend(self.renderer.poll(document));

@@ -51,8 +51,12 @@ fn main() -> Result<ExitCode> {
         data_directory(),
         arguments.startup_choices(),
     );
+    let mask_models = rohditor_engine::mask_inference::installed_mask_models(
+        settings.data.as_deref(),
+        settings.settings.cpu_only(),
+    );
     let workers = Workers {
-        session: SessionWorkers::start(neural)?,
+        session: SessionWorkers::start(neural, mask_models)?,
         library: LibraryWorker::start()?,
     };
     let startup = Startup {

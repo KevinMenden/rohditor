@@ -5,9 +5,9 @@ use rohditor_engine::tools::{Bracket, BrushKeySteps, LayerEdit, MaskAction, Tool
 
 use super::Workspace;
 use crate::actions::{
-    AddToMask, DeleteMask, GrowBrush, HardenBrush, MasksTool, MoveMaskDown, MoveMaskUp, NewMask,
-    PaintMask, PickMaskColors, RenameMask, ShrinkBrush, SoftenBrush, ToggleErase, ToggleMask,
-    ToggleMaskOverlay,
+    AddToMask, CancelAiMask, DeleteMask, GrowBrush, HardenBrush, MasksTool, MoveMaskDown,
+    MoveMaskUp, NewAiMask, NewMask, PaintMask, PickMaskColors, RenameMask, ShrinkBrush,
+    SoftenBrush, ToggleErase, ToggleMask, ToggleMaskOverlay,
 };
 
 impl Workspace {
@@ -21,6 +21,16 @@ impl Workspace {
         )
         .on_action(cx.listener(|this, action: &NewMask, window, cx| {
             this.use_on_photo(action.0.new_mask(), window, cx);
+        }))
+        .on_action(cx.listener(|this, action: &NewAiMask, _, cx| {
+            // The new layer is selected in the Masks tool, so it has to be open.
+            this.show_tool(ToolKind::Masks, cx);
+            this.masks
+                .update(cx, |panel, cx| panel.request_ai_mask(action.0, cx));
+        }))
+        .on_action(cx.listener(|this, _: &CancelAiMask, _, cx| {
+            this.session
+                .update(cx, |session, cx| session.cancel_ai_mask(cx));
         }))
         .on_action(cx.listener(|this, action: &AddToMask, window, cx| {
             this.use_on_photo(action.shape.add(action.mode), window, cx);

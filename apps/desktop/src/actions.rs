@@ -3,8 +3,8 @@
 use gpui::{Action, App, KeyBinding, NoAction, SharedString, actions};
 use rohditor_demosaic::DemosaicAlgorithm;
 use rohditor_edit::{
-    HighlightMethod, LensProfileSelection, MaskMode, RecipeSection, RenderingProfileSelection,
-    WhiteBalancePreset,
+    AiMaskKind, HighlightMethod, LensProfileSelection, MaskMode, RecipeSection,
+    RenderingProfileSelection, WhiteBalancePreset,
 };
 use rohditor_engine::catalog::library::LibrarySort;
 use rohditor_engine::settings::ColorTheme;
@@ -71,6 +71,7 @@ actions!(
         HardenBrush,
         ApplyTool,
         CancelTool,
+        CancelAiMask,
         ZoomToFit,
         ActualPixels,
         ToggleClipping,
@@ -145,6 +146,11 @@ pub struct SetColorTheme(pub ColorTheme);
 #[derive(Debug, Clone, PartialEq, Eq, Action)]
 #[action(namespace = rohditor, no_json)]
 pub struct NewMask(pub Shape);
+
+/// Make a new mask of what a model finds on the photo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Action)]
+#[action(namespace = rohditor, no_json)]
+pub struct NewAiMask(pub AiMaskKind);
 
 /// Add a shape to the selected mask.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Action)]
@@ -323,6 +329,11 @@ pub fn commands() -> Vec<Command> {
             command(name, None, AddToMask { shape, mode })
         }));
     }
+    commands.extend(AiMaskKind::ALL.into_iter().map(|kind| {
+        let name = format!("masks: new {} mask", kind.label().to_lowercase());
+        command(name, None, NewAiMask(kind))
+    }));
+    commands.push(command("masks: stop finding the mask", None, CancelAiMask));
     commands.extend(RENDERINGS.into_iter().map(|rendering| {
         let name = format!(
             "develop: rendering {}",

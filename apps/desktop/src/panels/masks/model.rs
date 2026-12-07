@@ -2,6 +2,7 @@
 
 use gpui::SharedString;
 use rohditor_edit::{MaskComponent, MaskLayer, MaskMode, MaskShape, local_detail_is_full};
+use rohditor_engine::open_document::AiMaskStatus;
 use rohditor_engine::tools::{BrushSettings, LocalSlider, MaskEditMode, MaskLimit};
 
 use crate::session::Session;
@@ -21,6 +22,8 @@ pub(super) struct Model {
     pub overlay: bool,
     /// The limit that stopped the last edit.
     pub limit: Option<MaskLimit>,
+    /// The AI mask in progress, or how the last one ended.
+    pub ai: Option<AiMaskStatus>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -134,6 +137,7 @@ impl Model {
             }),
             overlay: masks.show_overlay || masks.is_painting(),
             limit: masks.limit_reached(),
+            ai: session.ai_mask_status(),
         }
     }
 
