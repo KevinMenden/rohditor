@@ -6,6 +6,8 @@ use rohditor_core::{
     OutputSharpening, OutputSize, apply_adjustments, render_display_srgb8_dithered,
     render_display_srgb16,
 };
+use rohditor_edit::{LensProfileSelection, WhiteBalance};
+use rohditor_image::Orientation;
 use rohditor_raw::{RawDecoder, RawlerDecoder};
 use std::sync::Arc;
 

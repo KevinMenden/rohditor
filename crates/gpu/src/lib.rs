@@ -19,6 +19,9 @@
 
 mod capabilities;
 mod error_scopes;
+// Full-quality export. It shares the preview's source provenance, uniform preparation and
+// LUT owners, and its facade is independent of presentation: it accepts any wgpu device.
+mod export;
 mod export_fallback;
 pub use export_fallback::{ExportBackend, ExportRender, ExportRenderError, FallbackExporter};
 mod memory;
@@ -34,7 +37,7 @@ mod preview;
 mod sensor;
 mod spatial;
 
-pub use preview::{GpuExportProcessor, GpuExportResult};
+pub use export::{GpuExportProcessor, GpuExportResult};
 pub use spatial::{
     GpuCapturedSource, GpuSpatialFullSource, GpuSpatialPreview, GpuSpatialProcessor, SpatialMetrics,
 };

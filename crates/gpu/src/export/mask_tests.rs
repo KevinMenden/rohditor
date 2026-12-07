@@ -8,6 +8,7 @@ use crate::masks::test_recipes::{
 use crate::preview::test_support::{gpu_test_guard, neutral_recipe};
 use rohditor_core::{OutputMedium, OutputSharpeningStrength, sample_color_range};
 use rohditor_edit::{ColorSample, LocalSettings, MaskMode, NormalizedCropRect};
+use rohditor_image::Orientation;
 
 fn frame_sample(cpu: &CpuPipeline, frame: &RawFrame, recipe: &EditRecipe) -> ColorSample {
     let base = cpu
