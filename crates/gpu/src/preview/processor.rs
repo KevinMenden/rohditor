@@ -25,13 +25,7 @@ use crate::masks::coverage::{self, BandCoverage, FitCoverage};
 use crate::masks::tables::{self, MaskTables};
 use crate::{GpuCapabilities, GpuPreviewError};
 
-// Export reuses private source provenance, uniform preparation, and LUT owners.
-// Its public facade is independent of presentation and accepts any wgpu device.
-#[path = "../export/mod.rs"]
-mod export;
-pub use export::{GpuExportProcessor, GpuExportResult};
-
-const WORKGROUP_EDGE: u32 = 16;
+pub(crate) const WORKGROUP_EDGE: u32 = 16;
 /// A completed Source 1:1 band is the cancellation boundary. It is intentionally
 /// small enough to keep the UI's shared queue responsive without adding a
 /// full-resolution intermediate texture.
@@ -62,10 +56,10 @@ pub struct GpuPreviewSource {
     // A texture view does not make the source's ownership explicit. Keep the
     // texture alongside it so the source remains valid for every later edit.
     _texture: wgpu::Texture,
-    view: wgpu::TextureView,
-    width: u32,
-    height: u32,
-    source_orientation: Orientation,
+    pub(crate) view: wgpu::TextureView,
+    pub(crate) width: u32,
+    pub(crate) height: u32,
+    pub(crate) source_orientation: Orientation,
     white_balance: WhiteBalance,
     highlight_adjustments: HighlightAdjustments,
     detail: Option<rohditor_core::DetailProvenance>,
@@ -175,7 +169,7 @@ impl GpuPreviewSource {
         true
     }
 
-    fn resolve_recipe_colour(
+    pub(crate) fn resolve_recipe_colour(
         &self,
         recipe: &EditRecipe,
         allow_stale_clip_white_balance: bool,
@@ -563,19 +557,19 @@ impl GpuDisplayReadbackPending {
 /// frontend. It intentionally never creates a second adapter or device.
 pub struct GpuPreviewProcessor {
     _memory: crate::memory::Reservation,
-    device: wgpu::Device,
-    queue: wgpu::Queue,
-    capabilities: GpuCapabilities,
+    pub(crate) device: wgpu::Device,
+    pub(crate) queue: wgpu::Queue,
+    pub(crate) capabilities: GpuCapabilities,
     pipeline: wgpu::ComputePipeline,
     spatial_pipeline: wgpu::ComputePipeline,
     bind_group_layout: wgpu::BindGroupLayout,
-    parameters: wgpu::Buffer,
-    base_rendering_lut: wgpu::Buffer,
+    pub(crate) parameters: wgpu::Buffer,
+    pub(crate) base_rendering_lut: wgpu::Buffer,
     pub(crate) profile_tables: wgpu::Buffer,
     /// The global Light tone LUT and the mask tables (`masks.wgsl`).
-    adjustment_tables: wgpu::Buffer,
+    pub(crate) adjustment_tables: wgpu::Buffer,
     /// Bound when a recipe has no brushes or raster masks.
-    empty_coverage: wgpu::TextureView,
+    pub(crate) empty_coverage: wgpu::TextureView,
     /// Brush planes of the fit preview, kept between renders. `render` takes `&self`.
     fit_coverage: Mutex<FitCoverage>,
     histogram: GpuHistogramCounter,
@@ -1731,7 +1725,7 @@ fn extent((width, height): (u32, u32)) -> wgpu::Extent3d {
     }
 }
 
-fn highlight_adjustments_match(
+pub(crate) fn highlight_adjustments_match(
     retained: HighlightAdjustments,
     requested: HighlightAdjustments,
 ) -> bool {
@@ -1863,7 +1857,7 @@ fn pack_rgba32f(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn build_parameters(
+pub(crate) fn build_parameters(
     source_dimensions: (u32, u32),
     orientation: Orientation,
     output_geometry: OutputGeometry,
