@@ -4,8 +4,7 @@ use rohditor_gpu::{ExportBackend, ExportRender, FallbackExporter};
 
 pub(super) fn start(
     pipeline: CpuPipeline,
-    sender: mpsc::Sender<WorkerEvent>,
-    wake: WakeFn,
+    sink: EventSink<WorkerEvent>,
 ) -> Option<mpsc::SyncSender<Box<ExportJob>>> {
     // One active export and one queued immutable snapshot bound retained work.
     let (requests, receiver) = mpsc::sync_channel::<Box<ExportJob>>(1);
@@ -16,13 +15,11 @@ pub(super) fn start(
             while let Ok(job) = receiver.recv() {
                 let identity = (job.document_id, job.export_id, job.recipe_revision);
                 let result = catch_unwind(AssertUnwindSafe(|| {
-                    process_export(*job, &sender, &wake, &pipeline, &mut exporter);
+                    process_export(*job, &sink, &pipeline, &mut exporter);
                 }));
                 if let Err(payload) = result {
                     exporter.reset();
-                    send_failure(
-                        &sender,
-                        &wake,
+                    sink.failure(
                         identity.0,
                         JobKind::Export,
                         Some(identity.2),
@@ -55,8 +52,7 @@ pub(super) fn submit(
 
 fn process_export(
     job: ExportJob,
-    sender: &mpsc::Sender<WorkerEvent>,
-    wake: &WakeFn,
+    sink: &EventSink<WorkerEvent>,
     pipeline: &CpuPipeline,
     exporter: &mut FallbackExporter,
 ) {
@@ -70,9 +66,7 @@ fn process_export(
     );
     let _guard = span.enter();
     let started = Instant::now();
-    send_progress(
-        sender,
-        wake,
+    sink.progress(
         job.document_id,
         JobKind::Export,
         Some(job.recipe_revision),
@@ -96,9 +90,7 @@ fn process_export(
         job.settings.sharpening,
         |error| {
             tracing::warn!(%error, "GPU export failed; using CPU reference");
-            send_progress(
-                sender,
-                wake,
+            sink.progress(
                 job.document_id,
                 JobKind::Export,
                 Some(job.recipe_revision),
@@ -130,9 +122,7 @@ fn process_export(
             (rendered.into_image(), processor)
         }
         Err(error) => {
-            send_failure(
-                sender,
-                wake,
+            sink.failure(
                 job.document_id,
                 JobKind::Export,
                 Some(job.recipe_revision),
@@ -143,9 +133,7 @@ fn process_export(
         }
     };
 
-    send_progress(
-        sender,
-        wake,
+    sink.progress(
         job.document_id,
         JobKind::Export,
         Some(job.recipe_revision),
@@ -161,23 +149,17 @@ fn process_export(
                 processor = %processor,
                 "export complete"
             );
-            send_event(
-                sender,
-                wake,
-                WorkerEvent::ExportReady {
-                    document_id: job.document_id,
-                    export_id: job.export_id,
-                    recipe_revision: job.recipe_revision,
-                    destination: job.destination,
-                    report,
-                    processor,
-                    elapsed,
-                },
-            );
+            sink.send(WorkerEvent::ExportReady {
+                document_id: job.document_id,
+                export_id: job.export_id,
+                recipe_revision: job.recipe_revision,
+                destination: job.destination,
+                report,
+                processor,
+                elapsed,
+            });
         }
-        Err(error) => send_failure(
-            sender,
-            wake,
+        Err(error) => sink.failure(
             job.document_id,
             JobKind::Export,
             Some(job.recipe_revision),

@@ -8,7 +8,7 @@
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, PoisonError, mpsc};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use rohditor_core::{
     CancellationToken, CpuPipeline, DemosaicedBase, PreviewOptions, render_mask_overlay_from_image,
@@ -17,13 +17,11 @@ use rohditor_core::{
 use rohditor_edit::EditRecipe;
 use rohditor_raw::RawFrame;
 
-use super::{
-    PreviewBackend, PreviewJob, PreviewResolution, WorkerEvent, ensure_preview_base, send_event,
-};
+use super::{PreviewBackend, PreviewJob, PreviewResolution, WorkerEvent, ensure_preview_base};
 use crate::document::PreviewTicket;
 use crate::preview_cache::{PreviewCache, PreviewCacheKeys};
 use crate::tools::ColorPick;
-use crate::wake::WakeFn;
+use crate::wake::EventSink;
 
 /// Whether a queued or running job is still wanted.
 ///
@@ -131,8 +129,7 @@ pub struct MaskOverlayJob {
 
 pub(super) fn process_color_sample(
     job: ColorSampleJob,
-    sender: &mpsc::Sender<WorkerEvent>,
-    wake: &WakeFn,
+    sink: &EventSink<WorkerEvent>,
     pipeline: &CpuPipeline,
     preview_cache: &mut PreviewCache,
 ) {
@@ -171,13 +168,12 @@ pub(super) fn process_color_sample(
             message,
         },
     };
-    send_event(sender, wake, event);
+    sink.send(event);
 }
 
 pub(super) fn process_mask_overlay(
     job: MaskOverlayJob,
-    sender: &mpsc::Sender<WorkerEvent>,
-    wake: &WakeFn,
+    sink: &EventSink<WorkerEvent>,
     pipeline: &CpuPipeline,
     preview_cache: &mut PreviewCache,
 ) {
@@ -218,7 +214,7 @@ pub(super) fn process_mask_overlay(
             message,
         },
     };
-    send_event(sender, wake, event);
+    sink.send(event);
 }
 
 /// Runs `read` on the preview base for `recipe`, preparing it first if the cache lacks it.
@@ -266,6 +262,8 @@ pub(super) fn with_base<T>(
 
 #[cfg(test)]
 mod tests {
+    use std::sync::mpsc;
+
     use rohditor_edit::{
         ColorSample, HighlightMethod, LocalSettings, LuminanceRange, MaskComponent, MaskLayer,
         MaskMode, MaskShape,
@@ -329,8 +327,7 @@ mod tests {
 
         process_mask_overlay(
             job(LAYER),
-            &sender,
-            &crate::wake::noop(),
+            &EventSink::new(sender.clone(), crate::wake::noop()),
             &CpuPipeline::default(),
             &mut cache,
         );
@@ -350,8 +347,7 @@ mod tests {
         // A layer the recipe lacks is reported, not drawn.
         process_mask_overlay(
             job(99),
-            &sender,
-            &crate::wake::noop(),
+            &EventSink::new(sender.clone(), crate::wake::noop()),
             &CpuPipeline::default(),
             &mut cache,
         );
@@ -380,8 +376,7 @@ mod tests {
 
         process_color_sample(
             sample_at((0.5, 0.5), ColorPick::Add),
-            &sender,
-            &crate::wake::noop(),
+            &EventSink::new(sender.clone(), crate::wake::noop()),
             &CpuPipeline::default(),
             &mut cache,
         );
@@ -397,8 +392,7 @@ mod tests {
 
         process_color_sample(
             sample_at((1.5, 0.5), ColorPick::Replace),
-            &sender,
-            &crate::wake::noop(),
+            &EventSink::new(sender.clone(), crate::wake::noop()),
             &CpuPipeline::default(),
             &mut cache,
         );
@@ -430,8 +424,7 @@ mod tests {
         for job in queued {
             process_mask_overlay(
                 job,
-                &sender,
-                &crate::wake::noop(),
+                &EventSink::new(sender.clone(), crate::wake::noop()),
                 &CpuPipeline::default(),
                 &mut cache,
             );
@@ -471,8 +464,7 @@ mod tests {
         for job in [open, other] {
             process_color_sample(
                 job,
-                &sender,
-                &crate::wake::noop(),
+                &EventSink::new(sender.clone(), crate::wake::noop()),
                 &CpuPipeline::default(),
                 &mut cache,
             );
@@ -494,8 +486,7 @@ mod tests {
         // The token was single-use: a job of a reopened document id is alive again.
         process_color_sample(
             job(21),
-            &sender,
-            &crate::wake::noop(),
+            &EventSink::new(sender.clone(), crate::wake::noop()),
             &CpuPipeline::default(),
             &mut cache,
         );

@@ -10,9 +10,9 @@ use rohditor_catalog::{ThumbnailCache, ThumbnailGenerator, ThumbnailOptions};
 use rohditor_raw::{RawDecoder, RawlerDecoder};
 use tracing::warn;
 
-use super::worker::{CatalogRequest, SharedDecoder, catalog_worker_loop, send_event};
+use super::worker::{CatalogRequest, SharedDecoder, catalog_worker_loop};
 use super::{CatalogEvent, CatalogSource};
-use crate::wake::WakeFn;
+use crate::wake::{EventSink, WakeFn};
 
 pub struct CatalogCoordinator {
     requests: mpsc::Sender<CatalogRequest>,
@@ -42,27 +42,23 @@ impl CatalogCoordinator {
     ) -> Result<Self, String> {
         let (request_sender, request_receiver) = mpsc::channel();
         let (event_sender, event_receiver) = mpsc::channel();
-        let stopped_sender = event_sender.clone();
-        let stopped_wake = wake.clone();
+        let sink = EventSink::new(event_sender, wake);
+        let stopped_sink = sink.clone();
         let generator =
             ThumbnailGenerator::new(SharedDecoder(decoder), ThumbnailOptions::default());
         let worker = thread::Builder::new()
             .name("rohditor-catalog-worker".to_owned())
             .spawn(move || {
                 let result = catch_unwind(AssertUnwindSafe(|| {
-                    catalog_worker_loop(request_receiver, event_sender, wake, generator, cache);
+                    catalog_worker_loop(request_receiver, sink, generator, cache);
                 }));
                 if let Err(payload) = result {
-                    send_event(
-                        &stopped_sender,
-                        &stopped_wake,
-                        CatalogEvent::WorkerStopped {
-                            message: format!(
-                                "The background catalog worker stopped unexpectedly: {}",
-                                panic_message(payload.as_ref())
-                            ),
-                        },
-                    );
+                    stopped_sink.send(CatalogEvent::WorkerStopped {
+                        message: format!(
+                            "The background catalog worker stopped unexpectedly: {}",
+                            panic_message(payload.as_ref())
+                        ),
+                    });
                 }
             })
             .map_err(|error| format!("could not start the catalog worker: {error}"))?;

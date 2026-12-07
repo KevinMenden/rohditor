@@ -17,8 +17,7 @@ pub struct CameraLookJob {
 pub(super) fn start(
     pipeline: CpuPipeline,
     decoder: Arc<dyn RawDecoder>,
-    sender: mpsc::Sender<WorkerEvent>,
-    wake: WakeFn,
+    sink: EventSink<WorkerEvent>,
 ) -> Option<mpsc::Sender<Box<CameraLookJob>>> {
     let (requests, receiver) = mpsc::channel::<Box<CameraLookJob>>();
     let worker = thread::Builder::new()
@@ -34,15 +33,11 @@ pub(super) fn start(
                                 panic_message(payload.as_ref())
                             ))
                         });
-                send_event(
-                    &sender,
-                    &wake,
-                    WorkerEvent::CameraLookReady {
-                        document_id,
-                        camera_profile: job.camera_profile.clone(),
-                        result: result.map(Box::new),
-                    },
-                );
+                sink.send(WorkerEvent::CameraLookReady {
+                    document_id,
+                    camera_profile: job.camera_profile.clone(),
+                    result: result.map(Box::new),
+                });
             }
         });
     match worker {

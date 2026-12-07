@@ -15,8 +15,7 @@ pub struct NoiseProfileJob {
 
 pub(super) fn start(
     pipeline: CpuPipeline,
-    sender: mpsc::Sender<WorkerEvent>,
-    wake: WakeFn,
+    sink: EventSink<WorkerEvent>,
 ) -> Option<mpsc::Sender<Box<NoiseProfileJob>>> {
     let (requests, receiver) = mpsc::channel::<Box<NoiseProfileJob>>();
     let worker = thread::Builder::new()
@@ -32,14 +31,10 @@ pub(super) fn start(
                             panic_message(payload.as_ref())
                         ))
                     });
-                send_event(
-                    &sender,
-                    &wake,
-                    WorkerEvent::NoiseProfileReady {
-                        document_id,
-                        result,
-                    },
-                );
+                sink.send(WorkerEvent::NoiseProfileReady {
+                    document_id,
+                    result,
+                });
             }
         });
     match worker {

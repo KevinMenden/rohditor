@@ -140,8 +140,7 @@ impl NeuralStage {
         &mut self,
         result: NeuralResult,
         cache: &mut PreviewCache,
-        sender: &mpsc::Sender<WorkerEvent>,
-        wake: &WakeFn,
+        sink: &EventSink<WorkerEvent>,
     ) {
         if self
             .active
@@ -159,28 +158,20 @@ impl NeuralStage {
         match result {
             Ok(source) => {
                 if cache.install_neural(&keys, key, source) {
-                    send_event(
-                        sender,
-                        wake,
-                        WorkerEvent::NeuralDemosaicReady { document_id },
-                    );
+                    sink.send(WorkerEvent::NeuralDemosaicReady { document_id });
                 }
             }
             Err(PipelineError::Cancelled) => {}
             Err(error) => {
                 tracing::warn!(%error, "neural demosaic failed");
                 self.failed = Some(key);
-                send_event(
-                    sender,
-                    wake,
-                    WorkerEvent::Warning {
-                        document_id,
-                        message: format!(
-                            "The neural demosaic failed ({error}); showing {} instead.",
-                            NEURAL_FALLBACK_DEMOSAIC.stable_name()
-                        ),
-                    },
-                );
+                sink.send(WorkerEvent::Warning {
+                    document_id,
+                    message: format!(
+                        "The neural demosaic failed ({error}); showing {} instead.",
+                        NEURAL_FALLBACK_DEMOSAIC.stable_name()
+                    ),
+                });
             }
         }
     }
@@ -303,7 +294,7 @@ mod tests {
         let pipeline = neural_pipeline();
         let (requests, finished) = mpsc::channel();
         let (events, received) = mpsc::channel();
-        let wake = crate::wake::noop();
+        let sink = EventSink::new(events, crate::wake::noop());
         let mut stage = NeuralStage::start(&pipeline, requests);
         let mut cache = PreviewCache::default();
         let frame = Arc::new(crate::coordinator::fake_frame());
@@ -325,7 +316,7 @@ mod tests {
         let result = next_result(&finished);
         assert!(finished.try_recv().is_err(), "one job only");
 
-        stage.finish(*result, &mut cache, &events, &wake);
+        stage.finish(*result, &mut cache, &sink);
         assert!(matches!(
             received.try_recv(),
             Ok(WorkerEvent::NeuralDemosaicReady { document_id: 5 })
@@ -354,7 +345,7 @@ mod tests {
         let pipeline = neural_pipeline();
         let (requests, finished) = mpsc::channel();
         let (events, _received) = mpsc::channel();
-        let wake = crate::wake::noop();
+        let sink = EventSink::new(events, crate::wake::noop());
         let mut stage = NeuralStage::start(&pipeline, requests);
         let mut cache = PreviewCache::default();
         let frame = Arc::new(crate::coordinator::fake_frame());
@@ -364,7 +355,7 @@ mod tests {
         let keys = PreviewCacheKeys::new_for_pipeline(5, &frame, &recipe, options, &pipeline);
         cache.prepare(&keys, &frame);
         stage.route(5, &frame, &recipe, options, &cache, true);
-        stage.finish(*next_result(&finished), &mut cache, &events, &wake);
+        stage.finish(*next_result(&finished), &mut cache, &sink);
 
         let mut develop = |strength: f32| {
             recipe.noise_reduction.neural = strength;

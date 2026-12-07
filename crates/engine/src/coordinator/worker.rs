@@ -25,7 +25,7 @@ use crate::document::{PreviewLane, PreviewTicket};
 use crate::export_processor::Processor;
 use crate::open_document::LensProfiles;
 use crate::preview_cache::{PreviewCache, PreviewCacheHits, PreviewCacheKeys};
-use crate::wake::WakeFn;
+use crate::wake::{EventSink, WakeFn};
 
 #[cfg(test)]
 use super::scheduler::should_replace_preview;
@@ -451,8 +451,8 @@ impl RenderCoordinator {
         let (event_sender, event_receiver) = mpsc::channel();
         let previews = Arc::new(PreviewMailbox::default());
         let worker_previews = Arc::clone(&previews);
-        let stopped_sender = event_sender.clone();
-        let stopped_wake = wake.clone();
+        let sink = EventSink::new(event_sender, wake);
+        let stopped_sink = sink.clone();
         let worker = thread::Builder::new()
             .name("rohditor-cpu-worker".to_owned())
             .spawn(move || {
@@ -460,24 +460,19 @@ impl RenderCoordinator {
                     worker_loop(
                         request_receiver,
                         worker_requests,
-                        event_sender,
-                        wake,
+                        sink,
                         decoder,
                         worker_previews,
                         neural,
                     );
                 }));
                 if let Err(payload) = result {
-                    send_event(
-                        &stopped_sender,
-                        &stopped_wake,
-                        WorkerEvent::WorkerStopped {
-                            message: format!(
-                                "The background CPU worker stopped unexpectedly: {}",
-                                panic_message(payload.as_ref())
-                            ),
-                        },
-                    );
+                    stopped_sink.send(WorkerEvent::WorkerStopped {
+                        message: format!(
+                            "The background CPU worker stopped unexpectedly: {}",
+                            panic_message(payload.as_ref())
+                        ),
+                    });
                 }
             })
             .map_err(|error| format!("could not start the CPU worker: {error}"))?;
@@ -796,8 +791,7 @@ impl Drop for RenderCoordinator {
 fn worker_loop(
     receiver: mpsc::Receiver<WorkerRequest>,
     requests: mpsc::Sender<WorkerRequest>,
-    sender: mpsc::Sender<WorkerEvent>,
-    wake: WakeFn,
+    sink: EventSink<WorkerEvent>,
     decoder: Arc<dyn RawDecoder>,
     previews: Arc<PreviewMailbox>,
     neural_model: Option<Arc<rohditor_neural::NeuralDemosaicer>>,
@@ -807,14 +801,9 @@ fn worker_loop(
     let pipeline = crate::pipeline::session_pipeline(neural_model);
     let requests_to_self = requests.clone();
     let mut neural = neural_worker::NeuralStage::start(&pipeline, requests);
-    let noise_profiles = noise_worker::start(pipeline.clone(), sender.clone(), wake.clone());
-    let exports = export_worker::start(pipeline.clone(), sender.clone(), wake.clone());
-    let camera_looks = camera_look_worker::start(
-        pipeline.clone(),
-        decoder.clone(),
-        sender.clone(),
-        wake.clone(),
-    );
+    let noise_profiles = noise_worker::start(pipeline.clone(), sink.clone());
+    let exports = export_worker::start(pipeline.clone(), sink.clone());
+    let camera_looks = camera_look_worker::start(pipeline.clone(), decoder.clone(), sink.clone());
 
     while let Ok(request) = receiver.recv() {
         if request_belongs_to_abandoned_document(&request, &abandoned) {
@@ -833,8 +822,7 @@ fn worker_loop(
                 process_open(
                     document_id,
                     &path,
-                    &sender,
-                    &wake,
+                    &sink,
                     decoder.as_ref(),
                     pipeline.optics_service().map(AsRef::as_ref),
                 );
@@ -866,16 +854,14 @@ fn worker_loop(
                     match scheduled.job.backend {
                         PreviewBackend::Cpu => process_source_scale_preview(
                             scheduled.job,
-                            &sender,
-                            &wake,
+                            &sink,
                             &scheduled.cancellation,
                             &pipeline,
                             &mut preview_cache,
                         ),
                         PreviewBackend::GpuBase => process_gpu_base(
                             scheduled.job,
-                            &sender,
-                            &wake,
+                            &sink,
                             &scheduled.cancellation,
                             &pipeline,
                             &mut preview_cache,
@@ -885,16 +871,14 @@ fn worker_loop(
                     match scheduled.job.backend {
                         PreviewBackend::Cpu => process_preview(
                             scheduled.job,
-                            &sender,
-                            &wake,
+                            &sink,
                             &scheduled.cancellation,
                             &pipeline,
                             &mut preview_cache,
                         ),
                         PreviewBackend::GpuBase => process_gpu_base(
                             scheduled.job,
-                            &sender,
-                            &wake,
+                            &sink,
                             &scheduled.cancellation,
                             &pipeline,
                             &mut preview_cache,
@@ -916,13 +900,7 @@ fn worker_loop(
                     false,
                 );
                 if !abandoned.contains(&job.ticket.document_id) {
-                    process_white_balance_sample(
-                        *job,
-                        &sender,
-                        &wake,
-                        &pipeline,
-                        &mut preview_cache,
-                    );
+                    process_white_balance_sample(*job, &sink, &pipeline, &mut preview_cache);
                 }
             }
             WorkerRequest::SampleColorMixer(mut job) => {
@@ -939,7 +917,7 @@ fn worker_loop(
                         ticket: job.ticket,
                         channel: mixer_sample::mixer_channel(&job, &pipeline, &mut preview_cache),
                     };
-                    send_event(&sender, &wake, event);
+                    sink.send(event);
                 }
             }
             WorkerRequest::SampleTone(mut job) => {
@@ -956,7 +934,7 @@ fn worker_loop(
                         ticket: job.ticket,
                         input: tone_sample::tone_input(&job, &pipeline, &mut preview_cache),
                     };
-                    send_event(&sender, &wake, event);
+                    sink.send(event);
                 }
             }
             WorkerRequest::SampleColorRange(mut job) => {
@@ -969,13 +947,7 @@ fn worker_loop(
                     false,
                 );
                 if !abandoned.contains(&job.ticket.document_id) {
-                    range_jobs::process_color_sample(
-                        *job,
-                        &sender,
-                        &wake,
-                        &pipeline,
-                        &mut preview_cache,
-                    );
+                    range_jobs::process_color_sample(*job, &sink, &pipeline, &mut preview_cache);
                 }
             }
             WorkerRequest::RenderMaskOverlay(mut job) => {
@@ -988,13 +960,7 @@ fn worker_loop(
                     false,
                 );
                 if !abandoned.contains(&job.ticket.document_id) {
-                    range_jobs::process_mask_overlay(
-                        *job,
-                        &sender,
-                        &wake,
-                        &pipeline,
-                        &mut preview_cache,
-                    );
+                    range_jobs::process_mask_overlay(*job, &sink, &pipeline, &mut preview_cache);
                 }
             }
             WorkerRequest::RenderMaskProxy(mut job) => {
@@ -1007,13 +973,7 @@ fn worker_loop(
                     false,
                 );
                 if !abandoned.contains(&job.ticket.document_id) {
-                    mask_proxy::process_mask_proxy(
-                        *job,
-                        &sender,
-                        &wake,
-                        &pipeline,
-                        &mut preview_cache,
-                    );
+                    mask_proxy::process_mask_proxy(*job, &sink, &pipeline, &mut preview_cache);
                 }
             }
             WorkerRequest::FitCameraLook(job) => {
@@ -1022,15 +982,11 @@ fn worker_loop(
                     .as_ref()
                     .is_some_and(|worker| worker.send(job).is_ok());
                 if !submitted {
-                    send_event(
-                        &sender,
-                        &wake,
-                        WorkerEvent::CameraLookReady {
-                            document_id,
-                            camera_profile,
-                            result: Err("The camera look worker is unavailable".to_owned()),
-                        },
-                    );
+                    sink.send(WorkerEvent::CameraLookReady {
+                        document_id,
+                        camera_profile,
+                        result: Err("The camera look worker is unavailable".to_owned()),
+                    });
                 }
             }
             WorkerRequest::EstimateNoise(job) => {
@@ -1039,23 +995,17 @@ fn worker_loop(
                     .as_ref()
                     .is_some_and(|worker| worker.send(job).is_ok());
                 if !submitted {
-                    send_event(
-                        &sender,
-                        &wake,
-                        WorkerEvent::NoiseProfileReady {
-                            document_id,
-                            result: Err("The noise worker is unavailable".to_owned()),
-                        },
-                    );
+                    sink.send(WorkerEvent::NoiseProfileReady {
+                        document_id,
+                        result: Err("The noise worker is unavailable".to_owned()),
+                    });
                 }
             }
             WorkerRequest::Export(job) => {
                 if !abandoned.contains(&job.document_id)
                     && let Err(job) = export_worker::submit(&exports, job)
                 {
-                    send_failure(
-                        &sender,
-                        &wake,
+                    sink.failure(
                         job.document_id,
                         JobKind::Export,
                         Some(job.recipe_revision),
@@ -1065,7 +1015,7 @@ fn worker_loop(
                 }
             }
             WorkerRequest::NeuralFinished(result) => {
-                neural.finish(*result, &mut preview_cache, &sender, &wake);
+                neural.finish(*result, &mut preview_cache, &sink);
             }
             WorkerRequest::AbandonDocument(document_id) => {
                 neural.abandon(document_id);
@@ -1114,17 +1064,14 @@ impl WorkerRequest {
 fn process_open(
     document_id: u64,
     path: &Path,
-    sender: &mpsc::Sender<WorkerEvent>,
-    wake: &WakeFn,
+    sink: &EventSink<WorkerEvent>,
     decoder: &dyn RawDecoder,
     optics: Option<&OpticsService>,
 ) {
     let file_name = display_file_name(path);
     let span = info_span!("desktop.open", document_id, file = %file_name);
     let _guard = span.enter();
-    send_progress(
-        sender,
-        wake,
+    sink.progress(
         document_id,
         JobKind::Open,
         None,
@@ -1134,9 +1081,7 @@ fn process_open(
     let mut session = match decoder.open(path) {
         Ok(session) => session,
         Err(error) => {
-            send_failure(
-                sender,
-                wake,
+            sink.failure(
                 document_id,
                 JobKind::Open,
                 None,
@@ -1149,9 +1094,7 @@ fn process_open(
     let info = match session.probe() {
         Ok(info) => info,
         Err(error) => {
-            send_failure(
-                sender,
-                wake,
+            sink.failure(
                 document_id,
                 JobKind::Open,
                 None,
@@ -1161,14 +1104,10 @@ fn process_open(
             return;
         }
     };
-    send_event(
-        sender,
-        wake,
-        WorkerEvent::MetadataReady {
-            document_id,
-            info: Box::new(info.clone()),
-        },
-    );
+    sink.send(WorkerEvent::MetadataReady {
+        document_id,
+        info: Box::new(info.clone()),
+    });
     let profiles = match optics {
         Some(optics) => {
             let query = optics_query_from_info(&info);
@@ -1184,26 +1123,14 @@ fn process_open(
             ..LensProfiles::default()
         },
     };
-    send_event(
-        sender,
-        wake,
-        WorkerEvent::LensProfilesReady {
-            document_id,
-            profiles,
-        },
-    );
-
-    process_embedded_placeholder(
+    sink.send(WorkerEvent::LensProfilesReady {
         document_id,
-        info.orientation,
-        session.as_mut(),
-        sender,
-        wake,
-    );
+        profiles,
+    });
 
-    send_progress(
-        sender,
-        wake,
+    process_embedded_placeholder(document_id, info.orientation, session.as_mut(), sink);
+
+    sink.progress(
         document_id,
         JobKind::Open,
         None,
@@ -1217,18 +1144,12 @@ fn process_open(
                 height = frame.info.height,
                 "RAW decoded"
             );
-            send_event(
-                sender,
-                wake,
-                WorkerEvent::RawReady {
-                    document_id,
-                    frame: Arc::new(frame),
-                },
-            );
+            sink.send(WorkerEvent::RawReady {
+                document_id,
+                frame: Arc::new(frame),
+            });
         }
-        Err(error) => send_failure(
-            sender,
-            wake,
+        Err(error) => sink.failure(
             document_id,
             JobKind::Open,
             None,
@@ -1242,12 +1163,9 @@ fn process_embedded_placeholder(
     document_id: u64,
     orientation: Orientation,
     session: &mut dyn RawSession,
-    sender: &mpsc::Sender<WorkerEvent>,
-    wake: &WakeFn,
+    sink: &EventSink<WorkerEvent>,
 ) {
-    send_progress(
-        sender,
-        wake,
+    sink.progress(
         document_id,
         JobKind::Open,
         None,
@@ -1256,15 +1174,9 @@ fn process_embedded_placeholder(
     );
     match session.embedded_preview() {
         Ok(Some(preview)) => match decode_placeholder(&preview.bytes, orientation) {
-            Ok(image) => send_event(
-                sender,
-                wake,
-                WorkerEvent::PlaceholderReady { document_id, image },
+            Ok(image) => sink.send(WorkerEvent::PlaceholderReady { document_id, image },
             ),
-            Err(error) => send_event(
-                sender,
-                wake,
-                WorkerEvent::Warning {
+            Err(error) => sink.send(WorkerEvent::Warning {
                     document_id,
                     message: format!(
                         "The embedded preview could not be displayed ({error}); RAW development will continue."
@@ -1273,10 +1185,7 @@ fn process_embedded_placeholder(
             ),
         },
         Ok(None) => {}
-        Err(error) => send_event(
-            sender,
-            wake,
-            WorkerEvent::Warning {
+        Err(error) => sink.send(WorkerEvent::Warning {
                 document_id,
                 message: format!(
                     "The embedded preview could not be extracted ({error}); RAW development will continue."
@@ -1288,8 +1197,7 @@ fn process_embedded_placeholder(
 
 fn process_preview(
     job: PreviewJob,
-    sender: &mpsc::Sender<WorkerEvent>,
-    wake: &WakeFn,
+    sink: &EventSink<WorkerEvent>,
     cancellation: &CancellationToken,
     pipeline: &CpuPipeline,
     preview_cache: &mut PreviewCache,
@@ -1310,9 +1218,7 @@ fn process_preview(
     )
     .for_lane(job.ticket.lane);
     let cache_hits = preview_cache.prepare(&keys, &job.frame);
-    send_preview_progress(
-        sender,
-        wake,
+    sink.preview_progress(
         job.ticket,
         if cache_hits.adjusted {
             "Restoring cached adjusted CPU preview"
@@ -1336,23 +1242,17 @@ fn process_preview(
         Ok((display, histogram, diagnostics)) => match WorkerImage::from_display(display) {
             Ok(image) => {
                 log_preview_diagnostics(job.ticket, image.width, image.height, diagnostics);
-                send_event(
-                    sender,
-                    wake,
-                    WorkerEvent::PreviewReady {
-                        ticket: job.ticket,
-                        resolution: job.resolution,
-                        image,
-                        histogram: Box::new(histogram),
-                        diagnostics,
-                    },
-                );
+                sink.send(WorkerEvent::PreviewReady {
+                    ticket: job.ticket,
+                    resolution: job.resolution,
+                    image,
+                    histogram: Box::new(histogram),
+                    diagnostics,
+                });
                 PreviewCompletion::Completed
             }
             Err(error) => {
-                send_failure(
-                    sender,
-                    wake,
+                sink.failure(
                     job.ticket.document_id,
                     JobKind::preview(job.ticket.lane),
                     Some(job.ticket.revision),
@@ -1367,9 +1267,7 @@ fn process_preview(
             PreviewCompletion::Cancelled
         }
         Err(error) => {
-            send_failure(
-                sender,
-                wake,
+            sink.failure(
                 job.ticket.document_id,
                 JobKind::preview(job.ticket.lane),
                 Some(job.ticket.revision),
@@ -1383,8 +1281,7 @@ fn process_preview(
 
 fn process_source_scale_preview(
     job: PreviewJob,
-    sender: &mpsc::Sender<WorkerEvent>,
-    wake: &WakeFn,
+    sink: &EventSink<WorkerEvent>,
     cancellation: &CancellationToken,
     pipeline: &CpuPipeline,
     preview_cache: &mut PreviewCache,
@@ -1399,12 +1296,7 @@ fn process_source_scale_preview(
     if job.backend != PreviewBackend::GpuBase {
         preview_cache.clear_document(job.ticket.document_id);
     }
-    send_preview_progress(
-        sender,
-        wake,
-        job.ticket,
-        "Developing full-resolution 1:1 inspection",
-    );
+    sink.preview_progress(job.ticket, "Developing full-resolution 1:1 inspection");
     let result =
         if job.backend == PreviewBackend::GpuBase && rohditor_core::detail_is_active(&job.recipe) {
             render_gpu_capture_source_scale(&job, pipeline, preview_cache, cancellation)
@@ -1433,23 +1325,17 @@ fn process_source_scale_preview(
             match WorkerImage::from_display(result.image) {
                 Ok(image) => {
                     log_preview_diagnostics(job.ticket, image.width, image.height, diagnostics);
-                    send_event(
-                        sender,
-                        wake,
-                        WorkerEvent::PreviewReady {
-                            ticket: job.ticket,
-                            resolution: PreviewResolution::SourceScale,
-                            image,
-                            histogram: Box::new(result.histogram),
-                            diagnostics,
-                        },
-                    );
+                    sink.send(WorkerEvent::PreviewReady {
+                        ticket: job.ticket,
+                        resolution: PreviewResolution::SourceScale,
+                        image,
+                        histogram: Box::new(result.histogram),
+                        diagnostics,
+                    });
                     PreviewCompletion::Completed
                 }
                 Err(error) => {
-                    send_failure(
-                        sender,
-                        wake,
+                    sink.failure(
                         job.ticket.document_id,
                         JobKind::preview(job.ticket.lane),
                         Some(job.ticket.revision),
@@ -1465,9 +1351,7 @@ fn process_source_scale_preview(
             PreviewCompletion::Cancelled
         }
         Err(error) => {
-            send_failure(
-                sender,
-                wake,
+            sink.failure(
                 job.ticket.document_id,
                 JobKind::preview(job.ticket.lane),
                 Some(job.ticket.revision),
@@ -1527,8 +1411,7 @@ fn render_gpu_capture_source_scale(
 
 fn process_gpu_base(
     job: PreviewJob,
-    sender: &mpsc::Sender<WorkerEvent>,
-    wake: &WakeFn,
+    sink: &EventSink<WorkerEvent>,
     cancellation: &CancellationToken,
     pipeline: &CpuPipeline,
     preview_cache: &mut PreviewCache,
@@ -1556,9 +1439,7 @@ fn process_gpu_base(
     )
     .for_lane(job.ticket.lane);
     let mut cache_hits = preview_cache.prepare(&keys, &job.frame);
-    send_preview_progress(
-        sender,
-        wake,
+    sink.preview_progress(
         job.ticket,
         "Preparing resident camera source, optics, and exact GPU preview reduction",
     );
@@ -1606,14 +1487,10 @@ fn process_gpu_base(
             return PreviewCompletion::Cancelled;
         }
         Err(error) => {
-            send_event(
-                sender,
-                wake,
-                WorkerEvent::GpuSpatialFailed {
-                    ticket: job.ticket,
-                    message: error.to_string(),
-                },
-            );
+            sink.send(WorkerEvent::GpuSpatialFailed {
+                ticket: job.ticket,
+                message: error.to_string(),
+            });
             return PreviewCompletion::Failed;
         }
     };
@@ -1661,16 +1538,12 @@ fn process_gpu_base(
     diagnostics.memory = memory;
     diagnostics.cache_resident_bytes = cache_resident_bytes;
     log_preview_diagnostics(job.ticket, width, height, diagnostics);
-    send_event(
-        sender,
-        wake,
-        WorkerEvent::GpuUploadReady {
-            ticket: job.ticket,
-            source: Box::new(spatial),
-            diagnostics,
-            upload_preparation,
-        },
-    );
+    sink.send(WorkerEvent::GpuUploadReady {
+        ticket: job.ticket,
+        source: Box::new(spatial),
+        diagnostics,
+        upload_preparation,
+    });
     PreviewCompletion::Completed
 }
 
@@ -1830,8 +1703,7 @@ fn ensure_preview_reconstruction(
 
 fn process_white_balance_sample(
     job: WhiteBalanceSampleJob,
-    sender: &mpsc::Sender<WorkerEvent>,
-    wake: &WakeFn,
+    sink: &EventSink<WorkerEvent>,
     pipeline: &CpuPipeline,
     preview_cache: &mut PreviewCache,
 ) {
@@ -1846,7 +1718,7 @@ fn process_white_balance_sample(
             message,
         },
     };
-    send_event(sender, wake, event);
+    sink.send(event);
 }
 
 fn sample_white_balance_patch(
@@ -2047,75 +1919,52 @@ fn orient_rgb8(source: &RgbImage, orientation: Orientation) -> Result<RgbImage, 
         .ok_or_else(|| "could not construct the oriented embedded preview".to_owned())
 }
 
-fn send_progress(
-    sender: &mpsc::Sender<WorkerEvent>,
-    wake: &WakeFn,
-    document_id: u64,
-    job: JobKind,
-    revision: Option<u64>,
-    export_id: Option<u64>,
-    detail: &str,
-) {
-    send_event(
-        sender,
-        wake,
-        WorkerEvent::Progress {
+/// The events every worker job reports besides its result: progress and failure.
+impl EventSink<WorkerEvent> {
+    fn progress(
+        &self,
+        document_id: u64,
+        job: JobKind,
+        revision: Option<u64>,
+        export_id: Option<u64>,
+        detail: &str,
+    ) {
+        self.send(WorkerEvent::Progress {
             document_id,
             job,
             revision,
             preview_ticket: None,
             export_id,
             detail: detail.to_owned(),
-        },
-    );
-}
+        });
+    }
 
-fn send_preview_progress(
-    sender: &mpsc::Sender<WorkerEvent>,
-    wake: &WakeFn,
-    ticket: PreviewTicket,
-    detail: &str,
-) {
-    send_event(
-        sender,
-        wake,
-        WorkerEvent::Progress {
+    fn preview_progress(&self, ticket: PreviewTicket, detail: &str) {
+        self.send(WorkerEvent::Progress {
             document_id: ticket.document_id,
             job: JobKind::preview(ticket.lane),
             revision: Some(ticket.revision),
             preview_ticket: Some(ticket),
             export_id: None,
             detail: detail.to_owned(),
-        },
-    );
-}
+        });
+    }
 
-#[allow(clippy::too_many_arguments)]
-fn send_failure(
-    sender: &mpsc::Sender<WorkerEvent>,
-    wake: &WakeFn,
-    document_id: u64,
-    job: JobKind,
-    revision: Option<u64>,
-    export_id: Option<u64>,
-    message: String,
-) {
-    send_event(
-        sender,
-        wake,
-        WorkerEvent::Failed {
+    fn failure(
+        &self,
+        document_id: u64,
+        job: JobKind,
+        revision: Option<u64>,
+        export_id: Option<u64>,
+        message: String,
+    ) {
+        self.send(WorkerEvent::Failed {
             document_id,
             job,
             revision,
             export_id,
             message,
-        },
-    );
-}
-
-fn send_event(sender: &mpsc::Sender<WorkerEvent>, wake: &WakeFn, event: WorkerEvent) {
-    if sender.send(event).is_ok() {
-        wake();
+        });
     }
 }
 

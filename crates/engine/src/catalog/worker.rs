@@ -11,7 +11,7 @@ use rohditor_raw::{RawDecoder, RawError, RawSession};
 use tracing::{info, warn};
 
 use super::{CatalogEvent, CatalogSource, ThumbnailResult};
-use crate::wake::WakeFn;
+use crate::wake::EventSink;
 
 #[derive(Debug)]
 pub(super) enum CatalogRequest {
@@ -32,8 +32,7 @@ impl RawDecoder for SharedDecoder {
 }
 
 struct CatalogWorker {
-    sender: mpsc::Sender<CatalogEvent>,
-    wake: WakeFn,
+    sink: EventSink<CatalogEvent>,
     generator: ThumbnailGenerator<SharedDecoder>,
     cache: Option<ThumbnailCache>,
     options: ThumbnailOptions,
@@ -46,14 +45,12 @@ struct CatalogWorker {
 
 pub(super) fn catalog_worker_loop(
     requests: mpsc::Receiver<CatalogRequest>,
-    events: mpsc::Sender<CatalogEvent>,
-    wake: WakeFn,
+    sink: EventSink<CatalogEvent>,
     generator: ThumbnailGenerator<SharedDecoder>,
     cache: Option<ThumbnailCache>,
 ) {
     let mut worker = CatalogWorker {
-        sender: events,
-        wake,
+        sink,
         generator,
         cache,
         options: ThumbnailOptions::default(),
@@ -145,7 +142,7 @@ impl CatalogWorker {
     }
 
     fn send(&self, event: CatalogEvent) {
-        send_event(&self.sender, &self.wake, event);
+        self.sink.send(event);
     }
 
     /// Generate thumbnails one at a time while unpaused, interleaving request
@@ -231,9 +228,4 @@ impl CatalogWorker {
             Err(error) => (ThumbnailResult::Failed(error.to_string()), None),
         }
     }
-}
-
-pub(super) fn send_event(sender: &mpsc::Sender<CatalogEvent>, wake: &WakeFn, event: CatalogEvent) {
-    drop(sender.send(event));
-    wake();
 }
