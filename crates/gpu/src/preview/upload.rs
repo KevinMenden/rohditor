@@ -2,13 +2,13 @@
 
 use rohditor_core::{
     CameraCalibration, CameraProfileKey, CancellationToken, CorrectionComponents, DemosaicedBase,
-    Matrix3, OpticsProvenance, ProfileLook, ReconstructedPreview, camera_profile_key,
-    resolve_camera_color,
+    Matrix3, OpticsProvenance, ReconstructedPreview, camera_profile_key, resolve_camera_color,
 };
 use rohditor_demosaic::WhiteBalanceGains;
 use rohditor_edit::{EditRecipe, HighlightAdjustments, LensProfileSelection, WhiteBalance};
 use rohditor_image::{LinearRgbSpace, Orientation};
 
+use super::parameters::RenderColor;
 use crate::GpuPreviewError;
 
 /// One uploaded, immutable camera-native preview source. White balance and the
@@ -138,7 +138,7 @@ impl GpuPreviewSource {
         &self,
         recipe: &EditRecipe,
         allow_stale_clip_white_balance: bool,
-    ) -> Result<(WhiteBalanceGains, Matrix3, Option<ProfileLook>), GpuPreviewError> {
+    ) -> Result<RenderColor, GpuPreviewError> {
         if !self.matches_recipe_with_clip_draft(recipe, allow_stale_clip_white_balance) {
             return Err(GpuPreviewError::BaseMismatch {
                 reason: "the GPU source provenance does not match the requested recipe".to_owned(),
@@ -153,19 +153,15 @@ impl GpuPreviewSource {
             .map_err(|error| GpuPreviewError::InvalidInput {
                 reason: error.to_string(),
             })?;
-            Ok((
-                resolved.white_balance_gains,
-                resolved.camera_to_linear_rec2020,
-                resolved.profile_look,
-            ))
+            Ok(RenderColor::from(resolved))
         } else {
             // A source built from a CPU base already has its profile tables
             // applied, so the shader must not apply them again.
-            Ok((
-                self.white_balance_gains,
-                self.camera_to_linear_rec2020,
-                None,
-            ))
+            Ok(RenderColor {
+                white_balance_gains: self.white_balance_gains,
+                camera_to_linear_rec2020: self.camera_to_linear_rec2020,
+                profile_look: None,
+            })
         }
     }
 

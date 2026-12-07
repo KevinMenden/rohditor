@@ -270,3 +270,12 @@ pub(crate) fn standard_dynamic_recipe() -> EditRecipe {
     recipe.raw.highlights.method = HighlightMethod::Off;
     recipe
 }
+
+/// Identity white balance and camera matrix, without DCP look tables.
+pub(crate) fn identity_color() -> crate::preview::parameters::RenderColor {
+    crate::preview::parameters::RenderColor {
+        white_balance_gains: rohditor_demosaic::WhiteBalanceGains::identity(),
+        camera_to_linear_rec2020: rohditor_core::Matrix3::identity(),
+        profile_look: None,
+    }
+}

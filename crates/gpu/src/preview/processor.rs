@@ -5,8 +5,7 @@ use std::time::{Duration, Instant};
 
 use rohditor_core::{
     BASE_RENDERING_LUT_SIZE, CancellationToken, DemosaicedBase, OutputGeometry, OutputPolicy,
-    ProfileLook, base_rendering_lut, camera_profile_key, resolve_camera_color,
-    standard_base_rendering_lut,
+    ProfileLook, base_rendering_lut, resolve_camera_color, standard_base_rendering_lut,
 };
 use rohditor_edit::{
     ChannelCurveLuts, CurveChannel, EditRecipe, LightToneLut, TONE_CURVE_LUT_SIZE, ToneCurveLut,
@@ -14,7 +13,9 @@ use rohditor_edit::{
 use wgpu::util::DeviceExt;
 
 use super::frame::GpuPreviewFrame;
-use super::parameters::{PARAMETER_WORDS, PROFILE_LOOK_TABLE_OFFSET_FLOATS, build_parameters};
+use super::parameters::{
+    PARAMETER_WORDS, PROFILE_LOOK_TABLE_OFFSET_FLOATS, RenderColor, build_parameters,
+};
 use super::readback::{GpuDisplayReadback, GpuDisplayReadbackPending};
 use super::upload::{
     GpuPreviewSource, GpuPreviewUpload, highlight_adjustments_match, optics_provenance_matches,
@@ -24,6 +25,7 @@ use crate::histogram::{GpuHistogramCounter, GpuHistogramPending};
 use crate::masks::coverage::{self, BandCoverage, FitCoverage};
 use crate::masks::tables::{self, MaskTables};
 use crate::{GpuCapabilities, GpuPreviewError};
+use rohditor_image::Orientation;
 
 pub(crate) const WORKGROUP_EDGE: u32 = 16;
 /// A completed Source 1:1 band is the cancellation boundary. It is intentionally
@@ -70,141 +72,31 @@ impl GpuPreviewProcessor {
         let bind_group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("rohditor GPU preview bindings"),
             entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::COMPUTE,
-                    ty: wgpu::BindingType::Texture {
+                compute_entry(
+                    0,
+                    wgpu::BindingType::Texture {
                         sample_type: wgpu::TextureSampleType::Float { filterable: false },
                         view_dimension: wgpu::TextureViewDimension::D2,
                         multisampled: false,
                     },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::COMPUTE,
-                    ty: wgpu::BindingType::StorageTexture {
-                        access: wgpu::StorageTextureAccess::WriteOnly,
-                        format: wgpu::TextureFormat::Rgba16Float,
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 2,
-                    visibility: wgpu::ShaderStages::COMPUTE,
-                    ty: wgpu::BindingType::StorageTexture {
-                        access: wgpu::StorageTextureAccess::WriteOnly,
-                        format: wgpu::TextureFormat::Rgba8Unorm,
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 3,
-                    visibility: wgpu::ShaderStages::COMPUTE,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 4,
-                    visibility: wgpu::ShaderStages::COMPUTE,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Storage { read_only: true },
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 5,
-                    visibility: wgpu::ShaderStages::COMPUTE,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Storage { read_only: true },
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 6,
-                    visibility: wgpu::ShaderStages::COMPUTE,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Storage { read_only: true },
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 7,
-                    visibility: wgpu::ShaderStages::COMPUTE,
-                    ty: wgpu::BindingType::Texture {
+                ),
+                compute_entry(1, write_only_texture(wgpu::TextureFormat::Rgba16Float)),
+                compute_entry(2, write_only_texture(wgpu::TextureFormat::Rgba8Unorm)),
+                compute_entry(3, buffer_binding(wgpu::BufferBindingType::Uniform)),
+                compute_entry(4, read_only_storage()),
+                compute_entry(5, read_only_storage()),
+                compute_entry(6, read_only_storage()),
+                compute_entry(
+                    7,
+                    wgpu::BindingType::Texture {
                         sample_type: wgpu::TextureSampleType::Uint,
                         view_dimension: wgpu::TextureViewDimension::D2Array,
                         multisampled: false,
                     },
-                    count: None,
-                },
+                ),
             ],
         });
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("rohditor GPU preview pipeline layout"),
-            bind_group_layouts: &[Some(&bind_group_layout)],
-            immediate_size: 0,
-        });
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("rohditor GPU preview shader"),
-            source: wgpu::ShaderSource::Wgsl(
-                concat!(
-                    include_str!("../preview.wgsl"),
-                    "\n",
-                    include_str!("../color_adjustments.wgsl"),
-                    "\n",
-                    include_str!("../masks/masks.wgsl"),
-                    "\n",
-                    include_str!("../preview_output.wgsl")
-                )
-                .into(),
-            ),
-        });
-        let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-            label: Some("rohditor GPU downstream preview"),
-            layout: Some(&pipeline_layout),
-            module: &shader,
-            entry_point: Some("develop_preview"),
-            compilation_options: wgpu::PipelineCompilationOptions::default(),
-            cache: None,
-        });
-        let spatial_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("rohditor direct spatial display shader"),
-            source: wgpu::ShaderSource::Wgsl(
-                concat!(
-                    include_str!("../preview.wgsl"),
-                    "\n",
-                    include_str!("../color_adjustments.wgsl"),
-                    "\n",
-                    include_str!("../masks/masks.wgsl"),
-                    "\n",
-                    include_str!("../spatial/spatial.wgsl"),
-                    "\n",
-                    include_str!("../spatial/full_output.wgsl")
-                )
-                .into(),
-            ),
-        });
-        let spatial_pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-            label: Some("rohditor direct full-resolution spatial display"),
-            layout: None,
-            module: &spatial_shader,
-            entry_point: Some("develop_spatial_full"),
-            compilation_options: Default::default(),
-            cache: None,
-        });
+        let (pipeline, spatial_pipeline) = create_pipelines(device, &bind_group_layout);
         let parameters = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("rohditor GPU preview parameters"),
             size: (PARAMETER_WORDS * size_of::<u32>()) as u64,
@@ -577,55 +469,69 @@ impl GpuPreviewProcessor {
         reusable: Option<GpuPreviewFrame>,
         cancellation: &CancellationToken,
     ) -> Result<GpuPreviewFrame, GpuPreviewError> {
-        recipe
-            .validate()
-            .map_err(|error| GpuPreviewError::InvalidInput {
-                reason: error.to_string(),
-            })?;
-        Self::require_supported_stages(recipe)?;
-        let description = &source.description;
-        if !description.matches_capture_recipe(recipe)
-            || description.defringe() != rohditor_core::DefringeProvenance::for_recipe(recipe)
-            || !highlight_adjustments_match(
-                description.highlight_adjustments(),
-                recipe.raw.highlights,
-            )
-            || !optics_provenance_matches(description.optics().provenance(), &recipe.optics)
-            || description.camera_profile_key() != &camera_profile_key(&recipe.color.camera_profile)
-            || (description.highlight_adjustments().method == rohditor_edit::HighlightMethod::Clip
-                && description.highlight_white_balance() != recipe.color.white_balance)
-        {
+        Self::validate_recipe(recipe)?;
+        if !source.matches_recipe(recipe) {
             return Err(GpuPreviewError::BaseMismatch {
                 reason: "full-resolution spatial source provenance does not match the recipe"
                     .into(),
             });
         }
-        let resolved = resolve_camera_color(
-            description.calibration(),
-            &recipe.color.camera_profile,
-            recipe.color.white_balance,
-        )
-        .map_err(|error| GpuPreviewError::InvalidInput {
-            reason: error.to_string(),
-        })?;
-        let (source_width, source_height) = description.source_dimensions();
+        let description = &source.description;
+        let color = RenderColor::from(
+            resolve_camera_color(
+                description.calibration(),
+                &recipe.color.camera_profile,
+                recipe.color.white_balance,
+            )
+            .map_err(invalid_input)?,
+        );
         let orientation = recipe
             .geometry
             .orientation_override
             .unwrap_or(description.source_orientation());
-        let output_geometry = OutputGeometry::new(
-            source_width,
-            source_height,
-            orientation,
-            recipe.geometry.crop,
-        )
-        .map_err(|error| GpuPreviewError::InvalidInput {
-            reason: error.to_string(),
-        })?;
-        let output_dimensions = self.capabilities.validate_dimensions(
-            output_geometry.output_dimensions().0,
-            output_geometry.output_dimensions().1,
+        let (source_width, source_height) = description.source_dimensions();
+        let (output_geometry, output_dimensions) =
+            self.output_geometry((source_width, source_height), orientation, recipe)?;
+        self.validate_full_output_size(source, output_dimensions)?;
+        let source_dimensions = (source_width as u32, source_height as u32);
+        let mut frame = match reusable {
+            Some(mut frame) if frame.can_reuse_display_only(output_dimensions) => {
+                frame.textures_reused = true;
+                frame
+            }
+            _ => self.create_display_frame(source_dimensions, output_dimensions)?,
+        };
+
+        let planes = self.write_parameters(
+            (source_dimensions, orientation, output_geometry),
+            recipe,
+            output_policy,
+            &color,
         )?;
+        let mut coverage = BandCoverage::new(
+            &self.device,
+            &planes,
+            source_dimensions,
+            output_geometry,
+            FULL_OUTPUT_BAND_ROWS,
+            crate::spatial::resources::DEFAULT_BUDGET,
+        )?;
+        let bands = self.full_band_bindings(source, coverage.view(), &frame.display_view);
+        let submitted = Instant::now();
+        self.run_full_bands(&bands, &mut coverage, output_dimensions, cancellation)?;
+        frame.submission_time = submitted.elapsed();
+        frame.queue_completion_nanos = Arc::new(AtomicU64::new(elapsed_nanos(submitted)));
+        Ok(frame)
+    }
+
+    /// Check that the Source 1:1 output fits the device: its band dispatches
+    /// within the workgroup limit, and the resident source plus the display
+    /// texture within the GPU budget.
+    fn validate_full_output_size(
+        &self,
+        source: &crate::GpuSpatialFullSource,
+        output_dimensions: (u32, u32),
+    ) -> Result<(), GpuPreviewError> {
         let workgroups_x = output_dimensions.0.div_ceil(WORKGROUP_EDGE);
         let band_workgroups_y = FULL_OUTPUT_BAND_ROWS.div_ceil(WORKGROUP_EDGE);
         if workgroups_x > self.capabilities.max_compute_workgroups_per_dimension
@@ -638,7 +544,6 @@ impl GpuPreviewProcessor {
                     .into(),
             });
         }
-        let source_dimensions = (source_width as u32, source_height as u32);
         let output_bytes = u64::from(output_dimensions.0) * u64::from(output_dimensions.1) * 4;
         if source
             .planes
@@ -652,44 +557,23 @@ impl GpuPreviewProcessor {
                     .into(),
             });
         }
-        let (mut frame, textures_reused) = match reusable {
-            Some(frame) if frame.can_reuse_display_only(output_dimensions) => (frame, true),
-            _ => (
-                self.create_display_frame(source_dimensions, output_dimensions)?,
-                false,
-            ),
-        };
-        frame.textures_reused = textures_reused;
+        Ok(())
+    }
 
-        let parameters = build_parameters(
-            source_dimensions,
-            orientation,
-            output_geometry,
-            recipe,
-            output_policy,
-            resolved.white_balance_gains,
-            resolved.camera_to_linear_rec2020,
-            resolved.profile_look.as_ref(),
-        );
-        self.queue
-            .write_buffer(&self.parameters, 0, bytemuck::cast_slice(&parameters));
-        let planes =
-            self.upload_recipe_tables(recipe, resolved.profile_look.as_ref(), source_dimensions)?;
-        let mut coverage = BandCoverage::new(
-            &self.device,
-            &planes,
-            source_dimensions,
-            output_geometry,
-            FULL_OUTPUT_BAND_ROWS,
-            crate::spatial::resources::DEFAULT_BUDGET,
-        )?;
+    /// The buffers and bind groups every band of a Source 1:1 render shares.
+    fn full_band_bindings(
+        &self,
+        source: &crate::GpuSpatialFullSource,
+        coverage: Option<&wgpu::TextureView>,
+        display: &wgpu::TextureView,
+    ) -> FullBandBindings {
         let optics = self
             .device
             .create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("full-resolution GPU optics parameters"),
                 contents: bytemuck::cast_slice(&crate::spatial::reduction::pack_optics_parameters(
                     &source.planes.layout,
-                    description.optics().execution(),
+                    source.description.optics().execution(),
                 )),
                 usage: wgpu::BufferUsages::UNIFORM,
             });
@@ -712,74 +596,58 @@ impl GpuPreviewProcessor {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let color_bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+        let color = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("full-resolution GPU color bindings"),
             layout: &self.spatial_pipeline.get_bind_group_layout(0),
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: self.parameters.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 4,
-                    resource: self.adjustment_tables.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 5,
-                    resource: self.base_rendering_lut.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 6,
-                    resource: self.profile_tables.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 7,
-                    resource: wgpu::BindingResource::TextureView(
-                        coverage.view().unwrap_or(&self.empty_coverage),
-                    ),
-                },
-            ],
+            entries: &self.color_entries(coverage),
         });
-        let output_bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+        let output = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("full-resolution GPU display binding"),
             layout: &self.spatial_pipeline.get_bind_group_layout(1),
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 7,
-                    resource: wgpu::BindingResource::TextureView(&frame.display_view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 8,
-                    resource: band.as_entire_binding(),
-                },
-            ],
+            entries: &[view_entry(7, display), buffer_entry(8, &band)],
         });
-        let plane_entries = source.planes.sampled_entries();
-        let spatial_bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+        let [red, green, blue] = source.planes.sampled_entries();
+        let spatial = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("full-resolution resident camera bindings"),
             layout: &self.spatial_pipeline.get_bind_group_layout(2),
             entries: &[
-                plane_entries[0].clone(),
-                plane_entries[1].clone(),
-                plane_entries[2].clone(),
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: optics.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 4,
-                    resource: failure.as_entire_binding(),
-                },
+                red,
+                green,
+                blue,
+                buffer_entry(3, &optics),
+                buffer_entry(4, &failure),
             ],
         });
-        let submitted = Instant::now();
+        FullBandBindings {
+            band,
+            failure,
+            failure_staging,
+            color,
+            output,
+            spatial,
+        }
+    }
+
+    /// Develop the output in bands of [`FULL_OUTPUT_BAND_ROWS`], waiting for
+    /// each band's failure flag. A cancelled render stops between bands.
+    fn run_full_bands(
+        &self,
+        bands: &FullBandBindings,
+        coverage: &mut BandCoverage,
+        output_dimensions: (u32, u32),
+        cancellation: &CancellationToken,
+    ) -> Result<(), GpuPreviewError> {
+        let workgroups_x = output_dimensions.0.div_ceil(WORKGROUP_EDGE);
         for first_row in (0..output_dimensions.1).step_by(FULL_OUTPUT_BAND_ROWS as usize) {
             if cancellation.is_cancelled() {
                 return Err(GpuPreviewError::Cancelled);
             }
             let row_count = (output_dimensions.1 - first_row).min(FULL_OUTPUT_BAND_ROWS);
-            self.queue
-                .write_buffer(&band, 0, bytemuck::cast_slice(&[first_row, row_count]));
+            self.queue.write_buffer(
+                &bands.band,
+                0,
+                bytemuck::cast_slice(&[first_row, row_count]),
+            );
             coverage.write_rows(&self.queue, &self.parameters, first_row, row_count);
             let mut encoder = self
                 .device
@@ -792,23 +660,20 @@ impl GpuPreviewProcessor {
                     timestamp_writes: None,
                 });
                 pass.set_pipeline(&self.spatial_pipeline);
-                pass.set_bind_group(0, &color_bind_group, &[]);
-                pass.set_bind_group(1, &output_bind_group, &[]);
-                pass.set_bind_group(2, &spatial_bind_group, &[]);
+                pass.set_bind_group(0, &bands.color, &[]);
+                pass.set_bind_group(1, &bands.output, &[]);
+                pass.set_bind_group(2, &bands.spatial, &[]);
                 pass.dispatch_workgroups(workgroups_x, row_count.div_ceil(WORKGROUP_EDGE), 1);
             }
-            encoder.copy_buffer_to_buffer(&failure, 0, &failure_staging, 0, 4);
+            encoder.copy_buffer_to_buffer(&bands.failure, 0, &bands.failure_staging, 0, 4);
             self.queue.submit([encoder.finish()]);
-            crate::spatial::reduction::read_failure(&self.device, &failure_staging, cancellation)?;
+            crate::spatial::reduction::read_failure(
+                &self.device,
+                &bands.failure_staging,
+                cancellation,
+            )?;
         }
-        frame.submission_time = submitted.elapsed();
-        let completion = Arc::new(AtomicU64::new(0));
-        completion.store(
-            submitted.elapsed().as_nanos().min(u128::from(u64::MAX)) as u64,
-            Ordering::Release,
-        );
-        frame.queue_completion_nanos = completion;
-        Ok(frame)
+        Ok(())
     }
 
     fn render_with_clip_draft(
@@ -819,12 +684,7 @@ impl GpuPreviewProcessor {
         reusable: Option<GpuPreviewFrame>,
         allow_stale_clip_white_balance: bool,
     ) -> Result<GpuPreviewFrame, GpuPreviewError> {
-        recipe
-            .validate()
-            .map_err(|error| GpuPreviewError::InvalidInput {
-                reason: error.to_string(),
-            })?;
-        Self::require_supported_stages(recipe)?;
+        Self::validate_recipe(recipe)?;
         if !highlight_adjustments_match(source.highlight_adjustments(), recipe.raw.highlights) {
             return Err(GpuPreviewError::BaseMismatch {
                 reason: "the GPU source was prepared with different RAW highlight settings"
@@ -837,71 +697,37 @@ impl GpuPreviewProcessor {
                     .to_owned(),
             });
         }
-        let (white_balance_gains, camera_to_linear_rec2020, profile_look) =
-            source.resolve_recipe_color(recipe, allow_stale_clip_white_balance)?;
+        let color = source.resolve_recipe_color(recipe, allow_stale_clip_white_balance)?;
         let orientation = recipe
             .geometry
             .orientation_override
             .unwrap_or(source.source_orientation);
-        let source_width =
+        let source_size = (
             usize::try_from(source.width).map_err(|_| GpuPreviewError::InvalidInput {
                 reason: "source width does not fit this platform's usize".to_owned(),
-            })?;
-        let source_height =
+            })?,
             usize::try_from(source.height).map_err(|_| GpuPreviewError::InvalidInput {
                 reason: "source height does not fit this platform's usize".to_owned(),
-            })?;
-        let output_geometry = OutputGeometry::new(
-            source_width,
-            source_height,
-            orientation,
-            recipe.geometry.crop,
-        )
-        .map_err(|error| GpuPreviewError::InvalidInput {
-            reason: error.to_string(),
-        })?;
-        let (output_width, output_height) = output_geometry.output_dimensions();
-        let (output_width, output_height) = self
-            .capabilities
-            .validate_dimensions(output_width, output_height)?;
-        let workgroups_x = output_width.div_ceil(WORKGROUP_EDGE);
-        let workgroups_y = output_height.div_ceil(WORKGROUP_EDGE);
-        if workgroups_x > self.capabilities.max_compute_workgroups_per_dimension
-            || workgroups_y > self.capabilities.max_compute_workgroups_per_dimension
-        {
-            return Err(GpuPreviewError::InvalidDimensions {
-                width: output_width as usize,
-                height: output_height as usize,
-                reason: format!(
-                    "requires {workgroups_x}x{workgroups_y} workgroups, but the shared device limit is {}",
-                    self.capabilities.max_compute_workgroups_per_dimension
-                ),
-            });
-        }
+            })?,
+        );
+        let (output_geometry, output_dimensions) =
+            self.output_geometry(source_size, orientation, recipe)?;
+        let workgroups = self.preview_workgroups(output_dimensions)?;
         let source_dimensions = (source.width, source.height);
-        let output_dimensions = (output_width, output_height);
-        let (mut frame, textures_reused) = match reusable {
-            Some(frame) if frame.can_reuse(source_dimensions, output_dimensions) => (frame, true),
-            _ => (
-                self.create_frame(source_dimensions, output_dimensions)?,
-                false,
-            ),
+        let mut frame = match reusable {
+            Some(mut frame) if frame.can_reuse(source_dimensions, output_dimensions) => {
+                frame.textures_reused = true;
+                frame
+            }
+            _ => self.create_frame(source_dimensions, output_dimensions)?,
         };
-        frame.textures_reused = textures_reused;
 
-        let parameters = build_parameters(
-            source_dimensions,
-            orientation,
-            output_geometry,
+        let planes = self.write_parameters(
+            (source_dimensions, orientation, output_geometry),
             recipe,
             output_policy,
-            white_balance_gains,
-            camera_to_linear_rec2020,
-            profile_look.as_ref(),
-        );
-        self.queue
-            .write_buffer(&self.parameters, 0, bytemuck::cast_slice(&parameters));
-        let planes = self.upload_recipe_tables(recipe, profile_look.as_ref(), source_dimensions)?;
+            &color,
+        )?;
         let coverage = self
             .fit_coverage
             .lock()
@@ -913,49 +739,24 @@ impl GpuPreviewProcessor {
                 source_dimensions,
                 crate::spatial::resources::DEFAULT_BUDGET,
             )?;
+        let working = frame
+            .working_view
+            .as_ref()
+            .expect("reduced preview frame has a linear working texture");
+        let [parameters, tables, base_lut, profile, coverage] =
+            self.color_entries(coverage.as_ref());
         let bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("rohditor GPU preview bind group"),
             layout: &self.bind_group_layout,
             entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&source.view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(
-                        frame
-                            .working_view
-                            .as_ref()
-                            .expect("reduced preview frame has a linear working texture"),
-                    ),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::TextureView(&frame.display_view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: self.parameters.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 4,
-                    resource: self.adjustment_tables.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 5,
-                    resource: self.base_rendering_lut.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 6,
-                    resource: self.profile_tables.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 7,
-                    resource: wgpu::BindingResource::TextureView(
-                        coverage.as_ref().unwrap_or(&self.empty_coverage),
-                    ),
-                },
+                view_entry(0, &source.view),
+                view_entry(1, working),
+                view_entry(2, &frame.display_view),
+                parameters,
+                tables,
+                base_lut,
+                profile,
+                coverage,
             ],
         });
         let submitted = Instant::now();
@@ -971,18 +772,105 @@ impl GpuPreviewProcessor {
             });
             pass.set_pipeline(&self.pipeline);
             pass.set_bind_group(0, &bind_group, &[]);
-            pass.dispatch_workgroups(workgroups_x, workgroups_y, 1);
+            pass.dispatch_workgroups(workgroups.0, workgroups.1, 1);
         }
         self.queue.submit([encoder.finish()]);
         frame.submission_time = submitted.elapsed();
         let completion = Arc::new(AtomicU64::new(0));
         let completion_writer = Arc::clone(&completion);
         self.queue.on_submitted_work_done(move || {
-            let elapsed_nanos = submitted.elapsed().as_nanos().min(u128::from(u64::MAX)) as u64;
-            completion_writer.store(elapsed_nanos.max(1), Ordering::Release);
+            completion_writer.store(elapsed_nanos(submitted).max(1), Ordering::Release);
         });
         frame.queue_completion_nanos = completion;
         Ok(frame)
+    }
+
+    /// Reject recipes that fail validation or use a stage the GPU lacks.
+    fn validate_recipe(recipe: &EditRecipe) -> Result<(), GpuPreviewError> {
+        recipe.validate().map_err(invalid_input)?;
+        Self::require_supported_stages(recipe)
+    }
+
+    /// The oriented, cropped output of a `source`-sized image, and its size
+    /// once checked against the device's texture limits.
+    fn output_geometry(
+        &self,
+        (source_width, source_height): (usize, usize),
+        orientation: Orientation,
+        recipe: &EditRecipe,
+    ) -> Result<(OutputGeometry, (u32, u32)), GpuPreviewError> {
+        let geometry = OutputGeometry::new(
+            source_width,
+            source_height,
+            orientation,
+            recipe.geometry.crop,
+        )
+        .map_err(invalid_input)?;
+        let (width, height) = geometry.output_dimensions();
+        let dimensions = self.capabilities.validate_dimensions(width, height)?;
+        Ok((geometry, dimensions))
+    }
+
+    /// Workgroups of one dispatch over the whole output, checked against the
+    /// device limit.
+    fn preview_workgroups(
+        &self,
+        (width, height): (u32, u32),
+    ) -> Result<(u32, u32), GpuPreviewError> {
+        let workgroups_x = width.div_ceil(WORKGROUP_EDGE);
+        let workgroups_y = height.div_ceil(WORKGROUP_EDGE);
+        let limit = self.capabilities.max_compute_workgroups_per_dimension;
+        if workgroups_x > limit || workgroups_y > limit {
+            return Err(GpuPreviewError::InvalidDimensions {
+                width: width as usize,
+                height: height as usize,
+                reason: format!(
+                    "requires {workgroups_x}x{workgroups_y} workgroups, but the shared device limit is {limit}"
+                ),
+            });
+        }
+        Ok((workgroups_x, workgroups_y))
+    }
+
+    /// Write the parameter block and the recipe's tables for one render.
+    /// Returns the brushes and raster masks that still need coverage planes.
+    fn write_parameters<'recipe>(
+        &self,
+        (source_dimensions, orientation, output_geometry): (
+            (u32, u32),
+            Orientation,
+            OutputGeometry,
+        ),
+        recipe: &'recipe EditRecipe,
+        output_policy: OutputPolicy,
+        color: &RenderColor,
+    ) -> Result<Vec<&'recipe rohditor_edit::MaskShape>, GpuPreviewError> {
+        let parameters = build_parameters(
+            source_dimensions,
+            orientation,
+            output_geometry,
+            recipe,
+            output_policy,
+            color,
+        );
+        self.queue
+            .write_buffer(&self.parameters, 0, bytemuck::cast_slice(&parameters));
+        self.upload_recipe_tables(recipe, color.profile_look.as_ref(), source_dimensions)
+    }
+
+    /// Bindings 3 to 7, shared by both pipelines: parameters, the adjustment,
+    /// base-rendering and profile tables, and the mask coverage planes.
+    fn color_entries<'a>(
+        &'a self,
+        coverage: Option<&'a wgpu::TextureView>,
+    ) -> [wgpu::BindGroupEntry<'a>; 5] {
+        [
+            buffer_entry(3, &self.parameters),
+            buffer_entry(4, &self.adjustment_tables),
+            buffer_entry(5, &self.base_rendering_lut),
+            buffer_entry(6, &self.profile_tables),
+            view_entry(7, coverage.unwrap_or(&self.empty_coverage)),
+        ]
     }
 
     /// Explicitly copy a display texture back for tests, diagnostics, or a
@@ -1201,6 +1089,134 @@ pub(crate) fn extent((width, height): (u32, u32)) -> wgpu::Extent3d {
         height,
         depth_or_array_layers: 1,
     }
+}
+
+/// The buffers and bind groups of one Source 1:1 render, shared by its bands.
+struct FullBandBindings {
+    /// First row and row count of the band being developed.
+    band: wgpu::Buffer,
+    failure: wgpu::Buffer,
+    failure_staging: wgpu::Buffer,
+    color: wgpu::BindGroup,
+    output: wgpu::BindGroup,
+    spatial: wgpu::BindGroup,
+}
+
+/// The two preview pipelines: the downstream pass over a reduced source, and
+/// the direct Source 1:1 pass over resident camera planes.
+fn create_pipelines(
+    device: &wgpu::Device,
+    bind_group_layout: &wgpu::BindGroupLayout,
+) -> (wgpu::ComputePipeline, wgpu::ComputePipeline) {
+    let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("rohditor GPU preview pipeline layout"),
+        bind_group_layouts: &[Some(bind_group_layout)],
+        immediate_size: 0,
+    });
+    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("rohditor GPU preview shader"),
+        source: wgpu::ShaderSource::Wgsl(
+            concat!(
+                include_str!("../preview.wgsl"),
+                "\n",
+                include_str!("../color_adjustments.wgsl"),
+                "\n",
+                include_str!("../masks/masks.wgsl"),
+                "\n",
+                include_str!("../preview_output.wgsl")
+            )
+            .into(),
+        ),
+    });
+    let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        label: Some("rohditor GPU downstream preview"),
+        layout: Some(&pipeline_layout),
+        module: &shader,
+        entry_point: Some("develop_preview"),
+        compilation_options: wgpu::PipelineCompilationOptions::default(),
+        cache: None,
+    });
+    let spatial_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("rohditor direct spatial display shader"),
+        source: wgpu::ShaderSource::Wgsl(
+            concat!(
+                include_str!("../preview.wgsl"),
+                "\n",
+                include_str!("../color_adjustments.wgsl"),
+                "\n",
+                include_str!("../masks/masks.wgsl"),
+                "\n",
+                include_str!("../spatial/spatial.wgsl"),
+                "\n",
+                include_str!("../spatial/full_output.wgsl")
+            )
+            .into(),
+        ),
+    });
+    let spatial_pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        label: Some("rohditor direct full-resolution spatial display"),
+        layout: None,
+        module: &spatial_shader,
+        entry_point: Some("develop_spatial_full"),
+        compilation_options: Default::default(),
+        cache: None,
+    });
+    (pipeline, spatial_pipeline)
+}
+
+/// A layout entry visible to the compute stage.
+const fn compute_entry(binding: u32, ty: wgpu::BindingType) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::COMPUTE,
+        ty,
+        count: None,
+    }
+}
+
+const fn write_only_texture(format: wgpu::TextureFormat) -> wgpu::BindingType {
+    wgpu::BindingType::StorageTexture {
+        access: wgpu::StorageTextureAccess::WriteOnly,
+        format,
+        view_dimension: wgpu::TextureViewDimension::D2,
+    }
+}
+
+const fn buffer_binding(ty: wgpu::BufferBindingType) -> wgpu::BindingType {
+    wgpu::BindingType::Buffer {
+        ty,
+        has_dynamic_offset: false,
+        min_binding_size: None,
+    }
+}
+
+const fn read_only_storage() -> wgpu::BindingType {
+    buffer_binding(wgpu::BufferBindingType::Storage { read_only: true })
+}
+
+fn buffer_entry(binding: u32, buffer: &wgpu::Buffer) -> wgpu::BindGroupEntry<'_> {
+    wgpu::BindGroupEntry {
+        binding,
+        resource: buffer.as_entire_binding(),
+    }
+}
+
+fn view_entry(binding: u32, view: &wgpu::TextureView) -> wgpu::BindGroupEntry<'_> {
+    wgpu::BindGroupEntry {
+        binding,
+        resource: wgpu::BindingResource::TextureView(view),
+    }
+}
+
+fn invalid_input(error: impl std::fmt::Display) -> GpuPreviewError {
+    GpuPreviewError::InvalidInput {
+        reason: error.to_string(),
+    }
+}
+
+/// Time since `started`, saturated to `u64` nanoseconds.
+fn elapsed_nanos(started: Instant) -> u64 {
+    started.elapsed().as_nanos().min(u128::from(u64::MAX)) as u64
 }
 
 #[cfg(test)]

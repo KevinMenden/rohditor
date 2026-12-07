@@ -12,15 +12,15 @@ use crate::preview::processor::GpuPreviewProcessor;
 use crate::preview::readback::GpuDisplayReadback;
 use crate::preview::test_support::{
     gpu_control_matrix, gpu_test_guard, gpu_test_processor,
-    gpu_test_processor_with_hardware_requirement, standard_dynamic_recipe, synthetic_frame,
+    gpu_test_processor_with_hardware_requirement, identity_color, standard_dynamic_recipe,
+    synthetic_frame,
 };
 use crate::preview::upload::pack_rgba32f;
 use crate::preview::upload::{GpuPreviewUpload, optics_provenance_matches};
 use rohditor_color::{CHROMA_COMPRESS_EPSILON, CHROMA_COMPRESS_SEARCH_ITERATIONS};
 use rohditor_core::{
-    CorrectionComponents, DemosaicedBase, Matrix3, OpticsProvenance, OutputGeometry, OutputPolicy,
+    CorrectionComponents, DemosaicedBase, OpticsProvenance, OutputGeometry, OutputPolicy,
 };
-use rohditor_demosaic::WhiteBalanceGains;
 use rohditor_edit::{EditRecipe, LensProfileSelection, RenderingProfileSelection, WhiteBalance};
 use rohditor_image::Orientation;
 use std::time::Duration;
@@ -48,13 +48,7 @@ fn shader_parameters_match_the_cpu_orientation_and_transform_contract() {
         geometry,
         &recipe,
         OutputPolicy::ChromaCompressToSrgb,
-        WhiteBalanceGains {
-            red: 1.0,
-            green: 1.0,
-            blue: 1.0,
-        },
-        Matrix3::identity(),
-        None,
+        &identity_color(),
     );
     assert_eq!(parameters[8], 1, "luminance curve is active");
     assert_eq!(parameters[9], 0b101, "red and blue curves are active");
@@ -94,13 +88,7 @@ fn shader_parameters_match_the_cpu_orientation_and_transform_contract() {
         neutral_geometry,
         &recipe,
         OutputPolicy::ClipToSrgb,
-        WhiteBalanceGains {
-            red: 1.0,
-            green: 1.0,
-            blue: 1.0,
-        },
-        Matrix3::identity(),
-        None,
+        &identity_color(),
     );
     assert_eq!(neutral_parameters[1], 0);
     assert_eq!(neutral_parameters[20], 0);

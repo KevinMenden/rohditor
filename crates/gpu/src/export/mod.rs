@@ -10,16 +10,15 @@ use std::time::{Duration, Instant};
 use rohditor_core::{
     CancellationToken, CpuPipeline, DitherMode, ExportImage, OutputBitDepth, OutputGeometry,
     OutputPolicy, OutputSharpening, OutputSize, ReconstructedPreview, RenderOptions,
-    camera_profile_key, resolve_camera_color,
+    resolve_camera_color,
 };
 use rohditor_edit::EditRecipe;
 use rohditor_image::{DisplayColorSpace, DisplayRgbImage};
 use rohditor_raw::RawFrame;
 
 use crate::masks::coverage::BandCoverage;
-use crate::preview::parameters::build_parameters;
+use crate::preview::parameters::{RenderColor, build_parameters};
 use crate::preview::processor::{GpuPreviewProcessor, WORKGROUP_EDGE};
-use crate::preview::upload::highlight_adjustments_match;
 use crate::{GpuCapabilities, GpuPreviewError, GpuPreviewUpload};
 
 #[cfg(test)]
@@ -364,27 +363,19 @@ impl GpuExportProcessor {
         spatial_metrics: crate::SpatialMetrics,
     ) -> Result<GpuExportResult, GpuPreviewError> {
         let description = &source.description;
-        if !description.matches_capture_recipe(recipe)
-            || description.defringe() != rohditor_core::DefringeProvenance::for_recipe(recipe)
-            || !highlight_adjustments_match(
-                description.highlight_adjustments(),
-                recipe.raw.highlights,
-            )
-            || !source.optics_matches_recipe(&recipe.optics)
-            || description.camera_profile_key() != &camera_profile_key(&recipe.color.camera_profile)
-            || (description.highlight_adjustments().method == rohditor_edit::HighlightMethod::Clip
-                && description.highlight_white_balance() != recipe.color.white_balance)
-        {
+        if !source.matches_recipe(recipe) {
             return Err(GpuPreviewError::BaseMismatch {
                 reason: "resident export source provenance does not match the recipe".into(),
             });
         }
-        let resolved = resolve_camera_color(
-            description.calibration(),
-            &recipe.color.camera_profile,
-            recipe.color.white_balance,
-        )
-        .map_err(input_error)?;
+        let color = RenderColor::from(
+            resolve_camera_color(
+                description.calibration(),
+                &recipe.color.camera_profile,
+                recipe.color.white_balance,
+            )
+            .map_err(input_error)?,
+        );
         let orientation = recipe
             .geometry
             .orientation_override
@@ -411,9 +402,7 @@ impl GpuExportProcessor {
             geometry,
             recipe,
             policy,
-            resolved.white_balance_gains,
-            resolved.camera_to_linear_rec2020,
-            resolved.profile_look.as_ref(),
+            &color,
         );
         let queue = &self.processor.queue;
         queue.write_buffer(
@@ -423,7 +412,7 @@ impl GpuExportProcessor {
         );
         let planes = self.processor.upload_recipe_tables(
             recipe,
-            resolved.profile_look.as_ref(),
+            color.profile_look.as_ref(),
             (source_width, source_height),
         )?;
         let target = size.resolve(width, height);
@@ -735,7 +724,7 @@ impl GpuExportProcessor {
                 reason: "export optics differ from prepared source".into(),
             });
         }
-        let (gains, matrix, profile_look) = source.resolve_recipe_color(recipe, false)?;
+        let color = source.resolve_recipe_color(recipe, false)?;
         let orientation = recipe
             .geometry
             .orientation_override
@@ -754,9 +743,7 @@ impl GpuExportProcessor {
             geometry,
             recipe,
             policy,
-            gains,
-            matrix,
-            profile_look.as_ref(),
+            &color,
         );
         let device = &self.processor.device;
         let queue = &self.processor.queue;
@@ -767,7 +754,7 @@ impl GpuExportProcessor {
         );
         let planes = self.processor.upload_recipe_tables(
             recipe,
-            profile_look.as_ref(),
+            color.profile_look.as_ref(),
             source.source_dimensions(),
         )?;
         let mut coverage = BandCoverage::new(

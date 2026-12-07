@@ -4,15 +4,15 @@ use crate::preview::frame::GpuPreviewFrame;
 use crate::preview::parameters::build_parameters;
 use crate::preview::processor::GpuPreviewProcessor;
 use crate::preview::test_support::{
-    gpu_control_matrix, gpu_test_guard, gpu_test_processor, neutral_recipe, synthetic_frame,
+    gpu_control_matrix, gpu_test_guard, gpu_test_processor, identity_color, neutral_recipe,
+    synthetic_frame,
 };
 use crate::preview::upload::GpuPreviewUpload;
 use crate::preview::upload::pack_rgba32f;
 use half::f16;
 use rohditor_core::{CancellationToken, CpuPreviewWorkspace};
 use rohditor_core::{CpuPipeline, PreviewOptions, apply_adjustments, render_display_srgb8};
-use rohditor_core::{Matrix3, OutputGeometry, OutputPolicy};
-use rohditor_demosaic::WhiteBalanceGains;
+use rohditor_core::{OutputGeometry, OutputPolicy};
 use rohditor_edit::EditRecipe;
 use rohditor_image::LinearRgbImage;
 use rohditor_image::{LinearRgbSpace, Orientation};
@@ -38,9 +38,7 @@ fn color_uniform_layout_preserves_all_controls_and_shared_constants() {
             .expect("color parity fixture should succeed"),
         &recipe,
         OutputPolicy::ClipToSrgb,
-        WhiteBalanceGains::identity(),
-        Matrix3::identity(),
-        None,
+        &identity_color(),
     );
     for index in 0..8 {
         assert_eq!(

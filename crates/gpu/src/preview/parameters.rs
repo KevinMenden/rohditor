@@ -3,7 +3,7 @@
 use rohditor_color::{CHROMA_COMPRESS_EPSILON, CHROMA_COMPRESS_SEARCH_ITERATIONS};
 use rohditor_core::{
     LINEAR_REC2020_TO_XYZ_D65, Matrix3, OutputGeometry, OutputPolicy, ProfileLook,
-    XYZ_D65_TO_LINEAR_SRGB,
+    ResolvedCameraColor, XYZ_D65_TO_LINEAR_SRGB,
 };
 use rohditor_demosaic::WhiteBalanceGains;
 use rohditor_edit::{CurveChannel, EditRecipe, RenderingProfileSelection};
@@ -27,17 +27,39 @@ pub(crate) const PARAMETER_WORDS: usize = 152;
 /// derives its look-table offset from the same number.
 pub(crate) const PROFILE_LOOK_TABLE_OFFSET_FLOATS: usize = rohditor_core::MAX_TABLE_ENTRIES * 3;
 
-#[allow(clippy::too_many_arguments)]
+/// The camera color a GPU render applies: white balance, the camera to linear
+/// Rec.2020 matrix, and the DCP look tables. The look is `None` for a source
+/// built from a CPU base, which already applied it.
+#[derive(Debug, Clone)]
+pub(crate) struct RenderColor {
+    pub(crate) white_balance_gains: WhiteBalanceGains,
+    pub(crate) camera_to_linear_rec2020: Matrix3,
+    pub(crate) profile_look: Option<ProfileLook>,
+}
+
+impl From<ResolvedCameraColor> for RenderColor {
+    fn from(resolved: ResolvedCameraColor) -> Self {
+        Self {
+            white_balance_gains: resolved.white_balance_gains,
+            camera_to_linear_rec2020: resolved.camera_to_linear_rec2020,
+            profile_look: resolved.profile_look,
+        }
+    }
+}
+
 pub(crate) fn build_parameters(
     source_dimensions: (u32, u32),
     orientation: Orientation,
     output_geometry: OutputGeometry,
     recipe: &EditRecipe,
     output_policy: OutputPolicy,
-    white_balance_gains: WhiteBalanceGains,
-    camera_to_linear_rec2020: Matrix3,
-    profile_look: Option<&ProfileLook>,
+    color: &RenderColor,
 ) -> [u32; PARAMETER_WORDS] {
+    let RenderColor {
+        white_balance_gains,
+        camera_to_linear_rec2020,
+        profile_look,
+    } = color;
     let rec2020_to_srgb = LINEAR_REC2020_TO_XYZ_D65.then(XYZ_D65_TO_LINEAR_SRGB);
     let mut words = [0_u32; PARAMETER_WORDS];
     words[0] = recipe.light.exposure_ev.exp2().to_bits();
@@ -75,7 +97,7 @@ pub(crate) fn build_parameters(
     words[24] = white_balance_gains.red.to_bits();
     words[25] = white_balance_gains.green.to_bits();
     words[26] = white_balance_gains.blue.to_bits();
-    write_matrix_rows(&mut words[28..40], camera_to_linear_rec2020);
+    write_matrix_rows(&mut words[28..40], *camera_to_linear_rec2020);
     write_matrix_rows(&mut words[40..52], rec2020_to_srgb);
     for (index, channel) in recipe.color.hsl.channels.iter().enumerate() {
         let offset = 52 + index * 4;
