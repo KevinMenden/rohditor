@@ -83,9 +83,9 @@ mod tests {
     };
     use rohditor_raw::RawFrame;
 
-    use super::super::tests::fake_frame;
     use super::super::{PreviewBackend, PreviewResolution, develop_preview};
     use super::*;
+    use crate::coordinator::fake_frame;
     use crate::document::PreviewTicket;
     use crate::preview_cache::PreviewCacheHits;
 

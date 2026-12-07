@@ -1,8 +1,8 @@
 //! Color parity on asymmetric signed/HDR fixtures and a single resident source.
-use super::tests::{
+use super::*;
+use crate::preview::test_support::{
     gpu_control_matrix, gpu_test_guard, gpu_test_processor, neutral_recipe, synthetic_frame,
 };
-use super::*;
 use rohditor_core::{CpuPipeline, PreviewOptions, apply_adjustments, render_display_srgb8};
 use rohditor_image::LinearRgbImage;
 use rohditor_raw::{RawDecoder, RawlerDecoder};

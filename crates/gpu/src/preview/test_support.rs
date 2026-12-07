@@ -1,0 +1,272 @@
+//! Fixtures shared by the GPU crate's test modules: the adapter guard and processor, the
+//! control-matrix recipes and the synthetic raw frame.
+
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+
+use rohditor_edit::{HighlightMethod, RenderingProfileSelection, ToneCurve, WhiteBalance};
+use rohditor_raw::{
+    CameraColorMatrix, CaptureMetadata, CfaPattern, LevelPattern, PhotometricInterpretation,
+    RawFileInfo, RawFrame,
+};
+
+use rohditor_edit::EditRecipe;
+use rohditor_image::Orientation;
+
+use super::processor::*;
+
+/// The reference RADV stack is reliable for these tests one device at a
+/// time, but concurrent device creation can destabilize the driver. Keep
+/// this guard local to opt-in hardware tests; production preview work is
+/// never serialized by it.
+pub(crate) fn gpu_test_guard() -> MutexGuard<'static, ()> {
+    static GPU_TEST_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+    GPU_TEST_LOCK
+        .get_or_init(|| Mutex::new(()))
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+pub(crate) fn gpu_test_processor() -> Option<GpuPreviewProcessor> {
+    gpu_test_processor_with_hardware_requirement(true)
+}
+
+pub(crate) fn gpu_test_processor_with_hardware_requirement(
+    require_hardware: bool,
+) -> Option<GpuPreviewProcessor> {
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+        backends: wgpu::Backends::VULKAN,
+        ..wgpu::InstanceDescriptor::new_without_display_handle()
+    });
+    let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+        power_preference: wgpu::PowerPreference::HighPerformance,
+        force_fallback_adapter: false,
+        compatible_surface: None,
+    }))
+    .expect("a Vulkan adapter is required for the GPU parity test");
+    let adapter_info = adapter.get_info();
+    if require_hardware && matches!(adapter_info.device_type, wgpu::DeviceType::Cpu) {
+        eprintln!("skipping GPU parity test because Vulkan selected a CPU rasterizer");
+        return None;
+    }
+    eprintln!(
+        "GPU validation uses {} ({:?}, {:?})",
+        adapter_info.name, adapter_info.backend, adapter_info.device_type
+    );
+    let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+        label: Some("rohditor GPU parity test"),
+        required_features: wgpu::Features::empty(),
+        required_limits: wgpu::Limits::default(),
+        ..wgpu::DeviceDescriptor::default()
+    }))
+    .expect("could not create a Vulkan device for the GPU parity test");
+    Some(
+        GpuPreviewProcessor::new(&adapter, &device, &queue, wgpu::TextureFormat::Rgba8Unorm)
+            .expect("the selected GPU must support the Rohditor preview formats"),
+    )
+}
+
+pub(crate) fn gpu_control_matrix() -> Vec<(&'static str, EditRecipe)> {
+    let mut controls = vec![
+        ("standard", standard_dynamic_recipe()),
+        ("neutral", neutral_recipe()),
+    ];
+    // The base-rendering table is shared by every render, so Matched must
+    // overwrite it and the following Standard render must restore it.
+    let mut recipe = standard_dynamic_recipe();
+    recipe.rendering.profile = RenderingProfileSelection::MATCHED;
+    recipe.rendering.camera_tone = Some(rohditor_edit::CameraTone {
+        knots: vec![
+            [0.0, 0.0],
+            [0.1, 0.03],
+            [0.4, 0.62],
+            [0.75, 0.9],
+            [1.0, 1.0],
+        ],
+    });
+    controls.push(("matched", recipe));
+    controls.push(("standard_after_matched", standard_dynamic_recipe()));
+    let mut recipe = standard_dynamic_recipe();
+    recipe.rendering.profile = RenderingProfileSelection::MATCHED;
+    recipe.rendering.camera_tone = Some(rohditor_edit::CameraTone::static_fallback());
+    recipe.rendering.camera_chroma = Some(rohditor_edit::CameraChroma {
+        gains: [1.7, 1.5, 1.3, 1.2, 1.0, 0.9, 0.7, 0.6, 0.5],
+    });
+    controls.push(("matched_chroma", recipe));
+    // No fitted look at all: the static fallback pair.
+    let mut recipe = standard_dynamic_recipe();
+    recipe.rendering.profile = RenderingProfileSelection::MATCHED;
+    controls.push(("matched_fallback", recipe));
+    controls.push(("standard_after_chroma", standard_dynamic_recipe()));
+
+    let mut recipe = neutral_recipe();
+    recipe.light.exposure_ev = 0.8;
+    controls.push(("exposure", recipe));
+
+    let mut recipe = neutral_recipe();
+    recipe.light.contrast = -0.35;
+    controls.push(("contrast", recipe));
+
+    let mut recipe = neutral_recipe();
+    recipe.light.highlights = 0.6;
+    controls.push(("highlights", recipe));
+
+    let mut recipe = neutral_recipe();
+    recipe.light.shadows = -0.55;
+    controls.push(("shadows", recipe));
+
+    let mut recipe = neutral_recipe();
+    recipe.light.whites = 0.45;
+    controls.push(("whites", recipe));
+
+    let mut recipe = neutral_recipe();
+    recipe.light.blacks = -0.45;
+    controls.push(("blacks", recipe));
+
+    let mut recipe = neutral_recipe();
+    // Asymmetric: lifted toe, lowered midtones, a strong shoulder.
+    recipe.light.tone_curve =
+        ToneCurve::through(&[[0.12, 0.2], [0.45, 0.38], [0.7, 0.76], [0.92, 0.9]]);
+    controls.push(("tone_curve", recipe));
+
+    let mut recipe = neutral_recipe();
+    // Asymmetric: all three curves differ, so a swapped pair of channels would show.
+    recipe.light.channel_curves.red = ToneCurve::through(&[[0.2, 0.3], [0.7, 0.72]]);
+    recipe.light.channel_curves.green = ToneCurve::through(&[[0.5, 0.42]]);
+    recipe.light.channel_curves.blue = ToneCurve::through(&[[0.15, 0.08], [0.85, 0.93]]);
+    controls.push(("channel_curves", recipe));
+
+    let mut recipe = neutral_recipe();
+    // The luminance curve and a single channel curve together.
+    recipe.light.tone_curve = ToneCurve::through(&[[0.3, 0.4], [0.75, 0.7]]);
+    recipe.light.channel_curves.blue = ToneCurve::through(&[[0.4, 0.5]]);
+    controls.push(("tone_and_channel_curves", recipe));
+
+    let mut recipe = neutral_recipe();
+    recipe.color.saturation = 1.35;
+    controls.push(("saturation", recipe));
+
+    let mut recipe = neutral_recipe();
+    recipe.color.vibrance = 0.65;
+    controls.push(("vibrance", recipe));
+
+    let mut recipe = neutral_recipe();
+    recipe.color.white_balance = WhiteBalance::ManualMultipliers {
+        red: 0.78,
+        green: 1.0,
+        blue: 1.28,
+    };
+    controls.push(("white_balance_manual", recipe));
+
+    let mut recipe = neutral_recipe();
+    recipe.color.white_balance = WhiteBalance::TemperatureTint {
+        temperature: 4_800.0,
+        tint: 0.2,
+    };
+    controls.push(("white_balance_temperature", recipe));
+
+    let mut recipe = standard_dynamic_recipe();
+    recipe.light.exposure_ev = 0.65;
+    recipe.light.contrast = -0.25;
+    recipe.light.highlights = 0.35;
+    recipe.light.shadows = -0.3;
+    recipe.light.whites = 0.25;
+    recipe.light.blacks = -0.2;
+    recipe.light.tone_curve = ToneCurve::through(&[[0.25, 0.3], [0.6, 0.58], [0.85, 0.88]]);
+    recipe.light.channel_curves.red = ToneCurve::through(&[[0.5, 0.55]]);
+    recipe.light.channel_curves.blue = ToneCurve::through(&[[0.5, 0.46]]);
+    recipe.color.saturation = 1.2;
+    recipe.color.vibrance = 0.35;
+    recipe.color.white_balance = WhiteBalance::ManualMultipliers {
+        red: 0.84,
+        green: 1.0,
+        blue: 1.16,
+    };
+    recipe.color.hsl.channels[0].hue = 0.3;
+    recipe.color.hsl.channels[3].saturation = -0.4;
+    recipe.color.hsl.channels[5].luminance = 0.2;
+    recipe.color.grading.shadows = [0.3, -0.2, 0.1];
+    recipe.color.grading.midtones = [-0.2, 0.1, 0.3];
+    recipe.color.grading.highlights = [0.2, 0.1, -0.3];
+    controls.push(("combined_supported", recipe));
+    let mut recipe = neutral_recipe();
+    recipe.color.hsl.channels[0].hue = -0.4;
+    recipe.color.hsl.channels[3].saturation = 0.5;
+    recipe.color.hsl.channels[5].luminance = -0.3;
+    controls.push(("hsl", recipe));
+    let mut recipe = neutral_recipe();
+    recipe.color.grading.shadows = [0.5, -0.5, 0.25];
+    recipe.color.grading.midtones = [-0.4, 0.3, 0.2];
+    recipe.color.grading.highlights = [0.2, -0.3, 0.4];
+    controls.push(("grading", recipe));
+    controls
+}
+
+pub(crate) fn neutral_recipe() -> EditRecipe {
+    let mut recipe = standard_dynamic_recipe();
+    recipe.rendering.profile = RenderingProfileSelection::NEUTRAL;
+    recipe
+}
+
+pub(crate) fn synthetic_frame(orientation: Orientation) -> RawFrame {
+    let width = 8;
+    let height = 6;
+    let mosaic = (0..width * height)
+        .map(|index| match (index / width % 2, index % width % 2) {
+            (0, 0) => 18_000 + u16::try_from(index * 137).expect("small fixture"),
+            (1, 1) => 35_000 + u16::try_from(index * 89).expect("small fixture"),
+            _ => 26_000 + u16::try_from(index * 101).expect("small fixture"),
+        })
+        .collect::<Vec<_>>();
+    RawFrame {
+        info: RawFileInfo {
+            format: "synthetic".to_owned(),
+            make: "Rohditor".to_owned(),
+            model: "GPU fixture".to_owned(),
+            clean_make: "Rohditor".to_owned(),
+            clean_model: "GPU fixture".to_owned(),
+            source_size_bytes: 4,
+            source_identity: None,
+            width,
+            height,
+            components_per_pixel: 1,
+            source_bits_per_sample: Some(16),
+            decoded_bits_per_sample: 16,
+            compression: None,
+            active_area: None,
+            crop_area: None,
+            photometric_interpretation: PhotometricInterpretation::Cfa {
+                pattern: CfaPattern {
+                    name: "RGGB".to_owned(),
+                    width: 2,
+                    height: 2,
+                },
+            },
+            black_levels: LevelPattern {
+                values: vec![0.0; 4],
+                repeat_width: 2,
+                repeat_height: 2,
+                components_per_pixel: 1,
+            },
+            white_levels: vec![u16::MAX.into()],
+            as_shot_white_balance: [Some(1.0); 4],
+            xyz_to_camera: [[0.0; 3]; 4],
+            color_matrices: vec![CameraColorMatrix {
+                illuminant: "D65".to_owned(),
+                values: vec![1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+                origin: rohditor_raw::CameraMatrixOrigin::DecoderDatabase,
+            }],
+            orientation,
+            capture: CaptureMetadata::default(),
+            embedded_preview: None,
+        },
+        row_stride: width,
+        mosaic: Arc::from(mosaic),
+    }
+}
+
+/// The default recipe with highlight handling off, so the source stays untouched.
+pub(crate) fn standard_dynamic_recipe() -> EditRecipe {
+    let mut recipe = EditRecipe::default();
+    recipe.raw.highlights.method = HighlightMethod::Off;
+    recipe
+}

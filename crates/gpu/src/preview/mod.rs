@@ -3,6 +3,8 @@
 pub(crate) mod processor;
 mod readback;
 mod resources;
+#[cfg(test)]
+pub(crate) mod test_support;
 mod upload;
 
 pub use processor::{GpuExportProcessor, GpuExportResult};

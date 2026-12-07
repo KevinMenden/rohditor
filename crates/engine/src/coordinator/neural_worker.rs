@@ -306,7 +306,7 @@ mod tests {
         let wake = crate::wake::noop();
         let mut stage = NeuralStage::start(&pipeline, requests);
         let mut cache = PreviewCache::default();
-        let frame = Arc::new(super::super::tests::fake_frame());
+        let frame = Arc::new(crate::coordinator::fake_frame());
         let mut recipe = EditRecipe::default();
         recipe.raw.highlights.method = HighlightMethod::Off;
         let options = neural_options();
@@ -357,7 +357,7 @@ mod tests {
         let wake = crate::wake::noop();
         let mut stage = NeuralStage::start(&pipeline, requests);
         let mut cache = PreviewCache::default();
-        let frame = Arc::new(super::super::tests::fake_frame());
+        let frame = Arc::new(crate::coordinator::fake_frame());
         let mut recipe = EditRecipe::default();
         recipe.raw.highlights.method = HighlightMethod::Off;
         let options = neural_options();
@@ -398,7 +398,7 @@ mod tests {
         let pipeline = CpuPipeline::default();
         let (requests, _finished) = mpsc::channel();
         let mut stage = NeuralStage::start(&pipeline, requests);
-        let frame = Arc::new(super::super::tests::fake_frame());
+        let frame = Arc::new(crate::coordinator::fake_frame());
         let routed = stage.route(
             1,
             &frame,

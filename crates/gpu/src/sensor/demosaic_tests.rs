@@ -177,7 +177,7 @@ pub(super) fn readback_planes(
 #[test]
 #[ignore = "requires Vulkan; CPU comparison for bilinear/MHC phases, borders and tile seams"]
 fn bilinear_and_mhc_match_cpu_at_borders_and_across_mosaic_tiles() {
-    let _guard = crate::preview::processor::tests::gpu_test_guard();
+    let _guard = crate::preview::test_support::gpu_test_guard();
     let mut gpu = processor();
     gpu.force_maximum_tile_edge(3);
     let capture =
@@ -228,7 +228,7 @@ fn bilinear_and_mhc_match_cpu_at_borders_and_across_mosaic_tiles() {
 #[test]
 #[ignore = "requires Vulkan; GPU RCD with a non-unit as-shot channel balance"]
 fn rcd_matches_cpu_under_a_non_unit_channel_balance() {
-    let _guard = crate::preview::processor::tests::gpu_test_guard();
+    let _guard = crate::preview::test_support::gpu_test_guard();
     let gpu = processor();
     let capture =
         crate::capture_only_contract(CaptureSharpening::default(), [1.0; 3]).expect("capture off");
@@ -265,7 +265,7 @@ fn rcd_matches_cpu_under_a_non_unit_channel_balance() {
 #[test]
 #[ignore = "requires Vulkan; RCD fixed-grid core and partial-tile camera RGB parity"]
 fn rcd_matches_cpu_with_mosaic_layer_seams_and_scratch_reuse() {
-    let _guard = crate::preview::processor::tests::gpu_test_guard();
+    let _guard = crate::preview::test_support::gpu_test_guard();
     let mut gpu = processor();
     gpu.force_maximum_tile_edge(31);
     let capture =
@@ -324,7 +324,7 @@ fn rcd_intermediate_stages_match_signed_partial_tile_cpu_snapshot() {
     use super::rcd::RcdExecutor;
     use crate::spatial::{resources::ResidentLayout, source::ResidentCameraPlanes};
 
-    let _guard = crate::preview::processor::tests::gpu_test_guard();
+    let _guard = crate::preview::test_support::gpu_test_guard();
     let gpu = processor();
     let frame = frame("BGGR", 29, 31, 0); // odd crop shifts the selected phase to RGGB
     let desc = description(&frame, DemosaicAlgorithm::Rcd, false);
@@ -479,7 +479,7 @@ fn rcd_capture_two_image_floor_exceeds_48mp_budget() {
 #[test]
 #[ignore = "requires Vulkan; RCD/AMaZE capture allocation fails before camera publication"]
 fn rcd_and_amaze_capture_budget_failure_releases_all_reservations() {
-    let _guard = crate::preview::processor::tests::gpu_test_guard();
+    let _guard = crate::preview::test_support::gpu_test_guard();
     let mut gpu = processor();
     let before = crate::gpu_memory_reservations().current_bytes;
     gpu.set_budget(before + 1_150_000);
@@ -508,7 +508,7 @@ fn rcd_and_amaze_capture_budget_failure_releases_all_reservations() {
 #[test]
 #[ignore = "requires Vulkan; RCD/AMaZE finite flag rejects a bad measured sample and recovers"]
 fn rcd_and_amaze_nonfinite_output_does_not_publish_camera_planes() {
-    let _guard = crate::preview::processor::tests::gpu_test_guard();
+    let _guard = crate::preview::test_support::gpu_test_guard();
     let gpu = processor();
     let before = crate::gpu_memory_reservations().current_bytes;
     let capture =
@@ -565,7 +565,7 @@ fn rcd_cancellation_between_tiles_keeps_immutable_raw_for_recovery() {
     use super::rcd::RcdExecutor;
     use crate::spatial::{resources::ResidentLayout, source::ResidentCameraPlanes};
 
-    let _guard = crate::preview::processor::tests::gpu_test_guard();
+    let _guard = crate::preview::test_support::gpu_test_guard();
     let gpu = processor();
     let before = crate::gpu_memory_reservations().current_bytes;
     let frame = frame("RGGB", 200, 200, 6);
@@ -610,7 +610,7 @@ fn rcd_cancellation_between_tiles_keeps_immutable_raw_for_recovery() {
 #[test]
 #[ignore = "requires Vulkan; direct demosaic-to-capture with forced halo/tile crossings"]
 fn mhc_rcd_and_amaze_feed_capture_without_rgb_upload_or_readback() {
-    let _guard = crate::preview::processor::tests::gpu_test_guard();
+    let _guard = crate::preview::test_support::gpu_test_guard();
     let mut gpu = processor();
     gpu.force_maximum_tile_edge(16);
     let capture = crate::capture_only_contract(
@@ -668,7 +668,7 @@ fn mhc_rcd_and_amaze_feed_capture_without_rgb_upload_or_readback() {
 #[test]
 #[ignore = "requires Vulkan; whole detail stage on resident planes against the CPU stage"]
 fn detail_stage_runs_on_resident_planes_for_every_algorithm() {
-    let _guard = crate::preview::processor::tests::gpu_test_guard();
+    let _guard = crate::preview::test_support::gpu_test_guard();
     let mut gpu = processor();
     gpu.force_maximum_tile_edge(48);
     let mut recipe = rohditor_edit::EditRecipe::default();
@@ -717,7 +717,7 @@ fn detail_stage_runs_on_resident_planes_for_every_algorithm() {
 #[test]
 #[ignore = "requires Vulkan; prints timings of the detail stage on a synthetic 24 MP mosaic"]
 fn detail_stage_timings_at_24mp() {
-    let _guard = crate::preview::processor::tests::gpu_test_guard();
+    let _guard = crate::preview::test_support::gpu_test_guard();
     let gpu = processor();
     let balance = WhiteBalanceGains {
         red: 2.0,
@@ -768,7 +768,7 @@ fn detail_stage_timings_at_24mp() {
 #[test]
 #[ignore = "requires Vulkan; rejection must never publish invalid camera RGB"]
 fn demosaic_rejects_mismatched_cancelled_overbudget_and_nonfinite_results() {
-    let _guard = crate::preview::processor::tests::gpu_test_guard();
+    let _guard = crate::preview::test_support::gpu_test_guard();
     let mut gpu = processor();
     let frame = frame("RGGB", 13, 11, 0);
     let capture =
@@ -826,7 +826,7 @@ fn demosaic_rejects_mismatched_cancelled_overbudget_and_nonfinite_results() {
 #[test]
 #[ignore = "requires Vulkan; capture halo must fit alongside mosaic and final RGB"]
 fn demosaic_capture_budget_counts_overlapping_lifetimes() {
-    let _guard = crate::preview::processor::tests::gpu_test_guard();
+    let _guard = crate::preview::test_support::gpu_test_guard();
     let mut gpu = processor();
     let before = crate::gpu_memory_reservations().current_bytes;
     let frame = frame("RGGB", 81, 67, 6);
@@ -886,7 +886,7 @@ fn private_camera_parity_and_timings(
     iterations: usize,
 ) -> Result<(), Box<dyn std::error::Error>> {
     use rohditor_raw::{RawDecoder, RawlerDecoder};
-    let _guard = crate::preview::processor::tests::gpu_test_guard();
+    let _guard = crate::preview::test_support::gpu_test_guard();
     let gpu = processor();
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../testdata/private/DSC00851.ARW");

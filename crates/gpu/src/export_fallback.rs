@@ -168,7 +168,7 @@ mod tests {
     use rohditor_image::Orientation;
 
     use super::*;
-    use crate::preview::processor::tests::synthetic_frame;
+    use crate::preview::test_support::synthetic_frame;
 
     /// A CPU-only stage (here presence) must route to the CPU without touching a GPU device,
     /// and must fail a GPU-required export instead of silently rendering it on the CPU.
@@ -213,7 +213,7 @@ mod tests {
     #[test]
     #[ignore = "requires Vulkan; renders a 48 MP detail export on the CPU after the GPU refuses it"]
     fn an_export_over_budget_falls_back_and_keeps_the_device() {
-        let _guard = crate::preview::processor::tests::gpu_test_guard();
+        let _guard = crate::preview::test_support::gpu_test_guard();
         let frame = crate::masks::test_recipes::colored_frame(8000, 6000, Orientation::Normal);
         let mut recipe = EditRecipe::default();
         recipe.noise_reduction.chroma = 0.5;

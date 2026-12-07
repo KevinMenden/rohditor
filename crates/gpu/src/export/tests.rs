@@ -1,5 +1,7 @@
-use super::super::tests::{gpu_control_matrix, gpu_test_guard, neutral_recipe, synthetic_frame};
 use super::*;
+use crate::preview::test_support::{
+    gpu_control_matrix, gpu_test_guard, neutral_recipe, synthetic_frame,
+};
 use rohditor_core::{
     OutputSharpening, OutputSize, apply_adjustments, render_display_srgb8_dithered,
     render_display_srgb16,

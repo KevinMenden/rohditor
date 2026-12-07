@@ -86,8 +86,8 @@ mod tests {
     use rohditor_image::{DisplayColorSpace, Orientation};
 
     use super::super::range_jobs::RangeJobControl;
-    use super::super::tests::fake_frame;
     use super::*;
+    use crate::coordinator::fake_frame;
 
     fn ticket() -> PreviewTicket {
         PreviewTicket::edited(31, 2, 2)

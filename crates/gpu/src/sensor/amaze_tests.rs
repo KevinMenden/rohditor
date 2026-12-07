@@ -60,7 +60,7 @@ fn compare(label: &str, actual: &[f32], expected: &[f32], exact: bool, slack: f3
 #[test]
 #[ignore = "requires Vulkan; AMaZE parity for all Bayer phases, partial tiles, ring and seams"]
 fn amaze_matches_cpu_with_partial_tiles_border_ring_and_mosaic_seams() {
-    let _guard = crate::preview::processor::tests::gpu_test_guard();
+    let _guard = crate::preview::test_support::gpu_test_guard();
     let mut gpu = processor();
     gpu.force_maximum_tile_edge(31);
     let capture = capture_off();
@@ -128,7 +128,7 @@ fn amaze_matches_cpu_with_partial_tiles_border_ring_and_mosaic_seams() {
 #[test]
 #[ignore = "requires Vulkan; GPU AMaZE with a non-unit as-shot channel balance"]
 fn amaze_matches_cpu_under_a_non_unit_channel_balance() {
-    let _guard = crate::preview::processor::tests::gpu_test_guard();
+    let _guard = crate::preview::test_support::gpu_test_guard();
     let gpu = processor();
     let capture = capture_off();
     for pattern in ["RGGB", "GBRG"] {
@@ -223,7 +223,7 @@ impl ExecutorFixture {
 #[test]
 #[ignore = "requires Vulkan; any batch size over poisoned scratch reproduces the CPU core"]
 fn amaze_batches_of_any_size_ignore_stale_scratch() {
-    let _guard = crate::preview::processor::tests::gpu_test_guard();
+    let _guard = crate::preview::test_support::gpu_test_guard();
     let gpu = processor();
     for (width, height) in [(241, 257), (450, 300)] {
         for kind in [2, 5] {
@@ -398,7 +398,7 @@ const PROBES: &[(&str, usize, usize, f32)] = &[
 #[test]
 #[ignore = "requires Vulkan; compares GPU AMaZE scratch stages with frozen CPU probes"]
 fn amaze_intermediate_stages_match_frozen_cpu_probes() {
-    let _guard = crate::preview::processor::tests::gpu_test_guard();
+    let _guard = crate::preview::test_support::gpu_test_guard();
     let gpu = processor();
     let frame = frame("BGGR", 53, 47, 0); // odd crop shifts the selected phase to RGGB
     let desc = description(&frame, DemosaicAlgorithm::Amaze, false);
@@ -459,7 +459,7 @@ fn amaze_intermediate_stages_match_frozen_cpu_probes() {
 #[test]
 #[ignore = "requires Vulkan; cancellation between AMaZE tile batches"]
 fn amaze_cancellation_between_batches_keeps_immutable_raw_for_recovery() {
-    let _guard = crate::preview::processor::tests::gpu_test_guard();
+    let _guard = crate::preview::test_support::gpu_test_guard();
     let gpu = processor();
     let before = crate::gpu_memory_reservations().current_bytes;
     let frame = frame("RGGB", 241, 257, 6);
