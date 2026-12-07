@@ -1,5 +1,20 @@
 //! Pixel-free identity and completion metadata for a sensor backend.
-use super::*;
+
+use super::memory::dimension_overflow;
+use super::prepare::validate_optics_crop;
+use super::render::CpuPipeline;
+use super::sensor::SensorDevelopmentDescription;
+use super::timings::StageTimings;
+use super::types::{
+    CameraSourceIdentity, PreviewOptions, SpatialCompletionDescription, SpatialOptics,
+};
+use crate::cpu::preview_dimensions;
+use crate::highlight::HighlightDiagnostics;
+use crate::{CancellationToken, PipelineError};
+use rohditor_edit::EditRecipe;
+use rohditor_raw::RawFrame;
+use std::mem::size_of;
+use std::sync::Arc;
 
 /// Holds immutable decoded RAW identity, but no normalized mosaic or RGB image.
 /// Recipe variants retain identity only while every sensor dependency matches.

@@ -134,7 +134,7 @@ pub(crate) fn scratch_bytes(
     width: usize,
     height: usize,
 ) -> Result<usize, PipelineError> {
-    let overflow = || super::orchestration::dimension_overflow(width, height);
+    let overflow = || super::memory::dimension_overflow(width, height);
     let mut peak = 0;
     if recipe.false_color.is_active() {
         peak = peak.max(false_color_scratch_bytes(width, height).ok_or_else(overflow)?);
@@ -174,9 +174,9 @@ pub(super) fn validate_working_set(
                     .and_then(|raw| n.checked_add(raw))
             })
             .ok_or_else(|| {
-                super::orchestration::dimension_overflow(frame.info.width, frame.info.height)
+                super::memory::dimension_overflow(frame.info.width, frame.info.height)
             })?;
-        super::orchestration::validate_working_set(bytes)?;
+        super::memory::validate_working_set(bytes)?;
     }
     Ok(())
 }

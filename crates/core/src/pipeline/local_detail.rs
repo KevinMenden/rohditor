@@ -18,10 +18,9 @@ use rohditor_image::LinearRgbImage;
 use rohditor_raw::RawFrame;
 
 use super::camera_source::{complete_camera_source, prepare_camera_source};
-use super::{
-    DemosaicedBase, PreviewOptions, dimension_overflow, prepare_demosaiced_preview_owned,
-    validate_working_set,
-};
+use super::memory::{dimension_overflow, validate_working_set};
+use super::prepare::{DemosaicedBase, prepare_demosaiced_preview_owned};
+use super::types::PreviewOptions;
 use crate::cpu::preview_dimensions;
 use crate::{CancellationToken, CpuPipeline, DetailProvenance, PipelineError};
 
@@ -174,11 +173,9 @@ fn validate_peak(
     for recipe in std::iter::once(recipe.clone())
         .chain(variants.iter().map(|s| recipe.with_detail_settings(*s)))
     {
-        super::super::detail::validate_working_set(frame, &recipe)?;
-        scratch = scratch.max(super::super::detail::scratch_bytes(&recipe, width, height)?);
-        scratch = scratch.max(super::super::defringe::scratch_bytes(
-            &recipe, width, height,
-        )?);
+        super::detail::validate_working_set(frame, &recipe)?;
+        scratch = scratch.max(super::detail::scratch_bytes(&recipe, width, height)?);
+        scratch = scratch.max(super::defringe::scratch_bytes(&recipe, width, height)?);
     }
     let raw = frame
         .mosaic

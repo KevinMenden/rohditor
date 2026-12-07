@@ -7,7 +7,9 @@
 
 use rohditor_edit::EditRecipe;
 
-use super::{DemosaicedBase, local_detail, validate_working_set};
+use super::local_detail;
+use super::memory::validate_working_set;
+use super::prepare::DemosaicedBase;
 use crate::cpu::{LocalStage, RefineSource, presence_stage_bytes, refine_peak_bytes};
 use crate::{CancellationToken, PipelineError};
 

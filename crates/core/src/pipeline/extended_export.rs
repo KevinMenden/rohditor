@@ -4,10 +4,24 @@
 //! geometry and resize, with the adjustment stage developing [`Rendition::Extended`]. The result
 //! stays linear and unquantized, relative to diffuse white (1.0) and at most `headroom`.
 
-use rohditor_image::{ExtendedLinearRgbImage, RgbPrimaries};
-
-use super::*;
-use crate::cpu::render_extended_linear_with_geometry;
+use super::local_work::LocalWork;
+use super::memory::{MemoryEstimate, memory_estimate};
+use super::prepare::prepare_base;
+use super::render::{CpuPipeline, output_geometry};
+use super::timings::StageTimings;
+use super::types::RenderOptions;
+use crate::cpu::{Rendition, apply_adjustments_with_local, render_extended_linear_with_geometry};
+use crate::export_resize::crop_and_resize;
+use crate::highlight::HighlightDiagnostics;
+use crate::{
+    CancellationToken, GamutMappingDiagnostics, OutputGeometry, OutputSize, PipelineError,
+};
+use rohditor_edit::EditRecipe;
+use rohditor_image::{ExtendedLinearRgbImage, Orientation, RgbPrimaries};
+use rohditor_optics::OpticsProvenance;
+use rohditor_raw::RawFrame;
+use std::mem::size_of;
+use std::time::Instant;
 
 /// An extended-range rendition and its processing diagnostics.
 #[derive(Debug)]

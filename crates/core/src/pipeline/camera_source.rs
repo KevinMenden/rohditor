@@ -1,9 +1,35 @@
 //! Typed full-resolution camera-native preparation, capture, and CPU completion.
-use super::super::sensor::SensorDevelopmentDescription;
+
+use super::memory::{
+    PreviewPreparationInputs, dimension_overflow, estimated_highlight_scratch_bytes,
+    preview_preparation_peak, validate_preview_working_set, validate_working_set,
+};
 use super::neural_frame::NeuralFrame;
-use super::*;
-use crate::{DetailContract, DetailProvenance};
-use rohditor_raw::RawFileInfo;
+use super::prepare::{
+    DemosaicedBase, ReconstructedPreview, highlight_adjustments_match,
+    prepare_demosaiced_preview_owned, validate_optics_crop,
+};
+use super::render::CpuPipeline;
+use super::sensor::SensorDevelopmentDescription;
+use super::timings::StageTimings;
+use super::types::{
+    CameraSourceIdentity, PreviewOptions, RenderOptions, SpatialCompletionDescription,
+    SpatialOptics,
+};
+use crate::color::{CameraCalibration, camera_profile_key, resolve_camera_color};
+use crate::cpu::preview_dimensions;
+use crate::demosaic::{Demosaiced, demosaic_cancellable};
+use crate::highlight::{HighlightDiagnostics, apply_cancellable as apply_highlight_cancellable};
+use crate::resample::resize_area_with_plan_cancellable;
+use crate::{CancellationToken, DetailContract, DetailProvenance, PipelineError};
+use rohditor_demosaic::{DemosaicAlgorithm, WhiteBalanceGains};
+use rohditor_edit::{EditRecipe, HighlightMethod};
+use rohditor_image::LinearRgbImage;
+use rohditor_optics::OpticsService;
+use rohditor_raw::{RawFileInfo, RawFrame};
+use std::mem::size_of;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 /// Immutable unsharpened camera RGB. No WB, optics, or reduction has run.
 #[derive(Debug, Clone)]
@@ -33,7 +59,7 @@ pub struct DemosaicedCameraSource {
 #[derive(Debug, Clone)]
 pub struct CapturedCameraSource {
     source: DemosaicedCameraSource,
-    stage: super::super::detail::DetailStage,
+    stage: super::detail::DetailStage,
 }
 
 impl DemosaicedCameraSource {
@@ -105,7 +131,7 @@ impl DemosaicedCameraSource {
         mut self,
         cancellation: &CancellationToken,
     ) -> Result<CapturedCameraSource, PipelineError> {
-        if super::super::detail::detail_is_active(&self.recipe) {
+        if super::detail::detail_is_active(&self.recipe) {
             let bytes = self
                 .decoded_raw_bytes
                 .checked_add(
@@ -118,7 +144,7 @@ impl DemosaicedCameraSource {
                 )
                 .and_then(|n| {
                     n.checked_add(
-                        super::super::detail::scratch_bytes(
+                        super::detail::scratch_bytes(
                             &self.recipe,
                             self.image.width(),
                             self.image.height(),
@@ -129,8 +155,8 @@ impl DemosaicedCameraSource {
                 .ok_or_else(|| dimension_overflow(self.image.width(), self.image.height()))?;
             validate_working_set(bytes)?;
         }
-        let stage = if super::super::detail::detail_is_active(&self.recipe) {
-            super::super::detail::apply(
+        let stage = if super::detail::detail_is_active(&self.recipe) {
+            super::detail::apply(
                 Arc::make_mut(&mut self.image),
                 &self.recipe,
                 self.demosaic_balance,
@@ -139,7 +165,7 @@ impl DemosaicedCameraSource {
             )?
         } else {
             cancellation.checkpoint()?;
-            super::super::detail::DetailStage::skipped()
+            super::detail::DetailStage::skipped()
         };
         Ok(CapturedCameraSource {
             source: self,
@@ -173,7 +199,7 @@ impl DemosaicedCameraSource {
         Ok(CapturedCameraSource {
             source: self,
             // An executor outside the CPU reports its detail stage as one time.
-            stage: super::super::detail::DetailStage {
+            stage: super::detail::DetailStage {
                 provenance,
                 scratch_bytes,
                 false_color: Duration::ZERO,
@@ -460,7 +486,7 @@ pub(super) fn prepare_reconstructed_preview(
     options: PreviewOptions,
     cancellation: &CancellationToken,
 ) -> Result<ReconstructedPreview, PipelineError> {
-    super::super::detail::validate_working_set(frame, recipe)?;
+    super::detail::validate_working_set(frame, recipe)?;
     let source = prepare_camera_source(pipeline, frame, recipe, options, false, cancellation)?;
     complete_camera_source(
         pipeline.optics_service().map(AsRef::as_ref),
@@ -519,12 +545,8 @@ pub(super) fn complete_camera_source(
         })
         .and_then(|n| {
             n.checked_add(
-                super::super::defringe::scratch_bytes(
-                    &recipe,
-                    full_linear.width(),
-                    full_linear.height(),
-                )
-                .ok()?,
+                super::defringe::scratch_bytes(&recipe, full_linear.width(), full_linear.height())
+                    .ok()?,
             )
         })
         .ok_or_else(|| dimension_overflow(full_linear.width(), full_linear.height()))?;
@@ -551,7 +573,7 @@ pub(super) fn complete_camera_source(
     let source_width = full_linear.width();
     let source_height = full_linear.height();
     let defringe_scratch_bytes =
-        super::super::defringe::scratch_bytes(recipe, source_width, source_height)?;
+        super::defringe::scratch_bytes(recipe, source_width, source_height)?;
     let StageTimings {
         metadata,
         normalization,
@@ -571,7 +593,7 @@ pub(super) fn complete_camera_source(
     let optics_output_bytes = optics_result.output_bytes;
     let optics_scratch_bytes = optics_result.scratch_bytes;
     let optics_timing = optics_started.elapsed();
-    let defringe_timing = super::super::defringe::apply(
+    let defringe_timing = super::defringe::apply(
         &mut optics,
         recipe,
         &calibration,
