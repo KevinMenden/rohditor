@@ -1,11 +1,11 @@
-//! Hue membership of a pixel: which fringe colour (if any) it looks like.
+//! Hue membership of a pixel: which fringe color (if any) it looks like.
 
 use std::f32::consts::PI;
 
 /// Fraction of a hue range, at each end, over which membership rises from 0
 /// to 1 (raised cosine). The middle of the range is fully inside.
 pub const HUE_ROLLOFF: f32 = 0.25;
-/// Colourfulness (`(max - min) / max`) below which a pixel counts as neutral,
+/// Colorfulness (`(max - min) / max`) below which a pixel counts as neutral,
 /// and above which its hue is trusted completely.
 pub const NEUTRAL_SATURATION: f32 = 0.03;
 pub const TRUSTED_SATURATION: f32 = 0.12;
@@ -55,7 +55,7 @@ pub(super) fn hue_window(hue: f32, [start, end]: [f32; 2]) -> f32 {
     }
 }
 
-/// 0 for neutral pixels, 1 for clearly coloured ones, smooth in between, so
+/// 0 for neutral pixels, 1 for clearly colored ones, smooth in between, so
 /// near-grey pixels (whose hue is noise) are never corrected.
 pub(super) fn saturation_ramp(saturation: f32) -> f32 {
     let t = ((saturation - NEUTRAL_SATURATION) / (TRUSTED_SATURATION - NEUTRAL_SATURATION))
@@ -68,7 +68,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn hue_matches_the_primary_and_secondary_colours() {
+    fn hue_matches_the_primary_and_secondary_colors() {
         let hue = |rgb| hue_and_saturation(rgb).unwrap().0;
         assert_eq!(hue([1.0, 0.0, 0.0]), 0.0);
         assert_eq!(hue([1.0, 1.0, 0.0]), 60.0);
@@ -83,7 +83,7 @@ mod tests {
     }
 
     #[test]
-    fn undefined_colours_have_no_hue() {
+    fn undefined_colors_have_no_hue() {
         assert_eq!(hue_and_saturation([f32::NAN, 0.1, 0.2]), None);
         assert_eq!(hue_and_saturation([0.0; 3]), None);
         // Negative values are shifted, not clipped.
@@ -104,7 +104,7 @@ mod tests {
     }
 
     #[test]
-    fn saturation_ramp_ignores_neutrals_and_trusts_colour() {
+    fn saturation_ramp_ignores_neutrals_and_trusts_color() {
         assert_eq!(saturation_ramp(0.0), 0.0);
         assert_eq!(saturation_ramp(NEUTRAL_SATURATION), 0.0);
         assert_eq!(saturation_ramp(TRUSTED_SATURATION), 1.0);

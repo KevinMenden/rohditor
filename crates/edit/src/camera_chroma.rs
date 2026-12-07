@@ -9,8 +9,8 @@ pub const CAMERA_CHROMA_KNOTS: usize = 9;
 pub const CAMERA_CHROMA_GAIN_MIN: f32 = 0.25;
 pub const CAMERA_CHROMA_GAIN_MAX: f32 = 4.0;
 
-/// Per-photo colourfulness of the camera's rendering as a function of
-/// brightness: cameras make shadows more colourful and let highlights bleach.
+/// Per-photo colorfulness of the camera's rendering as a function of
+/// brightness: cameras make shadows more colorful and let highlights bleach.
 ///
 /// `gains[i]` is a saturation multiplier at sRGB-encoded luminance
 /// `i / (CAMERA_CHROMA_KNOTS - 1)`, interpolated linearly. The multiplier
@@ -22,7 +22,7 @@ pub struct CameraChroma {
 }
 
 impl CameraChroma {
-    /// Typical camera colourfulness, used together with the static fallback
+    /// Typical camera colorfulness, used together with the static fallback
     /// tone. Median of the fits on the Sony ILCE-6400 corpus, with the gains
     /// halved toward 1.0: a fallback should only be mildly opinionated.
     pub const STATIC_FALLBACK: Self = Self {

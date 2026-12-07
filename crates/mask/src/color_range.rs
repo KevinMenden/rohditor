@@ -1,4 +1,4 @@
-//! Colour range.
+//! Color range.
 
 use rohditor_edit::{COLOR_RANGE_MAX_DISTANCE, ColorRange};
 
@@ -13,7 +13,7 @@ const MIN_RADIUS: f32 = 1e-4;
 /// Alpha is 1 inside this fraction of the radius and falls to 0 at the radius.
 const CORE_FRACTION: f32 = 0.5;
 
-/// Colour samples resolved to a selection radius in weighted OkLab distance.
+/// Color samples resolved to a selection radius in weighted OkLab distance.
 ///
 /// A pixel's distance is the distance to its *nearest* sample, so several samples add their
 /// selections together. Alpha is 1 within half the radius and falls to 0 at the radius with a

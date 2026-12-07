@@ -4,7 +4,7 @@
 //! nothing from it, so a fixed default for every file would cost the common
 //! case for the sake of the noisy one. The estimate is the same luma [`NoiseProfile`] the filters
 //! use; it is judged at mid grey and mapped to a chroma strength. Luminance
-//! reduction, false-colour suppression and defringe stay off: on the private
+//! reduction, false-color suppression and defringe stay off: on the private
 //! corpus their effect is a per-image taste call (see `detail-corpus`).
 
 use rohditor_detail::{NeverCancelled, NoiseProfile, estimate_luma_noise};

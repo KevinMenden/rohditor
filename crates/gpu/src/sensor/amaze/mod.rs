@@ -47,7 +47,7 @@ enum Grid {
 const STAGES: [(&str, Grid); 19] = [
     ("clear_populate", Grid::Pixels),
     ("gradients", Grid::Pixels),
-    ("colour_differences", Grid::Pixels),
+    ("color_differences", Grid::Pixels),
     ("bound_vcd", Grid::Lines),
     ("bound_hcd", Grid::Lines),
     ("cddiffsq", Grid::Pixels),

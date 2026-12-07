@@ -11,7 +11,7 @@
 //! for denoise strength `a` (baseline A' of `ml/rohditor_ml/train/strength.py`).
 //! Only noise comes back, never a second demosaic's artifacts. At `a = 0` every
 //! photosite has its input value again. Bilinear interpolation is linear and
-//! per colour, so the white balance the network ran under does not matter.
+//! per color, so the white balance the network ran under does not matter.
 
 use rayon::prelude::*;
 use rohditor_image::{BayerPattern, LinearRgbImage, MosaicImage, allocate_zeroed_f32};
@@ -102,8 +102,8 @@ impl Grain {
     }
 }
 
-/// One output row: every colour plane interpolated from the photosites of its
-/// colour in the 3x3 neighbourhood, mirrored at the border (which keeps the
+/// One output row: every color plane interpolated from the photosites of its
+/// color in the 3x3 neighbourhood, mirrored at the border (which keeps the
 /// CFA phase).
 fn add_row(residual: &MosaicImage<f32>, y: usize, amount: f32, row: &mut [f32]) {
     let (width, height) = (residual.width(), residual.height());
@@ -131,7 +131,7 @@ fn add_row(residual: &MosaicImage<f32>, y: usize, amount: f32, row: &mut [f32]) 
     }
 }
 
-/// Colour channel of each photosite by row and column parity, which mirroring
+/// Color channel of each photosite by row and column parity, which mirroring
 /// at the border keeps.
 fn parity_channels(pattern: BayerPattern) -> [[usize; 2]; 2] {
     [0, 1].map(|y| [0, 1].map(|x| pattern.color_at(x, y).channel_index()))
@@ -142,7 +142,7 @@ mod tests {
     use super::*;
     use rohditor_image::LinearRgbSpace;
 
-    /// Smooth, unequal channels, so a wrong colour or tap shows up.
+    /// Smooth, unequal channels, so a wrong color or tap shows up.
     fn image(width: usize, height: usize) -> LinearRgbImage<f32> {
         let data = (0..height)
             .flat_map(|y| {

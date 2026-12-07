@@ -1,4 +1,4 @@
-//! Tests for luminance and colour range components in the adjustment stage.
+//! Tests for luminance and color range components in the adjustment stage.
 //!
 //! The recipes use neutral rendering unless a test is about the base rendering, so a local edit
 //! is the only change to the pixels and "which pixels did the mask select" can be read off by
@@ -204,7 +204,7 @@ fn a_color_range_selects_a_hue_and_leaves_the_others() {
     assert_eq!(columns, (0..WIDTH / 2).collect());
 }
 
-/// Dark to far above white, and colourful, so the tone curve, its highlight roll-off and the
+/// Dark to far above white, and colorful, so the tone curve, its highlight roll-off and the
 /// camera chroma all have something to do.
 fn wide_range_image() -> LinearRgbImage<f32> {
     image_of(|x, y| {

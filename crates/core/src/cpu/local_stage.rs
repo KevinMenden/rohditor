@@ -21,7 +21,7 @@
 //! because the copy is at the state of the pixel entering the stage, and everything after it acts
 //! on the blended result.
 //!
-//! Layers with luminance or colour range components also need a per-pixel *reference* (see
+//! Layers with luminance or color range components also need a per-pixel *reference* (see
 //! `range_reference`): the stage measures it once per row, before evaluating any alpha, using a
 //! function the adjustment stage passes in. That function is what keeps the reference free of
 //! local terms, so one mask never changes what another one selects.

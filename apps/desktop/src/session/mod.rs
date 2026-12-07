@@ -113,7 +113,7 @@ pub struct Session {
     tool: ActiveTool,
     /// Whether and how the viewport compares the edit with its before.
     comparison: ComparisonView,
-    /// A picked mixer colour that is not announced yet.
+    /// A picked mixer color that is not announced yet.
     picked_channel: Option<usize>,
     /// The press of the tone targeting tool that is being dragged.
     tone_drag: Option<ToneTargetDrag>,
@@ -141,7 +141,7 @@ pub struct PhotoOpened(pub PathBuf);
 
 impl EventEmitter<PhotoOpened> for Session {}
 
-/// A colour of the mixer was picked on the photo.
+/// A color of the mixer was picked on the photo.
 pub struct MixerColorPicked(pub usize);
 
 impl EventEmitter<MixerColorPicked> for Session {}

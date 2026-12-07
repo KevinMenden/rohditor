@@ -256,7 +256,7 @@ pub enum WorkerEvent {
         ticket: PreviewTicket,
         message: String,
     },
-    /// The colour mixer's channel under a click of its picker.
+    /// The color mixer's channel under a click of its picker.
     ColorMixerSampled {
         ticket: PreviewTicket,
         channel: Result<usize, String>,
@@ -266,7 +266,7 @@ pub enum WorkerEvent {
         ticket: PreviewTicket,
         input: Result<f32, String>,
     },
-    /// The colour under a click of the colour-range picker.
+    /// The color under a click of the color-range picker.
     ColorRangeSampleReady {
         ticket: PreviewTicket,
         pick: crate::tools::ColorPick,
@@ -574,7 +574,7 @@ impl RenderCoordinator {
         )))
     }
 
-    /// Find the colour mixer's channel under `position` (`0..1` over the image as shown). The
+    /// Find the color mixer's channel under `position` (`0..1` over the image as shown). The
     /// result arrives as [`WorkerEvent::ColorMixerSampled`].
     pub fn sample_color_mixer(
         &self,
@@ -614,7 +614,7 @@ impl RenderCoordinator {
         })))
     }
 
-    /// Sample the colour under `position` (`0..1` over the image as shown) for a colour range.
+    /// Sample the color under `position` (`0..1` over the image as shown) for a color range.
     /// The result arrives as [`WorkerEvent::ColorRangeSampleReady`] with `pick` echoed back.
     pub fn sample_color_range(
         &self,
@@ -637,7 +637,7 @@ impl RenderCoordinator {
     }
 
     /// Render the overlay of mask layer `layer` on the developed image, which layers with
-    /// luminance or colour ranges need. The result arrives as
+    /// luminance or color ranges need. The result arrives as
     /// [`WorkerEvent::MaskOverlayReady`].
     pub fn render_mask_overlay(
         &self,
@@ -676,7 +676,7 @@ impl RenderCoordinator {
         })))
     }
 
-    /// Fit the photo's camera look (tone and colour) to its embedded JPEG in
+    /// Fit the photo's camera look (tone and color) to its embedded JPEG in
     /// the background. The result arrives as [`WorkerEvent::CameraLookReady`].
     pub fn fit_camera_look(
         &self,
@@ -1764,7 +1764,7 @@ fn sample_white_balance_patch(
     sample_camera_native_patch(reconstructed, &job.recipe.geometry, job.coordinate)
 }
 
-/// The median camera colour around a position `0..1` over the image as shown. Lens
+/// The median camera color around a position `0..1` over the image as shown. Lens
 /// corrections are not followed.
 fn sample_camera_native_patch(
     reconstructed: &rohditor_core::ReconstructedPreview,

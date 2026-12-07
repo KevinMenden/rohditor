@@ -1,6 +1,6 @@
 //! Local adjustments (mask layers) on the GPU.
 //!
-//! The colour pass evaluates masks per pixel (`masks.wgsl`), in the same frame and with the same
+//! The color pass evaluates masks per pixel (`masks.wgsl`), in the same frame and with the same
 //! maths as the CPU stage in `rohditor-core`. This module prepares what it reads:
 //!
 //! * [`tables`]: gradients, ranges and per-layer Light LUTs, resolved once per render.

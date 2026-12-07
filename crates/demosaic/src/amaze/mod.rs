@@ -5,7 +5,7 @@
 //! (`index >> 1`) follow the source so the two can be compared directly;
 //! each stage lives in its own file:
 //!
-//! 1. [`green`]: gradients, colour differences, bounding, direction weights
+//! 1. [`green`]: gradients, color differences, bounding, direction weights
 //! 2. [`nyquist`]: Nyquist texture detection, area interpolation, green
 //! 3. [`diagonal`]: diagonal R/B estimates and a second green pass
 //! 4. [`chroma`]: fancy chrominance interpolation and the output planes
@@ -138,7 +138,7 @@ fn reconstruct_tile(s: &mut AmazeScratch, pattern: BayerPattern, clip_point: f32
     let clip_pt8 = 0.8 * clip_point;
 
     green::gradients(s);
-    green::colour_differences(s, pattern, clip_pt8);
+    green::color_differences(s, pattern, clip_pt8);
     green::bound_differences(s, pattern, clip_point);
     green::direction_weights(s, pattern);
 

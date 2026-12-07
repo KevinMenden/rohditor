@@ -128,7 +128,7 @@ impl MaskToolSession {
             MaskEditMode::CreateLinear => self.press_create(GradientKind::Linear, at),
             MaskEditMode::CreateRadial => self.press_create(GradientKind::Radial, at),
             MaskEditMode::Paint { erase } => self.press_paint(recipe, view.space(), at, erase),
-            // The frontend samples the colour and calls `pick_color`; there is no gesture.
+            // The frontend samples the color and calls `pick_color`; there is no gesture.
             MaskEditMode::PickColor => None,
         }
     }

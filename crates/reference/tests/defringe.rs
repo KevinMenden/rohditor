@@ -1,13 +1,13 @@
 //! Fringe removal on the synthetic fringed-edge scene (issue #74).
 //!
 //! The scene has purple fringes before and green fringes after every
-//! dark-to-bright edge. "Fringe chroma" is the mean colour-difference
+//! dark-to-bright edge. "Fringe chroma" is the mean color-difference
 //! magnitude over exactly the fringe pixels, so it is not diluted by the rest
 //! of the image.
 
 use rohditor_demosaic::DemosaicAlgorithm;
 use rohditor_detail::{
-    FringeColour, FringeRemoval, NeverCancelled, estimate_luma_noise, remove_fringes,
+    FringeColor, FringeRemoval, NeverCancelled, estimate_luma_noise, remove_fringes,
 };
 use rohditor_image::LinearRgbImage;
 use rohditor_reference::detail_scenes::{DetailScene, EDGE_PERIOD, FRINGE_WIDTH, synthetic_set};
@@ -17,10 +17,10 @@ const HEIGHT: usize = 512;
 const MARGIN: usize = 16;
 
 fn removal(amount: f32, image: &LinearRgbImage<f32>) -> FringeRemoval {
-    let colour = |hue| FringeColour { amount, hue };
+    let color = |hue| FringeColor { amount, hue };
     FringeRemoval {
-        purple: colour([270.0, 330.0]),
-        green: colour([75.0, 150.0]),
+        purple: color([270.0, 330.0]),
+        green: color([75.0, 150.0]),
         balance: [1.0; 3],
         to_rec2020: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
         ceilings: [f32::INFINITY; 3],
@@ -55,7 +55,7 @@ fn fringed_input(algorithm: Option<DemosaicAlgorithm>) -> LinearRgbImage<f32> {
             .input(WIDTH, HEIGHT)
             .expect("scene"),
         // Through a mosaic and a demosaic, which blurs the fringes and adds
-        // colour artefacts of its own at the edges.
+        // color artefacts of its own at the edges.
         Some(algorithm) => synthetic_set(WIDTH, HEIGHT)
             .expect("synthetic scenes")
             .into_iter()
@@ -89,7 +89,7 @@ fn zero_amount_changes_nothing_and_half_removes_about_half() {
 }
 
 /// Regression bounds, not goals. After a mosaic and demosaic the edge pixels
-/// carry demosaic colour artefacts (zippering) of every hue next to the
+/// carry demosaic color artefacts (zippering) of every hue next to the
 /// fringes, and defringe only touches purple and green. Measured at amount 1:
 /// bilinear -20%, RCD -18%, AMaZE -40%.
 #[test]

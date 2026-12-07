@@ -1,5 +1,5 @@
 //! Edge mask for defringing: fringes only exist next to strong luminance
-//! edges, so flat coloured areas (a purple flower) are never touched.
+//! edges, so flat colored areas (a purple flower) are never touched.
 
 use crate::{CancellationCheck, DetailError, NoiseProfile, Plane, for_each_row};
 

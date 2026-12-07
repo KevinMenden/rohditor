@@ -22,7 +22,7 @@ fn bench_false_color(c: &mut Criterion) {
     for (name, width, height) in [("24MP", 6_000, 4_000), ("48MP", 8_000, 6_000)] {
         let input = image(width, height);
         group.throughput(Throughput::Elements((width * height) as u64));
-        // Steps 1 and 2 give the fixed cost (colour split and write-back)
+        // Steps 1 and 2 give the fixed cost (color split and write-back)
         // and the cost of each further median pass.
         for steps in [1_u8, 2, 5] {
             group.bench_with_input(

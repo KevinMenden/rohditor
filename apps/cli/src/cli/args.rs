@@ -138,7 +138,7 @@ pub(super) enum Command {
         #[arg(long, value_name = "PROFILE.dcp")]
         camera_profile: Option<PathBuf>,
 
-        /// Moiré / false-colour suppression: median passes over the colour
+        /// Moiré / false-color suppression: median passes over the color
         /// differences (0 to 5; 0 is off). Runs on the CPU.
         #[arg(long, default_value_t = 0, value_parser = clap::value_parser!(u8).range(0..=5))]
         false_color_steps: u8,
@@ -187,7 +187,7 @@ pub(super) enum Command {
         #[arg(long, default_value_t = 0.5)]
         capture_noise_protection: f32,
 
-        /// Base rendering: Matched (tone and colour fitted to the camera JPEG),
+        /// Base rendering: Matched (tone and color fitted to the camera JPEG),
         /// Standard tone rendering, or Neutral identity rendering.
         #[arg(long, value_enum, default_value_t = CliRenderingProfile::Matched)]
         rendering_profile: CliRenderingProfile,
@@ -324,7 +324,7 @@ pub(super) enum Command {
         #[arg(long, default_value_t = 0.5)]
         detail: f32,
 
-        /// Median passes of the false-colour stages (0 to 5).
+        /// Median passes of the false-color stages (0 to 5).
         #[arg(long, default_value_t = 2, value_parser = clap::value_parser!(u8).range(0..=5))]
         steps: u8,
 
@@ -337,7 +337,7 @@ pub(super) enum Command {
         raw_dir: Option<PathBuf>,
     },
 
-    /// Render a grid of detail settings (noise reduction, false colour,
+    /// Render a grid of detail settings (noise reduction, false color,
     /// defringe, capture sharpening) on the quality-crop manifest, and write
     /// 1:1 before/after sheets with the noise profile and timings per file.
     DetailCorpus {
@@ -391,7 +391,7 @@ pub(super) enum Command {
     },
 
     /// Compare Neutral, Standard and camera-matched renderings with each RAW's
-    /// embedded camera JPEG and report the tone and colour error.
+    /// embedded camera JPEG and report the tone and color error.
     LookReport {
         /// RAW files to measure. Each must contain an embedded JPEG preview.
         #[arg(value_name = "FILE", required = true)]

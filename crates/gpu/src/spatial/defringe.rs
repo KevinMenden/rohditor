@@ -53,7 +53,7 @@ struct Pass {
 
 /// The passes for one tile, in order. Planes: 0 luma, 1 gradient / edge mask
 /// / weights, 2 and 3 scratch (3 holds the local maximum, then the dilated
-/// mask, then a replacement colour difference).
+/// mask, then a replacement color difference).
 fn schedule() -> Vec<Pass> {
     let pass = |mode| Pass {
         mode,

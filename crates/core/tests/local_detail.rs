@@ -174,7 +174,7 @@ fn cases() -> Vec<(&'static str, LocalDetail, EditRecipe)> {
     sharpening.capture_sharpening.amount = 0.8;
     vec![
         (
-            "colour noise",
+            "color noise",
             LocalDetail {
                 chroma_noise: 0.8,
                 ..LocalDetail::default()

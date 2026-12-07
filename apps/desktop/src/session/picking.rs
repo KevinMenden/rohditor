@@ -40,7 +40,7 @@ impl Session {
         self.tick(cx);
     }
 
-    /// Announce a picked colour that arrived from the worker.
+    /// Announce a picked color that arrived from the worker.
     pub(super) fn announce_pick(&mut self, cx: &mut Context<Self>) {
         if let Some(channel) = self.picked_channel.take() {
             cx.emit(MixerColorPicked(channel));

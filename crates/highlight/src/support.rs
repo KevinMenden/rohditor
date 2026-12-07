@@ -15,7 +15,7 @@ pub(crate) const DARK_SUPPORT_FRACTION: f32 = 0.2;
 
 /// Largest allowed difference, in EV, between the opposing-channel ratio of a
 /// target and of the evidence used for it. Beyond this the evidence belongs
-/// to a differently coloured neighbour and must not bleed its colour in.
+/// to a differently colored neighbour and must not bleed its color in.
 pub(crate) const CROSS_CHANNEL_TOLERANCE_EV: f32 = 0.75;
 
 /// Bitmask over channels (bit `c` set = channel `c` is in the set).

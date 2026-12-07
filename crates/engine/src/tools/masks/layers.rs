@@ -230,7 +230,7 @@ pub enum LayerEdit {
         component: usize,
         invert: bool,
     },
-    /// A slider of a luminance or colour range component; ignored for other shapes.
+    /// A slider of a luminance or color range component; ignored for other shapes.
     RangeSlider {
         component: usize,
         slider: RangeSlider,

@@ -8,7 +8,7 @@ pub const WHITE_BALANCE_ALGORITHM_VERSION: u8 = 7;
 
 /// User-facing white-balance coordinates for a RAW image.
 ///
-/// Temperature is a correlated colour temperature in Kelvin. Tint is a
+/// Temperature is a correlated color temperature in Kelvin. Tint is a
 /// normalized offset from the camera's As Shot locus position: negative values
 /// move toward green and positive values move toward magenta.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -405,7 +405,7 @@ fn xy_from_temperature(temperature: f32) -> (f32, f32) {
     } else {
         // The Planckian and daylight approximations describe different loci.
         // Blend them over their transition region so a one-Kelvin slider move
-        // cannot cause a visible colour jump at 4000 K.
+        // cannot cause a visible color jump at 4000 K.
         let fraction = (temperature - 4_000.0) / 1_000.0;
         let smooth = fraction * fraction * (3.0 - 2.0 * fraction);
         let black_body = black_body();

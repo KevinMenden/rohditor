@@ -1,8 +1,8 @@
-//! Range components of the Masks tool: luminance and colour ranges.
+//! Range components of the Masks tool: luminance and color ranges.
 //!
 //! Unlike gradients and brushes they have no handles to drag. A luminance range is added with
-//! its default values and shaped with sliders; a colour range gets its samples from the picker,
-//! where the frontend measures the colour under the pointer (see
+//! its default values and shaped with sliders; a color range gets its samples from the picker,
+//! where the frontend measures the color under the pointer (see
 //! `rohditor_core::sample_color_range`) and hands it to [`MaskToolSession::pick_color`].
 //! Both are usually refinements of a gradient or brush, so in an existing layer they are added
 //! as `Intersect`; in a new layer they are the only component and so `Add`.
@@ -15,14 +15,14 @@ use rohditor_edit::{
 use super::edit::{self, Placement};
 use super::{MaskEditMode, MaskLimit, MaskToolSession};
 
-/// What a click of the colour picker does to the samples of a colour range.
+/// What a click of the color picker does to the samples of a color range.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ColorPick {
-    /// The clicked colour becomes the only sample (a plain click).
+    /// The clicked color becomes the only sample (a plain click).
     Replace,
-    /// The clicked colour joins the samples (Shift-click).
+    /// The clicked color joins the samples (Shift-click).
     Add,
-    /// The sample nearest to the clicked colour is removed (Alt-click).
+    /// The sample nearest to the clicked color is removed (Alt-click).
     RemoveNearest,
 }
 
@@ -158,7 +158,7 @@ impl RangeSlider {
 }
 
 impl MaskToolSession {
-    /// Arms the colour picker: the frontend now samples the colour under a click and passes it
+    /// Arms the color picker: the frontend now samples the color under a click and passes it
     /// to [`pick_color`](Self::pick_color), until the mode is left like any creation mode.
     pub fn start_color_pick(&mut self) {
         self.new_brush_component = false;
@@ -178,10 +178,10 @@ impl MaskToolSession {
         self.add_range(recipe, MaskShape::Luminance(LuminanceRange::default()))
     }
 
-    /// Applies one click of the colour picker, with `sample` the colour under the pointer.
+    /// Applies one click of the color picker, with `sample` the color under the pointer.
     ///
-    /// If the selected component is a colour range, the click edits its samples. Otherwise it
-    /// adds a new colour range with that one sample (a removal has nothing to remove then).
+    /// If the selected component is a color range, the click edits its samples. Otherwise it
+    /// adds a new color range with that one sample (a removal has nothing to remove then).
     /// `None` when nothing changes or a recipe limit stops it.
     pub fn pick_color(
         &mut self,
@@ -295,7 +295,7 @@ mod tests {
             .shape
         {
             MaskShape::Color(range) => range,
-            other => panic!("not a colour range: {other:?}"),
+            other => panic!("not a color range: {other:?}"),
         }
     }
 
@@ -364,7 +364,7 @@ mod tests {
         session.start_color_pick();
         assert!(session.is_picking_color());
 
-        // A removal with no colour range selected has nothing to act on.
+        // A removal with no color range selected has nothing to act on.
         assert!(
             session
                 .pick_color(&recipe, sample(0.5, 0.0, 0.0), ColorPick::RemoveNearest)
@@ -456,8 +456,8 @@ mod tests {
         assert_eq!(RangeSlider::ColorTolerance.get(&shape), None);
         assert!(RangeSlider::LuminanceFeatherHigh.set(&mut shape, 0.0));
 
-        let mut colour = MaskShape::Color(ColorRange::default());
-        assert!(RangeSlider::ColorTolerance.set(&mut colour, 0.9));
-        assert!(!RangeSlider::LuminanceLow.set(&mut colour, 0.5));
+        let mut color = MaskShape::Color(ColorRange::default());
+        assert!(RangeSlider::ColorTolerance.set(&mut color, 0.9));
+        assert!(!RangeSlider::LuminanceLow.set(&mut color, 0.5));
     }
 }

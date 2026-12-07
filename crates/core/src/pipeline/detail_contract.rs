@@ -11,7 +11,7 @@ use rohditor_edit::{EditRecipe, FalseColorSuppression, NoiseReduction};
 
 use crate::{CaptureSharpeningContract, PipelineError};
 
-/// Resolved detail stage: false colour, noise reduction, capture sharpening.
+/// Resolved detail stage: false color, noise reduction, capture sharpening.
 #[derive(Debug, Clone)]
 pub struct DetailContract {
     capture: CaptureSharpeningContract,
@@ -70,7 +70,7 @@ impl DetailContract {
         self.noise_reduction
     }
 
-    /// As-shot balance that defines the luma and colour differences.
+    /// As-shot balance that defines the luma and color differences.
     #[must_use]
     pub const fn balance(&self) -> [f32; 3] {
         self.balance
@@ -132,7 +132,7 @@ impl DetailContract {
     pub fn scratch_planes(&self) -> usize {
         // Capture sharpening: guide, mask, estimate, temporary, blurred,
         // ratio. Chroma NR additionally needs luma, two current, two
-        // smoothed and two accumulated colour planes.
+        // smoothed and two accumulated color planes.
         if self.noise_reduction.chroma_active() {
             7
         } else {

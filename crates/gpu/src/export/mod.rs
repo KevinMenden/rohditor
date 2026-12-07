@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use rohditor_core::{
     CancellationToken, CpuPipeline, DitherMode, ExportImage, OutputBitDepth, OutputGeometry,
     OutputPolicy, OutputSharpening, OutputSize, ReconstructedPreview, RenderOptions,
-    camera_profile_key, resolve_camera_colour,
+    camera_profile_key, resolve_camera_color,
 };
 use rohditor_edit::EditRecipe;
 use rohditor_image::{DisplayColorSpace, DisplayRgbImage};
@@ -379,7 +379,7 @@ impl GpuExportProcessor {
                 reason: "resident export source provenance does not match the recipe".into(),
             });
         }
-        let resolved = resolve_camera_colour(
+        let resolved = resolve_camera_color(
             description.calibration(),
             &recipe.color.camera_profile,
             recipe.color.white_balance,
@@ -538,7 +538,7 @@ impl GpuExportProcessor {
             &band_parameters,
             &self.spatial_pipeline,
             &[
-                (0, &shared.colour),
+                (0, &shared.color),
                 (1, &output_bindings),
                 (2, &shared.camera),
             ],
@@ -572,7 +572,7 @@ impl GpuExportProcessor {
         })
     }
 
-    /// Colour and camera-source bindings shared by the resident export
+    /// Color and camera-source bindings shared by the resident export
     /// pipelines, built against the layouts of `pipeline`.
     fn shared_bindings(
         &self,
@@ -609,8 +609,8 @@ impl GpuExportProcessor {
             usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let colour = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("resident export colour bindings"),
+        let color = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("resident export color bindings"),
             layout: &pipeline.get_bind_group_layout(0),
             entries: &[
                 wgpu::BindGroupEntry {
@@ -656,7 +656,7 @@ impl GpuExportProcessor {
             ],
         });
         SharedBindings {
-            colour,
+            color,
             camera,
             failure,
             failure_staging,
@@ -735,7 +735,7 @@ impl GpuExportProcessor {
                 reason: "export optics differ from prepared source".into(),
             });
         }
-        let (gains, matrix, profile_look) = source.resolve_recipe_colour(recipe, false)?;
+        let (gains, matrix, profile_look) = source.resolve_recipe_color(recipe, false)?;
         let orientation = recipe
             .geometry
             .orientation_override
@@ -870,10 +870,10 @@ impl GpuExportProcessor {
     }
 }
 
-/// Bind groups of the colour and camera-source groups, plus the failure flag
+/// Bind groups of the color and camera-source groups, plus the failure flag
 /// the optics sampling raises.
 struct SharedBindings {
-    colour: wgpu::BindGroup,
+    color: wgpu::BindGroup,
     camera: wgpu::BindGroup,
     failure: wgpu::Buffer,
     failure_staging: wgpu::Buffer,

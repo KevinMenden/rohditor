@@ -1,7 +1,7 @@
-//! False-colour (moiré) suppression: median filtering of the colour
-//! differences, as in RawTherapee's "false colour suppression".
+//! False-color (moiré) suppression: median filtering of the color
+//! differences, as in RawTherapee's "false color suppression".
 //!
-//! Fine repeating patterns alias in the Bayer mosaic and leave coloured bands
+//! Fine repeating patterns alias in the Bayer mosaic and leave colored bands
 //! where the scene is neutral. After balancing with the as-shot gains the
 //! differences `C1 = r - g` and `C2 = b - g` are median filtered (3x3, once per
 //! step) and the image is rebuilt as `r = g + C1`, `b = g + C2`. Green is kept
@@ -13,11 +13,11 @@ use rohditor_image::LinearRgbImage;
 
 use crate::{CancellationCheck, DetailError, Plane, median3};
 
-/// Colour-difference planes alive at once: `C1`, `C2` and the two outputs of
+/// Color-difference planes alive at once: `C1`, `C2` and the two outputs of
 /// one median pass.
 const SCRATCH_PLANES: usize = 4;
 
-/// Parameters of one false-colour suppression pass.
+/// Parameters of one false-color suppression pass.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FalseColor {
     /// Number of 3x3 median passes; 0 leaves the image untouched.
@@ -38,7 +38,7 @@ pub fn false_color_scratch_bytes(width: usize, height: usize) -> Option<usize> {
         .checked_mul(SCRATCH_PLANES * size_of::<f32>())
 }
 
-/// Suppress false colour in `image` in place.
+/// Suppress false color in `image` in place.
 ///
 /// Pixels with a non-finite channel and pixels at or above `ceilings` are
 /// copied through (blown pixels still take part in their neighbours' median,
@@ -57,7 +57,7 @@ pub fn suppress_false_color(
             value,
         });
     }
-    let (mut c1, mut c2) = colour_differences(image, params.balance)?;
+    let (mut c1, mut c2) = color_differences(image, params.balance)?;
     for _ in 0..params.steps {
         c1 = median3(&c1, cancellation)?;
         c2 = median3(&c2, cancellation)?;
@@ -67,7 +67,7 @@ pub fn suppress_false_color(
 
 /// `r - g` and `b - g` of the balanced image. Non-finite results become 0 so
 /// they cannot poison neighbours; such pixels are never written back.
-fn colour_differences(
+fn color_differences(
     image: &LinearRgbImage<f32>,
     balance: [f32; 3],
 ) -> Result<(Plane, Plane), DetailError> {
@@ -158,7 +158,7 @@ mod tests {
     }
 
     /// Asymmetric, padded-stride image: balanced-neutral grey with a smooth
-    /// luma ramp, so any chroma is false colour.
+    /// luma ramp, so any chroma is false color.
     fn neutral(width: usize, height: usize, stride: usize) -> LinearRgbImage<f32> {
         let mut data = vec![0.0_f32; stride * height];
         for y in 0..height {
@@ -181,7 +181,7 @@ mod tests {
     }
 
     #[test]
-    fn removes_an_isolated_colour_speck_and_keeps_green() {
+    fn removes_an_isolated_color_speck_and_keeps_green() {
         let mut image = neutral(9, 7, 31);
         let clean = image.clone();
         // A magenta speck: red and blue up, green untouched.
@@ -201,8 +201,8 @@ mod tests {
     }
 
     #[test]
-    fn keeps_a_real_colour_edge_and_leaves_green_untouched() {
-        // Left half neutral, right half red-tinted: a straight colour edge
+    fn keeps_a_real_color_edge_and_leaves_green_untouched() {
+        // Left half neutral, right half red-tinted: a straight color edge
         // survives a 3x3 median.
         let (w, h) = (12, 6);
         let mut image = neutral(w, h, w * 3);

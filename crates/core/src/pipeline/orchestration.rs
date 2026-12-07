@@ -15,9 +15,7 @@ use rohditor_optics::{OpticsExecution, OpticsProvenance, OpticsService};
 use rohditor_raw::RawFrame;
 
 use crate::analysis::Histogram;
-use crate::color::{
-    CameraCalibration, CameraProfileKey, camera_profile_key, resolve_camera_colour,
-};
+use crate::color::{CameraCalibration, CameraProfileKey, camera_profile_key, resolve_camera_color};
 use crate::cpu::{
     RefinedMaskCache, Rendition, apply_adjustments_with_local,
     apply_camera_color_transform_cancellable, apply_white_balance_cancellable, preview_dimensions,
@@ -459,7 +457,7 @@ impl ReconstructedPreview {
         &self,
         selection: WhiteBalance,
     ) -> Result<WhiteBalanceGains, PipelineError> {
-        resolve_camera_colour(&self.calibration, &self.profile_selection, selection)
+        resolve_camera_color(&self.calibration, &self.profile_selection, selection)
             .map(|resolved| resolved.white_balance_gains)
     }
 
@@ -1303,7 +1301,7 @@ fn prepare_demosaiced_preview_owned(
                 .to_owned(),
         });
     }
-    let resolved = resolve_camera_colour(
+    let resolved = resolve_camera_color(
         &reconstructed.calibration,
         &recipe.color.camera_profile,
         recipe.color.white_balance,

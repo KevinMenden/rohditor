@@ -7,7 +7,7 @@
 //! | field | type |
 //! |---|---|
 //! | `minimum_version`, `writer_version` | `u16`, `u16` |
-//! | flags: bit 7 multichannel, bit 6 use-base-colour-space, rest unsupported | `u8` |
+//! | flags: bit 7 multichannel, bit 6 use-base-color-space, rest unsupported | `u8` |
 //! | base headroom (log2) | `u32` numerator, `u32` denominator |
 //! | alternate headroom (log2) | `u32` numerator, `u32` denominator |
 //! | per channel: min, max | `i32`/`u32` fraction each |
@@ -26,18 +26,18 @@ use crate::{ChannelMetadata, GainMapError, GainMapMetadata};
 /// Version this module writes and the newest one it reads.
 const VERSION: u16 = 0;
 const FLAG_MULTICHANNEL: u8 = 1 << 7;
-const FLAG_USE_BASE_COLOUR_SPACE: u8 = 1 << 6;
+const FLAG_USE_BASE_COLOR_SPACE: u8 = 1 << 6;
 /// Denominator used for every fraction this writer emits.
 const DENOMINATOR: u32 = 1_000_000;
 
 /// Serialises validated metadata. The gain map is declared to live in the base image's
-/// colour space, which is how luminance is computed in this crate.
+/// color space, which is how luminance is computed in this crate.
 pub fn to_bytes(metadata: &GainMapMetadata) -> Result<Vec<u8>, GainMapError> {
     metadata.validate()?;
     let mut out = Vec::with_capacity(21 + 40 * metadata.channels.len());
     out.extend_from_slice(&VERSION.to_be_bytes()); // minimum_version
     out.extend_from_slice(&VERSION.to_be_bytes()); // writer_version
-    let mut flags = FLAG_USE_BASE_COLOUR_SPACE;
+    let mut flags = FLAG_USE_BASE_COLOR_SPACE;
     if metadata.channels.len() == 3 {
         flags |= FLAG_MULTICHANNEL;
     }
@@ -56,7 +56,7 @@ pub fn to_bytes(metadata: &GainMapMetadata) -> Result<Vec<u8>, GainMapError> {
 
 /// Parses a payload written by this module or by another ISO 21496-1 writer.
 ///
-/// Flag bits other than multichannel and use-base-colour-space are rejected rather than
+/// Flag bits other than multichannel and use-base-color-space are rejected rather than
 /// ignored: one of them is the backward-direction flag (the base image is the HDR side),
 /// which would make a reader apply the gain the wrong way round. Trailing bytes are an error
 /// so a truncated or concatenated payload is not silently accepted.
@@ -68,7 +68,7 @@ pub fn from_bytes(bytes: &[u8]) -> Result<GainMapMetadata, GainMapError> {
     }
     let _writer_version = reader.u16()?;
     let flags = reader.u8()?;
-    if flags & !(FLAG_MULTICHANNEL | FLAG_USE_BASE_COLOUR_SPACE) != 0 {
+    if flags & !(FLAG_MULTICHANNEL | FLAG_USE_BASE_COLOR_SPACE) != 0 {
         return Err(GainMapError::UnsupportedIsoFlags(flags));
     }
     let channel_count = if flags & FLAG_MULTICHANNEL != 0 { 3 } else { 1 };

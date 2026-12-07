@@ -56,7 +56,7 @@ pub fn raw_info(width: usize, height: usize) -> RawFileInfo {
         white_levels: vec![16_383.0],
         as_shot_white_balance: [Some(1.0); 4],
         xyz_to_camera: [[0.0; 3]; 4],
-        // Identity D65 matrix: the colour pipeline needs one to run, and the
+        // Identity D65 matrix: the color pipeline needs one to run, and the
         // values do not change its cost.
         color_matrices: vec![CameraColorMatrix {
             illuminant: "D65".to_owned(),

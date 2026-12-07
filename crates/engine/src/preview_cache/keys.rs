@@ -293,7 +293,7 @@ impl DetailKey {
 pub(super) struct DefringeKey {
     /// Purple amount, green amount, purple hue range, green hue range.
     pub(super) settings: [u32; 6],
-    /// Hue is judged through the camera's colour matrix.
+    /// Hue is judged through the camera's color matrix.
     pub(super) camera_profile: CameraProfileKey,
     pub(super) version: u16,
 }
@@ -301,7 +301,7 @@ pub(super) struct DefringeKey {
 impl DefringeKey {
     fn from_recipe(recipe: &EditRecipe) -> Option<Self> {
         let d = recipe.defringe;
-        // A colour that is off ignores its hue range, so park the range.
+        // A color that is off ignores its hue range, so park the range.
         let hue = |active: bool, range: [f32; 2]| {
             if active {
                 range.map(f32::to_bits)

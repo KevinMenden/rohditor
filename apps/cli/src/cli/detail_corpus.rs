@@ -254,7 +254,7 @@ struct SheetReport {
     stats: Vec<CropStats>,
 }
 
-/// Texture and colour energy of one 8-bit crop, in code values. The high-pass
+/// Texture and color energy of one 8-bit crop, in code values. The high-pass
 /// is the crop minus its 5x5 box mean, so it measures noise and fine texture
 /// together: compare presets on the same crop rather than reading absolutes.
 #[derive(Debug, Serialize)]
@@ -262,7 +262,7 @@ struct CropStats {
     preset: &'static str,
     luma_highpass_rms: f64,
     chroma_highpass_rms: f64,
-    /// RMS of (B-Y, R-Y): how much colour the crop carries overall.
+    /// RMS of (B-Y, R-Y): how much color the crop carries overall.
     chroma_rms: f64,
 }
 

@@ -15,7 +15,7 @@ const LAYER_WORDS: usize = 8;
 const COMPONENTS_OFFSET: usize = LAYERS_OFFSET + MAX_MASK_LAYERS * LAYER_WORDS;
 /// Parameter words come after the shape, combine mode and invert words.
 const PARAMETERS: usize = 3;
-/// The largest shape is a colour range: count, weight, two radii, then the samples.
+/// The largest shape is a color range: count, weight, two radii, then the samples.
 const COMPONENT_WORDS: usize = PARAMETERS + 4 + MAX_COLOR_SAMPLES * 3;
 /// The global tone curve LUT, after the mask records.
 pub(crate) const TONE_CURVE_OFFSET: usize =
@@ -371,7 +371,7 @@ mod tests {
         // The brush reads plane 0 and carries its mode and invert.
         assert_eq!(component(0, 1)[..4], [2.0, 1.0, 1.0, 0.0]);
         assert_eq!(component(0, 2)[..7], [3.0, 2.0, 0.0, 0.25, 0.75, 0.0, 0.0]);
-        // Colour samples follow the count, weight and radii.
+        // Color samples follow the count, weight and radii.
         let color = component(1, 0);
         assert_eq!(color[0], 4.0);
         assert_eq!(color[3], 1.0);

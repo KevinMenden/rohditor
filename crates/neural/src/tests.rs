@@ -8,7 +8,7 @@ use super::*;
 
 /// The model's fixed bilinear branch (`BilinearDemosaic` in
 /// `ml/rohditor_ml/train/model.py`): scatter the packed channels, then a 3x3
-/// kernel per colour with reflect padding. Its support is one pixel, well
+/// kernel per color with reflect padding. Its support is one pixel, well
 /// inside any halo, so tiling must not change its output at all.
 struct BilinearRunner;
 
@@ -16,12 +16,12 @@ impl TileRunner for BilinearRunner {
     fn run_tile(&self, input: &TileTensor) -> Result<TileTensor, NeuralError> {
         let (half_w, half_h) = (input.width(), input.height());
         let (width, height) = (2 * half_w, 2 * half_h);
-        let colour_of = [0, 1, 1, 2];
+        let color_of = [0, 1, 1, 2];
         let mut sparse = vec![0.0; 3 * width * height];
         for y in 0..height {
             for x in 0..width {
                 let channel = (y % 2) * 2 + x % 2;
-                sparse[colour_of[channel] * width * height + y * width + x] =
+                sparse[color_of[channel] * width * height + y * width + x] =
                     input.plane(channel)[(y / 2) * half_w + x / 2];
             }
         }
@@ -29,8 +29,8 @@ impl TileRunner for BilinearRunner {
         let g = [[0.0, 1.0, 0.0], [1.0, 4.0, 1.0], [0.0, 1.0, 0.0]];
         let reflect = |i: isize, n: usize| layout::mirror(i, n);
         let mut out = vec![0.0; 3 * width * height];
-        for (colour, kernel) in [rb, g, rb].into_iter().enumerate() {
-            let plane = &sparse[colour * width * height..(colour + 1) * width * height];
+        for (color, kernel) in [rb, g, rb].into_iter().enumerate() {
+            let plane = &sparse[color * width * height..(color + 1) * width * height];
             for y in 0..height {
                 for x in 0..width {
                     let mut sum = 0.0_f32;
@@ -41,7 +41,7 @@ impl TileRunner for BilinearRunner {
                             sum += weight / 4.0 * plane[sy * width + sx];
                         }
                     }
-                    out[colour * width * height + y * width + x] = sum;
+                    out[color * width * height + y * width + x] = sum;
                 }
             }
         }

@@ -6,16 +6,16 @@ use thiserror::Error;
 use crate::CropRect;
 
 /// Gains outside this band are clamped: the fit explains the camera's
-/// colourfulness, not tone-curve artefacts or clipped primaries.
+/// colorfulness, not tone-curve artefacts or clipped primaries.
 const GAIN_LIMITS: (f32, f32) = (0.5, 2.0);
 /// A knot needs this share of each image's pixels around it (hat-weighted) to
 /// be trusted; sparse brightness ranges inherit the nearest trusted gain.
 const MIN_KNOT_WEIGHT_SHARE: f64 = 0.002;
-/// If the camera image is this much less colourful than the rendering overall
+/// If the camera image is this much less colorful than the rendering overall
 /// it is a black-and-white style, and only its tone is worth matching.
 const MONOCHROME_RATIO: f64 = 0.1;
 
-/// The chroma curve must reduce the mean colour error against the camera
+/// The chroma curve must reduce the mean color error against the camera
 /// preview by at least this fraction, or it is not worth applying.
 const MIN_ERROR_REDUCTION: f32 = 0.05;
 
@@ -30,17 +30,17 @@ pub struct ChromaFit {
 pub enum ChromaFitError {
     #[error("the camera preview is monochrome, so only its tone is matched")]
     Monochrome,
-    #[error("the images share no brightness range with measurable colour")]
+    #[error("the images share no brightness range with measurable color")]
     NoMeasurableColor,
     #[error(
-        "the chroma curve did not bring the colour closer to the camera ({before:.4} -> {after:.4})"
+        "the chroma curve did not bring the color closer to the camera ({before:.4} -> {after:.4})"
     )]
     NoImprovement { before: f32, after: f32 },
 }
 
-/// Acceptance gate for a fitted chroma curve, given the mean colour error
+/// Acceptance gate for a fitted chroma curve, given the mean color error
 /// against the camera preview (see `compare_proxies`) before and after
-/// applying it. Distribution matching cannot see hue shifts or local colour,
+/// applying it. Distribution matching cannot see hue shifts or local color,
 /// so a curve that does not measurably help on the actual pixels is refused.
 pub fn check_chroma_improvement(before: f32, after: f32) -> Result<(), ChromaFitError> {
     if after <= before * (1.0 - MIN_ERROR_REDUCTION) {
@@ -50,7 +50,7 @@ pub fn check_chroma_improvement(before: f32, after: f32) -> Result<(), ChromaFit
     }
 }
 
-/// Fit the per-brightness saturation gain that makes `rendering` as colourful
+/// Fit the per-brightness saturation gain that makes `rendering` as colorful
 /// as `camera`.
 ///
 /// `rendering` must already carry the camera tone, so equal brightness bins
@@ -171,8 +171,8 @@ mod tests {
     use rohditor_color::linear_srgb_to_srgb;
     use rohditor_image::DisplayColorSpace;
 
-    /// Gradient over brightness with a fixed, asymmetric colour direction.
-    /// `gain` scales the colour at a given linear luminance, as the camera would.
+    /// Gradient over brightness with a fixed, asymmetric color direction.
+    /// `gain` scales the color at a given linear luminance, as the camera would.
     fn gradient(gain: impl Fn(f32) -> f32) -> DisplayRgbImage<u8> {
         let (width, height) = (256, 8);
         let mut data = Vec::with_capacity(width * height * 3);
@@ -194,7 +194,7 @@ mod tests {
 
     #[test]
     fn recovers_a_brightness_dependent_gain() {
-        // The camera is 1.6x as colourful in the shadows and 1.0x in highlights.
+        // The camera is 1.6x as colorful in the shadows and 1.0x in highlights.
         let rendering = gradient(|_| 1.0);
         let camera = gradient(|encoded| 1.6 - 0.6 * encoded);
         let fit = fit_camera_chroma(

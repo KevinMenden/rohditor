@@ -5,13 +5,13 @@ use rohditor_image::{LinearRgbImage, Orientation};
 use super::patch::developed_patch;
 use crate::cpu::ReferenceChain;
 
-/// The colour a colour-range mask should select at a point of the displayed image.
+/// The color a color-range mask should select at a point of the displayed image.
 ///
 /// `image` is the linear Rec.2020 image as it enters the adjustment stage (a preview base),
 /// `source_orientation` the file's, and `display_position` a position `0..1` over the image as
-/// shown (oriented and cropped by `recipe`). The colour is read from the same reference the
+/// shown (oriented and cropped by `recipe`). The color is read from the same reference the
 /// masks select on (after the global exposure and base rendering, before Light and Color), so
-/// the picked colour is exactly what the mask will compare against. The mean of a small patch is
+/// the picked color is exactly what the mask will compare against. The mean of a small patch is
 /// used, so sensor noise does not pick a speckle.
 ///
 /// `None` if the position is outside the image or the patch has no finite pixel.
@@ -61,7 +61,7 @@ pub fn sample_color_range(
     })
 }
 
-/// The 8-bit sRGB colour of a sample, to show it. Colours outside of sRGB are clipped.
+/// The 8-bit sRGB color of a sample, to show it. Colors outside of sRGB are clipped.
 #[must_use]
 pub fn color_sample_srgb(sample: &ColorSample) -> [u8; 3] {
     oklab_to_linear_srgb([sample.lightness, sample.a, sample.b])
@@ -86,8 +86,8 @@ mod tests {
         let mut data = vec![0.0; stride * HEIGHT];
         for y in 0..HEIGHT {
             for x in 0..WIDTH {
-                let colour = if x < WIDTH / 2 { RED } else { BLUE };
-                data[y * stride + x * 3..y * stride + x * 3 + 3].copy_from_slice(&colour);
+                let color = if x < WIDTH / 2 { RED } else { BLUE };
+                data[y * stride + x * 3..y * stride + x * 3 + 3].copy_from_slice(&color);
             }
         }
         LinearRgbImage::new(WIDTH, HEIGHT, stride, LinearRgbSpace::Rec2020D65, data)
@@ -114,8 +114,8 @@ mod tests {
         sample_color_range(&image(), orientation, recipe, at).expect("sample")
     }
 
-    fn sample_of(colour: [f32; 3]) -> ColorSample {
-        let [lightness, a, b] = rec2020_to_oklab(colour);
+    fn sample_of(color: [f32; 3]) -> ColorSample {
+        let [lightness, a, b] = rec2020_to_oklab(color);
         ColorSample { lightness, a, b }
     }
 
@@ -126,7 +126,7 @@ mod tests {
     }
 
     #[test]
-    fn picks_the_colour_under_the_pointer_through_orientation_and_crop() {
+    fn picks_the_color_under_the_pointer_through_orientation_and_crop() {
         let recipe = neutral();
         assert!(close(
             sample(&recipe, Orientation::Normal, (0.1, 0.5)),

@@ -13,7 +13,7 @@ use rohditor_image::{
     DisplayColorSpace, LinearRgbImage, LinearRgbSpace, Orientation, RgbPrimaries,
 };
 
-/// Linear Rec.2020 coordinates of a linear Display P3 colour.
+/// Linear Rec.2020 coordinates of a linear Display P3 color.
 fn p3_to_rec2020(p3: [f32; 3]) -> [f32; 3] {
     LINEAR_DISPLAY_P3_TO_XYZ_D65
         .then(XYZ_D65_TO_LINEAR_REC2020)
@@ -72,7 +72,7 @@ fn p3_8_bit_matches_srgb_on_neutrals_in_every_position() {
 }
 
 #[test]
-fn p3_8_bit_keeps_colours_that_srgb_cannot_represent() {
+fn p3_8_bit_keeps_colors_that_srgb_cannot_represent() {
     // Saturated green: inside Display P3, outside sRGB.
     let p3_linear = [0.05, 0.8, 0.12];
     let mut pixels = [neutral(0.5); 6];
@@ -154,7 +154,7 @@ fn extended_output_keeps_values_above_diffuse_white_and_orientation() {
 
 #[test]
 fn extended_output_has_a_p3_base_with_a_per_pixel_ratio() {
-    // A highlight colour inside P3 at 2.5x diffuse white: the extended image
+    // A highlight color inside P3 at 2.5x diffuse white: the extended image
     // is exactly the P3 linear value, and dividing by the SDR base's linear
     // value (same primaries) gives the gain directly.
     let p3_linear = [2.0, 1.2, 0.4];
@@ -179,7 +179,7 @@ fn extended_output_has_a_p3_base_with_a_per_pixel_ratio() {
 }
 
 #[test]
-fn extended_output_maps_out_of_gamut_colours_into_the_range() {
+fn extended_output_maps_out_of_gamut_colors_into_the_range() {
     // Pure Rec.2020 green is outside P3 (negative red); the 3.0 neutral in the
     // next pixel must not be pulled down by the mapping.
     let mut pixels = [neutral(1.0); 6];

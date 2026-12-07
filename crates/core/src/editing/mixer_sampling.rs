@@ -1,4 +1,4 @@
-//! Which colour of the mixer a point of the photo belongs to.
+//! Which color of the mixer a point of the photo belongs to.
 
 use rohditor_edit::{
     ColorGradingAdjustments, EditRecipe, HslAdjustments, LocalAdjustments, PresenceAdjustments,
@@ -12,10 +12,10 @@ use crate::cpu::{apply_adjustments, hsl_channel_weights_from_working};
 ///
 /// `image` is the linear Rec.2020 image as it enters the adjustment stage (a
 /// preview base) and `display_position` a position `0..1` over the image as shown.
-/// The colour is judged as it enters the mixer: judging the displayed colour would
+/// The color is judged as it enters the mixer: judging the displayed color would
 /// select another channel once the mixer has shifted its hue. Masks are left out.
 ///
-/// `None` outside the image and where the colour is too neutral to have a hue.
+/// `None` outside the image and where the color is too neutral to have a hue.
 #[must_use]
 pub fn sample_mixer_channel(
     image: &LinearRgbImage<f32>,

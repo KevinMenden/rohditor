@@ -24,8 +24,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use rohditor_core::{
-    CameraCalibration, ResolvedCameraColour, StartingWhiteBalance, WhiteBalanceCoordinates,
-    resolve_camera_colour, starting_recipe,
+    CameraCalibration, ResolvedCameraColor, StartingWhiteBalance, WhiteBalanceCoordinates,
+    resolve_camera_color, starting_recipe,
 };
 use rohditor_edit::{
     CameraProfileSelection, EditRecipe, TEMPERATURE_RANGE, TINT_RANGE, WhiteBalance,
@@ -154,29 +154,29 @@ impl OpenDocument {
         self.preview.accepts(self.edits.revision(), ticket, intent)
     }
 
-    /// The camera colour currently selected for the document, resolved with the
+    /// The camera color currently selected for the document, resolved with the
     /// core's authoritative As Shot white-balance gains.
-    pub fn as_shot_colour(&self) -> Option<ResolvedCameraColour> {
-        self.as_shot_colour_for(&self.edits.recipe().color.camera_profile)
+    pub fn as_shot_color(&self) -> Option<ResolvedCameraColor> {
+        self.as_shot_color_for(&self.edits.recipe().color.camera_profile)
     }
 
-    fn as_shot_colour_for(
+    fn as_shot_color_for(
         &self,
         camera_profile: &CameraProfileSelection,
-    ) -> Option<ResolvedCameraColour> {
+    ) -> Option<ResolvedCameraColor> {
         let info = self
             .frame
             .as_ref()
             .map(|frame| &frame.info)
             .or(self.info.as_ref())?;
         let calibration = CameraCalibration::from_raw_info(info);
-        resolve_camera_colour(&calibration, camera_profile, WhiteBalance::AsShot)
+        resolve_camera_color(&calibration, camera_profile, WhiteBalance::AsShot)
             .or_else(|_| {
                 // A RAW can omit As Shot multipliers while still carrying a usable
                 // camera matrix. Keep custom Temperature/Tint usable in that case; the
                 // As Shot mode itself will continue to report the authoritative
                 // metadata error when it is rendered.
-                resolve_camera_colour(
+                resolve_camera_color(
                     &calibration,
                     camera_profile,
                     WhiteBalance::TemperatureTint {
@@ -199,7 +199,7 @@ impl OpenDocument {
         &self,
         camera_profile: &CameraProfileSelection,
     ) -> Option<WhiteBalanceCoordinates> {
-        self.as_shot_colour_for(camera_profile)
+        self.as_shot_color_for(camera_profile)
             .and_then(|resolved| resolved.as_shot_coordinates)
     }
 

@@ -27,7 +27,7 @@ use rohditor_image::LinearRgbImage;
 
 use crate::{CancellationCheck, DetailError, NoiseProfile, Plane, estimate_noise, luma_plane};
 
-/// Noise of the balanced luma and of the two colour differences `R-G`, `B-G`.
+/// Noise of the balanced luma and of the two color differences `R-G`, `B-G`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct NoiseProfiles {
     pub luma: NoiseProfile,
@@ -57,7 +57,7 @@ pub fn estimate_luma_noise_sampled(
     profile_or_none(estimate_noise(&luma, &luma, cancellation))
 }
 
-/// Luma and colour-difference noise profiles of `image`, or `None` when it
+/// Luma and color-difference noise profiles of `image`, or `None` when it
 /// is too small to profile (the noise filters then leave it alone).
 pub fn estimate_noise_profiles(
     image: &LinearRgbImage<f32>,

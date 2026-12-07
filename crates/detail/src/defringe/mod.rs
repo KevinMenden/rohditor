@@ -2,13 +2,13 @@
 //! next to high-contrast edges.
 //!
 //! 1. [`edges::edge_mask`] marks pixels near strong luminance edges. Fringes
-//!    only exist there, so flat coloured areas are safe.
+//!    only exist there, so flat colored areas are safe.
 //! 2. Inside the mask, each pixel gets a weight from how closely its hue
-//!    matches a fringe colour, how saturated it is, and the user's amount.
-//! 3. Pixels with a weight get their colour differences `C1 = r - g`,
-//!    `C2 = b - g` (as-shot balanced) pulled toward the least coloured
+//!    matches a fringe color, how saturated it is, and the user's amount.
+//! 3. Pixels with a weight get their color differences `C1 = r - g`,
+//!    `C2 = b - g` (as-shot balanced) pulled toward the least colored
 //!    non-fringe pixel of their 5x5 neighbourhood, or toward neutral if there
-//!    is none. Luma is kept, so no colour is invented and no detail is lost.
+//!    is none. Luma is kept, so no color is invented and no detail is lost.
 //!
 //! Everything works on as-shot balanced camera RGB, so user white-balance
 //! edits never change the cached result; the flip side is that a large white
@@ -29,7 +29,7 @@ use hue::{hue_and_saturation, hue_window, saturation_ramp};
 /// Planes alive at once: luma, gradient and local maximum while the edge mask
 /// is built; later the weights and the two replacement planes.
 const SCRATCH_PLANES: usize = 3;
-/// The replacement colour is searched in a 5x5 window.
+/// The replacement color is searched in a 5x5 window.
 pub const NEIGHBOURHOOD_RADIUS: usize = 2;
 
 /// Source pixels defringe reads beyond an output pixel (per side), for tiles
@@ -37,10 +37,10 @@ pub const NEIGHBOURHOOD_RADIUS: usize = 2;
 /// and dilation, and the replacement search reads masks that far again.
 pub const DEFRINGE_HALO: usize = 1 + LOCAL_MAX_RADIUS + DILATE_RADIUS + NEIGHBOURHOOD_RADIUS;
 
-/// One fringe colour: how strongly to correct it and which hues it covers.
+/// One fringe color: how strongly to correct it and which hues it covers.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct FringeColour {
-    /// Correction strength in `[0, 1]`; 0 leaves this colour alone.
+pub struct FringeColor {
+    /// Correction strength in `[0, 1]`; 0 leaves this color alone.
     pub amount: f32,
     /// Hue range in degrees (`[start, end]`, `start < end`, no wrap-around).
     pub hue: [f32; 2],
@@ -49,8 +49,8 @@ pub struct FringeColour {
 /// Parameters of one defringe pass.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FringeRemoval {
-    pub purple: FringeColour,
-    pub green: FringeColour,
+    pub purple: FringeColor,
+    pub green: FringeColor,
     /// Per-channel gains that make neutral greys have `C1 = C2 = 0`
     /// (as-shot white balance).
     pub balance: [f32; 3],
@@ -79,18 +79,18 @@ impl FringeRemoval {
         }
         if let Some(&value) = self.to_rec2020.iter().flatten().find(|v| !v.is_finite()) {
             return Err(DetailError::InvalidParameter {
-                name: "colour matrix",
+                name: "color matrix",
                 value,
             });
         }
-        for colour in [self.purple, self.green] {
-            if !(0.0..=1.0).contains(&colour.amount) {
+        for color in [self.purple, self.green] {
+            if !(0.0..=1.0).contains(&color.amount) {
                 return Err(DetailError::InvalidParameter {
                     name: "fringe amount",
-                    value: colour.amount,
+                    value: color.amount,
                 });
             }
-            let [start, end] = colour.hue;
+            let [start, end] = color.hue;
             if !start.is_finite() || !end.is_finite() || start >= end {
                 return Err(DetailError::InvalidParameter {
                     name: "fringe hue range",
@@ -130,7 +130,7 @@ pub fn defringe_scratch_bytes(width: usize, height: usize) -> Option<usize> {
 /// Remove purple and green fringes from `image` in place.
 ///
 /// Pixels with a non-finite channel and pixels at or above `ceilings` are
-/// copied through, so clipped highlights never gain colour. With both amounts
+/// copied through, so clipped highlights never gain color. With both amounts
 /// at 0 the image is not touched.
 pub fn remove_fringes(
     image: &mut LinearRgbImage<f32>,
@@ -147,7 +147,7 @@ pub fn remove_fringes(
 }
 
 /// Per-pixel correction strength: non-zero only near strong edges, where the
-/// pixel's hue is a fringe colour.
+/// pixel's hue is a fringe color.
 fn fringe_weights(
     image: &LinearRgbImage<f32>,
     params: &FringeRemoval,
@@ -169,15 +169,15 @@ fn fringe_weights(
     Ok(weights)
 }
 
-/// Balanced colour differences `(r - g, b - g)`, if the pixel is finite.
-fn colour_differences(px: &[f32; 3], balance: [f32; 3]) -> Option<(f32, f32)> {
+/// Balanced color differences `(r - g, b - g)`, if the pixel is finite.
+fn color_differences(px: &[f32; 3], balance: [f32; 3]) -> Option<(f32, f32)> {
     let g = px[1] * balance[1];
     let (c1, c2) = (px[0] * balance[0] - g, px[2] * balance[2] - g);
     (c1.is_finite() && c2.is_finite()).then_some((c1, c2))
 }
 
-/// For every pixel with a weight, the colour differences of the least
-/// coloured unweighted, unblown pixel within [`NEIGHBOURHOOD_RADIUS`], or `(0, 0)`
+/// For every pixel with a weight, the color differences of the least
+/// colored unweighted, unblown pixel within [`NEIGHBOURHOOD_RADIUS`], or `(0, 0)`
 /// (neutral) when there is none. Entries of unweighted pixels are unused.
 ///
 /// Reads only the untouched image, so the result does not depend on the
@@ -215,11 +215,11 @@ fn replacement_chroma(
                         let Some(px) = image.data()[start..].first_chunk::<3>() else {
                             continue;
                         };
-                        // Blown pixels carry clipped, unreliable colour.
+                        // Blown pixels carry clipped, unreliable color.
                         if px.iter().zip(&params.ceilings).any(|(v, c)| v >= c) {
                             continue;
                         }
-                        let Some((d1, d2)) = colour_differences(px, params.balance) else {
+                        let Some((d1, d2)) = color_differences(px, params.balance) else {
                             continue;
                         };
                         let energy = d1 * d1 + d2 * d2;
@@ -239,7 +239,7 @@ fn replacement_chroma(
     Ok((c1, c2))
 }
 
-/// Move each weighted pixel's colour differences toward its replacement by
+/// Move each weighted pixel's color differences toward its replacement by
 /// its weight, keeping the balanced luma `Y = g + (C1 + C2) / 4` exactly.
 fn blend_replacement(
     image: &mut LinearRgbImage<f32>,
@@ -276,7 +276,7 @@ fn blend_replacement(
                 if weight <= 0.0 {
                     continue;
                 }
-                let Some((old1, old2)) = colour_differences(px, balance) else {
+                let Some((old1, old2)) = color_differences(px, balance) else {
                     continue;
                 };
                 let (r, g, b) = (px[0] * balance[0], px[1] * balance[1], px[2] * balance[2]);

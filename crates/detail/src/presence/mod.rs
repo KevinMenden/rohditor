@@ -123,7 +123,7 @@ mod tests {
         LinearRgbImage::new(width, height, width * 3, LinearRgbSpace::Rec2020D65, data).unwrap()
     }
 
-    /// A scene with real structure: blobs of colour and a dark floor, as dehaze needs.
+    /// A scene with real structure: blobs of color and a dark floor, as dehaze needs.
     fn scene(x: usize, y: usize) -> [f32; 3] {
         let cell = ((x / 9) * 31 + (y / 7) * 17) % 7;
         let base = 0.02 + 0.5 * (cell as f32 / 6.0);
@@ -312,7 +312,7 @@ mod tests {
 
     #[test]
     fn dehaze_looks_the_same_at_double_size_on_a_2d_scene() {
-        // Blocks of colour in unit-square coordinates under a uniform veil, so the airlight and
+        // Blocks of color in unit-square coordinates under a uniform veil, so the airlight and
         // transmission are estimated from real 2-D structure at both sizes.
         let veiled = |width: usize| {
             let height = width * 5 / 8;

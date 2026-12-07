@@ -249,7 +249,7 @@ impl EstimateContext<'_> {
             self.local_correction(target_channel, support, target_ratio, target_x, target_y);
         let label = self.regions.label(target_x, target_y);
         debug_assert_ne!(label, 0, "a suspected site always lies inside a region");
-        // A border whose colour differs from the target's belongs to a
+        // A border whose color differs from the target's belongs to a
         // neighbouring object: treat it as no evidence rather than bleed it.
         let region = self
             .corrections

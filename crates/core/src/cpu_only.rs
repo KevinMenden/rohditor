@@ -9,7 +9,7 @@
 use rohditor_edit::EditRecipe;
 use rohditor_mask::reads_coverage_plane;
 
-/// Most brush and raster mask components the GPU colour pass takes. Each is a coverage plane as large as the
+/// Most brush and raster mask components the GPU color pass takes. Each is a coverage plane as large as the
 /// fit preview (17 MiB reserved at the default size, with its upload staging), so many more
 /// could exhaust the GPU budget, which ends GPU rendering for the session. They render on the
 /// CPU instead.

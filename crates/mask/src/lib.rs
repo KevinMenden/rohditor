@@ -27,7 +27,7 @@
 //!
 //! # Range components
 //!
-//! Luminance and colour ranges select by image content. The pipeline measures a per-pixel
+//! Luminance and color ranges select by image content. The pipeline measures a per-pixel
 //! reference (see [`ReferenceRow`]) and passes it in; this crate stays free of images.
 
 #![cfg_attr(test, allow(clippy::unwrap_used))]

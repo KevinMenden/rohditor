@@ -3,7 +3,7 @@
 //! Local adjustments (masks) do not know the scene illuminant, so their Temperature and Tint
 //! sliders are *relative shifts of the white point*, not Kelvin. The shift is a von Kries style
 //! scaling of the linear Rec.2020 channels: moving the white towards a warmer (or cooler, or
-//! more magenta, or greener) colour is the same as scaling the channels by the gains that map
+//! more magenta, or greener) color is the same as scaling the channels by the gains that map
 //! the old white onto the new one.
 
 /// Luminance weights of linear Rec.2020 (the working space of the adjustment stage).
@@ -27,7 +27,7 @@ const TINT_AXIS_LOG2: [f32; 3] = [0.25, -0.5, 0.25];
 /// Properties (all covered by tests):
 /// * `(0, 0)` returns exactly `[1, 1, 1]`.
 /// * The gains are normalized so a white input keeps its Rec.2020 luminance: the shift changes
-///   colour, not brightness.
+///   color, not brightness.
 /// * Symmetric: negating both inputs inverts the (un-normalized) gains, so `(t, s)` and
 ///   `(-t, -s)` give reciprocal red/blue and green/magenta ratios.
 /// * Monotone: the red/blue ratio rises with `temperature`, and green falls relative to red

@@ -1,4 +1,4 @@
-//! White balance presets, the colour mixer, the grading wheels and the profiles.
+//! White balance presets, the color mixer, the grading wheels and the profiles.
 
 use rohditor_edit::{
     CameraProfileSelection, EditRecipe, RecipeSection, RenderingProfileSelection, WhiteBalance,
@@ -78,7 +78,7 @@ fn the_mixer_lists_the_sliders_of_one_color() {
     assert!(channels[3].saturation > 0.1);
     assert_eq!(channels[0].saturation, 0.0);
 
-    // The filter and the search list every colour.
+    // The filter and the search list every color.
     harness.click("mixer:Red");
     assert_eq!(harness.lookup(GREEN), None);
     harness.click("toggle:edited-only");
@@ -90,7 +90,7 @@ fn the_mixer_lists_the_sliders_of_one_color() {
     assert_eq!(harness.lookup(GREEN), None);
     harness.keys("escape");
 
-    // A press gives the colours the focus for the arrow keys.
+    // A press gives the colors the focus for the arrow keys.
     harness.click("mixer:Magenta");
     harness.keys("right");
     harness.find("adjustment:HslHue(0)");

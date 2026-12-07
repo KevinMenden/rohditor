@@ -3,10 +3,10 @@
 //! The Masks tool shows the selected mask on top of the preview. A frontend asks for it with
 //! [`render_mask_overlay_preview`], separately from the preview render, so the tint can follow a
 //! drag without waiting for one. It uses the same [`PreparedMask`] maths as the adjustment stage
-//! and is oriented and cropped like the colour image, so the UI can tint and draw it without
+//! and is oriented and cropped like the color image, so the UI can tint and draw it without
 //! knowing about the developed frame.
 //!
-//! Layers with luminance or colour range components select on what the image looks like, so
+//! Layers with luminance or color range components select on what the image looks like, so
 //! their overlay needs pixels: [`render_mask_overlay_from_image`] measures the reference from the
 //! developed image, at that image's size. The image-free [`render_mask_overlay_preview`] is for
 //! gradients and brushes, where the small size keeps the tint following a drag.
@@ -22,7 +22,7 @@ use super::range_reference::ReferenceRows;
 use crate::{CancellationToken, OutputGeometry, PipelineError};
 
 /// An 8-bit alpha image (`0` = outside the mask, `255` = fully inside) in the geometry of the
-/// preview it accompanies: oriented and cropped like the colour image.
+/// preview it accompanies: oriented and cropped like the color image.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MaskAlphaImage {
     width: usize,
@@ -82,7 +82,7 @@ pub fn render_mask_overlay_preview(
 }
 
 /// The overlay of layer `layer_id` measured on the developed image itself, which layers with
-/// luminance or colour range components need. Works for every layer.
+/// luminance or color range components need. Works for every layer.
 ///
 /// `image` is the linear Rec.2020 image as it enters the adjustment stage (a preview base) and
 /// `source_orientation` the file's. The overlay has the size of `image`, oriented and cropped as

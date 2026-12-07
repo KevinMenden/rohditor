@@ -11,7 +11,7 @@ use anyhow::{Context, Result, bail};
 use rohditor_camera_profile::parse_dcp_file;
 use rohditor_core::{
     CameraCalibration, CpuPipeline, HighlightDiagnostics, OpticsService, OutputPolicy,
-    OutputSharpening, RenderOptions, export_image, paths_refer_to_same_file, resolve_camera_colour,
+    OutputSharpening, RenderOptions, export_image, paths_refer_to_same_file, resolve_camera_color,
 };
 use rohditor_edit::{
     CameraProfileSelection, EditRecipe, HIGHLIGHT_THRESHOLD_RANGE, HighlightMethod,
@@ -200,7 +200,7 @@ pub(super) fn develop(file: &Path, output: &Path, arguments: DevelopArguments) -
         .decode(file)
         .with_context(|| format!("could not decode {} for development", file.display()))?;
     let decode_time = decode_started.elapsed();
-    let as_shot_coordinates = resolve_camera_colour(
+    let as_shot_coordinates = resolve_camera_color(
         &CameraCalibration::from_raw_info(&frame.info),
         &recipe.color.camera_profile,
         WhiteBalance::AsShot,
@@ -307,7 +307,7 @@ pub(super) fn develop(file: &Path, output: &Path, arguments: DevelopArguments) -
         ),
     };
     let optics_report = format!(
-        "{}\nFalse colour: {:?} (algorithm v{})\nDefringe: {:?} (algorithm v{})\nNoise reduction: {:?} (algorithm v{})\nCapture sharpening: {:?} (algorithm v{}, {} iterations)",
+        "{}\nFalse color: {:?} (algorithm v{})\nDefringe: {:?} (algorithm v{})\nNoise reduction: {:?} (algorithm v{})\nCapture sharpening: {:?} (algorithm v{}, {} iterations)",
         format_optics_report(&recipe.optics, result.optics_provenance.as_ref()),
         recipe.false_color,
         rohditor_core::FALSE_COLOR_ALGORITHM_VERSION,

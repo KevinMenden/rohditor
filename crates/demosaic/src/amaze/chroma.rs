@@ -21,7 +21,7 @@ fn red_offset(pattern: BayerPattern) -> (usize, usize) {
 /// Interpolate G - B at red sites and G - R at blue sites from the diagonal
 /// neighbours, weighting each diagonal by its local smoothness.
 pub(super) fn interpolate_chroma(s: &mut AmazeScratch, pattern: BayerPattern) {
-    // Split G - B out of the combined colour difference at the B coset.
+    // Split G - B out of the combined color difference at the B coset.
     let (ey, ex) = red_offset(pattern);
     for rr in (13 - ey..TS - 12).step_by(2) {
         for i1 in ((rr * TS + 13 - ex) >> 1)..((rr * TS + TS - 12) >> 1) {
@@ -88,7 +88,7 @@ pub(super) fn interpolate_chroma(s: &mut AmazeScratch, pattern: BayerPattern) {
 }
 
 /// Red and blue for the tile's valid interior. At red/blue sites they follow
-/// directly from green and the colour differences; at green sites the four
+/// directly from green and the color differences; at green sites the four
 /// neighbouring differences are averaged with the direction weight.
 /// Like upstream, reconstructed values are clamped at zero.
 pub(super) fn finish_planes(s: &mut AmazeScratch, pattern: BayerPattern) {
@@ -112,7 +112,7 @@ pub(super) fn finish_planes(s: &mut AmazeScratch, pattern: BayerPattern) {
         let blue = row_mut(&mut s.blue, rr);
 
         // Reconstructed (red, blue) at a green site: the four neighbouring
-        // colour differences, weighted by the direction weight.
+        // color differences, weighted by the direction weight.
         let at_green = |cc: usize| {
             let (up, down) = (hv_up[cc >> 1], hv_down[cc >> 1]);
             let (left, right) = (hv[(cc - 1) >> 1], hv[(cc + 1) >> 1]);

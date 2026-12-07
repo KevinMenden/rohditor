@@ -13,11 +13,11 @@ const EDGE: usize = 20;
 
 fn params(purple: f32, green: f32) -> FringeRemoval {
     FringeRemoval {
-        purple: FringeColour {
+        purple: FringeColor {
             amount: purple,
             hue: [270.0, 330.0],
         },
-        green: FringeColour {
+        green: FringeColor {
             amount: green,
             hue: [75.0, 150.0],
         },
@@ -111,7 +111,7 @@ fn half_amount_halves_the_chroma() {
 }
 
 #[test]
-fn each_colour_is_corrected_on_its_own() {
+fn each_color_is_corrected_on_its_own() {
     let before = fringed_edge();
     let mut purple_only = before.clone();
     remove_fringes(&mut purple_only, params(1.0, 0.0), &NeverCancelled).unwrap();

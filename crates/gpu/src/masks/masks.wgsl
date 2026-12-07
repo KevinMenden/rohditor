@@ -1,4 +1,4 @@
-// Local adjustments (mask layers) in the colour pass. CPU reference:
+// Local adjustments (mask layers) in the color pass. CPU reference:
 // rohditor-core `cpu/local_stage.rs`, `cpu/range_reference.rs` and rohditor-mask.
 //
 // `adjustment_tables` (binding 4) holds, in f32 words (counts and codes are
@@ -252,7 +252,7 @@ fn apply_mask_display(
     return pixel;
 }
 
-// The colour chain up to the global colour controls, with every local term. Its
+// The color chain up to the global color controls, with every local term. Its
 // state lives in this function, not in private variables: those are initialized
 // for every invocation, which would slow recipes without masks.
 fn develop_masked(look: vec3<f32>, source: vec2<u32>) -> vec3<f32> {

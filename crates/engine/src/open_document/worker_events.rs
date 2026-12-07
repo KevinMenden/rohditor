@@ -163,9 +163,9 @@ impl OpenDocument {
     /// Turn the sampled camera RGB into the document's white balance. Returns
     /// whether the recipe changed, so the caller must queue a preview.
     pub(super) fn apply_white_balance_sample(&mut self, sample: [f32; 3]) -> bool {
-        let Some(resolved) = self.as_shot_colour() else {
+        let Some(resolved) = self.as_shot_color() else {
             self.error =
-                Some("The RAW file did not provide a usable camera colour calibration".to_owned());
+                Some("The RAW file did not provide a usable camera color calibration".to_owned());
             return false;
         };
         let as_shot = self

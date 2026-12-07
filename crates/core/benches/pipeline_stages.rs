@@ -350,7 +350,7 @@ fn benchmark_hdr_rendition(criterion: &mut Criterion) {
     group.finish();
 }
 
-/// Slightly coloured horizontal ramp from 8 stops below to 6 stops above middle gray, so a
+/// Slightly colored horizontal ramp from 8 stops below to 6 stops above middle gray, so a
 /// large share of the pixels takes the HDR shoulder.
 fn scene_ramp_image(width: usize, height: usize) -> LinearRgbImage<f32> {
     let row_stride = width * 3;

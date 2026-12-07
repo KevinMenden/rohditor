@@ -5,7 +5,7 @@
 //! that arrives it is stored in the recipe (so it persists in the sidecar) and
 //! the preview refreshes. The fit is derived data: it never enters undo
 //! history, and it is redone only when the camera profile changes under it,
-//! since colour is fitted against the active profile.
+//! since color is fitted against the active profile.
 
 use rohditor_core::CameraLook;
 use rohditor_edit::{CameraProfileSelection, RenderingProfileSelection};
@@ -58,7 +58,7 @@ impl OpenDocument {
         }
         let profile = recipe.color.camera_profile.clone();
 
-        // A fit made against another camera profile no longer matches its colour.
+        // A fit made against another camera profile no longer matches its color.
         if self
             .camera_look
             .profile()

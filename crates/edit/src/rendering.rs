@@ -10,7 +10,7 @@ pub const ROHDITOR_STANDARD_PROCESS_VERSION: u16 = 1;
 /// Numerical contract of the camera-matched rendering (fitted tone curve).
 pub const ROHDITOR_MATCHED_PROCESS_VERSION: u16 = 1;
 
-/// Fixed base rendering applied after camera colour conversion.
+/// Fixed base rendering applied after camera color conversion.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "profile", rename_all = "snake_case")]
 pub enum RenderingProfileSelection {
@@ -89,7 +89,7 @@ impl Default for RenderingProfileSelection {
     }
 }
 
-/// Tone and colour resolved for the Matched profile.
+/// Tone and color resolved for the Matched profile.
 #[derive(Debug, Clone, PartialEq)]
 pub struct MatchedLook<'a> {
     pub tone: Cow<'a, CameraTone>,
@@ -104,7 +104,7 @@ pub struct RenderingAdjustments {
     /// in the recipe so rendering is deterministic and never re-fits.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub camera_tone: Option<CameraTone>,
-    /// Fitted camera colourfulness curve, applied right after the base tone
+    /// Fitted camera colorfulness curve, applied right after the base tone
     /// by the Matched profile only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub camera_chroma: Option<CameraChroma>,
@@ -132,9 +132,9 @@ impl RenderingAdjustments {
     /// The look the Matched profile renders with, or `None` for the other
     /// profiles, which ignore stored fits.
     ///
-    /// A fitted tone brings its own colour (possibly none, if the chroma fit
+    /// A fitted tone brings its own color (possibly none, if the chroma fit
     /// was refused). Without a fitted tone the static fallback look applies as
-    /// a pair, so a failed fit never leaves colour without matching tone.
+    /// a pair, so a failed fit never leaves color without matching tone.
     #[must_use]
     pub fn matched_look(&self) -> Option<MatchedLook<'_>> {
         if !matches!(

@@ -7,7 +7,7 @@
 //! (a one-sided bound cannot fail — pre-#65 raw magenta cores sit *closer*
 //! to the warm scene truth than the neutral landing: measured Δ ≈ −0.26).
 //!
-//! Clause B ("no scene renders more coloured than Clip"): the
+//! Clause B ("no scene renders more colored than Clip"): the
 //! load-bearing falsifier is the DIRECT chroma comparison over the
 //! suspected, not-raised sites (the neutralisation set):
 //! `max(chroma_method − chroma_clip) <= CHROMA_TOL`. Hue-vs-truth

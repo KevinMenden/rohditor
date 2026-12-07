@@ -2,7 +2,7 @@
 // interpolation, then the final red/blue planes written straight to the camera
 // planes (the CPU's `red`/`blue` scratch planes are not materialised).
 
-// Split G - B out of the combined colour difference at the blue sites: blue
+// Split G - B out of the combined color difference at the blue sites: blue
 // rows from row 12 and pairs 6..122 move `dgrb[0]` to `dgrb[1]`.
 @compute @workgroup_size(64)
 fn chroma_split(@builtin(global_invocation_id) id: vec3<u32>) {
@@ -18,7 +18,7 @@ fn chroma_split(@builtin(global_invocation_id) id: vec3<u32>) {
 
 // Interpolate G - B at red sites and G - R at blue sites from the diagonal
 // neighbours, weighting each diagonal by its local smoothness. The plane read
-// is the one written only at the other colour's rows, so this is race free.
+// is the one written only at the other color's rows, so this is race free.
 @compute @workgroup_size(64)
 fn chroma_interpolate(@builtin(global_invocation_id) id: vec3<u32>) {
     let pos = begin_pairs(id, 14);
@@ -52,7 +52,7 @@ fn chroma_interpolate(@builtin(global_invocation_id) id: vec3<u32>) {
     pput(plane, r, c, value);
 }
 
-// Reconstructed (red, blue) at a green site: the four neighbouring colour
+// Reconstructed (red, blue) at a green site: the four neighbouring color
 // differences, weighted by the direction weight.
 fn blend(plane: u32, r: i32, c: i32, up: f32, down: f32, left: f32, right: f32, temp: f32) -> f32 {
     return (up * pat(plane, r - 1, c) + (1.0 - right) * pat(plane, r, c + 1)
@@ -60,7 +60,7 @@ fn blend(plane: u32, r: i32, c: i32, up: f32, down: f32, left: f32, right: f32, 
 }
 
 // Red and blue for the tile's valid interior. At red/blue sites they follow
-// directly from green and the colour differences; at green sites the four
+// directly from green and the color differences; at green sites the four
 // neighbouring differences are averaged with the direction weight. Like
 // upstream, reconstructed values are clamped at zero. The measured sample
 // replaces its channel's value, green is clamped at zero, and the inverse

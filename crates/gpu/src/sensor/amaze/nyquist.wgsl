@@ -2,7 +2,7 @@
 // the direction weight, the final green at red/blue sites, and the curvature
 // based refinement of green inside Nyquist areas.
 
-// Compare the smoothed colour-difference energy with the smoothed CFA gradient
+// Compare the smoothed color-difference energy with the smoothed CFA gradient
 // energy at each red/blue site. Where the former wins, the site is in a Nyquist
 // texture region; the tile's bounding box of such sites is reduced with atomics
 // (the CPU's first/last flagged row and min/max flagged column).
@@ -87,7 +87,7 @@ fn nyquist_area_weights(@builtin(global_invocation_id) id: vec3<u32>) {
         }
     }
 
-    // Horizontal and vertical colour differences, and adaptive weight.
+    // Horizontal and vertical color differences, and adaptive weight.
     sumh = sumcfa - 0.5 * sumh;
     sumv = sumcfa - 0.5 * sumv;
     areawt *= 0.5;
@@ -96,7 +96,7 @@ fn nyquist_area_weights(@builtin(global_invocation_id) id: vec3<u32>) {
     pput(HVWT, r, c, hcdvar / (vcdvar + hcdvar));
 }
 
-// Final green at red/blue sites from the colour differences and `hvwt`, after
+// Final green at red/blue sites from the color differences and `hvwt`, after
 // letting `hvwt` follow the diagonal neighbours where they discriminate
 // better. Ordered kernel: the CPU walks the rows in order and updates `hvwt` in
 // place, so row r sees the final weights of row r - 1 and the original weights
@@ -121,7 +121,7 @@ fn populate_green(@builtin(local_invocation_id) local: vec3<u32>, @builtin(workg
             if abs(0.5 - weight) < abs(0.5 - alt) { weight = alt; }
             pput(HVWT, r, c, weight);
 
-            // Evaluate the colour difference and G (finally!).
+            // Evaluate the color difference and G (finally!).
             let dgrb = intp(weight, at(VCD, r, c), at(HCD, r, c));
             let g = at(CFA, r, c) + dgrb;
             put(GREEN, r, c, g);

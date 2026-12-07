@@ -5,7 +5,7 @@
 
 use wgpu::util::DeviceExt as _;
 
-/// Straight-alpha RGBA colours of the overlay.
+/// Straight-alpha RGBA colors of the overlay.
 #[derive(Debug, Clone, Copy)]
 pub struct ClippingTints {
     /// Pixels with a channel clipped to white. Wins when a pixel is clipped

@@ -75,7 +75,7 @@ pub fn amaze_tiles(width: usize, height: usize) -> impl Iterator<Item = AmazeTil
 }
 
 /// Reflect `index` into `0..length` about the first and last sample. Parity of
-/// the index is preserved, so the mirrored sample has the same Bayer colour.
+/// the index is preserved, so the mirrored sample has the same Bayer color.
 #[must_use]
 pub fn mirror_coordinate(index: isize, length: usize) -> usize {
     if length <= 1 {

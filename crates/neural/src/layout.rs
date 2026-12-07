@@ -185,7 +185,7 @@ fn red_phase(pattern: BayerPattern) -> (usize, usize) {
 
 /// Whole-sample reflection into `[0, n)`: `-k -> k`, `n - 1 + k -> n - 1 - k`.
 /// Repeats for offsets larger than the image, so tiny images still work.
-/// Both reflections keep the parity, so the CFA colour is preserved.
+/// Both reflections keep the parity, so the CFA color is preserved.
 pub(crate) fn mirror(i: isize, n: usize) -> usize {
     debug_assert!(n >= 2);
     let period = 2 * (n as isize - 1);
@@ -220,7 +220,7 @@ mod tests {
             BayerPattern::Bggr,
         ] {
             let canvas = Canvas::new(37, 22, pattern, Tiling::CONTRACT).expect("canvas");
-            for (cx, cy, colour) in [
+            for (cx, cy, color) in [
                 (0, 0, CfaColor::Red),
                 (1, 0, CfaColor::Green),
                 (0, 1, CfaColor::Green),
@@ -228,11 +228,7 @@ mod tests {
                 (40, 50, CfaColor::Red),
             ] {
                 let (x, y) = (canvas.source_x(cx), canvas.source_y(cy));
-                assert_eq!(
-                    pattern.color_at(x, y),
-                    colour,
-                    "{pattern:?} at ({cx}, {cy})"
-                );
+                assert_eq!(pattern.color_at(x, y), color, "{pattern:?} at ({cx}, {cy})");
             }
         }
     }

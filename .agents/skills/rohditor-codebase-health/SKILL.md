@@ -83,7 +83,7 @@ file and function or type that you actually read.
 
 ### C. Docstrings and comments
 - Public items in lower crates (`crates/*`) without `///` docs, especially where the contract
-  is non-obvious: units, colour space or image state (sensor mosaic, linear RGB, display RGB),
+  is non-obvious: units, color space or image state (sensor mosaic, linear RGB, display RGB),
   coordinate conventions, valid ranges, what `None` or an error means, cancellation behaviour.
 - Docstrings that only restate the function name, or that no longer match the code.
 - Non-obvious code (magic constants, index arithmetic, numerical tricks, ordering

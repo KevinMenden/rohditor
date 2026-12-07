@@ -1,4 +1,4 @@
-//! Worker job behind the colour mixer's picker.
+//! Worker job behind the color mixer's picker.
 
 use std::sync::Arc;
 

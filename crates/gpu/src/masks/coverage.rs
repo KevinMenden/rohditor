@@ -1,4 +1,4 @@
-//! Coverage planes for the colour pass: one per brush or raster mask component.
+//! Coverage planes for the color pass: one per brush or raster mask component.
 //!
 //! The planes hold `R16Uint` alpha, which needs no optional device feature and resolves alpha
 //! about thirty times finer than a half float does near 1. There is one plane per brush or

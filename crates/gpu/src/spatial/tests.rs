@@ -1004,7 +1004,7 @@ fn source_scale_display_masks_match_cpu_with_orientation_and_crop() {
             &base,
             (0.35, 0.65),
         )
-        .expect("the fixture has colour there");
+        .expect("the fixture has color there");
         for (name, mut recipe) in mask_recipes(&base, sample) {
             let mut largest = 0;
             for crop in crops {
