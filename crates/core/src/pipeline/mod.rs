@@ -12,6 +12,7 @@ mod orchestration;
 mod prepare;
 mod render;
 pub(crate) mod sensor;
+mod timings;
 mod types;
 pub use orchestration::{
     CapturedCameraSource, DemosaicedCameraSource, LocalDetailImage, SensorCameraMetadata,

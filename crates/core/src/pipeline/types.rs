@@ -2,5 +2,6 @@
 
 pub use super::orchestration::{
     ExportRenderResult, ExtendedRenderResult, OutputPolicy, PreviewOptions, RawCropPolicy,
-    RenderOptions, RenderResult, SpatialCompletionDescription, SpatialOptics, StageTimings,
+    RenderOptions, RenderResult, SpatialCompletionDescription, SpatialOptics,
 };
+pub use super::timings::StageTimings;

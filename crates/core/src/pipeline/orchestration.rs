@@ -1,5 +1,6 @@
 // The public pipeline facade re-exports this orchestration layer.
 use super::sensor::SensorDevelopmentDescription;
+use super::timings::StageTimings;
 use std::mem::size_of;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -96,31 +97,6 @@ impl Default for PreviewOptions {
             max_long_edge: DEFAULT_PREVIEW_LONG_EDGE,
         }
     }
-}
-
-/// Wall-clock timings for each full-frame CPU stage.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct StageTimings {
-    pub metadata: Duration,
-    pub normalization: Duration,
-    pub highlight_processing: Duration,
-    /// Compatibility alias for diagnostics consumers from the Clip-only
-    /// pipeline. New code should use [`Self::highlight_processing`].
-    pub highlight_clipping: Duration,
-    pub demosaic: Duration,
-    pub false_color: Duration,
-    pub chroma_noise_reduction: Duration,
-    pub luminance_noise_reduction: Duration,
-    pub capture_sharpening: Duration,
-    /// Developing the copies of the image that mask layers blend in, all their stages together.
-    pub local_detail: Duration,
-    pub optics: Duration,
-    pub defringe: Duration,
-    pub resampling: Duration,
-    pub color_conversion: Duration,
-    pub adjustments: Duration,
-    pub output_conversion: Duration,
-    pub total: Duration,
 }
 
 /// Resolved optics state at the backend-neutral spatial boundary.
@@ -898,20 +874,7 @@ pub(super) mod render {
                 recipe,
                 cancellation,
             )?;
-            base.timings.metadata += reconstructed.timings.metadata;
-            base.timings.normalization = reconstructed.timings.normalization;
-            base.timings.highlight_processing = reconstructed.timings.highlight_processing;
-            base.timings.highlight_clipping = reconstructed.timings.highlight_clipping;
-            base.timings.demosaic = reconstructed.timings.demosaic;
-            base.timings.false_color = reconstructed.timings.false_color;
-            base.timings.chroma_noise_reduction = reconstructed.timings.chroma_noise_reduction;
-            base.timings.luminance_noise_reduction =
-                reconstructed.timings.luminance_noise_reduction;
-            base.timings.capture_sharpening = reconstructed.timings.capture_sharpening;
-            base.timings.optics = reconstructed.timings.optics;
-            base.timings.defringe = reconstructed.timings.defringe;
-            base.timings.resampling = reconstructed.timings.resampling;
-            base.timings.total += reconstructed.timings.total;
+            base.timings.absorb_preparation(&reconstructed.timings);
             Ok(base)
         }
 
