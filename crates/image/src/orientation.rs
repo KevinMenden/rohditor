@@ -150,7 +150,16 @@ impl OrientationMap {
         Some(self.source_coordinate_in_bounds(output_x, output_y))
     }
 
-    #[doc(hidden)]
+    /// The source coordinate for an output coordinate the caller has already checked to be
+    /// inside the output (`output_x < output_width` and `output_y < output_height`), the
+    /// unchecked core of [`Self::source_coordinate`] for per-pixel loops.
+    ///
+    /// # Panics
+    ///
+    /// Out-of-range input is not detected: the flipped orientations subtract from the source
+    /// size and panic in debug builds (wrap in release builds), and the others return a
+    /// coordinate outside the source.
+    #[must_use]
     pub const fn source_coordinate_in_bounds(
         self,
         output_x: usize,
