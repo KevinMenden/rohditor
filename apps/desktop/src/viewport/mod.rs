@@ -1,7 +1,11 @@
 //! The photo and the overlays on it. Drag pans, unless an overlay claims the drag; the wheel
 //! zooms at the pointer, and a double click returns to fit.
+//!
+//! While comparing, the viewport is divided into the panes of the engine's comparison layout.
+//! Both images share one zoom and pan; overlays work on the edit's image only.
 
 mod clipping;
+mod comparison;
 mod crop;
 mod masks;
 pub mod overlay;
@@ -12,11 +16,13 @@ mod welcome;
 use std::sync::Arc;
 
 use gpui::{
-    App, Bounds, Context, Corners, CursorStyle, DispatchPhase, Entity, IntoElement, MouseButton,
-    MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, Render, Role, ScrollWheelEvent,
-    Window, canvas, div, point, prelude::*, px, size,
+    App, Bounds, ContentMask, Context, Corners, CursorStyle, DispatchPhase, Entity, IntoElement,
+    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, Render, RenderImage,
+    Role, ScrollWheelEvent, Window, canvas, div, point, prelude::*, px, size,
 };
-use rohditor_engine::view::{ImagePlacement, ViewState, fit_scale};
+use rohditor_engine::view::{
+    ComparisonLayout, ImagePlacement, Pane, ViewRect, ViewState, fit_scale,
+};
 
 use crate::session::{Display, Session};
 use crate::theme::theme;
@@ -33,6 +39,8 @@ use welcome::welcome;
 const LINE_HEIGHT: Pixels = px(20.0);
 /// Space around a fitted photo.
 const MARGIN: Pixels = px(20.0);
+/// How far from the split divider a press still grabs it.
+const DIVIDER_GRAB: f32 = 6.0;
 
 pub struct Viewport {
     session: Entity<Session>,
@@ -46,6 +54,8 @@ pub struct Viewport {
 enum Drag {
     /// Panning, with the pointer last seen here.
     Pan(Point<Pixels>),
+    /// Moving the divider of a split comparison.
+    Divider,
     /// Claimed by an overlay.
     Overlay {
         index: usize,
@@ -86,16 +96,23 @@ impl Viewport {
         }
     }
 
-    fn geometry(&self, display: &Display, window: &Window) -> Geometry {
-        let scale = window.scale_factor();
-        let padded = self.bounds.size - size(MARGIN * 2.0, MARGIN * 2.0);
-        Geometry {
-            viewport: [
-                padded.width.as_f32().max(1.0),
-                padded.height.as_f32().max(1.0),
+    /// Where the panes of the images are: the whole viewport unless comparing.
+    fn layout(&self, cx: &App) -> ComparisonLayout {
+        let rect = ViewRect {
+            origin: pair(self.bounds.origin),
+            size: [
+                self.bounds.size.width.as_f32(),
+                self.bounds.size.height.as_f32(),
             ],
-            image: [display.width as f32 / scale, display.height as f32 / scale],
-        }
+        };
+        self.session.read(cx).comparison().layout(rect)
+    }
+
+    /// The pane zoom and pan work in, with the photo's geometry in it.
+    fn primary(&self, window: &Window, cx: &App) -> Option<(Pane, Geometry)> {
+        let pane = self.layout(cx).primary()?;
+        let display = self.session.read(cx).display()?;
+        Some((pane, geometry(display, pane, window)))
     }
 
     fn change_view(
@@ -104,12 +121,7 @@ impl Viewport {
         cx: &mut Context<Self>,
         change: impl FnOnce(&mut ViewState, Geometry),
     ) {
-        let Some(geometry) = self
-            .session
-            .read(cx)
-            .display()
-            .map(|display| self.geometry(display, window))
-        else {
+        let Some((_, geometry)) = self.primary(window, cx) else {
             return;
         };
         self.session.update(cx, |session, cx| {
@@ -129,23 +141,58 @@ impl Viewport {
         self.session.update(cx, Session::show_actual_size);
     }
 
-    /// Where the photo is, if one is shown.
-    fn placement(&self, window: &Window, cx: &App) -> Option<ImagePlacement> {
+    /// Where the photo is in `pane`, if one is shown. Both images of a comparison take the
+    /// edit's size, so they line up even when the before has another resolution.
+    fn placement_in(&self, pane: Pane, window: &Window, cx: &App) -> Option<ImagePlacement> {
         let session = self.session.read(cx);
-        let geometry = self.geometry(session.display()?, window);
+        let geometry = geometry(session.display()?, pane, window);
         let view = &session.document()?.preview.view;
-        Some(view.placement(geometry.fit(), pair(self.bounds.center()), geometry.image))
+        Some(view.placement(geometry.fit(), pane.area.center(), geometry.image))
+    }
+
+    /// Where the photo is in the pane zoom and pan work in, if one is shown.
+    fn placement(&self, window: &Window, cx: &App) -> Option<ImagePlacement> {
+        self.placement_in(self.layout(cx).primary()?, window, cx)
+    }
+
+    /// Where the edit's photo is, if `position` is on the edit's visible part: overlays only
+    /// work there.
+    fn overlay_photo(
+        &self,
+        position: Point<Pixels>,
+        window: &Window,
+        cx: &App,
+    ) -> Option<ImagePlacement> {
+        let after = self.layout(cx).after?;
+        after
+            .visible
+            .contains(pair(position))
+            .then(|| self.placement_in(after, window, cx))
+            .flatten()
+    }
+
+    fn near_divider(&self, position: Point<Pixels>, cx: &App) -> bool {
+        self.layout(cx)
+            .divider
+            .is_some_and(|x| (position.x.as_f32() - x).abs() <= DIVIDER_GRAB)
     }
 
     fn mouse_down(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         self.end_drag(window, cx);
-        let Some(photo) = self.placement(window, cx) else {
+        if self.placement(window, cx).is_none() {
             return;
-        };
+        }
+        if self.near_divider(event.position, cx) {
+            self.drag = Some(Drag::Divider);
+            return;
+        }
         // The topmost overlay comes first.
-        let claimed = (0..self.overlays.len())
-            .rev()
-            .find(|&index| self.overlays[index].press(event, photo, window, cx));
+        let photo = self.overlay_photo(event.position, window, cx);
+        let claimed = photo.and_then(|photo| {
+            (0..self.overlays.len())
+                .rev()
+                .find(|&index| self.overlays[index].press(event, photo, window, cx))
+        });
         if let Some(index) = claimed {
             self.drag = Some(Drag::Overlay {
                 index,
@@ -174,6 +221,14 @@ impl Viewport {
                     view.pan_by(geometry.fit(), geometry.viewport, geometry.image, delta);
                 });
             }
+            Some(Drag::Divider) => {
+                let viewport = self.layout(cx).after.map(|pane| pane.area);
+                if let Some(viewport) = viewport {
+                    let x = event.position.x.as_f32();
+                    self.session
+                        .update(cx, |session, cx| session.move_divider(viewport, x, cx));
+                }
+            }
             Some(Drag::Overlay { moves, .. }) => {
                 moves.push(event.clone());
                 if moves.len() == 1 {
@@ -191,7 +246,10 @@ impl Viewport {
         };
         let (index, moves) = (*index, std::mem::take(moves));
         if !moves.is_empty()
-            && let Some(photo) = self.placement(window, cx)
+            && let Some(photo) = self
+                .layout(cx)
+                .after
+                .and_then(|after| self.placement_in(after, window, cx))
         {
             self.overlays[index].drag(&moves, photo, window, cx);
         }
@@ -209,10 +267,15 @@ impl Viewport {
         if self.drag.is_some() {
             return;
         }
-        let cursor = self.placement(window, cx).and_then(|photo| {
-            let mut topmost = self.overlays.iter().rev();
-            topmost.find_map(|overlay| overlay.cursor(event.position, photo, cx))
-        });
+        let cursor = if self.near_divider(event.position, cx) {
+            Some(CursorStyle::ResizeLeftRight)
+        } else {
+            self.overlay_photo(event.position, window, cx)
+                .and_then(|photo| {
+                    let mut topmost = self.overlays.iter().rev();
+                    topmost.find_map(|overlay| overlay.cursor(event.position, photo, cx))
+                })
+        };
         let follows = self.overlays.iter().any(|one| one.follows_pointer(cx));
         if self.cursor != cursor || follows {
             self.cursor = cursor;
@@ -224,13 +287,17 @@ impl Viewport {
         // The positions so far are on the photo as it is still shown.
         self.continue_drag(window, cx);
         let delta = event.delta.pixel_delta(LINE_HEIGHT).y;
-        if let Some(photo) = self.placement(window, cx) {
+        if let Some(photo) = self.overlay_photo(event.position, window, cx) {
             let mut topmost = self.overlays.iter_mut().rev();
             if topmost.any(|one| one.scroll(delta / LINE_HEIGHT, event.modifiers, photo, cx)) {
                 return;
             }
         }
-        let pointer = pair(event.position - self.bounds.center());
+        let Some(pane) = self.layout(cx).primary() else {
+            return;
+        };
+        let (center, position) = (pane.area.center(), pair(event.position));
+        let pointer = [position[0] - center[0], position[1] - center[1]];
         let amount = delta.as_f32();
         self.change_view(window, cx, |view, geometry| {
             view.zoom_by(
@@ -245,25 +312,33 @@ impl Viewport {
 
     fn paint(&mut self, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         self.bounds = bounds;
-        let Some(photo) = self.placement(window, cx) else {
+        let layout = self.layout(cx);
+        let session = self.session.read(cx);
+        let images = [
+            (layout.before, session.before_display()),
+            (layout.after, session.display()),
+        ];
+        for (pane, display) in images {
+            let (Some(pane), Some(display)) = (pane, display) else {
+                continue;
+            };
+            let image = Arc::clone(display.image());
+            if let Some(photo) = self.placement_in(pane, window, cx) {
+                paint_photo(window, pane, photo, image);
+            }
+        }
+        // Overlays are about the edit: they stay on its part of the viewport.
+        let Some(after) = layout.after else {
             return;
         };
-        let Some(image) = self
-            .session
-            .read(cx)
-            .display()
-            .map(|d| Arc::clone(d.image()))
-        else {
+        let Some(photo) = self.placement_in(after, window, cx) else {
             return;
         };
-        let target = bounds_of(photo);
-        if let Err(error) = window.paint_image(target, target, Corners::default(), image, 0, false)
-        {
-            log::error!("could not paint the preview: {error:#}");
-        }
-        for overlay in &self.overlays {
-            overlay.paint(photo, window, cx);
-        }
+        window.with_content_mask(Some(visible_mask(after)), |window| {
+            for overlay in &self.overlays {
+                overlay.paint(photo, window, cx);
+            }
+        });
     }
 
     /// How the open photo is shown.
@@ -273,9 +348,8 @@ impl Viewport {
 
     /// The zoom as a share of the displayed image's pixels.
     pub fn zoom_label(&self, window: &Window, cx: &App) -> Option<String> {
-        let session = self.session.read(cx);
-        let geometry = self.geometry(session.display()?, window);
-        let view = &session.document()?.preview.view;
+        let (_, geometry) = self.primary(window, cx)?;
+        let view = &self.session.read(cx).document()?.preview.view;
         Some(if view.is_fit() {
             format!("Fit {:.0}%", geometry.fit() * 100.0)
         } else {
@@ -284,10 +358,44 @@ impl Viewport {
     }
 }
 
+/// The photo's geometry when fitted into `pane`, with a margin around it.
+fn geometry(display: &Display, pane: Pane, window: &Window) -> Geometry {
+    let scale = window.scale_factor();
+    let margin = MARGIN.as_f32() * 2.0;
+    Geometry {
+        viewport: pane.area.size.map(|extent| (extent - margin).max(1.0)),
+        image: [display.width as f32 / scale, display.height as f32 / scale],
+    }
+}
+
+/// Clips drawing to the part of the viewport the pane may draw in.
+fn visible_mask(pane: Pane) -> ContentMask<Pixels> {
+    ContentMask {
+        bounds: rect_bounds(pane.visible.origin, pane.visible.size),
+    }
+}
+
+/// Draw `image` at `photo`, cut to the pane's visible part. The image is always placed whole
+/// and clipped, so the two sides of a split meet exactly at the divider.
+fn paint_photo(window: &mut Window, pane: Pane, photo: ImagePlacement, image: Arc<RenderImage>) {
+    let target = bounds_of(photo);
+    window.with_content_mask(Some(visible_mask(pane)), |window| {
+        if let Err(error) = window.paint_image(target, target, Corners::default(), image, 0, false)
+        {
+            log::error!("could not paint the preview: {error:#}");
+        }
+    });
+}
+
 /// Where the photo is, in the window.
 fn bounds_of(photo: ImagePlacement) -> Bounds<Pixels> {
-    let [x, y] = photo.origin.map(px);
-    let [width, height] = photo.size.map(px);
+    rect_bounds(photo.origin, photo.size)
+}
+
+/// A rectangle in the window.
+fn rect_bounds(origin: [f32; 2], extent: [f32; 2]) -> Bounds<Pixels> {
+    let [x, y] = origin.map(px);
+    let [width, height] = extent.map(px);
     Bounds::new(point(x, y), size(width, height))
 }
 
@@ -313,6 +421,8 @@ impl Render for Viewport {
         let session = self.session.read(cx);
         let empty = session.document().is_none();
         let opening = session.display().is_none() && !empty;
+        let marks =
+            comparison::marks(session.comparison(), session.before_baseline()).filter(|_| !empty);
         div()
             .id("viewport")
             .role(Role::Image)
@@ -339,6 +449,7 @@ impl Render for Viewport {
                 )
                 .size_full(),
             )
+            .children(marks)
             .when(empty, |view| view.child(welcome()))
             .when(opening, |view| {
                 view.child(

@@ -109,7 +109,14 @@ impl Renderer {
         outcome.error.apply(&mut document.error);
         outcome.warning.apply(&mut document.warning);
         display.sync(&document.preview);
+        self.follow_comparison(document);
         result
+    }
+
+    /// Bring the comparison's before in line with the edit. Cheap while nothing it shows changed,
+    /// so it follows every preview operation of the edit.
+    pub fn follow_comparison(&mut self, document: &mut OpenDocument) {
+        document.follow_comparison(&self.coordinator, self.preview_options());
     }
 
     /// Advance the histogram readback and completion tracking of the displayed GPU frame; returns

@@ -35,6 +35,17 @@ pub struct ViewRect {
 }
 
 impl ViewRect {
+    pub fn center(self) -> Pair {
+        [0, 1].map(|axis| self.origin[axis] + self.size[axis] * 0.5)
+    }
+
+    pub fn contains(self, point: Pair) -> bool {
+        (0..2).all(|axis| {
+            let offset = point[axis] - self.origin[axis];
+            (0.0..=self.size[axis]).contains(&offset)
+        })
+    }
+
     /// The columns `left..right` of this rectangle (clamped to it).
     fn columns(self, left: f32, right: f32) -> Self {
         let start = self.origin[0];
@@ -221,6 +232,15 @@ mod tests {
         assert_eq!(after.visible.origin, [300.0, 40.0]);
         assert_eq!(after.visible.size, [600.0, 600.0]);
         assert_eq!(layout.primary(), Some(after), "tools work on the edit");
+    }
+
+    #[test]
+    fn a_rect_knows_its_center_and_its_points() {
+        assert_eq!(VIEWPORT.center(), [500.0, 340.0]);
+        assert!(VIEWPORT.contains([100.0, 40.0]), "the corner is inside");
+        assert!(VIEWPORT.contains([900.0, 640.0]));
+        assert!(!VIEWPORT.contains([99.0, 100.0]));
+        assert!(!VIEWPORT.contains([500.0, 641.0]));
     }
 
     #[test]

@@ -9,6 +9,7 @@ use rohditor_edit::{
 use rohditor_engine::catalog::library::LibrarySort;
 use rohditor_engine::settings::ColorTheme;
 use rohditor_engine::tools::CropAspect;
+use rohditor_engine::view::ComparisonMode;
 
 use crate::panels::adjustments::{
     HIGHLIGHT_METHODS, RENDERINGS, method_label, rendering_label, sections,
@@ -119,6 +120,11 @@ pub struct SetLensProfile(pub LensProfileSelection);
 #[derive(Debug, Clone, PartialEq, Eq, Action)]
 #[action(namespace = rohditor, no_json)]
 pub struct SetCropAspect(pub CropAspect);
+
+/// Compare the edit with its before in this mode, or stop when it is shown already.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Action)]
+#[action(namespace = rohditor, no_json)]
+pub struct ToggleComparison(pub ComparisonMode);
 
 /// Choose the order of the photos shown.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Action)]
@@ -252,6 +258,16 @@ pub fn commands() -> Vec<Command> {
         command("view: zoom to fit", Some("ctrl-0"), ZoomToFit),
         command("view: actual pixels (1:1)", Some("ctrl-1"), ActualPixels),
         command("view: toggle clipping overlay", Some("j"), ToggleClipping),
+        command(
+            "view: compare before",
+            Some("\\"),
+            ToggleComparison(ComparisonMode::Before),
+        ),
+        command(
+            "view: compare split",
+            Some("y"),
+            ToggleComparison(ComparisonMode::Split),
+        ),
         command("view: toggle files panel", Some("ctrl-b"), ToggleFiles),
         command("view: files", None, ShowFiles),
         command("view: albums", None, ShowAlbums),

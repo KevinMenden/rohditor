@@ -28,6 +28,30 @@ pub struct Display {
 }
 
 impl Display {
+    /// A frame of `view`, reusing the image handle of the `previous` frame.
+    fn new(
+        previous: Option<Self>,
+        kind: FrameKind,
+        view: wgpu::TextureView,
+        width: u32,
+        height: u32,
+    ) -> Self {
+        let image = match previous {
+            Some(Self { image, .. }) => {
+                image.update(view.clone(), width, height);
+                image
+            }
+            None => ExternalImage::new(view.clone(), width, height),
+        };
+        Self {
+            kind,
+            image,
+            view,
+            width,
+            height,
+        }
+    }
+
     pub fn image(&self) -> &Arc<RenderImage> {
         self.image.image()
     }
@@ -46,11 +70,13 @@ impl Display {
     }
 }
 
-/// Holds the displayed frame and follows the engine's.
+/// Holds the displayed frame and follows the engine's, plus the before frame of a comparison.
 #[derive(Default)]
 pub struct DisplaySlot {
     display: Option<Display>,
     synced_generation: u64,
+    /// The comparison's before. It is always an uploaded CPU image.
+    before: Option<Display>,
     pub(super) clipping: Clipping,
 }
 
@@ -59,11 +85,38 @@ impl DisplaySlot {
         self.display.as_ref()
     }
 
-    /// Forget the frame of a closed photo, and everything else that uses the GPU.
+    /// The comparison's before frame, while one is shown.
+    pub const fn before(&self) -> Option<&Display> {
+        self.before.as_ref()
+    }
+
+    /// Forget the frames of a closed photo, and everything else that uses the GPU.
     pub fn clear(&mut self) {
         self.display = None;
         self.synced_generation = 0;
+        self.before = None;
         self.clipping.release_gpu();
+    }
+
+    /// Show packed 8-bit RGB pixels as the comparison's before.
+    pub fn show_before_image(&mut self, width: usize, height: usize, rgb: &[u8]) {
+        let Some(view) = upload_rgb(width, height, rgb) else {
+            log::error!("could not show a before image of {width} × {height}");
+            self.before = None;
+            return;
+        };
+        self.before = Some(Display::new(
+            self.before.take(),
+            FrameKind::Cpu,
+            view,
+            width as u32,
+            height as u32,
+        ));
+    }
+
+    /// Drop the comparison's before frame, and its texture with it.
+    pub fn clear_before(&mut self) {
+        self.before = None;
     }
 
     /// Show packed 8-bit RGB pixels.
@@ -97,20 +150,7 @@ impl DisplaySlot {
     }
 
     fn show(&mut self, kind: FrameKind, view: wgpu::TextureView, width: u32, height: u32) {
-        let image = match self.display.take() {
-            Some(Display { image, .. }) => {
-                image.update(view.clone(), width, height);
-                image
-            }
-            None => ExternalImage::new(view.clone(), width, height),
-        };
-        self.display = Some(Display {
-            kind,
-            image,
-            view,
-            width,
-            height,
-        });
+        self.display = Some(Display::new(self.display.take(), kind, view, width, height));
         self.clipping.follow(self.display.as_ref());
     }
 
