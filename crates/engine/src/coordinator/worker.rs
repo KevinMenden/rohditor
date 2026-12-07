@@ -10,10 +10,9 @@ use std::time::{Duration, Instant};
 
 use image::RgbImage;
 use rohditor_core::{
-    CancellationToken, CorrectionComponents, CpuPipeline, ExportReport, ExportSettings,
-    GamutMappingDiagnostics, HighlightDiagnostics, Histogram, MemoryEstimate, OpticsProvenance,
-    OpticsService, PipelineError, PreviewOptions, RenderOptions, StageTimings, export_image,
-    optics_query_from_info,
+    CancellationToken, CpuPipeline, ExportReport, ExportSettings, HighlightDiagnostics, Histogram,
+    MemoryEstimate, OpticsProvenance, OpticsService, PipelineError, PreviewOptions, RenderOptions,
+    StageTimings, export_image, optics_query_from_info,
 };
 use rohditor_demosaic::DemosaicAlgorithm;
 use rohditor_edit::EditRecipe;
@@ -34,6 +33,8 @@ use super::scheduler::{PreviewCompletion, PreviewMailbox};
 
 #[path = "camera_look_worker.rs"]
 mod camera_look_worker;
+#[path = "diagnostics.rs"]
+mod diagnostics;
 #[path = "export_worker.rs"]
 mod export_worker;
 #[path = "local_detail.rs"]
@@ -52,6 +53,7 @@ mod range_jobs;
 mod tone_sample;
 
 pub use camera_look_worker::CameraLookJob;
+pub use diagnostics::WorkerPreviewDiagnostics;
 pub use mask_proxy::{MASK_PROXY_LONG_EDGE, MaskProxyJob};
 pub use mixer_sample::MixerSampleJob;
 pub use neural_worker::NeuralResult;
@@ -142,26 +144,6 @@ pub struct PreviewQueueStats {
     pub failed: u64,
     pub pending: bool,
     pub active: bool,
-}
-
-#[derive(Debug, Clone, Copy)]
-pub struct WorkerPreviewDiagnostics {
-    pub sensor_gpu: bool,
-    pub backend: PreviewBackend,
-    pub resolution: PreviewResolution,
-    pub algorithm: DemosaicAlgorithm,
-    pub cache_hits: PreviewCacheHits,
-    pub timings: StageTimings,
-    pub highlight_diagnostics: HighlightDiagnostics,
-    pub detail: Option<rohditor_core::DetailProvenance>,
-    pub capture_cpu_recovery: bool,
-    pub output_gamut_diagnostics: Option<GamutMappingDiagnostics>,
-    pub memory: MemoryEstimate,
-    pub cache_resident_bytes: usize,
-    pub workspace_reused: bool,
-    pub optics_applied: Option<CorrectionComponents>,
-    pub optics_used_infinity_distance_fallback: bool,
-    pub optics_scale: Option<f32>,
 }
 
 impl fmt::Display for JobKind {
@@ -1436,29 +1418,18 @@ fn process_source_scale_preview(
         };
     match result {
         Ok(result) => {
-            let (optics_applied, optics_fallback, optics_scale) =
-                optics_metrics(result.optics_provenance.as_ref());
-            let diagnostics = WorkerPreviewDiagnostics {
-                sensor_gpu: false,
-                backend: PreviewBackend::Cpu,
-                resolution: PreviewResolution::SourceScale,
-                algorithm: options.demosaic,
-                cache_hits: PreviewCacheHits {
+            let mut diagnostics = WorkerPreviewDiagnostics::new(
+                PreviewBackend::Cpu,
+                PreviewResolution::SourceScale,
+                options.demosaic,
+                PreviewCacheHits {
                     decoded: true,
                     ..PreviewCacheHits::default()
                 },
-                timings: result.timings,
-                highlight_diagnostics: result.highlight_diagnostics,
-                capture_cpu_recovery: preview_cache.capture_recovery().is_some(),
-                detail: result.detail,
-                output_gamut_diagnostics: Some(result.output_gamut_diagnostics),
-                memory: result.memory,
-                cache_resident_bytes: preview_cache.resident_bytes(),
-                workspace_reused: false,
-                optics_applied,
-                optics_used_infinity_distance_fallback: optics_fallback,
-                optics_scale,
-            };
+            )
+            .with_render_result(&result);
+            diagnostics.capture_cpu_recovery = preview_cache.capture_recovery().is_some();
+            diagnostics.cache_resident_bytes = preview_cache.resident_bytes();
             match WorkerImage::from_display(result.image) {
                 Ok(image) => {
                     log_preview_diagnostics(job.ticket, image.width, image.height, diagnostics);
@@ -1657,22 +1628,14 @@ fn process_gpu_base(
         timings.total += metrics.upload;
     }
     let upload_preparation = timings.total;
-    let (optics_applied, optics_fallback, optics_scale) =
-        optics_metrics(spatial.optics_provenance());
     let cache_resident_bytes = preview_cache.resident_bytes();
     let source_pixels = description.source_dimensions().0 * description.source_dimensions().1;
+    // Only the host-side upload and capture buffers exist; the GPU frame has no CPU buffers.
     let memory = MemoryEstimate {
         decoded_raw_bytes: description.decoded_raw_bytes(),
         normalized_mosaic_bytes: description.normalized_mosaic_bytes(),
         highlight_scratch_bytes: description.highlight_scratch_bytes(),
         detail_scratch_bytes: metrics.capture.estimated_host_bytes,
-        optics_output_bytes: 0,
-        optics_scratch_bytes: 0,
-        resample_intermediate_bytes: 0,
-        linear_rgb_bytes: 0,
-        export_resize_bytes: 0,
-        display_rgb_bytes: 0,
-        local_adjustment_bytes: 0,
         estimated_peak_bytes: description
             .decoded_raw_bytes()
             .saturating_add(if metrics.sensor_gpu {
@@ -1681,25 +1644,22 @@ fn process_gpu_base(
                 source_pixels.saturating_mul(12)
             })
             .saturating_add(cache_resident_bytes),
+        ..MemoryEstimate::default()
     };
-    let diagnostics = WorkerPreviewDiagnostics {
-        sensor_gpu: metrics.sensor_gpu,
-        backend: PreviewBackend::GpuBase,
-        resolution: job.resolution,
-        algorithm: options.render.demosaic,
+    let mut diagnostics = WorkerPreviewDiagnostics::new(
+        PreviewBackend::GpuBase,
+        job.resolution,
+        options.render.demosaic,
         cache_hits,
-        timings,
-        highlight_diagnostics: description.highlight_diagnostics(),
-        capture_cpu_recovery: preview_cache.capture_recovery().is_some(),
-        detail: description.detail(),
-        output_gamut_diagnostics: None,
-        memory,
-        cache_resident_bytes,
-        workspace_reused: false,
-        optics_applied,
-        optics_used_infinity_distance_fallback: optics_fallback,
-        optics_scale,
-    };
+    )
+    .with_optics(spatial.optics_provenance());
+    diagnostics.sensor_gpu = metrics.sensor_gpu;
+    diagnostics.timings = timings;
+    diagnostics.highlight_diagnostics = description.highlight_diagnostics();
+    diagnostics.capture_cpu_recovery = preview_cache.capture_recovery().is_some();
+    diagnostics.detail = description.detail();
+    diagnostics.memory = memory;
+    diagnostics.cache_resident_bytes = cache_resident_bytes;
     log_preview_diagnostics(job.ticket, width, height, diagnostics);
     send_event(
         sender,
@@ -1736,44 +1696,26 @@ fn develop_preview(
         let copy_started = Instant::now();
         let image = cached.image.clone();
         let histogram = Histogram::from_display_rgb8(&image);
-        let memory = cached.memory;
-        let highlight_diagnostics = preview_cache
-            .demosaiced(keys)
-            .map_or(HighlightDiagnostics::Off, |base| {
-                base.highlight_diagnostics()
-            });
-        let (optics_applied, optics_fallback, optics_scale) = preview_cache
-            .demosaiced(keys)
-            .map(|base| optics_metrics(base.optics_provenance()))
-            .unwrap_or((None, false, None));
-        let timings = StageTimings {
+        let base = preview_cache.demosaiced(keys);
+        let mut diagnostics = WorkerPreviewDiagnostics::new(
+            PreviewBackend::Cpu,
+            job.resolution,
+            options.render.demosaic,
+            cache_hits,
+        )
+        .with_optics(base.and_then(|base| base.optics_provenance()));
+        diagnostics.timings = StageTimings {
             total: copy_started.elapsed(),
             ..StageTimings::default()
         };
-        return Ok((
-            image,
-            histogram,
-            WorkerPreviewDiagnostics {
-                sensor_gpu: false,
-                backend: PreviewBackend::Cpu,
-                resolution: job.resolution,
-                algorithm: options.render.demosaic,
-                cache_hits,
-                timings,
-                highlight_diagnostics,
-                capture_cpu_recovery: false,
-                detail: preview_cache
-                    .demosaiced(keys)
-                    .and_then(|base| base.detail()),
-                output_gamut_diagnostics: Some(cached.output_gamut_diagnostics),
-                memory,
-                cache_resident_bytes: preview_cache.resident_bytes(),
-                workspace_reused: false,
-                optics_applied,
-                optics_used_infinity_distance_fallback: optics_fallback,
-                optics_scale,
-            },
-        ));
+        diagnostics.highlight_diagnostics = base.map_or(HighlightDiagnostics::Off, |base| {
+            base.highlight_diagnostics()
+        });
+        diagnostics.detail = base.and_then(|base| base.detail());
+        diagnostics.output_gamut_diagnostics = Some(cached.output_gamut_diagnostics);
+        diagnostics.memory = cached.memory;
+        diagnostics.cache_resident_bytes = preview_cache.resident_bytes();
+        return Ok((image, histogram, diagnostics));
     }
 
     let base_timings = ensure_preview_base(
@@ -1799,35 +1741,21 @@ fn develop_preview(
         cancellation,
     )?;
     result.timings += base_timings;
-    let memory = result.memory;
-    let timings = result.timings;
-    let highlight_diagnostics = result.highlight_diagnostics;
-    let (optics_applied, optics_fallback, optics_scale) =
-        optics_metrics(result.optics_provenance.as_ref());
     preview_cache.insert_adjusted(
         keys,
         result.image.clone(),
-        memory,
+        result.memory,
         result.output_gamut_diagnostics,
     );
-    let diagnostics = WorkerPreviewDiagnostics {
-        sensor_gpu: false,
-        backend: PreviewBackend::Cpu,
-        resolution: job.resolution,
-        algorithm: options.render.demosaic,
+    let mut diagnostics = WorkerPreviewDiagnostics::new(
+        PreviewBackend::Cpu,
+        job.resolution,
+        options.render.demosaic,
         cache_hits,
-        timings,
-        highlight_diagnostics,
-        capture_cpu_recovery: false,
-        detail: result.detail,
-        output_gamut_diagnostics: Some(result.output_gamut_diagnostics),
-        memory,
-        cache_resident_bytes: preview_cache.resident_bytes(),
-        workspace_reused,
-        optics_applied,
-        optics_used_infinity_distance_fallback: optics_fallback,
-        optics_scale,
-    };
+    )
+    .with_render_result(&result);
+    diagnostics.cache_resident_bytes = preview_cache.resident_bytes();
+    diagnostics.workspace_reused = workspace_reused;
     Ok((result.image, result.histogram, diagnostics))
 }
 
@@ -2020,18 +1948,6 @@ fn sample_camera_native_patch(
         }
     }
     Ok(median)
-}
-
-fn optics_metrics(
-    provenance: Option<&OpticsProvenance>,
-) -> (Option<CorrectionComponents>, bool, Option<f32>) {
-    provenance.map_or((None, false, None), |value| {
-        (
-            Some(value.applied),
-            value.used_infinity_distance_fallback,
-            Some(value.scale),
-        )
-    })
 }
 
 fn log_preview_diagnostics(

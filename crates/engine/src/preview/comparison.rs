@@ -262,24 +262,12 @@ mod tests {
     fn diagnostics() -> WorkerPreviewDiagnostics {
         use crate::coordinator::PreviewBackend;
         use crate::preview_cache::PreviewCacheHits;
-        WorkerPreviewDiagnostics {
-            sensor_gpu: false,
-            backend: PreviewBackend::Cpu,
-            resolution: PreviewResolution::Fit,
-            algorithm: PreviewOptions::default().render.demosaic,
-            cache_hits: PreviewCacheHits::default(),
-            timings: Default::default(),
-            highlight_diagnostics: rohditor_core::HighlightDiagnostics::Off,
-            capture_cpu_recovery: false,
-            detail: None,
-            output_gamut_diagnostics: None,
-            memory: Default::default(),
-            cache_resident_bytes: 0,
-            workspace_reused: false,
-            optics_applied: None,
-            optics_used_infinity_distance_fallback: false,
-            optics_scale: None,
-        }
+        WorkerPreviewDiagnostics::new(
+            PreviewBackend::Cpu,
+            PreviewResolution::Fit,
+            PreviewOptions::default().render.demosaic,
+            PreviewCacheHits::default(),
+        )
     }
 
     #[test]
