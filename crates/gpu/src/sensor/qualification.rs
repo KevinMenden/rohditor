@@ -48,7 +48,7 @@ struct Cell {
 #[test]
 #[ignore = "private 24 MP Sony RAWs and Vulkan; prints the Off/Clip x bilinear/MHC/RCD matrix"]
 fn private_off_clip_qualification_matrix() -> Result<(), Box<dyn std::error::Error>> {
-    let _guard = crate::preview::processor::tests::gpu_test_guard();
+    let _guard = crate::preview::test_support::gpu_test_guard();
     let gpu = processor();
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/private");
     let capture = crate::capture_only_contract(CaptureSharpening::default(), [1.0; 3])?;

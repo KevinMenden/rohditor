@@ -45,7 +45,7 @@ pub(super) fn frame(pattern: &str, white_levels: Vec<f32>) -> RawFrame {
             mosaic[y * row_stride + x] = [0, 64, 512, u16::MAX][(x + 2 * y) % 4];
         }
     }
-    let mut frame = crate::preview::processor::tests::synthetic_frame(Orientation::Normal);
+    let mut frame = crate::preview::test_support::synthetic_frame(Orientation::Normal);
     frame.info.width = width;
     frame.info.height = height;
     frame.info.active_area = Some(ImageRect {
@@ -82,7 +82,7 @@ pub(super) fn frame(pattern: &str, white_levels: Vec<f32>) -> RawFrame {
 #[test]
 #[ignore = "requires Vulkan; software validates structure and numerical parity only"]
 fn u16_tiles_match_cpu_normalization_for_all_cfa_and_white_level_forms() {
-    let _guard = crate::preview::processor::tests::gpu_test_guard();
+    let _guard = crate::preview::test_support::gpu_test_guard();
     let mut gpu = processor();
     // A 5x4 crop becomes multiple bounded tiles, exercising x/y boundaries
     // and the crop-shifted CFA phase rather than relying on one full dispatch.
@@ -129,7 +129,7 @@ fn u16_tiles_match_cpu_normalization_for_all_cfa_and_white_level_forms() {
 #[test]
 #[ignore = "requires Vulkan; validates recovery before any resident state is published"]
 fn cancellation_and_budget_failure_leave_the_immutable_raw_frame_usable() {
-    let _guard = crate::preview::processor::tests::gpu_test_guard();
+    let _guard = crate::preview::test_support::gpu_test_guard();
     let mut gpu = processor();
     gpu.force_maximum_tile_edge(2);
     let frame = frame("RGGB", vec![1200.0, 2200.0, 3200.0]);
@@ -157,7 +157,7 @@ fn cancellation_and_budget_failure_leave_the_immutable_raw_frame_usable() {
 #[test]
 #[ignore = "requires Vulkan; software validates structure and numerical parity only"]
 fn off_and_clip_match_cpu_highlight_with_bounded_diagnostics() {
-    let _guard = crate::preview::processor::tests::gpu_test_guard();
+    let _guard = crate::preview::test_support::gpu_test_guard();
     let mut gpu = processor();
     gpu.force_maximum_tile_edge(2);
     let cancellation = CancellationToken::new();
@@ -236,7 +236,7 @@ fn off_and_clip_match_cpu_highlight_with_bounded_diagnostics() {
 #[test]
 #[ignore = "requires Vulkan; validates Clip recovery before a highlighted state is published"]
 fn clip_cancellation_and_budget_failure_preserve_cpu_recovery() {
-    let _guard = crate::preview::processor::tests::gpu_test_guard();
+    let _guard = crate::preview::test_support::gpu_test_guard();
     let mut gpu = processor();
     let frame = frame("RGGB", vec![1200.0, 2200.0, 3200.0]);
     let original = frame.mosaic.clone();

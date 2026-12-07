@@ -271,8 +271,8 @@ mod tests {
         MaskMode, MaskShape,
     };
 
-    use super::super::tests::fake_frame;
     use super::*;
+    use crate::coordinator::fake_frame;
 
     const LAYER: u32 = 5;
 

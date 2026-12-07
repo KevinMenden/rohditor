@@ -1,0 +1,577 @@
+//! The keys of the preview cache levels: what each cached value depends on.
+//!
+//! A level is reused only while its key is unchanged, so a key holds exactly the inputs
+//! (recipe sections, algorithm versions, source identity) that change that level's pixels.
+//! Parked or cosmetic settings are left out so they never invalidate the cache.
+
+use rohditor_core::{
+    AREA_REDUCTION_ALGORITHM_VERSION, CameraProfileKey, CorrectionComponents, CpuPipeline,
+    OPPOSED_ALGORITHM_VERSION, OPTICS_ALGORITHM_VERSION, OpticsProvenance, OutputPolicy,
+    PreviewOptions, RawCropPolicy, WHITE_BALANCE_ALGORITHM_VERSION, camera_profile_key,
+};
+use rohditor_demosaic::DemosaicAlgorithm;
+use rohditor_edit::{
+    CurveChannel, DetailSettings, EditRecipe, HighlightMethod, LensProfileSelection,
+    LocalAdjustments, MaskLayer, RenderingProfileSelection, WhiteBalance,
+};
+use rohditor_image::Orientation;
+use rohditor_neural::ModelId;
+use rohditor_raw::{RawFrame, SourceIdentity};
+
+use crate::document::PreviewLane;
+
+/// Explicit keys for the four preview cache levels defined in the roadmap.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PreviewCacheKeys {
+    /// The lane whose levels these keys address; see [`PreviewCache`].
+    pub(super) lane: PreviewLane,
+    pub(super) decoded: DecodedRawKey,
+    pub(super) reconstructed: ReconstructedCameraRgbKey,
+    pub(super) demosaiced: DemosaicedBaseKey,
+    pub(super) adjusted: AdjustedPreviewKey,
+}
+
+impl PreviewCacheKeys {
+    /// Address the levels of `lane`. Keys address the edited lane unless told otherwise.
+    #[must_use]
+    pub fn for_lane(mut self, lane: PreviewLane) -> Self {
+        self.lane = lane;
+        self
+    }
+
+    #[cfg(test)]
+    pub fn new(
+        document_id: u64,
+        frame: &RawFrame,
+        recipe: &EditRecipe,
+        options: PreviewOptions,
+    ) -> Self {
+        Self::new_with_optics(document_id, frame, recipe, options, None, None, None)
+    }
+
+    pub fn new_for_pipeline(
+        document_id: u64,
+        frame: &RawFrame,
+        recipe: &EditRecipe,
+        options: PreviewOptions,
+        pipeline: &CpuPipeline,
+    ) -> Self {
+        let optics_enabled = !matches!(recipe.optics.profile, LensProfileSelection::Off);
+        let database_fingerprint = optics_enabled
+            .then(|| {
+                pipeline
+                    .optics_service()
+                    .map(|service| service.database_provenance().fingerprint)
+            })
+            .flatten();
+        let provenance = pipeline.optics_cache_provenance(frame, recipe, options.render);
+        let neural_model = pipeline
+            .neural_model_id()
+            .filter(|_| options.render.demosaic == DemosaicAlgorithm::Neural);
+        Self::new_with_optics(
+            document_id,
+            frame,
+            recipe,
+            options,
+            database_fingerprint,
+            provenance.as_ref(),
+            neural_model,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn new_with_optics(
+        document_id: u64,
+        frame: &RawFrame,
+        recipe: &EditRecipe,
+        options: PreviewOptions,
+        database_fingerprint: Option<u64>,
+        provenance: Option<&OpticsProvenance>,
+        neural_model: Option<ModelId>,
+    ) -> Self {
+        let decoded = DecodedRawKey {
+            document_id,
+            source_identity: frame.info.source_identity,
+            width: frame.info.width,
+            height: frame.info.height,
+            row_stride: frame.row_stride,
+            samples: frame.mosaic.len(),
+        };
+        let reconstructed = ReconstructedCameraRgbKey {
+            decoded: decoded.clone(),
+            raw_crop_policy: options.render.raw_crop_policy,
+            max_long_edge: options.max_long_edge,
+            algorithm: options.render.demosaic,
+            neural_denoise: neural_model.map(|_| recipe.noise_reduction.neural.to_bits()),
+            neural_model,
+            highlight: HighlightKey::from_recipe(recipe),
+            optics: OpticsKey::from_frame_recipe(frame, recipe, database_fingerprint, provenance),
+            // Bump when the retained source representation changes. The GPU
+            // boundary now consumes camera-native samples rather than a
+            // camera-converted base.
+            reconstruction_version: 8,
+            resampling_version: AREA_REDUCTION_ALGORITHM_VERSION,
+            detail: DetailKey::from_recipe(recipe),
+            defringe: DefringeKey::from_recipe(recipe),
+        };
+        let demosaiced = DemosaicedBaseKey {
+            reconstructed: reconstructed.clone(),
+            recipe_schema_version: recipe.schema_version,
+            white_balance: WhiteBalanceKey::from(recipe.color.white_balance),
+            camera_profile: camera_profile_key(&recipe.color.camera_profile),
+            local_detail: rohditor_core::local_detail_variants(recipe)
+                .into_iter()
+                .map(DetailKey::from_settings)
+                .collect(),
+        };
+        let matched_look = recipe.rendering.matched_look();
+        let adjusted = AdjustedPreviewKey {
+            demosaiced: demosaiced.clone(),
+            rendering_profile: RenderingProfileKey::from(recipe.rendering.profile),
+            camera_tone_bits: matched_look.as_ref().map(|look| {
+                look.tone
+                    .knots
+                    .iter()
+                    .flatten()
+                    .map(|value| value.to_bits())
+                    .collect()
+            }),
+            camera_chroma_bits: matched_look
+                .as_ref()
+                .and_then(|look| look.chroma)
+                .map(|chroma| chroma.gains.iter().map(|gain| gain.to_bits()).collect()),
+            exposure_bits: recipe.light.exposure_ev.to_bits(),
+            contrast_bits: recipe.light.contrast.to_bits(),
+            highlights_bits: recipe.light.highlights.to_bits(),
+            shadows_bits: recipe.light.shadows.to_bits(),
+            whites_bits: recipe.light.whites.to_bits(),
+            blacks_bits: recipe.light.blacks.to_bits(),
+            tone_curve_bits: recipe
+                .light
+                .tone_curve
+                .points
+                .iter()
+                .flatten()
+                .map(|value| value.to_bits())
+                .collect(),
+            channel_curve_bits: CurveChannel::ALL
+                .iter()
+                .flat_map(|&channel| &recipe.light.channel_curves.curve(channel).points)
+                .flatten()
+                .map(|value| value.to_bits())
+                .collect(),
+            saturation_bits: recipe.color.saturation.to_bits(),
+            vibrance_bits: recipe.color.vibrance.to_bits(),
+            hsl_bits: recipe
+                .color
+                .hsl
+                .channels
+                .iter()
+                .flat_map(|channel| [channel.hue, channel.saturation, channel.luminance])
+                .map(f32::to_bits)
+                .collect(),
+            presence_bits: [
+                recipe.presence.texture.to_bits(),
+                recipe.presence.clarity.to_bits(),
+                recipe.presence.dehaze.to_bits(),
+            ],
+            local: LocalKey::from_local(&recipe.local),
+            grading_bits: recipe
+                .color
+                .grading
+                .shadows
+                .into_iter()
+                .chain(recipe.color.grading.midtones)
+                .chain(recipe.color.grading.highlights)
+                .map(f32::to_bits)
+                .collect(),
+            orientation: recipe
+                .geometry
+                .orientation_override
+                .unwrap_or(frame.info.orientation),
+            crop_bits: recipe.geometry.crop.map(|crop| {
+                [
+                    crop.left.to_bits(),
+                    crop.top.to_bits(),
+                    crop.right.to_bits(),
+                    crop.bottom.to_bits(),
+                ]
+            }),
+            output_policy: options.render.output_policy,
+            output_policy_version: options.render.output_policy.algorithm_version(),
+        };
+        Self {
+            lane: PreviewLane::Edited,
+            decoded,
+            reconstructed,
+            demosaiced,
+            adjusted,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct DecodedRawKey {
+    pub(super) document_id: u64,
+    pub(super) source_identity: Option<SourceIdentity>,
+    pub(super) width: usize,
+    pub(super) height: usize,
+    pub(super) row_stride: usize,
+    pub(super) samples: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct ReconstructedCameraRgbKey {
+    pub(super) decoded: DecodedRawKey,
+    pub(super) raw_crop_policy: RawCropPolicy,
+    pub(super) max_long_edge: usize,
+    pub(super) algorithm: DemosaicAlgorithm,
+    /// The model behind [`DemosaicAlgorithm::Neural`]; `None` for classic ones.
+    pub(super) neural_model: Option<ModelId>,
+    /// Its denoise strength, which a neural camera source applies itself.
+    pub(super) neural_denoise: Option<u32>,
+    pub(super) highlight: HighlightKey,
+    pub(super) optics: OpticsKey,
+    pub(super) reconstruction_version: u8,
+    pub(super) resampling_version: u16,
+    pub(super) detail: DetailKey,
+    /// Runs after optics, so it is not part of the cached capture (`detail`).
+    pub(super) defringe: Option<DefringeKey>,
+}
+
+/// Settings and algorithm versions of the source-resolution detail steps.
+/// Inactive steps are `None`, so their parked values never change a key.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct DetailKey {
+    /// Median passes, version.
+    pub(super) false_color: Option<(u8, u16)>,
+    /// Chroma strength, luminance strength and detail bits, version.
+    pub(super) noise_reduction: Option<([u32; 3], u16)>,
+    pub(super) capture_sharpening: Option<([u32; 3], u16)>,
+}
+
+impl DetailKey {
+    fn from_recipe(recipe: &EditRecipe) -> Self {
+        Self::from_settings(recipe.detail_settings())
+    }
+
+    fn from_settings(settings: DetailSettings) -> Self {
+        let nr = settings.noise_reduction;
+        let sharpening = settings.capture_sharpening;
+        Self {
+            false_color: settings.false_color.is_active().then_some((
+                settings.false_color.steps,
+                rohditor_core::FALSE_COLOR_ALGORITHM_VERSION,
+            )),
+            noise_reduction: nr.is_active().then_some((
+                [
+                    nr.chroma.to_bits(),
+                    nr.luminance.to_bits(),
+                    // Parked while luminance reduction is off.
+                    if nr.luminance_active() {
+                        nr.luminance_detail.to_bits()
+                    } else {
+                        0
+                    },
+                ],
+                rohditor_core::NOISE_REDUCTION_ALGORITHM_VERSION,
+            )),
+            capture_sharpening: sharpening.is_active().then_some((
+                [
+                    sharpening.amount.to_bits(),
+                    sharpening.radius.to_bits(),
+                    sharpening.noise_protection.to_bits(),
+                ],
+                rohditor_core::CAPTURE_SHARPENING_ALGORITHM_VERSION,
+            )),
+        }
+    }
+}
+
+/// Defringe settings and what its hue test depends on, `None` while off.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct DefringeKey {
+    /// Purple amount, green amount, purple hue range, green hue range.
+    pub(super) settings: [u32; 6],
+    /// Hue is judged through the camera's colour matrix.
+    pub(super) camera_profile: CameraProfileKey,
+    pub(super) version: u16,
+}
+
+impl DefringeKey {
+    fn from_recipe(recipe: &EditRecipe) -> Option<Self> {
+        let d = recipe.defringe;
+        // A colour that is off ignores its hue range, so park the range.
+        let hue = |active: bool, range: [f32; 2]| {
+            if active {
+                range.map(f32::to_bits)
+            } else {
+                [0; 2]
+            }
+        };
+        let (purple, green) = (
+            hue(d.purple_active(), d.purple_hue),
+            hue(d.green_active(), d.green_hue),
+        );
+        d.is_active().then(|| Self {
+            settings: [
+                d.purple_amount.to_bits(),
+                d.green_amount.to_bits(),
+                purple[0],
+                purple[1],
+                green[0],
+                green[1],
+            ],
+            camera_profile: camera_profile_key(&recipe.color.camera_profile),
+            version: rohditor_core::DEFRINGE_ALGORITHM_VERSION,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct OpticsKey {
+    pub(super) algorithm_version: u32,
+    pub(super) database_fingerprint: Option<u64>,
+    pub(super) plan_content_fingerprint: Option<u64>,
+    pub(super) profile: OpticsProfileKey,
+    pub(super) distortion: bool,
+    pub(super) vignetting: bool,
+    pub(super) chromatic_aberration: bool,
+    pub(super) applied: CorrectionComponents,
+    pub(super) automatic_scale_bits: Option<u32>,
+    pub(super) used_infinity_distance_fallback: bool,
+    pub(super) camera_make: String,
+    pub(super) camera_model: String,
+    pub(super) camera_clean_make: String,
+    pub(super) camera_clean_model: String,
+    pub(super) lens_make: Option<String>,
+    pub(super) lens_model: Option<String>,
+    pub(super) focal_length_bits: Option<u32>,
+    pub(super) aperture_bits: Option<u32>,
+    pub(super) focus_distance_bits: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum OpticsProfileKey {
+    Off,
+    Automatic,
+    Lensfun(String),
+}
+
+impl OpticsKey {
+    pub(super) fn from_frame_recipe(
+        frame: &RawFrame,
+        recipe: &EditRecipe,
+        database_fingerprint: Option<u64>,
+        provenance: Option<&OpticsProvenance>,
+    ) -> Self {
+        let profile = match &recipe.optics.profile {
+            LensProfileSelection::Off => OpticsProfileKey::Off,
+            LensProfileSelection::Automatic => OpticsProfileKey::Automatic,
+            LensProfileSelection::Lensfun { profile_id } => {
+                OpticsProfileKey::Lensfun(profile_id.clone())
+            }
+        };
+        Self {
+            algorithm_version: OPTICS_ALGORITHM_VERSION,
+            database_fingerprint,
+            plan_content_fingerprint: provenance.map(|value| value.content_fingerprint),
+            profile,
+            distortion: recipe.optics.distortion,
+            vignetting: recipe.optics.vignetting,
+            chromatic_aberration: recipe.optics.chromatic_aberration,
+            applied: provenance.map_or(CorrectionComponents::none(), |value| value.applied),
+            automatic_scale_bits: provenance.map(|value| value.scale.to_bits()),
+            used_infinity_distance_fallback: provenance
+                .is_some_and(|value| value.used_infinity_distance_fallback),
+            camera_make: frame.info.make.clone(),
+            camera_model: frame.info.model.clone(),
+            camera_clean_make: frame.info.clean_make.clone(),
+            camera_clean_model: frame.info.clean_model.clone(),
+            lens_make: frame.info.capture.lens_make.clone(),
+            lens_model: frame.info.capture.lens_model.clone(),
+            focal_length_bits: frame
+                .info
+                .capture
+                .focal_length
+                .and_then(|value| value.as_f64())
+                .map(|value| (value as f32).to_bits()),
+            aperture_bits: frame
+                .info
+                .capture
+                .aperture
+                .and_then(|value| value.as_f64())
+                .map(|value| (value as f32).to_bits()),
+            focus_distance_bits: frame
+                .info
+                .capture
+                .focus_distance
+                .and_then(|value| value.as_f64())
+                .map(|value| (value as f32).to_bits()),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum HighlightKey {
+    Off,
+    Clip {
+        threshold_bits: u32,
+        white_balance: WhiteBalanceKey,
+        camera_profile: Option<CameraProfileKey>,
+        white_balance_algorithm_version: u8,
+    },
+    Opposed {
+        detection_threshold_bits: u32,
+        algorithm_version: u8,
+    },
+}
+
+impl HighlightKey {
+    fn from_recipe(recipe: &EditRecipe) -> Self {
+        match recipe.raw.highlights.method {
+            HighlightMethod::Off => Self::Off,
+            HighlightMethod::Clip => Self::Clip {
+                threshold_bits: recipe.raw.highlights.clip.threshold.to_bits(),
+                white_balance: WhiteBalanceKey::from(recipe.color.white_balance),
+                camera_profile: matches!(
+                    recipe.color.white_balance,
+                    WhiteBalance::TemperatureTint { .. }
+                )
+                .then(|| camera_profile_key(&recipe.color.camera_profile)),
+                white_balance_algorithm_version: WHITE_BALANCE_ALGORITHM_VERSION,
+            },
+            HighlightMethod::Opposed => Self::Opposed {
+                detection_threshold_bits: recipe
+                    .raw
+                    .highlights
+                    .opposed
+                    .detection_threshold
+                    .to_bits(),
+                algorithm_version: OPPOSED_ALGORITHM_VERSION,
+            },
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct DemosaicedBaseKey {
+    pub(super) reconstructed: ReconstructedCameraRgbKey,
+    pub(super) recipe_schema_version: u32,
+    pub(super) white_balance: WhiteBalanceKey,
+    pub(super) camera_profile: CameraProfileKey,
+    /// The detail settings of the copies blended into this base, not the masks that blend them:
+    /// editing a mask's shape keeps the base.
+    pub(super) local_detail: Vec<DetailKey>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum WhiteBalanceKey {
+    AsShot,
+    Manual {
+        red_bits: u32,
+        green_bits: u32,
+        blue_bits: u32,
+    },
+    TemperatureTint {
+        temperature_bits: u32,
+        tint_bits: u32,
+        algorithm_version: u8,
+    },
+}
+
+impl From<WhiteBalance> for WhiteBalanceKey {
+    fn from(value: WhiteBalance) -> Self {
+        match value {
+            WhiteBalance::AsShot => Self::AsShot,
+            WhiteBalance::ManualMultipliers { red, green, blue } => Self::Manual {
+                red_bits: red.to_bits(),
+                green_bits: green.to_bits(),
+                blue_bits: blue.to_bits(),
+            },
+            WhiteBalance::TemperatureTint { temperature, tint } => Self::TemperatureTint {
+                temperature_bits: temperature.to_bits(),
+                tint_bits: tint.to_bits(),
+                algorithm_version: WHITE_BALANCE_ALGORITHM_VERSION,
+            },
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct AdjustedPreviewKey {
+    pub(super) demosaiced: DemosaicedBaseKey,
+    pub(super) rendering_profile: RenderingProfileKey,
+    /// Fitted look, present only when the Matched profile will consume it.
+    pub(super) camera_tone_bits: Option<Vec<u32>>,
+    pub(super) camera_chroma_bits: Option<Vec<u32>>,
+    pub(super) exposure_bits: u32,
+    pub(super) contrast_bits: u32,
+    pub(super) highlights_bits: u32,
+    pub(super) shadows_bits: u32,
+    pub(super) whites_bits: u32,
+    pub(super) blacks_bits: u32,
+    pub(super) tone_curve_bits: Vec<u32>,
+    /// Red, green and blue curve points in turn.
+    pub(super) channel_curve_bits: Vec<u32>,
+    pub(super) saturation_bits: u32,
+    pub(super) vibrance_bits: u32,
+    pub(super) hsl_bits: Vec<u32>,
+    pub(super) grading_bits: Vec<u32>,
+    /// Texture, clarity and dehaze.
+    pub(super) presence_bits: [u32; 3],
+    pub(super) local: LocalKey,
+    pub(super) orientation: Orientation,
+    pub(super) crop_bits: Option<[u64; 4]>,
+    pub(super) output_policy: OutputPolicy,
+    pub(super) output_policy_version: Option<u16>,
+}
+
+/// The part of the mask layers that changes pixels: active layers in order, without the
+/// names and ids the UI uses. Inactive layers are left out so toggling one on or off an
+/// already-neutral recipe does not invalidate the cache.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct LocalKey(pub(super) Vec<MaskLayer>);
+
+// Recipes are validated before they reach the cache and hold only finite numbers, for which
+// `==` is reflexive.
+impl Eq for LocalKey {}
+
+impl LocalKey {
+    fn from_local(local: &LocalAdjustments) -> Self {
+        Self(
+            local
+                .layers
+                .iter()
+                .filter(|layer| layer.is_active())
+                .map(|layer| MaskLayer {
+                    refine: Default::default(),
+                    id: 0,
+                    name: String::new(),
+                    ..layer.clone()
+                })
+                .collect(),
+        )
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum RenderingProfileKey {
+    Neutral,
+    Standard { process_version: u16 },
+    Matched { process_version: u16 },
+}
+
+impl From<RenderingProfileSelection> for RenderingProfileKey {
+    fn from(value: RenderingProfileSelection) -> Self {
+        match value {
+            RenderingProfileSelection::RohditorNeutral => Self::Neutral,
+            RenderingProfileSelection::RohditorStandard { process_version } => {
+                Self::Standard { process_version }
+            }
+            RenderingProfileSelection::RohditorMatched { process_version } => {
+                Self::Matched { process_version }
+            }
+        }
+    }
+}

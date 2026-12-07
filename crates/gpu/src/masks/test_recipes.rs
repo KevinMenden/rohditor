@@ -12,7 +12,7 @@ use rohditor_edit::{
 /// A mosaic with colour: each CFA site follows its own ramp, so hue changes across the frame and
 /// the range masks have something to select.
 pub(crate) fn colored_frame(width: usize, height: usize, orientation: Orientation) -> RawFrame {
-    let mut frame = crate::preview::processor::tests::synthetic_frame(orientation);
+    let mut frame = crate::preview::test_support::synthetic_frame(orientation);
     frame.info.width = width;
     frame.info.height = height;
     frame.row_stride = width;

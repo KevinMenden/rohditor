@@ -1,11 +1,11 @@
 //! CPU/GPU mask parity at full resolution, and what brush layers cost an export.
-use super::super::tests::{gpu_test_guard, neutral_recipe};
 use super::memory_tests::measure;
 use super::tests::{difference, processor};
 use super::*;
 use crate::masks::test_recipes::{
     brush, colored_frame, component, layer, mask_recipes, with_unique_ids,
 };
+use crate::preview::test_support::{gpu_test_guard, neutral_recipe};
 use rohditor_core::{OutputMedium, OutputSharpeningStrength, sample_color_range};
 use rohditor_edit::{ColorSample, LocalSettings, MaskMode, NormalizedCropRect};
 

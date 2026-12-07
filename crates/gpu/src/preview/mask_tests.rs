@@ -1,10 +1,12 @@
 //! CPU/GPU mask parity on the fit preview, and what masks cost per slider move.
 use std::time::Instant;
 
-use super::tests::{gpu_test_guard, gpu_test_processor, neutral_recipe, synthetic_frame};
 use super::*;
 use crate::masks::test_recipes::{
     self, brush, component, layer, linear, luminance, mask_recipes, with_unique_ids,
+};
+use crate::preview::test_support::{
+    gpu_test_guard, gpu_test_processor, neutral_recipe, synthetic_frame,
 };
 use rohditor_core::{CpuPipeline, PreviewOptions, apply_adjustments, sample_color_range};
 use rohditor_edit::{
