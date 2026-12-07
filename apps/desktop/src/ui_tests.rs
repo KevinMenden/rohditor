@@ -5,6 +5,7 @@
 //! original. `ROHDITOR_SHOTS=DIR` writes a PNG per scenario. `driver` runs a text script
 //! instead of a compiled scenario.
 
+mod ai_masks;
 mod albums;
 mod batch_export;
 mod color;
@@ -33,6 +34,7 @@ use gpui::{
     ScrollWheelEvent, Size, TouchPhase, WindowHandle, point, px, size,
 };
 use rohditor_engine::catalog::library::LibrarySort;
+use rohditor_engine::mask_inference::MaskModelProvider;
 use rohditor_engine::open_document::ExportActivity;
 use rohditor_engine::persistence;
 use rohditor_engine::preview::{PreviewSource, WgpuContext};
@@ -78,19 +80,21 @@ impl Harness {
         );
         let model = rohditor_neural::NeuralDemosaicer::load(&path, rohditor_neural::Backend::Gpu)
             .expect("the neural model loads");
-        Self::start_with(window, device::shared_context, Some(Arc::new(model)))
+        Self::start_with(window, device::shared_context, Some(Arc::new(model)), None)
     }
 
     /// Previews render on the device of `gpu`, or on the CPU without one.
     fn start(window: Size<Pixels>, gpu: fn() -> Option<WgpuContext>) -> Self {
-        Self::start_with(window, gpu, None)
+        Self::start_with(window, gpu, None, None)
     }
 
-    /// With a `neural` model, the neural demosaic is the selected one.
+    /// With a `neural` model, the neural demosaic is the selected one. `mask_models` is where
+    /// the AI masks get their models from; without, none is installed.
     fn start_with(
         window: Size<Pixels>,
         gpu: fn() -> Option<WgpuContext>,
         neural: Option<Arc<rohditor_neural::NeuralDemosaicer>>,
+        mask_models: Option<Arc<dyn MaskModelProvider>>,
     ) -> Self {
         let mut cx = HeadlessAppContext::with_platform(
             Arc::new(gpui_wgpu::CosmicTextSystem::new("Noto Sans")),
@@ -114,7 +118,14 @@ impl Harness {
                         .as_ref()
                         .map(|model| model.model_id())
                         .ok_or_else(|| "no model is installed".to_owned());
-                    let workers = SessionWorkers::start(neural.clone()).expect("the engine starts");
+                    let mask_models = mask_models.clone().unwrap_or_else(|| {
+                        rohditor_engine::mask_inference::installed_mask_models(
+                            Some(&config.join("data")),
+                            false,
+                        )
+                    });
+                    let workers = SessionWorkers::start(neural.clone(), mask_models)
+                        .expect("the engine starts");
                     let settings = StartupSettings {
                         settings,
                         processor: rohditor_engine::preview::ProcessorPreference::Auto,

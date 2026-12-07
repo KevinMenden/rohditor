@@ -1,11 +1,12 @@
 //! Starting new masks and adding shapes to the selected one.
 
 use gpui::{IntoElement, div, prelude::*};
-use rohditor_edit::MaskMode;
+use rohditor_edit::{AiMaskKind, MaskMode};
+use rohditor_engine::open_document::AiMaskStatus;
 use rohditor_engine::tools::{MaskAction, MaskEditMode, RangeKind};
 
 use super::MasksPanel;
-use crate::actions::{AddToMask, NewMask};
+use crate::actions::{AddToMask, NewAiMask, NewMask};
 use crate::assets::Icon;
 use crate::theme::{SMALL_FONT_SIZE, theme};
 use crate::ui::button::command_button;
@@ -109,16 +110,33 @@ impl Shape {
 }
 
 impl MasksPanel {
-    /// One button per shape, each starting a new mask of it. The shape being made looks pressed,
-    /// like the active tool in the tool strip.
+    /// One button per shape, each starting a new mask of it, then one per AI mask. The shape
+    /// being made, or the AI mask being found, looks pressed, like the active tool in the tool
+    /// strip.
     pub(super) fn new_mask_buttons(&self) -> impl IntoElement + use<> {
         let ready = self.model.ready;
         let mode = self.model.mode;
         let selected = theme().selected;
-        div().flex().gap_1().children(Shape::ALL.map(|shape| {
+        let finding = self
+            .model
+            .ai
+            .as_ref()
+            .filter(|status| status.is_running())
+            .map(ai_kind);
+        let shapes = Shape::ALL.map(|shape| {
             command_button(shape.button_id(), shape.icon(), NewMask(shape), ready)
                 .when(shape.is_made_in(mode), |button| button.bg(selected))
-        }))
+        });
+        // Not shapes: they come from a model, so they are not in the "add to mask" menu.
+        let ai = AiMaskKind::ALL.map(|kind| {
+            let (id, icon) = match kind {
+                AiMaskKind::Subject => ("new-mask-subject", Icon::Subject),
+                AiMaskKind::Sky => ("new-mask-sky", Icon::Sky),
+            };
+            command_button(id, icon, NewAiMask(kind), ready)
+                .when(finding == Some(kind), |button| button.bg(selected))
+        });
+        div().flex().gap_1().children(shapes).children(ai)
     }
 
     /// Adds to the selected mask.
@@ -142,5 +160,16 @@ impl MasksPanel {
         )
         .text_size(SMALL_FONT_SIZE)
         .text_color(theme().muted)
+    }
+}
+
+/// The kind an AI mask status is about.
+const fn ai_kind(status: &AiMaskStatus) -> AiMaskKind {
+    match status {
+        AiMaskStatus::Preparing(kind)
+        | AiMaskStatus::LoadingModel(kind)
+        | AiMaskStatus::Finding(kind)
+        | AiMaskStatus::NotFound(kind)
+        | AiMaskStatus::Failed { kind, .. } => *kind,
     }
 }

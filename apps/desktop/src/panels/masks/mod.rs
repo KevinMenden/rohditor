@@ -1,6 +1,7 @@
 //! Right dock of the Masks tool: the list of the masks, and the sliders of the selected one. Its
 //! shapes are changed on the photo.
 
+mod ai;
 mod brush;
 mod control;
 mod list;
@@ -11,7 +12,7 @@ mod rename;
 mod sliders;
 
 use gpui::{Context, Entity, IntoElement, Render, Role, Window, div, prelude::*, px};
-use rohditor_edit::MAX_MASK_COMPONENTS;
+use rohditor_edit::{AiMaskKind, MAX_MASK_COMPONENTS};
 use rohditor_engine::tools::{
     BrushSlider, LayerEdit, LocalSection, LocalSlider, MaskAction, MaskEditMode, RangeSlider,
 };
@@ -98,6 +99,15 @@ impl MasksPanel {
         self.commit_rename(cx);
         self.session
             .update(cx, |session, cx| session.edit_masks(action, cx));
+    }
+
+    /// Ask for a mask of what a model finds on the photo, after what was being typed.
+    pub fn request_ai_mask(&mut self, kind: AiMaskKind, cx: &mut Context<Self>) {
+        self.finish_nudge(cx);
+        self.commit_typing(cx);
+        self.commit_rename(cx);
+        self.session
+            .update(cx, |session, cx| session.request_ai_mask(kind, cx));
     }
 
     /// As [`Self::act`], for a request that depends on the selected mask.
@@ -250,6 +260,7 @@ impl Render for MasksPanel {
             .child(drag_tracker(cx.entity()))
             .child(self.header())
             .children(self.creation())
+            .children(self.ai_status())
             .child(
                 self.control_list("mask-controls", "Masks and their adjustments", cx)
                     .child(body),
