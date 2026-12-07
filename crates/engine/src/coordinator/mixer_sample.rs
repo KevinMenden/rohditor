@@ -6,9 +6,11 @@ use rohditor_core::{CancellationToken, CpuPipeline, PreviewOptions, sample_mixer
 use rohditor_edit::EditRecipe;
 use rohditor_raw::RawFrame;
 
+use super::WorkerEvent;
 use super::range_jobs::with_base;
 use crate::document::PreviewTicket;
 use crate::preview_cache::PreviewCache;
+use crate::wake::EventSink;
 
 #[derive(Debug)]
 pub struct MixerSampleJob {
@@ -20,8 +22,22 @@ pub struct MixerSampleJob {
     pub(super) options: PreviewOptions,
 }
 
+/// Sample the job and report the channel to the frontend.
+pub(super) fn process_mixer_sample(
+    job: &MixerSampleJob,
+    sink: &EventSink<WorkerEvent>,
+    pipeline: &CpuPipeline,
+    preview_cache: &mut PreviewCache,
+) {
+    let channel = mixer_channel(job, pipeline, preview_cache);
+    sink.send(WorkerEvent::ColorMixerSampled {
+        ticket: job.ticket,
+        channel,
+    });
+}
+
 /// The mixer channel at the job's position.
-pub(super) fn mixer_channel(
+fn mixer_channel(
     job: &MixerSampleJob,
     pipeline: &CpuPipeline,
     preview_cache: &mut PreviewCache,

@@ -38,15 +38,27 @@ pub(super) fn start(
     }
 }
 
+/// Hand `job` to the export worker, or report at once that it is unavailable
+/// or already has an export queued.
 pub(super) fn submit(
     worker: &Option<mpsc::SyncSender<Box<ExportJob>>>,
     job: Box<ExportJob>,
-) -> Result<(), Box<ExportJob>> {
-    match worker {
-        Some(worker) => worker.try_send(job).map_err(|error| match error {
+    sink: &EventSink<WorkerEvent>,
+) {
+    let rejected = match worker {
+        Some(worker) => worker.try_send(job).err().map(|error| match error {
             mpsc::TrySendError::Full(job) | mpsc::TrySendError::Disconnected(job) => job,
         }),
-        None => Err(job),
+        None => Some(job),
+    };
+    if let Some(job) = rejected {
+        sink.failure(
+            job.document_id,
+            JobKind::Export,
+            Some(job.recipe_revision),
+            Some(job.export_id),
+            "Export worker is unavailable or its queue is full".to_owned(),
+        );
     }
 }
 

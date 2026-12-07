@@ -41,6 +41,33 @@ impl NeuralResult {
     }
 }
 
+/// An interactive job developed from a document's frame, whose demosaic the
+/// neural stage may swap for the stand-in.
+pub(super) trait RoutedJob {
+    /// The document, frame and recipe the job develops, and its options to route.
+    fn routing(&mut self) -> (u64, &Arc<RawFrame>, &EditRecipe, &mut PreviewOptions);
+}
+
+macro_rules! routed_jobs {
+    ($($job:ty),+ $(,)?) => {$(
+        impl RoutedJob for $job {
+            fn routing(&mut self) -> (u64, &Arc<RawFrame>, &EditRecipe, &mut PreviewOptions) {
+                (self.ticket.document_id, &self.frame, &self.recipe, &mut self.options)
+            }
+        }
+    )+};
+}
+
+routed_jobs!(
+    PreviewJob,
+    WhiteBalanceSampleJob,
+    MixerSampleJob,
+    ToneSampleJob,
+    ColorSampleJob,
+    MaskOverlayJob,
+    MaskProxyJob,
+);
+
 struct Active {
     document_id: u64,
     key: NeuralKey,
@@ -74,10 +101,21 @@ impl NeuralStage {
         }
     }
 
+    /// Set the options `job` runs with now; see [`Self::route`].
+    pub(super) fn route_job(
+        &mut self,
+        job: &mut impl RoutedJob,
+        cache: &PreviewCache,
+        schedule: bool,
+    ) {
+        let (document_id, frame, recipe, options) = job.routing();
+        *options = self.route(document_id, frame, recipe, *options, cache, schedule);
+    }
+
     /// The options an interactive job runs with now. Neural requests use it
     /// only when its source is cached; otherwise they get the stand-in and,
     /// with `schedule`, the neural pass is started in the background.
-    pub(super) fn route(
+    fn route(
         &mut self,
         document_id: u64,
         frame: &Arc<RawFrame>,

@@ -29,7 +29,7 @@ use crate::wake::{EventSink, WakeFn};
 
 #[cfg(test)]
 use super::scheduler::should_replace_preview;
-use super::scheduler::{PreviewCompletion, PreviewMailbox};
+use super::scheduler::{PreviewCompletion, PreviewMailbox, ScheduledPreview};
 
 #[path = "camera_look_worker.rs"]
 mod camera_look_worker;
@@ -796,6 +796,10 @@ fn worker_loop(
     previews: Arc<PreviewMailbox>,
     neural_model: Option<Arc<rohditor_neural::NeuralDemosaicer>>,
 ) {
+    // Every document the frontend has closed. Document ids are never reused,
+    // so an id stays for the whole session (one `u64` per closed document).
+    // Requests that still arrive for it, such as a neural result that finished
+    // while the document closed, are dropped before the match below.
     let mut abandoned = HashSet::new();
     let mut preview_cache = PreviewCache::default();
     let pipeline = crate::pipeline::session_pipeline(neural_model);
@@ -810,6 +814,8 @@ fn worker_loop(
             continue;
         }
 
+        // Sampling jobs use the neural camera source only when it is already
+        // cached; unlike previews they never start the background pass.
         match request {
             WorkerRequest::CaptureDevice {
                 adapter,
@@ -817,18 +823,15 @@ fn worker_loop(
                 queue,
                 target_format,
             } => preview_cache.configure_capture_device(adapter, device, queue, target_format),
-            WorkerRequest::Open { document_id, path } => {
-                abandoned.remove(&document_id);
-                process_open(
-                    document_id,
-                    &path,
-                    &sink,
-                    decoder.as_ref(),
-                    pipeline.optics_service().map(AsRef::as_ref),
-                );
-            }
+            WorkerRequest::Open { document_id, path } => process_open(
+                document_id,
+                &path,
+                &sink,
+                decoder.as_ref(),
+                pipeline.optics_service().map(AsRef::as_ref),
+            ),
             WorkerRequest::PreviewAvailable => {
-                let Some((mut scheduled, more)) = previews.take() else {
+                let Some((scheduled, more)) = previews.take() else {
                     continue;
                 };
                 if more {
@@ -837,189 +840,53 @@ fn worker_loop(
                     drop(requests_to_self.send(WorkerRequest::PreviewAvailable));
                 }
                 let ticket = scheduled.job.ticket;
-                scheduled.job.options = neural.route(
-                    ticket.document_id,
-                    &scheduled.job.frame,
-                    &scheduled.job.recipe,
-                    scheduled.job.options,
-                    &preview_cache,
-                    !abandoned.contains(&ticket.document_id),
+                let completion = run_scheduled_preview(
+                    scheduled,
+                    abandoned.contains(&ticket.document_id),
+                    &mut neural,
+                    &sink,
+                    &pipeline,
+                    &mut preview_cache,
                 );
-                if scheduled.job.backend == PreviewBackend::Cpu {
-                    preview_cache.select_cpu();
-                }
-                let completion = if abandoned.contains(&ticket.document_id) {
-                    PreviewCompletion::Cancelled
-                } else if scheduled.job.resolution == PreviewResolution::SourceScale {
-                    match scheduled.job.backend {
-                        PreviewBackend::Cpu => process_source_scale_preview(
-                            scheduled.job,
-                            &sink,
-                            &scheduled.cancellation,
-                            &pipeline,
-                            &mut preview_cache,
-                        ),
-                        PreviewBackend::GpuBase => process_gpu_base(
-                            scheduled.job,
-                            &sink,
-                            &scheduled.cancellation,
-                            &pipeline,
-                            &mut preview_cache,
-                        ),
-                    }
-                } else {
-                    match scheduled.job.backend {
-                        PreviewBackend::Cpu => process_preview(
-                            scheduled.job,
-                            &sink,
-                            &scheduled.cancellation,
-                            &pipeline,
-                            &mut preview_cache,
-                        ),
-                        PreviewBackend::GpuBase => process_gpu_base(
-                            scheduled.job,
-                            &sink,
-                            &scheduled.cancellation,
-                            &pipeline,
-                            &mut preview_cache,
-                        ),
-                    }
-                };
                 if previews.finish(ticket, completion) {
                     // A preempted comparison waits to run again.
                     drop(requests_to_self.send(WorkerRequest::PreviewAvailable));
                 }
             }
             WorkerRequest::SampleWhiteBalance(mut job) => {
-                job.options = neural.route(
-                    job.ticket.document_id,
-                    &job.frame,
-                    &job.recipe,
-                    job.options,
-                    &preview_cache,
-                    false,
-                );
-                if !abandoned.contains(&job.ticket.document_id) {
-                    process_white_balance_sample(*job, &sink, &pipeline, &mut preview_cache);
-                }
+                neural.route_job(&mut *job, &preview_cache, false);
+                process_white_balance_sample(*job, &sink, &pipeline, &mut preview_cache);
             }
             WorkerRequest::SampleColorMixer(mut job) => {
-                job.options = neural.route(
-                    job.ticket.document_id,
-                    &job.frame,
-                    &job.recipe,
-                    job.options,
-                    &preview_cache,
-                    false,
-                );
-                if !abandoned.contains(&job.ticket.document_id) {
-                    let event = WorkerEvent::ColorMixerSampled {
-                        ticket: job.ticket,
-                        channel: mixer_sample::mixer_channel(&job, &pipeline, &mut preview_cache),
-                    };
-                    sink.send(event);
-                }
+                neural.route_job(&mut *job, &preview_cache, false);
+                mixer_sample::process_mixer_sample(&job, &sink, &pipeline, &mut preview_cache);
             }
             WorkerRequest::SampleTone(mut job) => {
-                job.options = neural.route(
-                    job.ticket.document_id,
-                    &job.frame,
-                    &job.recipe,
-                    job.options,
-                    &preview_cache,
-                    false,
-                );
-                if !abandoned.contains(&job.ticket.document_id) {
-                    let event = WorkerEvent::ToneSampled {
-                        ticket: job.ticket,
-                        input: tone_sample::tone_input(&job, &pipeline, &mut preview_cache),
-                    };
-                    sink.send(event);
-                }
+                neural.route_job(&mut *job, &preview_cache, false);
+                tone_sample::process_tone_sample(&job, &sink, &pipeline, &mut preview_cache);
             }
             WorkerRequest::SampleColorRange(mut job) => {
-                job.options = neural.route(
-                    job.ticket.document_id,
-                    &job.frame,
-                    &job.recipe,
-                    job.options,
-                    &preview_cache,
-                    false,
-                );
-                if !abandoned.contains(&job.ticket.document_id) {
-                    range_jobs::process_color_sample(*job, &sink, &pipeline, &mut preview_cache);
-                }
+                neural.route_job(&mut *job, &preview_cache, false);
+                range_jobs::process_color_sample(*job, &sink, &pipeline, &mut preview_cache);
             }
             WorkerRequest::RenderMaskOverlay(mut job) => {
-                job.options = neural.route(
-                    job.ticket.document_id,
-                    &job.frame,
-                    &job.recipe,
-                    job.options,
-                    &preview_cache,
-                    false,
-                );
-                if !abandoned.contains(&job.ticket.document_id) {
-                    range_jobs::process_mask_overlay(*job, &sink, &pipeline, &mut preview_cache);
-                }
+                neural.route_job(&mut *job, &preview_cache, false);
+                range_jobs::process_mask_overlay(*job, &sink, &pipeline, &mut preview_cache);
             }
             WorkerRequest::RenderMaskProxy(mut job) => {
-                job.options = neural.route(
-                    job.ticket.document_id,
-                    &job.frame,
-                    &job.recipe,
-                    job.options,
-                    &preview_cache,
-                    false,
-                );
-                if !abandoned.contains(&job.ticket.document_id) {
-                    mask_proxy::process_mask_proxy(*job, &sink, &pipeline, &mut preview_cache);
-                }
+                neural.route_job(&mut *job, &preview_cache, false);
+                mask_proxy::process_mask_proxy(*job, &sink, &pipeline, &mut preview_cache);
             }
             WorkerRequest::FitCameraLook(job) => {
-                let (document_id, camera_profile) = (job.document_id, job.camera_profile.clone());
-                let submitted = camera_looks
-                    .as_ref()
-                    .is_some_and(|worker| worker.send(job).is_ok());
-                if !submitted {
-                    sink.send(WorkerEvent::CameraLookReady {
-                        document_id,
-                        camera_profile,
-                        result: Err("The camera look worker is unavailable".to_owned()),
-                    });
-                }
+                camera_look_worker::submit(&camera_looks, job, &sink)
             }
-            WorkerRequest::EstimateNoise(job) => {
-                let document_id = job.document_id;
-                let submitted = noise_profiles
-                    .as_ref()
-                    .is_some_and(|worker| worker.send(job).is_ok());
-                if !submitted {
-                    sink.send(WorkerEvent::NoiseProfileReady {
-                        document_id,
-                        result: Err("The noise worker is unavailable".to_owned()),
-                    });
-                }
-            }
-            WorkerRequest::Export(job) => {
-                if !abandoned.contains(&job.document_id)
-                    && let Err(job) = export_worker::submit(&exports, job)
-                {
-                    sink.failure(
-                        job.document_id,
-                        JobKind::Export,
-                        Some(job.recipe_revision),
-                        Some(job.export_id),
-                        "Export worker is unavailable or its queue is full".to_owned(),
-                    );
-                }
-            }
+            WorkerRequest::EstimateNoise(job) => noise_worker::submit(&noise_profiles, job, &sink),
+            WorkerRequest::Export(job) => export_worker::submit(&exports, job, &sink),
             WorkerRequest::NeuralFinished(result) => {
                 neural.finish(*result, &mut preview_cache, &sink);
             }
             WorkerRequest::AbandonDocument(document_id) => {
                 neural.abandon(document_id);
-                abandoned.clear();
                 abandoned.insert(document_id);
                 preview_cache.clear_document(document_id);
             }
@@ -1029,6 +896,37 @@ fn worker_loop(
             WorkerRequest::Shutdown => break,
         };
     }
+}
+
+/// Develop one preview taken from the mailbox. A preview of an abandoned
+/// document (its request carries no document id, so the loop cannot drop it
+/// early) is cancelled without work. Previews, unlike samples, may start the
+/// background neural pass.
+fn run_scheduled_preview(
+    scheduled: ScheduledPreview,
+    abandoned: bool,
+    neural: &mut neural_worker::NeuralStage,
+    sink: &EventSink<WorkerEvent>,
+    pipeline: &CpuPipeline,
+    preview_cache: &mut PreviewCache,
+) -> PreviewCompletion {
+    let ScheduledPreview {
+        mut job,
+        cancellation,
+    } = scheduled;
+    neural.route_job(&mut job, preview_cache, !abandoned);
+    if job.backend == PreviewBackend::Cpu {
+        preview_cache.select_cpu();
+    }
+    if abandoned {
+        return PreviewCompletion::Cancelled;
+    }
+    let process = match (job.backend, job.resolution) {
+        (PreviewBackend::GpuBase, _) => process_gpu_base,
+        (PreviewBackend::Cpu, PreviewResolution::SourceScale) => process_source_scale_preview,
+        (PreviewBackend::Cpu, PreviewResolution::Fit) => process_preview,
+    };
+    process(job, sink, &cancellation, pipeline, preview_cache)
 }
 
 fn request_belongs_to_abandoned_document(

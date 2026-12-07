@@ -8,10 +8,12 @@ use rohditor_core::{
 use rohditor_edit::EditRecipe;
 use rohditor_raw::RawFrame;
 
+use super::WorkerEvent;
 use super::range_jobs::with_base;
 use crate::document::PreviewTicket;
 use crate::preview_cache::PreviewCache;
 use crate::tools::ToneTarget;
+use crate::wake::EventSink;
 
 #[derive(Debug)]
 pub struct ToneSampleJob {
@@ -25,9 +27,23 @@ pub struct ToneSampleJob {
     pub(super) options: PreviewOptions,
 }
 
+/// Sample the job and report the tone to the frontend.
+pub(super) fn process_tone_sample(
+    job: &ToneSampleJob,
+    sink: &EventSink<WorkerEvent>,
+    pipeline: &CpuPipeline,
+    preview_cache: &mut PreviewCache,
+) {
+    let input = tone_input(job, pipeline, preview_cache);
+    sink.send(WorkerEvent::ToneSampled {
+        ticket: job.ticket,
+        input,
+    });
+}
+
 /// The tone at the job's position, on the input axis of its target: the tone curve's, or the
 /// Light sliders'.
-pub(super) fn tone_input(
+fn tone_input(
     job: &ToneSampleJob,
     pipeline: &CpuPipeline,
     preview_cache: &mut PreviewCache,

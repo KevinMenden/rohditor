@@ -46,6 +46,24 @@ pub(super) fn start(
     }
 }
 
+/// Hand `job` to the noise worker, or report at once that it is unavailable.
+pub(super) fn submit(
+    worker: &Option<mpsc::Sender<Box<NoiseProfileJob>>>,
+    job: Box<NoiseProfileJob>,
+    sink: &EventSink<WorkerEvent>,
+) {
+    let document_id = job.document_id;
+    if !worker
+        .as_ref()
+        .is_some_and(|worker| worker.send(job).is_ok())
+    {
+        sink.send(WorkerEvent::NoiseProfileReady {
+            document_id,
+            result: Err("The noise worker is unavailable".to_owned()),
+        });
+    }
+}
+
 /// Skip jobs that queued up behind `first`, keeping the newest. A frontend shows
 /// one document at a time and ignores profiles of any other, so a job that a
 /// later one has overtaken (the user moved on to another photo) would cost a

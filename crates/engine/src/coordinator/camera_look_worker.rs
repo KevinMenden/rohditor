@@ -49,6 +49,25 @@ pub(super) fn start(
     }
 }
 
+/// Hand `job` to the camera-look worker, or report at once that it is unavailable.
+pub(super) fn submit(
+    worker: &Option<mpsc::Sender<Box<CameraLookJob>>>,
+    job: Box<CameraLookJob>,
+    sink: &EventSink<WorkerEvent>,
+) {
+    let (document_id, camera_profile) = (job.document_id, job.camera_profile.clone());
+    if !worker
+        .as_ref()
+        .is_some_and(|worker| worker.send(job).is_ok())
+    {
+        sink.send(WorkerEvent::CameraLookReady {
+            document_id,
+            camera_profile,
+            result: Err("The camera look worker is unavailable".to_owned()),
+        });
+    }
+}
+
 fn fit(
     job: &CameraLookJob,
     pipeline: &CpuPipeline,

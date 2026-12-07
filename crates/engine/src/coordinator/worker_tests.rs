@@ -613,6 +613,48 @@ fn abandonment_tracks_exact_document_ids_instead_of_an_ordering_range() {
 }
 
 #[test]
+fn abandoning_a_second_document_keeps_the_first_abandoned() {
+    let opens = Arc::new(AtomicUsize::new(0));
+    let decoder = FailingPreviewDecoder {
+        opens: Arc::clone(&opens),
+        frame: fake_frame(),
+    };
+    let coordinator =
+        RenderCoordinator::new_with_decoder(crate::wake::noop(), Arc::new(decoder), None)
+            .expect("worker starts");
+    coordinator.abandon(1);
+    coordinator.abandon(2);
+    // A late request for the first closed document must still be dropped.
+    coordinator
+        .open(1, PathBuf::from("closed.raw"))
+        .expect("request is accepted");
+    coordinator
+        .open(3, PathBuf::from("open.raw"))
+        .expect("request is accepted");
+
+    // Requests run in order, so once document 3 is decoded, document 1's
+    // request has been handled too.
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut events = Vec::new();
+    while !events
+        .iter()
+        .any(|event| matches!(event, WorkerEvent::RawReady { document_id: 3, .. }))
+    {
+        assert!(Instant::now() < deadline, "document 3 never opened");
+        events.extend(coordinator.try_events());
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(opens.load(Ordering::Relaxed), 1);
+    assert!(!events.iter().any(|event| matches!(
+        event,
+        WorkerEvent::Progress { document_id: 1, .. }
+            | WorkerEvent::MetadataReady { document_id: 1, .. }
+            | WorkerEvent::RawReady { document_id: 1, .. }
+            | WorkerEvent::Failed { document_id: 1, .. }
+    )));
+}
+
+#[test]
 fn embedded_preview_orientation_uses_the_pipeline_coordinate_contract() {
     let mut source = RgbImage::new(2, 3);
     let mut value = 1_u8;
