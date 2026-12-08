@@ -644,8 +644,47 @@ fn the_palette_runs_commands_and_arrows_change_photos() {
     assert_eq!(open(&mut harness).as_ref(), Some(&first));
     harness.wait_until("the first photo again", settled);
     harness.capture("switched");
-    harness.click("button:close-tab");
+    harness.click("button:close-tab:A.ARW");
+    assert_eq!(
+        open(&mut harness).as_ref(),
+        Some(&second),
+        "the neighbor opens"
+    );
+    harness.click("button:close-tab:B.ARW");
     assert_eq!(open(&mut harness), None);
+}
+
+#[test]
+#[ignore = "requires a wgpu adapter and ROHDITOR_RAW"]
+fn photos_open_as_tabs_that_switch_and_close() {
+    let Some((mut harness, first, second)) = opened("tabs") else {
+        return;
+    };
+    let state = |harness: &mut Harness| {
+        harness.with_session(|session, _| {
+            (
+                session.tabs().paths().to_vec(),
+                session.document().map(|document| document.path.clone()),
+            )
+        })
+    };
+    harness.open(second.clone());
+    harness.capture("two-tabs");
+    assert_eq!(
+        state(&mut harness),
+        (vec![first.clone(), second.clone()], Some(second.clone())),
+        "a new photo opens right of the active tab"
+    );
+
+    harness.click("photo-tab:A.ARW");
+    harness.wait_until("the first photo again", settled);
+    assert_eq!(state(&mut harness).1.as_ref(), Some(&first));
+
+    // Closing a tab that is not active leaves the photo alone.
+    harness.click("button:close-tab:B.ARW");
+    assert_eq!(state(&mut harness), (vec![first.clone()], Some(first)));
+    harness.click("button:close-tab:A.ARW");
+    assert_eq!(state(&mut harness), (Vec::new(), None));
 }
 
 #[test]

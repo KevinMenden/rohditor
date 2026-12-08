@@ -375,7 +375,7 @@ impl Workspace {
             };
         }
         let root = on_session!(root,
-            CloseFile => |session, cx| session.close_document(cx),
+            CloseFile => |session, cx| session.close_active_tab(cx),
             Save => |session, cx| { session.save_now(); session.tick(cx); },
             Undo => |session, cx| session.undo(cx),
             Redo => |session, cx| session.redo(cx),
@@ -607,7 +607,7 @@ impl Render for Workspace {
                             .flex_col()
                             .flex_1()
                             .min_w_0()
-                            .children(self.tab(cx))
+                            .children(self.tabs(cx))
                             .child(self.viewport.clone())
                             .when(self.filmstrip_open, |center| {
                                 center.child(

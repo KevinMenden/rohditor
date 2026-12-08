@@ -48,6 +48,7 @@ use rohditor_engine::open_document::OpenDocument;
 use rohditor_engine::persistence;
 use rohditor_engine::presets::PresetStore;
 use rohditor_engine::preview::WgpuContext;
+use rohditor_engine::tabs::OpenTabs;
 use rohditor_engine::tools::{ActiveTool, ToneTargetDrag};
 use rohditor_engine::view::ComparisonView;
 use rohditor_neural::NeuralDemosaicer;
@@ -104,6 +105,9 @@ pub struct Session {
     renderer: Renderer,
     settings_file: SettingsFile,
     document: Option<OpenDocument>,
+    /// The photos open as tabs; `document` is the active one. The others are reloaded when
+    /// their tab is activated.
+    tabs: OpenTabs,
     display: DisplaySlot,
     saves: Saves,
     profiles: CameraProfileRegistry,
@@ -161,6 +165,7 @@ impl Session {
             renderer: Renderer::new(workers.coordinator, settings, processor, gpu),
             settings_file,
             document: None,
+            tabs: OpenTabs::default(),
             display: DisplaySlot::default(),
             saves: workers.saves,
             profiles,
@@ -191,6 +196,10 @@ impl Session {
 
     pub fn document_mut(&mut self) -> Option<&mut OpenDocument> {
         self.document.as_mut()
+    }
+
+    pub fn tabs(&self) -> &OpenTabs {
+        &self.tabs
     }
 
     pub fn display(&self) -> Option<&Display> {
@@ -241,7 +250,10 @@ impl Session {
         if self.document.as_ref().is_some_and(|open| open.path == path) {
             return;
         }
+        // The photo being left keeps its tab; its edits are saved and it is reloaded when its
+        // tab is activated again.
         self.close_document(cx);
+        self.tabs.activate(&path);
         let (recipe, warning, new_photo) = self.stored_recipe(&path);
         let id = self.next_document_id;
         self.next_document_id += 1;
@@ -279,6 +291,27 @@ impl Session {
         }
     }
 
+    /// Close the active photo's tab.
+    pub fn close_active_tab(&mut self, cx: &mut Context<Self>) {
+        if let Some(path) = self.tabs.active().map(Path::to_owned) {
+            self.close_tab(&path, cx);
+        }
+    }
+
+    /// Close the tab of `path`. Closing the active tab opens its neighbor.
+    pub fn close_tab(&mut self, path: &Path, cx: &mut Context<Self>) {
+        let was_active = self.tabs.active() == Some(path);
+        let next = self.tabs.close(path);
+        if !was_active {
+            cx.notify();
+        } else if let Some(next) = next {
+            self.open_file(next, cx);
+        } else {
+            self.close_document(cx);
+        }
+    }
+
+    /// Unload the open photo, saving its edits. Its tab stays.
     pub fn close_document(&mut self, cx: &mut Context<Self>) {
         if let Some(document) = self.document.as_mut() {
             // Nothing is shown any more, so nothing has to be rendered.
