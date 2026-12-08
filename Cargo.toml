@@ -2,6 +2,7 @@
 members = [
     "apps/cli",
     "apps/desktop",
+    "crates/app-dirs",
     "crates/catalog",
     "crates/camera-profile",
     "crates/color",

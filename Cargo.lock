@@ -1419,6 +1419,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "directories"
+version = "6.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "16f5094c54661b38d03bd7e50df373292118db60b585c08a411c6d840017fe7d"
+dependencies = [
+ "dirs-sys",
+]
+
+[[package]]
 name = "dirs"
 version = "6.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5099,6 +5108,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3582f63211428f83597b51b2ddb88e2a91a9d52d12831f9d08f5e624e8977422"
 
 [[package]]
+name = "rohditor-app-dirs"
+version = "0.9.1"
+dependencies = [
+ "directories",
+]
+
+[[package]]
 name = "rohditor-camera-profile"
 version = "0.9.1"
 dependencies = [
@@ -5127,6 +5143,7 @@ dependencies = [
  "clap",
  "glob",
  "image",
+ "rohditor-app-dirs",
  "rohditor-camera-profile",
  "rohditor-catalog",
  "rohditor-core",
@@ -5205,6 +5222,7 @@ dependencies = [
  "gpui_wgpu",
  "image",
  "log",
+ "rohditor-app-dirs",
  "rohditor-camera-profile",
  "rohditor-core",
  "rohditor-demosaic",

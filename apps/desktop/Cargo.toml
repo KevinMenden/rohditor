@@ -23,6 +23,7 @@ gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "21001b27
 gpui_wgpu = { path = "vendor/gpui_wgpu" }
 # PNG for `--screenshot`.
 image = { version = "0.25", default-features = false, features = ["png"] }
+rohditor-app-dirs = { path = "../../crates/app-dirs" }
 rohditor-camera-profile = { path = "../../crates/camera-profile" }
 rohditor-core = { path = "../../crates/core" }
 rohditor-demosaic = { path = "../../crates/demosaic" }

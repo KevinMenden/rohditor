@@ -141,7 +141,7 @@ impl Harness {
                     Session::new(workers, settings, profiles, presets, gpu(), cx)
                 });
                 let library = cx.new(|cx| {
-                    let worker = LibraryWorker::start().expect("the catalog starts");
+                    let worker = LibraryWorker::start(None).expect("the catalog starts");
                     Library::new(worker, Some(scratch_config()), &session, cx)
                 });
                 created = Some((session.clone(), library.clone()));

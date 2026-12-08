@@ -1,16 +1,16 @@
 //! `model`: install and check the neural demosaic model, and load it for
 //! `--demosaic neural`.
 //!
-//! The model lives in `$XDG_DATA_HOME/rohditor/models` (default
-//! `~/.local/share/rohditor/models`), shared with the desktop app. Any ONNX
+//! The model lives in the `models` folder of the Rohditor data directory (see
+//! [`AppDirs`]), shared with the desktop app. Any ONNX
 //! export of the v1 layout can be installed; its sha256 identifies it.
 
-use std::ffi::OsStr;
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::{Context, Result, anyhow};
 use clap::{Args, Subcommand};
+use rohditor_app_dirs::AppDirs;
 use rohditor_engine::models::{ModelStatus, ModelStore};
 use rohditor_neural::{Backend, NeuralDemosaicer};
 
@@ -86,39 +86,8 @@ impl NeuralArgs {
 }
 
 fn store() -> Result<ModelStore> {
-    let directory = data_directory_from(
-        std::env::var_os("XDG_DATA_HOME").as_deref(),
-        std::env::var_os("HOME").as_deref(),
-    )
-    .context("could not determine the Rohditor data directory (set XDG_DATA_HOME or HOME)")?;
+    let directory = AppDirs::locate()
+        .data
+        .context("could not determine the Rohditor data directory (no home directory)")?;
     Ok(ModelStore::new(&directory))
-}
-
-fn data_directory_from(xdg_data_home: Option<&OsStr>, home: Option<&OsStr>) -> Option<PathBuf> {
-    xdg_data_home
-        .filter(|directory| !directory.is_empty())
-        .map(PathBuf::from)
-        .or_else(|| {
-            home.filter(|directory| !directory.is_empty())
-                .map(|directory| PathBuf::from(directory).join(".local/share"))
-        })
-        .map(|base| base.join("rohditor"))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn xdg_data_directory_precedes_the_home_fallback() {
-        assert_eq!(
-            data_directory_from(Some(OsStr::new("/xdg")), Some(OsStr::new("/home/me"))),
-            Some(PathBuf::from("/xdg/rohditor"))
-        );
-        assert_eq!(
-            data_directory_from(None, Some(OsStr::new("/home/me"))),
-            Some(PathBuf::from("/home/me/.local/share/rohditor"))
-        );
-        assert_eq!(data_directory_from(None, None), None);
-    }
 }
