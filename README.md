@@ -28,7 +28,7 @@ Rohditor develops RAW files from the sensor up: your original is never touched, 
 </p>
 -->
 
-<!-- TODO(video): 20-30 s clip or GIF of a full edit, uploaded via a GitHub issue/PR comment and the URL pasted on its own line here -->
+https://github.com/user-attachments/assets/ee6f9e99-6461-4976-b5ea-7e50fc18d6bc
 
 ## Getting started
 
