@@ -32,7 +32,7 @@ impl Drop for TestDirectory {
 
 /// The tests write photo paths Unix-style. On Windows, a rooted path also needs
 /// a drive to be absolute, so give it one there.
-fn path(name: &str) -> PathBuf {
+pub(super) fn path(name: &str) -> PathBuf {
     if cfg!(windows) && name.starts_with('/') {
         PathBuf::from(format!("C:{name}"))
     } else {

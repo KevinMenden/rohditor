@@ -27,6 +27,10 @@ thiserror.workspace = true
 tiff.workspace = true
 tracing.workspace = true
 
+# Without inode numbers, hard links are recognised by the file IDs Windows keeps.
+[target.'cfg(not(unix))'.dependencies]
+same-file.workspace = true
+
 [dev-dependencies]
 criterion.workspace = true
 rohditor-neural = { path = "../neural" }

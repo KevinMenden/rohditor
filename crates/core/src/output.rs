@@ -68,10 +68,10 @@ pub fn paths_refer_to_same_file(left: &Path, right: &Path) -> io::Result<bool> {
     }
     #[cfg(not(unix))]
     {
-        // Without inode numbers, compare the resolved paths. The metadata above
-        // only served to report missing or unreadable paths.
+        // Comparing resolved paths would miss hard links, so compare the file
+        // IDs instead. The metadata above only reports missing or unreadable paths.
         let _ = (left_metadata, right_metadata);
-        Ok(fs::canonicalize(left)? == fs::canonicalize(right)?)
+        same_file::is_same_file(left, right)
     }
 }
 
