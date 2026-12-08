@@ -33,7 +33,7 @@ pub(super) fn with_config(config: &Path) -> Harness {
     let config = Some(config.to_path_buf());
     harness.library = harness.cx.update(|cx| {
         cx.new(|cx| {
-            let worker = LibraryWorker::start().expect("the catalog starts");
+            let worker = LibraryWorker::start(None).expect("the catalog starts");
             Library::new(worker, config, &session, cx)
         })
     });

@@ -8,7 +8,6 @@ use std::thread::{self, JoinHandle};
 
 use rohditor_catalog::{ThumbnailCache, ThumbnailGenerator, ThumbnailOptions};
 use rohditor_raw::{RawDecoder, RawlerDecoder};
-use tracing::warn;
 
 use super::worker::{CatalogRequest, SharedDecoder, catalog_worker_loop, send_event};
 use super::{CatalogEvent, CatalogSource};
@@ -24,14 +23,10 @@ pub struct CatalogCoordinator {
 }
 
 impl CatalogCoordinator {
-    pub fn new(wake: WakeFn) -> Result<Self, String> {
-        let cache = match ThumbnailCache::from_default() {
-            Ok(cache) => Some(cache),
-            Err(error) => {
-                warn!(%error, "catalog thumbnails will not be cached");
-                None
-            }
-        };
+    /// Start the worker. Thumbnails are cached in `thumbnail_cache`, or not at all
+    /// when it is `None`; the frontend chooses the directory.
+    pub fn new(wake: WakeFn, thumbnail_cache: Option<PathBuf>) -> Result<Self, String> {
+        let cache = thumbnail_cache.map(ThumbnailCache::new);
         Self::new_with_parts(wake, Arc::new(RawlerDecoder::default()), cache)
     }
 

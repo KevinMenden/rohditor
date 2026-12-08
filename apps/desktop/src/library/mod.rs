@@ -29,10 +29,11 @@ pub struct LibraryWorker {
 }
 
 impl LibraryWorker {
-    pub fn start() -> Result<Self> {
+    /// Thumbnails are cached in `thumbnail_cache`, or not at all when it is `None`.
+    pub fn start(thumbnail_cache: Option<PathBuf>) -> Result<Self> {
         let (wake, woken) = wake::channel();
         Ok(Self {
-            coordinator: CatalogCoordinator::new(wake).map_err(|e| anyhow!(e))?,
+            coordinator: CatalogCoordinator::new(wake, thumbnail_cache).map_err(|e| anyhow!(e))?,
             woken,
         })
     }

@@ -188,7 +188,7 @@ impl CameraProfileRegistry {
                         }
                     }
                     None => self.add_warning(format!(
-                        "{} was imported for this document but no XDG configuration directory is available",
+                        "{} was imported for this document but no configuration directory is available",
                         profile.name
                     )),
                 }

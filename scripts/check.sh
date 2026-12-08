@@ -29,6 +29,8 @@ assert_no_dependencies rohditor-gpu 'rohditor-(engine|cli|desktop)'
 # The app runtime sits above the processing crates and below the apps.
 assert_no_dependencies rohditor-engine 'rohditor-(cli|desktop)'
 assert_no_dependencies rohditor-cli 'rohditor-desktop'
+# The shared app directories stay a leaf.
+assert_no_dependencies rohditor-app-dirs 'rohditor-(core|gpu|engine|cli|desktop|catalog|image|raw)'
 
 # Processing crates must stay replaceable-UI friendly: no windowing/toolkit deps.
 if grep -rEn '^(eframe|egui|winit|rfd|gpui)[ .=]' --include=Cargo.toml crates; then

@@ -16,9 +16,6 @@ static NEXT_TEMP_FILE: AtomicU64 = AtomicU64::new(0);
 /// Errors while locating or writing the thumbnail cache.
 #[derive(Debug, Error)]
 pub enum CacheError {
-    #[error("could not determine the default Rohditor cache directory")]
-    NoDefaultDirectory,
-
     #[error("could not access thumbnail cache path {path}: {source}")]
     Io {
         path: PathBuf,
@@ -68,17 +65,6 @@ impl ThumbnailCache {
     #[must_use]
     pub fn new(root: impl Into<PathBuf>) -> Self {
         Self { root: root.into() }
-    }
-
-    /// Locate the cache below `XDG_CACHE_HOME`, or `$HOME/.cache` when the XDG
-    /// variable is absent or empty.
-    pub fn from_default() -> Result<Self, CacheError> {
-        let root = std::env::var_os("XDG_CACHE_HOME")
-            .filter(|directory| !directory.is_empty())
-            .map(PathBuf::from)
-            .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".cache")));
-        root.map(|root| Self::new(root.join("rohditor").join("thumbnails")))
-            .ok_or(CacheError::NoDefaultDirectory)
     }
 
     #[must_use]

@@ -31,6 +31,8 @@ use gpui::{
 use rohditor_engine::camera_profiles::CameraProfileRegistry;
 use rohditor_engine::presets::PresetStore;
 
+use rohditor_app_dirs::AppDirs;
+
 use crate::library::{Library, LibraryWorker};
 use crate::session::{Session, SessionWorkers, StartupSettings};
 use crate::workspace::Workspace;
@@ -46,9 +48,13 @@ fn main() -> Result<ExitCode> {
     env_logger::init();
     let arguments = cli::Arguments::parse();
     // Before the workers: the render worker takes the neural model.
+    let directories = AppDirs::locate();
+    if directories.cache.is_none() {
+        log::warn!("no cache directory is available; catalog thumbnails will not be cached");
+    }
     let (settings, neural) = StartupSettings::load(
-        config_directory(),
-        data_directory(),
+        directories.config.clone(),
+        directories.data.clone(),
         arguments.startup_choices(),
     );
     let mask_models = rohditor_engine::mask_inference::installed_mask_models(
@@ -57,7 +63,7 @@ fn main() -> Result<ExitCode> {
     );
     let workers = Workers {
         session: SessionWorkers::start(neural, mask_models)?,
-        library: LibraryWorker::start()?,
+        library: LibraryWorker::start(directories.thumbnail_cache())?,
     };
     let startup = Startup {
         // Relative paths would not match the folder tree's.
@@ -85,25 +91,6 @@ struct Startup {
 struct Workers {
     session: SessionWorkers,
     library: LibraryWorker,
-}
-
-/// `$XDG_CONFIG_HOME/rohditor`.
-fn config_directory() -> Option<PathBuf> {
-    xdg_directory("XDG_CONFIG_HOME", ".config")
-}
-
-/// `$XDG_DATA_HOME/rohditor`, where the neural model is installed; shared with the CLI.
-fn data_directory() -> Option<PathBuf> {
-    xdg_directory("XDG_DATA_HOME", ".local/share")
-}
-
-/// `$variable/rohditor`, or `$HOME/fallback/rohditor` when it is not set.
-fn xdg_directory(variable: &str, fallback: &str) -> Option<PathBuf> {
-    let base = std::env::var_os(variable)
-        .filter(|directory| !directory.is_empty())
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(fallback)));
-    base.map(|base| base.join("rohditor"))
 }
 
 /// Centered on the main display and no larger than it.

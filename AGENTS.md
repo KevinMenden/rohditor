@@ -46,7 +46,8 @@ Placement rules:
 - Frontend-agnostic interactive behaviour (scheduling, caching, undo, persistence) goes in the
   app runtime, not in a UI.
 - Only toolkit-specific code stays in `apps/*` (e.g. GPUI image upload in
-  `apps/desktop/src/atlas_image.rs`, the XDG config-directory choice).
+  `apps/desktop/src/atlas_image.rs`). The per-platform config, data and cache directories are
+  chosen by `crates/app-dirs`, which the apps share and the lower crates never depend on.
 - No pluggable-pipeline abstraction until a real second frontend needs one.
 
 `scripts/check.sh` enforces the dependency direction (lower crates never depend on `core`, `gpu`,

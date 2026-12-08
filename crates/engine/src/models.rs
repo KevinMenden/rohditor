@@ -1,7 +1,7 @@
 //! The installed neural demosaic model in the user's data directory.
 //!
 //! Models are not shipped in git or in the binaries; the user installs their
-//! own export. The frontend chooses the data directory (XDG for the desktop and
+//! own export. The frontend chooses the data directory (the same one for the desktop and
 //! CLI) and passes it in. Any model that ONNX Runtime accepts with one input and
 //! one output is installed; its sha256 identifies it in caches.
 
