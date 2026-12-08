@@ -4,7 +4,7 @@
 //! - `soft_disk_is_reconstructed_from_its_border`: the large-region regime.
 //!   An ~50 px blown highlight sits far beyond the ~12 px local search
 //!   reach; the interior must be reconstructed from the region's border.
-//! - `adjacent_objects_keep_their_own_hue`: two differently coloured
+//! - `adjacent_objects_keep_their_own_hue`: two differently colored
 //!   clipped objects must not borrow each other's chroma.
 
 use rohditor_image::BayerPattern;

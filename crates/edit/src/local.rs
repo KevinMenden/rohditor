@@ -151,7 +151,7 @@ pub enum MaskShape {
     Brush(BrushMask),
     /// Selects by sRGB-encoded luminance of the reference pixel; see `local_range`.
     Luminance(LuminanceRange),
-    /// Selects by OkLab distance of the reference pixel to sampled colours.
+    /// Selects by OkLab distance of the reference pixel to sampled colors.
     Color(ColorRange),
     /// A stored alpha map over the developed frame; see `local_raster`.
     Raster(RasterMask),

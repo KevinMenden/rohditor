@@ -82,7 +82,7 @@ fn checked_len(width: usize, height: usize) -> Result<usize, DetailError> {
     }
 }
 
-/// Luma and two colour-difference planes of a balanced RGB image.
+/// Luma and two color-difference planes of a balanced RGB image.
 #[derive(Debug, Clone, PartialEq)]
 pub struct OpponentPlanes {
     /// `(r + 2g + b) / 4`

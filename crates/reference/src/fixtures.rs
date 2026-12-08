@@ -9,9 +9,9 @@ use crate::ReferenceError;
 pub enum Fixture {
     /// Chirp whose spatial frequency grows with radius, per-channel phase.
     ZonePlate,
-    /// A slightly rotated, softly blurred colour edge.
+    /// A slightly rotated, softly blurred color edge.
     SlantedEdge,
-    /// A soft-edged disc with a different colour inside.
+    /// A soft-edged disc with a different color inside.
     Disc,
 }
 

@@ -60,7 +60,7 @@ fn even_kernel(rows: &[&HalfRow; 5], cc: usize) -> f32 {
                 + down2[(cc + 1) >> 1])
 }
 
-/// Diagonal estimate of the opposite colour from the diagonal neighbour `near`
+/// Diagonal estimate of the opposite color from the diagonal neighbour `near`
 /// and the one beyond it, `far`: adaptive ratio, falling back to Hamilton-Adams
 /// where the ratio is implausible.
 #[inline(always)]
@@ -93,7 +93,7 @@ fn bound_diagonal(estimate: f32, centre: f32, a: f32, b: f32, clip_pt: f32) -> f
     }
 }
 
-/// Estimate the opposite colour at every red/blue site along both diagonals
+/// Estimate the opposite color at every red/blue site along both diagonals
 /// and the relative weight of the two.
 pub(super) fn diagonal_estimates(s: &mut AmazeScratch, pattern: BayerPattern, clip_pt: f32) {
     for rr in 8..TS - 8 {
@@ -225,7 +225,7 @@ pub(super) fn refine_green_with_rb(s: &mut AmazeScratch, pattern: BayerPattern, 
 
             // Now interpolate G vertically/horizontally using R+B values.
             // Since G interpolation cannot be done diagonally this may lead
-            // to colour shifts. R+B exists only at red/blue sites, so the
+            // to color shifts. R+B exists only at red/blue sites, so the
             // vertical neighbour's value comes from two rows away.
             let centre = rb[i1];
             let gu = green_from_rb(cfa_up[cc], centre, rb_up[i1]);

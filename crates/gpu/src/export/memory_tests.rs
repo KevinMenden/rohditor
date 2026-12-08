@@ -6,11 +6,12 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-use super::super::tests::{gpu_test_guard, neutral_recipe};
 use super::tests::processor;
 use super::*;
 use crate::masks::test_recipes::colored_frame;
+use crate::preview::test_support::{gpu_test_guard, neutral_recipe};
 use rohditor_core::{OutputMedium, OutputSharpeningStrength};
+use rohditor_image::Orientation;
 
 /// Used bytes of a memory pool as the kernel reports it, on the amdgpu driver.
 fn amdgpu_used(pool: &str) -> u64 {

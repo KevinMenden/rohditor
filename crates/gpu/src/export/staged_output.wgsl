@@ -1,5 +1,5 @@
 // Export with resize and/or output sharpening, in bounded bands of output
-// rows. Appended to the shared colour kernels and `spatial.wgsl`; one entry
+// rows. Appended to the shared color kernels and `spatial.wgsl`; one entry
 // point, with a `mode` per pass (a band runs several passes in order):
 //
 //   resize:   REDUCE_HORIZONTAL (develop source pixels, area-reduce columns)

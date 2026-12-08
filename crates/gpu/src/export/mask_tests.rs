@@ -1,13 +1,14 @@
 //! CPU/GPU mask parity at full resolution, and what brush layers cost an export.
-use super::super::tests::{gpu_test_guard, neutral_recipe};
 use super::memory_tests::measure;
 use super::tests::{difference, processor};
 use super::*;
 use crate::masks::test_recipes::{
     brush, colored_frame, component, layer, mask_recipes, with_unique_ids,
 };
+use crate::preview::test_support::{gpu_test_guard, neutral_recipe};
 use rohditor_core::{OutputMedium, OutputSharpeningStrength, sample_color_range};
 use rohditor_edit::{ColorSample, LocalSettings, MaskMode, NormalizedCropRect};
+use rohditor_image::Orientation;
 
 fn frame_sample(cpu: &CpuPipeline, frame: &RawFrame, recipe: &EditRecipe) -> ColorSample {
     let base = cpu
@@ -18,6 +19,7 @@ fn frame_sample(cpu: &CpuPipeline, frame: &RawFrame, recipe: &EditRecipe) -> Col
                 render: RenderOptions::default(),
                 max_long_edge: frame.info.width.max(frame.info.height),
             },
+            &rohditor_core::CancellationToken::new(),
         )
         .expect("fixture base");
     sample_color_range(
@@ -26,7 +28,7 @@ fn frame_sample(cpu: &CpuPipeline, frame: &RawFrame, recipe: &EditRecipe) -> Col
         recipe,
         (0.35, 0.65),
     )
-    .expect("the fixture has colour there")
+    .expect("the fixture has color there")
 }
 
 #[test]
@@ -155,7 +157,7 @@ fn exported_masks_match_cpu_at_full_resolution_with_orientation_and_crop() {
     }
 }
 
-/// The prepared path takes the CPU's own reconstruction, so it isolates the colour pass and its
+/// The prepared path takes the CPU's own reconstruction, so it isolates the color pass and its
 /// masks from small GPU/CPU sensor differences. It also has its own band loop and bindings.
 #[test]
 #[ignore = "requires Vulkan; mask parity on a CPU-prepared source, without the GPU sensor stages"]

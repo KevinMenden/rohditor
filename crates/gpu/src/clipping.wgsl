@@ -1,4 +1,4 @@
-// Colours the pixels of a display image that reached either end of the range.
+// Colors the pixels of a display image that reached either end of the range.
 // The rule of rohditor_core::ClippingMask: one channel at exactly 0 or 255 is enough.
 
 struct Tints {

@@ -238,12 +238,12 @@ mod tests {
 
     #[test]
     fn hue_is_preserved() {
-        let mut coloured = image(48, 30, |x, y| {
+        let mut colored = image(48, 30, |x, y| {
             let v = if (x / 2 + y / 2) % 2 == 0 { 0.3 } else { 0.1 };
             [v, v * 0.5, v * 0.25]
         });
-        apply_band(&mut coloured, WEIGHTS, TEXTURE, 1.0, &NeverCancelled).unwrap();
-        for p in coloured.data().as_chunks::<3>().0 {
+        apply_band(&mut colored, WEIGHTS, TEXTURE, 1.0, &NeverCancelled).unwrap();
+        for p in colored.data().as_chunks::<3>().0 {
             assert!((p[1] / p[0] - 0.5).abs() < 1e-4 && (p[2] / p[0] - 0.25).abs() < 1e-4);
         }
     }

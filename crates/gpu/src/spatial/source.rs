@@ -257,7 +257,26 @@ impl GpuSpatialFullSource {
 
     #[must_use]
     pub fn optics_matches_recipe(&self, adjustments: &rohditor_edit::OpticsAdjustments) -> bool {
-        crate::preview::processor::optics_provenance_matches(self.optics_provenance(), adjustments)
+        crate::preview::upload::optics_provenance_matches(self.optics_provenance(), adjustments)
+    }
+
+    /// Whether the source was developed with `recipe`'s capture, defringe,
+    /// highlight, optics and camera-profile settings, so that only the
+    /// downstream stages remain. A clipped source also pins the white
+    /// balance its channel ceilings were derived with.
+    pub(crate) fn matches_recipe(&self, recipe: &rohditor_edit::EditRecipe) -> bool {
+        let description = &self.description;
+        description.matches_capture_recipe(recipe)
+            && description.defringe() == rohditor_core::DefringeProvenance::for_recipe(recipe)
+            && crate::preview::upload::highlight_adjustments_match(
+                description.highlight_adjustments(),
+                recipe.raw.highlights,
+            )
+            && self.optics_matches_recipe(&recipe.optics)
+            && description.camera_profile_key()
+                == &rohditor_core::camera_profile_key(&recipe.color.camera_profile)
+            && (description.highlight_adjustments().method != rohditor_edit::HighlightMethod::Clip
+                || description.highlight_white_balance() == recipe.color.white_balance)
     }
 }
 

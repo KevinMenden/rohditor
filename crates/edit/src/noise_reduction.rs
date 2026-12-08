@@ -37,7 +37,7 @@ pub const NEURAL_DENOISE_RANGE: ParameterRange = ParameterRange {
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct NoiseReduction {
-    /// Colour-noise strength in [0, 1]; 0 is off.
+    /// Color-noise strength in [0, 1]; 0 is off.
     pub chroma: f32,
     /// Luminance-noise strength in [0, 1]; 0 is off.
     pub luminance: f32,

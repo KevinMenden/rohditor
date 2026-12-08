@@ -1,3 +1,4 @@
+use rohditor_core::CpuPreviewWorkspace;
 use std::error::Error;
 use std::path::{Path, PathBuf};
 
@@ -124,7 +125,7 @@ fn source_scale_inspection_meets_phase_9_latency_and_memory_budgets() -> Result<
     let frame = RawlerDecoder::default().decode(&private_corpus_directory().join(SAMPLES[0]))?;
     let mut recipe = EditRecipe::default();
     recipe.rendering.profile = RenderingProfileSelection::NEUTRAL;
-    let result = CpuPipeline::default().render_source_scale_preview_cancellable(
+    let result = CpuPipeline::default().render_source_scale_preview(
         &frame,
         &recipe,
         RenderOptions::default(),
@@ -277,10 +278,17 @@ fn auto_tone_refines_the_camera_rendering_of_every_private_sample() -> Result<()
         recipe.rendering.profile = RenderingProfileSelection::MATCHED;
         look.store_in(&mut recipe.rendering);
 
-        let base = pipeline.prepare_preview_base(&frame, &recipe, options)?;
+        let base =
+            pipeline.prepare_preview_base(&frame, &recipe, options, &CancellationToken::new())?;
         let histogram = |recipe: &EditRecipe| {
             pipeline
-                .render_preview_from_base(&base, recipe, OutputPolicy::ClipToSrgb)
+                .render_preview_from_base(
+                    &base,
+                    recipe,
+                    OutputPolicy::ClipToSrgb,
+                    &mut CpuPreviewWorkspace::default(),
+                    &CancellationToken::new(),
+                )
                 .map(|result| result.histogram)
         };
         let start = histogram(&recipe)?;

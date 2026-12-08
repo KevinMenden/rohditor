@@ -1,4 +1,4 @@
-//! CPU parity of the GPU detail passes (false colour, noise reduction) on
+//! CPU parity of the GPU detail passes (false color, noise reduction) on
 //! tiles that cross artificial halo edges.
 use super::tests::processor;
 use super::*;
@@ -12,7 +12,7 @@ const BALANCE: WhiteBalanceGains = WhiteBalanceGains {
     blue: 1.5,
 };
 
-/// Asymmetric noisy image with a luma edge, a colour speck and a blown pixel.
+/// Asymmetric noisy image with a luma edge, a color speck and a blown pixel.
 fn noisy_image(width: usize, height: usize) -> LinearRgbImage<f32> {
     let mut state = 0x2545_f491_u32;
     let mut noise = move || {
@@ -86,10 +86,10 @@ fn compare_to_cpu(name: &str, contract: &DetailContract, maximum_tile_edge: usiz
 #[test]
 #[ignore = "requires Vulkan; CPU parity across halo-expanded tiles"]
 fn false_color_matches_cpu() {
-    let _guard = crate::preview::processor::tests::gpu_test_guard();
+    let _guard = crate::preview::test_support::gpu_test_guard();
     for steps in [1, 2, 5] {
         compare_to_cpu(
-            &format!("false colour x{steps}"),
+            &format!("false color x{steps}"),
             &contract(|r| r.false_color.steps = steps),
             64,
         );
@@ -99,7 +99,7 @@ fn false_color_matches_cpu() {
 #[test]
 #[ignore = "requires Vulkan; CPU parity across halo-expanded tiles"]
 fn chroma_noise_reduction_matches_cpu() {
-    let _guard = crate::preview::processor::tests::gpu_test_guard();
+    let _guard = crate::preview::test_support::gpu_test_guard();
     compare_to_cpu(
         "chroma NR",
         &contract(|r| r.noise_reduction.chroma = 0.7),
@@ -110,7 +110,7 @@ fn chroma_noise_reduction_matches_cpu() {
 #[test]
 #[ignore = "requires Vulkan; CPU parity across halo-expanded tiles"]
 fn luminance_noise_reduction_matches_cpu() {
-    let _guard = crate::preview::processor::tests::gpu_test_guard();
+    let _guard = crate::preview::test_support::gpu_test_guard();
     for detail in [0.0, 0.5, 1.0] {
         compare_to_cpu(
             &format!("luma NR detail {detail}"),
@@ -126,7 +126,7 @@ fn luminance_noise_reduction_matches_cpu() {
 #[test]
 #[ignore = "requires Vulkan; CPU parity across halo-expanded tiles"]
 fn the_whole_detail_stage_matches_cpu() {
-    let _guard = crate::preview::processor::tests::gpu_test_guard();
+    let _guard = crate::preview::test_support::gpu_test_guard();
     let all = contract(|r| {
         r.false_color.steps = 2;
         r.noise_reduction.chroma = 0.6;
@@ -143,7 +143,7 @@ fn the_whole_detail_stage_matches_cpu() {
 #[test]
 #[ignore = "requires Vulkan; images too small to profile skip noise reduction on both"]
 fn images_too_small_to_profile_skip_noise_reduction() {
-    let _guard = crate::preview::processor::tests::gpu_test_guard();
+    let _guard = crate::preview::test_support::gpu_test_guard();
     let mut gpu = processor();
     let input = noisy_image(11, 9);
     let token = CancellationToken::new();

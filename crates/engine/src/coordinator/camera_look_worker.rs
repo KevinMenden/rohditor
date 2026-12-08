@@ -17,8 +17,7 @@ pub struct CameraLookJob {
 pub(super) fn start(
     pipeline: CpuPipeline,
     decoder: Arc<dyn RawDecoder>,
-    sender: mpsc::Sender<WorkerEvent>,
-    wake: WakeFn,
+    sink: EventSink<WorkerEvent>,
 ) -> Option<mpsc::Sender<Box<CameraLookJob>>> {
     let (requests, receiver) = mpsc::channel::<Box<CameraLookJob>>();
     let worker = thread::Builder::new()
@@ -34,15 +33,11 @@ pub(super) fn start(
                                 panic_message(payload.as_ref())
                             ))
                         });
-                send_event(
-                    &sender,
-                    &wake,
-                    WorkerEvent::CameraLookReady {
-                        document_id,
-                        camera_profile: job.camera_profile.clone(),
-                        result: result.map(Box::new),
-                    },
-                );
+                sink.send(WorkerEvent::CameraLookReady {
+                    document_id,
+                    camera_profile: job.camera_profile.clone(),
+                    result: result.map(Box::new),
+                });
             }
         });
     match worker {
@@ -51,6 +46,25 @@ pub(super) fn start(
             tracing::warn!(%error, "could not start camera look worker");
             None
         }
+    }
+}
+
+/// Hand `job` to the camera-look worker, or report at once that it is unavailable.
+pub(super) fn submit(
+    worker: &Option<mpsc::Sender<Box<CameraLookJob>>>,
+    job: Box<CameraLookJob>,
+    sink: &EventSink<WorkerEvent>,
+) {
+    let (document_id, camera_profile) = (job.document_id, job.camera_profile.clone());
+    if !worker
+        .as_ref()
+        .is_some_and(|worker| worker.send(job).is_ok())
+    {
+        sink.send(WorkerEvent::CameraLookReady {
+            document_id,
+            camera_profile,
+            result: Err("The camera look worker is unavailable".to_owned()),
+        });
     }
 }
 

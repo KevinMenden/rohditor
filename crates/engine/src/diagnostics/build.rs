@@ -2,7 +2,7 @@
 
 use rohditor_core::{
     CameraCalibration, GamutMappingDiagnostics, HighlightDiagnostics, OutputPolicy,
-    resolve_camera_colour,
+    resolve_camera_color,
 };
 use rohditor_demosaic::DemosaicAlgorithm;
 use rohditor_edit::RenderingProfileSelection;
@@ -198,14 +198,14 @@ fn highlight(diagnostics: HighlightDiagnostics) -> HighlightDiagnosticsSummary {
     }
 }
 
-/// Where the camera colour of the open photo comes from.
+/// Where the camera color of the open photo comes from.
 fn camera_profile(document: &OpenDocument) -> String {
     let Some(info) = document.info.as_ref() else {
         return "unavailable (RAW metadata pending)".to_owned();
     };
     let calibration = CameraCalibration::from_raw_info(info);
     let color = &document.edits.recipe().color;
-    resolve_camera_colour(&calibration, &color.camera_profile, color.white_balance)
+    resolve_camera_color(&calibration, &color.camera_profile, color.white_balance)
         .map(|resolved| resolved.provenance.to_string())
         .unwrap_or_else(|error| format!("unavailable ({error})"))
 }

@@ -23,7 +23,7 @@ const SOURCE_SCALE_MAX_OUTLIER_SAMPLES: usize = 256;
 #[test]
 #[ignore = "private Sony RAW, Vulkan, and optional ROHDITOR_GPU_SPATIAL_ARTIFACTS directory"]
 fn private_spatial_display_parity_and_visual_crops() -> Result<(), Box<dyn Error>> {
-    let _guard = crate::preview::processor::tests::gpu_test_guard();
+    let _guard = crate::preview::test_support::gpu_test_guard();
     let (mut spatial, display) = processors();
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/private");
     let frame = RawlerDecoder::default().decode(&root.join("DSC00851.ARW"))?;
@@ -66,7 +66,7 @@ fn private_spatial_display_parity_and_visual_crops() -> Result<(), Box<dyn Error
     )?;
     let gpu_full = display.readback_display(&full_frame)?;
     let cpu_full = cpu
-        .render_source_scale_preview_cancellable(&frame, &recipe, full_options.render, &token)?
+        .render_source_scale_preview(&frame, &recipe, full_options.render, &token)?
         .image;
     let full_error = display_error("Source 1:1", &gpu_full, &cpu_full)?;
 

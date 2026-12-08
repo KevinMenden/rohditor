@@ -1,5 +1,5 @@
 //! GPU passes of the source-resolution detail stage that run before capture
-//! sharpening: false-colour suppression, chroma and luminance noise
+//! sharpening: false-color suppression, chroma and luminance noise
 //! reduction. `detail.wgsl` documents the plane layout of each pass.
 use super::*;
 use rohditor_detail::{
@@ -63,7 +63,7 @@ pub(super) fn schedule(contract: &DetailContract, noise: Option<&NoiseProfiles>)
     let mut passes = Vec::new();
     let steps = u32::from(contract.false_color().steps);
     if steps > 0 {
-        // Two colour-difference pairs ping-pong through the medians.
+        // Two color-difference pairs ping-pong through the medians.
         passes.push(Pass::new(mode::FALSE_COLOR_SPLIT).with_planes([0, 1, 0, 0]));
         for step in 0..steps {
             let (from, to) = (2 * (step % 2), 2 * ((step + 1) % 2));

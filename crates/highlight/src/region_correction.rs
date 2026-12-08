@@ -24,7 +24,7 @@ const SLOTS_PER_REGION: usize = 3 * PATTERNS_PER_CHANNEL;
 /// A region (or the global pool) needs this many border samples to be used.
 const MIN_BORDER_CELLS: u32 = 3;
 /// Samples further than this many standard deviations from the mean are
-/// dropped from the trimmed mean (edge pollution from a differently coloured
+/// dropped from the trimmed mean (edge pollution from a differently colored
 /// neighbour, noise outliers).
 const TRIM_DEVIATIONS: f64 = 2.0;
 /// Absolute floor on the trimming tolerance so identical samples all survive
@@ -56,7 +56,7 @@ struct Slot {
     accum: f64,
     /// Pass 1: sum of squares. Pass 2: sum of the kept samples' log ratios
     /// of the two support channels (two-channel support only), so the target
-    /// can check that the border is the same colour.
+    /// can check that the border is the same color.
     second_accum: f64,
     mean: f32,
     tolerance: f32,

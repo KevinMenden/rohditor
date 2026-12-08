@@ -35,7 +35,7 @@ use crate::{MaskError, MaskFrame};
 ///
 /// # Range components
 ///
-/// Luminance and colour ranges select on what the pixels look like, not where they are. Their
+/// Luminance and color ranges select on what the pixels look like, not where they are. Their
 /// values come from the [`ReferenceRow`] passed to [`evaluate_row`](Self::evaluate_row); ask
 /// [`reference_needs`](Self::reference_needs) which parts to measure. They combine like any
 /// other component and are typically `Intersect`.

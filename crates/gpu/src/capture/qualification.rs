@@ -9,7 +9,7 @@ use std::error::Error;
 #[test]
 #[ignore = "private Sony RAWs and Vulkan; optional ROHDITOR_GPU_CAPTURE_ARTIFACTS directory"]
 fn private_capture_camera_parity_and_visual_crops() -> Result<(), Box<dyn Error>> {
-    let _guard = crate::preview::processor::tests::gpu_test_guard();
+    let _guard = crate::preview::test_support::gpu_test_guard();
     let mut gpu = super::tests::processor();
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata");
     let manifest: serde_json::Value =
@@ -106,11 +106,10 @@ fn save_crops(
     label: &str,
     token: &CancellationToken,
 ) -> Result<(), Box<dyn Error>> {
-    let base =
-        cpu.prepare_preview_base_from_reconstruction_cancellable(&prepared, recipe, token)?;
+    let base = cpu.prepare_preview_base_from_reconstruction(&prepared, recipe, token)?;
     drop(prepared);
     let display = cpu
-        .render_preview_from_base_reusing_cancellable(
+        .render_preview_from_base(
             &base,
             recipe,
             OutputPolicy::ClipToSrgb,

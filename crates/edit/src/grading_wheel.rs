@@ -1,4 +1,4 @@
-//! Colour grading as points on colour wheels.
+//! Color grading as points on color wheels.
 //!
 //! A recipe stores a tint as three RGB strengths. Their common part only changes
 //! the brightness, which the grading stage takes out again, so what is left is

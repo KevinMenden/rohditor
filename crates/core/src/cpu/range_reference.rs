@@ -1,4 +1,4 @@
-//! The reference that luminance and colour range components select on.
+//! The reference that luminance and color range components select on.
 //!
 //! A range component reads what a pixel looks like *after the global exposure and the base
 //! rendering, but before the Light and Color controls and before any local term*. That keeps a

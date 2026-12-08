@@ -40,10 +40,10 @@ fn processors() -> (GpuSpatialProcessor, crate::GpuPreviewProcessor) {
 #[test]
 #[ignore = "requires Vulkan; software validates structure and numerical parity only"]
 fn capture_residency_and_exact_reduction_match_cpu_without_camera_readback() {
-    let _guard = crate::preview::processor::tests::gpu_test_guard();
+    let _guard = crate::preview::test_support::gpu_test_guard();
     let (mut processor, preview_processor) = processors();
     let cpu = CpuPipeline::default();
-    let frame = crate::preview::processor::tests::synthetic_frame(Orientation::Normal);
+    let frame = crate::preview::test_support::synthetic_frame(Orientation::Normal);
     let token = CancellationToken::new();
     for capture in [false, true] {
         let mut recipe = EditRecipe::default();
@@ -242,7 +242,7 @@ fn capture_residency_and_exact_reduction_match_cpu_without_camera_readback() {
         .readback_display(&gpu_frame)
         .expect("diagnostic display readback");
     let expected = cpu
-        .render_source_scale_preview_cancellable(&frame, &recipe, options.render, &token)
+        .render_source_scale_preview(&frame, &recipe, options.render, &token)
         .expect("CPU source-scale reference");
     assert_eq!(
         (actual.width as usize, actual.height as usize),
@@ -281,10 +281,10 @@ fn capture_residency_and_exact_reduction_match_cpu_without_camera_readback() {
 #[test]
 #[ignore = "requires Vulkan; software validates optics model structure only"]
 fn every_optics_model_matches_the_cpu_reference_with_fractional_reduction() {
-    let _guard = crate::preview::processor::tests::gpu_test_guard();
+    let _guard = crate::preview::test_support::gpu_test_guard();
     let (mut processor, _) = processors();
     processor.force_maximum_tile_edge(11);
-    let mut frame = crate::preview::processor::tests::synthetic_frame(Orientation::Normal);
+    let mut frame = crate::preview::test_support::synthetic_frame(Orientation::Normal);
     frame.info.width = 57;
     frame.info.height = 43;
     frame.row_stride = 57;
@@ -447,7 +447,7 @@ fn every_optics_model_matches_the_cpu_reference_with_fractional_reduction() {
 fn private_full_resolution_optics_and_fractional_preview_parity() {
     use rohditor_raw::{RawDecoder, RawlerDecoder};
 
-    let _guard = crate::preview::processor::tests::gpu_test_guard();
+    let _guard = crate::preview::test_support::gpu_test_guard();
     let (mut processor, _) = processors();
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../testdata/private/DSC00851.ARW");
@@ -758,7 +758,7 @@ fn readback(processor: &GpuSpatialProcessor, preview: &GpuSpatialPreview) -> Vec
 /// tiles' cores and is weak, with a dark line a few pixels before it, whose
 /// stronger gradient suppresses that edge in the edge mask.
 fn fringed_frame(width: usize, height: usize) -> rohditor_raw::RawFrame {
-    let mut frame = crate::preview::processor::tests::synthetic_frame(Orientation::Normal);
+    let mut frame = crate::preview::test_support::synthetic_frame(Orientation::Normal);
     let mut state = 0x9e37_79b9_u32;
     let mut noise = move || {
         state ^= state << 13;
@@ -806,7 +806,7 @@ fn fringed_frame(width: usize, height: usize) -> rohditor_raw::RawFrame {
 #[test]
 #[ignore = "requires Vulkan; defringe on tiles that cross a seam, with and without optics"]
 fn defringe_matches_the_cpu_across_tile_seams() {
-    let _guard = crate::preview::processor::tests::gpu_test_guard();
+    let _guard = crate::preview::test_support::gpu_test_guard();
     let (mut processor, _preview) = processors();
     let token = CancellationToken::new();
     let (width, height) = (700, 90);
@@ -915,7 +915,7 @@ fn defringe_matches_the_cpu_across_tile_seams() {
 #[test]
 #[ignore = "requires Vulkan; prints the cost of baking optics and defringe at 24 MP"]
 fn defringe_timing_at_24mp() {
-    let _guard = crate::preview::processor::tests::gpu_test_guard();
+    let _guard = crate::preview::test_support::gpu_test_guard();
     let (mut processor, _preview) = processors();
     let token = CancellationToken::new();
     let cpu = CpuPipeline::default();
@@ -957,7 +957,7 @@ fn source_scale_display_masks_match_cpu_with_orientation_and_crop() {
     use crate::masks::test_recipes::{colored_frame, mask_recipes};
     use rohditor_edit::NormalizedCropRect;
 
-    let _guard = crate::preview::processor::tests::gpu_test_guard();
+    let _guard = crate::preview::test_support::gpu_test_guard();
     let (mut processor, preview_processor) = processors();
     let cpu = CpuPipeline::default();
     let token = CancellationToken::new();
@@ -996,7 +996,7 @@ fn source_scale_display_masks_match_cpu_with_orientation_and_crop() {
             .full_resolution_source(&resident, description, &token)
             .expect("full spatial source");
         let reference = cpu
-            .prepare_preview_base(&frame, &base, options)
+            .prepare_preview_base(&frame, &base, options, &CancellationToken::new())
             .expect("reference base");
         let sample = rohditor_core::sample_color_range(
             reference.image(),
@@ -1004,7 +1004,7 @@ fn source_scale_display_masks_match_cpu_with_orientation_and_crop() {
             &base,
             (0.35, 0.65),
         )
-        .expect("the fixture has colour there");
+        .expect("the fixture has color there");
         for (name, mut recipe) in mask_recipes(&base, sample) {
             let mut largest = 0;
             for crop in crops {
@@ -1021,12 +1021,7 @@ fn source_scale_display_masks_match_cpu_with_orientation_and_crop() {
                     .readback_display(&gpu_frame)
                     .expect("diagnostic display readback");
                 let expected = cpu
-                    .render_source_scale_preview_cancellable(
-                        &frame,
-                        &recipe,
-                        options.render,
-                        &token,
-                    )
+                    .render_source_scale_preview(&frame, &recipe, options.render, &token)
                     .expect("CPU source-scale reference");
                 assert_eq!(
                     (actual.width as usize, actual.height as usize),

@@ -22,7 +22,7 @@ use crate::white_balance::{
 };
 use crate::{OutputPolicy, PipelineError};
 
-/// The colour look a DCP profile carries beyond its matrices: the hue/saturation
+/// The color look a DCP profile carries beyond its matrices: the hue/saturation
 /// map of the selected calibration and the profile's look table, applied in the
 /// linear ProPhoto RGB space DNG tables are authored in.
 #[derive(Debug, Clone, PartialEq)]
@@ -70,7 +70,7 @@ impl ProfileLook {
     }
 }
 
-/// Borrow a profile table as the colour crate's evaluation view.
+/// Borrow a profile table as the color crate's evaluation view.
 pub fn delta_table(table: &ProfileTable) -> rohditor_color::DeltaTable<'_> {
     rohditor_color::DeltaTable {
         hue_divisions: table.hue_divisions as usize,
@@ -175,7 +175,7 @@ impl std::fmt::Display for CameraProfileProvenance {
 
 /// The transform and white-balance gains resolved for one recipe.
 #[derive(Debug, Clone, PartialEq)]
-pub struct ResolvedCameraColour {
+pub struct ResolvedCameraColor {
     pub source_illuminant: String,
     pub unbalanced_camera_to_xyz: Matrix3,
     pub camera_to_xyz_d65: Matrix3,
@@ -189,7 +189,7 @@ pub struct ResolvedCameraColour {
     pub profile_look: Option<ProfileLook>,
 }
 
-impl ResolvedCameraColour {
+impl ResolvedCameraColor {
     #[must_use]
     pub fn camera_color_transform(&self) -> CameraColorTransform {
         CameraColorTransform {
@@ -308,11 +308,11 @@ pub fn camera_color_transform(info: &RawFileInfo) -> Result<CameraColorTransform
 
 /// Resolve the selected camera profile and recipe white balance without
 /// changing the retained camera-native image.
-pub fn resolve_camera_colour(
+pub fn resolve_camera_color(
     calibration: &CameraCalibration,
     selection: &CameraProfileSelection,
     white_balance: WhiteBalance,
-) -> Result<ResolvedCameraColour, PipelineError> {
+) -> Result<ResolvedCameraColor, PipelineError> {
     let (transform, provenance) = match selection {
         CameraProfileSelection::Automatic => {
             let (transform, origin, illuminant) = automatic_camera_color(calibration)?;
@@ -391,7 +391,7 @@ pub fn resolve_camera_colour(
         )
         .ok()
     });
-    let resolved = ResolvedCameraColour {
+    let resolved = ResolvedCameraColor {
         source_illuminant: transform.source_illuminant.clone(),
         unbalanced_camera_to_xyz: transform.unbalanced_camera_to_xyz,
         camera_to_xyz_d65: transform.camera_to_xyz_d65,
@@ -404,7 +404,7 @@ pub fn resolve_camera_colour(
     tracing::debug!(
         profile = %resolved.provenance,
         white_balance = ?white_balance,
-        "resolved camera colour"
+        "resolved camera color"
     );
     Ok(resolved)
 }
@@ -714,7 +714,7 @@ mod tests {
 
     use super::{
         CameraCalibration, D50_WHITE, adapt_xyz_to_d65, camera_profile_key,
-        clip_linear_srgb_for_output, convert_rec2020_to_display_srgb, resolve_camera_colour,
+        clip_linear_srgb_for_output, convert_rec2020_to_display_srgb, resolve_camera_color,
     };
     use rohditor_image::{DisplayColorSpace, LinearRgbImage, LinearRgbSpace};
 
@@ -751,7 +751,7 @@ mod tests {
     #[test]
     fn automatic_resolution_records_decoder_matrix_provenance() {
         let calibration = calibration();
-        let resolved = resolve_camera_colour(
+        let resolved = resolve_camera_color(
             &calibration,
             &CameraProfileSelection::Automatic,
             WhiteBalance::AsShot,
@@ -772,7 +772,7 @@ mod tests {
     #[test]
     fn forward_matrix_profile_uses_d50_to_d65_adaptation() {
         let profile = profile(Some([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]));
-        let resolved = resolve_camera_colour(
+        let resolved = resolve_camera_color(
             &calibration(),
             &CameraProfileSelection::Matrix(profile),
             WhiteBalance::AsShot,
@@ -794,9 +794,9 @@ mod tests {
             [0.1, 0.0, 1.0],
         ])));
         let calibration = calibration();
-        let as_shot = resolve_camera_colour(&calibration, &first, WhiteBalance::AsShot)
+        let as_shot = resolve_camera_color(&calibration, &first, WhiteBalance::AsShot)
             .expect("first as-shot profile");
-        let as_shot_other = resolve_camera_colour(&calibration, &second, WhiteBalance::AsShot)
+        let as_shot_other = resolve_camera_color(&calibration, &second, WhiteBalance::AsShot)
             .expect("second as-shot profile");
         assert_eq!(
             as_shot.white_balance_gains,
@@ -808,9 +808,9 @@ mod tests {
             blue: 0.8,
         };
         let manual_first =
-            resolve_camera_colour(&calibration, &first, manual).expect("first manual profile");
+            resolve_camera_color(&calibration, &first, manual).expect("first manual profile");
         let manual_second =
-            resolve_camera_colour(&calibration, &second, manual).expect("second manual profile");
+            resolve_camera_color(&calibration, &second, manual).expect("second manual profile");
         assert_eq!(
             manual_first.white_balance_gains,
             manual_second.white_balance_gains
@@ -819,9 +819,9 @@ mod tests {
             temperature: 4_800.0,
             tint: 0.2,
         };
-        let temperature_first = resolve_camera_colour(&calibration, &first, temperature_tint)
-            .expect("first TT profile");
-        let temperature_second = resolve_camera_colour(&calibration, &second, temperature_tint)
+        let temperature_first =
+            resolve_camera_color(&calibration, &first, temperature_tint).expect("first TT profile");
+        let temperature_second = resolve_camera_color(&calibration, &second, temperature_tint)
             .expect("second TT profile");
         assert_eq!(
             temperature_first.white_balance_gains,
@@ -850,7 +850,7 @@ mod tests {
                 origin: CameraMatrixOrigin::DecoderDatabase,
             }],
         };
-        let resolved = resolve_camera_colour(
+        let resolved = resolve_camera_color(
             &calibration,
             &CameraProfileSelection::Automatic,
             WhiteBalance::AsShot,
@@ -885,7 +885,7 @@ mod tests {
             (coordinates.temperature, 0.1, 1.015..1.04, 1.01..1.035),
             (coordinates.temperature, -0.1, 0.96..0.985, 0.965..0.99),
         ] {
-            let edited = resolve_camera_colour(
+            let edited = resolve_camera_color(
                 &calibration,
                 &CameraProfileSelection::Automatic,
                 WhiteBalance::TemperatureTint { temperature, tint },
@@ -918,7 +918,7 @@ mod tests {
             ],
             ..calibration
         };
-        let daylight = resolve_camera_colour(
+        let daylight = resolve_camera_color(
             &daylight_calibration,
             &CameraProfileSelection::Automatic,
             WhiteBalance::AsShot,
@@ -962,22 +962,22 @@ mod tests {
     }
 
     #[test]
-    fn profile_tables_resolve_into_a_look_that_changes_colour_but_not_grey() {
-        let resolved = resolve_camera_colour(
+    fn profile_tables_resolve_into_a_look_that_changes_color_but_not_grey() {
+        let resolved = resolve_camera_color(
             &calibration(),
             &CameraProfileSelection::Matrix(profile_with_tables(0.5)),
             WhiteBalance::AsShot,
         )
         .expect("table profile should resolve");
         let look = resolved.profile_look.expect("tables produce a look");
-        // Halving saturation moves a colourful pixel toward its value...
-        let colourful = look.apply([0.6, 0.3, 0.1]);
-        assert!(colourful[0] < 0.6 && colourful[2] > 0.1);
+        // Halving saturation moves a colorful pixel toward its value...
+        let colorful = look.apply([0.6, 0.3, 0.1]);
+        assert!(colorful[0] < 0.6 && colorful[2] > 0.1);
         // ...and leaves neutral grey exactly where it was.
         let grey = look.apply([0.4, 0.4, 0.4]);
         assert!(grey.iter().all(|value| (value - 0.4).abs() < 1.0e-4));
 
-        let matrix_only = resolve_camera_colour(
+        let matrix_only = resolve_camera_color(
             &calibration(),
             &CameraProfileSelection::Matrix(profile(None)),
             WhiteBalance::AsShot,

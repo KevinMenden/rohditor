@@ -1,36 +1,40 @@
-//! CPU pipeline facade.
-//!
-//! Preparation, rendering, and memory accounting remain one core-owned
-//! contract. The implementation module is private while those responsibilities
-//! are split further.
+//! The default CPU pipeline: preparation of the cached preview products
+//! (`prepare`), rendering (`render`), working-set accounting (`memory`), and
+//! the options and results they share (`types`).
 
+mod camera_source;
 mod defringe;
 mod detail;
 mod detail_contract;
+mod extended_export;
+mod local_detail;
+mod local_work;
 mod memory;
-mod orchestration;
+mod neural_frame;
 mod prepare;
 mod render;
 pub(crate) mod sensor;
+mod sensor_source;
+mod timings;
 mod types;
-pub use orchestration::{
-    CapturedCameraSource, DemosaicedCameraSource, LocalDetailImage, SensorCameraMetadata,
-    local_detail_variants, neural_denoise_matches,
-};
-pub use sensor::{NormalizationContract, SensorCrop, SensorDevelopmentDescription};
 
+pub use camera_source::{CapturedCameraSource, DemosaicedCameraSource};
 pub use defringe::{DEFRINGE_ALGORITHM_VERSION, DefringeContract, DefringeProvenance};
 pub use detail::{
     DetailProvenance, FALSE_COLOR_ALGORITHM_VERSION, NOISE_REDUCTION_ALGORITHM_VERSION,
     detail_is_active,
 };
 pub use detail_contract::DetailContract;
+pub use extended_export::ExtendedRenderResult;
+pub use local_detail::{LocalDetailImage, local_detail_variants};
 pub use memory::{CPU_WORKING_SET_LIMIT_BYTES, MemoryEstimate};
+pub use neural_frame::neural_denoise_matches;
 pub use prepare::{CpuPreviewWorkspace, DemosaicedBase, ReconstructedPreview};
 pub use render::CpuPipeline;
+pub use sensor::{NormalizationContract, SensorCrop, SensorDevelopmentDescription};
+pub use sensor_source::SensorCameraMetadata;
+pub use timings::StageTimings;
 pub use types::{
-    ExportRenderResult, ExtendedRenderResult, OutputPolicy, PreviewOptions, RawCropPolicy,
-    RenderOptions, RenderResult, SpatialCompletionDescription, SpatialOptics, StageTimings,
+    DEFAULT_PREVIEW_LONG_EDGE, ExportRenderResult, OutputPolicy, PreviewOptions, RawCropPolicy,
+    RenderOptions, RenderResult, SpatialCompletionDescription, SpatialOptics,
 };
-
-pub const DEFAULT_PREVIEW_LONG_EDGE: usize = orchestration::DEFAULT_PREVIEW_LONG_EDGE;

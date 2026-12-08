@@ -206,8 +206,12 @@ fn developed_pixels_only_match_their_own_strength() -> Result<(), Box<dyn Error>
         let options = options(demosaic);
         let source = pipeline.prepare_camera_source(&frame, &recipe(0.3), options, &cancel)?;
         let description = pipeline.describe_spatial_completion(&source, &cancel)?;
-        let reconstructed =
-            pipeline.prepare_preview_reconstruction(&frame, &recipe(0.3), options)?;
+        let reconstructed = pipeline.prepare_preview_reconstruction(
+            &frame,
+            &recipe(0.3),
+            options,
+            &CancellationToken::new(),
+        )?;
         assert!(description.matches_capture_recipe(&recipe(0.3)));
         assert!(reconstructed.matches_capture_recipe(&recipe(0.3)));
         assert_eq!(

@@ -1,4 +1,4 @@
-//! The colour grading wheels. A drag anywhere on a wheel moves its point relative to where it was,
+//! The color grading wheels. A drag anywhere on a wheel moves its point relative to where it was,
 //! Shift drags finer, and a double click resets it. With the focus, the horizontal arrows and Page
 //! Up and Page Down move it.
 
@@ -172,7 +172,7 @@ fn disc(picture: Arc<RenderImage>) -> impl IntoElement {
             if let Err(error) =
                 window.paint_image(bounds, bounds, corners, Arc::clone(&picture), 0, false)
             {
-                log::error!("could not paint the colour wheel: {error:#}");
+                log::error!("could not paint the color wheel: {error:#}");
             }
         },
     )

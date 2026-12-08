@@ -1,4 +1,4 @@
-//! AMaZE green reconstruction: gradients, vertical/horizontal colour
+//! AMaZE green reconstruction: gradients, vertical/horizontal color
 //! differences, their bounding, and the directional weight `hvwt`.
 
 use rohditor_image::BayerPattern;
@@ -39,10 +39,10 @@ fn adaptive_or(ratio: f32, centre: f32, fallback: f32) -> f32 {
     }
 }
 
-/// Vertical and horizontal colour differences (G - R or G - B) using adaptive
+/// Vertical and horizontal color differences (G - R or G - B) using adaptive
 /// ratios, plus the Hamilton-Adams alternative. `clip_pt8` is 80% of the
 /// level at which the first channel saturates.
-pub(super) fn colour_differences(s: &mut AmazeScratch, pattern: BayerPattern, clip_pt8: f32) {
+pub(super) fn color_differences(s: &mut AmazeScratch, pattern: BayerPattern, clip_pt8: f32) {
     for rr in 4..TS - 4 {
         // Rows rr-2 ..= rr+2 of the CFA and of the vertical direction weights.
         let cfa: [&Row; 5] = std::array::from_fn(|k| row(&s.cfa, rr + k - 2));
@@ -65,7 +65,7 @@ pub(super) fn colour_differences(s: &mut AmazeScratch, pattern: BayerPattern, cl
                 cfa[2][cc + 2],
             );
 
-            // Colour ratios in each cardinal direction.
+            // Color ratios in each cardinal direction.
             let cru =
                 up * (w0[0][cc] + w0[2][cc]) / (w0[0][cc] * (EPS + cur) + w0[2][cc] * (EPS + up2));
             let crd = down * (w0[4][cc] + w0[2][cc])
@@ -95,7 +95,7 @@ pub(super) fn colour_differences(s: &mut AmazeScratch, pattern: BayerPattern, cl
             let gintvha = vwt * gdha + (1.0 - vwt) * guha;
             let ginthha = hwt * grha + (1.0 - hwt) * glha;
 
-            // Interpolated colour differences; sign flips between green and
+            // Interpolated color differences; sign flips between green and
             // red/blue sites so that every entry is G - (R or B).
             let (vcd, hcd, vcdalt, hcdalt) = if fcswitch {
                 (
@@ -138,7 +138,7 @@ pub(super) fn colour_differences(s: &mut AmazeScratch, pattern: BayerPattern, cl
     }
 }
 
-/// Bound a colour difference `d` (G - C) at a green site, where `cur` is the
+/// Bound a color difference `d` (G - C) at a green site, where `cur` is the
 /// green sample and `a`, `b` its two neighbours along the direction. The
 /// interpolated value is the other channel's `g = cur - d`.
 #[inline(always)]
@@ -157,7 +157,7 @@ fn bound_at_green(d: f32, cur: f32, a: f32, b: f32, clip_pt: f32) -> f32 {
     if g > clip_pt { alt } else { bounded }
 }
 
-/// Bound a colour difference `d` (G - C) at a red/blue site, where `cur` is
+/// Bound a color difference `d` (G - C) at a red/blue site, where `cur` is
 /// the red or blue sample and the interpolated green is `g = d + cur`.
 #[inline(always)]
 fn bound_at_red_blue(d: f32, cur: f32, a: f32, b: f32, clip_pt: f32) -> f32 {
@@ -181,7 +181,7 @@ fn spread(a: f32, b: f32, c: f32) -> f32 {
     3.0 * (sqr(a) + sqr(b) + sqr(c)) - sqr(a + b + c)
 }
 
-/// Choose the smoother of each colour-difference pair, bound the result in
+/// Choose the smoother of each color-difference pair, bound the result in
 /// saturated regions, and record the squared V-H difference at red/blue sites.
 pub(super) fn bound_differences(s: &mut AmazeScratch, pattern: BayerPattern, clip_pt: f32) {
     for rr in 4..TS - 4 {
@@ -237,7 +237,7 @@ pub(super) fn direction_weights(s: &mut AmazeScratch, pattern: BayerPattern) {
         let hvwt = half_row_mut(&mut s.hvwt, rr);
 
         for cc in (6 + green_at_even(pattern, rr)..TS - 6).step_by(2) {
-            // Colour difference variances in the cardinal directions.
+            // Color difference variances in the cardinal directions.
             let uave = vcd[3][cc] + vcd[2][cc] + vcd[1][cc] + vcd[0][cc];
             let dave = vcd[3][cc] + vcd[4][cc] + vcd[5][cc] + vcd[6][cc];
             let lave = hcd[cc] + hcd[cc - 1] + hcd[cc - 2] + hcd[cc - 3];
@@ -266,7 +266,7 @@ pub(super) fn direction_weights(s: &mut AmazeScratch, pattern: BayerPattern) {
             let vcdvar = EPSSQ + vwt * dgrbvvard + (1.0 - vwt) * dgrbvvaru;
             let hcdvar = EPSSQ + hwt * dgrbhvarr + (1.0 - hwt) * dgrbhvarl;
 
-            // Fluctuations in up/down and left/right interpolations of colours.
+            // Fluctuations in up/down and left/right interpolations of colors.
             let fluct_u = dgintv[2][cc] + dgintv[1][cc] + dgintv[0][cc];
             let fluct_d = dgintv[2][cc] + dgintv[3][cc] + dgintv[4][cc];
             let fluct_l = dginth[cc] + dginth[cc - 1] + dginth[cc - 2];

@@ -68,7 +68,7 @@ impl ChannelMetadata {
 /// writes), so offsets map as SDR = base, HDR = alternate.
 #[derive(Debug, Clone, PartialEq)]
 pub struct GainMapMetadata {
-    /// One entry for a luminance map, three (R, G, B) for a colour map.
+    /// One entry for a luminance map, three (R, G, B) for a color map.
     pub channels: Vec<ChannelMetadata>,
     /// Headroom of the base image in stops (`HDRCapacityMin`); 0 for an SDR base.
     pub base_hdr_headroom_log2: f32,

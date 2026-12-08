@@ -224,7 +224,7 @@ mod tests {
     #[test]
     fn rec2020_green_primary_lies_outside_display_p3() {
         // Pure Rec.2020 green is more saturated than P3 can show: a negative
-        // red and a slightly negative blue are the signature of an out-of-gamut colour.
+        // red and a slightly negative blue are the signature of an out-of-gamut color.
         let p3 = LINEAR_REC2020_TO_XYZ_D65
             .then(XYZ_D65_TO_LINEAR_DISPLAY_P3)
             .transform([0.0, 1.0, 0.0]);

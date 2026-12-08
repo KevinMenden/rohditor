@@ -1,6 +1,6 @@
-//! Regression bounds for false-colour suppression on the synthetic scenes.
+//! Regression bounds for false-color suppression on the synthetic scenes.
 //!
-//! The filter is the plain RawTherapee-style colour-difference median, so
+//! The filter is the plain RawTherapee-style color-difference median, so
 //! the bounds are set from what it achieves (with some margin), not from the
 //! original 60% / 5% goals of issue #73; the gap to those goals is tracked
 //! in a follow-up issue. They stop the filter, or the median it is built on,
@@ -49,7 +49,7 @@ fn scene(kind: DetailScene) -> Scene {
 
 /// Measured at 2 steps: AMaZE -33%, RCD -51% (goal was -60%).
 #[test]
-fn zone_plate_false_colour_drops_at_two_steps() {
+fn zone_plate_false_color_drops_at_two_steps() {
     let zone_plate = scene(DetailScene::ZonePlate);
     for (algorithm, minimum_drop) in [
         (DemosaicAlgorithm::Amaze, 0.25),
@@ -67,15 +67,15 @@ fn zone_plate_false_colour_drops_at_two_steps() {
 }
 
 /// Measured at 2 steps: AMaZE +6%, RCD +16% (goal was at most +5%). The
-/// scene is deliberately harsh: its finest colour cells are 2 px wide.
+/// scene is deliberately harsh: its finest color cells are 2 px wide.
 #[test]
-fn colour_detail_loss_stays_bounded_at_two_steps() {
-    let colour_detail = scene(DetailScene::ColourDetail);
+fn color_detail_loss_stays_bounded_at_two_steps() {
+    let color_detail = scene(DetailScene::ColorDetail);
     for (algorithm, maximum_loss) in [
         (DemosaicAlgorithm::Amaze, 0.10),
         (DemosaicAlgorithm::Rcd, 0.20),
     ] {
-        let (before, after) = chroma_rmse(&colour_detail, algorithm);
+        let (before, after) = chroma_rmse(&color_detail, algorithm);
         let loss = after / before - 1.0;
         assert!(
             loss <= maximum_loss,

@@ -1,14 +1,14 @@
 //! Worker jobs that read the developed image for the Masks tool.
 //!
-//! Luminance and colour ranges select on what the image looks like, so two things the Masks tool
-//! shows need pixels: the colour under the picker, and the overlay of a layer that has a range
+//! Luminance and color ranges select on what the image looks like, so two things the Masks tool
+//! shows need pixels: the color under the picker, and the overlay of a layer that has a range
 //! component. Both measure the *reference* (after the global exposure and base rendering, see
 //! `rohditor_core::sample_color_range`) on the cached preview base, so they cost one base
 //! preparation at most, and after that only the sampling.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, PoisonError, mpsc};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use rohditor_core::{
     CancellationToken, CpuPipeline, DemosaicedBase, PreviewOptions, render_mask_overlay_from_image,
@@ -17,13 +17,11 @@ use rohditor_core::{
 use rohditor_edit::EditRecipe;
 use rohditor_raw::RawFrame;
 
-use super::{
-    PreviewBackend, PreviewJob, PreviewResolution, WorkerEvent, ensure_preview_base, send_event,
-};
+use super::{PreviewBackend, PreviewJob, PreviewResolution, WorkerEvent, ensure_preview_base};
 use crate::document::PreviewTicket;
 use crate::preview_cache::{PreviewCache, PreviewCacheKeys};
 use crate::tools::ColorPick;
-use crate::wake::WakeFn;
+use crate::wake::EventSink;
 
 /// Whether a queued or running job is still wanted.
 ///
@@ -69,7 +67,7 @@ impl RangeJobControl {
             .clone()
     }
 
-    /// For a colour sample: dropped only if the document closes.
+    /// For a color sample: dropped only if the document closes.
     pub(super) fn sample(&self, document_id: u64) -> Liveness {
         Liveness {
             cancellation: self.token_for(document_id),
@@ -104,7 +102,7 @@ impl RangeJobControl {
     }
 }
 
-/// The colour under a click of the colour-range picker.
+/// The color under a click of the color-range picker.
 #[derive(Debug)]
 pub struct ColorSampleJob {
     pub(super) ticket: PreviewTicket,
@@ -131,8 +129,7 @@ pub struct MaskOverlayJob {
 
 pub(super) fn process_color_sample(
     job: ColorSampleJob,
-    sender: &mpsc::Sender<WorkerEvent>,
-    wake: &WakeFn,
+    sink: &EventSink<WorkerEvent>,
     pipeline: &CpuPipeline,
     preview_cache: &mut PreviewCache,
 ) {
@@ -171,13 +168,12 @@ pub(super) fn process_color_sample(
             message,
         },
     };
-    send_event(sender, wake, event);
+    sink.send(event);
 }
 
 pub(super) fn process_mask_overlay(
     job: MaskOverlayJob,
-    sender: &mpsc::Sender<WorkerEvent>,
-    wake: &WakeFn,
+    sink: &EventSink<WorkerEvent>,
     pipeline: &CpuPipeline,
     preview_cache: &mut PreviewCache,
 ) {
@@ -218,7 +214,7 @@ pub(super) fn process_mask_overlay(
             message,
         },
     };
-    send_event(sender, wake, event);
+    sink.send(event);
 }
 
 /// Runs `read` on the preview base for `recipe`, preparing it first if the cache lacks it.
@@ -266,13 +262,15 @@ pub(super) fn with_base<T>(
 
 #[cfg(test)]
 mod tests {
+    use std::sync::mpsc;
+
     use rohditor_edit::{
         ColorSample, HighlightMethod, LocalSettings, LuminanceRange, MaskComponent, MaskLayer,
         MaskMode, MaskShape,
     };
 
-    use super::super::tests::fake_frame;
     use super::*;
+    use crate::coordinator::fake_frame;
 
     const LAYER: u32 = 5;
 
@@ -329,8 +327,7 @@ mod tests {
 
         process_mask_overlay(
             job(LAYER),
-            &sender,
-            &crate::wake::noop(),
+            &EventSink::new(sender.clone(), crate::wake::noop()),
             &CpuPipeline::default(),
             &mut cache,
         );
@@ -350,8 +347,7 @@ mod tests {
         // A layer the recipe lacks is reported, not drawn.
         process_mask_overlay(
             job(99),
-            &sender,
-            &crate::wake::noop(),
+            &EventSink::new(sender.clone(), crate::wake::noop()),
             &CpuPipeline::default(),
             &mut cache,
         );
@@ -362,7 +358,7 @@ mod tests {
     }
 
     #[test]
-    fn the_picker_returns_the_colour_with_the_click_it_belongs_to() {
+    fn the_picker_returns_the_color_with_the_click_it_belongs_to() {
         let frame = Arc::new(fake_frame());
         let recipe = recipe_with_range(whole_range());
         let mut cache = PreviewCache::default();
@@ -380,8 +376,7 @@ mod tests {
 
         process_color_sample(
             sample_at((0.5, 0.5), ColorPick::Add),
-            &sender,
-            &crate::wake::noop(),
+            &EventSink::new(sender.clone(), crate::wake::noop()),
             &CpuPipeline::default(),
             &mut cache,
         );
@@ -397,8 +392,7 @@ mod tests {
 
         process_color_sample(
             sample_at((1.5, 0.5), ColorPick::Replace),
-            &sender,
-            &crate::wake::noop(),
+            &EventSink::new(sender.clone(), crate::wake::noop()),
             &CpuPipeline::default(),
             &mut cache,
         );
@@ -430,8 +424,7 @@ mod tests {
         for job in queued {
             process_mask_overlay(
                 job,
-                &sender,
-                &crate::wake::noop(),
+                &EventSink::new(sender.clone(), crate::wake::noop()),
                 &CpuPipeline::default(),
                 &mut cache,
             );
@@ -471,8 +464,7 @@ mod tests {
         for job in [open, other] {
             process_color_sample(
                 job,
-                &sender,
-                &crate::wake::noop(),
+                &EventSink::new(sender.clone(), crate::wake::noop()),
                 &CpuPipeline::default(),
                 &mut cache,
             );
@@ -494,8 +486,7 @@ mod tests {
         // The token was single-use: a job of a reopened document id is alive again.
         process_color_sample(
             job(21),
-            &sender,
-            &crate::wake::noop(),
+            &EventSink::new(sender.clone(), crate::wake::noop()),
             &CpuPipeline::default(),
             &mut cache,
         );

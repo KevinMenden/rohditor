@@ -4,13 +4,22 @@
 //! bounded bands, with one band in flight. CPU code only packs integer samples
 //! for the codec. There is no half-float or display-texture export intermediate.
 
-use super::*;
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
+
 use rohditor_core::{
-    CpuPipeline, DitherMode, ExportImage, OutputBitDepth, OutputSharpening, OutputSize,
-    RenderOptions,
+    CancellationToken, CpuPipeline, DitherMode, ExportImage, OutputBitDepth, OutputGeometry,
+    OutputPolicy, OutputSharpening, OutputSize, ReconstructedPreview, RenderOptions,
+    resolve_camera_color,
 };
+use rohditor_edit::EditRecipe;
 use rohditor_image::{DisplayColorSpace, DisplayRgbImage};
 use rohditor_raw::RawFrame;
+
+use crate::masks::coverage::BandCoverage;
+use crate::preview::parameters::{RenderColor, build_parameters};
+use crate::preview::processor::{GpuPreviewProcessor, WORKGROUP_EDGE};
+use crate::{GpuCapabilities, GpuPreviewError, GpuPreviewUpload};
 
 #[cfg(test)]
 mod mask_tests;
@@ -354,27 +363,19 @@ impl GpuExportProcessor {
         spatial_metrics: crate::SpatialMetrics,
     ) -> Result<GpuExportResult, GpuPreviewError> {
         let description = &source.description;
-        if !description.matches_capture_recipe(recipe)
-            || description.defringe() != rohditor_core::DefringeProvenance::for_recipe(recipe)
-            || !highlight_adjustments_match(
-                description.highlight_adjustments(),
-                recipe.raw.highlights,
-            )
-            || !source.optics_matches_recipe(&recipe.optics)
-            || description.camera_profile_key() != &camera_profile_key(&recipe.color.camera_profile)
-            || (description.highlight_adjustments().method == rohditor_edit::HighlightMethod::Clip
-                && description.highlight_white_balance() != recipe.color.white_balance)
-        {
+        if !source.matches_recipe(recipe) {
             return Err(GpuPreviewError::BaseMismatch {
                 reason: "resident export source provenance does not match the recipe".into(),
             });
         }
-        let resolved = resolve_camera_colour(
-            description.calibration(),
-            &recipe.color.camera_profile,
-            recipe.color.white_balance,
-        )
-        .map_err(input_error)?;
+        let color = RenderColor::from(
+            resolve_camera_color(
+                description.calibration(),
+                &recipe.color.camera_profile,
+                recipe.color.white_balance,
+            )
+            .map_err(input_error)?,
+        );
         let orientation = recipe
             .geometry
             .orientation_override
@@ -401,9 +402,7 @@ impl GpuExportProcessor {
             geometry,
             recipe,
             policy,
-            resolved.white_balance_gains,
-            resolved.camera_to_linear_rec2020,
-            resolved.profile_look.as_ref(),
+            &color,
         );
         let queue = &self.processor.queue;
         queue.write_buffer(
@@ -413,7 +412,7 @@ impl GpuExportProcessor {
         );
         let planes = self.processor.upload_recipe_tables(
             recipe,
-            resolved.profile_look.as_ref(),
+            color.profile_look.as_ref(),
             (source_width, source_height),
         )?;
         let target = size.resolve(width, height);
@@ -528,7 +527,7 @@ impl GpuExportProcessor {
             &band_parameters,
             &self.spatial_pipeline,
             &[
-                (0, &shared.colour),
+                (0, &shared.color),
                 (1, &output_bindings),
                 (2, &shared.camera),
             ],
@@ -562,7 +561,7 @@ impl GpuExportProcessor {
         })
     }
 
-    /// Colour and camera-source bindings shared by the resident export
+    /// Color and camera-source bindings shared by the resident export
     /// pipelines, built against the layouts of `pipeline`.
     fn shared_bindings(
         &self,
@@ -599,8 +598,8 @@ impl GpuExportProcessor {
             usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let colour = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("resident export colour bindings"),
+        let color = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("resident export color bindings"),
             layout: &pipeline.get_bind_group_layout(0),
             entries: &[
                 wgpu::BindGroupEntry {
@@ -646,7 +645,7 @@ impl GpuExportProcessor {
             ],
         });
         SharedBindings {
-            colour,
+            color,
             camera,
             failure,
             failure_staging,
@@ -725,7 +724,7 @@ impl GpuExportProcessor {
                 reason: "export optics differ from prepared source".into(),
             });
         }
-        let (gains, matrix, profile_look) = source.resolve_recipe_colour(recipe, false)?;
+        let color = source.resolve_recipe_color(recipe, false)?;
         let orientation = recipe
             .geometry
             .orientation_override
@@ -744,9 +743,7 @@ impl GpuExportProcessor {
             geometry,
             recipe,
             policy,
-            gains,
-            matrix,
-            profile_look.as_ref(),
+            &color,
         );
         let device = &self.processor.device;
         let queue = &self.processor.queue;
@@ -757,7 +754,7 @@ impl GpuExportProcessor {
         );
         let planes = self.processor.upload_recipe_tables(
             recipe,
-            profile_look.as_ref(),
+            color.profile_look.as_ref(),
             source.source_dimensions(),
         )?;
         let mut coverage = BandCoverage::new(
@@ -860,10 +857,10 @@ impl GpuExportProcessor {
     }
 }
 
-/// Bind groups of the colour and camera-source groups, plus the failure flag
+/// Bind groups of the color and camera-source groups, plus the failure flag
 /// the optics sampling raises.
 struct SharedBindings {
-    colour: wgpu::BindGroup,
+    color: wgpu::BindGroup,
     camera: wgpu::BindGroup,
     failure: wgpu::Buffer,
     failure_staging: wgpu::Buffer,

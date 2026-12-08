@@ -17,7 +17,7 @@ const RAMP_TOLERANCE: f32 = 0.04;
 /// Absolute floor for near-black samples, where the offsets dominate.
 const ABSOLUTE_TOLERANCE: f32 = 0.002;
 
-/// Test scene whose SDR colour varies by position (asymmetric in x and y). The HDR rendition is
+/// Test scene whose SDR color varies by position (asymmetric in x and y). The HDR rendition is
 /// the SDR scaled by `stops(x, y)`, so hue is preserved, which a luminance-only map requires.
 fn scene(width: usize, height: usize, stops: impl Fn(usize, usize) -> f32) -> (Vec<f32>, Vec<f32>) {
     let mut sdr = Vec::new();
@@ -57,7 +57,7 @@ fn grey_scene(
 
 /// With non-zero offsets a single luminance gain only reproduces *luminance* exactly: a dark
 /// channel of a saturated pixel overshoots by the offset terms (`(c + o) * g - o` with
-/// `g` computed from the luminance). That is inherent to the format, so coloured scenes are
+/// `g` computed from the luminance). That is inherent to the format, so colored scenes are
 /// checked with zero offsets and the default offsets are checked on grey scenes.
 fn zero_offset_params() -> GainMapParams {
     GainMapParams {

@@ -1,5 +1,5 @@
 // Source-resolution detail passes on one halo-expanded camera RGB tile:
-// false-colour suppression, chroma and luminance noise reduction. They port
+// false-color suppression, chroma and luminance noise reduction. They port
 // `rohditor-detail` pass for pass; the scratch `planes` buffer holds `n`
 // scalar planes of tile size, laid out per step as described at each mode.
 // Every dispatch writes only its own pixel's outputs, so passes in one
@@ -11,7 +11,7 @@ struct Parameters {
     floor_value: f32, max_gain: f32, pad0: f32, pad1: f32,
     balance: vec4<f32>,
     ceilings: vec4<f32>,
-    // Noise variance `a * x + b` of luma and of the two colour differences.
+    // Noise variance `a * x + b` of luma and of the two color differences.
     luma_noise: vec4<f32>,
     chroma_noise_1: vec4<f32>,
     chroma_noise_2: vec4<f32>,
@@ -34,7 +34,7 @@ const LUMA_ENERGY_VERTICAL = 10u;
 const LUMA_SHRINK = 11u;
 const LUMA_WRITE = 12u;
 
-// Chroma plane layout: luma, two ping-pong colour pairs, accumulated pair.
+// Chroma plane layout: luma, two ping-pong color pairs, accumulated pair.
 const CHROMA_LUMA = 0u;
 const CHROMA_ACCUMULATED = 5u;
 // Luma plane layout: two ping-pong planes, accumulated, energy, temporary.
@@ -181,7 +181,7 @@ fn detail(@builtin(global_invocation_id) id: vec3<u32>) {
     if id.x >= p.width || id.y >= p.height { return; }
     let i = id.y * p.width + id.x;
     switch p.mode {
-        // Colour differences r - g, b - g of the balanced pixel into planes a, b.
+        // Color differences r - g, b - g of the balanced pixel into planes a, b.
         case FALSE_COLOR_SPLIT: {
             let v = pixel(i) * p.balance.xyz;
             set_plane(p.plane_a, i, v.x - v.y);
@@ -204,7 +204,7 @@ fn detail(@builtin(global_invocation_id) id: vec3<u32>) {
                 }
             }
         }
-        // Luma and colour differences into planes 0..3; clear the accumulators.
+        // Luma and color differences into planes 0..3; clear the accumulators.
         case CHROMA_SPLIT: {
             let v = pixel(i) * p.balance.xyz;
             set_plane(CHROMA_LUMA, i, (v.x + 2.0 * v.y + v.z) * 0.25);

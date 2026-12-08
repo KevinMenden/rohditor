@@ -2,7 +2,7 @@
 //!
 //! Haze is modelled as `I = J * t + A * (1 - t)`: the scene `J` is attenuated by the
 //! transmission `t` and veiled by the atmospheric light `A`. In a haze-free outdoor patch at
-//! least one colour channel is close to black, so the darkest channel of a hazy patch measures
+//! least one color channel is close to black, so the darkest channel of a hazy patch measures
 //! how much veil it carries. The transmission is estimated at a reduced resolution, refined
 //! with a guided filter so it follows the picture's edges, and inverted per pixel.
 //!
@@ -136,7 +136,7 @@ fn reduce(
     })
 }
 
-/// The atmospheric light: the mean colour of the cells whose darkest channel is highest, i.e.
+/// The atmospheric light: the mean color of the cells whose darkest channel is highest, i.e.
 /// the regions that look most like pure haze.
 fn estimate_airlight(reduced: &Reduced) -> [f32; 3] {
     let darkest: Vec<f32> = (0..reduced.mean[0].len())

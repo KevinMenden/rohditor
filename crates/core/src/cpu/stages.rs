@@ -553,7 +553,7 @@ pub(super) mod adjustments {
     }
 
     /// The part of the adjustment chain that range masks measure: the global exposure and the
-    /// base rendering (tone and camera colourfulness), before Light, Color and every local term.
+    /// base rendering (tone and camera colorfulness), before Light, Color and every local term.
     ///
     /// The base-rendering half is one function, [`BaseRendering::apply`], that the render loop
     /// and the reference both call, so a stage added there reaches both. Only the exposure is
@@ -636,7 +636,7 @@ pub(super) mod adjustments {
         apply_luminance_delta(pixel, current, target);
     }
 
-    /// Camera colourfulness as a saturation gain that depends on the pixel's
+    /// Camera colorfulness as a saturation gain that depends on the pixel's
     /// brightness after the base tone. Works like the global Saturation
     /// control: channels move away from (or toward) the pixel's luminance.
     fn apply_camera_chroma(pixel: &mut [f32], chroma: &CameraChroma) {
@@ -808,8 +808,8 @@ pub(super) mod adjustments {
         weights
     }
 
-    /// The mixer weights of a colour in the working space (linear Rec.2020).
-    /// Nearly neutral colours have no stable hue and return `None`.
+    /// The mixer weights of a color in the working space (linear Rec.2020).
+    /// Nearly neutral colors have no stable hue and return `None`.
     pub(crate) fn hsl_channel_weights_from_working(
         working: [f32; 3],
     ) -> Option<[f32; HSL_CHANNEL_COUNT]> {
@@ -1013,7 +1013,7 @@ pub(super) mod display {
     }
 
     /// Convert linear Rec.2020 to Display P3 with the sRGB transfer, 8 bits per
-    /// sample. Out-of-gamut colours are mapped into the P3 gamut according to
+    /// sample. Out-of-gamut colors are mapped into the P3 gamut according to
     /// `output_policy`.
     pub fn render_display_p3_8_with_geometry(
         image: &LinearRgbImage<f32>,
@@ -1743,7 +1743,7 @@ mod tests {
         }
 
         // Without a fitted look Matched uses the static fallback tone and
-        // colour as a pair, and differs from Standard.
+        // color as a pair, and differs from Standard.
         matched.rendering.camera_tone = None;
         matched.rendering.camera_chroma = None;
         assert_ne!(
@@ -1757,7 +1757,7 @@ mod tests {
     }
 
     #[test]
-    fn camera_chroma_scales_colour_by_brightness_without_moving_luminance_or_grey() {
+    fn camera_chroma_scales_color_by_brightness_without_moving_luminance_or_grey() {
         let mut recipe = EditRecipe::default();
         recipe.rendering.profile = RenderingProfileSelection::MATCHED;
         // Identity tone isolates the chroma stage; gains fall from 2.0 in the
@@ -1784,11 +1784,11 @@ mod tests {
         );
         // Grey stays grey and keeps its (identity-toned) value.
         assert!(grey.iter().all(|value| (value - 0.18).abs() < 1.0e-3));
-        // Luminance is preserved while the colourful pixel's channels spread out.
+        // Luminance is preserved while the colorful pixel's channels spread out.
         let before = luminance(&source[0..3]);
         assert!((luminance(colored) - before).abs() < 1.0e-3);
         assert!(colored[0] - colored[2] > source[0] - source[2]);
-        // The same relative colour at higher brightness gets a smaller gain, so
+        // The same relative color at higher brightness gets a smaller gain, so
         // it ends up with less relative chroma than the shadow pixel's gain.
         let relative = |pixel: &[f32], reference: &[f32]| {
             (pixel[0] - pixel[2]) / (reference[0] - reference[2])

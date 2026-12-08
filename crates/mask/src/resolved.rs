@@ -1,6 +1,6 @@
 //! Components resolved to pixel space for a renderer that evaluates the maths itself.
 //!
-//! [`PreparedMask`](crate::PreparedMask) evaluates a layer on the CPU. The GPU colour pass runs
+//! [`PreparedMask`](crate::PreparedMask) evaluates a layer on the CPU. The GPU color pass runs
 //! the same formulas in a shader, so it takes the same resolved numbers from here instead of
 //! deriving them a second time. Brushes and raster masks are the exception: they stay on the CPU
 //! and reach the shader as coverage planes, rasterized with [`PlaneCoverage`](crate::PlaneCoverage).

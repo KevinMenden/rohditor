@@ -58,7 +58,7 @@ impl DevelopPanel {
             .flatten()
             .any(|control| control.parameter() == Some(parameter));
         let passes = !self.edited_only || parameter.is_changed(recipe, defaults);
-        // Searches and the filter list the sliders of all colours.
+        // Searches and the filter list the sliders of all colors.
         let listed = self.edited_only
             || self.searching(cx)
             || channel_of(parameter).is_none_or(|channel| channel == self.mixer_channel);

@@ -118,7 +118,7 @@ fn clear_populate(@builtin(global_invocation_id) id: vec3<u32>) {
         mirror(window_origin().x + i32(pos.x), i32(p.image.x)),
         mirror(window_origin().y + i32(pos.y), i32(p.image.y)));
     // Parity of the mirrored site equals parity of `p.tile.xy + pos` (the
-    // halo is even), so either coordinate yields the same Bayer colour here.
+    // halo is even), so either coordinate yields the same Bayer color here.
     let value = sample(source) * p.forward[color(p.tile.xy + pos)];
     let first = color(p.tile.xy + vec2(0u, pos.y));
     let second = color(p.tile.xy + vec2(1u, pos.y));

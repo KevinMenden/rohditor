@@ -7,6 +7,7 @@
 
 mod common;
 
+use rohditor_core::CancellationToken;
 use std::hint::black_box;
 use std::sync::Arc;
 use std::time::Duration;
@@ -45,8 +46,13 @@ fn benchmark_full_preview(criterion: &mut Criterion) {
         ] {
             let recipe = recipe(optics, sharpening);
             let name = format!("{demosaic:?}/{variant}");
-            let timings =
-                must(pipeline.prepare_preview_reconstruction(&frame, &recipe, options)).timings();
+            let timings = must(pipeline.prepare_preview_reconstruction(
+                &frame,
+                &recipe,
+                options,
+                &CancellationToken::new(),
+            ))
+            .timings();
             eprintln!("{name}: {}", describe(timings));
             group.bench_function(&name, |bencher| {
                 bencher.iter(|| {
@@ -54,6 +60,7 @@ fn benchmark_full_preview(criterion: &mut Criterion) {
                         black_box(&frame),
                         black_box(&recipe),
                         options,
+                        &CancellationToken::new(),
                     ))
                 });
             });

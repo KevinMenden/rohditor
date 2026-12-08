@@ -129,7 +129,7 @@ pub fn white_balance_from_camera_sample(
 
     // If the sampled neutral lies outside the calibrated locus, preserve the
     // exact camera-native result with the existing relative multiplier mode.
-    // This is a bounded fallback for unusual sensors or strongly coloured
+    // This is a bounded fallback for unusual sensors or strongly colored
     // patches.
     let manual = [
         desired_total[0] / as_shot_relative[0],

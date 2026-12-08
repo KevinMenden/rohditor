@@ -50,8 +50,9 @@ fn private_capture_comparison() -> Result<(), Box<dyn Error>> {
                 max_long_edge: usize::MAX,
                 ..PreviewOptions::default()
             },
+            &crate::CancellationToken::new(),
         )?;
-        let resolved = crate::resolve_camera_colour(
+        let resolved = crate::resolve_camera_color(
             source.calibration(),
             &recipe.color.camera_profile,
             recipe.color.white_balance,

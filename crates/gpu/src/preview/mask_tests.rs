@@ -1,17 +1,26 @@
 //! CPU/GPU mask parity on the fit preview, and what masks cost per slider move.
 use std::time::Instant;
 
-use super::tests::{gpu_test_guard, gpu_test_processor, neutral_recipe, synthetic_frame};
-use super::*;
+use crate::GpuPreviewError;
 use crate::masks::test_recipes::{
     self, brush, component, layer, linear, luminance, mask_recipes, with_unique_ids,
 };
+use crate::preview::frame::GpuPreviewFrame;
+use crate::preview::processor::GpuPreviewProcessor;
+use crate::preview::test_support::{
+    gpu_test_guard, gpu_test_processor, neutral_recipe, synthetic_frame,
+};
+use crate::preview::upload::pack_rgba32f;
+use crate::preview::upload::{GpuPreviewSource, GpuPreviewUpload};
+use rohditor_core::{CancellationToken, OutputGeometry, OutputPolicy};
 use rohditor_core::{CpuPipeline, PreviewOptions, apply_adjustments, sample_color_range};
+use rohditor_edit::EditRecipe;
 use rohditor_edit::{
     ColorSample, LocalSettings, MAX_MASK_COMPONENTS, MAX_MASK_LAYERS, MaskLayer, MaskMode,
     NormalizedCropRect,
 };
 use rohditor_image::LinearRgbImage;
+use rohditor_image::{LinearRgbSpace, Orientation};
 
 const WIDTH: usize = 211;
 const HEIGHT: usize = 137;
@@ -43,6 +52,7 @@ fn upload_fixture(
             &synthetic_frame(Orientation::Normal),
             &neutral_recipe(),
             PreviewOptions::default(),
+            &rohditor_core::CancellationToken::new(),
         )
         .expect("fixture base");
     let mut upload = GpuPreviewUpload::from_demosaiced_base(&base).expect("fixture upload");
@@ -77,7 +87,7 @@ fn fixture_sample(recipe: &EditRecipe) -> ColorSample {
         recipe,
         (0.4, 0.55),
     )
-    .expect("the fixture has colour there")
+    .expect("the fixture has color there")
 }
 
 fn global_edits() -> EditRecipe {

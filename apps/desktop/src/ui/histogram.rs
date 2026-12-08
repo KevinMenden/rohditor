@@ -24,7 +24,7 @@ fn peak(histogram: &Histogram) -> u64 {
 /// How opaque a channel's filled histogram is: low, so the three show through each other.
 const FILL_ALPHA: f32 = 112.0 / 255.0;
 
-/// The colour of a channel's histogram and of its curve line, opaque.
+/// The color of a channel's histogram and of its curve line, opaque.
 pub fn channel_color(channel: CurveChannel) -> Hsla {
     match channel {
         CurveChannel::Red => rgb(0xd96066),

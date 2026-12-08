@@ -2,7 +2,7 @@
 //!
 //! Every scene is rendered at the clean level and at three ISO-like noise
 //! levels, the stage under test is applied, and the result is scored against
-//! the clean truth. Later detail work (noise reduction, false-colour
+//! the clean truth. Later detail work (noise reduction, false-color
 //! suppression, defringe, output sharpening) adds its stage here, so changes
 //! are judged by numbers instead of screenshots.
 
@@ -14,7 +14,7 @@ use anyhow::{Context, Result};
 use clap::ValueEnum;
 use rohditor_demosaic::DemosaicAlgorithm;
 use rohditor_detail::{
-    ChromaDenoise, FalseColor, FringeColour, FringeRemoval, LumaDenoise, NeverCancelled,
+    ChromaDenoise, FalseColor, FringeColor, FringeRemoval, LumaDenoise, NeverCancelled,
     denoise_chroma, denoise_luma, estimate_luma_noise, estimate_noise, estimate_noise_profiles,
     remove_fringes, split_opponent, suppress_false_color,
 };
@@ -42,7 +42,7 @@ pub(super) enum DetailStage {
     ChromaNr,
     /// Luminance noise reduction at `--strength` and `--detail`.
     LumaNr,
-    /// False-colour suppression with `--steps` median passes.
+    /// False-color suppression with `--steps` median passes.
     FalseColor,
     /// Defringe at `--strength` for both purple and green, default hue ranges.
     Defringe,
@@ -53,7 +53,7 @@ pub(super) enum DetailStage {
 pub(super) struct StageSettings {
     pub strength: f32,
     pub detail: f32,
-    /// Median passes of the false-colour stages.
+    /// Median passes of the false-color stages.
     pub steps: u8,
     /// Demosaic the scenes go through before the stage (the stage input).
     pub demosaic: DemosaicAlgorithm,
@@ -83,15 +83,15 @@ impl DetailStage {
             }
             Self::Defringe => {
                 let noise = estimate_luma_noise(input, BALANCE, &NeverCancelled)?;
-                let colour = |hue| FringeColour {
+                let color = |hue| FringeColor {
                     amount: settings.strength,
                     hue,
                 };
                 remove_fringes(
                     &mut output,
                     FringeRemoval {
-                        purple: colour(DEFAULT_PURPLE_HUE),
-                        green: colour(DEFAULT_GREEN_HUE),
+                        purple: color(DEFAULT_PURPLE_HUE),
+                        green: color(DEFAULT_GREEN_HUE),
                         balance: BALANCE,
                         // Hue is judged on the scene's own RGB.
                         to_rec2020: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
@@ -144,7 +144,7 @@ struct Row {
     level: &'static str,
     luma_psnr_db: f64,
     chroma_rmse: f64,
-    colour_added: f64,
+    color_added: f64,
     /// Fringed-edge scene only.
     edge_rise_px: Option<f64>,
     /// Fringed-edge scene only: see [`edge_acutance`].
@@ -220,7 +220,7 @@ fn score(
         level,
         luma_psnr_db: scores.luma_psnr_db,
         chroma_rmse: scores.chroma_rmse,
-        colour_added: scores.colour_added,
+        color_added: scores.color_added,
         edge_rise_px,
         edge_acutance,
         sigma_ratio,
@@ -260,7 +260,7 @@ fn format_table(stage: DetailStage, settings: StageSettings, rows: &[Row]) -> St
         "noise",
         "luma PSNR",
         "chroma RMSE",
-        "colour added",
+        "color added",
         "rise px",
         "acutance",
         "σ ratio"
@@ -273,7 +273,7 @@ fn format_table(stage: DetailStage, settings: StageSettings, rows: &[Row]) -> St
             row.level,
             format!("{:.2}", row.luma_psnr_db),
             row.chroma_rmse,
-            row.colour_added,
+            row.color_added,
             optional(row.edge_rise_px, 2),
             optional(row.edge_acutance, 3),
             optional(row.sigma_ratio, 2),

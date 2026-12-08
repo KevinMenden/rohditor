@@ -6,6 +6,7 @@
 //! JPEG on a coarse binned proxy. It is the baseline and acceptance gate for
 //! changes to the default look.
 
+use rohditor_core::{CancellationToken, CpuPreviewWorkspace};
 use std::path::Path;
 
 use anyhow::{Context, Result, bail};
@@ -174,6 +175,7 @@ fn measure_source(
             render: RenderOptions::default(),
             max_long_edge: REPORT_RENDER_LONG_EDGE,
         },
+        &CancellationToken::new(),
     )?;
 
     let mut chroma_fit = "not attempted".to_owned();
@@ -237,8 +239,13 @@ fn measure_source(
     for (rendering, profile, adjustments) in variants {
         recipe.rendering = adjustments;
         recipe.rendering.profile = profile;
-        let rendered =
-            pipeline.render_preview_from_base(&base, &recipe, OutputPolicy::ClipToSrgb)?;
+        let rendered = pipeline.render_preview_from_base(
+            &base,
+            &recipe,
+            OutputPolicy::ClipToSrgb,
+            &mut CpuPreviewWorkspace::default(),
+            &CancellationToken::new(),
+        )?;
         let (proxy, camera_proxy) = Proxy::pair(&rendered.image, &camera)?;
         let difference = compare_proxies(&proxy, &camera_proxy)
             .context("proxies of the same pair must share a grid")?;

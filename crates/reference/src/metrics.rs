@@ -131,7 +131,7 @@ pub fn cfa_site_rmse(
     (squared / count.max(1) as f64).sqrt()
 }
 
-/// Scores for a detail stage (noise reduction, false colour, defringe,
+/// Scores for a detail stage (noise reduction, false color, defringe,
 /// sharpening) against ground truth. All are computed over the interior.
 #[derive(Debug, Clone, Copy)]
 pub struct DetailScores {
@@ -141,7 +141,7 @@ pub struct DetailScores {
     pub chroma_rmse: f64,
     /// Largest increase of chroma magnitude over the truth at any pixel;
     /// catches tinting that RMSE averages away.
-    pub colour_added: f64,
+    pub color_added: f64,
 }
 
 /// Score `test` against `truth`, ignoring `margin` pixels on each side.
@@ -187,7 +187,7 @@ pub fn detail_scores(
         },
         // Mean over the two chroma planes.
         chroma_rmse: (chroma_sq / (2.0 * n)).sqrt(),
-        colour_added: added.max(0.0),
+        color_added: added.max(0.0),
     }
 }
 
@@ -320,16 +320,16 @@ mod tests {
     }
 
     #[test]
-    fn detail_scores_report_luma_chroma_and_added_colour() {
+    fn detail_scores_report_luma_chroma_and_added_color() {
         let truth = rgb(8, 6, |_, _, _| 0.5);
         let same = detail_scores(&truth, &truth, 0);
         assert!(same.luma_psnr_db.is_infinite());
-        assert_eq!((same.chroma_rmse, same.colour_added), (0.0, 0.0));
+        assert_eq!((same.chroma_rmse, same.color_added), (0.0, 0.0));
 
         // Red tint of 0.1 on every pixel: chroma added = 0.1, luma error 0.025.
         let tinted = rgb(8, 6, |_, _, c| if c == 0 { 0.6 } else { 0.5 });
         let scores = detail_scores(&truth, &tinted, 0);
-        assert!((scores.colour_added - 0.1).abs() < 1e-6);
+        assert!((scores.color_added - 0.1).abs() < 1e-6);
         assert!((scores.luma_psnr_db - (-20.0 * 0.025_f64.log10())).abs() < 1e-3);
         assert!((scores.chroma_rmse - (0.005_f64).sqrt()).abs() < 1e-6);
     }

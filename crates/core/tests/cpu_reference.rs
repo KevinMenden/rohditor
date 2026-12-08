@@ -1,3 +1,4 @@
+use rohditor_core::CpuPreviewWorkspace;
 use std::error::Error;
 use std::sync::Arc;
 use std::time::Duration;
@@ -76,7 +77,7 @@ fn user_crop_is_late_and_consistent_for_render_source_scale_and_export()
     }
     assert_eq!(cropped.memory.display_rgb_bytes, 18);
 
-    let source_scale = CpuPipeline::default().render_source_scale_preview_cancellable(
+    let source_scale = CpuPipeline::default().render_source_scale_preview(
         &frame,
         &recipe,
         RenderOptions::default(),
@@ -199,7 +200,12 @@ fn capture_sharpening_is_shared_by_source_scale_preview_and_export() -> Result<(
         recipe.raw.highlights.method = method;
         recipe.capture_sharpening.enabled = true;
         recipe.capture_sharpening.noise_protection = 0.0;
-        let reconstruction = pipeline.prepare_preview_reconstruction(&frame, &recipe, options)?;
+        let reconstruction = pipeline.prepare_preview_reconstruction(
+            &frame,
+            &recipe,
+            options,
+            &CancellationToken::new(),
+        )?;
         assert!(reconstruction.detail().is_some());
         let reduced = pipeline.prepare_preview_reconstruction(
             &frame,
@@ -208,6 +214,7 @@ fn capture_sharpening_is_shared_by_source_scale_preview_and_export() -> Result<(
                 max_long_edge: 3,
                 ..options
             },
+            &CancellationToken::new(),
         )?;
         for y in 0..2 {
             for x in 0..3 {
@@ -230,11 +237,15 @@ fn capture_sharpening_is_shared_by_source_scale_preview_and_export() -> Result<(
                 }
             }
         }
-        let base = pipeline.prepare_preview_base_from_reconstruction(&reconstruction, &recipe)?;
+        let base = pipeline.prepare_preview_base_from_reconstruction(
+            &reconstruction,
+            &recipe,
+            &CancellationToken::new(),
+        )?;
         let full = pipeline.render(&frame, &recipe, options.render)?;
         let preview = pipeline.render_preview(&frame, &recipe, options)?;
         assert_eq!(full.image.data(), preview.image.data());
-        let source_scale = pipeline.render_source_scale_preview_cancellable(
+        let source_scale = pipeline.render_source_scale_preview(
             &frame,
             &recipe,
             options.render,
@@ -242,8 +253,13 @@ fn capture_sharpening_is_shared_by_source_scale_preview_and_export() -> Result<(
         )?;
         assert_eq!(full.image.data(), source_scale.image.data());
         assert_eq!(source_scale.detail, reconstruction.detail());
-        let cached =
-            pipeline.render_preview_from_base(&base, &recipe, options.render.output_policy)?;
+        let cached = pipeline.render_preview_from_base(
+            &base,
+            &recipe,
+            options.render.output_policy,
+            &mut CpuPreviewWorkspace::default(),
+            &CancellationToken::new(),
+        )?;
         assert_eq!(cached.detail, reconstruction.detail());
         assert_eq!(cached.timings.capture_sharpening, Duration::ZERO);
         assert!(full.memory.detail_scratch_bytes > 0);
@@ -283,12 +299,22 @@ fn capture_sharpening_is_shared_by_source_scale_preview_and_export() -> Result<(
         recipe.capture_sharpening.radius = 0.8;
         assert!(
             pipeline
-                .prepare_preview_base_from_reconstruction(&reconstruction, &recipe)
+                .prepare_preview_base_from_reconstruction(
+                    &reconstruction,
+                    &recipe,
+                    &CancellationToken::new()
+                )
                 .is_err()
         );
         assert!(
             pipeline
-                .render_preview_from_base(&base, &recipe, options.render.output_policy)
+                .render_preview_from_base(
+                    &base,
+                    &recipe,
+                    options.render.output_policy,
+                    &mut CpuPreviewWorkspace::default(),
+                    &CancellationToken::new()
+                )
                 .is_err()
         );
     }
@@ -343,7 +369,12 @@ fn reusable_preview_base_matches_direct_render_and_rejects_stale_white_balance()
         max_long_edge: 3,
     };
     let base_recipe = EditRecipe::default();
-    let base = CpuPipeline::default().prepare_preview_base(&frame, &base_recipe, options)?;
+    let base = CpuPipeline::default().prepare_preview_base(
+        &frame,
+        &base_recipe,
+        options,
+        &CancellationToken::new(),
+    )?;
     assert_eq!(base.image().space(), LinearRgbSpace::Rec2020D65);
     assert_eq!((base.image().width(), base.image().height()), (3, 2));
 
@@ -355,6 +386,8 @@ fn reusable_preview_base_matches_direct_render_and_rejects_stale_white_balance()
         &base,
         &adjusted,
         options.render.output_policy,
+        &mut CpuPreviewWorkspace::default(),
+        &CancellationToken::new(),
     )?;
     let direct = CpuPipeline::default().render_preview(&frame, &adjusted, options)?;
     assert_eq!(reused.image, direct.image);
@@ -371,7 +404,13 @@ fn reusable_preview_base_matches_direct_render_and_rejects_stale_white_balance()
     };
     assert!(
         CpuPipeline::default()
-            .render_preview_from_base(&base, &stale, options.render.output_policy)
+            .render_preview_from_base(
+                &base,
+                &stale,
+                options.render.output_policy,
+                &mut CpuPreviewWorkspace::default(),
+                &CancellationToken::new()
+            )
             .is_err()
     );
     Ok(())
@@ -386,11 +425,23 @@ fn split_reconstruction_and_color_stages_match_the_combined_preview_base()
         ..PreviewOptions::default()
     };
     let recipe = EditRecipe::default();
-    let reconstructed =
-        CpuPipeline::default().prepare_preview_reconstruction(&frame, &recipe, options)?;
-    let split =
-        CpuPipeline::default().prepare_preview_base_from_reconstruction(&reconstructed, &recipe)?;
-    let combined = CpuPipeline::default().prepare_preview_base(&frame, &recipe, options)?;
+    let reconstructed = CpuPipeline::default().prepare_preview_reconstruction(
+        &frame,
+        &recipe,
+        options,
+        &CancellationToken::new(),
+    )?;
+    let split = CpuPipeline::default().prepare_preview_base_from_reconstruction(
+        &reconstructed,
+        &recipe,
+        &CancellationToken::new(),
+    )?;
+    let combined = CpuPipeline::default().prepare_preview_base(
+        &frame,
+        &recipe,
+        options,
+        &CancellationToken::new(),
+    )?;
 
     assert_eq!(split.image(), combined.image());
     assert_eq!(split.timings().normalization, Duration::ZERO);
@@ -427,10 +478,24 @@ fn selected_matrix_profile_is_used_by_preview_split_and_export() -> Result<(), B
 
     let pipeline = CpuPipeline::default();
     let direct = pipeline.render_preview(&frame, &recipe, options)?;
-    let reconstructed = pipeline.prepare_preview_reconstruction(&frame, &recipe, options)?;
-    let split_base = pipeline.prepare_preview_base_from_reconstruction(&reconstructed, &recipe)?;
-    let split =
-        pipeline.render_preview_from_base(&split_base, &recipe, options.render.output_policy)?;
+    let reconstructed = pipeline.prepare_preview_reconstruction(
+        &frame,
+        &recipe,
+        options,
+        &CancellationToken::new(),
+    )?;
+    let split_base = pipeline.prepare_preview_base_from_reconstruction(
+        &reconstructed,
+        &recipe,
+        &CancellationToken::new(),
+    )?;
+    let split = pipeline.render_preview_from_base(
+        &split_base,
+        &recipe,
+        options.render.output_policy,
+        &mut CpuPreviewWorkspace::default(),
+        &CancellationToken::new(),
+    )?;
     assert_eq!(direct.image, split.image);
 
     let selected_export = pipeline.render_export(
@@ -475,20 +540,31 @@ fn clip_uses_active_wb_limits_and_reaches_a_common_post_wb_ceiling() -> Result<(
 
     let mut off_recipe = EditRecipe::default();
     off_recipe.raw.highlights.method = HighlightMethod::Off;
-    let off =
-        CpuPipeline::default().prepare_preview_reconstruction(&frame, &off_recipe, options)?;
+    let off = CpuPipeline::default().prepare_preview_reconstruction(
+        &frame,
+        &off_recipe,
+        options,
+        &CancellationToken::new(),
+    )?;
     assert!(off.image().data().iter().any(|value| *value > 1.0));
 
-    let clipped =
-        CpuPipeline::default().prepare_preview_reconstruction(&frame, &recipe, options)?;
+    let clipped = CpuPipeline::default().prepare_preview_reconstruction(
+        &frame,
+        &recipe,
+        options,
+        &CancellationToken::new(),
+    )?;
     assert_eq!(clipped.highlight_stats().affected_sites, 24);
     assert_eq!(clipped.highlight_stats().changed_sites, 24);
     assert_eq!(clipped.highlight_stats().nominal_over_white_sites, 24);
     assert_eq!(clipped.highlight_stats().affected_by_channel, [6, 12, 6]);
     assert!(!clipped.supports_dynamic_white_balance());
 
-    let base =
-        CpuPipeline::default().prepare_preview_base_from_reconstruction(&clipped, &recipe)?;
+    let base = CpuPipeline::default().prepare_preview_base_from_reconstruction(
+        &clipped,
+        &recipe,
+        &CancellationToken::new(),
+    )?;
     let pixel = base.image().pixel(2, 2).expect("interior pixel");
     // Issue #64: the common ceiling carries the detection safety margin, so
     // blown sites land just below nominal white, still neutral per channel.
@@ -515,9 +591,18 @@ fn clip_is_invariant_to_common_white_balance_gain_scaling() -> Result<(), Box<dy
         max_long_edge: usize::MAX,
     };
 
-    let first = CpuPipeline::default().prepare_preview_reconstruction(&frame, &recipe, options)?;
-    let second =
-        CpuPipeline::default().prepare_preview_reconstruction(&scaled, &recipe, options)?;
+    let first = CpuPipeline::default().prepare_preview_reconstruction(
+        &frame,
+        &recipe,
+        options,
+        &CancellationToken::new(),
+    )?;
+    let second = CpuPipeline::default().prepare_preview_reconstruction(
+        &scaled,
+        &recipe,
+        options,
+        &CancellationToken::new(),
+    )?;
     assert_eq!(first.image(), second.image());
     assert_eq!(first.highlight_stats(), second.highlight_stats());
     Ok(())
@@ -537,8 +622,12 @@ fn opposed_is_camera_native_and_supports_dynamic_white_balance() -> Result<(), B
     opposed.raw.highlights.method = HighlightMethod::Opposed;
     opposed.raw.highlights.opposed.detection_threshold = 0.9;
 
-    let reconstructed =
-        CpuPipeline::default().prepare_preview_reconstruction(&frame, &opposed, options)?;
+    let reconstructed = CpuPipeline::default().prepare_preview_reconstruction(
+        &frame,
+        &opposed,
+        options,
+        &CancellationToken::new(),
+    )?;
     let HighlightDiagnostics::Opposed(stats) = reconstructed.highlight_diagnostics() else {
         panic!("expected Opposed diagnostics");
     };
@@ -555,9 +644,17 @@ fn opposed_is_camera_native_and_supports_dynamic_white_balance() -> Result<(), B
         green: 1.0,
         blue: 0.8,
     };
-    let reused = CpuPipeline::default()
-        .prepare_preview_base_from_reconstruction(&reconstructed, &changed_wb)?;
-    let fresh = CpuPipeline::default().prepare_preview_base(&frame, &changed_wb, options)?;
+    let reused = CpuPipeline::default().prepare_preview_base_from_reconstruction(
+        &reconstructed,
+        &changed_wb,
+        &CancellationToken::new(),
+    )?;
+    let fresh = CpuPipeline::default().prepare_preview_base(
+        &frame,
+        &changed_wb,
+        options,
+        &CancellationToken::new(),
+    )?;
     assert_eq!(reused.image(), fresh.image());
     assert_eq!(
         reused.highlight_diagnostics(),
@@ -577,10 +674,17 @@ fn off_ignores_an_inactive_threshold_when_reusing_preview_stages() -> Result<(),
         ..PreviewOptions::default()
     };
 
-    let reconstructed =
-        CpuPipeline::default().prepare_preview_reconstruction(&frame, &recipe, options)?;
-    let base =
-        CpuPipeline::default().prepare_preview_base_from_reconstruction(&reconstructed, &recipe)?;
+    let reconstructed = CpuPipeline::default().prepare_preview_reconstruction(
+        &frame,
+        &recipe,
+        options,
+        &CancellationToken::new(),
+    )?;
+    let base = CpuPipeline::default().prepare_preview_base_from_reconstruction(
+        &reconstructed,
+        &recipe,
+        &CancellationToken::new(),
+    )?;
     assert_eq!(reconstructed.highlight_stats(), Default::default());
     assert_eq!(base.highlight_stats(), Default::default());
     Ok(())
@@ -593,7 +697,7 @@ fn preview_stages_return_the_typed_cancellation_error() {
     cancellation.cancel();
 
     let error = CpuPipeline::default()
-        .prepare_preview_reconstruction_cancellable(
+        .prepare_preview_reconstruction(
             &frame,
             &EditRecipe::default(),
             PreviewOptions::default(),
@@ -609,7 +713,7 @@ fn source_scale_preview_matches_full_output_dimensions_and_is_cancellable()
 -> Result<(), Box<dyn Error>> {
     let frame = synthetic_rggb_frame();
     let recipe = EditRecipe::default();
-    let rendered = CpuPipeline::default().render_source_scale_preview_cancellable(
+    let rendered = CpuPipeline::default().render_source_scale_preview(
         &frame,
         &recipe,
         RenderOptions::default(),
@@ -621,12 +725,7 @@ fn source_scale_preview_matches_full_output_dimensions_and_is_cancellable()
     let cancellation = CancellationToken::new();
     cancellation.cancel();
     let error = CpuPipeline::default()
-        .render_source_scale_preview_cancellable(
-            &frame,
-            &recipe,
-            RenderOptions::default(),
-            &cancellation,
-        )
+        .render_source_scale_preview(&frame, &recipe, RenderOptions::default(), &cancellation)
         .expect_err("cancelled source-scale work must stop");
     assert!(matches!(error, PipelineError::Cancelled));
     Ok(())

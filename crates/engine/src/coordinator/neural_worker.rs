@@ -41,6 +41,33 @@ impl NeuralResult {
     }
 }
 
+/// An interactive job developed from a document's frame, whose demosaic the
+/// neural stage may swap for the stand-in.
+pub(super) trait RoutedJob {
+    /// The document, frame and recipe the job develops, and its options to route.
+    fn routing(&mut self) -> (u64, &Arc<RawFrame>, &EditRecipe, &mut PreviewOptions);
+}
+
+macro_rules! routed_jobs {
+    ($($job:ty),+ $(,)?) => {$(
+        impl RoutedJob for $job {
+            fn routing(&mut self) -> (u64, &Arc<RawFrame>, &EditRecipe, &mut PreviewOptions) {
+                (self.ticket.document_id, &self.frame, &self.recipe, &mut self.options)
+            }
+        }
+    )+};
+}
+
+routed_jobs!(
+    PreviewJob,
+    WhiteBalanceSampleJob,
+    MixerSampleJob,
+    ToneSampleJob,
+    ColorSampleJob,
+    MaskOverlayJob,
+    MaskProxyJob,
+);
+
 struct Active {
     document_id: u64,
     key: NeuralKey,
@@ -74,10 +101,21 @@ impl NeuralStage {
         }
     }
 
+    /// Set the options `job` runs with now; see [`Self::route`].
+    pub(super) fn route_job(
+        &mut self,
+        job: &mut impl RoutedJob,
+        cache: &PreviewCache,
+        schedule: bool,
+    ) {
+        let (document_id, frame, recipe, options) = job.routing();
+        *options = self.route(document_id, frame, recipe, *options, cache, schedule);
+    }
+
     /// The options an interactive job runs with now. Neural requests use it
     /// only when its source is cached; otherwise they get the stand-in and,
     /// with `schedule`, the neural pass is started in the background.
-    pub(super) fn route(
+    fn route(
         &mut self,
         document_id: u64,
         frame: &Arc<RawFrame>,
@@ -140,8 +178,7 @@ impl NeuralStage {
         &mut self,
         result: NeuralResult,
         cache: &mut PreviewCache,
-        sender: &mpsc::Sender<WorkerEvent>,
-        wake: &WakeFn,
+        sink: &EventSink<WorkerEvent>,
     ) {
         if self
             .active
@@ -159,28 +196,20 @@ impl NeuralStage {
         match result {
             Ok(source) => {
                 if cache.install_neural(&keys, key, source) {
-                    send_event(
-                        sender,
-                        wake,
-                        WorkerEvent::NeuralDemosaicReady { document_id },
-                    );
+                    sink.send(WorkerEvent::NeuralDemosaicReady { document_id });
                 }
             }
             Err(PipelineError::Cancelled) => {}
             Err(error) => {
                 tracing::warn!(%error, "neural demosaic failed");
                 self.failed = Some(key);
-                send_event(
-                    sender,
-                    wake,
-                    WorkerEvent::Warning {
-                        document_id,
-                        message: format!(
-                            "The neural demosaic failed ({error}); showing {} instead.",
-                            NEURAL_FALLBACK_DEMOSAIC.stable_name()
-                        ),
-                    },
-                );
+                sink.send(WorkerEvent::Warning {
+                    document_id,
+                    message: format!(
+                        "The neural demosaic failed ({error}); showing {} instead.",
+                        NEURAL_FALLBACK_DEMOSAIC.stable_name()
+                    ),
+                });
             }
         }
     }
@@ -303,10 +332,10 @@ mod tests {
         let pipeline = neural_pipeline();
         let (requests, finished) = mpsc::channel();
         let (events, received) = mpsc::channel();
-        let wake = crate::wake::noop();
+        let sink = EventSink::new(events, crate::wake::noop());
         let mut stage = NeuralStage::start(&pipeline, requests);
         let mut cache = PreviewCache::default();
-        let frame = Arc::new(super::super::tests::fake_frame());
+        let frame = Arc::new(crate::coordinator::fake_frame());
         let mut recipe = EditRecipe::default();
         recipe.raw.highlights.method = HighlightMethod::Off;
         let options = neural_options();
@@ -325,7 +354,7 @@ mod tests {
         let result = next_result(&finished);
         assert!(finished.try_recv().is_err(), "one job only");
 
-        stage.finish(*result, &mut cache, &events, &wake);
+        stage.finish(*result, &mut cache, &sink);
         assert!(matches!(
             received.try_recv(),
             Ok(WorkerEvent::NeuralDemosaicReady { document_id: 5 })
@@ -354,17 +383,17 @@ mod tests {
         let pipeline = neural_pipeline();
         let (requests, finished) = mpsc::channel();
         let (events, _received) = mpsc::channel();
-        let wake = crate::wake::noop();
+        let sink = EventSink::new(events, crate::wake::noop());
         let mut stage = NeuralStage::start(&pipeline, requests);
         let mut cache = PreviewCache::default();
-        let frame = Arc::new(super::super::tests::fake_frame());
+        let frame = Arc::new(crate::coordinator::fake_frame());
         let mut recipe = EditRecipe::default();
         recipe.raw.highlights.method = HighlightMethod::Off;
         let options = neural_options();
         let keys = PreviewCacheKeys::new_for_pipeline(5, &frame, &recipe, options, &pipeline);
         cache.prepare(&keys, &frame);
         stage.route(5, &frame, &recipe, options, &cache, true);
-        stage.finish(*next_result(&finished), &mut cache, &events, &wake);
+        stage.finish(*next_result(&finished), &mut cache, &sink);
 
         let mut develop = |strength: f32| {
             recipe.noise_reduction.neural = strength;
@@ -398,7 +427,7 @@ mod tests {
         let pipeline = CpuPipeline::default();
         let (requests, _finished) = mpsc::channel();
         let mut stage = NeuralStage::start(&pipeline, requests);
-        let frame = Arc::new(super::super::tests::fake_frame());
+        let frame = Arc::new(crate::coordinator::fake_frame());
         let routed = stage.route(
             1,
             &frame,

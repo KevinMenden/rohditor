@@ -65,7 +65,7 @@ pub(super) fn half(index: usize, delta: isize) -> usize {
     at(index, delta) >> 1
 }
 
-/// Colour channel (0 = R, 1 = G, 2 = B) at tile row `row`, column `col`.
+/// Color channel (0 = R, 1 = G, 2 = B) at tile row `row`, column `col`.
 #[inline]
 pub(super) fn fc(pattern: BayerPattern, row: usize, col: usize) -> usize {
     pattern.color_at(col, row).channel_index()

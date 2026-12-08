@@ -343,7 +343,7 @@ impl GpuExportProcessor {
                     timestamp_writes: None,
                 });
                 compute.set_pipeline(&self.staged_pipeline);
-                compute.set_bind_group(0, &shared.colour, &[]);
+                compute.set_bind_group(0, &shared.color, &[]);
                 compute.set_bind_group(2, &shared.camera, &[]);
                 for (pass, group) in passes.iter().zip(&groups) {
                     compute.set_bind_group(1, group, &[]);

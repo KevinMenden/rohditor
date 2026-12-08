@@ -243,7 +243,7 @@ pub fn adjustment(parameter: Parameter) -> Adjustment {
         .expect("the parameter is listed")
 }
 
-/// The colours of the mixer, at their hues in degrees.
+/// The colors of the mixer, at their hues in degrees.
 const MIXER_HUES: [i32; HSL_CHANNEL_COUNT] = [0, 30, 60, 120, 180, 240, 270, 300];
 
 pub const MIXER_LABELS: [&str; HSL_CHANNEL_COUNT] = [
@@ -260,7 +260,7 @@ pub const MIXER_COLORS: [u32; HSL_CHANNEL_COUNT] = {
     colors
 };
 
-/// Names of the sliders of each colour, which a search finds.
+/// Names of the sliders of each color, which a search finds.
 const MIXER_ROWS: [[&str; 3]; HSL_CHANNEL_COUNT] = [
     ["Red hue", "Red saturation", "Red luminance"],
     ["Orange hue", "Orange saturation", "Orange luminance"],
@@ -272,7 +272,7 @@ const MIXER_ROWS: [[&str; 3]; HSL_CHANNEL_COUNT] = [
     ["Magenta hue", "Magenta saturation", "Magenta luminance"],
 ];
 
-/// A full hue slider shifts a colour by this many degrees.
+/// A full hue slider shifts a color by this many degrees.
 const HUE_SHIFT: i32 = 45;
 
 const MIXER: [Adjustment; HSL_CHANNEL_COUNT * 3] = {
@@ -300,7 +300,7 @@ const MIXER: [Adjustment; HSL_CHANNEL_COUNT * 3] = {
     rows
 };
 
-/// A colour of this hue in degrees, and saturation and lightness in percent, as `0xrrggbb`.
+/// A color of this hue in degrees, and saturation and lightness in percent, as `0xrrggbb`.
 const fn hsl(hue: i32, saturation: i32, lightness: i32) -> u32 {
     let hue = hue.rem_euclid(360);
     // Scaled by 10000.

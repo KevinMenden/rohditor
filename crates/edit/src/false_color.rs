@@ -2,16 +2,16 @@ use serde::{Deserialize, Serialize};
 
 use crate::EditError;
 
-/// Most median passes the false-colour filter offers. Each further pass
-/// smooths colour further, at the cost of fine colour detail.
+/// Most median passes the false-color filter offers. Each further pass
+/// smooths color further, at the cost of fine color detail.
 pub const FALSE_COLOR_MAX_STEPS: u8 = 5;
 
-/// Moiré / false-colour suppression on the demosaiced image, the first step of
+/// Moiré / false-color suppression on the demosaiced image, the first step of
 /// the detail stage.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct FalseColorSuppression {
-    /// Median passes over the colour differences, `0..=`[`FALSE_COLOR_MAX_STEPS`];
+    /// Median passes over the color differences, `0..=`[`FALSE_COLOR_MAX_STEPS`];
     /// 0 is off.
     pub steps: u8,
 }
@@ -49,7 +49,7 @@ mod tests {
             serde_json::from_str::<EditRecipe>(&json).expect("deserialize"),
             recipe
         );
-        // Schema 13 had no false-colour suppression.
+        // Schema 13 had no false-color suppression.
         let mut previous = serde_json::to_value(&recipe).expect("serialize");
         previous["schema_version"] = 13.into();
         previous

@@ -2,7 +2,7 @@
 //!
 //! The expensive part of a copy, its reconstruction, is cached per detail setting and independent
 //! of the masks: dragging one layer's detail slider costs one reconstruction, editing a mask's
-//! shape none, and a white-balance change only repeats the colour conversion.
+//! shape none, and a white-balance change only repeats the color conversion.
 
 use std::time::Instant;
 
@@ -57,7 +57,7 @@ pub(super) fn prepare_images(
         let reconstructed = preview_cache.local_detail(variant_keys).ok_or_else(|| {
             cache_invariant("a local detail copy was unavailable after preparing")
         })?;
-        let base = pipeline.prepare_preview_base_from_reconstruction_cancellable(
+        let base = pipeline.prepare_preview_base_from_reconstruction(
             reconstructed,
             variant,
             cancellation,
@@ -83,9 +83,9 @@ mod tests {
     };
     use rohditor_raw::RawFrame;
 
-    use super::super::tests::fake_frame;
     use super::super::{PreviewBackend, PreviewResolution, develop_preview};
     use super::*;
+    use crate::coordinator::fake_frame;
     use crate::document::PreviewTicket;
     use crate::preview_cache::PreviewCacheHits;
 

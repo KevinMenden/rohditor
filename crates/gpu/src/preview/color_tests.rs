@@ -1,11 +1,24 @@
 //! Color parity on asymmetric signed/HDR fixtures and a single resident source.
-use super::tests::{
-    gpu_control_matrix, gpu_test_guard, gpu_test_processor, neutral_recipe, synthetic_frame,
-};
 use super::*;
+use crate::preview::frame::GpuPreviewFrame;
+use crate::preview::parameters::build_parameters;
+use crate::preview::processor::GpuPreviewProcessor;
+use crate::preview::test_support::{
+    gpu_control_matrix, gpu_test_guard, gpu_test_processor, identity_color, neutral_recipe,
+    synthetic_frame,
+};
+use crate::preview::upload::GpuPreviewUpload;
+use crate::preview::upload::pack_rgba32f;
+use half::f16;
+use rohditor_core::{CancellationToken, CpuPreviewWorkspace};
 use rohditor_core::{CpuPipeline, PreviewOptions, apply_adjustments, render_display_srgb8};
+use rohditor_core::{OutputGeometry, OutputPolicy};
+use rohditor_edit::EditRecipe;
 use rohditor_image::LinearRgbImage;
+use rohditor_image::{LinearRgbSpace, Orientation};
 use rohditor_raw::{RawDecoder, RawlerDecoder};
+use std::sync::mpsc;
+use std::time::Instant;
 
 #[test]
 fn color_uniform_layout_preserves_all_controls_and_shared_constants() {
@@ -25,9 +38,7 @@ fn color_uniform_layout_preserves_all_controls_and_shared_constants() {
             .expect("color parity fixture should succeed"),
         &recipe,
         OutputPolicy::ClipToSrgb,
-        WhiteBalanceGains::identity(),
-        Matrix3::identity(),
-        None,
+        &identity_color(),
     );
     for index in 0..8 {
         assert_eq!(
@@ -154,6 +165,7 @@ fn gpu_hsl_grading_matches_cpu_and_reuses_resident_source() {
             &synthetic_frame(Orientation::Normal),
             &recipe,
             PreviewOptions::default(),
+            &CancellationToken::new(),
         )
         .expect("color parity fixture should succeed");
     let input = color_fixture();
@@ -320,7 +332,12 @@ fn private_hsl_grading_corpus_parity_and_timings() {
             .decode(&corpus.join(format!("{name}.ARW")))
             .expect("private corpus sample is required");
         let base = pipeline
-            .prepare_preview_base(&raw, &baseline, PreviewOptions::default())
+            .prepare_preview_base(
+                &raw,
+                &baseline,
+                PreviewOptions::default(),
+                &CancellationToken::new(),
+            )
             .expect("private base should develop");
         let source = processor
             .upload_base(&base)
@@ -349,7 +366,13 @@ fn private_hsl_grading_corpus_parity_and_timings() {
             for _ in 0..5 {
                 let started = Instant::now();
                 let result = pipeline
-                    .render_preview_from_base(&base, recipe, OutputPolicy::ClipToSrgb)
+                    .render_preview_from_base(
+                        &base,
+                        recipe,
+                        OutputPolicy::ClipToSrgb,
+                        &mut CpuPreviewWorkspace::default(),
+                        &CancellationToken::new(),
+                    )
                     .expect("CPU color reference should render");
                 std::hint::black_box(result);
                 cpu_samples.push(started.elapsed());
@@ -372,7 +395,13 @@ fn private_hsl_grading_corpus_parity_and_timings() {
                     .render(&source, recipe, policy, reusable.take())
                     .expect("policy should render");
                 let cpu = pipeline
-                    .render_preview_from_base(&base, recipe, policy)
+                    .render_preview_from_base(
+                        &base,
+                        recipe,
+                        policy,
+                        &mut CpuPreviewWorkspace::default(),
+                        &CancellationToken::new(),
+                    )
                     .expect("CPU reference should render")
                     .image;
                 let gpu = processor

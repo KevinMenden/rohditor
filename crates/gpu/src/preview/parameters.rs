@@ -1,0 +1,207 @@
+//! The uniform parameter block of the preview shaders.
+
+use rohditor_color::{CHROMA_COMPRESS_EPSILON, CHROMA_COMPRESS_SEARCH_ITERATIONS};
+use rohditor_core::{
+    LINEAR_REC2020_TO_XYZ_D65, Matrix3, OutputGeometry, OutputPolicy, ProfileLook,
+    ResolvedCameraColor, XYZ_D65_TO_LINEAR_SRGB,
+};
+use rohditor_demosaic::WhiteBalanceGains;
+use rohditor_edit::{CurveChannel, EditRecipe, RenderingProfileSelection};
+use rohditor_image::Orientation;
+
+use crate::masks::tables::{self};
+
+// Keep this in sync with PreviewParameters in preview.wgsl. The vec2 crop
+// origin begins after 17 scalar words and is therefore aligned to word 18.
+// Output policy/version occupy words 20 and 21. Words 22 and 23 carry the
+// shared chroma-compression search contract; vec4 values begin at word 24.
+// Words 52..84 hold eight HSL vec4s (controls + shared hue center), 84..96
+// hold grading vec4s, 96..100 hold flags and shared numerical constants, and
+// 100..112 hold the camera chroma gains (nine) and their active flag, and
+// 112..144 hold the DCP table headers and the ProPhoto matrices. Words 144..149
+// are the mask words (masks/tables.rs); the struct is padded to sixteen bytes.
+pub(crate) const PARAMETER_WORDS: usize = 152;
+
+/// Float capacity of one DCP table in the shared table buffer: the largest
+/// table the profile parser accepts, three floats per entry. The shader
+/// derives its look-table offset from the same number.
+pub(crate) const PROFILE_LOOK_TABLE_OFFSET_FLOATS: usize = rohditor_core::MAX_TABLE_ENTRIES * 3;
+
+/// The camera color a GPU render applies: white balance, the camera to linear
+/// Rec.2020 matrix, and the DCP look tables. The look is `None` for a source
+/// built from a CPU base, which already applied it.
+#[derive(Debug, Clone)]
+pub(crate) struct RenderColor {
+    pub(crate) white_balance_gains: WhiteBalanceGains,
+    pub(crate) camera_to_linear_rec2020: Matrix3,
+    pub(crate) profile_look: Option<ProfileLook>,
+}
+
+impl From<ResolvedCameraColor> for RenderColor {
+    fn from(resolved: ResolvedCameraColor) -> Self {
+        Self {
+            white_balance_gains: resolved.white_balance_gains,
+            camera_to_linear_rec2020: resolved.camera_to_linear_rec2020,
+            profile_look: resolved.profile_look,
+        }
+    }
+}
+
+pub(crate) fn build_parameters(
+    source_dimensions: (u32, u32),
+    orientation: Orientation,
+    output_geometry: OutputGeometry,
+    recipe: &EditRecipe,
+    output_policy: OutputPolicy,
+    color: &RenderColor,
+) -> [u32; PARAMETER_WORDS] {
+    let RenderColor {
+        white_balance_gains,
+        camera_to_linear_rec2020,
+        profile_look,
+    } = color;
+    let rec2020_to_srgb = LINEAR_REC2020_TO_XYZ_D65.then(XYZ_D65_TO_LINEAR_SRGB);
+    let mut words = [0_u32; PARAMETER_WORDS];
+    words[0] = recipe.light.exposure_ev.exp2().to_bits();
+    words[1] = rendering_profile_code(recipe.rendering.profile);
+    words[2] = recipe.color.saturation.to_bits();
+    words[3] = recipe.color.vibrance.to_bits();
+    words[4] = recipe.light.highlights.to_bits();
+    words[5] = recipe.light.shadows.to_bits();
+    words[6] = recipe.light.whites.to_bits();
+    words[7] = recipe.light.blacks.to_bits();
+    // The curves themselves are LUTs in adjustment_tables.
+    words[8] = u32::from(!recipe.light.tone_curve.is_identity());
+    // One bit for each channel with a curve; words 10 and 11 are unused.
+    words[9] = CurveChannel::ALL
+        .iter()
+        .filter(|&&channel| !recipe.light.channel_curves.curve(channel).is_identity())
+        .fold(0, |bits, channel| bits | (1 << channel.index()));
+    words[12] = orientation_code(orientation);
+    words[13] = source_dimensions.0;
+    words[14] = source_dimensions.1;
+    let output_dimensions = output_geometry.output_dimensions();
+    words[15] =
+        u32::try_from(output_dimensions.0).expect("GPU output width was validated as a u32");
+    words[16] =
+        u32::try_from(output_dimensions.1).expect("GPU output height was validated as a u32");
+    let crop = output_geometry.crop();
+    // Word 17 aligns crop_origin: vec2<u32> to eight bytes. Words 22 and 23
+    // complete the next sixteen-byte uniform slot before white_balance.
+    words[18] = u32::try_from(crop.left).expect("GPU crop origin was dimension-validated");
+    words[19] = u32::try_from(crop.top).expect("GPU crop origin was dimension-validated");
+    words[20] = output_policy_code(output_policy);
+    words[21] = u32::from(output_policy.algorithm_version().unwrap_or(0));
+    words[22] = CHROMA_COMPRESS_SEARCH_ITERATIONS;
+    words[23] = CHROMA_COMPRESS_EPSILON.to_bits();
+    words[24] = white_balance_gains.red.to_bits();
+    words[25] = white_balance_gains.green.to_bits();
+    words[26] = white_balance_gains.blue.to_bits();
+    write_matrix_rows(&mut words[28..40], *camera_to_linear_rec2020);
+    write_matrix_rows(&mut words[40..52], rec2020_to_srgb);
+    for (index, channel) in recipe.color.hsl.channels.iter().enumerate() {
+        let offset = 52 + index * 4;
+        words[offset..offset + 4].copy_from_slice(
+            &[
+                channel.hue,
+                channel.saturation,
+                channel.luminance,
+                rohditor_core::HSL_CHANNEL_CENTERS[index],
+            ]
+            .map(f32::to_bits),
+        );
+    }
+    let grading = &recipe.color.grading;
+    for (index, channels) in [grading.shadows, grading.midtones, grading.highlights]
+        .into_iter()
+        .enumerate()
+    {
+        let offset = 84 + index * 4;
+        words[offset..offset + 3].copy_from_slice(&channels.map(f32::to_bits));
+    }
+    words[96] =
+        if recipe.color.hsl.channels.iter().any(|channel| {
+            channel.hue != 0.0 || channel.saturation != 0.0 || channel.luminance != 0.0
+        }) {
+            1.0_f32
+        } else {
+            0.0_f32
+        }
+        .to_bits();
+    words[97] = if grading.shadows != [0.0; 3]
+        || grading.midtones != [0.0; 3]
+        || grading.highlights != [0.0; 3]
+    {
+        1.0_f32
+    } else {
+        0.0_f32
+    }
+    .to_bits();
+    words[98] = rohditor_core::HSL_HUE_SHIFT_PER_FULL_VALUE.to_bits();
+    words[99] = f32::EPSILON.to_bits();
+    if let Some(chroma) = recipe.rendering.matched_look().and_then(|look| look.chroma) {
+        for (index, gain) in chroma.gains.iter().enumerate() {
+            words[100 + index] = gain.to_bits();
+        }
+        words[111] = 1.0_f32.to_bits();
+    }
+    if let Some(look) = profile_look {
+        for (slot, table) in [(112, &look.hue_sat_map), (116, &look.look_table)] {
+            if let Some(table) = table {
+                words[slot] = table.hue_divisions;
+                words[slot + 1] = table.sat_divisions;
+                words[slot + 2] = table.val_divisions;
+                words[slot + 3] = u32::from(table.srgb_encoded);
+            }
+        }
+        write_matrix_rows(
+            &mut words[120..132],
+            Matrix3::new(look.to_prophoto.values()),
+        );
+        write_matrix_rows(
+            &mut words[132..144],
+            Matrix3::new(look.from_prophoto.values()),
+        );
+    }
+    let masks = tables::parameter_words(recipe);
+    words[tables::PARAMETER_WORD..tables::PARAMETER_WORD + masks.len()].copy_from_slice(&masks);
+    words
+}
+
+fn output_policy_code(output_policy: OutputPolicy) -> u32 {
+    match output_policy {
+        OutputPolicy::ClipToSrgb => 0,
+        OutputPolicy::ChromaCompressToSrgb => 1,
+    }
+}
+
+fn rendering_profile_code(profile: RenderingProfileSelection) -> u32 {
+    match profile {
+        RenderingProfileSelection::RohditorNeutral => 0,
+        RenderingProfileSelection::RohditorStandard { .. }
+        | RenderingProfileSelection::RohditorMatched { .. } => 1,
+    }
+}
+
+fn write_matrix_rows(destination: &mut [u32], matrix: Matrix3) {
+    for (row_index, row) in matrix.values().into_iter().enumerate() {
+        let offset = row_index * 4;
+        destination[offset] = row[0].to_bits();
+        destination[offset + 1] = row[1].to_bits();
+        destination[offset + 2] = row[2].to_bits();
+        destination[offset + 3] = 0;
+    }
+}
+
+fn orientation_code(orientation: Orientation) -> u32 {
+    match orientation {
+        Orientation::Normal | Orientation::Unknown => 0,
+        Orientation::HorizontalFlip => 1,
+        Orientation::Rotate180 => 2,
+        Orientation::VerticalFlip => 3,
+        Orientation::Transpose => 4,
+        Orientation::Rotate90 => 5,
+        Orientation::Transverse => 6,
+        Orientation::Rotate270 => 7,
+    }
+}

@@ -78,7 +78,7 @@ impl Histogram {
     }
 
     /// Return the highest bin any of red, green, or blue has at the requested
-    /// cumulative fraction. Unlike luminance, this sees a saturated colour
+    /// cumulative fraction. Unlike luminance, this sees a saturated color
     /// approaching clipping in a single channel.
     #[must_use]
     pub fn brightest_channel_percentile(&self, fraction: f32) -> u8 {

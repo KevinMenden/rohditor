@@ -1,5 +1,6 @@
-//! Fitting the Matched rendering (tone and colour) to a photo's embedded camera JPEG.
+//! Fitting the Matched rendering (tone and color) to a photo's embedded camera JPEG.
 
+use crate::{CancellationToken, CpuPreviewWorkspace};
 use image::ImageFormat;
 use rohditor_edit::{
     CameraProfileSelection, EditRecipe, RenderingAdjustments, RenderingProfileSelection,
@@ -50,7 +51,7 @@ pub enum CameraLookError {
 /// line the preview up with Rohditor's own renders.
 ///
 /// The preview is assumed to be sRGB-encoded. Cameras that write Adobe RGB
-/// previews will fit slightly off in saturated colours, but luminance, which
+/// previews will fit slightly off in saturated colors, but luminance, which
 /// is all the tone fit uses, is hardly affected.
 pub fn decode_camera_preview(
     preview: &EncodedPreview,
@@ -97,7 +98,7 @@ fn orient_rgb8(
 
 /// Recipe used for the reference render: all controls neutral and the
 /// identity base rendering, so the only tone left is the camera's. The camera
-/// profile is the photo's own, since colour fitting must see its look.
+/// profile is the photo's own, since color fitting must see its look.
 fn neutral_reference_recipe(camera_profile: &CameraProfileSelection) -> EditRecipe {
     let mut recipe = EditRecipe::default();
     recipe.rendering.profile = RenderingProfileSelection::NEUTRAL;
@@ -109,7 +110,7 @@ fn neutral_reference_recipe(camera_profile: &CameraProfileSelection) -> EditReci
 #[derive(Debug, Clone, PartialEq)]
 pub struct CameraLook {
     pub tone: ToneFit,
-    /// Colour is fitted after the tone and may be refused (for example for a
+    /// Color is fitted after the tone and may be refused (for example for a
     /// black-and-white picture style) while the tone is still good.
     pub chroma: Result<ChromaFit, ChromaFitError>,
 }
@@ -128,7 +129,7 @@ impl CameraLook {
 /// Renders the RAW with the neutral base, decodes the embedded JPEG, crops
 /// both to a common framing, and matches their luminance distributions. A
 /// second render with the fitted tone is then compared with the JPEG to fit the
-/// colourfulness per brightness. The result is meant to be stored in the recipe
+/// colorfulness per brightness. The result is meant to be stored in the recipe
 /// (see [`CameraLook::store_in`]) so the fit runs once per photo.
 pub fn match_camera_look(
     pipeline: &CpuPipeline,
@@ -152,8 +153,14 @@ pub fn match_camera_look(
         max_long_edge: FIT_RENDER_LONG_EDGE,
     };
     let mut recipe = neutral_reference_recipe(camera_profile);
-    let base = pipeline.prepare_preview_base(frame, &recipe, options)?;
-    let neutral = pipeline.render_preview_from_base(&base, &recipe, OutputPolicy::ClipToSrgb)?;
+    let base = pipeline.prepare_preview_base(frame, &recipe, options, &CancellationToken::new())?;
+    let neutral = pipeline.render_preview_from_base(
+        &base,
+        &recipe,
+        OutputPolicy::ClipToSrgb,
+        &mut CpuPreviewWorkspace::default(),
+        &CancellationToken::new(),
+    )?;
 
     let (neutral_crop, camera_crop) = common_aspect_crops(
         (neutral.image.width(), neutral.image.height()),
@@ -165,11 +172,17 @@ pub fn match_camera_look(
         &luminance_histogram(&camera, camera_crop),
     )?;
 
-    // Colour is judged on a render that already has the camera's tone, so
+    // Color is judged on a render that already has the camera's tone, so
     // equal brightness bins hold comparable pixels.
     recipe.rendering.profile = RenderingProfileSelection::MATCHED;
     recipe.rendering.camera_tone = Some(tone.tone.clone());
-    let toned = pipeline.render_preview_from_base(&base, &recipe, OutputPolicy::ClipToSrgb)?;
+    let toned = pipeline.render_preview_from_base(
+        &base,
+        &recipe,
+        OutputPolicy::ClipToSrgb,
+        &mut CpuPreviewWorkspace::default(),
+        &CancellationToken::new(),
+    )?;
     let chroma = fit_camera_chroma(&toned.image, neutral_crop, &camera, camera_crop);
     let chroma = match chroma {
         Ok(fit) => gate_chroma(pipeline, &base, &recipe, &toned.image, &camera, fit),
@@ -195,7 +208,13 @@ fn gate_chroma(
     let mut recipe = toned_recipe.clone();
     recipe.rendering.camera_chroma = Some(fit.chroma);
     let colored = pipeline
-        .render_preview_from_base(base, &recipe, OutputPolicy::ClipToSrgb)
+        .render_preview_from_base(
+            base,
+            &recipe,
+            OutputPolicy::ClipToSrgb,
+            &mut CpuPreviewWorkspace::default(),
+            &CancellationToken::new(),
+        )
         .ok();
     let (Some(before), Some(after)) = (
         mean_error(toned),

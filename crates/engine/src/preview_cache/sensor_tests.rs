@@ -12,7 +12,7 @@ pub(super) fn setup() -> (SpatialCache, RawFrame) {
         pollster::block_on(adapter.request_device(&Default::default())).expect("device");
     let mut cache = SpatialCache::default();
     cache.configure(adapter, device, queue, wgpu::TextureFormat::Rgba8Unorm);
-    let mut frame = super::super::tests::frame();
+    let mut frame = crate::preview_cache::test_support::frame();
     frame.info.width = 13;
     frame.info.height = 9;
     frame.row_stride = 13;

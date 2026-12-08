@@ -9,8 +9,8 @@
 //!
 //! Everything else is shared. Range masks in particular keep measuring the SDR
 //! reference, so a mask selects the same pixels in both renditions. The tone
-//! curve, saturation, HSL and colour grading already leave values above 1.0
-//! unclipped, and camera colourfulness holds its gain at 1.0 for brighter
+//! curve, saturation, HSL and color grading already leave values above 1.0
+//! unclipped, and camera colorfulness holds its gain at 1.0 for brighter
 //! pixels.
 //!
 //! Presence (texture, clarity, dehaze) runs on the rendition's own values. Its

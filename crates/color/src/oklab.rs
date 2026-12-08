@@ -1,9 +1,9 @@
-//! OkLab conversions, shared by gamut mapping and colour-range masks.
+//! OkLab conversions, shared by gamut mapping and color-range masks.
 
 use crate::matrix::Matrix3;
 
 // Both are exact conversions between the sRGB and Display P3 primaries (D65),
-// so OkLab, which is defined from linear sRGB, can also describe P3 colours.
+// so OkLab, which is defined from linear sRGB, can also describe P3 colors.
 const LINEAR_DISPLAY_P3_TO_LINEAR_SRGB: Matrix3 = Matrix3::new([
     [1.224_940_2, -0.224_940_2, 0.0],
     [-0.042_057, 1.042_057, 0.0],

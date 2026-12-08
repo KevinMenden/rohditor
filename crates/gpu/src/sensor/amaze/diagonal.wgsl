@@ -33,7 +33,7 @@ fn even_kernel(plane: u32, r: i32, c: i32) -> f32 {
             + pat(plane, r + 1, c - 2) + pat(plane, r + 1, c + 2) + pat(plane, r + 2, c - 1) + pat(plane, r + 2, c + 1));
 }
 
-// Diagonal estimate of the opposite colour from the diagonal neighbour `near`
+// Diagonal estimate of the opposite color from the diagonal neighbour `near`
 // and the one beyond it, `far`: adaptive ratio, falling back to Hamilton-Adams
 // where the ratio is implausible.
 fn diagonal_estimate(centre: f32, near: f32, far: f32) -> f32 {
@@ -56,7 +56,7 @@ fn bound_estimate(estimate: f32, centre: f32, a: f32, b: f32) -> f32 {
     return select(value, median(value, a, b), value > params.clip.x);
 }
 
-// Estimate the opposite colour at every red/blue site along both diagonals and
+// Estimate the opposite color at every red/blue site along both diagonals and
 // the relative weight of the two.
 @compute @workgroup_size(64)
 fn diagonal_estimates(@builtin(global_invocation_id) id: vec3<u32>) {

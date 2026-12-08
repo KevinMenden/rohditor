@@ -35,7 +35,7 @@ impl OpenDocument {
         });
     }
 
-    /// As [`Self::pick`], for the colour range of a mask.
+    /// As [`Self::pick`], for the color range of a mask.
     pub fn pick_color_range(
         &mut self,
         coordinator: &RenderCoordinator,
@@ -81,7 +81,7 @@ impl OpenDocument {
         }
     }
 
-    /// A colour mixer sample arrived. Returns the channel to select.
+    /// A color mixer sample arrived. Returns the channel to select.
     pub fn color_mixer_picked(
         &mut self,
         ticket: PreviewTicket,
@@ -100,7 +100,7 @@ impl OpenDocument {
         self.take_pick(ticket, input)
     }
 
-    /// A sample for a colour range arrived. It edits the range that `session` picks for. Returns
+    /// A sample for a color range arrived. It edits the range that `session` picks for. Returns
     /// whether the recipe changed, so the caller must queue a preview.
     pub fn color_range_picked(
         &mut self,

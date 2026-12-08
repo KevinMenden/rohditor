@@ -517,7 +517,7 @@ mod tests {
     }
 
     #[test]
-    fn reduces_noise_keeps_padding_and_neutral_colour() {
+    fn reduces_noise_keeps_padding_and_neutral_color() {
         // Asymmetric size with padded stride.
         let (w, h, stride) = (150, 90, 150 * 3 + 5);
         let sigma = 0.03;

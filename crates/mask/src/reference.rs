@@ -1,6 +1,6 @@
 //! The per-pixel reference that range components select on.
 //!
-//! A gradient or a brush only needs a pixel's position. A luminance or colour range needs what
+//! A gradient or a brush only needs a pixel's position. A luminance or color range needs what
 //! the pixel *looks like*, which only the pipeline knows. The pipeline measures it once per row
 //! (see `rohditor_core`) and hands it to [`PreparedMask::evaluate_row`](crate::PreparedMask) as
 //! a [`ReferenceRow`]; this crate never sees an image. Masks without range components ignore it.
@@ -10,7 +10,7 @@
 pub struct ReferenceNeeds {
     /// sRGB-encoded luminance (cheap).
     pub luminance: bool,
-    /// OkLab colour (three cube roots per pixel).
+    /// OkLab color (three cube roots per pixel).
     pub oklab: bool,
 }
 

@@ -1,7 +1,7 @@
 // Defringe on one halo-expanded tile of optics-corrected camera RGB; ports
 // `rohditor_detail::remove_fringes` pass for pass (`defringe/` there
 // documents the algorithm). Planes: 0 luma, 1 gradient / edge mask / weights,
-// 2 and 3 scratch, later the replacement colour differences. Every dispatch
+// 2 and 3 scratch, later the replacement color differences. Every dispatch
 // writes only its own pixel, so the passes need no extra synchronisation.
 struct Parameters {
     width: u32, height: u32, mode: u32, radius: u32,
@@ -119,7 +119,7 @@ fn pixel_weight(px: vec3<f32>) -> f32 {
     return membership * saturation_ramp(saturation);
 }
 
-// Balanced colour differences (r - g, b - g).
+// Balanced color differences (r - g, b - g).
 fn differences(px: vec3<f32>) -> vec2<f32> {
     let g = px.y * p.balance.y;
     return vec2<f32>(px.x * p.balance.x - g, px.z * p.balance.z - g);

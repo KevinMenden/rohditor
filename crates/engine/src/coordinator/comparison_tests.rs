@@ -6,8 +6,8 @@ use std::time::Instant;
 use rohditor_core::{before_recipe, default_recipe};
 use rohditor_edit::{HighlightMethod, WhiteBalance};
 
-use super::tests::fake_frame;
 use super::*;
+use crate::coordinator::fake_frame;
 
 const DOCUMENT: u64 = 9;
 

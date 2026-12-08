@@ -10,9 +10,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use rohditor_core::{
-    HighlightDiagnostics, MemoryEstimate, PreviewOptions, StageTimings, cpu_only_stage_reason,
-};
+use rohditor_core::{PreviewOptions, StageTimings, cpu_only_stage_reason};
 use rohditor_edit::EditRecipe;
 use rohditor_gpu::GpuDisplayReadback;
 use rohditor_raw::RawFrame;
@@ -711,24 +709,12 @@ impl PreviewRuntime {
 
 /// Diagnostics for a resident re-render that has no earlier worker result.
 fn draft_worker(algorithm: rohditor_demosaic::DemosaicAlgorithm) -> WorkerPreviewDiagnostics {
-    WorkerPreviewDiagnostics {
-        sensor_gpu: false,
-        backend: PreviewBackend::GpuBase,
-        resolution: PreviewResolution::Fit,
+    WorkerPreviewDiagnostics::new(
+        PreviewBackend::GpuBase,
+        PreviewResolution::Fit,
         algorithm,
-        cache_hits: PreviewCacheHits::default(),
-        timings: StageTimings::default(),
-        highlight_diagnostics: HighlightDiagnostics::Off,
-        capture_cpu_recovery: false,
-        detail: None,
-        output_gamut_diagnostics: None,
-        memory: MemoryEstimate::default(),
-        cache_resident_bytes: 0,
-        workspace_reused: false,
-        optics_applied: None,
-        optics_used_infinity_distance_fallback: false,
-        optics_scale: None,
-    }
+        PreviewCacheHits::default(),
+    )
 }
 
 #[cfg(test)]

@@ -175,15 +175,15 @@ mod tests {
 
     #[test]
     fn channels_receive_the_same_delta_and_stay_in_range() {
-        // 3x2 pixels: saturated colours, a mid grey and a clipped white.
+        // 3x2 pixels: saturated colors, a mid grey and a clipped white.
         let data = vec![
             0.9, 0.1, 0.1, 0.1, 0.9, 0.1, 0.1, 0.1, 0.9, //
             0.5, 0.5, 0.5, 1.0, 1.0, 1.0, 0.2, 0.6, 0.4,
         ];
-        let mut colour = DisplayRgbImage::new(3, 2, 9, DisplayColorSpace::SRGB, data).unwrap();
-        let before = colour.clone();
-        sharpen_output(&mut colour, PARAMS, &NeverCancelled).unwrap();
-        for (a, b) in colour.data().chunks(3).zip(before.data().chunks(3)) {
+        let mut color = DisplayRgbImage::new(3, 2, 9, DisplayColorSpace::SRGB, data).unwrap();
+        let before = color.clone();
+        sharpen_output(&mut color, PARAMS, &NeverCancelled).unwrap();
+        for (a, b) in color.data().chunks(3).zip(before.data().chunks(3)) {
             let unclamped = (0..3).filter(|&c| a[c] > 0.0 && a[c] < 1.0);
             let deltas: Vec<f32> = unclamped.map(|c| a[c] - b[c]).collect();
             assert!(deltas.windows(2).all(|w| (w[0] - w[1]).abs() < 1e-6));

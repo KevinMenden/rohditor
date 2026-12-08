@@ -57,6 +57,11 @@ pub enum BayerPattern {
 }
 
 impl BayerPattern {
+    /// Parse a CFA pattern name such as `"RGGB"` (case-insensitive).
+    ///
+    /// Only a 2x2 repeat is supported: `width` and `height` are the pattern's repeat size,
+    /// not the image's, and anything other than 2x2 (an X-Trans 6x6, say) is
+    /// [`ImageError::UnsupportedCfa`], as is an unknown name.
     pub fn parse(name: &str, width: usize, height: usize) -> Result<Self, ImageError> {
         if width == 2 && height == 2 {
             match name.to_ascii_uppercase().as_str() {
@@ -84,6 +89,8 @@ impl BayerPattern {
         }
     }
 
+    /// The color of the photosite at `(x, y)`. The layout repeats every two sites, so only the
+    /// parity of the coordinates matters.
     #[must_use]
     pub const fn color_at(self, x: usize, y: usize) -> CfaColor {
         let index = ((y & 1) << 1) | (x & 1);
@@ -115,6 +122,9 @@ impl BayerPattern {
         }
     }
 
+    /// The pattern of a crop whose top-left corner is the site `(x, y)` of an image with this
+    /// pattern, so that `self.shifted(x, y).color_at(0, 0) == self.color_at(x, y)`. Only the
+    /// parity of the offset matters: an even offset keeps the pattern.
     #[must_use]
     pub fn shifted(self, x: usize, y: usize) -> Self {
         match (self, x & 1, y & 1) {
@@ -161,6 +171,13 @@ pub struct MosaicImage<T> {
 }
 
 impl<T> MosaicImage<T> {
+    /// Wrap `data` as a `width` x `height` mosaic whose Bayer phase is `pattern` at `(0, 0)`.
+    ///
+    /// `row_stride` is the distance between the starts of two rows in **elements** (samples,
+    /// not bytes). It may exceed `width`, in which case the rows carry padding. `data` must
+    /// hold exactly `row_stride * height` elements, including the padding of the last row;
+    /// zero dimensions, a stride below `width` and any other length are
+    /// [`ImageError::InvalidDimensions`].
     pub fn new(
         width: usize,
         height: usize,
@@ -188,11 +205,13 @@ impl<T> MosaicImage<T> {
         self.height
     }
 
+    /// The distance between the starts of two rows, in elements (not bytes).
     #[must_use]
     pub const fn row_stride(&self) -> usize {
         self.row_stride
     }
 
+    /// The Bayer pattern at `(0, 0)`.
     #[must_use]
     pub const fn pattern(&self) -> BayerPattern {
         self.pattern
@@ -203,6 +222,8 @@ impl<T> MosaicImage<T> {
         &self.data
     }
 
+    /// The whole buffer, row padding included. Its length (and so the set of valid indices)
+    /// cannot change, so the layout stays valid.
     pub fn data_mut(&mut self) -> &mut [T] {
         &mut self.data
     }
@@ -212,11 +233,22 @@ impl<T> MosaicImage<T> {
         self.data
     }
 
+    /// The sample at `(x, y)`, or `None` outside the visible `width` x `height` area (row
+    /// padding is outside it).
     #[must_use]
     pub fn get(&self, x: usize, y: usize) -> Option<&T> {
         (x < self.width && y < self.height).then(|| &self.data[y * self.row_stride + x])
     }
 
+    /// The sample at `(x, y)` without checking it against `width` and `height`.
+    ///
+    /// Only an index past the end of the buffer panics: an `x` in `width..row_stride` reads
+    /// the row's padding, and an `x` past the stride reads the next row. Use [`Self::get`]
+    /// for coordinates that are not known to be inside the image.
+    ///
+    /// # Panics
+    ///
+    /// If `y * row_stride + x` is not a valid index of the buffer.
     pub fn sample(&self, x: usize, y: usize) -> &T {
         &self.data[y * self.row_stride + x]
     }
@@ -251,6 +283,11 @@ pub struct LinearRgbImage<T> {
 }
 
 impl<T> LinearRgbImage<T> {
+    /// Wrap interleaved `r, g, b` samples as a `width` x `height` image in `space`.
+    ///
+    /// `row_stride` is in **elements** (samples, not pixels or bytes), so a tightly packed
+    /// image has `row_stride == 3 * width`. As for [`MosaicImage::new`], `data` must hold
+    /// exactly `row_stride * height` elements and the dimensions must be non-zero.
     pub fn new(
         width: usize,
         height: usize,
@@ -319,6 +356,9 @@ impl<T> LinearRgbImage<T> {
         &mut self.data
     }
 
+    /// Relabel the image as being in `space`. This does **not** convert the samples: the
+    /// caller has already transformed them (or knows the label was wrong). Converting pixels
+    /// between spaces is done by the color crates.
     pub fn set_space(&mut self, space: LinearRgbSpace) {
         self.space = space;
     }
@@ -556,6 +596,7 @@ impl<T> ExtendedLinearRgbImage<T> {
     }
 }
 
+/// A zeroed buffer of `elements` samples; failure to allocate is an error, not an abort.
 #[doc(hidden)]
 pub fn allocate_zeroed_f32(elements: usize) -> Result<Vec<f32>, ImageError> {
     // Reserving first keeps allocation failure an error instead of an abort.
@@ -569,6 +610,7 @@ pub fn allocate_zeroed_f32(elements: usize) -> Result<Vec<f32>, ImageError> {
     Ok(vec![0.0; elements])
 }
 
+/// A zeroed buffer of `elements` samples; failure to allocate is an error, not an abort.
 #[doc(hidden)]
 pub fn allocate_zeroed_u8(elements: usize) -> Result<Vec<u8>, ImageError> {
     let mut values = Vec::new();
@@ -579,6 +621,7 @@ pub fn allocate_zeroed_u8(elements: usize) -> Result<Vec<u8>, ImageError> {
     Ok(values)
 }
 
+/// A zeroed buffer of `elements` samples; failure to allocate is an error, not an abort.
 #[doc(hidden)]
 pub fn allocate_zeroed_u16(elements: usize) -> Result<Vec<u16>, ImageError> {
     let mut values = Vec::new();
@@ -683,6 +726,60 @@ mod tests {
     #[test]
     fn public_buffer_rejects_an_incomplete_stride() {
         assert!(MosaicImage::new(2, 2, 2, BayerPattern::Rggb, vec![0_u16; 3]).is_err());
+    }
+
+    #[test]
+    fn mosaic_get_is_limited_to_the_visible_area_and_sample_to_the_buffer() {
+        // 3x2 visible samples with one padding column: stride 4, so 8 elements.
+        let data = vec![0_u16, 1, 2, 99, 10, 11, 12, 99];
+        let mosaic = MosaicImage::new(3, 2, 4, BayerPattern::Rggb, data).expect("valid mosaic");
+        assert_eq!(mosaic.get(2, 1), Some(&12));
+        assert_eq!(mosaic.get(1, 2), None, "row 2 is below the image");
+        assert_eq!(mosaic.get(3, 0), None, "column 3 is padding");
+        assert_eq!(mosaic.sample(2, 1), &12);
+        // `sample` does not check the visible area: it reads the padding.
+        assert_eq!(mosaic.sample(3, 0), &99);
+    }
+
+    #[test]
+    #[should_panic(expected = "index out of bounds")]
+    fn mosaic_sample_panics_past_the_end_of_the_buffer() {
+        let mosaic =
+            MosaicImage::new(3, 2, 3, BayerPattern::Rggb, vec![0_u16; 6]).expect("valid mosaic");
+        let _ = mosaic.sample(1, 2);
+    }
+
+    #[test]
+    fn bayer_parse_accepts_only_a_two_by_two_repeat() {
+        assert_eq!(BayerPattern::parse("gbrg", 2, 2), Ok(BayerPattern::Gbrg));
+        assert!(BayerPattern::parse("RGGB", 6, 6).is_err());
+        assert!(BayerPattern::parse("RGGB", 2, 4).is_err());
+        assert!(BayerPattern::parse("XTRANS", 2, 2).is_err());
+    }
+
+    #[test]
+    fn shifted_pattern_starts_where_the_crop_starts() {
+        for pattern in [
+            BayerPattern::Rggb,
+            BayerPattern::Bggr,
+            BayerPattern::Grbg,
+            BayerPattern::Gbrg,
+        ] {
+            for (x, y) in [(0, 0), (1, 0), (0, 1), (1, 1), (5, 2), (4, 7)] {
+                let shifted = pattern.shifted(x, y);
+                for dy in 0..2 {
+                    for dx in 0..2 {
+                        assert_eq!(
+                            shifted.color_at(dx, dy),
+                            pattern.color_at(x + dx, y + dy),
+                            "{pattern:?} shifted by ({x}, {y})"
+                        );
+                    }
+                }
+            }
+        }
+        // A crop starting one column in: RGGB's G R / B G rows become GRBG.
+        assert_eq!(BayerPattern::Rggb.shifted(1, 0), BayerPattern::Grbg);
     }
 
     #[test]

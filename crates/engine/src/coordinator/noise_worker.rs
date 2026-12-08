@@ -15,8 +15,7 @@ pub struct NoiseProfileJob {
 
 pub(super) fn start(
     pipeline: CpuPipeline,
-    sender: mpsc::Sender<WorkerEvent>,
-    wake: WakeFn,
+    sink: EventSink<WorkerEvent>,
 ) -> Option<mpsc::Sender<Box<NoiseProfileJob>>> {
     let (requests, receiver) = mpsc::channel::<Box<NoiseProfileJob>>();
     let worker = thread::Builder::new()
@@ -32,14 +31,10 @@ pub(super) fn start(
                             panic_message(payload.as_ref())
                         ))
                     });
-                send_event(
-                    &sender,
-                    &wake,
-                    WorkerEvent::NoiseProfileReady {
-                        document_id,
-                        result,
-                    },
-                );
+                sink.send(WorkerEvent::NoiseProfileReady {
+                    document_id,
+                    result,
+                });
             }
         });
     match worker {
@@ -48,6 +43,24 @@ pub(super) fn start(
             tracing::warn!(%error, "could not start noise worker");
             None
         }
+    }
+}
+
+/// Hand `job` to the noise worker, or report at once that it is unavailable.
+pub(super) fn submit(
+    worker: &Option<mpsc::Sender<Box<NoiseProfileJob>>>,
+    job: Box<NoiseProfileJob>,
+    sink: &EventSink<WorkerEvent>,
+) {
+    let document_id = job.document_id;
+    if !worker
+        .as_ref()
+        .is_some_and(|worker| worker.send(job).is_ok())
+    {
+        sink.send(WorkerEvent::NoiseProfileReady {
+            document_id,
+            result: Err("The noise worker is unavailable".to_owned()),
+        });
     }
 }
 

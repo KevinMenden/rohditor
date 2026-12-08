@@ -15,7 +15,7 @@ pub const DEFRINGE_HUE_RANGE_DEGREES: ParameterRange = ParameterRange {
     neutral: 0.0,
 };
 
-/// Narrowest and widest hue range a fringe colour may cover, in degrees.
+/// Narrowest and widest hue range a fringe color may cover, in degrees.
 pub const DEFRINGE_MIN_HUE_SPAN: f32 = 10.0;
 pub const DEFRINGE_MAX_HUE_SPAN: f32 = 90.0;
 
@@ -51,7 +51,7 @@ impl Default for Defringe {
 }
 
 impl Defringe {
-    /// Whether either colour has work to do.
+    /// Whether either color has work to do.
     #[must_use]
     pub fn is_active(self) -> bool {
         self.purple_active() || self.green_active()
@@ -242,7 +242,7 @@ mod tests {
     }
 
     #[test]
-    fn only_a_positive_amount_activates_a_colour() {
+    fn only_a_positive_amount_activates_a_color() {
         let mut defringe = Defringe::default();
         assert!(!defringe.is_active());
         defringe.green_amount = 0.2;

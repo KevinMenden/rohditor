@@ -1,9 +1,13 @@
-use super::super::tests::{gpu_control_matrix, gpu_test_guard, neutral_recipe, synthetic_frame};
 use super::*;
+use crate::preview::test_support::{
+    gpu_control_matrix, gpu_test_guard, neutral_recipe, synthetic_frame,
+};
 use rohditor_core::{
     OutputSharpening, OutputSize, apply_adjustments, render_display_srgb8_dithered,
     render_display_srgb16,
 };
+use rohditor_edit::{LensProfileSelection, WhiteBalance};
+use rohditor_image::Orientation;
 use rohditor_raw::{RawDecoder, RawlerDecoder};
 use std::sync::Arc;
 
@@ -583,7 +587,11 @@ fn private_export_parity(
             .expect("export qualification fixture");
         for policy in [OutputPolicy::ClipToSrgb, OutputPolicy::ChromaCompressToSrgb] {
             let base = cpu
-                .prepare_preview_base_from_reconstruction(&prepared, &recipe)
+                .prepare_preview_base_from_reconstruction(
+                    &prepared,
+                    &recipe,
+                    &rohditor_core::CancellationToken::new(),
+                )
                 .expect("export qualification fixture");
             let mut linear = base.image().clone();
             drop(base);

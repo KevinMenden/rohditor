@@ -24,7 +24,7 @@ pub const EDGE_HIGH: f32 = 0.9;
 /// Built-in synthetic scenes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DetailScene {
-    /// Neutral chirp: any chroma after demosaicing is false colour.
+    /// Neutral chirp: any chroma after demosaicing is false color.
     ZonePlate,
     /// Black/white vertical edges; the input carries purple/green fringes.
     FringedEdges,
@@ -32,9 +32,9 @@ pub enum DetailScene {
     Gradient,
     /// Vertical bars of decreasing period, for detail loss.
     ResolutionBars,
-    /// Saturated colour checkerboards of decreasing cell size on a coloured
-    /// ramp: real chroma detail that false-colour suppression must keep.
-    ColourDetail,
+    /// Saturated color checkerboards of decreasing cell size on a colored
+    /// ramp: real chroma detail that false-color suppression must keep.
+    ColorDetail,
 }
 
 impl DetailScene {
@@ -43,7 +43,7 @@ impl DetailScene {
         Self::FringedEdges,
         Self::Gradient,
         Self::ResolutionBars,
-        Self::ColourDetail,
+        Self::ColorDetail,
     ];
 
     #[must_use]
@@ -53,14 +53,14 @@ impl DetailScene {
             Self::FringedEdges => "fringed-edges",
             Self::Gradient => "gradient",
             Self::ResolutionBars => "resolution-bars",
-            Self::ColourDetail => "colour-detail",
+            Self::ColorDetail => "color-detail",
         }
     }
 
     /// Neutral scenes have the same value in all three channels.
     fn truth_pixel(self, x: usize, y: usize, width: usize, height: usize) -> [f32; 3] {
-        if self == Self::ColourDetail {
-            return colour_detail_pixel(x, y, width, height);
+        if self == Self::ColorDetail {
+            return color_detail_pixel(x, y, width, height);
         }
         [self.truth_value(x, y, width, height); 3]
     }
@@ -84,7 +84,7 @@ impl DetailScene {
                 }
             }
             Self::Gradient => 0.03 + 0.94 * x as f32 / (width.max(2) - 1) as f32,
-            Self::ColourDetail => unreachable!("handled by truth_pixel"),
+            Self::ColorDetail => unreachable!("handled by truth_pixel"),
             Self::ResolutionBars => {
                 // Five blocks of bars with half-periods 8, 4, 3, 2, 1 pixels.
                 const HALF_PERIODS: [usize; 5] = [8, 4, 3, 2, 1];
@@ -148,20 +148,20 @@ impl DetailScene {
     }
 }
 
-/// Cell sizes of the [`DetailScene::ColourDetail`] checkerboard bands.
-const COLOUR_CELLS: [usize; 4] = [12, 6, 4, 2];
+/// Cell sizes of the [`DetailScene::ColorDetail`] checkerboard bands.
+const COLOR_CELLS: [usize; 4] = [12, 6, 4, 2];
 
-/// Two saturated colours of different brightness alternate on a checkerboard
+/// Two saturated colors of different brightness alternate on a checkerboard
 /// whose cells shrink band by band (rows); a smooth red-to-blue ramp runs
 /// underneath so that the pattern is not the only chroma in the image.
-fn colour_detail_pixel(x: usize, y: usize, width: usize, height: usize) -> [f32; 3] {
+fn color_detail_pixel(x: usize, y: usize, width: usize, height: usize) -> [f32; 3] {
     let ramp = x as f32 / (width.max(2) - 1) as f32;
     let base = [0.25 + 0.4 * ramp, 0.3, 0.65 - 0.4 * ramp];
-    let band = (y * COLOUR_CELLS.len() / height.max(1)).min(COLOUR_CELLS.len() - 1);
-    let cell = COLOUR_CELLS[band];
+    let band = (y * COLOR_CELLS.len() / height.max(1)).min(COLOR_CELLS.len() - 1);
+    let cell = COLOR_CELLS[band];
     // Checkerboard coordinates are taken relative to the band start so every
     // band begins with a full cell.
-    let band_start = band * height / COLOUR_CELLS.len();
+    let band_start = band * height / COLOR_CELLS.len();
     if ((x / cell) + ((y - band_start) / cell)).is_multiple_of(2) {
         base
     } else {
@@ -180,7 +180,7 @@ pub struct Scene {
 
 impl Scene {
     /// Whether the input should go through remosaic + demosaic (so false
-    /// colour and correlated noise appear) after noise injection.
+    /// color and correlated noise appear) after noise injection.
     #[must_use]
     pub fn through_sensor(&self) -> bool {
         self.kind != Some(DetailScene::Gradient)
@@ -262,9 +262,9 @@ mod tests {
     }
 
     #[test]
-    fn colour_detail_truth_has_chroma_and_fine_cells() {
+    fn color_detail_truth_has_chroma_and_fine_cells() {
         let (w, h) = (96, 64);
-        let truth = DetailScene::ColourDetail.truth(w, h).unwrap();
+        let truth = DetailScene::ColorDetail.truth(w, h).unwrap();
         let chroma = |x, y| {
             let p = truth.pixel(x, y).unwrap();
             (p[0] - p[1]).abs().max((p[2] - p[1]).abs())
@@ -277,7 +277,7 @@ mod tests {
     }
 
     #[test]
-    fn zone_plate_is_neutral_but_demosaicing_adds_colour() {
+    fn zone_plate_is_neutral_but_demosaicing_adds_color() {
         let scene = &synthetic_set(256, 192).unwrap()[0];
         let truth = &scene.truth;
         assert!(truth.data().chunks(3).all(|p| p[0] == p[1] && p[1] == p[2]));
@@ -289,6 +289,6 @@ mod tests {
             .chunks(3)
             .map(|p| (p[0] - p[1]).abs())
             .fold(0.0_f32, f32::max);
-        assert!(max_chroma > 0.05, "no false colour: {max_chroma}");
+        assert!(max_chroma > 0.05, "no false color: {max_chroma}");
     }
 }

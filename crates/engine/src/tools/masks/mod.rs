@@ -75,7 +75,7 @@ pub enum MaskEditMode {
     CreateRadial,
     /// Paint a brush stroke, or erase from the selected brush component.
     Paint { erase: bool },
-    /// A click samples the colour under the pointer for a colour range; see
+    /// A click samples the color under the pointer for a color range; see
     /// [`MaskToolSession::pick_color`]. The frontend does the sampling, so the session ignores
     /// presses in this mode.
     PickColor,

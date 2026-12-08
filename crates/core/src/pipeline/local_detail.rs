@@ -3,7 +3,7 @@
 //! These filters reach over a neighbourhood at source resolution, before optics, whereas masks
 //! live in the developed frame and range masks read pixels only known after development. So the
 //! blend is not done where the filters run. Instead the whole image is developed again per
-//! distinct setting (detail stage, optics, defringe, reduction, colour conversion), and the
+//! distinct setting (detail stage, optics, defringe, reduction, color conversion), and the
 //! adjustment stage blends that copy in per layer with `p = mix(p, copy, alpha)`, using the alpha
 //! it computes anyway. This needs no inverse optics map, leaves range masks as they are, and an
 //! edit of a mask's shape only repeats the blend.
@@ -18,14 +18,13 @@ use rohditor_image::LinearRgbImage;
 use rohditor_raw::RawFrame;
 
 use super::camera_source::{complete_camera_source, prepare_camera_source};
-use super::{
-    DemosaicedBase, PreviewOptions, dimension_overflow, prepare_demosaiced_preview_owned,
-    validate_working_set,
-};
+use super::memory::{dimension_overflow, validate_working_set};
+use super::prepare::{DemosaicedBase, prepare_demosaiced_preview_owned};
+use super::types::PreviewOptions;
 use crate::cpu::preview_dimensions;
 use crate::{CancellationToken, CpuPipeline, DetailProvenance, PipelineError};
 
-/// One copy of the image developed with other detail settings, at the size and in the colour
+/// One copy of the image developed with other detail settings, at the size and in the color
 /// space of the [`DemosaicedBase`] it belongs to.
 #[derive(Debug, Clone)]
 pub struct LocalDetailImage {
@@ -174,11 +173,9 @@ fn validate_peak(
     for recipe in std::iter::once(recipe.clone())
         .chain(variants.iter().map(|s| recipe.with_detail_settings(*s)))
     {
-        super::super::detail::validate_working_set(frame, &recipe)?;
-        scratch = scratch.max(super::super::detail::scratch_bytes(&recipe, width, height)?);
-        scratch = scratch.max(super::super::defringe::scratch_bytes(
-            &recipe, width, height,
-        )?);
+        super::detail::validate_working_set(frame, &recipe)?;
+        scratch = scratch.max(super::detail::scratch_bytes(&recipe, width, height)?);
+        scratch = scratch.max(super::defringe::scratch_bytes(&recipe, width, height)?);
     }
     let raw = frame
         .mosaic

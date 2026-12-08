@@ -33,7 +33,7 @@ pub const LOCAL_SHARPENING_RANGE: ParameterRange = ParameterRange {
     maximum: 1.0,
     neutral: 0.0,
 };
-/// Offset on the global false-colour median passes, as a slider range.
+/// Offset on the global false-color median passes, as a slider range.
 pub const LOCAL_FALSE_COLOR_RANGE: ParameterRange = ParameterRange {
     minimum: -(FALSE_COLOR_MAX_STEPS as f32),
     maximum: FALSE_COLOR_MAX_STEPS as f32,

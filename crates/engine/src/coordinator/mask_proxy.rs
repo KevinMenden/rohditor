@@ -9,17 +9,17 @@
 //! without any later edit, and the mask cache keys on the photo and proxy size only. A white
 //! balance change therefore does not invalidate a cached mask, which is harmless for segmentation.
 
-use std::sync::{Arc, mpsc};
+use std::sync::Arc;
 
 use rohditor_core::{CancellationToken, CpuPipeline, PreviewOptions, render_mask_proxy};
 use rohditor_edit::EditRecipe;
 use rohditor_raw::RawFrame;
 
+use super::WorkerEvent;
 use super::range_jobs::{Liveness, with_base};
-use super::{WorkerEvent, send_event};
 use crate::document::PreviewTicket;
 use crate::preview_cache::PreviewCache;
-use crate::wake::WakeFn;
+use crate::wake::EventSink;
 
 /// Long edge of the proxy, in pixels. The models squash their input to a square of 1024 or less
 /// anyway, so a bigger proxy would only cost time and memory.
@@ -38,8 +38,7 @@ pub struct MaskProxyJob {
 
 pub(super) fn process_mask_proxy(
     job: MaskProxyJob,
-    sender: &mpsc::Sender<WorkerEvent>,
-    wake: &WakeFn,
+    sink: &EventSink<WorkerEvent>,
     pipeline: &CpuPipeline,
     preview_cache: &mut PreviewCache,
 ) {
@@ -78,16 +77,18 @@ pub(super) fn process_mask_proxy(
             message,
         },
     };
-    send_event(sender, wake, event);
+    sink.send(event);
 }
 
 #[cfg(test)]
 mod tests {
+    use std::sync::mpsc;
+
     use rohditor_image::{DisplayColorSpace, Orientation};
 
     use super::super::range_jobs::RangeJobControl;
-    use super::super::tests::fake_frame;
     use super::*;
+    use crate::coordinator::fake_frame;
 
     fn ticket() -> PreviewTicket {
         PreviewTicket::edited(31, 2, 2)
@@ -118,8 +119,7 @@ mod tests {
         let (sender, receiver) = mpsc::channel();
         process_mask_proxy(
             job,
-            &sender,
-            &crate::wake::noop(),
+            &EventSink::new(sender, crate::wake::noop()),
             &CpuPipeline::default(),
             &mut PreviewCache::default(),
         );

@@ -1,6 +1,7 @@
 //! Local adjustments (mask layers) through the whole CPU pipeline: preview, full-size render
 //! and export agree on where a mask lands, and crop/orientation never move it.
 
+use rohditor_core::{CancellationToken, CpuPreviewWorkspace};
 use std::error::Error;
 use std::sync::Arc;
 
@@ -494,10 +495,17 @@ fn a_cached_base_keeps_the_refined_plane_between_slider_changes() -> Result<(), 
         max_long_edge: 64,
     };
     let mut recipe = refined_recipe(1.0);
-    let base = pipeline.prepare_preview_base(&frame, &recipe, options)?;
+    let base =
+        pipeline.prepare_preview_base(&frame, &recipe, options, &CancellationToken::new())?;
     let empty = base.buffer_bytes();
 
-    pipeline.render_preview_from_base(&base, &recipe, options.render.output_policy)?;
+    pipeline.render_preview_from_base(
+        &base,
+        &recipe,
+        options.render.output_policy,
+        &mut CpuPreviewWorkspace::default(),
+        &CancellationToken::new(),
+    )?;
     let plane = 64 * 48 * size_of::<f32>();
     assert_eq!(base.buffer_bytes(), empty + plane);
 
@@ -505,12 +513,24 @@ fn a_cached_base_keeps_the_refined_plane_between_slider_changes() -> Result<(), 
     recipe.light.exposure_ev = 0.4;
     recipe.local.layers[0].opacity = 0.6;
     recipe.local.layers[0].settings.exposure_ev = -1.0;
-    pipeline.render_preview_from_base(&base, &recipe, options.render.output_policy)?;
+    pipeline.render_preview_from_base(
+        &base,
+        &recipe,
+        options.render.output_policy,
+        &mut CpuPreviewWorkspace::default(),
+        &CancellationToken::new(),
+    )?;
     assert_eq!(base.buffer_bytes(), empty + plane);
 
     // A recipe without refinement lets go of it.
     recipe.local.layers[0].refine.strength = 0.0;
-    pipeline.render_preview_from_base(&base, &recipe, options.render.output_policy)?;
+    pipeline.render_preview_from_base(
+        &base,
+        &recipe,
+        options.render.output_policy,
+        &mut CpuPreviewWorkspace::default(),
+        &CancellationToken::new(),
+    )?;
     assert_eq!(base.buffer_bytes(), empty);
     Ok(())
 }
