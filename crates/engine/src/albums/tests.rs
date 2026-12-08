@@ -30,8 +30,18 @@ impl Drop for TestDirectory {
     }
 }
 
+/// The tests write photo paths Unix-style. On Windows, a rooted path also needs
+/// a drive to be absolute, so give it one there.
+fn path(name: &str) -> PathBuf {
+    if cfg!(windows) && name.starts_with('/') {
+        PathBuf::from(format!("C:{name}"))
+    } else {
+        PathBuf::from(name)
+    }
+}
+
 fn paths(names: &[&str]) -> Vec<PathBuf> {
-    names.iter().map(PathBuf::from).collect()
+    names.iter().copied().map(path).collect()
 }
 
 fn album(name: &str, photos: &[&str]) -> Album {
@@ -49,7 +59,7 @@ fn photos_keep_their_order_and_are_held_once() {
     assert_eq!(album.photos(), paths(&["/b/2.arw", "/a/1.arw"]));
     let source = album.source();
     assert_eq!(source.title(), "Best");
-    assert!(source.contains(Path::new("/a/1.arw")));
+    assert!(source.contains(&path("/a/1.arw")));
 }
 
 #[test]
@@ -165,6 +175,10 @@ fn a_failed_write_leaves_the_album_as_it_was() {
 fn files_that_do_not_fit_are_reported_and_skipped() {
     let directory = TestDirectory::new();
     fs::create_dir(directory.0.join("albums")).expect("create folder");
+    let good = format!(
+        r#"{{"format_version": 1, "name": "Good", "photos": ["{}"]}}"#,
+        path("/a.arw").display()
+    );
     for (name, contents) in [
         ("broken.json", "not json"),
         (
@@ -179,10 +193,7 @@ fn files_that_do_not_fit_are_reported_and_skipped() {
             "moved.json",
             r#"{"format_version": 1, "name": "Other", "photos": []}"#,
         ),
-        (
-            "good.json",
-            r#"{"format_version": 1, "name": "Good", "photos": ["/a.arw"]}"#,
-        ),
+        ("good.json", good.as_str()),
     ] {
         fs::write(directory.file(name), contents).expect("write");
     }

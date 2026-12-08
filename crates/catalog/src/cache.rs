@@ -520,7 +520,7 @@ mod tests {
         }
         fs::remove_file(deleted.path()).expect("delete the gone source");
         let file = File::options()
-            .append(true)
+            .write(true)
             .open(modified.path())
             .expect("open changed source");
         file.set_len(40).expect("modify the changed source");
