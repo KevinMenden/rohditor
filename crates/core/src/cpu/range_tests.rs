@@ -15,7 +15,8 @@ use super::local_tests::{
     HEIGHT, WIDTH, adjusted, flat_image, image_of, layer, linear, neutral_recipe, pixel,
     varied_image,
 };
-use super::mask_overlay::{render_mask_overlay_from_image, render_mask_overlay_preview};
+use super::mask_overlay::{MaskAlphaImage, render_mask_overlay_preview};
+use super::refined_masks::RefinedMaskCache;
 use super::stages::adjustments::ReferenceChain;
 use rohditor_edit::LocalSettings;
 
@@ -265,6 +266,22 @@ fn the_reference_chain_matches_what_the_stage_does_without_light_color_or_local_
     }
 }
 
+/// The overlay of `layer` measured on `image`, refined (if at all) without a cached plane.
+fn overlay_from_image(
+    image: &LinearRgbImage<f32>,
+    recipe: &EditRecipe,
+    layer: u32,
+) -> Result<Option<MaskAlphaImage>, crate::PipelineError> {
+    super::mask_overlay::render_mask_overlay_from_image(
+        image,
+        Orientation::Normal,
+        recipe,
+        layer,
+        &RefinedMaskCache::default(),
+        &crate::CancellationToken::new(),
+    )
+}
+
 #[test]
 fn the_overlay_of_a_range_needs_the_image_and_shows_the_selection() {
     let image = split_image();
@@ -280,7 +297,7 @@ fn the_overlay_of_a_range_needs_the_image_and_shows_the_selection() {
         render_mask_overlay_preview(&recipe, 4, (WIDTH, HEIGHT), Orientation::Normal, 100).is_err()
     );
 
-    let overlay = render_mask_overlay_from_image(&image, Orientation::Normal, &recipe, 4)
+    let overlay = overlay_from_image(&image, &recipe, 4)
         .expect("renders")
         .expect("layer exists");
     assert_eq!((overlay.width(), overlay.height()), (WIDTH, HEIGHT));
@@ -293,7 +310,7 @@ fn the_overlay_of_a_range_needs_the_image_and_shows_the_selection() {
 
     // Other layers of a recipe still render from an image, and a missing layer is `None`.
     assert!(
-        render_mask_overlay_from_image(&image, Orientation::Normal, &recipe, 99)
+        overlay_from_image(&image, &recipe, 99)
             .expect("renders")
             .is_none()
     );

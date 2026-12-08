@@ -783,6 +783,73 @@ fn the_selected_mask_is_tinted_unless_hidden() {
     assert!(tinted(&mut harness));
 }
 
+#[test]
+#[ignore = "requires a wgpu adapter and ROHDITOR_RAW"]
+fn an_edge_refined_mask_is_tinted_with_its_refined_shape() {
+    let Some((mut harness, ..)) = opened("masks-refined-tint") else {
+        return;
+    };
+    harness.keys("m");
+    // A short ramp just beside the edge of the yellow cup in the test photo.
+    draw(&mut harness, Shape::Linear, (0.33, 0.5), (0.29, 0.5));
+    harness.wait_until("the preview", settled);
+    harness.draw();
+    let plain = harness.capture("masks-unrefined-tint");
+
+    for (slider, by) in [("EdgeStrength", 300.0), ("EdgeRadius", 150.0)] {
+        let row = harness.find(&format!("adjustment:local-{slider}")).center();
+        harness.press(row, 1);
+        harness.drag_to(row + point(px(by), px(0.0)));
+        harness.release(row + point(px(by), px(0.0)));
+    }
+    let refine = layers(&mut harness)[0].refine;
+    assert!(refine.is_active(), "{refine:?}");
+
+    // The worker refines the mask on the photo, and the tint follows once it is measured. It
+    // changes only where the photo has an edge under the ramp, as the test photo has.
+    let area = photo(&mut harness);
+    let scale = plain.width() as f32 / WINDOW.width.as_f32();
+    let changed = |shot: &image::RgbaImage| {
+        let (x0, y0) = (
+            area.origin.x.as_f32() * scale,
+            area.origin.y.as_f32() * scale,
+        );
+        let (x1, y1) = (
+            x0 + area.size.width.as_f32() * scale,
+            y0 + area.size.height.as_f32() * scale,
+        );
+        (y0 as u32..y1 as u32)
+            .step_by(2)
+            .flat_map(|y| (x0 as u32..x1 as u32).step_by(2).map(move |x| (x, y)))
+            .filter(|&(x, y)| {
+                let (a, b) = (plain.get_pixel(x, y), shot.get_pixel(x, y));
+                a.0.iter().zip(b.0).any(|(a, b)| a.abs_diff(b) > 2)
+            })
+            .count()
+    };
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let refined = loop {
+        harness.with_session(|session, cx| session.tick(cx));
+        harness.draw();
+        let shot = harness.screenshot();
+        if changed(&shot) > 0 {
+            break shot;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the tint never showed the refinement"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    harness.wait_until("the preview", settled);
+    harness.capture("masks-refined-tint");
+    // Only the ramp moves: well outside it the mask is 0 or 1 either way.
+    for place in [(0.05, 0.5), (0.95, 0.5)] {
+        let moved = redness(&mut harness, &refined, place) - redness(&mut harness, &plain, place);
+        assert!(moved.abs() < 3.0, "{place:?}: {moved}");
+    }
+}
+
 /// Prints what painting costs on a photo that already has a lot of strokes, with a mouse that
 /// reports eight positions per frame. The time is what the interface is busy for per frame.
 #[test]

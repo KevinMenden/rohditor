@@ -45,12 +45,13 @@ pub(crate) use display::{
     render_display_srgb16_with_geometry_and_diagnostics,
 };
 pub(crate) use local_stage::LocalStage;
-pub use mask_overlay::{
-    MaskAlphaImage, render_mask_overlay_from_image, render_mask_overlay_preview,
-};
+pub(crate) use mask_overlay::render_mask_overlay_from_image;
+pub use mask_overlay::{MaskAlphaImage, render_mask_overlay_preview};
 pub(crate) use normalize::preview_dimensions;
 pub(crate) use presence::presence_stage_bytes;
-pub(crate) use refined_masks::{RefineSource, RefinedMaskCache, refine_peak_bytes};
+pub(crate) use refined_masks::{
+    RefineSource, RefinedMaskCache, refine_layer_peak_bytes, refine_peak_bytes,
+};
 pub(crate) use rendition::Rendition;
 pub(crate) use sharpened_output::{render_sharpened_export, sharpened_output_bytes};
 pub use stages::raw_crop_dimensions;

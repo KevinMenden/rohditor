@@ -27,8 +27,8 @@ pub struct TintSource {
     geometry: GeometryAdjustments,
     /// Sets the developed frame, and with it the aspect the mask lives in.
     policy: RawCropPolicy,
-    /// For a layer with range components, whose shape depends on the image: the recipe revision
-    /// it was measured at. `None` for a layer that the recipe alone determines.
+    /// For a layer whose shape depends on the image (range components or edge refinement): the
+    /// recipe revision it was measured at. `None` for a layer that the recipe alone determines.
     revision: Option<u64>,
 }
 
@@ -87,7 +87,8 @@ pub enum TintPlan {
     Keep,
     /// Show no tint: the selected layer is gone, or no tint can be made for it.
     Clear,
-    /// The layer selects by image content, so the worker must measure its overlay (see
+    /// The layer selects by image content or is refined to its edges, so the worker must measure
+    /// its overlay (see
     /// `RenderCoordinator::render_mask_overlay`) and the tint follows a little later. The old
     /// tint stays until then, so dragging a range does not make it flicker. Install the result
     /// with [`TintSource::measured`].
@@ -121,15 +122,18 @@ pub fn plan_tint(
         // The selection is stale (the layer was deleted): show nothing rather than its tint.
         return TintPlan::Clear;
     };
-    let ranged = selected
-        .components
-        .iter()
-        .any(|component| component.shape.is_range());
-    let revision = ranged.then_some(revision);
+    // A range selects on the image's pixels and refinement snaps to its edges. The image changes
+    // with the recipe, so such a tint is only right for the revision it was measured at.
+    let measured = selected.refine.is_active()
+        || selected
+            .components
+            .iter()
+            .any(|component| component.shape.is_range());
+    let revision = measured.then_some(revision);
     if shown.is_some_and(|tint| tint.matches(recipe, selected, policy, revision)) {
         return TintPlan::Keep;
     }
-    if ranged {
+    if measured {
         return TintPlan::Measure { layer };
     }
     let Some(info) = info else {
@@ -289,6 +293,29 @@ mod tests {
         assert_eq!(
             plan_tint(Some(&shown), &session, &recipe, 4, None, policy),
             TintPlan::Measure { layer: 0 }
+        );
+    }
+
+    #[test]
+    fn an_edge_refined_layer_is_measured_by_the_worker() {
+        let policy = RawCropPolicy::default();
+        let mut recipe = recipe_with_layer();
+        let session = selecting(0);
+        let shown = TintSource::new(&recipe, &recipe.local.layers[0], policy, None);
+        assert_eq!(
+            plan_tint(Some(&shown), &session, &recipe, 3, None, policy),
+            TintPlan::Keep
+        );
+        // Refining the gradient makes its shape depend on the photo, even without a frame here.
+        recipe.local.layers[0].refine.strength = 0.5;
+        assert_eq!(
+            plan_tint(Some(&shown), &session, &recipe, 4, None, policy),
+            TintPlan::Measure { layer: 0 }
+        );
+        let measured = TintSource::measured(&recipe, 0, policy, 4).expect("layer exists");
+        assert_eq!(
+            plan_tint(Some(&measured), &session, &recipe, 4, None, policy),
+            TintPlan::Keep
         );
     }
 

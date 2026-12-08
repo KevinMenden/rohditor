@@ -437,7 +437,7 @@ fn overlay_has_display_geometry_and_follows_orientation_and_crop() {
     ] {
         let geometry = OutputGeometry::new(WIDTH, HEIGHT, orientation, Some(crop))
             .expect("valid test fixture");
-        let plan = MaskOverlayPlan::prepare(&recipe, 7, (WIDTH, HEIGHT), geometry)
+        let plan = MaskOverlayPlan::prepare(&recipe, 7, (WIDTH, HEIGHT), geometry, None)
             .expect("valid test fixture")
             .expect("layer exists");
         let overlay = plan
@@ -470,7 +470,8 @@ fn overlay_has_display_geometry_and_follows_orientation_and_crop() {
             99,
             (WIDTH, HEIGHT),
             OutputGeometry::new(WIDTH, HEIGHT, Orientation::Normal, None)
-                .expect("valid test fixture")
+                .expect("valid test fixture"),
+            None,
         )
         .expect("valid test fixture")
         .is_none()
@@ -495,7 +496,7 @@ fn the_small_overlay_matches_the_full_size_one_under_orientation_and_crop() {
         recipe.geometry.orientation_override = Some(orientation);
         let geometry = OutputGeometry::new(FULL.0, FULL.1, orientation, recipe.geometry.crop)
             .expect("valid test fixture");
-        let full = MaskOverlayPlan::prepare(&recipe, 3, FULL, geometry)
+        let full = MaskOverlayPlan::prepare(&recipe, 3, FULL, geometry, None)
             .expect("valid test fixture")
             .expect("layer exists")
             .render(None, &CancellationToken::new())

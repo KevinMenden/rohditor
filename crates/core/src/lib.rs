@@ -44,8 +44,8 @@ pub use cpu::{
     raw_crop_dimensions, render_display_p3_8_with_geometry, render_display_srgb8,
     render_display_srgb8_dithered, render_display_srgb8_dithered_with_geometry,
     render_display_srgb8_with_geometry, render_display_srgb16, render_display_srgb16_with_geometry,
-    render_extended_linear_with_geometry, render_mask_overlay_from_image,
-    render_mask_overlay_preview, white_balance_gains, white_balance_gains_from_calibration,
+    render_extended_linear_with_geometry, render_mask_overlay_preview, white_balance_gains,
+    white_balance_gains_from_calibration,
 };
 pub use cpu_only::cpu_only_stage_reason;
 pub use editing::{
@@ -76,6 +76,7 @@ pub use pipeline::{
     RawCropPolicy, ReconstructedPreview, RenderOptions, RenderResult, SensorCameraMetadata,
     SensorCrop, SensorDevelopmentDescription, SpatialCompletionDescription, SpatialOptics,
     StageTimings, detail_is_active, local_detail_variants, neural_denoise_matches,
+    render_mask_overlay_from_base,
 };
 pub use rendering::{
     BASE_RENDERING_LUT_SIZE, BaseRenderingLut, HDR_SHOULDER_KNEE, ROHDITOR_STANDARD_MIDDLE_GRAY,

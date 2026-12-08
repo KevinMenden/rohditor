@@ -220,17 +220,23 @@ impl<'a> RefineSource<'a> {
 }
 
 /// Bytes that refining `recipe`'s layers needs at once on a `width` x `height` frame, on top of
-/// the image: the guide, the evaluated alpha, the filter's planes and the plane that stays.
-/// Zero without an active refinement.
+/// the image. Zero without an active refinement.
 pub(crate) fn refine_peak_bytes(recipe: &EditRecipe, width: usize, height: usize) -> usize {
     let refined = recipe
         .local
         .layers
         .iter()
         .any(|layer| layer.is_active() && layer.refine.is_active());
-    if !refined {
-        return 0;
+    if refined {
+        refine_layer_peak_bytes(width, height)
+    } else {
+        0
     }
+}
+
+/// Bytes that refining one layer needs at once on a `width` x `height` frame, on top of the
+/// image: the guide, the evaluated alpha, the filter's planes and the plane that stays.
+pub(crate) fn refine_layer_peak_bytes(width: usize, height: usize) -> usize {
     let plane = width
         .saturating_mul(height)
         .saturating_mul(size_of::<f32>());
