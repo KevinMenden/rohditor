@@ -19,13 +19,7 @@ fn within_f32_tolerance(actual: f32, expected: f32) -> bool {
 }
 
 pub(super) fn processor() -> GpuSensorProcessor {
-    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
-        backends: wgpu::Backends::VULKAN,
-        ..wgpu::InstanceDescriptor::new_without_display_handle()
-    });
-    let adapter =
-        pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
-            .expect("Vulkan adapter");
+    let adapter = crate::request_hardware_adapter().expect("GPU adapter");
     eprintln!("Sensor normalization adapter: {:?}", adapter.get_info());
     let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
         required_limits: wgpu::Limits::default().using_resolution(adapter.limits()),
@@ -80,7 +74,7 @@ pub(super) fn frame(pattern: &str, white_levels: Vec<f32>) -> RawFrame {
 }
 
 #[test]
-#[ignore = "requires Vulkan; software validates structure and numerical parity only"]
+#[ignore = "requires a GPU adapter; software validates structure and numerical parity only"]
 fn u16_tiles_match_cpu_normalization_for_all_cfa_and_white_level_forms() {
     let _guard = crate::preview::test_support::gpu_test_guard();
     let mut gpu = processor();
@@ -127,7 +121,7 @@ fn u16_tiles_match_cpu_normalization_for_all_cfa_and_white_level_forms() {
 }
 
 #[test]
-#[ignore = "requires Vulkan; validates recovery before any resident state is published"]
+#[ignore = "requires a GPU adapter; validates recovery before any resident state is published"]
 fn cancellation_and_budget_failure_leave_the_immutable_raw_frame_usable() {
     let _guard = crate::preview::test_support::gpu_test_guard();
     let mut gpu = processor();
@@ -155,7 +149,7 @@ fn cancellation_and_budget_failure_leave_the_immutable_raw_frame_usable() {
 }
 
 #[test]
-#[ignore = "requires Vulkan; software validates structure and numerical parity only"]
+#[ignore = "requires a GPU adapter; software validates structure and numerical parity only"]
 fn off_and_clip_match_cpu_highlight_with_bounded_diagnostics() {
     let _guard = crate::preview::test_support::gpu_test_guard();
     let mut gpu = processor();
@@ -234,7 +228,7 @@ fn off_and_clip_match_cpu_highlight_with_bounded_diagnostics() {
 }
 
 #[test]
-#[ignore = "requires Vulkan; validates Clip recovery before a highlighted state is published"]
+#[ignore = "requires a GPU adapter; validates Clip recovery before a highlighted state is published"]
 fn clip_cancellation_and_budget_failure_preserve_cpu_recovery() {
     let _guard = crate::preview::test_support::gpu_test_guard();
     let mut gpu = processor();

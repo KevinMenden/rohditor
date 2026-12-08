@@ -17,6 +17,8 @@
 //! callers. Normal interaction never reads the display result back to CPU
 //! memory.
 
+mod adapter;
+pub use adapter::request_hardware_adapter;
 mod capabilities;
 mod error_scopes;
 // Full-quality export. It shares the preview's source provenance, uniform preparation and

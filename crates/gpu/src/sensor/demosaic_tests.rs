@@ -175,7 +175,7 @@ pub(super) fn readback_planes(
 }
 
 #[test]
-#[ignore = "requires Vulkan; CPU comparison for bilinear/MHC phases, borders and tile seams"]
+#[ignore = "requires a GPU adapter; CPU comparison for bilinear/MHC phases, borders and tile seams"]
 fn bilinear_and_mhc_match_cpu_at_borders_and_across_mosaic_tiles() {
     let _guard = crate::preview::test_support::gpu_test_guard();
     let mut gpu = processor();
@@ -226,7 +226,7 @@ fn bilinear_and_mhc_match_cpu_at_borders_and_across_mosaic_tiles() {
 }
 
 #[test]
-#[ignore = "requires Vulkan; GPU RCD with a non-unit as-shot channel balance"]
+#[ignore = "requires a GPU adapter; GPU RCD with a non-unit as-shot channel balance"]
 fn rcd_matches_cpu_under_a_non_unit_channel_balance() {
     let _guard = crate::preview::test_support::gpu_test_guard();
     let gpu = processor();
@@ -263,7 +263,7 @@ fn rcd_matches_cpu_under_a_non_unit_channel_balance() {
 }
 
 #[test]
-#[ignore = "requires Vulkan; RCD fixed-grid core and partial-tile camera RGB parity"]
+#[ignore = "requires a GPU adapter; RCD fixed-grid core and partial-tile camera RGB parity"]
 fn rcd_matches_cpu_with_mosaic_layer_seams_and_scratch_reuse() {
     let _guard = crate::preview::test_support::gpu_test_guard();
     let mut gpu = processor();
@@ -319,7 +319,7 @@ fn rcd_matches_cpu_with_mosaic_layer_seams_and_scratch_reuse() {
 }
 
 #[test]
-#[ignore = "requires Vulkan; compares GPU RCD scratch stages with frozen CPU probes"]
+#[ignore = "requires a GPU adapter; compares GPU RCD scratch stages with frozen CPU probes"]
 fn rcd_intermediate_stages_match_signed_partial_tile_cpu_snapshot() {
     use super::rcd::RcdExecutor;
     use crate::spatial::{resources::ResidentLayout, source::ResidentCameraPlanes};
@@ -477,7 +477,7 @@ fn rcd_capture_two_image_floor_exceeds_48mp_budget() {
 }
 
 #[test]
-#[ignore = "requires Vulkan; RCD/AMaZE capture allocation fails before camera publication"]
+#[ignore = "requires a GPU adapter; RCD/AMaZE capture allocation fails before camera publication"]
 fn rcd_and_amaze_capture_budget_failure_releases_all_reservations() {
     let _guard = crate::preview::test_support::gpu_test_guard();
     let mut gpu = processor();
@@ -506,7 +506,7 @@ fn rcd_and_amaze_capture_budget_failure_releases_all_reservations() {
 }
 
 #[test]
-#[ignore = "requires Vulkan; RCD/AMaZE finite flag rejects a bad measured sample and recovers"]
+#[ignore = "requires a GPU adapter; RCD/AMaZE finite flag rejects a bad measured sample and recovers"]
 fn rcd_and_amaze_nonfinite_output_does_not_publish_camera_planes() {
     let _guard = crate::preview::test_support::gpu_test_guard();
     let gpu = processor();
@@ -560,7 +560,7 @@ fn rcd_and_amaze_nonfinite_output_does_not_publish_camera_planes() {
 }
 
 #[test]
-#[ignore = "requires Vulkan; cancellation between fixed RCD tiles"]
+#[ignore = "requires a GPU adapter; cancellation between fixed RCD tiles"]
 fn rcd_cancellation_between_tiles_keeps_immutable_raw_for_recovery() {
     use super::rcd::RcdExecutor;
     use crate::spatial::{resources::ResidentLayout, source::ResidentCameraPlanes};
@@ -608,7 +608,7 @@ fn rcd_cancellation_between_tiles_keeps_immutable_raw_for_recovery() {
 }
 
 #[test]
-#[ignore = "requires Vulkan; direct demosaic-to-capture with forced halo/tile crossings"]
+#[ignore = "requires a GPU adapter; direct demosaic-to-capture with forced halo/tile crossings"]
 fn mhc_rcd_and_amaze_feed_capture_without_rgb_upload_or_readback() {
     let _guard = crate::preview::test_support::gpu_test_guard();
     let mut gpu = processor();
@@ -666,7 +666,7 @@ fn mhc_rcd_and_amaze_feed_capture_without_rgb_upload_or_readback() {
 }
 
 #[test]
-#[ignore = "requires Vulkan; whole detail stage on resident planes against the CPU stage"]
+#[ignore = "requires a GPU adapter; whole detail stage on resident planes against the CPU stage"]
 fn detail_stage_runs_on_resident_planes_for_every_algorithm() {
     let _guard = crate::preview::test_support::gpu_test_guard();
     let mut gpu = processor();
@@ -715,7 +715,7 @@ fn detail_stage_runs_on_resident_planes_for_every_algorithm() {
 }
 
 #[test]
-#[ignore = "requires Vulkan; prints timings of the detail stage on a synthetic 24 MP mosaic"]
+#[ignore = "requires a GPU adapter; prints timings of the detail stage on a synthetic 24 MP mosaic"]
 fn detail_stage_timings_at_24mp() {
     let _guard = crate::preview::test_support::gpu_test_guard();
     let gpu = processor();
@@ -766,7 +766,7 @@ fn detail_stage_timings_at_24mp() {
 }
 
 #[test]
-#[ignore = "requires Vulkan; rejection must never publish invalid camera RGB"]
+#[ignore = "requires a GPU adapter; rejection must never publish invalid camera RGB"]
 fn demosaic_rejects_mismatched_cancelled_overbudget_and_nonfinite_results() {
     let _guard = crate::preview::test_support::gpu_test_guard();
     let mut gpu = processor();
@@ -824,7 +824,7 @@ fn demosaic_rejects_mismatched_cancelled_overbudget_and_nonfinite_results() {
 }
 
 #[test]
-#[ignore = "requires Vulkan; capture halo must fit alongside mosaic and final RGB"]
+#[ignore = "requires a GPU adapter; capture halo must fit alongside mosaic and final RGB"]
 fn demosaic_capture_budget_counts_overlapping_lifetimes() {
     let _guard = crate::preview::test_support::gpu_test_guard();
     let mut gpu = processor();
@@ -861,21 +861,21 @@ fn demosaic_capture_budget_counts_overlapping_lifetimes() {
 }
 
 #[test]
-#[ignore = "private 24 MP Sony RAW and Vulkan; timings include queue completion, not presentation"]
+#[ignore = "private 24 MP Sony RAW and a GPU adapter; timings include queue completion, not presentation"]
 fn private_mhc_camera_parity_and_full_resolution_timings() -> Result<(), Box<dyn std::error::Error>>
 {
     private_camera_parity_and_timings(DemosaicAlgorithm::MalvarHeCutler, 2)
 }
 
 #[test]
-#[ignore = "private 24 MP Sony RAW and Vulkan; RCD camera RGB parity, software timing only"]
+#[ignore = "private 24 MP Sony RAW and a GPU adapter; RCD camera RGB parity, software timing only"]
 fn private_rcd_camera_parity_and_full_resolution_timings() -> Result<(), Box<dyn std::error::Error>>
 {
     private_camera_parity_and_timings(DemosaicAlgorithm::Rcd, 1)
 }
 
 #[test]
-#[ignore = "private 24 MP Sony RAW and Vulkan; AMaZE camera RGB parity, hardware timing"]
+#[ignore = "private 24 MP Sony RAW and a GPU adapter; AMaZE camera RGB parity, hardware timing"]
 fn private_amaze_camera_parity_and_full_resolution_timings()
 -> Result<(), Box<dyn std::error::Error>> {
     private_camera_parity_and_timings(DemosaicAlgorithm::Amaze, 3)

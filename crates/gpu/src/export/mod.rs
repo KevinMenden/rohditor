@@ -163,19 +163,10 @@ impl GpuExportProcessor {
         })
     }
 
-    /// Create a hardware Vulkan device for a headless/background export.
-    /// Unavailable hardware is an explicit error for the caller's CPU fallback.
+    /// Create a hardware device on the platform's primary backend for a headless/background
+    /// export. Unavailable hardware is an explicit error for the caller's CPU fallback.
     pub fn headless() -> Result<Self, GpuPreviewError> {
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
-            backends: wgpu::Backends::VULKAN,
-            ..wgpu::InstanceDescriptor::new_without_display_handle()
-        });
-        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-            power_preference: wgpu::PowerPreference::HighPerformance,
-            force_fallback_adapter: false,
-            compatible_surface: None,
-        }))
-        .map_err(input_error)?;
+        let adapter = crate::request_hardware_adapter().map_err(input_error)?;
         if adapter.get_info().device_type == wgpu::DeviceType::Cpu {
             return Err(GpuPreviewError::Unsupported {
                 reason: "export requires a hardware adapter".into(),

@@ -386,7 +386,7 @@ fn downstream_edits_reuse_the_demosaiced_preview_base() {
 }
 
 #[test]
-#[ignore = "requires Vulkan; spatial GPU source remains native on the shared device"]
+#[ignore = "requires a GPU adapter; spatial GPU source remains native on the shared device"]
 fn gpu_preview_request_hands_a_resident_source_to_the_ui_without_cpu_display_conversion() {
     let (sender, receiver) = mpsc::channel();
     let options = PreviewOptions {
@@ -406,16 +406,10 @@ fn gpu_preview_request_hands_a_resident_source_to_the_ui_without_cpu_display_con
     };
     let pipeline = CpuPipeline::default();
 
-    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
-        backends: wgpu::Backends::VULKAN,
-        ..wgpu::InstanceDescriptor::new_without_display_handle()
-    });
-    let adapter =
-        pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
-            .expect("Vulkan adapter");
+    let adapter = rohditor_gpu::request_hardware_adapter().expect("GPU adapter");
     let (device, queue) =
         pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))
-            .expect("Vulkan device");
+            .expect("GPU device");
     let mut cache = PreviewCache::default();
     cache.configure_capture_device(adapter, device, queue, wgpu::TextureFormat::Rgba8Unorm);
     let completion = process_gpu_base(

@@ -39,7 +39,7 @@ fn percentile(samples: &mut [f64], fraction: f64) -> f64 {
 }
 
 #[test]
-#[ignore = "requires a hardware Vulkan adapter; prints noise-reduction slider latency at 24 MP"]
+#[ignore = "requires a hardware GPU adapter; prints noise-reduction slider latency at 24 MP"]
 fn noise_reduction_slider_latency_at_24_mp() {
     let (mut cache, small) = setup();
     let frame = large_frame(small, 6000, 4000);

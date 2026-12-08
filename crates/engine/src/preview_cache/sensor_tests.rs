@@ -1,12 +1,7 @@
 use super::*;
 
 pub(super) fn setup() -> (SpatialCache, RawFrame) {
-    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
-        backends: wgpu::Backends::VULKAN,
-        ..wgpu::InstanceDescriptor::new_without_display_handle()
-    });
-    let adapter =
-        pollster::block_on(instance.request_adapter(&Default::default())).expect("Vulkan adapter");
+    let adapter = rohditor_gpu::request_hardware_adapter().expect("GPU adapter");
     eprintln!("Editor sensor adapter: {:?}", adapter.get_info());
     let (device, queue) =
         pollster::block_on(adapter.request_device(&Default::default())).expect("device");
@@ -50,7 +45,7 @@ pub(super) fn prepare(
 }
 
 #[test]
-#[ignore = "requires Vulkan; exercises editor sensor cache and CPU recovery"]
+#[ignore = "requires a GPU adapter; exercises editor sensor cache and CPU recovery"]
 fn editor_sensor_cache_reuses_camera_pixels_and_invalidates_upstream_dependencies() {
     let (mut cache, mut frame) = setup();
     let mut recipe = EditRecipe::default();
@@ -197,7 +192,7 @@ fn editor_sensor_cache_reuses_camera_pixels_and_invalidates_upstream_dependencie
 }
 
 #[test]
-#[ignore = "requires Vulkan; RCD fit and Source 1:1 share cached camera pixels"]
+#[ignore = "requires a GPU adapter; RCD fit and Source 1:1 share cached camera pixels"]
 fn rcd_fit_and_source_one_to_one_reuse_camera_pixels() {
     let (mut cache, mut frame) = setup();
     frame.info.width = 29;
@@ -283,7 +278,7 @@ fn rcd_fit_and_source_one_to_one_reuse_camera_pixels() {
 }
 
 #[test]
-#[ignore = "requires Vulkan; GPU resource rejection restarts from immutable RAW"]
+#[ignore = "requires a GPU adapter; GPU resource rejection restarts from immutable RAW"]
 fn editor_sensor_budget_failure_recovers_on_cpu_and_reports_mixed_backend() {
     let (mut cache, frame) = setup();
     let mut recipe = EditRecipe::default();

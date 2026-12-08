@@ -84,7 +84,7 @@ fn compare_to_cpu(name: &str, contract: &DetailContract, maximum_tile_edge: usiz
 }
 
 #[test]
-#[ignore = "requires Vulkan; CPU parity across halo-expanded tiles"]
+#[ignore = "requires a GPU adapter; CPU parity across halo-expanded tiles"]
 fn false_color_matches_cpu() {
     let _guard = crate::preview::test_support::gpu_test_guard();
     for steps in [1, 2, 5] {
@@ -97,7 +97,7 @@ fn false_color_matches_cpu() {
 }
 
 #[test]
-#[ignore = "requires Vulkan; CPU parity across halo-expanded tiles"]
+#[ignore = "requires a GPU adapter; CPU parity across halo-expanded tiles"]
 fn chroma_noise_reduction_matches_cpu() {
     let _guard = crate::preview::test_support::gpu_test_guard();
     compare_to_cpu(
@@ -108,7 +108,7 @@ fn chroma_noise_reduction_matches_cpu() {
 }
 
 #[test]
-#[ignore = "requires Vulkan; CPU parity across halo-expanded tiles"]
+#[ignore = "requires a GPU adapter; CPU parity across halo-expanded tiles"]
 fn luminance_noise_reduction_matches_cpu() {
     let _guard = crate::preview::test_support::gpu_test_guard();
     for detail in [0.0, 0.5, 1.0] {
@@ -124,7 +124,7 @@ fn luminance_noise_reduction_matches_cpu() {
 }
 
 #[test]
-#[ignore = "requires Vulkan; CPU parity across halo-expanded tiles"]
+#[ignore = "requires a GPU adapter; CPU parity across halo-expanded tiles"]
 fn the_whole_detail_stage_matches_cpu() {
     let _guard = crate::preview::test_support::gpu_test_guard();
     let all = contract(|r| {
@@ -141,7 +141,7 @@ fn the_whole_detail_stage_matches_cpu() {
 }
 
 #[test]
-#[ignore = "requires Vulkan; images too small to profile skip noise reduction on both"]
+#[ignore = "requires a GPU adapter; images too small to profile skip noise reduction on both"]
 fn images_too_small_to_profile_skip_noise_reduction() {
     let _guard = crate::preview::test_support::gpu_test_guard();
     let mut gpu = processor();
