@@ -29,9 +29,9 @@ pub enum TintUpdate {
 
 impl OpenDocument {
     /// Bring the tint up to date with the recipe and the selected mask. A mask with a luminance or
-    /// color range depends on the photo, so the worker measures it and the tint follows with
-    /// [`Self::mask_overlay_ready`]. The old one stays until then, so that dragging a range does
-    /// not make it flicker.
+    /// color range or edge refinement depends on the photo, so the worker measures it and the
+    /// tint follows with [`Self::mask_overlay_ready`]. The old one stays until then, so that
+    /// dragging a range does not make it flicker.
     pub fn refresh_mask_tint(
         &mut self,
         coordinator: &RenderCoordinator,

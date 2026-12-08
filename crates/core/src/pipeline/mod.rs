@@ -9,6 +9,7 @@ mod detail_contract;
 mod extended_export;
 mod local_detail;
 mod local_work;
+mod mask_overlay;
 mod memory;
 mod neural_frame;
 mod prepare;
@@ -27,6 +28,7 @@ pub use detail::{
 pub use detail_contract::DetailContract;
 pub use extended_export::ExtendedRenderResult;
 pub use local_detail::{LocalDetailImage, local_detail_variants};
+pub use mask_overlay::render_mask_overlay_from_base;
 pub use memory::{CPU_WORKING_SET_LIMIT_BYTES, MemoryEstimate};
 pub use neural_frame::neural_denoise_matches;
 pub use prepare::{CpuPreviewWorkspace, DemosaicedBase, ReconstructedPreview};

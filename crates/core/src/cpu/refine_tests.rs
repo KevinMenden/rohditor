@@ -9,10 +9,13 @@ use rohditor_edit::{
     EdgeRefinement, EditRecipe, LocalSettings, LuminanceRange, MaskComponent, MaskLayer, MaskMode,
     MaskShape,
 };
-use rohditor_image::{LinearRgbImage, LinearRgbSpace};
+use rohditor_image::{LinearRgbImage, LinearRgbSpace, Orientation};
 
 use super::local_stage::LocalStage;
 use super::local_tests::{layer, linear, neutral_recipe};
+use super::mask_overlay::{
+    MaskAlphaImage, render_mask_overlay_from_image, render_mask_overlay_preview,
+};
 use super::refined_masks::{RefineSource, RefinedMaskCache};
 use super::stages::adjustments::apply_adjustments;
 use crate::CancellationToken;
@@ -183,4 +186,83 @@ fn refinement_without_an_image_is_an_error_not_a_silent_skip() {
     // An unrefined layer needs nothing.
     let plain = recipe_with(refined_layer(0.0));
     assert!(LocalStage::prepare(&plain, WIDTH, HEIGHT, &|_| None, None).is_ok());
+}
+
+/// The overlay of the test layer measured on `image`, through `cache`.
+fn overlay(
+    image: &LinearRgbImage<f32>,
+    recipe: &EditRecipe,
+    cache: &RefinedMaskCache,
+) -> MaskAlphaImage {
+    render_mask_overlay_from_image(
+        image,
+        Orientation::Normal,
+        recipe,
+        0,
+        cache,
+        &CancellationToken::new(),
+    )
+    .expect("renders")
+    .expect("the layer exists")
+}
+
+#[test]
+fn the_overlay_shows_the_refined_mask_the_stage_uses() {
+    let image = edge_image();
+    let recipe = recipe_with(refined_layer(1.0));
+    let shown = overlay(&image, &recipe, &RefinedMaskCache::default());
+    let row = &shown.data()[8 * WIDTH..9 * WIDTH];
+    for (x, (shown, used)) in row.iter().zip(alphas(&image, &recipe)).enumerate() {
+        let used = (used.clamp(0.0, 1.0) * 255.0).round() as u8;
+        assert!(shown.abs_diff(used) <= 1, "x = {x}: {shown} vs {used}");
+    }
+    // Not the unrefined shape: the edge is steeper.
+    let plain = overlay(
+        &image,
+        &recipe_with(refined_layer(0.0)),
+        &RefinedMaskCache::default(),
+    );
+    let step = |row: &[u8]| i32::from(row[EDGE - 1]) - i32::from(row[EDGE]);
+    let plain_row = &plain.data()[8 * WIDTH..9 * WIDTH];
+    assert!(step(row) > 2 * step(plain_row), "{row:?} vs {plain_row:?}");
+
+    // A disabled layer shows its refined shape too, at full strength.
+    let mut hidden = recipe.clone();
+    hidden.local.layers[0].enabled = false;
+    hidden.local.layers[0].opacity = 0.3;
+    assert_eq!(
+        overlay(&image, &hidden, &RefinedMaskCache::default()),
+        shown
+    );
+}
+
+#[test]
+fn the_overlay_and_the_render_share_one_cached_plane() {
+    let image = edge_image();
+    let recipe = recipe_with(refined_layer(1.0));
+
+    // The overlay reuses the plane a render cached, and leaves it there.
+    let cache = RefinedMaskCache::default();
+    prepare(&recipe, &image, &cache);
+    let rendered = cached_planes(&cache);
+    let shown = overlay(&image, &recipe, &cache);
+    let after = cached_planes(&cache);
+    assert_eq!(after.len(), 1);
+    assert!(Arc::ptr_eq(&rendered[0], &after[0]));
+
+    // An overlay first caches the plane for the next render, with the same result.
+    let cache = RefinedMaskCache::default();
+    assert_eq!(overlay(&image, &recipe, &cache), shown);
+    let measured = cached_planes(&cache);
+    assert_eq!(measured.len(), 1);
+    prepare(&recipe, &image, &cache);
+    assert!(Arc::ptr_eq(&measured[0], &cached_planes(&cache)[0]));
+}
+
+#[test]
+fn a_refined_overlay_needs_the_image() {
+    let recipe = recipe_with(refined_layer(1.0));
+    let error = render_mask_overlay_preview(&recipe, 0, (WIDTH, HEIGHT), Orientation::Normal, 20)
+        .expect_err("needs the image");
+    assert!(error.to_string().contains("edge refinement"), "{error}");
 }

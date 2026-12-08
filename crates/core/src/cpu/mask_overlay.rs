@@ -6,10 +6,12 @@
 //! and is oriented and cropped like the color image, so the UI can tint and draw it without
 //! knowing about the developed frame.
 //!
-//! Layers with luminance or color range components select on what the image looks like, so
-//! their overlay needs pixels: [`render_mask_overlay_from_image`] measures the reference from the
-//! developed image, at that image's size. The image-free [`render_mask_overlay_preview`] is for
-//! gradients and brushes, where the small size keeps the tint following a drag.
+//! Layers with luminance or color range components select on what the image looks like, and an
+//! edge-refined layer snaps to the image's edges, so their overlay needs pixels:
+//! `render_mask_overlay_from_base` (in the pipeline) measures the reference from the developed
+//! image, at that image's size, and reuses the refined plane the render cached for the layer.
+//! The image-free [`render_mask_overlay_preview`] is for unrefined gradients and brushes, where
+//! the small size keeps the tint following a drag.
 
 use rayon::prelude::*;
 use rohditor_edit::EditRecipe;
@@ -19,6 +21,7 @@ use rohditor_mask::{MaskFrame, PreparedMask, ReferenceRow};
 use super::ReferenceChain;
 use super::local_stage::mask_error;
 use super::range_reference::ReferenceRows;
+use super::refined_masks::{RefineSource, RefinedMaskCache};
 use crate::{CancellationToken, OutputGeometry, PipelineError};
 
 /// An 8-bit alpha image (`0` = outside the mask, `255` = fully inside) in the geometry of the
@@ -57,8 +60,9 @@ impl MaskAlphaImage {
 /// full-size overlay at a fraction of the cost. `Ok(None)` when the recipe has no such layer.
 ///
 /// # Errors
-/// An invalid recipe or geometry, or an allocation failure. A layer with range components has
-/// no overlay without an image; use [`render_mask_overlay_from_image`] for those.
+/// An invalid recipe or geometry, or an allocation failure. A layer with range components or
+/// edge refinement has no overlay without an image; use `render_mask_overlay_from_base` for
+/// those.
 pub fn render_mask_overlay_preview(
     recipe: &EditRecipe,
     layer_id: u32,
@@ -76,26 +80,30 @@ pub fn render_mask_overlay_preview(
         .orientation_override
         .unwrap_or(source_orientation);
     let geometry = OutputGeometry::new(small.0, small.1, orientation, recipe.geometry.crop)?;
-    MaskOverlayPlan::prepare(recipe, layer_id, small, geometry)?
+    MaskOverlayPlan::prepare(recipe, layer_id, small, geometry, None)?
         .map(|plan| plan.render(None, &CancellationToken::new()))
         .transpose()
 }
 
 /// The overlay of layer `layer_id` measured on the developed image itself, which layers with
-/// luminance or color range components need. Works for every layer.
+/// luminance or color range components or edge refinement need. Works for every layer.
 ///
 /// `image` is the linear Rec.2020 image as it enters the adjustment stage (a preview base) and
 /// `source_orientation` the file's. The overlay has the size of `image`, oriented and cropped as
-/// in a render, and shows the layer at full strength like [`render_mask_overlay_preview`].
-/// `Ok(None)` when the recipe has no such layer.
+/// in a render, and shows the layer at full strength like [`render_mask_overlay_preview`]. An
+/// edge-refined layer shows its refined shape, taken from `refined` (the cache the renders of
+/// `image` use) when it is there and added to it otherwise. `Ok(None)` when the recipe has no
+/// such layer.
 ///
 /// # Errors
-/// An invalid recipe or geometry, or an allocation failure.
-pub fn render_mask_overlay_from_image(
+/// An invalid recipe or geometry, an allocation failure, or `cancellation`.
+pub(crate) fn render_mask_overlay_from_image(
     image: &LinearRgbImage<f32>,
     source_orientation: Orientation,
     recipe: &EditRecipe,
     layer_id: u32,
+    refined: &RefinedMaskCache,
+    cancellation: &CancellationToken,
 ) -> Result<Option<MaskAlphaImage>, PipelineError> {
     let frame = (image.width(), image.height());
     let orientation = recipe
@@ -103,13 +111,16 @@ pub fn render_mask_overlay_from_image(
         .orientation_override
         .unwrap_or(source_orientation);
     let geometry = OutputGeometry::new(frame.0, frame.1, orientation, recipe.geometry.crop)?;
+    // No `finish` afterwards: the overlay shows one layer, and must not drop the planes of the
+    // others from the cache.
+    let refine = RefineSource::new(image, recipe, refined, cancellation);
     let chain = ReferenceChain::new(recipe);
     let reference = OverlayReference {
         image,
         chain: &chain,
     };
-    MaskOverlayPlan::prepare(recipe, layer_id, frame, geometry)?
-        .map(|plan| plan.render(Some(&reference), &CancellationToken::new()))
+    MaskOverlayPlan::prepare(recipe, layer_id, frame, geometry, Some(&refine))?
+        .map(|plan| plan.render(Some(&reference), cancellation))
         .transpose()
 }
 
@@ -133,18 +144,21 @@ impl MaskOverlayPlan {
     ///
     /// The overlay shows the *shape* of the mask at full strength, whether or not the layer is
     /// enabled or has non-neutral sliders, so a layer can be inspected while it is being set up.
+    /// An edge-refined layer is refined through `refine`, like in the adjustment stage, and is
+    /// an error without it rather than showing a shape the render does not use.
     pub(super) fn prepare(
         recipe: &EditRecipe,
         layer_id: u32,
         frame: (usize, usize),
         geometry: OutputGeometry,
+        refine: Option<&RefineSource<'_>>,
     ) -> Result<Option<Self>, PipelineError> {
         let Some(layer) = recipe.local.layer(layer_id) else {
             return Ok(None);
         };
         let mut shown = layer.clone();
         shown.opacity = 1.0;
-        let mask = PreparedMask::prepare(
+        let mut mask = PreparedMask::prepare(
             &shown,
             MaskFrame {
                 width: frame.0,
@@ -152,6 +166,15 @@ impl MaskOverlayPlan {
             },
         )
         .map_err(mask_error)?;
+        if shown.refine.is_active() {
+            let source = refine
+                .filter(|source| source.matches_frame(frame.0, frame.1))
+                .ok_or_else(|| PipelineError::InvalidRecipe {
+                    field: "local.layers.refine",
+                    reason: "edge refinement needs the image to show its overlay".to_owned(),
+                })?;
+            mask = source.refine(&shown, mask)?;
+        }
         Ok(Some(Self {
             mask,
             frame,

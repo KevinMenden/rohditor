@@ -4,14 +4,15 @@
 //! shows need pixels: the color under the picker, and the overlay of a layer that has a range
 //! component. Both measure the *reference* (after the global exposure and base rendering, see
 //! `rohditor_core::sample_color_range`) on the cached preview base, so they cost one base
-//! preparation at most, and after that only the sampling.
+//! preparation at most, and after that only the sampling. The overlay of an edge-refined layer
+//! is measured here too: it reuses the refined plane the base's renders cached.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use rohditor_core::{
-    CancellationToken, CpuPipeline, DemosaicedBase, PreviewOptions, render_mask_overlay_from_image,
+    CancellationToken, CpuPipeline, DemosaicedBase, PreviewOptions, render_mask_overlay_from_base,
     sample_color_range,
 };
 use rohditor_edit::EditRecipe;
@@ -116,7 +117,8 @@ pub struct ColorSampleJob {
     pub(super) liveness: Liveness,
 }
 
-/// The overlay of one mask layer, measured on the developed image.
+/// The overlay of one mask layer with a range component or edge refinement, measured on the
+/// developed image.
 #[derive(Debug)]
 pub struct MaskOverlayJob {
     pub(super) ticket: PreviewTicket,
@@ -189,14 +191,9 @@ pub(super) fn process_mask_overlay(
         pipeline,
         preview_cache,
         |base| {
-            render_mask_overlay_from_image(
-                base.image(),
-                base.source_orientation(),
-                &job.recipe,
-                job.layer,
-            )
-            .map_err(|error| format!("Could not render the mask overlay: {error}"))?
-            .ok_or_else(|| "The mask no longer exists".to_owned())
+            render_mask_overlay_from_base(base, &job.recipe, job.layer, &job.liveness.cancellation)
+                .map_err(|error| format!("Could not render the mask overlay: {error}"))?
+                .ok_or_else(|| "The mask no longer exists".to_owned())
         },
     );
     if job.liveness.is_stale() {
@@ -265,8 +262,8 @@ mod tests {
     use std::sync::mpsc;
 
     use rohditor_edit::{
-        ColorSample, HighlightMethod, LocalSettings, LuminanceRange, MaskComponent, MaskLayer,
-        MaskMode, MaskShape,
+        ColorSample, HighlightMethod, LinearGradient, LocalSettings, LuminanceRange, MaskComponent,
+        MaskLayer, MaskMode, MaskPoint, MaskShape,
     };
 
     use super::*;
@@ -355,6 +352,51 @@ mod tests {
             receiver.try_recv(),
             Ok(WorkerEvent::MaskOverlayFailed { layer: 99, .. })
         ));
+    }
+
+    #[test]
+    fn the_overlay_of_a_refined_layer_is_measured_and_its_plane_kept_with_the_base() {
+        let frame = Arc::new(fake_frame());
+        let mut recipe = recipe_with_range(whole_range());
+        let layer = &mut recipe.local.layers[0];
+        layer.components[0].shape = MaskShape::Linear(LinearGradient {
+            start: MaskPoint { x: 0.0, y: 0.5 },
+            end: MaskPoint { x: 1.0, y: 0.5 },
+        });
+        layer.refine.strength = 1.0;
+        let mut cache = PreviewCache::default();
+        let (sender, receiver) = mpsc::channel();
+        let control = RangeJobControl::default();
+        process_mask_overlay(
+            MaskOverlayJob {
+                ticket: ticket(),
+                frame: Arc::clone(&frame),
+                recipe: recipe.clone(),
+                layer: LAYER,
+                options: PreviewOptions::default(),
+                liveness: control.overlay(ticket().document_id),
+            },
+            &EventSink::new(sender, crate::wake::noop()),
+            &CpuPipeline::default(),
+            &mut cache,
+        );
+        let Ok(WorkerEvent::MaskOverlayReady { overlay, .. }) = receiver.try_recv() else {
+            panic!("expected the overlay");
+        };
+        assert!(!overlay.data().is_empty());
+
+        // The refined plane stays with the base, for the renders and the next overlay.
+        let keys = PreviewCacheKeys::new_for_pipeline(
+            ticket().document_id,
+            &frame,
+            &recipe,
+            PreviewOptions::default(),
+            &CpuPipeline::default(),
+        );
+        let base = cache.demosaiced(&keys).expect("the base is cached");
+        let image = base.image();
+        let plane = image.width() * image.height() * size_of::<f32>();
+        assert_eq!(base.buffer_bytes(), size_of_val(image.data()) + plane);
     }
 
     #[test]
