@@ -144,11 +144,11 @@ fn a_gradient_is_drawn_and_its_sliders_change_only_a_part_of_the_photo() {
     assert!(change(0.15, 0.2) < -5.0, "{}", change(0.15, 0.2));
     assert!(change(0.85, 0.8).abs() < 1.0, "{}", change(0.85, 0.8));
 
-    harness.keys("ctrl-z");
+    harness.keys("secondary-z");
     assert_eq!(layers(&mut harness), drawn, "the slider is one undo step");
-    harness.keys("ctrl-z");
+    harness.keys("secondary-z");
     assert!(layers(&mut harness).is_empty(), "so is the gradient");
-    harness.keys("ctrl-shift-z");
+    harness.keys("secondary-shift-z");
     assert_eq!(layers(&mut harness), drawn);
     assert_eq!(selection(&mut harness), (Some(drawn[0].id), Some(0)));
 }
@@ -206,7 +206,7 @@ fn gradients_are_changed_by_their_handles_and_selected_by_their_pins() {
     assert_eq!(layers(&mut harness), both);
 
     // Drags are one undo step each.
-    harness.keys("ctrl-z ctrl-z ctrl-z");
+    harness.keys("secondary-z secondary-z secondary-z");
     assert_eq!(layers(&mut harness).len(), 1);
 
     // Leaving the tool ends a drag.
@@ -220,7 +220,7 @@ fn gradients_are_changed_by_their_handles_and_selected_by_their_pins() {
     harness.drag_to(center + point(px(80.0), px(0.0)));
     harness.release(center);
     assert_eq!(layers(&mut harness), dragged);
-    harness.keys("ctrl-z");
+    harness.keys("secondary-z");
     assert_eq!(layers(&mut harness)[..], both[..1], "it is one undo step");
 }
 
@@ -276,7 +276,7 @@ fn the_list_renames_orders_disables_and_deletes_masks() {
     harness.capture("masks-menu");
     harness.click("menu:Delete");
     assert_eq!(names(&mut harness), ["sky"]);
-    harness.keys("ctrl-z");
+    harness.keys("secondary-z");
     assert_eq!(names(&mut harness), ["sky", "Mask 2"]);
     harness.click(&format!("mask:{second}"));
     harness.click(&format!("button:delete-mask-{second}"));
@@ -317,7 +317,7 @@ fn shapes_are_added_combined_inverted_and_deleted() {
     assert_eq!(left.components[0].mode, MaskMode::Add);
     harness.keys("delete");
     assert!(layers(&mut harness).is_empty());
-    harness.keys("ctrl-z ctrl-z");
+    harness.keys("secondary-z secondary-z");
     assert_eq!(layers(&mut harness)[0].components.len(), 2);
 }
 
@@ -353,7 +353,7 @@ fn sliders_belong_to_the_mask_they_were_changed_for() {
     drag(&mut harness, (0.7, 0.5), (0.7, 0.5), px(0.0));
     assert_eq!(selection(&mut harness).0, Some(second));
     assert_eq!(contrast(&mut harness), [nudged, 0.25]);
-    harness.keys("ctrl-z");
+    harness.keys("secondary-z");
     assert_eq!(contrast(&mut harness), [0.0, 0.25], "the keys are one step");
 
     // Sections show what is changed, and reset it.
@@ -365,7 +365,7 @@ fn sliders_belong_to_the_mask_they_were_changed_for() {
     harness.capture("masks-sliders");
     harness.click("button:reset-local-Light");
     assert_eq!(contrast(&mut harness), [0.0, 0.0]);
-    harness.keys("ctrl-z");
+    harness.keys("secondary-z");
     assert_eq!(contrast(&mut harness), [0.0, 0.25]);
 }
 
@@ -376,7 +376,7 @@ fn masks_are_used_by_keyboard_and_follow_a_crop() {
         return;
     };
     // The command changes to the tool.
-    harness.keys("ctrl-shift-p");
+    harness.keys("secondary-shift-p");
     for key in "n e w space r a d i a l".split(' ') {
         harness.keys(key);
     }
@@ -388,13 +388,13 @@ fn masks_are_used_by_keyboard_and_follow_a_crop() {
     let mask = layers(&mut harness)[0].id;
 
     // The masks, their shapes and the sliders are one list for the keyboard.
-    harness.keys("ctrl-d enter");
+    harness.keys("secondary-d enter");
     assert_eq!(selection(&mut harness).0, Some(mask));
     harness.keys("down down down down left left");
     assert!((layers(&mut harness)[0].opacity - 0.98).abs() < 1.0e-6);
-    harness.keys("ctrl-d delete");
+    harness.keys("secondary-d delete");
     assert!(layers(&mut harness).is_empty());
-    harness.keys("ctrl-z ctrl-z");
+    harness.keys("secondary-z secondary-z");
     assert_eq!(layers(&mut harness)[0].opacity, 1.0);
 
     // On a cropped photo the mask stays where it was on the picture.
@@ -514,11 +514,11 @@ fn a_brush_paints_and_erases() {
     let erased = harness.capture("masks-erased");
     let left = redness(&mut harness, &erased, (0.4, 0.3));
     assert!(left < redness(&mut harness, &during, (0.4, 0.3)) - 40.0);
-    harness.keys("ctrl-z");
+    harness.keys("secondary-z");
     assert_eq!(strokes(&layers(&mut harness)[0]).len(), 2);
-    harness.keys("ctrl-z ctrl-z");
+    harness.keys("secondary-z secondary-z");
     assert!(layers(&mut harness).is_empty(), "one step per stroke");
-    harness.keys("ctrl-shift-z ctrl-shift-z ctrl-shift-z");
+    harness.keys("secondary-shift-z secondary-shift-z secondary-shift-z");
     assert_eq!(strokes(&layers(&mut harness)[0]).len(), 3);
 }
 
@@ -546,7 +546,7 @@ fn the_brush_is_set_by_keys_and_sliders() {
     harness.keys("-");
     assert!(brush(&mut harness).radius < larger);
 
-    // Ctrl and the wheel, one step per notch of 60 pixels. The wheel alone zooms.
+    // The secondary key and the wheel, one step per notch of 60 pixels. The wheel alone zooms.
     let fits = |harness: &mut Harness| {
         harness.with_session(|session, _| session.document().map(|d| d.preview.view.is_fit()))
     };
@@ -561,16 +561,16 @@ fn the_brush_is_set_by_keys_and_sliders() {
     };
     let unturned = brush(&mut harness).radius;
     for _ in 0..2 {
-        turn(&mut harness, 30.0, Modifiers::control());
+        turn(&mut harness, 30.0, Modifiers::secondary_key());
     }
     assert!((brush(&mut harness).radius / unturned - 1.15).abs() < 1.0e-3);
-    turn(&mut harness, -60.0, Modifiers::control());
+    turn(&mut harness, -60.0, Modifiers::secondary_key());
     assert!((brush(&mut harness).radius - unturned).abs() < 1.0e-6);
     assert_eq!(fits(&mut harness), Some(true));
     turn(&mut harness, 60.0, Modifiers::default());
     assert_eq!(fits(&mut harness), Some(false));
     assert!((brush(&mut harness).radius - unturned).abs() < 1.0e-6);
-    harness.keys("ctrl-0");
+    harness.keys("secondary-0");
 
     harness.keys("}");
     assert!(brush(&mut harness).feather > first.feather);
@@ -597,7 +597,7 @@ fn the_brush_is_set_by_keys_and_sliders() {
     let radius = strokes(&layers(&mut harness)[0])[0].radius;
     assert!((radius - 0.08).abs() < 1.0e-6);
     // The size is no edit of the photo.
-    harness.keys("ctrl-z ctrl-shift-z");
+    harness.keys("secondary-z secondary-shift-z");
     assert!((brush(&mut harness).radius - 0.08).abs() < 1.0e-6);
     harness.keys("escape");
     assert_eq!(mode(&mut harness), MaskEditMode::Select);
@@ -668,9 +668,9 @@ fn luminance_ranges_are_set_on_their_bar_and_by_their_rows() {
     harness.wait_until("the preview", settled);
     harness.capture("masks-luminance");
 
-    harness.keys("ctrl-z ctrl-z ctrl-z ctrl-z");
+    harness.keys("secondary-z secondary-z secondary-z secondary-z");
     assert_eq!(range(&mut harness).low, 0.0, "each change is one step");
-    harness.keys("ctrl-z");
+    harness.keys("secondary-z");
     assert!(layers(&mut harness).is_empty());
 
     // It refines another shape.
@@ -719,9 +719,9 @@ fn color_ranges_are_picked_on_the_photo() {
     harness.capture("masks-color");
     click_with(&mut harness, (0.7, 0.6), ALT);
     harness.wait_until("one color less", |session| samples(session) == 1);
-    harness.keys("ctrl-z ctrl-z ctrl-z");
+    harness.keys("secondary-z secondary-z secondary-z");
     assert!(layers(&mut harness).is_empty(), "a step per click");
-    harness.keys("ctrl-shift-z");
+    harness.keys("secondary-shift-z");
 
     harness.keys("escape");
     assert_eq!(mode(&mut harness), MaskEditMode::Select);
@@ -734,7 +734,7 @@ fn color_ranges_are_picked_on_the_photo() {
     harness.press(row, 1);
     harness.drag_to(row + point(px(30.0), px(0.0)));
     harness.release(row + point(px(30.0), px(0.0)));
-    harness.keys("ctrl-z");
+    harness.keys("secondary-z");
     assert_eq!(layers(&mut harness).len(), 1);
 }
 
@@ -771,9 +771,9 @@ fn the_selected_mask_is_tinted_unless_hidden() {
     harness.keys("o");
 
     // Not without its mask, and not in the other tools.
-    harness.keys("ctrl-z");
+    harness.keys("secondary-z");
     assert!(!tinted(&mut harness));
-    harness.keys("ctrl-shift-z");
+    harness.keys("secondary-shift-z");
     assert!(tinted(&mut harness));
     harness.keys("e");
     assert!(!tinted(&mut harness));

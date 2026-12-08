@@ -140,7 +140,7 @@ fn clipped_and_changed(
 
 /// Toggle the overlay over a 1:1 frame and compare it with the pixels below.
 fn check_clipping_at_source_scale(harness: &mut Harness, name: &str, source: PreviewSource) {
-    harness.keys("ctrl-1");
+    harness.keys("secondary-1");
     harness.wait_until("the source-resolution frame", |session| {
         session.document().is_some_and(|document| {
             document.preview.status.is_none() && document.preview.source == Some(source)
@@ -188,11 +188,11 @@ fn clipping_tints_the_clipped_pixels_of_gpu_frames() {
     check_clipping_at_source_scale(&mut harness, "clipping-gpu", PreviewSource::OneToOneGpu);
 
     // It follows edits, and stays on for the next photo.
-    harness.keys("ctrl-0");
+    harness.keys("secondary-0");
     harness.wait_until("the fitted frame", settled);
     harness.click("button:toggle-clipping");
     let shot = harness.capture("clipping-fit");
-    harness.keys("ctrl-z");
+    harness.keys("secondary-z");
     harness.wait_until("the undone edit", settled);
     let undone = harness.capture("clipping-undone");
     let red = |shot: &image::RgbaImage| {

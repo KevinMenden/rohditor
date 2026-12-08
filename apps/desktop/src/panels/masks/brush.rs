@@ -47,7 +47,11 @@ impl MasksPanel {
             })
         });
         let hint = if erase.is_some() {
-            "Size: + and −, [ and ], or Ctrl and the wheel. Feather: { and }."
+            if cfg!(target_os = "macos") {
+                "Size: + and −, [ and ], or ⌘ and the wheel. Feather: { and }."
+            } else {
+                "Size: + and −, [ and ], or Ctrl and the wheel. Feather: { and }."
+            }
         } else {
             "For the next strokes. B paints them."
         };
