@@ -12,13 +12,7 @@ use rohditor_raw::{RawDecoder, RawlerDecoder};
 use std::sync::Arc;
 
 pub(super) fn processor(hardware: bool) -> Option<GpuExportProcessor> {
-    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
-        backends: wgpu::Backends::VULKAN,
-        ..wgpu::InstanceDescriptor::new_without_display_handle()
-    });
-    let adapter =
-        pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
-            .expect("Vulkan adapter");
+    let adapter = crate::request_hardware_adapter().expect("GPU adapter");
     let info = adapter.get_info();
     eprintln!(
         "Export adapter: {} {:?} {:?}, driver {} {}",
@@ -37,7 +31,7 @@ pub(super) fn processor(hardware: bool) -> Option<GpuExportProcessor> {
 }
 
 #[test]
-#[ignore = "requires Vulkan; software validates the resident export path only"]
+#[ignore = "requires a GPU adapter; software validates the resident export path only"]
 fn optics_export_reads_back_only_final_integer_bands() {
     let _guard = gpu_test_guard();
     let mut gpu = processor(false).expect("export qualification device");
@@ -124,7 +118,7 @@ fn optics_export_reads_back_only_final_integer_bands() {
 }
 
 #[test]
-#[ignore = "requires Vulkan; RCD sensor path through full-resolution integer export"]
+#[ignore = "requires a GPU adapter; RCD sensor path through full-resolution integer export"]
 fn rcd_export_matches_cpu_with_capture_and_both_gamut_policies() {
     let _guard = gpu_test_guard();
     let mut gpu = processor(false).expect("RCD export device");
@@ -196,7 +190,7 @@ fn rcd_export_matches_cpu_with_capture_and_both_gamut_policies() {
 }
 
 #[test]
-#[ignore = "requires Vulkan; software results do not qualify hardware"]
+#[ignore = "requires a GPU adapter; software results do not qualify hardware"]
 fn capture_bridge_precedes_reduction_and_matches_export() {
     let _guard = gpu_test_guard();
     let mut gpu = processor(false).expect("capture integration device");
@@ -322,7 +316,7 @@ fn capture_bridge_precedes_reduction_and_matches_export() {
 }
 
 #[test]
-#[ignore = "requires a Vulkan adapter; software execution validates structure only"]
+#[ignore = "requires a GPU adapter; software execution validates structure only"]
 fn export_bands_precision_geometry_and_cancellation() {
     let _guard = gpu_test_guard();
     let mut gpu = processor(false).expect("export qualification fixture");
@@ -503,7 +497,7 @@ fn outliers(a: &ExportImage, b: &ExportImage, limit: u32) -> (usize, usize) {
 }
 
 #[test]
-#[ignore = "requires private RAW corpus and hardware Vulkan GPU"]
+#[ignore = "requires private RAW corpus and hardware GPU"]
 fn private_full_resolution_export_parity() {
     private_export_parity(
         true,
@@ -513,7 +507,7 @@ fn private_full_resolution_export_parity() {
 }
 
 #[test]
-#[ignore = "private full-resolution software Vulkan check; not hardware qualification"]
+#[ignore = "private full-resolution software adapter check; not hardware qualification"]
 fn private_full_resolution_export_software_structure() {
     private_export_parity(
         false,
@@ -533,13 +527,13 @@ fn private_full_resolution_capture_export_software_structure() {
 }
 
 #[test]
-#[ignore = "requires private RAW corpus and hardware Vulkan GPU"]
+#[ignore = "requires private RAW corpus and hardware GPU"]
 fn private_rcd_full_resolution_export_parity() {
     private_export_parity(true, false, rohditor_demosaic::DemosaicAlgorithm::Rcd);
 }
 
 #[test]
-#[ignore = "private 24 MP Sony RAW and Vulkan; RCD rendered output parity on software"]
+#[ignore = "private 24 MP Sony RAW and a GPU adapter; RCD rendered output parity on software"]
 fn private_rcd_full_resolution_export_software_structure() {
     private_export_parity(false, false, rohditor_demosaic::DemosaicAlgorithm::Rcd);
 }
@@ -727,7 +721,7 @@ fn textured_frame(width: usize, height: usize, orientation: Orientation) -> RawF
 }
 
 #[test]
-#[ignore = "requires Vulkan; GPU resize and output sharpening against the CPU reference"]
+#[ignore = "requires a GPU adapter; GPU resize and output sharpening against the CPU reference"]
 fn resize_and_output_sharpening_match_cpu() {
     use rohditor_core::{OutputMedium, OutputSharpeningStrength};
     let _guard = gpu_test_guard();
@@ -811,7 +805,7 @@ fn resize_and_output_sharpening_match_cpu() {
 }
 
 #[test]
-#[ignore = "requires Vulkan; prints CPU and GPU export times for a synthetic 24 MP frame"]
+#[ignore = "requires a GPU adapter; prints CPU and GPU export times for a synthetic 24 MP frame"]
 fn resize_and_sharpening_timings_at_24mp() {
     use rohditor_core::{OutputMedium, OutputSharpeningStrength};
     let _guard = gpu_test_guard();

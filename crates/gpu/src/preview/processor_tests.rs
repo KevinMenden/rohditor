@@ -209,7 +209,7 @@ fn opposed_reconstruction_upload_keeps_dynamic_white_balance() {
 }
 
 #[test]
-#[ignore = "requires a locally available Vulkan-capable GPU; run cargo test -p rohditor-gpu -- --ignored"]
+#[ignore = "requires a locally available GPU; run cargo test -p rohditor-gpu -- --ignored"]
 fn gpu_capture_sharpened_source_matches_cpu_and_rejects_stale_settings() {
     let _gpu_test_guard = gpu_test_guard();
     let Some(processor) = gpu_test_processor_with_hardware_requirement(false) else {
@@ -258,7 +258,7 @@ fn gpu_capture_sharpened_source_matches_cpu_and_rejects_stale_settings() {
 }
 
 #[test]
-#[ignore = "requires a locally available Vulkan-capable GPU"]
+#[ignore = "requires a locally available GPU"]
 fn gpu_preview_matches_cpu_reference_for_every_exif_orientation() {
     let _gpu_test_guard = gpu_test_guard();
     let Some(processor) = gpu_test_processor() else {
@@ -294,7 +294,7 @@ fn gpu_preview_matches_cpu_reference_for_every_exif_orientation() {
 }
 
 #[test]
-#[ignore = "requires a locally available Vulkan-capable GPU; run cargo test -p rohditor-gpu -- --ignored"]
+#[ignore = "requires a locally available GPU; run cargo test -p rohditor-gpu -- --ignored"]
 fn gpu_chroma_compression_matches_cpu_reference() {
     let _gpu_test_guard = gpu_test_guard();
     let Some(processor) = gpu_test_processor() else {
@@ -374,7 +374,7 @@ fn profile_with_tables(
 }
 
 #[test]
-#[ignore = "requires a locally available Vulkan-capable GPU; run cargo test -p rohditor-gpu -- --ignored"]
+#[ignore = "requires a locally available GPU; run cargo test -p rohditor-gpu -- --ignored"]
 fn gpu_profile_tables_match_cpu_reference_and_do_not_leak_between_renders() {
     let _gpu_test_guard = gpu_test_guard();
     let Some(processor) = gpu_test_processor() else {
@@ -433,11 +433,11 @@ fn shader_table_offset_matches_the_rust_buffer_layout() {
 }
 
 #[test]
-#[ignore = "requires a locally available Vulkan adapter; CPU rasterizers provide structural validation"]
-fn gpu_shader_and_uniform_contract_validate_on_available_vulkan_adapter() {
+#[ignore = "requires a locally available GPU adapter; CPU rasterizers provide structural validation"]
+fn gpu_shader_and_uniform_contract_validate_on_available_adapter() {
     let _gpu_test_guard = gpu_test_guard();
     let processor = gpu_test_processor_with_hardware_requirement(false)
-        .expect("the requested structural Vulkan adapter should be accepted");
+        .expect("the requested structural adapter should be accepted");
     assert_eq!(
         processor.parameters.size(),
         (PARAMETER_WORDS * size_of::<u32>()) as u64
@@ -445,7 +445,7 @@ fn gpu_shader_and_uniform_contract_validate_on_available_vulkan_adapter() {
 }
 
 #[test]
-#[ignore = "requires a locally available Vulkan-capable GPU; run cargo test -p rohditor-gpu -- --ignored"]
+#[ignore = "requires a locally available GPU; run cargo test -p rohditor-gpu -- --ignored"]
 fn gpu_crop_matches_cpu_for_all_orientations_and_reuses_compatible_output_textures() {
     let _gpu_test_guard = gpu_test_guard();
     let Some(processor) = gpu_test_processor() else {
@@ -503,7 +503,7 @@ fn gpu_crop_matches_cpu_for_all_orientations_and_reuses_compatible_output_textur
 }
 
 #[test]
-#[ignore = "requires a locally available Vulkan-capable GPU; run cargo test -p rohditor-gpu -- --ignored"]
+#[ignore = "requires a locally available GPU; run cargo test -p rohditor-gpu -- --ignored"]
 fn gpu_preview_control_matrix_reports_cpu_parity() {
     let _gpu_test_guard = gpu_test_guard();
     let Some(processor) = gpu_test_processor() else {
@@ -590,7 +590,7 @@ fn gpu_preview_control_matrix_reports_cpu_parity() {
 }
 
 #[test]
-#[ignore = "requires a locally available Vulkan-capable GPU; run cargo test -p rohditor-gpu -- --ignored"]
+#[ignore = "requires a locally available GPU; run cargo test -p rohditor-gpu -- --ignored"]
 fn camera_native_gpu_source_applies_white_balance_without_reupload() {
     let _gpu_test_guard = gpu_test_guard();
     let Some(processor) = gpu_test_processor() else {
@@ -640,7 +640,7 @@ fn camera_native_gpu_source_applies_white_balance_without_reupload() {
 }
 
 #[test]
-#[ignore = "requires a locally available Vulkan-capable GPU; run cargo test -p rohditor-gpu -- --ignored"]
+#[ignore = "requires a locally available GPU; run cargo test -p rohditor-gpu -- --ignored"]
 fn clipped_gpu_source_renders_an_interactive_white_balance_draft() {
     let _gpu_test_guard = gpu_test_guard();
     let Some(processor) = gpu_test_processor() else {
@@ -683,7 +683,7 @@ fn clipped_gpu_source_renders_an_interactive_white_balance_draft() {
 }
 
 #[test]
-#[ignore = "requires a locally available Vulkan-capable GPU; run cargo test -p rohditor-gpu -- --ignored"]
+#[ignore = "requires a locally available GPU; run cargo test -p rohditor-gpu -- --ignored"]
 fn resident_gpu_source_accepts_downstream_edits_without_a_reupload() {
     let _gpu_test_guard = gpu_test_guard();
     let Some(processor) = gpu_test_processor() else {
@@ -726,7 +726,7 @@ fn resident_gpu_source_accepts_downstream_edits_without_a_reupload() {
 }
 
 #[test]
-#[ignore = "requires the private Sony ARW corpus and a Vulkan-capable GPU"]
+#[ignore = "requires the private Sony ARW corpus and a GPU"]
 fn private_arw_gpu_preview_matches_cpu_reference_within_two_srgb_codes() {
     let _gpu_test_guard = gpu_test_guard();
     let Some(processor) = gpu_test_processor() else {
@@ -787,7 +787,7 @@ fn private_arw_gpu_preview_matches_cpu_reference_within_two_srgb_codes() {
 }
 
 #[test]
-#[ignore = "requires the private Sony ARW corpus, the RawTherapee reference DCPs, and a Vulkan-capable GPU"]
+#[ignore = "requires the private Sony ARW corpus, the RawTherapee reference DCPs, and a GPU"]
 fn private_arw_gpu_matches_cpu_with_a_real_adobe_dcp() {
     let _gpu_test_guard = gpu_test_guard();
     let Some(processor) = gpu_test_processor() else {
@@ -847,7 +847,7 @@ fn private_arw_gpu_matches_cpu_with_a_real_adobe_dcp() {
 }
 
 #[test]
-#[ignore = "requires the private Sony ARW corpus and a Vulkan-capable GPU"]
+#[ignore = "requires the private Sony ARW corpus and a GPU"]
 fn private_arw_gpu_control_matrix_reports_cpu_parity() {
     let _gpu_test_guard = gpu_test_guard();
     let Some(processor) = gpu_test_processor() else {
@@ -938,7 +938,7 @@ fn private_arw_gpu_control_matrix_reports_cpu_parity() {
 }
 
 #[test]
-#[ignore = "requires the private Sony ARW corpus and a Vulkan-capable GPU"]
+#[ignore = "requires the private Sony ARW corpus and a GPU"]
 fn private_arw_cached_gpu_adjustment_performance_is_reported() {
     let _gpu_test_guard = gpu_test_guard();
     let Some(processor) = gpu_test_processor() else {

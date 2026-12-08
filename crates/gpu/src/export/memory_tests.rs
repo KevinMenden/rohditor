@@ -113,7 +113,7 @@ fn detail_recipes() -> [(&'static str, EditRecipe); 2] {
 /// routing answer (the caller runs the CPU path and keeps the device), and the next export on
 /// the same device must still work.
 #[test]
-#[ignore = "requires a hardware Vulkan GPU; prints reservation peak and VRAM for detail exports at 24 and 48 MP"]
+#[ignore = "requires a hardware GPU; prints reservation peak and VRAM for detail exports at 24 and 48 MP"]
 fn detail_export_memory_at_24_and_48_mp() {
     let _guard = gpu_test_guard();
     let Some(mut gpu) = processor(true) else {

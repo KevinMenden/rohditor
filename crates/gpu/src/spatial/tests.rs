@@ -17,13 +17,7 @@ const REAL_RAW_OUTPUT_ABSOLUTE_TOLERANCE: f32 = 2.0e-3;
 const REAL_RAW_OUTPUT_RELATIVE_TOLERANCE: f32 = 2.0e-4;
 
 fn processors() -> (GpuSpatialProcessor, crate::GpuPreviewProcessor) {
-    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
-        backends: wgpu::Backends::VULKAN,
-        ..wgpu::InstanceDescriptor::new_without_display_handle()
-    });
-    let adapter =
-        pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
-            .expect("Vulkan adapter");
+    let adapter = crate::request_hardware_adapter().expect("GPU adapter");
     eprintln!("Spatial adapter: {:?}", adapter.get_info());
     let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
         required_limits: wgpu::Limits::default().using_resolution(adapter.limits()),
@@ -38,7 +32,7 @@ fn processors() -> (GpuSpatialProcessor, crate::GpuPreviewProcessor) {
 }
 
 #[test]
-#[ignore = "requires Vulkan; software validates structure and numerical parity only"]
+#[ignore = "requires a GPU adapter; software validates structure and numerical parity only"]
 fn capture_residency_and_exact_reduction_match_cpu_without_camera_readback() {
     let _guard = crate::preview::test_support::gpu_test_guard();
     let (mut processor, preview_processor) = processors();
@@ -279,7 +273,7 @@ fn capture_residency_and_exact_reduction_match_cpu_without_camera_readback() {
 }
 
 #[test]
-#[ignore = "requires Vulkan; software validates optics model structure only"]
+#[ignore = "requires a GPU adapter; software validates optics model structure only"]
 fn every_optics_model_matches_the_cpu_reference_with_fractional_reduction() {
     let _guard = crate::preview::test_support::gpu_test_guard();
     let (mut processor, _) = processors();
@@ -443,7 +437,7 @@ fn every_optics_model_matches_the_cpu_reference_with_fractional_reduction() {
 }
 
 #[test]
-#[ignore = "requires private Sony RAW and Vulkan; software is not hardware qualification"]
+#[ignore = "requires private Sony RAW and a GPU adapter; software is not hardware qualification"]
 fn private_full_resolution_optics_and_fractional_preview_parity() {
     use rohditor_raw::{RawDecoder, RawlerDecoder};
 
@@ -804,7 +798,7 @@ fn fringed_frame(width: usize, height: usize) -> rohditor_raw::RawFrame {
 }
 
 #[test]
-#[ignore = "requires Vulkan; defringe on tiles that cross a seam, with and without optics"]
+#[ignore = "requires a GPU adapter; defringe on tiles that cross a seam, with and without optics"]
 fn defringe_matches_the_cpu_across_tile_seams() {
     let _guard = crate::preview::test_support::gpu_test_guard();
     let (mut processor, _preview) = processors();
@@ -913,7 +907,7 @@ fn defringe_matches_the_cpu_across_tile_seams() {
 }
 
 #[test]
-#[ignore = "requires Vulkan; prints the cost of baking optics and defringe at 24 MP"]
+#[ignore = "requires a GPU adapter; prints the cost of baking optics and defringe at 24 MP"]
 fn defringe_timing_at_24mp() {
     let _guard = crate::preview::test_support::gpu_test_guard();
     let (mut processor, _preview) = processors();
@@ -952,7 +946,7 @@ fn defringe_timing_at_24mp() {
 /// Source 1:1 has its own band loop and bindings, and bands that cross the frame in either
 /// direction depending on the orientation.
 #[test]
-#[ignore = "requires Vulkan; mask parity on the direct full-resolution display"]
+#[ignore = "requires a GPU adapter; mask parity on the direct full-resolution display"]
 fn source_scale_display_masks_match_cpu_with_orientation_and_crop() {
     use crate::masks::test_recipes::{colored_frame, mask_recipes};
     use rohditor_edit::NormalizedCropRect;

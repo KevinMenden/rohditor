@@ -33,19 +33,11 @@ pub(crate) fn gpu_test_processor() -> Option<GpuPreviewProcessor> {
 pub(crate) fn gpu_test_processor_with_hardware_requirement(
     require_hardware: bool,
 ) -> Option<GpuPreviewProcessor> {
-    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
-        backends: wgpu::Backends::VULKAN,
-        ..wgpu::InstanceDescriptor::new_without_display_handle()
-    });
-    let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-        power_preference: wgpu::PowerPreference::HighPerformance,
-        force_fallback_adapter: false,
-        compatible_surface: None,
-    }))
-    .expect("a Vulkan adapter is required for the GPU parity test");
+    let adapter = crate::request_hardware_adapter()
+        .expect("a GPU adapter is required for the GPU parity test");
     let adapter_info = adapter.get_info();
     if require_hardware && matches!(adapter_info.device_type, wgpu::DeviceType::Cpu) {
-        eprintln!("skipping GPU parity test because Vulkan selected a CPU rasterizer");
+        eprintln!("skipping GPU parity test because wgpu selected a CPU rasterizer");
         return None;
     }
     eprintln!(
@@ -58,7 +50,7 @@ pub(crate) fn gpu_test_processor_with_hardware_requirement(
         required_limits: wgpu::Limits::default(),
         ..wgpu::DeviceDescriptor::default()
     }))
-    .expect("could not create a Vulkan device for the GPU parity test");
+    .expect("could not create a GPU device for the GPU parity test");
     Some(
         GpuPreviewProcessor::new(&adapter, &device, &queue, wgpu::TextureFormat::Rgba8Unorm)
             .expect("the selected GPU must support the Rohditor preview formats"),

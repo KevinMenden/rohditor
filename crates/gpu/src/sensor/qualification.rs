@@ -46,7 +46,7 @@ struct Cell {
 }
 
 #[test]
-#[ignore = "private 24 MP Sony RAWs and Vulkan; prints the Off/Clip x bilinear/MHC/RCD matrix"]
+#[ignore = "private 24 MP Sony RAWs and a GPU adapter; prints the Off/Clip x bilinear/MHC/RCD matrix"]
 fn private_off_clip_qualification_matrix() -> Result<(), Box<dyn std::error::Error>> {
     let _guard = crate::preview::test_support::gpu_test_guard();
     let gpu = processor();

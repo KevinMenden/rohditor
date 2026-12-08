@@ -6,7 +6,7 @@ use crate::GpuPreviewError;
 pub struct GpuCapabilities {
     /// Human-readable adapter name reported by wgpu.
     pub adapter_name: String,
-    /// Graphics backend selected by wgpu, for example `Vulkan`.
+    /// Graphics backend selected by wgpu, for example `Vulkan` or `Metal`.
     pub backend: String,
     /// Adapter class, for example `DiscreteGpu` or `Cpu`.
     pub device_type: String,

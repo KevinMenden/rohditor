@@ -161,13 +161,7 @@ mod tests {
     use super::*;
 
     fn device() -> (wgpu::Device, wgpu::Queue) {
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
-            backends: wgpu::Backends::VULKAN,
-            ..wgpu::InstanceDescriptor::new_without_display_handle()
-        });
-        let adapter =
-            pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
-                .expect("Vulkan adapter");
+        let adapter = crate::request_hardware_adapter().expect("GPU adapter");
         pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))
             .expect("device")
     }
@@ -209,7 +203,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "requires a Vulkan adapter"]
+    #[ignore = "requires a GPU adapter"]
     fn counts_exactly_like_the_cpu() {
         let (device, queue) = device();
         let counter = GpuHistogramCounter::new(&device, &queue);
@@ -231,7 +225,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "requires a Vulkan adapter"]
+    #[ignore = "requires a GPU adapter"]
     fn counts_a_flat_image_with_clipped_channels() {
         let (device, queue) = device();
         let counter = GpuHistogramCounter::new(&device, &queue);

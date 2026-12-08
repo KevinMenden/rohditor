@@ -21,7 +21,7 @@ const SOURCE_SCALE_MAX_DISPLAY_CODE_ERROR: u8 = 32;
 const SOURCE_SCALE_MAX_OUTLIER_SAMPLES: usize = 256;
 
 #[test]
-#[ignore = "private Sony RAW, Vulkan, and optional ROHDITOR_GPU_SPATIAL_ARTIFACTS directory"]
+#[ignore = "private Sony RAW, a GPU adapter, and optional ROHDITOR_GPU_SPATIAL_ARTIFACTS directory"]
 fn private_spatial_display_parity_and_visual_crops() -> Result<(), Box<dyn Error>> {
     let _guard = crate::preview::test_support::gpu_test_guard();
     let (mut spatial, display) = processors();
@@ -162,13 +162,7 @@ fn private_spatial_display_parity_and_visual_crops() -> Result<(), Box<dyn Error
 }
 
 fn processors() -> (GpuSpatialProcessor, crate::GpuPreviewProcessor) {
-    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
-        backends: wgpu::Backends::VULKAN,
-        ..wgpu::InstanceDescriptor::new_without_display_handle()
-    });
-    let adapter =
-        pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
-            .expect("Vulkan adapter");
+    let adapter = crate::request_hardware_adapter().expect("GPU adapter");
     eprintln!("Spatial qualification adapter: {:?}", adapter.get_info());
     let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
         required_limits: wgpu::Limits::default().using_resolution(adapter.limits()),

@@ -153,7 +153,7 @@ fn color_fixture() -> Vec<f32> {
 }
 
 #[test]
-#[ignore = "requires a hardware Vulkan adapter; checks linear and display color parity"]
+#[ignore = "requires a hardware GPU adapter; checks linear and display color parity"]
 fn gpu_hsl_grading_matches_cpu_and_reuses_resident_source() {
     let _guard = gpu_test_guard();
     let Some(processor) = gpu_test_processor() else {
@@ -299,7 +299,7 @@ pub(super) fn read_working(processor: &GpuPreviewProcessor, frame: &GpuPreviewFr
 }
 
 #[test]
-#[ignore = "requires private Sony corpus and hardware Vulkan; writes temporary visual comparisons"]
+#[ignore = "requires private Sony corpus and a hardware GPU; writes temporary visual comparisons"]
 fn private_hsl_grading_corpus_parity_and_timings() {
     let _guard = gpu_test_guard();
     let Some(processor) = gpu_test_processor() else {

@@ -3,13 +3,7 @@ use super::*;
 use rohditor_edit::CaptureSharpening;
 
 pub(super) fn processor() -> GpuCaptureProcessor {
-    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
-        backends: wgpu::Backends::VULKAN,
-        ..wgpu::InstanceDescriptor::new_without_display_handle()
-    });
-    let adapter =
-        pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
-            .expect("capture fixture");
+    let adapter = crate::request_hardware_adapter().expect("capture fixture");
     eprintln!("Capture adapter: {:?}", adapter.get_info());
     let (device, queue) =
         pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))
@@ -18,7 +12,7 @@ pub(super) fn processor() -> GpuCaptureProcessor {
 }
 
 #[test]
-#[ignore = "requires Vulkan; simulates loss of an isolated test device"]
+#[ignore = "requires a GPU adapter; simulates loss of an isolated test device"]
 fn destroyed_device_returns_recoverable_error() {
     let _guard = crate::preview::test_support::gpu_test_guard();
     let mut gpu = processor();
@@ -56,7 +50,7 @@ fn destroyed_device_returns_recoverable_error() {
 }
 
 #[test]
-#[ignore = "requires Vulkan; cancellation must drain bounded work and preserve recovery source"]
+#[ignore = "requires a GPU adapter; cancellation must drain bounded work and preserve recovery source"]
 fn cancellation_and_constrained_budget_recovery() {
     let _guard = crate::preview::test_support::gpu_test_guard();
     let mut gpu = processor();
@@ -130,7 +124,7 @@ fn cancellation_and_constrained_budget_recovery() {
 }
 
 #[test]
-#[ignore = "requires Vulkan; checks each CPU reference stage before RGB application"]
+#[ignore = "requires a GPU adapter; checks each CPU reference stage before RGB application"]
 fn intermediate_guide_mask_and_every_iteration_match() {
     let _guard = crate::preview::test_support::gpu_test_guard();
     let gpu = processor();
@@ -221,7 +215,7 @@ fn intermediate_guide_mask_and_every_iteration_match() {
 }
 
 #[test]
-#[ignore = "requires Vulkan; software adapter results are structural qualification only"]
+#[ignore = "requires a GPU adapter; software adapter results are structural qualification only"]
 fn asymmetric_tiled_camera_rgb_parity_and_bypass() {
     let _guard = crate::preview::test_support::gpu_test_guard();
     let mut gpu = processor();
