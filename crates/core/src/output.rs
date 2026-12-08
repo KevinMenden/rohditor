@@ -68,7 +68,9 @@ pub fn paths_refer_to_same_file(left: &Path, right: &Path) -> io::Result<bool> {
     }
     #[cfg(not(unix))]
     {
-        drop((left_metadata, right_metadata));
+        // Without inode numbers, compare the resolved paths. The metadata above
+        // only served to report missing or unreadable paths.
+        let _ = (left_metadata, right_metadata);
         Ok(fs::canonicalize(left)? == fs::canonicalize(right)?)
     }
 }
