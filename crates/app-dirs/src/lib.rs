@@ -5,7 +5,9 @@
 //! platform's convention (via the `directories` crate); on Linux they are the XDG
 //! ones: `$XDG_CONFIG_HOME/rohditor`, `$XDG_DATA_HOME/rohditor` and
 //! `$XDG_CACHE_HOME/rohditor`, falling back to `~/.config`, `~/.local/share` and
-//! `~/.cache`. The lower crates never look these up; an app passes the directories in.
+//! `~/.cache`; other platforms follow the `directories` crate's layout (on Windows,
+//! for example, `config`, `data` and `cache` subfolders of `rohditor`). The lower crates
+//! never look these up; an app passes the directories in.
 
 use std::path::PathBuf;
 
@@ -60,6 +62,8 @@ mod tests {
 
     /// Set in the child process of [`linux_locations_follow_xdg`].
     const CHILD_MARKER: &str = "ROHDITOR_APP_DIRS_TEST_CHILD";
+    /// Printed by the child once its assertions have passed.
+    const CHILD_CHECKED: &str = "app-dirs child checked";
 
     /// The environment is process-wide and unsafe to change, so run the check in a
     /// child process started with the variables set.
@@ -77,10 +81,11 @@ mod tests {
                 command.env(name, value);
             }
             let output = command.output().expect("child test starts");
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            // A renamed child test would match nothing and exit 0, so look for its line.
             assert!(
-                output.status.success(),
-                "{}",
-                String::from_utf8_lossy(&output.stdout)
+                output.status.success() && stdout.contains(CHILD_CHECKED),
+                "{stdout}"
             );
         };
         run(
@@ -124,5 +129,6 @@ mod tests {
             directories.thumbnail_cache(),
             Some(join(expected[2]).join("thumbnails"))
         );
+        println!("{CHILD_CHECKED}");
     }
 }
