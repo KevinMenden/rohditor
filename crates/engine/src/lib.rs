@@ -32,6 +32,7 @@ pub mod preview;
 pub mod preview_cache;
 pub mod settings;
 pub mod storage;
+pub mod tabs;
 pub mod tools;
 pub mod view;
 pub mod wake;

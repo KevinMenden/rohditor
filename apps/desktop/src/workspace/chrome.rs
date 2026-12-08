@@ -1,17 +1,19 @@
 //! The bars around the content, and the window controls where the desktop leaves them to us.
 
+use std::path::Path;
+
 use gpui::{
-    Context, CursorStyle, Decorations, Div, Hsla, IntoElement, MouseButton, ResizeEdge, Window,
-    div, img, prelude::*, px,
+    Context, CursorStyle, Decorations, Div, Hsla, IntoElement, MouseButton, ResizeEdge, Role,
+    SharedString, Window, div, img, prelude::*, px,
 };
 use rohditor_engine::catalog::CatalogSource;
+use rohditor_engine::open_document::{OpenDocument, file_name};
 use rohditor_engine::view::{ComparisonMode, ViewState};
 
 use super::Workspace;
 use crate::actions::{
-    ActualPixels, CloseFile, Export, OpenSettings, Quit, Redo, ToggleClipping,
-    ToggleCommandPalette, ToggleComparison, ToggleDevelop, ToggleFiles, ToggleFilmstrip, Undo,
-    ZoomToFit,
+    ActualPixels, Export, OpenSettings, Quit, Redo, ToggleClipping, ToggleCommandPalette,
+    ToggleComparison, ToggleDevelop, ToggleFiles, ToggleFilmstrip, Undo, ZoomToFit,
 };
 use crate::assets::Icon;
 use crate::theme::{
@@ -20,6 +22,7 @@ use crate::theme::{
 use crate::ui::button::{command_button, icon_button};
 use crate::ui::dropdown::dropdown;
 use crate::ui::menu::MenuEntry;
+use crate::ui::test_id::TestId as _;
 
 const RESIZE_MARGIN: gpui::Pixels = px(5.0);
 
@@ -97,40 +100,80 @@ impl Workspace {
             )
     }
 
-    /// The open photo's tab.
-    pub(super) fn tab(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
+    /// One tab per open photo; the active one is the photo shown. Without photos there is no bar.
+    pub(super) fn tabs(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
         let theme = theme();
-        let document = self.session.read(cx).document()?;
-        let dirty = document.is_dirty();
+        let session = self.session.read(cx);
+        let tabs = session.tabs();
+        if tabs.paths().is_empty() {
+            return None;
+        }
+        let active = tabs.active();
+        let dirty = session.document().is_some_and(OpenDocument::is_dirty);
+        let tabs = tabs.paths().iter().map(|path| {
+            let selected = active == Some(path.as_path());
+            self.photo_tab(path, selected, selected && dirty)
+        });
         Some(
             div()
+                .id("photo-tabs")
                 .flex()
                 .flex_none()
+                .overflow_x_scroll()
                 .h(TAB_HEIGHT)
                 .bg(theme.panel)
                 .border_b_1()
                 .border_color(theme.border)
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .h_full()
-                        .pl_3()
-                        .pr_1()
-                        .bg(theme.editor)
-                        .border_r_1()
-                        .border_color(theme.border)
-                        .child(
-                            div()
-                                .size(px(6.0))
-                                .rounded_full()
-                                .when(dirty, |dot| dot.bg(theme.accent)),
-                        )
-                        .child(document.file_name())
-                        .child(command_button("close-tab", Icon::Close, CloseFile, true)),
-                ),
+                .children(tabs),
         )
+    }
+
+    /// The tab of the photo at `path`: pressing it opens the photo, its button closes the tab.
+    fn photo_tab(&self, path: &Path, selected: bool, dirty: bool) -> impl IntoElement + use<> {
+        let theme = theme();
+        let name = file_name(path);
+        let (session, opened, closed) = (self.session.clone(), path.to_owned(), path.to_owned());
+        let close_session = session.clone();
+        div()
+            .id(SharedString::from(format!("photo-tab:{name}")))
+            .role(Role::Tab)
+            .aria_label(name.clone())
+            .aria_selected(selected)
+            .test_id(format!("photo-tab:{name}"))
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap_2()
+            .h_full()
+            .pl_3()
+            .pr_1()
+            .border_r_1()
+            .border_color(theme.border)
+            .cursor_pointer()
+            .when(selected, |tab| tab.bg(theme.editor))
+            .when(!selected, |tab| {
+                tab.text_color(theme.muted)
+                    .hover(move |style| style.bg(theme.hover))
+            })
+            .on_click(move |_, _, cx| {
+                session.update(cx, |session, cx| session.open_file(opened.clone(), cx));
+            })
+            .child(
+                div()
+                    .size(px(6.0))
+                    .rounded_full()
+                    .when(dirty, |dot| dot.bg(theme.accent)),
+            )
+            .child(name.clone())
+            .child(icon_button(
+                format!("close-tab:{name}"),
+                Icon::Close,
+                "Close",
+                true,
+                move |_, _, cx| {
+                    close_session.update(cx, |session, cx| session.close_tab(&closed, cx));
+                },
+            ))
     }
 
     pub(super) fn status_bar(
