@@ -191,6 +191,10 @@ A named list of photos from any folder that only refers to them. The Albums tab 
 
 ### Desktop app
 
+**Photo tab**:
+One open photo in the tab bar above the viewport (`OpenTabs` in `rohditor-engine`). Only the active tab's photo is loaded as the **Document**; activating another tab saves the current edits and reloads that photo, so inactive tabs cost no memory.
+_Avoid_: open file, buffer
+
 **Color theme**:
 The desktop's palette: the hue its panels and text lean toward, its accent color, and the app icon shown in the title bar (the installed desktop icon is always Violet). Violet (the default), Ocean, Citrus or Ember. It never tints the photo's neutral surround (`ColorTheme` in `rohditor-engine`'s settings).
 _Avoid_: skin, color scheme
