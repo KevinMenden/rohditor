@@ -331,9 +331,11 @@ mod tests {
         assert_eq!(go(&mut tree, TreeNavigation::Down), "Best");
         assert_eq!(go(&mut tree, TreeNavigation::Right), "Best");
         assert!(tree.is_expanded("Best"));
-        assert_eq!(go(&mut tree, TreeNavigation::Right), "Best//b/2.arw");
-        assert_eq!(go(&mut tree, TreeNavigation::Down), "Best//a/1.arw");
-        assert_eq!(go(&mut tree, TreeNavigation::Right), "Best//a/1.arw");
+        // Photo paths are platform-specific (`path()` adds a drive on Windows).
+        let in_best = |name: &str| format!("Best/{}", path(name).display());
+        assert_eq!(go(&mut tree, TreeNavigation::Right), in_best("/b/2.arw"));
+        assert_eq!(go(&mut tree, TreeNavigation::Down), in_best("/a/1.arw"));
+        assert_eq!(go(&mut tree, TreeNavigation::Right), in_best("/a/1.arw"));
         assert_eq!(go(&mut tree, TreeNavigation::Left), "Best");
         assert_eq!(go(&mut tree, TreeNavigation::Left), "Best");
         assert!(!tree.is_expanded("Best"));
