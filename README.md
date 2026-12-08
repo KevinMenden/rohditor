@@ -6,9 +6,7 @@
 
 Rohditor develops RAW files from the sensor up: your original is never touched, and every edit is a small, versioned recipe stored next to the photo. A GPU-accelerated preview keeps sliders responsive, and a deterministic CPU pipeline gives the same result everywhere.
 
-<!-- TODO(hero): main window with a finished edit, ~1600 px wide, saved as docs/images/hero.png:
-<p align="center"><img src="docs/images/hero.png" alt="Rohditor editing a photo" width="900"></p>
--->
+<p align="center"><img src="assets/rohditor_general.png" alt="Rohditor editing a photo of a blue tit, with the folder browser, filmstrip and develop panel" width="900"></p>
 
 > **Status:** early and moving fast. The basics work well, many features are still missing, and nothing is stable yet. Wayland only for now.
 
