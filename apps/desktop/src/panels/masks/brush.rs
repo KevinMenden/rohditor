@@ -47,13 +47,15 @@ impl MasksPanel {
             })
         });
         let hint = if erase.is_some() {
-            if cfg!(target_os = "macos") {
-                "Size: + and −, [ and ], or ⌘ and the wheel. Feather: { and }."
+            // The modifier that scales the brush with the wheel, named per platform.
+            let modifier = if cfg!(target_os = "macos") {
+                "⌘"
             } else {
-                "Size: + and −, [ and ], or Ctrl and the wheel. Feather: { and }."
-            }
+                "Ctrl"
+            };
+            format!("Size: + and −, [ and ], or {modifier} and the wheel. Feather: {{ and }}.")
         } else {
-            "For the next strokes. B paints them."
+            "For the next strokes. B paints them.".to_string()
         };
         let hint = div()
             .px_1()
