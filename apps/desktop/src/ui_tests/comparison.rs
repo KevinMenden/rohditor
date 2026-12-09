@@ -250,3 +250,39 @@ fn the_cpu_renders_the_before_through_the_worker() {
     // An unedited photo is its own before: both sides match.
     assert!((brightness(&shot, left) - brightness(&shot, right)).abs() < 40.0);
 }
+
+#[test]
+#[ignore = "requires a wgpu adapter and ROHDITOR_RAW"]
+fn side_by_side_shows_the_before_and_the_edit_in_their_own_halves() {
+    let Some((mut harness, ..)) = opened("comparison-side-by-side") else {
+        return;
+    };
+    brighten(&mut harness);
+
+    // No key: the mode is chosen in the toolbar's dropdown or the command palette.
+    harness.with_session(|session, cx| session.toggle_comparison(ComparisonMode::SideBySide, cx));
+    assert_eq!(mode(&mut harness), Some(ComparisonMode::SideBySide));
+    harness.wait_until("the before", compared);
+    harness.find("comparison-label:Before");
+    harness.find("comparison-label:After");
+    harness.find("comparison-separator");
+    let (left, right) = quarters(&mut harness);
+    let shot = harness.capture("comparison-side-by-side");
+    assert!(
+        brightness(&shot, left) + 20.0 < brightness(&shot, right),
+        "the before in the left half is darker than the brightened edit"
+    );
+
+    // Both halves zoom together, wherever the pointer is.
+    harness.scroll(left, point(px(0.0), px(200.0)));
+    harness.wait_until("the zoomed comparison", compared);
+    assert!(harness.with_session(|session, _| {
+        session
+            .document()
+            .is_some_and(|document| !document.preview.view.is_fit())
+    }));
+
+    harness.with_session(|session, cx| session.toggle_comparison(ComparisonMode::SideBySide, cx));
+    assert_eq!(mode(&mut harness), None);
+    assert!(no_before_left(&mut harness));
+}

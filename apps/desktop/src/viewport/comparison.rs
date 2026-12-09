@@ -1,5 +1,5 @@
-//! The marks of a before/after comparison over the photo: the split divider and the labels
-//! that say which side is which.
+//! The marks of a before/after comparison over the photo: the split divider, the line between
+//! side-by-side images and the labels that say which side is which.
 
 use gpui::{Div, IntoElement, ParentElement, Styled, div, px, relative};
 use rohditor_engine::open_document::BeforeBaseline;
@@ -30,6 +30,14 @@ pub fn marks(comparison: ComparisonView, baseline: Option<BeforeBaseline>) -> Op
                         .ml(px(LABEL_INSET)),
                 )
         }
+        ComparisonMode::SideBySide => layer
+            .child(separator())
+            .child(before.left(px(LABEL_INSET)))
+            .child(
+                label("After".to_owned(), "After")
+                    .left(relative(0.5))
+                    .ml(px(LABEL_INSET)),
+            ),
     };
     Some(marks)
 }
@@ -54,6 +62,20 @@ fn divider(split: f32) -> impl IntoElement {
         .w(px(2.0))
         .bg(theme().text.opacity(0.8))
         .test_id("comparison-divider")
+}
+
+/// The line between the two images of a side-by-side comparison. Unlike the divider it can't
+/// be dragged.
+fn separator() -> impl IntoElement {
+    div()
+        .absolute()
+        .top_0()
+        .h_full()
+        .left(relative(0.5))
+        .ml(px(-0.5))
+        .w(px(1.0))
+        .bg(theme().text.opacity(0.4))
+        .test_id("comparison-separator")
 }
 
 /// A label showing `text`, found in tests as `comparison-label:{side}`.

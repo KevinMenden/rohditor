@@ -293,10 +293,11 @@ impl Viewport {
                 return;
             }
         }
-        let Some(pane) = self.layout(cx).primary() else {
+        let position = pair(event.position);
+        let Some(pane) = self.layout(cx).pane_at(position) else {
             return;
         };
-        let (center, position) = (pane.area.center(), pair(event.position));
+        let center = pane.area.center();
         let pointer = [position[0] - center[0], position[1] - center[1]];
         let amount = delta.as_f32();
         self.change_view(window, cx, |view, geometry| {
