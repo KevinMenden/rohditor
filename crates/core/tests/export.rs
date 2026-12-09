@@ -417,10 +417,11 @@ fn same_file_detection_follows_hard_and_symbolic_links() -> Result<(), Box<dyn E
     let outputs = TempDirectory::new("same-file")?;
     let source = outputs.path().join("source.raw");
     let hard_link = outputs.path().join("hard-link.jpg");
+    // A distinct file with equal content must not count as the same file.
     let distinct = outputs.path().join("distinct.jpg");
     fs::write(&source, b"RAW")?;
     fs::hard_link(&source, &hard_link)?;
-    fs::write(&distinct, b"JPEG")?;
+    fs::write(&distinct, b"RAW")?;
 
     assert!(paths_refer_to_same_file(&source, &source)?);
     assert!(paths_refer_to_same_file(&source, &hard_link)?);
