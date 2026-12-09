@@ -231,7 +231,7 @@ impl Overlay for MaskOverlay {
             .update(cx, |session, cx| session.release_masks(clicked, cx));
     }
 
-    /// Ctrl and the wheel change the brush size.
+    /// The secondary key (Ctrl, or Cmd on macOS) and the wheel change the brush size.
     fn scroll(
         &mut self,
         lines: f32,
@@ -240,7 +240,7 @@ impl Overlay for MaskOverlay {
         cx: &mut Context<Viewport>,
     ) -> bool {
         let painting = self.ask(photo, cx, |masks, _, _| masks.is_painting());
-        if !modifiers.control || painting != Some(true) {
+        if !modifiers.secondary() || painting != Some(true) {
             self.turned = 0.0;
             return false;
         }

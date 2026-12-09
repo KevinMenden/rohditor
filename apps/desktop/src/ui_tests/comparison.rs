@@ -117,10 +117,10 @@ fn the_split_compares_the_edit_with_its_default_development() {
 
     // An edit of the development leaves the before alone.
     let revision = before_revision(&mut harness);
-    harness.keys("ctrl-z");
+    harness.keys("secondary-z");
     harness.wait_until("the undone edit", compared);
     assert_eq!(before_revision(&mut harness), revision);
-    harness.keys("ctrl-shift-z");
+    harness.keys("secondary-shift-z");
     harness.wait_until("the redone edit", compared);
 
     // The divider follows a drag, and nothing is rendered for it.
@@ -164,7 +164,7 @@ fn the_split_compares_the_edit_with_its_default_development() {
     assert_eq!(harness.find("comparison-divider"), divider);
 
     // Source 1:1 keeps comparing: the before is the fitted frame, scaled into the edit's place.
-    harness.keys("ctrl-1");
+    harness.keys("secondary-1");
     harness.wait_until("the source-resolution frame", |session| {
         session.document().is_some_and(|document| {
             document.preview.status.is_none()
@@ -176,7 +176,7 @@ fn the_split_compares_the_edit_with_its_default_development() {
     let (left, right) = quarters(&mut harness);
     let shot = harness.capture("comparison-split-1to1");
     assert!(brightness(&shot, left) + 20.0 < brightness(&shot, right));
-    harness.keys("ctrl-0");
+    harness.keys("secondary-0");
     harness.wait_until("the fitted frame", compared);
 
     // The clipping overlay is drawn on the edit's side only.

@@ -52,7 +52,7 @@ fn a_white_balance_preset_is_chosen() {
         }
     );
     harness.find("changed:WhiteBalance");
-    harness.keys("ctrl-z");
+    harness.keys("secondary-z");
     assert_eq!(recipe(&mut harness), original, "it is one undo step");
     drag(&mut harness, "adjustment:Tint", 20.0, 0.0);
     harness.click("dropdown:white-balance");
@@ -85,7 +85,7 @@ fn the_mixer_lists_the_sliders_of_one_color() {
     harness.find(GREEN);
     assert_eq!(harness.lookup("adjustment:HslHue(3)"), None);
     harness.click("toggle:edited-only");
-    harness.keys("ctrl-f b l u e");
+    harness.keys("secondary-f b l u e");
     harness.find("adjustment:HslHue(5)");
     assert_eq!(harness.lookup(GREEN), None);
     harness.keys("escape");
@@ -120,7 +120,7 @@ fn a_wheel_tints_its_tones() {
     drag(&mut harness, "wheel:Highlights", 15.0, -10.0);
     harness.wait_until("the edited preview", settled);
     harness.capture("wheels");
-    harness.keys("ctrl-z");
+    harness.keys("secondary-z");
     assert_eq!(grading(&mut harness).highlights, [0.0; 3], "one undo step");
     assert_eq!(grading(&mut harness).shadows, shadows);
 
@@ -154,7 +154,7 @@ fn profiles_are_chosen_and_imported() {
         recipe(&mut harness).rendering.profile,
         RenderingProfileSelection::NEUTRAL
     );
-    harness.keys("ctrl-z");
+    harness.keys("secondary-z");
     let original = recipe(&mut harness).color;
 
     let import = |harness: &mut Harness, path: PathBuf| {
@@ -183,7 +183,7 @@ fn profiles_are_chosen_and_imported() {
     harness.capture("profiles");
     harness.click("menu:Automatic");
     assert_eq!(recipe(&mut harness).color, original);
-    harness.keys("ctrl-z");
+    harness.keys("secondary-z");
     harness.click("button:reset-ColorProfile");
     assert_eq!(recipe(&mut harness).color, original);
 }
@@ -235,7 +235,7 @@ fn the_white_balance_is_picked_from_the_photo() {
     assert_eq!(picked.light, original.light);
     harness.wait_until("the picked balance", settled);
     harness.capture("picked-balance");
-    harness.keys("ctrl-z");
+    harness.keys("secondary-z");
     assert_eq!(recipe(&mut harness), original, "a pick is one undo step");
 }
 
@@ -247,7 +247,7 @@ fn a_mixer_color_is_picked_from_the_photo() {
     };
     let original = recipe(&mut harness);
     // What would hide the result is reset.
-    harness.keys("ctrl-f x y z");
+    harness.keys("secondary-f x y z");
     harness.with_session(|session, cx| {
         session.toggle_picker(rohditor_engine::tools::Picker::ColorMixer, cx);
     });

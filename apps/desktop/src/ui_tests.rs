@@ -272,7 +272,7 @@ impl Harness {
         }));
     }
 
-    /// Click with keys held, such as Ctrl.
+    /// Click with keys held, such as the secondary key (Ctrl, or Cmd on macOS).
     fn click_with(&mut self, name: &str, modifiers: Modifiers) {
         let position = self.find(name).center();
         self.send(PlatformInput::MouseDown(MouseDownEvent {
@@ -371,7 +371,7 @@ impl Harness {
     fn keys(&mut self, keys: &str) {
         for key in keys.split(' ') {
             let mut keystroke = Keystroke::parse(key).expect("valid keystroke");
-            if keystroke.key.len() == 1 && !keystroke.modifiers.control {
+            if keystroke.key.len() == 1 && !keystroke.modifiers.secondary() {
                 keystroke.key_char = Some(keystroke.key.clone());
             }
             self.cx
@@ -580,12 +580,12 @@ fn dragging_a_slider_is_one_undo_step_and_is_saved() {
     let saved = persistence::load_recipe(&first).expect("sidecar is readable");
     assert_eq!(saved.expect("sidecar exists").light.exposure_ev, exposure);
 
-    harness.keys("ctrl-z");
+    harness.keys("secondary-z");
     assert_eq!(harness.exposure(), 0.0);
     harness.wait_until("the undone preview", settled);
     let undone = brightness(&harness.capture("photo-undone"), center);
     assert!((undone - dark).abs() < 1.0);
-    harness.keys("ctrl-shift-z");
+    harness.keys("secondary-shift-z");
     assert_eq!(harness.exposure(), exposure);
 
     harness.click("button:undo");
@@ -621,7 +621,7 @@ fn the_palette_runs_commands_and_arrows_change_photos() {
     };
     harness.wait_for_library("the folder", |library| library.len() == 2);
 
-    harness.keys("ctrl-shift-p");
+    harness.keys("secondary-shift-p");
     harness.keys("n e x t");
     harness.capture("palette");
     assert_eq!(
@@ -701,7 +701,7 @@ fn actual_pixels_renders_the_source_resolution_and_fit_returns() {
     };
     let fitted = shown(&mut harness);
 
-    harness.keys("ctrl-1");
+    harness.keys("secondary-1");
     harness.wait_until("the source-resolution frame", |session| {
         session.document().is_some_and(|document| {
             document.preview.status.is_none()
@@ -724,7 +724,7 @@ fn actual_pixels_renders_the_source_resolution_and_fit_returns() {
     assert!(at_100, "one photo pixel per device pixel");
     harness.capture("source-scale");
 
-    harness.keys("ctrl-0");
+    harness.keys("secondary-0");
     harness.wait_until("the fitted frame again", settled);
     assert_eq!(shown(&mut harness), fitted);
     let fit = harness.with_session(|session, _| {
@@ -828,7 +828,7 @@ fn menus_and_the_filter_work_on_the_sliders() {
         None,
         "a press beside it closes it"
     );
-    harness.keys("ctrl-0");
+    harness.keys("secondary-0");
     assert_eq!(harness.with_session(|session, _| fit(session)), Some(true));
 }
 
@@ -875,15 +875,15 @@ fn a_section_shows_that_it_is_edited_and_resets() {
     assert_eq!(reset.light, original.light);
     assert_eq!(reset.presence, edited.presence, "other sections stay");
     assert_eq!(harness.lookup(MARKER), None);
-    harness.keys("ctrl-z");
+    harness.keys("secondary-z");
     assert_eq!(recipe(&mut harness), edited, "a reset is one undo step");
 
     // By keyboard, on the Tone header.
-    harness.keys("ctrl-d delete");
+    harness.keys("secondary-d delete");
     assert_eq!(recipe(&mut harness).light, original.light);
-    harness.keys("ctrl-z");
+    harness.keys("secondary-z");
 
-    harness.keys("ctrl-shift-p");
+    harness.keys("secondary-shift-p");
     for letter in "reset presence".chars() {
         let key = if letter == ' ' {
             "space".to_owned()
@@ -943,9 +943,9 @@ fn values_are_typed_and_stepped() {
         2.0,
         "leaving the input keeps what was typed"
     );
-    harness.keys("ctrl-z");
+    harness.keys("secondary-z");
     assert_eq!(harness.exposure(), 1.5);
-    harness.keys("ctrl-z");
+    harness.keys("secondary-z");
     assert_eq!(harness.exposure(), 0.0, "each typed value is one undo step");
 
     // A press outside the panel only takes the focus away.
@@ -989,22 +989,22 @@ fn a_slider_is_edited_by_keyboard_alone() {
     };
     harness.wait_for_library("the folder", |library| library.len() == 2);
     // The Tone header, Exposure.
-    harness.keys("ctrl-d");
+    harness.keys("secondary-d");
     harness.keys("tab");
     harness.keys("right right right left pageup");
     harness.capture("keyboard");
     assert_eq!(harness.exposure(), 0.6);
     harness.keys("enter 1 enter right");
     assert_eq!(harness.exposure(), 1.05, "the slider has the focus again");
-    harness.keys("ctrl-z");
+    harness.keys("secondary-z");
     assert_eq!(harness.exposure(), 1.0);
-    harness.keys("ctrl-z ctrl-z");
+    harness.keys("secondary-z secondary-z");
     assert_eq!(
         harness.exposure(),
         0.0,
         "a run of arrow keys is one undo step"
     );
-    harness.keys("ctrl-shift-z delete");
+    harness.keys("secondary-shift-z delete");
     assert_eq!(harness.exposure(), 0.0, "Delete resets");
 
     // Enter on the header of the section collapses it.
@@ -1031,7 +1031,7 @@ fn the_focused_slider_is_scrolled_to() {
         "it starts out of view"
     );
     // Up at the first control and Down at the last one stay there.
-    harness.keys("ctrl-d up up");
+    harness.keys("secondary-d up up");
     harness.keys(&["down"; 60].join(" "));
     harness.capture("scrolled");
     assert!(harness.find(last).bottom() < visible);
@@ -1061,13 +1061,13 @@ fn news_are_announced_and_quitting_asks_while_exporting() {
         cx.notify();
     });
     harness.find("toast");
-    harness.keys("ctrl-q");
+    harness.keys("secondary-q");
     harness.capture("confirm");
     harness.find("button:accept");
     // Tab stays inside the dialog; the first stop is Cancel.
     harness.keys("tab tab tab enter");
     assert_eq!(harness.lookup("button:accept"), None, "Cancel closes it");
-    harness.keys("ctrl-q escape");
+    harness.keys("secondary-q escape");
     assert_eq!(harness.lookup("button:accept"), None, "Escape closes it");
     harness.click("button:dismiss-toast");
     assert_eq!(harness.lookup("toast"), None);

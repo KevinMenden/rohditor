@@ -56,6 +56,7 @@ impl Session {
             self.start_comparison();
         } else {
             self.stop_comparison();
+            self.remove_retired_images(cx);
         }
         cx.notify();
     }

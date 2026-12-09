@@ -11,8 +11,8 @@ fn a_selection_is_exported_from_the_menu_and_the_result_is_shown() {
     let mut harness = Harness::new();
     harness.open_folder(&trip);
 
-    harness.click_with("file:a.arw", Modifiers::control());
-    harness.click_with("file:c.arw", Modifiers::control());
+    harness.click_with("file:a.arw", Modifiers::secondary_key());
+    harness.click_with("file:c.arw", Modifiers::secondary_key());
     harness.right_click("file:c.arw");
     harness.click("menu:Export Selection…");
     harness.find("export-dialog");
@@ -38,7 +38,7 @@ fn a_selection_is_exported_from_the_menu_and_the_result_is_shown() {
     assert!(!trip.join("a-edited.png").exists());
 
     // The choices are remembered for the next batch.
-    harness.keys("ctrl-shift-e");
+    harness.keys("secondary-shift-e");
     harness.find("export-dialog");
     harness.find("choice:format:PNG");
     harness.keys("escape");

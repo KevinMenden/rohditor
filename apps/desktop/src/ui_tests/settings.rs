@@ -18,7 +18,7 @@ fn saved(harness: &Harness) -> String {
 #[ignore = "requires a wgpu adapter"]
 fn settings_are_used_and_saved_at_once() {
     let mut harness = Harness::new();
-    harness.keys("ctrl-,");
+    harness.keys("secondary-,");
     harness.find("settings-dialog");
     harness.find("setting:Demosaic algorithm");
 
@@ -61,7 +61,7 @@ fn the_color_theme_changes_the_palette_and_is_saved() {
     use rohditor_engine::settings::ColorTheme;
 
     let mut harness = Harness::new();
-    harness.keys("ctrl-,");
+    harness.keys("secondary-,");
     harness.find("setting:Color theme");
     let violet = crate::theme::theme();
     harness.click("choice:color-theme:Ember");
@@ -86,14 +86,14 @@ fn the_palette_chooses_the_color_theme() {
     use rohditor_engine::settings::ColorTheme;
 
     let mut harness = Harness::new();
-    harness.keys("ctrl-shift-p t h e m e space o c e a n enter");
+    harness.keys("secondary-shift-p t h e m e space o c e a n enter");
     assert_eq!(
         harness.with_session(|session, _| session.settings().color_theme()),
         ColorTheme::Ocean
     );
     assert!(saved(&harness).contains("\"color_theme\": \"ocean\""));
     // The theme is process-wide; leave the default for the other tests.
-    harness.keys("ctrl-shift-p t h e m e space v i o l e t enter");
+    harness.keys("secondary-shift-p t h e m e space v i o l e t enter");
     assert_eq!(crate::theme::color_theme(), ColorTheme::Violet);
 }
 
@@ -101,14 +101,14 @@ fn the_palette_chooses_the_color_theme() {
 #[ignore = "requires a wgpu adapter"]
 fn the_palette_chooses_the_demosaic() {
     let mut harness = Harness::new();
-    harness.keys("ctrl-shift-p d e m o s a i c");
+    harness.keys("secondary-shift-p d e m o s a i c");
     harness.capture("palette-demosaic");
     harness.keys("space r c d enter");
     assert_eq!(demosaic(&mut harness), DemosaicAlgorithm::Rcd);
     assert!(saved(&harness).contains("\"demosaic\": \"rcd\""));
 
     // Without an installed model, Neural is refused with a toast.
-    harness.keys("ctrl-shift-p d e m o s a i c space n e u r a l enter");
+    harness.keys("secondary-shift-p d e m o s a i c space n e u r a l enter");
     assert_eq!(demosaic(&mut harness), DemosaicAlgorithm::Rcd);
     harness.find("toast");
     harness.capture("palette-demosaic-neural");
@@ -124,7 +124,7 @@ fn tiny_model() -> std::path::PathBuf {
 #[ignore = "requires a wgpu adapter"]
 fn a_neural_model_is_installed_for_the_next_start() {
     let mut harness = Harness::new();
-    harness.keys("ctrl-,");
+    harness.keys("secondary-,");
     harness.find("setting:Neural model");
     harness.find("button:install-neural-model");
     harness.capture("settings-model-missing");
@@ -166,7 +166,7 @@ fn a_neural_model_is_installed_for_the_next_start() {
 fn the_diagnostics_tab_comes_and_goes() {
     let mut harness = Harness::new();
     assert_eq!(harness.lookup("button:tab-diagnostics"), None);
-    harness.keys("ctrl-shift-p d i a g n o s t i c s enter");
+    harness.keys("secondary-shift-p d i a g n o s t i c s enter");
     harness.find("diagnostics-panel");
     harness.find("button:save-report");
 
@@ -203,7 +203,7 @@ fn a_new_demosaic_renders_the_photo_again() {
     harness.wait_until("the RCD preview", |session| {
         settled(session) && rendered_with(session).as_deref() == Some("rcd")
     });
-    harness.keys("ctrl-shift-p d i a g n o s t i c s enter");
+    harness.keys("secondary-shift-p d i a g n o s t i c s enter");
     harness.find("diagnostics-panel");
     harness.capture("diagnostics-preview");
 }

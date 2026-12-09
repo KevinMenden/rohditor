@@ -1,6 +1,9 @@
 //! `--screenshot <PATH>`: a developer/agent aid that lets the real window (real GPU, real
 //! compositor) render, saves one frame as a PNG, and quits. Look-only; for interaction use the
 //! headless scenarios in `ui_tests`.
+//!
+//! The frame is captured by GPUI's wgpu renderer, so this works only where GPUI renders with
+//! wgpu (Linux).
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -11,6 +14,7 @@ use anyhow::{Context as _, Result};
 use gpui::{AnyWindowHandle, App, AppContext as _, AsyncApp, Entity};
 
 use crate::cli::Screenshot;
+use crate::device;
 use crate::session::Session;
 
 /// How long to wait for the preview to settle after the delay, before capturing anyway.
@@ -52,6 +56,11 @@ async fn capture(
     session: &Entity<Session>,
     cx: &mut AsyncApp,
 ) -> Result<()> {
+    anyhow::ensure!(
+        device::shared_context().is_some(),
+        "GPUI does not render with wgpu on this platform, and only its wgpu renderer can capture \
+         the window (on Linux)"
+    );
     cx.background_executor().timer(screenshot.delay).await;
     let deadline = Instant::now() + SETTLE_LIMIT;
     while !session.read_with(cx, |session, _| session.preview_settled()) {

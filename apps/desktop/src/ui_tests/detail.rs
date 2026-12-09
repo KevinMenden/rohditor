@@ -52,7 +52,7 @@ fn auto_restores_the_suggested_noise_reduction() {
     harness.click("button:auto-noise");
     assert_eq!(chroma(&mut harness), suggested);
     assert!(recipe(&mut harness).noise_reduction.luminance > 0.0);
-    harness.keys("ctrl-z");
+    harness.keys("secondary-z");
     assert_eq!(recipe(&mut harness), before, "it is one undo step");
     harness.wait_until("the edited preview", settled);
     harness.capture("noise");
@@ -147,11 +147,11 @@ fn detail_sliders_change_the_photo() {
         recipe(&mut harness).false_color.steps,
         after.false_color.steps - 1
     );
-    harness.keys("ctrl-z");
+    harness.keys("secondary-z");
     harness.click("button:reset-Defringe");
     assert_eq!(recipe(&mut harness).defringe, before.defringe);
 
-    harness.keys("ctrl-f m o i r e");
+    harness.keys("secondary-f m o i r e");
     harness.find("adjustment:FalseColorSteps");
     assert_eq!(harness.lookup(EXPOSURE), None);
 }

@@ -33,7 +33,7 @@ fn presets_are_saved_applied_and_managed() {
     harness.click("section:Presets");
     harness.find("preset:bright");
 
-    harness.keys("ctrl-z");
+    harness.keys("secondary-z");
     assert_eq!(harness.exposure(), 0.0);
     harness.click("preset:bright");
     assert_eq!(harness.exposure(), brighter);
@@ -49,9 +49,9 @@ fn presets_are_saved_applied_and_managed() {
     // The press gave the slider the focus.
     harness.keys("right");
     assert!(harness.exposure() > less);
-    harness.keys("ctrl-z ctrl-z");
+    harness.keys("secondary-z secondary-z");
     assert_eq!(harness.exposure(), brighter, "a drag is one undo step");
-    harness.keys("ctrl-z");
+    harness.keys("secondary-z");
     assert_eq!(harness.exposure(), 0.0);
     assert_eq!(harness.lookup("adjustment:preset-amount"), None);
 
@@ -87,7 +87,7 @@ fn the_photos_information_is_listed_and_searched() {
     harness.find("info:Camera");
     harness.find("info:File size");
     harness.capture("info");
-    harness.keys("ctrl-f");
+    harness.keys("secondary-f");
     type_text(&mut harness, "shutter");
     harness.find("info:Shutter");
     assert_eq!(harness.lookup("info:Camera"), None);
