@@ -45,7 +45,7 @@ fn new_mask(harness: &mut Harness, shape: Shape) {
 }
 
 /// Start a new mask of a shape and draw it.
-fn draw(harness: &mut Harness, shape: Shape, from: (f32, f32), to: (f32, f32)) {
+pub(super) fn draw(harness: &mut Harness, shape: Shape, from: (f32, f32), to: (f32, f32)) {
     new_mask(harness, shape);
     drag(harness, from, to, px(0.0));
 }
@@ -439,7 +439,7 @@ fn click_with(harness: &mut Harness, (x, y): (f32, f32), modifiers: Modifiers) {
 }
 
 /// How much redder the photo is at an image position than it is green and blue.
-fn redness(harness: &mut Harness, shot: &image::RgbaImage, (x, y): (f32, f32)) -> f64 {
+pub(super) fn redness(harness: &mut Harness, shot: &image::RgbaImage, (x, y): (f32, f32)) -> f64 {
     let area = photo(harness);
     let position = area.origin + point(area.size.width * x, area.size.height * y);
     let scale = shot.width() as f32 / WINDOW.width.as_f32();
