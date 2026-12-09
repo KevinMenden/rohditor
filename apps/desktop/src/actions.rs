@@ -275,6 +275,11 @@ pub fn commands() -> Vec<Command> {
             ToggleComparison(ComparisonMode::Split),
         ),
         command(
+            "view: compare split top/bottom",
+            Some("shift-y"),
+            ToggleComparison(ComparisonMode::SplitTopBottom),
+        ),
+        command(
             "view: compare side by side",
             None,
             ToggleComparison(ComparisonMode::SideBySide),

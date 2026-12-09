@@ -52,6 +52,25 @@ fn same_in(area: Bounds<Pixels>, one: &image::RgbaImage, other: &image::RgbaImag
     })
 }
 
+/// The points a quarter of the viewport's height above and below its center.
+fn top_and_bottom(harness: &mut Harness) -> (Point<Pixels>, Point<Pixels>) {
+    let viewport = harness.find("viewport");
+    let offset = point(px(0.0), viewport.size.height / 4.0);
+    (viewport.center() - offset, viewport.center() + offset)
+}
+
+/// Without a GPU: the edit is developed and shown, and the before (if any) is up to date.
+fn shown_on_the_cpu(session: &Session) -> bool {
+    session.document().is_some_and(|document| {
+        document.preview.status.is_none()
+            && document.edits.recipe().rendering.camera_tone.is_some()
+            && document.preview.histogram_revision == Some(document.edits.revision())
+            && document
+                .comparison()
+                .is_none_or(|comparison| comparison.is_current())
+    })
+}
+
 /// Brighten the edit, so that it differs from the before.
 fn brighten(harness: &mut Harness) {
     let row = harness.find(EXPOSURE);
@@ -224,20 +243,10 @@ fn the_cpu_renders_the_before_through_the_worker() {
     };
     let mut harness = Harness::start(WINDOW, || None);
     harness.with_session(|session, cx| session.open_file(first, cx));
-    let shown = |session: &Session| {
-        session.document().is_some_and(|document| {
-            document.preview.status.is_none()
-                && document.edits.recipe().rendering.camera_tone.is_some()
-                && document.preview.histogram_revision == Some(document.edits.revision())
-                && document
-                    .comparison()
-                    .is_none_or(|comparison| comparison.is_current())
-        })
-    };
-    harness.wait_until("the developed preview", shown);
+    harness.wait_until("the developed preview", shown_on_the_cpu);
     harness.keys("y");
     harness.wait_until("the before", |session| {
-        shown(session) && session.before_display().is_some()
+        shown_on_the_cpu(session) && session.before_display().is_some()
     });
     let source = harness.with_session(|session, _| {
         session
@@ -369,4 +378,86 @@ fn holding_the_before_key_peeks_and_a_tap_toggles() {
     std::thread::sleep(crate::workspace::PEEK_REPEAT_GAP);
     harness.keys("\\");
     assert_eq!(mode(&mut harness), None);
+}
+
+/// On the CPU, so that it also runs where GPUI doesn't render with wgpu.
+#[test]
+#[ignore = "requires ROHDITOR_RAW"]
+fn the_top_bottom_split_shows_the_before_above_the_edit() {
+    let Some((first, _)) = scratch_photos("comparison-top-bottom") else {
+        return;
+    };
+    let mut harness = Harness::start(WINDOW, || None);
+    harness.with_session(|session, cx| session.open_file(first, cx));
+    harness.wait_until("the developed preview", shown_on_the_cpu);
+    let row = harness.find(EXPOSURE);
+    let value = point(row.right() - px(20.0), row.center().y);
+    harness.press(value, 1);
+    harness.release(value);
+    harness.keys("2 enter");
+    assert_eq!(harness.exposure(), 2.0);
+    harness.wait_until("the edited preview", shown_on_the_cpu);
+
+    harness.keys("shift-y");
+    assert_eq!(mode(&mut harness), Some(ComparisonMode::SplitTopBottom));
+    let compared_on_the_cpu =
+        |session: &Session| shown_on_the_cpu(session) && session.before_display().is_some();
+    harness.wait_until("the before", compared_on_the_cpu);
+    let viewport = harness.find("viewport");
+    let divider = harness.find("comparison-divider");
+    assert!(
+        divider.size.width > viewport.size.width - px(2.0) && divider.size.height < px(4.0),
+        "a line across the viewport: {divider:?}"
+    );
+    assert!((divider.center().y - viewport.center().y).as_f32().abs() < 2.0);
+    let (before_label, after_label) = (
+        harness.find("comparison-label:Before"),
+        harness.find("comparison-label:After"),
+    );
+    assert!(before_label.bottom() < divider.top(), "the before is above");
+    assert!(after_label.top() > divider.bottom(), "the edit is below");
+    let (top, bottom) = top_and_bottom(&mut harness);
+    let shot = harness.capture("comparison-top-bottom");
+    assert!(
+        brightness(&shot, top) + 20.0 < brightness(&shot, bottom),
+        "the before above the divider is darker than the brightened edit"
+    );
+
+    // The divider follows a drag down, and nothing is rendered for it.
+    let state = |harness: &mut Harness| {
+        let revision = before_revision(harness);
+        harness.with_session(|session, _| {
+            let document = session.document().expect("open");
+            (
+                document.edits.revision(),
+                document.preview.status.clone(),
+                revision,
+            )
+        })
+    };
+    let rendering = state(&mut harness);
+    let grab = divider.center();
+    harness.press(grab, 1);
+    harness.drag_to(grab + point(px(0.0), px(60.0)));
+    harness.drag_to(grab + point(px(0.0), px(120.0)));
+    harness.release(grab + point(px(0.0), px(120.0)));
+    let split = harness.with_session(|session, _| session.comparison().split());
+    assert!(split > 0.6, "the divider moved down: {split}");
+    assert_eq!(state(&mut harness), rendering, "no render for a divider");
+    let moved = harness.find("comparison-divider");
+    assert!(((moved.center().y - grab.y).as_f32() - 120.0).abs() < 2.0);
+    harness.capture("comparison-top-bottom-moved");
+
+    // `y` turns the divider upright and keeps its place; pressing it again stops comparing.
+    harness.keys("y");
+    assert_eq!(mode(&mut harness), Some(ComparisonMode::Split));
+    let upright = harness.find("comparison-divider");
+    assert!(upright.size.height > upright.size.width);
+    assert_eq!(
+        harness.with_session(|session, _| session.comparison().split()),
+        split
+    );
+    harness.keys("y");
+    assert_eq!(mode(&mut harness), None);
+    assert!(no_before_left(&mut harness));
 }

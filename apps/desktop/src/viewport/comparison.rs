@@ -8,7 +8,7 @@ use rohditor_engine::view::{ComparisonMode, ComparisonView};
 use crate::theme::{SMALL_FONT_SIZE, theme};
 use crate::ui::test_id::TestId as _;
 
-/// Distance of a label from the viewport's top and from its side or the divider.
+/// Distance of a label from the viewport's edges and from the divider.
 const LABEL_INSET: f32 = 10.0;
 
 /// The divider and labels of `comparison`, laid over the whole viewport. `None` when not
@@ -22,12 +22,24 @@ pub fn marks(comparison: ComparisonView, baseline: Option<BeforeBaseline>) -> Op
         ComparisonMode::Split => {
             let split = comparison.split();
             layer
-                .child(divider(split))
+                .child(divider(split, false))
                 .child(before.right(relative(1.0 - split)).mr(px(LABEL_INSET)))
                 .child(
                     label("After".to_owned(), "After")
                         .left(relative(split))
                         .ml(px(LABEL_INSET)),
+                )
+        }
+        ComparisonMode::SplitTopBottom => {
+            let split = comparison.split();
+            layer
+                .child(divider(split, true))
+                .child(before.left(px(LABEL_INSET)))
+                .child(
+                    label("After".to_owned(), "After")
+                        .left(px(LABEL_INSET))
+                        .top(relative(split))
+                        .mt(px(LABEL_INSET)),
                 )
         }
         ComparisonMode::SideBySide => layer
@@ -52,16 +64,25 @@ fn before_label(baseline: Option<BeforeBaseline>) -> Div {
     label(text, "Before")
 }
 
-fn divider(split: f32) -> impl IntoElement {
-    div()
+/// The split's divider: a 2 px line across the viewport at `split`, upright or `horizontal`.
+fn divider(split: f32, horizontal: bool) -> Div {
+    let line = div()
         .absolute()
-        .top_0()
-        .h_full()
-        .left(relative(split))
-        .ml(px(-1.0))
-        .w(px(2.0))
         .bg(theme().text.opacity(0.8))
-        .test_id("comparison-divider")
+        .test_id("comparison-divider");
+    if horizontal {
+        line.left_0()
+            .w_full()
+            .top(relative(split))
+            .mt(px(-1.0))
+            .h(px(2.0))
+    } else {
+        line.top_0()
+            .h_full()
+            .left(relative(split))
+            .ml(px(-1.0))
+            .w(px(2.0))
+    }
 }
 
 /// The line between the two images of a side-by-side comparison. Unlike the divider it can't

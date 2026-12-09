@@ -40,9 +40,9 @@ impl Session {
         cx.notify();
     }
 
-    /// Put the split divider at `x` in `viewport`. Nothing is rendered again for it.
-    pub fn move_divider(&mut self, viewport: ViewRect, x: f32, cx: &mut Context<Self>) {
-        self.comparison.move_divider(viewport, x);
+    /// Put the split divider through `point` in `viewport`. Nothing is rendered again for it.
+    pub fn move_divider(&mut self, viewport: ViewRect, point: [f32; 2], cx: &mut Context<Self>) {
+        self.comparison.move_divider(viewport, point);
         cx.notify();
     }
 
