@@ -92,10 +92,11 @@ impl Workspace {
                 cx.stop_propagation();
             }
         });
-        // A release in another application never arrives.
-        let deactivated = cx.observe_window_activation(window, |this, window, _| {
+        // A release in another application never arrives: leaving the window ends the press as
+        // its release would.
+        let deactivated = cx.observe_window_activation(window, |this, window, cx| {
             if !window.is_window_active() {
-                this.peek.press = None;
+                this.end_peek(cx);
             }
         });
         vec![intercept, deactivated]
@@ -107,6 +108,11 @@ impl Workspace {
         if pressed.is_none_or(|press| press.key != event.keystroke.key) {
             return;
         }
+        self.end_peek(cx);
+    }
+
+    /// End the press: a long one that turned the before on turns it off again, a tap leaves it.
+    fn end_peek(&mut self, cx: &mut Context<Self>) {
         let Some(press) = self.peek.press.take() else {
             return;
         };
