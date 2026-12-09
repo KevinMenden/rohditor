@@ -140,7 +140,7 @@ fn clipped_and_changed(
 
 /// Toggle the overlay over a 1:1 frame and compare it with the pixels below.
 fn check_clipping_at_source_scale(harness: &mut Harness, name: &str, source: PreviewSource) {
-    harness.keys("ctrl-1");
+    harness.keys("secondary-1");
     harness.wait_until("the source-resolution frame", |session| {
         session.document().is_some_and(|document| {
             document.preview.status.is_none() && document.preview.source == Some(source)
@@ -188,11 +188,11 @@ fn clipping_tints_the_clipped_pixels_of_gpu_frames() {
     check_clipping_at_source_scale(&mut harness, "clipping-gpu", PreviewSource::OneToOneGpu);
 
     // It follows edits, and stays on for the next photo.
-    harness.keys("ctrl-0");
+    harness.keys("secondary-0");
     harness.wait_until("the fitted frame", settled);
     harness.click("button:toggle-clipping");
     let shot = harness.capture("clipping-fit");
-    harness.keys("ctrl-z");
+    harness.keys("secondary-z");
     harness.wait_until("the undone edit", settled);
     let undone = harness.capture("clipping-undone");
     let red = |shot: &image::RgbaImage| {
@@ -260,4 +260,74 @@ fn large_cpu_frame_cost() {
         }
         println!("convert {converted:?}, (draw, render) {captures:?}");
     }
+}
+
+/// Where GPUI doesn't render with wgpu (macOS, Windows), CPU frames and the mask tint go through
+/// its sprite atlas, and the clipping overlay is unavailable.
+#[test]
+#[ignore = "requires ROHDITOR_RAW"]
+fn without_gpuis_device_frames_and_the_mask_tint_go_through_the_atlas() {
+    device::ignore_gpuis_device();
+    let Some((first, _)) = scratch_photos("atlas") else {
+        return;
+    };
+    // The engine gets no device either, and previews on the CPU.
+    let mut harness = Harness::new();
+    harness.with_session(|session, cx| session.open_file(first, cx));
+    let developed = |session: &Session| {
+        session.display().is_some_and(Display::is_developed)
+            && session.document().is_some_and(|document| {
+                document.preview.status.is_none()
+                    && document.edits.recipe().rendering.camera_tone.is_some()
+                    && document.preview.histogram_revision == Some(document.edits.revision())
+            })
+    };
+    harness.wait_until("the developed preview", developed);
+    assert!(harness.with_session(|session, _| session.display().is_some_and(Display::is_in_atlas)));
+    let shot = harness.capture("atlas-photo");
+    // The photo is drawn: most of it differs from the viewport around it.
+    let scale = shot.width() as f32 / WINDOW.width.as_f32();
+    let pixel = |position: Point<Pixels>| {
+        *shot.get_pixel(
+            (position.x.as_f32() * scale) as u32,
+            (position.y.as_f32() * scale) as u32,
+        )
+    };
+    let area = photo(&mut harness);
+    let background = pixel(area.origin - point(px(10.0), px(10.0)));
+    let inside = (1..20).flat_map(|row| {
+        (1..20).map(move |column| {
+            area.origin
+                + point(
+                    area.size.width * (column as f32 / 20.0),
+                    area.size.height * (row as f32 / 20.0),
+                )
+        })
+    });
+    let drawn = inside
+        .filter(|&position| pixel(position) != background)
+        .count();
+    assert!(drawn > 300, "only {drawn} of 361 samples show the photo");
+
+    assert!(!Session::clipping_available());
+    harness.keys("j");
+    assert!(!harness.with_session(|session, _| session.clipping_shown()));
+
+    harness.keys("m");
+    let before = harness.capture("atlas-no-tint");
+    super::masks::draw(
+        &mut harness,
+        crate::panels::masks::Shape::Linear,
+        (0.5, 0.2),
+        (0.5, 0.6),
+    );
+    harness.wait_until("the measured mask", |session| session.mask_tint().is_some());
+    harness.draw();
+    let after = harness.capture("atlas-tint");
+    let change = |harness: &mut Harness, place| {
+        super::masks::redness(harness, &after, place)
+            - super::masks::redness(harness, &before, place)
+    };
+    assert!(change(&mut harness, (0.3, 0.1)) > 40.0);
+    assert!(change(&mut harness, (0.3, 0.9)).abs() < 3.0);
 }

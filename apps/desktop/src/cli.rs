@@ -29,7 +29,7 @@ pub struct Arguments {
     #[arg(long)]
     pub diagnostics: bool,
 
-    /// Save a screenshot of the window to this PNG path, then exit.
+    /// Save a screenshot of the window to this PNG path, then exit. Linux only.
     #[arg(long, value_name = "PATH")]
     screenshot: Option<PathBuf>,
 

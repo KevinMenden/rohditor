@@ -37,13 +37,13 @@ fn a_lens_is_searched_and_its_corrections_switched() {
     harness.click("toggle:lens-distortion");
     assert!(!optics(&mut harness).distortion);
     harness.wait_until("the preview without distortion correction", settled);
-    harness.keys("ctrl-z");
+    harness.keys("secondary-z");
     assert!(optics(&mut harness).distortion, "it is one undo step");
     harness.click("button:reset-Optics");
     assert_eq!(optics(&mut harness), original);
 
     // The whole list is reachable by key.
-    harness.keys("ctrl-shift-p");
+    harness.keys("secondary-shift-p");
     harness.keys("c h o o s e l e n s enter");
     harness.keys("up down down");
     harness.capture("optics-list");
@@ -61,7 +61,7 @@ fn a_detected_lens_is_corrected_automatically() {
         let document = session.document().expect("a photo is open");
         document.lens_profiles.detected().is_some()
     });
-    harness.keys("ctrl-shift-p");
+    harness.keys("secondary-shift-p");
     harness.keys("p r o f i l e a u t o enter");
     harness.draw();
     let automatic = optics(&mut harness).profile == LensProfileSelection::Automatic;

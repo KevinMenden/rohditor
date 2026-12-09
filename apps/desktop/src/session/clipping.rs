@@ -2,6 +2,8 @@
 //!
 //! A view aid only: it is not saved and never reaches the recipe or an export. The setting stays
 //! for the next photo.
+//!
+//! It is rendered on GPUI's device, so it is unavailable where GPUI doesn't render with wgpu.
 
 use std::sync::Arc;
 
@@ -34,7 +36,10 @@ impl Clipping {
     /// Follow a new frame, or the disappearance of the last one.
     pub fn follow(&mut self, display: Option<&Display>) {
         // The embedded preview is the camera's picture, not the one being judged.
-        let Some(display) = display.filter(|display| self.shown && display.is_developed()) else {
+        let display = display.filter(|display| self.shown && display.is_developed());
+        // A frame in the atlas has no texture on GPUI's device to tint.
+        let Some((display, frame)) = display.and_then(|display| Some((display, display.view()?)))
+        else {
             self.image = None;
             return;
         };
@@ -46,7 +51,7 @@ impl Clipping {
             return;
         };
         let (width, height) = (display.width, display.height);
-        let view = overlay.render(display.view(), width, height);
+        let view = overlay.render(frame, width, height);
         match &self.image {
             Some(image) => image.update(view, width, height),
             None => self.image = Some(ExternalImage::new(view, width, height)),
@@ -73,12 +78,20 @@ impl Session {
         self.display.clipping.shown
     }
 
+    /// Whether the overlay can be shown: it needs GPUI's device.
+    pub fn clipping_available() -> bool {
+        device::shared_context().is_some()
+    }
+
     /// The tint to draw over the displayed frame.
     pub fn clipping_image(&self) -> Option<&Arc<RenderImage>> {
         self.display.clipping.image()
     }
 
     pub fn toggle_clipping(&mut self, cx: &mut Context<Self>) {
+        if !Self::clipping_available() {
+            return;
+        }
         self.display.toggle_clipping();
         cx.notify();
     }

@@ -65,11 +65,11 @@ fn a_crop_is_one_undo_step_and_shows_the_whole_photo_while_open() {
             .is_some_and(|d| d.preview.status.is_none())
     });
     assert_eq!(shown(&mut harness), full);
-    harness.keys("ctrl-z");
+    harness.keys("secondary-z");
     harness.keys("escape");
     harness.wait_until("the cropped preview again", settled);
     assert_eq!(shown(&mut harness), cropped);
-    harness.keys("ctrl-z");
+    harness.keys("secondary-z");
     assert_eq!(crop(&mut harness), None);
 }
 
@@ -90,7 +90,7 @@ fn a_draft_is_undone_cancelled_or_applied() {
     });
     enter(&mut harness);
     draft_square(&mut harness);
-    harness.keys("ctrl-z");
+    harness.keys("secondary-z");
     assert_eq!(harness.exposure(), 1.0, "only the draft is gone");
     assert!(!modified(&mut harness));
     assert_eq!(tool(&mut harness), ToolKind::Crop);
@@ -109,7 +109,7 @@ fn a_draft_is_undone_cancelled_or_applied() {
     assert!(crop(&mut harness).is_some());
     let picker = harness.with_session(|session, _| session.picker());
     assert_eq!(picker, Some(Picker::WhiteBalance));
-    harness.keys("escape ctrl-z");
+    harness.keys("escape secondary-z");
     assert_eq!(crop(&mut harness), None);
 
     // Enter presses what has the focus.
@@ -193,7 +193,7 @@ fn the_rectangle_is_resized_and_moved_by_dragging() {
     let committed = crop(&mut harness).expect("the crop was applied");
     assert!((committed.left - 0.5).abs() < 1.0e-3, "{committed:?}");
     harness.wait_until("the cropped preview", settled);
-    harness.keys("ctrl-z");
+    harness.keys("secondary-z");
     assert_eq!(crop(&mut harness), None, "all drags are one undo step");
 }
 
@@ -294,7 +294,7 @@ fn the_crop_tool_is_used_by_keyboard_alone() {
         return;
     };
     enter(&mut harness);
-    harness.keys("ctrl-shift-p");
+    harness.keys("secondary-shift-p");
     for key in "a s p e c t space 1 6 : 9".split(' ') {
         harness.keys(key);
     }
@@ -307,7 +307,7 @@ fn the_crop_tool_is_used_by_keyboard_alone() {
     // Without the tool its commands do nothing.
     harness.keys("x");
     assert_eq!(tool(&mut harness), ToolKind::Edit);
-    harness.keys("ctrl-z");
+    harness.keys("secondary-z");
     assert_eq!(crop(&mut harness), None);
 }
 
@@ -324,7 +324,7 @@ fn the_exported_photo_has_the_promised_size() {
     drag(&mut harness, (0.5, 0.5), (0.47, 0.5), px(0.0));
     let size = promised(&mut harness);
     // Exporting applies the crop.
-    harness.keys("ctrl-e");
+    harness.keys("secondary-e");
     assert_eq!(tool(&mut harness), ToolKind::Edit);
     assert!(crop(&mut harness).is_some());
     let exported = first.with_extension("jpg");

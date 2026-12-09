@@ -1,6 +1,6 @@
 //! Everything the user can do by key, button or command palette.
 
-use gpui::{Action, App, KeyBinding, NoAction, SharedString, actions};
+use gpui::{Action, App, KeyBinding, Keystroke, Modifiers, NoAction, SharedString, actions};
 use rohditor_demosaic::DemosaicAlgorithm;
 use rohditor_edit::{
     AiMaskKind, HighlightMethod, LensProfileSelection, MaskMode, RecipeSection,
@@ -181,20 +181,20 @@ fn command(
 
 pub fn commands() -> Vec<Command> {
     let mut commands = vec![
-        command("file: open", Some("ctrl-o"), OpenFile),
-        command("file: open folder", Some("ctrl-k"), OpenFolder),
+        command("file: open", Some("secondary-o"), OpenFile),
+        command("file: open folder", Some("secondary-k"), OpenFolder),
         command("file: refresh folders", Some("f5"), RefreshFolders),
-        command("file: close", Some("ctrl-w"), CloseFile),
-        command("file: save edits", Some("ctrl-s"), Save),
-        command("file: export", Some("ctrl-e"), Export),
+        command("file: close", Some("secondary-w"), CloseFile),
+        command("file: save edits", Some("secondary-s"), Save),
+        command("file: export", Some("secondary-e"), Export),
         command(
             "file: export selected photos",
-            Some("ctrl-shift-e"),
+            Some("secondary-shift-e"),
             ExportSelection,
         ),
         command("photo: next", Some("right"), NextPhoto),
         command("photo: previous", Some("left"), PreviousPhoto),
-        command("photo: select all", Some("ctrl-a"), SelectAllPhotos),
+        command("photo: select all", Some("secondary-a"), SelectAllPhotos),
         command("album: new album", None, NewAlbum),
         command("album: add selected photos to album", None, AddToAlbum),
         command(
@@ -202,16 +202,28 @@ pub fn commands() -> Vec<Command> {
             None,
             RemoveFromAlbum,
         ),
-        command("edit: undo", Some("ctrl-z"), Undo),
-        command("edit: redo", Some("ctrl-shift-z"), Redo),
-        command("edit: copy settings", Some("ctrl-shift-c"), CopySettings),
-        command("edit: paste settings", Some("ctrl-shift-v"), PasteSettings),
-        command("edit: sync settings", Some("ctrl-shift-s"), SyncSettings),
-        command("develop: auto tone", Some("ctrl-u"), AutoTone),
+        command("edit: undo", Some("secondary-z"), Undo),
+        command("edit: redo", Some("secondary-shift-z"), Redo),
+        command(
+            "edit: copy settings",
+            Some("secondary-shift-c"),
+            CopySettings,
+        ),
+        command(
+            "edit: paste settings",
+            Some("secondary-shift-v"),
+            PasteSettings,
+        ),
+        command(
+            "edit: sync settings",
+            Some("secondary-shift-s"),
+            SyncSettings,
+        ),
+        command("develop: auto tone", Some("secondary-u"), AutoTone),
         command("develop: auto noise reduction", None, AutoNoiseReduction),
         command(
             "develop: reset adjustments",
-            Some("ctrl-shift-r"),
+            Some("secondary-shift-r"),
             ResetAdjustments,
         ),
         command(
@@ -261,8 +273,12 @@ pub fn commands() -> Vec<Command> {
         command("masks: softer brush", Some("}"), SoftenBrush),
         command("masks: harder brush", Some("{"), HardenBrush),
         command("tool: apply", Some("enter"), ApplyTool),
-        command("view: zoom to fit", Some("ctrl-0"), ZoomToFit),
-        command("view: actual pixels (1:1)", Some("ctrl-1"), ActualPixels),
+        command("view: zoom to fit", Some("secondary-0"), ZoomToFit),
+        command(
+            "view: actual pixels (1:1)",
+            Some("secondary-1"),
+            ActualPixels,
+        ),
         command("view: toggle clipping overlay", Some("j"), ToggleClipping),
         command(
             "view: compare before",
@@ -284,16 +300,28 @@ pub fn commands() -> Vec<Command> {
             None,
             ToggleComparison(ComparisonMode::SideBySide),
         ),
-        command("view: toggle files panel", Some("ctrl-b"), ToggleFiles),
+        command("view: toggle files panel", Some("secondary-b"), ToggleFiles),
         command("view: files", None, ShowFiles),
         command("view: albums", None, ShowAlbums),
-        command("view: toggle filmstrip", Some("ctrl-j"), ToggleFilmstrip),
-        command("view: toggle develop panel", Some("ctrl-r"), ToggleDevelop),
+        command(
+            "view: toggle filmstrip",
+            Some("secondary-j"),
+            ToggleFilmstrip,
+        ),
+        command(
+            "view: toggle develop panel",
+            Some("secondary-r"),
+            ToggleDevelop,
+        ),
         command("view: toggle diagnostics", None, ToggleDiagnostics),
-        command("view: focus adjustments", Some("ctrl-d"), FocusAdjustments),
+        command(
+            "view: focus adjustments",
+            Some("secondary-d"),
+            FocusAdjustments,
+        ),
         command(
             "view: search adjustments",
-            Some("ctrl-f"),
+            Some("secondary-f"),
             SearchAdjustments,
         ),
         command("view: focus photo", Some("escape"), FocusPhoto),
@@ -301,11 +329,11 @@ pub fn commands() -> Vec<Command> {
         command("tool: cancel", Some("escape"), CancelTool),
         command(
             "view: command palette",
-            Some("ctrl-shift-p"),
+            Some("secondary-shift-p"),
             ToggleCommandPalette,
         ),
-        command("rohditor: settings", Some("ctrl-,"), OpenSettings),
-        command("rohditor: quit", Some("ctrl-q"), Quit),
+        command("rohditor: settings", Some("secondary-,"), OpenSettings),
+        command("rohditor: quit", Some("secondary-q"), Quit),
     ];
     commands.extend(LibrarySort::ALL.into_iter().map(|sort| {
         let name = format!("photo: sort by {}", sort.label().to_lowercase());
@@ -393,10 +421,51 @@ fn capitalized(text: &str) -> String {
         .unwrap_or_default()
 }
 
-/// `ctrl-shift-p` as `Ctrl+Shift+P`.
+/// `secondary-shift-p` as `Ctrl+Shift+P`, or as `⇧⌘P` on macOS, where the secondary key is Cmd.
+///
+/// The key is read the way GPUI reads it for the binding, so the label names what is bound, a
+/// `-` key (`secondary--`) included.
 pub fn key_label(key: &str) -> String {
-    key.split('-')
-        .map(capitalized)
+    match Keystroke::parse(key) {
+        Ok(keystroke) => keystroke_label(
+            keystroke.modifiers,
+            &keystroke.key,
+            cfg!(target_os = "macos"),
+        ),
+        Err(_) => key.to_owned(),
+    }
+}
+
+/// `held` and `key` as macOS writes them (`⇧⌘P`) when `mac`, or else as `Ctrl+Shift+P`. Takes the
+/// platform as an argument so that both spellings are tested everywhere.
+fn keystroke_label(held: Modifiers, key: &str, mac: bool) -> String {
+    let key = capitalized(key);
+    if mac {
+        // Apple's order: Function, Control, Option, Shift, Command.
+        let glyphs = [
+            (held.function, "fn"),
+            (held.control, "⌃"),
+            (held.alt, "⌥"),
+            (held.shift, "⇧"),
+            (held.platform, "⌘"),
+        ];
+        return glyphs
+            .into_iter()
+            .filter_map(|(down, glyph)| down.then_some(glyph))
+            .chain([key.as_str()])
+            .collect();
+    }
+    let names = [
+        (held.control, "Ctrl"),
+        (held.alt, "Alt"),
+        (held.shift, "Shift"),
+        (held.platform, "Super"),
+        (held.function, "Fn"),
+    ];
+    names
+        .into_iter()
+        .filter_map(|(down, name)| down.then_some(name))
+        .chain([key.as_str()])
         .collect::<Vec<_>>()
         .join("+")
 }
@@ -474,4 +543,66 @@ pub const PAINTING_CONTEXT: &str = "Painting";
 
 fn context(name: &'static str) -> std::rc::Rc<gpui::KeyBindingContextPredicate> {
     std::rc::Rc::new(gpui::KeyBindingContextPredicate::Identifier(name.into()))
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::Modifiers;
+
+    use super::{commands, key_label, keystroke_label};
+
+    #[test]
+    fn keys_are_labeled_for_the_platform() {
+        let labels = ["secondary-shift-p", "alt-up", "f2", "secondary-,"].map(key_label);
+        if cfg!(target_os = "macos") {
+            assert_eq!(labels, ["⇧⌘P", "⌥Up", "F2", "⌘,"]);
+        } else {
+            assert_eq!(labels, ["Ctrl+Shift+P", "Alt+Up", "F2", "Ctrl+,"]);
+        }
+    }
+
+    /// Both spellings, whichever platform runs the test.
+    #[test]
+    fn modifiers_are_spelled_as_each_platform_does() {
+        let every = Modifiers {
+            control: true,
+            alt: true,
+            shift: true,
+            platform: true,
+            function: true,
+        };
+        assert_eq!(keystroke_label(every, "p", true), "fn⌃⌥⇧⌘P");
+        assert_eq!(
+            keystroke_label(every, "p", false),
+            "Ctrl+Alt+Shift+Super+Fn+P"
+        );
+        let cmd_shift = Modifiers {
+            platform: true,
+            shift: true,
+            ..Modifiers::default()
+        };
+        assert_eq!(keystroke_label(cmd_shift, "up", true), "⇧⌘Up");
+        let none = Modifiers::default();
+        assert_eq!(keystroke_label(none, "f2", true), "F2");
+        assert_eq!(keystroke_label(none, "f2", false), "F2");
+    }
+
+    /// A key can be `-` itself, which GPUI reads from a trailing `--`.
+    #[test]
+    fn a_minus_key_is_labeled_as_the_key() {
+        let labels = ["secondary--", "-"].map(key_label);
+        if cfg!(target_os = "macos") {
+            assert_eq!(labels, ["⌘-", "-"]);
+        } else {
+            assert_eq!(labels, ["Ctrl+-", "-"]);
+        }
+    }
+
+    /// `bind_keys` skips a key GPUI can't parse, so a typo would silently unbind its command.
+    #[test]
+    fn every_command_key_parses() {
+        for key in commands().into_iter().filter_map(|command| command.key) {
+            assert!(gpui::Keystroke::parse(key).is_ok(), "{key}");
+        }
+    }
 }

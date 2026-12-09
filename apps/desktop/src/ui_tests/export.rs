@@ -19,7 +19,7 @@ fn the_export_dialog_offers_the_options_of_the_format() {
     };
     harness.wait_until("the full-resolution frame", Session::export_ready);
     let defaults = options(&mut harness);
-    harness.keys("ctrl-e");
+    harness.keys("secondary-e");
     harness.find("export-dialog");
 
     // JPEG has a quality, PNG a bit depth.
