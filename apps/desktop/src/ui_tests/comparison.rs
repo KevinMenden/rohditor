@@ -1,5 +1,6 @@
 //! The before/after comparison: the toggle, the split and the before that follows the edit.
 
+use gpui::KeyDownEvent;
 use rohditor_engine::open_document::BeforeBaseline;
 use rohditor_engine::view::ComparisonMode;
 
@@ -368,6 +369,89 @@ fn the_before_is_the_default_development_or_the_photo_as_opened() {
     harness.wait_until("the before of the second photo", compared);
     let before = harness.with_session(|session, _| session.before_baseline());
     assert_eq!(before, Some(BeforeBaseline::AtOpen));
+}
+
+/// Holding the key of "compare before" shows the before only while it is held; its key repeats
+/// don't toggle it. Without a photo: only the mode is checked.
+#[test]
+#[ignore = "requires a wgpu adapter"]
+fn holding_the_before_key_peeks_and_a_tap_toggles() {
+    let mut harness = Harness::start(WINDOW, || None);
+    let mut backslash = Keystroke::parse("\\").expect("valid keystroke");
+    backslash.key_char = Some("\\".to_owned());
+    let key_down = |harness: &mut Harness, is_held| {
+        harness.send(PlatformInput::KeyDown(KeyDownEvent {
+            keystroke: backslash.clone(),
+            is_held,
+            prefer_character_input: false,
+        }));
+    };
+    let key_up = |harness: &mut Harness| {
+        harness.send(PlatformInput::KeyUp(KeyUpEvent {
+            keystroke: backslash.clone(),
+        }));
+    };
+
+    // Held: shown while held, through the key repeats, and gone on release.
+    key_down(&mut harness, false);
+    assert_eq!(mode(&mut harness), Some(ComparisonMode::Before));
+    for _ in 0..3 {
+        key_down(&mut harness, true);
+        assert_eq!(mode(&mut harness), Some(ComparisonMode::Before));
+    }
+    std::thread::sleep(crate::workspace::PEEK_HOLD);
+    key_up(&mut harness);
+    assert_eq!(mode(&mut harness), None);
+
+    // Tapped: it stays, and the next tap turns it off.
+    harness.keys("\\");
+    assert_eq!(mode(&mut harness), Some(ComparisonMode::Before));
+    harness.keys("\\");
+    assert_eq!(mode(&mut harness), None);
+
+    // Held while another mode is shown: it switches to the before and back off on release, like
+    // the key does without holding.
+    harness.keys("y");
+    key_down(&mut harness, false);
+    assert_eq!(mode(&mut harness), Some(ComparisonMode::Before));
+    std::thread::sleep(crate::workspace::PEEK_HOLD);
+    key_up(&mut harness);
+    assert_eq!(mode(&mut harness), None);
+
+    // Held while the before is shown: the press turns it off, and the release leaves it off.
+    harness.keys("\\");
+    key_down(&mut harness, false);
+    assert_eq!(mode(&mut harness), None);
+    std::thread::sleep(crate::workspace::PEEK_HOLD);
+    key_up(&mut harness);
+    assert_eq!(mode(&mut harness), None);
+
+    // Released while a text field has the focus (the palette opened mid-hold): the release still
+    // reaches the workspace, which captures key ups for everything inside it.
+    key_down(&mut harness, false);
+    assert_eq!(mode(&mut harness), Some(ComparisonMode::Before));
+    harness.keys("ctrl-shift-p");
+    let palette_open = |harness: &mut Harness| {
+        harness
+            .visible()
+            .iter()
+            .any(|(name, _)| name.starts_with("entry:"))
+    };
+    assert!(palette_open(&mut harness), "the palette has the focus");
+    std::thread::sleep(crate::workspace::PEEK_HOLD);
+    key_up(&mut harness);
+    assert_eq!(mode(&mut harness), None);
+    harness.keys("escape");
+    assert!(!palette_open(&mut harness));
+
+    // A press whose release got lost: once it went quiet, the next tap works again. A tap within
+    // `PEEK_REPEAT_GAP` of the lost press still counts as its repeat; that is the accepted cost
+    // of telling repeats apart without `is_held` (see `peek::REPEAT_GAP`), so it isn't tested.
+    key_down(&mut harness, false);
+    assert_eq!(mode(&mut harness), Some(ComparisonMode::Before));
+    std::thread::sleep(crate::workspace::PEEK_REPEAT_GAP);
+    harness.keys("\\");
+    assert_eq!(mode(&mut harness), None);
 }
 
 /// On the CPU, so that it also runs where GPUI doesn't render with wgpu.
