@@ -5116,14 +5116,14 @@ checksum = "3582f63211428f83597b51b2ddb88e2a91a9d52d12831f9d08f5e624e8977422"
 
 [[package]]
 name = "rohditor-app-dirs"
-version = "0.12.0"
+version = "0.12.1"
 dependencies = [
  "directories",
 ]
 
 [[package]]
 name = "rohditor-camera-profile"
-version = "0.12.0"
+version = "0.12.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -5132,7 +5132,7 @@ dependencies = [
 
 [[package]]
 name = "rohditor-catalog"
-version = "0.12.0"
+version = "0.12.1"
 dependencies = [
  "image",
  "rohditor-image",
@@ -5144,7 +5144,7 @@ dependencies = [
 
 [[package]]
 name = "rohditor-cli"
-version = "0.12.0"
+version = "0.12.1"
 dependencies = [
  "anyhow",
  "clap",
@@ -5172,14 +5172,14 @@ dependencies = [
 
 [[package]]
 name = "rohditor-color"
-version = "0.12.0"
+version = "0.12.1"
 dependencies = [
  "criterion 0.5.1",
 ]
 
 [[package]]
 name = "rohditor-core"
-version = "0.12.0"
+version = "0.12.1"
 dependencies = [
  "bytemuck",
  "criterion 0.5.1",
@@ -5207,7 +5207,7 @@ dependencies = [
 
 [[package]]
 name = "rohditor-demosaic"
-version = "0.12.0"
+version = "0.12.1"
 dependencies = [
  "criterion 0.5.1",
  "rayon",
@@ -5219,7 +5219,7 @@ dependencies = [
 
 [[package]]
 name = "rohditor-desktop"
-version = "0.12.0"
+version = "0.12.1"
 dependencies = [
  "anyhow",
  "clap",
@@ -5245,7 +5245,7 @@ dependencies = [
 
 [[package]]
 name = "rohditor-detail"
-version = "0.12.0"
+version = "0.12.1"
 dependencies = [
  "criterion 0.5.1",
  "rayon",
@@ -5255,7 +5255,7 @@ dependencies = [
 
 [[package]]
 name = "rohditor-edit"
-version = "0.12.0"
+version = "0.12.1"
 dependencies = [
  "base64 0.22.1",
  "rohditor-camera-profile",
@@ -5268,7 +5268,7 @@ dependencies = [
 
 [[package]]
 name = "rohditor-engine"
-version = "0.12.0"
+version = "0.12.1"
 dependencies = [
  "image",
  "pollster 0.4.0",
@@ -5290,7 +5290,7 @@ dependencies = [
 
 [[package]]
 name = "rohditor-gainmap"
-version = "0.12.0"
+version = "0.12.1"
 dependencies = [
  "criterion 0.5.1",
  "rayon",
@@ -5299,7 +5299,7 @@ dependencies = [
 
 [[package]]
 name = "rohditor-gpu"
-version = "0.12.0"
+version = "0.12.1"
 dependencies = [
  "bytemuck",
  "half",
@@ -5323,7 +5323,7 @@ dependencies = [
 
 [[package]]
 name = "rohditor-highlight"
-version = "0.12.0"
+version = "0.12.1"
 dependencies = [
  "criterion 0.5.1",
  "rayon",
@@ -5333,7 +5333,7 @@ dependencies = [
 
 [[package]]
 name = "rohditor-image"
-version = "0.12.0"
+version = "0.12.1"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
@@ -5341,7 +5341,7 @@ dependencies = [
 
 [[package]]
 name = "rohditor-look"
-version = "0.12.0"
+version = "0.12.1"
 dependencies = [
  "rohditor-color",
  "rohditor-edit",
@@ -5351,7 +5351,7 @@ dependencies = [
 
 [[package]]
 name = "rohditor-mask"
-version = "0.12.0"
+version = "0.12.1"
 dependencies = [
  "criterion 0.5.1",
  "rayon",
@@ -5362,7 +5362,7 @@ dependencies = [
 
 [[package]]
 name = "rohditor-neural"
-version = "0.12.0"
+version = "0.12.1"
 dependencies = [
  "criterion 0.5.1",
  "ort",
@@ -5375,7 +5375,7 @@ dependencies = [
 
 [[package]]
 name = "rohditor-optics"
-version = "0.12.0"
+version = "0.12.1"
 dependencies = [
  "criterion 0.5.1",
  "lensfun",
@@ -5388,7 +5388,7 @@ dependencies = [
 
 [[package]]
 name = "rohditor-raw"
-version = "0.12.0"
+version = "0.12.1"
 dependencies = [
  "image",
  "rawler",
@@ -5401,7 +5401,7 @@ dependencies = [
 
 [[package]]
 name = "rohditor-reference"
-version = "0.12.0"
+version = "0.12.1"
 dependencies = [
  "rohditor-core",
  "rohditor-demosaic",
