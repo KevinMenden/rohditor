@@ -158,7 +158,7 @@ Showing a photo's **Preview** next to a second render of it, the **Before**. The
 _Avoid_: compare mode, A/B
 
 **Before**:
-The recipe a **Comparison** renders as the other side. It takes the development of a baseline (the photo's default recipe, or the recipe it was opened with) and the framing and detail settings of the current edit: geometry, optics, highlight handling, false color, noise reduction, capture sharpening and defringe. Both renders then line up and share one sensor reconstruction. So the Before is not literally the old recipe when the user changed one of those settings (`before_recipe` in `rohditor-core`).
+The recipe a **Comparison** renders as the other side. It takes the development of a baseline (the photo's default recipe, or the recipe it was opened with) and the framing and detail settings of the current edit: geometry, optics, highlight handling, false color, noise reduction, capture sharpening and defringe. Both renders then line up and share one sensor reconstruction. So the Before is not literally the old recipe when the user changed one of those settings (`before_recipe` in `rohditor-core`). The user chooses the baseline (`BeforeBaseline` in `rohditor-engine`); in the desktop the choice belongs to the session like the comparison mode, so it stays for the next comparison and the next photo.
 _Avoid_: original, reference (**CPU reference** is a different thing)
 
 **Preview lane**:

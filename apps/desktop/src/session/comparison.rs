@@ -28,6 +28,26 @@ impl Session {
         document.is_comparing().then(|| document.before_baseline())
     }
 
+    /// What the before shows when comparing, also while not comparing.
+    pub const fn compared_with(&self) -> BeforeBaseline {
+        self.compared_with
+    }
+
+    /// Compare with `baseline` from now on. A before that is shown is rendered again; the mode
+    /// stays as it is.
+    pub fn compare_with(&mut self, baseline: BeforeBaseline, cx: &mut Context<Self>) {
+        self.compared_with = baseline;
+        if let Some(document) = self
+            .document
+            .as_mut()
+            .filter(|document| document.is_comparing())
+        {
+            document.set_before_baseline(baseline);
+            self.renderer.follow_comparison(document);
+        }
+        cx.notify();
+    }
+
     /// Show `mode`, or stop comparing when it is shown already. The zoom stays as it is: the
     /// before is the fitted frame, scaled into the edit's place (see the engine's comparison).
     pub fn toggle_comparison(&mut self, mode: ComparisonMode, cx: &mut Context<Self>) {
@@ -54,7 +74,7 @@ impl Session {
         }
         if let Some(document) = self.document.as_mut() {
             if !document.is_comparing() {
-                document.start_comparison(BeforeBaseline::default());
+                document.start_comparison(self.compared_with);
             }
             self.renderer.follow_comparison(document);
         }

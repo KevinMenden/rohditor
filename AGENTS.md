@@ -98,13 +98,9 @@ the rest. Name the branch after the issue, starting with its number: `<N>-<short
 - Benchmark image-processing changes on representative dimensions and add
   small asymmetric correctness tests. Keep UI rendering performance separate
   from image-processing performance.
-- Bump the version as the last commit before opening a PR. All crates share the single
-  `[workspace.package] version` in the root `Cargo.toml`; only change that one (never give a
-  crate its own version) and commit the updated `Cargo.lock` with it. While pre-1.0: bump the
-  minor version for new features or breaking changes, the patch version for fixes, refactors
-  and other internal changes. Changes that don't touch the Rust workspace (e.g. only ML
-  training scripts or CI) don't need a bump. If `main` moved on in the meantime, rebase and
-  re-bump on top of its version rather than keeping a stale or duplicate one.
+- Don't bump the version in a PR; Kevin bumps it occasionally on its own. All crates share the
+  single `[workspace.package] version` in the root `Cargo.toml` (never give a crate its own
+  version).
 - Don't create extra documentation unless you are asked to do so.
 - Don't add "Generated with Claude Code" lines, `Co-Authored-By` trailers or session links to commit messages or PR descriptions.
 - This is currently pre-release and not stable. We don't need to be backwards compatible in anyway. Breaking changes and API changes are okay and the better option.

@@ -7,6 +7,7 @@ use rohditor_edit::{
     RenderingProfileSelection, WhiteBalancePreset,
 };
 use rohditor_engine::catalog::library::LibrarySort;
+use rohditor_engine::open_document::BeforeBaseline;
 use rohditor_engine::settings::ColorTheme;
 use rohditor_engine::tools::CropAspect;
 use rohditor_engine::view::ComparisonMode;
@@ -126,6 +127,11 @@ pub struct SetCropAspect(pub CropAspect);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Action)]
 #[action(namespace = rohditor, no_json)]
 pub struct ToggleComparison(pub ComparisonMode);
+
+/// Choose what the before of a comparison shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Action)]
+#[action(namespace = rohditor, no_json)]
+pub struct CompareWith(pub BeforeBaseline);
 
 /// Choose the order of the photos shown.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Action)]
@@ -299,6 +305,16 @@ pub fn commands() -> Vec<Command> {
             "view: compare side by side",
             None,
             ToggleComparison(ComparisonMode::SideBySide),
+        ),
+        command(
+            "view: compare with the default development",
+            None,
+            CompareWith(BeforeBaseline::Default),
+        ),
+        command(
+            "view: compare with the photo as opened",
+            None,
+            CompareWith(BeforeBaseline::AtOpen),
         ),
         command("view: toggle files panel", Some("secondary-b"), ToggleFiles),
         command("view: files", None, ShowFiles),
