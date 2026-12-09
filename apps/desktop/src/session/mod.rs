@@ -32,7 +32,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Result, anyhow};
-use gpui::{Context, EventEmitter, Task};
+use gpui::{App, Context, EventEmitter, Task};
 use rohditor_core::default_recipe;
 use rohditor_edit::EditRecipe;
 use rohditor_engine::WakeFn;
@@ -326,6 +326,7 @@ impl Session {
             document.cancel_ai_mask(&self.masks);
             self.renderer.coordinator.abandon(document.id);
         }
+        self.remove_retired_images(cx);
         cx.notify();
     }
 
@@ -373,6 +374,7 @@ impl Session {
             delays.extend(self.saves.autosave(document));
         }
         self.refresh_mask_tint();
+        self.remove_retired_images(cx);
         if self.saves.pending() {
             // The save worker has no wake-up of its own.
             delays.push(Duration::from_millis(100));
@@ -385,6 +387,13 @@ impl Session {
             })
         });
         cx.notify();
+    }
+
+    /// Take the images that are no longer shown out of GPUI's sprite atlas, which keeps
+    /// whatever it painted until told otherwise.
+    fn remove_retired_images(&self, cx: &mut App) {
+        self.display.remove_retired(cx);
+        self.mask_tint.remove_retired(cx);
     }
 }
 
@@ -400,6 +409,7 @@ impl Session {
     ) {
         self.display
             .show_cpu_image(display::FrameKind::Cpu, width, height, rgb);
+        self.remove_retired_images(cx);
         cx.notify();
     }
 }

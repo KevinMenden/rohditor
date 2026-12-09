@@ -44,12 +44,12 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("end", input::End, text),
         KeyBinding::new("shift-home", input::SelectHome, text),
         KeyBinding::new("shift-end", input::SelectEnd, text),
-        KeyBinding::new("ctrl-a", input::SelectAll, text),
-        KeyBinding::new("ctrl-c", input::Copy, text),
-        KeyBinding::new("ctrl-x", input::Cut, text),
-        KeyBinding::new("ctrl-v", input::Paste, text),
+        KeyBinding::new("secondary-a", input::SelectAll, text),
+        KeyBinding::new("secondary-c", input::Copy, text),
+        KeyBinding::new("secondary-x", input::Cut, text),
+        KeyBinding::new("secondary-v", input::Paste, text),
         // Not the photo's undo while typing.
-        KeyBinding::new("ctrl-z", NoAction {}, text),
-        KeyBinding::new("ctrl-shift-z", NoAction {}, text),
+        KeyBinding::new("secondary-z", NoAction {}, text),
+        KeyBinding::new("secondary-shift-z", NoAction {}, text),
     ]);
 }

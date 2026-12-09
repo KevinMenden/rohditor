@@ -187,10 +187,10 @@ fn subject_and_sky_become_layers_that_undo_and_survive_reopening() {
 
     // Undo takes the slider, then the layer, in one step each; redo needs no new pass.
     let passes = fake.passes();
-    harness.keys("ctrl-z");
-    harness.keys("ctrl-z");
+    harness.keys("secondary-z");
+    harness.keys("secondary-z");
     assert!(layers(&mut harness).is_empty());
-    harness.keys("ctrl-shift-z ctrl-shift-z");
+    harness.keys("secondary-shift-z secondary-shift-z");
     assert_eq!(layers(&mut harness), edited);
     assert_eq!(fake.passes(), passes);
 

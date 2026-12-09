@@ -1,13 +1,19 @@
-//! What the viewport draws: the engine's GPU frame without a copy, or an uploaded CPU image.
+//! What the viewport draws: the engine's GPU frame without a copy, or a CPU image.
+//!
+//! A CPU image is uploaded to a texture on GPUI's device. Where GPUI doesn't render with wgpu
+//! (macOS, Windows) there is no such device: CPU images go through GPUI's sprite atlas instead,
+//! and there are no GPU frames.
 
 use std::sync::Arc;
 
-use gpui::RenderImage;
+use gpui::{App, RenderImage};
 use gpui_wgpu::ExternalImage;
 use rohditor_engine::preview::DocumentPreview;
 
 use super::clipping::Clipping;
 use super::upload::upload_rgb;
+use crate::atlas_image::{AtlasImage, RetiredImages};
+use crate::device;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FrameKind {
@@ -18,46 +24,95 @@ pub enum FrameKind {
     Gpu,
 }
 
+/// An image GPUI draws: a texture on its device, or pixels in its sprite atlas.
+pub(super) enum Picture {
+    Texture(ExternalImage),
+    Atlas(AtlasImage),
+}
+
+impl Picture {
+    /// Showing `view`, through the handle of the `previous` picture if it had one.
+    pub(super) fn texture(
+        previous: Option<Self>,
+        view: wgpu::TextureView,
+        width: u32,
+        height: u32,
+    ) -> Self {
+        match previous {
+            Some(Self::Texture(image)) => {
+                image.update(view, width, height);
+                Self::Texture(image)
+            }
+            _ => Self::Texture(ExternalImage::new(view, width, height)),
+        }
+    }
+
+    pub(super) fn image(&self) -> &Arc<RenderImage> {
+        match self {
+            Self::Texture(image) => image.image(),
+            Self::Atlas(image) => image.image(),
+        }
+    }
+}
+
 /// The displayed frame of the open photo.
 pub struct Display {
     kind: FrameKind,
-    image: ExternalImage,
-    view: wgpu::TextureView,
+    picture: Picture,
+    /// The texture on GPUI's device, unless the frame is in the atlas.
+    view: Option<wgpu::TextureView>,
     pub width: u32,
     pub height: u32,
 }
 
 impl Display {
     /// A frame of `view`, reusing the image handle of the `previous` frame.
-    fn new(
+    fn of_texture(
         previous: Option<Self>,
         kind: FrameKind,
         view: wgpu::TextureView,
         width: u32,
         height: u32,
     ) -> Self {
-        let image = match previous {
-            Some(Self { image, .. }) => {
-                image.update(view.clone(), width, height);
-                image
-            }
-            None => ExternalImage::new(view.clone(), width, height),
-        };
+        let previous = previous.map(|display| display.picture);
         Self {
             kind,
-            image,
-            view,
+            picture: Picture::texture(previous, view.clone(), width, height),
+            view: Some(view),
             width,
             height,
         }
     }
 
-    pub fn image(&self) -> &Arc<RenderImage> {
-        self.image.image()
+    /// A frame of packed 8-bit RGB pixels: uploaded to GPUI's device, or else put in its atlas.
+    fn of_pixels(
+        previous: Option<Self>,
+        kind: FrameKind,
+        (width, height): (usize, usize),
+        rgb: &[u8],
+        retired: &RetiredImages,
+    ) -> Option<Self> {
+        let size = (u32::try_from(width).ok()?, u32::try_from(height).ok()?);
+        if let Some(context) = device::shared_context() {
+            let view = upload_rgb(&context, width, height, rgb)?;
+            return Some(Self::of_texture(previous, kind, view, size.0, size.1));
+        }
+        Some(Self {
+            kind,
+            picture: Picture::Atlas(AtlasImage::from_rgb(width, height, rgb, retired)?),
+            view: None,
+            width: size.0,
+            height: size.1,
+        })
     }
 
-    pub(super) const fn view(&self) -> &wgpu::TextureView {
-        &self.view
+    pub fn image(&self) -> &Arc<RenderImage> {
+        self.picture.image()
+    }
+
+    /// The frame's texture on GPUI's device. `None` for a frame in the atlas.
+    pub(super) const fn view(&self) -> Option<&wgpu::TextureView> {
+        self.view.as_ref()
     }
 
     pub fn is_developed(&self) -> bool {
@@ -68,6 +123,12 @@ impl Display {
     pub fn is_zero_copy(&self) -> bool {
         self.kind == FrameKind::Gpu
     }
+
+    /// Whether the frame went through GPUI's sprite atlas.
+    #[cfg(test)]
+    pub const fn is_in_atlas(&self) -> bool {
+        matches!(self.picture, Picture::Atlas(_))
+    }
 }
 
 /// Holds the displayed frame and follows the engine's, plus the before frame of a comparison.
@@ -75,9 +136,11 @@ impl Display {
 pub struct DisplaySlot {
     display: Option<Display>,
     synced_generation: u64,
-    /// The comparison's before. It is always an uploaded CPU image.
+    /// The comparison's before. It is always a CPU image.
     before: Option<Display>,
     pub(super) clipping: Clipping,
+    /// Frames in the atlas that are no longer shown.
+    retired: RetiredImages,
 }
 
 impl DisplaySlot {
@@ -100,18 +163,12 @@ impl DisplaySlot {
 
     /// Show packed 8-bit RGB pixels as the comparison's before.
     pub fn show_before_image(&mut self, width: usize, height: usize, rgb: &[u8]) {
-        let Some(view) = upload_rgb(width, height, rgb) else {
+        let previous = self.before.take();
+        let size = (width, height);
+        self.before = Display::of_pixels(previous, FrameKind::Cpu, size, rgb, &self.retired);
+        if self.before.is_none() {
             log::error!("could not show a before image of {width} × {height}");
-            self.before = None;
-            return;
-        };
-        self.before = Some(Display::new(
-            self.before.take(),
-            FrameKind::Cpu,
-            view,
-            width as u32,
-            height as u32,
-        ));
+        }
     }
 
     /// Drop the comparison's before frame, and its texture with it.
@@ -121,13 +178,12 @@ impl DisplaySlot {
 
     /// Show packed 8-bit RGB pixels.
     pub fn show_cpu_image(&mut self, kind: FrameKind, width: usize, height: usize, rgb: &[u8]) {
-        match upload_rgb(width, height, rgb) {
-            Some(view) => self.show(kind, view, width as u32, height as u32),
-            None => {
-                log::error!("could not show a CPU image of {width} × {height}");
-                self.hide();
-            }
+        let previous = self.display.take();
+        let display = Display::of_pixels(previous, kind, (width, height), rgb, &self.retired);
+        if display.is_none() {
+            log::error!("could not show a CPU image of {width} × {height}");
         }
+        self.show(display);
     }
 
     /// Follow the engine's GPU frame. Cheap when nothing changed.
@@ -138,10 +194,12 @@ impl DisplaySlot {
         }
         self.synced_generation = generation;
         if let Some(frame) = preview.gpu_display() {
-            let view = frame.view.clone();
-            self.show(FrameKind::Gpu, view, frame.width, frame.height);
+            let previous = self.display.take();
+            let (view, width, height) = (frame.view.clone(), frame.width, frame.height);
+            let display = Display::of_texture(previous, FrameKind::Gpu, view, width, height);
+            self.show(Some(display));
         } else if self.display.as_ref().is_some_and(Display::is_zero_copy) {
-            self.hide();
+            self.show(None);
         }
     }
 
@@ -149,13 +207,13 @@ impl DisplaySlot {
         self.clipping.toggle(self.display.as_ref());
     }
 
-    fn show(&mut self, kind: FrameKind, view: wgpu::TextureView, width: u32, height: u32) {
-        self.display = Some(Display::new(self.display.take(), kind, view, width, height));
-        self.clipping.follow(self.display.as_ref());
+    /// Take the frames that are no longer shown out of GPUI's sprite atlas.
+    pub fn remove_retired(&self, cx: &mut App) {
+        self.retired.remove_from_atlas(cx);
     }
 
-    fn hide(&mut self) {
-        self.display = None;
-        self.clipping.follow(None);
+    fn show(&mut self, display: Option<Display>) {
+        self.display = display;
+        self.clipping.follow(self.display.as_ref());
     }
 }

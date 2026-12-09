@@ -19,7 +19,7 @@
 //! move DX DY              # move the pointer; drags while a press is held
 //! release
 //! scroll SEL DX DY        # wheel over SEL; positive DY scrolls up
-//! keys ctrl-f m o i r e   # keystrokes, as in the compiled tests
+//! keys secondary-f m o i r e   # keystrokes, as in the compiled tests
 //! shot NAME               # NAME.png and NAME.txt, after the preview has settled
 //! ```
 //!
@@ -307,7 +307,7 @@ fn run_the_script() {
 fn scripts_parse() {
     let script = parse(
         "window 800 600\n# comment\n\nopen A.ARW  # trailing\ndrag adjustment:Exposure 100 -5\n\
-         keys ctrl-f m o i r e\nshot after-drag\n",
+         keys secondary-f m o i r e\nshot after-drag\n",
     )
     .expect("a valid script");
     let steps: Vec<_> = script.iter().map(|(line, _)| *line).collect();
@@ -317,7 +317,7 @@ fn scripts_parse() {
         script[2].1,
         Step::Drag("adjustment:Exposure".into(), point(px(100.0), px(-5.0)))
     );
-    assert_eq!(script[3].1, Step::Keys("ctrl-f m o i r e".into()));
+    assert_eq!(script[3].1, Step::Keys("secondary-f m o i r e".into()));
 }
 
 #[test]

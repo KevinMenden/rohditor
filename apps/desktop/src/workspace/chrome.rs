@@ -16,6 +16,7 @@ use crate::actions::{
     ToggleComparison, ToggleDevelop, ToggleFiles, ToggleFilmstrip, Undo, ZoomToFit,
 };
 use crate::assets::Icon;
+use crate::session::Session;
 use crate::theme::{
     SMALL_FONT_SIZE, STATUS_BAR_HEIGHT, TAB_HEIGHT, TITLE_BAR_HEIGHT, color_theme, theme,
 };
@@ -231,8 +232,13 @@ impl Workspace {
                         bar.child(self.comparison_dropdown(session.comparison().mode()))
                     })
                     .child(
-                        command_button("toggle-clipping", Icon::Clipping, ToggleClipping, true)
-                            .when(session.clipping_shown(), |button| button.bg(theme.selected)),
+                        command_button(
+                            "toggle-clipping",
+                            Icon::Clipping,
+                            ToggleClipping,
+                            Session::clipping_available(),
+                        )
+                        .when(session.clipping_shown(), |button| button.bg(theme.selected)),
                     )
                     .child(text(session.processor()))
                     .child(
