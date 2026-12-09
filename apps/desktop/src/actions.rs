@@ -1,6 +1,6 @@
 //! Everything the user can do by key, button or command palette.
 
-use gpui::{Action, App, KeyBinding, NoAction, SharedString, actions};
+use gpui::{Action, App, KeyBinding, Keystroke, NoAction, SharedString, actions};
 use rohditor_demosaic::DemosaicAlgorithm;
 use rohditor_edit::{
     AiMaskKind, HighlightMethod, LensProfileSelection, MaskMode, RecipeSection,
@@ -417,29 +417,41 @@ fn capitalized(text: &str) -> String {
 }
 
 /// `secondary-shift-p` as `Ctrl+Shift+P`, or as `⇧⌘P` on macOS, where the secondary key is Cmd.
+///
+/// The key is read the way GPUI reads it for the binding, so the label names what is bound, a
+/// `-` key (`secondary--`) included.
 pub fn key_label(key: &str) -> String {
-    let parts: Vec<_> = key.split('-').collect();
+    let Ok(keystroke) = Keystroke::parse(key) else {
+        return key.to_owned();
+    };
+    let held = keystroke.modifiers;
+    let key = capitalized(&keystroke.key);
     if cfg!(target_os = "macos") {
-        let (key, modifiers) = parts.split_last().expect("split yields one part at least");
-        // Apple's order: Control, Option, Shift, Command.
+        // Apple's order: Function, Control, Option, Shift, Command.
         let glyphs = [
-            ("ctrl", "⌃"),
-            ("alt", "⌥"),
-            ("shift", "⇧"),
-            ("secondary", "⌘"),
+            (held.function, "fn"),
+            (held.control, "⌃"),
+            (held.alt, "⌥"),
+            (held.shift, "⇧"),
+            (held.platform, "⌘"),
         ];
-        let held = glyphs
-            .iter()
-            .filter(|(name, _)| modifiers.contains(name))
-            .map(|(_, glyph)| *glyph);
-        return held.chain([capitalized(key).as_str()]).collect();
+        return glyphs
+            .into_iter()
+            .filter_map(|(down, glyph)| down.then_some(glyph))
+            .chain([key.as_str()])
+            .collect();
     }
-    parts
+    let names = [
+        (held.control, "Ctrl"),
+        (held.alt, "Alt"),
+        (held.shift, "Shift"),
+        (held.platform, "Super"),
+        (held.function, "Fn"),
+    ];
+    names
         .into_iter()
-        .map(|part| match part {
-            "secondary" => "Ctrl".to_owned(),
-            part => capitalized(part),
-        })
+        .filter_map(|(down, name)| down.then_some(name))
+        .chain([key.as_str()])
         .collect::<Vec<_>>()
         .join("+")
 }
@@ -530,6 +542,17 @@ mod tests {
             assert_eq!(labels, ["⇧⌘P", "⌥Up", "F2", "⌘,"]);
         } else {
             assert_eq!(labels, ["Ctrl+Shift+P", "Alt+Up", "F2", "Ctrl+,"]);
+        }
+    }
+
+    /// A key can be `-` itself, which GPUI reads from a trailing `--`.
+    #[test]
+    fn a_minus_key_is_labeled_as_the_key() {
+        let labels = ["secondary--", "-"].map(key_label);
+        if cfg!(target_os = "macos") {
+            assert_eq!(labels, ["⌘-", "-"]);
+        } else {
+            assert_eq!(labels, ["Ctrl+-", "-"]);
         }
     }
 
