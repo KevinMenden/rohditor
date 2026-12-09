@@ -408,14 +408,14 @@ mod tests {
     fn exhausting_the_rename_budget_is_an_error() {
         let mut planner =
             BatchPlanner::new(naming("same", CollisionPolicy::AutoRename), PNG).expect("planner");
-        // Pretend every candidate was handed out already.
-        planner
-            .claimed
-            .insert(claim_key(Path::new("/out/same.png")));
+        // Pretend every candidate was handed out already. Join the names as the
+        // planner does, so the keys use the platform's separator.
+        let out = Path::new("/out");
+        planner.claimed.insert(claim_key(&out.join("same.png")));
         for number in 1..=MAX_RENAME_ATTEMPTS {
             planner
                 .claimed
-                .insert(claim_key(Path::new(&format!("/out/same-{number}.png"))));
+                .insert(claim_key(&out.join(format!("same-{number}.png"))));
         }
         assert!(matches!(
             planner.plan(&photo("/a/x.ARW")),

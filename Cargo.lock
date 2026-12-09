@@ -5197,6 +5197,7 @@ dependencies = [
  "rohditor-neural",
  "rohditor-optics",
  "rohditor-raw",
+ "same-file",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
