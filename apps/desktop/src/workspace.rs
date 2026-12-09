@@ -21,15 +21,16 @@ use rohditor_engine::tools::{CropToolSession, MaskToolSession, Picker, ToneTarge
 
 use crate::actions::{
     ActualPixels, AddToAlbum, ApplyPreset, ApplyTool, AutoNoiseReduction, AutoTone, CancelTool,
-    ChooseLens, CloseFile, CopySettings, CropTool, EditTool, Export, ExportPhotos, ExportSelection,
-    FlipCrop, FocusAdjustments, FocusPhoto, ImportCameraProfile, LockCrop, NewAlbum, NextPhoto,
-    OpenFile, OpenFolder, OpenSettings, PAINTING_CONTEXT, PHOTO_CONTEXT, PasteSettings,
-    PickMixerColor, PickWhiteBalance, PreviousPhoto, Quit, Redo, RefreshFolders, RemoveFromAlbum,
-    ResetAdjustments, ResetCrop, ResetSection, Save, SavePreset, SearchAdjustments,
-    SelectAllPhotos, SetColorTheme, SetCropAspect, SetDemosaic, SetHighlightMethod, SetLensProfile,
-    SetRendering, SetWhiteBalance, ShowAlbums, ShowFiles, SortPhotos, SyncSettings, TargetTone,
-    TargetToneSliders, ToggleClipping, ToggleCommandPalette, ToggleComparison, ToggleDevelop,
-    ToggleDiagnostics, ToggleFiles, ToggleFilmstrip, Undo, WORKSPACE_CONTEXT, ZoomToFit,
+    ChooseLens, CloseFile, CompareWith, CopySettings, CropTool, EditTool, Export, ExportPhotos,
+    ExportSelection, FlipCrop, FocusAdjustments, FocusPhoto, ImportCameraProfile, LockCrop,
+    NewAlbum, NextPhoto, OpenFile, OpenFolder, OpenSettings, PAINTING_CONTEXT, PHOTO_CONTEXT,
+    PasteSettings, PickMixerColor, PickWhiteBalance, PreviousPhoto, Quit, Redo, RefreshFolders,
+    RemoveFromAlbum, ResetAdjustments, ResetCrop, ResetSection, Save, SavePreset,
+    SearchAdjustments, SelectAllPhotos, SetColorTheme, SetCropAspect, SetDemosaic,
+    SetHighlightMethod, SetLensProfile, SetRendering, SetWhiteBalance, ShowAlbums, ShowFiles,
+    SortPhotos, SyncSettings, TargetTone, TargetToneSliders, ToggleClipping, ToggleCommandPalette,
+    ToggleComparison, ToggleDevelop, ToggleDiagnostics, ToggleFiles, ToggleFilmstrip, Undo,
+    WORKSPACE_CONTEXT, ZoomToFit,
 };
 use crate::library::Library;
 use crate::panels::albums::{AlbumCommands, AlbumsPanel};
@@ -429,6 +430,11 @@ impl Workspace {
                 let mode = action.0;
                 this.session
                     .update(cx, |session, cx| session.toggle_comparison(mode, cx));
+            }))
+            .on_action(cx.listener(|this, action: &CompareWith, _, cx| {
+                let baseline = action.0;
+                this.session
+                    .update(cx, |session, cx| session.compare_with(baseline, cx));
             }))
             .on_action(cx.listener(|this, _: &ToggleFiles, _, cx| {
                 this.files_open = !this.files_open;

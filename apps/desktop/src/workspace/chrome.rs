@@ -7,13 +7,14 @@ use gpui::{
     SharedString, Window, div, img, prelude::*, px,
 };
 use rohditor_engine::catalog::CatalogSource;
-use rohditor_engine::open_document::{OpenDocument, file_name};
+use rohditor_engine::open_document::{BeforeBaseline, OpenDocument, file_name};
 use rohditor_engine::view::{ComparisonMode, ViewState};
 
 use super::Workspace;
 use crate::actions::{
-    ActualPixels, Export, OpenSettings, Quit, Redo, ToggleClipping, ToggleCommandPalette,
-    ToggleComparison, ToggleDevelop, ToggleFiles, ToggleFilmstrip, Undo, ZoomToFit,
+    ActualPixels, CompareWith, Export, OpenSettings, Quit, Redo, ToggleClipping,
+    ToggleCommandPalette, ToggleComparison, ToggleDevelop, ToggleFiles, ToggleFilmstrip, Undo,
+    ZoomToFit,
 };
 use crate::assets::Icon;
 use crate::theme::{
@@ -228,7 +229,8 @@ impl Workspace {
                     .children(details.map(text))
                     .children(zoom.map(|zoom| self.zoom_dropdown(zoom)))
                     .when(session.document().is_some(), |bar| {
-                        bar.child(self.comparison_dropdown(session.comparison().mode()))
+                        let mode = session.comparison().mode();
+                        bar.child(self.comparison_dropdown(mode, session.compared_with()))
                     })
                     .child(
                         command_button("toggle-clipping", Icon::Clipping, ToggleClipping, true)
@@ -242,8 +244,13 @@ impl Workspace {
             )
     }
 
-    /// Before/after: the mode shown, and every mode to choose; the shown one turns it off.
-    fn comparison_dropdown(&self, mode: Option<ComparisonMode>) -> impl IntoElement + use<> {
+    /// Before/after: the mode shown, and every mode to choose; the shown one turns it off. Then
+    /// what the before shows.
+    fn comparison_dropdown(
+        &self,
+        mode: Option<ComparisonMode>,
+        baseline: BeforeBaseline,
+    ) -> impl IntoElement + use<> {
         let value = mode.map_or("Compare", ComparisonMode::label);
         dropdown(
             "compare",
@@ -251,10 +258,13 @@ impl Workspace {
             value,
             self.overlays.clone(),
             move |_, _| {
-                ComparisonMode::ALL
+                let modes = ComparisonMode::ALL.into_iter().map(|one| {
+                    MenuEntry::command(ToggleComparison(one)).checked(mode == Some(one))
+                });
+                let baselines = [BeforeBaseline::Default, BeforeBaseline::AtOpen]
                     .into_iter()
-                    .map(|one| MenuEntry::command(ToggleComparison(one)).checked(mode == Some(one)))
-                    .collect()
+                    .map(|one| MenuEntry::command(CompareWith(one)).checked(baseline == one));
+                modes.chain(baselines).collect()
             },
         )
     }

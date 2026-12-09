@@ -1,5 +1,6 @@
 //! The before/after comparison: the toggle, the split and the before that follows the edit.
 
+use rohditor_engine::open_document::BeforeBaseline;
 use rohditor_engine::view::ComparisonMode;
 
 use super::*;
@@ -53,13 +54,18 @@ fn same_in(area: Bounds<Pixels>, one: &image::RgbaImage, other: &image::RgbaImag
 
 /// Brighten the edit, so that it differs from the before.
 fn brighten(harness: &mut Harness) {
+    set_exposure(harness);
+    harness.wait_until("the edited preview", settled);
+}
+
+/// Type an exposure of +2 EV.
+fn set_exposure(harness: &mut Harness) {
     let row = harness.find(EXPOSURE);
     let value = point(row.right() - px(20.0), row.center().y);
     harness.press(value, 1);
     harness.release(value);
     harness.keys("2 enter");
     assert_eq!(harness.exposure(), 2.0);
-    harness.wait_until("the edited preview", settled);
 }
 
 #[test]
@@ -285,4 +291,72 @@ fn side_by_side_shows_the_before_and_the_edit_in_their_own_halves() {
     harness.with_session(|session, cx| session.toggle_comparison(ComparisonMode::SideBySide, cx));
     assert_eq!(mode(&mut harness), None);
     assert!(no_before_left(&mut harness));
+}
+
+#[test]
+#[ignore = "requires a wgpu adapter and ROHDITOR_RAW"]
+fn the_before_is_the_default_development_or_the_photo_as_opened() {
+    let Some((first, second)) = scratch_photos("comparison-baseline") else {
+        return;
+    };
+    // On the CPU, so that it runs where GPUI doesn't share a wgpu device too.
+    let mut harness = Harness::start(WINDOW, || None);
+    let shown = |session: &Session| {
+        session.document().is_some_and(|document| {
+            document.preview.status.is_none()
+                && document.edits.recipe().rendering.camera_tone.is_some()
+                && document.preview.histogram_revision == Some(document.edits.revision())
+                && document
+                    .comparison()
+                    .is_none_or(|comparison| comparison.is_current())
+        })
+    };
+    let compared = |session: &Session| shown(session) && session.before_display().is_some();
+    let baseline =
+        |harness: &mut Harness| harness.with_session(|session, _| session.compared_with());
+    // A photo that was edited before it was opened.
+    harness.with_session(|session, cx| session.open_file(first.clone(), cx));
+    harness.wait_until("the developed preview", shown);
+    set_exposure(&mut harness);
+    harness.wait_until("the brightened preview", shown);
+    harness.with_session(|session, cx| session.close_document(cx));
+    harness.with_session(|session, cx| session.open_file(first, cx));
+    harness.wait_until("the reopened preview", shown);
+
+    assert_eq!(baseline(&mut harness), BeforeBaseline::Default);
+    let (left, _) = quarters(&mut harness);
+    let edit = harness.capture("comparison-baseline-edit");
+    harness.keys("y");
+    harness.wait_until("the default before", compared);
+    let before = harness.with_session(|session, _| session.before_baseline());
+    assert_eq!(before, Some(BeforeBaseline::Default));
+    // The split's left half shows the before.
+    let shot = harness.capture("comparison-baseline-default");
+    assert!(
+        brightness(&shot, left) + 20.0 < brightness(&edit, left),
+        "the default development is darker than the brightened photo"
+    );
+
+    // Chosen in the comparison's dropdown, it renders the before again.
+    harness.click("dropdown:compare");
+    harness.click("menu:Compare with the photo as opened");
+    assert_eq!(baseline(&mut harness), BeforeBaseline::AtOpen);
+    harness.wait_until("the before as opened", |session| {
+        compared(session) && session.before_baseline() == Some(BeforeBaseline::AtOpen)
+    });
+    let shot = harness.capture("comparison-baseline-opened");
+    assert!(
+        (brightness(&shot, left) - brightness(&edit, left)).abs() < 3.0,
+        "an unchanged photo is the same as opened"
+    );
+
+    // The choice stays for the next comparison and the next photo.
+    harness.keys("y");
+    assert_eq!(mode(&mut harness), None);
+    harness.with_session(|session, cx| session.open_file(second, cx));
+    harness.wait_until("the second photo", shown);
+    harness.keys("y");
+    harness.wait_until("the before of the second photo", compared);
+    let before = harness.with_session(|session, _| session.before_baseline());
+    assert_eq!(before, Some(BeforeBaseline::AtOpen));
 }

@@ -44,7 +44,7 @@ use rohditor_engine::copy_paste::CopiedSettings;
 use rohditor_engine::diagnostics::{Diagnostics, DiagnosticsSources};
 use rohditor_engine::export_options::ExportOptions;
 use rohditor_engine::mask_inference::{MaskModelProvider, MaskService, MaskServiceLimits};
-use rohditor_engine::open_document::OpenDocument;
+use rohditor_engine::open_document::{BeforeBaseline, OpenDocument};
 use rohditor_engine::persistence;
 use rohditor_engine::presets::PresetStore;
 use rohditor_engine::preview::WgpuContext;
@@ -117,6 +117,8 @@ pub struct Session {
     tool: ActiveTool,
     /// Whether and how the viewport compares the edit with its before.
     comparison: ComparisonView,
+    /// What the before shows. Like the mode it stays while photos are switched.
+    compared_with: BeforeBaseline,
     /// A picked mixer color that is not announced yet.
     picked_channel: Option<usize>,
     /// The press of the tone targeting tool that is being dragged.
@@ -173,6 +175,7 @@ impl Session {
             copied: None,
             tool: ActiveTool::default(),
             comparison: ComparisonView::default(),
+            compared_with: BeforeBaseline::default(),
             picked_channel: None,
             tone_drag: None,
             tone_sampled: None,
