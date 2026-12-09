@@ -26,12 +26,16 @@ pub struct AtlasImage {
 }
 
 impl AtlasImage {
+    /// Of packed 8-bit RGB pixels. `None` when they don't match the size.
     pub fn from_rgb(
         width: usize,
         height: usize,
         rgb: &[u8],
         retired: &RetiredImages,
     ) -> Option<Self> {
+        if rgb.len() != width.checked_mul(height)?.checked_mul(3)? {
+            return None;
+        }
         // GPUI images are BGRA.
         let bgra = rgb
             .as_chunks::<3>()
@@ -39,6 +43,32 @@ impl AtlasImage {
             .iter()
             .flat_map(|&[r, g, b]| [b, g, r, 255])
             .collect();
+        Self::from_bgra(width, height, bgra, retired)
+    }
+
+    /// Of 8-bit RGBA pixels, not premultiplied, as GPUI draws images.
+    pub fn from_rgba(
+        width: usize,
+        height: usize,
+        pixels: &[[u8; 4]],
+        retired: &RetiredImages,
+    ) -> Option<Self> {
+        if pixels.len() != width.checked_mul(height)? {
+            return None;
+        }
+        let bgra = pixels
+            .iter()
+            .flat_map(|&[r, g, b, a]| [b, g, r, a])
+            .collect();
+        Self::from_bgra(width, height, bgra, retired)
+    }
+
+    fn from_bgra(
+        width: usize,
+        height: usize,
+        bgra: Vec<u8>,
+        retired: &RetiredImages,
+    ) -> Option<Self> {
         let buffer = image::RgbaImage::from_raw(
             u32::try_from(width).ok()?,
             u32::try_from(height).ok()?,

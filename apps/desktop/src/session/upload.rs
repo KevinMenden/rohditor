@@ -1,20 +1,25 @@
 //! Uploads a CPU image to a texture on GPUI's device.
 //!
 //! Not through GPUI's sprite atlas: for a source-resolution frame that takes almost twice as
-//! long and keeps a second copy of the pixels (docs/gpui-migration.md, step 2.4).
+//! long and keeps a second copy of the pixels (docs/gpui-migration.md, step 2.4). The atlas is
+//! only the fallback where GPUI doesn't render with wgpu.
 
-use crate::device;
+use rohditor_engine::preview::WgpuContext;
 
 /// Rows converted and uploaded at a time. The conversion buffer then stays in the CPU caches.
 const BAND_ROWS: usize = 64;
 
-/// A texture showing these packed 8-bit RGB pixels. `None` without a device, or when the image
-/// does not fit it.
-pub fn upload_rgb(width: usize, height: usize, rgb: &[u8]) -> Option<wgpu::TextureView> {
+/// A texture showing these packed 8-bit RGB pixels. `None` when the image does not fit the
+/// device.
+pub fn upload_rgb(
+    context: &WgpuContext,
+    width: usize,
+    height: usize,
+    rgb: &[u8],
+) -> Option<wgpu::TextureView> {
     if rgb.len() != width.checked_mul(height)?.checked_mul(3)? {
         return None;
     }
-    let context = device::shared_context()?;
     let texture = texture(&context.device, width, height)?;
     let mut rgba = vec![255; width * BAND_ROWS * 4];
     for (band, rgb) in rgb.chunks(width * BAND_ROWS * 3).enumerate() {
@@ -29,11 +34,15 @@ pub fn upload_rgb(width: usize, height: usize, rgb: &[u8]) -> Option<wgpu::Textu
 }
 
 /// As [`upload_rgb`], for pixels with an opacity (not premultiplied).
-pub fn upload_rgba(width: usize, height: usize, pixels: &[[u8; 4]]) -> Option<wgpu::TextureView> {
+pub fn upload_rgba(
+    context: &WgpuContext,
+    width: usize,
+    height: usize,
+    pixels: &[[u8; 4]],
+) -> Option<wgpu::TextureView> {
     if pixels.len() != width.checked_mul(height)? {
         return None;
     }
-    let context = device::shared_context()?;
     let texture = texture(&context.device, width, height)?;
     write_rows(&context.queue, &texture, 0, pixels.as_flattened());
     Some(texture.create_view(&wgpu::TextureViewDescriptor::default()))

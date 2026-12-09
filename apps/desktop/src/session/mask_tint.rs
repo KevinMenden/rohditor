@@ -2,18 +2,24 @@
 
 use std::sync::Arc;
 
-use gpui::RenderImage;
-use gpui_wgpu::ExternalImage;
+use gpui::{App, RenderImage};
 use rohditor_core::MaskAlphaImage;
 use rohditor_engine::document::PreviewTicket;
 use rohditor_engine::open_document::TintUpdate;
 use rohditor_engine::tools::tint_pixels;
 
 use super::Session;
+use super::display::Picture;
 use super::upload::upload_rgba;
+use crate::atlas_image::{AtlasImage, RetiredImages};
+use crate::device;
 
+/// On GPUI's device, or else in its sprite atlas.
 #[derive(Default)]
-pub(super) struct MaskTint(Option<ExternalImage>);
+pub(super) struct MaskTint {
+    picture: Option<Picture>,
+    retired: RetiredImages,
+}
 
 impl MaskTint {
     fn update(&mut self, update: TintUpdate) {
@@ -26,19 +32,41 @@ impl MaskTint {
 
     fn show(&mut self, alpha: &MaskAlphaImage) {
         let (width, height) = (alpha.width(), alpha.height());
-        let Some(view) = upload_rgba(width, height, &tint_pixels(alpha.data())) else {
+        let previous = self.picture.take();
+        self.picture = Self::picture(
+            previous,
+            width,
+            height,
+            &tint_pixels(alpha.data()),
+            &self.retired,
+        );
+        if self.picture.is_none() {
             log::error!("could not show a mask of {width} × {height}");
-            return self.clear();
-        };
-        let (width, height) = (width as u32, height as u32);
-        match &self.0 {
-            Some(image) => image.update(view, width, height),
-            None => self.0 = Some(ExternalImage::new(view, width, height)),
         }
     }
 
+    fn picture(
+        previous: Option<Picture>,
+        width: usize,
+        height: usize,
+        pixels: &[[u8; 4]],
+        retired: &RetiredImages,
+    ) -> Option<Picture> {
+        let Some(context) = device::shared_context() else {
+            return AtlasImage::from_rgba(width, height, pixels, retired).map(Picture::Atlas);
+        };
+        let view = upload_rgba(&context, width, height, pixels)?;
+        let size = (u32::try_from(width).ok()?, u32::try_from(height).ok()?);
+        Some(Picture::texture(previous, view, size.0, size.1))
+    }
+
     pub fn clear(&mut self) {
-        self.0 = None;
+        self.picture = None;
+    }
+
+    /// Take tints that are no longer shown out of GPUI's sprite atlas.
+    pub fn remove_retired(&self, cx: &mut App) {
+        self.retired.remove_from_atlas(cx);
     }
 }
 
@@ -48,8 +76,8 @@ impl Session {
         // Not while the photo is shown without its crop, which the tint has.
         self.mask_geometry()?;
         let shown = self.document()?.shows_mask_tint(self.masks()?);
-        let image = self.mask_tint.0.as_ref().filter(|_| shown)?;
-        Some(image.image())
+        let picture = self.mask_tint.picture.as_ref().filter(|_| shown)?;
+        Some(picture.image())
     }
 
     /// Follow the recipe and the selected mask. Cheap when nothing changed.
