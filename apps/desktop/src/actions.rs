@@ -274,6 +274,11 @@ pub fn commands() -> Vec<Command> {
             Some("y"),
             ToggleComparison(ComparisonMode::Split),
         ),
+        command(
+            "view: compare side by side",
+            None,
+            ToggleComparison(ComparisonMode::SideBySide),
+        ),
         command("view: toggle files panel", Some("ctrl-b"), ToggleFiles),
         command("view: files", None, ShowFiles),
         command("view: albums", None, ShowAlbums),

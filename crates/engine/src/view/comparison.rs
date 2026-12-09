@@ -13,15 +13,18 @@ pub enum ComparisonMode {
     Before,
     /// One image: the before left of a movable divider, the edit right of it.
     Split,
+    /// Two images: the before in the left half of the viewport, the edit in the right half.
+    SideBySide,
 }
 
 impl ComparisonMode {
-    pub const ALL: [Self; 2] = [Self::Before, Self::Split];
+    pub const ALL: [Self; 3] = [Self::Before, Self::Split, Self::SideBySide];
 
     pub const fn label(self) -> &'static str {
         match self {
             Self::Before => "Before",
             Self::Split => "Split",
+            Self::SideBySide => "Side by side",
         }
     }
 }
@@ -91,6 +94,17 @@ impl ComparisonLayout {
     /// before's while it is shown alone.
     pub fn primary(&self) -> Option<Pane> {
         self.after.or(self.before)
+    }
+
+    /// The pane whose visible part holds `point`, or the primary pane when none does. Zoom
+    /// at the pointer works in the pane under it, so side by side the photo under the
+    /// pointer stays put.
+    pub fn pane_at(&self, point: Pair) -> Option<Pane> {
+        [self.after, self.before]
+            .into_iter()
+            .flatten()
+            .find(|pane| pane.visible.contains(point))
+            .or_else(|| self.primary())
     }
 }
 
@@ -168,6 +182,16 @@ impl ComparisonView {
                     divider: Some(x),
                 }
             }
+            Some(ComparisonMode::SideBySide) => {
+                let left = viewport.origin[0];
+                let middle = left + viewport.size[0] * 0.5;
+                let right = left + viewport.size[0];
+                ComparisonLayout {
+                    before: Some(Pane::whole(viewport.columns(left, middle))),
+                    after: Some(Pane::whole(viewport.columns(middle, right))),
+                    divider: None,
+                }
+            }
         }
     }
 }
@@ -232,6 +256,30 @@ mod tests {
         assert_eq!(after.visible.origin, [300.0, 40.0]);
         assert_eq!(after.visible.size, [600.0, 600.0]);
         assert_eq!(layout.primary(), Some(after), "tools work on the edit");
+    }
+
+    #[test]
+    fn side_by_side_gives_each_image_a_half_of_the_viewport() {
+        let layout = view(ComparisonMode::SideBySide).layout(VIEWPORT);
+        let (before, after) = (layout.before.expect("before"), layout.after.expect("after"));
+        assert_eq!(before.area.origin, [100.0, 40.0]);
+        assert_eq!(before.area.size, [400.0, 600.0]);
+        assert_eq!(after.area.origin, [500.0, 40.0]);
+        assert_eq!(after.area.size, [400.0, 600.0]);
+        assert_eq!(before.visible, before.area, "each draws in all of its half");
+        assert_eq!(after.visible, after.area);
+        assert_eq!(layout.divider, None, "nothing to drag");
+        assert_eq!(layout.primary(), Some(after), "tools work on the edit");
+    }
+
+    #[test]
+    fn the_pane_under_a_point_is_found_else_the_primary_one() {
+        let layout = view(ComparisonMode::SideBySide).layout(VIEWPORT);
+        assert_eq!(layout.pane_at([150.0, 100.0]), layout.before);
+        assert_eq!(layout.pane_at([700.0, 100.0]), layout.after);
+        assert_eq!(layout.pane_at([50.0, 100.0]), layout.after, "outside both");
+        let before_alone = view(ComparisonMode::Before).layout(VIEWPORT);
+        assert_eq!(before_alone.pane_at([150.0, 100.0]), before_alone.before);
     }
 
     #[test]
