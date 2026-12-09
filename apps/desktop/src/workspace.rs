@@ -10,7 +10,7 @@ mod peek;
 mod tools;
 
 #[cfg(test)]
-pub use peek::HOLD as PEEK_HOLD;
+pub use peek::{HOLD as PEEK_HOLD, REPEAT_GAP as PEEK_REPEAT_GAP};
 
 use gpui::{
     App, Context, Div, Entity, FocusHandle, Focusable, IntoElement, KeyContext, PathPromptOptions,

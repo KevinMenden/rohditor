@@ -342,4 +342,11 @@ fn holding_the_before_key_peeks_and_a_tap_toggles() {
     std::thread::sleep(crate::workspace::PEEK_HOLD);
     key_up(&mut harness);
     assert_eq!(mode(&mut harness), None);
+
+    // A press whose release got lost: once it went quiet, the next tap works again.
+    key_down(&mut harness, false);
+    assert_eq!(mode(&mut harness), Some(ComparisonMode::Before));
+    std::thread::sleep(crate::workspace::PEEK_REPEAT_GAP);
+    harness.keys("\\");
+    assert_eq!(mode(&mut harness), None);
 }

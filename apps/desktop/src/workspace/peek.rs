@@ -3,7 +3,8 @@
 //!
 //! GPUI dispatches a binding again for every key repeat, and tells actions nothing about them, so
 //! the key is watched before the bindings see it: repeats are swallowed, and the release ends a
-//! long press.
+//! long press. Interceptors don't see whether a key down is a repeat either: any key down before
+//! the release is one, unless the press went quiet for longer than key repeats ever do.
 
 use std::time::{Duration, Instant};
 
@@ -19,6 +20,11 @@ use crate::ui;
 /// How long the key has to be held for its release to end the comparison again.
 pub const HOLD: Duration = Duration::from_millis(400);
 
+/// Key repeats come closer together than this, even the first one (macOS waits at most about two
+/// seconds). A press with no key down or release for longer lost its release, for example to a
+/// focus that left the workspace, and the next key down is a new press.
+pub const REPEAT_GAP: Duration = Duration::from_millis(2500);
+
 const MODE: ComparisonMode = ComparisonMode::Before;
 
 /// The press of the key, until its release.
@@ -32,6 +38,8 @@ struct Press {
     /// character.
     key: String,
     at: Instant,
+    /// The last key down of the press, the first or a repeat.
+    last_down: Instant,
     /// Whether the press turned the before on, rather than off.
     turned_on: bool,
 }
@@ -60,16 +68,24 @@ impl Workspace {
                 return;
             }
             let repeated = this.update(cx, |this, cx| {
-                let repeated = this.peek.press.is_some();
-                if !repeated {
-                    let shown = this.session.read(cx).comparison().mode() == Some(MODE);
-                    this.peek.press = Some(Press {
-                        key: event.keystroke.key.clone(),
-                        at: Instant::now(),
-                        turned_on: !shown,
-                    });
+                let now = Instant::now();
+                let held = this
+                    .peek
+                    .press
+                    .as_mut()
+                    .filter(|press| now.duration_since(press.last_down) < REPEAT_GAP);
+                if let Some(press) = held {
+                    press.last_down = now;
+                    return true;
                 }
-                repeated
+                let shown = this.session.read(cx).comparison().mode() == Some(MODE);
+                this.peek.press = Some(Press {
+                    key: event.keystroke.key.clone(),
+                    at: now,
+                    last_down: now,
+                    turned_on: !shown,
+                });
+                false
             });
             if repeated.unwrap_or(false) {
                 // A key repeat: the comparison stays as the first press left it.
