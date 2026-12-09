@@ -111,14 +111,17 @@ mod tests {
         }
     }
 
+    /// The files relative to `root`, with `/` between folders on every platform.
     fn names(root: &Path, files: &[PathBuf]) -> Vec<String> {
         files
             .iter()
             .map(|file| {
-                file.strip_prefix(root)
-                    .expect("inside the shoot")
-                    .to_string_lossy()
-                    .into_owned()
+                let relative = file.strip_prefix(root).expect("inside the shoot");
+                let parts: Vec<_> = relative
+                    .iter()
+                    .map(|part| part.to_string_lossy().into_owned())
+                    .collect();
+                parts.join("/")
             })
             .collect()
     }

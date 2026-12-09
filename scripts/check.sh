@@ -74,4 +74,5 @@ cargo fmt --all --check
 # The vendored GPUI renderer (apps/desktop/vendor/gpui_wgpu) is a workspace member, as every
 # path dependency below the root is, but keeps its upstream lints. Its tests are off.
 cargo clippy --workspace --exclude gpui_wgpu --no-deps --all-targets --locked -- -D warnings
-cargo test --workspace --locked
+# --no-fail-fast reports failures from every test binary, not only the first one that fails.
+cargo test --workspace --locked --no-fail-fast
