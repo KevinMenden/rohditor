@@ -81,15 +81,15 @@ fn the_tone_curve_gets_points_that_are_dragged_and_removed() {
     // The graph has the focus: Page Up raises the selected point.
     harness.keys("pageup");
     assert!(curve_points(&mut harness)[1][1] > dragged[1][1]);
-    harness.keys("ctrl-z");
+    harness.keys("secondary-z");
     assert_eq!(curve_points(&mut harness), dragged);
-    harness.keys("ctrl-z");
+    harness.keys("secondary-z");
     assert_eq!(
         curve_points(&mut harness),
         s_curve,
         "a drag is one undo step"
     );
-    harness.keys("ctrl-shift-z");
+    harness.keys("secondary-shift-z");
     assert_eq!(curve_points(&mut harness), dragged);
 
     // A double click removes a point, Delete the selected one.
@@ -102,7 +102,7 @@ fn the_tone_curve_gets_points_that_are_dragged_and_removed() {
     harness.click("curve-point:1");
     harness.keys("delete");
     assert_eq!(curve_points(&mut harness).len(), 2);
-    harness.keys("ctrl-z ctrl-z");
+    harness.keys("secondary-z secondary-z");
     assert_eq!(curve_points(&mut harness), dragged);
 }
 
@@ -130,7 +130,7 @@ fn the_channel_selector_edits_the_red_green_and_blue_curves() {
     // Back on RGB the graph shows the untouched luminance curve, and one undo step undoes the drag.
     harness.click("curve-channel:RGB");
     assert_eq!(harness.lookup("curve-point:1"), None);
-    harness.keys("ctrl-z");
+    harness.keys("secondary-z");
     assert!(recipe(&mut harness).light.channel_curves.is_identity());
 }
 
@@ -161,25 +161,25 @@ fn the_highlight_method_is_chosen_and_has_its_own_threshold() {
     assert_eq!(highlights.clip.threshold, 1.0);
     harness.wait_until("the edited preview", settled);
     harness.capture("highlights");
-    harness.keys("ctrl-z ctrl-z");
+    harness.keys("secondary-z secondary-z");
     assert_eq!(method(&mut harness), HighlightMethod::Clip);
 
     // By palette, and by keyboard in the panel: it stops at the dropdown.
-    harness.keys("ctrl-shift-p");
+    harness.keys("secondary-shift-p");
     type_text(&mut harness, "reconstruction off");
     harness.keys("enter");
     harness.draw();
     assert_eq!(method(&mut harness), HighlightMethod::Off);
     assert_eq!(harness.lookup(CLIP), None);
-    harness.keys("ctrl-f");
+    harness.keys("secondary-f");
     type_text(&mut harness, "method");
     harness.keys("down down enter down enter");
     harness.draw();
     assert_eq!(method(&mut harness), HighlightMethod::Clip);
 
     // A changed method passes "Edited only".
-    harness.keys("ctrl-z escape");
-    harness.keys("ctrl-f escape");
+    harness.keys("secondary-z escape");
+    harness.keys("secondary-f escape");
     harness.click("toggle:edited-only");
     harness.click("button:reset-HighlightReconstruction");
     assert_eq!(method(&mut harness), HighlightMethod::Clip);
@@ -197,7 +197,7 @@ fn adjustments_are_searched() {
     harness.find("group:Detail");
     assert_eq!(harness.lookup(CURVE), None, "it starts collapsed");
     harness.capture("groups");
-    harness.keys("ctrl-f");
+    harness.keys("secondary-f");
     type_text(&mut harness, "shadows");
     harness.capture("search");
     harness.find(CURVE_SHADOWS);
@@ -205,7 +205,7 @@ fn adjustments_are_searched() {
     assert_eq!(harness.lookup("group:Detail"), None);
     assert_eq!(harness.lookup(CURVE), None);
     harness.click("button:clear-search");
-    harness.keys("ctrl-f");
+    harness.keys("secondary-f");
     type_text(&mut harness, "curve");
     assert_eq!(harness.lookup(CURVE_SHADOWS), None);
     harness.find(CURVE);
@@ -217,14 +217,14 @@ fn adjustments_are_searched() {
         before,
         "the curve has the focus, but no point to remove"
     );
-    harness.keys("ctrl-f escape");
+    harness.keys("secondary-f escape");
     harness.find(EXPOSURE);
     assert_eq!(harness.lookup(CURVE), None, "collapsed again");
     type_text(&mut harness, "xyz");
     assert_eq!(harness.lookup("group:Light"), None);
     harness.click("button:clear-search");
     harness.find("group:Light");
-    harness.keys("ctrl-f escape right");
+    harness.keys("secondary-f escape right");
     let name = harness.with_session(|session, _| session.document().map(|d| d.file_name()));
     assert_eq!(name.as_deref(), Some("B.ARW"), "Escape gives the keys back");
 }

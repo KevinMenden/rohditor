@@ -45,7 +45,7 @@ fn the_filmstrip_is_shown_until_toggled_and_stepping_works_without_it() {
     harness.keys("right");
     assert_eq!(open_photo(&mut harness), Some(trip.join("b.arw")));
 
-    harness.keys("ctrl-j");
+    harness.keys("secondary-j");
     assert_eq!(harness.lookup("filmstrip"), None);
     harness.keys("right");
     assert_eq!(open_photo(&mut harness), Some(trip.join("c.arw")));
@@ -62,21 +62,21 @@ fn the_selection_is_shared_with_the_tree() {
     let trip = scratch_tree("filmstrip-selection");
     let mut harness = Harness::new();
     harness.open_folder(&trip);
-    harness.click_with("thumbnail:a.arw", Modifiers::control());
+    harness.click_with("thumbnail:a.arw", Modifiers::secondary_key());
     assert_eq!(harness.lookup("selected:1"), None, "nothing to count");
     harness.click_with("thumbnail:c.arw", Modifiers::shift());
     assert_eq!(selected(&mut harness), ["a.arw", "b.arw", "c.arw"]);
     harness.find("selected:3");
-    harness.click_with("file:b.arw", Modifiers::control());
+    harness.click_with("file:b.arw", Modifiers::secondary_key());
     harness.find("selected:2");
     assert_eq!(open_photo(&mut harness), None, "nothing was opened");
-    harness.keys("ctrl-a");
+    harness.keys("secondary-a");
     harness.find("selected:3");
     harness.capture("filmstrip-selection");
 
     // Text inputs keep the key.
-    harness.click_with("thumbnail:b.arw", Modifiers::control());
-    harness.keys("ctrl-shift-p a ctrl-a escape");
+    harness.click_with("thumbnail:b.arw", Modifiers::secondary_key());
+    harness.keys("secondary-shift-p a secondary-a escape");
     harness.find("selected:2");
     harness.right_click("thumbnail:a.arw");
     harness.draw();
@@ -95,7 +95,7 @@ fn the_order_is_chosen_in_the_header_and_the_palette() {
     harness.draw();
     harness.click("menu:Capture date");
     assert_eq!(sort(&mut harness), LibrarySort::CaptureDate);
-    harness.keys("ctrl-shift-p");
+    harness.keys("secondary-shift-p");
     for key in "sortbyfile".chars() {
         harness.keys(&key.to_string());
     }
@@ -153,13 +153,13 @@ fn thousands_of_photos_scroll_and_the_open_one_is_followed() {
     harness.open_folder(&folder);
     harness.wait_for_library("the folder", |library| library.len() == 3000);
     // Closed, so that opening it below has a photo to scroll to.
-    harness.keys("ctrl-j");
+    harness.keys("secondary-j");
     let photo = folder.join("1500.arw");
     harness.with_session(|session, cx| session.open_file(photo, cx));
     harness.cx.run_until_parked();
 
     // Opening the strip scrolls to the open photo.
-    harness.keys("ctrl-j");
+    harness.keys("secondary-j");
     harness.draw();
     assert!(in_view(&mut harness, "thumbnail:1500.arw"));
     assert!(thumbnails(&mut harness) < 20, "only those on screen");
