@@ -1,6 +1,6 @@
 //! Everything the user can do by key, button or command palette.
 
-use gpui::{Action, App, KeyBinding, Keystroke, NoAction, SharedString, actions};
+use gpui::{Action, App, KeyBinding, Keystroke, Modifiers, NoAction, SharedString, actions};
 use rohditor_demosaic::DemosaicAlgorithm;
 use rohditor_edit::{
     AiMaskKind, HighlightMethod, LensProfileSelection, MaskMode, RecipeSection,
@@ -421,12 +421,21 @@ fn capitalized(text: &str) -> String {
 /// The key is read the way GPUI reads it for the binding, so the label names what is bound, a
 /// `-` key (`secondary--`) included.
 pub fn key_label(key: &str) -> String {
-    let Ok(keystroke) = Keystroke::parse(key) else {
-        return key.to_owned();
-    };
-    let held = keystroke.modifiers;
-    let key = capitalized(&keystroke.key);
-    if cfg!(target_os = "macos") {
+    match Keystroke::parse(key) {
+        Ok(keystroke) => keystroke_label(
+            keystroke.modifiers,
+            &keystroke.key,
+            cfg!(target_os = "macos"),
+        ),
+        Err(_) => key.to_owned(),
+    }
+}
+
+/// `held` and `key` as macOS writes them (`⇧⌘P`) when `mac`, or else as `Ctrl+Shift+P`. Takes the
+/// platform as an argument so that both spellings are tested everywhere.
+fn keystroke_label(held: Modifiers, key: &str, mac: bool) -> String {
+    let key = capitalized(key);
+    if mac {
         // Apple's order: Function, Control, Option, Shift, Command.
         let glyphs = [
             (held.function, "fn"),
@@ -533,7 +542,9 @@ fn context(name: &'static str) -> std::rc::Rc<gpui::KeyBindingContextPredicate> 
 
 #[cfg(test)]
 mod tests {
-    use super::{commands, key_label};
+    use gpui::Modifiers;
+
+    use super::{commands, key_label, keystroke_label};
 
     #[test]
     fn keys_are_labeled_for_the_platform() {
@@ -543,6 +554,32 @@ mod tests {
         } else {
             assert_eq!(labels, ["Ctrl+Shift+P", "Alt+Up", "F2", "Ctrl+,"]);
         }
+    }
+
+    /// Both spellings, whichever platform runs the test.
+    #[test]
+    fn modifiers_are_spelled_as_each_platform_does() {
+        let every = Modifiers {
+            control: true,
+            alt: true,
+            shift: true,
+            platform: true,
+            function: true,
+        };
+        assert_eq!(keystroke_label(every, "p", true), "fn⌃⌥⇧⌘P");
+        assert_eq!(
+            keystroke_label(every, "p", false),
+            "Ctrl+Alt+Shift+Super+Fn+P"
+        );
+        let cmd_shift = Modifiers {
+            platform: true,
+            shift: true,
+            ..Modifiers::default()
+        };
+        assert_eq!(keystroke_label(cmd_shift, "up", true), "⇧⌘Up");
+        let none = Modifiers::default();
+        assert_eq!(keystroke_label(none, "f2", true), "F2");
+        assert_eq!(keystroke_label(none, "f2", false), "F2");
     }
 
     /// A key can be `-` itself, which GPUI reads from a trailing `--`.
