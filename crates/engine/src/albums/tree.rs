@@ -245,9 +245,10 @@ fn file_name(path: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::albums::tests::path;
 
     fn album(name: &str, photos: &[&str]) -> Album {
-        let photos: Vec<PathBuf> = photos.iter().map(PathBuf::from).collect();
+        let photos: Vec<PathBuf> = photos.iter().copied().map(path).collect();
         Album::new(name, &photos).expect("valid album")
     }
 
@@ -300,8 +301,8 @@ mod tests {
             ]
         );
         // The same photo in two albums is two places.
-        let in_best = tree.row_of(&AlbumTreePlace::photo("Best", Path::new("/a/1.arw")));
-        let in_trip = tree.row_of(&AlbumTreePlace::photo("Trip", Path::new("/a/1.arw")));
+        let in_best = tree.row_of(&AlbumTreePlace::photo("Best", &path("/a/1.arw")));
+        let in_trip = tree.row_of(&AlbumTreePlace::photo("Trip", &path("/a/1.arw")));
         assert_eq!((in_best, in_trip), (Some(2), Some(5)));
     }
 
@@ -330,9 +331,11 @@ mod tests {
         assert_eq!(go(&mut tree, TreeNavigation::Down), "Best");
         assert_eq!(go(&mut tree, TreeNavigation::Right), "Best");
         assert!(tree.is_expanded("Best"));
-        assert_eq!(go(&mut tree, TreeNavigation::Right), "Best//b/2.arw");
-        assert_eq!(go(&mut tree, TreeNavigation::Down), "Best//a/1.arw");
-        assert_eq!(go(&mut tree, TreeNavigation::Right), "Best//a/1.arw");
+        // Photo paths are platform-specific (`path()` adds a drive on Windows).
+        let in_best = |name: &str| format!("Best/{}", path(name).display());
+        assert_eq!(go(&mut tree, TreeNavigation::Right), in_best("/b/2.arw"));
+        assert_eq!(go(&mut tree, TreeNavigation::Down), in_best("/a/1.arw"));
+        assert_eq!(go(&mut tree, TreeNavigation::Right), in_best("/a/1.arw"));
         assert_eq!(go(&mut tree, TreeNavigation::Left), "Best");
         assert_eq!(go(&mut tree, TreeNavigation::Left), "Best");
         assert!(!tree.is_expanded("Best"));
@@ -350,7 +353,7 @@ mod tests {
         let mut tree = AlbumTree::default();
         tree.sync(&albums);
         tree.expand("Best", &albums);
-        tree.set_cursor(AlbumTreePlace::photo("Best", Path::new("/a/1.arw")));
+        tree.set_cursor(AlbumTreePlace::photo("Best", &path("/a/1.arw")));
 
         // The photo at the cursor leaves the album: the cursor goes to the album.
         albums[0] = album("Best", &["/b/2.arw"]);
