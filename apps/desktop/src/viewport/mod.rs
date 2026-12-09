@@ -174,7 +174,7 @@ impl Viewport {
     fn near_divider(&self, position: Point<Pixels>, cx: &App) -> bool {
         self.layout(cx)
             .divider
-            .is_some_and(|x| (position.x.as_f32() - x).abs() <= DIVIDER_GRAB)
+            .is_some_and(|divider| divider.distance(pair(position)) <= DIVIDER_GRAB)
     }
 
     fn mouse_down(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -224,9 +224,9 @@ impl Viewport {
             Some(Drag::Divider) => {
                 let viewport = self.layout(cx).after.map(|pane| pane.area);
                 if let Some(viewport) = viewport {
-                    let x = event.position.x.as_f32();
+                    let point = pair(event.position);
                     self.session
-                        .update(cx, |session, cx| session.move_divider(viewport, x, cx));
+                        .update(cx, |session, cx| session.move_divider(viewport, point, cx));
                 }
             }
             Some(Drag::Overlay { moves, .. }) => {
