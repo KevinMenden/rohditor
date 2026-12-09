@@ -343,7 +343,9 @@ fn holding_the_before_key_peeks_and_a_tap_toggles() {
     key_up(&mut harness);
     assert_eq!(mode(&mut harness), None);
 
-    // A press whose release got lost: once it went quiet, the next tap works again.
+    // A press whose release got lost: once it went quiet, the next tap works again. A tap within
+    // `PEEK_REPEAT_GAP` of the lost press still counts as its repeat; that is the accepted cost
+    // of telling repeats apart without `is_held` (see `peek::REPEAT_GAP`), so it isn't tested.
     key_down(&mut harness, false);
     assert_eq!(mode(&mut harness), Some(ComparisonMode::Before));
     std::thread::sleep(crate::workspace::PEEK_REPEAT_GAP);
