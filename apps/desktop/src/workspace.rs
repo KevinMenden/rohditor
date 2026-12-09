@@ -6,11 +6,15 @@ mod copy_paste;
 mod left_dock;
 mod masks;
 mod notifications;
+mod peek;
 mod tools;
+
+#[cfg(test)]
+pub use peek::{HOLD as PEEK_HOLD, REPEAT_GAP as PEEK_REPEAT_GAP};
 
 use gpui::{
     App, Context, Div, Entity, FocusHandle, Focusable, IntoElement, KeyContext, PathPromptOptions,
-    Render, Role, Stateful, StyleRefinement, Window, div, prelude::*,
+    Render, Role, Stateful, StyleRefinement, Subscription, Window, div, prelude::*,
 };
 
 use std::path::PathBuf;
@@ -74,6 +78,8 @@ pub struct Workspace {
     filmstrip_open: bool,
     develop_open: bool,
     focus: FocusHandle,
+    peek: peek::Peek,
+    _peek_key: Vec<Subscription>,
 }
 
 impl Focusable for Workspace {
@@ -165,6 +171,8 @@ impl Workspace {
             filmstrip_open: true,
             develop_open: true,
             focus,
+            peek: peek::Peek::default(),
+            _peek_key: Self::watch_peek_key(window, cx),
         }
     }
 
@@ -585,6 +593,7 @@ impl Render for Workspace {
                 root.key_context(context)
             })
             .track_focus(&self.focus)
+            .capture_key_up(cx.listener(|this, event, _, cx| this.release_peek_key(event, cx)))
             .relative()
             .size_full()
             .flex()
