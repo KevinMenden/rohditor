@@ -1,7 +1,7 @@
 # ONNX Runtime's WebGPU provider (crates/neural) links Dawn's shared library
 # (`libwebgpu_dawn.so` on Linux, `libwebgpu_dawn.dylib` on macOS) at load time;
 # the binaries do not start without it. The `ort` build copies it next to the
-# binaries (`target/<profile>` and `deps/` for tests), so look for it there.
+# binaries (`target/<profile>`), so look for it there.
 # Windows needs no rpath: it loads `webgpu_dawn.dll` (and Dawn's
 # `dxcompiler.dll`) from the directory of the `.exe`.
 

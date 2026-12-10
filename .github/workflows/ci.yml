@@ -37,14 +37,18 @@ jobs:
         run: ./scripts/check.sh
       # cargo runs tests with its own library search path. Run the neural smoke test binary
       # directly, so it must find ONNX Runtime's WebGPU library (Dawn) by itself: through the
-      # rpath on Linux and macOS, next to the .exe on Windows. Without a usable adapter the
-      # test falls back to the CPU and logs why.
+      # rpath on Linux and macOS, next to the .exe on Windows. Since Rust 1.100, cargo builds
+      # test binaries in its build directory, away from Dawn, so copy it into target/debug
+      # first, where the app binaries and Dawn are. Without a usable adapter the test falls
+      # back to the CPU and logs why.
       - name: Run the neural smoke test outside cargo
         run: |
           exe=$(cargo test --locked -p rohditor-neural --test onnx_runtime --no-run 2>&1 \
             | sed -n 's/.*Executable .*(\(.*\))$/\1/p')
           test -n "$exe"
-          "${exe//\\//}" --exact onnx_runtime_prefers_the_gpu_and_falls_back_to_the_cpu --nocapture
+          cp "${exe//\\//}" target/debug/
+          "target/debug/$(basename "${exe//\\//}")" \
+            --exact onnx_runtime_prefers_the_gpu_and_falls_back_to_the_cpu --nocapture
 
   msrv:
     runs-on: ubuntu-latest
