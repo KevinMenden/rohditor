@@ -4,7 +4,8 @@ mod aspect;
 mod handles;
 mod resize;
 
-use rohditor_edit::NormalizedCropRect;
+use rohditor_edit::{GeometryAdjustments, NormalizedCropRect};
+use rohditor_image::Orientation;
 
 pub use aspect::CropAspect;
 pub use handles::CropHandle;
@@ -33,6 +34,9 @@ pub struct CropToolSession {
     portrait: bool,
     full_width: usize,
     full_height: usize,
+    /// The photo's own orientation, and the one it is shown in, which the crop is drawn over.
+    source_orientation: Orientation,
+    orientation: Orientation,
     drag: Option<CropDrag>,
 }
 
@@ -52,8 +56,20 @@ impl CropToolSession {
             portrait: false,
             full_width: full_width.max(1),
             full_height: full_height.max(1),
+            source_orientation: Orientation::Normal,
+            orientation: Orientation::Normal,
             drag: None,
         }
+    }
+
+    /// The photo's own orientation and the one it is shown in, for which `full_width` and
+    /// `full_height` were given. Without this both are `Normal`.
+    #[must_use]
+    pub fn with_orientation(mut self, source: Orientation, shown: Orientation) -> Self {
+        self.source_orientation = source;
+        // `then` maps `Unknown` to `Normal`, as `sync` does.
+        self.orientation = shown.then(Orientation::Normal);
+        self
     }
 
     pub const fn draft(&self) -> NormalizedCropRect {
@@ -146,10 +162,34 @@ impl CropToolSession {
         modified
     }
 
-    /// Follow a recipe whose crop was changed by something else than this tool.
-    pub fn sync(&mut self, committed: Option<NormalizedCropRect>) {
-        if committed != self.committed {
-            self.load(committed);
+    /// Follow a recipe whose geometry was changed by something else than this tool. A turned
+    /// or mirrored photo takes the draft along, so it stays on the same content.
+    pub fn sync(&mut self, geometry: &GeometryAdjustments) {
+        let shown = geometry
+            .orientation(self.source_orientation)
+            .then(Orientation::Normal);
+        if shown != self.orientation {
+            self.reorient(self.orientation.inverse().then(shown));
+        }
+        if geometry.crop != self.committed {
+            self.load(geometry.crop);
+        }
+    }
+
+    /// Turn or mirror everything by `change`, like `GeometryAdjustments::reoriented` does the
+    /// recipe, so that the committed crop still matches the recipe's afterwards.
+    fn reorient(&mut self, change: Orientation) {
+        self.orientation = self.orientation.then(change);
+        self.committed = self.committed.map(|crop| crop.reoriented(change));
+        self.draft = self.draft.reoriented(change);
+        self.drawn = self.drawn.reoriented(change);
+        self.drag = None;
+        if change.swaps_axes() {
+            std::mem::swap(&mut self.full_width, &mut self.full_height);
+            // A locked ratio turns with the crop. The photo's own ratio turned with the photo.
+            if self.locked() && self.aspect != CropAspect::Original {
+                self.portrait = !self.portrait;
+            }
         }
     }
 
@@ -242,6 +282,9 @@ impl CropToolSession {
 
 #[cfg(test)]
 mod tests {
+    use rohditor_edit::GeometryAdjustments;
+    use rohditor_image::Orientation;
+
     use super::{CropAspect, CropHandle, CropToolSession};
 
     /// The draft's ratio in pixel coordinates: `(Δx·W)/(Δy·H)`.
@@ -301,9 +344,12 @@ mod tests {
     fn the_draft_follows_the_recipe_only_when_its_crop_changed() {
         let mut session = session_resized_to_1875();
         let draft = session.draft();
-        session.sync(None);
+        session.sync(&GeometryAdjustments::default());
         assert_eq!(session.draft(), draft, "an edit elsewhere keeps the draft");
-        session.sync(Some(draft));
+        session.sync(&GeometryAdjustments {
+            crop: Some(draft),
+            ..GeometryAdjustments::default()
+        });
         assert!(!session.is_modified());
         session.set_aspect(CropAspect::Square);
         assert!(session.discard_changes());
@@ -534,5 +580,49 @@ mod tests {
             session.set_aspect(CropAspect::Original);
             assert_eq!(session.committed_crop(), None, "{width} × {height}");
         }
+    }
+
+    #[test]
+    fn the_draft_turns_with_the_photo_and_keeps_its_ratio_locked() {
+        let committed = rohditor_edit::NormalizedCropRect {
+            left: 0.25,
+            top: 0.125,
+            right: 0.625,
+            bottom: 0.75,
+        };
+        let mut session = CropToolSession::new(Some(committed), 6000, 4000)
+            .with_orientation(Orientation::Rotate90, Orientation::Rotate90);
+        session.set_aspect(CropAspect::ThreeTwo);
+        let landscape = session.output_dimensions();
+        assert!(session.is_modified());
+        // The recipe is turned a quarter clockwise, the camera's orientation being Rotate90.
+        let mut geometry = GeometryAdjustments {
+            orientation_override: None,
+            crop: Some(committed),
+        }
+        .reoriented(Orientation::Rotate90, Orientation::Rotate90);
+        session.sync(&geometry);
+        assert_eq!(
+            session.output_dimensions(),
+            (landscape.1, landscape.0),
+            "the drafted crop turned along"
+        );
+        assert!(session.is_modified(), "the draft is still not applied");
+        assert!((pixel_ratio(&session, 4000, 6000) - 2.0 / 3.0).abs() < 1.0e-9);
+        // Dragging keeps the turned ratio.
+        let draft = session.draft();
+        session.begin_drag(CropHandle::NorthWest, (draft.left, draft.top));
+        session.drag_to((draft.left + 0.05, draft.top + 0.02));
+        session.finish_drag();
+        assert!((pixel_ratio(&session, 4000, 6000) - 2.0 / 3.0).abs() < 1.0e-9);
+        // Discarding goes back to the turned committed crop: the recipe's.
+        assert!(session.discard_changes());
+        assert_eq!(session.committed_crop(), geometry.crop);
+        // Turning back, as undo does, restores the photo's size.
+        geometry = geometry.reoriented(Orientation::Rotate90, Orientation::Rotate270);
+        session.sync(&geometry);
+        assert_eq!(session.committed_crop(), geometry.crop);
+        assert!(!session.is_modified());
+        assert_eq!(session.output_dimensions(), (2250, 2500));
     }
 }

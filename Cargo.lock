@@ -5331,6 +5331,7 @@ dependencies = [
  "rohditor-edit",
  "rohditor-engine",
  "rohditor-gpu",
+ "rohditor-image",
  "rohditor-neural",
  "rohditor-raw",
  "unicode-segmentation",

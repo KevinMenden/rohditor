@@ -62,7 +62,12 @@ impl ActiveTool {
                 let info = &document.frame.as_ref()?.info;
                 let photo = OutputGeometry::of_photo(info, policy, &recipe.geometry).ok()?;
                 let (width, height) = photo.full_dimensions();
-                tool.enter_crop(CropToolSession::new(recipe.geometry.crop, width, height));
+                let source = info.orientation;
+                let shown = recipe.geometry.orientation(source);
+                tool.enter_crop(
+                    CropToolSession::new(recipe.geometry.crop, width, height)
+                        .with_orientation(source, shown),
+                );
             }
             ToolKind::Masks => {
                 let mut session = MaskToolSession::default();
@@ -128,7 +133,7 @@ impl ActiveTool {
     /// Follow a recipe that something else than the tool changed.
     pub fn sync(&mut self, recipe: &EditRecipe) {
         if let Some(session) = self.crop_mut() {
-            session.sync(recipe.geometry.crop);
+            session.sync(&recipe.geometry);
         }
     }
 

@@ -3,10 +3,14 @@
 use gpui::{Context, Entity, IntoElement, Render, Role, SharedString, Window, div, prelude::*};
 use rohditor_engine::tools::{CropAspect, CropToolSession};
 
-use crate::actions::{ApplyTool, CancelTool, FlipCrop, LockCrop, ResetCrop, SetCropAspect};
+use crate::actions::{
+    ApplyTool, CancelTool, FlipCrop, FlipHorizontal, FlipVertical, LockCrop, ResetCrop, RotateLeft,
+    RotateRight, SetCropAspect,
+};
+use crate::assets::Icon;
 use crate::session::Session;
 use crate::theme::{TAB_HEIGHT, theme};
-use crate::ui::button::link;
+use crate::ui::button::{command_button, link};
 use crate::ui::dropdown::dropdown;
 use crate::ui::menu::MenuEntry;
 use crate::ui::overlays::Overlays;
@@ -121,6 +125,45 @@ impl CropPanel {
                     }))
                     .child(link("crop-flip", "Flip", FlipCrop, locked)),
             )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(div().text_color(theme.muted).child("Orientation"))
+                    .child(Self::orientation()),
+            )
+    }
+
+    /// Turn and mirror the photo. These change the recipe at once, not the draft.
+    fn orientation() -> impl IntoElement {
+        div()
+            .flex()
+            .gap_1()
+            .child(command_button(
+                "rotate-left",
+                Icon::RotateLeft,
+                RotateLeft,
+                true,
+            ))
+            .child(command_button(
+                "rotate-right",
+                Icon::RotateRight,
+                RotateRight,
+                true,
+            ))
+            .child(command_button(
+                "flip-horizontal",
+                Icon::FlipHorizontal,
+                FlipHorizontal,
+                true,
+            ))
+            .child(command_button(
+                "flip-vertical",
+                Icon::FlipVertical,
+                FlipVertical,
+                true,
+            ))
     }
 }
 

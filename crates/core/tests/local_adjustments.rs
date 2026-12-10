@@ -294,6 +294,52 @@ fn a_raster_mask_lands_in_the_right_corner_and_follows_crop_and_orientation()
     Ok(())
 }
 
+#[test]
+fn turning_and_mirroring_keep_the_crop_and_the_mask_on_the_same_content()
+-> Result<(), Box<dyn Error>> {
+    // A camera orientation of its own, so the actions compose with it.
+    let mut frame = flat_frame();
+    frame.info.orientation = Orientation::Rotate90;
+    let source = frame.info.orientation;
+    let pipeline = CpuPipeline::default();
+    let mut recipe = raster_recipe();
+    // 32..80 × 12..72 of the 128×96 frame, across both edges of the darkened corner.
+    recipe.geometry.crop = Some(NormalizedCropRect {
+        left: 0.25,
+        top: 0.125,
+        right: 0.625,
+        bottom: 0.75,
+    });
+    let mut shown = pipeline.render(&frame, &recipe, RenderOptions::default())?;
+    for change in [
+        Orientation::Rotate90,
+        Orientation::HorizontalFlip,
+        Orientation::Rotate270,
+        Orientation::VerticalFlip,
+        Orientation::Rotate90,
+    ] {
+        recipe.geometry = recipe.geometry.reoriented(source, change);
+        let next = pipeline.render(&frame, &recipe, RenderOptions::default())?;
+        // The new output is the previous one turned or mirrored, pixel for pixel.
+        let map =
+            rohditor_image::OrientationMap::new(shown.image.width(), shown.image.height(), change)?;
+        let (width, height) = map.output_dimensions();
+        assert_eq!((next.image.width(), next.image.height()), (width, height));
+        for y in 0..height {
+            for x in 0..width {
+                let (from_x, from_y) = map.source_coordinate_in_bounds(x, y);
+                assert_eq!(
+                    green(&next.image, x, y),
+                    green(&shown.image, from_x, from_y),
+                    "{change} at {x},{y}"
+                );
+            }
+        }
+        shown = next;
+    }
+    Ok(())
+}
+
 /// One brush stroke along y = 0.5 from the left edge of the frame to its right edge, so it
 /// runs through the crop used below and well outside it on both sides.
 fn brushed_recipe() -> EditRecipe {

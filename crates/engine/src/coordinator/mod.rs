@@ -2,7 +2,7 @@
 
 mod scheduler;
 #[cfg(test)]
-mod test_support;
+pub(crate) mod test_support;
 mod worker;
 
 #[cfg(test)]

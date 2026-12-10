@@ -9,6 +9,7 @@ use rohditor_edit::{
 use rohditor_engine::document::EditSession;
 use rohditor_engine::open_document::OpenDocument;
 use rohditor_engine::tools::ActiveTool;
+use rohditor_image::Orientation;
 
 use super::Session;
 
@@ -209,6 +210,18 @@ impl Session {
         if let Some(next) = next {
             self.change_history(|_, edits| edits.set_discrete(next), cx);
         }
+    }
+
+    /// Turn or mirror the photo as shown, the crop following it (see `OpenDocument::reorient`).
+    pub fn reorient(&mut self, change: Orientation, cx: &mut Context<Self>) {
+        if self
+            .document
+            .as_mut()
+            .is_some_and(|document| document.reorient(change))
+        {
+            self.queue_preview();
+        }
+        self.tick(cx);
     }
 
     /// Auto noise reduction estimates the photo's noise first when needed.

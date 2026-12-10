@@ -52,6 +52,100 @@ impl Orientation {
             Self::Rotate270 => (true, true, false),
         }
     }
+
+    /// Inverse of [`Self::axes`]. Never returns `Unknown`.
+    const fn from_axes(axes: (bool, bool, bool)) -> Self {
+        match axes {
+            (false, false, false) => Self::Normal,
+            (false, true, false) => Self::HorizontalFlip,
+            (false, true, true) => Self::Rotate180,
+            (false, false, true) => Self::VerticalFlip,
+            (true, false, false) => Self::Transpose,
+            (true, false, true) => Self::Rotate90,
+            (true, true, true) => Self::Transverse,
+            (true, true, false) => Self::Rotate270,
+        }
+    }
+
+    /// Whether the orientation exchanges width and height.
+    #[must_use]
+    pub const fn swaps_axes(self) -> bool {
+        self.axes().0
+    }
+
+    /// The orientation that shows the source as `self` does and then applies `next` to what is
+    /// shown. `Unknown` acts as `Normal`, and the result is never `Unknown`.
+    #[must_use]
+    pub const fn then(self, next: Self) -> Self {
+        // Output → `next` → intermediate → `self` → source. The swaps add up, and a mirror of
+        // `next` lands on the source axis that `self` routes its axis to.
+        let (swap, flip_x, flip_y) = self.axes();
+        let (next_swap, next_x, next_y) = next.axes();
+        let (routed_x, routed_y) = if swap {
+            (next_y, next_x)
+        } else {
+            (next_x, next_y)
+        };
+        Self::from_axes((swap ^ next_swap, flip_x ^ routed_x, flip_y ^ routed_y))
+    }
+
+    /// The orientation that undoes `self`: `self.then(self.inverse())` is `Normal`.
+    #[must_use]
+    pub const fn inverse(self) -> Self {
+        match self {
+            Self::Rotate90 => Self::Rotate270,
+            Self::Rotate270 => Self::Rotate90,
+            Self::Unknown => Self::Normal,
+            // Mirrors, half turns and the diagonal flips undo themselves.
+            other => other,
+        }
+    }
+
+    /// `self`, then a quarter turn clockwise.
+    #[must_use]
+    pub const fn rotated_clockwise(self) -> Self {
+        self.then(Self::Rotate90)
+    }
+
+    /// `self`, then a quarter turn counterclockwise.
+    #[must_use]
+    pub const fn rotated_counterclockwise(self) -> Self {
+        self.then(Self::Rotate270)
+    }
+
+    /// `self`, then mirrored left to right.
+    #[must_use]
+    pub const fn flipped_horizontally(self) -> Self {
+        self.then(Self::HorizontalFlip)
+    }
+
+    /// `self`, then mirrored top to bottom.
+    #[must_use]
+    pub const fn flipped_vertically(self) -> Self {
+        self.then(Self::VerticalFlip)
+    }
+
+    /// A point `(0..1, 0..1)` over the oriented output to the same point over the source. Pixel
+    /// centres map exactly like the integer table of [`OrientationMap`], and points outside the
+    /// image extend linearly.
+    #[must_use]
+    pub fn source_point(self, output: (f64, f64)) -> (f64, f64) {
+        let (swap, flip_x, flip_y) = self.axes();
+        let (a, b) = if swap { (output.1, output.0) } else { output };
+        (
+            if flip_x { 1.0 - a } else { a },
+            if flip_y { 1.0 - b } else { b },
+        )
+    }
+
+    /// Inverse of [`Self::source_point`].
+    #[must_use]
+    pub fn output_point(self, source: (f64, f64)) -> (f64, f64) {
+        let (swap, flip_x, flip_y) = self.axes();
+        let a = if flip_x { 1.0 - source.0 } else { source.0 };
+        let b = if flip_y { 1.0 - source.1 } else { source.1 };
+        if swap { (b, a) } else { (a, b) }
+    }
 }
 
 /// Coordinate mapping for physically applying one RAW orientation.
@@ -88,12 +182,10 @@ impl OrientationMap {
                 reason: "orientation requires non-zero source dimensions".to_owned(),
             });
         }
-        let (output_width, output_height) = match orientation {
-            Orientation::Transpose
-            | Orientation::Rotate90
-            | Orientation::Transverse
-            | Orientation::Rotate270 => (source_height, source_width),
-            _ => (source_width, source_height),
+        let (output_width, output_height) = if orientation.swaps_axes() {
+            (source_height, source_width)
+        } else {
+            (source_width, source_height)
         };
         Ok(Self {
             source_width,
@@ -115,26 +207,16 @@ impl OrientationMap {
     }
 
     /// Continuous counterpart of [`Self::source_coordinate_in_bounds`] in normalized
-    /// coordinates: a point `(0..1, 0..1)` over the oriented output to the same point over the
-    /// source. Pixel centres map exactly like the integer table, and points outside the image
-    /// extend linearly.
+    /// coordinates; see [`Orientation::source_point`].
     #[must_use]
     pub fn source_point(self, output: (f64, f64)) -> (f64, f64) {
-        let (swap, flip_x, flip_y) = self.orientation.axes();
-        let (a, b) = if swap { (output.1, output.0) } else { output };
-        (
-            if flip_x { 1.0 - a } else { a },
-            if flip_y { 1.0 - b } else { b },
-        )
+        self.orientation.source_point(output)
     }
 
     /// Inverse of [`Self::source_point`].
     #[must_use]
     pub fn output_point(self, source: (f64, f64)) -> (f64, f64) {
-        let (swap, flip_x, flip_y) = self.orientation.axes();
-        let a = if flip_x { 1.0 - source.0 } else { source.0 };
-        let b = if flip_y { 1.0 - source.1 } else { source.1 };
-        if swap { (b, a) } else { (a, b) }
+        self.orientation.output_point(source)
     }
 
     /// Return the source coordinate for an in-range output coordinate.
@@ -246,5 +328,87 @@ mod tests {
                 );
             }
         }
+    }
+
+    const KNOWN: [Orientation; 8] = [
+        Orientation::Normal,
+        Orientation::HorizontalFlip,
+        Orientation::Rotate180,
+        Orientation::VerticalFlip,
+        Orientation::Transpose,
+        Orientation::Rotate90,
+        Orientation::Transverse,
+        Orientation::Rotate270,
+    ];
+
+    #[test]
+    fn then_matches_applying_both_integer_tables_in_turn() {
+        // Over a 7x5 source, so that a wrong swap or mirror cannot cancel out.
+        for first in ALL {
+            for next in KNOWN {
+                let first_map = OrientationMap::new(7, 5, first).expect("valid map");
+                let (width, height) = first_map.output_dimensions();
+                let next_map = OrientationMap::new(width, height, next).expect("valid map");
+                let composed = first.then(next);
+                let composed_map = OrientationMap::new(7, 5, composed).expect("valid map");
+                assert_eq!(
+                    composed_map.output_dimensions(),
+                    next_map.output_dimensions()
+                );
+                let (width, height) = composed_map.output_dimensions();
+                for y in 0..height {
+                    for x in 0..width {
+                        let (mx, my) = next_map.source_coordinate_in_bounds(x, y);
+                        assert_eq!(
+                            composed_map.source_coordinate_in_bounds(x, y),
+                            first_map.source_coordinate_in_bounds(mx, my),
+                            "{first} then {next} = {composed}, at ({x}, {y})"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn user_actions_are_quarter_turns_and_mirrors_of_what_is_shown() {
+        // A quarter turn clockwise brings the left edge to the top.
+        let map =
+            OrientationMap::new(7, 5, Orientation::Normal.rotated_clockwise()).expect("valid map");
+        assert_eq!(map.source_coordinate(0, 0), Some((0, 4)));
+        assert_eq!(
+            Orientation::Normal.rotated_counterclockwise(),
+            Orientation::Rotate270
+        );
+        assert_eq!(
+            Orientation::Normal.flipped_horizontally(),
+            Orientation::HorizontalFlip
+        );
+        assert_eq!(
+            Orientation::Normal.flipped_vertically(),
+            Orientation::VerticalFlip
+        );
+        for orientation in KNOWN {
+            let turned = (0..4).fold(orientation, |turned, _| turned.rotated_clockwise());
+            assert_eq!(turned, orientation);
+            assert_eq!(
+                orientation.rotated_clockwise().rotated_counterclockwise(),
+                orientation
+            );
+            assert_eq!(
+                orientation.flipped_horizontally().flipped_horizontally(),
+                orientation
+            );
+            assert_eq!(
+                orientation.flipped_vertically().flipped_vertically(),
+                orientation
+            );
+            assert_eq!(orientation.then(orientation.inverse()), Orientation::Normal);
+            assert_eq!(orientation.inverse().then(orientation), Orientation::Normal);
+        }
+        assert_eq!(
+            Orientation::Unknown.rotated_clockwise(),
+            Orientation::Rotate90
+        );
     }
 }
