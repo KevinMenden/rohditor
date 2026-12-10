@@ -804,8 +804,8 @@ fn fringed_frame(width: usize, height: usize) -> rohditor_raw::RawFrame {
 }
 
 #[test]
-#[ignore = "requires a GPU adapter; defringe on tiles that cross a seam, with and without optics"]
-fn defringe_matches_the_cpu_across_tile_seams() {
+#[ignore = "requires a hardware GPU (lavapipe exceeds the tolerance with optics); defringe on tiles that cross a seam"]
+fn hardware_defringe_matches_the_cpu_across_tile_seams() {
     let _guard = crate::preview::test_support::gpu_test_guard();
     let (mut processor, _preview) = processors();
     let token = CancellationToken::new();
@@ -914,7 +914,7 @@ fn defringe_matches_the_cpu_across_tile_seams() {
 
 #[test]
 #[ignore = "requires a GPU adapter; prints the cost of baking optics and defringe at 24 MP"]
-fn defringe_timing_at_24mp() {
+fn hardware_defringe_timing_at_24mp() {
     let _guard = crate::preview::test_support::gpu_test_guard();
     let (mut processor, _preview) = processors();
     let token = CancellationToken::new();
@@ -953,7 +953,7 @@ fn defringe_timing_at_24mp() {
 /// direction depending on the orientation.
 #[test]
 #[ignore = "requires a GPU adapter; mask parity on the direct full-resolution display"]
-fn source_scale_display_masks_match_cpu_with_orientation_and_crop() {
+fn slow_source_scale_display_masks_match_cpu_with_orientation_and_crop() {
     use crate::masks::test_recipes::{colored_frame, mask_recipes};
     use rohditor_edit::NormalizedCropRect;
 

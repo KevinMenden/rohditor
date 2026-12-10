@@ -4,8 +4,8 @@ use crate::preview::frame::GpuPreviewFrame;
 use crate::preview::parameters::build_parameters;
 use crate::preview::processor::GpuPreviewProcessor;
 use crate::preview::test_support::{
-    gpu_control_matrix, gpu_test_guard, gpu_test_processor, identity_color, neutral_recipe,
-    synthetic_frame,
+    gpu_control_matrix, gpu_test_guard, gpu_test_processor,
+    gpu_test_processor_with_hardware_requirement, identity_color, neutral_recipe, synthetic_frame,
 };
 use crate::preview::upload::GpuPreviewUpload;
 use crate::preview::upload::pack_rgba32f;
@@ -153,7 +153,7 @@ fn color_fixture() -> Vec<f32> {
 }
 
 #[test]
-#[ignore = "requires a hardware GPU adapter; checks linear and display color parity"]
+#[ignore = "requires a GPU adapter; checks linear and display color parity"]
 fn gpu_hsl_grading_matches_cpu_and_reuses_resident_source() {
     let _guard = gpu_test_guard();
     let Some(processor) = gpu_test_processor() else {
@@ -305,7 +305,7 @@ pub(super) fn read_working(processor: &GpuPreviewProcessor, frame: &GpuPreviewFr
 #[ignore = "requires private Sony corpus and a hardware GPU; writes temporary visual comparisons"]
 fn private_hsl_grading_corpus_parity_and_timings() {
     let _guard = gpu_test_guard();
-    let Some(processor) = gpu_test_processor() else {
+    let Some(processor) = gpu_test_processor_with_hardware_requirement(true) else {
         return;
     };
     let corpus =

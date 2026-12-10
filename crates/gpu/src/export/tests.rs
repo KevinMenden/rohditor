@@ -317,7 +317,7 @@ fn capture_bridge_precedes_reduction_and_matches_export() {
 
 #[test]
 #[ignore = "requires a GPU adapter; software execution validates structure only"]
-fn export_bands_precision_geometry_and_cancellation() {
+fn slow_export_bands_precision_geometry_and_cancellation() {
     let _guard = gpu_test_guard();
     let mut gpu = processor(false).expect("export qualification fixture");
     let cpu = CpuPipeline::default();
@@ -806,7 +806,7 @@ fn resize_and_output_sharpening_match_cpu() {
 
 #[test]
 #[ignore = "requires a GPU adapter; prints CPU and GPU export times for a synthetic 24 MP frame"]
-fn resize_and_sharpening_timings_at_24mp() {
+fn hardware_resize_and_sharpening_timings_at_24mp() {
     use rohditor_core::{OutputMedium, OutputSharpeningStrength};
     let _guard = gpu_test_guard();
     let mut gpu = processor(false).expect("staged export device");

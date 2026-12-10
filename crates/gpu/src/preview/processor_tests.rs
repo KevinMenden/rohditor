@@ -11,9 +11,8 @@ use crate::preview::parameters::{
 use crate::preview::processor::GpuPreviewProcessor;
 use crate::preview::readback::GpuDisplayReadback;
 use crate::preview::test_support::{
-    gpu_control_matrix, gpu_test_guard, gpu_test_processor,
-    gpu_test_processor_with_hardware_requirement, identity_color, standard_dynamic_recipe,
-    synthetic_frame,
+    gpu_control_matrix, gpu_test_guard, gpu_test_processor, identity_color,
+    standard_dynamic_recipe, synthetic_frame,
 };
 use crate::preview::upload::pack_rgba32f;
 use crate::preview::upload::{GpuPreviewUpload, optics_provenance_matches};
@@ -212,7 +211,7 @@ fn opposed_reconstruction_upload_keeps_dynamic_white_balance() {
 #[ignore = "requires a locally available GPU; run cargo test -p rohditor-gpu -- --ignored"]
 fn gpu_capture_sharpened_source_matches_cpu_and_rejects_stale_settings() {
     let _gpu_test_guard = gpu_test_guard();
-    let Some(processor) = gpu_test_processor_with_hardware_requirement(false) else {
+    let Some(processor) = gpu_test_processor() else {
         return;
     };
     let frame = synthetic_frame(Orientation::Normal);
@@ -436,8 +435,8 @@ fn shader_table_offset_matches_the_rust_buffer_layout() {
 #[ignore = "requires a locally available GPU adapter; CPU rasterizers provide structural validation"]
 fn gpu_shader_and_uniform_contract_validate_on_available_adapter() {
     let _gpu_test_guard = gpu_test_guard();
-    let processor = gpu_test_processor_with_hardware_requirement(false)
-        .expect("the requested structural adapter should be accepted");
+    let processor =
+        gpu_test_processor().expect("the requested structural adapter should be accepted");
     assert_eq!(
         processor.parameters.size(),
         (PARAMETER_WORDS * size_of::<u32>()) as u64

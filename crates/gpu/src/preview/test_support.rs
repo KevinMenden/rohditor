@@ -26,10 +26,13 @@ pub(crate) fn gpu_test_guard() -> MutexGuard<'static, ()> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
+/// A preview processor on any adapter, a CPU rasterizer included: parity tests are meaningful on
+/// lavapipe, which runs them in `scripts/check.sh`. Always `Some`; panics without an adapter.
 pub(crate) fn gpu_test_processor() -> Option<GpuPreviewProcessor> {
-    gpu_test_processor_with_hardware_requirement(true)
+    gpu_test_processor_with_hardware_requirement(false)
 }
 
+/// With `require_hardware`, `None` on a CPU rasterizer, for timings and hardware qualification.
 pub(crate) fn gpu_test_processor_with_hardware_requirement(
     require_hardware: bool,
 ) -> Option<GpuPreviewProcessor> {

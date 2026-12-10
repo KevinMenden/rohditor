@@ -28,11 +28,13 @@ jobs:
         run: |
           version=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
           rustup toolchain install "$version" --profile minimal --component rustfmt,clippy
-      - name: Install the libraries GPUI links
+      # mesa-vulkan-drivers adds lavapipe, the software Vulkan adapter the gate runs GPU tests on.
+      - name: Install the libraries GPUI links and a software Vulkan adapter
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install --yes libfontconfig-dev libwayland-dev libxkbcommon-dev
+          sudo apt-get install --yes libfontconfig-dev libwayland-dev libxkbcommon-dev \
+            mesa-vulkan-drivers
       - name: Run the project gate
         run: ./scripts/check.sh
       # cargo runs tests with its own library search path. Run the neural smoke test binary
