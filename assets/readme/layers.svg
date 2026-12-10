@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="460" viewBox="0 0 900 460" role="img" aria-label="Rohditor's layers, top to bottom: Apps, App runtime, Default pipeline, Building blocks. Each layer depends only on the ones below it, so a frontend can enter the stack at any level.">
+  <title>Rohditor's layers, top to bottom: Apps, App runtime, Default pipeline, Building blocks. Each layer depends only on the ones below it, so a frontend can enter the stack at any level.</title>
+  <defs>
+    <linearGradient id="light" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="900" y2="0"><stop offset=".05" stop-color="#7c5cff"/><stop offset=".55" stop-color="#ff5fa2"/><stop offset=".95" stop-color="#ffb86b"/></linearGradient>
+    <!-- The sensor grid from the app icon, faded in from the top right corner. -->
+    <pattern id="grid" width="22" height="22" patternUnits="userSpaceOnUse"><rect x="1" y="1" width="20" height="20" rx="4" fill="#7c5cff"/></pattern>
+    <radialGradient id="fade" cx="1" cy="0" r="0.9"><stop offset="0" stop-color="#fff" stop-opacity=".07"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>
+    <mask id="corner"><rect width="900" height="460" fill="url(#fade)"/></mask>
+    <clipPath id="tile"><rect width="900" height="460" rx="24"/></clipPath>
+  </defs>
+  <rect x=".5" y=".5" width="899" height="459" rx="23.5" fill="#100f1a" stroke="#2c2939"/>
+  <rect width="900" height="460" fill="url(#grid)" mask="url(#corner)" clip-path="url(#tile)"/>
+  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
+    <text letter-spacing="1.5" x="72" y="34" font-size="11" fill="#635d81" text-anchor="start" font-weight="600">A FRONTEND CAN ENTER AT ANY LEVEL</text>
+    <text x="876" y="34" font-size="12" fill="#9994b1" text-anchor="end">each layer depends only on the ones below</text>
+    <linearGradient id="rail" gradientUnits="userSpaceOnUse" x1="0" y1="56" x2="0" y2="432"><stop offset="0" stop-color="#ffb86b"/><stop offset=".5" stop-color="#ff5fa2"/><stop offset="1" stop-color="#7c5cff"/></linearGradient>
+    <path d="M40,64V424" stroke="url(#rail)" stroke-width="2" stroke-linecap="round" stroke-opacity=".6"/>
+    <!-- Apps -->
+    <circle cx="40" cy="91" r="5" fill="#ffb86b"/><path d="M48,91H64" stroke="#ffb86b" stroke-width="2" stroke-linecap="round"/><path d="M59,86l5,5l-5,5" fill="none" stroke="#ffb86b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="72" y="56" width="804" height="70" rx="14" fill="#23212e" stroke="#373447"/>
+    <rect x="72" y="70" width="3" height="42" rx="1.5" fill="#ffb86b"/>
+    <text x="94" y="88" font-size="15" fill="#d7d5e0" text-anchor="start" font-weight="600">Apps</text>
+    <text x="94" y="107" font-size="12" fill="#9994b1" text-anchor="start">GPUI editor and headless CLI</text>
+    <rect x="334" y="78" width="110" height="26" rx="8" fill="#2c2939" stroke="#373447"/><text x="389" y="95.5" font-size="12.5" fill="#d7d5e0" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">apps/desktop</text>
+    <rect x="452" y="78" width="80" height="26" rx="8" fill="#2c2939" stroke="#373447"/><text x="492" y="95.5" font-size="12.5" fill="#d7d5e0" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">apps/cli</text>
+    <rect x="540" y="78" width="80" height="26" rx="8" fill="#2c2939" stroke="#373447"/><text x="580" y="95.5" font-size="12.5" fill="#d7d5e0" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">app-dirs</text>
+    <!-- App runtime -->
+    <circle cx="40" cy="173" r="5" fill="#ff7197"/><path d="M48,173H64" stroke="#ff7197" stroke-width="2" stroke-linecap="round"/><path d="M59,168l5,5l-5,5" fill="none" stroke="#ff7197" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="72" y="138" width="804" height="70" rx="14" fill="#23212e" stroke="#373447"/>
+    <rect x="72" y="152" width="3" height="42" rx="1.5" fill="#ff7197"/>
+    <text x="94" y="170" font-size="15" fill="#d7d5e0" text-anchor="start" font-weight="600">App runtime</text>
+    <text x="94" y="189" font-size="12" fill="#9994b1" text-anchor="start">Workers, caches, undo, sidecars</text>
+    <rect x="334" y="160" width="66" height="26" rx="8" fill="#2c2939" stroke="#373447"/><text x="367" y="177.5" font-size="12.5" fill="#d7d5e0" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">engine</text>
+    <!-- Default pipeline -->
+    <circle cx="40" cy="255" r="5" fill="#b05dda"/><path d="M48,255H64" stroke="#b05dda" stroke-width="2" stroke-linecap="round"/><path d="M59,250l5,5l-5,5" fill="none" stroke="#b05dda" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="72" y="220" width="804" height="70" rx="14" fill="#23212e" stroke="#373447"/>
+    <rect x="72" y="234" width="3" height="42" rx="1.5" fill="#b05dda"/>
+    <text x="94" y="252" font-size="15" fill="#d7d5e0" text-anchor="start" font-weight="600">Default pipeline</text>
+    <text x="94" y="271" font-size="12" fill="#9994b1" text-anchor="start">CPU and GPU pipelines, editing math</text>
+    <rect x="334" y="242" width="51" height="26" rx="8" fill="#2c2939" stroke="#373447"/><text x="359.5" y="259.5" font-size="12.5" fill="#d7d5e0" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">core</text>
+    <rect x="393" y="242" width="44" height="26" rx="8" fill="#2c2939" stroke="#373447"/><text x="415" y="259.5" font-size="12.5" fill="#d7d5e0" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">gpu</text>
+    <!-- Building blocks -->
+    <circle cx="40" cy="367" r="5" fill="#7c5cff"/><path d="M48,367H64" stroke="#7c5cff" stroke-width="2" stroke-linecap="round"/><path d="M59,362l5,5l-5,5" fill="none" stroke="#7c5cff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="72" y="302" width="804" height="130" rx="14" fill="#23212e" stroke="#373447"/>
+    <rect x="72" y="316" width="3" height="102" rx="1.5" fill="#7c5cff"/>
+    <text x="94" y="364" font-size="15" fill="#d7d5e0" text-anchor="start" font-weight="600">Building blocks</text>
+    <text x="94" y="383" font-size="12" fill="#9994b1" text-anchor="start">Algorithms and data types</text>
+    <rect x="334" y="320" width="44" height="26" rx="8" fill="#2c2939" stroke="#373447"/><text x="356" y="337.5" font-size="12.5" fill="#d7d5e0" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">raw</text>
+    <rect x="386" y="320" width="58" height="26" rx="8" fill="#2c2939" stroke="#373447"/><text x="415" y="337.5" font-size="12.5" fill="#d7d5e0" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">image</text>
+    <rect x="452" y="320" width="80" height="26" rx="8" fill="#2c2939" stroke="#373447"/><text x="492" y="337.5" font-size="12.5" fill="#d7d5e0" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">demosaic</text>
+    <rect x="540" y="320" width="88" height="26" rx="8" fill="#2c2939" stroke="#373447"/><text x="584" y="337.5" font-size="12.5" fill="#d7d5e0" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">highlight</text>
+    <rect x="636" y="320" width="66" height="26" rx="8" fill="#2c2939" stroke="#373447"/><text x="669" y="337.5" font-size="12.5" fill="#d7d5e0" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">optics</text>
+    <rect x="710" y="320" width="58" height="26" rx="8" fill="#2c2939" stroke="#373447"/><text x="739" y="337.5" font-size="12.5" fill="#d7d5e0" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">color</text>
+    <rect x="334" y="354" width="124" height="26" rx="8" fill="#2c2939" stroke="#373447"/><text x="396" y="371.5" font-size="12.5" fill="#d7d5e0" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">camera-profile</text>
+    <rect x="466" y="354" width="51" height="26" rx="8" fill="#2c2939" stroke="#373447"/><text x="491.5" y="371.5" font-size="12.5" fill="#d7d5e0" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">edit</text>
+    <rect x="525" y="354" width="51" height="26" rx="8" fill="#2c2939" stroke="#373447"/><text x="550.5" y="371.5" font-size="12.5" fill="#d7d5e0" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">mask</text>
+    <rect x="584" y="354" width="66" height="26" rx="8" fill="#2c2939" stroke="#373447"/><text x="617" y="371.5" font-size="12.5" fill="#d7d5e0" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">detail</text>
+    <rect x="658" y="354" width="51" height="26" rx="8" fill="#2c2939" stroke="#373447"/><text x="683.5" y="371.5" font-size="12.5" fill="#d7d5e0" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">look</text>
+    <rect x="717" y="354" width="73" height="26" rx="8" fill="#2c2939" stroke="#373447"/><text x="753.5" y="371.5" font-size="12.5" fill="#d7d5e0" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">gainmap</text>
+    <rect x="334" y="388" width="73" height="26" rx="8" fill="#2c2939" stroke="#373447"/><text x="370.5" y="405.5" font-size="12.5" fill="#d7d5e0" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">catalog</text>
+    <rect x="415" y="388" width="66" height="26" rx="8" fill="#2c2939" stroke="#373447"/><text x="448" y="405.5" font-size="12.5" fill="#d7d5e0" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">neural</text>
+  </g>
+</svg>
