@@ -1,9 +1,10 @@
 use rayon::prelude::*;
+use rohditor_image::resample::catmull_rom_weight;
 use rohditor_image::{LinearRgbImage, LinearRgbSpace, allocate_zeroed_f32};
 
 use crate::plan::map_coordinates_execution;
 use crate::radial::RadialMultipliers;
-use crate::resample::{cubic_sample, cubic_weight};
+use crate::resample::cubic_sample;
 use crate::{CorrectionComponents, LensCorrectionPlan, OpticsError, OpticsProvenance};
 
 /// Minimal cancellation contract implemented by core's cancellation token.
@@ -291,12 +292,12 @@ fn sample_cubic_hoisted(
     }
     let mut weight_x = [0.0_f32; 4];
     for (offset, weight) in weight_x.iter_mut().enumerate() {
-        *weight = cubic_weight(x - (floor_x + offset as isize - 1) as f32);
+        *weight = catmull_rom_weight(x - (floor_x + offset as isize - 1) as f32);
     }
     let base = (floor_x - 1) as usize * 3 + channel;
     let mut value = 0.0_f32;
     for offset_y in -1..=2 {
-        let weight_y = cubic_weight(y - (floor_y + offset_y) as f32);
+        let weight_y = catmull_rom_weight(y - (floor_y + offset_y) as f32);
         let row_base = (floor_y + offset_y) as usize * row_stride + base;
         for (offset_x, weight_x) in weight_x.iter().enumerate() {
             value += data[row_base + offset_x * 3] * (weight_y * weight_x);

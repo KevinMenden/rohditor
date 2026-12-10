@@ -18,12 +18,9 @@ fn develop_spatial_full(@builtin(global_invocation_id) invocation: vec3<u32>) {
         return;
     }
     let output = vec2<u32>(invocation.x, invocation.y + full_output_band.first_row);
-    let source = source_coordinate(output);
-    let camera_native = vec3<f32>(
-        corrected_channel(source, 0u),
-        corrected_channel(source, 1u),
-        corrected_channel(source, 2u),
-    );
+    let point = developed_point(output);
+    let source = nearest_developed_pixel(point);
+    let camera_native = sample_corrected(point);
     let adjusted = develop_camera_color(camera_native, source);
     textureStore(
         spatial_display_srgb,

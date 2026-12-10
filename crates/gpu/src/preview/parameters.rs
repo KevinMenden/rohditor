@@ -7,20 +7,21 @@ use rohditor_core::{
 };
 use rohditor_demosaic::WhiteBalanceGains;
 use rohditor_edit::{CurveChannel, EditRecipe, RenderingProfileSelection};
-use rohditor_image::Orientation;
+use rohditor_image::Homography;
 
 use crate::masks::tables::{self};
 
-// Keep this in sync with PreviewParameters in preview.wgsl. The vec2 crop
-// origin begins after 17 scalar words and is therefore aligned to word 18.
-// Output policy/version occupy words 20 and 21. Words 22 and 23 carry the
+// Keep this in sync with PreviewParameters in preview.wgsl. Words 12, 18 and
+// 19 are unused (they held the integer orientation and crop origin before the
+// geometry became a matrix). Output policy/version occupy words 20 and 21. Words 22 and 23 carry the
 // shared chroma-compression search contract; vec4 values begin at word 24.
 // Words 52..84 hold eight HSL vec4s (controls + shared hue center), 84..96
 // hold grading vec4s, 96..100 hold flags and shared numerical constants, and
 // 100..112 hold the camera chroma gains (nine) and their active flag, and
 // 112..144 hold the DCP table headers and the ProPhoto matrices. Words 144..149
-// are the mask words (masks/tables.rs); the struct is padded to sixteen bytes.
-pub(crate) const PARAMETER_WORDS: usize = 152;
+// are the mask words (masks/tables.rs), padded to word 152, and 152..164 hold
+// the rows of the output-to-developed homography (OutputGeometry::to_developed).
+pub(crate) const PARAMETER_WORDS: usize = 164;
 
 /// Float capacity of one DCP table in the shared table buffer: the largest
 /// table the profile parser accepts, three floats per entry. The shader
@@ -49,7 +50,6 @@ impl From<ResolvedCameraColor> for RenderColor {
 
 pub(crate) fn build_parameters(
     source_dimensions: (u32, u32),
-    orientation: Orientation,
     output_geometry: OutputGeometry,
     recipe: &EditRecipe,
     output_policy: OutputPolicy,
@@ -77,7 +77,6 @@ pub(crate) fn build_parameters(
         .iter()
         .filter(|&&channel| !recipe.light.channel_curves.curve(channel).is_identity())
         .fold(0, |bits, channel| bits | (1 << channel.index()));
-    words[12] = orientation_code(orientation);
     words[13] = source_dimensions.0;
     words[14] = source_dimensions.1;
     let output_dimensions = output_geometry.output_dimensions();
@@ -85,11 +84,6 @@ pub(crate) fn build_parameters(
         u32::try_from(output_dimensions.0).expect("GPU output width was validated as a u32");
     words[16] =
         u32::try_from(output_dimensions.1).expect("GPU output height was validated as a u32");
-    let crop = output_geometry.crop();
-    // Word 17 aligns crop_origin: vec2<u32> to eight bytes. Words 22 and 23
-    // complete the next sixteen-byte uniform slot before white_balance.
-    words[18] = u32::try_from(crop.left).expect("GPU crop origin was dimension-validated");
-    words[19] = u32::try_from(crop.top).expect("GPU crop origin was dimension-validated");
     words[20] = output_policy_code(output_policy);
     words[21] = u32::from(output_policy.algorithm_version().unwrap_or(0));
     words[22] = CHROMA_COMPRESS_SEARCH_ITERATIONS;
@@ -165,7 +159,17 @@ pub(crate) fn build_parameters(
     }
     let masks = tables::parameter_words(recipe);
     words[tables::PARAMETER_WORD..tables::PARAMETER_WORD + masks.len()].copy_from_slice(&masks);
+    write_homography_rows(&mut words[152..164], output_geometry.to_developed());
     words
+}
+
+/// The homography in `f32`. Orientation and crop stay exact: their entries are small integers.
+fn write_homography_rows(destination: &mut [u32], homography: Homography) {
+    for (row_index, row) in homography.rows().into_iter().enumerate() {
+        for (column, value) in row.into_iter().enumerate() {
+            destination[row_index * 4 + column] = (value as f32).to_bits();
+        }
+    }
 }
 
 fn output_policy_code(output_policy: OutputPolicy) -> u32 {
@@ -190,18 +194,5 @@ fn write_matrix_rows(destination: &mut [u32], matrix: Matrix3) {
         destination[offset + 1] = row[1].to_bits();
         destination[offset + 2] = row[2].to_bits();
         destination[offset + 3] = 0;
-    }
-}
-
-fn orientation_code(orientation: Orientation) -> u32 {
-    match orientation {
-        Orientation::Normal | Orientation::Unknown => 0,
-        Orientation::HorizontalFlip => 1,
-        Orientation::Rotate180 => 2,
-        Orientation::VerticalFlip => 3,
-        Orientation::Transpose => 4,
-        Orientation::Rotate90 => 5,
-        Orientation::Transverse => 6,
-        Orientation::Rotate270 => 7,
     }
 }

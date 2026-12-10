@@ -504,7 +504,7 @@ impl GpuPreviewProcessor {
         };
 
         let planes = self.write_parameters(
-            (source_dimensions, orientation, output_geometry),
+            (source_dimensions, output_geometry),
             recipe,
             output_policy,
             &color,
@@ -724,7 +724,7 @@ impl GpuPreviewProcessor {
         };
 
         let planes = self.write_parameters(
-            (source_dimensions, orientation, output_geometry),
+            (source_dimensions, output_geometry),
             recipe,
             output_policy,
             &color,
@@ -837,18 +837,13 @@ impl GpuPreviewProcessor {
     /// Returns the brushes and raster masks that still need coverage planes.
     fn write_parameters<'recipe>(
         &self,
-        (source_dimensions, orientation, output_geometry): (
-            (u32, u32),
-            Orientation,
-            OutputGeometry,
-        ),
+        (source_dimensions, output_geometry): ((u32, u32), OutputGeometry),
         recipe: &'recipe EditRecipe,
         output_policy: OutputPolicy,
         color: &RenderColor,
     ) -> Result<Vec<&'recipe rohditor_edit::MaskShape>, GpuPreviewError> {
         let parameters = build_parameters(
             source_dimensions,
-            orientation,
             output_geometry,
             recipe,
             output_policy,
@@ -1084,6 +1079,8 @@ fn create_pipelines(
                 include_str!("../masks/masks.wgsl"),
                 "\n",
                 include_str!("../spatial/spatial.wgsl"),
+                "\n",
+                include_str!("../spatial/developed_sample.wgsl"),
                 "\n",
                 include_str!("../spatial/full_output.wgsl")
             )

@@ -25,12 +25,9 @@ fn develop_spatial_export(@builtin(global_invocation_id) invocation: vec3<u32>) 
         invocation.x,
         invocation.y + spatial_export_parameters.first_row,
     );
-    let source = source_coordinate(output);
-    let camera_native = vec3<f32>(
-        corrected_channel(source, 0u),
-        corrected_channel(source, 1u),
-        corrected_channel(source, 2u),
-    );
+    let point = developed_point(output);
+    let source = nearest_developed_pixel(point);
+    let camera_native = sample_corrected(point);
     let encoded = encode_output(develop_camera_color(camera_native, source));
     var dither = 0.0;
     if spatial_export_parameters.ordered_dither != 0u {

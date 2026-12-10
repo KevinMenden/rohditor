@@ -1,5 +1,5 @@
 use rohditor_edit::{GeometryAdjustments, NormalizedCropRect};
-use rohditor_image::{Orientation, OrientationMap};
+use rohditor_image::{Homography, Orientation, OrientationMap, WholePixelMap, resample};
 use rohditor_raw::RawFileInfo;
 
 use crate::{PipelineError, RawCropPolicy, raw_crop_dimensions};
@@ -25,12 +25,17 @@ impl ResolvedCropRect {
     }
 }
 
-/// CPU-reference mapping from a cropped output pixel to the uncropped linear
-/// source. Crop edges are resolved once here and shared by CPU and GPU paths.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// CPU-reference mapping from a cropped output pixel to the developed frame it shows. Crop
+/// edges are resolved once here and composed with the orientation into one homography
+/// ([`Self::to_developed`]), the single geometry seam that CPU and GPU paths sample through.
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct OutputGeometry {
     orientation: OrientationMap,
     crop: ResolvedCropRect,
+    to_developed: Homography,
+    /// `to_developed` in integers while it maps pixel centres to pixel centres (orientation
+    /// and crop always do): the per-pixel fast path, a plain gather.
+    whole_pixels: Option<WholePixelMap>,
 }
 
 impl OutputGeometry {
@@ -69,7 +74,14 @@ impl OutputGeometry {
                 resolved
             }
         };
-        Ok(Self { orientation, crop })
+        let to_developed = Homography::translation(crop.left as f64, crop.top as f64)
+            .followed_by(Homography::of_orientation(orientation));
+        Ok(Self {
+            orientation,
+            crop,
+            to_developed,
+            whole_pixels: to_developed.as_whole_pixel_map(),
+        })
     }
 
     /// The geometry of a photo at its full size.
@@ -113,11 +125,60 @@ impl OutputGeometry {
         (self.crop.width(), self.crop.height())
     }
 
-    /// Map an in-bounds cropped output coordinate to the uncropped source.
+    /// The map from an output pixel centre to the developed-frame point it shows, both in
+    /// pixel-centre coordinates. Orientation and crop make it an exact integer map today.
     #[must_use]
-    pub fn source_coordinate_in_bounds(self, output_x: usize, output_y: usize) -> (usize, usize) {
-        self.orientation
-            .source_coordinate_in_bounds(self.crop.left + output_x, self.crop.top + output_y)
+    pub const fn to_developed(self) -> Homography {
+        self.to_developed
+    }
+
+    /// The developed-frame point (pixel-centre coordinates) that output pixel
+    /// `(output_x, output_y)` shows.
+    #[inline(always)]
+    #[must_use]
+    pub fn developed_point(self, output_x: usize, output_y: usize) -> (f64, f64) {
+        self.to_developed.apply((output_x as f64, output_y as f64))
+    }
+
+    /// The developed pixel nearest to the point output pixel `(output_x, output_y)` shows.
+    /// For per-pixel data that is not interpolated, such as mask coverage.
+    #[inline(always)]
+    #[must_use]
+    pub fn developed_pixel(self, output_x: usize, output_y: usize) -> (usize, usize) {
+        if let Some(map) = self.whole_pixels {
+            // The crop lies inside the oriented canvas, so in-range output stays in the frame.
+            let (x, y) = map.apply(output_x, output_y);
+            return (x as usize, y as usize);
+        }
+        let (width, height) = self.developed_dimensions();
+        resample::nearest_pixel(self.developed_point(output_x, output_y), width, height)
+    }
+
+    /// Sample an interleaved RGB developed-frame buffer (`row_stride` floats per row) for
+    /// output pixel `(output_x, output_y)`: Catmull-Rom in linear light, and the pixel itself
+    /// wherever the map lands on a pixel centre, which orientation and crop always do.
+    #[inline(always)]
+    #[must_use]
+    pub fn sample_rgb(
+        self,
+        data: &[f32],
+        row_stride: usize,
+        output_x: usize,
+        output_y: usize,
+    ) -> [f32; 3] {
+        if self.whole_pixels.is_some() {
+            let (x, y) = self.developed_pixel(output_x, output_y);
+            let start = y * row_stride + x * 3;
+            return [data[start], data[start + 1], data[start + 2]];
+        }
+        let (width, height) = self.developed_dimensions();
+        resample::sample_rgb(
+            data,
+            row_stride,
+            width,
+            height,
+            self.developed_point(output_x, output_y),
+        )
     }
 
     /// Size of the developed frame: the image as it enters the adjustment stage, before
@@ -139,28 +200,42 @@ impl OutputGeometry {
     /// to the normalized position over the developed frame. Continuous, and extends linearly
     /// outside the image so a pointer dragged past an edge still maps to a mask point.
     ///
-    /// Agrees with [`Self::source_coordinate_in_bounds`] at pixel centres. This is the one
-    /// place to change when straighten/rotation is added.
+    /// Goes through [`Self::to_developed`], so it agrees with the renderers at every pixel.
     #[must_use]
     pub fn display_to_developed(self, point: (f64, f64)) -> (f64, f64) {
-        let (full_width, full_height) = self.full_dimensions();
-        let canvas = (
-            (self.crop.left as f64 + point.0 * self.crop.width() as f64) / full_width as f64,
-            (self.crop.top as f64 + point.1 * self.crop.height() as f64) / full_height as f64,
-        );
-        self.orientation.source_point(canvas)
+        let (width, height) = self.output_dimensions();
+        let output = to_pixel_centres(point, width, height);
+        let developed = self.to_developed.apply(output);
+        let (width, height) = self.developed_dimensions();
+        to_normalized(developed, width, height)
     }
 
     /// Inverse of [`Self::display_to_developed`].
     #[must_use]
     pub fn developed_to_display(self, point: (f64, f64)) -> (f64, f64) {
-        let (full_width, full_height) = self.full_dimensions();
-        let canvas = self.orientation.output_point(point);
-        (
-            (canvas.0 * full_width as f64 - self.crop.left as f64) / self.crop.width() as f64,
-            (canvas.1 * full_height as f64 - self.crop.top as f64) / self.crop.height() as f64,
-        )
+        let (width, height) = self.developed_dimensions();
+        let developed = to_pixel_centres(point, width, height);
+        let output = self
+            .to_developed
+            .inverse()
+            .expect("orientation and crop are invertible")
+            .apply(developed);
+        let (width, height) = self.output_dimensions();
+        to_normalized(output, width, height)
     }
+}
+
+/// Normalized `0..1` image coordinates to pixel-centre coordinates.
+fn to_pixel_centres(point: (f64, f64), width: usize, height: usize) -> (f64, f64) {
+    (point.0 * width as f64 - 0.5, point.1 * height as f64 - 0.5)
+}
+
+/// Inverse of [`to_pixel_centres`].
+fn to_normalized(point: (f64, f64), width: usize, height: usize) -> (f64, f64) {
+    (
+        (point.0 + 0.5) / width as f64,
+        (point.1 + 0.5) / height as f64,
+    )
 }
 
 fn validate_normalized_crop(crop: NormalizedCropRect) -> Result<(), PipelineError> {
@@ -186,7 +261,7 @@ fn resolve_edge(normalized: f64, dimension: usize) -> usize {
 #[cfg(test)]
 mod tests {
     use rohditor_edit::{GeometryAdjustments, NormalizedCropRect};
-    use rohditor_image::Orientation;
+    use rohditor_image::{Orientation, OrientationMap};
 
     use super::{OutputGeometry, ResolvedCropRect};
 
@@ -235,7 +310,7 @@ mod tests {
             }
         );
         assert_eq!(geometry.output_dimensions(), (3, 3));
-        assert_eq!(geometry.source_coordinate_in_bounds(0, 0), (0, 3));
+        assert_eq!(geometry.developed_pixel(0, 0), (0, 3));
     }
 
     const ORIENTATIONS: [Orientation; 9] = [
@@ -268,6 +343,35 @@ mod tests {
     }
 
     #[test]
+    fn sampling_through_the_homography_is_bit_identical_to_the_integer_gather() {
+        // Values with every kind of bit pattern a developed frame can hold, so any
+        // interpolation (even weights of exactly 0 and 1) would show: tiny, negative, huge.
+        let data: Vec<f32> = (0..11 * 7 * 3)
+            .map(|i| (i as f32 * 0.37).sin() * 10.0_f32.powi(i % 9 - 4))
+            .collect();
+        for orientation in ORIENTATIONS {
+            let geometry = cropped_geometry(orientation);
+            let map = OrientationMap::new(11, 7, orientation).expect("valid map");
+            let crop = geometry.crop();
+            let (width, height) = geometry.output_dimensions();
+            for y in 0..height {
+                for x in 0..width {
+                    let (sx, sy) = map.source_coordinate_in_bounds(crop.left + x, crop.top + y);
+                    let start = sy * 33 + sx * 3;
+                    let gathered = [data[start], data[start + 1], data[start + 2]];
+                    let sampled = geometry.sample_rgb(&data, 33, x, y);
+                    assert_eq!(
+                        sampled.map(f32::to_bits),
+                        gathered.map(f32::to_bits),
+                        "{orientation} at ({x}, {y})"
+                    );
+                    assert_eq!(geometry.developed_pixel(x, y), (sx, sy));
+                }
+            }
+        }
+    }
+
+    #[test]
     fn display_to_developed_agrees_with_the_pixel_mapping_for_every_orientation() {
         for orientation in ORIENTATIONS {
             let geometry = cropped_geometry(orientation);
@@ -275,7 +379,7 @@ mod tests {
             let (developed_width, developed_height) = geometry.developed_dimensions();
             for y in 0..height {
                 for x in 0..width {
-                    let (source_x, source_y) = geometry.source_coordinate_in_bounds(x, y);
+                    let (source_x, source_y) = geometry.developed_pixel(x, y);
                     let developed = geometry.display_to_developed((
                         (x as f64 + 0.5) / width as f64,
                         (y as f64 + 0.5) / height as f64,

@@ -58,13 +58,8 @@ fn mirror_index(i: i32, length: u32) -> u32 {
 
 // Developed linear Rec.2020 pixel of the cropped, oriented image.
 fn developed_pixel(cropped: vec2<u32>) -> vec3<f32> {
-    let source = source_coordinate(cropped);
-    let camera_native = vec3<f32>(
-        corrected_channel(source, 0u),
-        corrected_channel(source, 1u),
-        corrected_channel(source, 2u),
-    );
-    return develop_camera_color(camera_native, source);
+    let point = developed_point(cropped);
+    return develop_camera_color(sample_corrected(point), nearest_developed_pixel(point));
 }
 
 fn encoded_at(row_in_band: u32, x: u32) -> vec3<f32> {

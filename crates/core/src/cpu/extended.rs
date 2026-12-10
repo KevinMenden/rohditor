@@ -79,10 +79,8 @@ pub fn render_extended_linear_with_geometry(
                 for (output_x, destination) in
                     output_row.as_chunks_mut::<3>().0.iter_mut().enumerate()
                 {
-                    let (source_x, source_y) =
-                        geometry.source_coordinate_in_bounds(output_x, output_y);
-                    let start = source_y * image.row_stride() + source_x * 3;
-                    let source = &image.data()[start..start + 3];
+                    let source =
+                        geometry.sample_rgb(image.data(), image.row_stride(), output_x, output_y);
                     let mapped =
                         transform.map([source[0], source[1], source[2]], output_policy, headroom);
                     diagnostics.record(mapped.status);

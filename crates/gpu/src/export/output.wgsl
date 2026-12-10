@@ -21,7 +21,7 @@ fn develop_export(@builtin(global_invocation_id) invocation: vec3<u32>) {
     }
     // Geometry and dither use global output coordinates across every band.
     let output = vec2<u32>(invocation.x, invocation.y + export_parameters.first_row);
-    let encoded = encode_output(develop_color(source_coordinate(output)));
+    let encoded = encode_output(develop_color(developed_point(output)));
     var dither = 0.0;
     if export_parameters.ordered_dither != 0u {
         dither = (f32(BAYER_8X8[(output.y & 7u) * 8u + (output.x & 7u)]) + 0.5) / 64.0 - 0.5;

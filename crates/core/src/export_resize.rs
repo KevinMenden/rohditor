@@ -54,9 +54,7 @@ fn crop_and_orient(
         |(y, row)| -> Result<(), PipelineError> {
             cancellation.checkpoint()?;
             for (x, destination) in row.as_chunks_mut::<3>().0.iter_mut().enumerate() {
-                let (source_x, source_y) = geometry.source_coordinate_in_bounds(x, y);
-                let start = source_y * image.row_stride() + source_x * 3;
-                destination.copy_from_slice(&image.data()[start..start + 3]);
+                *destination = geometry.sample_rgb(image.data(), image.row_stride(), x, y);
             }
             Ok(())
         },
