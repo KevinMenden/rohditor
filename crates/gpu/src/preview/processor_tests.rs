@@ -425,6 +425,18 @@ fn gpu_profile_tables_match_cpu_reference_and_do_not_leak_between_renders() {
 }
 
 #[test]
+fn shader_camera_chroma_fade_in_matches_the_cpu_stage() {
+    let constant = format!(
+        "CAMERA_CHROMA_FADE_IN: f32 = {}",
+        rohditor_edit::CAMERA_CHROMA_FADE_IN
+    );
+    assert!(
+        include_str!("../preview.wgsl").contains(&constant),
+        "preview.wgsl lacks {constant}"
+    );
+}
+
+#[test]
 fn shader_table_offset_matches_the_rust_buffer_layout() {
     assert!(include_str!("../preview.wgsl").contains(&format!(
         "PROFILE_LOOK_TABLE_OFFSET: u32 = {PROFILE_LOOK_TABLE_OFFSET_FLOATS}u"

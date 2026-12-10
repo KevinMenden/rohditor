@@ -3,8 +3,8 @@ use rayon::prelude::*;
 use rohditor_color::{REC2020_LUMINANCE, linear_srgb_to_srgb, local_white_balance_gains};
 use rohditor_demosaic::WhiteBalanceGains;
 use rohditor_edit::{
-    CameraChroma, ChannelCurveLuts, ColorGradingAdjustments, EditRecipe, HSL_CHANNEL_COUNT,
-    HslAdjustments, LightToneLut, TEMPERATURE_RANGE, TINT_RANGE, ToneCurveLut,
+    CAMERA_CHROMA_FADE_IN, CameraChroma, ChannelCurveLuts, ColorGradingAdjustments, EditRecipe,
+    HSL_CHANNEL_COUNT, HslAdjustments, LightToneLut, TEMPERATURE_RANGE, TINT_RANGE, ToneCurveLut,
     WHITE_BALANCE_MULTIPLIER_RANGE, WhiteBalance,
 };
 use rohditor_image::{
@@ -650,12 +650,13 @@ pub(super) mod adjustments {
     /// Camera colorfulness as a saturation gain that depends on the pixel's
     /// brightness after the base tone. Works like the global Saturation
     /// control: channels move away from (or toward) the pixel's luminance.
-    fn apply_camera_chroma(pixel: &mut [f32], chroma: &CameraChroma) {
+    pub(super) fn apply_camera_chroma(pixel: &mut [f32], chroma: &CameraChroma) {
         let current = luminance(pixel);
         if !current.is_finite() || current <= 0.0 {
             return;
         }
-        let gain = chroma.evaluate(linear_srgb_to_srgb(current.min(1.0)));
+        let weight = (current / CAMERA_CHROMA_FADE_IN).clamp(0.0, 1.0);
+        let gain = 1.0 + (chroma.evaluate(linear_srgb_to_srgb(current.min(1.0))) - 1.0) * weight;
         if (gain - 1.0).abs() <= f32::EPSILON {
             return;
         }
@@ -1287,8 +1288,8 @@ fn invalid_dimensions(
 
 #[cfg(test)]
 use adjustments::{
-    apply_adjustments, apply_hsl_adjustments, apply_luminance_delta, hsl_channel_weights,
-    hsl_channel_weights_from_working, hsl_to_rgb, luminance, rgb_to_hsl,
+    apply_adjustments, apply_camera_chroma, apply_hsl_adjustments, apply_luminance_delta,
+    hsl_channel_weights, hsl_channel_weights_from_working, hsl_to_rgb, luminance, rgb_to_hsl,
 };
 #[cfg(test)]
 use display::{
@@ -1812,6 +1813,59 @@ mod tests {
         let mut plain = recipe.clone();
         plain.rendering.camera_chroma = None;
         assert_eq!(render(&recipe).data(), render(&plain).data());
+    }
+
+    #[test]
+    fn camera_chroma_gain_is_continuous_across_zero_luminance() {
+        // A strong shadow gain, so a jump at zero luminance would be large. The fixture is the
+        // out-of-gamut pixel from the Metal parity failure (#303): opposite-signed channels whose
+        // Rec.2020 luminance is zero, so rounding decides which side of zero it lands on.
+        let chroma = rohditor_edit::CameraChroma {
+            gains: [1.7, 1.6, 1.5, 1.4, 1.3, 1.2, 1.1, 1.0, 1.0],
+        };
+        let base = [-0.678_f32, 0.2627, 0.0];
+        // The Rec.2020 weights sum to one, so adding `offset` to every channel moves the
+        // luminance by `offset`.
+        let render = |offset: f32| {
+            let mut pixel = base.map(|value| value + offset);
+            apply_camera_chroma(&mut pixel, &chroma);
+            pixel
+        };
+        let max_difference = |a: [f32; 3], b: [f32; 3]| {
+            a.iter()
+                .zip(b)
+                .map(|(a, b)| (a - b).abs())
+                .fold(0.0_f32, f32::max)
+        };
+
+        // A rounding-sized luminance (what an FMA leaves instead of zero) barely moves the
+        // pixel, and it lands next to the result just below zero, where no gain applies.
+        let below = render(-1.0e-8);
+        let above = render(1.0e-8);
+        assert!(
+            max_difference(below, base.map(|value| value - 1.0e-8)) < 1.0e-6,
+            "{below:?}"
+        );
+        assert!(
+            max_difference(above, below) < 1.0e-4,
+            "{below:?} vs {above:?}"
+        );
+
+        // Small luminance perturbations give small output changes all along the ramp.
+        for step in 0..40 {
+            let level = step as f32 * 5.0e-6;
+            let difference = max_difference(render(level + 1.0e-8), render(level));
+            assert!(difference < 1.0e-3, "jump of {difference} at {level}");
+        }
+
+        // Above the ramp the full fitted gain applies.
+        let offset = 1.0e-3;
+        let lifted = render(offset);
+        let gain = chroma.evaluate(linear_srgb_to_srgb(offset));
+        for (value, source) in lifted.iter().zip(base) {
+            let expected = offset + gain * source;
+            assert!((value - expected).abs() < 1.0e-5, "{lifted:?}");
+        }
     }
 
     #[test]
