@@ -23,6 +23,7 @@ use std::time::{Duration, Instant};
 use rohditor_edit::{EditError, EditRecipe};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
+use tracing::warn;
 
 use crate::marks::PhotoMarks;
 use crate::storage;
@@ -155,8 +156,15 @@ pub fn save_recipe(source: &Path, recipe: &EditRecipe) -> Result<PathBuf, Persis
     let path = sidecar_path(source)?;
     validate_recipe(&path, recipe)?;
     let _writing = lock_sidecars();
-    // An unreadable sidecar is replaced, as it always was; only its marks are lost.
-    let marks = read_marks(&path).unwrap_or_default();
+    // The marks are carried over as they are, even ones this version would
+    // reject. An unreadable sidecar is replaced, as it always was, and loses them.
+    let marks = match read_marks_part(&path) {
+        Ok(marks) => marks,
+        Err(error) => {
+            warn!(%error, "replacing a sidecar whose rating could not be read");
+            PhotoMarks::default()
+        }
+    };
     write_project(&path, Some(recipe.clone()), marks)?;
     Ok(path)
 }
@@ -200,24 +208,31 @@ fn lock_sidecars() -> std::sync::MutexGuard<'static, ()> {
 }
 
 fn read_marks(path: &Path) -> Result<PhotoMarks, PersistenceError> {
+    let marks = read_marks_part(path)?;
+    check_marks(path, marks)?;
+    Ok(marks)
+}
+
+/// The marks of a sidecar as stored, not checked.
+fn read_marks_part(path: &Path) -> Result<PhotoMarks, PersistenceError> {
     let Some(bytes) = read_sidecar(path)? else {
         return Ok(PhotoMarks::default());
     };
     let part = parse::<MarksPart>(path, &bytes)?;
     check_format(path, part.format_version)?;
-    check_marks(path, part.marks)?;
     Ok(part.marks)
 }
 
-/// Read and parse a sidecar-format file; `None` if it does not exist. The
-/// recipe is not validated here.
+/// Read and parse a sidecar-format file; `None` if it does not exist. Neither
+/// the recipe nor the marks are validated here.
 fn read_project(path: &Path) -> Result<Option<ProjectFile>, PersistenceError> {
     let Some(bytes) = read_sidecar(path)? else {
         return Ok(None);
     };
     let project = parse::<ProjectFile>(path, &bytes)?;
     check_format(path, project.format_version)?;
-    check_marks(path, project.marks)?;
+    // The marks are not checked: a bad rating must not keep the recipe from
+    // loading. Whoever uses the marks checks them.
     Ok(Some(project))
 }
 
@@ -617,6 +632,35 @@ mod tests {
             .expect("write a sidecar with too many stars");
         assert!(matches!(
             load_marks(&source),
+            Err(PersistenceError::InvalidMarks { .. })
+        ));
+    }
+
+    #[test]
+    fn a_bad_rating_neither_blocks_the_recipe_nor_is_dropped_by_a_save() {
+        let directory = TestDirectory::new();
+        let source = directory.source();
+        let path = sidecar_path(&source).expect("sidecar path");
+        let mut recipe = EditRecipe::default();
+        recipe.light.exposure_ev = 0.5;
+        save_recipe(&source, &recipe).expect("save recipe");
+        let text = fs::read_to_string(&path).expect("read sidecar");
+        let text = text.replacen('{', r#"{"marks":{"rating":6},"#, 1);
+        fs::write(&path, text).expect("give the sidecar too many stars");
+
+        assert_eq!(
+            load_recipe(&source).expect("load recipe"),
+            Some(recipe.clone())
+        );
+        assert_eq!(load_recipe_file(&path).expect("load recipe file"), recipe);
+        save_recipe(&source, &recipe).expect("save again");
+        assert!(
+            fs::read_to_string(&path)
+                .expect("read sidecar")
+                .contains("\"rating\": 6")
+        );
+        assert!(matches!(
+            update_marks(&source, |marks| marks.with(MarksChange::Label(None))),
             Err(PersistenceError::InvalidMarks { .. })
         ));
     }
