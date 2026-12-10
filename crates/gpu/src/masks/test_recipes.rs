@@ -164,6 +164,8 @@ fn every_slider() -> LocalSettings {
         blacks: -0.2,
         saturation: 0.6,
         detail: rohditor_edit::LocalDetail::default(),
+        // Texture, clarity and dehaze run on the CPU only.
+        presence: rohditor_edit::PresenceAdjustments::default(),
     }
 }
 

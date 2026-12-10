@@ -6,6 +6,8 @@
 mod adjustments;
 mod display;
 mod extended;
+#[cfg(test)]
+mod local_presence_tests;
 mod local_stage;
 #[cfg(test)]
 mod local_tests;

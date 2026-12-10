@@ -1,5 +1,5 @@
 use criterion::{BenchmarkId, Criterion, Throughput, black_box, criterion_group, criterion_main};
-use rohditor_detail::{NeverCancelled, Presence, apply_presence};
+use rohditor_detail::{LocalPresence, NeverCancelled, Presence, apply_presence};
 use rohditor_image::{LinearRgbImage, LinearRgbSpace};
 
 const REC2020_LUMA: [f32; 3] = [0.2627, 0.6780, 0.0593];
@@ -63,6 +63,7 @@ fn bench_presence(c: &mut Criterion) {
                         apply_presence(
                             &mut image,
                             black_box(presence),
+                            LocalPresence::default(),
                             REC2020_LUMA,
                             &NeverCancelled,
                         )

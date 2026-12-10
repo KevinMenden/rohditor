@@ -26,6 +26,9 @@
 //! function the adjustment stage passes in. That function is what keeps the reference free of
 //! local terms, so one mask never changes what another one selects.
 //!
+//! Texture, clarity and dehaze of a layer are not per-pixel terms: they vary the amounts of the
+//! presence stage that follows the loop. See `local_presence`.
+//!
 //! A layer with edge refinement reads its alpha from a full-frame plane instead of evaluating
 //! its components per row: see `refined_masks`, which also caches the plane between renders.
 //!
@@ -35,7 +38,7 @@
 use std::mem::size_of;
 use std::sync::Arc;
 
-use rohditor_edit::{EditRecipe, LightAdjustments, LightToneLut, MaskLayer};
+use rohditor_edit::{EditRecipe, LightAdjustments, LightToneLut, MaskLayer, PresenceAdjustments};
 use rohditor_image::LinearRgbImage;
 use rohditor_mask::{MaskError, MaskFrame, PreparedMask, ReferenceNeeds};
 
@@ -44,6 +47,10 @@ use super::refined_masks::RefineSource;
 use super::rendition::Rendition;
 use super::stages::adjustments::{apply_light_tone, luminance};
 use crate::PipelineError;
+
+#[path = "local_presence.rs"]
+mod local_presence;
+pub(crate) use local_presence::PresenceOffsets;
 
 /// Active mask layers resolved for one frame size.
 #[derive(Debug)]
@@ -57,6 +64,8 @@ pub(crate) struct LocalStage {
     display: Vec<usize>,
     /// Indices into `layers` that blend in a local detail copy.
     detail: Vec<usize>,
+    /// Indices into `layers` that have texture, clarity or dehaze.
+    presence: Vec<usize>,
     /// What any layer's range components read; measured once per row.
     reference: ReferenceNeeds,
 }
@@ -74,6 +83,8 @@ struct StageLayer {
     saturation_scale: f32,
     /// The image developed with this layer's detail settings.
     detail: Option<Arc<LinearRgbImage<f32>>>,
+    /// Offsets on the global texture, clarity and dehaze.
+    presence: PresenceAdjustments,
 }
 
 /// Alpha of every layer for the row being processed, laid out `[layer][x]`. One per worker
@@ -116,6 +127,7 @@ impl LocalStage {
             scene: Vec::new(),
             display: Vec::new(),
             detail: Vec::new(),
+            presence: Vec::new(),
             reference: ReferenceNeeds::default(),
         };
         for layer in recipe.local.layers.iter().filter(|layer| layer.is_active()) {
@@ -141,6 +153,9 @@ impl LocalStage {
             if layer.detail.is_some() {
                 stage.detail.push(index);
             }
+            if layer.presence.is_active() {
+                stage.presence.push(index);
+            }
             stage.layers.push(layer);
         }
         Ok(Some(stage))
@@ -151,8 +166,9 @@ impl LocalStage {
         self.width == width && self.height == height
     }
 
-    /// Bytes this stage keeps alive while rendering: prepared masks, tone tables, and one row
-    /// of alpha per layer (plus the reference row) for every worker thread.
+    /// Bytes this stage keeps alive while rendering: prepared masks, tone tables, one row of
+    /// alpha per layer (plus the reference row) for every worker thread, and the full-frame
+    /// planes of local presence offsets.
     pub(crate) fn bytes(&self) -> usize {
         let masks: usize = self
             .layers
@@ -170,7 +186,12 @@ impl LocalStage {
             .saturating_mul(size_of::<f32>())
             .saturating_add(row_bytes(self.reference, self.width))
             .saturating_mul(rayon::current_num_threads());
-        masks.saturating_add(row_scratch)
+        let presence = self
+            .presence_planes()
+            .saturating_mul(self.width)
+            .saturating_mul(self.height)
+            .saturating_mul(size_of::<f32>());
+        masks.saturating_add(row_scratch).saturating_add(presence)
     }
 
     /// Fills `alphas` with every layer's alpha for row `y`.
@@ -328,6 +349,7 @@ impl StageLayer {
             tone,
             saturation_scale: 1.0 + settings.saturation,
             detail,
+            presence: settings.presence,
         })
     }
 

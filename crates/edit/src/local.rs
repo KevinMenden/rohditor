@@ -23,7 +23,8 @@ use serde::{Deserialize, Serialize};
 use crate::{
     BLACKS_RANGE, CONTRAST_RANGE, ColorRange, EXPOSURE_EV_RANGE, EdgeRefinement, EditError,
     HIGHLIGHTS_RANGE, LocalDetail, LuminanceRange, MAX_LOCAL_DETAIL_VARIANTS, MAX_RASTER_MASKS,
-    ParameterRange, RasterMask, SHADOWS_RANGE, WHITES_RANGE, local_detail_count,
+    PRESENCE_RANGE, ParameterRange, PresenceAdjustments, RasterMask, SHADOWS_RANGE, WHITES_RANGE,
+    local_detail_count,
 };
 
 /// Most mask layers in one recipe.
@@ -232,6 +233,9 @@ pub struct LocalSettings {
     pub blacks: f32,
     pub saturation: f32,
     pub detail: LocalDetail,
+    /// Texture, clarity and dehaze inside the mask. The stage adds `alpha * amount` of every
+    /// layer to the global slider, so these are offsets in the same `-1..=1` range.
+    pub presence: PresenceAdjustments,
 }
 
 impl MaskLayer {
@@ -282,6 +286,14 @@ impl LocalSettings {
             self.saturation,
             LOCAL_SATURATION_RANGE,
         )?;
+        let presence = self.presence;
+        for (field, value) in [
+            ("local.layers.settings.presence.texture", presence.texture),
+            ("local.layers.settings.presence.clarity", presence.clarity),
+            ("local.layers.settings.presence.dehaze", presence.dehaze),
+        ] {
+            check(field, value, PRESENCE_RANGE)?;
+        }
         self.detail.validate()
     }
 }
@@ -291,6 +303,15 @@ impl LocalAdjustments {
     #[must_use]
     pub fn is_active(&self) -> bool {
         self.layers.iter().any(MaskLayer::is_active)
+    }
+
+    /// True when an active layer has texture, clarity or dehaze, which makes the presence stage
+    /// run even if the global sliders are neutral.
+    #[must_use]
+    pub fn has_presence(&self) -> bool {
+        self.layers
+            .iter()
+            .any(|layer| layer.is_active() && layer.settings.presence.is_active())
     }
 
     /// An id no current layer uses (one past the largest). Ids of deleted layers can only be
@@ -739,6 +760,36 @@ mod tests {
         let mut bad = layer(1, vec![linear()]);
         bad.refine.radius = 0.0;
         assert_eq!(rejected_field(vec![bad]), "local.layers.refine.radius");
+    }
+
+    #[test]
+    fn rejects_local_presence_outside_its_range() {
+        let mut bad = layer(1, vec![linear()]);
+        bad.settings.presence.clarity = -1.5;
+        assert_eq!(
+            rejected_field(vec![bad]),
+            "local.layers.settings.presence.clarity"
+        );
+        let mut bad = layer(1, vec![linear()]);
+        bad.settings.presence.dehaze = f32::NAN;
+        assert_eq!(
+            rejected_field(vec![bad]),
+            "local.layers.settings.presence.dehaze"
+        );
+    }
+
+    #[test]
+    fn schema_20_layers_load_without_presence() {
+        let mut current = recipe_with(vec![layer(1, vec![linear()])]);
+        current.local.layers[0].settings.exposure_ev = 0.5;
+        let mut previous = serde_json::to_value(&current).expect("serialize");
+        previous["schema_version"] = 20.into();
+        let settings = &mut previous["local"]["layers"][0]["settings"];
+        settings.as_object_mut().expect("object").remove("presence");
+        let migrated: EditRecipe = serde_json::from_value(previous).expect("migrate");
+        assert_eq!(migrated.schema_version, EDIT_RECIPE_SCHEMA_VERSION);
+        assert_eq!(migrated, current);
+        assert!(!migrated.local.has_presence());
     }
 
     #[test]

@@ -30,7 +30,7 @@ pub fn cpu_only_stage_reason(recipe: &EditRecipe) -> Option<&'static str> {
     {
         return Some("edge refinement of masks is not available on the GPU");
     }
-    if recipe.presence.is_active() {
+    if recipe.presence.is_active() || recipe.local.has_presence() {
         return Some("texture, clarity and dehaze are not available on the GPU");
     }
     let planes = recipe
@@ -78,6 +78,15 @@ mod tests {
         assert_eq!(cpu_only_stage_reason(&recipe), None);
         recipe.presence.dehaze = -0.2;
         assert!(cpu_only_stage_reason(&recipe).is_some());
+    }
+
+    #[test]
+    fn local_presence_runs_on_the_cpu_only_for_an_active_layer() {
+        let mut recipe = recipe_with_brushes(1);
+        recipe.local.layers[0].settings.presence.clarity = 0.4;
+        assert!(cpu_only_stage_reason(&recipe).is_some_and(|r| r.contains("clarity")));
+        recipe.local.layers[0].enabled = false;
+        assert_eq!(cpu_only_stage_reason(&recipe), None);
     }
 
     #[test]

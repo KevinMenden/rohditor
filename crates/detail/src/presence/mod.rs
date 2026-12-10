@@ -4,7 +4,10 @@
 //! rather than only its own value, so they run on the whole image after every per-pixel
 //! adjustment. All radii scale with the image's long edge, so a downscaled preview and a
 //! full-size export of the same picture look alike.
+//!
+//! Mask layers vary the amounts across the frame through [`LocalPresence`]; see `amount`.
 
+mod amount;
 mod blur;
 mod dehaze;
 mod local_contrast;
@@ -13,6 +16,8 @@ use rayon::prelude::*;
 use rohditor_image::LinearRgbImage;
 
 use crate::{CancellationCheck, DetailError, Plane};
+use amount::Amount;
+pub use amount::LocalPresence;
 
 /// The three sliders, each from -1 (soften / add haze) to +1, with 0 a no-op.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -47,11 +52,13 @@ pub fn presence_scratch_bytes(width: usize, height: usize) -> Option<usize> {
 }
 
 /// Apply `presence` to `image` in place, in the order dehaze, clarity, texture (coarse to
-/// fine, so each stage sees the previous one's result). `luma_weights` are the image's
-/// luminance coefficients. On error the image may be partly processed.
+/// fine, so each stage sees the previous one's result). `local` adds per-pixel offsets from
+/// mask layers to the global amounts; the sum is clamped to `-1..=1`. `luma_weights` are the
+/// image's luminance coefficients. On error the image may be partly processed.
 pub fn apply_presence(
     image: &mut LinearRgbImage<f32>,
     presence: Presence,
+    local: LocalPresence<'_>,
     luma_weights: [f32; 3],
     cancellation: &dyn CancellationCheck,
 ) -> Result<(), DetailError> {
@@ -62,26 +69,24 @@ pub fn apply_presence(
     if presence_scratch_bytes(width, height).is_none() {
         return Err(DetailError::InvalidDimensions { width, height });
     }
-    if presence.dehaze != 0.0 {
-        dehaze::apply_dehaze(image, luma_weights, presence.dehaze, cancellation)?;
+    local.validate(width, height)?;
+    let dehaze = Amount::new(presence.dehaze, local.dehaze);
+    if !dehaze.is_neutral() {
+        dehaze::apply_dehaze(image, luma_weights, dehaze, cancellation)?;
     }
-    if presence.clarity != 0.0 {
-        local_contrast::apply_band(
-            image,
-            luma_weights,
+    for (band, amount) in [
+        (
             local_contrast::CLARITY,
-            presence.clarity,
-            cancellation,
-        )?;
-    }
-    if presence.texture != 0.0 {
-        local_contrast::apply_band(
-            image,
-            luma_weights,
+            Amount::new(presence.clarity, local.clarity),
+        ),
+        (
             local_contrast::TEXTURE,
-            presence.texture,
-            cancellation,
-        )?;
+            Amount::new(presence.texture, local.texture),
+        ),
+    ] {
+        if !amount.is_neutral() {
+            local_contrast::apply_band(image, luma_weights, band, amount, cancellation)?;
+        }
     }
     Ok(())
 }
@@ -154,7 +159,14 @@ mod tests {
     fn neutral_presence_changes_nothing() {
         let mut picture = image(50, 31, scene);
         let before = picture.clone();
-        apply_presence(&mut picture, Presence::default(), WEIGHTS, &NeverCancelled).unwrap();
+        apply_presence(
+            &mut picture,
+            Presence::default(),
+            LocalPresence::default(),
+            WEIGHTS,
+            &NeverCancelled,
+        )
+        .unwrap();
         assert_eq!(picture, before);
     }
 
@@ -166,7 +178,16 @@ mod tests {
                 clarity: bad,
                 ..Presence::default()
             };
-            assert!(apply_presence(&mut picture, presence, WEIGHTS, &NeverCancelled).is_err());
+            assert!(
+                apply_presence(
+                    &mut picture,
+                    presence,
+                    LocalPresence::default(),
+                    WEIGHTS,
+                    &NeverCancelled
+                )
+                .is_err()
+            );
         }
     }
 
@@ -179,7 +200,14 @@ mod tests {
             dehaze: 1.0,
             ..Presence::default()
         };
-        apply_presence(&mut restored, presence, WEIGHTS, &NeverCancelled).unwrap();
+        apply_presence(
+            &mut restored,
+            presence,
+            LocalPresence::default(),
+            WEIGHTS,
+            &NeverCancelled,
+        )
+        .unwrap();
         assert!(contrast(&restored) > contrast(&veiled) * 1.3);
         // The veil lifted the blacks; dehaze brings them back down.
         let darkest =
@@ -196,7 +224,14 @@ mod tests {
             dehaze: -1.0,
             ..Presence::default()
         };
-        apply_presence(&mut hazier, presence, WEIGHTS, &NeverCancelled).unwrap();
+        apply_presence(
+            &mut hazier,
+            presence,
+            LocalPresence::default(),
+            WEIGHTS,
+            &NeverCancelled,
+        )
+        .unwrap();
         assert!(contrast(&hazier) < contrast(&source) * 0.8);
         let darkest =
             |image: &LinearRgbImage<f32>| image.data().iter().copied().fold(f32::MAX, f32::min);
@@ -213,8 +248,22 @@ mod tests {
             dehaze: 0.7,
             ..Presence::default()
         };
-        apply_presence(&mut original, presence, WEIGHTS, &NeverCancelled).unwrap();
-        apply_presence(&mut transposed, presence, WEIGHTS, &NeverCancelled).unwrap();
+        apply_presence(
+            &mut original,
+            presence,
+            LocalPresence::default(),
+            WEIGHTS,
+            &NeverCancelled,
+        )
+        .unwrap();
+        apply_presence(
+            &mut transposed,
+            presence,
+            LocalPresence::default(),
+            WEIGHTS,
+            &NeverCancelled,
+        )
+        .unwrap();
         for y in 0..h {
             for x in 0..w {
                 let (a, b) = (
@@ -271,9 +320,23 @@ mod tests {
     fn assert_same_look_at_double_size(presence: Presence, width: usize, tolerance: f32) {
         let source = unit_scene(width);
         let mut small = source.clone();
-        apply_presence(&mut small, presence, WEIGHTS, &NeverCancelled).unwrap();
+        apply_presence(
+            &mut small,
+            presence,
+            LocalPresence::default(),
+            WEIGHTS,
+            &NeverCancelled,
+        )
+        .unwrap();
         let mut large = unit_scene(width * 2);
-        apply_presence(&mut large, presence, WEIGHTS, &NeverCancelled).unwrap();
+        apply_presence(
+            &mut large,
+            presence,
+            LocalPresence::default(),
+            WEIGHTS,
+            &NeverCancelled,
+        )
+        .unwrap();
 
         let large = halve(&large);
         let (mut difference, mut effect) = (0.0_f32, 0.0_f32);
@@ -330,9 +393,23 @@ mod tests {
         };
         let source = veiled(640);
         let mut small = source.clone();
-        apply_presence(&mut small, presence, WEIGHTS, &NeverCancelled).unwrap();
+        apply_presence(
+            &mut small,
+            presence,
+            LocalPresence::default(),
+            WEIGHTS,
+            &NeverCancelled,
+        )
+        .unwrap();
         let mut large = veiled(1_280);
-        apply_presence(&mut large, presence, WEIGHTS, &NeverCancelled).unwrap();
+        apply_presence(
+            &mut large,
+            presence,
+            LocalPresence::default(),
+            WEIGHTS,
+            &NeverCancelled,
+        )
+        .unwrap();
 
         let large = halve(&large);
         let (mut difference, mut effect) = (0.0_f32, 0.0_f32);
@@ -383,8 +460,22 @@ mod tests {
         let mut small = grainy(640);
         let mut large = grainy(2_560);
         let (small_before, large_before) = (block_means(&small), block_means(&large));
-        apply_presence(&mut small, presence, WEIGHTS, &NeverCancelled).unwrap();
-        apply_presence(&mut large, presence, WEIGHTS, &NeverCancelled).unwrap();
+        apply_presence(
+            &mut small,
+            presence,
+            LocalPresence::default(),
+            WEIGHTS,
+            &NeverCancelled,
+        )
+        .unwrap();
+        apply_presence(
+            &mut large,
+            presence,
+            LocalPresence::default(),
+            WEIGHTS,
+            &NeverCancelled,
+        )
+        .unwrap();
         let (small_after, large_after) = (block_means(&small), block_means(&large));
 
         let (mut difference, mut effect) = (0.0_f32, 0.0_f32);
@@ -413,6 +504,98 @@ mod tests {
         assert_same_look_at_double_size(texture, 1_000, 0.3);
     }
 
+    /// The right part of the frame gets a full local amount over a neutral global slider: it
+    /// must come out exactly as from the global slider (the filtered planes are the same), and
+    /// the left part must not change at all.
+    #[test]
+    fn local_amounts_act_only_where_they_are_set() {
+        let (width, height) = (90, 37);
+        let split = 61;
+        let source = hazy(&image(width, height, scene), 0.6, 0.8);
+        let offsets: Vec<f32> = (0..width * height)
+            .map(|i| f32::from(u8::from(i % width >= split)))
+            .collect();
+        // Slider index (0 texture, 1 clarity, 2 dehaze) and amount; dehaze both ways.
+        for (slider, amount) in [(0, 0.9), (1, -0.7), (2, 0.8), (2, -0.6)] {
+            let scaled: Vec<f32> = offsets.iter().map(|offset| offset * amount).collect();
+            let mut global = Presence::default();
+            let mut local = LocalPresence::default();
+            match slider {
+                0 => (global.texture, local.texture) = (amount, Some(scaled.as_slice())),
+                1 => (global.clarity, local.clarity) = (amount, Some(scaled.as_slice())),
+                _ => (global.dehaze, local.dehaze) = (amount, Some(scaled.as_slice())),
+            }
+            let mut everywhere = source.clone();
+            apply_presence(
+                &mut everywhere,
+                global,
+                LocalPresence::default(),
+                WEIGHTS,
+                &NeverCancelled,
+            )
+            .unwrap();
+            let mut masked = source.clone();
+            apply_presence(
+                &mut masked,
+                Presence::default(),
+                local,
+                WEIGHTS,
+                &NeverCancelled,
+            )
+            .unwrap();
+            for y in 0..height {
+                for x in 0..width {
+                    let expected = if x >= split {
+                        everywhere.pixel(x, y)
+                    } else {
+                        source.pixel(x, y)
+                    };
+                    assert_eq!(masked.pixel(x, y), expected, "{slider} at ({x}, {y})");
+                }
+            }
+            assert_ne!(masked, source, "{slider} did nothing");
+        }
+    }
+
+    #[test]
+    fn a_local_offset_that_cancels_the_global_amount_leaves_the_pixel_alone() {
+        let source = image(48, 30, scene);
+        let offsets = vec![-0.5_f32; 48 * 30];
+        let presence = Presence {
+            texture: 0.5,
+            clarity: 0.5,
+            dehaze: 0.5,
+        };
+        let local = LocalPresence {
+            texture: Some(&offsets),
+            clarity: Some(&offsets),
+            dehaze: Some(&offsets),
+        };
+        let mut picture = source.clone();
+        apply_presence(&mut picture, presence, local, WEIGHTS, &NeverCancelled).unwrap();
+        assert_eq!(picture, source);
+    }
+
+    #[test]
+    fn rejects_offset_planes_of_the_wrong_size() {
+        let mut picture = image(8, 8, scene);
+        let short = [0.5_f32; 63];
+        let local = LocalPresence {
+            dehaze: Some(&short),
+            ..LocalPresence::default()
+        };
+        assert!(matches!(
+            apply_presence(
+                &mut picture,
+                Presence::default(),
+                local,
+                WEIGHTS,
+                &NeverCancelled
+            ),
+            Err(DetailError::DataLength { .. })
+        ));
+    }
+
     #[test]
     fn all_three_together_stay_finite_and_honour_cancellation() {
         let mut picture = image(70, 45, scene);
@@ -421,12 +604,25 @@ mod tests {
             clarity: -0.5,
             dehaze: 0.5,
         };
-        apply_presence(&mut picture, everything, WEIGHTS, &NeverCancelled).unwrap();
+        apply_presence(
+            &mut picture,
+            everything,
+            LocalPresence::default(),
+            WEIGHTS,
+            &NeverCancelled,
+        )
+        .unwrap();
         assert!(picture.data().iter().all(|v| v.is_finite()));
 
         let mut picture = image(70, 45, scene);
         assert_eq!(
-            apply_presence(&mut picture, everything, WEIGHTS, &|| true),
+            apply_presence(
+                &mut picture,
+                everything,
+                LocalPresence::default(),
+                WEIGHTS,
+                &|| true
+            ),
             Err(DetailError::Cancelled)
         );
     }

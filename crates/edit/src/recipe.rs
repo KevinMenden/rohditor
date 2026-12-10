@@ -43,7 +43,7 @@ pub struct EditError {
 }
 
 /// Schema version of the current non-destructive edit recipe.
-pub const EDIT_RECIPE_SCHEMA_VERSION: u32 = 20;
+pub const EDIT_RECIPE_SCHEMA_VERSION: u32 = 21;
 const LEGACY_EDIT_RECIPE_SCHEMA_VERSION: u32 = 1;
 const PREVIOUS_EDIT_RECIPE_SCHEMA_VERSION: u32 = 2;
 const PREVIOUS_RAW_EDIT_RECIPE_SCHEMA_VERSION: u32 = 3;
@@ -53,8 +53,10 @@ const PREVIOUS_OPPOSED_EDIT_RECIPE_SCHEMA_VERSION: u32 = 6;
 const PREVIOUS_CAMERA_PROFILE_EDIT_RECIPE_SCHEMA_VERSION: u32 = 7;
 const PREVIOUS_OPTICS_EDIT_RECIPE_SCHEMA_VERSION: u32 = 8;
 const PREVIOUS_WHITE_BALANCE_EDIT_RECIPE_SCHEMA_VERSION: u32 = 9;
-/// The tone curve was four offsets. Those curves are dropped to the identity.
-const PREVIOUS_FOUR_OFFSET_TONE_CURVE_EDIT_RECIPE_SCHEMA_VERSION: u32 = 19;
+/// Schemas 10 to 20 load as they are, with fields added since at their defaults. Up to 19 the
+/// tone curve was four offsets, and those curves are dropped to the identity; up to 20 mask
+/// layers had no texture, clarity or dehaze.
+const PREVIOUS_GLOBAL_PRESENCE_EDIT_RECIPE_SCHEMA_VERSION: u32 = 20;
 
 /// Inclusive range and neutral value for one adjustment parameter.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -829,7 +831,7 @@ impl<'de> Deserialize<'de> for EditRecipe {
             Self {
                 schema_version: if matches!(
                     fields.schema_version,
-                    10..=PREVIOUS_FOUR_OFFSET_TONE_CURVE_EDIT_RECIPE_SCHEMA_VERSION
+                    10..=PREVIOUS_GLOBAL_PRESENCE_EDIT_RECIPE_SCHEMA_VERSION
                 ) {
                     EDIT_RECIPE_SCHEMA_VERSION
                 } else {
