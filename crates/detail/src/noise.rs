@@ -270,10 +270,10 @@ mod tests {
         assert!((p.b.sqrt() - 0.02).abs() / 0.02 < 0.15, "{p:?}");
     }
 
-    /// A checkerboard of `cell`-pixel cells `contrast` apart over the whole
-    /// plane, plus noise of `sigma`: no tile is flat.
-    fn checkerboard(cell: usize, contrast: f32, sigma: f32) -> Plane {
-        let (w, h) = (512, 512);
+    /// A `size`-pixel square checkerboard of `cell`-pixel cells `contrast`
+    /// apart, plus noise of `sigma`: no tile is flat.
+    fn checkerboard_of(size: usize, cell: usize, contrast: f32, sigma: f32) -> Plane {
+        let (w, h) = (size, size);
         let mut rng = Gauss(11);
         let data = (0..w * h)
             .map(|i| {
@@ -287,6 +287,10 @@ mod tests {
             })
             .collect();
         Plane::new(w, h, data).unwrap()
+    }
+
+    fn checkerboard(cell: usize, contrast: f32, sigma: f32) -> Plane {
+        checkerboard_of(512, cell, contrast, sigma)
     }
 
     fn estimate(plane: &Plane) -> NoiseProfile {
@@ -304,6 +308,14 @@ mod tests {
             assert!(!p.confident, "cell {cell}: {p:?}");
             assert!(p.sigma(0.4) > 0.01, "the texture reads as noise: {p:?}");
         }
+    }
+
+    #[test]
+    fn small_planes_of_texture_are_not_confident_either() {
+        // Too few tiles for a slope: the flat-sigma fallback.
+        let p = estimate(&checkerboard_of(128, 6, 0.4, 0.0));
+        assert_eq!(p.bins, 0, "{p:?}");
+        assert!(!p.confident, "{p:?}");
     }
 
     #[test]
