@@ -21,6 +21,7 @@ tracing.workspace = true
 
 [dev-dependencies]
 criterion.workspace = true
+tracing-subscriber.workspace = true
 
 [[bench]]
 name = "neural"

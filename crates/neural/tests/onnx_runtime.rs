@@ -60,8 +60,28 @@ fn onnx_runtime_on_the_gpu_matches_pytorch_on_the_fixture() {
     matches_pytorch_on_the_fixture(Backend::Gpu);
 }
 
+/// The smoke test CI also runs outside cargo on every platform, so that the
+/// binary must find Dawn's library itself (rpath, or next to the `.exe`).
+/// Without a usable adapter the CPU is the expected result, and the
+/// subscriber prints why the GPU was not used.
+#[test]
+fn onnx_runtime_prefers_the_gpu_and_falls_back_to_the_cpu() {
+    let _ = tracing_subscriber::fmt()
+        .with_ansi(false)
+        .with_test_writer()
+        .try_init();
+    let model = ModelFile::read(&data("tiny.onnx")).expect("fixture model");
+    let runner = OrtRunner::preferring_gpu(&model).expect("a GPU or CPU session");
+    eprintln!("neural smoke test ran on: {}", runner.backend());
+    check_against_pytorch(&runner, runner.backend());
+}
+
 fn matches_pytorch_on_the_fixture(backend: Backend) {
     let (runner, _) = tiny_model(backend);
+    check_against_pytorch(&runner, backend);
+}
+
+fn check_against_pytorch(runner: &OrtRunner, backend: Backend) {
     let (input_shape, input) = read_npy(&data("tiny_input.npy"));
     let (expected_shape, expected) = read_npy(&data("tiny_expected.npy"));
     let tensor = TileTensor::new(input_shape[1], input_shape[2], input_shape[3], input)

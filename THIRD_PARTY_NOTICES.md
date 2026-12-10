@@ -23,9 +23,13 @@ license texts are available at <https://github.com/microsoft/onnxruntime> and
 <https://github.com/pykeio/ort>.
 
 GPU inference uses ONNX Runtime's WebGPU provider, built on Google's Dawn,
-which is distributed next to the binaries as `libwebgpu_dawn.so`. Dawn is
+which is distributed next to the binaries as `libwebgpu_dawn.so` (Linux),
+`libwebgpu_dawn.dylib` (macOS) or `webgpu_dawn.dll` (Windows). Dawn is
 licensed under the BSD 3-Clause License, Copyright 2017-2023 The Dawn & Tint
-Authors; see <https://dawn.googlesource.com/dawn>.
+Authors; see <https://dawn.googlesource.com/dawn>. On Windows, Dawn compiles
+shaders with Microsoft's DirectX Shader Compiler (`dxcompiler.dll`), licensed
+under the University of Illinois/NCSA Open Source License; see
+<https://github.com/microsoft/DirectXShaderCompiler>.
 
 The neural demosaic model itself is not part of the binaries. It is installed
 separately (`rohditor-cli model install <FILE>`); its weights license and the

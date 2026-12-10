@@ -1,6 +1,20 @@
-# ONNX Runtime's WebGPU provider (crates/neural) needs `libwebgpu_dawn.so`,
-# which the `ort` build copies next to the binaries (`target/<profile>` and
-# `deps/` for tests). Look for it there, and in `lib/rohditor` beside an
-# installed `bin/` (scripts/install-desktop.sh).
+# ONNX Runtime's WebGPU provider (crates/neural) links Dawn's shared library
+# (`libwebgpu_dawn.so` on Linux, `libwebgpu_dawn.dylib` on macOS) at load time;
+# the binaries do not start without it. The `ort` build copies it next to the
+# binaries (`target/<profile>` and `deps/` for tests), so look for it there.
+# Windows needs no rpath: it loads `webgpu_dawn.dll` (and Dawn's
+# `dxcompiler.dll`) from the directory of the `.exe`.
+
+# Linux also looks in `lib/rohditor` beside an installed `bin/`
+# (scripts/install-desktop.sh).
 [target.x86_64-unknown-linux-gnu]
 rustflags = ["-C", "link-arg=-Wl,-rpath,$ORIGIN:$ORIGIN/..:$ORIGIN/../lib/rohditor"]
+
+# macOS (Apple Silicon only, see #279) also looks in `Contents/Frameworks` of
+# an app bundle, whose binary sits in `Contents/MacOS`.
+[target.aarch64-apple-darwin]
+rustflags = [
+    "-C", "link-arg=-Wl,-rpath,@executable_path",
+    "-C", "link-arg=-Wl,-rpath,@executable_path/..",
+    "-C", "link-arg=-Wl,-rpath,@executable_path/../Frameworks",
+]
