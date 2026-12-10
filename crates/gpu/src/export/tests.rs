@@ -488,7 +488,7 @@ pub(super) fn difference(a: &ExportImage, b: &ExportImage) -> (u32, f64) {
 }
 
 /// Number of samples that differ by more than `limit`, and the total sample count.
-fn outliers(a: &ExportImage, b: &ExportImage, limit: u32) -> (usize, usize) {
+pub(super) fn outliers(a: &ExportImage, b: &ExportImage, limit: u32) -> (usize, usize) {
     let differences = sample_differences(a, b);
     (
         differences.iter().filter(|&&n| n > limit).count(),

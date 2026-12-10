@@ -301,9 +301,14 @@ fn slow_rcd_matches_cpu_with_mosaic_layer_seams_and_scratch_reuse() {
                     .expect("GPU RCD");
                 assert_eq!(metrics.diagnostic_readback_bytes, 4);
                 let actual = readback(&gpu, &source);
+                // Kind 5 is the extreme [0 .. 65535] pattern (normalized values up to ~64, RCD
+                // overshoots to about -10), so fused multiply-add differences grow with the
+                // values: on Apple Metal 162 of 4.4M samples fail, all in kind 5, worst 3.7x
+                // the tolerance (GPU -4.163223 vs CPU -4.163114). Kinds 0, 2 and 6 are clean (#303).
+                let slack = if kind == 5 { 5.0 } else { 1.0 };
                 for (i, (&a, &b)) in actual.iter().zip(reference.data()).enumerate() {
                     assert!(
-                        (a - b).abs() <= 2e-5 + 2e-5 * b.abs(),
+                        (a - b).abs() <= slack * (2e-5 + 2e-5 * b.abs()),
                         "RCD {pattern} {width}x{height} kind={kind} index={i}: GPU {a}, CPU {b}"
                     );
                 }
@@ -655,7 +660,21 @@ fn mhc_rcd_and_amaze_feed_capture_without_rgb_upload_or_readback() {
             assert_eq!(metrics.capture.submissions as usize, metrics.capture.tiles);
             assert_eq!(metrics.capture.uploaded_bytes, 0);
             assert_eq!(metrics.capture.readback_bytes, 0);
-            for (a, b) in readback(&gpu, &source).iter().zip(reference.data()) {
+            let actual = readback(&gpu, &source);
+            if algorithm == DemosaicAlgorithm::Amaze {
+                // Kind 6 is one of AMaZE's noisy inputs, where threshold decisions may flip:
+                // on Apple Metal 36 of 16,281 samples (0.22%) miss the exact tolerance, worst
+                // 6.1e-4 (#303). Use AMaZE's own noisy-input rule; MHC and RCD stay exact.
+                super::amaze_tests::compare(
+                    &format!("{algorithm:?} capture"),
+                    &actual,
+                    reference.data(),
+                    false,
+                    1.0,
+                );
+                continue;
+            }
+            for (a, b) in actual.iter().zip(reference.data()) {
                 assert!(
                     (a - b).abs() <= 2e-5 + 2e-5 * b.abs(),
                     "{algorithm:?} capture GPU {a}, CPU {b}"

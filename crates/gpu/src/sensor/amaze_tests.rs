@@ -35,7 +35,7 @@ fn capture_off() -> DetailContract {
 
 /// Compare a full image; `exact` kinds must all be close, noisy ones may have a
 /// few flipped decisions.
-fn compare(label: &str, actual: &[f32], expected: &[f32], exact: bool, slack: f32) {
+pub(super) fn compare(label: &str, actual: &[f32], expected: &[f32], exact: bool, slack: f32) {
     let outliers = actual
         .iter()
         .zip(expected)
