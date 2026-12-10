@@ -64,6 +64,13 @@ cargo run --release -p rohditor-desktop -- ~/Photos      # open a RAW file or fo
 
 `--processor auto|gpu|cpu` picks the preview renderer; `--help` lists the rest.
 
+### Linux
+
+Release builds for x86_64 come as a tarball laid out like an install prefix. Extract it into
+`~/.local` (or `/usr/local`), which puts the app on the desktop menu:
+`tar -xzf rohditor-<version>-linux-x86_64.tar.gz -C ~/.local --strip-components=1`.
+To install your own build instead, run `./scripts/install-desktop.sh`.
+
 ### macOS
 
 Rohditor runs on Apple Silicon Macs. Download the `.dmg` from a release, or build one with
