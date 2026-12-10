@@ -35,6 +35,16 @@ jobs:
           sudo apt-get install --yes libfontconfig-dev libwayland-dev libxkbcommon-dev
       - name: Run the project gate
         run: ./scripts/check.sh
+      # cargo runs tests with its own library search path. Run the neural smoke test binary
+      # directly, so it must find ONNX Runtime's WebGPU library (Dawn) by itself: through the
+      # rpath on Linux and macOS, next to the .exe on Windows. Runners have no usable GPU, so
+      # the test falls back to the CPU and logs why.
+      - name: Run the neural smoke test outside cargo
+        run: |
+          exe=$(cargo test --locked -p rohditor-neural --test onnx_runtime --no-run 2>&1 \
+            | sed -n 's/.*Executable .*(\(.*\))$/\1/p')
+          test -n "$exe"
+          "${exe//\\//}" --exact onnx_runtime_prefers_the_gpu_and_falls_back_to_the_cpu --nocapture
 
   msrv:
     runs-on: ubuntu-latest

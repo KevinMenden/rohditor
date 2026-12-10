@@ -1,9 +1,14 @@
 //! ONNX Runtime on the GPU (WebGPU) or the CPU.
 //!
 //! The GPU path is ONNX Runtime's WebGPU execution provider, which runs on
-//! Dawn and therefore on Vulkan on Linux: no ROCm/CUDA and no shaders of our
-//! own. Its shared library (`libwebgpu_dawn.so`) is copied next to the binaries
-//! at build time and found through the rpath in `.cargo/config.toml`.
+//! Dawn and therefore on Vulkan (Linux), Metal (macOS) or Direct3D 12
+//! (Windows): no ROCm/CUDA and no shaders of our own. Dawn's shared library
+//! (`WEBGPU_LIBRARY`: `libwebgpu_dawn.so`, `libwebgpu_dawn.dylib` or
+//! `webgpu_dawn.dll`) is linked at load time and copied next to the binaries
+//! at build time. Linux and macOS find it through the rpath in
+//! `.cargo/config.toml`; Windows looks next to the `.exe`, where Dawn also
+//! finds `dxcompiler.dll`. A missing library stops the binary from starting;
+//! a library that loads but finds no usable GPU falls back to the CPU.
 //!
 //! Tiles run one after another with deterministic compute, so a given machine
 //! and backend always produce the same output. The GPU and CPU differ by
@@ -22,10 +27,21 @@ use crate::NeuralError;
 use crate::model::ModelFile;
 use crate::runner::{TileRunner, TileTensor};
 
+/// Dawn's shared library on this platform, which the WebGPU provider needs.
+#[cfg(target_os = "linux")]
+const WEBGPU_LIBRARY: &str = "libwebgpu_dawn.so";
+/// Dawn's shared library on this platform, which the WebGPU provider needs.
+#[cfg(target_os = "macos")]
+const WEBGPU_LIBRARY: &str = "libwebgpu_dawn.dylib";
+/// Dawn's shared library on this platform, which the WebGPU provider needs.
+#[cfg(target_os = "windows")]
+const WEBGPU_LIBRARY: &str = "webgpu_dawn.dll";
+
 /// Where inference runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Backend {
-    /// ONNX Runtime's WebGPU provider (Vulkan through Dawn on Linux).
+    /// ONNX Runtime's WebGPU provider: Dawn on Vulkan (Linux), Metal (macOS)
+    /// or Direct3D 12 (Windows).
     Gpu,
     /// ONNX Runtime's CPU provider, one intra-op thread per core.
     Cpu,
@@ -117,7 +133,11 @@ impl OrtRunner {
 
     fn preferring(model: &ModelFile, output_index: Option<usize>) -> Result<Self, NeuralError> {
         Self::open(model, Backend::Gpu, output_index).or_else(|error| {
-            tracing::warn!(%error, "neural inference falls back to the CPU");
+            tracing::warn!(
+                %error,
+                library = WEBGPU_LIBRARY,
+                "the WebGPU provider is unavailable; neural inference falls back to the CPU"
+            );
             Self::open(model, Backend::Cpu, output_index)
         })
     }
