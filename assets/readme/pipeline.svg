@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="330" viewBox="0 0 900 330" role="img" aria-label="Rohditor's pipeline: Decode, Highlights + demosaic, Optics, White balance + color profile, Edit adjustments, Output. The first four stages run once at full resolution and are cached; edits re-run only the last two.">
+  <title>Rohditor's pipeline: Decode, Highlights + demosaic, Optics, White balance + color profile, Edit adjustments, Output. The first four stages run once at full resolution and are cached; edits re-run only the last two.</title>
+  <defs>
+    <linearGradient id="light" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="900" y2="0"><stop offset=".05" stop-color="#7c5cff"/><stop offset=".55" stop-color="#ff5fa2"/><stop offset=".95" stop-color="#ffb86b"/></linearGradient>
+    <!-- The sensor grid from the app icon, faded in from the top right corner. -->
+    <pattern id="grid" width="22" height="22" patternUnits="userSpaceOnUse"><rect x="1" y="1" width="20" height="20" rx="4" fill="#7c5cff"/></pattern>
+    <radialGradient id="fade" cx="1" cy="0" r="0.9"><stop offset="0" stop-color="#fff" stop-opacity=".07"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>
+    <mask id="corner"><rect width="900" height="330" fill="url(#fade)"/></mask>
+    <clipPath id="tile"><rect width="900" height="330" rx="24"/></clipPath>
+  </defs>
+  <rect x=".5" y=".5" width="899" height="329" rx="23.5" fill="#100f1a" stroke="#2c2939"/>
+  <rect width="900" height="330" fill="url(#grid)" mask="url(#corner)" clip-path="url(#tile)"/>
+  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
+    <text letter-spacing="1.5" x="27" y="34" font-size="11" fill="#635d81" text-anchor="start" font-weight="600">FROM SENSOR TO SCREEN</text>
+    <!-- 1. Decode -->
+    <rect x="27" y="52" width="126" height="178" rx="14" fill="#23212e" stroke="#373447"/>
+    <rect x="41" y="52" width="98" height="3" rx="1.5" fill="#7c5cff"/>
+    <text x="41" y="76" font-size="11" fill="#635d81" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">01</text>
+    <g opacity=".8"><rect x="63.0" y="95" width="12" height="12" rx="2.5" fill="#d9737a"/><rect x="77.0" y="95" width="12" height="12" rx="2.5" fill="#93bf7a"/><rect x="91.0" y="95" width="12" height="12" rx="2.5" fill="#d9737a"/><rect x="105.0" y="95" width="12" height="12" rx="2.5" fill="#93bf7a"/><rect x="63.0" y="109" width="12" height="12" rx="2.5" fill="#93bf7a"/><rect x="77.0" y="109" width="12" height="12" rx="2.5" fill="#6f8fd9"/><rect x="91.0" y="109" width="12" height="12" rx="2.5" fill="#93bf7a"/><rect x="105.0" y="109" width="12" height="12" rx="2.5" fill="#6f8fd9"/><rect x="63.0" y="123" width="12" height="12" rx="2.5" fill="#d9737a"/><rect x="77.0" y="123" width="12" height="12" rx="2.5" fill="#93bf7a"/><rect x="91.0" y="123" width="12" height="12" rx="2.5" fill="#d9737a"/><rect x="105.0" y="123" width="12" height="12" rx="2.5" fill="#93bf7a"/><rect x="63.0" y="137" width="12" height="12" rx="2.5" fill="#93bf7a"/><rect x="77.0" y="137" width="12" height="12" rx="2.5" fill="#6f8fd9"/><rect x="91.0" y="137" width="12" height="12" rx="2.5" fill="#93bf7a"/><rect x="105.0" y="137" width="12" height="12" rx="2.5" fill="#6f8fd9"/></g>
+    <text x="90" y="178" font-size="14" fill="#d7d5e0" text-anchor="middle" font-weight="600">Decode</text>
+    <text x="90" y="216" font-size="11.5" fill="#9994b1" text-anchor="middle">Mosaic</text>
+    <path d="M158,116 l6,6 l-6,6" fill="none" stroke="#b05dda" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    <!-- 2. Highlights + demosaic -->
+    <rect x="171" y="52" width="126" height="178" rx="14" fill="#23212e" stroke="#373447"/>
+    <rect x="185" y="52" width="98" height="3" rx="1.5" fill="#b05dda"/>
+    <text x="185" y="76" font-size="11" fill="#635d81" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">02</text>
+    <g><rect x="207.0" y="95" width="12" height="12" rx="2.5" fill="#6f8fd9"/><rect x="221.0" y="95" width="12" height="12" rx="2.5" fill="#7d95dc"/><rect x="235.0" y="95" width="12" height="12" rx="2.5" fill="#8c9cdd"/><rect x="249.0" y="95" width="12" height="12" rx="2.5" fill="#9aa3de"/><rect x="207.0" y="109" width="12" height="12" rx="2.5" fill="#8fa6c9"/><rect x="221.0" y="109" width="12" height="12" rx="2.5" fill="#a7b3c4"/><rect x="235.0" y="109" width="12" height="12" rx="2.5" fill="#c0b6b4"/><rect x="249.0" y="109" width="12" height="12" rx="2.5" fill="#d6b39b"/><rect x="207.0" y="123" width="12" height="12" rx="2.5" fill="#7fa36d"/><rect x="221.0" y="123" width="12" height="12" rx="2.5" fill="#93b06f"/><rect x="235.0" y="123" width="12" height="12" rx="2.5" fill="#c9a766"/><rect x="249.0" y="123" width="12" height="12" rx="2.5" fill="#e0a55f"/><rect x="207.0" y="137" width="12" height="12" rx="2.5" fill="#5d7f52"/><rect x="221.0" y="137" width="12" height="12" rx="2.5" fill="#6f8d58"/><rect x="235.0" y="137" width="12" height="12" rx="2.5" fill="#9a8a55"/><rect x="249.0" y="137" width="12" height="12" rx="2.5" fill="#b98450"/></g>
+    <text x="234" y="178" font-size="14" fill="#d7d5e0" text-anchor="middle" font-weight="600">Highlights</text>
+    <text x="234" y="195" font-size="14" fill="#d7d5e0" text-anchor="middle" font-weight="600">+ demosaic</text>
+    <text x="234" y="216" font-size="11.5" fill="#9994b1" text-anchor="middle">Camera-native RGB</text>
+    <path d="M302,116 l6,6 l-6,6" fill="none" stroke="#e55eb5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    <!-- 3. Optics -->
+    <rect x="315" y="52" width="126" height="178" rx="14" fill="#23212e" stroke="#373447"/>
+    <rect x="329" y="52" width="98" height="3" rx="1.5" fill="#e55eb5"/>
+    <text x="329" y="76" font-size="11" fill="#635d81" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">03</text>
+    <path d="M351.0,97 Q378.0,88 405.0,97 Q414.0,122 405.0,147 Q378.0,156 351.0,147 Q342.0,122 351.0,97Z" fill="none" stroke="#635d81" stroke-width="1.5" stroke-dasharray="3 3"/>
+    <g fill="none" stroke="#e55eb5" stroke-width="2"><rect x="356.0" y="100" width="44" height="44" rx="3"/><path d="M370.7,100V144M385.3,100V144M356.0,114.7H400.0M356.0,129.3H400.0" stroke-opacity=".6" stroke-width="1.5"/></g>
+    <text x="378" y="178" font-size="14" fill="#d7d5e0" text-anchor="middle" font-weight="600">Optics</text>
+    <text x="378" y="216" font-size="11.5" fill="#9994b1" text-anchor="middle">Lens corrections</text>
+    <path d="M446,116 l6,6 l-6,6" fill="none" stroke="#ff7197" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    <!-- 4. White balance + color profile -->
+    <rect x="459" y="52" width="126" height="178" rx="14" fill="#23212e" stroke="#373447"/>
+    <rect x="473" y="52" width="98" height="3" rx="1.5" fill="#ff7197"/>
+    <text x="473" y="76" font-size="11" fill="#635d81" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">04</text>
+    <path d="M496.0,146 L518.0,94 L550.0,142Z" fill="#ff7197" fill-opacity=".12" stroke="#ff7197" stroke-width="2" stroke-linejoin="round"/>
+    <path d="M508.0,136 L519.0,110 L536.0,133Z" fill="none" stroke="#d7d5e0" stroke-opacity=".45" stroke-width="1.5" stroke-linejoin="round"/>
+    <circle cx="521.0" cy="127" r="3.5" fill="#d7d5e0"/>
+    <text x="522" y="178" font-size="14" fill="#d7d5e0" text-anchor="middle" font-weight="600">White balance</text>
+    <text x="522" y="195" font-size="14" fill="#d7d5e0" text-anchor="middle" font-weight="600">+ color profile</text>
+    <text x="522" y="216" font-size="11.5" fill="#9994b1" text-anchor="middle">Working space</text>
+    <path d="M590,116 l6,6 l-6,6" fill="none" stroke="#ff9481" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    <!-- 5. Edit adjustments -->
+    <rect x="603" y="52" width="126" height="178" rx="14" fill="#23212e" stroke="#373447"/>
+    <rect x="617" y="52" width="98" height="3" rx="1.5" fill="#ff9481"/>
+    <text x="617" y="76" font-size="11" fill="#635d81" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">05</text>
+    <path d="M640.0,104H692.0" stroke="#373447" stroke-width="3" stroke-linecap="round"/><path d="M640.0,104H675.36" stroke="#ff9481" stroke-width="3" stroke-linecap="round"/><circle cx="675.36" cy="104" r="5.5" fill="#d7d5e0"/>
+    <path d="M640.0,122H692.0" stroke="#373447" stroke-width="3" stroke-linecap="round"/><path d="M640.0,122H655.6" stroke="#ff9481" stroke-width="3" stroke-linecap="round"/><circle cx="655.6" cy="122" r="5.5" fill="#d7d5e0"/>
+    <path d="M640.0,140H692.0" stroke="#373447" stroke-width="3" stroke-linecap="round"/><path d="M640.0,140H667.04" stroke="#ff9481" stroke-width="3" stroke-linecap="round"/><circle cx="667.04" cy="140" r="5.5" fill="#d7d5e0"/>
+    <text x="666" y="178" font-size="14" fill="#d7d5e0" text-anchor="middle" font-weight="600">Edit</text>
+    <text x="666" y="195" font-size="14" fill="#d7d5e0" text-anchor="middle" font-weight="600">adjustments</text>
+    <text x="666" y="216" font-size="11.5" fill="#9994b1" text-anchor="middle">Your recipe</text>
+    <path d="M734,116 l6,6 l-6,6" fill="none" stroke="#ffb86b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    <!-- 6. Output -->
+    <rect x="747" y="52" width="126" height="178" rx="14" fill="#23212e" stroke="#373447"/>
+    <rect x="761" y="52" width="98" height="3" rx="1.5" fill="#ffb86b"/>
+    <text x="761" y="76" font-size="11" fill="#635d81" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">06</text>
+    <rect x="782.0" y="100" width="56" height="44" rx="5" fill="url(#light)"/>
+    <circle cx="822.0" cy="114" r="6" fill="#fff" fill-opacity=".85"/>
+    <path d="M782.0,134 L800.0,118 L814.0,130 L822.0,124 L838.0,136 V139 a5,5 0 0 1 -5,5 H787.0 a5,5 0 0 1 -5,-5Z" fill="#100f1a" fill-opacity=".55"/>
+    <text x="810" y="178" font-size="14" fill="#d7d5e0" text-anchor="middle" font-weight="600">Output</text>
+    <text x="810" y="216" font-size="11.5" fill="#9994b1" text-anchor="middle">Display RGB</text>
+    <path d="M31,246 v8 H581 v-8" fill="none" stroke="#9994b1" stroke-width="1.5" stroke-linejoin="round" stroke-opacity=".8"/>
+    <text x="306" y="278" font-size="13.5" fill="#d7d5e0" text-anchor="middle" font-weight="600">Developed once, at full resolution</text>
+    <text x="306" y="296" font-size="12" fill="#9994b1" text-anchor="middle">then cached as the Base</text>
+    <path d="M607,246 v8 H869 v-8" fill="none" stroke="#9d8cff" stroke-width="1.5" stroke-linejoin="round" stroke-opacity=".8"/>
+    <text x="738" y="278" font-size="13.5" fill="#9d8cff" text-anchor="middle" font-weight="600">Re-run on every edit</text>
+    <text x="738" y="296" font-size="12" fill="#9994b1" text-anchor="middle">at preview size, on the GPU when available</text>
+  </g>
+</svg>

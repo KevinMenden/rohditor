@@ -1,14 +1,30 @@
 <p align="center"><img src="assets/app-icons/violet.svg" width="128" alt="Rohditor"></p>
 
-# Rohditor
+<h1 align="center">Rohditor</h1>
 
-**A fast, non-destructive RAW photo editor for Linux, written in Rust.**
+<p align="center"><strong>A fast, non-destructive RAW photo editor for Linux, written in Rust.</strong></p>
+
+<p align="center">
+  <a href="https://github.com/KevinMenden/rohditor/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/KevinMenden/rohditor/ci.yml?branch=main&label=CI&style=flat-square&labelColor=100f1a" alt="CI status"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--or--later-9d8cff?style=flat-square&labelColor=100f1a" alt="License: GPL-3.0-or-later"></a>
+  <a href="rust-toolchain.toml"><img src="https://img.shields.io/badge/Rust-2024_edition-ffb86b?logo=rust&logoColor=white&style=flat-square&labelColor=100f1a" alt="Rust 2024 edition"></a>
+  <img src="https://img.shields.io/badge/platform-Linux_%C2%B7_Wayland-7c5cff?logo=linux&logoColor=white&style=flat-square&labelColor=100f1a" alt="Platform: Linux, Wayland">
+  <a href="https://www.gpui.rs"><img src="https://img.shields.io/badge/built_with-GPUI-ff5fa2?style=flat-square&labelColor=100f1a" alt="Built with GPUI"></a>
+</p>
+
+<p align="center">
+  <a href="#features">Features</a> ·
+  <a href="#getting-started">Getting started</a> ·
+  <a href="#how-it-works">How it works</a> ·
+  <a href="#development">Development</a>
+</p>
 
 Rohditor develops RAW files from the sensor up: your original is never touched, and every edit is a small, versioned recipe stored next to the photo. A GPU-accelerated preview keeps sliders responsive, and a deterministic CPU pipeline gives the same result everywhere.
 
 <p align="center"><img src="assets/rohditor_general.png" alt="Rohditor editing a photo of a blue tit, with the folder browser, filmstrip and develop panel" width="900"></p>
 
-> **Status:** early and moving fast. The basics work well, many features are still missing, and nothing is stable yet. Wayland only for now.
+> [!NOTE]
+> Rohditor is early and moving fast. The basics work well, many features are still missing, and nothing is stable yet. Wayland only for now.
 
 ## Features
 
@@ -20,15 +36,22 @@ Rohditor develops RAW files from the sensor up: your original is never touched, 
 - **Responsive.** The RAW is developed once and cached, so slider edits only re-run the adjustment stages on a preview-size image, on the GPU when one is available.
 - **Modular.** The processing lives in reusable crates, separate from the UI. A headless CLI uses the same pipeline.
 
-<!-- TODO(screenshots): a row of 2-3 shots (docs/images/*.png), e.g. masks, color grading, library:
+<!-- TODO(screenshots): real app captures, same window size and photo style as assets/rohditor_general.png.
 <p align="center">
-  <img src="docs/images/masks.png" width="32%" alt="Local adjustments with a brush mask">
-  <img src="docs/images/grading.png" width="32%" alt="Color grading wheels">
-  <img src="docs/images/library.png" width="32%" alt="Folder browser and filmstrip">
+  <img src="assets/readme/masks.png" width="32%" alt="Local adjustments with a brush mask">
+  <img src="assets/readme/grading.png" width="32%" alt="Color grading wheels">
+  <img src="assets/readme/library.png" width="32%" alt="Folder browser and filmstrip">
 </p>
 -->
 
+<!-- TODO(before-after): one split image, the RAW as shot on the left and the edited result on the right,
+divided by a thin #9d8cff line:
+<p align="center"><img src="assets/readme/before-after.jpg" width="900" alt="The same photo as shot and after editing"></p>
+-->
+
 https://github.com/user-attachments/assets/ee6f9e99-6461-4976-b5ea-7e50fc18d6bc
+
+<p align="center"><sub>A quick look at Rohditor in action.</sub></p>
 
 ## Getting started
 
@@ -54,14 +77,7 @@ The CLI can also extract embedded previews, generate quality crops and verify de
 
 Opening a RAW shows the embedded JPEG immediately, then replaces it with a developed preview. The expensive sensor stages run once at full resolution and are cached in layers, so an edit only re-runs what it invalidates.
 
-```mermaid
-flowchart LR
-    A["Decode<br/>RAW mosaic"] --> B["Highlights<br/>+ demosaic"]
-    B --> C["Optics<br/>corrections"]
-    C --> D["White balance<br/>+ color profile"]
-    D --> E["Edit<br/>adjustments"]
-    E --> F["Output<br/>sRGB"]
-```
+<p align="center"><img src="assets/readme/pipeline.svg" width="900" alt="The pipeline: Decode, Highlights + demosaic, Optics, White balance + color profile, Edit adjustments, Output. The first four stages run once at full resolution and are cached as the Base; each edit re-runs only the last two, at preview size, on the GPU when available."></p>
 
 The full stage-by-stage diagram is in [docs/pipeline.md](docs/pipeline.md); terms are defined in [GLOSSARY.md](GLOSSARY.md).
 
@@ -69,12 +85,7 @@ The full stage-by-stage diagram is in [docs/pipeline.md](docs/pipeline.md); term
 
 Each layer depends only on the ones below it, so a frontend can enter the stack at any level.
 
-| Layer | Crates | Role |
-|---|---|---|
-| Building blocks | `raw`, `demosaic`, `highlight`, `optics`, `color`, `edit`, `mask`, `detail`, `gpu`, … | Algorithms and data types |
-| Default pipeline | `core` | CPU pipeline and recipe-level editing math |
-| App runtime | `engine` | Workers, caches, undo, sidecars, settings; toolkit-free |
-| Apps | `apps/desktop`, `apps/cli` | GPUI desktop editor and headless CLI |
+<p align="center"><img src="assets/readme/layers.svg" width="900" alt="Four layers, top to bottom: Apps (apps/desktop, apps/cli, app-dirs), App runtime (engine), Default pipeline (core, gpu), Building blocks (raw, image, demosaic, highlight, optics, color, camera-profile, edit, mask, detail, look, gainmap, catalog, neural)."></p>
 
 ## Development
 
