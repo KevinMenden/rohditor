@@ -18,6 +18,7 @@ members = [
     "crates/look",
     "crates/mask",
     "crates/neural",
+    "crates/neural-gpu",
     "crates/optics",
     "crates/raw",
     "crates/reference",

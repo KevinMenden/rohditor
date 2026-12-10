@@ -15,6 +15,7 @@ assert_no_dependencies rohditor-image 'rohditor-(core|demosaic|edit|gpu|raw|engi
 assert_no_dependencies rohditor-edit 'rohditor-(core|demosaic|gpu|raw|engine|cli|desktop)'
 assert_no_dependencies rohditor-demosaic 'rohditor-(core|edit|gpu|raw|engine|cli|desktop)'
 assert_no_dependencies rohditor-neural 'rohditor-(core|edit|gpu|raw|demosaic|engine|cli|desktop)'
+assert_no_dependencies rohditor-neural-gpu 'rohditor-(core|edit|gpu|raw|demosaic|engine|cli|desktop)'
 assert_no_dependencies rohditor-highlight 'rohditor-(core|demosaic|edit|gpu|raw|engine|cli|desktop)'
 assert_no_dependencies rohditor-detail 'rohditor-(core|demosaic|edit|gpu|raw|engine|cli|desktop|highlight|optics|color)'
 assert_no_dependencies rohditor-mask 'rohditor-(core|gpu|engine|cli|desktop|raw|demosaic|highlight|optics|detail)'
@@ -83,7 +84,7 @@ cargo test --workspace --locked --no-fail-fast
 # that shaders are correct, not how they perform; other machines skip this step.
 software_adapter=$(cargo run --quiet --locked -p rohditor-gpu --example software_adapter)
 if [ "$software_adapter" = yes ]; then
-    cargo test --locked -p rohditor-gpu --lib -- --ignored \
+    cargo test --locked -p rohditor-gpu -p rohditor-neural-gpu --lib -- --ignored \
         --skip ::private_ --skip ::hardware_ --skip ::slow_
 else
     echo "skipping the software-adapter GPU tests (see the reason above)"
