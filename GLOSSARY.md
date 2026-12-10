@@ -66,6 +66,9 @@ Optional deconvolution on **Camera-native RGB**, distinct from output sharpening
 Lens-profile correction of distortion, vignetting and chromatic aberration.
 _Avoid_: lens correction (user-facing label only)
 
+**Defringe**:
+Removal of purple and green fringes (axial chromatic aberration) next to strong luminance edges, on **Camera-native RGB** after **Optics**. Green is corrected only where it is thin: the green coverage (the share of a 15×15 window that is green) tells a fringe of 1–3 pixels from a green object such as a leaf.
+
 **Area reduction**:
 The exact downscale from sensor size to preview or export size.
 _Avoid_: downsample, resize

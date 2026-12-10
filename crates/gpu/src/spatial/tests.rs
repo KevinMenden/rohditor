@@ -839,15 +839,23 @@ fn defringe_matches_the_cpu_across_tile_seams() {
     let cpu = CpuPipeline::new(Arc::new(
         rohditor_core::OpticsService::load_bundled().expect("bundled optics"),
     ));
-    for (name, frame, optics, long_edge) in [
-        ("no optics", fringed_frame(width, height), false, width),
-        ("with optics", with_lens.clone(), true, width),
-        ("reduced", fringed_frame(width, height), false, 350),
-        ("reduced with optics", with_lens, true, 350),
+    // The last case runs without the green coverage passes (green off).
+    for (name, frame, optics, long_edge, green) in [
+        ("no optics", fringed_frame(width, height), false, width, 1.0),
+        ("with optics", with_lens.clone(), true, width, 1.0),
+        ("reduced", fringed_frame(width, height), false, 350, 1.0),
+        ("reduced with optics", with_lens, true, 350, 1.0),
+        (
+            "purple only",
+            fringed_frame(width, height),
+            false,
+            width,
+            0.0,
+        ),
     ] {
         let mut recipe = EditRecipe::default();
         recipe.defringe.purple_amount = 1.0;
-        recipe.defringe.green_amount = 1.0;
+        recipe.defringe.green_amount = green;
         recipe.defringe.purple_hue = [250.0, 330.0];
         if optics {
             recipe.optics.profile = rohditor_edit::LensProfileSelection::Automatic;
@@ -916,8 +924,9 @@ fn defringe_matches_the_cpu_across_tile_seams() {
         // 2.30e-4 on Apple Metal (fused multiply-adds) and 2.4e-4 on lavapipe, against
         // 2.7e-7 without optics and 5.5e-5 for the reduced case with optics (#303).
         // The 5 px green band sits where the green coverage fades the correction, which
-        // passes that drift on with some gain: 3.42e-4 on Apple Metal (#314).
-        let limit = if optics { 5.0e-4 } else { 2.0e-4 };
+        // passes that drift on with some gain: 3.42e-4 on Apple Metal (#314). Without
+        // optics the defringe port itself is pinned tightly: 4.1e-7 on Apple Metal.
+        let limit = if optics { 5.0e-4 } else { 1.0e-5 };
         assert!(worst <= limit, "{name}: deviates from CPU by {worst:e}");
     }
 }
