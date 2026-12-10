@@ -233,6 +233,7 @@ mod tests {
             a: 2.2e-4,
             b: 0.0,
             bins: 16,
+            confident: true,
         }
     }
 
@@ -327,6 +328,7 @@ mod tests {
             a: 0.0,
             b: 0.0,
             bins: 16,
+            confident: true,
         };
         for profile in [None, Some(clean)] {
             let mut document = document(false, NoiseStage::Ready(profile));

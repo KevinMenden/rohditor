@@ -49,6 +49,7 @@ fn bench_defringe(c: &mut Criterion) {
             a: 0.0,
             b: 1.4e-6,
             bins: 4,
+            confident: true,
         }),
     };
     for (name, width, height) in [("24MP", 6_000, 4_000), ("48MP", 8_000, 6_000)] {

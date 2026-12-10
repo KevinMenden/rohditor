@@ -193,6 +193,7 @@ mod tests {
             a: 0.0,
             b: 0.01 * 0.01,
             bins: 4,
+            confident: true,
         };
         // A 0.04 step is 4 sigma: noise. A 0.5 step is an edge.
         let weak = plane(12, 4, |x, _| if x < 6 { 0.3 } else { 0.34 });
