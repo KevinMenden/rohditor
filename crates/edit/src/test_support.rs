@@ -72,6 +72,15 @@ pub(crate) fn fully_edited() -> EditRecipe {
     recipe.presence.clarity = 0.3;
     recipe.presence.dehaze = -0.4;
 
+    recipe.effects.vignette.amount = -0.6;
+    recipe.effects.vignette.midpoint = 0.3;
+    recipe.effects.vignette.roundness = 0.4;
+    recipe.effects.vignette.feather = 0.7;
+    recipe.effects.vignette.highlights = 0.2;
+    recipe.effects.grain.amount = 0.35;
+    recipe.effects.grain.size = 0.6;
+    recipe.effects.grain.roughness = 0.1;
+
     recipe.noise_reduction.chroma = 0.5;
     recipe.noise_reduction.luminance = 0.4;
     recipe.noise_reduction.luminance_detail = 0.7;

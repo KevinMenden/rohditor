@@ -162,6 +162,7 @@ impl DevelopPanel {
             Control::Section(RecipeSection::ColorProfile),
             Control::Section(RecipeSection::FalseColor),
             Control::Section(RecipeSection::Defringe),
+            Control::Section(RecipeSection::Effects),
             Control::Presets,
             Control::Info,
         ]);

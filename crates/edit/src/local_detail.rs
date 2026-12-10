@@ -12,8 +12,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     CAPTURE_AMOUNT_RANGE, CHROMA_NOISE_REDUCTION_RANGE, CaptureSharpening, EditError, EditRecipe,
-    FALSE_COLOR_MAX_STEPS, FalseColorSuppression, LUMINANCE_NOISE_REDUCTION_RANGE,
-    LocalAdjustments, MaskLayer, NoiseReduction, ParameterRange, PresenceAdjustments,
+    EffectsAdjustments, FALSE_COLOR_MAX_STEPS, FalseColorSuppression,
+    LUMINANCE_NOISE_REDUCTION_RANGE, LocalAdjustments, MaskLayer, NoiseReduction, ParameterRange,
+    PresenceAdjustments,
 };
 
 /// Most different [`LocalDetail`] values in one recipe. Every distinct value is a full copy of
@@ -166,6 +167,8 @@ impl EditRecipe {
             color: self.color.clone(),
             // Developed before the adjustment stage, which is where presence acts.
             presence: PresenceAdjustments::default(),
+            // Applied at output conversion, after the blend.
+            effects: EffectsAdjustments::default(),
             geometry: self.geometry.clone(),
             local: LocalAdjustments::default(),
         }
