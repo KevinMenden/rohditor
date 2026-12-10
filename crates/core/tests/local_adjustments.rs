@@ -6,7 +6,8 @@ use std::error::Error;
 use std::sync::Arc;
 
 use rohditor_core::{
-    CpuPipeline, DitherMode, ExportImage, OutputBitDepth, OutputSize, PreviewOptions, RenderOptions,
+    CpuPipeline, DitherMode, ExportColorSpace, ExportImage, OutputBitDepth, OutputSize,
+    PreviewOptions, RenderOptions,
 };
 use rohditor_edit::{
     BrushMask, BrushStroke, EditRecipe, LinearGradient, LocalSettings, MaskComponent, MaskLayer,
@@ -157,6 +158,7 @@ fn fit_preview_and_full_resolution_export_put_the_mask_edge_at_the_same_place()
         DitherMode::None,
         OutputSize::Original,
         None,
+        ExportColorSpace::Srgb,
     )?;
     let ExportImage::Rgb8(export_image) = &export.image else {
         panic!("8-bit export expected");
@@ -392,6 +394,7 @@ fn a_brush_stroke_looks_the_same_in_the_fit_preview_and_the_full_resolution_expo
         DitherMode::None,
         OutputSize::Original,
         None,
+        ExportColorSpace::Srgb,
     )?;
     let ExportImage::Rgb8(export_image) = &export.image else {
         panic!("8-bit export expected");

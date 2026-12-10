@@ -52,6 +52,12 @@ struct PreviewParameters {
     mask_reference: u32,
     coverage_origin: vec2<u32>,
     light_exposure_ev: f32,
+    // Output primaries: 0 for sRGB, 1 for Display P3 (export only). OKLab is
+    // defined on linear sRGB, so P3 gamut mapping converts through it.
+    output_gamut: u32,
+    rec2020_to_output: array<vec4<f32>, 3>,
+    output_to_srgb: array<vec4<f32>, 3>,
+    srgb_to_output: array<vec4<f32>, 3>,
 };
 
 @group(0) @binding(0)
@@ -134,7 +140,7 @@ fn finite_rgb(value: vec3<f32>) -> bool {
     return finite_value(value.r) && finite_value(value.g) && finite_value(value.b);
 }
 
-fn in_srgb_gamut(value: vec3<f32>) -> bool {
+fn in_output_gamut(value: vec3<f32>) -> bool {
     return all(value >= vec3<f32>(0.0)) && all(value <= vec3<f32>(1.0));
 }
 
@@ -183,7 +189,27 @@ fn oklab_to_linear_srgb(lab: vec3<f32>) -> vec3<f32> {
     );
 }
 
-fn chroma_compress_to_srgb(rgb: vec3<f32>) -> vec3<f32> {
+fn transform_rows(rows: array<vec4<f32>, 3>, value: vec3<f32>) -> vec3<f32> {
+    return vec3<f32>(dot(rows[0].xyz, value), dot(rows[1].xyz, value), dot(rows[2].xyz, value));
+}
+
+// Linear output RGB to OKLab; the output primaries are parameters.output_gamut.
+fn linear_output_to_oklab(rgb: vec3<f32>) -> vec3<f32> {
+    if parameters.output_gamut == 1u {
+        return linear_srgb_to_oklab(transform_rows(parameters.output_to_srgb, rgb));
+    }
+    return linear_srgb_to_oklab(rgb);
+}
+
+fn oklab_to_linear_output(lab: vec3<f32>) -> vec3<f32> {
+    if parameters.output_gamut == 1u {
+        return transform_rows(parameters.srgb_to_output, oklab_to_linear_srgb(lab));
+    }
+    return oklab_to_linear_srgb(lab);
+}
+
+// Chroma compression into the output gamut, rohditor_color::compress_chroma.
+fn chroma_compress_to_output(rgb: vec3<f32>) -> vec3<f32> {
     if !finite_rgb(rgb) {
         return vec3<f32>(
             sanitize_and_clip(rgb.r),
@@ -191,30 +217,30 @@ fn chroma_compress_to_srgb(rgb: vec3<f32>) -> vec3<f32> {
             sanitize_and_clip(rgb.b),
         );
     }
-    if in_srgb_gamut(rgb) {
+    if in_output_gamut(rgb) {
         return rgb;
     }
-    let lab = linear_srgb_to_oklab(rgb);
+    let lab = linear_output_to_oklab(rgb);
     if !finite_rgb(lab) {
         return clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0));
     }
     let lightness = clamp(lab.x, 0.0, 1.0);
     let chroma = length(lab.yz);
     if chroma <= parameters.chroma_epsilon {
-        return clamp(oklab_to_linear_srgb(vec3<f32>(lightness, 0.0, 0.0)), vec3<f32>(0.0), vec3<f32>(1.0));
+        return clamp(oklab_to_linear_output(vec3<f32>(lightness, 0.0, 0.0)), vec3<f32>(0.0), vec3<f32>(1.0));
     }
     var lower = 0.0;
     var upper = 1.0;
     for (var iteration = 0u; iteration < parameters.chroma_search_iterations; iteration += 1u) {
         let scale = (lower + upper) * 0.5;
-        let candidate = oklab_to_linear_srgb(vec3<f32>(lightness, lab.yz * scale));
-        if finite_rgb(candidate) && in_srgb_gamut(candidate) {
+        let candidate = oklab_to_linear_output(vec3<f32>(lightness, lab.yz * scale));
+        if finite_rgb(candidate) && in_output_gamut(candidate) {
             lower = scale;
         } else {
             upper = scale;
         }
     }
-    let mapped = oklab_to_linear_srgb(vec3<f32>(lightness, lab.yz * lower));
+    let mapped = oklab_to_linear_output(vec3<f32>(lightness, lab.yz * lower));
     if !finite_rgb(mapped) {
         return clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0));
     }
@@ -563,20 +589,18 @@ fn develop_color(source: vec2<u32>) -> vec3<f32> {
     return develop_camera_color(textureLoad(source_base, vec2<i32>(source), 0).rgb, source);
 }
 
+// Linear Rec.2020 to the output primaries, gamut-mapped and sRGB-transfer encoded
+// (Display P3 shares the sRGB transfer).
 fn encode_output(adjusted: vec3<f32>) -> vec3<f32> {
-    let linear_srgb = vec3<f32>(
-        dot(parameters.rec2020_to_srgb_row0.xyz, adjusted),
-        dot(parameters.rec2020_to_srgb_row1.xyz, adjusted),
-        dot(parameters.rec2020_to_srgb_row2.xyz, adjusted),
-    );
-    var mapped_linear_srgb = linear_srgb;
+    let linear_output = transform_rows(parameters.rec2020_to_output, adjusted);
+    var mapped = linear_output;
     if parameters.output_policy == 1u && parameters.output_policy_version == 1u {
-        mapped_linear_srgb = chroma_compress_to_srgb(linear_srgb);
+        mapped = chroma_compress_to_output(linear_output);
     }
     let encoded = vec3<f32>(
-        linear_srgb_to_srgb(mapped_linear_srgb.r),
-        linear_srgb_to_srgb(mapped_linear_srgb.g),
-        linear_srgb_to_srgb(mapped_linear_srgb.b),
+        linear_srgb_to_srgb(mapped.r),
+        linear_srgb_to_srgb(mapped.g),
+        linear_srgb_to_srgb(mapped.b),
     );
     return encoded;
 }

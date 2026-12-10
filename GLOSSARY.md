@@ -74,6 +74,9 @@ _Avoid_: downsample, resize
 Compressing out-of-gamut chroma into the output color space.
 _Avoid_: clipping
 
+**Output color space**:
+The display color space an **Export** is encoded in and tagged with by its embedded ICC profile: sRGB (the default) or Display P3. **Gamut mapping** targets it. Previews are always sRGB (`ExportColorSpace` in `rohditor-core`).
+
 ### Edit model
 
 **Recipe**:

@@ -11,9 +11,9 @@ use std::path::Path;
 
 use anyhow::{Context, Result, bail};
 use rohditor_core::{
-    CollisionPolicy, CpuPipeline, DitherMode, ExportFormat, ExportImage, ExportMetadataPolicy,
-    ExportSettings, OutputBitDepth, OutputPolicy, OutputSize, PngBitDepth, RawCropPolicy,
-    RenderOptions, StageTimings, estimate_noise_profile, export_image,
+    CollisionPolicy, CpuPipeline, DitherMode, ExportColorSpace, ExportFormat, ExportImage,
+    ExportMetadataPolicy, ExportSettings, OutputBitDepth, OutputPolicy, OutputSize, PngBitDepth,
+    RawCropPolicy, RenderOptions, StageTimings, estimate_noise_profile, export_image,
     with_default_noise_reduction, write_output_bytes,
 };
 use rohditor_demosaic::DemosaicAlgorithm;
@@ -298,6 +298,7 @@ pub(super) fn detail_corpus(
         collision: CollisionPolicy::overwrite_if(force),
         size: OutputSize::Original,
         sharpening: None,
+        color_space: ExportColorSpace::Srgb,
     };
     let decoder = RawlerDecoder::default();
     let mut sources = Vec::new();
@@ -347,6 +348,7 @@ pub(super) fn detail_corpus(
                     DitherMode::None,
                     OutputSize::Original,
                     None,
+                    ExportColorSpace::Srgb,
                 )
                 .with_context(|| format!("could not develop {} with {name}", requested.source))?;
             let ExportImage::Rgb8(image) = &rendered.image else {

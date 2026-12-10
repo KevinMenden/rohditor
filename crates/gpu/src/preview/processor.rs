@@ -25,7 +25,7 @@ use crate::histogram::{GpuHistogramCounter, GpuHistogramPending};
 use crate::masks::coverage::{self, BandCoverage, FitCoverage};
 use crate::masks::tables::{self, MaskTables};
 use crate::{GpuCapabilities, GpuPreviewError};
-use rohditor_image::Orientation;
+use rohditor_image::{DisplayColorSpace, Orientation};
 
 pub(crate) const WORKGROUP_EDGE: u32 = 16;
 /// A completed Source 1:1 band is the cancellation boundary. It is intentionally
@@ -852,6 +852,7 @@ impl GpuPreviewProcessor {
             output_geometry,
             recipe,
             output_policy,
+            DisplayColorSpace::SRGB,
             color,
         );
         self.queue

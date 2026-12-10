@@ -100,6 +100,7 @@ fn process_export(
         job.settings.dithering,
         job.settings.size,
         job.settings.sharpening,
+        job.settings.color_space,
         |error| {
             tracing::warn!(%error, "GPU export failed; using CPU reference");
             sink.progress(

@@ -6,7 +6,7 @@ use crate::masks::test_recipes::{
     brush, colored_frame, component, layer, mask_recipes, with_unique_ids,
 };
 use crate::preview::test_support::{gpu_test_guard, neutral_recipe};
-use rohditor_core::{OutputMedium, OutputSharpeningStrength, sample_color_range};
+use rohditor_core::{ExportColorSpace, OutputMedium, OutputSharpeningStrength, sample_color_range};
 use rohditor_edit::{ColorSample, LocalSettings, MaskMode, NormalizedCropRect};
 use rohditor_image::Orientation;
 
@@ -80,6 +80,7 @@ fn slow_exported_masks_match_cpu_at_full_resolution_with_orientation_and_crop() 
                     DitherMode::None,
                     OutputSize::Original,
                     None,
+                    ExportColorSpace::Srgb,
                 )
                 .expect("CPU export");
             let masked = cpu
@@ -91,6 +92,7 @@ fn slow_exported_masks_match_cpu_at_full_resolution_with_orientation_and_crop() 
                     DitherMode::None,
                     OutputSize::Original,
                     None,
+                    ExportColorSpace::Srgb,
                 )
                 .expect("CPU export");
             let (largest_change, _) = difference(&masked.image, &unmasked.image);
@@ -116,6 +118,7 @@ fn slow_exported_masks_match_cpu_at_full_resolution_with_orientation_and_crop() 
                                 DitherMode::None,
                                 size,
                                 sharpening,
+                                ExportColorSpace::Srgb,
                             )
                             .expect("CPU export");
                         let actual = gpu
@@ -128,6 +131,7 @@ fn slow_exported_masks_match_cpu_at_full_resolution_with_orientation_and_crop() 
                                 DitherMode::None,
                                 size,
                                 sharpening,
+                                ExportColorSpace::Srgb,
                                 &token,
                             )
                             .expect("GPU export");
@@ -206,6 +210,7 @@ fn slow_prepared_export_masks_match_cpu_without_sensor_differences() {
                         DitherMode::None,
                         OutputSize::Original,
                         None,
+                        ExportColorSpace::Srgb,
                     )
                     .expect("CPU export");
                 let actual = gpu
@@ -281,6 +286,7 @@ fn hardware_eight_brush_layer_export_memory_at_24_and_48_mp() {
                     DitherMode::None,
                     OutputSize::Original,
                     None,
+                    ExportColorSpace::Srgb,
                     &token,
                 )
             });

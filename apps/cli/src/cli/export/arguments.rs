@@ -15,8 +15,8 @@ use rohditor_engine::persistence::load_recipe_file;
 use crate::cli::args::{parse_fit_box, parse_output_sharpening};
 use crate::cli::model::NeuralArgs;
 use crate::cli::values::{
-    CliBitDepth, CliCropPolicy, CliDemosaic, CliMetadata, CliOutputGamut, CliTiffCompression,
-    ExportProcessor,
+    CliBitDepth, CliColorSpace, CliCropPolicy, CliDemosaic, CliMetadata, CliOutputGamut,
+    CliTiffCompression, ExportProcessor,
 };
 
 #[derive(Debug, Clone, Copy, Default, ValueEnum)]
@@ -143,9 +143,14 @@ pub(in crate::cli) struct ExportArguments {
     #[arg(long, value_enum, default_value_t = CliCropPolicy::Recommended)]
     crop: CliCropPolicy,
 
-    /// Target sRGB gamut handling after rendering and creative edits.
+    /// Gamut handling into the output color space after rendering and
+    /// creative edits.
     #[arg(long, value_enum, default_value_t = CliOutputGamut::Clip)]
     output_gamut: CliOutputGamut,
+
+    /// Color space of the exported files; its ICC profile is embedded.
+    #[arg(long, value_enum, default_value_t = CliColorSpace::Srgb)]
+    color_space: CliColorSpace,
 }
 
 impl ExportArguments {
@@ -227,6 +232,7 @@ impl ExportArguments {
                 (None, None) => OutputSize::Original,
             },
             sharpening: self.output_sharpen,
+            color_space: self.color_space.into(),
         })
     }
 }

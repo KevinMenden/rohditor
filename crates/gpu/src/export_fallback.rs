@@ -4,8 +4,8 @@
 //! failure recovery, and the CPU reference fallback.
 
 use rohditor_core::{
-    CancellationToken, CpuPipeline, DitherMode, ExportRenderResult, OutputBitDepth,
-    OutputSharpening, OutputSize, PipelineError, RenderOptions,
+    CancellationToken, CpuPipeline, DitherMode, ExportColorSpace, ExportRenderResult,
+    OutputBitDepth, OutputSharpening, OutputSize, PipelineError, RenderOptions,
 };
 use rohditor_edit::EditRecipe;
 use rohditor_raw::RawFrame;
@@ -83,6 +83,7 @@ impl FallbackExporter {
         dithering: DitherMode,
         size: OutputSize,
         sharpening: Option<OutputSharpening>,
+        color_space: ExportColorSpace,
         on_fallback: impl FnOnce(&str),
     ) -> Result<ExportRender, ExportRenderError> {
         let mut gpu_error = None;
@@ -98,7 +99,15 @@ impl FallbackExporter {
             gpu_error = Some(reason.to_owned());
         } else if backend != ExportBackend::Cpu {
             match self.render_gpu(
-                pipeline, frame, recipe, options, bit_depth, dithering, size, sharpening,
+                pipeline,
+                frame,
+                recipe,
+                options,
+                bit_depth,
+                dithering,
+                size,
+                sharpening,
+                color_space,
             ) {
                 Ok(rendered) => return Ok(rendered),
                 Err(error) if backend == ExportBackend::RequireGpu => {
@@ -111,7 +120,14 @@ impl FallbackExporter {
             }
         }
         let result = pipeline.render_export(
-            frame, recipe, options, bit_depth, dithering, size, sharpening,
+            frame,
+            recipe,
+            options,
+            bit_depth,
+            dithering,
+            size,
+            sharpening,
+            color_space,
         )?;
         Ok(ExportRender::Cpu { result, gpu_error })
     }
@@ -127,6 +143,7 @@ impl FallbackExporter {
         dithering: DitherMode,
         size: OutputSize,
         sharpening: Option<OutputSharpening>,
+        color_space: ExportColorSpace,
     ) -> Result<ExportRender, String> {
         let gpu = self
             .gpu
@@ -143,6 +160,7 @@ impl FallbackExporter {
             dithering,
             size,
             sharpening,
+            color_space,
             &CancellationToken::new(),
         );
         match rendered {
@@ -189,6 +207,7 @@ mod tests {
                 DitherMode::None,
                 OutputSize::Original,
                 None,
+                ExportColorSpace::Srgb,
                 |reason| fallback = Some(reason.to_owned()),
             );
             (result, fallback)
@@ -230,6 +249,7 @@ mod tests {
                 DitherMode::None,
                 OutputSize::LongEdge { pixels: 512 },
                 None,
+                ExportColorSpace::Srgb,
                 |_| {},
             )
             .expect("CPU fallback export");

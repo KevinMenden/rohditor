@@ -201,6 +201,7 @@ impl BatchRunner {
                 self.settings.dithering,
                 self.settings.size,
                 self.settings.sharpening,
+                self.settings.color_space,
                 |error| tracing::warn!(%error, "GPU export failed; using CPU reference"),
             )
             .map_err(|error| Stop::failed("could not develop the photo", error))?;

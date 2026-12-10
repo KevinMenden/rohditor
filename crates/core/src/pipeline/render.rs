@@ -15,12 +15,13 @@ use crate::analysis::Histogram;
 use crate::cpu::{
     Rendition, apply_adjustments_with_local, render_display_srgb8_cancellable_with_geometry,
     render_display_srgb8_dithered_with_geometry_and_diagnostics,
-    render_display_srgb16_with_geometry_and_diagnostics, render_sharpened_export,
+    render_display8_with_geometry_and_diagnostics, render_display16_with_geometry_and_diagnostics,
+    render_sharpened_export,
 };
 use crate::export_resize::crop_and_resize;
 use crate::{
-    CancellationToken, DitherMode, ExportImage, OutputBitDepth, OutputGeometry, OutputSharpening,
-    OutputSize, PipelineError,
+    CancellationToken, DitherMode, ExportColorSpace, ExportImage, OutputBitDepth, OutputGeometry,
+    OutputSharpening, OutputSize, PipelineError,
 };
 use rohditor_edit::EditRecipe;
 use rohditor_image::{LinearRgbImage, Orientation};
@@ -362,7 +363,9 @@ impl CpuPipeline {
         dithering: DitherMode,
         size: OutputSize,
         sharpening: Option<OutputSharpening>,
+        color_space: ExportColorSpace,
     ) -> Result<ExportRenderResult, PipelineError> {
+        let color_space = color_space.display();
         let total_started = Instant::now();
         let mut base = prepare_base(self, frame, recipe, options, &CancellationToken::new())?;
         let mut geometry = output_geometry(&base.image, base.source_orientation, recipe)?;
@@ -407,6 +410,7 @@ impl CpuPipeline {
             render_sharpened_export(
                 source,
                 geometry,
+                color_space,
                 options.output_policy,
                 dithering,
                 bit_depth,
@@ -416,19 +420,20 @@ impl CpuPipeline {
         } else {
             match bit_depth {
                 OutputBitDepth::Eight => {
-                    let (image, diagnostics) =
-                        render_display_srgb8_dithered_with_geometry_and_diagnostics(
-                            source,
-                            geometry,
-                            options.output_policy,
-                            dithering,
-                        )?;
+                    let (image, diagnostics) = render_display8_with_geometry_and_diagnostics(
+                        source,
+                        geometry,
+                        color_space,
+                        options.output_policy,
+                        dithering,
+                    )?;
                     (ExportImage::Rgb8(image), diagnostics)
                 }
                 OutputBitDepth::Sixteen => {
-                    let (image, diagnostics) = render_display_srgb16_with_geometry_and_diagnostics(
+                    let (image, diagnostics) = render_display16_with_geometry_and_diagnostics(
                         source,
                         geometry,
+                        color_space,
                         options.output_policy,
                         dithering,
                     )?;

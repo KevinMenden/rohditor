@@ -7,7 +7,7 @@ use rohditor_core::{
 };
 use rohditor_demosaic::WhiteBalanceGains;
 use rohditor_edit::{CurveChannel, EditRecipe, RenderingProfileSelection};
-use rohditor_image::Orientation;
+use rohditor_image::{DisplayColorSpace, Orientation, RgbPrimaries};
 
 use crate::masks::tables::{self};
 
@@ -19,8 +19,12 @@ use crate::masks::tables::{self};
 // hold grading vec4s, 96..100 hold flags and shared numerical constants, and
 // 100..112 hold the camera chroma gains (nine) and their active flag, and
 // 112..144 hold the DCP table headers and the ProPhoto matrices. Words 144..149
-// are the mask words (masks/tables.rs); the struct is padded to sixteen bytes.
-pub(crate) const PARAMETER_WORDS: usize = 152;
+// are the mask words (masks/tables.rs), word 149 is the output gamut, and
+// 152..188 hold the output matrices (Rec.2020 to output, output to sRGB, sRGB
+// to output).
+pub(crate) const PARAMETER_WORDS: usize = 188;
+const OUTPUT_GAMUT_WORD: usize = 149;
+const OUTPUT_MATRICES_WORD: usize = 152;
 
 /// Float capacity of one DCP table in the shared table buffer: the largest
 /// table the profile parser accepts, three floats per entry. The shader
@@ -53,6 +57,7 @@ pub(crate) fn build_parameters(
     output_geometry: OutputGeometry,
     recipe: &EditRecipe,
     output_policy: OutputPolicy,
+    color_space: DisplayColorSpace,
     color: &RenderColor,
 ) -> [u32; PARAMETER_WORDS] {
     let RenderColor {
@@ -165,7 +170,37 @@ pub(crate) fn build_parameters(
     }
     let masks = tables::parameter_words(recipe);
     words[tables::PARAMETER_WORD..tables::PARAMETER_WORD + masks.len()].copy_from_slice(&masks);
+    write_output_space(&mut words, color_space);
     words
+}
+
+/// The output primaries and the matrices `encode_output` maps through. The
+/// matrices are the ones the CPU uses, so both encode the same values.
+fn write_output_space(words: &mut [u32; PARAMETER_WORDS], color_space: DisplayColorSpace) {
+    use rohditor_color as color;
+    let identity = color::Matrix3::identity();
+    let (code, to_output, output_to_srgb, srgb_to_output) = match color_space.primaries {
+        RgbPrimaries::Srgb => (0, color::XYZ_D65_TO_LINEAR_SRGB, identity, identity),
+        RgbPrimaries::DisplayP3 => (
+            1,
+            color::XYZ_D65_TO_LINEAR_DISPLAY_P3,
+            color::LINEAR_DISPLAY_P3_TO_LINEAR_SRGB,
+            color::LINEAR_SRGB_TO_LINEAR_DISPLAY_P3,
+        ),
+    };
+    words[OUTPUT_GAMUT_WORD] = code;
+    let matrices = [
+        color::LINEAR_REC2020_TO_XYZ_D65.then(to_output),
+        output_to_srgb,
+        srgb_to_output,
+    ];
+    for (index, matrix) in matrices.into_iter().enumerate() {
+        let offset = OUTPUT_MATRICES_WORD + index * 12;
+        write_matrix_rows(
+            &mut words[offset..offset + 12],
+            Matrix3::new(matrix.values()),
+        );
+    }
 }
 
 fn output_policy_code(output_policy: OutputPolicy) -> u32 {

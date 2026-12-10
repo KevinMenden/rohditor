@@ -6,8 +6,9 @@ use std::error::Error;
 use std::sync::Arc;
 
 use rohditor_core::{
-    CPU_WORKING_SET_LIMIT_BYTES, CpuPipeline, DitherMode, ExportImage, OutputBitDepth, OutputSize,
-    PipelineError, PreviewOptions, RenderOptions, local_detail_variants,
+    CPU_WORKING_SET_LIMIT_BYTES, CpuPipeline, DitherMode, ExportColorSpace, ExportImage,
+    OutputBitDepth, OutputSize, PipelineError, PreviewOptions, RenderOptions,
+    local_detail_variants,
 };
 use rohditor_edit::{
     EditRecipe, LinearGradient, LocalDetail, LocalSettings, MaskComponent, MaskLayer, MaskMode,
@@ -133,6 +134,7 @@ fn export(frame: &RawFrame, recipe: &EditRecipe) -> Result<DisplayRgbImage<u16>,
         DitherMode::None,
         OutputSize::Original,
         None,
+        ExportColorSpace::Srgb,
     )?;
     match result.image {
         ExportImage::Rgb16(image) => Ok(image),
@@ -535,6 +537,7 @@ fn private_local_noise_reduction_costs_and_matches() -> Result<(), Box<dyn Error
         DitherMode::None,
         OutputSize::Original,
         None,
+        ExportColorSpace::Srgb,
     )?;
     println!(
         "export with three copies: {:?}, estimated peak {} MiB",

@@ -518,9 +518,9 @@ pub fn convert_rec2020_to_display_srgb(
     .map_err(Into::into)
 }
 
-/// The shared per-pixel output transform used by float display conversion and
-/// integer CPU quantization. Future shaders must implement this same sequence.
-pub(crate) fn encode_rec2020_for_srgb_output(
+/// The per-pixel sRGB output transform of float display conversion. It matches
+/// `DisplayOutputTransform` for sRGB, which integer quantization uses.
+fn encode_rec2020_for_srgb_output(
     rec2020_to_srgb: Matrix3,
     source: [f32; 3],
     output_policy: OutputPolicy,
