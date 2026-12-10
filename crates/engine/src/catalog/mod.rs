@@ -6,14 +6,18 @@
 //! The document/render pipeline stays untouched, and the catalog thread pauses
 //! while the document worker is busy so editing work is never starved.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 
 use rohditor_catalog::{FolderListing, PlaceholderReason, ScannedFile, Thumbnail};
 use rohditor_raw::SourceIdentity;
 
+use crate::marks::PhotoMarks;
+
 mod coordinator;
 pub mod folder_tree;
 pub mod library;
+pub mod marking;
 mod selection;
 mod source;
 mod state;
@@ -37,6 +41,8 @@ pub enum CatalogEvent {
     ScanEntries {
         generation: u64,
         files: Vec<ScannedFile>,
+        /// The rating and color label of each marked photo, from its sidecar.
+        marks: HashMap<PathBuf, PhotoMarks>,
     },
     ScanFailed {
         generation: u64,

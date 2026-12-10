@@ -4,6 +4,7 @@
 //! needs the CPU. The session does not know about the library.
 
 mod albums;
+mod marks;
 mod shown;
 mod tree;
 

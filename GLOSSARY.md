@@ -94,7 +94,7 @@ _Avoid_: group, panel, tab
 A named partial **Recipe** covering some **Sections**, applied at a strength.
 
 **Sidecar**:
-The `.rohdit` file beside the RAW that stores its **Recipe**.
+The `.rohdit` file beside the RAW that stores its **Recipe**, and its **Rating** and **Color label**. Either part may be missing: a photo that was only rated has no recipe yet.
 _Avoid_: project file, XMP
 
 **Selection**:
@@ -188,6 +188,14 @@ _Avoid_: project, file (say "photo" in user-facing text)
 
 **Catalog**:
 Folder scanning and thumbnails, which never decode a sensor.
+
+**Rating**:
+Zero to five stars a photo is given in the library, with the keys 0 to 5. Like the **Color label** it is library metadata, not an edit: it is stored in the **Sidecar** beside the **Recipe** but never in it, so it stays out of rendering and the preview cache (`PhotoMarks` in `rohditor-engine`).
+_Avoid_: score, stars (in code)
+
+**Color label**:
+One of Red, Yellow, Green, Blue or Purple given to a photo in the library (keys 6 to 9 for the first four; the same key again takes it away). The library can show only the photos with at least some stars and a given label (`MarksFilter` in `rohditor-engine`).
+_Avoid_: color tag, flag
 
 **Album**:
 A named list of photos from any folder that only refers to them. The Albums tab lists each album with its photos below it, as a tree (`AlbumTree` in `rohditor-engine`).

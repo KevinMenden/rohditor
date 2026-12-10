@@ -1,0 +1,164 @@
+//! Rating and labelling photos: the sidecars hold the marks, and the catalog
+//! shows them.
+
+use std::path::PathBuf;
+
+use super::CatalogState;
+use crate::marks::{ColorLabel, MarksChange, PhotoMarks};
+use crate::persistence::{self, PersistenceError};
+
+/// The marks of `photos`: as the catalog shows them, or from the sidecars of
+/// photos it does not show. A sidecar that cannot be read counts as unmarked.
+pub fn current_marks(catalog: &CatalogState, photos: &[PathBuf]) -> Vec<PhotoMarks> {
+    photos
+        .iter()
+        .map(|photo| {
+            let shown = catalog.entry_index_for_path(photo);
+            shown
+                .and_then(|index| catalog.marks(index))
+                .unwrap_or_else(|| persistence::load_marks(photo).unwrap_or_default())
+        })
+        .collect()
+}
+
+/// The change that toggles `label` on `photos` (see [`MarksChange::toggle_label`]).
+pub fn toggle_label(catalog: &CatalogState, photos: &[PathBuf], label: ColorLabel) -> MarksChange {
+    MarksChange::toggle_label(label, current_marks(catalog, photos))
+}
+
+/// Write `change` to the sidecars of `photos` and show the new marks in
+/// `catalog`. Every photo is tried; the errors of those that failed are
+/// returned.
+pub fn mark_photos(
+    catalog: &mut CatalogState,
+    photos: &[PathBuf],
+    change: MarksChange,
+) -> Vec<PersistenceError> {
+    let mut errors = Vec::new();
+    for photo in photos {
+        match persistence::update_marks(photo, |marks| marks.with(change)) {
+            Ok(marks) => catalog.set_marks(photo, marks),
+            Err(error) => errors.push(error),
+        }
+    }
+    errors
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+
+    use rohditor_catalog::scan_files;
+
+    use super::*;
+    use crate::catalog::test_directory::TestDirectory;
+    use crate::catalog::{CatalogEvent, CatalogSource};
+
+    fn show(catalog: &mut CatalogState, photos: &[PathBuf]) {
+        let source = CatalogSource::Album {
+            name: "Picks".to_owned(),
+            photos: photos.to_vec(),
+        };
+        catalog.apply_event(CatalogEvent::ScanStarted {
+            generation: 1,
+            source,
+        });
+        let marks = photos
+            .iter()
+            .map(|photo| {
+                (
+                    photo.clone(),
+                    persistence::load_marks(photo).expect("read marks"),
+                )
+            })
+            .collect::<HashMap<_, _>>();
+        catalog.apply_event(CatalogEvent::ScanEntries {
+            generation: 1,
+            files: scan_files(photos),
+            marks,
+        });
+    }
+
+    #[test]
+    fn a_multi_selection_is_rated_on_disk_and_in_the_catalog() {
+        let directory = TestDirectory::new();
+        let [a, b, c] = ["a.arw", "b.arw", "c.arw"].map(|name| directory.create_arw(name));
+        let mut catalog = CatalogState::default();
+        show(&mut catalog, &[a.clone(), b.clone(), c.clone()]);
+
+        let selection = [a.clone(), c.clone()];
+        assert!(mark_photos(&mut catalog, &selection, MarksChange::Rating(4)).is_empty());
+        let ratings = |catalog: &CatalogState| {
+            (0..3)
+                .map(|index| catalog.marks(index).expect("shown").rating)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(ratings(&catalog), [4, 0, 4]);
+        assert_eq!(persistence::load_marks(&c).expect("read marks").rating, 4);
+        assert_eq!(persistence::load_marks(&b).expect("read marks").rating, 0);
+
+        // Cleared again, and the sidecars that held only the rating are gone.
+        assert!(mark_photos(&mut catalog, &selection, MarksChange::Rating(0)).is_empty());
+        assert_eq!(ratings(&catalog), [0, 0, 0]);
+        assert!(
+            !persistence::sidecar_path(&a)
+                .expect("sidecar path")
+                .exists()
+        );
+    }
+
+    #[test]
+    fn labels_toggle_on_the_selection_and_survive_showing_the_photos_again() {
+        let directory = TestDirectory::new();
+        let [a, b] = ["a.arw", "b.arw"].map(|name| directory.create_arw(name));
+        let photos = [a.clone(), b.clone()];
+        let mut catalog = CatalogState::default();
+        show(&mut catalog, &photos);
+
+        mark_photos(
+            &mut catalog,
+            std::slice::from_ref(&a),
+            MarksChange::Label(Some(ColorLabel::Red)),
+        );
+        let change = toggle_label(&catalog, &photos, ColorLabel::Red);
+        assert_eq!(
+            change,
+            MarksChange::Label(Some(ColorLabel::Red)),
+            "b has none"
+        );
+        mark_photos(&mut catalog, &photos, change);
+
+        let mut reopened = CatalogState::default();
+        show(&mut reopened, &photos);
+        let labels = |catalog: &CatalogState| {
+            (0..2)
+                .map(|index| catalog.marks(index).expect("shown").label)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(labels(&reopened), [Some(ColorLabel::Red); 2]);
+
+        let change = toggle_label(&reopened, &photos, ColorLabel::Red);
+        assert_eq!(change, MarksChange::Label(None), "both have it");
+        mark_photos(&mut reopened, &photos, change);
+        assert_eq!(labels(&reopened), [None, None]);
+    }
+
+    #[test]
+    fn photos_not_shown_are_marked_on_disk_and_the_failures_reported() {
+        let directory = TestDirectory::new();
+        let elsewhere = directory.create_arw("elsewhere.arw");
+        let broken = directory.create_arw("broken.arw");
+        let sidecar = persistence::sidecar_path(&broken).expect("sidecar path");
+        std::fs::write(sidecar, b"not json").expect("break the sidecar");
+        let mut catalog = CatalogState::default();
+
+        let errors = mark_photos(
+            &mut catalog,
+            &[elsewhere.clone(), broken],
+            MarksChange::Rating(2),
+        );
+        assert_eq!(errors.len(), 1);
+        assert!(matches!(errors[0], PersistenceError::Parse { .. }));
+        assert_eq!(current_marks(&catalog, &[elsewhere])[0].rating, 2);
+    }
+}

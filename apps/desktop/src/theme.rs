@@ -5,6 +5,7 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use gpui::{Hsla, Pixels, Point, hsla, px, rgb, rgba};
+use rohditor_engine::marks::ColorLabel;
 use rohditor_engine::settings::ColorTheme;
 
 /// The color theme in use, as an index into [`ColorTheme::ALL`]. A process-wide value, because
@@ -112,6 +113,18 @@ pub fn theme() -> Theme {
         error: rgb(0xd9737a).into(),
         success: rgb(0x93bf7a).into(),
     }
+}
+
+/// The swatch of a photo's color label, the same in every theme.
+pub fn label_color(label: ColorLabel) -> Hsla {
+    let color = match label {
+        ColorLabel::Red => 0xd9534f,
+        ColorLabel::Yellow => 0xe6c229,
+        ColorLabel::Green => 0x5cb85c,
+        ColorLabel::Blue => 0x4a90d9,
+        ColorLabel::Purple => 0x9b6bcc,
+    };
+    rgb(color).into()
 }
 
 pub const TITLE_BAR_HEIGHT: Pixels = px(36.0);

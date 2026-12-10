@@ -21,21 +21,23 @@ use std::path::PathBuf;
 
 use rohditor_demosaic::DemosaicAlgorithm;
 use rohditor_engine::batch_export::BatchSummary;
+use rohditor_engine::marks::MarksFilter;
 use rohditor_engine::tools::{CropToolSession, MaskToolSession, Picker, ToneTarget, ToolKind};
 use rohditor_image::Orientation;
 
 use crate::actions::{
     ActualPixels, AddToAlbum, ApplyPreset, ApplyTool, AutoNoiseReduction, AutoTone, CancelTool,
     ChooseLens, CloseFile, CompareWith, CopySettings, CropTool, EditTool, Export, ExportPhotos,
-    ExportSelection, FlipCrop, FlipHorizontal, FlipVertical, FocusAdjustments, FocusPhoto,
-    ImportCameraProfile, LockCrop, NewAlbum, NextPhoto, OpenFile, OpenFolder, OpenSettings,
-    PAINTING_CONTEXT, PHOTO_CONTEXT, PasteSettings, PickMixerColor, PickWhiteBalance,
-    PreviousPhoto, Quit, Redo, RefreshFolders, RemoveFromAlbum, ResetAdjustments, ResetCrop,
-    ResetSection, RotateLeft, RotateRight, Save, SavePreset, SearchAdjustments, SelectAllPhotos,
-    SetColorTheme, SetCropAspect, SetDemosaic, SetHighlightMethod, SetLensProfile, SetRendering,
-    SetWhiteBalance, ShowAlbums, ShowFiles, SortPhotos, SyncSettings, TargetTone,
-    TargetToneSliders, ToggleClipping, ToggleCommandPalette, ToggleComparison, ToggleDevelop,
-    ToggleDiagnostics, ToggleFiles, ToggleFilmstrip, Undo, WORKSPACE_CONTEXT, ZoomToFit,
+    ExportSelection, FilterByLabel, FilterByRating, FlipCrop, FlipHorizontal, FlipVertical,
+    FocusAdjustments, FocusPhoto, ImportCameraProfile, LabelPhotos, LockCrop, NewAlbum, NextPhoto,
+    OpenFile, OpenFolder, OpenSettings, PAINTING_CONTEXT, PHOTO_CONTEXT, PasteSettings,
+    PickMixerColor, PickWhiteBalance, PreviousPhoto, Quit, RatePhotos, Redo, RefreshFolders,
+    RemoveFromAlbum, ResetAdjustments, ResetCrop, ResetSection, RotateLeft, RotateRight, Save,
+    SavePreset, SearchAdjustments, SelectAllPhotos, SetColorTheme, SetCropAspect, SetDemosaic,
+    SetHighlightMethod, SetLensProfile, SetRendering, SetWhiteBalance, ShowAlbums, ShowFiles,
+    SortPhotos, SyncSettings, TargetTone, TargetToneSliders, ToggleClipping, ToggleCommandPalette,
+    ToggleComparison, ToggleDevelop, ToggleDiagnostics, ToggleFiles, ToggleFilmstrip, Undo,
+    WORKSPACE_CONTEXT, ZoomToFit,
 };
 use crate::library::Library;
 use crate::panels::albums::{AlbumCommands, AlbumsPanel};
@@ -212,6 +214,15 @@ impl Workspace {
         if let Some(path) = self.library.read(cx).adjacent(current, forward) {
             self.session
                 .update(cx, |session, cx| session.open_file(path, cx));
+        }
+    }
+
+    /// Say why something failed, if it did.
+    fn toast_failure(&self, result: Result<(), String>, cx: &mut Context<Self>) {
+        if let Err(text) = result {
+            self.overlays.update(cx, |overlays, cx| {
+                overlays.toast(ToastKind::Error, text, cx)
+            });
         }
     }
 
@@ -474,6 +485,40 @@ impl Workspace {
             .on_action(cx.listener(|this, action: &SortPhotos, _, cx| {
                 this.library
                     .update(cx, |library, cx| library.set_sort(action.0, cx));
+            }))
+            .on_action(cx.listener(|this, action: &RatePhotos, _, cx| {
+                let rating = action.0;
+                let result = this
+                    .library
+                    .update(cx, |library, cx| library.rate_selection(rating, cx));
+                this.toast_failure(result, cx);
+            }))
+            .on_action(cx.listener(|this, action: &LabelPhotos, _, cx| {
+                let label = action.0;
+                let result = this
+                    .library
+                    .update(cx, |library, cx| library.label_selection(label, cx));
+                this.toast_failure(result, cx);
+            }))
+            .on_action(cx.listener(|this, action: &FilterByRating, _, cx| {
+                this.library.update(cx, |library, cx| {
+                    let filter = library.filter();
+                    let min_rating = action.0;
+                    library.set_filter(
+                        MarksFilter {
+                            min_rating,
+                            ..filter
+                        },
+                        cx,
+                    );
+                });
+            }))
+            .on_action(cx.listener(|this, action: &FilterByLabel, _, cx| {
+                this.library.update(cx, |library, cx| {
+                    let filter = library.filter();
+                    let label = action.0;
+                    library.set_filter(MarksFilter { label, ..filter }, cx);
+                });
             }))
             .on_action(cx.listener(|this, _: &ToggleDevelop, _, cx| {
                 this.develop_open = !this.develop_open;

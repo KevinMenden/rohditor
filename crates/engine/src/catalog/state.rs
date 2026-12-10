@@ -11,6 +11,7 @@ use rohditor_catalog::{PlaceholderReason, ScannedFile, Thumbnail};
 use rohditor_raw::SourceIdentity;
 
 use super::{CatalogEvent, CatalogSource, ThumbnailResult};
+use crate::marks::PhotoMarks;
 
 #[derive(Debug, PartialEq)]
 pub enum ThumbnailSlot {
@@ -41,6 +42,7 @@ struct Photo {
     slot: ThumbnailSlot,
     /// EXIF capture date, known once the thumbnail resolved.
     captured_at: Option<String>,
+    marks: PhotoMarks,
 }
 
 impl Photo {
@@ -53,6 +55,7 @@ impl Photo {
             file,
             slot,
             captured_at: None,
+            marks: PhotoMarks::default(),
         }
     }
 
@@ -79,9 +82,13 @@ impl CatalogState {
                 self.failure = None;
                 self.scanning = true;
             }
-            CatalogEvent::ScanEntries { generation, files } => {
+            CatalogEvent::ScanEntries {
+                generation,
+                files,
+                marks,
+            } => {
                 if generation == self.generation {
-                    self.replace_photos(files);
+                    self.replace_photos(files, &marks);
                     self.scanning = false;
                 }
             }
@@ -123,13 +130,14 @@ impl CatalogState {
     }
 
     /// Take over a scan, keeping the thumbnails of photos that did not change.
-    fn replace_photos(&mut self, files: Vec<ScannedFile>) {
+    fn replace_photos(&mut self, files: Vec<ScannedFile>, marks: &HashMap<PathBuf, PhotoMarks>) {
         let mut known: HashMap<PathBuf, Photo> = std::mem::take(&mut self.photos)
             .into_iter()
             .map(|photo| (photo.file.path().to_path_buf(), photo))
             .collect();
         let photos = files.into_iter().map(|file| {
             let mut photo = Photo::new(file);
+            photo.marks = marks.get(photo.file.path()).copied().unwrap_or_default();
             if let Some(old) = known.remove(photo.file.path())
                 && photo.identity().is_some()
                 && old.identity() == photo.identity()
@@ -230,6 +238,19 @@ impl CatalogState {
         self.photos.get(index)?.captured_at.as_deref()
     }
 
+    /// The rating and color label of one entry, as its sidecar had them
+    /// when scanned or as [`Self::set_marks`] changed them since.
+    pub fn marks(&self, index: usize) -> Option<PhotoMarks> {
+        self.photos.get(index).map(|photo| photo.marks)
+    }
+
+    /// A photo's marks were changed in its sidecar. Photos not shown are ignored.
+    pub fn set_marks(&mut self, path: &Path, marks: PhotoMarks) {
+        if let Some(&index) = self.index_by_path.get(path) {
+            self.photos[index].marks = marks;
+        }
+    }
+
     pub fn entry_index_for_path(&self, path: &Path) -> Option<usize> {
         self.index_by_path.get(path).copied()
     }
@@ -315,6 +336,7 @@ mod tests {
         state.apply_event(CatalogEvent::ScanEntries {
             generation: 1,
             files: scan_files(&[directory.create_arw("a.arw")]),
+            marks: HashMap::new(),
         });
         assert_eq!((state.entry_count(), state.source()), (0, None));
         assert!(!state.scanning());
@@ -325,7 +347,12 @@ mod tests {
     }
 
     fn entries(state: &mut CatalogState, generation: u64, files: Vec<ScannedFile>) {
-        state.apply_event(CatalogEvent::ScanEntries { generation, files });
+        let marks = HashMap::new();
+        state.apply_event(CatalogEvent::ScanEntries {
+            generation,
+            files,
+            marks,
+        });
     }
 
     fn apply_scan(

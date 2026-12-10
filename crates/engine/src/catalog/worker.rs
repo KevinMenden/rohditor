@@ -1,5 +1,6 @@
 //! The catalog thread: scans, folder listings and thumbnails.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
 
@@ -11,6 +12,8 @@ use rohditor_raw::{RawDecoder, RawError, RawSession};
 use tracing::{info, warn};
 
 use super::{CatalogEvent, CatalogSource, ThumbnailResult};
+use crate::marks::PhotoMarks;
+use crate::persistence;
 use crate::wake::EventSink;
 
 #[derive(Debug)]
@@ -115,7 +118,12 @@ impl CatalogWorker {
                     .filter_map(ScannedFile::entry)
                     .cloned()
                     .collect();
-                self.send(CatalogEvent::ScanEntries { generation, files });
+                let marks = read_marks(&self.entries);
+                self.send(CatalogEvent::ScanEntries {
+                    generation,
+                    files,
+                    marks,
+                });
             }
             Err(error) => self.send(CatalogEvent::ScanFailed {
                 generation,
@@ -228,4 +236,20 @@ impl CatalogWorker {
             Err(error) => (ThumbnailResult::Failed(error.to_string()), None),
         }
     }
+}
+
+/// The rating and color label of every marked photo, from its sidecar. A
+/// sidecar that cannot be read shows its photo unmarked.
+fn read_marks(entries: &[CatalogEntry]) -> HashMap<PathBuf, PhotoMarks> {
+    let mut marks = HashMap::new();
+    for entry in entries {
+        match persistence::load_marks(entry.path()) {
+            Ok(found) if !found.is_unmarked() => {
+                marks.insert(entry.path().to_path_buf(), found);
+            }
+            Ok(_) => {}
+            Err(error) => warn!(%error, "could not read the rating of a photo"),
+        }
+    }
+    marks
 }

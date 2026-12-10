@@ -21,6 +21,7 @@ pub mod document;
 pub mod export_options;
 pub mod export_processor;
 pub mod library_file;
+pub mod marks;
 pub mod mask_inference;
 pub mod models;
 pub mod named_files;

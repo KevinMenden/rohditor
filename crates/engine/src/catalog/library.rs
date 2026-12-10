@@ -14,6 +14,7 @@ use rohditor_raw::SourceIdentity;
 use tracing::warn;
 
 use super::{CatalogSource, CatalogState, PhotoSelection, ThumbnailSlot};
+use crate::marks::MarksFilter;
 
 /// Longest texture edge; thumbnails decode down to this size.
 pub const TEXTURE_LONG_EDGE: u32 = 256;
@@ -58,10 +59,12 @@ pub struct LibraryState<T> {
     revision: u64,
     photos: Vec<PathBuf>,
     pub selection: PhotoSelection,
-    /// Display order for the current sort, mapping positions to catalog
-    /// entry indices.
+    /// Display order for the current sort and filter, mapping positions to
+    /// catalog entry indices.
     order: Vec<usize>,
     pub sort: LibrarySort,
+    /// Which photos are shown, by rating and color label.
+    pub filter: MarksFilter,
     textures: HashMap<PathBuf, Texture<T>>,
     /// Versions of photos whose thumbnail bytes could not be decoded, so
     /// failures are not retried every frame.
@@ -88,6 +91,7 @@ impl<T> Default for LibraryState<T> {
             selection: PhotoSelection::default(),
             order: Vec::new(),
             sort: LibrarySort::default(),
+            filter: MarksFilter::default(),
             textures: HashMap::new(),
             failures: HashMap::new(),
             visible: (0, VISIBLE_MARGIN),
@@ -132,11 +136,19 @@ impl<T> LibraryState<T> {
         self.refresh_order(catalog);
     }
 
-    /// Recompute the display order for the current sort.
+    /// Recompute the display order for the current sort and filter.
     pub fn refresh_order(&mut self, catalog: &CatalogState) {
-        self.order = sorted_indices(catalog.entry_count(), self.sort, |index| {
+        let mut order = sorted_indices(catalog.entry_count(), self.sort, |index| {
             catalog.capture_date(index)
         });
+        if self.filter.is_active() {
+            order.retain(|&index| {
+                catalog
+                    .marks(index)
+                    .is_some_and(|marks| self.filter.matches(marks))
+            });
+        }
+        self.order = order;
     }
 
     /// Catalog entry indices in display order.
@@ -200,9 +212,13 @@ impl<T> LibraryState<T> {
         catalog.entry_path(index)
     }
 
-    /// Select every photo shown.
+    /// Select every photo shown, which leaves out those the filter hides.
     pub fn select_all(&mut self, catalog: &CatalogState) {
-        self.selection.select_all(catalog.paths());
+        let shown = self
+            .order
+            .iter()
+            .filter_map(|&index| catalog.entry_path(index));
+        self.selection.select_all(shown);
     }
 
     /// Select the photos shown between the anchor and `photo`.
@@ -389,7 +405,12 @@ mod tests {
         };
         catalog.apply_event(CatalogEvent::ScanStarted { generation, source });
         library.sync(catalog);
-        catalog.apply_event(CatalogEvent::ScanEntries { generation, files });
+        let marks = HashMap::new();
+        catalog.apply_event(CatalogEvent::ScanEntries {
+            generation,
+            files,
+            marks,
+        });
         library.sync(catalog);
     }
 
@@ -534,6 +555,52 @@ mod tests {
         assert!(library.selection.contains(elsewhere));
         assert!(library.selection.contains(&a));
         assert!(!library.selection.contains(&b), "removed from the album");
+    }
+
+    #[test]
+    fn the_filter_hides_photos_from_the_order_stepping_and_select_all() {
+        use crate::marks::{ColorLabel, PhotoMarks};
+
+        let directory = TestDirectory::new();
+        let [a, b, c] = ["a.arw", "b.arw", "c.arw"].map(|name| directory.create_arw(name));
+        let (mut catalog, mut library) = (CatalogState::default(), LibraryState::default());
+        show(&mut catalog, &mut library, 1, folder(&directory));
+        let marks = |rating, label| PhotoMarks { rating, label };
+        catalog.set_marks(&a, marks(4, Some(ColorLabel::Green)));
+        catalog.set_marks(&b, marks(2, Some(ColorLabel::Green)));
+        catalog.set_marks(&c, marks(5, None));
+
+        library.filter = MarksFilter {
+            min_rating: 3,
+            label: None,
+        };
+        library.sync(&catalog);
+        assert_eq!(library.order(), [0, 2]);
+        assert_eq!(
+            library.adjacent_path(&catalog, Some(&a), true),
+            Some(c.as_path())
+        );
+        library.select_all(&catalog);
+        assert_eq!(
+            library.selection.in_order(library.paths(&catalog)),
+            [a.clone(), c]
+        );
+
+        library.filter.label = Some(ColorLabel::Green);
+        library.sync(&catalog);
+        assert_eq!(library.order(), [0]);
+
+        // A photo that is marked down leaves at once.
+        catalog.set_marks(&a, marks(1, Some(ColorLabel::Green)));
+        library.sync(&catalog);
+        assert!(library.order().is_empty());
+
+        library.filter = MarksFilter::default();
+        library.sync(&catalog);
+        assert_eq!(library.order(), [0, 1, 2]);
+        assert_eq!(library.position(1), Some(1));
+        assert!(library.selection.contains(&a));
+        assert!(!library.selection.contains(&b));
     }
 
     #[test]
