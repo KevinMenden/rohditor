@@ -9,7 +9,7 @@ use rohditor_edit::{
     BLACKS_RANGE, CONTRAST_RANGE, EXPOSURE_EV_RANGE, EditRecipe, HIGHLIGHTS_RANGE,
     LOCAL_FALSE_COLOR_RANGE, LOCAL_NOISE_REDUCTION_RANGE, LOCAL_SATURATION_RANGE,
     LOCAL_SHARPENING_RANGE, LOCAL_TEMPERATURE_RANGE, LOCAL_TINT_RANGE, MASK_OPACITY_RANGE,
-    MAX_MASK_NAME_BYTES, MaskLayer, MaskMode, ParameterRange, REFINE_RADIUS_RANGE,
+    MAX_MASK_NAME_BYTES, MaskLayer, MaskMode, PRESENCE_RANGE, ParameterRange, REFINE_RADIUS_RANGE,
     REFINE_STRENGTH_RANGE, SHADOWS_RANGE, WHITES_RANGE,
 };
 
@@ -29,6 +29,9 @@ pub enum LocalSlider {
     Whites,
     Blacks,
     Saturation,
+    Texture,
+    Clarity,
+    Dehaze,
     ChromaNoise,
     LuminanceNoise,
     FalseColor,
@@ -41,7 +44,7 @@ pub enum LocalSlider {
 
 impl LocalSlider {
     /// In the order the panel shows them.
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 19] = [
         Self::Opacity,
         Self::Exposure,
         Self::Temperature,
@@ -52,6 +55,9 @@ impl LocalSlider {
         Self::Whites,
         Self::Blacks,
         Self::Saturation,
+        Self::Texture,
+        Self::Clarity,
+        Self::Dehaze,
         Self::ChromaNoise,
         Self::LuminanceNoise,
         Self::FalseColor,
@@ -72,6 +78,9 @@ impl LocalSlider {
             Self::Whites => "Whites",
             Self::Blacks => "Blacks",
             Self::Saturation => "Saturation",
+            Self::Texture => "Texture",
+            Self::Clarity => "Clarity",
+            Self::Dehaze => "Dehaze",
             Self::ChromaNoise => "Color noise",
             Self::LuminanceNoise => "Luminance noise",
             Self::FalseColor => "Moiré",
@@ -103,6 +112,7 @@ impl LocalSlider {
             Self::Whites => WHITES_RANGE,
             Self::Blacks => BLACKS_RANGE,
             Self::Saturation => LOCAL_SATURATION_RANGE,
+            Self::Texture | Self::Clarity | Self::Dehaze => PRESENCE_RANGE,
             Self::ChromaNoise | Self::LuminanceNoise => LOCAL_NOISE_REDUCTION_RANGE,
             Self::FalseColor => LOCAL_FALSE_COLOR_RANGE,
             Self::Sharpening => LOCAL_SHARPENING_RANGE,
@@ -124,6 +134,9 @@ impl LocalSlider {
             Self::Whites => settings.whites,
             Self::Blacks => settings.blacks,
             Self::Saturation => settings.saturation,
+            Self::Texture => settings.presence.texture,
+            Self::Clarity => settings.presence.clarity,
+            Self::Dehaze => settings.presence.dehaze,
             Self::ChromaNoise => settings.detail.chroma_noise,
             Self::LuminanceNoise => settings.detail.luminance_noise,
             Self::FalseColor => settings.detail.false_color_steps as f32,
@@ -146,6 +159,9 @@ impl LocalSlider {
             Self::Whites => settings.whites = value,
             Self::Blacks => settings.blacks = value,
             Self::Saturation => settings.saturation = value,
+            Self::Texture => settings.presence.texture = value,
+            Self::Clarity => settings.presence.clarity = value,
+            Self::Dehaze => settings.presence.dehaze = value,
             Self::ChromaNoise => settings.detail.chroma_noise = value,
             Self::LuminanceNoise => settings.detail.luminance_noise = value,
             // Whole passes; `range` has checked that this fits.
@@ -162,18 +178,27 @@ impl LocalSlider {
 pub enum LocalSection {
     Light,
     Color,
+    /// Texture, clarity and dehaze. They use the CPU.
+    Presence,
     Detail,
     /// Edge-aware refinement of the mask itself. It uses the CPU.
     Edges,
 }
 
 impl LocalSection {
-    pub const ALL: [Self; 4] = [Self::Light, Self::Color, Self::Detail, Self::Edges];
+    pub const ALL: [Self; 5] = [
+        Self::Light,
+        Self::Color,
+        Self::Presence,
+        Self::Detail,
+        Self::Edges,
+    ];
 
     pub const fn label(self) -> &'static str {
         match self {
             Self::Light => "Light",
             Self::Color => "Color",
+            Self::Presence => "Presence",
             Self::Detail => "Detail",
             Self::Edges => "Edges",
         }
@@ -193,6 +218,11 @@ impl LocalSection {
                 LocalSlider::Temperature,
                 LocalSlider::Tint,
                 LocalSlider::Saturation,
+            ],
+            Self::Presence => &[
+                LocalSlider::Texture,
+                LocalSlider::Clarity,
+                LocalSlider::Dehaze,
             ],
             Self::Detail => &[
                 LocalSlider::ChromaNoise,

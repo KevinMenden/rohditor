@@ -11,6 +11,7 @@
 use rayon::prelude::*;
 use rohditor_image::LinearRgbImage;
 
+use super::amount::Amount;
 use super::blur::box_mean;
 use super::local_contrast::encode;
 use crate::{CancellationCheck, DetailError, Plane};
@@ -44,29 +45,53 @@ struct Reduced {
     mean: [Vec<f32>; 3],
 }
 
-/// Remove (`amount > 0`) or add (`amount < 0`) haze, in `-1..=1`.
+/// Remove (`amount > 0`) or add (`amount < 0`) haze, in `-1..=1` at each pixel. Pixels with an
+/// amount of 0 are left as they are.
 pub(super) fn apply_dehaze(
     image: &mut LinearRgbImage<f32>,
     luma_weights: [f32; 3],
-    amount: f32,
+    amount: Amount<'_>,
     cancellation: &dyn CancellationCheck,
 ) -> Result<(), DetailError> {
     let reduced = reduce(image, cancellation)?;
     let airlight = estimate_airlight(&reduced);
-    if amount < 0.0 {
-        add_veil(image, airlight, -amount, cancellation);
-        return check(cancellation);
-    }
-    let transmission = guided_transmission(&reduced, airlight, luma_weights, cancellation)?;
-    remove_veil(
-        image,
-        &reduced,
-        &transmission,
+    // Only removing haze needs the transmission; adding a veil is uniform.
+    let transmission = if amount.any_positive() {
+        Some(guided_transmission(
+            &reduced,
+            airlight,
+            luma_weights,
+            cancellation,
+        )?)
+    } else {
+        None
+    };
+    let veil = Veil {
+        reduced: &reduced,
+        transmission: transmission.as_ref(),
         airlight,
         luma_weights,
-        amount,
-        cancellation,
-    );
+    };
+    let (width, stride) = (image.width(), image.row_stride());
+    image
+        .data_mut()
+        .par_chunks_mut(stride)
+        .enumerate()
+        .for_each(|(y, row)| {
+            // A cancelled render discards the image, so skipped rows are harmless.
+            if cancellation.is_cancelled() {
+                return;
+            }
+            let amounts = amount.row(y, width);
+            for (x, pixel) in row[..width * 3]
+                .as_chunks_mut::<3>()
+                .0
+                .iter_mut()
+                .enumerate()
+            {
+                veil.apply(pixel, x, y, amounts.at(x));
+            }
+        });
     check(cancellation)
 }
 
@@ -245,65 +270,59 @@ fn patch_minimum(data: &[f32], width: usize, height: usize, radius: usize) -> Ve
     out
 }
 
-/// Divide the veil out of every pixel: `J = (I - A) / t + A`.
-fn remove_veil(
-    image: &mut LinearRgbImage<f32>,
-    reduced: &Reduced,
-    transmission: &GuidedTransmission,
+/// What the per-pixel step needs: the haze model estimated for this image.
+struct Veil<'a> {
+    reduced: &'a Reduced,
+    /// Present when some pixel removes haze.
+    transmission: Option<&'a GuidedTransmission>,
     airlight: [f32; 3],
     luma_weights: [f32; 3],
-    amount: f32,
-    cancellation: &dyn CancellationCheck,
-) {
-    let (width, stride) = (image.width(), image.row_stride());
-    image
-        .data_mut()
-        .par_chunks_mut(stride)
-        .enumerate()
-        .for_each(|(y, row)| {
-            // A cancelled render discards the image, so skipped rows are harmless.
-            if cancellation.is_cancelled() {
-                return;
-            }
-            for (x, pixel) in row[..width * 3]
-                .as_chunks_mut::<3>()
-                .0
-                .iter_mut()
-                .enumerate()
-            {
-                let luma: f32 = (0..3).map(|c| luma_weights[c] * pixel[c].max(0.0)).sum();
-                let guide = encode(luma);
-                let a = sample(&transmission.a, reduced, x, y);
-                let b = sample(&transmission.b, reduced, x, y);
-                let measured = (a * guide + b).clamp(0.0, 1.0);
-                let t = (1.0 - amount * (1.0 - measured)).max(MIN_TRANSMISSION);
-                for (value, light) in pixel.iter_mut().zip(airlight) {
-                    // Keep out-of-gamut negatives as they were rather than deepening them.
-                    *value = ((*value - light) / t + light).max(value.min(0.0));
-                }
-            }
-        });
 }
 
-/// Mix a uniform veil of the atmospheric light into every pixel.
-fn add_veil(
-    image: &mut LinearRgbImage<f32>,
-    airlight: [f32; 3],
-    amount: f32,
-    cancellation: &dyn CancellationCheck,
-) {
-    let t = 1.0 - amount * (1.0 - FULL_VEIL_TRANSMISSION);
-    let (width, stride) = (image.width(), image.row_stride());
-    image.data_mut().par_chunks_mut(stride).for_each(|row| {
-        if cancellation.is_cancelled() {
-            return;
+impl Veil<'_> {
+    /// Remove (`amount > 0`) or add (`amount < 0`) haze at full-resolution pixel `(x, y)`.
+    #[inline]
+    fn apply(&self, pixel: &mut [f32; 3], x: usize, y: usize, amount: f32) {
+        if amount > 0.0 {
+            let Some(transmission) = self.transmission else {
+                return;
+            };
+            self.remove(pixel, transmission, x, y, amount);
+        } else if amount < 0.0 {
+            self.add(pixel, -amount);
         }
-        for pixel in row[..width * 3].as_chunks_mut::<3>().0 {
-            for (value, light) in pixel.iter_mut().zip(airlight) {
-                *value = *value * t + light * (1.0 - t);
-            }
+    }
+
+    /// Divide the veil out of the pixel: `J = (I - A) / t + A`.
+    fn remove(
+        &self,
+        pixel: &mut [f32; 3],
+        transmission: &GuidedTransmission,
+        x: usize,
+        y: usize,
+        amount: f32,
+    ) {
+        let luma: f32 = (0..3)
+            .map(|c| self.luma_weights[c] * pixel[c].max(0.0))
+            .sum();
+        let guide = encode(luma);
+        let a = sample(&transmission.a, self.reduced, x, y);
+        let b = sample(&transmission.b, self.reduced, x, y);
+        let measured = (a * guide + b).clamp(0.0, 1.0);
+        let t = (1.0 - amount * (1.0 - measured)).max(MIN_TRANSMISSION);
+        for (value, light) in pixel.iter_mut().zip(self.airlight) {
+            // Keep out-of-gamut negatives as they were rather than deepening them.
+            *value = ((*value - light) / t + light).max(value.min(0.0));
         }
-    });
+    }
+
+    /// Mix a uniform veil of the atmospheric light into the pixel.
+    fn add(&self, pixel: &mut [f32; 3], amount: f32) {
+        let t = 1.0 - amount * (1.0 - FULL_VEIL_TRANSMISSION);
+        for (value, light) in pixel.iter_mut().zip(self.airlight) {
+            *value = *value * t + light * (1.0 - t);
+        }
+    }
 }
 
 /// Bilinear sample of a reduced-grid plane at the centre of full-resolution pixel `(x, y)`.

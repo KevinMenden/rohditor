@@ -83,6 +83,9 @@ _Avoid_: edit settings, history state
 **Adjustments**:
 A group of recipe fields for one stage, made of settings the user changes with sliders.
 
+**Presence**:
+Texture, clarity and dehaze: the spatial sliders that run on the whole image after the per-pixel adjustments. A **Mask layer** adds its own amounts to the global ones where it covers the photo.
+
 **Section**:
 The unit in which a **Recipe** is reset, copied, pasted and blended.
 _Avoid_: group, panel, tab

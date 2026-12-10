@@ -111,6 +111,11 @@ pub(crate) fn fully_edited() -> EditRecipe {
         components: Vec::new(),
         settings: LocalSettings {
             exposure_ev: -0.5,
+            presence: crate::PresenceAdjustments {
+                texture: 0.1,
+                clarity: -0.2,
+                dehaze: 0.3,
+            },
             ..LocalSettings::default()
         },
     });

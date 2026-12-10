@@ -469,6 +469,12 @@ pub(super) mod adjustments {
             || color.grading.midtones != [0.0; 3]
             || color.grading.highlights != [0.0; 3];
         let reference_pixel = |pixel: &mut [f32; 3]| reference_chain.apply(pixel);
+        // Local presence reads the masks of the frame as it enters the stage, so before the
+        // loop below changes it.
+        let local_presence = match local {
+            Some(local) => local.presence_offsets(image, reference_pixel, cancellation)?,
+            None => None,
+        };
         image
             .data_mut()
             .par_chunks_mut(row_stride)
@@ -549,7 +555,12 @@ pub(super) mod adjustments {
         cancellation.checkpoint()?;
         // Texture, clarity and dehaze look at neighbourhoods, so they follow the per-pixel
         // chain (local adjustments included) rather than being part of it.
-        crate::cpu::presence::apply_recipe_presence(image, recipe, cancellation)
+        crate::cpu::presence::apply_recipe_presence(
+            image,
+            recipe,
+            local_presence.as_ref(),
+            cancellation,
+        )
     }
 
     /// The part of the adjustment chain that range masks measure: the global exposure and the

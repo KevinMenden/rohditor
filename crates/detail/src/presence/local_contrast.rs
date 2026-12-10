@@ -9,6 +9,7 @@
 use rayon::prelude::*;
 use rohditor_image::LinearRgbImage;
 
+use super::amount::Amount;
 use super::blur::fast_gaussian;
 use super::luma_of;
 use crate::{CancellationCheck, DetailError};
@@ -64,12 +65,13 @@ fn decode(encoded: f32) -> f32 {
     (encoded * encoded - ENCODING_FLOOR).max(0.0)
 }
 
-/// Strengthen (`amount > 0`) or soften (`amount < 0`) `band` by `amount`, in `-1..=1`.
+/// Strengthen (`amount > 0`) or soften (`amount < 0`) `band` by `amount`, in `-1..=1` at each
+/// pixel. Pixels with an amount of 0 are left as they are.
 pub(super) fn apply_band(
     image: &mut LinearRgbImage<f32>,
     luma_weights: [f32; 3],
     band: Band,
-    amount: f32,
+    amount: Amount<'_>,
     cancellation: &dyn CancellationCheck,
 ) -> Result<(), DetailError> {
     let (width, height, stride) = (image.width(), image.height(), image.row_stride());
@@ -78,7 +80,7 @@ pub(super) fn apply_band(
     // The detail a blur removes from smooth structure grows with sigma squared, so when the
     // floor makes the blur wider than intended the amount shrinks by the same ratio. A small
     // preview then still looks like the export.
-    let amount = amount * (ideal_sigma / sigma).powi(2).clamp(MIN_AMOUNT_SCALE, 1.0);
+    let scale = (ideal_sigma / sigma).powi(2).clamp(MIN_AMOUNT_SCALE, 1.0);
     let encoded = luma_of(image, luma_weights, encode)?;
     let base = fast_gaussian(&encoded, sigma, cancellation)?;
 
@@ -87,12 +89,20 @@ pub(super) fn apply_band(
         .par_chunks_mut(stride)
         .zip(encoded.data().par_chunks(width))
         .zip(base.data().par_chunks(width))
-        .for_each(|((row, encoded), base)| {
+        .enumerate()
+        .for_each(|(y, ((row, encoded), base))| {
             if cancellation.is_cancelled() {
                 return;
             }
+            let amounts = amount.row(y, width);
             let pixels = row[..width * 3].as_chunks_mut::<3>().0;
-            for ((pixel, &encoded), &base) in pixels.iter_mut().zip(encoded).zip(base) {
+            for (x, ((pixel, &encoded), &base)) in
+                pixels.iter_mut().zip(encoded).zip(base).enumerate()
+            {
+                let amount = amounts.at(x) * scale;
+                if amount == 0.0 {
+                    continue;
+                }
                 let detail = encoded - base;
                 let mut weight = 1.0 / (1.0 + (detail / band.edge_tolerance).powi(2));
                 if band.favour_midtones {
@@ -127,6 +137,10 @@ mod tests {
     use rohditor_image::LinearRgbSpace;
 
     const WEIGHTS: [f32; 3] = [0.2627, 0.6780, 0.0593];
+
+    fn global(amount: f32) -> Amount<'static> {
+        Amount::new(amount, None)
+    }
 
     fn image(
         width: usize,
@@ -167,7 +181,7 @@ mod tests {
         let before = flat.clone();
         for band in [TEXTURE, CLARITY] {
             for amount in [-1.0, 1.0] {
-                apply_band(&mut flat, WEIGHTS, band, amount, &NeverCancelled).unwrap();
+                apply_band(&mut flat, WEIGHTS, band, global(amount), &NeverCancelled).unwrap();
             }
         }
         for (a, b) in flat.data().iter().zip(before.data()) {
@@ -179,9 +193,16 @@ mod tests {
     fn texture_strengthens_and_softens_fine_detail() {
         let source = image(64, 40, checker);
         let mut stronger = source.clone();
-        apply_band(&mut stronger, WEIGHTS, TEXTURE, 1.0, &NeverCancelled).unwrap();
+        apply_band(
+            &mut stronger,
+            WEIGHTS,
+            TEXTURE,
+            global(1.0),
+            &NeverCancelled,
+        )
+        .unwrap();
         let mut softer = source.clone();
-        apply_band(&mut softer, WEIGHTS, TEXTURE, -1.0, &NeverCancelled).unwrap();
+        apply_band(&mut softer, WEIGHTS, TEXTURE, global(-1.0), &NeverCancelled).unwrap();
         assert!(luma_std(&stronger) > luma_std(&source) * 1.3);
         assert!(luma_std(&softer) < luma_std(&source) * 0.7);
     }
@@ -195,7 +216,7 @@ mod tests {
         };
         let source = image(640, 16, stripes);
         let mut clearer = source.clone();
-        apply_band(&mut clearer, WEIGHTS, CLARITY, 1.0, &NeverCancelled).unwrap();
+        apply_band(&mut clearer, WEIGHTS, CLARITY, global(1.0), &NeverCancelled).unwrap();
         assert!(luma_std(&clearer) > luma_std(&source) * 1.2);
     }
 
@@ -225,7 +246,7 @@ mod tests {
         let boosted = |f: &dyn Fn(usize, usize) -> [f32; 3]| {
             let source = image(1_500, 8, f);
             let mut boosted = source.clone();
-            apply_band(&mut boosted, WEIGHTS, TEXTURE, 1.0, &NeverCancelled).unwrap();
+            apply_band(&mut boosted, WEIGHTS, TEXTURE, global(1.0), &NeverCancelled).unwrap();
             spread(&boosted) / spread(&source)
         };
         let (dark_growth, mid_growth) = (boosted(&dark), boosted(&mid));
@@ -242,7 +263,7 @@ mod tests {
             let v = if (x / 2 + y / 2) % 2 == 0 { 0.3 } else { 0.1 };
             [v, v * 0.5, v * 0.25]
         });
-        apply_band(&mut colored, WEIGHTS, TEXTURE, 1.0, &NeverCancelled).unwrap();
+        apply_band(&mut colored, WEIGHTS, TEXTURE, global(1.0), &NeverCancelled).unwrap();
         for p in colored.data().as_chunks::<3>().0 {
             assert!((p[1] / p[0] - 0.5).abs() < 1e-4 && (p[2] / p[0] - 0.25).abs() < 1e-4);
         }
@@ -251,7 +272,7 @@ mod tests {
     #[test]
     fn a_strong_edge_does_not_grow_a_halo() {
         let mut step = image(80, 16, |x, _| if x < 40 { [0.02; 3] } else { [0.8; 3] });
-        apply_band(&mut step, WEIGHTS, CLARITY, 1.0, &NeverCancelled).unwrap();
+        apply_band(&mut step, WEIGHTS, CLARITY, global(1.0), &NeverCancelled).unwrap();
         let (dark, bright) = (step.pixel(38, 8).unwrap()[0], step.pixel(41, 8).unwrap()[0]);
         assert!(dark > 0.02 * 0.5, "dark side undershoots to {dark}");
         assert!(bright < 0.8 * 1.15, "bright side overshoots to {bright}");
@@ -268,8 +289,8 @@ mod tests {
         for band in [TEXTURE, CLARITY] {
             let mut original = image(w, h, pattern);
             let mut transposed = image(h, w, |x, y| pattern(y, x));
-            apply_band(&mut original, WEIGHTS, band, 0.8, &NeverCancelled).unwrap();
-            apply_band(&mut transposed, WEIGHTS, band, 0.8, &NeverCancelled).unwrap();
+            apply_band(&mut original, WEIGHTS, band, global(0.8), &NeverCancelled).unwrap();
+            apply_band(&mut transposed, WEIGHTS, band, global(0.8), &NeverCancelled).unwrap();
             for y in 0..h {
                 for x in 0..w {
                     let (a, b) = (
@@ -291,7 +312,7 @@ mod tests {
             1 => [4.0, 3.0, 2.0],
             _ => [0.0; 3],
         });
-        apply_band(&mut odd, WEIGHTS, TEXTURE, 1.0, &NeverCancelled).unwrap();
+        apply_band(&mut odd, WEIGHTS, TEXTURE, global(1.0), &NeverCancelled).unwrap();
         assert!(odd.data().iter().all(|v| v.is_finite()));
     }
 }

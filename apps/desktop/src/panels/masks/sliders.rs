@@ -85,6 +85,14 @@ impl MasksPanel {
                     None,
                 ))
             })
+            .when(section == LocalSection::Presence, |title| {
+                title.tooltip(tooltip(
+                    "Added to the global texture, clarity and dehaze where the mask is. They use \
+                     the CPU."
+                        .to_owned(),
+                    None,
+                ))
+            })
             .when(section == LocalSection::Edges, |title| {
                 title.tooltip(tooltip(
                     "Snaps the whole mask to the edges of the photo, which helps soft or loosely \

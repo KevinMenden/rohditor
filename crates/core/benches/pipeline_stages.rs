@@ -9,7 +9,7 @@ use rohditor_core::{
 use rohditor_edit::{
     AiMaskKind, BrushMask, BrushStroke, ColorRange, ColorSample, EditRecipe, LinearGradient,
     LocalSettings, LuminanceRange, MaskComponent, MaskLayer, MaskMode, MaskPoint, MaskShape,
-    RenderingProfileSelection, ToneCurve,
+    PresenceAdjustments, RenderingProfileSelection, ToneCurve,
 };
 use rohditor_image::{LinearRgbImage, LinearRgbSpace, Orientation, RgbPrimaries};
 use rohditor_neural::MaskMap;
@@ -144,6 +144,19 @@ fn benchmark_local_adjustments(criterion: &mut Criterion) {
                 tolerance: 0.4,
             })),
         ));
+        // Local texture, clarity and dehaze: the presence filters run once for the whole frame,
+        // and each layer only adds its share to the per-pixel amounts. The global case is the
+        // cost of the filters alone.
+        let mut global_presence = neutral_recipe();
+        global_presence.presence = presence_settings().presence;
+        cases.push(("global_presence".to_owned(), global_presence));
+        for count in [1, 3] {
+            let mut recipe = gradient_layers(count);
+            for layer in &mut recipe.local.layers {
+                layer.settings = presence_settings();
+            }
+            cases.push((format!("{count}_gradients_presence"), recipe));
+        }
         for (name, recipe) in cases {
             group.bench_function(name, |bencher| {
                 bencher.iter_batched(
@@ -167,6 +180,18 @@ fn local_settings() -> LocalSettings {
         contrast: 0.3,
         shadows: 0.25,
         saturation: 0.2,
+        ..LocalSettings::default()
+    }
+}
+
+/// Texture, clarity and dehaze together, the most expensive presence case.
+fn presence_settings() -> LocalSettings {
+    LocalSettings {
+        presence: PresenceAdjustments {
+            texture: 0.3,
+            clarity: 0.4,
+            dehaze: 0.3,
+        },
         ..LocalSettings::default()
     }
 }
