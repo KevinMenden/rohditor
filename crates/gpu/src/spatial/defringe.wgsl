@@ -1,14 +1,16 @@
 // Defringe on one halo-expanded tile of optics-corrected camera RGB; ports
 // `rohditor_detail::remove_fringes` pass for pass (`defringe/` there
-// documents the algorithm). Planes: 0 luma, 1 gradient / edge mask / weights,
-// 2 and 3 scratch, later the replacement color differences. Every dispatch
-// writes only its own pixel, so the passes need no extra synchronisation.
+// documents the algorithm). Planes: 0 luma, later green membership and
+// coverage; 1 gradient / edge mask / weights; 2 and 3 scratch, later the
+// replacement color differences. Every dispatch writes only its own pixel, so
+// the passes need no extra synchronisation.
 struct Parameters {
     width: u32, height: u32, mode: u32, radius: u32,
     plane_a: u32, plane_b: u32, noise_enabled: u32, pad0: u32,
     purple_amount: f32, green_amount: f32, edge_fraction: f32, noise_sigmas: f32,
     purple_hue: vec2<f32>, green_hue: vec2<f32>,
     neutral_saturation: f32, trusted_saturation: f32, hue_rolloff: f32, pad1: f32,
+    fringe_coverage: f32, object_coverage: f32, pad2: f32, pad3: f32,
     balance: vec4<f32>,
     ceilings: vec4<f32>,
     // Luma noise variance `a * x + b`.
@@ -22,6 +24,7 @@ struct Parameters {
 @group(0) @binding(2) var<uniform> p: Parameters;
 
 const LUMA = 0u;
+const COVERAGE = 0u;
 const WEIGHT = 1u;
 const FIRST_CHROMA = 2u;
 const NEIGHBOURHOOD = 2;
@@ -36,6 +39,9 @@ const MODE_EDGE = 4u;
 const MODE_WEIGHT = 5u;
 const MODE_REPLACEMENT = 6u;
 const MODE_BLEND = 7u;
+const MODE_GREEN = 8u;
+const MODE_SUM_HORIZONTAL = 9u;
+const MODE_SUM_VERTICAL = 10u;
 
 fn finite3(v: vec3<f32>) -> bool {
     return all((bitcast<vec3<u32>>(v) & vec3<u32>(0x7f800000u)) != vec3<u32>(0x7f800000u));
@@ -83,19 +89,20 @@ fn saturation_ramp(saturation: f32) -> f32 {
     return t * t * (3.0 - 2.0 * t);
 }
 
-// Fringe weight of one pixel, 0 for blown and non-finite pixels.
-fn pixel_weight(px: vec3<f32>) -> f32 {
-    if !finite3(px) || is_blown(px) { return 0.0; }
+// Hue and saturation the user sees as (valid, hue, saturation); valid is 0
+// for blown and non-finite pixels.
+fn hue_saturation(px: vec3<f32>) -> vec3<f32> {
+    if !finite3(px) || is_blown(px) { return vec3<f32>(0.0); }
     let balanced = px * p.balance.xyz;
     let wide = vec3<f32>(
         dot(p.rec2020_row0.xyz, balanced),
         dot(p.rec2020_row1.xyz, balanced),
         dot(p.rec2020_row2.xyz, balanced));
-    if !finite3(wide) { return 0.0; }
+    if !finite3(wide) { return vec3<f32>(0.0); }
     let offset = max(-min(wide.x, min(wide.y, wide.z)), 0.0);
     let c = wide + vec3<f32>(offset);
     let top = max(c.x, max(c.y, c.z));
-    if top <= EPSILON { return 0.0; }
+    if top <= EPSILON { return vec3<f32>(0.0); }
     let chroma = top - min(c.x, min(c.y, c.z));
     var hue = 0.0;
     var saturation = 0.0;
@@ -113,10 +120,30 @@ fn pixel_weight(px: vec3<f32>) -> f32 {
         hue = sector * 60.0;
         saturation = chroma / top;
     }
+    return vec3<f32>(1.0, hue, saturation);
+}
+
+// How green one pixel is, ignoring the amount: the coverage input.
+fn green_membership(px: vec3<f32>) -> f32 {
+    let hs = hue_saturation(px);
+    if hs.x == 0.0 { return 0.0; }
+    return hue_window(hs.y, p.green_hue) * saturation_ramp(hs.z);
+}
+
+// 1 for a fringe-thin green, 0 for a green object, smooth in between.
+fn fringe_share(coverage: f32) -> f32 {
+    let t = clamp((coverage - p.fringe_coverage) / (p.object_coverage - p.fringe_coverage), 0.0, 1.0);
+    return 1.0 - t * t * (3.0 - 2.0 * t);
+}
+
+// Fringe weight of one pixel, 0 for blown and non-finite pixels.
+fn pixel_weight(px: vec3<f32>, green_share: f32) -> f32 {
+    let hs = hue_saturation(px);
+    if hs.x == 0.0 { return 0.0; }
     let membership = max(
-        p.purple_amount * hue_window(hue, p.purple_hue),
-        p.green_amount * hue_window(hue, p.green_hue));
-    return membership * saturation_ramp(saturation);
+        p.purple_amount * hue_window(hs.y, p.purple_hue),
+        p.green_amount * green_share * hue_window(hs.y, p.green_hue));
+    return membership * saturation_ramp(hs.z);
 }
 
 // Balanced color differences (r - g, b - g).
@@ -195,10 +222,37 @@ fn defringe(@builtin(global_invocation_id) id: vec3<u32>) {
             if g > 0.0 && g >= p.edge_fraction * plane_at(3u, i) && g * g >= floor_value { edge = 1.0; }
             set_plane(WEIGHT, i, edge);
         }
-        // Dilated mask (plane 3) selects where the hue test applies.
+        // Green membership of every pixel, over the luma (no longer needed).
+        case MODE_GREEN: { set_plane(COVERAGE, i, green_membership(pixel(i))); }
+        // Sum over a (2r+1) window along one axis, plane_a into plane_b, in
+        // the CPU's order (centre, then left before right at each distance).
+        case MODE_SUM_HORIZONTAL: {
+            var sum = plane_at(p.plane_a, i);
+            for (var k = 1; k <= i32(p.radius); k++) {
+                sum += plane_at(p.plane_a, id.y * p.width + clamped(i32(id.x) - k, p.width));
+                sum += plane_at(p.plane_a, id.y * p.width + clamped(i32(id.x) + k, p.width));
+            }
+            set_plane(p.plane_b, i, sum);
+        }
+        // The vertical sum divided by the window area: the green coverage.
+        case MODE_SUM_VERTICAL: {
+            var sum = plane_at(p.plane_a, i);
+            for (var k = 1; k <= i32(p.radius); k++) {
+                sum += plane_at(p.plane_a, clamped(i32(id.y) - k, p.height) * p.width + id.x);
+                sum += plane_at(p.plane_a, clamped(i32(id.y) + k, p.height) * p.width + id.x);
+            }
+            let side = f32(2u * p.radius + 1u);
+            set_plane(p.plane_b, i, sum / (side * side));
+        }
+        // Dilated mask (plane 3) selects where the hue test applies; the
+        // green coverage (plane 0) exists only while green is corrected.
         case MODE_WEIGHT: {
             var weight = 0.0;
-            if plane_at(3u, i) > 0.0 { weight = pixel_weight(pixel(i)); }
+            if plane_at(3u, i) > 0.0 {
+                var share = 1.0;
+                if p.green_amount > 0.0 { share = fringe_share(plane_at(COVERAGE, i)); }
+                weight = pixel_weight(pixel(i), share);
+            }
             set_plane(WEIGHT, i, weight);
         }
         case MODE_REPLACEMENT: {
