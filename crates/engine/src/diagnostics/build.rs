@@ -171,6 +171,7 @@ fn preview(
             submission: Some(submission),
             queue_completion: preview.gpu_queue_completion,
             histogram_readback: preview.gpu_histogram_readback,
+            display_copy: preview.gpu_display_copy,
             textures_reused: preview.gpu_textures_reused,
             resident_bytes: preview.gpu_resident_bytes,
         }),

@@ -2,13 +2,13 @@
 //!
 //! A CPU image is uploaded to a texture on GPUI's device. Where GPUI doesn't render with wgpu
 //! (macOS, Windows) there is no such device: CPU images go through GPUI's sprite atlas instead,
-//! and there are no GPU frames.
+//! and so do copies of the GPU frames, which the engine renders on a device of its own.
 
 use std::sync::Arc;
 
 use gpui::{App, RenderImage};
 use gpui_renderer_wgpu::ExternalImage;
-use rohditor_engine::preview::DocumentPreview;
+use rohditor_engine::preview::{DisplayCopy, DocumentPreview};
 
 use super::clipping::Clipping;
 use super::upload::upload_rgb;
@@ -22,6 +22,8 @@ pub enum FrameKind {
     Cpu,
     /// The engine's texture, drawn without a copy.
     Gpu,
+    /// A copy of the engine's texture, in the atlas.
+    GpuCopy,
 }
 
 /// An image GPUI draws: a texture on its device, or pixels in its sprite atlas.
@@ -84,6 +86,19 @@ impl Display {
         }
     }
 
+    /// A copy of a GPU frame, put in the atlas.
+    fn of_copy(copy: &DisplayCopy, retired: &RetiredImages) -> Option<Self> {
+        let (width, height) = (copy.width as usize, copy.height as usize);
+        let pixels = copy.rgba.as_chunks::<4>().0;
+        Some(Self {
+            kind: FrameKind::GpuCopy,
+            picture: Picture::Atlas(AtlasImage::from_rgba(width, height, pixels, retired)?),
+            view: None,
+            width: copy.width,
+            height: copy.height,
+        })
+    }
+
     /// A frame of packed 8-bit RGB pixels: uploaded to GPUI's device, or else put in its atlas.
     fn of_pixels(
         previous: Option<Self>,
@@ -124,6 +139,12 @@ impl Display {
         self.kind == FrameKind::Gpu
     }
 
+    /// Whether the GPU rendered the frame, shown with or without a copy.
+    #[cfg(test)]
+    pub fn is_gpu(&self) -> bool {
+        matches!(self.kind, FrameKind::Gpu | FrameKind::GpuCopy)
+    }
+
     /// Whether the frame went through GPUI's sprite atlas.
     #[cfg(test)]
     pub const fn is_in_atlas(&self) -> bool {
@@ -134,6 +155,9 @@ impl Display {
 /// Holds the displayed frame and follows the engine's, plus the before frame of a comparison.
 #[derive(Default)]
 pub struct DisplaySlot {
+    /// GPU frames come as copies ([`Self::show_copy`]): the engine renders on a device of its
+    /// own, not on GPUI's.
+    copies: bool,
     display: Option<Display>,
     synced_generation: u64,
     /// The comparison's before. It is always a CPU image.
@@ -144,6 +168,18 @@ pub struct DisplaySlot {
 }
 
 impl DisplaySlot {
+    /// With `copies`, GPU frames are shown from copies instead of the engine's texture.
+    pub fn new(copies: bool) -> Self {
+        Self {
+            copies,
+            ..Self::default()
+        }
+    }
+
+    pub const fn copies(&self) -> bool {
+        self.copies
+    }
+
     pub fn get(&self) -> Option<&Display> {
         self.display.as_ref()
     }
@@ -186,6 +222,22 @@ impl DisplaySlot {
         self.show(display);
     }
 
+    /// Show a copy of the engine's GPU frame, with its clipping overlay if it has one.
+    pub fn show_copy(&mut self, copy: &DisplayCopy) {
+        let display = Display::of_copy(copy, &self.retired);
+        if display.is_none() {
+            log::error!(
+                "could not show a GPU frame of {} × {}",
+                copy.width,
+                copy.height
+            );
+        }
+        self.show(display);
+        let size = (copy.width as usize, copy.height as usize);
+        self.clipping
+            .show_copy(size, copy.clipping.as_deref(), &self.retired);
+    }
+
     /// Follow the engine's GPU frame. Cheap when nothing changed.
     pub fn sync(&mut self, preview: &DocumentPreview) {
         let generation = preview.display_generation();
@@ -193,6 +245,18 @@ impl DisplaySlot {
             return;
         }
         self.synced_generation = generation;
+        if self.copies {
+            // The copy of a new frame comes later; one of a frame that went away must go.
+            if preview.gpu_display().is_none()
+                && self
+                    .display
+                    .as_ref()
+                    .is_some_and(|display| display.kind == FrameKind::GpuCopy)
+            {
+                self.show(None);
+            }
+            return;
+        }
         if let Some(frame) = preview.gpu_display() {
             let previous = self.display.take();
             let (view, width, height) = (frame.view.clone(), frame.width, frame.height);

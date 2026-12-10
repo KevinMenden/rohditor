@@ -65,6 +65,7 @@ use saving::Saves;
 use settings::SettingsFile;
 pub use settings::{ModelInstall, StartupChoices, StartupSettings};
 
+use crate::device;
 use crate::wake::{self, Woken};
 
 /// The session's background workers. Started before there is a window, so that a failure can be
@@ -153,7 +154,8 @@ pub struct MixerColorPicked(pub usize);
 impl EventEmitter<MixerColorPicked> for Session {}
 
 impl Session {
-    /// `gpu` is the device GPUI renders with; without one the CPU renders previews.
+    /// `gpu` is the device previews render on ([`device::engine_context`]): GPUI's, or else
+    /// one whose frames are shown as copies. Without one the CPU renders previews.
     pub fn new(
         workers: SessionWorkers,
         settings: StartupSettings,
@@ -163,12 +165,13 @@ impl Session {
         cx: &mut Context<Self>,
     ) -> Self {
         let (settings, processor, settings_file) = SettingsFile::new(settings);
+        let copies = gpu.is_some() && device::shared_context().is_none();
         Self {
             renderer: Renderer::new(workers.coordinator, settings, processor, gpu),
             settings_file,
             document: None,
             tabs: OpenTabs::default(),
-            display: DisplaySlot::default(),
+            display: DisplaySlot::new(copies),
             saves: workers.saves,
             profiles,
             presets: Presets::new(presets),
@@ -373,7 +376,7 @@ impl Session {
             if document.sync_ai_mask(self.tool.masks_mut()) {
                 self.renderer.queue_preview(document, &mut self.display);
             }
-            delays.extend(self.renderer.poll(document));
+            delays.extend(self.renderer.poll(document, &mut self.display));
             delays.extend(self.saves.autosave(document));
         }
         self.refresh_mask_tint();
@@ -412,6 +415,17 @@ impl Session {
     ) {
         self.display
             .show_cpu_image(display::FrameKind::Cpu, width, height, rgb);
+        self.remove_retired_images(cx);
+        cx.notify();
+    }
+
+    /// Show this copy as if the engine had read it back.
+    pub fn show_test_copy(
+        &mut self,
+        copy: &rohditor_engine::preview::DisplayCopy,
+        cx: &mut Context<Self>,
+    ) {
+        self.display.show_copy(copy);
         self.remove_retired_images(cx);
         cx.notify();
     }

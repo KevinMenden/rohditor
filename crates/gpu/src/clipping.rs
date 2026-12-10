@@ -1,7 +1,7 @@
 //! The clipping overlay: a tint over the clipped pixels of a display texture.
 //!
 //! Runs on the texture that is shown, so the overlay always belongs to the
-//! displayed frame and nothing is read back.
+//! displayed frame. It is read back only for a frontend that shows copies.
 
 use wgpu::util::DeviceExt as _;
 
@@ -64,6 +64,18 @@ impl GpuClippingOverlay {
     ) -> wgpu::TextureView {
         let target = self.render_texture(display, width, height);
         target.create_view(&wgpu::TextureViewDescriptor::default())
+    }
+
+    /// As [`Self::render`], and read the overlay back without waiting, for a
+    /// frontend that shows copies of the display.
+    pub fn begin_readback(
+        &mut self,
+        display: &wgpu::TextureView,
+        width: u32,
+        height: u32,
+    ) -> Result<crate::GpuDisplayReadbackPending, crate::GpuPreviewError> {
+        let target = self.render_texture(display, width, height);
+        crate::preview::readback::begin_texture_readback(&self.device, &self.queue, &target)
     }
 
     fn render_texture(

@@ -155,6 +155,7 @@ mod tests {
                 submission: Some(Duration::from_millis(2)),
                 queue_completion: None,
                 histogram_readback: None,
+                display_copy: None,
                 textures_reused: Some(true),
                 resident_bytes: 0,
             }),

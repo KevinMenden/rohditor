@@ -142,13 +142,16 @@ fn clipped_and_changed(
 fn check_clipping_at_source_scale(harness: &mut Harness, name: &str, source: PreviewSource) {
     harness.keys("secondary-1");
     harness.wait_until("the source-resolution frame", |session| {
-        session.document().is_some_and(|document| {
-            document.preview.status.is_none() && document.preview.source == Some(source)
-        })
+        frame_shown(session)
+            && session.document().is_some_and(|document| {
+                document.preview.status.is_none() && document.preview.source == Some(source)
+            })
     });
     let area = harness.find("viewport");
     let before = harness.capture(&format!("{name}-off"));
     harness.keys("j");
+    // Shown as copies, the overlay comes with the next copy.
+    harness.wait_until("the overlay", |session| session.clipping_image().is_some());
     let after = harness.capture(&format!("{name}-on"));
     let pixels = clipped_and_changed(area, &before, &after);
     let clipped = pixels.iter().filter(|(clipped, _)| *clipped).count();
@@ -163,7 +166,13 @@ fn check_clipping_at_source_scale(harness: &mut Harness, name: &str, source: Pre
     assert!(clipped > 1000 && clipped < pixels.len());
     assert_eq!(wrong, 0, "exactly the clipped pixels are tinted");
     harness.keys("j");
-    assert!(harness.capture(&format!("{name}-again")) == before);
+    let again = harness.capture(&format!("{name}-again"));
+    // Only the photo area: the status line may show background work.
+    let changed = clipped_and_changed(area, &before, &again);
+    assert!(
+        changed.iter().all(|&(_, changed)| !changed),
+        "the overlay is gone"
+    );
 }
 
 fn overexpose(harness: &mut Harness) {
@@ -191,6 +200,7 @@ fn clipping_tints_the_clipped_pixels_of_gpu_frames() {
     harness.keys("secondary-0");
     harness.wait_until("the fitted frame", settled);
     harness.click("button:toggle-clipping");
+    harness.wait_until("the overlay", |session| session.clipping_image().is_some());
     let shot = harness.capture("clipping-fit");
     harness.keys("secondary-z");
     harness.wait_until("the undone edit", settled);
@@ -224,9 +234,7 @@ fn clipping_tints_the_clipped_pixels_of_cpu_frames() {
     harness.wait_until("the developed preview", shown);
     overexpose(&mut harness);
     harness.wait_until("the edited preview", shown);
-    assert!(
-        !harness.with_session(|session, _| session.display().is_some_and(Display::is_zero_copy))
-    );
+    assert!(!harness.with_session(|session, _| session.display().is_some_and(Display::is_gpu)));
     check_clipping_at_source_scale(&mut harness, "clipping-cpu", PreviewSource::OneToOneCpu);
 }
 
@@ -271,8 +279,8 @@ fn without_gpuis_device_frames_and_the_mask_tint_go_through_the_atlas() {
     let Some((first, _)) = scratch_photos("atlas") else {
         return;
     };
-    // The engine gets no device either, and previews on the CPU.
-    let mut harness = Harness::new();
+    // Without a device of its own, the engine previews on the CPU.
+    let mut harness = Harness::start(WINDOW, || None);
     harness.with_session(|session, cx| session.open_file(first, cx));
     let developed = |session: &Session| {
         session.display().is_some_and(Display::is_developed)
@@ -309,7 +317,7 @@ fn without_gpuis_device_frames_and_the_mask_tint_go_through_the_atlas() {
         .count();
     assert!(drawn > 300, "only {drawn} of 361 samples show the photo");
 
-    assert!(!Session::clipping_available());
+    assert!(!harness.with_session(|session, _| session.clipping_available()));
     harness.keys("j");
     assert!(!harness.with_session(|session, _| session.clipping_shown()));
 
@@ -330,4 +338,131 @@ fn without_gpuis_device_frames_and_the_mask_tint_go_through_the_atlas() {
     };
     assert!(change(&mut harness, (0.3, 0.1)) > 40.0);
     assert!(change(&mut harness, (0.3, 0.9)).abs() < 3.0);
+}
+
+/// Where GPUI doesn't render with wgpu, the engine renders on a device of its own and the
+/// viewport shows copies of its frames through the atlas. They look like the frames GPUI draws
+/// without a copy. (Where GPUI has no wgpu device, both runs take the copy path.)
+#[test]
+#[ignore = "requires a wgpu adapter and ROHDITOR_RAW"]
+fn gpu_frames_shown_as_copies_match_the_frames_shown_without_a_copy() {
+    let Some((first, _)) = scratch_photos("copy") else {
+        return;
+    };
+    let mut direct = Harness::new();
+    direct.with_session(|session, cx| session.open_file(first.clone(), cx));
+    direct.wait_until("the GPU frame", settled);
+    let zero_copy =
+        direct.with_session(|session, _| session.display().is_some_and(Display::is_zero_copy));
+    let expected = direct.capture("copy-direct");
+    drop(direct);
+
+    device::ignore_gpuis_device();
+    let mut harness = Harness::new();
+    harness.with_session(|session, cx| session.open_file(first, cx));
+    harness.wait_until("the copied GPU frame", settled);
+    assert!(harness.with_session(|session, _| {
+        session
+            .display()
+            .is_some_and(|display| display.is_gpu() && display.is_in_atlas())
+    }));
+    let copied = harness.capture("copy-atlas");
+    let area = photo(&mut harness);
+    let scale = copied.width() as f32 / WINDOW.width.as_f32();
+    let device = |value: Pixels| (value.as_f32() * scale) as u32;
+    let (mut sum, mut count) = (0_u64, 0_u64);
+    // Not up to the border, which other elements may overlap.
+    for y in device(area.top()) + 20..device(area.bottom()) - 20 {
+        for x in device(area.left()) + 20..device(area.right()) - 20 {
+            let (old, new) = (expected.get_pixel(x, y), copied.get_pixel(x, y));
+            sum += (0..3)
+                .map(|channel| u64::from(old[channel].abs_diff(new[channel])))
+                .sum::<u64>();
+            count += 3;
+        }
+    }
+    let difference = sum as f64 / count as f64;
+    println!("shown without a copy before: {zero_copy}; mean difference {difference:.3}");
+    assert!(
+        difference < 1.0,
+        "the copy differs by {difference} on average"
+    );
+
+    // The clipping overlay comes with the copies.
+    assert!(harness.with_session(|session, _| session.clipping_available()));
+    overexpose(&mut harness);
+    harness.wait_until("the edited preview", settled);
+    check_clipping_at_source_scale(&mut harness, "clipping-copy", PreviewSource::OneToOneGpu);
+}
+
+/// Prints what showing GPU frames as copies costs, for a fitted frame and for Source 1:1: the
+/// readback (from its start until the pixels are in memory, as the engine measures it), putting
+/// the pixels in the atlas, and drawing the frame, which uploads it.
+#[test]
+#[ignore = "requires a wgpu adapter and ROHDITOR_RAW"]
+fn gpu_frame_copy_cost() {
+    device::ignore_gpuis_device();
+    let Some((first, _)) = scratch_photos("copy-cost") else {
+        return;
+    };
+    let mut harness = Harness::new();
+    harness.with_session(|session, cx| session.open_file(first, cx));
+    harness.wait_until("the copied GPU frame", settled);
+    for view in ["fit", "1:1"] {
+        if view == "1:1" {
+            harness.keys("secondary-1");
+        }
+        // Source 1:1 has no histogram.
+        let shown = |session: &Session| {
+            gpu_frame_shown(session)
+                && session.document().is_some_and(|document| {
+                    document.preview.status.is_none()
+                        && document.preview.source.is_some_and(|source| {
+                            (source == PreviewSource::OneToOneGpu) == (view == "1:1")
+                        })
+                })
+        };
+        harness.wait_until("the copied frame", shown);
+        let mut readbacks = Vec::new();
+        for exposure in ["1", "2", "1", "2", "1"] {
+            let row = harness.find(EXPOSURE);
+            let value = point(row.right() - px(20.0), row.center().y);
+            harness.press(value, 1);
+            harness.release(value);
+            harness.keys(&format!("{exposure} enter"));
+            harness.wait_until("the copy of the edited frame", shown);
+            readbacks.push(harness.with_session(|session, _| {
+                session
+                    .document()
+                    .and_then(|document| document.preview.diagnostics)
+                    .and_then(|diagnostics| diagnostics.gpu_display_copy)
+                    .expect("the copy was measured")
+            }));
+        }
+        let (width, height) = harness.with_session(|session, _| {
+            let display = session.display().expect("a frame is shown");
+            (display.width, display.height)
+        });
+        let mut uploads = Vec::new();
+        for run in 0..3_u8 {
+            let copy = rohditor_engine::preview::DisplayCopy {
+                width,
+                height,
+                rgba: (0..width as usize * height as usize * 4)
+                    .map(|i| (i as u8).wrapping_add(run))
+                    .collect(),
+                clipping: None,
+                latency: Duration::ZERO,
+            };
+            let begun = Instant::now();
+            harness.with_session(|session, cx| session.show_test_copy(&copy, cx));
+            let converted = begun.elapsed();
+            let begun = Instant::now();
+            harness.draw();
+            uploads.push((converted, begun.elapsed()));
+        }
+        println!(
+            "{view} {width} × {height}: readback {readbacks:?}, (atlas image, draw) {uploads:?}"
+        );
+    }
 }

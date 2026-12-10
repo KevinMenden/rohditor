@@ -136,7 +136,7 @@ fn run(
                         settings,
                         profiles,
                         PresetStore::load(config.as_deref()),
-                        device::shared_context(),
+                        device::engine_context(),
                         cx,
                     )
                 });

@@ -5,9 +5,11 @@
 //! ticket guards for asynchronous results, and the GPU-with-CPU-fallback
 //! orchestration. Frontends inject their wgpu device ([`WgpuContext`]), keep
 //! one [`DocumentPreview`] per document, and register the GPU display texture
-//! ([`DocumentPreview::gpu_display`]) with their own toolkit.
+//! ([`DocumentPreview::gpu_display`]) with their own toolkit, or show copies of
+//! it ([`PreviewRuntime::poll_display_copy`]) where the toolkit can't.
 
 mod comparison;
+mod copy;
 mod diagnostics;
 mod gpu;
 mod histogram;
@@ -17,6 +19,7 @@ mod source;
 mod state;
 
 pub use comparison::{ComparisonPreview, ComparisonRoute};
+pub use copy::{CopyPoll, DisplayCopy};
 pub use diagnostics::DocumentPreviewDiagnostics;
 pub use gpu::{GpuDocumentPreview, GpuDocumentSource, GpuRuntime, WgpuContext};
 pub use histogram::HistogramPoll;

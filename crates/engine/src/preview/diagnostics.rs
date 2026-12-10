@@ -11,6 +11,8 @@ pub struct DocumentPreviewDiagnostics {
     pub gpu_submission: Option<Duration>,
     pub gpu_queue_completion: Option<Duration>,
     pub gpu_histogram_readback: Option<Duration>,
+    /// Readback of the displayed frame, for a frontend that shows copies.
+    pub gpu_display_copy: Option<Duration>,
     pub gpu_textures_reused: Option<bool>,
     pub gpu_resident_bytes: usize,
 }
@@ -24,6 +26,7 @@ impl DocumentPreviewDiagnostics {
             gpu_submission: None,
             gpu_queue_completion: None,
             gpu_histogram_readback: None,
+            gpu_display_copy: None,
             gpu_textures_reused: None,
             gpu_resident_bytes: 0,
         }

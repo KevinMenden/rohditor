@@ -17,7 +17,6 @@ use crate::actions::{
     ZoomToFit,
 };
 use crate::assets::Icon;
-use crate::session::Session;
 use crate::theme::{
     SMALL_FONT_SIZE, STATUS_BAR_HEIGHT, TAB_HEIGHT, TITLE_BAR_HEIGHT, color_theme, theme,
 };
@@ -238,7 +237,7 @@ impl Workspace {
                             "toggle-clipping",
                             Icon::Clipping,
                             ToggleClipping,
-                            Session::clipping_available(),
+                            session.clipping_available(),
                         )
                         .when(session.clipping_shown(), |button| button.bg(theme.selected)),
                     )

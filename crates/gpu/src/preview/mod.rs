@@ -13,5 +13,5 @@ pub(crate) mod upload;
 
 pub use frame::GpuPreviewFrame;
 pub use processor::GpuPreviewProcessor;
-pub use readback::GpuDisplayReadback;
+pub use readback::{GpuDisplayReadback, GpuDisplayReadbackPending};
 pub use upload::{GpuPreviewSource, GpuPreviewUpload};
