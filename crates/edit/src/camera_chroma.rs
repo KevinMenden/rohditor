@@ -9,6 +9,13 @@ pub const CAMERA_CHROMA_KNOTS: usize = 9;
 pub const CAMERA_CHROMA_GAIN_MIN: f32 = 0.25;
 pub const CAMERA_CHROMA_GAIN_MAX: f32 = 4.0;
 
+/// Linear luminance over which the gain fades in from 1 above black. Without the fade the gain
+/// jumps from 1 to the shadow gain right above zero, so rounding (an FMA on the GPU) decides
+/// whether a near-black pixel gets up to `CAMERA_CHROMA_GAIN_MAX` times the chroma. `1e-4` is
+/// about 13 stops below white, under one 8-bit sRGB code. The CPU stage and `preview.wgsl` both
+/// use it; a test in rohditor-gpu checks that the shader has the same value.
+pub const CAMERA_CHROMA_FADE_IN: f32 = 1.0e-4;
+
 /// Per-photo colorfulness of the camera's rendering as a function of
 /// brightness: cameras make shadows more colorful and let highlights bleach.
 ///

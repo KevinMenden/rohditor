@@ -255,8 +255,8 @@ fn camera_chroma_gain(encoded_luminance: f32) -> f32 {
 }
 
 // Linear luminance over which the camera chroma gain fades in from 1, so an FMA-sized
-// luminance near zero cannot switch the full shadow gain on. Must match
-// `CAMERA_CHROMA_FADE_IN` in rohditor-core's `cpu/stages.rs`.
+// luminance near zero cannot switch the full shadow gain on. The value is
+// rohditor_edit::CAMERA_CHROMA_FADE_IN; a test in processor_tests.rs keeps the two equal.
 const CAMERA_CHROMA_FADE_IN: f32 = 0.0001;
 
 fn apply_camera_chroma(pixel: vec3<f32>) -> vec3<f32> {

@@ -3,8 +3,8 @@ use rayon::prelude::*;
 use rohditor_color::{REC2020_LUMINANCE, linear_srgb_to_srgb, local_white_balance_gains};
 use rohditor_demosaic::WhiteBalanceGains;
 use rohditor_edit::{
-    CameraChroma, ChannelCurveLuts, ColorGradingAdjustments, EditRecipe, HSL_CHANNEL_COUNT,
-    HslAdjustments, LightToneLut, TEMPERATURE_RANGE, TINT_RANGE, ToneCurveLut,
+    CAMERA_CHROMA_FADE_IN, CameraChroma, ChannelCurveLuts, ColorGradingAdjustments, EditRecipe,
+    HSL_CHANNEL_COUNT, HslAdjustments, LightToneLut, TEMPERATURE_RANGE, TINT_RANGE, ToneCurveLut,
     WHITE_BALANCE_MULTIPLIER_RANGE, WhiteBalance,
 };
 use rohditor_image::{
@@ -635,12 +635,6 @@ pub(super) mod adjustments {
         }
         apply_luminance_delta(pixel, current, target);
     }
-
-    /// Linear luminance over which the camera chroma gain fades in from 1. Without the fade the
-    /// gain jumps from 1 to the shadow gain right above zero, so rounding (an FMA on the GPU)
-    /// decides whether a near-black pixel gets up to 4x chroma. `1e-4` is about 13 stops below
-    /// white, under one 8-bit sRGB code. Must match `CAMERA_CHROMA_FADE_IN` in `preview.wgsl`.
-    const CAMERA_CHROMA_FADE_IN: f32 = 1.0e-4;
 
     /// Camera colorfulness as a saturation gain that depends on the pixel's
     /// brightness after the base tone. Works like the global Saturation
