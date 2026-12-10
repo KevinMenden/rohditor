@@ -1,6 +1,6 @@
 //! CPU/GPU mask parity at full resolution, and what brush layers cost an export.
 use super::memory_tests::measure;
-use super::tests::{difference, processor};
+use super::tests::{difference, outliers, processor};
 use super::*;
 use crate::masks::test_recipes::{
     brush, colored_frame, component, layer, mask_recipes, with_unique_ids,
@@ -32,8 +32,8 @@ fn frame_sample(cpu: &CpuPipeline, frame: &RawFrame, recipe: &EditRecipe) -> Col
 }
 
 #[test]
-#[ignore = "requires a hardware GPU (lavapipe exceeds the 16-bit tolerance); mask parity through every export path against the CPU reference"]
-fn hardware_exported_masks_match_cpu_at_full_resolution_with_orientation_and_crop() {
+#[ignore = "requires a GPU adapter; mask parity through every export path against the CPU reference"]
+fn slow_exported_masks_match_cpu_at_full_resolution_with_orientation_and_crop() {
     let _guard = gpu_test_guard();
     let mut gpu = processor(false).expect("export device");
     let cpu = CpuPipeline::default();
@@ -137,14 +137,23 @@ fn hardware_exported_masks_match_cpu_at_full_resolution_with_orientation_and_cro
                         // by 26 16-bit codes with no mask at all, on the near-zero channel of
                         // saturated pixels, and a mask's gain amplifies that. The mask maths
                         // itself is pinned much tighter by the prepared-source test below.
-                        let (max_limit, mean_limit) = if depth == OutputBitDepth::Eight {
-                            (2, 0.05)
-                        } else {
-                            (160, 1.0)
-                        };
+                        //
+                        // The 16-bit rule is therefore an outlier rule: at most 0.01% of
+                        // samples may exceed 160 codes, and none may exceed 512. Metal fuses
+                        // multiply-adds, so in the sharpened case 4 of 177,891 samples exceed
+                        // 160 (max 264), all on the green channel of near-saturated red
+                        // pixels at the image edge where the raster mask is fully on;
+                        // unsharpened the max is 148, and lavapipe's is 175 (#303).
+                        let (outlier_limit, max_limit, mean_limit) =
+                            if depth == OutputBitDepth::Eight {
+                                (2, 2, 0.05)
+                            } else {
+                                (160, 512, 1.0)
+                            };
+                        let (over, total) = outliers(&actual.image, &expected.image, outlier_limit);
                         assert!(
-                            maximum <= max_limit && mean <= mean_limit,
-                            "{name} {orientation:?} {size_name} {crop:?} {depth:?}: max {maximum}, mean {mean}"
+                            maximum <= max_limit && mean <= mean_limit && over * 10_000 <= total,
+                            "{name} {orientation:?} {size_name} {crop:?} {depth:?}: max {maximum}, mean {mean}, {over}/{total} samples over {outlier_limit}"
                         );
                     }
                 }

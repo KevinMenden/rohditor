@@ -804,8 +804,8 @@ fn fringed_frame(width: usize, height: usize) -> rohditor_raw::RawFrame {
 }
 
 #[test]
-#[ignore = "requires a hardware GPU (lavapipe exceeds the tolerance with optics); defringe on tiles that cross a seam"]
-fn hardware_defringe_matches_the_cpu_across_tile_seams() {
+#[ignore = "requires a GPU adapter; defringe on tiles that cross a seam"]
+fn defringe_matches_the_cpu_across_tile_seams() {
     let _guard = crate::preview::test_support::gpu_test_guard();
     let (mut processor, _preview) = processors();
     let token = CancellationToken::new();
@@ -908,7 +908,11 @@ fn hardware_defringe_matches_the_cpu_across_tile_seams() {
         }
         eprintln!("{name}: max error {worst:e}, defringe changed up to {changed:e}");
         assert!(changed > 1e-3, "{name}: defringe must visibly act");
-        assert!(worst <= 2.0e-4, "{name}: deviates from CPU by {worst:e}");
+        // With optics the GPU drifts from the CPU through the optics resample: measured
+        // 2.30e-4 on Apple Metal (fused multiply-adds) and 2.4e-4 on lavapipe, against
+        // 2.7e-7 without optics and 5.5e-5 for the reduced case with optics (#303).
+        let limit = if optics { 3.0e-4 } else { 2.0e-4 };
+        assert!(worst <= limit, "{name}: deviates from CPU by {worst:e}");
     }
 }
 
