@@ -1163,3 +1163,7 @@ mod mask_tests;
 #[cfg(test)]
 #[path = "processor_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "geometry_tests.rs"]
+mod geometry_tests;
