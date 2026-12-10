@@ -36,6 +36,8 @@ const WEBGPU_LIBRARY: &str = "libwebgpu_dawn.dylib";
 /// Dawn's shared library on this platform, which the WebGPU provider needs.
 #[cfg(target_os = "windows")]
 const WEBGPU_LIBRARY: &str = "webgpu_dawn.dll";
+#[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
+compile_error!("ONNX Runtime's WebGPU provider is only supported on Linux, macOS and Windows");
 
 /// Where inference runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

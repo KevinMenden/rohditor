@@ -16,7 +16,6 @@ if [[ ! -x "$binary_path" ]]; then
     exit 1
 fi
 
-install -Dm755 "$binary_path" "$install_prefix/bin/rohditor-desktop"
 # The binary links ONNX Runtime's WebGPU provider (Dawn) at load time and finds
 # it through its rpath (.cargo/config.toml); without it, the app does not start.
 dawn_library="$(dirname -- "$binary_path")/libwebgpu_dawn.so"
@@ -24,6 +23,8 @@ if [[ ! -e "$dawn_library" ]]; then
     printf 'Expected %s next to the binary (copied there by the build)\n' "$dawn_library" >&2
     exit 1
 fi
+
+install -Dm755 "$binary_path" "$install_prefix/bin/rohditor-desktop"
 install -Dm755 "$dawn_library" "$install_prefix/lib/rohditor/libwebgpu_dawn.so"
 install -Dm644 "$project_root/assets/$desktop_id.desktop" \
     "$install_prefix/share/applications/$desktop_id.desktop"
