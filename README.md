@@ -55,7 +55,7 @@ https://github.com/user-attachments/assets/ee6f9e99-6461-4976-b5ea-7e50fc18d6bc
 
 ## Getting started
 
-You need a recent Rust toolchain (pinned in `rust-toolchain.toml`) and a Wayland session.
+You need a recent Rust toolchain (pinned in `rust-toolchain.toml`); on Linux, also a Wayland session.
 
 ```console
 cargo run --release -p rohditor-desktop                  # open the editor
@@ -63,6 +63,13 @@ cargo run --release -p rohditor-desktop -- ~/Photos      # open a RAW file or fo
 ```
 
 `--processor auto|gpu|cpu` picks the preview renderer; `--help` lists the rest.
+
+### macOS
+
+Rohditor runs on Apple Silicon Macs. Download the `.dmg` from a release, or build one with
+`./scripts/package-macos.sh`. The app is not notarized, so macOS blocks it on first launch: open
+System Settings → Privacy & Security and click "Open Anyway" (on macOS 14 and older, right-click
+the app → Open also works), or run `xattr -dr com.apple.quarantine /Applications/Rohditor.app`.
 
 ### Command line
 

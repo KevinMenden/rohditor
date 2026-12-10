@@ -1,0 +1,34 @@
+# Build the unsigned Apple Silicon Rohditor.app (scripts/package-macos.sh) and keep its disk image
+# as a workflow artifact. Run it by hand, or on pull requests that change the packaging. The
+# release workflow (#339) publishes the same disk image on GitHub releases.
+name: Package macOS app
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - scripts/package-macos.sh
+      - .github/workflows/package-macos.yml
+      - assets/app-icons/violet.icns
+      - .cargo/config.toml
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    # macos-latest is Apple Silicon.
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the Rust version pinned in rust-toolchain.toml
+        run: |
+          version=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
+          rustup toolchain install "$version" --profile minimal
+      - name: Build Rohditor.app and its disk image
+        run: ./scripts/package-macos.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rohditor-macos-arm64
+          path: target/package/*.dmg
+          if-no-files-found: error
