@@ -1,0 +1,99 @@
+name: Release
+
+# Builds the Rohditor packages and attaches them to a GitHub release when it is
+# published. A manual run (or a pull request that changes the packaging) builds
+# the same packages and keeps them as workflow artifacts only.
+#
+# Packages, one job per platform:
+# - macOS (Apple Silicon): Rohditor-<version>-macos-arm64.dmg (scripts/package-macos.sh)
+# - Linux (x86_64):        rohditor-<version>-linux-x86_64.tar.gz (scripts/package-linux.sh)
+# - Windows: added the same way once #290 has a packaging script.
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - .cargo/config.toml
+      - assets/app-icons/**
+      - assets/io.github.kevin.rohditor.desktop
+      - scripts/install-desktop.sh
+      - scripts/package-*.sh
+
+permissions:
+  contents: read
+
+jobs:
+  # The release tag must be v<workspace version>, so the version inside the
+  # packages and in their names always matches the release they are attached to.
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.read.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read the workspace version
+        id: read
+        run: |
+          version=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)
+          test -n "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Check that the release tag matches the version
+        if: github.event_name == 'release'
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+          VERSION: ${{ steps.read.outputs.version }}
+        run: |
+          if [[ "$TAG" != "v$VERSION" ]]; then
+            echo "::error::Release tag $TAG does not match the workspace version (expected v$VERSION)"
+            exit 1
+          fi
+
+  package:
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # macos-latest is Apple Silicon.
+          - os: macos-latest
+            script: scripts/package-macos.sh
+            file: Rohditor-${{ needs.version.outputs.version }}-macos-arm64.dmg
+          - os: ubuntu-latest
+            script: scripts/package-linux.sh
+            file: rohditor-${{ needs.version.outputs.version }}-linux-x86_64.tar.gz
+          # Windows (#290): add an entry here with its packaging script and file.
+    runs-on: ${{ matrix.os }}
+    # Only the upload to the release needs write access.
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the Rust version pinned in rust-toolchain.toml
+        run: |
+          version=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
+          rustup toolchain install "$version" --profile minimal
+      - name: Install the libraries GPUI links
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes libfontconfig-dev libwayland-dev libxkbcommon-dev
+      - name: Build the package
+        run: ./${{ matrix.script }}
+      - name: Keep the package as a workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.file }}
+          path: target/package/${{ matrix.file }}
+          if-no-files-found: error
+      - name: Attach the package to the release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$TAG" "target/package/${{ matrix.file }}" --clobber
