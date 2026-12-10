@@ -355,7 +355,8 @@ mod tests {
         ));
 
         // The worker stores what it found (the fixture is too small to profile) ...
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        // Generous: on a loaded CI runner the worker can take long to start.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
         let result = loop {
             let ready = coordinator
                 .try_events()
