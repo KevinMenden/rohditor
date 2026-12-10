@@ -62,8 +62,8 @@ fn onnx_runtime_on_the_gpu_matches_pytorch_on_the_fixture() {
 
 /// The smoke test CI also runs outside cargo on every platform, so that the
 /// binary must find Dawn's library itself (rpath, or next to the `.exe`).
-/// Without a usable GPU (as on CI runners) the CPU is the expected result,
-/// and the subscriber prints why the GPU was not used.
+/// Without a usable adapter the CPU is the expected result, and the
+/// subscriber prints why the GPU was not used.
 #[test]
 fn onnx_runtime_prefers_the_gpu_and_falls_back_to_the_cpu() {
     let _ = tracing_subscriber::fmt()
