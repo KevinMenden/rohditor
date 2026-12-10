@@ -1,7 +1,9 @@
 //! Noise estimation on its own thread. Profiling needs a full-resolution
 //! demosaic, so it must never delay interactive previews.
 use super::*;
-use rohditor_core::{NoiseProfile, estimate_noise_profile};
+use rohditor_core::{NoiseProfile, estimate_noise_profile, noise_estimate_options};
+
+use crate::noise_cache::NoiseCacheEntry;
 
 /// Everything the estimate needs; the frame is shared, not copied.
 #[derive(Debug)]
@@ -11,6 +13,8 @@ pub struct NoiseProfileJob {
     /// Demosaic and output options the photo is developed with, so the estimate
     /// sees the same reconstruction the noise filters will.
     pub(super) render_options: RenderOptions,
+    /// Where the estimate is stored for the next open, if the photo can be cached.
+    pub(super) cache: Option<NoiseCacheEntry>,
 }
 
 pub(super) fn start(
@@ -72,19 +76,17 @@ fn newest<T>(first: T, receiver: &mpsc::Receiver<T>) -> T {
     receiver.try_iter().last().unwrap_or(first)
 }
 
-/// `Ok(None)`: the frame is too small to profile.
+/// `Ok(None)`: the frame is too small to profile. A result is also stored in the job's cache
+/// entry; a failure is not, so it is tried again on the next open.
 fn estimate(job: &NoiseProfileJob, pipeline: &CpuPipeline) -> Result<Option<NoiseProfile>, String> {
-    // The profile describes the sensor noise the classic filters see; it
-    // never needs (and must not wait for) a neural pass.
-    let render_options = RenderOptions {
-        demosaic: match job.render_options.demosaic {
-            DemosaicAlgorithm::Neural => rohditor_core::NEURAL_FALLBACK_DEMOSAIC,
-            demosaic => demosaic,
-        },
-        ..job.render_options
-    };
-    estimate_noise_profile(pipeline, &job.frame, &EditRecipe::default(), render_options)
-        .map_err(|error| error.to_string())
+    let render_options = noise_estimate_options(job.render_options);
+    let profile =
+        estimate_noise_profile(pipeline, &job.frame, &EditRecipe::default(), render_options)
+            .map_err(|error| error.to_string())?;
+    if let Some(cache) = &job.cache {
+        cache.store(profile.as_ref());
+    }
+    Ok(profile)
 }
 
 #[cfg(test)]

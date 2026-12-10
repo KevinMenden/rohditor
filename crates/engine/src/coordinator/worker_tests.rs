@@ -1,7 +1,7 @@
 use rohditor_core::CancellationToken;
 use std::error::Error;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
@@ -805,7 +805,12 @@ fn private_camera_look_fit_runs_in_the_background() -> Result<(), Box<dyn Error>
 fn noise_estimate_of_a_tiny_frame_reports_no_profile() {
     let coordinator = RenderCoordinator::new(crate::wake::noop()).expect("worker starts");
     coordinator
-        .estimate_noise(70, Arc::new(fake_frame()), RenderOptions::default())
+        .estimate_noise(
+            70,
+            Path::new("tiny.ARW"),
+            Arc::new(fake_frame()),
+            RenderOptions::default(),
+        )
         .expect("request is accepted");
 
     let deadline = Instant::now() + Duration::from_secs(10);
@@ -834,7 +839,7 @@ fn private_noise_estimate_runs_in_the_background() -> Result<(), Box<dyn Error>>
     let frame = Arc::new(RawlerDecoder::default().decode(&source)?);
     let coordinator = RenderCoordinator::new(crate::wake::noop()).map_err(std::io::Error::other)?;
     coordinator
-        .estimate_noise(71, frame, RenderOptions::default())
+        .estimate_noise(71, &source, frame, RenderOptions::default())
         .map_err(std::io::Error::other)?;
     let deadline = Instant::now() + Duration::from_secs(60);
     loop {
@@ -1088,5 +1093,136 @@ fn private_cached_cpu_preview_reports_bounded_memory_and_stage_skips() -> Result
         stable_cache_bytes as f64 / 1_048_576.0,
         initial_diagnostics.memory.estimated_peak_bytes as f64 / 1_048_576.0,
     );
+    Ok(())
+}
+
+/// One open of `source` as the desktop does it: decode, apply a stored noise estimate if there
+/// is one, queue the first preview, then (on a miss) estimate and render again once the default
+/// noise reduction changes the recipe. Returns the times to the first and to the final preview.
+fn open_to_final_preview(
+    source: &Path,
+    cache: &crate::noise_cache::NoiseCache,
+) -> Result<(Duration, Duration, bool), Box<dyn Error>> {
+    let mut coordinator =
+        RenderCoordinator::new(crate::wake::noop()).map_err(std::io::Error::other)?;
+    coordinator.use_noise_cache(cache.clone());
+    let options = PreviewOptions::default();
+    let started = Instant::now();
+    let deadline = started + Duration::from_secs(120);
+    coordinator
+        .open(1, source.to_path_buf())
+        .map_err(std::io::Error::other)?;
+    let frame = loop {
+        let frame = coordinator
+            .try_events()
+            .into_iter()
+            .find_map(|event| match event {
+                WorkerEvent::RawReady { frame, .. } => Some(Ok(frame)),
+                WorkerEvent::Failed { message, .. } => Some(Err(message)),
+                _ => None,
+            });
+        if let Some(frame) = frame {
+            break frame?;
+        }
+        assert!(Instant::now() < deadline, "the RAW never decoded");
+        thread::sleep(Duration::from_millis(2));
+    };
+    let stored = coordinator.cached_noise_profile(source, &frame, options.render);
+    let hit = stored.is_some();
+    let recipe = |profile: Option<&rohditor_core::NoiseProfile>| {
+        rohditor_core::with_default_noise_reduction(EditRecipe::default(), profile)
+    };
+    coordinator
+        .preview(
+            PreviewTicket::edited(1, 0, 0),
+            Arc::clone(&frame),
+            recipe(stored.flatten().as_ref()),
+            options,
+        )
+        .map_err(std::io::Error::other)?;
+    if !hit {
+        coordinator
+            .estimate_noise(1, source, Arc::clone(&frame), options.render)
+            .map_err(std::io::Error::other)?;
+    }
+    let mut first = None;
+    let mut waiting_for = if hit { None } else { Some(0) };
+    loop {
+        for event in coordinator.try_events() {
+            match event {
+                WorkerEvent::PreviewReady { ticket, .. } => {
+                    let at = started.elapsed();
+                    first.get_or_insert(at);
+                    if ticket.revision == 1 || (hit && ticket.revision == 0) {
+                        return Ok((first.unwrap_or(at), at, hit));
+                    }
+                    if ticket.revision == 0 && waiting_for.is_none() {
+                        return Ok((at, at, hit));
+                    }
+                }
+                WorkerEvent::NoiseProfileReady { result, .. } => {
+                    let profile = result?;
+                    let next = recipe(profile.as_ref());
+                    if next.noise_reduction == EditRecipe::default().noise_reduction {
+                        // Clean photo: the first preview is the final one.
+                        waiting_for = None;
+                        if let Some(first) = first {
+                            return Ok((first, first, hit));
+                        }
+                    } else {
+                        waiting_for = Some(1);
+                        coordinator
+                            .preview(
+                                PreviewTicket::edited(1, 1, 1),
+                                Arc::clone(&frame),
+                                next,
+                                options,
+                            )
+                            .map_err(std::io::Error::other)?;
+                    }
+                }
+                WorkerEvent::Failed { message, .. } => return Err(message.into()),
+                _ => {}
+            }
+        }
+        assert!(Instant::now() < deadline, "the final preview never arrived");
+        thread::sleep(Duration::from_millis(2));
+    }
+}
+
+/// `ROHDITOR_NOISE_TIMING_RAW` picks the photo; the default is the corpus' ISO 2000 frame.
+#[test]
+#[ignore = "timing on a real RAW: the ignored corpus or ROHDITOR_NOISE_TIMING_RAW"]
+fn open_to_final_preview_with_and_without_a_stored_noise_estimate() -> Result<(), Box<dyn Error>> {
+    let source = std::env::var_os("ROHDITOR_NOISE_TIMING_RAW").map_or_else(
+        || PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../testdata/private/DSC01166.ARW"),
+        PathBuf::from,
+    );
+    let root = std::env::temp_dir().join(format!("rohditor-noise-timing-{}", std::process::id()));
+    drop(fs::remove_dir_all(&root));
+    let cache = crate::noise_cache::NoiseCache::new(&root);
+    // Warm the file and the thread pools, then measure a first open and a reopen, three times.
+    let _ = open_to_final_preview(
+        &source,
+        &crate::noise_cache::NoiseCache::new(root.join("warm")),
+    )?;
+    for round in 0..3 {
+        drop(fs::remove_dir_all(&root));
+        let (first, last, hit) = open_to_final_preview(&source, &cache)?;
+        assert!(!hit, "a fresh cache must miss");
+        println!(
+            "round {round} first open: first preview {:.0} ms, final preview {:.0} ms",
+            first.as_secs_f64() * 1e3,
+            last.as_secs_f64() * 1e3
+        );
+        let (first, last, hit) = open_to_final_preview(&source, &cache)?;
+        assert!(hit, "the reopen must find the stored estimate");
+        println!(
+            "round {round} reopen:     first preview {:.0} ms, final preview {:.0} ms",
+            first.as_secs_f64() * 1e3,
+            last.as_secs_f64() * 1e3
+        );
+    }
+    drop(fs::remove_dir_all(root));
     Ok(())
 }

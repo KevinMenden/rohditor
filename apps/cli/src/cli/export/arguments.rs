@@ -183,6 +183,8 @@ impl ExportArguments {
             },
             backend: self.processor.into(),
             recipe,
+            // The command line does not keep estimates between runs.
+            noise_cache: None,
         })
     }
 
