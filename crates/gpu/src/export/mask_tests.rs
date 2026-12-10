@@ -32,8 +32,8 @@ fn frame_sample(cpu: &CpuPipeline, frame: &RawFrame, recipe: &EditRecipe) -> Col
 }
 
 #[test]
-#[ignore = "requires a GPU adapter; mask parity through every export path against the CPU reference"]
-fn exported_masks_match_cpu_at_full_resolution_with_orientation_and_crop() {
+#[ignore = "requires a hardware GPU (lavapipe exceeds the 16-bit tolerance); mask parity through every export path against the CPU reference"]
+fn hardware_exported_masks_match_cpu_at_full_resolution_with_orientation_and_crop() {
     let _guard = gpu_test_guard();
     let mut gpu = processor(false).expect("export device");
     let cpu = CpuPipeline::default();
@@ -161,7 +161,7 @@ fn exported_masks_match_cpu_at_full_resolution_with_orientation_and_crop() {
 /// masks from small GPU/CPU sensor differences. It also has its own band loop and bindings.
 #[test]
 #[ignore = "requires a GPU adapter; mask parity on a CPU-prepared source, without the GPU sensor stages"]
-fn prepared_export_masks_match_cpu_without_sensor_differences() {
+fn slow_prepared_export_masks_match_cpu_without_sensor_differences() {
     let _guard = gpu_test_guard();
     let mut gpu = processor(false).expect("export device");
     let cpu = CpuPipeline::default();
@@ -235,7 +235,7 @@ fn prepared_export_masks_match_cpu_without_sensor_differences() {
 /// else on the card, so they are printed as growth over the level just before the export.
 #[test]
 #[ignore = "requires a hardware GPU; prints reservation peak and VRAM at 24 and 48 MP"]
-fn eight_brush_layer_export_memory_at_24_and_48_mp() {
+fn hardware_eight_brush_layer_export_memory_at_24_and_48_mp() {
     let _guard = gpu_test_guard();
     let Some(mut gpu) = processor(true) else {
         return;

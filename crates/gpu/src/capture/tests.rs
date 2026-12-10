@@ -219,7 +219,7 @@ fn intermediate_guide_mask_and_every_iteration_match() {
 
 #[test]
 #[ignore = "requires a GPU adapter; software adapter results are structural qualification only"]
-fn asymmetric_tiled_camera_rgb_parity_and_bypass() {
+fn slow_asymmetric_tiled_camera_rgb_parity_and_bypass() {
     let _guard = crate::preview::test_support::gpu_test_guard();
     let mut gpu = processor();
     let token = CancellationToken::new();

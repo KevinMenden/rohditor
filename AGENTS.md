@@ -92,6 +92,9 @@ the rest. Name the branch after the issue, starting with its number: `<N>-<short
   `cargo test --release --workspace --tests -- --ignored --nocapture` and
   `cargo test --release -p rohditor-gpu -- --ignored --nocapture`.
   Use `--release` for running the full tests, as debug is too slow.
+  On a software Vulkan adapter (lavapipe), `check.sh` also runs the ignored `rohditor-gpu` tests
+  except those named `private_*` (RAW corpus), `hardware_*` (timings, memory, or beyond
+  lavapipe's precision) and `slow_*` (large CPU references); name new GPU tests accordingly.
 - When changing the desktop UI, verify it visually with the `rohditor-ui-testing` skill
   (`.agents/skills/`): headless GPUI tests and a scripted driver that write screenshots, and a
   `--screenshot` flag for the real window. They are ignored by default (need a wgpu adapter):

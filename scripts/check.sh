@@ -76,3 +76,15 @@ cargo fmt --all --check
 cargo clippy --workspace --exclude gpui_renderer_wgpu --no-deps --all-targets --locked -- -D warnings
 # --no-fail-fast reports failures from every test binary, not only the first one that fails.
 cargo test --workspace --locked --no-fail-fast
+
+# GPU shaders on a software Vulkan adapter (lavapipe, e.g. Debian/Ubuntu `mesa-vulkan-drivers`):
+# the ignored rohditor-gpu tests, except `private_` (RAW corpus), `hardware_` (timings, memory,
+# or beyond lavapipe's precision) and `slow_` (large CPU references). A software adapter shows
+# that shaders are correct, not how they perform; other machines skip this step.
+software_adapter=$(cargo run --quiet --locked -p rohditor-gpu --example software_adapter)
+if [ "$software_adapter" = yes ]; then
+    cargo test --locked -p rohditor-gpu --lib -- --ignored \
+        --skip ::private_ --skip ::hardware_ --skip ::slow_
+else
+    echo "skipping the software-adapter GPU tests (see the reason above)"
+fi

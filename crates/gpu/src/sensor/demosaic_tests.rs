@@ -264,7 +264,7 @@ fn rcd_matches_cpu_under_a_non_unit_channel_balance() {
 
 #[test]
 #[ignore = "requires a GPU adapter; RCD fixed-grid core and partial-tile camera RGB parity"]
-fn rcd_matches_cpu_with_mosaic_layer_seams_and_scratch_reuse() {
+fn slow_rcd_matches_cpu_with_mosaic_layer_seams_and_scratch_reuse() {
     let _guard = crate::preview::test_support::gpu_test_guard();
     let mut gpu = processor();
     gpu.force_maximum_tile_edge(31);
@@ -667,7 +667,7 @@ fn mhc_rcd_and_amaze_feed_capture_without_rgb_upload_or_readback() {
 
 #[test]
 #[ignore = "requires a GPU adapter; whole detail stage on resident planes against the CPU stage"]
-fn detail_stage_runs_on_resident_planes_for_every_algorithm() {
+fn slow_detail_stage_runs_on_resident_planes_for_every_algorithm() {
     let _guard = crate::preview::test_support::gpu_test_guard();
     let mut gpu = processor();
     gpu.force_maximum_tile_edge(48);
@@ -716,7 +716,7 @@ fn detail_stage_runs_on_resident_planes_for_every_algorithm() {
 
 #[test]
 #[ignore = "requires a GPU adapter; prints timings of the detail stage on a synthetic 24 MP mosaic"]
-fn detail_stage_timings_at_24mp() {
+fn hardware_detail_stage_timings_at_24mp() {
     let _guard = crate::preview::test_support::gpu_test_guard();
     let gpu = processor();
     let balance = WhiteBalanceGains {

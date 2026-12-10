@@ -59,7 +59,7 @@ fn compare(label: &str, actual: &[f32], expected: &[f32], exact: bool, slack: f3
 
 #[test]
 #[ignore = "requires a GPU adapter; AMaZE parity for all Bayer phases, partial tiles, ring and seams"]
-fn amaze_matches_cpu_with_partial_tiles_border_ring_and_mosaic_seams() {
+fn slow_amaze_matches_cpu_with_partial_tiles_border_ring_and_mosaic_seams() {
     let _guard = crate::preview::test_support::gpu_test_guard();
     let mut gpu = processor();
     gpu.force_maximum_tile_edge(31);

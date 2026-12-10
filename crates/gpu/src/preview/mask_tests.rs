@@ -8,7 +8,8 @@ use crate::masks::test_recipes::{
 use crate::preview::frame::GpuPreviewFrame;
 use crate::preview::processor::GpuPreviewProcessor;
 use crate::preview::test_support::{
-    gpu_test_guard, gpu_test_processor, neutral_recipe, synthetic_frame,
+    gpu_test_guard, gpu_test_processor, gpu_test_processor_with_hardware_requirement,
+    neutral_recipe, synthetic_frame,
 };
 use crate::preview::upload::pack_rgba32f;
 use crate::preview::upload::{GpuPreviewSource, GpuPreviewUpload};
@@ -155,7 +156,7 @@ fn display_difference(
 }
 
 #[test]
-#[ignore = "requires a hardware GPU adapter; mask parity on the fit preview"]
+#[ignore = "requires a GPU adapter; mask parity on the fit preview"]
 fn fit_preview_masks_match_cpu_with_orientation_and_crop() {
     let _guard = gpu_test_guard();
     let Some(processor) = gpu_test_processor() else {
@@ -213,7 +214,7 @@ fn fit_preview_masks_match_cpu_with_orientation_and_crop() {
 }
 
 #[test]
-#[ignore = "requires a hardware GPU adapter; compares linear output before 8-bit encoding"]
+#[ignore = "requires a GPU adapter; compares linear output before 8-bit encoding"]
 fn fit_preview_masks_match_cpu_in_linear_light() {
     let _guard = gpu_test_guard();
     let Some(processor) = gpu_test_processor() else {
@@ -244,7 +245,7 @@ fn fit_preview_masks_match_cpu_in_linear_light() {
 
 /// Non-neutral masks at the recipe limits: the tables and shader loops must reach every slot.
 #[test]
-#[ignore = "requires a hardware GPU adapter; parity at the mask layer and component limits"]
+#[ignore = "requires a GPU adapter; parity at the mask layer and component limits"]
 fn the_recipe_limits_fit_the_tables_and_match_cpu() {
     let _guard = gpu_test_guard();
     let Some(processor) = gpu_test_processor() else {
@@ -290,7 +291,7 @@ fn the_recipe_limits_fit_the_tables_and_match_cpu() {
 
 /// Coverage planes follow the strokes across renders, and go away with the last brush.
 #[test]
-#[ignore = "requires a hardware GPU adapter; brush planes are reused and replaced correctly"]
+#[ignore = "requires a GPU adapter; brush planes are reused and replaced correctly"]
 fn fit_coverage_follows_stroke_changes_between_renders() {
     let _guard = gpu_test_guard();
     let Some(processor) = gpu_test_processor() else {
@@ -366,7 +367,7 @@ fn fit_coverage_follows_stroke_changes_between_renders() {
 
 /// A failed update must not leave a plane holding strokes the cache does not list.
 #[test]
-#[ignore = "requires a hardware GPU adapter; a degenerate brush leaves the planes consistent"]
+#[ignore = "requires a GPU adapter; a degenerate brush leaves the planes consistent"]
 fn a_failed_coverage_update_leaves_no_stale_plane_behind() {
     let _guard = gpu_test_guard();
     let Some(processor) = gpu_test_processor() else {
@@ -488,9 +489,9 @@ fn extend_last_stroke(recipe: &mut EditRecipe, step: usize) {
 /// which masks do not change.
 #[test]
 #[ignore = "requires a hardware GPU adapter; prints fit-preview slider latency, GPU vs CPU"]
-fn mask_slider_latency_on_the_fit_preview() {
+fn hardware_mask_slider_latency_on_the_fit_preview() {
     let _guard = gpu_test_guard();
-    let Some(processor) = gpu_test_processor() else {
+    let Some(processor) = gpu_test_processor_with_hardware_requirement(true) else {
         return;
     };
     const FIT: (usize, usize) = (2560, 1707);

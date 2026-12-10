@@ -114,7 +114,7 @@ fn detail_recipes() -> [(&'static str, EditRecipe); 2] {
 /// the same device must still work.
 #[test]
 #[ignore = "requires a hardware GPU; prints reservation peak and VRAM for detail exports at 24 and 48 MP"]
-fn detail_export_memory_at_24_and_48_mp() {
+fn hardware_detail_export_memory_at_24_and_48_mp() {
     let _guard = gpu_test_guard();
     let Some(mut gpu) = processor(true) else {
         return;
