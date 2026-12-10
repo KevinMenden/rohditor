@@ -14,7 +14,10 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use rohditor_core::{NOISE_ESTIMATOR_VERSION, NoiseProfile, RenderOptions, noise_estimate_options};
+use rohditor_core::{
+    NOISE_ESTIMATOR_VERSION, NoiseProfile, OutputPolicy, RawCropPolicy, RenderOptions,
+    noise_estimate_options,
+};
 use rohditor_raw::{RawFileInfo, SourceIdentity};
 use serde::{Deserialize, Serialize};
 
@@ -42,9 +45,10 @@ impl NoiseCache {
         options: RenderOptions,
     ) -> Option<NoiseCacheEntry> {
         let identity = info.source_identity?;
-        let key = cache_key(path, identity, noise_estimate_options(options));
+        let inputs = KeyInputs::new(path, identity, noise_estimate_options(options));
         Some(NoiseCacheEntry {
-            file: self.root.join(format!("{key}.json")),
+            file: self.root.join(format!("{}.json", inputs.hash())),
+            inputs,
         })
     }
 }
@@ -53,12 +57,16 @@ impl NoiseCache {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NoiseCacheEntry {
     file: PathBuf,
+    /// What the estimate depends on; stored with it and compared on load, so a hash collision
+    /// or a stray file is a miss.
+    inputs: KeyInputs,
 }
 
 /// What an entry holds. `profile: None` records a frame too small to profile.
 #[derive(Debug, Serialize, Deserialize)]
 struct StoredEstimate {
     version: u32,
+    inputs: KeyInputs,
     profile: Option<StoredProfile>,
 }
 
@@ -87,10 +95,19 @@ impl NoiseCacheEntry {
                 tracing::debug!(%error, file = %self.file.display(), "noise estimate corrupt");
             })
             .ok()?;
-        if stored.version != NOISE_ESTIMATOR_VERSION {
+        if stored.version != NOISE_ESTIMATOR_VERSION || stored.inputs != self.inputs {
             return None;
         }
-        Some(stored.profile.map(|profile| NoiseProfile {
+        let Some(profile) = stored.profile else {
+            return Some(None);
+        };
+        // `bins == 0` is valid: the flat fallback (`a == 0`). Only the variances are checked.
+        let valid = |value: f32| value.is_finite() && value >= 0.0;
+        if !valid(profile.a) || !valid(profile.b) {
+            tracing::debug!(file = %self.file.display(), "noise estimate holds invalid values");
+            return None;
+        }
+        Some(Some(NoiseProfile {
             a: profile.a,
             b: profile.b,
             bins: profile.bins,
@@ -102,6 +119,7 @@ impl NoiseCacheEntry {
     pub fn store(&self, profile: Option<&NoiseProfile>) {
         let stored = StoredEstimate {
             version: NOISE_ESTIMATOR_VERSION,
+            inputs: self.inputs.clone(),
             profile: profile.map(|profile| StoredProfile {
                 a: profile.a,
                 b: profile.b,
@@ -117,37 +135,78 @@ impl NoiseCacheEntry {
     }
 }
 
-/// A stable, filename-safe hash of everything the estimate depends on (FNV-1a, so it is the same
-/// in every build).
-fn cache_key(path: &Path, identity: SourceIdentity, options: RenderOptions) -> String {
-    let mut hash = 0xcbf2_9ce4_8422_2325_u64;
-    let mut add = |bytes: &[u8]| {
-        for byte in bytes {
-            hash ^= u64::from(*byte);
-            hash = hash.wrapping_mul(0x0100_0000_01b3);
-        }
-    };
-    add(b"rohditor-noise-estimate\0");
-    add(&NOISE_ESTIMATOR_VERSION.to_le_bytes());
-    add(path.to_string_lossy().as_bytes());
-    add(&[0]);
-    add(&identity.size_bytes.to_le_bytes());
-    for value in [
-        identity.modified_unix_nanos,
-        identity.filesystem_device.map(u128::from),
-        identity.filesystem_inode.map(u128::from),
-    ] {
-        match value {
-            Some(value) => {
-                add(&[1]);
-                add(&value.to_le_bytes());
+/// Everything an estimate depends on, in a form that is stable across builds.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct KeyInputs {
+    path: String,
+    identity: SourceIdentity,
+    raw_crop_policy: String,
+    demosaic: String,
+    output_policy: String,
+}
+
+impl KeyInputs {
+    fn new(path: &Path, identity: SourceIdentity, options: RenderOptions) -> Self {
+        // Destructured so that a new option fails to compile here until it is decided whether
+        // it belongs in the key. All three are passed to `prepare_export_source`, which the
+        // estimate runs on.
+        let RenderOptions {
+            raw_crop_policy,
+            demosaic,
+            output_policy,
+        } = options;
+        Self {
+            path: path.to_string_lossy().into_owned(),
+            identity,
+            raw_crop_policy: match raw_crop_policy {
+                RawCropPolicy::ActiveArea => "active-area",
+                RawCropPolicy::Recommended => "recommended",
             }
-            None => add(&[0]),
+            .to_owned(),
+            demosaic: demosaic.stable_name().to_owned(),
+            output_policy: match output_policy {
+                OutputPolicy::ClipToSrgb => "clip-to-srgb",
+                OutputPolicy::ChromaCompressToSrgb => "chroma-compress-to-srgb",
+            }
+            .to_owned(),
         }
     }
-    // A changed option only makes a miss, so its debug form is precise enough.
-    add(format!("{options:?}").as_bytes());
-    format!("{hash:016x}")
+
+    /// A filename-safe hash of the inputs and [`NOISE_ESTIMATOR_VERSION`] (FNV-1a, so it is the
+    /// same in every build).
+    fn hash(&self) -> String {
+        let mut hash = 0xcbf2_9ce4_8422_2325_u64;
+        let mut add = |bytes: &[u8]| {
+            for byte in bytes {
+                hash ^= u64::from(*byte);
+                hash = hash.wrapping_mul(0x0100_0000_01b3);
+            }
+            // Separator, so adjacent fields cannot run into each other.
+            hash ^= 0xff;
+            hash = hash.wrapping_mul(0x0100_0000_01b3);
+        };
+        add(b"rohditor-noise-estimate");
+        add(&NOISE_ESTIMATOR_VERSION.to_le_bytes());
+        add(self.path.as_bytes());
+        add(&self.identity.size_bytes.to_le_bytes());
+        for value in [
+            self.identity.modified_unix_nanos,
+            self.identity.filesystem_device.map(u128::from),
+            self.identity.filesystem_inode.map(u128::from),
+        ] {
+            match value {
+                Some(value) => {
+                    add(&[1]);
+                    add(&value.to_le_bytes());
+                }
+                None => add(&[0]),
+            }
+        }
+        add(self.raw_crop_policy.as_bytes());
+        add(self.demosaic.as_bytes());
+        add(self.output_policy.as_bytes());
+        format!("{hash:016x}")
+    }
 }
 
 #[cfg(test)]
@@ -268,14 +327,124 @@ mod tests {
                 options(DemosaicAlgorithm::Rcd),
             )
             .expect("identity is known");
-        let stale = format!(
-            r#"{{"version":{},"profile":{{"a":1.0,"b":1.0,"bins":3}}}}"#,
-            NOISE_ESTIMATOR_VERSION + 1
-        );
+        let stale = stored_json(&entry, NOISE_ESTIMATOR_VERSION + 1, PROFILE_JSON);
         write_transactionally(&entry.file, stale.as_bytes()).expect("write");
         assert_eq!(entry.load(), None);
         write_transactionally(&entry.file, b"{not json").expect("write");
         assert_eq!(entry.load(), None);
         drop(fs::remove_dir_all(root));
+    }
+
+    const PROFILE_JSON: &str = r#"{"a":1.0,"b":1.0,"bins":3}"#;
+
+    /// An entry file for `entry`'s own inputs, with the given version and profile JSON.
+    fn stored_json(entry: &NoiseCacheEntry, version: u32, profile: &str) -> String {
+        let inputs = serde_json::to_string(&entry.inputs).expect("inputs");
+        format!(r#"{{"version":{version},"inputs":{inputs},"profile":{profile}}}"#)
+    }
+
+    fn entry_in(root: &Path) -> NoiseCacheEntry {
+        NoiseCache::new(root)
+            .entry(
+                Path::new("/photos/a.ARW"),
+                &info(7),
+                options(DemosaicAlgorithm::Rcd),
+            )
+            .expect("identity is known")
+    }
+
+    #[test]
+    fn an_entry_stored_for_another_path_or_identity_misses() {
+        let root = scratch("collision");
+        let entry = entry_in(&root);
+        write_transactionally(
+            &entry.file,
+            stored_json(&entry, NOISE_ESTIMATOR_VERSION, PROFILE_JSON).as_bytes(),
+        )
+        .expect("write");
+        assert!(entry.load().is_some(), "the matching file is a hit");
+
+        // The same file name (a hash collision) holding another photo's estimate.
+        let cache = NoiseCache::new(&root);
+        let others = [
+            cache.entry(
+                Path::new("/photos/b.ARW"),
+                &info(7),
+                options(DemosaicAlgorithm::Rcd),
+            ),
+            cache.entry(
+                Path::new("/photos/a.ARW"),
+                &info(8),
+                options(DemosaicAlgorithm::Rcd),
+            ),
+            cache.entry(
+                Path::new("/photos/a.ARW"),
+                &info(7),
+                options(DemosaicAlgorithm::Amaze),
+            ),
+        ];
+        for other in others {
+            let other = NoiseCacheEntry {
+                file: entry.file.clone(),
+                ..other.expect("identity is known")
+            };
+            assert_eq!(other.load(), None);
+        }
+        drop(fs::remove_dir_all(root));
+    }
+
+    #[test]
+    fn invalid_stored_values_miss_but_the_flat_fallback_is_valid() {
+        let root = scratch("invalid");
+        let entry = entry_in(&root);
+        let load = |profile: &str| {
+            write_transactionally(
+                &entry.file,
+                stored_json(&entry, NOISE_ESTIMATOR_VERSION, profile).as_bytes(),
+            )
+            .expect("write");
+            entry.load()
+        };
+        for bad in [
+            r#"{"a":-1.0,"b":1.0,"bins":3}"#,
+            r#"{"a":1.0,"b":-1e-9,"bins":3}"#,
+            r#"{"a":1.0,"b":1e40,"bins":3}"#,
+        ] {
+            assert_eq!(load(bad), None, "{bad}");
+        }
+        // Not valid JSON numbers, but a hand edit could still try them.
+        for bad in [
+            r#"{"a":NaN,"b":1.0,"bins":3}"#,
+            r#"{"a":null,"b":1.0,"bins":3}"#,
+        ] {
+            assert_eq!(load(bad), None, "{bad}");
+        }
+        // The flat fallback: bins 0 and a 0.
+        assert_eq!(
+            load(r#"{"a":0.0,"b":2e-4,"bins":0}"#),
+            Some(Some(NoiseProfile {
+                a: 0.0,
+                b: 2e-4,
+                bins: 0
+            }))
+        );
+        drop(fs::remove_dir_all(root));
+    }
+
+    #[test]
+    fn the_key_of_a_fixed_input_is_pinned() {
+        let inputs = KeyInputs::new(
+            Path::new("/photos/a.ARW"),
+            SourceIdentity {
+                size_bytes: 1234,
+                modified_unix_nanos: Some(7),
+                filesystem_device: Some(1),
+                filesystem_inode: Some(2),
+            },
+            options(DemosaicAlgorithm::Rcd),
+        );
+        // Changing this changes where every estimate is stored: bump NOISE_ESTIMATOR_VERSION
+        // or accept the re-estimate on purpose.
+        assert_eq!(inputs.hash(), "4e8cb6bf17315ef2");
     }
 }
