@@ -491,6 +491,7 @@ impl PreviewRuntime {
                     gpu_submission: Some(submission),
                     gpu_queue_completion: frame.queue_completion_time(),
                     gpu_histogram_readback: None,
+                    gpu_display_copy: None,
                     gpu_textures_reused: Some(frame.textures_reused()),
                     gpu_resident_bytes: source
                         .estimated_bytes()
@@ -599,6 +600,7 @@ impl PreviewRuntime {
                     gpu_submission: Some(frame.submission_time()),
                     gpu_queue_completion: frame.queue_completion_time(),
                     gpu_histogram_readback: None,
+                    gpu_display_copy: None,
                     gpu_textures_reused: Some(frame.textures_reused()),
                     gpu_resident_bytes: source
                         .estimated_bytes()

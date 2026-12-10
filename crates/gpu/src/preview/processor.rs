@@ -1,6 +1,6 @@
 //! The GPU preview processor on the frontend's shared device.
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, PoisonError, mpsc};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use rohditor_core::{
@@ -16,7 +16,7 @@ use super::frame::GpuPreviewFrame;
 use super::parameters::{
     PARAMETER_WORDS, PROFILE_LOOK_TABLE_OFFSET_FLOATS, RenderColor, build_parameters,
 };
-use super::readback::{GpuDisplayReadback, GpuDisplayReadbackPending};
+use super::readback::{GpuDisplayReadback, GpuDisplayReadbackPending, begin_texture_readback};
 use super::upload::{
     GpuPreviewSource, GpuPreviewUpload, highlight_adjustments_match, optics_provenance_matches,
     upload_dimensions,
@@ -874,9 +874,10 @@ impl GpuPreviewProcessor {
         ]
     }
 
-    /// Explicitly copy a display texture back for tests, diagnostics, or a
-    /// one-shot picker sample. Normal UI display must use
-    /// [`GpuPreviewFrame::display_view`] directly instead.
+    /// Copy a display texture back and wait for it, for tests, diagnostics, or a
+    /// one-shot picker sample. A frontend on the shared device displays
+    /// [`GpuPreviewFrame::display_view`] directly instead; one that cannot uses
+    /// [`Self::begin_display_readback`], which does not block.
     pub fn readback_display(
         &self,
         frame: &GpuPreviewFrame,
@@ -902,82 +903,14 @@ impl GpuPreviewProcessor {
         self.histogram.begin(&frame.display_view, width, height)
     }
 
-    /// Submit a display-texture readback without waiting for completion.
-    fn begin_display_readback(
+    /// Submit a readback of a frame's display texture without waiting for it.
+    /// The caller polls the device and the returned request; see
+    /// [`GpuDisplayReadbackPending`].
+    pub fn begin_display_readback(
         &self,
         frame: &GpuPreviewFrame,
     ) -> Result<GpuDisplayReadbackPending, GpuPreviewError> {
-        let (width, height) = frame.output_dimensions;
-        let unpadded_bytes_per_row = usize::try_from(width)
-            .ok()
-            .and_then(|width| width.checked_mul(4))
-            .ok_or_else(|| GpuPreviewError::Readback {
-                reason: "RGBA8 row byte count overflowed".to_owned(),
-            })?;
-        let alignment = usize::try_from(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT).map_err(|_| {
-            GpuPreviewError::Readback {
-                reason: "GPU row alignment does not fit in memory".to_owned(),
-            }
-        })?;
-        let padded_bytes_per_row = unpadded_bytes_per_row
-            .checked_add(alignment - 1)
-            .map(|value| value / alignment * alignment)
-            .ok_or_else(|| GpuPreviewError::Readback {
-                reason: "padded row byte count overflowed".to_owned(),
-            })?;
-        let buffer_size = u64::try_from(padded_bytes_per_row)
-            .ok()
-            .and_then(|row| row.checked_mul(u64::from(height)))
-            .ok_or_else(|| GpuPreviewError::Readback {
-                reason: "readback buffer size overflowed".to_owned(),
-            })?;
-        let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("rohditor GPU preview asynchronous readback"),
-            size: buffer_size,
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
-        let mut encoder = self
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("rohditor GPU preview readback commands"),
-            });
-        encoder.copy_texture_to_buffer(
-            wgpu::TexelCopyTextureInfo {
-                texture: &frame.display_texture,
-                mip_level: 0,
-                origin: wgpu::Origin3d::ZERO,
-                aspect: wgpu::TextureAspect::All,
-            },
-            wgpu::TexelCopyBufferInfo {
-                buffer: &buffer,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(u32::try_from(padded_bytes_per_row).map_err(|_| {
-                        GpuPreviewError::Readback {
-                            reason: "padded row byte count does not fit wgpu".to_owned(),
-                        }
-                    })?),
-                    rows_per_image: Some(height),
-                },
-            },
-            extent((width, height)),
-        );
-        self.queue.submit([encoder.finish()]);
-        let (ready_sender, ready_receiver) = mpsc::channel();
-        buffer
-            .slice(..)
-            .map_async(wgpu::MapMode::Read, move |result| {
-                drop(ready_sender.send(result));
-            });
-        Ok(GpuDisplayReadbackPending {
-            buffer,
-            width,
-            height,
-            unpadded_bytes_per_row,
-            padded_bytes_per_row,
-            ready: ready_receiver,
-        })
+        begin_texture_readback(&self.device, &self.queue, &frame.display_texture)
     }
 
     /// Block until already-submitted queue work completes.

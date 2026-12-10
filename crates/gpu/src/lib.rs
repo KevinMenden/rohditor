@@ -15,10 +15,10 @@
 //! display texture. A legacy converted
 //! [`rohditor_core::DemosaicedBase`] upload remains available for lower-level
 //! callers. Normal interaction never reads the display result back to CPU
-//! memory.
+//! memory, unless the frontend cannot sample the device and shows copies.
 
 mod adapter;
-pub use adapter::request_hardware_adapter;
+pub use adapter::{request_hardware_adapter, request_hardware_device};
 mod capabilities;
 mod error_scopes;
 // Full-quality export. It shares the preview's source provenance, uniform preparation and
@@ -46,7 +46,8 @@ pub use spatial::{
 
 pub use capabilities::GpuCapabilities;
 pub use preview::{
-    GpuDisplayReadback, GpuPreviewFrame, GpuPreviewProcessor, GpuPreviewSource, GpuPreviewUpload,
+    GpuDisplayReadback, GpuDisplayReadbackPending, GpuPreviewFrame, GpuPreviewProcessor,
+    GpuPreviewSource, GpuPreviewUpload,
 };
 pub use sensor::{
     DemosaicMetrics, GpuDevelopedSource, GpuHighlightedMosaic, GpuNormalizedMosaic,

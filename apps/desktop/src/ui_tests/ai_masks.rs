@@ -113,7 +113,7 @@ fn opened_with(
     models: Option<Arc<dyn MaskModelProvider>>,
 ) -> Option<(Harness, PathBuf, PathBuf)> {
     let (first, second) = scratch_photos(name)?;
-    let mut harness = Harness::start_with(WINDOW, device::shared_context, None, models);
+    let mut harness = Harness::start_with(WINDOW, device::engine_context, None, models);
     harness.open(first.clone());
     Some((harness, first, second))
 }

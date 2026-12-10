@@ -42,9 +42,7 @@ fn a_crop_is_one_undo_step_and_shows_the_whole_photo_while_open() {
     enter(&mut harness);
     harness.find("crop-panel");
     harness.capture("crop");
-    assert!(
-        harness.with_session(|session, _| session.display().is_some_and(Display::is_zero_copy))
-    );
+    assert!(harness.with_session(|session, _| session.display().is_some_and(Display::is_gpu)));
     draft_square(&mut harness);
     harness.keys("enter");
     assert_eq!(tool(&mut harness), ToolKind::Edit);
@@ -54,7 +52,11 @@ fn a_crop_is_one_undo_step_and_shows_the_whole_photo_while_open() {
     assert!(cropped.0.abs_diff(cropped.1) <= 1, "{cropped:?}");
 
     enter(&mut harness);
-    assert_eq!(shown(&mut harness), full);
+    harness.wait_until("the whole photo", |session| {
+        session
+            .display()
+            .is_some_and(|display| (display.width, display.height) == full)
+    });
     // Anything that renders meanwhile keeps the whole photo.
     harness.with_session(|session, cx| {
         session.set_highlight_method(rohditor_edit::HighlightMethod::Opposed, cx);

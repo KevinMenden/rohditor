@@ -1,7 +1,7 @@
 //! The clipping overlay: a tint over the clipped pixels of a display texture.
 //!
 //! Runs on the texture that is shown, so the overlay always belongs to the
-//! displayed frame and nothing is read back.
+//! displayed frame. It is read back only for a frontend that shows copies.
 
 use wgpu::util::DeviceExt as _;
 
@@ -64,6 +64,18 @@ impl GpuClippingOverlay {
     ) -> wgpu::TextureView {
         let target = self.render_texture(display, width, height);
         target.create_view(&wgpu::TextureViewDescriptor::default())
+    }
+
+    /// As [`Self::render`], and read the overlay back without waiting, for a
+    /// frontend that shows copies of the display.
+    pub fn begin_readback(
+        &mut self,
+        display: &wgpu::TextureView,
+        width: u32,
+        height: u32,
+    ) -> Result<crate::GpuDisplayReadbackPending, crate::GpuPreviewError> {
+        let target = self.render_texture(display, width, height);
+        crate::preview::readback::begin_texture_readback(&self.device, &self.queue, &target)
     }
 
     fn render_texture(
@@ -245,6 +257,34 @@ mod tests {
                 })
                 .collect();
             assert_eq!(read_back(&device, &queue, &target), expected, "{width}");
+        }
+    }
+    /// The readback for a frontend that shows copies, against the plain one above. Neither width
+    /// fills a 256-byte row, so the readback buffer pads every row.
+    #[test]
+    #[ignore = "requires a GPU adapter"]
+    fn the_readback_for_copies_strips_the_row_padding() {
+        let (device, queue) = device();
+        let mut overlay = GpuClippingOverlay::new(&device, &queue, TINTS);
+        let levels = [0, 1, 2, 128, 253, 254, 255];
+        for width in [49_u32, 7] {
+            let rgba: Vec<u8> = (0..343)
+                .flat_map(|i| [levels[i % 7], levels[i / 7 % 7], levels[i / 49], 255])
+                .collect();
+            let height = 343 / width;
+            let source = display(&device, &queue, width, &rgba);
+            let view = source.create_view(&wgpu::TextureViewDescriptor::default());
+            let mut pending = overlay
+                .begin_readback(&view, width, height)
+                .expect("the readback starts");
+            device
+                .poll(wgpu::PollType::wait_indefinitely())
+                .expect("device is polled");
+            assert!(pending.poll_ready().expect("the readback completes"));
+            let copy = pending.finish().expect("the pixels are copied");
+            assert_eq!((copy.width, copy.height), (width, height));
+            let target = overlay.target.as_ref().expect("the overlay was rendered");
+            assert_eq!(copy.rgba, read_back(&device, &queue, target), "{width}");
         }
     }
 }

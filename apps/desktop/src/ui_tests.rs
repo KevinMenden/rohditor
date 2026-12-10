@@ -65,7 +65,7 @@ impl Harness {
     }
 
     fn sized(window: Size<Pixels>) -> Self {
-        Self::start(window, device::shared_context)
+        Self::start(window, device::engine_context)
     }
 
     /// The neural demosaic selected, with the model at `ROHDITOR_NEURAL_MODEL`, or else the
@@ -80,7 +80,7 @@ impl Harness {
         );
         let model = rohditor_neural::NeuralDemosaicer::load(&path, rohditor_neural::Backend::Gpu)
             .expect("the neural model loads");
-        Self::start_with(window, device::shared_context, Some(Arc::new(model)), None)
+        Self::start_with(window, device::engine_context, Some(Arc::new(model)), None)
     }
 
     /// Previews render on the device of `gpu`, or on the CPU without one.
@@ -478,11 +478,36 @@ fn opened_in(window: Size<Pixels>, name: &str) -> Option<(Harness, PathBuf, Path
 
 /// The GPU frame and its histogram are current.
 fn settled(session: &Session) -> bool {
-    session.display().is_some_and(Display::is_zero_copy)
+    gpu_frame_shown(session)
         && session.document().is_some_and(|document| {
             document.preview.status.is_none()
                 && document.preview.histogram_revision == Some(document.edits.revision())
         })
+}
+
+/// The engine's GPU frame is on screen. A frame shown as a copy is once the copy of the engine's
+/// displayed frame arrived.
+fn gpu_frame_shown(session: &Session) -> bool {
+    let copied = || {
+        session.document().is_some_and(|document| {
+            document
+                .preview
+                .diagnostics
+                .is_some_and(|diagnostics| diagnostics.gpu_display_copy.is_some())
+        })
+    };
+    session
+        .display()
+        .is_some_and(|display| display.is_zero_copy() || (display.is_gpu() && copied()))
+}
+
+/// The displayed frame is the engine's current one: a GPU frame shown as a copy only once its
+/// copy arrived.
+fn frame_shown(session: &Session) -> bool {
+    let gpu = session
+        .document()
+        .is_some_and(|document| document.preview.source.is_some_and(PreviewSource::is_gpu));
+    !gpu || gpu_frame_shown(session)
 }
 
 /// The brightness of the photo around `center`.
@@ -717,13 +742,14 @@ fn actual_pixels_renders_the_source_resolution_and_fit_returns() {
 
     harness.keys("secondary-1");
     harness.wait_until("the source-resolution frame", |session| {
-        session.document().is_some_and(|document| {
-            document.preview.status.is_none()
-                && document
-                    .preview
-                    .source
-                    .is_some_and(PreviewSource::is_source_scale)
-        })
+        frame_shown(session)
+            && session.document().is_some_and(|document| {
+                document.preview.status.is_none()
+                    && document
+                        .preview
+                        .source
+                        .is_some_and(PreviewSource::is_source_scale)
+            })
     });
     let source = shown(&mut harness);
     assert!(

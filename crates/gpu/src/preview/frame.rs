@@ -34,8 +34,9 @@ impl std::fmt::Debug for GpuPreviewFrame {
 
 impl GpuPreviewFrame {
     /// The oriented display texture view, ready to sample on the shared device.
-    /// A frontend registers this view with its own toolkit's renderer; it is
-    /// never read back for normal display.
+    /// A frontend registers this view with its own toolkit's renderer, or reads
+    /// it back ([`crate::GpuPreviewProcessor::begin_display_readback`]) when its
+    /// toolkit cannot sample the device.
     #[must_use]
     pub const fn display_view(&self) -> &wgpu::TextureView {
         &self.display_view

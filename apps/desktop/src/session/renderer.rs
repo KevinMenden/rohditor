@@ -20,8 +20,8 @@ pub struct Renderer {
 }
 
 impl Renderer {
-    /// `gpu` is the device GPUI renders with; without one, or with the CPU `processor`, the
-    /// CPU renders previews.
+    /// `gpu` is the device previews render on; without one, or with the CPU `processor`, the CPU
+    /// renders previews.
     pub fn new(
         coordinator: RenderCoordinator,
         settings: AppSettings,
@@ -119,14 +119,32 @@ impl Renderer {
         document.follow_comparison(&self.coordinator, self.preview_options());
     }
 
-    /// Advance the histogram readback and completion tracking of the displayed GPU frame; returns
-    /// when to ask again.
-    pub fn poll(&mut self, document: &mut OpenDocument) -> Option<Duration> {
+    /// Advance the histogram readback and completion tracking of the displayed GPU frame, and
+    /// its copy where GPU frames are shown as copies; returns when to ask again.
+    pub fn poll(
+        &mut self,
+        document: &mut OpenDocument,
+        display: &mut DisplaySlot,
+    ) -> Option<Duration> {
         let completion = self.runtime.poll_completion(&mut document.preview);
         let histogram = self
             .runtime
             .poll_histogram(&mut document.preview, document.edits.revision());
-        [completion, histogram.repaint_after]
+        let copy = if display.copies()
+            && let Some(gpu) = self.runtime.gpu()
+        {
+            let clipping = display.clipping.overlay_for_copies(gpu.context());
+            let poll = self
+                .runtime
+                .poll_display_copy(&mut document.preview, clipping);
+            if let Some(copy) = &poll.copy {
+                display.show_copy(copy);
+            }
+            poll.repaint_after
+        } else {
+            None
+        };
+        [completion, histogram.repaint_after, copy]
             .into_iter()
             .flatten()
             .min()

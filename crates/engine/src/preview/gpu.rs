@@ -3,7 +3,8 @@
 //! The frontend injects its adapter, device, queue and display format as a
 //! [`WgpuContext`]; nothing here creates a device of its own. The resulting
 //! display texture is exposed as a plain `wgpu::TextureView` that the
-//! frontend registers with whatever toolkit it uses.
+//! frontend registers with whatever toolkit it uses, or, where the toolkit
+//! doesn't draw on that device, read back into plain pixels (`copy.rs`).
 
 use rohditor_demosaic::DemosaicAlgorithm;
 use rohditor_edit::{EditRecipe, OpticsAdjustments};
@@ -15,8 +16,9 @@ use tracing::info;
 use crate::coordinator::PreviewResolution;
 use crate::document::PreviewTicket;
 
-/// The wgpu objects a frontend shares with the engine. All four must come
-/// from the same device the frontend displays with.
+/// The wgpu objects a frontend shares with the engine. All four come from one
+/// device: the one the frontend displays with, or a device the frontend
+/// created for the engine when it shows copies of the frames.
 #[derive(Clone)]
 pub struct WgpuContext {
     pub adapter: wgpu::Adapter,

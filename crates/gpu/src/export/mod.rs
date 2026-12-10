@@ -166,18 +166,10 @@ impl GpuExportProcessor {
     /// Create a hardware device on the platform's primary backend for a headless/background
     /// export. Unavailable hardware is an explicit error for the caller's CPU fallback.
     pub fn headless() -> Result<Self, GpuPreviewError> {
-        let adapter = crate::request_hardware_adapter().map_err(input_error)?;
-        if adapter.get_info().device_type == wgpu::DeviceType::Cpu {
-            return Err(GpuPreviewError::Unsupported {
-                reason: "export requires a hardware adapter".into(),
-            });
-        }
-        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-            label: Some("rohditor headless export"),
-            required_limits: wgpu::Limits::default().using_resolution(adapter.limits()),
-            ..Default::default()
-        }))
-        .map_err(input_error)?;
+        let (adapter, device, queue) = crate::request_hardware_device("rohditor headless export")
+            .map_err(|reason| GpuPreviewError::Unsupported {
+            reason: format!("export requires a hardware adapter: {reason}"),
+        })?;
         Self::new(&adapter, &device, &queue)
     }
 

@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 use rohditor_core::Histogram;
 use rohditor_edit::EditRecipe;
 
+use super::copy::{CopiedFrame, PendingCopy};
 use super::gpu::GpuDocumentPreview;
 use super::histogram::PendingGpuHistogram;
 use super::routing::{gpu_supports_recipe, preview_intent_matches_resolution};
@@ -44,6 +45,10 @@ pub struct DocumentPreview {
     pub(super) histogram_due: Option<(PreviewTicket, Instant)>,
     /// When the last histogram readback started.
     pub(super) histogram_started: Option<Instant>,
+    /// The copy of the displayed frame in flight, for a frontend that shows copies.
+    pub(super) pending_copy: Option<PendingCopy>,
+    /// What the last finished copy was of.
+    pub(super) copied: Option<CopiedFrame>,
     /// Source 1:1 inspection is requested instead of the fitted preview.
     pub source_scale_requested: bool,
     /// The photo is to be shown without its crop, for a tool that frames it.
@@ -86,6 +91,8 @@ impl DocumentPreview {
             pending_histogram: None,
             histogram_due: None,
             histogram_started: None,
+            pending_copy: None,
+            copied: None,
             source_scale_requested: false,
             full_frame_requested: false,
             full_frame_shown: false,
@@ -248,6 +255,9 @@ impl DocumentPreview {
     pub fn release_gpu(&mut self) {
         self.pending_histogram = None;
         self.histogram_due = None;
+        // A copy of the GPU frame must not replace the frame that follows.
+        self.pending_copy = None;
+        self.copied = None;
         let had_gpu_frame = self.gpu.take().is_some();
         let displayed_gpu = self.source.is_some_and(PreviewSource::is_gpu);
         if displayed_gpu {

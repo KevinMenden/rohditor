@@ -300,6 +300,9 @@ pub struct GpuDiagnostics {
         serialize_with = "optional_milliseconds"
     )]
     pub histogram_readback: Option<Duration>,
+    /// Only where the frontend shows copies of the frames.
+    #[serde(rename = "display_copy_ms", serialize_with = "optional_milliseconds")]
+    pub display_copy: Option<Duration>,
     pub textures_reused: Option<bool>,
     pub resident_bytes: usize,
 }
@@ -318,14 +321,20 @@ impl GpuDiagnostics {
             Some(false) => "allocated",
             None => "n/a",
         };
-        vec![
+        let mut rows = vec![
             ("CPU upload packing", pending(self.upload_preparation)),
             ("Encode + submit", pending(self.submission)),
             ("Queue completion", pending(self.queue_completion)),
             ("Histogram readback", pending(self.histogram_readback)),
+        ];
+        if let Some(copy) = self.display_copy {
+            rows.push(("Display copy", format_duration(copy)));
+        }
+        rows.extend([
             ("Output textures", textures.to_owned()),
             ("Resident textures", format_bytes(self.resident_bytes)),
-        ]
+        ]);
+        rows
     }
 }
 
