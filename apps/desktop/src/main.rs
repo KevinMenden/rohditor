@@ -2,6 +2,7 @@
 
 mod actions;
 mod app_icon;
+mod app_menu;
 mod assets;
 mod atlas_image;
 mod cli;
@@ -115,12 +116,15 @@ fn run(
         .with_assets(assets::Assets)
         .run(move |cx: &mut App| {
             actions::bind_keys(cx);
+            app_menu::set(cx);
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::Maximized(restored_bounds(cx))),
                 titlebar: Some(TitlebarOptions {
                     title: Some("Rohditor".into()),
                     appears_transparent: true,
-                    traffic_light_position: None,
+                    // Only macOS draws them; the title bar leaves room for them there.
+                    traffic_light_position: cfg!(target_os = "macos")
+                        .then_some(theme::TRAFFIC_LIGHT_POSITION),
                 }),
                 window_decorations: Some(WindowDecorations::Client),
                 app_id: Some(APPLICATION_ID.to_owned()),

@@ -19,7 +19,8 @@ use crate::actions::{
 use crate::assets::Icon;
 use crate::session::Session;
 use crate::theme::{
-    SMALL_FONT_SIZE, STATUS_BAR_HEIGHT, TAB_HEIGHT, TITLE_BAR_HEIGHT, color_theme, theme,
+    SMALL_FONT_SIZE, STATUS_BAR_HEIGHT, TAB_HEIGHT, TITLE_BAR_HEIGHT, TRAFFIC_LIGHTS_WIDTH,
+    color_theme, theme,
 };
 use crate::ui::button::{command_button, icon_button};
 use crate::ui::dropdown::dropdown;
@@ -40,7 +41,10 @@ impl Workspace {
         let edits = session.document().map(|document| &document.edits);
         let can_undo = edits.is_some_and(|edits| edits.can_undo()) || session.tool().is_modified();
         let can_redo = edits.is_some_and(|edits| edits.can_redo()) && !session.tool().is_modified();
+        // macOS reports server decorations and draws the traffic lights at the left, except in
+        // full screen, where they are hidden.
         let own_controls = matches!(window.window_decorations(), Decorations::Client { .. });
+        let traffic_lights = cfg!(target_os = "macos") && !window.is_fullscreen();
         div()
             .id("title-bar")
             .flex()
@@ -49,11 +53,15 @@ impl Workspace {
             .justify_between()
             .h(TITLE_BAR_HEIGHT)
             .px_2()
+            .when(traffic_lights, |bar| bar.pl(TRAFFIC_LIGHTS_WIDTH))
             .bg(theme.title_bar)
             .border_b_1()
             .border_color(theme.border)
             .on_mouse_down(MouseButton::Left, |event, window, _| {
-                if event.click_count == 2 {
+                if event.click_count == 2 && cfg!(target_os = "macos") {
+                    // Zooms or minimizes, as the user chose in the system settings.
+                    window.titlebar_double_click();
+                } else if event.click_count == 2 {
                     window.zoom_window();
                 } else {
                     window.start_window_move();
