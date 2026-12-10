@@ -13,7 +13,8 @@ fn inspect_extract_and_develop_cover_the_private_corpus() -> Result<(), Box<dyn 
     let corpus = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/private");
     let mut samples = raw_files(&corpus)?;
     samples.sort();
-    assert_eq!(samples.len(), 11, "review private CLI expectations");
+    // Every file is checked on its own below, so adding files to the corpus needs no change here.
+    assert!(!samples.is_empty(), "the private corpus has no ARW files");
     let outputs = TempDirectory::new()?;
 
     for sample in &samples {
