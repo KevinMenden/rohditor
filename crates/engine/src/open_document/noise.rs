@@ -144,15 +144,16 @@ impl OpenDocument {
 
     /// The first preview is queued: start the default estimate for a new photo,
     /// unless its stored estimate was used. It runs after the preview, never
-    /// competing with it.
+    /// competing with it. Returns whether the recipe changed (an estimate that
+    /// was stored meanwhile, say by a batch export), so the caller must queue a
+    /// preview.
     pub fn start_default_noise_estimate(
         &mut self,
         coordinator: &RenderCoordinator,
         render_options: RenderOptions,
-    ) {
-        if self.noise.default_applies {
-            self.request_noise_estimate(coordinator, render_options, NoisePurpose::Default);
-        }
+    ) -> bool {
+        self.noise.default_applies
+            && self.request_noise_estimate(coordinator, render_options, NoisePurpose::Default)
     }
 
     /// Apply the stored estimate for `purpose`, as if it had just arrived. `None` when there is
@@ -380,6 +381,19 @@ mod tests {
         reopened.raw_ready(std::sync::Arc::new(identified_frame()));
         reopened.use_cached_noise_estimate(&coordinator, options);
         assert!(matches!(reopened.noise.stage, NoiseStage::Ready(None)));
+        drop(std::fs::remove_dir_all(root));
+    }
+
+    #[test]
+    fn an_estimate_stored_after_the_first_lookup_still_asks_for_a_preview() {
+        let (coordinator, root, mut document) = cached_session("late");
+        let options = RenderOptions::default();
+        document.use_cached_noise_estimate(&coordinator, options);
+        assert!(matches!(document.noise.stage, NoiseStage::Idle));
+        // Say a batch export stores it while the first preview is queued.
+        store(&coordinator, &document, noisy());
+        assert!(document.start_default_noise_estimate(&coordinator, options));
+        assert!(document.edits.recipe().noise_reduction.chroma_active());
         drop(std::fs::remove_dir_all(root));
     }
 

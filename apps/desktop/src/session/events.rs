@@ -86,11 +86,13 @@ impl Session {
                     // A stored estimate goes into the first preview, so it is not rendered twice.
                     document.use_cached_noise_estimate(&self.renderer.coordinator, render_options);
                     self.queue_preview();
-                    if let Some(document) = self.document.as_mut() {
-                        document.start_default_noise_estimate(
+                    if let Some(document) = self.document.as_mut()
+                        && document.start_default_noise_estimate(
                             &self.renderer.coordinator,
                             render_options,
-                        );
+                        )
+                    {
+                        self.queue_preview();
                     }
                 }
             }
