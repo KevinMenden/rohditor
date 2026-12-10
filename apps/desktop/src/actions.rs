@@ -93,6 +93,7 @@ actions!(
         ToggleCommandPalette,
         OpenSettings,
         ToggleDiagnostics,
+        Hide,
         Quit,
     ]
 );
@@ -361,6 +362,10 @@ pub fn commands() -> Vec<Command> {
         command("rohditor: settings", Some("secondary-,"), OpenSettings),
         command("rohditor: quit", Some("secondary-q"), Quit),
     ];
+    // Only macOS hides an app as a whole; its menu bar has the entry (`app_menu.rs`).
+    if cfg!(target_os = "macos") {
+        commands.push(command("rohditor: hide", Some("secondary-h"), Hide));
+    }
     commands.extend(LibrarySort::ALL.into_iter().map(|sort| {
         let name = format!("photo: sort by {}", sort.label().to_lowercase());
         command(name, None, SortPhotos(sort))

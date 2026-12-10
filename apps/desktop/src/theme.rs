@@ -4,7 +4,7 @@
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use gpui::{Hsla, Pixels, hsla, px, rgb, rgba};
+use gpui::{Hsla, Pixels, Point, hsla, px, rgb, rgba};
 use rohditor_engine::settings::ColorTheme;
 
 /// The color theme in use, as an index into [`ColorTheme::ALL`]. A process-wide value, because
@@ -115,6 +115,14 @@ pub fn theme() -> Theme {
 }
 
 pub const TITLE_BAR_HEIGHT: Pixels = px(36.0);
+/// Where macOS puts the close button, so that the three traffic lights sit in the middle of the
+/// title bar: `y` is half of what the buttons leave of `TITLE_BAR_HEIGHT`.
+pub const TRAFFIC_LIGHT_POSITION: Point<Pixels> = Point {
+    x: px(12.0),
+    y: px(11.0),
+};
+/// The title bar's left padding on macOS, which keeps its content clear of the traffic lights.
+pub const TRAFFIC_LIGHTS_WIDTH: Pixels = px(80.0);
 pub const TAB_HEIGHT: Pixels = px(34.0);
 pub const STATUS_BAR_HEIGHT: Pixels = px(28.0);
 pub const FILES_WIDTH: Pixels = px(248.0);
