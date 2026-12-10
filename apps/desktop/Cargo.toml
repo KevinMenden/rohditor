@@ -29,6 +29,7 @@ rohditor-camera-profile = { path = "../../crates/camera-profile" }
 rohditor-core = { path = "../../crates/core" }
 rohditor-demosaic = { path = "../../crates/demosaic" }
 rohditor-edit = { path = "../../crates/edit" }
+rohditor-image = { path = "../../crates/image" }
 rohditor-engine = { path = "../../crates/engine" }
 rohditor-gpu = { path = "../../crates/gpu" }
 rohditor-neural = { path = "../../crates/neural" }

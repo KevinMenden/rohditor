@@ -30,6 +30,7 @@ use rohditor_core::{
 use rohditor_edit::{
     CameraProfileSelection, EditRecipe, TEMPERATURE_RANGE, TINT_RANGE, WhiteBalance,
 };
+use rohditor_image::Orientation;
 use rohditor_raw::{RawFileInfo, RawFrame};
 
 pub use ai_masks::{AiMaskFailure, AiMaskStatus, AiMaskTarget};
@@ -216,6 +217,19 @@ impl OpenDocument {
     pub fn noise_suggestion(&self) -> NoiseSuggestion {
         self.noise.suggestion()
     }
+
+    /// Turn or mirror the photo as shown by `change` (e.g. [`Orientation::Rotate90`] for a
+    /// quarter turn clockwise), the crop following it, as one undo step. Nothing happens before
+    /// the photo's own orientation is known. Returns whether the recipe changed.
+    pub fn reorient(&mut self, change: Orientation) -> bool {
+        let info = self.frame.as_ref().map(|frame| &frame.info);
+        let Some(source) = info.or(self.info.as_ref()).map(|info| info.orientation) else {
+            return false;
+        };
+        let mut next = self.edits.recipe().clone();
+        next.geometry = next.geometry.reoriented(source, change);
+        self.edits.set_discrete(next)
+    }
 }
 
 /// The last path component, for titles and lists.
@@ -224,4 +238,33 @@ pub fn file_name(path: &Path) -> String {
         .and_then(|name| name.to_str())
         .unwrap_or("RAW file")
         .to_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use rohditor_core::default_recipe;
+
+    use super::*;
+    use crate::coordinator::test_support::fake_frame;
+
+    #[test]
+    fn each_turn_is_one_undo_step_and_waits_for_the_photo() {
+        let mut document =
+            OpenDocument::opening(1, PathBuf::from("a.arw"), default_recipe(None), None);
+        assert!(
+            !document.reorient(Orientation::Rotate90),
+            "the orientation is not known yet"
+        );
+        document.frame = Some(Arc::new(fake_frame()));
+        let opened = document.edits.recipe().clone();
+        for _ in 0..4 {
+            assert!(document.reorient(Orientation::Rotate90));
+        }
+        assert_eq!(document.edits.recipe(), &opened);
+        for _ in 0..4 {
+            assert!(document.edits.undo());
+        }
+        assert_eq!(document.edits.recipe(), &opened);
+        assert!(!document.edits.can_undo());
+    }
 }

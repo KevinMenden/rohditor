@@ -22,19 +22,20 @@ use std::path::PathBuf;
 use rohditor_demosaic::DemosaicAlgorithm;
 use rohditor_engine::batch_export::BatchSummary;
 use rohditor_engine::tools::{CropToolSession, MaskToolSession, Picker, ToneTarget, ToolKind};
+use rohditor_image::Orientation;
 
 use crate::actions::{
     ActualPixels, AddToAlbum, ApplyPreset, ApplyTool, AutoNoiseReduction, AutoTone, CancelTool,
     ChooseLens, CloseFile, CompareWith, CopySettings, CropTool, EditTool, Export, ExportPhotos,
-    ExportSelection, FlipCrop, FocusAdjustments, FocusPhoto, ImportCameraProfile, LockCrop,
-    NewAlbum, NextPhoto, OpenFile, OpenFolder, OpenSettings, PAINTING_CONTEXT, PHOTO_CONTEXT,
-    PasteSettings, PickMixerColor, PickWhiteBalance, PreviousPhoto, Quit, Redo, RefreshFolders,
-    RemoveFromAlbum, ResetAdjustments, ResetCrop, ResetSection, Save, SavePreset,
-    SearchAdjustments, SelectAllPhotos, SetColorTheme, SetCropAspect, SetDemosaic,
-    SetHighlightMethod, SetLensProfile, SetRendering, SetWhiteBalance, ShowAlbums, ShowFiles,
-    SortPhotos, SyncSettings, TargetTone, TargetToneSliders, ToggleClipping, ToggleCommandPalette,
-    ToggleComparison, ToggleDevelop, ToggleDiagnostics, ToggleFiles, ToggleFilmstrip, Undo,
-    WORKSPACE_CONTEXT, ZoomToFit,
+    ExportSelection, FlipCrop, FlipHorizontal, FlipVertical, FocusAdjustments, FocusPhoto,
+    ImportCameraProfile, LockCrop, NewAlbum, NextPhoto, OpenFile, OpenFolder, OpenSettings,
+    PAINTING_CONTEXT, PHOTO_CONTEXT, PasteSettings, PickMixerColor, PickWhiteBalance,
+    PreviousPhoto, Quit, Redo, RefreshFolders, RemoveFromAlbum, ResetAdjustments, ResetCrop,
+    ResetSection, RotateLeft, RotateRight, Save, SavePreset, SearchAdjustments, SelectAllPhotos,
+    SetColorTheme, SetCropAspect, SetDemosaic, SetHighlightMethod, SetLensProfile, SetRendering,
+    SetWhiteBalance, ShowAlbums, ShowFiles, SortPhotos, SyncSettings, TargetTone,
+    TargetToneSliders, ToggleClipping, ToggleCommandPalette, ToggleComparison, ToggleDevelop,
+    ToggleDiagnostics, ToggleFiles, ToggleFilmstrip, Undo, WORKSPACE_CONTEXT, ZoomToFit,
 };
 use crate::library::Library;
 use crate::panels::albums::{AlbumCommands, AlbumsPanel};
@@ -393,6 +394,10 @@ impl Workspace {
             LockCrop => |session, cx| session.edit_crop(|crop| crop.set_locked(!crop.locked()), cx),
             FlipCrop => |session, cx| session.edit_crop(CropToolSession::flip_ratio, cx),
             ResetCrop => |session, cx| session.edit_crop(CropToolSession::reset, cx),
+            RotateLeft => |session, cx| session.reorient(Orientation::Rotate270, cx),
+            RotateRight => |session, cx| session.reorient(Orientation::Rotate90, cx),
+            FlipHorizontal => |session, cx| session.reorient(Orientation::HorizontalFlip, cx),
+            FlipVertical => |session, cx| session.reorient(Orientation::VerticalFlip, cx),
             ApplyTool => |session, cx| if session.drafting() { session.apply_tool(cx) },
             PickWhiteBalance => |session, cx| session.toggle_picker(Picker::WhiteBalance, cx),
             PickMixerColor => |session, cx| session.toggle_picker(Picker::ColorMixer, cx),

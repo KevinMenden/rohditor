@@ -40,6 +40,10 @@ pub enum Icon {
     Sky,
     Settings,
     Activity,
+    RotateLeft,
+    RotateRight,
+    FlipHorizontal,
+    FlipVertical,
 }
 
 impl Icon {
@@ -78,6 +82,10 @@ impl Icon {
             Self::Sky => "sky.svg",
             Self::Settings => "settings.svg",
             Self::Activity => "activity.svg",
+            Self::RotateLeft => "rotate-left.svg",
+            Self::RotateRight => "rotate-right.svg",
+            Self::FlipHorizontal => "flip-horizontal.svg",
+            Self::FlipVertical => "flip-vertical.svg",
         }
     }
 }
@@ -128,6 +136,10 @@ impl AssetSource for Assets {
             "sky.svg",
             "settings.svg",
             "activity.svg",
+            "rotate-left.svg",
+            "rotate-right.svg",
+            "flip-horizontal.svg",
+            "flip-vertical.svg",
         ];
         Ok(bytes.map(Cow::Borrowed))
     }
