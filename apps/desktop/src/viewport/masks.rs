@@ -240,7 +240,7 @@ impl Overlay for MaskOverlay {
         cx: &mut Context<Viewport>,
     ) -> bool {
         let painting = self.ask(photo, cx, |masks, _, _| masks.is_painting());
-        if !modifiers.secondary() || painting != Some(true) {
+        if !modifiers.secondary(cx) || painting != Some(true) {
             self.turned = 0.0;
             return false;
         }

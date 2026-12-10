@@ -158,6 +158,7 @@ impl super::GpuSpatialProcessor {
                 | wgpu::TextureUsages::TEXTURE_BINDING
                 | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let output_view = output.create_view(&wgpu::TextureViewDescriptor::default());
         let optics = crate::memory::initialized_buffer(
@@ -282,6 +283,7 @@ impl super::GpuSpatialProcessor {
                 | wgpu::TextureUsages::TEXTURE_BINDING
                 | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let output_view = output.create_view(&wgpu::TextureViewDescriptor::default());
         let scratch = self.device.create_buffer(&wgpu::BufferDescriptor {
@@ -726,7 +728,7 @@ pub(crate) fn read_failure(
         }
     }
     let failed = {
-        let mapped = staging.slice(..).get_mapped_range();
+        let mapped = staging.slice(..).get_mapped_range()?;
         let value = u32::from_le_bytes(
             mapped[..4]
                 .try_into()

@@ -34,7 +34,9 @@ attribution of its training data are recorded in the model's `model.json`.
 ## GPUI
 
 The desktop app (`apps/desktop`) uses GPUI from Zed Industries, licensed under
-the Apache License, Version 2.0; see <https://github.com/zed-industries/zed>.
-`apps/desktop/vendor/gpui_wgpu` is a modified copy of its wgpu renderer. The
+the Apache License, Version 2.0; see <https://github.com/zed-industries/gpui>.
+`apps/desktop/vendor/gpui_renderer_wgpu` is a modified copy of its wgpu renderer. The
 changes are marked `ROHDITOR`, and the license text is included there as
-`LICENSE-APACHE`.
+`LICENSE-APACHE`. The agent skills `.agents/skills/gpui-test` and
+`.agents/skills/gpui-bench` are copied unchanged from the same repository under
+the same license.

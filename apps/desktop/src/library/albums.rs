@@ -71,7 +71,7 @@ impl Library {
         let selection = &mut self.state.selection;
         if modifiers.shift {
             selection.select_range(photo, photos.iter().map(PathBuf::as_path));
-        } else if modifiers.secondary() {
+        } else if modifiers.secondary(cx) {
             selection.toggle(photo);
         } else {
             selection.select_only(photo);

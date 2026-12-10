@@ -225,6 +225,7 @@ impl GpuSensorProcessor {
             format: wgpu::TextureFormat::R32Float,
             usage: output_usage(),
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let output_view = output.create_view(&wgpu::TextureViewDescriptor {
             label: Some("resident normalized RAW mosaic array view"),
@@ -246,6 +247,7 @@ impl GpuSensorProcessor {
             format: wgpu::TextureFormat::R16Uint,
             usage: wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let input_view = input.create_view(&wgpu::TextureViewDescriptor::default());
         let level_buffer = |label, values: &[f32]| {
@@ -835,7 +837,7 @@ pub(super) fn readback_texture_for_qualification(
                 std::thread::yield_now();
             }
             {
-                let data = staging.slice(..).get_mapped_range();
+                let data = staging.slice(..).get_mapped_range()?;
                 for y in 0..tile_height {
                     let row = &data[y * padded_row_bytes..y * padded_row_bytes + row_bytes];
                     let values: &[f32] = bytemuck::cast_slice(row);

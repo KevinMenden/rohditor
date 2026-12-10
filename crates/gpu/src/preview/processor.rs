@@ -301,6 +301,7 @@ impl GpuPreviewProcessor {
             format: wgpu::TextureFormat::Rgba32Float,
             usage: wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         self.queue.write_texture(
             wgpu::TexelCopyTextureInfo {
@@ -1017,6 +1018,7 @@ impl GpuPreviewProcessor {
                     wgpu::TextureUsages::empty()
                 },
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let display_texture = self.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("rohditor GPU sRGB preview"),
@@ -1029,6 +1031,7 @@ impl GpuPreviewProcessor {
                 | wgpu::TextureUsages::TEXTURE_BINDING
                 | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let working_view = working_texture.create_view(&wgpu::TextureViewDescriptor::default());
         let display_view = display_texture.create_view(&wgpu::TextureViewDescriptor::default());
@@ -1066,6 +1069,7 @@ impl GpuPreviewProcessor {
                 | wgpu::TextureUsages::TEXTURE_BINDING
                 | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let display_view = display_texture.create_view(&wgpu::TextureViewDescriptor::default());
         Ok(GpuPreviewFrame {

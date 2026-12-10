@@ -78,7 +78,7 @@ fn channels(histogram: Option<&Histogram>, only: Option<CurveChannel>) -> gpui::
     )
 }
 
-fn curve(bounds: Bounds<Pixels>, heights: &[f32]) -> Option<gpui::Path<Pixels>> {
+fn curve(bounds: Bounds<Pixels>, heights: &[f32]) -> Option<gpui::Path> {
     let mut path = PathBuilder::fill();
     path.move_to(bounds.bottom_left());
     let step = bounds.size.width / (heights.len().max(2) - 1) as f32;

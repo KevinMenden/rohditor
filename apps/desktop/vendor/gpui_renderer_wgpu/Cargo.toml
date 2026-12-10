@@ -1,0 +1,51 @@
+# Vendored from zed-industries/gpui (crates/gpui_renderer_wgpu 0.3.0 on crates.io, Apache-2.0).
+# Local changes are marked `ROHDITOR`; this manifest only inlines GPUI's workspace dependency
+# versions, makes `image` non-optional (our frame capture and external images use it) and drops
+# benches and dev-dependencies. When bumping GPUI, re-vendor the matching version.
+[package]
+name = "gpui_renderer_wgpu"
+version = "0.3.0"
+edition = "2024"
+publish = false
+license = "Apache-2.0"
+
+[lib]
+path = "src/gpui_renderer_wgpu.rs"
+doctest = false
+test = false
+
+[features]
+default = []
+bench-support = ["gpui/bench-support"]
+font-kit = ["dep:font-kit"]
+test-support = ["gpui/test-support"]
+
+[dependencies]
+gpui = { version = "=0.3.0", default-features = false }
+gpui_util = "=0.3.0"
+anyhow = "1.0.86"
+bytemuck = "1"
+cosmic-text = "0.19.0"
+etagere = "0.2"
+itertools = "0.14.0"
+image = { version = "0.25.1", default-features = false }
+log = { version = "0.4", default-features = false, features = ["std"] }
+parking_lot = "0.12.1"
+profiling = "1"
+raw-window-handle = "0.6"
+smallvec = { version = "1.6", features = ["union", "const_new"] }
+swash = "0.2.6"
+ttf-parser = "0.25"
+unicode-bidi = { version = "0.3.18", default-features = false, features = ["hardcoded-data"] }
+unicode-segmentation = "1.10"
+# Optional: only needed on platforms with multiple font sources (e.g. Linux)
+font-kit = { package = "zed-font-kit", version = "=0.3.0", default-features = false, optional = true }
+
+[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies]
+wgpu = { version = "31.0.1", default-features = false, features = ["std", "metal", "gles", "vulkan", "wgsl", "webgpu"] }
+
+[target.'cfg(not(any(target_os = "linux", target_os = "freebsd")))'.dependencies]
+wgpu = "31.0.1"
+
+# Vendored code keeps upstream's lints: not the workspace's (which forbid `unsafe`).
+[lints.rust]

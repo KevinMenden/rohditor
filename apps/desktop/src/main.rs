@@ -126,7 +126,7 @@ fn run(
                 app_id: Some(APPLICATION_ID.to_owned()),
                 ..WindowOptions::default()
             };
-            let opened = cx.open_window(options, |window, cx| {
+            let opened = cx.open_window(options, move |window, cx| {
                 // The window's renderer exists by now, and with it GPUI's device.
                 let config = settings.config.clone();
                 let session = cx.new(|cx| {
@@ -166,10 +166,13 @@ fn run(
                     workspace
                 })
             });
-            if let Err(error) = opened {
-                eprintln!("could not open the window: {error:#}");
-                cx.spawn(async move |cx| cx.update(|cx| cx.quit())).detach();
-            }
+            cx.spawn(async move |cx| {
+                if let Err(error) = opened.await {
+                    eprintln!("could not open the window: {error:#}");
+                    cx.update(|cx| cx.quit());
+                }
+            })
+            .detach();
             cx.on_window_closed(|cx, _| {
                 if cx.windows().is_empty() {
                     cx.quit();

@@ -84,7 +84,9 @@ pub(crate) fn read_texture(
             depth_or_array_layers: 1,
         },
     );
-    let submission = queue.submit(std::iter::once(encoder.finish()));
+    let submission = queue
+        .submit(std::iter::once(encoder.finish()))
+        .ok_or_else(|| anyhow::anyhow!("the readback submission did not start"))?;
     let (sender, receiver) = mpsc::channel();
     readback_buffer
         .slice(..)
@@ -104,7 +106,10 @@ pub(crate) fn read_texture(
         .map_err(|error| anyhow::anyhow!("failed to receive the mapping result: {error}"))?
         .map_err(|error| anyhow::anyhow!("failed to map the readback buffer: {error}"))?;
 
-    let mapped_data = readback_buffer.slice(..).get_mapped_range();
+    let mapped_data = readback_buffer
+        .slice(..)
+        .get_mapped_range()
+        .map_err(|error| anyhow::anyhow!("failed to read the mapped readback buffer: {error}"))?;
     let pixel_capacity = usize::try_from(u64::from(bytes_per_row) * u64::from(height))
         .map_err(|_| anyhow::anyhow!("readback image size exceeds addressable memory"))?;
     let mut pixels = Vec::with_capacity(pixel_capacity);

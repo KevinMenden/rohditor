@@ -8,7 +8,7 @@
 use std::sync::Arc;
 
 use gpui::{Context, RenderImage};
-use gpui_wgpu::ExternalImage;
+use gpui_renderer_wgpu::ExternalImage;
 use rohditor_gpu::{ClippingTints, GpuClippingOverlay};
 
 use super::Session;

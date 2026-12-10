@@ -393,7 +393,7 @@ impl RcdExecutor {
                 }
                 std::thread::yield_now();
             }
-            let mapped = buffer.slice(..).get_mapped_range();
+            let mapped = buffer.slice(..).get_mapped_range()?;
             snapshots.push(bytemuck::cast_slice::<u8, f32>(&mapped).to_vec());
             drop(mapped);
             buffer.unmap();

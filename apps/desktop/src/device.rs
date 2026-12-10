@@ -21,7 +21,7 @@ pub fn shared_context() -> Option<WgpuContext> {
     if IGNORED.get() {
         return None;
     }
-    let context = gpui_wgpu::current_context()?;
+    let context = gpui_renderer_wgpu::current_context()?;
     Some(WgpuContext {
         adapter: context.adapter.clone(),
         device: (*context.device).clone(),

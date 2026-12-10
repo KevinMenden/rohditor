@@ -15,5 +15,6 @@ pub fn request_hardware_adapter() -> Result<wgpu::Adapter, wgpu::RequestAdapterE
         power_preference: wgpu::PowerPreference::HighPerformance,
         force_fallback_adapter: false,
         compatible_surface: None,
+        apply_limit_buckets: false,
     }))
 }

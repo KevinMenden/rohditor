@@ -36,9 +36,10 @@ A frontend can enter the stack at any level; each level only depends on the ones
    in explicitly. The engine does not wrap or re-export the lower crates, and nothing below it
    may depend on it.
 4. **Apps** (`apps/cli`, `apps/desktop`): rendering, widgets, and toolkit glue only. The desktop
-   app is built on GPUI; its wgpu renderer is vendored in `apps/desktop/vendor` with local
-   changes marked `ROHDITOR`, and it must not hold GPUI's wgpu instance or device strongly past
-   GPUI's shutdown.
+   app is built on GPUI from crates.io, pinned exactly (`=0.3.0`); its wgpu renderer
+   (`gpui_renderer_wgpu`, same version) is vendored in `apps/desktop/vendor` with local changes
+   marked `ROHDITOR`, and it must not hold GPUI's wgpu instance or device strongly past GPUI's
+   shutdown. A GPUI bump re-vendors the renderer and reads GPUI's `RELEASE_NOTES.md`.
 
 Placement rules:
 - Algorithms and editing math go in the lower crates, expressed as pure functions over
@@ -95,6 +96,9 @@ the rest. Name the branch after the issue, starting with its number: `<N>-<short
   (`.agents/skills/`): headless GPUI tests and a scripted driver that write screenshots, and a
   `--screenshot` flag for the real window. They are ignored by default (need a wgpu adapter):
   `cargo test --release -p rohditor-desktop -- --ignored`.
+- For `#[gpui::test]`, test seeds and parking failures use the `gpui-test` skill; for benchmarks
+  of GPUI code (`#[gpui::bench]`, frame timing, hangs) use `gpui-bench`. Both are copied from
+  GPUI's repository into `.agents/skills/` (which `.claude/skills` links to).
 - Benchmark image-processing changes on representative dimensions and add
   small asymmetric correctness tests. Keep UI rendering performance separate
   from image-processing performance.

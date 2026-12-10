@@ -338,7 +338,7 @@ impl GpuCaptureProcessor {
                     return Err(e);
                 }
                 let assembly = (|| {
-                    let mapped = staging.slice(..bytes).get_mapped_range();
+                    let mapped = staging.slice(..bytes).get_mapped_range()?;
                     let samples: &[f32] = bytemuck::cast_slice(&mapped);
                     for y in top..bottom {
                         check_cancel(cancellation)?;

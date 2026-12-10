@@ -1,5 +1,6 @@
-# The desktop app, on GPUI. The Zed revision (repeated in vendor/gpui_wgpu/Cargo.toml) is the
-# last one on crates.io wgpu 29; later ones use a git revision past wgpu 30.
+# The desktop app, on GPUI from crates.io. GPUI is pre-1.0 and ships breaking changes, so its
+# crates are pinned exactly; a bump re-vendors vendor/gpui_renderer_wgpu at the same version and
+# reads GPUI's RELEASE_NOTES.md.
 [package]
 name = "rohditor-desktop"
 version.workspace = true
@@ -18,9 +19,9 @@ env_logger = "0.11"
 log = "0.4"
 futures = "0.3"
 unicode-segmentation = "1"
-gpui = { git = "https://github.com/zed-industries/zed", rev = "21001b273f93d1156d13d4eb67b255478a61276b", default-features = false, features = ["font-kit", "wayland"] }
-gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "21001b273f93d1156d13d4eb67b255478a61276b", default-features = false, features = ["font-kit", "wayland"] }
-gpui_wgpu = { path = "vendor/gpui_wgpu" }
+gpui = { version = "=0.3.0", default-features = false, features = ["font-kit", "wayland"] }
+gpui_platform = { version = "=0.3.0", default-features = false, features = ["font-kit", "wayland"] }
+gpui_renderer_wgpu = { path = "vendor/gpui_renderer_wgpu" }
 # PNG for `--screenshot`.
 image = { version = "0.25", default-features = false, features = ["png"] }
 rohditor-app-dirs = { path = "../../crates/app-dirs" }
@@ -32,11 +33,11 @@ rohditor-engine = { path = "../../crates/engine" }
 rohditor-gpu = { path = "../../crates/gpu" }
 rohditor-neural = { path = "../../crates/neural" }
 rohditor-raw = { path = "../../crates/raw" }
-# The workspace pin. Cargo unifies it with the version gpui_wgpu uses.
+# The workspace pin. Cargo unifies it with the version gpui_renderer_wgpu uses.
 wgpu.workspace = true
 
 [dev-dependencies]
-gpui = { git = "https://github.com/zed-industries/zed", rev = "21001b273f93d1156d13d4eb67b255478a61276b", default-features = false, features = ["test-support"] }
-gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "21001b273f93d1156d13d4eb67b255478a61276b", default-features = false, features = ["test-support"] }
+gpui = { version = "=0.3.0", default-features = false, features = ["test-support"] }
+gpui_platform = { version = "=0.3.0", default-features = false, features = ["test-support"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 

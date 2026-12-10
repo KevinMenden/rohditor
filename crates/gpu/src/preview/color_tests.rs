@@ -284,7 +284,10 @@ pub(super) fn read_working(processor: &GpuPreviewProcessor, frame: &GpuPreviewFr
         .recv()
         .expect("color parity fixture should succeed")
         .expect("color parity fixture should succeed");
-    let bytes = buffer.slice(..).get_mapped_range();
+    let bytes = buffer
+        .slice(..)
+        .get_mapped_range()
+        .expect("buffer is mapped");
     let mut rgb = Vec::new();
     for row in bytes.chunks_exact(row_bytes as usize) {
         for pixel in row[..width as usize * 8].as_chunks::<8>().0 {

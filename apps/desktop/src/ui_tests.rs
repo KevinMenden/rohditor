@@ -31,7 +31,7 @@ use std::time::{Duration, Instant};
 use gpui::{
     AppContext, Bounds, Entity, HeadlessAppContext, KeyUpEvent, Keystroke, Modifiers, MouseButton,
     MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, PlatformInput, Point, ScrollDelta,
-    ScrollWheelEvent, Size, TouchPhase, WindowHandle, point, px, size,
+    ScrollEvent, ScrollSource, Size, TouchPhase, WindowHandle, point, px, size,
 };
 use rohditor_engine::catalog::library::LibrarySort;
 use rohditor_engine::mask_inference::MaskModelProvider;
@@ -97,7 +97,7 @@ impl Harness {
         mask_models: Option<Arc<dyn MaskModelProvider>>,
     ) -> Self {
         let mut cx = HeadlessAppContext::with_platform(
-            Arc::new(gpui_wgpu::CosmicTextSystem::new("Noto Sans")),
+            Arc::new(gpui_renderer_wgpu::CosmicTextSystem::new("Noto Sans")),
             Arc::new(assets::Assets),
             gpui_platform::current_headless_renderer,
         );
@@ -273,6 +273,17 @@ impl Harness {
     }
 
     /// Click with keys held, such as the secondary key (Ctrl, or Cmd on macOS).
+    /// Just the secondary key (Cmd on macOS, else Ctrl) held, as the platform defines it.
+    fn secondary(&mut self) -> Modifiers {
+        self.cx.update(|cx| Modifiers::secondary_key(cx))
+    }
+
+    /// Click with the secondary key held, to add to or take from the selection.
+    fn click_secondary(&mut self, name: &str) {
+        let secondary = self.secondary();
+        self.click_with(name, secondary);
+    }
+
     fn click_with(&mut self, name: &str, modifiers: Modifiers) {
         let position = self.find(name).center();
         self.send(PlatformInput::MouseDown(MouseDownEvent {
@@ -328,11 +339,12 @@ impl Harness {
 
     /// Turn the wheel at `position`; `delta` is in pixels, positive y scrolls up.
     fn scroll(&mut self, position: Point<Pixels>, delta: Point<Pixels>) {
-        self.send(PlatformInput::ScrollWheel(ScrollWheelEvent {
+        self.send(PlatformInput::Scroll(ScrollEvent {
             position,
             delta: ScrollDelta::Pixels(delta),
             modifiers: Modifiers::default(),
             touch_phase: TouchPhase::Moved,
+            source: ScrollSource::Pointer,
         }));
     }
 
@@ -369,9 +381,11 @@ impl Harness {
     }
 
     fn keys(&mut self, keys: &str) {
+        let os = self.cx.update(|cx| cx.platform_info().os);
         for key in keys.split(' ') {
-            let mut keystroke = Keystroke::parse(key).expect("valid keystroke");
-            if keystroke.key.len() == 1 && !keystroke.modifiers.secondary() {
+            let mut keystroke = Keystroke::parse_with_os(key, os).expect("valid keystroke");
+            let secondary = self.cx.update(|cx| keystroke.modifiers.secondary(cx));
+            if keystroke.key.len() == 1 && !secondary {
                 keystroke.key_char = Some(keystroke.key.clone());
             }
             self.cx

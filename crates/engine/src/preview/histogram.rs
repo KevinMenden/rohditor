@@ -97,22 +97,22 @@ fn advance(
     mut pending: PendingGpuHistogram,
 ) -> HistogramPoll {
     match pending.bins.poll_ready() {
+        Ok(true) => {
+            let latency = pending.started.elapsed();
+            match pending.bins.finish() {
+                Ok(bins) => install(preview, revision, pending.ticket, latency, bins),
+                Err(error) => {
+                    warn!(ticket = ?pending.ticket, %error, "GPU histogram readback failed");
+                    HistogramPoll::default()
+                }
+            }
+        }
         Ok(false) => {
             preview.pending_histogram = Some(pending);
             HistogramPoll {
                 repaint_after: Some(POLL_INTERVAL),
                 ..HistogramPoll::default()
             }
-        }
-        Ok(true) => {
-            let latency = pending.started.elapsed();
-            install(
-                preview,
-                revision,
-                pending.ticket,
-                latency,
-                pending.bins.finish(),
-            )
         }
         Err(error) => {
             warn!(ticket = ?pending.ticket, %error, "GPU histogram readback failed");

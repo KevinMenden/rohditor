@@ -11,8 +11,8 @@ fn a_selection_is_exported_from_the_menu_and_the_result_is_shown() {
     let mut harness = Harness::new();
     harness.open_folder(&trip);
 
-    harness.click_with("file:a.arw", Modifiers::secondary_key());
-    harness.click_with("file:c.arw", Modifiers::secondary_key());
+    harness.click_secondary("file:a.arw");
+    harness.click_secondary("file:c.arw");
     harness.right_click("file:c.arw");
     harness.click("menu:Export Selection…");
     harness.find("export-dialog");

@@ -194,7 +194,10 @@ fn intermediate_guide_mask_and_every_iteration_match() {
             .expect("poll");
         receive.recv().expect("map callback").expect("map");
         {
-            let mapped = staging.slice(..).get_mapped_range();
+            let mapped = staging
+                .slice(..)
+                .get_mapped_range()
+                .expect("buffer is mapped");
             let actual: &[f32] = bytemuck::cast_slice(&mapped);
             for (i, (a, b)) in expected
                 .guide

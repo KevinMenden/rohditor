@@ -466,7 +466,7 @@ impl GpuSensorProcessor {
             std::thread::yield_now();
         }
         let value = u32::from_ne_bytes(
-            staging.slice(..).get_mapped_range()[..4]
+            staging.slice(..).get_mapped_range()?[..4]
                 .try_into()
                 .expect("four-byte flag"),
         );

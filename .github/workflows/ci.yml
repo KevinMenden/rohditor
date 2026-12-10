@@ -40,12 +40,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Install Rust 1.95
-        run: rustup toolchain install 1.95.0 --profile minimal
+      - name: Install Rust 1.100
+        run: rustup toolchain install 1.100.0 --profile minimal
       - name: Install the libraries GPUI links
         run: |
           sudo apt-get update
           sudo apt-get install --yes libfontconfig-dev libwayland-dev libxkbcommon-dev
       - name: Check the declared minimum Rust version
-        run: cargo +1.95.0 check --workspace --exclude gpui_wgpu --all-targets --locked
+        run: cargo +1.100.0 check --workspace --exclude gpui_renderer_wgpu --all-targets --locked
 

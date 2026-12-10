@@ -18,7 +18,7 @@ use std::sync::Arc;
 use gpui::{
     App, Bounds, ContentMask, Context, Corners, CursorStyle, DispatchPhase, Entity, IntoElement,
     MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, Render, RenderImage,
-    Role, ScrollWheelEvent, Window, canvas, div, point, prelude::*, px, size,
+    Role, ScrollEvent, Window, canvas, div, point, prelude::*, px, size,
 };
 use rohditor_engine::view::{
     ComparisonLayout, ImagePlacement, Pane, ViewRect, ViewState, fit_scale,
@@ -283,7 +283,7 @@ impl Viewport {
         }
     }
 
-    fn scroll(&mut self, event: &ScrollWheelEvent, window: &mut Window, cx: &mut Context<Self>) {
+    fn scroll(&mut self, event: &ScrollEvent, window: &mut Window, cx: &mut Context<Self>) {
         // The positions so far are on the photo as it is still shown.
         self.continue_drag(window, cx);
         let delta = event.delta.pixel_delta(LINE_HEIGHT).y;
@@ -438,7 +438,7 @@ impl Render for Viewport {
             // What is drawn at the pointer leaves with it.
             .on_hover(cx.listener(|_, _, _, cx| cx.notify()))
             .when_some(self.cursor, |view, cursor| view.cursor(cursor))
-            .on_scroll_wheel(cx.listener(Self::scroll))
+            .on_scroll(cx.listener(Self::scroll))
             .test_id("viewport")
             .child(
                 canvas(

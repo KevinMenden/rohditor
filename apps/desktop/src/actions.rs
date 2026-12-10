@@ -1,6 +1,8 @@
 //! Everything the user can do by key, button or command palette.
 
-use gpui::{Action, App, KeyBinding, Keystroke, Modifiers, NoAction, SharedString, actions};
+use gpui::{
+    Action, App, KeyBinding, Keystroke, Modifiers, NoAction, OperatingSystem, SharedString, actions,
+};
 use rohditor_demosaic::DemosaicAlgorithm;
 use rohditor_edit::{
     AiMaskKind, HighlightMethod, LensProfileSelection, MaskMode, RecipeSection,
@@ -442,13 +444,25 @@ fn capitalized(text: &str) -> String {
 /// The key is read the way GPUI reads it for the binding, so the label names what is bound, a
 /// `-` key (`secondary--`) included.
 pub fn key_label(key: &str) -> String {
-    match Keystroke::parse(key) {
+    match Keystroke::parse_with_os(key, host_os()) {
         Ok(keystroke) => keystroke_label(
             keystroke.modifiers,
             &keystroke.key,
             cfg!(target_os = "macos"),
         ),
         Err(_) => key.to_owned(),
+    }
+}
+
+/// The OS this build runs on, which decides what `secondary-` means in a key. Labels are made
+/// without an `App` at hand, so this is read from the target rather than from GPUI.
+fn host_os() -> OperatingSystem {
+    if cfg!(target_os = "macos") {
+        OperatingSystem::Mac
+    } else if cfg!(target_os = "windows") {
+        OperatingSystem::Windows
+    } else {
+        OperatingSystem::Linux
     }
 }
 
@@ -487,6 +501,7 @@ fn keystroke_label(held: Modifiers, key: &str, mac: bool) -> String {
 }
 
 pub fn bind_keys(cx: &mut App) {
+    let app: &App = cx;
     let bindings = commands().into_iter().filter_map(|command| {
         // The workspace context, so that menus and dialogs get the keys while they are open.
         // Quitting always works.
@@ -500,15 +515,7 @@ pub fn bind_keys(cx: &mut App) {
         } else {
             Some(context(WORKSPACE_CONTEXT))
         };
-        KeyBinding::load(
-            command.key?,
-            command.action,
-            context,
-            false,
-            None,
-            &gpui::DummyKeyboardMapper,
-        )
-        .ok()
+        KeyBinding::load(command.key?, command.action, context, false, None, app).ok()
     });
     let bindings: Vec<_> = bindings.collect();
     cx.bind_keys(bindings);
@@ -565,7 +572,7 @@ fn context(name: &'static str) -> std::rc::Rc<gpui::KeyBindingContextPredicate> 
 mod tests {
     use gpui::Modifiers;
 
-    use super::{commands, key_label, keystroke_label};
+    use super::{commands, host_os, key_label, keystroke_label};
 
     #[test]
     fn keys_are_labeled_for_the_platform() {
@@ -618,7 +625,10 @@ mod tests {
     #[test]
     fn every_command_key_parses() {
         for key in commands().into_iter().filter_map(|command| command.key) {
-            assert!(gpui::Keystroke::parse(key).is_ok(), "{key}");
+            assert!(
+                gpui::Keystroke::parse_with_os(key, host_os()).is_ok(),
+                "{key}"
+            );
         }
     }
 }

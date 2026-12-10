@@ -35,7 +35,7 @@ fn settings_are_copied_pasted_and_synced() {
 
     // Paste onto the selection, which is a photo that is not open.
     harness.open_folder(first.parent().expect("a folder"));
-    harness.click_with("file:B.ARW", Modifiers::secondary_key());
+    harness.click_secondary("file:B.ARW");
     harness.keys("secondary-shift-v");
     harness.wait_until("the sidecar of the second photo", |_| {
         saved_exposure(&second).is_some()
@@ -59,7 +59,7 @@ fn settings_are_copied_pasted_and_synced() {
     harness.open(first.clone());
     let brightest = brighten(&mut harness);
     assert!(brightest > brighter);
-    harness.click_with("file:B.ARW", Modifiers::secondary_key());
+    harness.click_secondary("file:B.ARW");
     harness.keys("secondary-shift-s");
     harness.find("copy-form");
     harness.click("button:accept");
