@@ -190,6 +190,7 @@ impl GpuSensorProcessor {
             format: wgpu::TextureFormat::R32Float,
             usage: output_usage(),
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let input_view = normalized
             ._texture
@@ -451,7 +452,7 @@ fn read_clip_statistics(
     }
     let mut counters = [0_u32; CLIP_COUNTER_WORDS];
     {
-        let mapped = staging.slice(..).get_mapped_range();
+        let mapped = staging.slice(..).get_mapped_range()?;
         counters.copy_from_slice(bytemuck::cast_slice(&mapped));
     }
     staging.unmap();

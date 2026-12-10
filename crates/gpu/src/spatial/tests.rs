@@ -665,7 +665,10 @@ fn qualify_coordinates(
         .recv()
         .expect("coordinate map callback")
         .expect("coordinate map");
-    let mapped = staging.slice(..).get_mapped_range();
+    let mapped = staging
+        .slice(..)
+        .get_mapped_range()
+        .expect("buffer is mapped");
     let actual: &[f32] = bytemuck::cast_slice(&mapped);
     for (point_index, point) in points.iter().enumerate() {
         let expected = execution
@@ -736,7 +739,10 @@ fn readback(processor: &GpuSpatialProcessor, preview: &GpuSpatialPreview) -> Vec
         })
         .expect("wait for readback");
     receiver.recv().expect("mapping callback").expect("mapping");
-    let mapped = buffer.slice(..).get_mapped_range();
+    let mapped = buffer
+        .slice(..)
+        .get_mapped_range()
+        .expect("buffer is mapped");
     let mut result = Vec::with_capacity(width * height * 4);
     for row in mapped.chunks(padded_bytes_per_row).take(height) {
         let samples: &[f32] = bytemuck::cast_slice(&row[..bytes_per_row]);

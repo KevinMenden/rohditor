@@ -158,7 +158,7 @@ impl GpuExportProcessor {
                 }
             }
             {
-                let mapped = staging.slice(..bytes).get_mapped_range();
+                let mapped = staging.slice(..bytes).get_mapped_range()?;
                 let samples: &[u32] = bytemuck::cast_slice(&mapped);
                 match depth {
                     OutputBitDepth::Eight => {

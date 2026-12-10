@@ -44,8 +44,8 @@ fn albums_are_filled_from_the_tree_and_the_filmstrip() {
     harness.open_folder(&trip);
 
     // From the tree, several at once, into a new album.
-    harness.click_with("file:a.arw", Modifiers::secondary_key());
-    harness.click_with("file:c.arw", Modifiers::secondary_key());
+    harness.click_secondary("file:a.arw");
+    harness.click_secondary("file:c.arw");
     harness.right_click("file:c.arw");
     harness.click("menu:Add to Album…");
     harness.click("entry:New Album…");
@@ -71,8 +71,8 @@ fn albums_are_filled_from_the_tree_and_the_filmstrip() {
     });
     harness.draw();
     harness.capture("albums");
-    harness.click_with("thumbnail:a.arw", Modifiers::secondary_key());
-    harness.click_with("thumbnail:b.arw", Modifiers::secondary_key());
+    harness.click_secondary("thumbnail:a.arw");
+    harness.click_secondary("thumbnail:b.arw");
     harness.right_click("thumbnail:b.arw");
     harness.click("menu:Remove from Album");
     wait_for_count(&mut harness, 1);

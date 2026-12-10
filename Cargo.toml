@@ -27,7 +27,7 @@ resolver = "3"
 [workspace.package]
 version = "0.14.0"
 edition = "2024"
-rust-version = "1.95"
+rust-version = "1.100"
 license = "GPL-3.0-or-later"
 publish = false
 
@@ -57,16 +57,17 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 # Primary backend per platform: Vulkan (Linux), Metal (macOS), DX12 (Windows). wgpu ignores the
 # features of the other platforms' backends.
-wgpu = { version = "=29.0.4", default-features = false, features = ["vulkan", "metal", "dx12", "wgsl"] }
+wgpu = { version = "=31.0.1", default-features = false, features = ["vulkan", "metal", "dx12", "wgsl"] }
 
-# GPUI's wgpu renderer, vendored with local changes (apps/desktop/vendor/gpui_wgpu).
-[patch."https://github.com/zed-industries/zed"]
-gpui_wgpu = { path = "apps/desktop/vendor/gpui_wgpu" }
-
-# Zed's own registry patches that GPUI's Linux backend relies on.
+# GPUI's wgpu renderer, vendored with local changes (apps/desktop/vendor/gpui_renderer_wgpu), so
+# that GPUI's Linux platform crate picks up our copy. The other entries are the registry patches
+# GPUI's README recommends for applications on Linux.
 [patch.crates-io]
+gpui_renderer_wgpu = { path = "apps/desktop/vendor/gpui_renderer_wgpu" }
+# Limits idle callbacks per event-loop dispatch, so a flood of them can't starve input.
 calloop = { git = "https://github.com/zed-industries/calloop", rev = "3759371fee14c40066d64777e2a36b6ffcc22590" }
-async-task = { git = "https://github.com/zed-industries/async-task.git", rev = "015845a19fc31752c02367567d3b8900a406f9da" }
+# Returns an error instead of panicking when an EGL call fails but reports EGL_SUCCESS.
+khronos-egl = { git = "https://github.com/zed-industries/khronos-egl", rev = "42214b36347b108fd9630ca6254b96dde59e04fe" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

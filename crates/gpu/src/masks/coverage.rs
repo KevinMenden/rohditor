@@ -180,6 +180,7 @@ fn create_texture(device: &wgpu::Device, size: (u32, u32), count: u32) -> wgpu::
         format: FORMAT,
         usage: wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
         view_formats: &[],
+        texture_binding_view_dimension: None,
     })
 }
 

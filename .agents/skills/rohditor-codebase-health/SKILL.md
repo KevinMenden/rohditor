@@ -74,7 +74,7 @@ file and function or type that you actually read.
   several loops doing different jobs. Say which sub-steps could become named functions.
 - More than about 5 parameters, or several `bool` flags. Suggest a parameters struct or enum.
 - Cheap objective signals you may run (the output is a lead, not a verdict; read the code):
-  `cargo clippy --workspace --exclude gpui_wgpu --no-deps --locked -- -W clippy::too_many_lines -W clippy::cognitive_complexity -W clippy::too_many_arguments -W clippy::fn_params_excessive_bools`.
+  `cargo clippy --workspace --exclude gpui_renderer_wgpu --no-deps --locked -- -W clippy::too_many_lines -W clippy::cognitive_complexity -W clippy::too_many_arguments -W clippy::fn_params_excessive_bools`.
   Do not commit lint changes; this is only to find candidates.
 - Duplicated logic (the same loop or index arithmetic written two or three times) that has a
   natural home as one function.

@@ -71,7 +71,7 @@ async fn capture(
         cx.background_executor().timer(POLL).await;
     }
     // The next drawn frame answers; make the window draw one.
-    let frame = gpui_wgpu::capture_next_frame();
+    let frame = gpui_renderer_wgpu::capture_next_frame();
     cx.update_window(window, |_, window, _| window.refresh())?;
     let deadline = Instant::now() + DRAW_LIMIT;
     let image = loop {

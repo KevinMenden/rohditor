@@ -96,7 +96,7 @@ impl GpuCaptureProcessor {
                     return Err(e);
                 }
                 samples.extend_from_slice(bytemuck::cast_slice(
-                    &staging.slice(..bytes).get_mapped_range(),
+                    &staging.slice(..bytes).get_mapped_range()?,
                 ));
                 staging.unmap();
                 rows += chunk;

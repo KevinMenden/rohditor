@@ -2,8 +2,8 @@
 
 use gpui::{
     App, Bounds, Element, ElementId, ElementInputHandler, Entity, GlobalElementId,
-    InspectorElementId, IntoElement, LayoutId, PaintQuad, Pixels, ShapedLine, Style, TextAlign,
-    TextRun, UnderlineStyle, Window, fill, point, px, relative, size,
+    InspectorElementId, LayoutId, PaintQuad, Pixels, ShapedLine, Style, TextAlign, TextRun,
+    UnderlineStyle, Window, fill, point, px, relative, size,
 };
 
 use super::TextInput;
@@ -21,14 +21,6 @@ pub struct Prepared {
     origin: gpui::Point<Pixels>,
     selection: PaintQuad,
     cursor: PaintQuad,
-}
-
-impl IntoElement for TextElement {
-    type Element = Self;
-
-    fn into_element(self) -> Self {
-        self
-    }
 }
 
 /// The line's text runs: the composed text is underlined.

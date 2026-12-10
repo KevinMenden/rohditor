@@ -51,7 +51,7 @@ impl GpuDisplayReadbackPending {
     /// Copy the pixels out after [`Self::poll_ready`] returned `true`. Takes several milliseconds
     /// for a large frame; may run on any thread.
     pub fn finish(self) -> Result<GpuDisplayReadback, GpuPreviewError> {
-        let mapped = self.buffer.slice(..).get_mapped_range();
+        let mapped = self.buffer.slice(..).get_mapped_range()?;
         let output_len = self
             .unpadded_bytes_per_row
             .checked_mul(self.height as usize)

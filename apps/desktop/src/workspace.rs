@@ -586,7 +586,7 @@ impl Render for Workspace {
             .role(Role::Application)
             .aria_label("Rohditor")
             .when(!self.overlays.read(cx).is_open(), |root| {
-                let mut context = KeyContext::new_with_defaults();
+                let mut context = KeyContext::new_with_defaults(cx.platform_info().os);
                 context.add(WORKSPACE_CONTEXT);
                 // No button or other control has the focus.
                 if self.focus.is_focused(window) {

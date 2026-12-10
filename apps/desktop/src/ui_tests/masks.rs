@@ -552,19 +552,21 @@ fn the_brush_is_set_by_keys_and_sliders() {
     };
     let over = harness.find("viewport").center();
     let turn = |harness: &mut Harness, pixels: f32, modifiers: Modifiers| {
-        harness.send(PlatformInput::ScrollWheel(ScrollWheelEvent {
+        harness.send(PlatformInput::Scroll(ScrollEvent {
             position: over,
             delta: ScrollDelta::Pixels(point(px(0.0), px(pixels))),
             modifiers,
             touch_phase: TouchPhase::Moved,
+            source: ScrollSource::Pointer,
         }));
     };
     let unturned = brush(&mut harness).radius;
+    let secondary = harness.secondary();
     for _ in 0..2 {
-        turn(&mut harness, 30.0, Modifiers::secondary_key());
+        turn(&mut harness, 30.0, secondary);
     }
     assert!((brush(&mut harness).radius / unturned - 1.15).abs() < 1.0e-3);
-    turn(&mut harness, -60.0, Modifiers::secondary_key());
+    turn(&mut harness, -60.0, secondary);
     assert!((brush(&mut harness).radius - unturned).abs() < 1.0e-6);
     assert_eq!(fits(&mut harness), Some(true));
     turn(&mut harness, 60.0, Modifiers::default());

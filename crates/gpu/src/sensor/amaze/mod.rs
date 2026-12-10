@@ -433,7 +433,7 @@ impl AmazeExecutor {
             }
             std::thread::yield_now();
         }
-        let mapped = staging.slice(..).get_mapped_range();
+        let mapped = staging.slice(..).get_mapped_range()?;
         let words = bytemuck::cast_slice::<u8, f32>(&mapped).to_vec();
         drop(mapped);
         staging.unmap();

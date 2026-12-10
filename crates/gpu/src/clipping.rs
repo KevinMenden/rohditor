@@ -125,6 +125,7 @@ impl GpuClippingOverlay {
                 | wgpu::TextureUsages::TEXTURE_BINDING
                 | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         })
     }
 }
@@ -168,6 +169,7 @@ mod tests {
                 format: wgpu::TextureFormat::Rgba8Unorm,
                 usage: wgpu::TextureUsages::TEXTURE_BINDING,
                 view_formats: &[],
+                texture_binding_view_dimension: None,
             },
             wgpu::util::TextureDataOrder::LayerMajor,
             rgba,
@@ -202,7 +204,10 @@ mod tests {
         device
             .poll(wgpu::PollType::wait_indefinitely())
             .expect("device is polled");
-        let mapped = buffer.slice(..).get_mapped_range();
+        let mapped = buffer
+            .slice(..)
+            .get_mapped_range()
+            .expect("buffer is mapped");
         mapped
             .chunks(row as usize)
             .flat_map(|line| line[..texture.width() as usize * 4].to_vec())

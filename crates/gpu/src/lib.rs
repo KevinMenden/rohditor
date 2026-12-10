@@ -102,6 +102,15 @@ pub enum GpuPreviewError {
     Readback { reason: String },
 }
 
+/// Reading a mapped buffer back failed (wgpu 31 reports this instead of panicking).
+impl From<wgpu::MapRangeError> for GpuPreviewError {
+    fn from(error: wgpu::MapRangeError) -> Self {
+        Self::Readback {
+            reason: error.to_string(),
+        }
+    }
+}
+
 impl GpuPreviewError {
     /// Whether this is a per-recipe routing answer (run it on the CPU) rather than a device
     /// failure. Routing answers must not discard the device or its processors.

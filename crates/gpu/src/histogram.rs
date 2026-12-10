@@ -140,9 +140,8 @@ impl GpuHistogramPending {
     }
 
     /// The histogram, after [`Self::poll_ready`] returned `true`.
-    #[must_use]
-    pub fn finish(self) -> Histogram {
-        let mapped = self.buffer.slice(..).get_mapped_range();
+    pub fn finish(self) -> Result<Histogram, GpuPreviewError> {
+        let mapped = self.buffer.slice(..).get_mapped_range()?;
         let counts: &[u32] = bytemuck::cast_slice(&mapped);
         let channel = |index: usize| -> [u64; BINS] {
             std::array::from_fn(|bin| u64::from(counts[index * BINS + bin]))
@@ -150,7 +149,7 @@ impl GpuHistogramPending {
         let histogram = Histogram::from_bins(channel(0), channel(1), channel(2), channel(3));
         drop(mapped);
         self.buffer.unmap();
-        histogram
+        Ok(histogram)
     }
 }
 
@@ -189,6 +188,7 @@ mod tests {
                 format: wgpu::TextureFormat::Rgba8Unorm,
                 usage: wgpu::TextureUsages::TEXTURE_BINDING,
                 view_formats: &[],
+                texture_binding_view_dimension: None,
             },
             wgpu::util::TextureDataOrder::LayerMajor,
             rgba,
@@ -199,7 +199,7 @@ mod tests {
             .poll(wgpu::PollType::wait_indefinitely())
             .expect("device is polled");
         assert!(pending.poll_ready().expect("bins are mapped"));
-        pending.finish()
+        pending.finish().expect("bins are read")
     }
 
     #[test]

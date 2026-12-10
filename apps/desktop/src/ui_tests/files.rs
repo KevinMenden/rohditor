@@ -98,7 +98,7 @@ fn photos_are_selected_with_ctrl_and_shift() {
     let trip = scratch_tree("selection");
     let mut harness = Harness::new();
     harness.open_folder(&trip);
-    let secondary = Modifiers::secondary_key();
+    let secondary = harness.secondary();
     let shift = Modifiers::shift();
     harness.click_with("file:a.arw", secondary);
     harness.click_with("file:c.arw", secondary);

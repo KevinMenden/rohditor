@@ -54,7 +54,7 @@ Assumed from the recommendations unless marked open; change them here if they tu
 - Logic the egui app holds today moves down when GPUI needs it, with its tests: recipe math to the
   lower crates, interactive behaviour to `rohditor-engine`. Never copy it into `apps/gpui`.
 - egui is adapted only as far as such a move requires.
-- Changes to the vendored `gpui_wgpu` are marked `ROHDITOR` and kept small.
+- Changes to the vendored `gpui_renderer_wgpu` are marked `ROHDITOR` and kept small.
 - Nothing may hold GPUI's wgpu instance or device strongly past GPUI's shutdown.
 
 ## Stage 0: Foundation

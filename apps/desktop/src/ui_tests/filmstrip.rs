@@ -62,12 +62,12 @@ fn the_selection_is_shared_with_the_tree() {
     let trip = scratch_tree("filmstrip-selection");
     let mut harness = Harness::new();
     harness.open_folder(&trip);
-    harness.click_with("thumbnail:a.arw", Modifiers::secondary_key());
+    harness.click_secondary("thumbnail:a.arw");
     assert_eq!(harness.lookup("selected:1"), None, "nothing to count");
     harness.click_with("thumbnail:c.arw", Modifiers::shift());
     assert_eq!(selected(&mut harness), ["a.arw", "b.arw", "c.arw"]);
     harness.find("selected:3");
-    harness.click_with("file:b.arw", Modifiers::secondary_key());
+    harness.click_secondary("file:b.arw");
     harness.find("selected:2");
     assert_eq!(open_photo(&mut harness), None, "nothing was opened");
     harness.keys("secondary-a");
@@ -75,7 +75,7 @@ fn the_selection_is_shared_with_the_tree() {
     harness.capture("filmstrip-selection");
 
     // Text inputs keep the key.
-    harness.click_with("thumbnail:b.arw", Modifiers::secondary_key());
+    harness.click_secondary("thumbnail:b.arw");
     harness.keys("secondary-shift-p a secondary-a escape");
     harness.find("selected:2");
     harness.right_click("thumbnail:a.arw");

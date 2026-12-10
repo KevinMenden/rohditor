@@ -71,7 +71,7 @@ impl Library {
         cx.notify();
         if modifiers.shift {
             selection.select_range(photo, self.tree.photos());
-        } else if modifiers.secondary() {
+        } else if modifiers.secondary(cx) {
             selection.toggle(photo);
         } else {
             selection.select_only(photo);

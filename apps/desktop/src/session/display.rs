@@ -7,7 +7,7 @@
 use std::sync::Arc;
 
 use gpui::{App, RenderImage};
-use gpui_wgpu::ExternalImage;
+use gpui_renderer_wgpu::ExternalImage;
 use rohditor_engine::preview::DocumentPreview;
 
 use super::clipping::Clipping;

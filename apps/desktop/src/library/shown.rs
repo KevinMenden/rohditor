@@ -109,7 +109,7 @@ impl Library {
             self.state.select_range(&self.catalog, photo);
             return false;
         }
-        if modifiers.secondary() {
+        if modifiers.secondary(cx) {
             self.state.selection.toggle(photo);
             return false;
         }
