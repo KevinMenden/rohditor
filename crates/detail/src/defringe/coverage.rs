@@ -109,6 +109,48 @@ mod tests {
     }
 
     #[test]
+    fn coverage_matches_a_direct_window_mean_in_two_dimensions() {
+        // Non-square plane with an off-centre, non-square patch, so a swapped
+        // axis or a width/height mix-up changes the result.
+        let (w, h) = (37, 23);
+        let value = |x: usize, y: usize| {
+            if (5..9).contains(&x) && (3..14).contains(&y) {
+                1.0
+            } else if (20..31).contains(&x) && (15..18).contains(&y) {
+                0.5
+            } else {
+                0.0
+            }
+        };
+        let coverage = green_coverage(
+            w,
+            h,
+            |y, row| {
+                for (x, v) in row.iter_mut().enumerate() {
+                    *v = value(x, y);
+                }
+            },
+            &NeverCancelled,
+        )
+        .unwrap();
+        let r = COVERAGE_RADIUS as isize;
+        for y in 0..h {
+            for x in 0..w {
+                let mut sum = 0.0;
+                for dy in -r..=r {
+                    for dx in -r..=r {
+                        let cx = (x as isize + dx).clamp(0, w as isize - 1) as usize;
+                        let cy = (y as isize + dy).clamp(0, h as isize - 1) as usize;
+                        sum += value(cx, cy);
+                    }
+                }
+                let expected = sum / ((2 * r + 1) * (2 * r + 1)) as f32;
+                assert!((coverage.get(x, y) - expected).abs() < 1e-5, "({x},{y})");
+            }
+        }
+    }
+
+    #[test]
     fn fringes_get_the_full_correction_and_objects_none() {
         assert_eq!(fringe_share(0.0), 1.0);
         assert_eq!(fringe_share(3.0 / 15.0), 1.0);
