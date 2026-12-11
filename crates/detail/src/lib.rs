@@ -22,9 +22,9 @@ mod test_support;
 
 pub use atrous::{Decomposition, atrous_decompose, atrous_halo, edge_avoiding_decompose};
 pub use defringe::{
-    DEFRINGE_HALO, DILATE_RADIUS, EDGE_FRACTION, FringeColor, FringeRemoval, HUE_ROLLOFF,
-    LOCAL_MAX_RADIUS, NEIGHBOURHOOD_RADIUS, NEUTRAL_SATURATION, NOISE_SIGMAS, TRUSTED_SATURATION,
-    defringe_scratch_bytes, remove_fringes,
+    COVERAGE_RADIUS, DEFRINGE_HALO, DILATE_RADIUS, EDGE_FRACTION, FRINGE_COVERAGE, FringeColor,
+    FringeRemoval, HUE_ROLLOFF, LOCAL_MAX_RADIUS, NEIGHBOURHOOD_RADIUS, NEUTRAL_SATURATION,
+    NOISE_SIGMAS, OBJECT_COVERAGE, TRUSTED_SATURATION, defringe_scratch_bytes, remove_fringes,
 };
 pub use denoise::{
     CHROMA_HALO, CHROMA_LEVELS, CHROMA_RANGE_SIGMAS, ChromaDenoise, ChromaLevel, LUMA_FLOOR,

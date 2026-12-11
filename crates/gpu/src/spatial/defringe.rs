@@ -15,8 +15,9 @@ use rohditor_core::{
     CancellationToken, DefringeContract, DetailContract, SpatialCompletionDescription,
 };
 use rohditor_detail::{
-    DEFRINGE_HALO, DILATE_RADIUS, EDGE_FRACTION, HUE_ROLLOFF, LOCAL_MAX_RADIUS, NEUTRAL_SATURATION,
-    NOISE_SIGMAS, NoiseProfile, TRUSTED_SATURATION, estimate_luma_noise_sampled, noise_sample_rows,
+    COVERAGE_RADIUS, DEFRINGE_HALO, DILATE_RADIUS, EDGE_FRACTION, FRINGE_COVERAGE, HUE_ROLLOFF,
+    LOCAL_MAX_RADIUS, NEUTRAL_SATURATION, NOISE_SIGMAS, NoiseProfile, OBJECT_COVERAGE,
+    TRUSTED_SATURATION, estimate_luma_noise_sampled, noise_sample_rows,
 };
 use rohditor_image::{LinearRgbImage, LinearRgbSpace};
 
@@ -40,6 +41,9 @@ mod mode {
     pub const WEIGHT: u32 = 5;
     pub const REPLACEMENT: u32 = 6;
     pub const BLEND: u32 = 7;
+    pub const GREEN: u32 = 8;
+    pub const SUM_HORIZONTAL: u32 = 9;
+    pub const SUM_VERTICAL: u32 = 10;
 }
 
 /// One dispatch of `defringe.wgsl`.
@@ -47,14 +51,16 @@ mod mode {
 struct Pass {
     mode: u32,
     radius: u32,
-    /// Input and output plane of the maximum filters.
+    /// Input and output plane of the maximum and sum filters.
     planes: [u32; 2],
 }
 
-/// The passes for one tile, in order. Planes: 0 luma, 1 gradient / edge mask
-/// / weights, 2 and 3 scratch (3 holds the local maximum, then the dilated
-/// mask, then a replacement color difference).
-fn schedule() -> Vec<Pass> {
+/// The passes for one tile, in order. Planes: 0 luma, then the green
+/// membership and coverage; 1 gradient / edge mask / weights; 2 and 3 scratch
+/// (3 holds the local maximum, then the dilated mask, then a replacement
+/// color difference). The green coverage passes run only when `green` (the
+/// green amount is above 0).
+fn schedule(green: bool) -> Vec<Pass> {
     let pass = |mode| Pass {
         mode,
         radius: 0,
@@ -78,6 +84,18 @@ fn schedule() -> Vec<Pass> {
     passes.extend(maximum(LOCAL_MAX_RADIUS));
     passes.push(pass(mode::EDGE));
     passes.extend(maximum(DILATE_RADIUS));
+    if green {
+        let sum = |mode, planes| Pass {
+            mode,
+            radius: COVERAGE_RADIUS as u32,
+            planes,
+        };
+        passes.extend([
+            pass(mode::GREEN),
+            sum(mode::SUM_HORIZONTAL, [0, 2]),
+            sum(mode::SUM_VERTICAL, [2, 0]),
+        ]);
+    }
     passes.extend([
         pass(mode::WEIGHT),
         pass(mode::REPLACEMENT),
@@ -308,7 +326,7 @@ impl GpuSpatialProcessor {
     ) {
         let [x, y, width, height] = region;
         self.encode_region(encoder, context.optics_group, context.rgb, region);
-        let groups: Vec<wgpu::BindGroup> = schedule()
+        let groups: Vec<wgpu::BindGroup> = schedule(context.contract.green().amount > 0.0)
             .iter()
             .map(|pass| self.pass_bindings(context, (width, height), pass))
             .collect();
@@ -410,6 +428,10 @@ impl GpuSpatialProcessor {
             NEUTRAL_SATURATION,
             TRUSTED_SATURATION,
             HUE_ROLLOFF,
+            0.0,
+            FRINGE_COVERAGE,
+            OBJECT_COVERAGE,
+            0.0,
             0.0,
             balance[0],
             balance[1],
@@ -567,24 +589,31 @@ mod tests {
 
     #[test]
     fn schedule_runs_the_mask_then_the_hue_test_then_the_blend() {
-        let modes: Vec<u32> = schedule().iter().map(|pass| pass.mode).collect();
-        assert_eq!(
-            modes,
-            [
-                mode::LUMA,
-                mode::GRADIENT,
-                mode::MAX_HORIZONTAL,
-                mode::MAX_VERTICAL,
-                mode::EDGE,
-                mode::MAX_HORIZONTAL,
-                mode::MAX_VERTICAL,
-                mode::WEIGHT,
-                mode::REPLACEMENT,
-                mode::BLEND,
-            ]
-        );
+        let modes = |green| -> Vec<u32> { schedule(green).iter().map(|pass| pass.mode).collect() };
+        let mask = [
+            mode::LUMA,
+            mode::GRADIENT,
+            mode::MAX_HORIZONTAL,
+            mode::MAX_VERTICAL,
+            mode::EDGE,
+            mode::MAX_HORIZONTAL,
+            mode::MAX_VERTICAL,
+        ];
+        let tail = [mode::WEIGHT, mode::REPLACEMENT, mode::BLEND];
+        assert_eq!(modes(false), [&mask[..], &tail].concat());
+        let coverage = [mode::GREEN, mode::SUM_HORIZONTAL, mode::SUM_VERTICAL];
+        assert_eq!(modes(true), [&mask[..], &coverage, &tail].concat());
+        // The coverage sums read the membership (0) through scratch (2) back
+        // into 0, which the weight pass reads.
+        let sums: Vec<(u32, [u32; 2])> = schedule(true)
+            .iter()
+            .filter(|pass| matches!(pass.mode, mode::SUM_HORIZONTAL | mode::SUM_VERTICAL))
+            .map(|pass| (pass.radius, pass.planes))
+            .collect();
+        let r = COVERAGE_RADIUS as u32;
+        assert_eq!(sums, [(r, [0, 2]), (r, [2, 0])]);
         // The local maximum uses the larger radius, the dilation the smaller.
-        let radii: Vec<u32> = schedule()
+        let radii: Vec<u32> = schedule(true)
             .iter()
             .filter(|pass| pass.mode == mode::MAX_HORIZONTAL)
             .map(|pass| pass.radius)

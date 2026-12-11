@@ -5,6 +5,9 @@
 //!    only exist there, so flat colored areas are safe.
 //! 2. Inside the mask, each pixel gets a weight from how closely its hue
 //!    matches a fringe color, how saturated it is, and the user's amount.
+//!    Green also has to be thin: [`coverage`] fades the green weight out
+//!    where green fills more of the neighbourhood than a fringe can, so
+//!    foliage keeps its color at its edges.
 //! 3. Pixels with a weight get their color differences `C1 = r - g`,
 //!    `C2 = b - g` (as-shot balanced) pulled toward the least colored
 //!    non-fringe pixel of their 5x5 neighbourhood, or toward neutral if there
@@ -14,9 +17,11 @@
 //! edits never change the cached result; the flip side is that a large white
 //! balance change shifts which hues the final image shows as purple.
 
+mod coverage;
 mod edges;
 mod hue;
 
+pub use coverage::{COVERAGE_RADIUS, FRINGE_COVERAGE, OBJECT_COVERAGE};
 pub use edges::{DILATE_RADIUS, EDGE_FRACTION, LOCAL_MAX_RADIUS, NOISE_SIGMAS};
 pub use hue::{HUE_ROLLOFF, NEUTRAL_SATURATION, TRUSTED_SATURATION};
 
@@ -27,15 +32,22 @@ use crate::{CancellationCheck, DetailError, NoiseProfile, Plane, for_each_row, l
 use hue::{hue_and_saturation, hue_window, saturation_ramp};
 
 /// Planes alive at once: luma, gradient and local maximum while the edge mask
-/// is built; later the weights and the two replacement planes.
+/// is built; then the mask and two planes of green coverage; later the weights
+/// and the two replacement planes.
 const SCRATCH_PLANES: usize = 3;
 /// The replacement color is searched in a 5x5 window.
 pub const NEIGHBOURHOOD_RADIUS: usize = 2;
 
 /// Source pixels defringe reads beyond an output pixel (per side), for tiles
-/// processed independently: the edge mask reaches the gradient, local maximum
-/// and dilation, and the replacement search reads masks that far again.
-pub const DEFRINGE_HALO: usize = 1 + LOCAL_MAX_RADIUS + DILATE_RADIUS + NEIGHBOURHOOD_RADIUS;
+/// processed independently: a weight reaches the gradient, local maximum and
+/// dilation of the edge mask, or the green coverage window, whichever is
+/// wider, and the replacement search reads weights that far again.
+pub const DEFRINGE_HALO: usize =
+    max(1 + LOCAL_MAX_RADIUS + DILATE_RADIUS, COVERAGE_RADIUS) + NEIGHBOURHOOD_RADIUS;
+
+const fn max(a: usize, b: usize) -> usize {
+    if a > b { a } else { b }
+}
 
 /// One fringe color: how strongly to correct it and which hues it covers.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -101,20 +113,36 @@ impl FringeRemoval {
         Ok(())
     }
 
-    /// Fringe weight of one pixel, 0 for blown and non-finite pixels.
-    fn pixel_weight(&self, px: &[f32]) -> f32 {
+    /// Hue and saturation the user sees, `None` for blown and non-finite
+    /// pixels.
+    fn hue_and_saturation(&self, px: &[f32]) -> Option<(f32, f32)> {
         if px.iter().any(|v| !v.is_finite()) || px.iter().zip(&self.ceilings).any(|(v, c)| v >= c) {
-            return 0.0;
+            return None;
         }
         let balanced: [f32; 3] = std::array::from_fn(|c| px[c] * self.balance[c]);
         let rgb = self
             .to_rec2020
             .map(|row| row[0] * balanced[0] + row[1] * balanced[1] + row[2] * balanced[2]);
-        let Some((hue, saturation)) = hue_and_saturation(rgb) else {
+        hue_and_saturation(rgb)
+    }
+
+    /// How green one pixel is, in `[0, 1]`, ignoring the amount; the input of
+    /// the green coverage.
+    fn green_membership(&self, px: &[f32]) -> f32 {
+        self.hue_and_saturation(px)
+            .map_or(0.0, |(hue, saturation)| {
+                hue_window(hue, self.green.hue) * saturation_ramp(saturation)
+            })
+    }
+
+    /// Fringe weight of one pixel, 0 for blown and non-finite pixels.
+    /// `green_share` scales the green correction (see [`coverage`]).
+    fn pixel_weight(&self, px: &[f32], green_share: f32) -> f32 {
+        let Some((hue, saturation)) = self.hue_and_saturation(px) else {
             return 0.0;
         };
         let membership = (self.purple.amount * hue_window(hue, self.purple.hue))
-            .max(self.green.amount * hue_window(hue, self.green.hue));
+            .max(self.green.amount * green_share * hue_window(hue, self.green.hue));
         membership * saturation_ramp(saturation)
     }
 }
@@ -147,7 +175,7 @@ pub fn remove_fringes(
 }
 
 /// Per-pixel correction strength: non-zero only near strong edges, where the
-/// pixel's hue is a fringe color.
+/// pixel's hue is a fringe color (and, for green, the green is thin).
 fn fringe_weights(
     image: &LinearRgbImage<f32>,
     params: &FringeRemoval,
@@ -156,13 +184,33 @@ fn fringe_weights(
     let luma = luma_plane(image, params.balance)?;
     let mut weights = edges::edge_mask(&luma, params.noise.as_ref(), cancellation)?;
     drop(luma);
-    let width = image.width();
-    for_each_row(weights.data_mut(), width, cancellation, |y, row| {
+    let (width, height) = (image.width(), image.height());
+    let row_pixels = |y: usize| {
         let start = y * image.row_stride();
-        let pixels = image.data()[start..start + width * 3].as_chunks::<3>().0;
-        for (weight, px) in row.iter_mut().zip(pixels) {
+        image.data()[start..start + width * 3].as_chunks::<3>().0
+    };
+    let coverage = if params.green.amount > 0.0 {
+        let green = |y: usize, row: &mut [f32]| {
+            for (out, px) in row.iter_mut().zip(row_pixels(y)) {
+                *out = params.green_membership(px);
+            }
+        };
+        Some(coverage::green_coverage(
+            width,
+            height,
+            green,
+            cancellation,
+        )?)
+    } else {
+        None
+    };
+    for_each_row(weights.data_mut(), width, cancellation, |y, row| {
+        for (x, (weight, px)) in row.iter_mut().zip(row_pixels(y)).enumerate() {
             if *weight > 0.0 {
-                *weight = params.pixel_weight(px);
+                let share = coverage
+                    .as_ref()
+                    .map_or(1.0, |c| coverage::fringe_share(c.get(x, y)));
+                *weight = params.pixel_weight(px, share);
             }
         }
     })?;
