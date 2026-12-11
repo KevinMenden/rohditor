@@ -3,12 +3,19 @@
 //! Recipes live beside their source file and remain separate from the RAW
 //! bytes. The core recipe owns schema migration and validation; this module
 //! only owns the sidecar format and atomic replacement.
+//!
+//! The sidecar also holds the photo's [`PhotoMarks`] (rating and color label).
+//! Either part may be absent: a photo that was only rated has no recipe yet.
+//! Each writer replaces only its own part and keeps the other, under one lock,
+//! so the recipe writer thread and a rating on the UI thread never undo each
+//! other.
 
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -16,18 +23,36 @@ use std::time::{Duration, Instant};
 use rohditor_edit::{EditError, EditRecipe};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
+use tracing::warn;
 
+use crate::marks::PhotoMarks;
 use crate::storage;
 
 const SIDECAR_SUFFIX: &str = ".rohdit";
 const PROJECT_FORMAT_VERSION: u32 = 1;
 const AUTOSAVE_DEBOUNCE: Duration = Duration::from_millis(250);
 
+/// Held while a sidecar is read and replaced, so that two writers in this
+/// process never interleave and drop each other's part.
+static SIDECAR_WRITES: Mutex<()> = Mutex::new(());
+
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ProjectFile {
     format_version: u32,
-    recipe: EditRecipe,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    recipe: Option<EditRecipe>,
+    #[serde(default, skip_serializing_if = "PhotoMarks::is_unmarked")]
+    marks: PhotoMarks,
+}
+
+/// Only the marks of a sidecar, which skips building its recipe: the catalog
+/// reads the marks of every photo of a folder.
+#[derive(Debug, Deserialize)]
+struct MarksPart {
+    format_version: u32,
+    #[serde(default)]
+    marks: PhotoMarks,
 }
 
 #[derive(Debug, Error)]
@@ -55,6 +80,12 @@ pub enum PersistenceError {
         actual: u32,
         expected: u32,
     },
+
+    #[error("sidecar {path} holds no recipe")]
+    NoRecipe { path: PathBuf },
+
+    #[error("sidecar {path} holds a rating above five stars")]
+    InvalidMarks { path: PathBuf },
 
     #[error("recipe in sidecar {path} is invalid: {source}")]
     InvalidRecipe {
@@ -93,70 +124,185 @@ pub fn sidecar_path(source: &Path) -> Result<PathBuf, PersistenceError> {
         .join(sidecar_name))
 }
 
-/// Load the saved recipe for a source, if its sidecar exists.
+/// Load the saved recipe for a source, if its sidecar exists and holds one.
 pub fn load_recipe(source: &Path) -> Result<Option<EditRecipe>, PersistenceError> {
-    match load_recipe_file(&sidecar_path(source)?) {
-        Ok(recipe) => Ok(Some(recipe)),
-        Err(PersistenceError::Read { source, .. }) if source.kind() == io::ErrorKind::NotFound => {
-            Ok(None)
-        }
-        Err(error) => Err(error),
-    }
+    let path = sidecar_path(source)?;
+    let project = read_project(&path)?;
+    project
+        .and_then(|project| project.recipe)
+        .map_or(Ok(None), |recipe| {
+            validate_recipe(&path, &recipe)?;
+            Ok(Some(recipe))
+        })
 }
 
 /// Load and validate the recipe stored in one sidecar-format file, wherever it
 /// lives. A sidecar copied elsewhere can be applied to other photos this way.
 pub fn load_recipe_file(path: &Path) -> Result<EditRecipe, PersistenceError> {
-    let bytes = fs::read(path).map_err(|source| PersistenceError::Read {
+    let project = read_project(path)?.ok_or_else(|| PersistenceError::Read {
         path: path.to_owned(),
-        source,
+        source: io::ErrorKind::NotFound.into(),
     })?;
-    let project = serde_json::from_slice::<ProjectFile>(&bytes).map_err(|source| {
-        PersistenceError::Parse {
-            path: path.to_owned(),
-            source,
-        }
+    let recipe = project.recipe.ok_or_else(|| PersistenceError::NoRecipe {
+        path: path.to_owned(),
     })?;
-    if project.format_version != PROJECT_FORMAT_VERSION {
-        return Err(PersistenceError::UnsupportedFormat {
-            path: path.to_owned(),
-            actual: project.format_version,
-            expected: PROJECT_FORMAT_VERSION,
-        });
-    }
-    let recipe = project.recipe;
-    recipe
-        .validate()
-        .map_err(|source| PersistenceError::InvalidRecipe {
-            path: path.to_owned(),
-            source,
-        })?;
+    validate_recipe(path, &recipe)?;
     Ok(recipe)
 }
 
-/// Persist the current recipe without touching the source RAW file.
+/// Persist the current recipe without touching the source RAW file or the
+/// photo's marks.
 pub fn save_recipe(source: &Path, recipe: &EditRecipe) -> Result<PathBuf, PersistenceError> {
     let path = sidecar_path(source)?;
+    validate_recipe(&path, recipe)?;
+    let _writing = lock_sidecars();
+    // The marks are carried over as they are, even ones this version would
+    // reject. An unreadable sidecar is replaced, as it always was, and loses them.
+    let marks = match read_marks_part(&path) {
+        Ok(marks) => marks,
+        Err(error) => {
+            warn!(%error, "replacing a sidecar whose rating could not be read");
+            PhotoMarks::default()
+        }
+    };
+    write_project(&path, Some(recipe.clone()), marks)?;
+    Ok(path)
+}
+
+/// The rating and color label of a source; unmarked when it has no sidecar.
+pub fn load_marks(source: &Path) -> Result<PhotoMarks, PersistenceError> {
+    read_marks(&sidecar_path(source)?)
+}
+
+/// Change the rating or color label of a source and return the new marks. The
+/// recipe in the sidecar is kept. A sidecar left with neither is removed.
+pub fn update_marks(
+    source: &Path,
+    change: impl FnOnce(PhotoMarks) -> PhotoMarks,
+) -> Result<PhotoMarks, PersistenceError> {
+    let path = sidecar_path(source)?;
+    let _writing = lock_sidecars();
+    // Unlike a recipe save, a rating never replaces a sidecar it cannot read.
+    let (recipe, marks) = read_project(&path)?
+        .map(|project| (project.recipe, project.marks))
+        .unwrap_or_default();
+    let marks = change(marks);
+    check_marks(&path, marks)?;
+    if recipe.is_none() && marks.is_unmarked() {
+        match fs::remove_file(&path) {
+            Ok(()) => {}
+            Err(source) if source.kind() == io::ErrorKind::NotFound => {}
+            Err(source) => return Err(PersistenceError::Write { path, source }),
+        }
+    } else {
+        write_project(&path, recipe, marks)?;
+    }
+    Ok(marks)
+}
+
+fn lock_sidecars() -> std::sync::MutexGuard<'static, ()> {
+    // The lock guards no data, so a writer that panicked left nothing broken.
+    SIDECAR_WRITES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+fn read_marks(path: &Path) -> Result<PhotoMarks, PersistenceError> {
+    let marks = read_marks_part(path)?;
+    check_marks(path, marks)?;
+    Ok(marks)
+}
+
+/// The marks of a sidecar as stored, not checked.
+fn read_marks_part(path: &Path) -> Result<PhotoMarks, PersistenceError> {
+    let Some(bytes) = read_sidecar(path)? else {
+        return Ok(PhotoMarks::default());
+    };
+    let part = parse::<MarksPart>(path, &bytes)?;
+    check_format(path, part.format_version)?;
+    Ok(part.marks)
+}
+
+/// Read and parse a sidecar-format file; `None` if it does not exist. Neither
+/// the recipe nor the marks are validated here.
+fn read_project(path: &Path) -> Result<Option<ProjectFile>, PersistenceError> {
+    let Some(bytes) = read_sidecar(path)? else {
+        return Ok(None);
+    };
+    let project = parse::<ProjectFile>(path, &bytes)?;
+    check_format(path, project.format_version)?;
+    // The marks are not checked: a bad rating must not keep the recipe from
+    // loading. Whoever uses the marks checks them.
+    Ok(Some(project))
+}
+
+/// The bytes of a sidecar; `None` if it does not exist.
+fn read_sidecar(path: &Path) -> Result<Option<Vec<u8>>, PersistenceError> {
+    match fs::read(path) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(source) if source.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(source) => Err(PersistenceError::Read {
+            path: path.to_owned(),
+            source,
+        }),
+    }
+}
+
+fn parse<'a, T: Deserialize<'a>>(path: &Path, bytes: &'a [u8]) -> Result<T, PersistenceError> {
+    serde_json::from_slice(bytes).map_err(|source| PersistenceError::Parse {
+        path: path.to_owned(),
+        source,
+    })
+}
+
+fn check_format(path: &Path, actual: u32) -> Result<(), PersistenceError> {
+    if actual == PROJECT_FORMAT_VERSION {
+        return Ok(());
+    }
+    Err(PersistenceError::UnsupportedFormat {
+        path: path.to_owned(),
+        actual,
+        expected: PROJECT_FORMAT_VERSION,
+    })
+}
+
+fn check_marks(path: &Path, marks: PhotoMarks) -> Result<(), PersistenceError> {
+    if marks.is_valid() {
+        return Ok(());
+    }
+    Err(PersistenceError::InvalidMarks {
+        path: path.to_owned(),
+    })
+}
+
+fn validate_recipe(path: &Path, recipe: &EditRecipe) -> Result<(), PersistenceError> {
     recipe
         .validate()
         .map_err(|source| PersistenceError::InvalidRecipe {
-            path: path.clone(),
+            path: path.to_owned(),
             source,
-        })?;
+        })
+}
+
+fn write_project(
+    path: &Path,
+    recipe: Option<EditRecipe>,
+    marks: PhotoMarks,
+) -> Result<(), PersistenceError> {
     let project = ProjectFile {
         format_version: PROJECT_FORMAT_VERSION,
-        recipe: recipe.clone(),
+        recipe,
+        marks,
     };
     let bytes =
         serde_json::to_vec_pretty(&project).map_err(|source| PersistenceError::Serialize {
-            path: path.clone(),
+            path: path.to_owned(),
             source,
         })?;
-    storage::write_transactionally(&path, &bytes).map_err(|source| PersistenceError::Write {
-        path: path.clone(),
+    storage::write_transactionally(path, &bytes).map_err(|source| PersistenceError::Write {
+        path: path.to_owned(),
         source,
-    })?;
-    Ok(path)
+    })
 }
 
 /// A complete, immutable recipe snapshot handed to the persistence thread.
@@ -320,6 +466,7 @@ mod tests {
     use std::sync::atomic::{AtomicU64, Ordering};
 
     use super::*;
+    use crate::marks::{ColorLabel, MarksChange};
 
     static NEXT_DIRECTORY: AtomicU64 = AtomicU64::new(0);
 
@@ -419,6 +566,102 @@ mod tests {
         assert!(matches!(
             load_recipe(&source),
             Err(PersistenceError::UnsupportedFormat { .. })
+        ));
+    }
+
+    #[test]
+    fn marks_and_the_recipe_keep_each_other() {
+        let directory = TestDirectory::new();
+        let source = directory.source();
+        let path = sidecar_path(&source).expect("sidecar path");
+        let three_red = PhotoMarks {
+            rating: 3,
+            label: Some(ColorLabel::Red),
+        };
+        assert_eq!(
+            load_marks(&source).expect("no sidecar"),
+            PhotoMarks::default()
+        );
+
+        // A rated photo has no recipe yet.
+        let marks = update_marks(&source, |_| three_red).expect("rate");
+        assert_eq!(marks, three_red);
+        assert_eq!(load_recipe(&source).expect("load recipe"), None);
+        assert!(matches!(
+            load_recipe_file(&path),
+            Err(PersistenceError::NoRecipe { .. })
+        ));
+
+        let mut recipe = EditRecipe::default();
+        recipe.light.exposure_ev = 0.75;
+        save_recipe(&source, &recipe).expect("save recipe");
+        assert_eq!(load_marks(&source).expect("load marks"), three_red);
+
+        let cleared = update_marks(&source, |marks| marks.with(MarksChange::Rating(0)))
+            .expect("clear the rating");
+        assert_eq!(cleared.label, Some(ColorLabel::Red));
+        assert_eq!(load_recipe(&source).expect("load recipe"), Some(recipe));
+    }
+
+    #[test]
+    fn a_sidecar_left_with_nothing_is_removed() {
+        let directory = TestDirectory::new();
+        let source = directory.source();
+        update_marks(&source, |marks| marks.with(MarksChange::Rating(2))).expect("rate");
+        assert!(sidecar_path(&source).expect("sidecar path").exists());
+        update_marks(&source, |marks| marks.with(MarksChange::Rating(0))).expect("unrate");
+        assert!(!sidecar_path(&source).expect("sidecar path").exists());
+        // Clearing an unmarked photo writes nothing either.
+        update_marks(&source, |marks| marks).expect("nothing to do");
+        assert!(!sidecar_path(&source).expect("sidecar path").exists());
+    }
+
+    #[test]
+    fn marks_never_replace_an_unreadable_sidecar_and_are_checked() {
+        let directory = TestDirectory::new();
+        let source = directory.source();
+        let path = sidecar_path(&source).expect("sidecar path");
+        fs::write(&path, b"not json").expect("write malformed sidecar");
+        assert!(matches!(
+            update_marks(&source, |marks| marks.with(MarksChange::Rating(4))),
+            Err(PersistenceError::Parse { .. })
+        ));
+        assert_eq!(fs::read(&path).expect("still there"), b"not json");
+
+        fs::write(&path, br#"{"format_version":1,"marks":{"rating":6}}"#)
+            .expect("write a sidecar with too many stars");
+        assert!(matches!(
+            load_marks(&source),
+            Err(PersistenceError::InvalidMarks { .. })
+        ));
+    }
+
+    #[test]
+    fn a_bad_rating_neither_blocks_the_recipe_nor_is_dropped_by_a_save() {
+        let directory = TestDirectory::new();
+        let source = directory.source();
+        let path = sidecar_path(&source).expect("sidecar path");
+        let mut recipe = EditRecipe::default();
+        recipe.light.exposure_ev = 0.5;
+        save_recipe(&source, &recipe).expect("save recipe");
+        let text = fs::read_to_string(&path).expect("read sidecar");
+        let text = text.replacen('{', r#"{"marks":{"rating":6},"#, 1);
+        fs::write(&path, text).expect("give the sidecar too many stars");
+
+        assert_eq!(
+            load_recipe(&source).expect("load recipe"),
+            Some(recipe.clone())
+        );
+        assert_eq!(load_recipe_file(&path).expect("load recipe file"), recipe);
+        save_recipe(&source, &recipe).expect("save again");
+        assert!(
+            fs::read_to_string(&path)
+                .expect("read sidecar")
+                .contains("\"rating\": 6")
+        );
+        assert!(matches!(
+            update_marks(&source, |marks| marks.with(MarksChange::Label(None))),
+            Err(PersistenceError::InvalidMarks { .. })
         ));
     }
 

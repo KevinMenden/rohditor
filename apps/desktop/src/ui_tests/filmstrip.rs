@@ -197,3 +197,67 @@ fn thousands_of_photos_scroll_and_the_open_one_is_followed() {
     assert!(in_view(&mut harness, "thumbnail:0.arw"));
     harness.capture("filmstrip-many");
 }
+
+#[test]
+#[ignore = "requires a wgpu adapter"]
+fn the_selection_is_rated_and_labelled_by_key_and_filtered_in_the_header() {
+    use rohditor_engine::marks::{ColorLabel, PhotoMarks};
+
+    let trip = scratch_tree("filmstrip-marks");
+    let mut harness = Harness::new();
+    harness.open_folder(&trip);
+    let library = harness.library.clone();
+    let marks = |harness: &mut Harness, name: &str| {
+        let photo = trip.join(name);
+        harness.cx.update(|cx| {
+            let catalog = library.read(cx).catalog();
+            let index = catalog.entry_index_for_path(&photo).expect("shown");
+            catalog.marks(index).expect("shown")
+        })
+    };
+    let shown = |harness: &mut Harness| harness.cx.update(|cx| library.read(cx).len());
+
+    harness.click_secondary("thumbnail:a.arw");
+    harness.click_with("thumbnail:b.arw", Modifiers::shift());
+    harness.keys("4 6");
+    let four_red = PhotoMarks {
+        rating: 4,
+        label: Some(ColorLabel::Red),
+    };
+    assert_eq!(marks(&mut harness, "a.arw"), four_red);
+    assert_eq!(marks(&mut harness, "b.arw"), four_red);
+    assert_eq!(marks(&mut harness, "c.arw"), PhotoMarks::default());
+    harness.find("marks:a.arw");
+    assert_eq!(harness.lookup("marks:c.arw"), None);
+    harness.capture("filmstrip-marks");
+
+    // The same label again takes it away; the stars stay.
+    harness.click_secondary("thumbnail:b.arw");
+    harness.keys("6 2");
+    assert_eq!(
+        marks(&mut harness, "a.arw"),
+        PhotoMarks {
+            rating: 2,
+            label: None
+        }
+    );
+    assert_eq!(marks(&mut harness, "b.arw"), four_red);
+
+    harness.click("dropdown:rating-filter");
+    harness.draw();
+    harness.click("menu:3+");
+    assert_eq!(shown(&mut harness), 1);
+    harness.find("thumbnail:b.arw");
+    harness.capture("filmstrip-marks-filtered");
+
+    // Marked down, it leaves the filmstrip, which then says why it is empty.
+    harness.click_secondary("thumbnail:b.arw");
+    harness.keys("0");
+    assert_eq!(shown(&mut harness), 0);
+    harness.keys("secondary-shift-p");
+    for key in "showanyrating".chars() {
+        harness.keys(&key.to_string());
+    }
+    harness.keys("enter");
+    assert_eq!(shown(&mut harness), 3);
+}
