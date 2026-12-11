@@ -24,7 +24,7 @@ use crate::masks::tables::{self};
 // (OutputGeometry::to_developed).
 pub(crate) const PARAMETER_WORDS: usize = 172;
 const EFFECTS_WORD: usize = 149;
-const TO_DEVELOPED_WORD: usize = 160;
+pub(crate) const TO_DEVELOPED_WORD: usize = 160;
 
 /// Float capacity of one DCP table in the shared table buffer: the largest
 /// table the profile parser accepts, three floats per entry. The shader

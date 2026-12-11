@@ -4,7 +4,7 @@
 use rohditor_image::{Homography, resample};
 use wgpu::util::DeviceExt;
 
-use super::super::parameters::PARAMETER_WORDS;
+use super::super::parameters::{PARAMETER_WORDS, TO_DEVELOPED_WORD};
 
 const WIDTH: u32 = 9;
 const HEIGHT: u32 = 7;
@@ -90,7 +90,7 @@ fn gpu_samples(homography: Homography, outputs: &[[u32; 2]]) -> Vec<[f32; 3]> {
     words[14] = HEIGHT;
     for (row_index, row) in homography.rows().into_iter().enumerate() {
         for (column, value) in row.into_iter().enumerate() {
-            words[152 + row_index * 4 + column] = (value as f32).to_bits();
+            words[TO_DEVELOPED_WORD + row_index * 4 + column] = (value as f32).to_bits();
         }
     }
     let parameters = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
