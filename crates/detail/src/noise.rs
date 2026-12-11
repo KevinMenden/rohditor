@@ -11,7 +11,8 @@
 //! first; texture has structure at both scales. When too few of the chosen
 //! tiles look like noise, the profile says so ([`NoiseProfile::confident`]).
 
-use crate::{CancellationCheck, DetailError, Plane, atrous_decompose};
+use crate::atrous::smooth;
+use crate::{CancellationCheck, DetailError, Plane};
 
 const TILE: usize = 16;
 /// Fraction (1/4) of tiles per bin, lowest detail energy, assumed free of
@@ -73,6 +74,18 @@ impl NoiseProfile {
     }
 }
 
+/// Statistics of one `TILE` × `TILE` tile.
+struct Tile {
+    /// Mean square of the finest detail band.
+    energy: f32,
+    /// Mean of the brightness plane.
+    brightness: f32,
+    /// Whether the tile looks like noise rather than texture.
+    noise: bool,
+    x: usize,
+    y: usize,
+}
+
 /// Estimate the noise of `plane`, binning by the matching `brightness` plane
 /// (normally the balanced luma; for luma itself pass the same plane).
 pub fn estimate_noise(
@@ -81,47 +94,26 @@ pub fn estimate_noise(
     cancellation: &dyn CancellationCheck,
 ) -> Result<NoiseProfile, DetailError> {
     plane.same_size(brightness)?;
-    let mut bands = atrous_decompose(plane, 2, cancellation)?.details;
-    let coarse = bands.remove(1);
-    let band = bands.remove(0);
     let (w, h) = (plane.width(), plane.height());
-
-    struct Tile {
-        energy: f32,
-        brightness: f32,
-        /// Whether the tile looks like noise rather than texture.
-        noise: bool,
-        x: usize,
-        y: usize,
-    }
-    let mut tiles = Vec::new();
-    for ty in (0..h / TILE).map(|t| t * TILE) {
-        for tx in (0..w / TILE).map(|t| t * TILE) {
-            let (mut energy, mut coarse_energy, mut mean) = (0.0_f64, 0.0_f64, 0.0_f64);
-            for y in ty..ty + TILE {
-                for x in tx..tx + TILE {
-                    energy += f64::from(band.get(x, y)).powi(2);
-                    coarse_energy += f64::from(coarse.get(x, y)).powi(2);
-                    mean += f64::from(brightness.get(x, y));
-                }
-            }
-            let n = (TILE * TILE) as f64;
-            tiles.push(Tile {
-                energy: (energy / n) as f32,
-                brightness: (mean / n) as f32,
-                // A tile without detail is flat: it counts with the noise.
-                noise: energy <= FLAT_RMS.powi(2) * n
-                    || coarse_energy <= f64::from(NOISE_BAND_RATIO).powi(2) * energy,
-                x: tx,
-                y: ty,
-            });
-        }
-    }
-    if tiles.is_empty() {
+    if w < TILE || h < TILE {
         return Err(DetailError::InvalidDimensions {
             width: w,
             height: h,
         });
+    }
+    // The first two à-trous smoothings. The detail bands are their
+    // differences (`plane - fine`, `fine - coarse`), formed per pixel where
+    // they are read instead of being stored as planes of their own.
+    let fine = smooth(plane, 1, cancellation)?;
+    let coarse = smooth(&fine, 2, cancellation)?;
+    let bands = Bands {
+        plane,
+        fine: &fine,
+        coarse: &coarse,
+    };
+    let mut tiles = bands.measure_tiles(brightness);
+    if cancellation.is_cancelled() {
+        return Err(DetailError::Cancelled);
     }
     // Equal-count brightness bins first, flattest tiles second: choosing the
     // flattest tiles globally would favour dark (low-noise) regions and bias
@@ -129,42 +121,140 @@ pub fn estimate_noise(
     tiles.sort_by(|a, b| a.brightness.total_cmp(&b.brightness));
     let bin_count =
         (tiles.len() * FLAT_FRACTION_NUM / FLAT_FRACTION_DEN / MIN_TILES_PER_BIN).min(MAX_BINS);
-    // Tiles the estimate rests on, and how many of them look like noise.
-    let (mut chosen, mut noise_like) = (0_usize, 0_usize);
-    let mut bin_estimate = |group: &mut [Tile]| -> (f32, f32) {
-        group.sort_by(|a, b| a.energy.total_cmp(&b.energy));
-        let flat = &group[..(group.len() * FLAT_FRACTION_NUM / FLAT_FRACTION_DEN).max(1)];
-        chosen += flat.len();
-        noise_like += flat.iter().filter(|t| t.noise).count();
-        let mut samples: Vec<f32> = flat
-            .iter()
-            .flat_map(|t| {
-                let band = &band;
-                (t.y..t.y + TILE).flat_map(move |y| (t.x..t.x + TILE).map(move |x| band.get(x, y)))
-            })
-            .collect();
-        let sigma = MAD_TO_SIGMA * mad(&mut samples) / DETAIL_NOISE_GAIN;
-        let x = flat.iter().map(|t| t.brightness).sum::<f32>() / flat.len() as f32;
-        (x, sigma * sigma)
-    };
-    let mut profile = if bin_count < MIN_BINS {
+    let (mut profile, estimates) = if bin_count < MIN_BINS {
         // Too little data for a slope: one flat sigma.
-        let (_, variance) = bin_estimate(&mut tiles);
-        NoiseProfile {
+        let estimate = bands.bin_estimate(&mut tiles);
+        let profile = NoiseProfile {
             a: 0.0,
-            b: variance,
+            b: estimate.variance,
             bins: 0,
             confident: true,
-        }
+        };
+        (profile, vec![estimate])
     } else {
-        let len = tiles.len();
-        let points: Vec<(f32, f32)> = (0..bin_count)
-            .map(|i| bin_estimate(&mut tiles[i * len / bin_count..(i + 1) * len / bin_count]))
+        let estimates = bands.bin_estimates(&mut tiles, bin_count);
+        let points: Vec<(f32, f32)> = estimates
+            .iter()
+            .map(|e| (e.brightness, e.variance))
             .collect();
-        fit_line(&points)
+        (fit_line(&points), estimates)
     };
+    // How many of the tiles the estimate rests on look like noise.
+    let chosen: usize = estimates.iter().map(|e| e.chosen).sum();
+    let noise_like: usize = estimates.iter().map(|e| e.noise_like).sum();
     profile.confident = noise_like as f32 >= MIN_NOISE_FRACTION * chosen as f32;
     Ok(profile)
+}
+
+/// A plane and its first two à-trous smoothings, from which the finest two
+/// detail bands are read.
+struct Bands<'a> {
+    plane: &'a Plane,
+    fine: &'a Plane,
+    coarse: &'a Plane,
+}
+
+/// One brightness bin's noise variance at its mean brightness.
+struct BinEstimate {
+    brightness: f32,
+    variance: f32,
+    /// Tiles the estimate rests on, and how many of them look like noise.
+    chosen: usize,
+    noise_like: usize,
+}
+
+impl Bands<'_> {
+    /// Statistics of every whole tile, in row-major order, measured in
+    /// parallel per row of tiles.
+    fn measure_tiles(&self, brightness: &Plane) -> Vec<Tile> {
+        use rayon::prelude::*;
+        let (w, h) = (self.plane.width(), self.plane.height());
+        let rows: Vec<Vec<Tile>> = (0..h / TILE)
+            .into_par_iter()
+            .map(|row| self.measure_tile_row(brightness, row * TILE, w / TILE))
+            .collect();
+        rows.into_iter().flatten().collect()
+    }
+
+    /// The `columns` tiles whose top row is `top`. Rows are read whole, so
+    /// each tile's sums run over its rows in order, then over its columns.
+    fn measure_tile_row(&self, brightness: &Plane, top: usize, columns: usize) -> Vec<Tile> {
+        fn read(plane: &Plane, y: usize, len: usize) -> &[f32] {
+            &plane.data()[y * plane.width()..][..len]
+        }
+        let len = columns * TILE;
+        // Per tile: finest-band energy, second-band energy, brightness sum.
+        let mut sums = vec![(0.0_f64, 0.0_f64, 0.0_f64); columns];
+        for y in top..top + TILE {
+            let (plane, fine, coarse) = (
+                read(self.plane, y, len),
+                read(self.fine, y, len),
+                read(self.coarse, y, len),
+            );
+            let light = read(brightness, y, len);
+            for (column, sum) in sums.iter_mut().enumerate() {
+                for x in column * TILE..(column + 1) * TILE {
+                    sum.0 += f64::from(plane[x] - fine[x]).powi(2);
+                    sum.1 += f64::from(fine[x] - coarse[x]).powi(2);
+                    sum.2 += f64::from(light[x]);
+                }
+            }
+        }
+        let n = (TILE * TILE) as f64;
+        sums.into_iter()
+            .enumerate()
+            .map(|(column, (energy, coarse_energy, light))| Tile {
+                energy: (energy / n) as f32,
+                brightness: (light / n) as f32,
+                // A tile without detail is flat: it counts with the noise.
+                noise: energy <= FLAT_RMS.powi(2) * n
+                    || coarse_energy <= f64::from(NOISE_BAND_RATIO).powi(2) * energy,
+                x: column * TILE,
+                y: top,
+            })
+            .collect()
+    }
+
+    /// [`Self::bin_estimate`] of `bin_count` equal-count bins of `tiles`
+    /// (sorted by brightness), in parallel.
+    fn bin_estimates(&self, tiles: &mut [Tile], bin_count: usize) -> Vec<BinEstimate> {
+        use rayon::prelude::*;
+        let len = tiles.len();
+        let mut bins = Vec::with_capacity(bin_count);
+        let mut rest = tiles;
+        for i in 0..bin_count {
+            let size = (i + 1) * len / bin_count - i * len / bin_count;
+            let (bin, tail) = rest.split_at_mut(size);
+            bins.push(bin);
+            rest = tail;
+        }
+        bins.into_par_iter()
+            .map(|bin| self.bin_estimate(bin))
+            .collect()
+    }
+
+    /// Noise variance of the flattest tiles of `group` (reordered), from
+    /// the MAD of their finest-band samples.
+    fn bin_estimate(&self, group: &mut [Tile]) -> BinEstimate {
+        group.sort_by(|a, b| a.energy.total_cmp(&b.energy));
+        let flat = &group[..(group.len() * FLAT_FRACTION_NUM / FLAT_FRACTION_DEN).max(1)];
+        let w = self.plane.width();
+        let mut samples = Vec::with_capacity(flat.len() * TILE * TILE);
+        for tile in flat {
+            for y in tile.y..tile.y + TILE {
+                let row = y * w + tile.x..y * w + tile.x + TILE;
+                let (plane, fine) = (&self.plane.data()[row.clone()], &self.fine.data()[row]);
+                samples.extend(plane.iter().zip(fine).map(|(p, f)| p - f));
+            }
+        }
+        let sigma = MAD_TO_SIGMA * mad(&mut samples) / DETAIL_NOISE_GAIN;
+        BinEstimate {
+            brightness: flat.iter().map(|t| t.brightness).sum::<f32>() / flat.len() as f32,
+            variance: sigma * sigma,
+            chosen: flat.len(),
+            noise_like: flat.iter().filter(|t| t.noise).count(),
+        }
+    }
 }
 
 /// Median absolute deviation about the median (reorders `values`).
