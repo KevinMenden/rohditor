@@ -1008,6 +1008,7 @@ fn effects_export_matches_cpu_at_original_and_reduced_size() {
                 DitherMode::None,
                 size,
                 None,
+                ExportColorSpace::Srgb,
             )
             .expect("CPU export");
         let actual = gpu
@@ -1020,6 +1021,7 @@ fn effects_export_matches_cpu_at_original_and_reduced_size() {
                 DitherMode::None,
                 size,
                 None,
+                ExportColorSpace::Srgb,
                 &token,
             )
             .expect("GPU export");
@@ -1036,6 +1038,7 @@ fn effects_export_matches_cpu_at_original_and_reduced_size() {
                 DitherMode::None,
                 size,
                 None,
+                ExportColorSpace::Srgb,
             )
             .expect("CPU export without effects");
         assert!(difference(&plain.image, &expected.image).0 > 20);
