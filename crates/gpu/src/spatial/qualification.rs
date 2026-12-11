@@ -11,6 +11,7 @@ use rohditor_edit::EditRecipe;
 use rohditor_raw::{RawDecoder, RawlerDecoder};
 
 use super::*;
+use crate::test_support::Comparison;
 
 const FIT_MAX_DISPLAY_CODE_ERROR: u8 = 3;
 // Source 1:1 exposes the f64 Lensfun versus f32 WGSL coordinate rounding at
@@ -112,7 +113,7 @@ fn private_spatial_display_parity_and_visual_crops() -> Result<(), Box<dyn Error
             cpu_fit.height(),
             cpu_fit.row_stride(),
             cpu_fit.data(),
-            fit_error.coordinate,
+            fit_error.worst_pixel().unwrap_or_default(),
         )?;
         save_review_crop_at(
             &destination,
@@ -121,7 +122,7 @@ fn private_spatial_display_parity_and_visual_crops() -> Result<(), Box<dyn Error
             gpu_fit.height as usize,
             gpu_fit.width as usize * 4,
             &gpu_fit.rgba,
-            fit_error.coordinate,
+            fit_error.worst_pixel().unwrap_or_default(),
         )?;
         save_review_crop_at(
             &destination,
@@ -130,7 +131,7 @@ fn private_spatial_display_parity_and_visual_crops() -> Result<(), Box<dyn Error
             cpu_full.height(),
             cpu_full.row_stride(),
             cpu_full.data(),
-            full_error.coordinate,
+            full_error.worst_pixel().unwrap_or_default(),
         )?;
         save_review_crop_at(
             &destination,
@@ -139,20 +140,21 @@ fn private_spatial_display_parity_and_visual_crops() -> Result<(), Box<dyn Error
             gpu_full.height as usize,
             gpu_full.width as usize * 4,
             &gpu_full.rgba,
-            full_error.coordinate,
+            full_error.worst_pixel().unwrap_or_default(),
         )?;
     }
-    if fit_error.maximum > FIT_MAX_DISPLAY_CODE_ERROR
-        || full_error.maximum > SOURCE_SCALE_MAX_DISPLAY_CODE_ERROR
-        || full_error.over_tolerance_samples > SOURCE_SCALE_MAX_OUTLIER_SAMPLES
+    let threshold = f64::from(FIT_MAX_DISPLAY_CODE_ERROR);
+    let fit_over = fit_error.count_over(threshold);
+    let full_over = full_error.count_over(threshold);
+    if fit_error.max() > threshold
+        || full_error.max() > f64::from(SOURCE_SCALE_MAX_DISPLAY_CODE_ERROR)
+        || full_over > SOURCE_SCALE_MAX_OUTLIER_SAMPLES
     {
         return Err(format!(
-            "CPU/GPU display error exceeds its real-RAW bound: fit={} ({} samples over {}), Source 1:1={} ({} samples over {}, max {} samples)",
-            fit_error.maximum,
-            fit_error.over_tolerance_samples,
+            "CPU/GPU display error exceeds its real-RAW bound: fit={} ({fit_over} samples over {}), Source 1:1={} ({full_over} samples over {}, max {} samples)",
+            fit_error.report("fit"),
             FIT_MAX_DISPLAY_CODE_ERROR,
-            full_error.maximum,
-            full_error.over_tolerance_samples,
+            full_error.report("Source 1:1"),
             FIT_MAX_DISPLAY_CODE_ERROR,
             SOURCE_SCALE_MAX_OUTLIER_SAMPLES,
         )
@@ -176,67 +178,27 @@ fn processors() -> (GpuSpatialProcessor, crate::GpuPreviewProcessor) {
     (spatial, display)
 }
 
-struct DisplayError {
-    maximum: u8,
-    coordinate: (usize, usize),
-    over_tolerance_samples: usize,
-}
-
+/// sRGB code differences of a display readback against the CPU display image.
 fn display_error(
     label: &str,
     actual: &crate::GpuDisplayReadback,
     expected: &rohditor_image::DisplayRgbImage<u8>,
-) -> Result<DisplayError, Box<dyn Error>> {
+) -> Result<Comparison, Box<dyn Error>> {
     if (actual.width as usize, actual.height as usize) != (expected.width(), expected.height()) {
         return Err(format!("{label} dimensions differ").into());
     }
-    let expected_width = expected.width();
-    let mut maximum = (0_u8, 0_usize, 0_usize, 0_usize, 0_u8, 0_u8);
-    let mut over_tolerance_samples = 0_usize;
-    let expected_samples = expected
+    let packed: Vec<u8> = expected
         .data()
         .chunks(expected.row_stride())
-        .flat_map(|row| row[..expected.width() * 3].as_chunks::<3>().0.iter());
-    for (index, (actual, expected)) in actual
-        .rgba
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .zip(expected_samples)
-        .enumerate()
-    {
-        for channel in 0..3 {
-            let difference = actual[channel].abs_diff(expected[channel]);
-            if difference > FIT_MAX_DISPLAY_CODE_ERROR {
-                over_tolerance_samples += 1;
-            }
-            if difference > maximum.0 {
-                maximum = (
-                    difference,
-                    index % expected_width,
-                    index / expected_width,
-                    channel,
-                    actual[channel],
-                    expected[channel],
-                );
-            }
-        }
-    }
+        .flat_map(|row| row[..expected.width() * 3].iter().copied())
+        .collect();
+    let comparison = Comparison::display(actual, &packed);
     eprintln!(
-        "private spatial {label} maximum sRGB code error={} at ({}, {}), channel {}: GPU={} CPU={}, samples above {}={over_tolerance_samples}",
-        maximum.0,
-        maximum.1,
-        maximum.2,
-        maximum.3,
-        maximum.4,
-        maximum.5,
-        FIT_MAX_DISPLAY_CODE_ERROR
+        "{}, samples above {FIT_MAX_DISPLAY_CODE_ERROR}={}",
+        comparison.report(format_args!("private spatial {label}")),
+        comparison.count_over(f64::from(FIT_MAX_DISPLAY_CODE_ERROR))
     );
-    Ok(DisplayError {
-        maximum: maximum.0,
-        coordinate: (maximum.1, maximum.2),
-        over_tolerance_samples,
-    })
+    Ok(comparison)
 }
 
 fn save_review_crops(

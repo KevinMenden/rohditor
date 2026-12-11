@@ -6,6 +6,8 @@ use rohditor_demosaic::WhiteBalanceGains;
 use rohditor_edit::EditRecipe;
 use rohditor_image::LinearRgbSpace;
 
+use crate::test_support::{Comparison, Measure};
+
 const BALANCE: WhiteBalanceGains = WhiteBalanceGains {
     red: 2.0,
     green: 1.0,
@@ -52,7 +54,8 @@ fn contract(configure: impl FnOnce(&mut EditRecipe)) -> DetailContract {
     DetailContract::new(&recipe, BALANCE, WhiteBalanceGains::identity()).expect("contract")
 }
 
-/// Largest difference to the CPU result, relative to its magnitude.
+/// Compare the GPU detail stage with the CPU one on tiles that cross halo edges; the
+/// difference is relative to the CPU result's magnitude.
 fn compare_to_cpu(name: &str, contract: &DetailContract, maximum_tile_edge: usize) {
     let mut gpu = processor();
     gpu.force_maximum_tile_edge(maximum_tile_edge);
@@ -67,20 +70,15 @@ fn compare_to_cpu(name: &str, contract: &DetailContract, maximum_tile_edge: usiz
         .expect("GPU detail stage")
         .expect("active stage");
     assert!(result.metrics.tiles > 1, "{name}: tiles cross halo edges");
-    let (mut worst, mut changed) = (0.0_f32, 0.0_f32);
-    for ((gpu, cpu), original) in result
-        .image
-        .data()
-        .iter()
-        .zip(reference.data())
-        .zip(input.data())
-    {
-        worst = worst.max((gpu - cpu).abs() / (1.0 + cpu.abs()));
-        changed = changed.max((cpu - original).abs());
-    }
-    eprintln!("{name}: max error {worst:e}, max change {changed:e}");
-    assert!(changed > 1e-3, "{name}: the stage must visibly act");
-    assert!(worst <= 1e-4, "{name}: GPU deviates from CPU by {worst:e}");
+    let change = Comparison::new(reference.data(), input.data(), Measure::Absolute);
+    let comparison =
+        Comparison::new(result.image.data(), reference.data(), Measure::Relative).located(331, 3);
+    eprintln!("{}, max change {:e}", comparison.report(name), change.max());
+    change.assert(
+        format_args!("{name}: the stage must visibly act"),
+        change.max() > 1e-3,
+    );
+    comparison.assert_max(name, 1e-4);
 }
 
 #[test]

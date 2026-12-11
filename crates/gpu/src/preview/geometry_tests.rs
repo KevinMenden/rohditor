@@ -5,6 +5,7 @@ use rohditor_image::{Homography, resample};
 use wgpu::util::DeviceExt;
 
 use super::super::parameters::{PARAMETER_WORDS, TO_DEVELOPED_WORD};
+use crate::test_support::{Comparison, Measure};
 
 const WIDTH: u32 = 9;
 const HEIGHT: u32 = 7;
@@ -198,16 +199,22 @@ fn fractional_homographies_sample_like_the_cpu_reference() {
         .flat_map(|y| (0..WIDTH - 1).map(move |x| [x, y]))
         .collect();
     for homography in cases {
-        let gpu = gpu_samples(homography, &outputs);
-        for (output, gpu) in outputs.iter().zip(gpu) {
-            let point = homography.apply((f64::from(output[0]), f64::from(output[1])));
-            let cpu = resample::sample_rgb(&rgb, WIDTH as usize * 3, 9, 7, point);
-            for channel in 0..3 {
-                assert!(
-                    (gpu[channel] - cpu[channel]).abs() < 2e-5,
-                    "{homography:?} at {output:?} channel {channel}: GPU {gpu:?}, CPU {cpu:?}"
-                );
-            }
-        }
+        let gpu: Vec<f32> = gpu_samples(homography, &outputs)
+            .into_iter()
+            .flat_map(|pixel| [pixel[0], pixel[1], pixel[2]])
+            .collect();
+        let cpu: Vec<f32> = outputs
+            .iter()
+            .flat_map(|output| {
+                let point = homography.apply((f64::from(output[0]), f64::from(output[1])));
+                resample::sample_rgb(&rgb, WIDTH as usize * 3, 9, 7, point)
+            })
+            .collect();
+        let comparison =
+            Comparison::new(&gpu, &cpu, Measure::Absolute).located(WIDTH as usize - 1, 3);
+        comparison.assert(
+            format_args!("resample {homography:?}, limit < 2e-5"),
+            comparison.max() < 2e-5,
+        );
     }
 }

@@ -13,6 +13,7 @@ use crate::preview::test_support::{
 };
 use crate::preview::upload::pack_rgba32f;
 use crate::preview::upload::{GpuPreviewSource, GpuPreviewUpload};
+use crate::test_support::Comparison;
 use rohditor_core::{CancellationToken, OutputGeometry, OutputPolicy};
 use rohditor_core::{CpuPipeline, PreviewOptions, apply_adjustments, sample_color_range};
 use rohditor_edit::EditRecipe;
@@ -117,14 +118,14 @@ const CROPS: [Option<NormalizedCropRect>; 3] = [
     }),
 ];
 
-/// Largest and mean sRGB code difference between a GPU frame and the CPU image, which is compared
-/// through the same orientation and crop so a mask must stay attached to the content.
+/// sRGB code differences between a GPU frame and the CPU image, which is compared through the
+/// same orientation and crop so a mask must stay attached to the content.
 fn display_difference(
     processor: &GpuPreviewProcessor,
     frame: &GpuPreviewFrame,
     cpu: &LinearRgbImage<f32>,
     recipe: &EditRecipe,
-) -> (u8, f64) {
+) -> Comparison {
     let orientation = recipe
         .geometry
         .orientation_override
@@ -136,23 +137,18 @@ fn display_difference(
         rohditor_core::render_display_srgb8(cpu, Orientation::Normal, OutputPolicy::ClipToSrgb)
             .expect("CPU display");
     let gpu = processor.readback_display(frame).expect("GPU readback");
-    assert_eq!(
-        (gpu.width as usize, gpu.height as usize),
-        geometry.output_dimensions()
-    );
-    let (mut maximum, mut sum) = (0, 0_u64);
-    for (y, row) in gpu.rgba.chunks_exact(gpu.width as usize * 4).enumerate() {
-        for (x, pixel) in row.as_chunks::<4>().0.iter().enumerate() {
+    let (width, height) = geometry.output_dimensions();
+    assert_eq!((gpu.width as usize, gpu.height as usize), (width, height));
+    // The CPU reference in output coordinates.
+    let expected: Vec<u8> = (0..height)
+        .flat_map(|y| (0..width).map(move |x| (x, y)))
+        .flat_map(|(x, y)| {
             let (sx, sy) = geometry.developed_pixel(x, y);
-            let reference = &display.data()[(sy * cpu.width() + sx) * 3..][..3];
-            for channel in 0..3 {
-                let difference = pixel[channel].abs_diff(reference[channel]);
-                maximum = maximum.max(difference);
-                sum += u64::from(difference);
-            }
-        }
-    }
-    (maximum, sum as f64 / (gpu.rgba.len() / 4 * 3) as f64)
+            let start = (sy * cpu.width() + sx) * 3;
+            display.data()[start..start + 3].to_vec()
+        })
+        .collect();
+    Comparison::display(&gpu, &expected)
 }
 
 #[test]
@@ -183,7 +179,7 @@ fn fit_preview_masks_match_cpu_with_orientation_and_crop() {
                 changed > total / 50,
                 "{base_name} {name} changes only {changed} of {total} pixels"
             );
-            let mut worst = (0_u8, 0.0_f64);
+            let mut worst = (0.0_f64, 0.0_f64);
             for orientation in [
                 Orientation::Normal,
                 Orientation::Rotate90,
@@ -197,12 +193,13 @@ fn fit_preview_masks_match_cpu_with_orientation_and_crop() {
                     let frame = processor
                         .render(&source, &recipe, OutputPolicy::ClipToSrgb, None)
                         .expect("GPU render");
-                    let (maximum, mean) = display_difference(&processor, &frame, &cpu, &recipe);
-                    worst = (worst.0.max(maximum), worst.1.max(mean));
-                    assert!(
-                        maximum <= 2,
-                        "{base_name} {name} {orientation:?} {crop:?}: max {maximum}, mean {mean}"
+                    let comparison = display_difference(&processor, &frame, &cpu, &recipe);
+                    worst = (
+                        worst.0.max(comparison.max()),
+                        worst.1.max(comparison.mean()),
                     );
+                    comparison
+                        .assert_max(format!("{base_name} {name} {orientation:?} {crop:?}"), 2.0);
                 }
             }
             eprintln!(
@@ -284,9 +281,9 @@ fn the_recipe_limits_fit_the_tables_and_match_cpu() {
     let frame = processor
         .render(&source, &recipe, OutputPolicy::ClipToSrgb, None)
         .expect("GPU render");
-    let (maximum, mean) = display_difference(&processor, &frame, &cpu, &recipe);
-    eprintln!("32 layers x 16 components: max {maximum} codes, mean {mean:.4}");
-    assert!(maximum <= 2, "max {maximum}, mean {mean}");
+    let comparison = display_difference(&processor, &frame, &cpu, &recipe);
+    eprintln!("{}", comparison.report("32 layers x 16 components"));
+    comparison.assert_max("32 layers x 16 components", 2.0);
 }
 
 /// Coverage planes follow the strokes across renders, and go away with the last brush.
@@ -359,8 +356,7 @@ fn fit_coverage_follows_stroke_changes_between_renders() {
         let frame = processor
             .render(&source, &recipe, OutputPolicy::ClipToSrgb, reusable.take())
             .expect("GPU render");
-        let (maximum, mean) = display_difference(&processor, &frame, &cpu, &recipe);
-        assert!(maximum <= 2, "max {maximum}, mean {mean}");
+        display_difference(&processor, &frame, &cpu, &recipe).assert_max("brush planes", 2.0);
         reusable = Some(frame);
     }
 }
@@ -417,8 +413,8 @@ fn a_failed_coverage_update_leaves_no_stale_plane_behind() {
             let frame = render(&good).expect("GPU render");
             let mut cpu = fixture_image(WIDTH, HEIGHT);
             apply_adjustments(&mut cpu, &good).expect("CPU reference");
-            let (maximum, mean) = display_difference(&processor, &frame, &cpu, &good);
-            assert!(maximum <= 2, "max {maximum}, mean {mean}");
+            display_difference(&processor, &frame, &cpu, &good)
+                .assert_max("after a failed brush update", 2.0);
         }
         other => panic!(
             "the fixture must reach the dab limit to test this path: {:?}",

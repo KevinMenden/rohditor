@@ -124,6 +124,9 @@ impl GpuPreviewError {
     }
 }
 
+#[cfg(test)]
+mod test_support;
+
 /// Detail contract with only capture sharpening, for tests of that step.
 #[cfg(test)]
 pub(crate) fn capture_only_contract(

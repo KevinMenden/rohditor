@@ -1,11 +1,12 @@
 //! CPU/GPU mask parity at full resolution, and what brush layers cost an export.
 use super::memory_tests::measure;
-use super::tests::{difference, outliers, processor};
+use super::tests::processor;
 use super::*;
 use crate::masks::test_recipes::{
     brush, colored_frame, component, layer, mask_recipes, with_unique_ids,
 };
 use crate::preview::test_support::{gpu_test_guard, neutral_recipe};
+use crate::test_support::Comparison;
 use rohditor_core::{ExportColorSpace, OutputMedium, OutputSharpeningStrength, sample_color_range};
 use rohditor_edit::{ColorSample, LocalSettings, MaskMode, NormalizedCropRect};
 use rohditor_image::Orientation;
@@ -95,12 +96,12 @@ fn slow_exported_masks_match_cpu_at_full_resolution_with_orientation_and_crop() 
                     ExportColorSpace::Srgb,
                 )
                 .expect("CPU export");
-            let (largest_change, _) = difference(&masked.image, &unmasked.image);
-            assert!(
-                largest_change >= 8,
-                "{name} {orientation:?} barely changes the image: {largest_change}"
+            let change = Comparison::exports(&masked.image, &unmasked.image);
+            change.assert(
+                format_args!("{name} {orientation:?} must change the image by at least 8 codes"),
+                change.max() >= 8.0,
             );
-            let mut worst = [(0, 0.0_f64); 2];
+            let mut worst = [(0.0_f64, 0.0_f64); 2];
             for crop in crops {
                 recipe.geometry.crop = crop;
                 for (size_name, size, sharpening) in sizes {
@@ -135,8 +136,11 @@ fn slow_exported_masks_match_cpu_at_full_resolution_with_orientation_and_crop() 
                                 &token,
                             )
                             .expect("GPU export");
-                        let (maximum, mean) = difference(&actual.image, &expected.image);
-                        worst[slot] = (worst[slot].0.max(maximum), worst[slot].1.max(mean));
+                        let comparison = Comparison::exports(&actual.image, &expected.image);
+                        worst[slot] = (
+                            worst[slot].0.max(comparison.max()),
+                            worst[slot].1.max(comparison.mean()),
+                        );
                         // The GPU and CPU sensor stages differ slightly: this fixture differs
                         // by 26 16-bit codes with no mask at all, on the near-zero channel of
                         // saturated pixels, and a mask's gain amplifies that. The mask maths
@@ -150,14 +154,18 @@ fn slow_exported_masks_match_cpu_at_full_resolution_with_orientation_and_crop() 
                         // unsharpened the max is 148, and lavapipe's is 175 (#303).
                         let (outlier_limit, max_limit, mean_limit) =
                             if depth == OutputBitDepth::Eight {
-                                (2, 2, 0.05)
+                                (2.0, 2.0, 0.05)
                             } else {
-                                (160, 512, 1.0)
+                                (160.0, 512.0, 1.0)
                             };
-                        let (over, total) = outliers(&actual.image, &expected.image, outlier_limit);
-                        assert!(
-                            maximum <= max_limit && mean <= mean_limit && over * 10_000 <= total,
-                            "{name} {orientation:?} {size_name} {crop:?} {depth:?}: max {maximum}, mean {mean}, {over}/{total} samples over {outlier_limit}"
+                        let over = comparison.count_over(outlier_limit);
+                        comparison.assert(
+                            format_args!(
+                                "{name} {orientation:?} {size_name} {crop:?} {depth:?}: {over} samples over {outlier_limit}, limits max {max_limit} mean {mean_limit}"
+                            ),
+                            comparison.max() <= max_limit
+                                && comparison.mean() <= mean_limit
+                                && over * 10_000 <= comparison.samples(),
                         );
                     }
                 }
@@ -199,7 +207,7 @@ fn slow_prepared_export_masks_match_cpu_without_sensor_differences() {
             let prepared = cpu
                 .prepare_export_source(&frame, &recipe, options, &token)
                 .expect("prepared source");
-            let mut worst = (0, 0.0_f64);
+            let mut worst = (0.0_f64, 0.0_f64);
             for depth in [OutputBitDepth::Eight, OutputBitDepth::Sixteen] {
                 let expected = cpu
                     .render_export(
@@ -223,19 +231,16 @@ fn slow_prepared_export_masks_match_cpu_without_sensor_differences() {
                         &token,
                     )
                     .expect("GPU export");
-                let (maximum, mean) = difference(&actual.image, &expected.image);
+                let comparison = Comparison::exports(&actual.image, &expected.image);
                 if depth == OutputBitDepth::Sixteen {
-                    worst = (maximum, mean);
+                    worst = (comparison.max(), comparison.mean());
                 }
                 let limit = if depth == OutputBitDepth::Eight {
-                    1
+                    1.0
                 } else {
-                    16
+                    16.0
                 };
-                assert!(
-                    maximum <= limit,
-                    "{name} {orientation:?} {depth:?}: max {maximum}, mean {mean}"
-                );
+                comparison.assert_max(format!("{name} {orientation:?} {depth:?}"), limit);
             }
             eprintln!(
                 "prepared {name} {orientation:?}: 16-bit max {} mean {:.3}",

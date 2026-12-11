@@ -11,6 +11,8 @@ use rohditor_image::Orientation;
 use rohditor_raw::{RawDecoder, RawlerDecoder};
 use std::sync::Arc;
 
+use crate::test_support::{Comparison, Measure};
+
 pub(super) fn processor(hardware: bool) -> Option<GpuExportProcessor> {
     let adapter = crate::request_hardware_adapter().expect("GPU adapter");
     let info = adapter.get_info();
@@ -106,15 +108,15 @@ fn optics_export_reads_back_only_final_integer_bands() {
             actual.readback_bytes,
             (actual.image.width() * actual.image.height() * 12 + 4 + 4) as u64
         );
-        let (maximum, mean) = difference(&actual.image, &expected.image);
+        let comparison = Comparison::exports(&actual.image, &expected.image);
         let (max_limit, mean_limit) = if depth == OutputBitDepth::Eight {
-            (2, 0.1)
+            (2.0, 0.1)
         } else {
-            (16, 1.0)
+            (16.0, 1.0)
         };
-        assert!(
-            maximum <= max_limit && mean <= mean_limit,
-            "{depth:?}: max={maximum}, mean={mean}"
+        comparison.assert(
+            format_args!("export {depth:?}, limits max {max_limit} mean {mean_limit}"),
+            comparison.max() <= max_limit && comparison.mean() <= mean_limit,
         );
     }
 }
@@ -178,15 +180,17 @@ fn rcd_export_matches_cpu_with_capture_and_both_gamut_policies() {
                     .expect("GPU RCD export");
                 assert!(actual.sensor_gpu);
                 assert_eq!(actual.capture.readback_bytes, 0);
-                let (max, mean) = difference(&actual.image, &expected.image);
+                let comparison = Comparison::exports(&actual.image, &expected.image);
                 let (max_limit, mean_limit) = if depth == OutputBitDepth::Eight {
-                    (2, 0.1)
+                    (2.0, 0.1)
                 } else {
-                    (16, 1.0)
+                    (16.0, 1.0)
                 };
-                assert!(
-                    max <= max_limit && mean <= mean_limit,
-                    "RCD capture={capture_on} {output_policy:?} {depth:?}: max={max}, mean={mean}"
+                comparison.assert(
+                    format_args!(
+                        "RCD capture={capture_on} {output_policy:?} {depth:?}, limits max {max_limit} mean {mean_limit}"
+                    ),
+                    comparison.max() <= max_limit && comparison.mean() <= mean_limit,
                 );
             }
         }
@@ -256,19 +260,22 @@ fn display_p3_export_matches_cpu_on_direct_and_staged_paths() {
                     )
                     .expect("GPU P3 export");
                 assert_eq!(actual.image.color_space(), DisplayColorSpace::DISPLAY_P3);
-                let (max, mean) = difference(&actual.image, &expected.image);
+                let comparison = Comparison::exports(&actual.image, &expected.image);
                 let (max_limit, mean_limit) = if depth == OutputBitDepth::Eight {
-                    (2, 0.1)
+                    (2.0, 0.1)
                 } else {
-                    (16, 1.0)
+                    (16.0, 1.0)
                 };
-                assert!(
-                    max <= max_limit && mean <= mean_limit,
-                    "P3 {size:?} {output_policy:?} {depth:?}: max={max}, mean={mean}"
+                comparison.assert(
+                    format_args!(
+                        "P3 {size:?} {output_policy:?} {depth:?}, limits max {max_limit} mean {mean_limit}"
+                    ),
+                    comparison.max() <= max_limit && comparison.mean() <= mean_limit,
                 );
                 // The fixture leaves the sRGB gamut, so the output space matters.
                 let srgb = render_cpu(ExportColorSpace::Srgb);
-                assert_ne!(difference(&srgb.image, &expected.image).0, 0);
+                let space_change = Comparison::exports(&srgb.image, &expected.image);
+                space_change.assert("sRGB and P3 exports must differ", space_change.max() > 0.0);
             }
         }
     }
@@ -317,12 +324,13 @@ fn capture_bridge_precedes_reduction_and_matches_export() {
             let actual = cpu
                 .complete_camera_source(captured, &token)
                 .expect("GPU completion");
-            for (a, b) in reference.image().data().iter().zip(actual.image().data()) {
-                assert!(
-                    (a - b).abs() <= 2e-5 + 2e-5 * a.abs(),
-                    "{method:?}: {a} vs {b}"
-                );
-            }
+            Comparison::new(
+                actual.image().data(),
+                reference.image().data(),
+                Measure::F32_PARITY,
+            )
+            .located(actual.image().width(), 3)
+            .assert_max(format!("{method:?} capture"), 1.0);
             assert!(actual.matches_highlight_recipe(&recipe));
             assert!(actual.matches_capture_recipe(&recipe));
         }
@@ -387,15 +395,17 @@ fn capture_bridge_precedes_reduction_and_matches_export() {
                         )
                         .expect("GPU export");
                     assert!(actual.capture.tiles > 0);
-                    let (max, mean) = difference(&actual.image, &reference.image);
+                    let comparison = Comparison::exports(&actual.image, &reference.image);
                     let (max_limit, mean_limit) = if depth == OutputBitDepth::Eight {
-                        (2, 0.1)
+                        (2.0, 0.1)
                     } else {
-                        (16, 1.0)
+                        (16.0, 1.0)
                     };
-                    assert!(
-                        max <= max_limit && mean <= mean_limit,
-                        "{method:?} {depth:?} {output_policy:?} {dither:?}: max={max} mean={mean}"
+                    comparison.assert(
+                        format_args!(
+                            "{method:?} {depth:?} {output_policy:?} {dither:?}, limits max {max_limit} mean {mean_limit}"
+                        ),
+                        comparison.max() <= max_limit && comparison.mean() <= mean_limit,
                     );
                 }
             }
@@ -473,7 +483,8 @@ fn slow_export_bands_precision_geometry_and_cancellation() {
                             ExportColorSpace::Srgb,
                         )
                         .expect("export qualification fixture");
-                    let (max, mean) = difference(&actual.image, &reference.image);
+                    let comparison = Comparison::exports(&actual.image, &reference.image);
+                    let (max, mean) = (comparison.max(), comparison.mean());
                     if let ExportImage::Rgb16(image) = &actual.image {
                         assert!(
                             image.data().iter().any(|sample| sample % 257 != 0),
@@ -484,11 +495,14 @@ fn slow_export_bands_precision_geometry_and_cancellation() {
                         "export {label} {orientation:?} {depth:?} {dither:?}: max={max}, mean={mean:.4}"
                     );
                     let limit = if depth == OutputBitDepth::Eight {
-                        2
+                        2.0
                     } else {
-                        16
+                        16.0
                     };
-                    assert!(max <= limit, "{label}: {max} > {limit}");
+                    comparison.assert_max(
+                        format!("export {label} {orientation:?} {depth:?} {dither:?}"),
+                        limit,
+                    );
                     if depth == OutputBitDepth::Eight && dither == DitherMode::None {
                         let source = gpu
                             .processor
@@ -512,15 +526,11 @@ fn slow_export_bands_precision_geometry_and_cancellation() {
                         let ExportImage::Rgb8(image) = &actual.image else {
                             unreachable!()
                         };
-                        for (a, b) in image
-                            .data()
-                            .as_chunks::<3>()
-                            .0
-                            .iter()
-                            .zip(display.rgba.as_chunks::<4>().0.iter())
-                        {
-                            assert!(a.iter().zip(b).all(|(a, b)| a.abs_diff(*b) <= 1));
-                        }
+                        // The preview display against the 8-bit export as its reference.
+                        Comparison::display(&display, image.data()).assert_max(
+                            format!("preview display vs export {label} {orientation:?}"),
+                            1.0,
+                        );
                     }
                 }
             }
@@ -545,45 +555,6 @@ fn slow_export_bands_precision_geometry_and_cancellation() {
     ));
     assert!(gpu.validate_memory(16384, 16384).is_err());
     assert!(gpu.validate_memory(usize::MAX, 2).is_err());
-}
-
-fn sample_differences(a: &ExportImage, b: &ExportImage) -> Vec<u32> {
-    assert_eq!((a.width(), a.height()), (b.width(), b.height()));
-    match (a, b) {
-        (ExportImage::Rgb8(a), ExportImage::Rgb8(b)) => a
-            .data()
-            .iter()
-            .zip(b.data())
-            .map(|(a, b)| u32::from(a.abs_diff(*b)))
-            .collect(),
-        (ExportImage::Rgb16(a), ExportImage::Rgb16(b)) => a
-            .data()
-            .iter()
-            .zip(b.data())
-            .map(|(a, b)| u32::from(a.abs_diff(*b)))
-            .collect(),
-        _ => panic!("bit depth mismatch"),
-    }
-}
-
-pub(super) fn difference(a: &ExportImage, b: &ExportImage) -> (u32, f64) {
-    let differences = sample_differences(a, b);
-    (
-        *differences
-            .iter()
-            .max()
-            .expect("export qualification fixture"),
-        differences.iter().map(|&n| f64::from(n)).sum::<f64>() / differences.len() as f64,
-    )
-}
-
-/// Number of samples that differ by more than `limit`, and the total sample count.
-pub(super) fn outliers(a: &ExportImage, b: &ExportImage, limit: u32) -> (usize, usize) {
-    let differences = sample_differences(a, b);
-    (
-        differences.iter().filter(|&&n| n > limit).count(),
-        differences.len(),
-    )
 }
 
 #[test]
@@ -743,7 +714,8 @@ fn private_export_parity(
                         .expect("RCD matched review image");
                     }
                 }
-                let (max, mean) = difference(&actual.image, &reference);
+                let comparison = Comparison::exports(&actual.image, &reference);
+                let (max, mean) = (comparison.max(), comparison.mean());
                 eprintln!(
                     "export {name} {algorithm:?} {}x{} {depth:?} {policy:?}: max={max} mean={mean:.5}, prepare={:?} upload={:?} color/readback={:?} gpu_bytes={} upload_bytes={} readback_bytes={} submissions={}",
                     actual.image.width(),
@@ -764,21 +736,24 @@ fn private_export_parity(
                 // lands on the steep toe of the curve, so a single pixel can move by
                 // ~40/255 (seen with RCD on DSC01166 and DSC03687, RX 9070 XT).
                 let (strict, cap) = if depth == OutputBitDepth::Eight {
-                    (2, 64)
+                    (2.0, 64.0)
                 } else {
-                    (16, 16384)
+                    (16.0, 16384.0)
                 };
-                let (over, total) = outliers(&actual.image, &reference, strict);
-                assert!(
-                    max <= cap && over <= total / 100_000,
-                    "{name} {algorithm:?} {depth:?} {policy:?}: max={max}, {over}/{total} samples over {strict}"
+                let over = comparison.count_over(strict);
+                let label = format!("{name} {algorithm:?} {depth:?} {policy:?}");
+                comparison.assert(
+                    format_args!("{label}: {over} samples over {strict}, cap {cap}"),
+                    max <= cap && over <= comparison.samples() / 100_000,
                 );
-                assert!(
-                    mean <= if depth == OutputBitDepth::Eight {
-                        0.1
-                    } else {
-                        1.0
-                    }
+                let mean_limit = if depth == OutputBitDepth::Eight {
+                    0.1
+                } else {
+                    1.0
+                };
+                comparison.assert(
+                    format_args!("{label}: mean limit {mean_limit}"),
+                    mean <= mean_limit,
                 );
             }
         }
@@ -893,18 +868,17 @@ fn resize_and_output_sharpening_match_cpu() {
                         (expected.image.width(), expected.image.height()),
                         "{name}"
                     );
-                    let (max, mean) = difference(&actual.image, &expected.image);
-                    eprintln!(
-                        "{name} {orientation:?} {depth:?} {dithering:?}: max {max}, mean {mean:.4}"
-                    );
+                    let comparison = Comparison::exports(&actual.image, &expected.image);
+                    let label = format!("{name} {orientation:?} {depth:?} {dithering:?}");
+                    eprintln!("{}", comparison.report(&label));
                     let (max_limit, mean_limit) = if depth == OutputBitDepth::Eight {
-                        (1, 0.01)
+                        (1.0, 0.01)
                     } else {
-                        (16, 1.0)
+                        (16.0, 1.0)
                     };
-                    assert!(
-                        max <= max_limit && mean <= mean_limit,
-                        "{name} {orientation:?} {depth:?} {dithering:?}: max={max}, mean={mean}"
+                    comparison.assert(
+                        format_args!("{label}, limits max {max_limit} mean {mean_limit}"),
+                        comparison.max() <= max_limit && comparison.mean() <= mean_limit,
                     );
                 }
             }
@@ -969,7 +943,7 @@ fn hardware_resize_and_sharpening_timings_at_24mp() {
             "{name}: GPU {gpu_time:?} ({} MiB GPU), CPU {:?}, max difference {}",
             actual.estimated_gpu_bytes >> 20,
             started.elapsed(),
-            difference(&actual.image, &expected.image).0,
+            Comparison::exports(&actual.image, &expected.image).max(),
         );
     }
 }
@@ -1025,9 +999,13 @@ fn effects_export_matches_cpu_at_original_and_reduced_size() {
                 &token,
             )
             .expect("GPU export");
-        let (max, mean) = difference(&actual.image, &expected.image);
-        eprintln!("effects {size:?}: max {max}, mean {mean:.4}");
-        assert!(max <= 2 && mean <= 0.1, "{size:?}: max={max}, mean={mean}");
+        let comparison = Comparison::exports(&actual.image, &expected.image);
+        let label = format!("effects {size:?}");
+        eprintln!("{}", comparison.report(&label));
+        comparison.assert(
+            format_args!("{label}, limits max 2 mean 0.1"),
+            comparison.max() <= 2.0 && comparison.mean() <= 0.1,
+        );
         // The effects did something.
         let plain = cpu
             .render_export(
@@ -1041,7 +1019,11 @@ fn effects_export_matches_cpu_at_original_and_reduced_size() {
                 ExportColorSpace::Srgb,
             )
             .expect("CPU export without effects");
-        assert!(difference(&plain.image, &expected.image).0 > 20);
+        let effect = Comparison::exports(&plain.image, &expected.image);
+        effect.assert(
+            format_args!("effects {size:?} must visibly act (max over 20)"),
+            effect.max() > 20.0,
+        );
     }
 }
 

@@ -7,6 +7,13 @@ use rohditor_raw::{CaptureMetadata, RationalValue};
 use wgpu::util::DeviceExt;
 
 use super::*;
+use crate::test_support::{Comparison, Measure, rgb_of_rgba};
+
+/// Tolerance of the GPU optics resample against the CPU one.
+const OPTICS_TOLERANCE: Measure = Measure::Tolerance {
+    absolute: 2.0e-4,
+    relative: 2.0e-4,
+};
 
 const SMALL_FIXTURE_COORDINATE_TOLERANCE: f32 = 2.0e-4;
 // Lensfun resolves the real profile in f64 before producing f32 coordinates,
@@ -78,24 +85,18 @@ fn capture_residency_and_exact_reduction_match_cpu_without_camera_readback() {
             .reduce_preview(&resident, description, &token)
             .expect("GPU reduction");
         assert_eq!(metrics.readback_bytes, 4);
-        let actual = readback(&processor, &preview);
-        for (index, expected) in reference
-            .image()
-            .data()
-            .as_chunks::<3>()
-            .0
-            .iter()
-            .enumerate()
-        {
-            let actual = &actual[index * 4..index * 4 + 3];
-            for (actual, expected) in actual.iter().zip(expected) {
-                let tolerance = if capture { 4.0e-5 } else { 2.0e-6 };
-                assert!(
-                    (actual - expected).abs() <= tolerance + tolerance * expected.abs(),
-                    "capture={capture}, {actual} vs {expected}"
-                );
-            }
-        }
+        let actual = rgb_of_rgba(&readback(&processor, &preview));
+        let tolerance = if capture { 4.0e-5 } else { 2.0e-6 };
+        Comparison::new(
+            &actual,
+            reference.image().data(),
+            Measure::Tolerance {
+                absolute: tolerance,
+                relative: tolerance,
+            },
+        )
+        .located(reference.image().width(), 3)
+        .assert_max(format!("spatial reduction capture={capture}"), 1.0);
     }
 
     let mut optics_frame = frame.clone();
@@ -157,23 +158,14 @@ fn capture_residency_and_exact_reduction_match_cpu_without_camera_readback() {
         .reduce_preview(&optics_resident, optics_description, &token)
         .expect("GPU optics and reduction");
     assert_eq!(optics_metrics.readback_bytes, 4);
-    let optics_actual = readback(&processor, &optics_preview);
-    for (actual, expected) in optics_actual
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .zip(optics_reference.image().data().as_chunks::<3>().0.iter())
-    {
-        for channel in 0..3 {
-            let tolerance = 2.0e-4 + 2.0e-4 * expected[channel].abs();
-            assert!(
-                (actual[channel] - expected[channel]).abs() <= tolerance,
-                "optics channel mismatch: {} vs {}",
-                actual[channel],
-                expected[channel]
-            );
-        }
-    }
+    let optics_actual = rgb_of_rgba(&readback(&processor, &optics_preview));
+    Comparison::new(
+        &optics_actual,
+        optics_reference.image().data(),
+        OPTICS_TOLERANCE,
+    )
+    .located(optics_reference.image().width(), 3)
+    .assert_max("optics reduction", 1.0);
 
     let mut recipe = EditRecipe::default();
     recipe.capture_sharpening.enabled = true;
@@ -209,18 +201,17 @@ fn capture_residency_and_exact_reduction_match_cpu_without_camera_readback() {
         .reduce_preview(&resident, description.clone(), &token)
         .expect("no-reduction optics materialization");
     assert_eq!(materialized_metrics.submissions, 1);
-    let materialized = readback(&processor, &materialized);
-    for (actual, expected) in materialized
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .zip(camera_reference.image().data().as_chunks::<3>().0.iter())
-    {
-        for channel in 0..3 {
-            let tolerance = 4.0e-5 + 4.0e-5 * expected[channel].abs();
-            assert!((actual[channel] - expected[channel]).abs() <= tolerance);
-        }
-    }
+    let materialized = rgb_of_rgba(&readback(&processor, &materialized));
+    Comparison::new(
+        &materialized,
+        camera_reference.image().data(),
+        Measure::Tolerance {
+            absolute: 4.0e-5,
+            relative: 4.0e-5,
+        },
+    )
+    .located(camera_reference.image().width(), 3)
+    .assert_max("no-reduction optics materialization", 1.0);
     let full = processor
         .full_resolution_source(&resident, description, &CancellationToken::new())
         .expect("full spatial source");
@@ -242,22 +233,7 @@ fn capture_residency_and_exact_reduction_match_cpu_without_camera_readback() {
         (actual.width as usize, actual.height as usize),
         (expected.image.width(), expected.image.height()),
     );
-    for (actual, expected) in actual
-        .rgba
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .zip(expected.image.data().as_chunks::<3>().0.iter())
-    {
-        for channel in 0..3 {
-            assert!(
-                actual[channel].abs_diff(expected[channel]) <= 2,
-                "direct source 1:1 channel mismatch: {} vs {}",
-                actual[channel],
-                expected[channel]
-            );
-        }
-    }
+    Comparison::display(&actual, expected.image.data()).assert_max("direct source 1:1", 2.0);
     let cancelled = CancellationToken::new();
     cancelled.cancel();
     assert!(matches!(
@@ -415,23 +391,10 @@ fn every_optics_model_matches_the_cpu_reference_with_fractional_reduction() {
                 .expect("model GPU completion");
             assert_eq!(metrics.uploaded_bytes, upload.uploaded_bytes);
             assert_eq!(metrics.readback_bytes, 4);
-            let actual = readback(&processor, &preview);
-            for (actual, expected) in actual
-                .as_chunks::<4>()
-                .0
-                .iter()
-                .zip(reference.image().data().as_chunks::<3>().0.iter())
-            {
-                for channel in 0..3 {
-                    let tolerance = 2.0e-4 + 2.0e-4 * expected[channel].abs();
-                    assert!(
-                        (actual[channel] - expected[channel]).abs() <= tolerance,
-                        "focal={focal} mask={mask} channel={channel}: {} vs {}",
-                        actual[channel],
-                        expected[channel]
-                    );
-                }
-            }
+            let actual = rgb_of_rgba(&readback(&processor, &preview));
+            Comparison::new(&actual, reference.image().data(), OPTICS_TOLERANCE)
+                .located(reference.image().width(), 3)
+                .assert_max(format!("optics model focal={focal} mask={mask}"), 1.0);
         }
     }
 }
@@ -670,22 +633,23 @@ fn qualify_coordinates(
         .get_mapped_range()
         .expect("buffer is mapped");
     let actual: &[f32] = bytemuck::cast_slice(&mapped);
-    for (point_index, point) in points.iter().enumerate() {
-        let expected = execution
-            .map_coordinates(point[0] as usize, point[1] as usize)
-            .expect("CPU coordinate mapping");
-        for (channel, expected) in expected.iter().enumerate() {
-            let offset = (point_index * 3 + channel) * 2;
-            assert!(
-                (actual[offset] - expected.0).abs() <= coordinate_tolerance
-                    && (actual[offset + 1] - expected.1).abs() <= coordinate_tolerance,
-                "coordinate mismatch at {point:?}, channel {channel}: ({}, {}) vs {:?}",
-                actual[offset],
-                actual[offset + 1],
-                expected,
-            );
-        }
-    }
+    // Per point: (x, y) for each of the three channels.
+    let expected: Vec<f32> = points
+        .iter()
+        .flat_map(|point| {
+            execution
+                .map_coordinates(point[0] as usize, point[1] as usize)
+                .expect("CPU coordinate mapping")
+                .into_iter()
+                .flat_map(|(x, y)| [x, y])
+        })
+        .collect();
+    Comparison::new(&actual[..expected.len()], &expected, Measure::Absolute)
+        .located(points.len(), 6)
+        .assert_max(
+            "optics coordinates (x = point index, channel = 2 * color + axis)",
+            f64::from(coordinate_tolerance),
+        );
     drop(mapped);
     staging.unmap();
 }
@@ -902,24 +866,23 @@ fn defringe_matches_the_cpu_across_tile_seams() {
             "baked optics keep their provenance"
         );
         assert_eq!(metrics.readback_bytes, 4);
-        let actual = readback(&processor, &preview);
-        let (mut worst, mut changed) = (0.0_f32, 0.0_f32);
-        for ((actual, expected), plain) in actual
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .zip(reference.image().data().as_chunks::<3>().0)
-            .zip(untouched.image().data().as_chunks::<3>().0)
-        {
-            for channel in 0..3 {
-                worst = worst.max(
-                    (actual[channel] - expected[channel]).abs() / (1.0 + expected[channel].abs()),
-                );
-                changed = changed.max((expected[channel] - plain[channel]).abs());
-            }
-        }
-        eprintln!("{name}: max error {worst:e}, defringe changed up to {changed:e}");
-        assert!(changed > 1e-3, "{name}: defringe must visibly act");
+        let actual = rgb_of_rgba(&readback(&processor, &preview));
+        let comparison = Comparison::new(&actual, reference.image().data(), Measure::Relative)
+            .located(reference.image().width(), 3);
+        let change = Comparison::new(
+            reference.image().data(),
+            untouched.image().data(),
+            Measure::Absolute,
+        );
+        eprintln!(
+            "{}, defringe changed up to {:e}",
+            comparison.report(name),
+            change.max()
+        );
+        change.assert(
+            format_args!("{name}: defringe must visibly act"),
+            change.max() > 1e-3,
+        );
         // With optics the GPU drifts from the CPU through the optics resample: measured
         // 2.30e-4 on Apple Metal (fused multiply-adds) and 2.4e-4 on lavapipe, against
         // 2.7e-7 without optics and 5.5e-5 for the reduced case with optics (#303).
@@ -927,7 +890,7 @@ fn defringe_matches_the_cpu_across_tile_seams() {
         // passes that drift on with some gain: 3.42e-4 on Apple Metal (#314). Without
         // optics the defringe port itself is pinned tightly: 4.1e-7 on Apple Metal.
         let limit = if optics { 5.0e-4 } else { 1.0e-5 };
-        assert!(worst <= limit, "{name}: deviates from CPU by {worst:e}");
+        comparison.assert_max(name, limit);
     }
 }
 
@@ -1025,7 +988,7 @@ fn slow_source_scale_display_masks_match_cpu_with_orientation_and_crop() {
         )
         .expect("the fixture has color there");
         for (name, mut recipe) in mask_recipes(&base, sample) {
-            let mut largest = 0;
+            let mut largest = 0.0_f64;
             for crop in crops {
                 recipe.geometry.crop = crop;
                 let gpu_frame = preview_processor
@@ -1047,20 +1010,11 @@ fn slow_source_scale_display_masks_match_cpu_with_orientation_and_crop() {
                     (expected.image.width(), expected.image.height()),
                     "{name} {orientation:?} {crop:?}"
                 );
-                for (actual, expected) in actual
-                    .rgba
-                    .as_chunks::<4>()
-                    .0
-                    .iter()
-                    .zip(expected.image.data().as_chunks::<3>().0.iter())
-                {
-                    for channel in 0..3 {
-                        largest = largest.max(actual[channel].abs_diff(expected[channel]));
-                    }
-                }
+                let comparison = Comparison::display(&actual, expected.image.data());
+                comparison.assert_max(format!("source 1:1 {name} {orientation:?} {crop:?}"), 2.0);
+                largest = largest.max(comparison.max());
             }
             eprintln!("source 1:1 {name} {orientation:?}: max {largest} codes");
-            assert!(largest <= 2, "{name} {orientation:?}: max {largest}");
         }
     }
 }
