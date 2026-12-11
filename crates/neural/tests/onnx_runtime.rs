@@ -5,10 +5,10 @@
 
 use std::path::{Path, PathBuf};
 
-use rohditor_image::{BayerPattern, MosaicImage};
+use rohditor_image::{BayerPattern, LinearRgbSpace, MosaicImage};
 use rohditor_neural::{
-    Backend, ModelFile, ModelId, NeuralDemosaicer, NeuralError, OrtRunner, TileRunner, TileTensor,
-    Tiling,
+    Backend, CONFIG_FILE_NAME, ModelFile, ModelId, NeuralDemosaicer, NeuralError, OrtRunner,
+    PACKAGE_CONTRACT_VERSION, TileRunner, TileTensor, Tiling,
 };
 
 fn data(name: &str) -> PathBuf {
@@ -194,4 +194,121 @@ fn real_model_tiles_match_one_big_tile() {
     let difference = max_difference(whole.data(), tiled.data());
     eprintln!("contract tiles vs one pass: max |diff| {difference:.2e}");
     assert!(difference < 1e-5, "stitched tiles differ by {difference}");
+}
+
+struct ScratchDir(PathBuf);
+
+impl ScratchDir {
+    fn new(label: &str) -> Self {
+        let path = std::env::temp_dir().join(format!(
+            "rohditor-neural-ort-{label}-{}",
+            std::process::id()
+        ));
+        drop(std::fs::remove_dir_all(&path));
+        std::fs::create_dir_all(&path).expect("create scratch dir");
+        Self(path)
+    }
+}
+
+impl Drop for ScratchDir {
+    fn drop(&mut self) {
+        drop(std::fs::remove_dir_all(&self.0));
+    }
+}
+
+#[test]
+fn bayer_v1_package_loads_and_reconstructs_through_onnx_runtime() {
+    let dir = ScratchDir::new("bayer-package");
+    let config = r#"{
+        "id": "tiny-bayer-v1",
+        "name": "tiny bayer",
+        "description": "fixture model packaged as bayer_v1",
+        "task": "rawdenoise",
+        "arch": "unet",
+        "backend": "onnx",
+        "version": "1.0",
+        "tiling": true,
+        "attributes": {
+            "input_sizes": [128],
+            "model_bayer": {
+                "input_kind": "bayer_v1",
+                "bayer_orientation": "force_rggb",
+                "edge_pad": "mirror_cropped",
+                "wb_norm": "none",
+                "output_scale": "match_gain"
+            }
+        }
+    }"#;
+    std::fs::write(dir.0.join(CONFIG_FILE_NAME), config).expect("config");
+    std::fs::copy(data("tiny.onnx"), dir.0.join("model_bayer.onnx")).expect("copy tiny.onnx");
+
+    let demosaicer =
+        NeuralDemosaicer::load_package(&dir.0, Backend::Cpu).expect("load_package bayer_v1");
+    assert_eq!(
+        demosaicer.model_id().contract_version,
+        PACKAGE_CONTRACT_VERSION
+    );
+
+    // 290x195 under 128-packed tiles (overlap 32 -> step 64 packed = 128 sensor px)
+    // exercises a 3x2 grid of fixed-size ONNX tiles with overlap blending.
+    let mosaic = scene(290, 195, BayerPattern::Grbg);
+    let rgb = demosaicer
+        .reconstruct(&mosaic, [2.0, 1.0, 1.5], &|| false)
+        .expect("reconstruct bayer_v1");
+    assert_eq!((rgb.width(), rgb.height()), (290, 195));
+    assert_eq!(rgb.space(), LinearRgbSpace::CameraNative);
+    assert!(rgb.data().iter().all(|value| value.is_finite()));
+
+    // Non-rawdenoise packages are rejected cleanly.
+    let upscale_dir = ScratchDir::new("upscale-package");
+    let upscale_config = r#"{
+        "id": "upscale-fixture",
+        "name": "upscale fixture",
+        "description": "not a rawdenoise package",
+        "task": "upscale",
+        "backend": "onnx",
+        "version": "1.0",
+        "tiling": true,
+        "attributes": {
+            "model_x2": { "input_sizes": [128] }
+        }
+    }"#;
+    std::fs::write(upscale_dir.0.join(CONFIG_FILE_NAME), upscale_config).expect("upscale config");
+    std::fs::copy(data("tiny.onnx"), upscale_dir.0.join("model_x2.onnx")).expect("copy model_x2");
+    assert!(matches!(
+        NeuralDemosaicer::load_package(&upscale_dir.0, Backend::Cpu),
+        Err(NeuralError::UnsupportedModel { .. })
+    ));
+}
+
+#[test]
+#[ignore = "needs a rawdenoise .dtmodel package (ROHDITOR_BAYER_PACKAGE)"]
+fn real_bayer_v1_package_reconstructs_seamlessly() {
+    let Some(dir) = std::env::var_os("ROHDITOR_BAYER_PACKAGE").map(PathBuf::from) else {
+        eprintln!("ROHDITOR_BAYER_PACKAGE is not set; skipping");
+        return;
+    };
+    if !dir.is_dir() {
+        eprintln!(
+            "ROHDITOR_BAYER_PACKAGE {} not found; skipping",
+            dir.display()
+        );
+        return;
+    }
+    let demosaicer = NeuralDemosaicer::load_package(&dir, Backend::Gpu).expect("load_package");
+    let mosaic = scene(2100, 1300, BayerPattern::Rggb);
+    let input_mean: f64 =
+        mosaic.data().iter().map(|&v| f64::from(v)).sum::<f64>() / mosaic.data().len() as f64;
+    let rgb = demosaicer
+        .reconstruct(&mosaic, [2.0, 1.0, 1.6], &|| false)
+        .expect("reconstruct");
+    assert_eq!((rgb.width(), rgb.height()), (2100, 1300));
+    assert_eq!(rgb.space(), LinearRgbSpace::CameraNative);
+    assert!(rgb.data().iter().all(|v| v.is_finite()));
+    let output_mean: f64 =
+        rgb.data().iter().map(|&v| f64::from(v)).sum::<f64>() / rgb.data().len() as f64;
+    assert!(
+        output_mean >= 0.25 * input_mean && output_mean <= 4.0 * input_mean,
+        "output mean {output_mean} drifted far from input mean {input_mean}"
+    );
 }

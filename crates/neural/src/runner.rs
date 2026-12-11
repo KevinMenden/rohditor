@@ -77,6 +77,12 @@ impl TileTensor {
         let size = self.height * self.width;
         &self.data[channel * size..(channel + 1) * size]
     }
+
+    /// Consume the tensor and reclaim its backing storage.
+    #[must_use]
+    pub fn into_data(self) -> Vec<f32> {
+        self.data
+    }
 }
 
 /// Runs the network on one packed tile.
