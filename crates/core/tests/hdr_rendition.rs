@@ -8,10 +8,10 @@ use std::sync::Arc;
 
 use rohditor_color::REC2020_LUMINANCE;
 use rohditor_core::{
-    CancellationToken, CpuPipeline, DitherMode, ExportImage, HDR_SHOULDER_KNEE, OutputBitDepth,
-    OutputGeometry, OutputPolicy, OutputSize, PipelineError, RenderOptions, apply_adjustments,
-    apply_adjustments_extended, base_rendering_lut, render_extended_linear_with_geometry,
-    srgb_to_linear_srgb,
+    CancellationToken, CpuPipeline, DitherMode, ExportColorSpace, ExportImage, HDR_SHOULDER_KNEE,
+    OutputBitDepth, OutputGeometry, OutputPolicy, OutputSize, PipelineError, RenderOptions,
+    apply_adjustments, apply_adjustments_extended, base_rendering_lut,
+    render_extended_linear_with_geometry, srgb_to_linear_srgb,
 };
 use rohditor_edit::{
     EditRecipe, LinearGradient, LocalSettings, LuminanceRange, MaskComponent, MaskLayer, MaskMode,
@@ -391,6 +391,7 @@ fn compare_with_sdr_export(
         DitherMode::None,
         size,
         None,
+        ExportColorSpace::Srgb,
     )?;
     let hdr = pipeline.render_extended_export(
         &frame,

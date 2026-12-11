@@ -22,7 +22,7 @@ use rohditor_core::{
     CorrectionComponents, DemosaicedBase, OpticsProvenance, OutputGeometry, OutputPolicy,
 };
 use rohditor_edit::{EditRecipe, LensProfileSelection, RenderingProfileSelection, WhiteBalance};
-use rohditor_image::Orientation;
+use rohditor_image::{DisplayColorSpace, Orientation};
 use std::time::Duration;
 
 #[test]
@@ -47,6 +47,7 @@ fn shader_parameters_match_the_cpu_orientation_and_transform_contract() {
         geometry,
         &recipe,
         OutputPolicy::ChromaCompressToSrgb,
+        DisplayColorSpace::SRGB,
         &identity_color(),
     );
     assert_eq!(parameters[8], 1, "luminance curve is active");
@@ -92,6 +93,7 @@ fn shader_parameters_match_the_cpu_orientation_and_transform_contract() {
         neutral_geometry,
         &recipe,
         OutputPolicy::ClipToSrgb,
+        DisplayColorSpace::SRGB,
         &identity_color(),
     );
     assert_eq!(neutral_parameters[1], 0);
@@ -463,6 +465,7 @@ fn effects_shader_constants_and_words_match_the_cpu_stage() {
         geometry,
         &recipe,
         OutputPolicy::ClipToSrgb,
+        DisplayColorSpace::SRGB,
         &identity_color(),
     );
     assert_eq!(f32::from_bits(parameters[149]), -0.5);
@@ -543,6 +546,74 @@ fn gpu_crop_matches_cpu_for_all_orientations_and_reuses_compatible_output_textur
             .expect("shifted crop should render from the resident source");
         assert!(second.textures_reused());
         assert_gpu_reconstructed_frame_matches_cpu(&processor, &frame, options, &recipe, &second);
+    }
+}
+
+#[test]
+#[ignore = "requires a locally available GPU; run cargo test -p rohditor-gpu -- --ignored"]
+fn gpu_straighten_matches_cpu_for_all_orientations_with_and_without_effects() {
+    let _gpu_test_guard = gpu_test_guard();
+    let Some(processor) = gpu_test_processor() else {
+        return;
+    };
+    let options = PreviewOptions {
+        max_long_edge: 48,
+        ..PreviewOptions::default()
+    };
+    let base_recipe = EditRecipe::default();
+    for orientation in all_test_orientations() {
+        let frame = synthetic_frame(orientation);
+        let reconstructed = CpuPipeline::default()
+            .prepare_preview_reconstruction(
+                &frame,
+                &base_recipe,
+                options,
+                &CancellationToken::new(),
+            )
+            .expect("synthetic reconstruction should develop");
+        let source = processor
+            .upload_prepared(
+                GpuPreviewUpload::from_reconstructed_preview_for_recipe(
+                    &reconstructed,
+                    &base_recipe,
+                    &CancellationToken::new(),
+                )
+                .expect("camera-native source upload should work"),
+            )
+            .expect("camera-native source should upload");
+        // The uncropped render is the oriented canvas the crop is fitted to.
+        let canvas = processor
+            .render(&source, &base_recipe, OutputPolicy::ClipToSrgb, None)
+            .expect("GPU preview should render")
+            .output_dimensions();
+        let canvas = (canvas.0 as usize, canvas.1 as usize);
+        for degrees in [-7.5, 3.25] {
+            let mut recipe = EditRecipe::default();
+            recipe.geometry = recipe.geometry.straightened(canvas, degrees);
+            assert!(recipe.geometry.crop.is_some());
+            let straightened = processor
+                .render(&source, &recipe, OutputPolicy::ClipToSrgb, None)
+                .expect("straightened GPU preview should render");
+            assert_gpu_reconstructed_frame_matches_cpu(
+                &processor,
+                &frame,
+                options,
+                &recipe,
+                &straightened,
+            );
+            recipe.effects.vignette.amount = -0.8;
+            recipe.effects.grain.amount = 0.6;
+            let with_effects = processor
+                .render(&source, &recipe, OutputPolicy::ClipToSrgb, None)
+                .expect("straightened GPU preview with effects should render");
+            assert_gpu_reconstructed_frame_matches_cpu(
+                &processor,
+                &frame,
+                options,
+                &recipe,
+                &with_effects,
+            );
+        }
     }
 }
 

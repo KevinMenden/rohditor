@@ -18,6 +18,11 @@ pub struct Balance {
 }
 
 impl Balance {
+    /// Unit balance (`[1, 1, 1]`), leaving input and output channels untouched.
+    pub const IDENTITY: Self = Self {
+        gains: [1.0, 1.0, 1.0],
+    };
+
     /// Only the ratios of `gains` (camera R, G, B) matter.
     pub fn new(gains: [f32; 3]) -> Result<Self, NeuralError> {
         if !gains.iter().all(|gain| gain.is_finite() && *gain > 0.0) {

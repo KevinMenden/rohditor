@@ -75,11 +75,7 @@ pub fn render_mask_overlay_preview(
         ((frame.0 as f64 * scale).round() as usize).max(1),
         ((frame.1 as f64 * scale).round() as usize).max(1),
     );
-    let orientation = recipe
-        .geometry
-        .orientation_override
-        .unwrap_or(source_orientation);
-    let geometry = OutputGeometry::new(small.0, small.1, orientation, recipe.geometry.crop)?;
+    let geometry = OutputGeometry::adjusted(small, source_orientation, &recipe.geometry)?;
     MaskOverlayPlan::prepare(recipe, layer_id, small, geometry, None)?
         .map(|plan| plan.render(None, &CancellationToken::new()))
         .transpose()
@@ -106,11 +102,7 @@ pub(crate) fn render_mask_overlay_from_image(
     cancellation: &CancellationToken,
 ) -> Result<Option<MaskAlphaImage>, PipelineError> {
     let frame = (image.width(), image.height());
-    let orientation = recipe
-        .geometry
-        .orientation_override
-        .unwrap_or(source_orientation);
-    let geometry = OutputGeometry::new(frame.0, frame.1, orientation, recipe.geometry.crop)?;
+    let geometry = OutputGeometry::adjusted(frame, source_orientation, &recipe.geometry)?;
     // No `finish` afterwards: the overlay shows one layer, and must not drop the planes of the
     // others from the cache.
     let refine = RefineSource::new(image, recipe, refined, cancellation);

@@ -59,11 +59,11 @@ pub use editing::{
 };
 pub use error::PipelineError;
 pub use export::{
-    BatchPlanner, CollisionPolicy, DitherMode, ExportDestination, ExportError, ExportFolder,
-    ExportFormat, ExportImage, ExportMetadataPolicy, ExportNaming, ExportReport, ExportSettings,
-    FileNameTemplate, JPEG_QUALITY_DEFAULT, JPEG_QUALITY_MAX, JPEG_QUALITY_MIN, NamingError,
-    OutputBitDepth, OutputMedium, OutputSharpening, OutputSharpeningStrength, OutputSize,
-    PhotoNameInfo, PlannedExport, PngBitDepth, TiffCompression, export_image,
+    BatchPlanner, CollisionPolicy, DitherMode, ExportColorSpace, ExportDestination, ExportError,
+    ExportFolder, ExportFormat, ExportImage, ExportMetadataPolicy, ExportNaming, ExportReport,
+    ExportSettings, FileNameTemplate, JPEG_QUALITY_DEFAULT, JPEG_QUALITY_MAX, JPEG_QUALITY_MIN,
+    NamingError, OutputBitDepth, OutputMedium, OutputSharpening, OutputSharpeningStrength,
+    OutputSize, PhotoNameInfo, PlannedExport, PngBitDepth, TiffCompression, export_image,
 };
 pub use geometry::{OutputGeometry, ResolvedCropRect};
 pub use highlight::HighlightDiagnostics;

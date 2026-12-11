@@ -25,11 +25,15 @@ pub enum RawCropPolicy {
     Recommended,
 }
 
-/// Explicit output clipping/gamut policy.
+/// Explicit output clipping/gamut policy. Both map into the gamut of the
+/// output color space: sRGB for previews, and Display P3 for an export in
+/// [`crate::ExportColorSpace::DisplayP3`]. The names predate the P3 option.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum OutputPolicy {
+    /// Hard-clip each channel to the output gamut.
     #[default]
     ClipToSrgb,
+    /// Chroma Compress (OKLCH, hue and lightness kept) into the output gamut.
     ChromaCompressToSrgb,
 }
 

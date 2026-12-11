@@ -272,8 +272,9 @@ mod tests {
     use std::path::Path;
 
     use super::{
-        CollisionPolicy, DitherMode, ExportFormat, ExportMetadataPolicy, ExportSettings,
-        OutputMedium, OutputSharpening, OutputSharpeningStrength, OutputSize, PngBitDepth,
+        CollisionPolicy, DitherMode, ExportColorSpace, ExportFormat, ExportMetadataPolicy,
+        ExportSettings, OutputMedium, OutputSharpening, OutputSharpeningStrength, OutputSize,
+        PngBitDepth,
     };
 
     #[test]
@@ -309,6 +310,7 @@ mod tests {
                 medium: OutputMedium::Glossy,
                 strength: OutputSharpeningStrength::High,
             }),
+            color_space: ExportColorSpace::DisplayP3,
         };
         let json = serde_json::to_string(&settings).expect("serialize export settings");
         let decoded: ExportSettings =

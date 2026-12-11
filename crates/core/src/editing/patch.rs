@@ -23,8 +23,7 @@ pub fn developed_patch(
     if !(0.0..=1.0).contains(&display_position.0) || !(0.0..=1.0).contains(&display_position.1) {
         return None;
     }
-    let orientation = geometry.orientation_override.unwrap_or(source_orientation);
-    let geometry = OutputGeometry::new(width, height, orientation, geometry.crop).ok()?;
+    let geometry = OutputGeometry::adjusted((width, height), source_orientation, geometry).ok()?;
     let (x, y) = geometry.display_to_developed(display_position);
     let around = |position: f64, size: usize| {
         let center = ((position * size as f64) as usize).min(size - 1);

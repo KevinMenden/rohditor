@@ -380,3 +380,54 @@ fn cropping_works_without_a_gpu() {
     });
     assert_eq!(shown(&mut harness), cropped);
 }
+
+fn straighten_degrees(harness: &mut Harness) -> f64 {
+    harness.with_session(|session, _| {
+        let document = session.document().expect("a photo is open");
+        document.edits.recipe().geometry.straighten_degrees
+    })
+}
+
+#[test]
+#[ignore = "requires a wgpu adapter and ROHDITOR_RAW"]
+fn straightening_by_slider_and_by_line_keeps_a_crop_and_undoes() {
+    let Some((mut harness, ..)) = opened("crop-straighten") else {
+        return;
+    };
+    enter(&mut harness);
+    // Dragging the slider shows a grid and chooses a crop inside the turned photo.
+    let row = harness.find("adjustment:straighten").center();
+    harness.press(row, 1);
+    harness.drag_to(row + point(px(15.0), px(0.0)));
+    harness.drag_to(row + point(px(30.0), px(0.0)));
+    assert!(harness.with_session(|session, _| session.straightening()));
+    harness.wait_until("the straightened preview", settled);
+    harness.capture("straighten-dragging");
+    harness.release(row + point(px(30.0), px(0.0)));
+    assert!(!harness.with_session(|session, _| session.straightening()));
+    let angle = straighten_degrees(&mut harness);
+    assert!(angle > 0.5, "{angle}");
+    assert!(crop(&mut harness).is_some(), "straightening chose a crop");
+    harness.wait_until("the straightened preview", settled);
+    harness.capture("straighten-dragged");
+
+    // A line tilted 3° clockwise on screen turns the photo back by 3°.
+    harness.click("toggle:straighten-line");
+    let (width, height) = shown(&mut harness);
+    let rise = 0.4 * (width as f32 / height as f32) * 3.0_f32.to_radians().tan();
+    drag(&mut harness, (0.3, 0.4), (0.7, 0.4 + rise), px(0.0));
+    let leveled = straighten_degrees(&mut harness);
+    assert!((leveled - (angle - 3.0)).abs() < 0.2, "{angle} → {leveled}");
+    assert!(
+        !harness.with_session(|session, _| session.crop_draft().expect("drafting").line_tool())
+    );
+    harness.wait_until("the leveled preview", settled);
+    harness.capture("straighten-leveled");
+
+    // Applying keeps it; two undo steps go back to the straight, uncropped photo.
+    harness.click("button:apply-tool");
+    harness.wait_until("the cropped preview", settled);
+    harness.keys("secondary-z secondary-z");
+    assert_eq!(straighten_degrees(&mut harness), 0.0);
+    assert_eq!(crop(&mut harness), None);
+}

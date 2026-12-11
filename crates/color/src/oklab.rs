@@ -4,12 +4,12 @@ use crate::matrix::Matrix3;
 
 // Both are exact conversions between the sRGB and Display P3 primaries (D65),
 // so OkLab, which is defined from linear sRGB, can also describe P3 colors.
-const LINEAR_DISPLAY_P3_TO_LINEAR_SRGB: Matrix3 = Matrix3::new([
+pub const LINEAR_DISPLAY_P3_TO_LINEAR_SRGB: Matrix3 = Matrix3::new([
     [1.224_940_2, -0.224_940_2, 0.0],
     [-0.042_057, 1.042_057, 0.0],
     [-0.019_637_6, -0.078_636, 1.098_273_6],
 ]);
-const LINEAR_SRGB_TO_LINEAR_DISPLAY_P3: Matrix3 = Matrix3::new([
+pub const LINEAR_SRGB_TO_LINEAR_DISPLAY_P3: Matrix3 = Matrix3::new([
     [0.822_462, 0.177_538, 0.0],
     [0.033_194_2, 0.966_805_8, 0.0],
     [0.017_082_6, 0.072_397_4, 0.910_519_9],

@@ -16,8 +16,9 @@ use super::detail_compare::DetailStage;
 use super::export::ExportArguments;
 use super::model::{ModelCommand, NeuralArgs};
 use super::values::{
-    CliBitDepth, CliCropPolicy, CliDemosaic, CliHighlightMethod, CliMetadata, CliOrientation,
-    CliOutputGamut, CliRenderingProfile, CliTiffCompression, ExportProcessor, RgbMultipliers,
+    CliBitDepth, CliColorSpace, CliCropPolicy, CliDemosaic, CliHighlightMethod, CliMetadata,
+    CliOrientation, CliOutputGamut, CliRenderingProfile, CliTiffCompression, ExportProcessor,
+    RgbMultipliers,
 };
 
 #[derive(Debug, Parser)]
@@ -192,9 +193,14 @@ pub(super) enum Command {
         #[arg(long, value_enum, default_value_t = CliRenderingProfile::Matched)]
         rendering_profile: CliRenderingProfile,
 
-        /// Target sRGB gamut handling after rendering and creative edits.
+        /// Gamut handling into the output color space after rendering and
+        /// creative edits.
         #[arg(long, value_enum, default_value_t = CliOutputGamut::Clip)]
         output_gamut: CliOutputGamut,
+
+        /// Color space of the developed file; its ICC profile is embedded.
+        #[arg(long, value_enum, default_value_t = CliColorSpace::Srgb)]
+        color_space: CliColorSpace,
 
         /// Color execution backend for full-resolution export.
         #[arg(long, value_enum, default_value_t = ExportProcessor::Auto)]

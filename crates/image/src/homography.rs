@@ -32,6 +32,20 @@ impl Homography {
         Self::from_rows([[1.0, 0.0, dx], [0.0, 1.0, dy], [0.0, 0.0, 1.0]])
     }
 
+    /// Turn every point by `degrees` around `centre`, clockwise on screen (y points down) for a
+    /// positive angle. Quarter turns are exact.
+    #[must_use]
+    pub fn rotation_about((cx, cy): (f64, f64), degrees: f64) -> Self {
+        let (sin, cos) = exact_sin_cos(degrees);
+        Self::translation(-cx, -cy)
+            .followed_by(Self::from_rows([
+                [cos, -sin, 0.0],
+                [sin, cos, 0.0],
+                [0.0, 0.0, 1.0],
+            ]))
+            .followed_by(Self::translation(cx, cy))
+    }
+
     /// The map from an oriented output pixel to the source pixel it shows, agreeing exactly
     /// with [`OrientationMap::source_coordinate_in_bounds`] at every pixel centre.
     #[must_use]
@@ -137,6 +151,21 @@ impl Homography {
     }
 }
 
+/// Sine and cosine of an angle in degrees, exactly 0 and ±1 at quarter turns (where
+/// `f64::sin_cos` of the radians leaves a residue of about 1e-16).
+fn exact_sin_cos(degrees: f64) -> (f64, f64) {
+    let quarter = degrees / 90.0;
+    if quarter.fract() == 0.0 {
+        return match (quarter as i64).rem_euclid(4) {
+            0 => (0.0, 1.0),
+            1 => (1.0, 0.0),
+            2 => (0.0, -1.0),
+            _ => (-1.0, 0.0),
+        };
+    }
+    degrees.to_radians().sin_cos()
+}
+
 /// A [`Homography`] that maps pixel centres to pixel centres, evaluated in integers: the
 /// fast path of per-pixel loops, giving the same pixels as the matrix.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -216,5 +245,20 @@ mod tests {
                 .as_whole_pixel_map()
                 .is_none()
         );
+    }
+
+    #[test]
+    fn a_rotation_turns_clockwise_on_screen_and_quarter_turns_are_exact() {
+        let quarter = Homography::rotation_about((2.0, 1.0), 90.0);
+        // One to the right of the centre goes to one below it.
+        assert_eq!(quarter.apply((3.0, 1.0)), (2.0, 2.0));
+        assert!(quarter.as_whole_pixel_map().is_some());
+        let small = Homography::rotation_about((0.0, 0.0), 30.0);
+        let (x, y) = small.apply((1.0, 0.0));
+        assert!((x - 0.75_f64.sqrt()).abs() < 1e-15 && (y - 0.5).abs() < 1e-15);
+        let back = small
+            .followed_by(Homography::rotation_about((0.0, 0.0), -30.0))
+            .apply((4.0, -3.0));
+        assert!((back.0 - 4.0).abs() < 1e-12 && (back.1 + 3.0).abs() < 1e-12);
     }
 }

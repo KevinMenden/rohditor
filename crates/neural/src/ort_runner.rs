@@ -16,6 +16,7 @@
 //! guaranteed bit-identical across devices.
 
 use std::fmt;
+use std::path::Path;
 use std::sync::{Mutex, OnceLock};
 
 use ort::environment::Environment;
@@ -58,6 +59,12 @@ impl fmt::Display for Backend {
     }
 }
 
+#[derive(Clone, Copy)]
+enum ModelSource<'a> {
+    Bytes(&'a [u8]),
+    File(&'a Path),
+}
+
 pub struct OrtRunner {
     // `Session::run` needs `&mut`; tiles are sequential, so a lock is free.
     session: Mutex<Session>,
@@ -70,7 +77,7 @@ impl OrtRunner {
     /// A session on exactly `backend`; fails if it is unavailable. The model
     /// must have one input and one output.
     pub fn new(model: &ModelFile, backend: Backend) -> Result<Self, NeuralError> {
-        Self::open(model, backend, None)
+        Self::open(ModelSource::Bytes(model.bytes()), backend, None)
     }
 
     /// Like [`Self::new`] for a model with several outputs, returning output
@@ -80,21 +87,62 @@ impl OrtRunner {
         backend: Backend,
         output_index: usize,
     ) -> Result<Self, NeuralError> {
-        Self::open(model, backend, Some(output_index))
+        Self::open(
+            ModelSource::Bytes(model.bytes()),
+            backend,
+            Some(output_index),
+        )
+    }
+
+    /// A session loaded directly from `path` on disk without buffering the
+    /// entire file in memory first.
+    pub fn from_file(path: &Path, backend: Backend) -> Result<Self, NeuralError> {
+        Self::open(ModelSource::File(path), backend, None)
+    }
+
+    /// Like [`Self::from_file`] for a model with several outputs.
+    pub fn from_file_with_output(
+        path: &Path,
+        backend: Backend,
+        output_index: usize,
+    ) -> Result<Self, NeuralError> {
+        Self::open(ModelSource::File(path), backend, Some(output_index))
     }
 
     fn open(
-        model: &ModelFile,
+        source: ModelSource<'_>,
         backend: Backend,
         output_index: Option<usize>,
     ) -> Result<Self, NeuralError> {
+        if let ModelSource::File(path) = source {
+            let display = path.display().to_string();
+            let metadata = std::fs::metadata(path).map_err(|error| match error.kind() {
+                std::io::ErrorKind::NotFound => NeuralError::ModelMissing {
+                    path: display.clone(),
+                },
+                _ => NeuralError::ModelUnreadable {
+                    path: display.clone(),
+                    reason: error.to_string(),
+                },
+            })?;
+            if !metadata.is_file() {
+                return Err(NeuralError::ModelUnreadable {
+                    path: display,
+                    reason: "model path is not a regular file".to_owned(),
+                });
+            }
+        }
         let mut builder = base_builder()?;
         if backend == Backend::Gpu {
             builder = builder
                 .with_execution_providers([ort::ep::WebGPU::default().build().error_on_failure()])
                 .map_err(runtime)?;
         }
-        let session = builder.commit_from_memory(model.bytes()).map_err(runtime)?;
+        let session = match source {
+            ModelSource::Bytes(bytes) => builder.commit_from_memory(bytes),
+            ModelSource::File(path) => builder.commit_from_file(path),
+        }
+        .map_err(runtime)?;
         let outputs = session.outputs().len();
         let valid = session.inputs().len() == 1
             && match output_index {
@@ -122,7 +170,7 @@ impl OrtRunner {
 
     /// The GPU if it works, otherwise the CPU.
     pub fn preferring_gpu(model: &ModelFile) -> Result<Self, NeuralError> {
-        Self::preferring(model, None)
+        Self::preferring(ModelSource::Bytes(model.bytes()), None)
     }
 
     /// [`Self::preferring_gpu`] for a model with several outputs.
@@ -130,17 +178,39 @@ impl OrtRunner {
         model: &ModelFile,
         output_index: usize,
     ) -> Result<Self, NeuralError> {
-        Self::preferring(model, Some(output_index))
+        Self::preferring(ModelSource::Bytes(model.bytes()), Some(output_index))
     }
 
-    fn preferring(model: &ModelFile, output_index: Option<usize>) -> Result<Self, NeuralError> {
-        Self::open(model, Backend::Gpu, output_index).or_else(|error| {
+    /// The GPU if it works, otherwise the CPU, loading directly from `path`.
+    pub fn preferring_gpu_from_file(path: &Path) -> Result<Self, NeuralError> {
+        Self::preferring(ModelSource::File(path), None)
+    }
+
+    /// [`Self::preferring_gpu_from_file`] for a model with several outputs.
+    pub fn preferring_gpu_from_file_with_output(
+        path: &Path,
+        output_index: usize,
+    ) -> Result<Self, NeuralError> {
+        Self::preferring(ModelSource::File(path), Some(output_index))
+    }
+
+    fn preferring(
+        source: ModelSource<'_>,
+        output_index: Option<usize>,
+    ) -> Result<Self, NeuralError> {
+        Self::open(source, Backend::Gpu, output_index).or_else(|error| {
+            if matches!(
+                error,
+                NeuralError::ModelMissing { .. } | NeuralError::ModelUnreadable { .. }
+            ) {
+                return Err(error);
+            }
             tracing::warn!(
                 %error,
                 library = WEBGPU_LIBRARY,
                 "the WebGPU provider is unavailable; neural inference falls back to the CPU"
             );
-            Self::open(model, Backend::Cpu, output_index)
+            Self::open(source, Backend::Cpu, output_index)
         })
     }
 

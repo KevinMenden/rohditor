@@ -37,6 +37,19 @@ impl Plane {
         Self::new(width, height, vec![value; checked_len(width, height)?])
     }
 
+    /// A plane of zeros to accumulate into (`+=`). Its pages are written
+    /// here, in parallel: a zeroed allocation maps the shared zero page, and
+    /// the first `+=` (a read, then a write) would then take a copy-on-write
+    /// fault that flushes the TLB of every core running the process. At
+    /// 24 MP those flushes cost more than the filter arithmetic.
+    pub(crate) fn accumulator(width: usize, height: usize) -> Result<Self, DetailError> {
+        let mut data = vec![0.0_f32; checked_len(width, height)?];
+        // Large zeroed allocations come fresh from the OS, untouched: these
+        // writes are their first access.
+        data.par_chunks_mut(width).for_each(|row| row.fill(0.0));
+        Self::new(width, height, data)
+    }
+
     #[must_use]
     pub const fn width(&self) -> usize {
         self.width
@@ -179,6 +192,14 @@ pub fn merge_opponent(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn accumulator_is_zeros_and_checks_its_size() {
+        let plane = Plane::accumulator(5, 3).unwrap();
+        assert_eq!(plane, Plane::filled(5, 3, 0.0).unwrap());
+        assert!(Plane::accumulator(0, 3).is_err());
+        assert!(Plane::accumulator(usize::MAX, 2).is_err());
+    }
 
     #[test]
     fn plane_rejects_wrong_length_and_empty() {

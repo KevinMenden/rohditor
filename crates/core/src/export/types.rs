@@ -120,13 +120,39 @@ impl OutputBitDepth {
     }
 }
 
-/// Quantization dithering applied after the sRGB transfer function.
+/// Quantization dithering applied after the output transfer function.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DitherMode {
     #[default]
     None,
     Ordered8x8,
+}
+
+/// Display color space an export is encoded in and tagged with. Previews are
+/// always sRGB; this only changes the exported file.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ExportColorSpace {
+    #[default]
+    Srgb,
+    DisplayP3,
+}
+
+impl ExportColorSpace {
+    /// The output-ready image color space, which also selects the embedded ICC profile.
+    #[must_use]
+    pub const fn display(self) -> DisplayColorSpace {
+        match self {
+            Self::Srgb => DisplayColorSpace::SRGB,
+            Self::DisplayP3 => DisplayColorSpace::DISPLAY_P3,
+        }
+    }
+
+    #[must_use]
+    pub const fn description(self) -> &'static str {
+        self.display().description()
+    }
 }
 
 /// Source metadata included in the exported file.
@@ -250,6 +276,10 @@ pub struct ExportSettings {
     pub size: OutputSize,
     /// Applied after resize, on export only. `None` leaves pixels untouched.
     pub sharpening: Option<OutputSharpening>,
+    /// Encoding and embedded ICC profile of the exported file; previews stay
+    /// sRGB. Settings saved before this option read as sRGB.
+    #[serde(default)]
+    pub color_space: ExportColorSpace,
 }
 
 impl Default for ExportSettings {
@@ -263,6 +293,7 @@ impl Default for ExportSettings {
             collision: CollisionPolicy::Skip,
             size: OutputSize::Original,
             sharpening: None,
+            color_space: ExportColorSpace::Srgb,
         }
     }
 }

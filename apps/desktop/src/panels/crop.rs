@@ -1,21 +1,34 @@
 //! Right dock of the Crop tool.
 
-use gpui::{Context, Entity, IntoElement, Render, Role, SharedString, Window, div, prelude::*};
+use gpui::{
+    App, Context, Entity, IntoElement, Render, Role, SharedString, Window, div, prelude::*,
+};
+use rohditor_edit::STRAIGHTEN_RANGE;
 use rohditor_engine::tools::{CropAspect, CropToolSession};
 
 use crate::actions::{
     ApplyTool, CancelTool, FlipCrop, FlipHorizontal, FlipVertical, LockCrop, ResetCrop, RotateLeft,
-    RotateRight, SetCropAspect,
+    RotateRight, SetCropAspect, StraightenLine,
 };
 use crate::assets::Icon;
-use crate::session::Session;
+use crate::panels::controls::{
+    ControlPanel, Controls, RowState, Slider, SliderRows as _, drag_tracker,
+};
+use crate::session::{EditPhase, Session};
 use crate::theme::{TAB_HEIGHT, theme};
 use crate::ui::button::{command_button, link};
 use crate::ui::dropdown::dropdown;
 use crate::ui::menu::MenuEntry;
 use crate::ui::overlays::Overlays;
+use crate::ui::slider::Format;
 use crate::ui::test_id::TestId as _;
 use crate::ui::toggle::toggle;
+
+/// What in the panel is a slider.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Control {
+    Straighten,
+}
 
 /// What the panel shows. Compared on every session change, so that the panel only redraws for
 /// its own content.
@@ -29,6 +42,9 @@ struct Model {
     flipped: bool,
     /// The photo is shown without its crop.
     ready: bool,
+    straighten_degrees: f32,
+    /// A drag draws a straighten line.
+    line_tool: bool,
 }
 
 impl Model {
@@ -40,6 +56,8 @@ impl Model {
             locked: crop.is_some_and(CropToolSession::locked),
             flipped: crop.is_some_and(CropToolSession::portrait),
             ready: session.crop_draft().is_some(),
+            straighten_degrees: crop.map_or(0.0, |crop| crop.straighten_degrees() as f32),
+            line_tool: crop.is_some_and(CropToolSession::line_tool),
         }
     }
 
@@ -56,7 +74,9 @@ impl Model {
 
 pub struct CropPanel {
     model: Model,
+    session: Entity<Session>,
     overlays: Entity<Overlays>,
+    controls: Controls<Control>,
 }
 
 impl CropPanel {
@@ -75,8 +95,35 @@ impl CropPanel {
         .detach();
         Self {
             model: Model::of(session.read(cx)),
+            session,
             overlays,
+            controls: Controls::new([Control::Straighten], cx),
         }
+    }
+
+    /// The straighten angle, and the line tool that sets it from something level or plumb.
+    fn straighten(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let value = self.model.straighten_degrees;
+        let state = RowState {
+            value,
+            origin: STRAIGHTEN_RANGE.neutral,
+            edited: value != STRAIGHTEN_RANGE.neutral,
+            effective: self.model.ready,
+        };
+        let slider = self
+            .slider(Control::Straighten)
+            .expect("straighten is a slider");
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(self.slider_row(Control::Straighten, "straighten", slider, state, cx))
+            .child(toggle(
+                "straighten-line",
+                "Draw a level line",
+                self.model.line_tool,
+                |window, cx| window.dispatch_action(Box::new(StraightenLine), cx),
+            ))
     }
 
     fn aspect(&self) -> impl IntoElement + use<> {
@@ -100,7 +147,7 @@ impl CropPanel {
         )
     }
 
-    fn controls(&self) -> impl IntoElement + use<> {
+    fn crop_controls(&self) -> impl IntoElement + use<> {
         let theme = theme();
         let locked = self.model.locked;
         div()
@@ -167,8 +214,68 @@ impl CropPanel {
     }
 }
 
+impl ControlPanel for CropPanel {
+    type Control = Control;
+
+    fn session(&self) -> &Entity<Session> {
+        &self.session
+    }
+
+    fn overlays(&self) -> &Entity<Overlays> {
+        &self.overlays
+    }
+
+    fn controls(&self) -> &Controls<Control> {
+        &self.controls
+    }
+
+    fn controls_mut(&mut self) -> &mut Controls<Control> {
+        &mut self.controls
+    }
+
+    fn slider(&self, control: Control) -> Option<Slider> {
+        match control {
+            Control::Straighten => Some(Slider {
+                label: "Straighten".into(),
+                format: Format::Angle,
+                range: STRAIGHTEN_RANGE,
+                ramp: None,
+            }),
+        }
+    }
+
+    fn value(&self, control: Control, cx: &App) -> Option<f32> {
+        match control {
+            Control::Straighten => {
+                let crop = self.session.read(cx).crop_draft()?;
+                Some(crop.straighten_degrees() as f32)
+            }
+        }
+    }
+
+    fn default_value(&self, control: Control, _: &App) -> Option<f32> {
+        match control {
+            Control::Straighten => Some(STRAIGHTEN_RANGE.neutral),
+        }
+    }
+
+    fn set_value(
+        &mut self,
+        control: Control,
+        value: f32,
+        phase: EditPhase,
+        cx: &mut Context<Self>,
+    ) {
+        match control {
+            Control::Straighten => self.session.update(cx, |session, cx| {
+                session.straighten(f64::from(value), phase, cx);
+            }),
+        }
+    }
+}
+
 impl Render for CropPanel {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = theme();
         let size = self
             .model
@@ -185,6 +292,7 @@ impl Render for CropPanel {
             .bg(theme.panel)
             .border_l_1()
             .border_color(theme.border)
+            .child(drag_tracker(cx.entity()))
             .child(
                 div()
                     .flex()
@@ -211,7 +319,8 @@ impl Render for CropPanel {
                     .flex_col()
                     .gap_3()
                     .p_3()
-                    .child(self.controls())
+                    .child(self.straighten(cx))
+                    .child(self.crop_controls())
                     .child(div().text_color(theme.muted).children(size).when(
                         !self.model.ready,
                         |body| {

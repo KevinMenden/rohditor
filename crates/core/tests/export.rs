@@ -6,8 +6,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use image::{ColorType, ImageDecoder, ImageReader};
 use rohditor_core::{
-    CollisionPolicy, DitherMode, ExportFormat, ExportImage, ExportMetadataPolicy, ExportSettings,
-    OutputBitDepth, OutputSize, PngBitDepth, TiffCompression, export_image,
+    CollisionPolicy, DitherMode, ExportColorSpace, ExportFormat, ExportImage, ExportMetadataPolicy,
+    ExportSettings, OutputBitDepth, OutputSize, PngBitDepth, TiffCompression, export_image,
     paths_refer_to_same_file, write_output_bytes,
 };
 use rohditor_image::{DisplayColorSpace, DisplayRgbImage, Orientation};
@@ -43,6 +43,7 @@ fn png8_and_jpeg_embed_srgb_and_orientation_safe_exif() -> Result<(), Box<dyn Er
                 collision: CollisionPolicy::Skip,
                 size: OutputSize::Original,
                 sharpening: None,
+                color_space: ExportColorSpace::Srgb,
             },
         )?;
         assert_eq!((report.width, report.height), (96, 64));

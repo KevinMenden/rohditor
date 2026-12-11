@@ -13,25 +13,26 @@ use rohditor_image::{
 };
 
 use super::stages::display::quantization_dither;
-use crate::color::{
-    LINEAR_REC2020_TO_XYZ_D65, XYZ_D65_TO_LINEAR_SRGB, encode_rec2020_for_srgb_output,
-};
+use crate::color::DisplayOutputTransform;
 use crate::{
     CancellationToken, DitherMode, ExportImage, GamutMappingDiagnostics, OutputBitDepth,
     OutputGeometry, OutputPolicy, PipelineError,
 };
 
-/// Encode `image` to sRGB floats, sharpen, and quantize to `bit_depth`.
+/// Encode `image` to `color_space` floats, sharpen, and quantize to `bit_depth`.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn render_sharpened_export(
     image: &LinearRgbImage<f32>,
     geometry: OutputGeometry,
+    color_space: DisplayColorSpace,
     output_policy: OutputPolicy,
     dithering: DitherMode,
     bit_depth: OutputBitDepth,
     sharpening: OutputSharpen,
     cancellation: &CancellationToken,
 ) -> Result<(ExportImage, GamutMappingDiagnostics), PipelineError> {
-    let (mut encoded, diagnostics) = encode_srgb_f32(image, geometry, output_policy, cancellation)?;
+    let (mut encoded, diagnostics) =
+        encode_f32(image, geometry, color_space, output_policy, cancellation)?;
     sharpen_output(&mut encoded, sharpening, &|| cancellation.is_cancelled()).map_err(|error| {
         match error {
             DetailError::Cancelled => PipelineError::Cancelled,
@@ -59,9 +60,10 @@ pub(crate) fn sharpened_output_bytes(width: usize, height: usize) -> Option<usiz
     )?)
 }
 
-fn encode_srgb_f32(
+fn encode_f32(
     image: &LinearRgbImage<f32>,
     geometry: OutputGeometry,
+    color_space: DisplayColorSpace,
     output_policy: OutputPolicy,
     cancellation: &CancellationToken,
 ) -> Result<(DisplayRgbImage<f32>, GamutMappingDiagnostics), PipelineError> {
@@ -80,7 +82,7 @@ fn encode_srgb_f32(
         .checked_mul(height)
         .ok_or_else(|| overflow(width, height))?;
     let mut data = allocate_zeroed_f32(elements)?;
-    let rec2020_to_srgb = LINEAR_REC2020_TO_XYZ_D65.then(XYZ_D65_TO_LINEAR_SRGB);
+    let transform = DisplayOutputTransform::new(color_space.primaries);
     let diagnostics = data
         .par_chunks_mut(stride)
         .enumerate()
@@ -90,11 +92,8 @@ fn encode_srgb_f32(
                 cancellation.checkpoint()?;
                 for (x, destination) in row.as_chunks_mut::<3>().0.iter_mut().enumerate() {
                     let source = geometry.sample_rgb(image.data(), image.row_stride(), x, y);
-                    let (encoded, status) = encode_rec2020_for_srgb_output(
-                        rec2020_to_srgb,
-                        [source[0], source[1], source[2]],
-                        output_policy,
-                    );
+                    let (encoded, status) =
+                        transform.encode([source[0], source[1], source[2]], output_policy);
                     diagnostics.record(status);
                     *destination = encoded;
                 }
@@ -104,7 +103,7 @@ fn encode_srgb_f32(
         .try_reduce(GamutMappingDiagnostics::default, |left, right| {
             Ok(left.merge(right))
         })?;
-    let image = DisplayRgbImage::new(width, height, stride, DisplayColorSpace::SRGB, data)?;
+    let image = DisplayRgbImage::new(width, height, stride, color_space, data)?;
     Ok((image, diagnostics))
 }
 
@@ -135,7 +134,7 @@ fn quantize_u8(
         width,
         height,
         stride,
-        DisplayColorSpace::SRGB,
+        image.color_space(),
         output,
     )?)
 }
@@ -167,7 +166,7 @@ fn quantize_u16(
         width,
         height,
         stride,
-        DisplayColorSpace::SRGB,
+        image.color_space(),
         output,
     )?)
 }
@@ -188,8 +187,8 @@ mod tests {
 
     use super::*;
     use crate::cpu::{
-        render_display_srgb8_dithered_with_geometry_and_diagnostics,
-        render_display_srgb16_with_geometry_and_diagnostics,
+        render_display8_with_geometry_and_diagnostics,
+        render_display16_with_geometry_and_diagnostics,
     };
 
     /// Asymmetric 5x3 linear image with values above 1, a negative sample
@@ -206,7 +205,8 @@ mod tests {
     }
 
     /// With no amount the sharpened path must match the fused conversion
-    /// bit for bit, so only the sharpening itself changes pixels.
+    /// bit for bit in every output color space, so only the sharpening itself
+    /// changes pixels.
     #[test]
     fn zero_amount_matches_the_fused_conversion() {
         let image = test_image();
@@ -217,54 +217,59 @@ mod tests {
             threshold: 0.0,
             overshoot: 0.0,
         };
-        let policy = OutputPolicy::ClipToSrgb;
+        let policy = OutputPolicy::ChromaCompressToSrgb;
         let token = CancellationToken::new();
 
-        let (sharpened, diagnostics) = render_sharpened_export(
-            &image,
-            geometry,
-            policy,
-            DitherMode::Ordered8x8,
-            OutputBitDepth::Eight,
-            none,
-            &token,
-        )
-        .unwrap();
-        let (fused, fused_diagnostics) =
-            render_display_srgb8_dithered_with_geometry_and_diagnostics(
+        for color_space in [DisplayColorSpace::SRGB, DisplayColorSpace::DISPLAY_P3] {
+            let (sharpened, diagnostics) = render_sharpened_export(
                 &image,
                 geometry,
+                color_space,
+                policy,
+                DitherMode::Ordered8x8,
+                OutputBitDepth::Eight,
+                none,
+                &token,
+            )
+            .unwrap();
+            let (fused, fused_diagnostics) = render_display8_with_geometry_and_diagnostics(
+                &image,
+                geometry,
+                color_space,
                 policy,
                 DitherMode::Ordered8x8,
             )
             .unwrap();
-        let ExportImage::Rgb8(sharpened) = sharpened else {
-            panic!("expected 8-bit output");
-        };
-        assert_eq!(sharpened, fused);
-        assert_eq!(diagnostics, fused_diagnostics);
+            let ExportImage::Rgb8(sharpened) = sharpened else {
+                panic!("expected 8-bit output");
+            };
+            assert_eq!(sharpened, fused);
+            assert_eq!(diagnostics, fused_diagnostics);
 
-        let (sharpened, _) = render_sharpened_export(
-            &image,
-            geometry,
-            policy,
-            DitherMode::None,
-            OutputBitDepth::Sixteen,
-            none,
-            &token,
-        )
-        .unwrap();
-        let (fused, _) = render_display_srgb16_with_geometry_and_diagnostics(
-            &image,
-            geometry,
-            policy,
-            DitherMode::None,
-        )
-        .unwrap();
-        let ExportImage::Rgb16(sharpened) = sharpened else {
-            panic!("expected 16-bit output");
-        };
-        assert_eq!(sharpened, fused);
+            let (sharpened, _) = render_sharpened_export(
+                &image,
+                geometry,
+                color_space,
+                policy,
+                DitherMode::None,
+                OutputBitDepth::Sixteen,
+                none,
+                &token,
+            )
+            .unwrap();
+            let (fused, _) = render_display16_with_geometry_and_diagnostics(
+                &image,
+                geometry,
+                color_space,
+                policy,
+                DitherMode::None,
+            )
+            .unwrap();
+            let ExportImage::Rgb16(sharpened) = sharpened else {
+                panic!("expected 16-bit output");
+            };
+            assert_eq!(sharpened, fused);
+        }
     }
 
     #[test]
@@ -275,6 +280,7 @@ mod tests {
         let result = render_sharpened_export(
             &test_image(),
             geometry,
+            DisplayColorSpace::SRGB,
             OutputPolicy::ClipToSrgb,
             DitherMode::None,
             OutputBitDepth::Eight,

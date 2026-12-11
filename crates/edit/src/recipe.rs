@@ -15,7 +15,10 @@ mod optics;
 #[path = "rendering.rs"]
 mod rendering;
 
-pub use geometry::{GeometryAdjustments, NormalizedCropRect};
+pub use geometry::{
+    CROP_TOLERANCE_PIXELS, GeometryAdjustments, NormalizedCropRect, STRAIGHTEN_LIMIT_DEGREES,
+    StraightenedCanvas, canonical_degrees, straighten_angle_for_line,
+};
 pub(crate) use light::sample_lut;
 pub use light::{LIGHT_TONE_LUT_SIZE, LightToneLut, tone_slider_at};
 pub use optics::{LensCorrection, LensProfileSelection, OpticsAdjustments};
@@ -43,7 +46,7 @@ pub struct EditError {
 }
 
 /// Schema version of the current non-destructive edit recipe.
-pub const EDIT_RECIPE_SCHEMA_VERSION: u32 = 22;
+pub const EDIT_RECIPE_SCHEMA_VERSION: u32 = 23;
 const LEGACY_EDIT_RECIPE_SCHEMA_VERSION: u32 = 1;
 const PREVIOUS_EDIT_RECIPE_SCHEMA_VERSION: u32 = 2;
 const PREVIOUS_RAW_EDIT_RECIPE_SCHEMA_VERSION: u32 = 3;
@@ -53,10 +56,11 @@ const PREVIOUS_OPPOSED_EDIT_RECIPE_SCHEMA_VERSION: u32 = 6;
 const PREVIOUS_CAMERA_PROFILE_EDIT_RECIPE_SCHEMA_VERSION: u32 = 7;
 const PREVIOUS_OPTICS_EDIT_RECIPE_SCHEMA_VERSION: u32 = 8;
 const PREVIOUS_WHITE_BALANCE_EDIT_RECIPE_SCHEMA_VERSION: u32 = 9;
-/// Schemas 10 to 21 load as they are, with fields added since at their defaults. Up to 19 the
+/// Schemas 10 to 22 load as they are, with fields added since at their defaults. Up to 19 the
 /// tone curve was four offsets, and those curves are dropped to the identity; up to 20 mask
-/// layers had no texture, clarity or dehaze; up to 21 there were no effects.
-const PREVIOUS_EFFECTS_EDIT_RECIPE_SCHEMA_VERSION: u32 = 21;
+/// layers had no texture, clarity or dehaze; up to 21 there were no effects; up to 22 there was
+/// no straighten angle.
+const PREVIOUS_STRAIGHTEN_EDIT_RECIPE_SCHEMA_VERSION: u32 = 22;
 
 /// Inclusive range and neutral value for one adjustment parameter.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -72,6 +76,13 @@ impl ParameterRange {
         value.is_finite() && value >= self.minimum && value <= self.maximum
     }
 }
+
+/// The straighten slider: ±[`STRAIGHTEN_LIMIT_DEGREES`].
+pub const STRAIGHTEN_RANGE: ParameterRange = ParameterRange {
+    minimum: -(STRAIGHTEN_LIMIT_DEGREES as f32),
+    maximum: STRAIGHTEN_LIMIT_DEGREES as f32,
+    neutral: 0.0,
+};
 
 pub const EXPOSURE_EV_RANGE: ParameterRange = ParameterRange {
     minimum: -5.0,
@@ -669,9 +680,7 @@ impl EditRecipe {
                 reason: "unknown is metadata state, not a usable override".to_owned(),
             });
         }
-        if let Some(crop) = self.geometry.crop {
-            crop.validate()?;
-        }
+        self.geometry.validate()?;
         self.local.validate()?;
         Ok(())
     }
@@ -747,6 +756,7 @@ impl<'de> Deserialize<'de> for EditRecipe {
                 effects: EffectsAdjustments::default(),
                 geometry: GeometryAdjustments {
                     orientation_override: fields.legacy_orientation_override,
+                    straighten_degrees: 0.0,
                     crop: None,
                 },
                 local: LocalAdjustments::default(),
@@ -843,7 +853,7 @@ impl<'de> Deserialize<'de> for EditRecipe {
             Self {
                 schema_version: if matches!(
                     fields.schema_version,
-                    10..=PREVIOUS_EFFECTS_EDIT_RECIPE_SCHEMA_VERSION
+                    10..=PREVIOUS_STRAIGHTEN_EDIT_RECIPE_SCHEMA_VERSION
                 ) {
                     EDIT_RECIPE_SCHEMA_VERSION
                 } else {

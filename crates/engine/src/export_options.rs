@@ -5,9 +5,9 @@
 use std::path::Path;
 
 use rohditor_core::{
-    CollisionPolicy, DitherMode, ExportFormat, ExportMetadataPolicy, ExportSettings,
-    FileNameTemplate, OutputBitDepth, OutputSharpening, OutputSize, PhotoNameInfo, PngBitDepth,
-    TiffCompression,
+    CollisionPolicy, DitherMode, ExportColorSpace, ExportFormat, ExportMetadataPolicy,
+    ExportSettings, FileNameTemplate, OutputBitDepth, OutputSharpening, OutputSize, PhotoNameInfo,
+    PngBitDepth, TiffCompression,
 };
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -48,6 +48,8 @@ pub struct ExportOptions {
     pub fit_height: u32,
     /// Export-only; `None` is off.
     pub sharpening: Option<OutputSharpening>,
+    /// Color space of the exported file (sRGB or Display P3).
+    pub color_space: ExportColorSpace,
     pub dither: bool,
     pub safe_metadata: bool,
     pub overwrite: bool,
@@ -65,6 +67,7 @@ impl ExportOptions {
             fit_width: 2048,
             fit_height: 2048,
             sharpening: None,
+            color_space: ExportColorSpace::Srgb,
             dither: false,
             safe_metadata: true,
             overwrite: false,
@@ -114,6 +117,7 @@ impl ExportOptions {
                 },
             },
             sharpening: self.sharpening,
+            color_space: self.color_space,
         }
     }
 
@@ -148,6 +152,7 @@ mod tests {
             fit_width: 1200,
             fit_height: 800,
             sharpening: None,
+            color_space: ExportColorSpace::DisplayP3,
             dither: true,
             safe_metadata: false,
             overwrite: true,
@@ -160,6 +165,7 @@ mod tests {
                 bit_depth: PngBitDepth::Sixteen
             }
         );
+        assert_eq!(settings.color_space, ExportColorSpace::DisplayP3);
         assert_eq!(settings.dithering, DitherMode::Ordered8x8);
         assert_eq!(settings.metadata, ExportMetadataPolicy::None);
         assert_eq!(settings.collision, CollisionPolicy::Overwrite);

@@ -6,14 +6,15 @@ use std::time::Duration;
 use rayon::ThreadPoolBuilder;
 use rohditor_camera_profile::{CalibrationIlluminant, MatrixCalibration, MatrixCameraProfile};
 use rohditor_core::{
-    CancellationToken, CpuPipeline, DitherMode, ExportImage, HighlightDiagnostics, OpticsService,
-    OutputBitDepth, OutputMedium, OutputSharpening, OutputSharpeningStrength, OutputSize,
-    PipelineError, PreviewOptions, RawCropPolicy, RenderOptions, camera_color_transform,
+    CancellationToken, CpuPipeline, DitherMode, ExportColorSpace, ExportImage,
+    HighlightDiagnostics, OpticsService, OutputBitDepth, OutputMedium, OutputSharpening,
+    OutputSharpeningStrength, OutputSize, PipelineError, PreviewOptions, RawCropPolicy,
+    RenderOptions, camera_color_transform,
 };
 use rohditor_edit::{
     CameraProfileSelection, EditRecipe, HighlightMethod, NormalizedCropRect, WhiteBalance,
 };
-use rohditor_image::{BayerPattern, CfaColor, LinearRgbSpace, Orientation};
+use rohditor_image::{BayerPattern, CfaColor, DisplayColorSpace, LinearRgbSpace, Orientation};
 use rohditor_raw::{
     CameraColorMatrix, CameraMatrixOrigin, CaptureMetadata, CfaPattern, ImageRect, LevelPattern,
     PhotometricInterpretation, RationalValue, RawFileInfo, RawFrame,
@@ -95,11 +96,51 @@ fn user_crop_is_late_and_consistent_for_render_source_scale_and_export()
         DitherMode::None,
         OutputSize::Original,
         None,
+        ExportColorSpace::Srgb,
     )?;
     let ExportImage::Rgb16(export) = export.image else {
         panic!("requested 16-bit export");
     };
     assert_eq!((export.width(), export.height()), (2, 3));
+    Ok(())
+}
+
+#[test]
+fn display_p3_export_is_tagged_p3_at_every_depth_and_with_sharpening() -> Result<(), Box<dyn Error>>
+{
+    let frame = synthetic_rggb_frame();
+    let recipe = EditRecipe::default();
+    let sharpening = Some(OutputSharpening {
+        medium: OutputMedium::Screen,
+        strength: OutputSharpeningStrength::Standard,
+    });
+    for (depth, sharpening) in [
+        (OutputBitDepth::Eight, None),
+        (OutputBitDepth::Sixteen, None),
+        (OutputBitDepth::Eight, sharpening),
+        (OutputBitDepth::Sixteen, sharpening),
+    ] {
+        let render = |color_space| {
+            CpuPipeline::default().render_export(
+                &frame,
+                &recipe,
+                RenderOptions::default(),
+                depth,
+                DitherMode::None,
+                OutputSize::Original,
+                sharpening,
+                color_space,
+            )
+        };
+        let srgb = render(ExportColorSpace::Srgb)?;
+        let p3 = render(ExportColorSpace::DisplayP3)?;
+        assert_eq!(srgb.image.color_space(), DisplayColorSpace::SRGB);
+        assert_eq!(p3.image.color_space(), DisplayColorSpace::DISPLAY_P3);
+        assert_eq!(
+            (p3.image.width(), p3.image.height()),
+            (srgb.image.width(), srgb.image.height())
+        );
+    }
     Ok(())
 }
 
@@ -124,6 +165,7 @@ fn export_resize_is_exact_after_crop_and_rotation_and_never_upscales() -> Result
             DitherMode::None,
             size,
             None,
+            ExportColorSpace::Srgb,
         )
     };
     let original = render(OutputSize::Original)?;
@@ -167,6 +209,7 @@ fn output_sharpening_changes_pixels_but_not_size_and_is_off_by_default()
             DitherMode::None,
             OutputSize::Original,
             sharpening,
+            ExportColorSpace::Srgb,
         )
     };
     let off = render(None)?;
@@ -272,6 +315,7 @@ fn capture_sharpening_is_shared_by_source_scale_preview_and_export() -> Result<(
             DitherMode::None,
             OutputSize::Original,
             None,
+            ExportColorSpace::Srgb,
         )?;
         let ExportImage::Rgb8(export_image) = export.image else {
             panic!("expected 8-bit export")
@@ -285,6 +329,7 @@ fn capture_sharpening_is_shared_by_source_scale_preview_and_export() -> Result<(
             DitherMode::None,
             OutputSize::Original,
             None,
+            ExportColorSpace::Srgb,
         )?;
         let ExportImage::Rgb16(export16_image) = export16.image else {
             panic!("expected 16-bit export")
@@ -506,6 +551,7 @@ fn selected_matrix_profile_is_used_by_preview_split_and_export() -> Result<(), B
         DitherMode::None,
         OutputSize::Original,
         None,
+        ExportColorSpace::Srgb,
     )?;
     let automatic_export = pipeline.render_export(
         &frame,
@@ -515,6 +561,7 @@ fn selected_matrix_profile_is_used_by_preview_split_and_export() -> Result<(), B
         DitherMode::None,
         OutputSize::Original,
         None,
+        ExportColorSpace::Srgb,
     )?;
     let (ExportImage::Rgb16(selected), ExportImage::Rgb16(automatic)) =
         (selected_export.image, automatic_export.image)
@@ -802,6 +849,7 @@ fn bundled_optics_plan_is_shared_by_preview_and_export() -> Result<(), Box<dyn E
         DitherMode::None,
         OutputSize::Original,
         None,
+        ExportColorSpace::Srgb,
     )?;
     assert_eq!(export.optics_provenance, preview.optics_provenance);
     assert_eq!((preview.image.width(), preview.image.height()), (4, 6));
@@ -826,6 +874,7 @@ fn sixteen_bit_dithered_export_is_identical_across_rayon_thread_counts()
             DitherMode::Ordered8x8,
             OutputSize::Original,
             None,
+            ExportColorSpace::Srgb,
         )
     })?;
     let multiple = multi_pool.install(|| {
@@ -837,6 +886,7 @@ fn sixteen_bit_dithered_export_is_identical_across_rayon_thread_counts()
             DitherMode::Ordered8x8,
             OutputSize::Original,
             None,
+            ExportColorSpace::Srgb,
         )
     })?;
     let (ExportImage::Rgb16(single_image), ExportImage::Rgb16(multiple_image)) =

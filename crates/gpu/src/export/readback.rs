@@ -7,6 +7,7 @@ impl GpuExportProcessor {
         width: usize,
         height: usize,
         depth: OutputBitDepth,
+        color_space: DisplayColorSpace,
         dithering: DitherMode,
         cancellation: &CancellationToken,
         output: &wgpu::Buffer,
@@ -19,6 +20,7 @@ impl GpuExportProcessor {
             width,
             height,
             depth,
+            color_space,
             dithering,
             cancellation,
             output,
@@ -36,6 +38,7 @@ impl GpuExportProcessor {
         width: usize,
         height: usize,
         depth: OutputBitDepth,
+        color_space: DisplayColorSpace,
         dithering: DitherMode,
         cancellation: &CancellationToken,
         output: &wgpu::Buffer,
@@ -49,6 +52,7 @@ impl GpuExportProcessor {
             width,
             height,
             depth,
+            color_space,
             cancellation,
             output,
             staging,
@@ -95,6 +99,7 @@ impl GpuExportProcessor {
         width: usize,
         height: usize,
         depth: OutputBitDepth,
+        color_space: DisplayColorSpace,
         cancellation: &CancellationToken,
         output: &wgpu::Buffer,
         staging: &wgpu::Buffer,
@@ -174,12 +179,12 @@ impl GpuExportProcessor {
         check_cancel(cancellation)?;
         match depth {
             OutputBitDepth::Eight => {
-                DisplayRgbImage::new(width, height, width * 3, DisplayColorSpace::SRGB, eight)
+                DisplayRgbImage::new(width, height, width * 3, color_space, eight)
                     .map(ExportImage::Rgb8)
                     .map_err(input_error)
             }
             OutputBitDepth::Sixteen => {
-                DisplayRgbImage::new(width, height, width * 3, DisplayColorSpace::SRGB, sixteen)
+                DisplayRgbImage::new(width, height, width * 3, color_space, sixteen)
                     .map(ExportImage::Rgb16)
                     .map_err(input_error)
             }

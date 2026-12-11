@@ -16,10 +16,7 @@ use rohditor_raw::{RawFileInfo, RawFrame};
 use super::local_stage::{LocalStage, RowAlphas};
 use super::refined_masks::{RefineSource, RefinedMaskCache};
 use super::rendition::Rendition;
-use crate::color::{
-    CameraColorTransform, DisplayOutputTransform, LINEAR_REC2020_TO_XYZ_D65,
-    XYZ_D65_TO_LINEAR_SRGB, camera_color_transform, encode_rec2020_for_srgb_output,
-};
+use crate::color::{CameraColorTransform, DisplayOutputTransform, camera_color_transform};
 use crate::white_balance::camera_gains_from_as_shot_coordinates;
 use crate::{
     CancellationToken, DitherMode, GamutMappingDiagnostics, OutputGeometry, OutputPolicy,
@@ -1044,6 +1041,24 @@ pub(super) mod display {
         .map(|(image, _)| image)
     }
 
+    /// 8-bit output in `color_space` with gamut-mapping diagnostics, for export.
+    pub(crate) fn render_display8_with_geometry_and_diagnostics(
+        image: &LinearRgbImage<f32>,
+        geometry: OutputGeometry,
+        color_space: DisplayColorSpace,
+        output_policy: OutputPolicy,
+        dithering: DitherMode,
+    ) -> Result<(DisplayRgbImage<u8>, GamutMappingDiagnostics), PipelineError> {
+        render_display8_cancellable(
+            image,
+            geometry,
+            color_space,
+            output_policy,
+            dithering,
+            &CancellationToken::new(),
+        )
+    }
+
     fn render_display_srgb8_dithered_cancellable_with_geometry(
         image: &LinearRgbImage<f32>,
         geometry: OutputGeometry,
@@ -1166,6 +1181,23 @@ pub(super) mod display {
         output_policy: OutputPolicy,
         dithering: DitherMode,
     ) -> Result<(DisplayRgbImage<u16>, GamutMappingDiagnostics), PipelineError> {
+        render_display16_with_geometry_and_diagnostics(
+            image,
+            geometry,
+            DisplayColorSpace::SRGB,
+            output_policy,
+            dithering,
+        )
+    }
+
+    /// 16-bit output in `color_space` with gamut-mapping diagnostics, for export.
+    pub(crate) fn render_display16_with_geometry_and_diagnostics(
+        image: &LinearRgbImage<f32>,
+        geometry: OutputGeometry,
+        color_space: DisplayColorSpace,
+        output_policy: OutputPolicy,
+        dithering: DitherMode,
+    ) -> Result<(DisplayRgbImage<u16>, GamutMappingDiagnostics), PipelineError> {
         let span = tracing::info_span!(
             "cpu.output_conversion",
             width = image.width(),
@@ -1189,7 +1221,7 @@ pub(super) mod display {
             )
         })?;
         let mut output = allocate_zeroed_u16(elements)?;
-        let rec2020_to_srgb = LINEAR_REC2020_TO_XYZ_D65.then(XYZ_D65_TO_LINEAR_SRGB);
+        let transform = DisplayOutputTransform::new(color_space.primaries);
         let diagnostics = output
             .par_chunks_mut(row_stride)
             .enumerate()
@@ -1205,11 +1237,8 @@ pub(super) mod display {
                             output_x,
                             output_y,
                         );
-                        let (encoded, status) = encode_rec2020_for_srgb_output(
-                            rec2020_to_srgb,
-                            [source[0], source[1], source[2]],
-                            output_policy,
-                        );
+                        let (encoded, status) =
+                            transform.encode([source[0], source[1], source[2]], output_policy);
                         diagnostics.record(status);
                         for (encoded, output) in encoded.into_iter().zip(destination) {
                             let dither = quantization_dither(dithering, output_x, output_y);
@@ -1224,14 +1253,9 @@ pub(super) mod display {
                 GamutMappingDiagnostics::default,
                 GamutMappingDiagnostics::merge,
             );
-        let image = DisplayRgbImage::new(
-            output_width,
-            output_height,
-            row_stride,
-            DisplayColorSpace::SRGB,
-            output,
-        )
-        .map_err(PipelineError::from)?;
+        let image =
+            DisplayRgbImage::new(output_width, output_height, row_stride, color_space, output)
+                .map_err(PipelineError::from)?;
         Ok((image, diagnostics))
     }
 
@@ -1300,6 +1324,7 @@ use display::{
     render_display_srgb8, render_display_srgb8_dithered,
     render_display_srgb8_dithered_with_geometry_and_diagnostics, render_display_srgb16,
     render_display_srgb16_with_geometry_and_diagnostics,
+    render_display16_with_geometry_and_diagnostics,
 };
 #[cfg(test)]
 use normalize::{normalize_raw, normalize_raw_preview};
@@ -2244,6 +2269,47 @@ mod tests {
         assert_eq!(rotated.pixel(0, 0), normal.pixel(0, 2));
         assert_eq!(rotated.pixel(2, 0), normal.pixel(0, 0));
         assert_eq!(rotated.pixel(0, 1), normal.pixel(1, 2));
+    }
+
+    #[test]
+    fn a_patch_that_clips_in_srgb_survives_a_display_p3_export() {
+        use rohditor_color::{
+            LINEAR_DISPLAY_P3_TO_XYZ_D65, XYZ_D65_TO_LINEAR_REC2020, linear_srgb_to_srgb,
+        };
+        // A saturated green inside Display P3 but outside sRGB.
+        let p3_linear = [0.05, 0.8, 0.12];
+        let working = LINEAR_DISPLAY_P3_TO_XYZ_D65
+            .then(XYZ_D65_TO_LINEAR_REC2020)
+            .transform(p3_linear);
+        let image = LinearRgbImage::new(2, 1, 6, LinearRgbSpace::Rec2020D65, [working; 2].concat())
+            .expect("valid wide-gamut fixture");
+        let geometry =
+            OutputGeometry::new(2, 1, Orientation::Normal, None).expect("valid output geometry");
+        let render = |color_space| {
+            render_display16_with_geometry_and_diagnostics(
+                &image,
+                geometry,
+                color_space,
+                OutputPolicy::ClipToSrgb,
+                DitherMode::None,
+            )
+            .expect("16-bit output")
+        };
+
+        let (srgb, srgb_diagnostics) = render(DisplayColorSpace::SRGB);
+        assert_eq!(srgb_diagnostics.clipped_fallback_pixels, 2);
+        assert_eq!(srgb.data()[0], 0, "sRGB has to clip the red channel");
+
+        let (p3, p3_diagnostics) = render(DisplayColorSpace::DISPLAY_P3);
+        assert_eq!(p3.color_space(), DisplayColorSpace::DISPLAY_P3);
+        assert_eq!(p3_diagnostics.in_gamut_pixels, 2);
+        for (&code, linear) in p3.data()[..3].iter().zip(p3_linear) {
+            let expected = (linear_srgb_to_srgb(linear) * 65_535.0).round();
+            assert!(
+                (f32::from(code) - expected).abs() <= 1.0,
+                "{code} != {expected}"
+            );
+        }
     }
 
     #[test]

@@ -16,12 +16,13 @@ use crate::cpu::{
     Rendition, apply_adjustments_with_local, apply_effects,
     render_display_srgb8_cancellable_with_geometry,
     render_display_srgb8_dithered_with_geometry_and_diagnostics,
-    render_display_srgb16_with_geometry_and_diagnostics, render_sharpened_export,
+    render_display8_with_geometry_and_diagnostics, render_display16_with_geometry_and_diagnostics,
+    render_sharpened_export,
 };
 use crate::export_resize::crop_and_resize;
 use crate::{
-    CancellationToken, DitherMode, ExportImage, OutputBitDepth, OutputGeometry, OutputSharpening,
-    OutputSize, PipelineError,
+    CancellationToken, DitherMode, ExportColorSpace, ExportImage, OutputBitDepth, OutputGeometry,
+    OutputSharpening, OutputSize, PipelineError,
 };
 use rohditor_edit::EditRecipe;
 use rohditor_image::{LinearRgbImage, Orientation};
@@ -201,7 +202,7 @@ impl CpuPipeline {
             .len()
             .checked_mul(size_of::<f32>())
             .ok_or_else(|| dimension_overflow(base.image.width(), base.image.height()))?;
-        let geometry = output_geometry(base.image(), base.source_orientation, recipe)?;
+        let mut geometry = output_geometry(base.image(), base.source_orientation, recipe)?;
         let local = LocalWork::prepare(base, recipe, cancellation)?;
         let mut memory = memory_estimate(
             base,
@@ -232,7 +233,7 @@ impl CpuPipeline {
             Rendition::Sdr,
             cancellation,
         )?;
-        apply_effects(working, geometry, &recipe.effects, cancellation)?;
+        apply_effects(working, &mut geometry, &recipe.effects, cancellation)?;
         timings.adjustments = adjustments_started.elapsed();
 
         let output_started = Instant::now();
@@ -290,7 +291,7 @@ impl CpuPipeline {
     ) -> Result<RenderResult, PipelineError> {
         let total_started = Instant::now();
         let mut base = prepare_base(self, frame, recipe, options, cancellation)?;
-        let geometry = output_geometry(&base.image, base.source_orientation, recipe)?;
+        let mut geometry = output_geometry(&base.image, base.source_orientation, recipe)?;
         let local = LocalWork::prepare(&base, recipe, cancellation)?;
         let memory = memory_estimate(
             &base,
@@ -308,7 +309,12 @@ impl CpuPipeline {
             Rendition::Sdr,
             cancellation,
         )?;
-        apply_effects(&mut base.image, geometry, &recipe.effects, cancellation)?;
+        apply_effects(
+            &mut base.image,
+            &mut geometry,
+            &recipe.effects,
+            cancellation,
+        )?;
         base.timings.adjustments = adjustments_started.elapsed();
         let output_started = Instant::now();
         let (image, output_gamut_diagnostics) = render_display_srgb8_cancellable_with_geometry(
@@ -365,7 +371,9 @@ impl CpuPipeline {
         dithering: DitherMode,
         size: OutputSize,
         sharpening: Option<OutputSharpening>,
+        color_space: ExportColorSpace,
     ) -> Result<ExportRenderResult, PipelineError> {
+        let color_space = color_space.display();
         let total_started = Instant::now();
         let mut base = prepare_base(self, frame, recipe, options, &CancellationToken::new())?;
         let mut geometry = output_geometry(&base.image, base.source_orientation, recipe)?;
@@ -406,13 +414,19 @@ impl CpuPipeline {
         };
         // Effects follow the output, so they run on the resized image.
         let source = resized.as_mut().unwrap_or(&mut base.image);
-        apply_effects(source, geometry, &recipe.effects, &CancellationToken::new())?;
+        apply_effects(
+            source,
+            &mut geometry,
+            &recipe.effects,
+            &CancellationToken::new(),
+        )?;
         let source = &*source;
         let (image, output_gamut_diagnostics) = if let Some(sharpening) = sharpening {
             // Needs the float-encoded image between encode and quantize.
             render_sharpened_export(
                 source,
                 geometry,
+                color_space,
                 options.output_policy,
                 dithering,
                 bit_depth,
@@ -422,19 +436,20 @@ impl CpuPipeline {
         } else {
             match bit_depth {
                 OutputBitDepth::Eight => {
-                    let (image, diagnostics) =
-                        render_display_srgb8_dithered_with_geometry_and_diagnostics(
-                            source,
-                            geometry,
-                            options.output_policy,
-                            dithering,
-                        )?;
+                    let (image, diagnostics) = render_display8_with_geometry_and_diagnostics(
+                        source,
+                        geometry,
+                        color_space,
+                        options.output_policy,
+                        dithering,
+                    )?;
                     (ExportImage::Rgb8(image), diagnostics)
                 }
                 OutputBitDepth::Sixteen => {
-                    let (image, diagnostics) = render_display_srgb16_with_geometry_and_diagnostics(
+                    let (image, diagnostics) = render_display16_with_geometry_and_diagnostics(
                         source,
                         geometry,
+                        color_space,
                         options.output_policy,
                         dithering,
                     )?;
@@ -465,7 +480,7 @@ fn render_base(
 ) -> Result<RenderResult, PipelineError> {
     validate_base_recipe(&base, recipe)?;
     let output_policy = options.output_policy;
-    let geometry = output_geometry(&base.image, base.source_orientation, recipe)?;
+    let mut geometry = output_geometry(&base.image, base.source_orientation, recipe)?;
     let local = LocalWork::prepare(&base, recipe, &CancellationToken::new())?;
     let memory = memory_estimate(
         &base,
@@ -486,7 +501,7 @@ fn render_base(
     )?;
     apply_effects(
         &mut base.image,
-        geometry,
+        &mut geometry,
         &recipe.effects,
         &CancellationToken::new(),
     )?;

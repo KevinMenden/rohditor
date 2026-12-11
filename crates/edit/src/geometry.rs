@@ -1,16 +1,29 @@
+#[path = "geometry/straighten.rs"]
+mod straighten;
+
 use rohditor_image::Orientation;
 use serde::{Deserialize, Serialize};
+
+pub use straighten::{
+    CROP_TOLERANCE_PIXELS, STRAIGHTEN_LIMIT_DEGREES, StraightenedCanvas, canonical_degrees,
+    straighten_angle_for_line,
+};
 
 use crate::EditError;
 
 /// Geometry controls which affect the final developed-image coordinate map.
 ///
 /// `crop` is deliberately late, after all pixel adjustments. Its coordinates
-/// are normalized pixel edges in the already oriented developed canvas.
+/// are normalized pixel edges in the already oriented developed canvas, in which the photo is
+/// turned by `straighten_degrees`; the crop must lie inside the turned photo.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct GeometryAdjustments {
     #[serde(default)]
     pub orientation_override: Option<Orientation>,
+    /// Turns the oriented photo around the centre of its canvas, clockwise on screen for a
+    /// positive angle, within ±[`STRAIGHTEN_LIMIT_DEGREES`]. Neutral 0 is left out of a sidecar.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub straighten_degrees: f64,
     #[serde(default)]
     pub crop: Option<NormalizedCropRect>,
 }
@@ -31,11 +44,62 @@ impl GeometryAdjustments {
         let orientation = self.orientation(source_orientation).then(change);
         // `then` maps `Unknown` to `Normal`, so this compares like with like.
         let source = source_orientation.then(Orientation::Normal);
+        // A mirror turns the other way round.
+        let straighten_degrees = if change.mirrors() {
+            canonical_degrees(-self.straighten_degrees)
+        } else {
+            self.straighten_degrees
+        };
         Self {
             orientation_override: (orientation != source).then_some(orientation),
+            straighten_degrees,
             crop: self.crop.map(|crop| crop.reoriented(change)),
         }
     }
+
+    /// Straighten by `degrees` (clamped to the limit) on an oriented canvas of `canvas` pixels,
+    /// fitting the crop Lightroom-style so that it stays inside the turned photo:
+    /// - without a crop, or with the one straightening chose for the old angle, the crop
+    ///   becomes the largest one at the canvas's aspect (none at all without a turn);
+    /// - a crop of the user's own shrinks just enough to fit, at the same aspect.
+    #[must_use]
+    pub fn straightened(&self, canvas: (usize, usize), degrees: f64) -> Self {
+        let degrees = canonical_degrees(degrees);
+        let before = StraightenedCanvas::new(canvas, self.straighten_degrees);
+        let after = StraightenedCanvas::new(canvas, degrees);
+        let chosen = self
+            .crop
+            .is_none_or(|crop| crop.is_close_to(before.largest_crop(before.aspect())));
+        let crop = if chosen {
+            (degrees != 0.0).then(|| after.largest_crop(after.aspect()))
+        } else {
+            self.crop.map(|crop| after.fit(crop))
+        };
+        Self {
+            orientation_override: self.orientation_override,
+            straighten_degrees: degrees,
+            crop: crop.and_then(NormalizedCropRect::canonicalized),
+        }
+    }
+
+    pub(crate) fn validate(&self) -> Result<(), EditError> {
+        let degrees = self.straighten_degrees;
+        if !degrees.is_finite() || degrees.abs() > STRAIGHTEN_LIMIT_DEGREES {
+            return Err(EditError {
+                field: "geometry.straighten_degrees",
+                reason: format!("must be finite and within ±{STRAIGHTEN_LIMIT_DEGREES} degrees"),
+            });
+        }
+        if let Some(crop) = self.crop {
+            crop.validate()?;
+        }
+        Ok(())
+    }
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)] // serde passes a reference
+fn is_zero(value: &f64) -> bool {
+    *value == 0.0
 }
 
 /// A non-destructive rectangle in the full oriented developed canvas.
@@ -63,6 +127,19 @@ impl NormalizedCropRect {
     #[must_use]
     pub fn is_full_frame(self) -> bool {
         self == Self::FULL_FRAME
+    }
+
+    /// Whether every edge is within 10⁻⁹ of `other`'s: the same crop, but for rounding.
+    #[must_use]
+    pub fn is_close_to(self, other: Self) -> bool {
+        [
+            self.left - other.left,
+            self.top - other.top,
+            self.right - other.right,
+            self.bottom - other.bottom,
+        ]
+        .into_iter()
+        .all(|difference| difference.abs() < 1.0e-9)
     }
 
     /// Returns `None` for the neutral full-frame rectangle.
@@ -162,6 +239,7 @@ mod tests {
             for orientation_override in [None, Some(Orientation::Transverse)] {
                 let geometry = GeometryAdjustments {
                     orientation_override,
+                    straighten_degrees: 0.0,
                     crop: Some(CROP),
                 };
                 for (change, times) in [
@@ -230,5 +308,78 @@ mod tests {
         ] {
             assert!(crop.validate().is_err());
         }
+    }
+
+    const CANVAS: (usize, usize) = (600, 400);
+
+    #[test]
+    fn straightening_without_a_crop_chooses_the_largest_one_and_back_removes_it() {
+        let straight = GeometryAdjustments::default().straightened(CANVAS, 5.0);
+        assert_eq!(straight.straighten_degrees, 5.0);
+        let crop = straight.crop.expect("chosen crop");
+        let canvas = super::StraightenedCanvas::new(CANVAS, 5.0);
+        assert!(crop.is_close_to(canvas.largest_crop(1.5)));
+        // A larger angle grows the chosen crop's margins, and a smaller one shrinks them.
+        let more = straight.straightened(CANVAS, 10.0).crop.expect("crop");
+        assert!(more.left > crop.left);
+        let less = straight.straightened(CANVAS, 2.0).crop.expect("crop");
+        assert!(less.left < crop.left);
+        assert_eq!(
+            straight.straightened(CANVAS, -0.0),
+            GeometryAdjustments::default()
+        );
+    }
+
+    #[test]
+    fn straightening_shrinks_a_users_crop_to_fit_and_never_grows_it() {
+        let geometry = GeometryAdjustments {
+            crop: Some(CROP),
+            ..GeometryAdjustments::default()
+        };
+        let straight = geometry.straightened(CANVAS, 6.0);
+        let crop = straight.crop.expect("crop");
+        assert!(super::StraightenedCanvas::new(CANVAS, 6.0).contains(crop, 1e-9));
+        assert!(crop.right - crop.left < CROP.right - CROP.left);
+        let back = straight.straightened(CANVAS, 0.0);
+        assert_eq!(back.crop, Some(crop));
+        assert_eq!(back.straighten_degrees, 0.0);
+    }
+
+    #[test]
+    fn a_mirror_turns_the_straighten_angle_the_other_way() {
+        let geometry = GeometryAdjustments::default().straightened(CANVAS, 4.0);
+        let turned = geometry.reoriented(Orientation::Normal, Orientation::Rotate90);
+        assert_eq!(turned.straighten_degrees, 4.0);
+        let mirrored = geometry.reoriented(Orientation::Normal, Orientation::HorizontalFlip);
+        assert_eq!(mirrored.straighten_degrees, -4.0);
+        let back = mirrored.reoriented(Orientation::Normal, Orientation::HorizontalFlip);
+        assert_eq!(back.straighten_degrees, 4.0);
+        let (back, crop) = (back.crop.expect("crop"), geometry.crop.expect("crop"));
+        assert!(back.is_close_to(crop), "{back:?}");
+    }
+
+    #[test]
+    fn validation_rejects_an_angle_beyond_the_limit() {
+        for degrees in [45.5, -90.0, f64::INFINITY] {
+            let geometry = GeometryAdjustments {
+                straighten_degrees: degrees,
+                ..GeometryAdjustments::default()
+            };
+            assert!(geometry.validate().is_err(), "{degrees}");
+        }
+        let geometry = GeometryAdjustments {
+            straighten_degrees: -45.0,
+            ..GeometryAdjustments::default()
+        };
+        assert!(geometry.validate().is_ok());
+    }
+
+    #[test]
+    fn a_neutral_angle_is_left_out_of_the_sidecar() {
+        let json = serde_json::to_string(&GeometryAdjustments::default()).expect("json");
+        assert!(!json.contains("straighten"), "{json}");
+        let json = serde_json::to_string(&GeometryAdjustments::default().straightened(CANVAS, 1.5))
+            .expect("json");
+        assert!(json.contains("\"straighten_degrees\":1.5"), "{json}");
     }
 }

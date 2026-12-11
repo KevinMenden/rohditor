@@ -10,7 +10,10 @@
 
 use criterion::{Criterion, criterion_group, criterion_main};
 use rohditor_image::{BayerPattern, LinearRgbImage, LinearRgbSpace, MosaicImage};
-use rohditor_neural::{Backend, Grain, NeuralDemosaicer};
+use rohditor_neural::{
+    Backend, BayerContract, BayerEdgePad, BayerOrientation, Grain, ModelId, NeuralDemosaicer,
+    NeuralError, OutputScale, PACKAGE_CONTRACT_VERSION, TileRunner, TileTensor, WhiteBalanceNorm,
+};
 
 const WIDTH: usize = 6000;
 const HEIGHT: usize = 4000;
@@ -56,6 +59,79 @@ fn bench(c: &mut Criterion) {
     group.finish();
 }
 
+/// Host overhead for `bayer_v1` at 24 MP (512x512 packed tiles, `match_gain`,
+/// overlap ramp accumulation) using an in-process stub runner.
+fn bench_bayer_v1_host(c: &mut Criterion) {
+    struct FlatRunner;
+    impl TileRunner for FlatRunner {
+        fn run_tile(&self, input: &TileTensor) -> Result<TileTensor, NeuralError> {
+            let (w, h) = (2 * input.width(), 2 * input.height());
+            TileTensor::new(3, h, w, vec![0.25_f32; 3 * w * h])
+        }
+    }
+
+    let mosaic = MosaicImage::new(
+        WIDTH,
+        HEIGHT,
+        WIDTH,
+        BayerPattern::Grbg,
+        mosaic().into_data(),
+    )
+    .expect("grbg mosaic");
+    let demosaicer = NeuralDemosaicer::with_bayer_contract(
+        Box::new(FlatRunner),
+        ModelId {
+            contract_version: PACKAGE_CONTRACT_VERSION,
+            sha256: [0; 32],
+        },
+        BayerContract {
+            tile_size: 512,
+            orientation: BayerOrientation::ForceRggb,
+            edge_pad: BayerEdgePad::MirrorCropped,
+            wb_norm: WhiteBalanceNorm::None,
+            output_scale: OutputScale::MatchGain,
+        },
+    );
+    let mut group = c.benchmark_group("bayer_v1_host");
+    group.sample_size(10);
+    group.bench_function("pack_match_gain_blend_24mp", |b| {
+        b.iter(|| {
+            demosaicer
+                .reconstruct(&mosaic, [2.0, 1.0, 1.5], &|| false)
+                .expect("reconstruct")
+        });
+    });
+    group.finish();
+}
+
+/// 24 MP `bayer_v1` inference through ONNX Runtime when `ROHDITOR_BAYER_PACKAGE`
+/// points to an extracted `.dtmodel` directory (such as `rawdenoise-okeinla` or
+/// `rawdenoise-nind`).
+fn bench_bayer_v1_package(c: &mut Criterion) {
+    let Some(path) = std::env::var_os("ROHDITOR_BAYER_PACKAGE") else {
+        eprintln!("ROHDITOR_BAYER_PACKAGE is not set; skipping the bayer_v1 package benchmark");
+        return;
+    };
+    let mosaic = mosaic();
+    let mut group = c.benchmark_group("bayer_v1_package");
+    group.sample_size(10);
+    for (name, backend) in [
+        ("gpu_ort_24mp", Backend::Gpu),
+        ("cpu_ort_24mp", Backend::Cpu),
+    ] {
+        let demosaicer =
+            NeuralDemosaicer::load_package(path.as_ref(), backend).expect("load bayer_v1 package");
+        group.bench_function(name, |b| {
+            b.iter(|| {
+                demosaicer
+                    .reconstruct(&mosaic, [2.0, 1.0, 1.5], &|| false)
+                    .expect("reconstruct")
+            });
+        });
+    }
+    group.finish();
+}
+
 /// Measuring the grain once per neural pass, and adding it back on every
 /// strength change, on a flat stand-in for the network's output.
 fn bench_grain(c: &mut Criterion) {
@@ -84,5 +160,11 @@ fn bench_grain(c: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(benches, bench, bench_grain);
+criterion_group!(
+    benches,
+    bench,
+    bench_bayer_v1_host,
+    bench_bayer_v1_package,
+    bench_grain
+);
 criterion_main!(benches);

@@ -22,4 +22,3 @@ pub use transforms::{
 };
 
 pub(crate) use display_output::DisplayOutputTransform;
-pub(crate) use metadata::encode_rec2020_for_srgb_output;

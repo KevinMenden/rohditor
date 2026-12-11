@@ -4,7 +4,9 @@ mod aspect;
 mod handles;
 mod resize;
 
-use rohditor_edit::{GeometryAdjustments, NormalizedCropRect};
+use rohditor_edit::{
+    GeometryAdjustments, NormalizedCropRect, StraightenedCanvas, straighten_angle_for_line,
+};
 use rohditor_image::Orientation;
 
 pub use aspect::CropAspect;
@@ -17,6 +19,17 @@ struct CropDrag {
     start: (f64, f64),
     rect: NormalizedCropRect,
 }
+
+/// A line drawn along something that should be level or plumb, from where it was started to
+/// the pointer, normalized over the shown canvas.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct StraightenLine {
+    pub from: (f64, f64),
+    pub to: (f64, f64),
+}
+
+/// A drawn line shorter than this part of the canvas's long edge does not straighten.
+const MINIMUM_LINE: f64 = 0.01;
 
 /// Crop authoring state. The committed recipe is never mutated until the
 /// tool is left with a commit (see `ActiveTool::leave`).
@@ -37,7 +50,12 @@ pub struct CropToolSession {
     /// The photo's own orientation, and the one it is shown in, which the crop is drawn over.
     source_orientation: Orientation,
     orientation: Orientation,
+    /// The recipe's straighten angle: the draft stays inside the photo turned by it.
+    straighten_degrees: f64,
     drag: Option<CropDrag>,
+    /// The straighten line tool is chosen: a drag draws a line instead of moving the crop.
+    line_tool: bool,
+    line: Option<StraightenLine>,
 }
 
 impl CropToolSession {
@@ -58,8 +76,30 @@ impl CropToolSession {
             full_height: full_height.max(1),
             source_orientation: Orientation::Normal,
             orientation: Orientation::Normal,
+            straighten_degrees: 0.0,
             drag: None,
+            line_tool: false,
+            line: None,
         }
+    }
+
+    /// The photo is straightened by `degrees`, as the recipe with `committed` says. Without
+    /// this it is straight.
+    #[must_use]
+    pub fn with_straighten(mut self, degrees: f64) -> Self {
+        self.straighten_degrees = degrees;
+        self.load(self.committed);
+        self
+    }
+
+    pub const fn straighten_degrees(&self) -> f64 {
+        self.straighten_degrees
+    }
+
+    /// The corners of the straightened photo over the shown canvas (see
+    /// `StraightenedCanvas::photo_corners`), or `None` while it is straight.
+    pub fn turned_photo_corners(&self) -> Option<[(f64, f64); 4]> {
+        (self.straighten_degrees != 0.0).then(|| self.turned().photo_corners())
     }
 
     /// The photo's own orientation and the one it is shown in, for which `full_width` and
@@ -125,10 +165,34 @@ impl CropToolSession {
         }
     }
 
-    /// Back to the whole photo, at any ratio.
+    /// Back to the whole photo, at any ratio: as much of it as the straightened photo allows.
     pub fn reset(&mut self) {
-        self.set_rect(NormalizedCropRect::FULL_FRAME);
+        self.set_rect(self.uncropped());
         self.clear_ratio();
+    }
+
+    /// The photo turned by the straighten angle in its canvas.
+    fn turned(&self) -> StraightenedCanvas {
+        StraightenedCanvas::new((self.full_width, self.full_height), self.straighten_degrees)
+    }
+
+    /// The draft without a crop of the user's own: the whole frame, or the largest crop that
+    /// the straightened photo allows.
+    fn uncropped(&self) -> NormalizedCropRect {
+        if self.straighten_degrees == 0.0 {
+            return NormalizedCropRect::FULL_FRAME;
+        }
+        let turned = self.turned();
+        turned.largest_crop(turned.aspect())
+    }
+
+    /// `rect` where it fits inside the straightened photo, else as far along the way from
+    /// `from` to it as fits.
+    fn clamped(&self, from: NormalizedCropRect, rect: NormalizedCropRect) -> NormalizedCropRect {
+        if self.straighten_degrees == 0.0 {
+            return rect;
+        }
+        self.turned().furthest_fitting(from, rect)
     }
 
     fn set_rect(&mut self, rect: NormalizedCropRect) {
@@ -163,7 +227,8 @@ impl CropToolSession {
     }
 
     /// Follow a recipe whose geometry was changed by something else than this tool. A turned
-    /// or mirrored photo takes the draft along, so it stays on the same content.
+    /// or mirrored photo takes the draft along, so it stays on the same content. A straightened
+    /// one shrinks a draft of the user's own to fit, as the recipe's crop.
     pub fn sync(&mut self, geometry: &GeometryAdjustments) {
         let shown = geometry
             .orientation(self.source_orientation)
@@ -171,15 +236,41 @@ impl CropToolSession {
         if shown != self.orientation {
             self.reorient(self.orientation.inverse().then(shown));
         }
-        if geometry.crop != self.committed {
+        if geometry.straighten_degrees != self.straighten_degrees {
+            self.restraighten(geometry.straighten_degrees, geometry.crop);
+        } else if geometry.crop != self.committed {
             self.load(geometry.crop);
         }
+    }
+
+    /// The recipe is straightened by `degrees` now, with the crop `committed`. An unchanged
+    /// draft follows the recipe; a changed one is fitted the way the recipe's crop was.
+    fn restraighten(&mut self, degrees: f64, committed: Option<NormalizedCropRect>) {
+        if !self.is_modified() {
+            self.straighten_degrees = degrees;
+            self.load(committed);
+            return;
+        }
+        let drafted = GeometryAdjustments {
+            straighten_degrees: self.straighten_degrees,
+            crop: self.draft.canonicalized(),
+            ..GeometryAdjustments::default()
+        };
+        let fitted = drafted.straightened((self.full_width, self.full_height), degrees);
+        self.straighten_degrees = degrees;
+        self.committed = committed;
+        self.draft = fitted.crop.unwrap_or(NormalizedCropRect::FULL_FRAME);
+        self.drawn = self.draft;
+        self.drag = None;
     }
 
     /// Turn or mirror everything by `change`, like `GeometryAdjustments::reoriented` does the
     /// recipe, so that the committed crop still matches the recipe's afterwards.
     fn reorient(&mut self, change: Orientation) {
         self.orientation = self.orientation.then(change);
+        if change.mirrors() {
+            self.straighten_degrees = rohditor_edit::canonical_degrees(-self.straighten_degrees);
+        }
         self.committed = self.committed.map(|crop| crop.reoriented(change));
         self.draft = self.draft.reoriented(change);
         self.drawn = self.drawn.reoriented(change);
@@ -195,7 +286,7 @@ impl CropToolSession {
 
     fn load(&mut self, committed: Option<NormalizedCropRect>) {
         self.committed = committed;
-        self.set_rect(committed.unwrap_or(NormalizedCropRect::FULL_FRAME));
+        self.set_rect(committed.unwrap_or_else(|| self.uncropped()));
         // A ratio that the loaded crop may not have.
         self.clear_ratio();
     }
@@ -229,15 +320,24 @@ impl CropToolSession {
         let dx = point.0 - drag.start.0;
         let dy = point.1 - drag.start.1;
         let Some((x, y)) = drag.handle.position(drag.rect) else {
-            self.draft = translate(drag.rect, dx, dy);
+            let moved = translate(drag.rect, dx, dy);
+            // Stopped by the edge of a straightened photo, it slides along it: first across,
+            // then up or down.
+            self.draft = if moved == self.clamped(drag.rect, moved) {
+                moved
+            } else {
+                let across = self.clamped(drag.rect, translate(drag.rect, dx, 0.0));
+                self.clamped(across, translate(across, 0.0, dy))
+            };
             self.drawn = self.draft;
             return;
         };
         let point = (x + dx, y + dy);
-        self.draft = match self.normalized_ratio() {
+        let resized = match self.normalized_ratio() {
             Some(ratio) => resize_locked(drag.rect, drag.handle, point, ratio),
             None => resize_free(drag.rect, drag.handle, point),
         };
+        self.draft = self.clamped(drag.rect, resized);
         self.drawn = self.draft;
     }
 
@@ -276,7 +376,60 @@ impl CropToolSession {
         } else {
             height = width / ratio;
         }
-        self.draft = fit_rect(center_x, center_y, width, height);
+        let fitted = fit_rect(center_x, center_y, width, height);
+        self.draft = if self.straighten_degrees == 0.0 {
+            fitted
+        } else {
+            self.turned().fit(fitted)
+        };
+    }
+
+    /// Whether a drag draws a straighten line.
+    pub const fn line_tool(&self) -> bool {
+        self.line_tool
+    }
+
+    /// Choose the straighten line tool, or go back to moving the crop.
+    pub fn set_line_tool(&mut self, on: bool) {
+        self.line_tool = on;
+        self.line = None;
+    }
+
+    /// The straighten line being drawn.
+    pub const fn line(&self) -> Option<StraightenLine> {
+        self.line
+    }
+
+    /// Start a straighten line at `point`, normalized over the shown canvas.
+    pub fn begin_line(&mut self, point: (f64, f64)) {
+        self.line = Some(StraightenLine {
+            from: point,
+            to: point,
+        });
+    }
+
+    pub fn line_to(&mut self, point: (f64, f64)) {
+        if let Some(line) = self.line.as_mut() {
+            line.to = point;
+        }
+    }
+
+    /// End the line: the straighten angle that makes it level or plumb, unless it is too short
+    /// to tell. The tool goes back to moving the crop.
+    pub fn finish_line(&mut self) -> Option<f64> {
+        let line = self.line.take()?;
+        self.line_tool = false;
+        let (width, height) = (self.full_width as f64, self.full_height as f64);
+        let length = ((line.to.0 - line.from.0) * width).hypot((line.to.1 - line.from.1) * height);
+        if length < MINIMUM_LINE * width.max(height) {
+            return None;
+        }
+        straighten_angle_for_line(
+            (self.full_width, self.full_height),
+            self.straighten_degrees,
+            line.from,
+            line.to,
+        )
     }
 }
 
@@ -597,8 +750,8 @@ mod tests {
         assert!(session.is_modified());
         // The recipe is turned a quarter clockwise, the camera's orientation being Rotate90.
         let mut geometry = GeometryAdjustments {
-            orientation_override: None,
             crop: Some(committed),
+            ..GeometryAdjustments::default()
         }
         .reoriented(Orientation::Rotate90, Orientation::Rotate90);
         session.sync(&geometry);
@@ -624,5 +777,93 @@ mod tests {
         assert_eq!(session.committed_crop(), geometry.crop);
         assert!(!session.is_modified());
         assert_eq!(session.output_dimensions(), (2250, 2500));
+    }
+
+    /// A 600×400 photo straightened by 8°, with the crop that straightening chose.
+    fn straightened_session() -> (CropToolSession, GeometryAdjustments) {
+        let geometry = GeometryAdjustments::default().straightened((600, 400), 8.0);
+        let session = CropToolSession::new(geometry.crop, 600, 400).with_straighten(8.0);
+        (session, geometry)
+    }
+
+    fn fits(session: &CropToolSession) -> bool {
+        rohditor_edit::StraightenedCanvas::new((600, 400), session.straighten_degrees())
+            .contains(session.draft(), 1e-9)
+    }
+
+    #[test]
+    fn drags_and_resizes_stop_at_the_edge_of_the_straightened_photo() {
+        let (mut session, geometry) = straightened_session();
+        assert!(!session.is_modified());
+        assert_eq!(session.committed_crop(), geometry.crop);
+        // Pulling a corner outwards cannot grow the largest crop.
+        let corner = (session.draft().right, session.draft().bottom);
+        session.begin_drag(CropHandle::SouthEast, corner);
+        session.drag_to((1.0, 1.0));
+        session.finish_drag();
+        assert!(fits(&session));
+        // Shrink it, then move it far to the right: it stops inside the photo.
+        session.begin_drag(
+            CropHandle::SouthEast,
+            (session.draft().right, session.draft().bottom),
+        );
+        session.drag_to((0.6, 0.6));
+        session.finish_drag();
+        let shrunk = session.draft();
+        assert!(fits(&session));
+        session.begin_drag(CropHandle::Move, (0.4, 0.4));
+        session.drag_to((1.4, 0.45));
+        session.finish_drag();
+        assert!(fits(&session));
+        assert!(
+            session.draft().left > shrunk.left,
+            "it moved as far as it could"
+        );
+        // A ratio is fitted inside too.
+        session.set_aspect(CropAspect::Square);
+        assert!(fits(&session));
+        session.reset();
+        assert!(fits(&session));
+        assert_eq!(session.committed_crop(), geometry.crop);
+    }
+
+    #[test]
+    fn a_straightened_recipe_shrinks_a_drafted_crop_and_replaces_an_untouched_one() {
+        let (mut session, geometry) = straightened_session();
+        let more = geometry.straightened((600, 400), 12.0);
+        session.sync(&more);
+        assert_eq!(session.draft(), more.crop.expect("crop"));
+        assert!(!session.is_modified());
+        // A drafted crop of the user's own shrinks to fit the new angle.
+        session.begin_drag(
+            CropHandle::NorthWest,
+            (session.draft().left, session.draft().top),
+        );
+        session.drag_to((0.3, 0.3));
+        session.finish_drag();
+        let drafted = session.draft();
+        let most = more.straightened((600, 400), 20.0);
+        session.sync(&most);
+        assert!(fits(&session));
+        assert!(session.is_modified());
+        assert!(session.draft().right - session.draft().left <= drafted.right - drafted.left);
+    }
+
+    #[test]
+    fn a_drawn_line_gives_the_angle_that_levels_it() {
+        let (mut session, _) = straightened_session();
+        session.set_line_tool(true);
+        assert!(session.line_tool());
+        // Falling by 4 pixels over 60 to the right: tilted 3.81° clockwise.
+        session.begin_line((0.2, 0.5));
+        session.line_to((0.3, 0.51));
+        let angle = session.finish_line().expect("long enough");
+        let tilt = (4.0_f64 / 60.0).atan().to_degrees();
+        assert!((angle - (8.0 - tilt)).abs() < 1e-9, "{angle}");
+        assert!(!session.line_tool(), "back to cropping");
+        session.set_line_tool(true);
+        session.begin_line((0.2, 0.5));
+        session.line_to((0.201, 0.5));
+        assert_eq!(session.finish_line(), None, "too short");
     }
 }

@@ -158,6 +158,7 @@ pub(super) fn develop_export_settings(
             (None, None) => OutputSize::Original,
         },
         sharpening: arguments.output_sharpen,
+        color_space: arguments.color_space.into(),
     };
     settings
         .validate_destination(output)
@@ -178,7 +179,7 @@ mod tests {
     use crate::cli::args::{Cli, Command};
     use crate::cli::model::NeuralArgs;
     use crate::cli::values::{
-        CliCropPolicy, CliDemosaic, CliHighlightMethod, CliMetadata, CliOutputGamut,
+        CliColorSpace, CliCropPolicy, CliDemosaic, CliHighlightMethod, CliMetadata, CliOutputGamut,
         CliRenderingProfile, CliTiffCompression, ExportProcessor, RgbMultipliers,
     };
 
@@ -215,6 +216,7 @@ mod tests {
             capture_radius: 0.6,
             capture_noise_protection: 0.5,
             output_gamut: CliOutputGamut::Clip,
+            color_space: CliColorSpace::Srgb,
             temperature: None,
             tint: 0.0,
             crop: CliCropPolicy::Recommended,

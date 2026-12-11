@@ -9,7 +9,9 @@ use gpui::{
     App, Context, DismissEvent, Div, Entity, EventEmitter, FocusHandle, Focusable, IntoElement,
     Render, Role, SharedString, Window, div, prelude::*, px,
 };
-use rohditor_core::{OutputMedium, OutputSharpening, OutputSharpeningStrength, TiffCompression};
+use rohditor_core::{
+    ExportColorSpace, OutputMedium, OutputSharpening, OutputSharpeningStrength, TiffCompression,
+};
 use rohditor_engine::export_options::{BitDepth, ExportKind, ExportOptions, SizeMode};
 
 use crate::session::Session;
@@ -34,6 +36,10 @@ const COMPRESSIONS: [(TiffCompression, &str); 3] = [
     (TiffCompression::None, "None"),
     (TiffCompression::Lzw, "LZW"),
     (TiffCompression::Deflate, "Deflate"),
+];
+const COLOR_SPACES: [(ExportColorSpace, &str); 2] = [
+    (ExportColorSpace::Srgb, "sRGB"),
+    (ExportColorSpace::DisplayP3, "Display P3"),
 ];
 const SIZES: [(SizeMode, &str); 3] = [
     (SizeMode::Original, "Original"),
@@ -173,12 +179,20 @@ impl ExportDialog {
                     ),
                 )),
         };
+        let color_space = choice(
+            "color-space",
+            "Color space",
+            &COLOR_SPACES,
+            self.options.color_space,
+            self.set(cx, |options, color_space| options.color_space = color_space),
+        );
         div()
             .flex()
             .flex_col()
             .gap_2()
             .child(row("Format", format))
             .child(detail)
+            .child(row("Color space", color_space))
     }
 
     /// Integer sample depth, shared by PNG and TIFF.

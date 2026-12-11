@@ -10,9 +10,9 @@ use std::time::Instant;
 
 use anyhow::{Context, Result};
 use rohditor_core::{
-    CollisionPolicy, CpuPipeline, DitherMode, ExportFormat, ExportImage, ExportMetadataPolicy,
-    ExportSettings, HighlightDiagnostics, OutputBitDepth, OutputPolicy, OutputSize, PngBitDepth,
-    RawCropPolicy, RenderOptions, export_image, write_output_bytes,
+    CollisionPolicy, CpuPipeline, DitherMode, ExportColorSpace, ExportFormat, ExportImage,
+    ExportMetadataPolicy, ExportSettings, HighlightDiagnostics, OutputBitDepth, OutputPolicy,
+    OutputSize, PngBitDepth, RawCropPolicy, RenderOptions, export_image, write_output_bytes,
 };
 use rohditor_demosaic::DemosaicAlgorithm;
 use rohditor_edit::{EditRecipe, HighlightMethod, RenderingProfileSelection};
@@ -175,6 +175,7 @@ pub(super) fn highlight_compare(
         collision: CollisionPolicy::overwrite_if(force),
         size: OutputSize::Original,
         sharpening: None,
+        color_space: ExportColorSpace::Srgb,
     };
     let decoder = RawlerDecoder::default();
     let mut sources = Vec::new();
@@ -213,6 +214,7 @@ pub(super) fn highlight_compare(
                     DitherMode::None,
                     OutputSize::Original,
                     None,
+                    ExportColorSpace::Srgb,
                 )
                 .with_context(|| {
                     format!("could not develop {} with {method:?}", requested.source)

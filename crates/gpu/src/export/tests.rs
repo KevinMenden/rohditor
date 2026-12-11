@@ -3,8 +3,8 @@ use crate::preview::test_support::{
     gpu_control_matrix, gpu_test_guard, neutral_recipe, synthetic_frame,
 };
 use rohditor_core::{
-    OutputSharpening, OutputSize, apply_adjustments, render_display_srgb8_dithered,
-    render_display_srgb16,
+    ExportColorSpace, OutputSharpening, OutputSize, apply_adjustments,
+    render_display_srgb8_dithered, render_display_srgb16,
 };
 use rohditor_edit::{LensProfileSelection, WhiteBalance};
 use rohditor_image::Orientation;
@@ -81,6 +81,7 @@ fn optics_export_reads_back_only_final_integer_bands() {
                 DitherMode::Ordered8x8,
                 OutputSize::Original,
                 None,
+                ExportColorSpace::Srgb,
             )
             .expect("CPU optics export");
         let actual = gpu
@@ -93,6 +94,7 @@ fn optics_export_reads_back_only_final_integer_bands() {
                 DitherMode::Ordered8x8,
                 OutputSize::Original,
                 None,
+                ExportColorSpace::Srgb,
                 &token,
             )
             .expect("resident GPU optics export");
@@ -159,6 +161,7 @@ fn rcd_export_matches_cpu_with_capture_and_both_gamut_policies() {
                         DitherMode::None,
                         OutputSize::Original,
                         None,
+                        ExportColorSpace::Srgb,
                     )
                     .expect("CPU RCD export");
                 let actual = gpu
@@ -171,6 +174,7 @@ fn rcd_export_matches_cpu_with_capture_and_both_gamut_policies() {
                         DitherMode::None,
                         OutputSize::Original,
                         None,
+                        ExportColorSpace::Srgb,
                         &token,
                     )
                     .expect("GPU RCD export");
@@ -188,6 +192,90 @@ fn rcd_export_matches_cpu_with_capture_and_both_gamut_policies() {
                     ),
                     comparison.max() <= max_limit && comparison.mean() <= mean_limit,
                 );
+            }
+        }
+    }
+}
+
+/// A Display P3 export matches the CPU on the direct and the staged (resize
+/// and sharpening) paths, for both gamut policies, and is tagged P3.
+#[test]
+#[ignore = "requires a GPU adapter; Display P3 output through full-resolution integer export"]
+fn display_p3_export_matches_cpu_on_direct_and_staged_paths() {
+    let _guard = gpu_test_guard();
+    let mut gpu = processor(false).expect("P3 export device");
+    let cpu = CpuPipeline::default();
+    let mut frame = synthetic_frame(Orientation::Normal);
+    frame.info.width = 38;
+    frame.info.height = 142;
+    frame.row_stride = 38;
+    frame.mosaic = (0..38 * 142)
+        .map(|i| ((i * 137 + (i / 38) * 503) % 65536) as u16)
+        .collect::<Vec<_>>()
+        .into();
+    // Saturated colors, so P3 and sRGB gamut handling differ.
+    let mut recipe = neutral_recipe();
+    recipe.color.saturation = 1.6;
+    let sharpening = Some(OutputSharpening {
+        medium: rohditor_core::OutputMedium::Screen,
+        strength: rohditor_core::OutputSharpeningStrength::Standard,
+    });
+    let token = CancellationToken::new();
+    for (size, sharpening) in [
+        (OutputSize::Original, None),
+        (OutputSize::LongEdge { pixels: 101 }, sharpening),
+    ] {
+        for output_policy in [OutputPolicy::ClipToSrgb, OutputPolicy::ChromaCompressToSrgb] {
+            let options = RenderOptions {
+                output_policy,
+                ..Default::default()
+            };
+            for depth in [OutputBitDepth::Eight, OutputBitDepth::Sixteen] {
+                let render_cpu = |color_space| {
+                    cpu.render_export(
+                        &frame,
+                        &recipe,
+                        options,
+                        depth,
+                        DitherMode::None,
+                        size,
+                        sharpening,
+                        color_space,
+                    )
+                    .expect("CPU export")
+                };
+                let expected = render_cpu(ExportColorSpace::DisplayP3);
+                let actual = gpu
+                    .render(
+                        &cpu,
+                        &frame,
+                        &recipe,
+                        options,
+                        depth,
+                        DitherMode::None,
+                        size,
+                        sharpening,
+                        ExportColorSpace::DisplayP3,
+                        &token,
+                    )
+                    .expect("GPU P3 export");
+                assert_eq!(actual.image.color_space(), DisplayColorSpace::DISPLAY_P3);
+                let comparison = Comparison::exports(&actual.image, &expected.image);
+                let (max_limit, mean_limit) = if depth == OutputBitDepth::Eight {
+                    (2.0, 0.1)
+                } else {
+                    (16.0, 1.0)
+                };
+                comparison.assert(
+                    format_args!(
+                        "P3 {size:?} {output_policy:?} {depth:?}, limits max {max_limit} mean {mean_limit}"
+                    ),
+                    comparison.max() <= max_limit && comparison.mean() <= mean_limit,
+                );
+                // The fixture leaves the sRGB gamut, so the output space matters.
+                let srgb = render_cpu(ExportColorSpace::Srgb);
+                let space_change = Comparison::exports(&srgb.image, &expected.image);
+                space_change.assert("sRGB and P3 exports must differ", space_change.max() > 0.0);
             }
         }
     }
@@ -266,6 +354,7 @@ fn capture_bridge_precedes_reduction_and_matches_export() {
                     DitherMode::None,
                     OutputSize::Original,
                     None,
+                    ExportColorSpace::Srgb,
                     &token
                 ),
                 Err(GpuPreviewError::UnsupportedEdits { .. })
@@ -288,6 +377,7 @@ fn capture_bridge_precedes_reduction_and_matches_export() {
                             dither,
                             OutputSize::Original,
                             None,
+                            ExportColorSpace::Srgb,
                         )
                         .expect("CPU export");
                     let actual = gpu
@@ -300,6 +390,7 @@ fn capture_bridge_precedes_reduction_and_matches_export() {
                             dither,
                             OutputSize::Original,
                             None,
+                            ExportColorSpace::Srgb,
                             &token,
                         )
                         .expect("GPU export");
@@ -389,6 +480,7 @@ fn slow_export_bands_precision_geometry_and_cancellation() {
                             dither,
                             OutputSize::Original,
                             None,
+                            ExportColorSpace::Srgb,
                         )
                         .expect("export qualification fixture");
                     let comparison = Comparison::exports(&actual.image, &reference.image);
@@ -456,6 +548,7 @@ fn slow_export_bands_precision_geometry_and_cancellation() {
             DitherMode::None,
             OutputSize::Original,
             None,
+            ExportColorSpace::Srgb,
             &cancelled
         ),
         Err(GpuPreviewError::Cancelled)
@@ -573,6 +666,7 @@ fn private_export_parity(
                         DitherMode::Ordered8x8,
                         OutputSize::Original,
                         None,
+                        ExportColorSpace::Srgb,
                         &CancellationToken::new(),
                     )
                     .expect("export qualification fixture");
@@ -744,11 +838,28 @@ fn resize_and_output_sharpening_match_cpu() {
                 for dithering in [DitherMode::None, DitherMode::Ordered8x8] {
                     let options = RenderOptions::default();
                     let expected = cpu
-                        .render_export(&frame, &recipe, options, depth, dithering, size, sharpening)
+                        .render_export(
+                            &frame,
+                            &recipe,
+                            options,
+                            depth,
+                            dithering,
+                            size,
+                            sharpening,
+                            ExportColorSpace::Srgb,
+                        )
                         .expect("CPU export");
                     let actual = gpu
                         .render(
-                            &cpu, &frame, &recipe, options, depth, dithering, size, sharpening,
+                            &cpu,
+                            &frame,
+                            &recipe,
+                            options,
+                            depth,
+                            dithering,
+                            size,
+                            sharpening,
+                            ExportColorSpace::Srgb,
                             &token,
                         )
                         .expect("GPU export");
@@ -810,6 +921,7 @@ fn hardware_resize_and_sharpening_timings_at_24mp() {
                 DitherMode::None,
                 size,
                 sharpening,
+                ExportColorSpace::Srgb,
                 &token,
             )
             .expect("GPU export");
@@ -824,6 +936,7 @@ fn hardware_resize_and_sharpening_timings_at_24mp() {
                 DitherMode::None,
                 size,
                 sharpening,
+                ExportColorSpace::Srgb,
             )
             .expect("CPU export");
         eprintln!(
@@ -869,6 +982,7 @@ fn effects_export_matches_cpu_at_original_and_reduced_size() {
                 DitherMode::None,
                 size,
                 None,
+                ExportColorSpace::Srgb,
             )
             .expect("CPU export");
         let actual = gpu
@@ -881,6 +995,7 @@ fn effects_export_matches_cpu_at_original_and_reduced_size() {
                 DitherMode::None,
                 size,
                 None,
+                ExportColorSpace::Srgb,
                 &token,
             )
             .expect("GPU export");
@@ -901,6 +1016,7 @@ fn effects_export_matches_cpu_at_original_and_reduced_size() {
                 DitherMode::None,
                 size,
                 None,
+                ExportColorSpace::Srgb,
             )
             .expect("CPU export without effects");
         let effect = Comparison::exports(&plain.image, &expected.image);

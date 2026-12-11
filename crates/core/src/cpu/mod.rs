@@ -46,7 +46,7 @@ pub(crate) use adjustments::{
 pub(crate) use display::{
     render_display_srgb8_cancellable_with_geometry,
     render_display_srgb8_dithered_with_geometry_and_diagnostics,
-    render_display_srgb16_with_geometry_and_diagnostics,
+    render_display8_with_geometry_and_diagnostics, render_display16_with_geometry_and_diagnostics,
 };
 pub(crate) use local_stage::LocalStage;
 pub(crate) use mask_overlay::render_mask_overlay_from_image;

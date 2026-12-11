@@ -8,9 +8,9 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use rohditor_core::{
-    CancellationToken, CpuPipeline, DitherMode, ExportImage, OutputBitDepth, OutputGeometry,
-    OutputPolicy, OutputSharpening, OutputSize, ReconstructedPreview, RenderOptions,
-    resolve_camera_color,
+    CancellationToken, CpuPipeline, DitherMode, ExportColorSpace, ExportImage, OutputBitDepth,
+    OutputGeometry, OutputPolicy, OutputSharpening, OutputSize, ReconstructedPreview,
+    RenderOptions, resolve_camera_color,
 };
 use rohditor_edit::EditRecipe;
 use rohditor_image::{DisplayColorSpace, DisplayRgbImage};
@@ -227,6 +227,7 @@ impl GpuExportProcessor {
         dithering: DitherMode,
         size: OutputSize,
         sharpening: Option<OutputSharpening>,
+        color_space: ExportColorSpace,
         cancellation: &CancellationToken,
     ) -> Result<GpuExportResult, GpuPreviewError> {
         check_cancel(cancellation)?;
@@ -269,14 +270,15 @@ impl GpuExportProcessor {
             options.output_policy,
             bit_depth,
             dithering,
-            (size, sharpening),
+            (size, sharpening, color_space.display()),
             cancellation,
             metrics,
         )
     }
 
-    /// Export an already prepared camera source, including matched-resolution
-    /// preview/export qualification. Exact source provenance is mandatory.
+    /// Export an already prepared camera source as sRGB, including
+    /// matched-resolution preview/export qualification. Exact source
+    /// provenance is mandatory.
     pub fn render_prepared(
         &mut self,
         prepared: &ReconstructedPreview,
@@ -318,7 +320,7 @@ impl GpuExportProcessor {
         policy: OutputPolicy,
         depth: OutputBitDepth,
         dithering: DitherMode,
-        output: (OutputSize, Option<OutputSharpening>),
+        output: (OutputSize, Option<OutputSharpening>, DisplayColorSpace),
         cancellation: &CancellationToken,
         spatial_metrics: crate::SpatialMetrics,
     ) -> Result<GpuExportResult, GpuPreviewError> {
@@ -351,7 +353,7 @@ impl GpuExportProcessor {
         policy: OutputPolicy,
         depth: OutputBitDepth,
         dithering: DitherMode,
-        (size, sharpening): (OutputSize, Option<OutputSharpening>),
+        (size, sharpening, color_space): (OutputSize, Option<OutputSharpening>, DisplayColorSpace),
         cancellation: &CancellationToken,
         spatial_metrics: crate::SpatialMetrics,
     ) -> Result<GpuExportResult, GpuPreviewError> {
@@ -374,10 +376,11 @@ impl GpuExportProcessor {
             .orientation_override
             .unwrap_or(description.source_orientation());
         let source_dimensions = description.source_dimensions();
-        let geometry = OutputGeometry::new(
+        let geometry = OutputGeometry::straightened(
             source_dimensions.0,
             source_dimensions.1,
             orientation,
+            recipe.geometry.straighten_degrees,
             recipe.geometry.crop,
         )
         .map_err(input_error)?;
@@ -394,6 +397,7 @@ impl GpuExportProcessor {
             geometry,
             recipe,
             policy,
+            color_space,
             &color,
         );
         let queue = &self.processor.queue;
@@ -415,6 +419,7 @@ impl GpuExportProcessor {
                 &planes,
                 target,
                 depth,
+                color_space,
                 dithering,
                 sharpening,
                 cancellation,
@@ -512,6 +517,7 @@ impl GpuExportProcessor {
             width,
             height,
             depth,
+            color_space,
             dithering,
             cancellation,
             &output,
@@ -721,16 +727,23 @@ impl GpuExportProcessor {
             .geometry
             .orientation_override
             .unwrap_or(source.source_orientation);
-        let geometry = OutputGeometry::new(
+        let geometry = OutputGeometry::straightened(
             source.width as usize,
             source.height as usize,
             orientation,
+            recipe.geometry.straighten_degrees,
             recipe.geometry.crop,
         )
         .map_err(input_error)?;
         let (width, height) = geometry.output_dimensions();
-        let parameters =
-            build_parameters(source.source_dimensions(), geometry, recipe, policy, &color);
+        let parameters = build_parameters(
+            source.source_dimensions(),
+            geometry,
+            recipe,
+            policy,
+            DisplayColorSpace::SRGB,
+            &color,
+        );
         let device = &self.processor.device;
         let queue = &self.processor.queue;
         queue.write_buffer(
@@ -817,6 +830,7 @@ impl GpuExportProcessor {
             width,
             height,
             depth,
+            DisplayColorSpace::SRGB,
             dithering,
             cancellation,
             &output,
