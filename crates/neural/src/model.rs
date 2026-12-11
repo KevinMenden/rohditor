@@ -5,6 +5,7 @@
 //! installed model never reuses results from the previous one.
 
 use std::fmt;
+use std::io::Read;
 use std::path::Path;
 
 use sha2::{Digest, Sha256};
@@ -15,8 +16,15 @@ use crate::NeuralError;
 /// tiling). Models are assumed to be trained against it.
 pub const CONTRACT_VERSION: u32 = 1;
 
+/// Contract namespace for manifest-backed model packages (`.dtmodel`).
+pub const PACKAGE_CONTRACT_VERSION: u32 = 2;
+
+const PACKAGE_HASH_DOMAIN: &[u8] = b"rohditor-model-package-v1\0";
+const HASH_CHUNK_BYTES: usize = 64 * 1024;
+
 /// Identity of a model's numerical behavior: the contract version and the
-/// hash of its file. Part of every cache key over neural results.
+/// hash of its file (or manifest + ONNX files for a model package). Part of
+/// every cache key over neural results.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ModelId {
     pub contract_version: u32,
@@ -24,6 +32,24 @@ pub struct ModelId {
 }
 
 impl ModelId {
+    /// Identity for a manifest-backed model package from its `config.json`
+    /// hash and the `(filename, sha256)` pairs of the ONNX components used.
+    #[must_use]
+    pub fn from_package(manifest_sha256: [u8; 32], components: &[(&str, [u8; 32])]) -> Self {
+        let mut hasher = Sha256::new();
+        hasher.update(PACKAGE_HASH_DOMAIN);
+        hasher.update(manifest_sha256);
+        for &(name, hash) in components {
+            hasher.update((name.len() as u64).to_le_bytes());
+            hasher.update(name.as_bytes());
+            hasher.update(hash);
+        }
+        Self {
+            contract_version: PACKAGE_CONTRACT_VERSION,
+            sha256: hasher.finalize().into(),
+        }
+    }
+
     /// Lowercase hex of [`Self::sha256`].
     #[must_use]
     pub fn sha256_hex(&self) -> String {
@@ -43,6 +69,36 @@ impl fmt::Display for ModelId {
             self.sha256_hex()
         )
     }
+}
+
+/// Streaming SHA-256 of a file on disk without buffering the whole file in
+/// memory.
+pub fn hash_file(path: &Path) -> Result<[u8; 32], NeuralError> {
+    let display = path.display().to_string();
+    let mut file = std::fs::File::open(path).map_err(|error| match error.kind() {
+        std::io::ErrorKind::NotFound => NeuralError::ModelMissing {
+            path: display.clone(),
+        },
+        _ => NeuralError::ModelUnreadable {
+            path: display.clone(),
+            reason: error.to_string(),
+        },
+    })?;
+    let mut hasher = Sha256::new();
+    let mut buffer = vec![0_u8; HASH_CHUNK_BYTES];
+    loop {
+        let read = file
+            .read(&mut buffer)
+            .map_err(|error| NeuralError::ModelUnreadable {
+                path: display.clone(),
+                reason: error.to_string(),
+            })?;
+        if read == 0 {
+            break;
+        }
+        hasher.update(&buffer[..read]);
+    }
+    Ok(hasher.finalize().into())
 }
 
 /// Model bytes and the identity derived from them.
@@ -116,5 +172,51 @@ mod tests {
     fn a_missing_file_is_reported_as_missing() {
         let error = ModelFile::read(Path::new("/nonexistent/model.onnx")).expect_err("no file");
         assert!(matches!(error, NeuralError::ModelMissing { .. }));
+        let hash_error = hash_file(Path::new("/nonexistent/model.onnx")).expect_err("no file");
+        assert!(matches!(hash_error, NeuralError::ModelMissing { .. }));
+    }
+
+    #[test]
+    fn hash_file_matches_in_memory_digest_across_multiple_chunks() {
+        let dir = std::env::temp_dir().join(format!("rohditor-neural-hash-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let file = dir.join("payload.bin");
+        // Larger than HASH_CHUNK_BYTES (64 KiB) to exercise multi-read streaming.
+        let payload: Vec<u8> = (0..(HASH_CHUNK_BYTES * 2 + 123))
+            .map(|i| (i % 251) as u8)
+            .collect();
+        std::fs::write(&file, &payload).expect("write payload");
+        let streamed = hash_file(&file).expect("hash_file");
+        let in_memory = ModelFile::from_bytes(payload).id().sha256;
+        assert_eq!(streamed, in_memory);
+        drop(std::fs::remove_dir_all(&dir));
+    }
+
+    #[test]
+    fn package_model_id_changes_when_manifest_filename_order_or_weights_change() {
+        let manifest_a = [1_u8; 32];
+        let manifest_b = [2_u8; 32];
+        let weights_a = [3_u8; 32];
+        let weights_b = [4_u8; 32];
+
+        let base =
+            ModelId::from_package(manifest_a, &[("a.onnx", weights_a), ("b.onnx", weights_b)]);
+        assert_eq!(base.contract_version, PACKAGE_CONTRACT_VERSION);
+        assert_ne!(
+            base,
+            ModelId::from_package(manifest_b, &[("a.onnx", weights_a), ("b.onnx", weights_b)])
+        );
+        assert_ne!(
+            base,
+            ModelId::from_package(manifest_a, &[("c.onnx", weights_a), ("b.onnx", weights_b)])
+        );
+        assert_ne!(
+            base,
+            ModelId::from_package(manifest_a, &[("b.onnx", weights_b), ("a.onnx", weights_a)])
+        );
+        assert_ne!(
+            base,
+            ModelId::from_package(manifest_a, &[("a.onnx", weights_b), ("b.onnx", weights_b)])
+        );
     }
 }

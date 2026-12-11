@@ -19,6 +19,7 @@ mod error;
 mod grain;
 mod highlights;
 mod layout;
+mod manifest;
 mod model;
 #[cfg(feature = "onnx-runtime")]
 mod ort_runner;
@@ -34,7 +35,13 @@ pub use error::NeuralError;
 pub use grain::Grain;
 pub use highlights::{FALLBACK_FULL, FALLBACK_START, blend_highlights, needs_highlight_fallback};
 pub use layout::{SIZE_MULTIPLE, Tiling};
-pub use model::{CONTRACT_VERSION, ModelFile, ModelId};
+pub use manifest::{
+    BayerContract, BayerEdgePad, BayerOrientation, BayerVariant, CONFIG_FILE_NAME,
+    InteractiveMaskArch, InteractiveMaskSpec, LinearColorSpace, LinearDenoiseContract,
+    LinearVariant, MAX_MANIFEST_BYTES, ModelCard, ModelManifest, ModelPackage, ModelTask,
+    OutputScale, RawDenoiseSpec, TaskKind, UpscaleSpec, UpscaleVariant, WhiteBalanceNorm,
+};
+pub use model::{CONTRACT_VERSION, ModelFile, ModelId, PACKAGE_CONTRACT_VERSION, hash_file};
 #[cfg(feature = "onnx-runtime")]
 pub use ort_runner::{Backend, OrtRunner};
 pub use pack::Balance;

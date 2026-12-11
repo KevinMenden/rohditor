@@ -7,7 +7,8 @@ use std::path::{Path, PathBuf};
 
 use rohditor_image::{BayerPattern, MosaicImage};
 use rohditor_neural::{
-    Backend, ModelFile, ModelId, NeuralDemosaicer, OrtRunner, TileRunner, TileTensor, Tiling,
+    Backend, ModelFile, ModelId, NeuralDemosaicer, NeuralError, OrtRunner, TileRunner, TileTensor,
+    Tiling,
 };
 
 fn data(name: &str) -> PathBuf {
@@ -74,6 +75,26 @@ fn onnx_runtime_prefers_the_gpu_and_falls_back_to_the_cpu() {
     let runner = OrtRunner::preferring_gpu(&model).expect("a GPU or CPU session");
     eprintln!("neural smoke test ran on: {}", runner.backend());
     check_against_pytorch(&runner, runner.backend());
+}
+
+#[test]
+fn from_file_matches_pytorch_on_the_fixture() {
+    let runner = OrtRunner::from_file(&data("tiny.onnx"), Backend::Cpu).expect("from_file session");
+    assert_eq!(runner.backend(), Backend::Cpu);
+    check_against_pytorch(&runner, Backend::Cpu);
+}
+
+#[test]
+fn from_file_reports_missing_file() {
+    let missing = Path::new("/nonexistent/model.onnx");
+    assert!(matches!(
+        OrtRunner::from_file(missing, Backend::Cpu),
+        Err(NeuralError::ModelMissing { .. })
+    ));
+    assert!(matches!(
+        OrtRunner::preferring_gpu_from_file(missing),
+        Err(NeuralError::ModelMissing { .. })
+    ));
 }
 
 fn matches_pytorch_on_the_fixture(backend: Backend) {

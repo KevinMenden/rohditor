@@ -198,6 +198,9 @@ A full-resolution **Render** written to a file transactionally.
 **Proxy**:
 A small stand-in image, such as the one fed to a segmentation model: a neutral (unedited), upright render of the **Developed frame** of at most 1024 px on the long edge (`MaskProxy` in `rohditor-core`).
 
+**Model package**:
+An installed directory (or `.dtmodel` archive) containing a `config.json` manifest and one or more ONNX files (`ModelPackage`, `ModelManifest` in `rohditor-neural`).
+
 **Ticket**:
 The identity on every async preview request, used to drop stale results. It names the document, the **Preview lane**, the revision and the sequence.
 
