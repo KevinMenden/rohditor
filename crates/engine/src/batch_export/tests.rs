@@ -802,6 +802,7 @@ fn a_photo_without_a_sidecar_uses_and_fills_the_noise_cache() {
         a: 2.2e-4,
         b: 0.0,
         bins: 16,
+        confident: true,
     };
     entry.store(Some(&noisy));
     let cached = runner(Some(cache.clone())).default_recipe(&source, &frame);

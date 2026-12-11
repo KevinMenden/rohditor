@@ -21,7 +21,7 @@ use crate::{
 
 /// The version of [`estimate_noise_profile`]'s result. Stored estimates of another version are
 /// estimated again, so bump it whenever the estimate of the same frame changes.
-pub const NOISE_ESTIMATOR_VERSION: u32 = 1;
+pub const NOISE_ESTIMATOR_VERSION: u32 = 2;
 
 /// Signal level the noise is judged at: mid grey of the balanced luma.
 const REFERENCE_SIGNAL: f32 = 0.18;

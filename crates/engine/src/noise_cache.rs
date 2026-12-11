@@ -75,6 +75,7 @@ struct StoredProfile {
     a: f32,
     b: f32,
     bins: usize,
+    confident: bool,
 }
 
 impl NoiseCacheEntry {
@@ -111,6 +112,7 @@ impl NoiseCacheEntry {
             a: profile.a,
             b: profile.b,
             bins: profile.bins,
+            confident: profile.confident,
         }))
     }
 
@@ -124,6 +126,7 @@ impl NoiseCacheEntry {
                 a: profile.a,
                 b: profile.b,
                 bins: profile.bins,
+                confident: profile.confident,
             }),
         };
         let result = serde_json::to_vec(&stored)
@@ -256,6 +259,7 @@ mod tests {
             a: 1.25e-5,
             b: 3.5e-7,
             bins: 14,
+            confident: false,
         };
         entry.store(Some(&profile));
         let again = cache
@@ -278,6 +282,7 @@ mod tests {
             a: 1.0e-5,
             b: 1.0e-7,
             bins: 9,
+            confident: true,
         };
         cache
             .entry(path, &info(7), options(DemosaicAlgorithm::Rcd))
@@ -335,7 +340,7 @@ mod tests {
         drop(fs::remove_dir_all(root));
     }
 
-    const PROFILE_JSON: &str = r#"{"a":1.0,"b":1.0,"bins":3}"#;
+    const PROFILE_JSON: &str = r#"{"a":1.0,"b":1.0,"bins":3,"confident":true}"#;
 
     /// An entry file for `entry`'s own inputs, with the given version and profile JSON.
     fn stored_json(entry: &NoiseCacheEntry, version: u32, profile: &str) -> String {
@@ -406,26 +411,27 @@ mod tests {
             entry.load()
         };
         for bad in [
-            r#"{"a":-1.0,"b":1.0,"bins":3}"#,
-            r#"{"a":1.0,"b":-1e-9,"bins":3}"#,
-            r#"{"a":1.0,"b":1e40,"bins":3}"#,
+            r#"{"a":-1.0,"b":1.0,"bins":3,"confident":true}"#,
+            r#"{"a":1.0,"b":-1e-9,"bins":3,"confident":true}"#,
+            r#"{"a":1.0,"b":1e40,"bins":3,"confident":true}"#,
         ] {
             assert_eq!(load(bad), None, "{bad}");
         }
         // Not valid JSON numbers, but a hand edit could still try them.
         for bad in [
-            r#"{"a":NaN,"b":1.0,"bins":3}"#,
-            r#"{"a":null,"b":1.0,"bins":3}"#,
+            r#"{"a":NaN,"b":1.0,"bins":3,"confident":true}"#,
+            r#"{"a":null,"b":1.0,"bins":3,"confident":true}"#,
         ] {
             assert_eq!(load(bad), None, "{bad}");
         }
         // The flat fallback: bins 0 and a 0.
         assert_eq!(
-            load(r#"{"a":0.0,"b":2e-4,"bins":0}"#),
+            load(r#"{"a":0.0,"b":2e-4,"bins":0,"confident":true}"#),
             Some(Some(NoiseProfile {
                 a: 0.0,
                 b: 2e-4,
-                bins: 0
+                bins: 0,
+                confident: true,
             }))
         );
         drop(fs::remove_dir_all(root));
@@ -445,6 +451,6 @@ mod tests {
         );
         // Changing this changes where every estimate is stored: bump NOISE_ESTIMATOR_VERSION
         // or accept the re-estimate on purpose.
-        assert_eq!(inputs.hash(), "4e8cb6bf17315ef2");
+        assert_eq!(inputs.hash(), "495a7ece9fb91f19");
     }
 }
