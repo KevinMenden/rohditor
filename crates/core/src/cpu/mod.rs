@@ -5,6 +5,7 @@
 
 mod adjustments;
 mod display;
+mod effects;
 mod extended;
 #[cfg(test)]
 mod local_presence_tests;
@@ -34,6 +35,7 @@ pub use display::{
     render_display_srgb8_dithered_with_geometry, render_display_srgb8_with_geometry,
     render_display_srgb16, render_display_srgb16_with_geometry,
 };
+pub use effects::apply_effects;
 pub use extended::render_extended_linear_with_geometry;
 pub use normalize::{normalize_raw, normalize_raw_preview};
 pub use white_balance::{white_balance_gains, white_balance_gains_from_calibration};

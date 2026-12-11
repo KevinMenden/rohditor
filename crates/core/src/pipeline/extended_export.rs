@@ -10,7 +10,9 @@ use super::prepare::prepare_base;
 use super::render::{CpuPipeline, output_geometry};
 use super::timings::StageTimings;
 use super::types::RenderOptions;
-use crate::cpu::{Rendition, apply_adjustments_with_local, render_extended_linear_with_geometry};
+use crate::cpu::{
+    Rendition, apply_adjustments_with_local, apply_effects, render_extended_linear_with_geometry,
+};
 use crate::export_resize::crop_and_resize;
 use crate::highlight::HighlightDiagnostics;
 use crate::{
@@ -85,14 +87,17 @@ impl CpuPipeline {
         base.local_detail = Vec::new();
 
         let output_started = Instant::now();
-        let resized = if target == (output_width, output_height) {
+        let mut resized = if target == (output_width, output_height) {
             None
         } else {
             let resized = crop_and_resize(&base.image, geometry, target, &cancellation)?;
             geometry = OutputGeometry::new(target.0, target.1, Orientation::Normal, None)?;
             Some(resized)
         };
-        let source = resized.as_ref().unwrap_or(&base.image);
+        // Effects follow the output, so they run on the resized image.
+        let source = resized.as_mut().unwrap_or(&mut base.image);
+        apply_effects(source, geometry, &recipe.effects, &cancellation)?;
+        let source = &*source;
         let (image, output_gamut_diagnostics) = render_extended_linear_with_geometry(
             source,
             geometry,

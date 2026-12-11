@@ -51,6 +51,12 @@ impl AppDirs {
     pub fn thumbnail_cache(&self) -> Option<PathBuf> {
         self.cache.as_ref().map(|cache| cache.join("thumbnails"))
     }
+
+    /// Where photos' noise estimates are kept: `noise` inside the cache directory.
+    #[must_use]
+    pub fn noise_cache(&self) -> Option<PathBuf> {
+        self.cache.as_ref().map(|cache| cache.join("noise"))
+    }
 }
 
 #[cfg(all(test, target_os = "linux"))]
@@ -128,6 +134,10 @@ mod tests {
         assert_eq!(
             directories.thumbnail_cache(),
             Some(join(expected[2]).join("thumbnails"))
+        );
+        assert_eq!(
+            directories.noise_cache(),
+            Some(join(expected[2]).join("noise"))
         );
         println!("{CHILD_CHECKED}");
     }

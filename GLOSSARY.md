@@ -62,9 +62,15 @@ Turn a **Mosaic** into **Camera-native RGB**.
 **Capture sharpening**:
 Optional deconvolution on **Camera-native RGB**, distinct from output sharpening and the Presence sliders.
 
+**Noise profile**:
+The estimated noise of one image plane, `sigma^2 = a * x + b` over the signal level `x` (`NoiseProfile` in `rohditor-detail`), measured on the flattest tiles of the finest detail band. It is **confident** when most of those tiles look like noise rather than texture; a photo of dense texture (foliage, gravel) has no flat tiles, its estimate measures texture, and the default recipe leaves noise reduction off for it.
+
 **Optics**:
 Lens-profile correction of distortion, vignetting and chromatic aberration.
 _Avoid_: lens correction (user-facing label only)
+
+**Defringe**:
+Removal of purple and green fringes (axial chromatic aberration) next to strong luminance edges, on **Camera-native RGB** after **Optics**. Green is corrected only where it is thin: the green coverage (the share of a 15×15 window that is green) tells a fringe of 1–3 pixels from a green object such as a leaf.
 
 **Area reduction**:
 The exact downscale from sensor size to preview or export size.
@@ -89,6 +95,10 @@ A group of recipe fields for one stage, made of settings the user changes with s
 **Presence**:
 Texture, clarity and dehaze: the spatial sliders that run on the whole image after the per-pixel adjustments. A **Mask layer** adds its own amounts to the global ones where it covers the photo.
 
+**Effects**:
+The post-crop vignette and film grain: applied after every other adjustment, just before output conversion, in output coordinates (after crop and any export resize), so the vignette is centred on the crop and the grain looks the same in the preview, at 1:1 and in a downscaled export (`EffectsAdjustments`, `EffectsField` in `rohditor-edit`). The lens vignetting correction of **Optics** is a different thing.
+_Avoid_: post-crop vignetting (user-facing label only), film effects
+
 **Section**:
 The unit in which a **Recipe** is reset, copied, pasted and blended.
 _Avoid_: group, panel, tab
@@ -97,7 +107,7 @@ _Avoid_: group, panel, tab
 A named partial **Recipe** covering some **Sections**, applied at a strength.
 
 **Sidecar**:
-The `.rohdit` file beside the RAW that stores its **Recipe**.
+The `.rohdit` file beside the RAW that stores its **Recipe**, and its **Rating** and **Color label**. Either part may be missing: a photo that was only rated has no recipe yet.
 _Avoid_: project file, XMP
 
 **Selection**:
@@ -191,6 +201,14 @@ _Avoid_: project, file (say "photo" in user-facing text)
 
 **Catalog**:
 Folder scanning and thumbnails, which never decode a sensor.
+
+**Rating**:
+Zero to five stars a photo is given in the library, with the keys 0 to 5. Like the **Color label** it is library metadata, not an edit: it is stored in the **Sidecar** beside the **Recipe** but never in it, so it stays out of rendering and the preview cache (`PhotoMarks` in `rohditor-engine`).
+_Avoid_: score, stars (in code)
+
+**Color label**:
+One of Red, Yellow, Green, Blue or Purple given to a photo in the library (keys 6 to 9 for the first four; the same key again takes it away). The library can show only the photos with at least some stars and a given label (`MarksFilter` in `rohditor-engine`).
+_Avoid_: color tag, flag
 
 **Album**:
 A named list of photos from any folder that only refers to them. The Albums tab lists each album with its photos below it, as a tree (`AlbumTree` in `rohditor-engine`).

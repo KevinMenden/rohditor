@@ -23,6 +23,7 @@ use tracing::{info, info_span};
 
 use crate::document::{PreviewLane, PreviewTicket};
 use crate::export_processor::Processor;
+use crate::noise_cache::NoiseCache;
 use crate::open_document::LensProfiles;
 use crate::preview_cache::{PreviewCache, PreviewCacheHits, PreviewCacheKeys};
 use crate::wake::{EventSink, WakeFn};
@@ -410,9 +411,37 @@ pub struct RenderCoordinator {
     previews: Arc<PreviewMailbox>,
     range_jobs: range_jobs::RangeJobControl,
     worker: Option<JoinHandle<()>>,
+    /// Where noise estimates are kept between runs; `None` estimates every open.
+    noise_cache: Option<NoiseCache>,
 }
 
 impl RenderCoordinator {
+    /// Keep noise estimates in `cache` from now on, so a photo is profiled once.
+    pub fn use_noise_cache(&mut self, cache: NoiseCache) {
+        self.noise_cache = Some(cache);
+    }
+
+    /// The noise estimate cache in use, for work outside the coordinator (a batch export).
+    #[must_use]
+    pub fn noise_cache(&self) -> Option<&NoiseCache> {
+        self.noise_cache.as_ref()
+    }
+
+    /// The stored noise estimate of the photo at `path`, read on the caller's thread (one small
+    /// file): `None` when it has to be estimated, `Some(None)` when it is too small to profile.
+    #[must_use]
+    pub fn cached_noise_profile(
+        &self,
+        path: &Path,
+        frame: &RawFrame,
+        render_options: RenderOptions,
+    ) -> Option<Option<rohditor_core::NoiseProfile>> {
+        self.noise_cache
+            .as_ref()?
+            .entry(path, &frame.info, render_options)?
+            .load()
+    }
+
     pub fn configure_capture_device(
         &self,
         adapter: wgpu::Adapter,
@@ -482,6 +511,7 @@ impl RenderCoordinator {
             previews,
             range_jobs: range_jobs::RangeJobControl::default(),
             worker: Some(worker),
+            noise_cache: None,
         })
     }
 
@@ -693,18 +723,22 @@ impl RenderCoordinator {
         })))
     }
 
-    /// Profile the photo's noise in the background. The result arrives as
-    /// [`WorkerEvent::NoiseProfileReady`].
+    /// Profile the noise of the photo at `path` in the background, and store the estimate in
+    /// the noise cache. The result arrives as [`WorkerEvent::NoiseProfileReady`].
     pub fn estimate_noise(
         &self,
         document_id: u64,
+        path: &Path,
         frame: Arc<RawFrame>,
         render_options: RenderOptions,
     ) -> Result<(), String> {
+        let cache = (self.noise_cache.as_ref())
+            .and_then(|cache| cache.entry(path, &frame.info, render_options));
         self.send(WorkerRequest::EstimateNoise(Box::new(NoiseProfileJob {
             document_id,
             frame,
             render_options,
+            cache,
         })))
     }
 

@@ -124,8 +124,12 @@ impl Harness {
                             false,
                         )
                     });
-                    let workers = SessionWorkers::start(neural.clone(), mask_models)
-                        .expect("the engine starts");
+                    let workers = SessionWorkers::start(
+                        neural.clone(),
+                        mask_models,
+                        Some(config.join("noise")),
+                    )
+                    .expect("the engine starts");
                     let settings = StartupSettings {
                         settings,
                         processor: rohditor_engine::preview::ProcessorPreference::Auto,

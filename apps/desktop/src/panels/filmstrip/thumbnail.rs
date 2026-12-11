@@ -8,12 +8,14 @@ use gpui::{
     Pixels, Point, RenderImage, Role, SharedString, Window, canvas, div, prelude::*, px, size,
 };
 
+use rohditor_engine::marks::PhotoMarks;
+
 use super::FilmstripPanel;
 use crate::assets::Icon;
 use crate::panels::photo_menu::{
     add_to_album, export_selection, paste_settings, path_entries, remove_from_album, sync_settings,
 };
-use crate::theme::{RADIUS, SMALL_FONT_SIZE, theme};
+use crate::theme::{RADIUS, SMALL_FONT_SIZE, label_color, theme};
 use crate::ui::button::icon;
 use crate::ui::test_id::TestId as _;
 use crate::ui::tooltip::tooltip;
@@ -26,16 +28,16 @@ impl FilmstripPanel {
         let photo = self.library.read(cx).photo(position)?;
         let path = photo.path.to_path_buf();
         let name = SharedString::from(photo.name.to_owned());
-        let (missing, selected) = (photo.missing, photo.selected);
+        let (missing, selected, marks) = (photo.missing, photo.selected, photo.marks);
         let open = self.open.as_deref() == Some(photo.path);
         let content = match photo.thumbnail {
             Some(thumbnail) => picture(Arc::clone(thumbnail.image())).into_any_element(),
             None => placeholder(name.clone(), !photo.pending).into_any_element(),
         };
-        let hint = if missing {
-            SharedString::from(format!("{name} is missing"))
-        } else {
-            name.clone()
+        let hint = match (missing, marks.is_unmarked()) {
+            (true, _) => SharedString::from(format!("{name} is missing")),
+            (false, true) => name.clone(),
+            (false, false) => SharedString::from(format!("{name}, {}", describe(marks))),
         };
         let menu_path = path.clone();
         let cell = div()
@@ -56,6 +58,9 @@ impl FilmstripPanel {
             .cursor_pointer()
             .when(missing, |cell| cell.opacity(MISSING_OPACITY))
             .child(content)
+            .when(!marks.is_unmarked(), |cell| {
+                cell.child(badge(marks).test_id(format!("marks:{name}")))
+            })
             .test_id(format!("thumbnail:{name}"))
             .tooltip(tooltip(hint, None))
             .on_mouse_down(
@@ -104,6 +109,57 @@ impl FilmstripPanel {
             overlays.show_menu(at, entries, window, cx);
         });
     }
+}
+
+/// The rating and label in words, for the tooltip and screen readers: `3 stars, Red`.
+fn describe(marks: PhotoMarks) -> String {
+    let stars = match marks.rating {
+        0 => None,
+        1 => Some("1 star".to_owned()),
+        rating => Some(format!("{rating} stars")),
+    };
+    let label = marks.label.map(|label| label.label().to_owned());
+    stars
+        .into_iter()
+        .chain(label)
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// The stars and the label's swatch along the bottom of the thumbnail.
+fn badge(marks: PhotoMarks) -> gpui::Div {
+    let theme = theme();
+    let stars = (0..marks.rating).map(|_| {
+        gpui::svg()
+            .path(Icon::Star.path())
+            .size(px(9.0))
+            .flex_none()
+            .text_color(theme.accent)
+    });
+    let swatch = marks.label.map(|label| {
+        div()
+            .size(px(9.0))
+            .flex_none()
+            .rounded_full()
+            .border_1()
+            .border_color(theme.panel)
+            .bg(label_color(label))
+    });
+    div()
+        .absolute()
+        .left(px(6.0))
+        .bottom(px(6.0))
+        .flex()
+        .items_center()
+        .gap(px(1.0))
+        .px_1()
+        .py(px(2.0))
+        .rounded(RADIUS)
+        .bg(theme.panel.opacity(0.8))
+        .children(stars)
+        .when_some(swatch, |row, swatch| {
+            row.child(div().w(px(2.0))).child(swatch)
+        })
 }
 
 /// The image as large as fits.

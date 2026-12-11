@@ -13,7 +13,8 @@ use super::timings::StageTimings;
 use super::types::{ExportRenderResult, OutputPolicy, PreviewOptions, RenderOptions, RenderResult};
 use crate::analysis::Histogram;
 use crate::cpu::{
-    Rendition, apply_adjustments_with_local, render_display_srgb8_cancellable_with_geometry,
+    Rendition, apply_adjustments_with_local, apply_effects,
+    render_display_srgb8_cancellable_with_geometry,
     render_display_srgb8_dithered_with_geometry_and_diagnostics,
     render_display8_with_geometry_and_diagnostics, render_display16_with_geometry_and_diagnostics,
     render_sharpened_export,
@@ -232,6 +233,7 @@ impl CpuPipeline {
             Rendition::Sdr,
             cancellation,
         )?;
+        apply_effects(working, geometry, &recipe.effects, cancellation)?;
         timings.adjustments = adjustments_started.elapsed();
 
         let output_started = Instant::now();
@@ -307,6 +309,7 @@ impl CpuPipeline {
             Rendition::Sdr,
             cancellation,
         )?;
+        apply_effects(&mut base.image, geometry, &recipe.effects, cancellation)?;
         base.timings.adjustments = adjustments_started.elapsed();
         let output_started = Instant::now();
         let (image, output_gamut_diagnostics) = render_display_srgb8_cancellable_with_geometry(
@@ -396,7 +399,7 @@ impl CpuPipeline {
         // Resize in linear light on the cropped, oriented image; the
         // result is already in output orientation, so encoding uses an
         // identity geometry. An unchanged size keeps the fused path.
-        let resized = if target == (output_width, output_height) {
+        let mut resized = if target == (output_width, output_height) {
             None
         } else {
             let resized =
@@ -404,7 +407,10 @@ impl CpuPipeline {
             geometry = OutputGeometry::new(target.0, target.1, Orientation::Normal, None)?;
             Some(resized)
         };
-        let source = resized.as_ref().unwrap_or(&base.image);
+        // Effects follow the output, so they run on the resized image.
+        let source = resized.as_mut().unwrap_or(&mut base.image);
+        apply_effects(source, geometry, &recipe.effects, &CancellationToken::new())?;
+        let source = &*source;
         let (image, output_gamut_diagnostics) = if let Some(sharpening) = sharpening {
             // Needs the float-encoded image between encode and quantize.
             render_sharpened_export(
@@ -481,6 +487,12 @@ fn render_base(
         recipe,
         local.stage.as_ref(),
         Rendition::Sdr,
+        &CancellationToken::new(),
+    )?;
+    apply_effects(
+        &mut base.image,
+        geometry,
+        &recipe.effects,
         &CancellationToken::new(),
     )?;
     base.timings.adjustments = adjustments_started.elapsed();

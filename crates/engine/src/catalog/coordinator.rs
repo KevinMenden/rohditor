@@ -226,6 +226,40 @@ mod tests {
     }
 
     #[test]
+    fn a_scan_reads_the_marks_of_its_photos() {
+        use std::collections::HashMap;
+
+        use crate::marks::{ColorLabel, PhotoMarks};
+
+        let directory = TestDirectory::new();
+        let rated = directory.create_arw("a.arw");
+        directory.create_arw("b.arw");
+        let marks = PhotoMarks {
+            rating: 3,
+            label: Some(ColorLabel::Blue),
+        };
+        crate::persistence::update_marks(&rated, |_| marks).expect("rate a photo");
+
+        let catalog = coordinator(None);
+        catalog
+            .show(CatalogSource::Folder(directory.path().to_path_buf()))
+            .expect("request catalog scan");
+        let events = poll_events(&catalog, |events| {
+            events
+                .iter()
+                .any(|event| matches!(event, CatalogEvent::ScanEntries { .. }))
+        });
+        let found = events
+            .into_iter()
+            .find_map(|event| match event {
+                CatalogEvent::ScanEntries { marks, .. } => Some(marks),
+                _ => None,
+            })
+            .expect("scan entries event");
+        assert_eq!(found, HashMap::from([(rated, marks)]));
+    }
+
+    #[test]
     fn paused_catalog_defers_thumbnail_generation_until_resumed() {
         let directory = TestDirectory::new();
         directory.create_arw("a.arw");

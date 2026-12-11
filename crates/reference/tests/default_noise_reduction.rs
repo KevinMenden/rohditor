@@ -1,7 +1,8 @@
 //! Regression test for the noise-derived default on a small synthetic fixture:
 //! the default must stay off for a clean frame, switch chroma reduction on for
 //! a noisy one, and that strength must actually remove color noise without
-//! touching luma or adding color.
+//! touching luma or adding color. A frame of dense texture without flat areas
+//! must not be mistaken for a noisy one.
 
 use rohditor_core::with_default_noise_reduction;
 use rohditor_demosaic::DemosaicAlgorithm;
@@ -20,11 +21,15 @@ const MARGIN: usize = 16;
 const BALANCE: [f32; 3] = [1.0; 3];
 
 fn scene() -> Scene {
+    scene_of(DetailScene::Gradient)
+}
+
+fn scene_of(kind: DetailScene) -> Scene {
     synthetic_set(WIDTH, HEIGHT)
         .expect("synthetic scenes")
         .into_iter()
-        .find(|scene| scene.kind == Some(DetailScene::Gradient))
-        .expect("gradient scene")
+        .find(|scene| scene.kind == Some(kind))
+        .expect("scene")
 }
 
 fn input(scene: &Scene, noise: Option<NoiseModel>) -> LinearRgbImage<f32> {
@@ -55,6 +60,28 @@ fn default_is_off_when_clean_and_on_when_noisy() {
     assert_eq!(clean, 0.0, "clean frame stays off the CPU-only path");
     assert!(clean <= mid && mid <= noisy, "{clean} {mid} {noisy}");
     assert!(noisy > 0.0 && noisy <= 0.4, "noisy frame gets {noisy}");
+}
+
+/// Every tile of the color-detail scene holds saturated checkerboard edges, so
+/// even the flattest ones read as strong noise. The estimate must say it saw
+/// texture and leave the default off; noise that dominates the texture is
+/// still found.
+#[test]
+fn dense_texture_is_not_mistaken_for_noise() {
+    let scene = scene_of(DetailScene::ColorDetail);
+    let clean = input(&scene, None);
+    let profile = estimate_luma_noise(&clean, BALANCE, &NeverCancelled)
+        .expect("noise profile")
+        .expect("profile");
+    assert!(
+        profile.sigma(0.18) > 0.006,
+        "the texture reads as heavy noise: {profile:?}"
+    );
+    assert!(!profile.confident, "{profile:?}");
+    assert_eq!(default_chroma(&clean), 0.0, "clean texture stays off");
+
+    let (_, heavy) = NOISE_LEVELS[2];
+    assert!(default_chroma(&input(&scene, Some(heavy))) > 0.0);
 }
 
 #[test]

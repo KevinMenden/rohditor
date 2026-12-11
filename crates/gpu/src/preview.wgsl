@@ -52,6 +52,15 @@ struct PreviewParameters {
     mask_reference: u32,
     coverage_origin: vec2<u32>,
     light_exposure_ev: f32,
+    // recipe.effects (effects.wgsl): the vignette, then the grain.
+    effects_vignette_amount: f32,
+    effects_vignette_midpoint: f32,
+    effects_vignette_roundness: f32,
+    effects_vignette_feather: f32,
+    effects_vignette_highlights: f32,
+    effects_grain_amount: f32,
+    effects_grain_size: f32,
+    effects_grain_roughness: f32,
     // Output primaries: 0 for sRGB, 1 for Display P3 (export only). OKLab is
     // defined on linear sRGB, so P3 gamut mapping converts through it.
     output_gamut: u32,

@@ -205,6 +205,8 @@ struct NoiseReport {
     a: f32,
     b: f32,
     bins: usize,
+    /// The estimate saw noise, not only texture; the default is off otherwise.
+    confident: bool,
     sigma_at_0_05: f32,
     sigma_at_0_18: f32,
     sigma_at_0_50: f32,
@@ -437,6 +439,7 @@ fn noise_report(profile: &NoiseProfile) -> NoiseReport {
         a: profile.a,
         b: profile.b,
         bins: profile.bins,
+        confident: profile.confident,
         sigma_at_0_05: profile.sigma(0.05),
         sigma_at_0_18: profile.sigma(0.18),
         sigma_at_0_50: profile.sigma(0.5),

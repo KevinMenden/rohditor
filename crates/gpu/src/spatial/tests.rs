@@ -756,7 +756,9 @@ fn readback(processor: &GpuSpatialProcessor, preview: &GpuSpatialPreview) -> Vec
 /// Bayer mosaic of two noisy luma edges, each with a purple band before it and
 /// a green band after it. The second sits on the seam between the defringe
 /// tiles' cores and is weak, with a dark line a few pixels before it, whose
-/// stronger gradient suppresses that edge in the edge mask.
+/// stronger gradient suppresses that edge in the edge mask. Its green band is
+/// 5 px wide, so the green coverage only partly lets it count as a fringe and
+/// the coverage window crosses the seam.
 fn fringed_frame(width: usize, height: usize) -> rohditor_raw::RawFrame {
     let mut frame = crate::preview::test_support::synthetic_frame(Orientation::Normal);
     let mut state = 0x9e37_79b9_u32;
@@ -776,7 +778,9 @@ fn fringed_frame(width: usize, height: usize) -> rohditor_raw::RawFrame {
             };
             let base =
                 if (506..508).contains(&x) { 0.0 } else { level } + 0.05 * y as f32 / height as f32;
-            let at_edge = |edge: usize| (edge.saturating_sub(3)..edge, edge..edge + 3);
+            let green_width = |edge: usize| if edge == 512 { 5 } else { 3 };
+            let at_edge =
+                |edge: usize| (edge.saturating_sub(3)..edge, edge..edge + green_width(edge));
             let (purple, green) = (
                 [200, 512].iter().any(|&e| at_edge(e).0.contains(&x)),
                 [200, 512].iter().any(|&e| at_edge(e).1.contains(&x)),
@@ -835,15 +839,23 @@ fn defringe_matches_the_cpu_across_tile_seams() {
     let cpu = CpuPipeline::new(Arc::new(
         rohditor_core::OpticsService::load_bundled().expect("bundled optics"),
     ));
-    for (name, frame, optics, long_edge) in [
-        ("no optics", fringed_frame(width, height), false, width),
-        ("with optics", with_lens.clone(), true, width),
-        ("reduced", fringed_frame(width, height), false, 350),
-        ("reduced with optics", with_lens, true, 350),
+    // The last case runs without the green coverage passes (green off).
+    for (name, frame, optics, long_edge, green) in [
+        ("no optics", fringed_frame(width, height), false, width, 1.0),
+        ("with optics", with_lens.clone(), true, width, 1.0),
+        ("reduced", fringed_frame(width, height), false, 350, 1.0),
+        ("reduced with optics", with_lens, true, 350, 1.0),
+        (
+            "purple only",
+            fringed_frame(width, height),
+            false,
+            width,
+            0.0,
+        ),
     ] {
         let mut recipe = EditRecipe::default();
         recipe.defringe.purple_amount = 1.0;
-        recipe.defringe.green_amount = 1.0;
+        recipe.defringe.green_amount = green;
         recipe.defringe.purple_hue = [250.0, 330.0];
         if optics {
             recipe.optics.profile = rohditor_edit::LensProfileSelection::Automatic;
@@ -911,7 +923,10 @@ fn defringe_matches_the_cpu_across_tile_seams() {
         // With optics the GPU drifts from the CPU through the optics resample: measured
         // 2.30e-4 on Apple Metal (fused multiply-adds) and 2.4e-4 on lavapipe, against
         // 2.7e-7 without optics and 5.5e-5 for the reduced case with optics (#303).
-        let limit = if optics { 3.0e-4 } else { 2.0e-4 };
+        // The 5 px green band sits where the green coverage fades the correction, which
+        // passes that drift on with some gain: 3.42e-4 on Apple Metal (#314). Without
+        // optics the defringe port itself is pinned tightly: 4.1e-7 on Apple Metal.
+        let limit = if optics { 5.0e-4 } else { 1.0e-5 };
         assert!(worst <= limit, "{name}: deviates from CPU by {worst:e}");
     }
 }

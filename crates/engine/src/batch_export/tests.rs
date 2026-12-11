@@ -207,6 +207,7 @@ fn run_with(
         render_options: RenderOptions::default(),
         backend: ExportBackend::Cpu,
         recipe: RecipeSource::Sidecar,
+        noise_cache: None,
     };
     let prepared = Prepared::new(&request).unwrap();
     let runner = BatchRunner::new(
@@ -216,6 +217,7 @@ fn run_with(
         prepared.recipe,
         request.render_options,
         ExportBackend::Cpu,
+        None,
     );
     let mut events = Vec::new();
     let summary = runner.run(prepared.sources, prepared.plans, cancel, &mut |event| {
@@ -547,6 +549,7 @@ fn a_batch_without_photos_or_with_a_bad_subfolder_does_not_start() {
         render_options: RenderOptions::default(),
         backend: ExportBackend::Cpu,
         recipe: RecipeSource::Sidecar,
+        noise_cache: None,
     };
 
     let none = BatchExport::start(
@@ -588,6 +591,7 @@ fn a_started_batch_reports_events_and_wakes_the_frontend() {
         render_options: RenderOptions::default(),
         backend: ExportBackend::Cpu,
         recipe: RecipeSource::Sidecar,
+        noise_cache: None,
     };
 
     let batch = BatchExport::start(
@@ -641,6 +645,7 @@ fn a_file_that_appears_after_planning_is_not_overwritten() {
         render_options: RenderOptions::default(),
         backend: ExportBackend::Cpu,
         recipe: RecipeSource::Sidecar,
+        noise_cache: None,
     };
     // Planned while the destination is free ...
     let prepared = Prepared::new(&request).unwrap();
@@ -654,6 +659,7 @@ fn a_file_that_appears_after_planning_is_not_overwritten() {
         prepared.recipe,
         request.render_options,
         ExportBackend::Cpu,
+        None,
     );
 
     let summary = runner.run(
@@ -693,6 +699,7 @@ fn a_fixed_recipe_replaces_every_sidecar() {
             render_options: RenderOptions::default(),
             backend: ExportBackend::Cpu,
             recipe: recipe.clone(),
+            noise_cache: None,
         };
         let prepared = Prepared::new(&request).unwrap();
         let summary = BatchRunner::new(
@@ -702,6 +709,7 @@ fn a_fixed_recipe_replaces_every_sidecar() {
             prepared.recipe,
             request.render_options,
             request.backend,
+            None,
         )
         .run(
             prepared.sources,
@@ -746,10 +754,60 @@ fn an_invalid_fixed_recipe_stops_the_batch_before_it_starts() {
         render_options: RenderOptions::default(),
         backend: ExportBackend::Cpu,
         recipe: RecipeSource::Fixed(Box::new(recipe)),
+        noise_cache: None,
     };
 
     assert!(matches!(
         Prepared::new(&request),
         Err(BatchError::Recipe(_))
     ));
+}
+
+#[test]
+fn a_photo_without_a_sidecar_uses_and_fills_the_noise_cache() {
+    let root =
+        std::env::temp_dir().join(format!("rohditor-batch-noise-cache-{}", std::process::id()));
+    drop(fs::remove_dir_all(&root));
+    let cache = crate::noise_cache::NoiseCache::new(&root);
+    let runner = |cache: Option<crate::noise_cache::NoiseCache>| {
+        BatchRunner::new(
+            Arc::new(FakeDecoder::default()),
+            CpuPipeline::default(),
+            ExportSettings::default(),
+            RecipeSource::Sidecar,
+            RenderOptions::default(),
+            ExportBackend::Cpu,
+            cache,
+        )
+    };
+    let mut frame = fake_frame();
+    frame.info.source_identity = Some(rohditor_raw::SourceIdentity {
+        size_bytes: 4,
+        modified_unix_nanos: Some(1),
+        filesystem_device: Some(1),
+        filesystem_inode: Some(1),
+    });
+    let source = PathBuf::from("/photos/a.ARW");
+    let entry = cache
+        .entry(&source, &frame.info, RenderOptions::default())
+        .expect("identity is known");
+
+    // Estimated (the fixture is too small to profile) and stored.
+    let estimated = runner(Some(cache.clone())).default_recipe(&source, &frame);
+    assert_eq!(estimated.noise_reduction.chroma, 0.0);
+    assert_eq!(entry.load(), Some(None));
+
+    // A stored estimate is used instead of estimating.
+    let noisy = rohditor_core::NoiseProfile {
+        a: 2.2e-4,
+        b: 0.0,
+        bins: 16,
+    };
+    entry.store(Some(&noisy));
+    let cached = runner(Some(cache.clone())).default_recipe(&source, &frame);
+    assert!(cached.noise_reduction.chroma > 0.0);
+    // Without the cache the same photo is estimated again.
+    let uncached = runner(None).default_recipe(&source, &frame);
+    assert_eq!(uncached.noise_reduction.chroma, 0.0);
+    drop(fs::remove_dir_all(root));
 }

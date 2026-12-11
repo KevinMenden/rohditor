@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use gpui::{Context, Modifiers};
 use rohditor_engine::catalog::library::LibrarySort;
 use rohditor_engine::catalog::{CatalogSource, ThumbnailSlot};
+use rohditor_engine::marks::PhotoMarks;
 
 use super::Library;
 use crate::atlas_image::AtlasImage;
@@ -20,6 +21,8 @@ pub struct ShownPhoto<'a> {
     /// An album's photo that is not there any more.
     pub missing: bool,
     pub selected: bool,
+    /// Its rating and color label.
+    pub marks: PhotoMarks,
 }
 
 impl Library {
@@ -31,6 +34,11 @@ impl Library {
     /// Whether the photos shown are still being looked for.
     pub fn scanning(&self) -> bool {
         self.catalog.scanning()
+    }
+
+    /// How many photos the folder or album has, those the filter hides included.
+    pub fn unfiltered_len(&self) -> usize {
+        self.catalog.entry_count()
     }
 
     /// How many photos are shown.
@@ -49,6 +57,7 @@ impl Library {
             pending: matches!(slot, ThumbnailSlot::Pending),
             missing: matches!(slot, ThumbnailSlot::Missing),
             selected: self.state.selection.contains(path),
+            marks: self.catalog.marks(index)?,
         })
     }
 

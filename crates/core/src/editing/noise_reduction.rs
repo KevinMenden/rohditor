@@ -3,7 +3,9 @@
 //! Noise reduction costs a full-resolution pass, and low-ISO files gain almost
 //! nothing from it, so a fixed default for every file would cost the common
 //! case for the sake of the noisy one. The estimate is the same luma [`NoiseProfile`] the filters
-//! use; it is judged at mid grey and mapped to a chroma strength. Luminance
+//! use; it is judged at mid grey and mapped to a chroma strength. A profile
+//! that is not [`NoiseProfile::confident`] measured texture rather than noise
+//! and leaves the default off. Luminance
 //! reduction, false-color suppression and defringe stay off: on the private
 //! corpus their effect is a per-image taste call (see `detail-corpus`).
 
@@ -11,7 +13,15 @@ use rohditor_detail::{NeverCancelled, NoiseProfile, estimate_luma_noise};
 use rohditor_edit::{EditRecipe, FalseColorSuppression, NoiseReduction, WhiteBalance};
 use rohditor_raw::RawFrame;
 
-use crate::{CancellationToken, CpuPipeline, PipelineError, RenderOptions};
+use rohditor_demosaic::DemosaicAlgorithm;
+
+use crate::{
+    CancellationToken, CpuPipeline, NEURAL_FALLBACK_DEMOSAIC, PipelineError, RenderOptions,
+};
+
+/// The version of [`estimate_noise_profile`]'s result. Stored estimates of another version are
+/// estimated again, so bump it whenever the estimate of the same frame changes.
+pub const NOISE_ESTIMATOR_VERSION: u32 = 1;
 
 /// Signal level the noise is judged at: mid grey of the balanced luma.
 const REFERENCE_SIGNAL: f32 = 0.18;
@@ -35,7 +45,8 @@ fn chroma_for_sigma(sigma: f32) -> f32 {
 }
 
 /// `recipe` with the noise reduction a frame with this noise profile starts
-/// from. `None` (no estimate, e.g. a frame too small to profile) leaves it off.
+/// from. `None` (no estimate, e.g. a frame too small to profile) and a profile
+/// that is not confident (dense texture, no flat areas) leave it off.
 /// Only the detail stage's noise-reduction settings change; the neural
 /// demosaic's denoise strength stays.
 #[must_use]
@@ -44,11 +55,27 @@ pub fn with_default_noise_reduction(
     noise: Option<&NoiseProfile>,
 ) -> EditRecipe {
     recipe.noise_reduction = NoiseReduction {
-        chroma: noise.map_or(0.0, |noise| chroma_for_sigma(noise.sigma(REFERENCE_SIGNAL))),
+        chroma: noise
+            .filter(|noise| noise.confident)
+            .map_or(0.0, |noise| chroma_for_sigma(noise.sigma(REFERENCE_SIGNAL))),
         neural: recipe.noise_reduction.neural,
         ..NoiseReduction::default()
     };
     recipe
+}
+
+/// The options a photo developed with `options` is profiled with. The profile describes the
+/// sensor noise the classic filters see, so it never needs (and must not wait for) a neural
+/// pass: the neural demosaic is profiled through its classic stand-in.
+#[must_use]
+pub fn noise_estimate_options(options: RenderOptions) -> RenderOptions {
+    RenderOptions {
+        demosaic: match options.demosaic {
+            DemosaicAlgorithm::Neural => NEURAL_FALLBACK_DEMOSAIC,
+            demosaic => demosaic,
+        },
+        ..options
+    }
 }
 
 /// Luma noise profile of the as-shot-balanced demosaic of `frame`, measured
@@ -89,6 +116,7 @@ mod tests {
             a: 0.0,
             b: sigma * sigma,
             bins: 16,
+            confident: true,
         }
     }
 
@@ -109,6 +137,15 @@ mod tests {
         assert!(at_threshold < mid && mid < CHROMA_MAX);
         assert_eq!(chroma(Some(&profile(0.006))), CHROMA_MAX);
         assert_eq!(chroma(Some(&profile(0.05))), CHROMA_MAX);
+    }
+
+    #[test]
+    fn a_profile_of_texture_leaves_the_default_off() {
+        let texture = NoiseProfile {
+            confident: false,
+            ..profile(0.05)
+        };
+        assert_eq!(chroma(Some(&texture)), 0.0);
     }
 
     #[test]

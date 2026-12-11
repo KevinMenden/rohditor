@@ -170,6 +170,7 @@ impl Session {
                     ExportBackend::Cpu
                 },
                 recipe: RecipeSource::Sidecar,
+                noise_cache: self.renderer.coordinator.noise_cache().cloned(),
             });
         let wake = self.wake.clone();
         let started = request.and_then(|request| {
