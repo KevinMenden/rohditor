@@ -1,7 +1,12 @@
-//! Cost of the noise estimate on its own. It decomposes two à-trous detail
-//! bands: the first measures the noise, the second tells noise from dense
-//! texture (#315). On a 4-core cloud container the second band takes 24 MP
-//! from 200 ms to 337 ms and 48 MP from 423 ms to 717 ms.
+//! Cost of the noise estimate on its own. It smooths the plane twice for two
+//! à-trous detail bands: the first measures the noise, the second tells noise
+//! from dense texture (#315). The pipeline profiles only the sampled rows of
+//! a photo (`noise_sample_rows`), a quarter of it: 6000 × 1024 at 24 MP.
+//!
+//! 24 MP on a 4-core cloud container (#313): 241 ms with the first band only
+//! (before #315), about 400 ms with both bands and serial per-tile statistics,
+//! about 145 ms with the statistics and bins in parallel and the bands read
+//! from the smoothings in place.
 use criterion::{BenchmarkId, Criterion, Throughput, black_box, criterion_group, criterion_main};
 use rohditor_detail::{NeverCancelled, Plane, estimate_noise};
 
@@ -26,7 +31,11 @@ fn plane(width: usize, height: usize) -> Plane {
 fn bench_noise(c: &mut Criterion) {
     let mut group = c.benchmark_group("estimate_noise");
     group.sample_size(10);
-    for (name, width, height) in [("24MP", 6_000, 4_000), ("48MP", 8_000, 6_000)] {
+    for (name, width, height) in [
+        ("24MP", 6_000, 4_000),
+        ("24MP-sampled-rows", 6_000, 1_024),
+        ("48MP", 8_000, 6_000),
+    ] {
         let input = plane(width, height);
         group.throughput(Throughput::Elements((width * height) as u64));
         group.bench_with_input(BenchmarkId::from_parameter(name), &input, |b, input| {
