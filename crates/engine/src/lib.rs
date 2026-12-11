@@ -24,6 +24,7 @@ pub mod library_file;
 pub mod mask_inference;
 pub mod models;
 pub mod named_files;
+pub mod noise_cache;
 pub mod open_document;
 pub mod persistence;
 pub mod pipeline;

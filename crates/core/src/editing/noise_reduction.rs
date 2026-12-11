@@ -11,7 +11,15 @@ use rohditor_detail::{NeverCancelled, NoiseProfile, estimate_luma_noise};
 use rohditor_edit::{EditRecipe, FalseColorSuppression, NoiseReduction, WhiteBalance};
 use rohditor_raw::RawFrame;
 
-use crate::{CancellationToken, CpuPipeline, PipelineError, RenderOptions};
+use rohditor_demosaic::DemosaicAlgorithm;
+
+use crate::{
+    CancellationToken, CpuPipeline, NEURAL_FALLBACK_DEMOSAIC, PipelineError, RenderOptions,
+};
+
+/// The version of [`estimate_noise_profile`]'s result. Stored estimates of another version are
+/// estimated again, so bump it whenever the estimate of the same frame changes.
+pub const NOISE_ESTIMATOR_VERSION: u32 = 1;
 
 /// Signal level the noise is judged at: mid grey of the balanced luma.
 const REFERENCE_SIGNAL: f32 = 0.18;
@@ -49,6 +57,20 @@ pub fn with_default_noise_reduction(
         ..NoiseReduction::default()
     };
     recipe
+}
+
+/// The options a photo developed with `options` is profiled with. The profile describes the
+/// sensor noise the classic filters see, so it never needs (and must not wait for) a neural
+/// pass: the neural demosaic is profiled through its classic stand-in.
+#[must_use]
+pub fn noise_estimate_options(options: RenderOptions) -> RenderOptions {
+    RenderOptions {
+        demosaic: match options.demosaic {
+            DemosaicAlgorithm::Neural => NEURAL_FALLBACK_DEMOSAIC,
+            demosaic => demosaic,
+        },
+        ..options
+    }
 }
 
 /// Luma noise profile of the as-shot-balanced demosaic of `frame`, measured

@@ -79,14 +79,20 @@ impl Session {
             }
             WorkerEvent::RawReady { document_id, frame } => {
                 let render_options = self.renderer.settings.render_options();
-                if let Some(document) = self.current(document_id) {
+                if let Some(document) =
+                    (self.document.as_mut()).filter(|open| open.id == document_id)
+                {
                     document.raw_ready(frame);
+                    // A stored estimate goes into the first preview, so it is not rendered twice.
+                    document.use_cached_noise_estimate(&self.renderer.coordinator, render_options);
                     self.queue_preview();
-                    if let Some(document) = self.document.as_mut() {
-                        document.start_default_noise_estimate(
+                    if let Some(document) = self.document.as_mut()
+                        && document.start_default_noise_estimate(
                             &self.renderer.coordinator,
                             render_options,
-                        );
+                        )
+                    {
+                        self.queue_preview();
                     }
                 }
             }

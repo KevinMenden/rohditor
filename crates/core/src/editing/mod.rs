@@ -17,7 +17,10 @@ pub use auto_tone::auto_tone;
 pub use comparison::before_recipe;
 pub use mask_proxy::{MaskProxy, is_effectively_empty, render_mask_proxy};
 pub use mixer_sampling::sample_mixer_channel;
-pub use noise_reduction::{estimate_noise_profile, with_default_noise_reduction};
+pub use noise_reduction::{
+    NOISE_ESTIMATOR_VERSION, estimate_noise_profile, noise_estimate_options,
+    with_default_noise_reduction,
+};
 pub use patch::developed_patch;
 pub use range_sampling::{color_sample_srgb, sample_color_range};
 pub use tone_sampling::{sample_curve_input, sample_light_input};

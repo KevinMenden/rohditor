@@ -44,6 +44,7 @@ use rohditor_engine::copy_paste::CopiedSettings;
 use rohditor_engine::diagnostics::{Diagnostics, DiagnosticsSources};
 use rohditor_engine::export_options::ExportOptions;
 use rohditor_engine::mask_inference::{MaskModelProvider, MaskService, MaskServiceLimits};
+use rohditor_engine::noise_cache::NoiseCache;
 use rohditor_engine::open_document::{BeforeBaseline, OpenDocument};
 use rohditor_engine::persistence;
 use rohditor_engine::presets::PresetStore;
@@ -88,11 +89,16 @@ impl SessionWorkers {
     pub fn start(
         neural: Option<Arc<NeuralDemosaicer>>,
         mask_models: Arc<dyn MaskModelProvider>,
+        noise_cache: Option<PathBuf>,
     ) -> Result<Self> {
         let (wake, woken) = wake::channel();
+        let mut coordinator =
+            RenderCoordinator::with_neural(wake.clone(), neural.clone()).map_err(|e| anyhow!(e))?;
+        if let Some(noise_cache) = noise_cache {
+            coordinator.use_noise_cache(NoiseCache::new(noise_cache));
+        }
         Ok(Self {
-            coordinator: RenderCoordinator::with_neural(wake.clone(), neural.clone())
-                .map_err(|e| anyhow!(e))?,
+            coordinator,
             masks: MaskService::start(mask_models, MaskServiceLimits::default(), wake.clone())?,
             saves: Saves::start()?,
             woken,
