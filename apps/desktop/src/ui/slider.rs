@@ -21,6 +21,8 @@ pub enum Format {
     Pixels,
     /// `270°`
     Degrees,
+    /// A signed angle to a hundredth of a degree: `-1.25°`
+    Angle,
     /// `2`
     Count,
 }
@@ -35,6 +37,8 @@ impl Format {
             Self::Size => format!("{:.1}", value * 100.0),
             Self::Pixels => format!("{value:.2} px"),
             Self::Degrees => format!("{value:.0}°"),
+            // `+ 0.0` turns a negative zero, which would read "-0.00°", positive.
+            Self::Angle => format!("{:.2}°", (value * 100.0).round() / 100.0 + 0.0),
             Self::Count => format!("{value:.0}"),
             Self::Percent => {
                 let percent = ((value - range.neutral) * 100.0).round();
@@ -60,7 +64,12 @@ impl Format {
             .ok()
             .filter(|number| number.is_finite())?;
         let value = match self {
-            Self::Stops | Self::Kelvin | Self::Factor | Self::Pixels | Self::Degrees => number,
+            Self::Stops
+            | Self::Kelvin
+            | Self::Factor
+            | Self::Pixels
+            | Self::Degrees
+            | Self::Angle => number,
             Self::Count => number.round(),
             Self::Amount | Self::Size => number / 100.0,
             Self::Percent => number / 100.0 + range.neutral,
@@ -73,7 +82,7 @@ impl Format {
         match self {
             Self::Stops => 0.05,
             Self::Kelvin => 50.0,
-            Self::Percent | Self::Amount | Self::Factor | Self::Pixels => 0.01,
+            Self::Percent | Self::Amount | Self::Factor | Self::Pixels | Self::Angle => 0.01,
             Self::Size => 0.001,
             Self::Degrees | Self::Count => 1.0,
         }
@@ -208,6 +217,11 @@ mod tests {
         let hue = Parameter::DefringeGreenHueEnd.range();
         assert_eq!(Format::Degrees.label(150.0, hue), "150°");
         assert_eq!(Format::Degrees.parse("400°", hue), Some(360.0));
+        let angle = rohditor_edit::STRAIGHTEN_RANGE;
+        assert_eq!(Format::Angle.label(-1.254, angle), "-1.25°");
+        assert_eq!(Format::Angle.label(-0.001, angle), "0.00°");
+        assert_eq!(Format::Angle.parse("-2,5°", angle), Some(-2.5));
+        assert_eq!(Format::Angle.parse("60", angle), Some(45.0));
         let steps = Parameter::FalseColorSteps.range();
         assert_eq!(Format::Count.parse("2.6", steps), Some(3.0));
         assert_eq!(Format::Count.stepped(steps, 5.0, 1), 5.0);

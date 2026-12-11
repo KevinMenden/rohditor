@@ -96,7 +96,7 @@ impl CpuPipeline {
         };
         // Effects follow the output, so they run on the resized image.
         let source = resized.as_mut().unwrap_or(&mut base.image);
-        apply_effects(source, geometry, &recipe.effects, &cancellation)?;
+        apply_effects(source, &mut geometry, &recipe.effects, &cancellation)?;
         let source = &*source;
         let (image, output_gamut_diagnostics) = render_extended_linear_with_geometry(
             source,

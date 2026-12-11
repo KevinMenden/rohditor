@@ -1,11 +1,12 @@
-//! The rectangle of the Crop tool, with its handles.
+//! The rectangle of the Crop tool, with its handles, and the straighten line and grid.
 
 use gpui::{
-    App, BorderStyle, Bounds, Context, CursorStyle, Entity, MouseDownEvent, MouseMoveEvent, Pixels,
-    Point, Window, black, fill, outline, point, px, quad, size, white,
+    App, BorderStyle, Bounds, ContentMask, Context, CursorStyle, Entity, MouseDownEvent,
+    MouseMoveEvent, PathBuilder, Pixels, Point, Window, black, fill, outline, point, px, quad,
+    size, white,
 };
 use rohditor_edit::NormalizedCropRect;
-use rohditor_engine::tools::CropHandle;
+use rohditor_engine::tools::{CropHandle, CropToolSession, StraightenLine};
 use rohditor_engine::view::ImagePlacement;
 
 use super::overlay::{Overlay, pair};
@@ -15,6 +16,8 @@ use crate::theme::theme;
 
 const HANDLE_RADIUS: Pixels = px(5.0);
 const LINE: Pixels = px(1.0);
+/// Cells of the grid shown while the straighten angle is dragged, along each side of the crop.
+const STRAIGHTEN_GRID: usize = 8;
 
 pub struct CropOverlay(pub Entity<Session>);
 
@@ -30,14 +33,35 @@ impl CropOverlay {
     }
 }
 
+impl CropOverlay {
+    fn line_tool(&self, cx: &App) -> bool {
+        self.0
+            .read(cx)
+            .crop_draft()
+            .is_some_and(CropToolSession::line_tool)
+    }
+}
+
 impl Overlay for CropOverlay {
     fn paint(&self, photo: ImagePlacement, window: &mut Window, cx: &mut App) {
-        let Some(draft) = self.0.read(cx).crop_draft().map(|crop| crop.draft()) else {
+        let session = self.0.read(cx);
+        let Some(crop_session) = session.crop_draft() else {
             return;
         };
+        let draft = crop_session.draft();
+        if let Some(corners) = crop_session.turned_photo_corners() {
+            blacken_outside_photo(photo, corners, window);
+        }
         let crop = crop_bounds(photo, draft);
         dim_outside(bounds_of(photo), crop, window);
-        thirds(crop, window);
+        if session.straightening() {
+            grid(crop, STRAIGHTEN_GRID, window);
+        } else {
+            grid(crop, 3, window);
+        }
+        if let Some(line) = crop_session.line() {
+            straighten_line(photo, line, window);
+        }
         let accent = theme().accent;
         window.paint_quad(outline(crop, accent, BorderStyle::Solid));
         for handle in CropHandle::OUTLINE {
@@ -65,6 +89,13 @@ impl Overlay for CropOverlay {
         _: &mut Window,
         cx: &mut Context<Viewport>,
     ) -> bool {
+        if self.line_tool(cx) {
+            let position = photo.to_image(pair(event.position));
+            self.0.update(cx, |session, cx| {
+                session.edit_crop(|crop| crop.begin_line(position), cx);
+            });
+            return true;
+        }
         let Some(handle) = self.handle_at(event.position, photo, cx) else {
             return false;
         };
@@ -91,13 +122,30 @@ impl Overlay for CropOverlay {
         };
         let position = photo.to_image(pair(last.position));
         self.0.update(cx, |session, cx| {
-            session.edit_crop(|crop| crop.drag_to(position), cx);
+            session.edit_crop(
+                |crop| {
+                    if crop.line().is_some() {
+                        crop.line_to(position);
+                    } else {
+                        crop.drag_to(position);
+                    }
+                },
+                cx,
+            );
         });
     }
 
     fn release(&mut self, _: &mut Window, cx: &mut Context<Viewport>) {
         self.0.update(cx, |session, cx| {
-            session.edit_crop(|crop| crop.finish_drag(), cx);
+            if session
+                .crop_draft()
+                .and_then(CropToolSession::line)
+                .is_some()
+            {
+                session.finish_straighten_line(cx);
+            } else {
+                session.edit_crop(|crop| crop.finish_drag(), cx);
+            }
         });
     }
 
@@ -107,6 +155,9 @@ impl Overlay for CropOverlay {
         photo: ImagePlacement,
         cx: &App,
     ) -> Option<CursorStyle> {
+        if self.line_tool(cx) {
+            return Some(CursorStyle::Crosshair);
+        }
         self.handle_at(position, photo, cx).map(cursor_for)
     }
 }
@@ -148,10 +199,59 @@ fn dim_outside(photo: Bounds<Pixels>, crop: Bounds<Pixels>, window: &mut Window)
     }
 }
 
-fn thirds(crop: Bounds<Pixels>, window: &mut Window) {
-    for third in [1.0 / 3.0, 2.0 / 3.0] {
-        let column = point(crop.left() + crop.size.width * third, crop.top());
-        let row = point(crop.left(), crop.top() + crop.size.height * third);
+/// Black where the canvas shows no photo: outside each edge of the straightened photo, within
+/// the canvas.
+fn blacken_outside_photo(photo: ImagePlacement, corners: [(f64, f64); 4], window: &mut Window) {
+    let screen = |(x, y): (f64, f64)| photo.to_screen((x, y));
+    let canvas = bounds_of(photo);
+    // Far enough to cover the canvas from any edge.
+    let reach = (canvas.size.width + canvas.size.height).as_f32() * 2.0;
+    window.with_content_mask(Some(ContentMask { bounds: canvas }), |window| {
+        for index in 0..4 {
+            let [x0, y0] = screen(corners[index]);
+            let [x1, y1] = screen(corners[(index + 1) % 4]);
+            let length = (x1 - x0).hypot(y1 - y0).max(1.0);
+            let (dx, dy) = ((x1 - x0) / length * reach, (y1 - y0) / length * reach);
+            // The corners go clockwise on screen, so outside is to the left of each edge.
+            let (ox, oy) = (dy, -dx);
+            let mut path = PathBuilder::fill();
+            path.move_to(point(px(x0 - dx), px(y0 - dy)));
+            for (x, y) in [
+                (x1 + dx, y1 + dy),
+                (x1 + dx + ox, y1 + dy + oy),
+                (x0 - dx + ox, y0 - dy + oy),
+            ] {
+                path.line_to(point(px(x), px(y)));
+            }
+            path.close();
+            if let Ok(path) = path.build() {
+                window.paint_path(path, black());
+            }
+        }
+    });
+}
+
+/// The straighten line being drawn.
+fn straighten_line(photo: ImagePlacement, line: StraightenLine, window: &mut Window) {
+    let screen = |(x, y): (f64, f64)| {
+        let [x, y] = photo.to_screen((x, y)).map(px);
+        point(x, y)
+    };
+    let mut path = PathBuilder::stroke(px(2.0));
+    path.move_to(screen(line.from));
+    path.line_to(screen(line.to));
+    if let Ok(path) = path.build() {
+        window.paint_path(path, theme().accent);
+    }
+}
+
+/// Lines dividing the crop into `cells` × `cells`: thirds normally, a finer grid while
+/// straightening.
+fn grid(crop: Bounds<Pixels>, cells: usize, window: &mut Window) {
+    for step in 1..cells {
+        let share = step as f32 / cells as f32;
+        let column = point(crop.left() + crop.size.width * share, crop.top());
+        let row = point(crop.left(), crop.top() + crop.size.height * share);
         for line in [
             Bounds::new(column, size(LINE, crop.size.height)),
             Bounds::new(row, size(crop.size.width, LINE)),

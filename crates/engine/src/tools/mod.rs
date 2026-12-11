@@ -9,7 +9,7 @@ mod masks;
 mod switching;
 mod tone_target;
 
-pub use crop::{CropAspect, CropHandle, CropToolSession};
+pub use crop::{CropAspect, CropHandle, CropToolSession, StraightenLine};
 pub use masks::{
     Bracket, BrushKeySteps, BrushSettings, BrushSlider, ColorPick, HandleMarker, LayerEdit,
     LocalSection, LocalSlider, MaskAction, MaskEditMode, MaskHandle, MaskLimit, MaskOutline,

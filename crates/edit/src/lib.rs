@@ -49,10 +49,11 @@ pub use presence::*;
 pub use profile::*;
 pub use raw::*;
 pub use recipe::{
-    EditError, EditRecipe, GeometryAdjustments, LIGHT_TONE_LUT_SIZE, LensCorrection,
-    LensProfileSelection, LightToneLut, MatchedLook, NormalizedCropRect, OpticsAdjustments,
-    ROHDITOR_MATCHED_PROCESS_VERSION, ROHDITOR_STANDARD_PROCESS_VERSION, RenderingAdjustments,
-    RenderingProfileSelection, tone_slider_at,
+    CROP_TOLERANCE_PIXELS, EditError, EditRecipe, GeometryAdjustments, LIGHT_TONE_LUT_SIZE,
+    LensCorrection, LensProfileSelection, LightToneLut, MatchedLook, NormalizedCropRect,
+    OpticsAdjustments, ROHDITOR_MATCHED_PROCESS_VERSION, ROHDITOR_STANDARD_PROCESS_VERSION,
+    RenderingAdjustments, RenderingProfileSelection, STRAIGHTEN_LIMIT_DEGREES, STRAIGHTEN_RANGE,
+    StraightenedCanvas, canonical_degrees, straighten_angle_for_line, tone_slider_at,
 };
 pub use section::{RecipeSection, blend_sections, changed_sections, copy_sections};
 pub use sharpening::*;

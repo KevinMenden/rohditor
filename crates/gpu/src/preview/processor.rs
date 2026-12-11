@@ -800,10 +800,11 @@ impl GpuPreviewProcessor {
         orientation: Orientation,
         recipe: &EditRecipe,
     ) -> Result<(OutputGeometry, (u32, u32)), GpuPreviewError> {
-        let geometry = OutputGeometry::new(
+        let geometry = OutputGeometry::straightened(
             source_width,
             source_height,
             orientation,
+            recipe.geometry.straighten_degrees,
             recipe.geometry.crop,
         )
         .map_err(invalid_input)?;
