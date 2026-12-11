@@ -48,6 +48,7 @@ pub struct ExportOptions {
     pub fit_height: u32,
     /// Export-only; `None` is off.
     pub sharpening: Option<OutputSharpening>,
+    /// Color space of the exported file (sRGB or Display P3).
     pub color_space: ExportColorSpace,
     pub dither: bool,
     pub safe_metadata: bool,

@@ -276,6 +276,8 @@ pub struct ExportSettings {
     pub size: OutputSize,
     /// Applied after resize, on export only. `None` leaves pixels untouched.
     pub sharpening: Option<OutputSharpening>,
+    /// Encoding and embedded ICC profile of the exported file; previews stay
+    /// sRGB. Settings saved before this option read as sRGB.
     #[serde(default)]
     pub color_space: ExportColorSpace,
 }
