@@ -62,6 +62,9 @@ Turn a **Mosaic** into **Camera-native RGB**.
 **Capture sharpening**:
 Optional deconvolution on **Camera-native RGB**, distinct from output sharpening and the Presence sliders.
 
+**Noise profile**:
+The estimated noise of one image plane, `sigma^2 = a * x + b` over the signal level `x` (`NoiseProfile` in `rohditor-detail`), measured on the flattest tiles of the finest detail band. It is **confident** when most of those tiles look like noise rather than texture; a photo of dense texture (foliage, gravel) has no flat tiles, its estimate measures texture, and the default recipe leaves noise reduction off for it.
+
 **Optics**:
 Lens-profile correction of distortion, vignetting and chromatic aberration.
 _Avoid_: lens correction (user-facing label only)

@@ -270,10 +270,9 @@ mod tests {
         assert!((p.b.sqrt() - 0.02).abs() / 0.02 < 0.15, "{p:?}");
     }
 
-    /// A `size`-pixel square checkerboard of `cell`-pixel cells `contrast`
-    /// apart, plus noise of `sigma`: no tile is flat.
-    fn checkerboard_of(size: usize, cell: usize, contrast: f32, sigma: f32) -> Plane {
-        let (w, h) = (size, size);
+    /// A `w` × `h` checkerboard of `cell`-pixel cells `contrast` apart, plus
+    /// noise of `sigma`: no tile is flat.
+    fn checkerboard_of(w: usize, h: usize, cell: usize, contrast: f32, sigma: f32) -> Plane {
         let mut rng = Gauss(11);
         let data = (0..w * h)
             .map(|i| {
@@ -290,7 +289,7 @@ mod tests {
     }
 
     fn checkerboard(cell: usize, contrast: f32, sigma: f32) -> Plane {
-        checkerboard_of(512, cell, contrast, sigma)
+        checkerboard_of(512, 512, cell, contrast, sigma)
     }
 
     fn estimate(plane: &Plane) -> NoiseProfile {
@@ -313,7 +312,7 @@ mod tests {
     #[test]
     fn small_planes_of_texture_are_not_confident_either() {
         // Too few tiles for a slope: the flat-sigma fallback.
-        let p = estimate(&checkerboard_of(128, 6, 0.4, 0.0));
+        let p = estimate(&checkerboard_of(128, 128, 6, 0.4, 0.0));
         assert_eq!(p.bins, 0, "{p:?}");
         assert!(!p.confident, "{p:?}");
     }
@@ -323,6 +322,23 @@ mod tests {
         let p = estimate(&checkerboard(6, 0.02, 0.05));
         assert!(p.confident, "{p:?}");
         assert!((p.sigma(0.4) - 0.05).abs() / 0.05 < 0.15, "{p:?}");
+    }
+
+    #[test]
+    fn non_square_planes_tell_texture_from_noise() {
+        // Wide and tall planes, sides not a multiple of the tile: a band read
+        // with x and y swapped goes out of bounds or lands on the wrong tile.
+        for (w, h) in [(720, 200), (200, 720)] {
+            let texture = estimate(&checkerboard_of(w, h, 6, 0.4, 0.0));
+            assert!(texture.bins >= MIN_BINS, "{w}×{h}: {texture:?}");
+            assert!(!texture.confident, "{w}×{h}: {texture:?}");
+            let noise = estimate(&checkerboard_of(w, h, 6, 0.02, 0.05));
+            assert!(noise.confident, "{w}×{h}: {noise:?}");
+            assert!(
+                (noise.sigma(0.4) - 0.05).abs() / 0.05 < 0.15,
+                "{w}×{h}: {noise:?}"
+            );
+        }
     }
 
     #[test]
