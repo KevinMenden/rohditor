@@ -143,7 +143,7 @@ pub fn denoise_luma(
     // residual. All buffers are allocated once and reused by every level.
     let mut current = luma_plane(image, params.balance)?;
     let mut smoothed = Plane::filled(w, h, 0.0)?;
-    let mut accumulated = Plane::filled(w, h, 0.0)?;
+    let mut accumulated = Plane::accumulator(w, h)?;
     let mut energy = Plane::filled(w, h, 0.0)?;
     let mut temp = vec![0.0_f32; w * h];
     for level in 0..LEVELS {
@@ -213,6 +213,7 @@ impl Shrinkage {
 }
 
 /// Threshold rule of one level.
+#[derive(Clone, Copy)]
 struct LevelShrinkage {
     scale: f32,
     noise_gain_squared: f32,
@@ -256,13 +257,14 @@ fn shrink_band(
                 return;
             }
             let row = y * w..(y + 1) * w;
-            for (((acc, &band), &coarse), &energy) in acc
-                .iter_mut()
-                .zip(&band[row.clone()])
-                .zip(&coarse[row.clone()])
-                .zip(&energy[row])
-            {
-                *acc += soft_threshold(band, level.threshold(coarse, energy));
+            let (band, coarse, energy) = (&band[row.clone()], &coarse[row.clone()], &energy[row]);
+            let acc = &mut acc[..w];
+            // A local copy, so the compiler knows the stores to `acc` cannot
+            // change it and keeps it in registers.
+            let level = *level;
+            // Indexed over equal-length slices so the loop vectorises.
+            for x in 0..w {
+                acc[x] += soft_threshold(band[x], level.threshold(coarse[x], energy[x]));
             }
         });
     if cancellation.is_cancelled() {
@@ -293,12 +295,15 @@ fn local_mean_square(
     for_each_row(temp, w, cancellation, |y, row| {
         // Squares with mirrored margins, so every window is contiguous.
         let line = &src[y * w..(y + 1) * w];
-        let padded: Vec<f32> = (0..w + 2 * WINDOW_RADIUS)
-            .map(|i| {
-                let v = line[mirror(i as isize - WINDOW_RADIUS as isize, w)];
-                v * v
-            })
-            .collect();
+        let square_at = |i: usize| {
+            let v = line[mirror(i as isize - WINDOW_RADIUS as isize, w)];
+            v * v
+        };
+        // Only the margins need mirrored indices.
+        let mut padded = Vec::with_capacity(w + 2 * WINDOW_RADIUS);
+        padded.extend((0..WINDOW_RADIUS).map(square_at));
+        padded.extend(line.iter().map(|v| v * v));
+        padded.extend((w + WINDOW_RADIUS..w + 2 * WINDOW_RADIUS).map(square_at));
         row.fill(0.0);
         for k in 0..WINDOW {
             for (sum, v) in row.iter_mut().zip(&padded[k..k + w]) {

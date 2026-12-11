@@ -11,7 +11,8 @@
 use rayon::prelude::*;
 use rohditor_image::LinearRgbImage;
 
-use crate::{CancellationCheck, DetailError, Plane, median3};
+use crate::median::median3_into;
+use crate::{CancellationCheck, DetailError, Plane};
 
 /// Color-difference planes alive at once: `C1`, `C2` and the two outputs of
 /// one median pass.
@@ -58,9 +59,14 @@ pub fn suppress_false_color(
         });
     }
     let (mut c1, mut c2) = color_differences(image, params.balance)?;
+    // Each pass writes into the other buffer of its pair; then they swap.
+    let (w, h) = (image.width(), image.height());
+    let (mut next1, mut next2) = (Plane::filled(w, h, 0.0)?, Plane::filled(w, h, 0.0)?);
     for _ in 0..params.steps {
-        c1 = median3(&c1, cancellation)?;
-        c2 = median3(&c2, cancellation)?;
+        median3_into(&c1, &mut next1, cancellation)?;
+        median3_into(&c2, &mut next2, cancellation)?;
+        std::mem::swap(&mut c1, &mut next1);
+        std::mem::swap(&mut c2, &mut next2);
     }
     write_back(image, &c1, &c2, &params, cancellation)
 }
@@ -122,15 +128,13 @@ fn write_back(
             {
                 let finite = px.iter().all(|v| v.is_finite());
                 let blown = px.iter().zip(&ceilings).any(|(v, c)| v >= c);
-                if !finite || blown {
-                    continue;
-                }
                 let g = px[1] * balance[1];
                 let (r, b) = ((g + d1) / balance[0], (g + d2) / balance[2]);
-                if r.is_finite() && b.is_finite() {
-                    px[0] = r;
-                    px[2] = b;
-                }
+                // Selects rather than early exits, so the loop has no
+                // branches and vectorises.
+                let keep = finite && !blown && r.is_finite() && b.is_finite();
+                px[0] = if keep { r } else { px[0] };
+                px[2] = if keep { b } else { px[2] };
             }
         });
     if cancellation.is_cancelled() {
