@@ -21,7 +21,7 @@ use rohditor_core::{
     CorrectionComponents, DemosaicedBase, OpticsProvenance, OutputGeometry, OutputPolicy,
 };
 use rohditor_edit::{EditRecipe, LensProfileSelection, RenderingProfileSelection, WhiteBalance};
-use rohditor_image::Orientation;
+use rohditor_image::{DisplayColorSpace, Orientation};
 use std::time::Duration;
 
 #[test]
@@ -46,6 +46,7 @@ fn shader_parameters_match_the_cpu_orientation_and_transform_contract() {
         geometry,
         &recipe,
         OutputPolicy::ChromaCompressToSrgb,
+        DisplayColorSpace::SRGB,
         &identity_color(),
     );
     assert_eq!(parameters[8], 1, "luminance curve is active");
@@ -91,6 +92,7 @@ fn shader_parameters_match_the_cpu_orientation_and_transform_contract() {
         neutral_geometry,
         &recipe,
         OutputPolicy::ClipToSrgb,
+        DisplayColorSpace::SRGB,
         &identity_color(),
     );
     assert_eq!(neutral_parameters[1], 0);
@@ -468,6 +470,7 @@ fn effects_shader_constants_and_words_match_the_cpu_stage() {
         geometry,
         &recipe,
         OutputPolicy::ClipToSrgb,
+        DisplayColorSpace::SRGB,
         &identity_color(),
     );
     assert_eq!(f32::from_bits(parameters[149]), -0.5);

@@ -146,6 +146,7 @@ fn hardware_detail_export_memory_at_24_and_48_mp() {
                         DitherMode::None,
                         size,
                         sharpening,
+                        ExportColorSpace::Srgb,
                         &token,
                     )
                 });
@@ -169,6 +170,7 @@ fn hardware_detail_export_memory_at_24_and_48_mp() {
                             DitherMode::None,
                             OutputSize::Original,
                             None,
+                            ExportColorSpace::Srgb,
                             &token,
                         )
                         .expect("the device recovers after an over-budget export");

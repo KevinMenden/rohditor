@@ -5,7 +5,8 @@ use std::error::Error;
 use std::sync::Arc;
 
 use rohditor_core::{
-    CpuPipeline, DitherMode, ExportImage, OutputBitDepth, OutputSize, PreviewOptions, RenderOptions,
+    CpuPipeline, DitherMode, ExportColorSpace, ExportImage, OutputBitDepth, OutputSize,
+    PreviewOptions, RenderOptions,
 };
 use rohditor_edit::EditRecipe;
 use rohditor_image::Orientation;
@@ -91,6 +92,7 @@ fn export(frame: &RawFrame, recipe: &EditRecipe) -> Result<Vec<u8>, Box<dyn Erro
         DitherMode::None,
         OutputSize::Original,
         None,
+        ExportColorSpace::Srgb,
     )?;
     let ExportImage::Rgb8(image) = result.image else {
         panic!("8-bit export expected");

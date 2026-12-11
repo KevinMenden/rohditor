@@ -37,6 +37,7 @@ fn color_uniform_layout_preserves_all_controls_and_shared_constants() {
             .expect("color parity fixture should succeed"),
         &recipe,
         OutputPolicy::ClipToSrgb,
+        DisplayColorSpace::SRGB,
         &identity_color(),
     );
     for index in 0..8 {

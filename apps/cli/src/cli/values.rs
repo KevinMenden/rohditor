@@ -5,7 +5,8 @@ use std::str::FromStr;
 use anyhow::Result;
 use clap::ValueEnum;
 use rohditor_core::{
-    ExportMetadataPolicy, OutputBitDepth, OutputPolicy, PngBitDepth, RawCropPolicy, TiffCompression,
+    ExportColorSpace, ExportMetadataPolicy, OutputBitDepth, OutputPolicy, PngBitDepth,
+    RawCropPolicy, TiffCompression,
 };
 use rohditor_demosaic::DemosaicAlgorithm;
 use rohditor_edit::{HighlightMethod, RenderingProfileSelection};
@@ -67,6 +68,23 @@ pub(super) enum CliOutputGamut {
     Clip,
     #[value(name = "chroma-compress")]
     ChromaCompress,
+}
+
+/// Color space of the exported file.
+#[derive(Debug, Clone, Copy, Default, ValueEnum)]
+pub(super) enum CliColorSpace {
+    #[default]
+    Srgb,
+    DisplayP3,
+}
+
+impl From<CliColorSpace> for ExportColorSpace {
+    fn from(value: CliColorSpace) -> Self {
+        match value {
+            CliColorSpace::Srgb => Self::Srgb,
+            CliColorSpace::DisplayP3 => Self::DisplayP3,
+        }
+    }
 }
 
 impl From<CliOutputGamut> for OutputPolicy {

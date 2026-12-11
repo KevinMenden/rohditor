@@ -24,8 +24,9 @@ use super::look_report::fit_recipe_camera_tone;
 use super::model::NeuralArgs;
 use super::output::write_stdout;
 use super::values::{
-    CliBitDepth, CliCropPolicy, CliDemosaic, CliHighlightMethod, CliMetadata, CliOrientation,
-    CliOutputGamut, CliRenderingProfile, CliTiffCompression, ExportProcessor, RgbMultipliers,
+    CliBitDepth, CliColorSpace, CliCropPolicy, CliDemosaic, CliHighlightMethod, CliMetadata,
+    CliOrientation, CliOutputGamut, CliRenderingProfile, CliTiffCompression, ExportProcessor,
+    RgbMultipliers,
 };
 use arguments::{
     develop_export_settings, optics_adjustments, validate_highlight_options,
@@ -65,6 +66,7 @@ pub(super) struct DevelopArguments {
     pub(super) capture_radius: f32,
     pub(super) capture_noise_protection: f32,
     pub(super) output_gamut: CliOutputGamut,
+    pub(super) color_space: CliColorSpace,
     pub(super) temperature: Option<f32>,
     pub(super) tint: f32,
     pub(super) crop: CliCropPolicy,
@@ -229,6 +231,7 @@ pub(super) fn develop(file: &Path, output: &Path, arguments: DevelopArguments) -
             export_settings.dithering,
             export_settings.size,
             export_settings.sharpening,
+            export_settings.color_space,
             |error| eprintln!("GPU export unavailable; using CPU: {error}"),
         )
         .with_context(|| format!("could not develop {}", file.display()))?;
@@ -243,10 +246,11 @@ pub(super) fn develop(file: &Path, output: &Path, arguments: DevelopArguments) -
                     format!("could not export developed image to {}", output.display())
                 })?;
             return write_stdout(&format!(
-                "Developed {}x{} {}-bit sRGB {} to {} ({} bytes)\nColor processor: GPU, {} ({}, {} {})\nSensor processor: {}\nRAW decode: {:?}; Full-quality preparation: {:?}; GPU upload: {:?}; color and readback: {:?}; encoding: {:?}\nGPU capture: {} tiles of {} pixels, halo {}, compute/wait {:?}, upload {:?}, readback {:?}\nGPU allocation estimate: {} MiB; CPU buffer estimate: {} MiB; uploaded {} bytes; read back {} bytes in {} submissions\nOutput gamut pixel counts: unavailable on GPU",
+                "Developed {}x{} {}-bit {} {} to {} ({} bytes)\nColor processor: GPU, {} ({}, {} {})\nSensor processor: {}\nRAW decode: {:?}; Full-quality preparation: {:?}; GPU upload: {:?}; color and readback: {:?}; encoding: {:?}\nGPU capture: {} tiles of {} pixels, halo {}, compute/wait {:?}, upload {:?}, readback {:?}\nGPU allocation estimate: {} MiB; CPU buffer estimate: {} MiB; uploaded {} bytes; read back {} bytes in {} submissions\nOutput gamut pixel counts: unavailable on GPU",
                 report.width,
                 report.height,
                 report.bit_depth.bits(),
+                export_settings.color_space.description(),
                 export_settings.format.description(),
                 output.display(),
                 report.bytes_written,
@@ -320,10 +324,11 @@ pub(super) fn develop(file: &Path, output: &Path, arguments: DevelopArguments) -
         rohditor_core::CAPTURE_SHARPENING_ITERATIONS
     );
     write_stdout(&format!(
-        "Developed {}x{} {}-bit sRGB {}{} with {} demosaic to {} ({} bytes, {})\nRendering profile: {}{}\nOutput gamut policy: {}{}\nOutput gamut pixels: {} in gamut, {} compressed, {} limited, {} clipped fallback, {} invalid\n{}\n{}\n{}\nEstimated CPU buffer peak: {} MiB",
+        "Developed {}x{} {}-bit {} {}{} with {} demosaic to {} ({} bytes, {})\nRendering profile: {}{}\nOutput gamut policy: {}{}\nOutput gamut pixels: {} in gamut, {} compressed, {} limited, {} clipped fallback, {} invalid\n{}\n{}\n{}\nEstimated CPU buffer peak: {} MiB",
         report.width,
         report.height,
         report.bit_depth.bits(),
+        export_settings.color_space.description(),
         export_settings.format.description(),
         format_quality(export_settings.format),
         arguments.demosaic.label(),

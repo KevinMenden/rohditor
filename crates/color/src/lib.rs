@@ -20,8 +20,8 @@ pub use matrix::{
     XYZ_D65_TO_LINEAR_SRGB, adapt_xyz_to_d65, chromatic_adaptation_to_d65,
 };
 pub use oklab::{
-    linear_display_p3_to_oklab, linear_srgb_to_oklab, oklab_to_linear_display_p3,
-    oklab_to_linear_srgb,
+    LINEAR_DISPLAY_P3_TO_LINEAR_SRGB, LINEAR_SRGB_TO_LINEAR_DISPLAY_P3, linear_display_p3_to_oklab,
+    linear_srgb_to_oklab, oklab_to_linear_display_p3, oklab_to_linear_srgb,
 };
 pub use profile_table::{DeltaTable, apply_delta_table, rec2020_prophoto_matrices};
 pub use range_reference::{rec2020_encoded_luminance, rec2020_to_oklab};

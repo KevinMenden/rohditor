@@ -29,6 +29,10 @@ fn the_export_dialog_offers_the_options_of_the_format() {
     harness.click("choice:depth:16-bit");
     harness.find("choice:depth:8-bit");
 
+    // Every format offers the output color space.
+    harness.click("choice:color-space:Display P3");
+    harness.find("choice:color-space:sRGB");
+
     // Sharpening strength only matters once sharpening is on.
     assert_eq!(harness.lookup("choice:sharpening-strength:High"), None);
     harness.click("choice:sharpening:Matte");

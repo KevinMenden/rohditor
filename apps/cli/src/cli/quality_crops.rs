@@ -6,9 +6,9 @@ use std::time::Instant;
 
 use anyhow::{Context, Result, bail};
 use rohditor_core::{
-    CollisionPolicy, CpuPipeline, DitherMode, ExportFormat, ExportImage, ExportMetadataPolicy,
-    ExportSettings, OutputPolicy, OutputSize, PngBitDepth, RawCropPolicy, RenderOptions,
-    StageTimings, export_image, write_output_bytes,
+    CollisionPolicy, CpuPipeline, DitherMode, ExportColorSpace, ExportFormat, ExportImage,
+    ExportMetadataPolicy, ExportSettings, OutputPolicy, OutputSize, PngBitDepth, RawCropPolicy,
+    RenderOptions, StageTimings, export_image, write_output_bytes,
 };
 use rohditor_demosaic::DemosaicAlgorithm;
 use rohditor_edit::{EditRecipe, RenderingProfileSelection};
@@ -178,6 +178,7 @@ pub(super) fn quality_crops(
         collision: CollisionPolicy::overwrite_if(force),
         size: OutputSize::Original,
         sharpening: None,
+        color_space: ExportColorSpace::Srgb,
     };
     let mut source_reports = Vec::new();
     let mut artifacts = Vec::new();
@@ -205,6 +206,7 @@ pub(super) fn quality_crops(
                 DitherMode::None,
                 OutputSize::Original,
                 None,
+                ExportColorSpace::Srgb,
             )
             .with_context(|| format!("could not develop quality source {}", requested.source))?;
         let image = match &rendered.image {
