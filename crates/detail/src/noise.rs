@@ -432,6 +432,36 @@ mod tests {
     }
 
     #[test]
+    fn the_estimate_of_a_fixed_plane_does_not_change() {
+        // Cached estimates are keyed by `NOISE_ESTIMATOR_VERSION` in
+        // rohditor-core: when these pinned values change, bump it. The plane
+        // is non-square, not a multiple of the tile, half noise and half
+        // texture, with brightness varying along both axes.
+        let (w, h) = (333_usize, 215_usize);
+        let mut rng = Gauss(23);
+        let data = (0..w * h)
+            .map(|i| {
+                let (x, y) = (i % w, i / w);
+                let signal = 0.1 + 0.6 * x as f32 / w as f32 + 0.2 * y as f32 / h as f32;
+                let texture = if y < h / 2 && (x / 5 + y / 7).is_multiple_of(2) {
+                    0.03
+                } else {
+                    0.0
+                };
+                signal + texture + (0.004 * signal + 0.0001).sqrt() * rng.next()
+            })
+            .collect();
+        let plane = Plane::new(w, h, data).unwrap();
+        let p = estimate_noise(&plane, &plane, &NeverCancelled).unwrap();
+        // Bit patterns, so a change in rounding shows up too.
+        assert_eq!(
+            (p.a.to_bits(), p.b.to_bits(), p.bins, p.confident),
+            (0x3b57_5e00, 0x398f_e578, 8, true),
+            "{p:?}"
+        );
+    }
+
+    #[test]
     fn rejects_planes_smaller_than_a_tile() {
         let p = Plane::filled(8, 8, 0.5).unwrap();
         assert!(estimate_noise(&p, &p, &NeverCancelled).is_err());
