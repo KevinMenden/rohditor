@@ -33,7 +33,6 @@ fn color_uniform_layout_preserves_all_controls_and_shared_constants() {
     recipe.color.grading.highlights = [0.4, 0.5, 0.6];
     let words = build_parameters(
         (13, 7),
-        Orientation::Normal,
         OutputGeometry::new(13, 7, Orientation::Normal, None)
             .expect("color parity fixture should succeed"),
         &recipe,

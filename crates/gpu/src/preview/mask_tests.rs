@@ -143,7 +143,7 @@ fn display_difference(
     let (mut maximum, mut sum) = (0, 0_u64);
     for (y, row) in gpu.rgba.chunks_exact(gpu.width as usize * 4).enumerate() {
         for (x, pixel) in row.as_chunks::<4>().0.iter().enumerate() {
-            let (sx, sy) = geometry.source_coordinate_in_bounds(x, y);
+            let (sx, sy) = geometry.developed_pixel(x, y);
             let reference = &display.data()[(sy * cpu.width() + sx) * 3..][..3];
             for channel in 0..3 {
                 let difference = pixel[channel].abs_diff(reference[channel]);

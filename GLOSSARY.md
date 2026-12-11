@@ -49,6 +49,10 @@ _Avoid_: base image
 **Developed frame**:
 The image as it enters the adjustment stage, after optics and before orientation and crop.
 
+**Output geometry**:
+The map from each displayed (oriented, cropped) pixel to the point of the **Developed frame** it shows: one 3×3 homography that every renderer samples through, CPU and GPU (`OutputGeometry` in `rohditor-core`). Pixels are read with a Catmull-Rom sampler in linear light, and directly wherever the map lands on pixel centres, as orientation and crop always do (`Homography`, `resample` in `rohditor-image`).
+_Avoid_: transform, warp
+
 **Highlight handling**:
 The destructive treatment of clipped sensor channels before demosaic.
 _Avoid_: highlight reconstruction, highlight recovery

@@ -450,7 +450,7 @@ fn overlay_has_display_geometry_and_follows_orientation_and_crop() {
         let mut distinct = std::collections::BTreeSet::new();
         for y in 0..height {
             for x in 0..width {
-                let (sx, sy) = geometry.source_coordinate_in_bounds(x, y);
+                let (sx, sy) = geometry.developed_pixel(x, y);
                 mask.evaluate_row(sy, 0..WIDTH, ReferenceRow::NONE, &mut row);
                 let expected = (row[sx].clamp(0.0, 1.0) * 255.0).round() as u8;
                 assert_eq!(

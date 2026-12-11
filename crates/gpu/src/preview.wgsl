@@ -13,12 +13,12 @@ struct PreviewParameters {
     channel_curves_active: u32,
     unused_tone_curve_1: u32,
     unused_tone_curve_2: u32,
-    orientation: u32,
+    unused_geometry_0: u32,
     source_width: u32,
     source_height: u32,
     output_width: u32,
     output_height: u32,
-    crop_origin: vec2<u32>,
+    unused_geometry_1: vec2<u32>,
     output_policy: u32,
     output_policy_version: u32,
     chroma_search_iterations: u32,
@@ -64,6 +64,9 @@ struct PreviewParameters {
     // Output primaries: 0 for sRGB, 1 for Display P3 (export only). OKLab is
     // defined on linear sRGB, so P3 gamut mapping converts through it.
     output_gamut: u32,
+    // Rows of OutputGeometry::to_developed: output pixel centre to developed-frame pixel
+    // centre, the one geometry seam (orientation and crop).
+    to_developed: array<vec4<f32>, 3>,
     rec2020_to_output: array<vec4<f32>, 3>,
     output_to_srgb: array<vec4<f32>, 3>,
     srgb_to_output: array<vec4<f32>, 3>,
@@ -89,32 +92,62 @@ var<storage, read> profile_tables: array<f32>;
 
 const LUMINANCE_RATIO_TRANSITION: f32 = 0.02;
 
-fn source_coordinate(output: vec2<u32>) -> vec2<u32> {
-    let oriented = output + parameters.crop_origin;
-    switch parameters.orientation {
-        case 0u: { return oriented; }
-        case 1u: { return vec2<u32>(parameters.source_width - 1u - oriented.x, oriented.y); }
-        case 2u: {
-            return vec2<u32>(
-                parameters.source_width - 1u - oriented.x,
-                parameters.source_height - 1u - oriented.y,
-            );
-        }
-        case 3u: { return vec2<u32>(oriented.x, parameters.source_height - 1u - oriented.y); }
-        case 4u: { return vec2<u32>(oriented.y, oriented.x); }
-        case 5u: {
-            return vec2<u32>(oriented.y, parameters.source_height - 1u - oriented.x);
-        }
-        case 6u: {
-            return vec2<u32>(
-                parameters.source_width - 1u - oriented.y,
-                parameters.source_height - 1u - oriented.x,
-            );
-        }
-        default: {
-            return vec2<u32>(parameters.source_width - 1u - oriented.y, oriented.x);
-        }
+// The developed-frame point an output pixel shows, in pixel-centre coordinates. Exact for
+// orientation and crop: their matrix entries are small integers.
+fn developed_point(output: vec2<u32>) -> vec2<f32> {
+    let p = vec3<f32>(vec2<f32>(output), 1.0);
+    let w = dot(parameters.to_developed[2].xyz, p);
+    return vec2<f32>(
+        dot(parameters.to_developed[0].xyz, p),
+        dot(parameters.to_developed[1].xyz, p),
+    ) / w;
+}
+
+fn on_pixel_centre(point: vec2<f32>) -> bool {
+    return all(floor(point) == point);
+}
+
+// The developed pixel nearest to a point; masks and the developed-frame working texture
+// are addressed per pixel.
+fn nearest_developed_pixel(point: vec2<f32>) -> vec2<u32> {
+    let last = vec2<f32>(f32(parameters.source_width - 1u), f32(parameters.source_height - 1u));
+    return vec2<u32>(clamp(round(point), vec2<f32>(0.0), last));
+}
+
+// Catmull-Rom weights of the taps at offsets -1, 0, 1, 2 from floor(point), like
+// rohditor_image::resample::catmull_rom_weight.
+fn catmull_rom_weights(fraction: f32) -> vec4<f32> {
+    let d = abs(vec4<f32>(fraction + 1.0, fraction, 1.0 - fraction, 2.0 - fraction));
+    let near = 1.5 * d * d * d - 2.5 * d * d + vec4<f32>(1.0);
+    let far = -0.5 * d * d * d + 2.5 * d * d - 4.0 * d + vec4<f32>(2.0);
+    return select(select(vec4<f32>(0.0), far, d < vec4<f32>(2.0)), near, d <= vec4<f32>(1.0));
+}
+
+// The developed pixel of one kernel tap, clamped at the image border.
+fn developed_tap(origin: vec2<f32>, offset: vec2<i32>) -> vec2<u32> {
+    let last = vec2<i32>(i32(parameters.source_width) - 1, i32(parameters.source_height) - 1);
+    return vec2<u32>(clamp(vec2<i32>(origin) + offset, vec2<i32>(0), last));
+}
+
+// Camera-native base at a developed-frame point: the pixel itself on a pixel centre
+// (bit-identical to a gather), otherwise a clamped 4x4 Catmull-Rom sample in linear light.
+fn sample_base(point: vec2<f32>) -> vec3<f32> {
+    if on_pixel_centre(point) {
+        return textureLoad(source_base, vec2<i32>(nearest_developed_pixel(point)), 0).rgb;
     }
+    let origin = floor(point);
+    let wx = catmull_rom_weights(point.x - origin.x);
+    let wy = catmull_rom_weights(point.y - origin.y);
+    var sum = vec3<f32>(0.0);
+    for (var row = 0; row < 4; row += 1) {
+        var row_sum = vec3<f32>(0.0);
+        for (var column = 0; column < 4; column += 1) {
+            let tap = developed_tap(origin, vec2<i32>(column - 1, row - 1));
+            row_sum += textureLoad(source_base, vec2<i32>(tap), 0).rgb * wx[column];
+        }
+        sum += row_sum * wy[row];
+    }
+    return sum;
 }
 
 fn linear_srgb_to_srgb(value: f32) -> f32 {
@@ -594,8 +627,8 @@ fn apply_color_controls(toned: vec3<f32>) -> vec3<f32> {
     return apply_color_grading(apply_hsl_adjustments(saturated));
 }
 
-fn develop_color(source: vec2<u32>) -> vec3<f32> {
-    return develop_camera_color(textureLoad(source_base, vec2<i32>(source), 0).rgb, source);
+fn develop_color(point: vec2<f32>) -> vec3<f32> {
+    return develop_camera_color(sample_base(point), nearest_developed_pixel(point));
 }
 
 // Linear Rec.2020 to the output primaries, gamut-mapped and sRGB-transfer encoded

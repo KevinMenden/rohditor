@@ -10,9 +10,9 @@ fn develop_preview(@builtin(global_invocation_id) invocation: vec3<u32>) {
     if output.x >= parameters.output_width || output.y >= parameters.output_height {
         return;
     }
-    let source = source_coordinate(output);
-    let adjusted = develop_color(source);
-    textureStore(working_linear, vec2<i32>(source), vec4<f32>(adjusted, 1.0));
+    let point = developed_point(output);
+    let adjusted = develop_color(point);
+    textureStore(working_linear, vec2<i32>(nearest_developed_pixel(point)), vec4<f32>(adjusted, 1.0));
     let size = vec2<u32>(parameters.output_width, parameters.output_height);
     let finished = apply_effects(adjusted, output, size);
     textureStore(display_srgb, vec2<i32>(output), vec4<f32>(encode_output(finished), 1.0));

@@ -40,7 +40,7 @@ impl Orientation {
     /// The orientation as a map from output axes to source axes: swap the axes first, then
     /// mirror source x and/or source y. Used by the continuous (normalized) mappings; the
     /// integer table in [`OrientationMap::source_coordinate_in_bounds`] is tested against it.
-    const fn axes(self) -> (bool, bool, bool) {
+    pub(crate) const fn axes(self) -> (bool, bool, bool) {
         match self {
             Self::Normal | Self::Unknown => (false, false, false),
             Self::HorizontalFlip => (false, true, false),

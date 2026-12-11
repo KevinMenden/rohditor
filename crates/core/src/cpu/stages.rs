@@ -1120,10 +1120,12 @@ pub(super) mod display {
                     for (output_x, destination) in
                         output_row.as_chunks_mut::<3>().0.iter_mut().enumerate()
                     {
-                        let (source_x, source_y) =
-                            geometry.source_coordinate_in_bounds(output_x, output_y);
-                        let start = source_y * image.row_stride() + source_x * 3;
-                        let source = &image.data()[start..start + 3];
+                        let source = geometry.sample_rgb(
+                            image.data(),
+                            image.row_stride(),
+                            output_x,
+                            output_y,
+                        );
                         let (encoded, status) =
                             transform.encode([source[0], source[1], source[2]], output_policy);
                         diagnostics.record(status);
@@ -1229,10 +1231,12 @@ pub(super) mod display {
                     for (output_x, destination) in
                         output_row.as_chunks_mut::<3>().0.iter_mut().enumerate()
                     {
-                        let (source_x, source_y) =
-                            geometry.source_coordinate_in_bounds(output_x, output_y);
-                        let start = source_y * image.row_stride() + source_x * 3;
-                        let source = &image.data()[start..start + 3];
+                        let source = geometry.sample_rgb(
+                            image.data(),
+                            image.row_stride(),
+                            output_x,
+                            output_y,
+                        );
                         let (encoded, status) =
                             transform.encode([source[0], source[1], source[2]], output_policy);
                         diagnostics.record(status);
