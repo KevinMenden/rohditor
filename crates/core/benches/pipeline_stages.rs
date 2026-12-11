@@ -1,6 +1,7 @@
 use std::hint::black_box;
 
 use criterion::{BatchSize, Criterion, Throughput, criterion_group, criterion_main};
+use rayon::prelude::*;
 use rohditor_core::{
     CancellationToken, OutputGeometry, OutputPolicy, RawCropPolicy, apply_adjustments,
     apply_adjustments_extended, normalize_raw_preview, render_display_srgb8,
@@ -445,6 +446,65 @@ fn benchmark_mask_proxy(criterion: &mut Criterion) {
     group.finish();
 }
 
+/// The geometry seam at 48 MP: the output step's gather through the homography, for the
+/// integer maps of orientation and crop, and the Catmull-Rom cost a fractional map
+/// (straighten, perspective) will pay per output pixel.
+fn benchmark_output_geometry(criterion: &mut Criterion) {
+    const WIDTH: usize = 8_000;
+    const HEIGHT: usize = 6_000;
+    let image = flat_linear_image(WIDTH, HEIGHT);
+    let mut group = criterion.benchmark_group("output_geometry");
+    group.sample_size(10);
+    group.throughput(Throughput::Elements((WIDTH * HEIGHT) as u64));
+    for (name, orientation, crop) in [
+        ("srgb8_8000x6000", Orientation::Normal, None),
+        (
+            "srgb8_rotate90_cropped_8000x6000",
+            Orientation::Rotate90,
+            Some(rohditor_edit::NormalizedCropRect {
+                left: 0.05,
+                top: 0.05,
+                right: 0.95,
+                bottom: 0.95,
+            }),
+        ),
+    ] {
+        let geometry = must(OutputGeometry::new(WIDTH, HEIGHT, orientation, crop));
+        group.bench_function(name, |bencher| {
+            bencher.iter(|| {
+                must(render_display_srgb8_with_geometry(
+                    black_box(&image),
+                    geometry,
+                    OutputPolicy::ClipToSrgb,
+                ))
+            });
+        });
+    }
+    group.bench_function("catmull_rom_samples_8000x6000", |bencher| {
+        bencher.iter(|| {
+            (0..HEIGHT)
+                .into_par_iter()
+                .map(|y| {
+                    let mut sum = 0.0_f32;
+                    for x in 0..WIDTH {
+                        // A slight shear, so every point falls between pixel centres.
+                        let point = (x as f64 + 0.25, y as f64 + 0.001 * x as f64 + 0.25);
+                        sum += rohditor_image::resample::sample_rgb(
+                            image.data(),
+                            image.row_stride(),
+                            WIDTH,
+                            HEIGHT,
+                            point,
+                        )[1];
+                    }
+                    sum
+                })
+                .sum::<f32>()
+        });
+    });
+    group.finish();
+}
+
 criterion_group!(
     benches,
     benchmark_normalization,
@@ -452,6 +512,7 @@ criterion_group!(
     benchmark_local_adjustments,
     benchmark_output_conversion,
     benchmark_hdr_rendition,
-    benchmark_mask_proxy
+    benchmark_mask_proxy,
+    benchmark_output_geometry
 );
 criterion_main!(benches);

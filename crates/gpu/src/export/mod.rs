@@ -115,6 +115,8 @@ impl GpuExportProcessor {
                     "\n",
                     include_str!("../spatial/spatial.wgsl"),
                     "\n",
+                    include_str!("../spatial/developed_sample.wgsl"),
+                    "\n",
                     include_str!("spatial_output.wgsl")
                 )
                 .into(),
@@ -141,6 +143,8 @@ impl GpuExportProcessor {
                     include_str!("../masks/masks.wgsl"),
                     "\n",
                     include_str!("../spatial/spatial.wgsl"),
+                    "\n",
+                    include_str!("../spatial/developed_sample.wgsl"),
                     "\n",
                     include_str!("staged_output.wgsl")
                 )
@@ -387,7 +391,6 @@ impl GpuExportProcessor {
             .validate_dimensions(width, height)?;
         let parameters = build_parameters(
             (source_width, source_height),
-            orientation,
             geometry,
             recipe,
             policy,
@@ -726,14 +729,8 @@ impl GpuExportProcessor {
         )
         .map_err(input_error)?;
         let (width, height) = geometry.output_dimensions();
-        let parameters = build_parameters(
-            source.source_dimensions(),
-            orientation,
-            geometry,
-            recipe,
-            policy,
-            &color,
-        );
+        let parameters =
+            build_parameters(source.source_dimensions(), geometry, recipe, policy, &color);
         let device = &self.processor.device;
         let queue = &self.processor.queue;
         queue.write_buffer(

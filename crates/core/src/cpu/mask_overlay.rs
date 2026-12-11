@@ -256,9 +256,8 @@ impl MaskOverlayPlan {
             .enumerate()
             .for_each(|(output_y, row)| {
                 for (output_x, byte) in row.iter_mut().enumerate() {
-                    let (x, y) = self
-                        .geometry
-                        .source_coordinate_in_bounds(output_x, output_y);
+                    // Nearest developed pixel: identical to a gather for orientation and crop.
+                    let (x, y) = self.geometry.developed_pixel(output_x, output_y);
                     *byte = plane[y * width + x];
                 }
             });

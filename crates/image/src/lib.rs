@@ -2,8 +2,11 @@
 
 use thiserror::Error;
 
+mod homography;
 mod orientation;
+pub mod resample;
 
+pub use homography::{Homography, WholePixelMap};
 pub use orientation::{Orientation, OrientationMap};
 
 /// Errors produced while constructing or allocating typed image buffers.

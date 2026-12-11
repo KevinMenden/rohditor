@@ -43,7 +43,6 @@ fn shader_parameters_match_the_cpu_orientation_and_transform_contract() {
         OutputGeometry::new(7, 5, Orientation::Rotate90, None).expect("full-frame geometry");
     let parameters = build_parameters(
         (7, 5),
-        Orientation::Rotate90,
         geometry,
         &recipe,
         OutputPolicy::ChromaCompressToSrgb,
@@ -51,7 +50,14 @@ fn shader_parameters_match_the_cpu_orientation_and_transform_contract() {
     );
     assert_eq!(parameters[8], 1, "luminance curve is active");
     assert_eq!(parameters[9], 0b101, "red and blue curves are active");
-    assert_eq!(parameters[12], 5);
+    // Rotate90 on a 7x5 source reads source (y, 4 - x) for output (x, y).
+    assert_eq!(
+        parameters[160..172]
+            .iter()
+            .map(|&word| f32::from_bits(word))
+            .collect::<Vec<_>>(),
+        [0.0, 1.0, 0.0, 0.0, -1.0, 0.0, 4.0, 0.0, 0.0, 0.0, 1.0, 0.0]
+    );
     assert_eq!(parameters[13..17], [7, 5, 5, 7]);
     assert_eq!(parameters[20], 1);
     assert_eq!(
@@ -61,7 +67,6 @@ fn shader_parameters_match_the_cpu_orientation_and_transform_contract() {
     assert_eq!(parameters[22], CHROMA_COMPRESS_SEARCH_ITERATIONS);
     assert_eq!(f32::from_bits(parameters[23]), CHROMA_COMPRESS_EPSILON);
     assert_eq!(parameters.len(), PARAMETER_WORDS);
-    assert_eq!(parameters[18..20], [0, 0]);
     assert_eq!(f32::from_bits(parameters[24]), 1.0);
     assert_eq!(f32::from_bits(parameters[25]), 1.0);
     assert_eq!(f32::from_bits(parameters[26]), 1.0);
@@ -83,7 +88,6 @@ fn shader_parameters_match_the_cpu_orientation_and_transform_contract() {
         OutputGeometry::new(7, 5, Orientation::Rotate90, None).expect("full-frame geometry");
     let neutral_parameters = build_parameters(
         (7, 5),
-        Orientation::Rotate90,
         neutral_geometry,
         &recipe,
         OutputPolicy::ClipToSrgb,
@@ -461,7 +465,6 @@ fn effects_shader_constants_and_words_match_the_cpu_stage() {
     let geometry = OutputGeometry::new(7, 5, Orientation::Normal, None).expect("geometry");
     let parameters = build_parameters(
         (7, 5),
-        Orientation::Normal,
         geometry,
         &recipe,
         OutputPolicy::ClipToSrgb,

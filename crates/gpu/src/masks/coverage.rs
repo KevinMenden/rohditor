@@ -27,19 +27,38 @@ struct FrameRect {
 }
 
 impl FrameRect {
-    /// The developed-frame rectangle that `rows` output rows from `first_row` read. Orientation
-    /// and crop are axis aligned, so two opposite corners decide it; on a rotated image output
-    /// rows are source columns.
+    /// The developed-frame rectangle whose mask pixels `rows` output rows from `first_row`
+    /// read: the bounds of the band's four corners mapped through the geometry, since the
+    /// map takes straight edges to straight edges. On a rotated image output rows are source
+    /// columns.
     fn of_output_rows(geometry: OutputGeometry, first_row: u32, rows: u32) -> Self {
         debug_assert!(rows > 0, "a band always has rows");
-        let width = geometry.output_dimensions().0;
-        let a = geometry.source_coordinate_in_bounds(0, first_row as usize);
-        let b = geometry.source_coordinate_in_bounds(width - 1, (first_row + rows - 1) as usize);
+        let (first_row, last_row) = (first_row as usize, (first_row + rows - 1) as usize);
+        let last_column = geometry.output_dimensions().0 - 1;
+        let corners = [
+            (0, first_row),
+            (last_column, first_row),
+            (0, last_row),
+            (last_column, last_row),
+        ]
+        .map(|(x, y)| geometry.developed_pixel(x, y));
+        let (xs, ys) = (
+            corners.map(|corner| corner.0),
+            corners.map(|corner| corner.1),
+        );
+        let (left, right) = (
+            xs.into_iter().fold(usize::MAX, usize::min),
+            xs.into_iter().fold(0, usize::max),
+        );
+        let (top, bottom) = (
+            ys.into_iter().fold(usize::MAX, usize::min),
+            ys.into_iter().fold(0, usize::max),
+        );
         Self {
-            x: a.0.min(b.0) as u32,
-            y: a.1.min(b.1) as u32,
-            width: (a.0.abs_diff(b.0) + 1) as u32,
-            height: (a.1.abs_diff(b.1) + 1) as u32,
+            x: left as u32,
+            y: top as u32,
+            width: (right - left + 1) as u32,
+            height: (bottom - top + 1) as u32,
         }
     }
 
@@ -410,7 +429,7 @@ mod tests {
         // Every pixel of those output rows falls inside the rectangle.
         for y in 3..7 {
             for x in 0..50 {
-                let (sx, sy) = rotated.source_coordinate_in_bounds(x, y);
+                let (sx, sy) = rotated.developed_pixel(x, y);
                 assert!(
                     (rect.x as usize..(rect.x + rect.width) as usize).contains(&sx)
                         && (rect.y as usize..(rect.y + rect.height) as usize).contains(&sy),
