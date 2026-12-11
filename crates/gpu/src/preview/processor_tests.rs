@@ -16,6 +16,7 @@ use crate::preview::test_support::{
 };
 use crate::preview::upload::pack_rgba32f;
 use crate::preview::upload::{GpuPreviewUpload, optics_provenance_matches};
+use crate::test_support::Comparison;
 use rohditor_color::{CHROMA_COMPRESS_EPSILON, CHROMA_COMPRESS_SEARCH_ITERATIONS};
 use rohditor_core::{
     CorrectionComponents, DemosaicedBase, OpticsProvenance, OutputGeometry, OutputPolicy,
@@ -417,14 +418,8 @@ fn gpu_profile_tables_match_cpu_reference_and_do_not_leak_between_renders() {
         let gpu = processor
             .render(&source, recipe, OutputPolicy::ClipToSrgb, None)
             .expect("GPU preview with profile tables should render");
-        let stats = gpu_reconstructed_frame_parity_stats(&processor, &frame, options, recipe, &gpu);
-        assert!(
-            stats.max_abs <= 2,
-            "max CPU/GPU difference was {} sRGB codes (CPU {}, GPU {})",
-            stats.max_abs,
-            stats.max_cpu,
-            stats.max_gpu
-        );
+        gpu_reconstructed_frame_comparison(&processor, &frame, options, recipe, &gpu)
+            .assert_max("preview with profile tables", 2.0);
     }
 }
 
@@ -629,7 +624,7 @@ fn gpu_preview_control_matrix_reports_cpu_parity() {
         ..PreviewOptions::default()
     };
     let base_recipe = standard_dynamic_recipe();
-    let mut aggregate = vec![GpuParityStats::default(); controls.len()];
+    let mut aggregate = vec![ParityTotals::default(); controls.len()];
     let mut queue_samples = Vec::with_capacity(controls.len() * 8);
     let mut submission_samples = Vec::with_capacity(controls.len() * 8);
 
@@ -658,19 +653,10 @@ fn gpu_preview_control_matrix_reports_cpu_parity() {
             processor
                 .wait_for_queue()
                 .expect("GPU control matrix dispatch should complete");
-            let stats =
-                gpu_reconstructed_frame_parity_stats(&processor, &frame, options, recipe, &gpu);
-            assert!(
-                stats.max_abs <= 2,
-                "{label} orientation {orientation:?}: max CPU/GPU difference was {} sRGB codes at pixel {}, channel {} (CPU {}, GPU {}; mean {:.3})",
-                stats.max_abs,
-                stats.max_pixel,
-                stats.max_channel,
-                stats.max_cpu,
-                stats.max_gpu,
-                stats.mean_abs()
-            );
-            aggregate[control_index].merge(stats);
+            let comparison =
+                gpu_reconstructed_frame_comparison(&processor, &frame, options, recipe, &gpu);
+            comparison.assert_max(format!("{label} orientation {orientation:?}"), 2.0);
+            aggregate[control_index].add(&comparison);
             queue_samples.push(
                 gpu.queue_completion_time()
                     .expect("queue callback should publish a completion time"),
@@ -689,8 +675,8 @@ fn gpu_preview_control_matrix_reports_cpu_parity() {
         eprintln!(
             "GPU control parity: {label}, samples={}, max_abs={}, mean_abs={:.3}, over_two={}",
             stats.samples,
-            stats.max_abs,
-            stats.mean_abs(),
+            stats.max,
+            stats.mean(),
             stats.over_two,
         );
     }
@@ -883,20 +869,16 @@ fn private_arw_gpu_preview_matches_cpu_reference_within_two_srgb_codes() {
     let gpu = processor
         .render(&source, &recipe, OutputPolicy::ClipToSrgb, None)
         .expect("private GPU preview should render");
-    let stats = gpu_reconstructed_frame_parity_stats(&processor, &frame, options, &recipe, &gpu);
-    assert!(
-        stats.max_abs <= 2,
-        "private ARW maximum CPU/GPU difference was {} sRGB codes (mean {:.3})",
-        stats.max_abs,
-        stats.mean_abs()
-    );
+    let comparison = gpu_reconstructed_frame_comparison(&processor, &frame, options, &recipe, &gpu);
+    comparison.assert_max("private ARW", 2.0);
     eprintln!(
-        "GPU private ARW parity: {}x{}, max_abs={}, mean_abs={:.3}, over_two={}",
-        gpu.output_dimensions().0,
-        gpu.output_dimensions().1,
-        stats.max_abs,
-        stats.mean_abs(),
-        stats.over_two,
+        "{}, over_two={}",
+        comparison.report(format_args!(
+            "GPU private ARW parity {}x{}",
+            gpu.output_dimensions().0,
+            gpu.output_dimensions().1
+        )),
+        comparison.count_over(2.0),
     );
 }
 
@@ -945,18 +927,14 @@ fn private_arw_gpu_matches_cpu_with_a_real_adobe_dcp() {
         let gpu = processor
             .render(&upload, &recipe, OutputPolicy::ClipToSrgb, None)
             .expect("private GPU preview should render");
-        let stats =
-            gpu_reconstructed_frame_parity_stats(&processor, &frame, options, &recipe, &gpu);
+        let comparison =
+            gpu_reconstructed_frame_comparison(&processor, &frame, options, &recipe, &gpu);
         eprintln!(
-            "{label}: max_abs={}, mean_abs={:.3}, over_two={}",
-            stats.max_abs,
-            stats.mean_abs(),
-            stats.over_two
+            "{}, over_two={}",
+            comparison.report(label),
+            comparison.count_over(2.0)
         );
-        assert!(
-            stats.max_abs <= 2,
-            "{label}: GPU differs from the CPU reference"
-        );
+        comparison.assert_max(label, 2.0);
     }
 }
 
@@ -991,7 +969,7 @@ fn private_arw_gpu_control_matrix_reports_cpu_parity() {
         )
         .expect("private camera-native source should upload");
     let controls = gpu_control_matrix();
-    let mut aggregate = vec![GpuParityStats::default(); controls.len()];
+    let mut aggregate = vec![ParityTotals::default(); controls.len()];
     let mut queue_samples = Vec::with_capacity(controls.len());
     let mut submission_samples = Vec::with_capacity(controls.len());
     let mut reusable = None;
@@ -1003,18 +981,10 @@ fn private_arw_gpu_control_matrix_reports_cpu_parity() {
         processor
             .wait_for_queue()
             .expect("private GPU control matrix dispatch should complete");
-        let stats = gpu_reconstructed_frame_parity_stats(&processor, &frame, options, recipe, &gpu);
-        assert!(
-            stats.max_abs <= 2,
-            "private {label}: max CPU/GPU difference was {} sRGB codes at pixel {}, channel {} (CPU {}, GPU {}; mean {:.3})",
-            stats.max_abs,
-            stats.max_pixel,
-            stats.max_channel,
-            stats.max_cpu,
-            stats.max_gpu,
-            stats.mean_abs()
-        );
-        aggregate[control_index].merge(stats);
+        let comparison =
+            gpu_reconstructed_frame_comparison(&processor, &frame, options, recipe, &gpu);
+        comparison.assert_max(format!("private {label}"), 2.0);
+        aggregate[control_index].add(&comparison);
         queue_samples.push(
             gpu.queue_completion_time()
                 .expect("queue callback should publish a completion time"),
@@ -1029,8 +999,8 @@ fn private_arw_gpu_control_matrix_reports_cpu_parity() {
         eprintln!(
             "GPU private control parity: {label}, samples={}, max_abs={}, mean_abs={:.3}, over_two={}",
             stats.samples,
-            stats.max_abs,
-            stats.mean_abs(),
+            stats.max,
+            stats.mean(),
             stats.over_two,
         );
     }
@@ -1149,13 +1119,8 @@ fn assert_gpu_frame_matches_cpu(
     let readback = processor
         .readback_display(gpu)
         .expect("GPU display texture should be readable for parity testing");
-    let stats = measure_u8_parity((cpu.width(), cpu.height()), cpu.data(), &readback);
-    assert!(
-        stats.max_abs <= 2,
-        "maximum CPU/GPU difference was {} sRGB codes (mean {:.3})",
-        stats.max_abs,
-        stats.mean_abs()
-    );
+    display_comparison((cpu.width(), cpu.height()), cpu.data(), &readback)
+        .assert_max("preview from the demosaiced base", 2.0);
 }
 
 fn assert_gpu_reconstructed_frame_matches_cpu(
@@ -1165,22 +1130,17 @@ fn assert_gpu_reconstructed_frame_matches_cpu(
     recipe: &EditRecipe,
     gpu: &GpuPreviewFrame,
 ) {
-    let stats = gpu_reconstructed_frame_parity_stats(processor, frame, options, recipe, gpu);
-    assert!(
-        stats.max_abs <= 2,
-        "maximum CPU/GPU difference was {} sRGB codes (mean {:.3})",
-        stats.max_abs,
-        stats.mean_abs()
-    );
+    gpu_reconstructed_frame_comparison(processor, frame, options, recipe, gpu)
+        .assert_max("preview from the reconstruction", 2.0);
 }
 
-fn gpu_reconstructed_frame_parity_stats(
+fn gpu_reconstructed_frame_comparison(
     processor: &GpuPreviewProcessor,
     frame: &RawFrame,
     options: PreviewOptions,
     recipe: &EditRecipe,
     gpu: &GpuPreviewFrame,
-) -> GpuParityStats {
+) -> Comparison {
     let cpu = CpuPipeline::default()
         .render_preview(frame, recipe, options)
         .expect("CPU reference should render")
@@ -1188,92 +1148,50 @@ fn gpu_reconstructed_frame_parity_stats(
     let readback = processor
         .readback_display(gpu)
         .expect("GPU display texture should be readable for parity testing");
-    measure_u8_parity((cpu.width(), cpu.height()), cpu.data(), &readback)
+    display_comparison((cpu.width(), cpu.height()), cpu.data(), &readback)
 }
 
-#[derive(Debug, Default, Clone, Copy)]
-struct GpuParityStats {
-    max_abs: u8,
-    max_pixel: u64,
-    max_channel: u8,
-    max_cpu: u8,
-    max_gpu: u8,
-    total_abs: u64,
-    samples: u64,
-    over_two: u64,
-}
-
-impl GpuParityStats {
-    fn merge(&mut self, other: Self) {
-        if other.max_abs > self.max_abs {
-            self.max_abs = other.max_abs;
-            self.max_pixel = other.max_pixel;
-            self.max_channel = other.max_channel;
-            self.max_cpu = other.max_cpu;
-            self.max_gpu = other.max_gpu;
-        }
-        self.total_abs = self.total_abs.saturating_add(other.total_abs);
-        self.samples = self.samples.saturating_add(other.samples);
-        self.over_two = self.over_two.saturating_add(other.over_two);
-    }
-
-    fn mean_abs(self) -> f64 {
-        if self.samples == 0 {
-            0.0
-        } else {
-            self.total_abs as f64 / self.samples as f64
-        }
-    }
-}
-
-fn measure_u8_parity(
+/// sRGB code differences of a display readback against the packed CPU display image.
+fn display_comparison(
     dimensions: (usize, usize),
     cpu: &[u8],
     gpu: &GpuDisplayReadback,
-) -> GpuParityStats {
-    let pixel_count = dimensions
-        .0
-        .checked_mul(dimensions.1)
-        .expect("test dimensions should fit");
-    assert_eq!(cpu.len(), pixel_count * 3);
-    assert_eq!(
-        gpu.rgba.len(),
-        pixel_count * 4,
-        "GPU readback dimensions should match its byte length"
-    );
+) -> Comparison {
     assert_eq!(
         (
             usize::try_from(gpu.width).expect("fits"),
             usize::try_from(gpu.height).expect("fits"),
         ),
-        dimensions
+        dimensions,
+        "GPU readback dimensions should match the CPU image"
     );
-    let mut stats = GpuParityStats::default();
-    for (pixel_index, (cpu_pixel, gpu_pixel)) in cpu
-        .as_chunks::<3>()
-        .0
-        .iter()
-        .zip(gpu.rgba.as_chunks::<4>().0.iter())
-        .enumerate()
-    {
-        for channel in 0..3 {
-            let difference = i16::from(cpu_pixel[channel]) - i16::from(gpu_pixel[channel]);
-            let absolute = difference.unsigned_abs() as u8;
-            if absolute > stats.max_abs {
-                stats.max_abs = absolute;
-                stats.max_pixel = pixel_index as u64;
-                stats.max_channel = channel as u8;
-                stats.max_cpu = cpu_pixel[channel];
-                stats.max_gpu = gpu_pixel[channel];
-            }
-            stats.total_abs += u64::from(absolute);
-            stats.samples += 1;
-            if absolute > 2 {
-                stats.over_two += 1;
-            }
+    Comparison::display(gpu, cpu)
+}
+
+/// Parity of one control summed over several renders (the orientations).
+#[derive(Debug, Default, Clone, Copy)]
+struct ParityTotals {
+    max: f64,
+    total: f64,
+    samples: usize,
+    over_two: usize,
+}
+
+impl ParityTotals {
+    fn add(&mut self, comparison: &Comparison) {
+        self.max = self.max.max(comparison.max());
+        self.total += comparison.mean() * comparison.samples() as f64;
+        self.samples += comparison.samples();
+        self.over_two += comparison.count_over(2.0);
+    }
+
+    fn mean(self) -> f64 {
+        if self.samples == 0 {
+            0.0
+        } else {
+            self.total / self.samples as f64
         }
     }
-    stats
 }
 
 fn all_test_orientations() -> [Orientation; 8] {

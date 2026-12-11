@@ -9,6 +9,7 @@ use crate::preview::test_support::{
 };
 use crate::preview::upload::GpuPreviewUpload;
 use crate::preview::upload::pack_rgba32f;
+use crate::test_support::{Comparison, Measure, rgb_of_rgba};
 use half::f16;
 use rohditor_core::{CancellationToken, CpuPreviewWorkspace};
 use rohditor_core::{CpuPipeline, PreviewOptions, apply_adjustments, render_display_srgb8};
@@ -178,8 +179,8 @@ fn gpu_hsl_grading_matches_cpu_and_reuses_resident_source() {
         .upload_prepared(upload)
         .expect("color parity fixture should succeed");
     let mut reusable = None;
-    let mut maximum_linear_error = 0.0_f32;
-    let mut maximum_code_error = 0;
+    let mut maximum_linear_error = 0.0_f64;
+    let mut maximum_code_error = 0.0_f64;
     for (index, recipe) in color_recipes().iter().enumerate() {
         assert!(
             source.matches_recipe(recipe),
@@ -195,38 +196,29 @@ fn gpu_hsl_grading_matches_cpu_and_reuses_resident_source() {
                 .expect("color parity fixture should succeed");
             assert_eq!(frame.textures_reused(), reused);
             let linear = read_working(&processor, &frame);
-            for (sample, (&actual, &expected)) in linear.iter().zip(cpu.data()).enumerate() {
-                // Lossless source upload isolates shader math; RGBA16F output contributes
-                // up to about 0.1% relative rounding (including device truncation).
-                let error = (actual - expected).abs();
-                maximum_linear_error = maximum_linear_error.max(error);
-                assert!(
-                    actual.is_finite() && error <= 2.0e-5 + 0.0015 * expected.abs(),
-                    "recipe {index} sample {sample}: GPU {actual}, CPU {expected}, error {error}"
-                );
-            }
+            // Lossless source upload isolates shader math; RGBA16F output contributes
+            // up to about 0.1% relative rounding (including device truncation). A non-finite
+            // sample fails too.
+            let linear = Comparison::new(
+                &linear,
+                cpu.data(),
+                Measure::Tolerance {
+                    absolute: 2.0e-5,
+                    relative: 0.0015,
+                },
+            )
+            .located(13, 3);
+            linear.assert_max(format!("color recipe {index} working linear"), 1.0);
+            maximum_linear_error = maximum_linear_error.max(linear.max_absolute());
             let gpu = processor
                 .readback_display(&frame)
                 .expect("color parity fixture should succeed");
             {
                 let display = render_display_srgb8(&cpu, Orientation::Normal, policy)
                     .expect("CPU display reference should render");
-                for (cpu, gpu) in display
-                    .data()
-                    .as_chunks::<3>()
-                    .0
-                    .iter()
-                    .zip(gpu.rgba.as_chunks::<4>().0.iter())
-                {
-                    for channel in 0..3 {
-                        let error = cpu[channel].abs_diff(gpu[channel]);
-                        maximum_code_error = maximum_code_error.max(error);
-                        assert!(
-                            error <= 2,
-                            "recipe {index}, {policy:?}: CPU {cpu:?}, GPU {gpu:?}"
-                        );
-                    }
-                }
+                let codes = Comparison::display(&gpu, display.data());
+                codes.assert_max(format!("color recipe {index}, {policy:?} display"), 2.0);
+                maximum_code_error = maximum_code_error.max(codes.max());
             }
             reusable = Some(frame);
         }
@@ -409,25 +401,13 @@ fn private_hsl_grading_corpus_parity_and_timings() {
                 let gpu = processor
                     .readback_display(&frame)
                     .expect("diagnostic readback should finish");
-                let gpu_rgb: Vec<u8> = gpu
-                    .rgba
-                    .as_chunks::<4>()
-                    .0
-                    .iter()
-                    .flat_map(|p| p[..3].iter().copied())
-                    .collect();
-                let max_error = cpu
-                    .data()
-                    .iter()
-                    .zip(&gpu_rgb)
-                    .map(|(a, b)| a.abs_diff(*b))
-                    .max()
-                    .unwrap_or(0);
-                assert!(
-                    max_error <= 2,
-                    "{name} {label} {policy:?}: {max_error} codes"
+                let gpu_rgb = rgb_of_rgba(&gpu.rgba);
+                let comparison = Comparison::display(&gpu, cpu.data());
+                eprintln!(
+                    "{}",
+                    comparison.report(format_args!("{name} {label} {policy:?}"))
                 );
-                eprintln!("{name} {label} {policy:?}: max parity error={max_error} codes");
+                comparison.assert_max(format!("{name} {label} {policy:?}"), 2.0);
                 if *label == "combined_supported" {
                     // Side-by-side CPU/GPU, lossless PPM for manual inspection.
                     let mut ppm =

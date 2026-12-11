@@ -1,5 +1,6 @@
 use super::processor::{GUIDE, ITERATION, MASK, Op};
 use super::*;
+use crate::test_support::{Comparison, Measure};
 use rohditor_edit::CaptureSharpening;
 
 pub(super) fn processor() -> GpuCaptureProcessor {
@@ -118,9 +119,8 @@ fn cancellation_and_constrained_budget_recovery() {
     contract
         .apply_cpu(&mut reference, &CancellationToken::new())
         .expect("CPU recovery");
-    for (a, b) in reference.data().iter().zip(result.image.data()) {
-        assert!((a - b).abs() <= 2e-5 + 2e-5 * a.abs());
-    }
+    Comparison::new(result.image.data(), reference.data(), Measure::F32_PARITY)
+        .assert_max("capture after budget recovery", 1.0);
 }
 
 #[test]
@@ -199,19 +199,17 @@ fn intermediate_guide_mask_and_every_iteration_match() {
                 .get_mapped_range()
                 .expect("buffer is mapped");
             let actual: &[f32] = bytemuck::cast_slice(&mapped);
-            for (i, (a, b)) in expected
+            let expected: Vec<f32> = expected
                 .guide
                 .iter()
                 .chain(&expected.mask)
                 .chain(&expected.estimate)
-                .zip(actual)
-                .enumerate()
-            {
-                assert!(
-                    (a - b).abs() <= 2e-5 + 2e-5 * a.abs(),
-                    "stage={stage} sample={i}: CPU={a} GPU={b}"
-                );
-            }
+                .copied()
+                .collect();
+            Comparison::new(&actual[..expected.len()], &expected, Measure::F32_PARITY).assert_max(
+                format!("capture stage={stage} guide, mask and estimate"),
+                1.0,
+            );
         }
         staging.unmap();
     }
@@ -273,12 +271,14 @@ fn slow_asymmetric_tiled_camera_rgb_parity_and_bypass() {
                         )
                         .expect("capture fixture")
                         .expect("capture fixture");
-                    for (i, (a, b)) in cpu.data().iter().zip(result.image.data()).enumerate() {
-                        assert!(
-                            (a - b).abs() <= 2e-5 + 2e-5 * a.abs(),
-                            "{w}x{h} radius={radius} noise={noise_protection} edge={edge} i={i}: cpu={a} gpu={b}"
+                    Comparison::new(result.image.data(), cpu.data(), Measure::F32_PARITY)
+                        .located(w, 3)
+                        .assert_max(
+                            format!(
+                                "capture {w}x{h} radius={radius} noise={noise_protection} edge={edge}"
+                            ),
+                            1.0,
                         );
-                    }
                 }
             }
         }

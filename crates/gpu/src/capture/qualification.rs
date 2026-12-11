@@ -6,6 +6,8 @@ use rohditor_edit::EditRecipe;
 use rohditor_raw::{RawDecoder, RawlerDecoder};
 use std::error::Error;
 
+use crate::test_support::{Comparison, Measure};
+
 #[test]
 #[ignore = "private Sony RAWs and a GPU adapter; optional ROHDITOR_GPU_CAPTURE_ARTIFACTS directory"]
 fn private_capture_camera_parity_and_visual_crops() -> Result<(), Box<dyn Error>> {
@@ -41,20 +43,18 @@ fn private_capture_camera_parity_and_visual_crops() -> Result<(), Box<dyn Error>
             let reference =
                 cpu.complete_camera_source(source.clone().capture_cpu(&token)?, &token)?;
             let (actual, metrics) = gpu.prepare(&cpu, source, &token)?;
-            let mut max_error = 0.0_f32;
-            for (i, (a, b)) in reference
-                .image()
-                .data()
-                .iter()
-                .zip(actual.image().data())
-                .enumerate()
-            {
-                let difference = (a - b).abs();
-                if difference > 2e-5 + 2e-5 * a.abs() {
-                    return Err(format!("{name} noise={noise} sample={i}: CPU={a} GPU={b}").into());
-                }
-                max_error = max_error.max(difference);
+            let comparison = Comparison::new(
+                actual.image().data(),
+                reference.image().data(),
+                Measure::F32_PARITY,
+            )
+            .located(actual.image().width(), 3);
+            if comparison.max() > 1.0 {
+                return Err(comparison
+                    .report(format_args!("capture corpus {name} noise={noise}"))
+                    .into());
             }
+            let max_error = comparison.max_absolute();
             eprintln!(
                 "capture corpus {name} {}x{} noise={noise}: max camera error={max_error:e}, bridge={:?}, tiles={} edge={} halo={}, upload={} readback={}, estimated GPU={} host scratch={}",
                 actual.image().width(),

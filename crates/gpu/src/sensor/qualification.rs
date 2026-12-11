@@ -4,6 +4,7 @@
 //! Adapter identity is printed first; software adapters only validate structure.
 use super::demosaic_tests::{description, readback};
 use super::tests::processor;
+use crate::test_support::{Comparison, Measure};
 use rohditor_core::{CancellationToken, HighlightExecution, RawCropPolicy, normalize_raw};
 use rohditor_demosaic::{ChannelBalance, DemosaicAlgorithm, demosaic};
 use rohditor_edit::CaptureSharpening;
@@ -85,15 +86,16 @@ fn private_off_clip_qualification_matrix() -> Result<(), Box<dyn std::error::Err
                     cell.cold.push(total);
                     // Parity and byte counters are deterministic; check them once per image.
                     let actual = readback(&gpu, &source);
-                    let (mut outliers, mut maximum) = (0usize, 0.0_f32);
-                    for (&a, &b) in actual.iter().zip(reference.data()) {
-                        let error = (a - b).abs();
-                        outliers += (error > slack * (2e-5 + 2e-5 * b.abs())) as usize;
-                        maximum = maximum.max(error);
-                    }
+                    let comparison =
+                        Comparison::new(&actual, reference.data(), Measure::F32_PARITY);
+                    let outliers = comparison.count_over(f64::from(slack));
+                    let maximum = comparison.max_absolute() as f32;
                     if maximum > 5e-3 {
                         eprintln!(
-                            "{name} {algorithm:?} clip={clip}: max error {maximum:e}, {outliers} outliers"
+                            "{}",
+                            comparison.report(format_args!(
+                                "{name} {algorithm:?} clip={clip}: {outliers} outliers over slack {slack}"
+                            ))
                         );
                     }
                     cell.max_error = cell.max_error.max(maximum);

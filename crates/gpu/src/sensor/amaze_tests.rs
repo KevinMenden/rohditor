@@ -4,7 +4,7 @@
 //! arithmetic (variances such as `3 * sum(x^2) - (sum x)^2`), and a GPU's fused
 //! multiply-adds and non-exact division can flip a decision that the CPU takes
 //! the other way. Smooth, gradient and clipped inputs have no such near-ties and
-//! must match within [`close`]. Noisy inputs and real photographs may have
+//! must match within [`Measure::F32_PARITY`]. Noisy inputs and real photographs may have
 //! isolated flipped samples; they are bounded by a small outlier fraction and a
 //! maximum error (measured on a 24 MP photo: 1.6e-5 of samples, 3.2e-3 max).
 
@@ -19,40 +19,30 @@ use super::demosaic_tests::{description, frame, highlighted, readback, readback_
 use super::tests::processor;
 use super::{GpuHighlightedMosaic, GpuSensorProcessor};
 use crate::spatial::{resources::ResidentLayout, source::ResidentCameraPlanes};
+use crate::test_support::{Comparison, Measure};
 
 /// Pixel patterns of `demosaic_tests::frame`: flat, gradient and clipped inputs
 /// match exactly; the two noisy ones only statistically.
 const EXACT_KINDS: [usize; 3] = [0, 2, 5];
 const NOISY_KINDS: [usize; 2] = [6, 7];
 
-fn close(actual: f32, expected: f32, slack: f32) -> bool {
-    (actual - expected).abs() <= slack * (2e-5 + 2e-5 * expected.abs())
-}
-
 fn capture_off() -> DetailContract {
     crate::capture_only_contract(CaptureSharpening::default(), [1.0; 3]).expect("capture off")
 }
 
-/// Compare a full image; `exact` kinds must all be close, noisy ones may have a
-/// few flipped decisions.
+/// AMaZE's parity rule for a full image, in units of the f32 parity tolerance scaled by
+/// `slack`: `exact` kinds must all be within it, noisy ones may have a few flipped decisions.
 pub(super) fn compare(label: &str, actual: &[f32], expected: &[f32], exact: bool, slack: f32) {
-    let outliers = actual
-        .iter()
-        .zip(expected)
-        .filter(|&(&a, &b)| !close(a, b, slack))
-        .count();
-    let worst = actual
-        .iter()
-        .zip(expected)
-        .map(|(a, b)| (a - b).abs())
-        .fold(0.0_f32, f32::max);
+    let comparison = Comparison::new(actual, expected, Measure::F32_PARITY);
+    let outliers = comparison.count_over(f64::from(slack));
+    let label = format_args!("{label}: {outliers} outliers over slack {slack}");
     if exact {
-        assert_eq!(outliers, 0, "{label}: {outliers} outliers, worst {worst:e}");
+        comparison.assert(label, outliers == 0);
     } else {
-        assert!(
-            outliers * 200 <= actual.len() && worst <= 4e-3 * slack,
-            "{label}: {outliers}/{} outliers, worst {worst:e}",
-            actual.len()
+        comparison.assert(
+            label,
+            outliers * 200 <= comparison.samples()
+                && comparison.max_absolute() <= 4e-3 * f64::from(slack),
         );
     }
 }
@@ -259,22 +249,21 @@ fn amaze_batches_of_any_size_ignore_stale_scratch() {
                 // eligible image; the bilinear base only survives for images
                 // too small to have tiles.
                 let actual = readback_planes(&gpu, &fixture.planes);
+                let (mut written, mut expected) = (Vec::new(), Vec::new());
                 for tile in amaze_tiles(width, height) {
                     let window = tile.write_window(width, height);
                     for y in window.y {
                         for x in window.x.clone() {
-                            for channel in 0..3 {
-                                let i = (y * width + x) * 3 + channel;
-                                assert!(
-                                    close(actual[i], reference.data()[i], 1.0),
-                                    "batch={batch} {width}x{height} kind={kind} ({x}, {y}, {channel}): GPU {}, CPU {}",
-                                    actual[i],
-                                    reference.data()[i]
-                                );
-                            }
+                            let i = (y * width + x) * 3;
+                            written.extend_from_slice(&actual[i..i + 3]);
+                            expected.extend_from_slice(&reference.data()[i..i + 3]);
                         }
                     }
                 }
+                Comparison::new(&written, &expected, Measure::F32_PARITY).assert_max(
+                    format!("batch={batch} {width}x{height} kind={kind} tile cores"),
+                    1.0,
+                );
             }
         }
     }
@@ -441,19 +430,21 @@ fn amaze_intermediate_stages_match_frozen_cpu_probes() {
             &CancellationToken::new(),
         )
         .expect("GPU AMaZE scratch snapshot");
-    for &(name, row, col, expected) in PROBES {
-        let (offset, pairs) = plane_offset(name);
-        let index = if pairs {
-            row * 128 + col / 2
-        } else {
-            row * 256 + col
-        };
-        let actual = scratch[offset + index];
-        assert!(
-            close(actual, expected, 1.0),
-            "AMaZE {name} at ({row}, {col}): GPU {actual}, CPU {expected}"
-        );
-    }
+    let (actual, expected): (Vec<f32>, Vec<f32>) = PROBES
+        .iter()
+        .map(|&(name, row, col, expected)| {
+            let (offset, pairs) = plane_offset(name);
+            let index = if pairs {
+                row * 128 + col / 2
+            } else {
+                row * 256 + col
+            };
+            (scratch[offset + index], expected)
+        })
+        .unzip();
+    // The worst sample's index is its position in `PROBES`.
+    Comparison::new(&actual, &expected, Measure::F32_PARITY)
+        .assert_max("AMaZE scratch probes", 1.0);
 }
 
 #[test]
