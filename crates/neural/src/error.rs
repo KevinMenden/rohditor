@@ -13,6 +13,12 @@ pub enum NeuralError {
     #[error("could not read the neural model {path}: {reason}")]
     ModelUnreadable { path: String, reason: String },
 
+    #[error("invalid model manifest {path}: {reason}")]
+    InvalidManifest { path: String, reason: String },
+
+    #[error("unsupported model {id}: {reason}")]
+    UnsupportedModel { id: String, reason: String },
+
     #[error("invalid neural input: {reason}")]
     InvalidInput { reason: String },
 
@@ -32,6 +38,20 @@ pub enum NeuralError {
 impl NeuralError {
     pub(crate) fn invalid_input(reason: impl Into<String>) -> Self {
         Self::InvalidInput {
+            reason: reason.into(),
+        }
+    }
+
+    pub(crate) fn invalid_manifest(path: impl Into<String>, reason: impl Into<String>) -> Self {
+        Self::InvalidManifest {
+            path: path.into(),
+            reason: reason.into(),
+        }
+    }
+
+    pub(crate) fn unsupported_model(id: impl Into<String>, reason: impl Into<String>) -> Self {
+        Self::UnsupportedModel {
+            id: id.into(),
             reason: reason.into(),
         }
     }
