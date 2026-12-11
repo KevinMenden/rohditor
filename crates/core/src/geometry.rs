@@ -1,4 +1,6 @@
-use rohditor_edit::{GeometryAdjustments, NormalizedCropRect};
+use rohditor_edit::{
+    CROP_TOLERANCE_PIXELS, GeometryAdjustments, NormalizedCropRect, StraightenedCanvas,
+};
 use rohditor_image::{Homography, Orientation, OrientationMap, WholePixelMap, resample};
 use rohditor_raw::RawFileInfo;
 
@@ -26,15 +28,17 @@ impl ResolvedCropRect {
 }
 
 /// CPU-reference mapping from a cropped output pixel to the developed frame it shows. Crop
-/// edges are resolved once here and composed with the orientation into one homography
-/// ([`Self::to_developed`]), the single geometry seam that CPU and GPU paths sample through.
+/// edges are resolved once here and composed with the straighten turn and the orientation into
+/// one homography ([`Self::to_developed`]), the single geometry seam that CPU and GPU paths
+/// sample through.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct OutputGeometry {
     orientation: OrientationMap,
     crop: ResolvedCropRect,
     to_developed: Homography,
     /// `to_developed` in integers while it maps pixel centres to pixel centres (orientation
-    /// and crop always do): the per-pixel fast path, a plain gather.
+    /// and crop always do, a straighten turn does not): the per-pixel fast path, a plain
+    /// gather.
     whole_pixels: Option<WholePixelMap>,
 }
 
@@ -46,8 +50,29 @@ impl OutputGeometry {
         orientation: Orientation,
         crop: Option<NormalizedCropRect>,
     ) -> Result<Self, PipelineError> {
+        Self::straightened(source_width, source_height, orientation, 0.0, crop)
+    }
+
+    /// As [`Self::new`], with the oriented photo turned by `straighten_degrees` (clockwise on
+    /// screen) around the centre of its canvas, in which the crop is drawn. The crop must lie
+    /// inside the turned photo, to within [`CROP_TOLERANCE_PIXELS`]; without one, the whole
+    /// canvas shows. Any angle is accepted here; the recipe limits it.
+    pub fn straightened(
+        source_width: usize,
+        source_height: usize,
+        orientation: Orientation,
+        straighten_degrees: f64,
+        crop: Option<NormalizedCropRect>,
+    ) -> Result<Self, PipelineError> {
+        if !straighten_degrees.is_finite() {
+            return Err(PipelineError::InvalidRecipe {
+                field: "geometry.straighten_degrees",
+                reason: "must be finite".to_owned(),
+            });
+        }
         let orientation = OrientationMap::new(source_width, source_height, orientation)?;
         let (width, height) = orientation.output_dimensions();
+        let cropped = crop;
         let crop = match crop {
             None => ResolvedCropRect {
                 left: 0,
@@ -74,8 +99,27 @@ impl OutputGeometry {
                 resolved
             }
         };
-        let to_developed = Homography::translation(crop.left as f64, crop.top as f64)
-            .followed_by(Homography::of_orientation(orientation));
+        // Without a crop the whole canvas shows, corners and all, as the crop tool draws over.
+        let turned = StraightenedCanvas::new((width, height), straighten_degrees);
+        if straighten_degrees != 0.0
+            && cropped.is_some()
+            && !turned.contains(crop_of_canvas(crop, width, height), CROP_TOLERANCE_PIXELS)
+        {
+            return Err(PipelineError::InvalidRecipe {
+                field: "geometry.crop",
+                reason: format!(
+                    "has a corner outside the photo straightened by {straighten_degrees}°"
+                ),
+            });
+        }
+        // Output pixel → canvas pixel → the oriented pixel the turn shows there → developed.
+        let mut to_developed = Homography::translation(crop.left as f64, crop.top as f64);
+        if straighten_degrees != 0.0 {
+            let centre = ((width as f64 - 1.0) * 0.5, (height as f64 - 1.0) * 0.5);
+            to_developed =
+                to_developed.followed_by(Homography::rotation_about(centre, -straighten_degrees));
+        }
+        let to_developed = to_developed.followed_by(Homography::of_orientation(orientation));
         Ok(Self {
             orientation,
             crop,
@@ -107,7 +151,20 @@ impl OutputGeometry {
         let orientation = adjustments
             .orientation_override
             .unwrap_or(source_orientation);
-        Self::new(width, height, orientation, adjustments.crop)
+        Self::straightened(
+            width,
+            height,
+            orientation,
+            adjustments.straighten_degrees,
+            adjustments.crop,
+        )
+    }
+
+    /// Whether every output pixel shows a whole developed pixel: true for orientation and crop,
+    /// false once the photo is straightened.
+    #[must_use]
+    pub const fn is_whole_pixel(self) -> bool {
+        self.whole_pixels.is_some()
     }
 
     #[must_use]
@@ -126,7 +183,8 @@ impl OutputGeometry {
     }
 
     /// The map from an output pixel centre to the developed-frame point it shows, both in
-    /// pixel-centre coordinates. Orientation and crop make it an exact integer map today.
+    /// pixel-centre coordinates. Orientation and crop make it an exact integer map, which a
+    /// straighten turn makes fractional.
     #[must_use]
     pub const fn to_developed(self) -> Homography {
         self.to_developed
@@ -182,9 +240,21 @@ impl OutputGeometry {
     }
 
     /// The cropped output coordinate of an in-bounds developed-frame pixel, or `None` when the
-    /// crop leaves it out. Inverse of [`Self::developed_pixel`].
+    /// crop leaves it out. Inverse of [`Self::developed_pixel`]; with a straighten turn, the
+    /// output pixel nearest to where the pixel's centre lands.
     #[must_use]
     pub fn output_coordinate(self, source_x: usize, source_y: usize) -> Option<(usize, usize)> {
+        if self.whole_pixels.is_none() {
+            let (x, y) = self
+                .to_developed
+                .inverse()
+                .expect("a turn is invertible")
+                .apply((source_x as f64, source_y as f64));
+            let (x, y) = (x.round(), y.round());
+            let (width, height) = self.output_dimensions();
+            return (x >= 0.0 && y >= 0.0 && x < width as f64 && y < height as f64)
+                .then_some((x as usize, y as usize));
+        }
         let (full_width, full_height) = self.full_dimensions();
         // The inverse orientation maps the developed frame (its output) to the oriented canvas
         // (its source).
@@ -208,7 +278,8 @@ impl OutputGeometry {
     }
 
     /// Length of the developed frame's long edge in pixels: one long-edge unit (the unit of
-    /// mask radii) is this many output pixels, since orientation and crop do not scale.
+    /// mask radii) is this many output pixels, since orientation, straightening and crop do not
+    /// scale.
     #[must_use]
     pub fn developed_long_edge(self) -> f64 {
         let (width, height) = self.developed_dimensions();
@@ -237,7 +308,7 @@ impl OutputGeometry {
         let output = self
             .to_developed
             .inverse()
-            .expect("orientation and crop are invertible")
+            .expect("orientation, turn and crop are invertible")
             .apply(developed);
         let (width, height) = self.output_dimensions();
         to_normalized(output, width, height)
@@ -255,6 +326,17 @@ fn to_normalized(point: (f64, f64), width: usize, height: usize) -> (f64, f64) {
         (point.0 + 0.5) / width as f64,
         (point.1 + 0.5) / height as f64,
     )
+}
+
+/// The resolved crop as normalized edges of the oriented canvas.
+fn crop_of_canvas(crop: ResolvedCropRect, width: usize, height: usize) -> NormalizedCropRect {
+    let (width, height) = (width as f64, height as f64);
+    NormalizedCropRect {
+        left: crop.left as f64 / width,
+        top: crop.top as f64 / height,
+        right: crop.right as f64 / width,
+        bottom: crop.bottom as f64 / height,
+    }
 }
 
 fn validate_normalized_crop(crop: NormalizedCropRect) -> Result<(), PipelineError> {
@@ -521,5 +603,149 @@ mod tests {
             }),
         );
         assert!(error.is_err());
+    }
+
+    /// A 7×5 checker of distinct values, so that every pixel can be told apart.
+    fn checker() -> Vec<f32> {
+        (0..7 * 5 * 3)
+            .map(|i| ((i / 3) % 2) as f32 + (i as f32) * 0.01)
+            .collect()
+    }
+
+    #[test]
+    fn straightening_by_a_quarter_turn_matches_the_quarter_turn_orientation() {
+        // Turned by 90° in its 7×5 canvas, the photo is 5 wide and 7 tall: columns 1..6 of
+        // the canvas show all of its width and rows 1..6 of its height. The orientation shows
+        // the same pixels with those rows cropped.
+        let straightened = OutputGeometry::straightened(
+            7,
+            5,
+            Orientation::Normal,
+            90.0,
+            Some(NormalizedCropRect {
+                left: 1.0 / 7.0,
+                top: 0.0,
+                right: 6.0 / 7.0,
+                bottom: 1.0,
+            }),
+        )
+        .expect("valid geometry");
+        let oriented = OutputGeometry::new(
+            7,
+            5,
+            Orientation::Rotate90,
+            Some(NormalizedCropRect {
+                left: 0.0,
+                top: 1.0 / 7.0,
+                right: 1.0,
+                bottom: 6.0 / 7.0,
+            }),
+        )
+        .expect("valid geometry");
+        assert_eq!(straightened.output_dimensions(), (5, 5));
+        assert_eq!(oriented.output_dimensions(), (5, 5));
+        let data = checker();
+        for y in 0..5 {
+            for x in 0..5 {
+                assert_eq!(
+                    straightened.sample_rgb(&data, 21, x, y).map(f32::to_bits),
+                    oriented.sample_rgb(&data, 21, x, y).map(f32::to_bits),
+                    "({x}, {y})"
+                );
+                assert_eq!(
+                    straightened.developed_pixel(x, y),
+                    oriented.developed_pixel(x, y)
+                );
+            }
+        }
+        // The same the other way round.
+        let back = OutputGeometry::straightened(
+            7,
+            5,
+            Orientation::Normal,
+            -90.0,
+            Some(NormalizedCropRect {
+                left: 1.0 / 7.0,
+                top: 0.0,
+                right: 6.0 / 7.0,
+                bottom: 1.0,
+            }),
+        )
+        .expect("valid geometry");
+        let oriented = OutputGeometry::new(
+            7,
+            5,
+            Orientation::Rotate270,
+            Some(NormalizedCropRect {
+                left: 0.0,
+                top: 1.0 / 7.0,
+                right: 1.0,
+                bottom: 6.0 / 7.0,
+            }),
+        )
+        .expect("valid geometry");
+        assert_eq!(back.developed_pixel(0, 0), oriented.developed_pixel(0, 0));
+        assert_eq!(back.developed_pixel(4, 1), oriented.developed_pixel(4, 1));
+    }
+
+    #[test]
+    fn a_small_turn_samples_the_hand_computed_point() {
+        // 7×5 canvas, turned by 20° with the largest crop that fits. An output pixel shows the
+        // canvas point it lies on turned back by 20° around the canvas centre (3, 2).
+        let crop = rohditor_edit::StraightenedCanvas::new((7, 5), 20.0).largest_crop(7.0 / 5.0);
+        let geometry = OutputGeometry::straightened(7, 5, Orientation::Normal, 20.0, Some(crop))
+            .expect("the largest crop fits");
+        let resolved = geometry.crop();
+        // The crop of a 7×5 canvas turned by 20° keeps about 5×3 pixels (edges rounded).
+        assert_eq!(
+            (resolved.left, resolved.top, resolved.right, resolved.bottom),
+            (1, 1, 6, 4)
+        );
+        let (sin, cos) = 20.0_f64.to_radians().sin_cos();
+        for (x, y) in [(0, 0), (4, 0), (2, 1), (0, 2), (4, 2)] {
+            let (px, py) = (x as f64 + 1.0 - 3.0, y as f64 + 1.0 - 2.0);
+            let expected = (3.0 + cos * px + sin * py, 2.0 - sin * px + cos * py);
+            let point = geometry.developed_point(x, y);
+            assert!(
+                (point.0 - expected.0).abs() < 1e-12 && (point.1 - expected.1).abs() < 1e-12,
+                "({x}, {y}): {point:?} != {expected:?}"
+            );
+        }
+        // The centre pixel stays where it is.
+        let data = checker();
+        assert_eq!(geometry.sample_rgb(&data, 21, 2, 1), {
+            let start = 2 * 21 + 3 * 3;
+            [data[start], data[start + 1], data[start + 2]]
+        });
+        // And every inner output pixel maps back to itself through the nearest developed pixel
+        // (at the border, rounding may land just outside the crop).
+        let (width, height) = geometry.output_dimensions();
+        for y in 1..height - 1 {
+            for x in 1..width - 1 {
+                let (sx, sy) = geometry.developed_pixel(x, y);
+                let (bx, by) = geometry.output_coordinate(sx, sy).expect("inside");
+                assert!(bx.abs_diff(x) <= 1 && by.abs_diff(y) <= 1, "({x}, {y})");
+            }
+        }
+    }
+
+    #[test]
+    fn a_crop_with_a_corner_outside_the_turned_photo_is_rejected() {
+        let crop = NormalizedCropRect {
+            left: 0.05,
+            top: 0.05,
+            right: 0.95,
+            bottom: 0.95,
+        };
+        assert!(
+            OutputGeometry::straightened(60, 40, Orientation::Normal, 10.0, Some(crop)).is_err()
+        );
+        assert!(OutputGeometry::straightened(60, 40, Orientation::Normal, 0.0, Some(crop)).is_ok());
+        let fitted = rohditor_edit::StraightenedCanvas::new((60, 40), 10.0).fit(crop);
+        assert!(
+            OutputGeometry::straightened(60, 40, Orientation::Normal, 10.0, Some(fitted)).is_ok()
+        );
+        // Without a crop the whole canvas shows, as the crop tool draws over it.
+        assert!(OutputGeometry::straightened(60, 40, Orientation::Normal, 10.0, None).is_ok());
     }
 }

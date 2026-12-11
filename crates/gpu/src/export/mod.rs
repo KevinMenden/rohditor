@@ -374,10 +374,11 @@ impl GpuExportProcessor {
             .orientation_override
             .unwrap_or(description.source_orientation());
         let source_dimensions = description.source_dimensions();
-        let geometry = OutputGeometry::new(
+        let geometry = OutputGeometry::straightened(
             source_dimensions.0,
             source_dimensions.1,
             orientation,
+            recipe.geometry.straighten_degrees,
             recipe.geometry.crop,
         )
         .map_err(input_error)?;
@@ -721,10 +722,11 @@ impl GpuExportProcessor {
             .geometry
             .orientation_override
             .unwrap_or(source.source_orientation);
-        let geometry = OutputGeometry::new(
+        let geometry = OutputGeometry::straightened(
             source.width as usize,
             source.height as usize,
             orientation,
+            recipe.geometry.straighten_degrees,
             recipe.geometry.crop,
         )
         .map_err(input_error)?;

@@ -553,6 +553,74 @@ fn gpu_crop_matches_cpu_for_all_orientations_and_reuses_compatible_output_textur
 
 #[test]
 #[ignore = "requires a locally available GPU; run cargo test -p rohditor-gpu -- --ignored"]
+fn gpu_straighten_matches_cpu_for_all_orientations_with_and_without_effects() {
+    let _gpu_test_guard = gpu_test_guard();
+    let Some(processor) = gpu_test_processor() else {
+        return;
+    };
+    let options = PreviewOptions {
+        max_long_edge: 48,
+        ..PreviewOptions::default()
+    };
+    let base_recipe = EditRecipe::default();
+    for orientation in all_test_orientations() {
+        let frame = synthetic_frame(orientation);
+        let reconstructed = CpuPipeline::default()
+            .prepare_preview_reconstruction(
+                &frame,
+                &base_recipe,
+                options,
+                &CancellationToken::new(),
+            )
+            .expect("synthetic reconstruction should develop");
+        let source = processor
+            .upload_prepared(
+                GpuPreviewUpload::from_reconstructed_preview_for_recipe(
+                    &reconstructed,
+                    &base_recipe,
+                    &CancellationToken::new(),
+                )
+                .expect("camera-native source upload should work"),
+            )
+            .expect("camera-native source should upload");
+        // The uncropped render is the oriented canvas the crop is fitted to.
+        let canvas = processor
+            .render(&source, &base_recipe, OutputPolicy::ClipToSrgb, None)
+            .expect("GPU preview should render")
+            .output_dimensions();
+        let canvas = (canvas.0 as usize, canvas.1 as usize);
+        for degrees in [-7.5, 3.25] {
+            let mut recipe = EditRecipe::default();
+            recipe.geometry = recipe.geometry.straightened(canvas, degrees);
+            assert!(recipe.geometry.crop.is_some());
+            let straightened = processor
+                .render(&source, &recipe, OutputPolicy::ClipToSrgb, None)
+                .expect("straightened GPU preview should render");
+            assert_gpu_reconstructed_frame_matches_cpu(
+                &processor,
+                &frame,
+                options,
+                &recipe,
+                &straightened,
+            );
+            recipe.effects.vignette.amount = -0.8;
+            recipe.effects.grain.amount = 0.6;
+            let with_effects = processor
+                .render(&source, &recipe, OutputPolicy::ClipToSrgb, None)
+                .expect("straightened GPU preview with effects should render");
+            assert_gpu_reconstructed_frame_matches_cpu(
+                &processor,
+                &frame,
+                options,
+                &recipe,
+                &with_effects,
+            );
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires a locally available GPU; run cargo test -p rohditor-gpu -- --ignored"]
 fn gpu_effects_match_cpu_on_the_crop_for_all_orientations() {
     let _gpu_test_guard = gpu_test_guard();
     let Some(processor) = gpu_test_processor() else {

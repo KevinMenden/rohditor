@@ -137,6 +137,13 @@ impl EditSession {
         self.gesture.is_some()
     }
 
+    /// The recipe as it was before the gesture in progress, if there is one: a change that
+    /// depends on where the gesture started (such as straightening, which shrinks the crop)
+    /// starts from here at every step.
+    pub fn gesture_baseline(&self) -> Option<&EditRecipe> {
+        self.gesture.as_ref().map(|gesture| &gesture.before)
+    }
+
     pub fn begin_gesture(&mut self) {
         if self.gesture.is_none() {
             self.gesture = Some(Gesture {

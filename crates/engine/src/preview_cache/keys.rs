@@ -190,6 +190,7 @@ impl PreviewCacheKeys {
                 .geometry
                 .orientation_override
                 .unwrap_or(frame.info.orientation),
+            straighten_bits: recipe.geometry.straighten_degrees.to_bits(),
             crop_bits: recipe.geometry.crop.map(|crop| {
                 [
                     crop.left.to_bits(),
@@ -525,6 +526,7 @@ pub(super) struct AdjustedPreviewKey {
     pub(super) effects_bits: Option<[u32; 8]>,
     pub(super) local: LocalKey,
     pub(super) orientation: Orientation,
+    pub(super) straighten_bits: u64,
     pub(super) crop_bits: Option<[u64; 4]>,
     pub(super) output_policy: OutputPolicy,
     pub(super) output_policy_version: Option<u16>,

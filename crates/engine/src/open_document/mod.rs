@@ -24,8 +24,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use rohditor_core::{
-    CameraCalibration, ResolvedCameraColor, StartingWhiteBalance, WhiteBalanceCoordinates,
-    resolve_camera_color, starting_recipe,
+    CameraCalibration, OutputGeometry, RawCropPolicy, ResolvedCameraColor, StartingWhiteBalance,
+    WhiteBalanceCoordinates, resolve_camera_color, starting_recipe,
 };
 use rohditor_edit::{
     CameraProfileSelection, EditRecipe, TEMPERATURE_RANGE, TINT_RANGE, WhiteBalance,
@@ -230,6 +230,35 @@ impl OpenDocument {
         next.geometry = next.geometry.reoriented(source, change);
         self.edits.set_discrete(next)
     }
+
+    /// Straighten the photo by `degrees`, the crop fitted to stay inside it (see
+    /// `GeometryAdjustments::straightened`). While `dragging`, every step is part of one gesture
+    /// and starts from the recipe before it, so that dragging back grows a chosen crop again;
+    /// otherwise it is one undo step. Nothing happens before the photo is decoded, since the
+    /// fit needs its size. Returns whether the recipe changed.
+    pub fn straighten(&mut self, degrees: f64, policy: RawCropPolicy, dragging: bool) -> bool {
+        let Some(frame) = self.frame.as_ref() else {
+            return false;
+        };
+        let current = self.edits.recipe();
+        let start = if dragging {
+            self.edits.gesture_baseline().unwrap_or(current)
+        } else {
+            current
+        };
+        let Ok(photo) = OutputGeometry::of_photo(&frame.info, policy, &start.geometry) else {
+            return false;
+        };
+        let mut next = current.clone();
+        next.geometry = start
+            .geometry
+            .straightened(photo.full_dimensions(), degrees);
+        if dragging {
+            self.edits.set_during_gesture(next)
+        } else {
+            self.edits.set_discrete(next)
+        }
+    }
 }
 
 /// The last path component, for titles and lists.
@@ -266,5 +295,28 @@ mod tests {
         }
         assert_eq!(document.edits.recipe(), &opened);
         assert!(!document.edits.can_undo());
+    }
+
+    #[test]
+    fn a_straighten_drag_is_one_undo_step_and_starts_from_the_recipe_before_it() {
+        let mut document =
+            OpenDocument::opening(1, PathBuf::from("a.arw"), default_recipe(None), None);
+        let policy = RawCropPolicy::default();
+        assert!(
+            !document.straighten(5.0, policy, false),
+            "the size is not known yet"
+        );
+        document.frame = Some(Arc::new(fake_frame()));
+        let opened = document.edits.recipe().clone();
+        assert!(document.straighten(10.0, policy, true));
+        let wide = document.edits.recipe().geometry.crop.expect("chosen crop");
+        assert!(document.straighten(3.0, policy, true));
+        let narrow = document.edits.recipe().geometry.crop.expect("chosen crop");
+        // Dragging back grew the margins in again.
+        assert!(narrow.left < wide.left);
+        document.edits.finish_gesture();
+        assert_eq!(document.edits.recipe().geometry.straighten_degrees, 3.0);
+        assert!(document.edits.undo());
+        assert_eq!(document.edits.recipe(), &opened);
     }
 }

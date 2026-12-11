@@ -73,6 +73,14 @@ impl Orientation {
         self.axes().0
     }
 
+    /// Whether the orientation shows a mirror image: it reverses the sense of turning, so that
+    /// a clockwise turn of the source looks counterclockwise.
+    #[must_use]
+    pub const fn mirrors(self) -> bool {
+        let (swap, flip_x, flip_y) = self.axes();
+        swap ^ flip_x ^ flip_y
+    }
+
     /// The orientation that shows the source as `self` does and then applies `next` to what is
     /// shown. `Unknown` acts as `Normal`, and the result is never `Unknown`.
     #[must_use]
