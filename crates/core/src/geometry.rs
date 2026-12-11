@@ -181,6 +181,25 @@ impl OutputGeometry {
         )
     }
 
+    /// The cropped output coordinate of an in-bounds developed-frame pixel, or `None` when the
+    /// crop leaves it out. Inverse of [`Self::source_coordinate_in_bounds`].
+    #[must_use]
+    pub fn output_coordinate(self, source_x: usize, source_y: usize) -> Option<(usize, usize)> {
+        let (full_width, full_height) = self.full_dimensions();
+        // The inverse orientation maps the developed frame (its output) to the oriented canvas
+        // (its source).
+        let inverse = OrientationMap::new(
+            full_width,
+            full_height,
+            self.orientation.orientation().inverse(),
+        )
+        .expect("the oriented canvas is not empty");
+        let (x, y) = inverse.source_coordinate_in_bounds(source_x, source_y);
+        let crop = self.crop;
+        (x >= crop.left && x < crop.right && y >= crop.top && y < crop.bottom)
+            .then(|| (x - crop.left, y - crop.top))
+    }
+
     /// Size of the developed frame: the image as it enters the adjustment stage, before
     /// orientation and crop. Mask layers live in this frame.
     #[must_use]
@@ -443,6 +462,32 @@ mod tests {
             let geometry = cropped_geometry(orientation);
             assert_eq!(geometry.developed_dimensions(), (11, 7));
             assert!((geometry.developed_long_edge() - 11.0).abs() < f64::EPSILON);
+        }
+    }
+
+    #[test]
+    fn output_coordinate_inverts_the_source_mapping_for_every_orientation() {
+        for orientation in ORIENTATIONS {
+            let geometry = cropped_geometry(orientation);
+            let (width, height) = geometry.output_dimensions();
+            let mut inside = 0;
+            for y in 0..height {
+                for x in 0..width {
+                    let (sx, sy) = geometry.source_coordinate_in_bounds(x, y);
+                    assert_eq!(
+                        geometry.output_coordinate(sx, sy),
+                        Some((x, y)),
+                        "{orientation:?}"
+                    );
+                }
+            }
+            let (developed_width, developed_height) = geometry.developed_dimensions();
+            for sy in 0..developed_height {
+                for sx in 0..developed_width {
+                    inside += usize::from(geometry.output_coordinate(sx, sy).is_some());
+                }
+            }
+            assert_eq!(inside, width * height, "{orientation:?}");
         }
     }
 

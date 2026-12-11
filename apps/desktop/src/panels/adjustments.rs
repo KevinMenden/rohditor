@@ -71,7 +71,7 @@ impl Adjustment {
     }
 }
 
-pub const GROUPS: [Group; 4] = [
+pub const GROUPS: [Group; 5] = [
     Group {
         title: "Light",
         sections: &[
@@ -193,6 +193,22 @@ pub const GROUPS: [Group; 4] = [
         ],
     },
     Group {
+        title: "Effects",
+        sections: &[Section {
+            section: RecipeSection::Effects,
+            adjustments: &[
+                Adjustment::percent(Parameter::VignetteAmount, "Vignette"),
+                Adjustment::amount(Parameter::VignetteMidpoint, "Midpoint"),
+                Adjustment::percent(Parameter::VignetteRoundness, "Roundness"),
+                Adjustment::amount(Parameter::VignetteFeather, "Feather"),
+                Adjustment::amount(Parameter::VignetteHighlights, "Highlight protection"),
+                Adjustment::amount(Parameter::GrainAmount, "Grain"),
+                Adjustment::amount(Parameter::GrainSize, "Grain size"),
+                Adjustment::amount(Parameter::GrainRoughness, "Grain roughness"),
+            ],
+        }],
+    },
+    Group {
         title: "Lens",
         sections: &[
             // A choice and switches.
@@ -226,6 +242,10 @@ pub const fn section_hint(section: RecipeSection) -> Option<&'static str> {
         RecipeSection::Defringe => Some(
             "Takes the color out of fringes along high-contrast edges whose hue is in the range. \
              Best judged at 1:1.",
+        ),
+        RecipeSection::Effects => Some(
+            "A vignette and film grain that follow the crop. Negative vignette amounts darken \
+             the edges; highlight protection spares bright areas from the darkening.",
         ),
         RecipeSection::Optics => {
             Some("Corrects what the lens does to the photo, as measured by the Lensfun project.")

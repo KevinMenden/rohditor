@@ -1053,6 +1053,8 @@ fn create_pipelines(
                 "\n",
                 include_str!("../color_adjustments.wgsl"),
                 "\n",
+                include_str!("../effects.wgsl"),
+                "\n",
                 include_str!("../masks/masks.wgsl"),
                 "\n",
                 include_str!("../preview_output.wgsl")
@@ -1075,6 +1077,8 @@ fn create_pipelines(
                 include_str!("../preview.wgsl"),
                 "\n",
                 include_str!("../color_adjustments.wgsl"),
+                "\n",
+                include_str!("../effects.wgsl"),
                 "\n",
                 include_str!("../masks/masks.wgsl"),
                 "\n",

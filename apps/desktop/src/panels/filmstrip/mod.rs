@@ -9,8 +9,9 @@ use gpui::{
 };
 use rohditor_engine::catalog::CatalogSource;
 use rohditor_engine::catalog::library::LibrarySort;
+use rohditor_engine::marks::{ColorLabel, MAX_RATING, MarksFilter};
 
-use crate::actions::{SortPhotos, ToggleFilmstrip};
+use crate::actions::{FilterByLabel, FilterByRating, SortPhotos, ToggleFilmstrip};
 use crate::assets::Icon;
 use crate::library::Library;
 use crate::session::Session;
@@ -41,6 +42,7 @@ pub struct FilmstripPanel {
 struct Revealed {
     open: Option<PathBuf>,
     sort: LibrarySort,
+    filter: MarksFilter,
     source: CatalogSource,
 }
 
@@ -85,7 +87,11 @@ impl FilmstripPanel {
         let last = self.revealed.as_ref();
         let same_source = last.is_some_and(|last| last.source.is_same_place(source));
         if same_source
-            && last.is_some_and(|last| last.open == self.open && last.sort == library.sort())
+            && last.is_some_and(|last| {
+                last.open == self.open
+                    && last.sort == library.sort()
+                    && last.filter == library.filter()
+            })
         {
             return;
         }
@@ -103,6 +109,7 @@ impl FilmstripPanel {
             self.revealed = Some(Revealed {
                 open: self.open.clone(),
                 sort: library.sort(),
+                filter: library.filter(),
                 source: source.clone(),
             });
         } else {
@@ -123,6 +130,7 @@ impl FilmstripPanel {
         let count = library.len();
         let selected = library.selected_count();
         let sort = library.sort();
+        let filter = library.filter();
         let title = library.source().map(CatalogSource::title);
         let photos = if count == 1 { "photo" } else { "photos" };
         let faint = |text: String| div().flex_none().text_color(theme.faint).child(text);
@@ -151,6 +159,39 @@ impl FilmstripPanel {
                 )
             })
             .child(div().flex_1())
+            .child(faint("Stars".to_owned()))
+            .child(dropdown(
+                "rating-filter",
+                "Show photos with at least",
+                rating_filter_label(filter.min_rating),
+                self.overlays.clone(),
+                move |_, _| {
+                    let entry = |rating: u8| {
+                        MenuEntry::new(rating_filter_label(rating), move |window, cx| {
+                            window.dispatch_action(Box::new(FilterByRating(rating)), cx);
+                        })
+                        .checked(rating == filter.min_rating)
+                    };
+                    (0..=MAX_RATING).map(entry).collect()
+                },
+            ))
+            .child(faint("Label".to_owned()))
+            .child(dropdown(
+                "label-filter",
+                "Show photos labelled",
+                label_filter_label(filter.label),
+                self.overlays.clone(),
+                move |_, _| {
+                    let entry = |label: Option<ColorLabel>| {
+                        MenuEntry::new(label_filter_label(label), move |window, cx| {
+                            window.dispatch_action(Box::new(FilterByLabel(label)), cx);
+                        })
+                        .checked(label == filter.label)
+                    };
+                    let labels = ColorLabel::ALL.into_iter().map(Some);
+                    [None].into_iter().chain(labels).map(entry).collect()
+                },
+            ))
             .child(faint("Sort by".to_owned()))
             .child(dropdown(
                 "sort",
@@ -184,6 +225,7 @@ impl FilmstripPanel {
         let text = match library.source() {
             None => "Open a folder to see its photos here.",
             Some(_) if library.scanning() => "Looking for photos…",
+            Some(_) if library.unfiltered_len() > 0 => "No photos match the stars and label shown.",
             Some(CatalogSource::Folder(_)) => "No RAW files in this folder.",
             Some(CatalogSource::Album { .. }) => "No photos in this album.",
         };
@@ -209,6 +251,19 @@ impl FilmstripPanel {
             .collect();
         virtual_row("thumbnails", &self.scroll, count, CELL_WIDTH, cells)
     }
+}
+
+/// `3+` for photos with at least three stars, `All` for every photo.
+fn rating_filter_label(min_rating: u8) -> String {
+    match min_rating {
+        0 => "All".to_owned(),
+        MAX_RATING => MAX_RATING.to_string(),
+        rating => format!("{rating}+"),
+    }
+}
+
+fn label_filter_label(label: Option<ColorLabel>) -> &'static str {
+    label.map_or("All", ColorLabel::label)
 }
 
 impl Render for FilmstripPanel {

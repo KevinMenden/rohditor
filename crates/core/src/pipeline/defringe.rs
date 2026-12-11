@@ -19,7 +19,7 @@ use crate::color::{CameraCalibration, resolve_camera_color};
 use crate::{CancellationToken, PipelineError};
 
 /// Bump when the defringe output changes for the same settings.
-pub const DEFRINGE_ALGORITHM_VERSION: u16 = 1;
+pub const DEFRINGE_ALGORITHM_VERSION: u16 = 2;
 
 /// Settings and implementation identity of the defringe step that ran.
 #[derive(Debug, Clone, Copy, PartialEq)]

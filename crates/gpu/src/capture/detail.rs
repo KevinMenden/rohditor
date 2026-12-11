@@ -294,6 +294,7 @@ mod schedule_tests {
             a: 0.0,
             b: 1.0e-4,
             bins: 0,
+            confident: true,
         };
         let noise = NoiseProfiles {
             luma: flat,

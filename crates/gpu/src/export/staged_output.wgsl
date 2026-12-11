@@ -116,13 +116,18 @@ fn staged_export(@builtin(global_invocation_id) invocation: vec3<u32>) {
                 sum += vec3<f32>(work[i], work[i + 1u], work[i + 2u])
                     * area_weights[stage.vertical_weights + sample.y + offset];
             }
-            let e = encode_output(sum);
+            // Effects follow the output, so they run on the reduced pixel.
+            let target_size = vec2<u32>(stage.target_width, stage.target_height);
+            let pixel = vec2<u32>(x, stage.band_first + y);
+            let e = encode_output(apply_effects(sum, pixel, target_size));
             let i = stage.encoded_offset + (y * stage.target_width + x) * 3u;
             work[i] = e.x; work[i + 1u] = e.y; work[i + 2u] = e.z;
         }
         case ENCODE: {
             if y >= stage.band_rows { return; }
-            let e = encode_output(developed_pixel(vec2<u32>(x, stage.band_first + y)));
+            let pixel = vec2<u32>(x, stage.band_first + y);
+            let target_size = vec2<u32>(stage.target_width, stage.target_height);
+            let e = encode_output(apply_effects(developed_pixel(pixel), pixel, target_size));
             let i = stage.encoded_offset + (y * stage.target_width + x) * 3u;
             work[i] = e.x; work[i + 1u] = e.y; work[i + 2u] = e.z;
         }

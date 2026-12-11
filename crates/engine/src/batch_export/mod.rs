@@ -43,6 +43,7 @@ use rohditor_raw::RawDecoder;
 use thiserror::Error;
 
 use crate::export_processor::Processor;
+use crate::noise_cache::NoiseCache;
 use crate::wake::WakeFn;
 pub use naming::{BatchNaming, DEFAULT_TEMPLATE, photo_info};
 use runner::BatchRunner;
@@ -63,6 +64,9 @@ pub struct BatchRequest {
     /// is required.
     pub backend: ExportBackend,
     pub recipe: RecipeSource,
+    /// Where noise estimates are kept: a photo without a sidecar that was opened (or exported)
+    /// before is not profiled again. `None` profiles every such photo.
+    pub noise_cache: Option<NoiseCache>,
 }
 
 /// Where each photo's recipe comes from.
@@ -274,6 +278,7 @@ impl BatchExport {
             recipe,
             request.render_options,
             request.backend,
+            request.noise_cache.clone(),
         );
         let cancelled = Arc::clone(&cancel);
         thread::Builder::new()

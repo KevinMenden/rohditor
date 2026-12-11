@@ -135,6 +135,57 @@ fn a_purple_patch_without_an_edge_is_untouched() {
     assert_eq!(flat, before);
 }
 
+/// Dark ground (x < EDGE) meets a green object `width` pixels wide.
+fn green_object(width: usize) -> LinearRgbImage<f32> {
+    image(|x, _| match x {
+        _ if x < EDGE => [0.03; 3],
+        _ if x < EDGE + width => [0.25, 0.6, 0.2],
+        _ => [0.03; 3],
+    })
+}
+
+#[test]
+fn a_green_object_at_a_strong_edge_keeps_its_color() {
+    // A leaf against dark ground: its border is green right up to the edge,
+    // like a fringe, but the green continues across the object.
+    for width in [6, WIDTH - EDGE] {
+        let before = green_object(width);
+        let mut fixed = before.clone();
+        remove_fringes(&mut fixed, params(1.0, 1.0), &NeverCancelled).unwrap();
+        assert_eq!(fixed, before, "object {width} px wide");
+    }
+}
+
+#[test]
+fn a_green_object_without_edge_contrast_is_untouched() {
+    // Same luma as the grey around it, so there is no edge to fringe.
+    let mut flat = image(|x, _| {
+        if (12..28).contains(&x) {
+            [0.3, 0.65, 0.4]
+        } else {
+            [0.5; 3]
+        }
+    });
+    let before = flat.clone();
+    remove_fringes(&mut flat, params(1.0, 1.0), &NeverCancelled).unwrap();
+    assert_eq!(flat, before);
+}
+
+#[test]
+fn a_green_band_wider_than_a_fringe_is_corrected_less() {
+    // Between a fringe (3 px) and an object (6 px) the correction fades.
+    let corrected = |width: usize| {
+        let before = green_object(width);
+        let mut fixed = before.clone();
+        remove_fringes(&mut fixed, params(0.0, 1.0), &NeverCancelled).unwrap();
+        1.0 - chroma(&fixed, EDGE, 3) / chroma(&before, EDGE, 3)
+    };
+    let (fringe, band, object) = (corrected(3), corrected(5), corrected(6));
+    assert!(fringe > 0.9, "{fringe}");
+    assert!(band > 0.0 && band < fringe, "{band} of {fringe}");
+    assert_eq!(object, 0.0);
+}
+
 #[test]
 fn blown_and_non_finite_pixels_are_copied_through() {
     let mut fringed = fringed_edge();

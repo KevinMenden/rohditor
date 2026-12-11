@@ -25,8 +25,8 @@ pub use rendering::{
 };
 
 use crate::{
-    CaptureSharpening, ChannelCurves, Defringe, FalseColorSuppression, LocalAdjustments,
-    NoiseReduction, PresenceAdjustments, ToneCurve,
+    CaptureSharpening, ChannelCurves, Defringe, EffectsAdjustments, FalseColorSuppression,
+    LocalAdjustments, NoiseReduction, PresenceAdjustments, ToneCurve,
 };
 use color_adjustments::*;
 use color_settings::WhiteBalance;
@@ -43,7 +43,7 @@ pub struct EditError {
 }
 
 /// Schema version of the current non-destructive edit recipe.
-pub const EDIT_RECIPE_SCHEMA_VERSION: u32 = 21;
+pub const EDIT_RECIPE_SCHEMA_VERSION: u32 = 22;
 const LEGACY_EDIT_RECIPE_SCHEMA_VERSION: u32 = 1;
 const PREVIOUS_EDIT_RECIPE_SCHEMA_VERSION: u32 = 2;
 const PREVIOUS_RAW_EDIT_RECIPE_SCHEMA_VERSION: u32 = 3;
@@ -53,10 +53,10 @@ const PREVIOUS_OPPOSED_EDIT_RECIPE_SCHEMA_VERSION: u32 = 6;
 const PREVIOUS_CAMERA_PROFILE_EDIT_RECIPE_SCHEMA_VERSION: u32 = 7;
 const PREVIOUS_OPTICS_EDIT_RECIPE_SCHEMA_VERSION: u32 = 8;
 const PREVIOUS_WHITE_BALANCE_EDIT_RECIPE_SCHEMA_VERSION: u32 = 9;
-/// Schemas 10 to 20 load as they are, with fields added since at their defaults. Up to 19 the
+/// Schemas 10 to 21 load as they are, with fields added since at their defaults. Up to 19 the
 /// tone curve was four offsets, and those curves are dropped to the identity; up to 20 mask
-/// layers had no texture, clarity or dehaze.
-const PREVIOUS_GLOBAL_PRESENCE_EDIT_RECIPE_SCHEMA_VERSION: u32 = 20;
+/// layers had no texture, clarity or dehaze; up to 21 there were no effects.
+const PREVIOUS_EFFECTS_EDIT_RECIPE_SCHEMA_VERSION: u32 = 21;
 
 /// Inclusive range and neutral value for one adjustment parameter.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -532,6 +532,9 @@ pub struct EditRecipe {
     /// Texture, clarity and dehaze: spatial, applied after every other adjustment.
     #[serde(default)]
     pub presence: PresenceAdjustments,
+    /// Post-crop vignette and grain: in output coordinates, after every other adjustment.
+    #[serde(default)]
+    pub effects: EffectsAdjustments,
     pub geometry: GeometryAdjustments,
     /// Mask layers applied on top of the global adjustments.
     #[serde(default)]
@@ -552,6 +555,7 @@ impl Default for EditRecipe {
             light: LightAdjustments::default(),
             color: ColorAdjustments::default(),
             presence: PresenceAdjustments::default(),
+            effects: EffectsAdjustments::default(),
             geometry: GeometryAdjustments::default(),
             local: LocalAdjustments::default(),
         }
@@ -575,6 +579,7 @@ impl EditRecipe {
         self.capture_sharpening.validate()?;
         self.defringe.validate()?;
         self.presence.validate()?;
+        self.effects.validate()?;
         if let LensProfileSelection::Lensfun { profile_id } = &self.optics.profile {
             if profile_id.trim().is_empty() {
                 return Err(EditError {
@@ -696,6 +701,8 @@ struct RecipeFields {
     #[serde(default)]
     presence: PresenceAdjustments,
     #[serde(default)]
+    effects: EffectsAdjustments,
+    #[serde(default)]
     geometry: GeometryAdjustments,
     #[serde(default)]
     local: LocalAdjustments,
@@ -737,6 +744,7 @@ impl<'de> Deserialize<'de> for EditRecipe {
                 light,
                 color,
                 presence: PresenceAdjustments::default(),
+                effects: EffectsAdjustments::default(),
                 geometry: GeometryAdjustments {
                     orientation_override: fields.legacy_orientation_override,
                     crop: None,
@@ -759,6 +767,7 @@ impl<'de> Deserialize<'de> for EditRecipe {
                 light: fields.light,
                 color: fields.color,
                 presence: PresenceAdjustments::default(),
+                effects: EffectsAdjustments::default(),
                 geometry: fields.geometry,
                 local: LocalAdjustments::default(),
             }
@@ -780,6 +789,7 @@ impl<'de> Deserialize<'de> for EditRecipe {
                 light: fields.light,
                 color: fields.color,
                 presence: PresenceAdjustments::default(),
+                effects: EffectsAdjustments::default(),
                 geometry: fields.geometry,
                 local: LocalAdjustments::default(),
             }
@@ -800,6 +810,7 @@ impl<'de> Deserialize<'de> for EditRecipe {
                 light: fields.light,
                 color: fields.color,
                 presence: PresenceAdjustments::default(),
+                effects: EffectsAdjustments::default(),
                 geometry: fields.geometry,
                 local: LocalAdjustments::default(),
             }
@@ -824,6 +835,7 @@ impl<'de> Deserialize<'de> for EditRecipe {
                 light: fields.light,
                 color: fields.color,
                 presence: PresenceAdjustments::default(),
+                effects: EffectsAdjustments::default(),
                 geometry: fields.geometry,
                 local: LocalAdjustments::default(),
             }
@@ -831,7 +843,7 @@ impl<'de> Deserialize<'de> for EditRecipe {
             Self {
                 schema_version: if matches!(
                     fields.schema_version,
-                    10..=PREVIOUS_GLOBAL_PRESENCE_EDIT_RECIPE_SCHEMA_VERSION
+                    10..=PREVIOUS_EFFECTS_EDIT_RECIPE_SCHEMA_VERSION
                 ) {
                     EDIT_RECIPE_SCHEMA_VERSION
                 } else {
@@ -847,6 +859,7 @@ impl<'de> Deserialize<'de> for EditRecipe {
                 light: fields.light,
                 color: fields.color,
                 presence: fields.presence,
+                effects: fields.effects,
                 geometry: fields.geometry,
                 local: fields.local,
             }

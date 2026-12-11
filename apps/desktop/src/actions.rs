@@ -9,6 +9,7 @@ use rohditor_edit::{
     RenderingProfileSelection, WhiteBalancePreset,
 };
 use rohditor_engine::catalog::library::LibrarySort;
+use rohditor_engine::marks::{ColorLabel, MAX_RATING};
 use rohditor_engine::open_document::BeforeBaseline;
 use rohditor_engine::settings::ColorTheme;
 use rohditor_engine::tools::CropAspect;
@@ -144,6 +145,27 @@ pub struct CompareWith(pub BeforeBaseline);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Action)]
 #[action(namespace = rohditor, no_json)]
 pub struct SortPhotos(pub LibrarySort);
+
+/// Give the selected photos this many stars; 0 takes them away.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Action)]
+#[action(namespace = rohditor, no_json)]
+pub struct RatePhotos(pub u8);
+
+/// Give the selected photos this color label, or take it away when they all have it already.
+/// `None` takes any label away.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Action)]
+#[action(namespace = rohditor, no_json)]
+pub struct LabelPhotos(pub Option<ColorLabel>);
+
+/// Show only the photos with at least this many stars.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Action)]
+#[action(namespace = rohditor, no_json)]
+pub struct FilterByRating(pub u8);
+
+/// Show only the photos with this color label, or with any.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Action)]
+#[action(namespace = rohditor, no_json)]
+pub struct FilterByLabel(pub Option<ColorLabel>);
 
 /// Choose the demosaic algorithm, an app setting used for every photo.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Action)]
@@ -370,6 +392,7 @@ pub fn commands() -> Vec<Command> {
         let name = format!("photo: sort by {}", sort.label().to_lowercase());
         command(name, None, SortPhotos(sort))
     }));
+    commands.extend(marking_commands());
     commands.extend(sections().map(|section| {
         let section = section.section;
         let name = format!("develop: reset {}", section.label().to_lowercase());
@@ -417,6 +440,42 @@ pub fn commands() -> Vec<Command> {
     commands.extend(COLOR_THEMES.into_iter().map(|(color_theme, label)| {
         let name = format!("settings: color theme {}", label.to_lowercase());
         command(name, None, SetColorTheme(color_theme))
+    }));
+    commands
+}
+
+/// The digit keys rate, as in other editors: 0 to 5 for the stars, and 6 to 9 for the labels
+/// Red, Yellow, Green and Blue.
+fn marking_commands() -> Vec<Command> {
+    const RATING_KEYS: [&str; 6] = ["0", "1", "2", "3", "4", "5"];
+    const LABEL_KEYS: [Option<&str>; 5] = [Some("6"), Some("7"), Some("8"), Some("9"), None];
+    let mut commands = Vec::new();
+    for rating in 0..=MAX_RATING {
+        let name = match rating {
+            0 => "photo: no stars".to_owned(),
+            1 => "photo: rate 1 star".to_owned(),
+            _ => format!("photo: rate {rating} stars"),
+        };
+        let key = Some(RATING_KEYS[usize::from(rating)]);
+        commands.push(command(name, key, RatePhotos(rating)));
+    }
+    for (label, key) in ColorLabel::ALL.into_iter().zip(LABEL_KEYS) {
+        let name = format!("photo: label {}", label.label().to_lowercase());
+        commands.push(command(name, key, LabelPhotos(Some(label))));
+    }
+    commands.push(command("photo: no label", None, LabelPhotos(None)));
+    for rating in 0..=MAX_RATING {
+        let name = match rating {
+            0 => "photo: show any rating".to_owned(),
+            1 => "photo: show 1 star or more".to_owned(),
+            _ => format!("photo: show {rating} stars or more"),
+        };
+        commands.push(command(name, None, FilterByRating(rating)));
+    }
+    commands.push(command("photo: show any label", None, FilterByLabel(None)));
+    commands.extend(ColorLabel::ALL.into_iter().map(|label| {
+        let name = format!("photo: show only {}", label.label().to_lowercase());
+        command(name, None, FilterByLabel(Some(label)))
     }));
     commands
 }

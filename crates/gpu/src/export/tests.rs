@@ -863,3 +863,78 @@ fn hardware_resize_and_sharpening_timings_at_24mp() {
         );
     }
 }
+
+/// Vignette and grain in output coordinates: the full-size path and the staged resize path
+/// must agree with the CPU reference, which applies them after its resize too.
+#[test]
+#[ignore = "requires a GPU adapter; GPU effects export against the CPU reference"]
+fn effects_export_matches_cpu_at_original_and_reduced_size() {
+    let _guard = gpu_test_guard();
+    let mut gpu = processor(false).expect("export device");
+    let cpu = CpuPipeline::default();
+    let token = CancellationToken::new();
+    let mut recipe = neutral_recipe();
+    recipe.geometry.crop = Some(rohditor_edit::NormalizedCropRect {
+        left: 0.05,
+        top: 0.1,
+        right: 0.95,
+        bottom: 0.8,
+    });
+    recipe.effects.vignette.amount = -0.8;
+    recipe.effects.vignette.roundness = -0.4;
+    recipe.effects.vignette.highlights = 0.5;
+    recipe.effects.grain.amount = 0.7;
+    recipe.effects.grain.size = 0.0;
+    recipe.effects.grain.roughness = 0.6;
+    let options = RenderOptions::default();
+    let frame = textured_frame(301, 197, Orientation::Rotate90);
+    for size in [OutputSize::Original, OutputSize::LongEdge { pixels: 100 }] {
+        let expected = cpu
+            .render_export(
+                &frame,
+                &recipe,
+                options,
+                OutputBitDepth::Eight,
+                DitherMode::None,
+                size,
+                None,
+            )
+            .expect("CPU export");
+        let actual = gpu
+            .render(
+                &cpu,
+                &frame,
+                &recipe,
+                options,
+                OutputBitDepth::Eight,
+                DitherMode::None,
+                size,
+                None,
+                &token,
+            )
+            .expect("GPU export");
+        let (max, mean) = difference(&actual.image, &expected.image);
+        eprintln!("effects {size:?}: max {max}, mean {mean:.4}");
+        assert!(max <= 2 && mean <= 0.1, "{size:?}: max={max}, mean={mean}");
+        // The effects did something.
+        let plain = cpu
+            .render_export(
+                &frame,
+                &neutral_recipe_with_crop(&recipe),
+                options,
+                OutputBitDepth::Eight,
+                DitherMode::None,
+                size,
+                None,
+            )
+            .expect("CPU export without effects");
+        assert!(difference(&plain.image, &expected.image).0 > 20);
+    }
+}
+
+fn neutral_recipe_with_crop(recipe: &EditRecipe) -> EditRecipe {
+    EditRecipe {
+        effects: Default::default(),
+        ..recipe.clone()
+    }
+}

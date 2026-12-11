@@ -6,7 +6,7 @@ use rohditor_core::{
     ResolvedCameraColor, XYZ_D65_TO_LINEAR_SRGB,
 };
 use rohditor_demosaic::WhiteBalanceGains;
-use rohditor_edit::{CurveChannel, EditRecipe, RenderingProfileSelection};
+use rohditor_edit::{CurveChannel, EditRecipe, EffectsAdjustments, RenderingProfileSelection};
 use rohditor_image::Homography;
 
 use crate::masks::tables::{self};
@@ -19,9 +19,12 @@ use crate::masks::tables::{self};
 // hold grading vec4s, 96..100 hold flags and shared numerical constants, and
 // 100..112 hold the camera chroma gains (nine) and their active flag, and
 // 112..144 hold the DCP table headers and the ProPhoto matrices. Words 144..149
-// are the mask words (masks/tables.rs), padded to word 152, and 152..164 hold
-// the rows of the output-to-developed homography (OutputGeometry::to_developed).
-pub(crate) const PARAMETER_WORDS: usize = 164;
+// are the mask words (masks/tables.rs), 149..157 the effects words, padded to
+// word 160, and 160..172 hold the rows of the output-to-developed homography
+// (OutputGeometry::to_developed).
+pub(crate) const PARAMETER_WORDS: usize = 172;
+const EFFECTS_WORD: usize = 149;
+const TO_DEVELOPED_WORD: usize = 160;
 
 /// Float capacity of one DCP table in the shared table buffer: the largest
 /// table the profile parser accepts, three floats per entry. The shader
@@ -159,7 +162,22 @@ pub(crate) fn build_parameters(
     }
     let masks = tables::parameter_words(recipe);
     words[tables::PARAMETER_WORD..tables::PARAMETER_WORD + masks.len()].copy_from_slice(&masks);
-    write_homography_rows(&mut words[152..164], output_geometry.to_developed());
+    let EffectsAdjustments { vignette, grain } = recipe.effects;
+    let effects = [
+        vignette.amount,
+        vignette.midpoint,
+        vignette.roundness,
+        vignette.feather,
+        vignette.highlights,
+        grain.amount,
+        grain.size,
+        grain.roughness,
+    ];
+    words[EFFECTS_WORD..EFFECTS_WORD + effects.len()].copy_from_slice(&effects.map(f32::to_bits));
+    write_homography_rows(
+        &mut words[TO_DEVELOPED_WORD..TO_DEVELOPED_WORD + 12],
+        output_geometry.to_developed(),
+    );
     words
 }
 

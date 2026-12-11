@@ -63,7 +63,7 @@ fn main() -> Result<ExitCode> {
         settings.settings.cpu_only(),
     );
     let workers = Workers {
-        session: SessionWorkers::start(neural, mask_models)?,
+        session: SessionWorkers::start(neural, mask_models, directories.noise_cache())?,
         library: LibraryWorker::start(directories.thumbnail_cache())?,
     };
     let startup = Startup {

@@ -8,11 +8,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 use rohditor_core::{
-    CpuPipeline, ExportSettings, NEURAL_FALLBACK_DEMOSAIC, PlannedExport, RenderOptions,
-    StartingWhiteBalance, estimate_noise_profile, export_image, paths_refer_to_same_file,
+    CpuPipeline, ExportSettings, PlannedExport, RenderOptions, StartingWhiteBalance,
+    estimate_noise_profile, export_image, noise_estimate_options, paths_refer_to_same_file,
     starting_recipe,
 };
-use rohditor_demosaic::DemosaicAlgorithm;
 use rohditor_edit::EditRecipe;
 use rohditor_gpu::{ExportBackend, FallbackExporter};
 use rohditor_raw::RawDecoder;
@@ -21,6 +20,7 @@ use super::{
     BatchEvent, BatchStage, BatchSummary, FileOutcome, FileReport, Processor, RecipeOrigin,
     RecipeSource,
 };
+use crate::noise_cache::{NoiseCache, NoiseCacheEntry};
 use crate::persistence;
 
 /// Why one photo did not produce a file.
@@ -44,6 +44,7 @@ pub(super) struct BatchRunner {
     recipe: RecipeSource,
     render_options: RenderOptions,
     backend: ExportBackend,
+    noise_cache: Option<NoiseCache>,
 }
 
 impl BatchRunner {
@@ -54,6 +55,7 @@ impl BatchRunner {
         recipe: RecipeSource,
         render_options: RenderOptions,
         backend: ExportBackend,
+        noise_cache: Option<NoiseCache>,
     ) -> Self {
         Self {
             decoder,
@@ -63,6 +65,7 @@ impl BatchRunner {
             recipe,
             render_options,
             backend,
+            noise_cache,
         }
     }
 
@@ -182,7 +185,7 @@ impl BatchRunner {
                 Some(recipe) => (recipe, RecipeOrigin::Saved),
                 None => {
                     progress(BatchStage::EstimatingNoise);
-                    (self.default_recipe(&frame), RecipeOrigin::Default)
+                    (self.default_recipe(source, &frame), RecipeOrigin::Default)
                 }
             },
         };
@@ -220,22 +223,35 @@ impl BatchRunner {
     ///
     /// The white balance stays As Shot, which the renderer resolves from the
     /// file (the editor shows the same balance as Temperature/Tint sliders).
-    fn default_recipe(&self, frame: &rohditor_raw::RawFrame) -> EditRecipe {
-        // The profile describes the sensor noise the classic filters see, so
-        // the neural demosaic is not needed (or wanted) for it.
-        let options = RenderOptions {
-            demosaic: match self.render_options.demosaic {
-                DemosaicAlgorithm::Neural => NEURAL_FALLBACK_DEMOSAIC,
-                demosaic => demosaic,
-            },
-            ..self.render_options
+    ///
+    /// The noise estimate comes from the noise cache when the photo was profiled before, and
+    /// goes into it otherwise.
+    pub(super) fn default_recipe(
+        &self,
+        source: &Path,
+        frame: &rohditor_raw::RawFrame,
+    ) -> EditRecipe {
+        let cache = (self.noise_cache.as_ref())
+            .and_then(|cache| cache.entry(source, &frame.info, self.render_options));
+        let profile = match cache.as_ref().and_then(NoiseCacheEntry::load) {
+            Some(profile) => profile,
+            None => {
+                let options = noise_estimate_options(self.render_options);
+                match estimate_noise_profile(&self.pipeline, frame, &EditRecipe::default(), options)
+                {
+                    Ok(profile) => {
+                        if let Some(cache) = &cache {
+                            cache.store(profile.as_ref());
+                        }
+                        profile
+                    }
+                    Err(error) => {
+                        tracing::warn!(%error, "noise estimate failed; noise reduction stays off");
+                        None
+                    }
+                }
+            }
         };
-        let profile =
-            estimate_noise_profile(&self.pipeline, frame, &EditRecipe::default(), options)
-                .unwrap_or_else(|error| {
-                    tracing::warn!(%error, "noise estimate failed; noise reduction stays off");
-                    None
-                });
         starting_recipe(StartingWhiteBalance::AsShot, profile.as_ref())
     }
 }

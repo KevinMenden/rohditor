@@ -94,6 +94,7 @@ pub fn luma_levels(strength: f32, detail: f32) -> [LumaLevel; LUMA_LEVELS] {
             a: 0.0,
             b: 0.0,
             bins: 0,
+            confident: true,
         },
     };
     std::array::from_fn(|level| {
@@ -428,6 +429,7 @@ mod tests {
             a: 0.01,
             b: 0.0004,
             bins: 8,
+            confident: true,
         };
         let level = LevelShrinkage {
             scale: 1.0,
@@ -454,7 +456,8 @@ mod tests {
                 noise: NoiseProfile {
                     a: 0.0,
                     b: 0.0,
-                    bins: 0
+                    bins: 0,
+                    confident: true,
                 }
             }
             .threshold(0.5, 0.0),
@@ -486,6 +489,7 @@ mod tests {
                 a: 0.0,
                 b: sigma * sigma,
                 bins: 0,
+                confident: true,
             },
         }
     }
