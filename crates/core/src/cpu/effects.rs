@@ -140,7 +140,7 @@ mod tests {
             let field = EffectsField::new(&effects, output_width, output_height).expect("active");
             for y in 0..output_height {
                 for x in 0..output_width {
-                    let (sx, sy) = geometry.source_coordinate_in_bounds(x, y);
+                    let (sx, sy) = geometry.developed_pixel(x, y);
                     let start = (sy * width + sx) * 3;
                     assert_eq!(
                         image.data()[start..start + 3],

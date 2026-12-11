@@ -182,7 +182,7 @@ impl OutputGeometry {
     }
 
     /// The cropped output coordinate of an in-bounds developed-frame pixel, or `None` when the
-    /// crop leaves it out. Inverse of [`Self::source_coordinate_in_bounds`].
+    /// crop leaves it out. Inverse of [`Self::developed_pixel`].
     #[must_use]
     pub fn output_coordinate(self, source_x: usize, source_y: usize) -> Option<(usize, usize)> {
         let (full_width, full_height) = self.full_dimensions();
@@ -473,7 +473,7 @@ mod tests {
             let mut inside = 0;
             for y in 0..height {
                 for x in 0..width {
-                    let (sx, sy) = geometry.source_coordinate_in_bounds(x, y);
+                    let (sx, sy) = geometry.developed_pixel(x, y);
                     assert_eq!(
                         geometry.output_coordinate(sx, sy),
                         Some((x, y)),
