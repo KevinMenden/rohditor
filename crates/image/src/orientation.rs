@@ -206,6 +206,11 @@ impl OrientationMap {
         (self.source_width, self.source_height)
     }
 
+    #[must_use]
+    pub const fn orientation(self) -> Orientation {
+        self.orientation
+    }
+
     /// Continuous counterpart of [`Self::source_coordinate_in_bounds`] in normalized
     /// coordinates; see [`Orientation::source_point`].
     #[must_use]

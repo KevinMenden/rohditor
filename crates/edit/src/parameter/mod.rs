@@ -15,11 +15,12 @@ use crate::{
     BLACKS_RANGE, CAPTURE_AMOUNT_RANGE, CAPTURE_NOISE_RANGE, CAPTURE_RADIUS_RANGE,
     CHROMA_NOISE_REDUCTION_RANGE, COLOR_GRADING_RANGE, CONTRAST_RANGE, DEFRINGE_AMOUNT_RANGE,
     DEFRINGE_HUE_RANGE_DEGREES, EXPOSURE_EV_RANGE, EditRecipe, FALSE_COLOR_MAX_STEPS,
-    HIGHLIGHT_THRESHOLD_RANGE, HIGHLIGHTS_RANGE, HSL_CHANNEL_COUNT, HSL_HUE_RANGE,
-    HSL_LUMINANCE_RANGE, HSL_SATURATION_RANGE, LUMINANCE_DETAIL_RANGE,
-    LUMINANCE_NOISE_REDUCTION_RANGE, NEURAL_DENOISE_RANGE, PRESENCE_RANGE, ParameterRange,
-    RecipeSection, SATURATION_RANGE, SHADOWS_RANGE, TEMPERATURE_RANGE, TINT_RANGE, VIBRANCE_RANGE,
-    WHITES_RANGE, WhiteBalance, with_hue_edge,
+    GRAIN_AMOUNT_RANGE, GRAIN_ROUGHNESS_RANGE, GRAIN_SIZE_RANGE, HIGHLIGHT_THRESHOLD_RANGE,
+    HIGHLIGHTS_RANGE, HSL_CHANNEL_COUNT, HSL_HUE_RANGE, HSL_LUMINANCE_RANGE, HSL_SATURATION_RANGE,
+    LUMINANCE_DETAIL_RANGE, LUMINANCE_NOISE_REDUCTION_RANGE, NEURAL_DENOISE_RANGE, PRESENCE_RANGE,
+    ParameterRange, RecipeSection, SATURATION_RANGE, SHADOWS_RANGE, TEMPERATURE_RANGE, TINT_RANGE,
+    VIBRANCE_RANGE, VIGNETTE_AMOUNT_RANGE, VIGNETTE_FEATHER_RANGE, VIGNETTE_HIGHLIGHTS_RANGE,
+    VIGNETTE_MIDPOINT_RANGE, VIGNETTE_ROUNDNESS_RANGE, WHITES_RANGE, WhiteBalance, with_hue_edge,
 };
 
 /// Values closer than this part of the range count as the same: dragging a
@@ -74,11 +75,19 @@ pub enum Parameter {
     DefringeGreenAmount,
     DefringeGreenHueStart,
     DefringeGreenHueEnd,
+    VignetteAmount,
+    VignetteMidpoint,
+    VignetteRoundness,
+    VignetteFeather,
+    VignetteHighlights,
+    GrainAmount,
+    GrainSize,
+    GrainRoughness,
 }
 
 impl Parameter {
     /// The parameters that exist once.
-    const SINGLE: [Self; 29] = [
+    const SINGLE: [Self; 37] = [
         Self::Temperature,
         Self::Tint,
         Self::Exposure,
@@ -108,6 +117,14 @@ impl Parameter {
         Self::DefringeGreenAmount,
         Self::DefringeGreenHueStart,
         Self::DefringeGreenHueEnd,
+        Self::VignetteAmount,
+        Self::VignetteMidpoint,
+        Self::VignetteRoundness,
+        Self::VignetteFeather,
+        Self::VignetteHighlights,
+        Self::GrainAmount,
+        Self::GrainSize,
+        Self::GrainRoughness,
     ];
 
     /// Every parameter.
@@ -165,6 +182,14 @@ impl Parameter {
             | Self::DefringeGreenAmount
             | Self::DefringeGreenHueStart
             | Self::DefringeGreenHueEnd => RecipeSection::Defringe,
+            Self::VignetteAmount
+            | Self::VignetteMidpoint
+            | Self::VignetteRoundness
+            | Self::VignetteFeather
+            | Self::VignetteHighlights
+            | Self::GrainAmount
+            | Self::GrainSize
+            | Self::GrainRoughness => RecipeSection::Effects,
         }
     }
 
@@ -214,6 +239,14 @@ impl Parameter {
             | Self::DefringePurpleHueEnd
             | Self::DefringeGreenHueStart
             | Self::DefringeGreenHueEnd => DEFRINGE_HUE_RANGE_DEGREES,
+            Self::VignetteAmount => VIGNETTE_AMOUNT_RANGE,
+            Self::VignetteMidpoint => VIGNETTE_MIDPOINT_RANGE,
+            Self::VignetteRoundness => VIGNETTE_ROUNDNESS_RANGE,
+            Self::VignetteFeather => VIGNETTE_FEATHER_RANGE,
+            Self::VignetteHighlights => VIGNETTE_HIGHLIGHTS_RANGE,
+            Self::GrainAmount => GRAIN_AMOUNT_RANGE,
+            Self::GrainSize => GRAIN_SIZE_RANGE,
+            Self::GrainRoughness => GRAIN_ROUGHNESS_RANGE,
         }
     }
 
@@ -261,6 +294,14 @@ impl Parameter {
             Self::DefringeGreenAmount => recipe.defringe.green_amount,
             Self::DefringeGreenHueStart => recipe.defringe.green_hue[0],
             Self::DefringeGreenHueEnd => recipe.defringe.green_hue[1],
+            Self::VignetteAmount => recipe.effects.vignette.amount,
+            Self::VignetteMidpoint => recipe.effects.vignette.midpoint,
+            Self::VignetteRoundness => recipe.effects.vignette.roundness,
+            Self::VignetteFeather => recipe.effects.vignette.feather,
+            Self::VignetteHighlights => recipe.effects.vignette.highlights,
+            Self::GrainAmount => recipe.effects.grain.amount,
+            Self::GrainSize => recipe.effects.grain.size,
+            Self::GrainRoughness => recipe.effects.grain.roughness,
         }
     }
 
@@ -358,6 +399,14 @@ impl Parameter {
             Self::DefringeGreenHueEnd => {
                 defringe.green_hue = with_hue_edge(defringe.green_hue, 1, value);
             }
+            Self::VignetteAmount => recipe.effects.vignette.amount = value,
+            Self::VignetteMidpoint => recipe.effects.vignette.midpoint = value,
+            Self::VignetteRoundness => recipe.effects.vignette.roundness = value,
+            Self::VignetteFeather => recipe.effects.vignette.feather = value,
+            Self::VignetteHighlights => recipe.effects.vignette.highlights = value,
+            Self::GrainAmount => recipe.effects.grain.amount = value,
+            Self::GrainSize => recipe.effects.grain.size = value,
+            Self::GrainRoughness => recipe.effects.grain.roughness = value,
         }
     }
 }

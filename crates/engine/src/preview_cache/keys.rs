@@ -11,8 +11,8 @@ use rohditor_core::{
 };
 use rohditor_demosaic::DemosaicAlgorithm;
 use rohditor_edit::{
-    CurveChannel, DetailSettings, EditRecipe, HighlightMethod, LensProfileSelection,
-    LocalAdjustments, MaskLayer, RenderingProfileSelection, WhiteBalance,
+    CurveChannel, DetailSettings, EditRecipe, EffectsAdjustments, HighlightMethod,
+    LensProfileSelection, LocalAdjustments, MaskLayer, RenderingProfileSelection, WhiteBalance,
 };
 use rohditor_image::Orientation;
 use rohditor_neural::ModelId;
@@ -175,6 +175,7 @@ impl PreviewCacheKeys {
                 recipe.presence.clarity.to_bits(),
                 recipe.presence.dehaze.to_bits(),
             ],
+            effects_bits: effects_bits(&recipe.effects),
             local: LocalKey::from_local(&recipe.local),
             grading_bits: recipe
                 .color
@@ -520,11 +521,30 @@ pub(super) struct AdjustedPreviewKey {
     pub(super) grading_bits: Vec<u32>,
     /// Texture, clarity and dehaze.
     pub(super) presence_bits: [u32; 3],
+    /// Vignette and grain; `None` when neither changes a pixel.
+    pub(super) effects_bits: Option<[u32; 8]>,
     pub(super) local: LocalKey,
     pub(super) orientation: Orientation,
     pub(super) crop_bits: Option<[u64; 4]>,
     pub(super) output_policy: OutputPolicy,
     pub(super) output_policy_version: Option<u16>,
+}
+
+fn effects_bits(effects: &EffectsAdjustments) -> Option<[u32; 8]> {
+    let EffectsAdjustments { vignette, grain } = effects;
+    effects.is_active().then(|| {
+        [
+            vignette.amount,
+            vignette.midpoint,
+            vignette.roundness,
+            vignette.feather,
+            vignette.highlights,
+            grain.amount,
+            grain.size,
+            grain.roughness,
+        ]
+        .map(f32::to_bits)
+    })
 }
 
 /// The part of the mask layers that changes pixels: active layers in order, without the

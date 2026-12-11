@@ -6,7 +6,7 @@ use rohditor_core::{
     ResolvedCameraColor, XYZ_D65_TO_LINEAR_SRGB,
 };
 use rohditor_demosaic::WhiteBalanceGains;
-use rohditor_edit::{CurveChannel, EditRecipe, RenderingProfileSelection};
+use rohditor_edit::{CurveChannel, EditRecipe, EffectsAdjustments, RenderingProfileSelection};
 use rohditor_image::Orientation;
 
 use crate::masks::tables::{self};
@@ -19,8 +19,10 @@ use crate::masks::tables::{self};
 // hold grading vec4s, 96..100 hold flags and shared numerical constants, and
 // 100..112 hold the camera chroma gains (nine) and their active flag, and
 // 112..144 hold the DCP table headers and the ProPhoto matrices. Words 144..149
-// are the mask words (masks/tables.rs); the struct is padded to sixteen bytes.
-pub(crate) const PARAMETER_WORDS: usize = 152;
+// are the mask words (masks/tables.rs), 149..157 the effects words; the struct is padded to
+// sixteen bytes.
+pub(crate) const PARAMETER_WORDS: usize = 160;
+const EFFECTS_WORD: usize = 149;
 
 /// Float capacity of one DCP table in the shared table buffer: the largest
 /// table the profile parser accepts, three floats per entry. The shader
@@ -165,6 +167,18 @@ pub(crate) fn build_parameters(
     }
     let masks = tables::parameter_words(recipe);
     words[tables::PARAMETER_WORD..tables::PARAMETER_WORD + masks.len()].copy_from_slice(&masks);
+    let EffectsAdjustments { vignette, grain } = recipe.effects;
+    let effects = [
+        vignette.amount,
+        vignette.midpoint,
+        vignette.roundness,
+        vignette.feather,
+        vignette.highlights,
+        grain.amount,
+        grain.size,
+        grain.roughness,
+    ];
+    words[EFFECTS_WORD..EFFECTS_WORD + effects.len()].copy_from_slice(&effects.map(f32::to_bits));
     words
 }
 

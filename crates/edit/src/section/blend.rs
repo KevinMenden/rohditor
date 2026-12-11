@@ -22,8 +22,8 @@
 
 use crate::{
     CaptureSharpening, ChannelCurves, ClipAdjustments, ColorGradingAdjustments, Defringe,
-    FalseColorSuppression, HighlightAdjustments, HslChannelAdjustments, NoiseReduction,
-    OpposedAdjustments, PresenceAdjustments, ToneCurve, WhiteBalance,
+    EffectsAdjustments, FalseColorSuppression, Grain, HighlightAdjustments, HslChannelAdjustments,
+    NoiseReduction, OpposedAdjustments, PresenceAdjustments, ToneCurve, Vignette, WhiteBalance,
 };
 use crate::{EditRecipe, RecipeSection};
 
@@ -181,6 +181,23 @@ fn blend_section(
                 texture: mix.num(b.texture, p.texture),
                 clarity: mix.num(b.clarity, p.clarity),
                 dehaze: mix.num(b.dehaze, p.dehaze),
+            };
+        }
+        RecipeSection::Effects => {
+            let (b, p) = (base.effects, preset.effects);
+            blended.effects = EffectsAdjustments {
+                vignette: Vignette {
+                    amount: mix.num(b.vignette.amount, p.vignette.amount),
+                    midpoint: mix.num(b.vignette.midpoint, p.vignette.midpoint),
+                    roundness: mix.num(b.vignette.roundness, p.vignette.roundness),
+                    feather: mix.num(b.vignette.feather, p.vignette.feather),
+                    highlights: mix.num(b.vignette.highlights, p.vignette.highlights),
+                },
+                grain: Grain {
+                    amount: mix.num(b.grain.amount, p.grain.amount),
+                    size: mix.num(b.grain.size, p.grain.size),
+                    roughness: mix.num(b.grain.roughness, p.grain.roughness),
+                },
             };
         }
         RecipeSection::WhiteBalance => {
