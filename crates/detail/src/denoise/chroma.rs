@@ -120,7 +120,7 @@ pub fn denoise_chroma(
         noise: params.noise.chroma,
     };
     let mut pair = Pair::new(c1, c2)?;
-    let mut accumulated = Pair::zeros(w, h)?;
+    let mut accumulated = Pair::new(Plane::accumulator(w, h)?, Plane::accumulator(w, h)?)?;
     let mut smoothed = Pair::zeros(w, h)?;
     for (level, &weight) in LEVEL_WEIGHTS.iter().enumerate() {
         smooth_and_shrink(
@@ -234,32 +234,35 @@ fn smooth_and_shrink(
         .zip(accumulated.c1.data_mut().par_chunks_mut(w))
         .zip(accumulated.c2.data_mut().par_chunks_mut(w))
         .enumerate()
-        .for_each(|(y, (((out1, out2), acc1), acc2))| {
-            if cancellation.is_cancelled() {
-                return;
-            }
-            let rows: [usize; 3] = std::array::from_fn(|k| {
-                mirror(y as isize + (k as isize - 1) * step as isize, h) * w
-            });
-            let mut row = Row {
-                y,
-                rows,
-                out1,
-                out2,
-                acc1,
-                acc2,
-            };
-            // Interior pixels have contiguous taps (vectorisable); only the
-            // `step`-wide borders need mirrored columns.
-            let interior = step.min(w)..w.saturating_sub(step).max(step.min(w));
-            for x in (0..interior.start).chain(interior.end..w) {
-                let columns = std::array::from_fn(|k| {
-                    mirror(x as isize + (k as isize - 1) * step as isize, w)
+        .for_each_init(
+            RowScratch::default,
+            |scratch, (y, (((out1, out2), acc1), acc2))| {
+                if cancellation.is_cancelled() {
+                    return;
+                }
+                let rows: [usize; 3] = std::array::from_fn(|k| {
+                    mirror(y as isize + (k as isize - 1) * step as isize, h) * w
                 });
-                filter_pixel(&mut row, x, columns, ctx);
-            }
-            filter_interior(&mut row, interior, step, ctx);
-        });
+                let mut row = Row {
+                    y,
+                    rows,
+                    out1,
+                    out2,
+                    acc1,
+                    acc2,
+                };
+                // Interior pixels have contiguous taps (vectorisable); only the
+                // `step`-wide borders need mirrored columns.
+                let interior = step.min(w)..w.saturating_sub(step).max(step.min(w));
+                for x in (0..interior.start).chain(interior.end..w) {
+                    let columns = std::array::from_fn(|k| {
+                        mirror(x as isize + (k as isize - 1) * step as isize, w)
+                    });
+                    filter_pixel(&mut row, x, columns, ctx);
+                }
+                filter_interior(&mut row, interior, step, ctx, scratch);
+            },
+        );
     if cancellation.is_cancelled() {
         Err(DetailError::Cancelled)
     } else {
@@ -288,37 +291,70 @@ struct Row<'a> {
     acc2: &'a mut [f32],
 }
 
-/// Interior pixels of a row, written over equal-length slices so the
-/// compiler can drop bounds checks and vectorise across `x`.
-fn filter_interior<'a>(
+/// Row buffers of [`filter_interior`], reused by every row a worker filters.
+#[derive(Default)]
+struct RowScratch {
+    inv_range_variance: Vec<f32>,
+    sum1: Vec<f32>,
+    sum2: Vec<f32>,
+    weight_sum: Vec<f32>,
+}
+
+/// Interior pixels of a row. The taps are accumulated one at a time into
+/// row buffers, so each pass is a flat loop over equal-length slices that
+/// the compiler vectorises across `x`. The sums are taken in the same order
+/// as in [`filter_pixel`], so both give bit-identical results.
+fn filter_interior(
     row: &mut Row<'_>,
     interior: std::ops::Range<usize>,
     step: usize,
-    ctx: &LevelContext<'a>,
+    ctx: &LevelContext<'_>,
+    scratch: &mut RowScratch,
 ) {
     let n = interior.len();
     if n == 0 {
         return;
     }
     let start = interior.start;
-    // `taps[j][k]` is tap row j shifted by (k - 1) * step.
-    let rows = row.rows;
-    let tap = |data: &'a [f32], j: usize, k: usize| -> &'a [f32] {
-        let from = rows[j] + start + k * step - step;
-        &data[from..from + n]
-    };
-    let guide: [[&[f32]; 3]; 3] =
-        std::array::from_fn(|j| std::array::from_fn(|k| tap(ctx.guide, j, k)));
-    let src1: [[&[f32]; 3]; 3] =
-        std::array::from_fn(|j| std::array::from_fn(|k| tap(ctx.src1, j, k)));
-    let src2: [[&[f32]; 3]; 3] =
-        std::array::from_fn(|j| std::array::from_fn(|k| tap(ctx.src2, j, k)));
     let base = row.y * ctx.w + start;
-    let (centre_guide, centre1, centre2) = (
-        &ctx.guide[base..base + n],
-        &ctx.src1[base..base + n],
-        &ctx.src2[base..base + n],
+    let centre = &ctx.guide[base..base + n];
+    for buffer in [
+        &mut scratch.inv_range_variance,
+        &mut scratch.sum1,
+        &mut scratch.sum2,
+        &mut scratch.weight_sum,
+    ] {
+        buffer.clear();
+        buffer.resize(n, 0.0);
+    }
+    let inv = &mut scratch.inv_range_variance[..n];
+    for (inv, &centre) in inv.iter_mut().zip(centre) {
+        *inv = ctx.shrink.inv_range_variance(centre);
+    }
+    let inv = &scratch.inv_range_variance[..n];
+    let (sum1, sum2, weight_sum) = (
+        &mut scratch.sum1[..n],
+        &mut scratch.sum2[..n],
+        &mut scratch.weight_sum[..n],
     );
+    for (&tap_row, &ky) in row.rows.iter().zip(&KERNEL) {
+        for (k, &kx) in KERNEL.iter().enumerate() {
+            // This tap of every pixel: the row shifted by (k - 1) * step.
+            let from = tap_row + start + k * step - step;
+            let guide = &ctx.guide[from..from + n];
+            let src1 = &ctx.src1[from..from + n];
+            let src2 = &ctx.src2[from..from + n];
+            let kernel = ky * kx;
+            for t in 0..n {
+                let d = guide[t] - centre[t];
+                let weight = kernel * fast_exp_neg(d * d * inv[t]);
+                sum1[t] += weight * src1[t];
+                sum2[t] += weight * src2[t];
+                weight_sum[t] += weight;
+            }
+        }
+    }
+    let (centre1, centre2) = (&ctx.src1[base..base + n], &ctx.src2[base..base + n]);
     let (out1, out2) = (
         &mut row.out1[start..start + n],
         &mut row.out2[start..start + n],
@@ -328,22 +364,10 @@ fn filter_interior<'a>(
         &mut row.acc2[start..start + n],
     );
     for t in 0..n {
-        let centre = centre_guide[t];
-        let inv = ctx.shrink.inv_range_variance(centre);
-        let (mut sum1, mut sum2, mut weight_sum) = (0.0_f32, 0.0_f32, 0.0_f32);
-        for j in 0..3 {
-            for k in 0..3 {
-                let d = guide[j][k][t] - centre;
-                let weight = KERNEL[j] * KERNEL[k] * fast_exp_neg(d * d * inv);
-                sum1 += weight * src1[j][k][t];
-                sum2 += weight * src2[j][k][t];
-                weight_sum += weight;
-            }
-        }
-        let (s1, s2) = (sum1 / weight_sum, sum2 / weight_sum);
+        let (s1, s2) = (sum1[t] / weight_sum[t], sum2[t] / weight_sum[t]);
         out1[t] = s1;
         out2[t] = s2;
-        let [t1, t2] = ctx.shrink.thresholds(centre, ctx.level_weight);
+        let [t1, t2] = ctx.shrink.thresholds(centre[t], ctx.level_weight);
         acc1[t] += soft_threshold(centre1[t] - s1, t1);
         acc2[t] += soft_threshold(centre2[t] - s2, t2);
     }
@@ -621,6 +645,75 @@ mod tests {
             estimate_noise_profiles(&image, BALANCE, &NeverCancelled).unwrap(),
             None
         );
+    }
+
+    #[test]
+    fn interior_rows_match_the_per_pixel_filter_bit_for_bit() {
+        // Asymmetric size; step 4 leaves both border and interior columns.
+        let (w, h, step) = (37, 23, 4);
+        let mut rng = Gauss(3);
+        let mut plane = |offset: f32| {
+            let data = (0..w * h).map(|_| offset + 0.05 * rng.next()).collect();
+            Plane::new(w, h, data).unwrap()
+        };
+        let (luma, current) = (plane(0.4), Pair::new(plane(0.0), plane(0.0)).unwrap());
+        let flat = NoiseProfile {
+            a: 1e-3,
+            b: 1e-4,
+            bins: 0,
+            confident: true,
+        };
+        let shrink = Shrinkage {
+            strength: 0.7,
+            luma_noise: flat,
+            noise: [flat; 2],
+        };
+        let mut smoothed = Pair::zeros(w, h).unwrap();
+        let mut accumulated = Pair::zeros(w, h).unwrap();
+        smooth_and_shrink(
+            &current,
+            &mut smoothed,
+            &mut accumulated,
+            &luma,
+            &shrink,
+            step,
+            0.8,
+            &NeverCancelled,
+        )
+        .unwrap();
+        let ctx = LevelContext {
+            w,
+            guide: luma.data(),
+            src1: current.c1.data(),
+            src2: current.c2.data(),
+            shrink: &shrink,
+            level_weight: 0.8,
+        };
+        for y in 0..h {
+            let (mut out1, mut out2) = (vec![0.0; w], vec![0.0; w]);
+            let (mut acc1, mut acc2) = (vec![0.0; w], vec![0.0; w]);
+            let mut row = Row {
+                y,
+                rows: std::array::from_fn(|k| {
+                    mirror(y as isize + (k as isize - 1) * step as isize, h) * w
+                }),
+                out1: &mut out1,
+                out2: &mut out2,
+                acc1: &mut acc1,
+                acc2: &mut acc2,
+            };
+            for x in 0..w {
+                let columns = std::array::from_fn(|k| {
+                    mirror(x as isize + (k as isize - 1) * step as isize, w)
+                });
+                filter_pixel(&mut row, x, columns, &ctx);
+            }
+            let rows = y * w..(y + 1) * w;
+            assert_eq!(out1, smoothed.c1.data()[rows.clone()], "row {y}");
+            assert_eq!(out2, smoothed.c2.data()[rows.clone()], "row {y}");
+            assert_eq!(acc1, accumulated.c1.data()[rows.clone()], "row {y}");
+            assert_eq!(acc2, accumulated.c2.data()[rows], "row {y}");
+        }
     }
 
     #[test]

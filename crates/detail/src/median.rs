@@ -86,10 +86,22 @@ fn median_filter<const N: usize>(
 
 /// 3x3 median.
 pub fn median3(plane: &Plane, cancellation: &dyn CancellationCheck) -> Result<Plane, DetailError> {
+    let mut out = Plane::filled(plane.width(), plane.height(), 0.0)?;
+    median3_into(plane, &mut out, cancellation)?;
+    Ok(out)
+}
+
+/// [`median3`] written into `out` (same size as `plane`), so repeated passes
+/// can reuse one buffer instead of faulting in a fresh plane each time.
+pub(crate) fn median3_into(
+    plane: &Plane,
+    out: &mut Plane,
+    cancellation: &dyn CancellationCheck,
+) -> Result<(), DetailError> {
+    plane.same_size(out)?;
     let (w, h) = (plane.width(), plane.height());
     let src = plane.data();
-    let mut out = vec![0.0_f32; w * h];
-    for_each_row(&mut out, w, cancellation, |y, row| {
+    for_each_row(out.data_mut(), w, cancellation, |y, row| {
         // The three tap rows, mirrored at the top and bottom.
         let rows: [&[f32]; 3] = std::array::from_fn(|k| {
             let start = mirror(y as isize + k as isize - 1, h) * w;
@@ -106,8 +118,7 @@ pub fn median3(plane: &Plane, cancellation: &dyn CancellationCheck) -> Result<Pl
         if w >= 3 {
             median3_interior(rows, &mut row[1..w - 1]);
         }
-    })?;
-    Plane::new(w, h, out)
+    })
 }
 
 /// `out[t]` = median of the 3x3 window centred on column `t + 1` of `rows`.
@@ -134,6 +145,19 @@ pub fn median5(plane: &Plane, cancellation: &dyn CancellationCheck) -> Result<Pl
 mod tests {
     use super::*;
     use crate::NeverCancelled;
+
+    #[test]
+    fn median3_into_overwrites_its_output_and_checks_the_size() {
+        let plane = Plane::new(7, 5, (0..35).map(|i| ((i * 13) % 11) as f32).collect()).unwrap();
+        let mut out = Plane::filled(7, 5, -1.0).unwrap();
+        median3_into(&plane, &mut out, &NeverCancelled).unwrap();
+        assert_eq!(out, median3(&plane, &NeverCancelled).unwrap());
+        let mut wrong = Plane::filled(5, 7, 0.0).unwrap();
+        assert_eq!(
+            median3_into(&plane, &mut wrong, &NeverCancelled),
+            Err(DetailError::DimensionMismatch)
+        );
+    }
 
     #[test]
     fn nine_value_median_matches_sort_on_permutations() {
