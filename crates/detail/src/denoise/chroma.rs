@@ -453,6 +453,7 @@ mod tests {
                     a: 0.0,
                     b: 1e-4,
                     bins: 0,
+                    confident: true,
                 };
                 NoiseProfiles {
                     luma: flat,
