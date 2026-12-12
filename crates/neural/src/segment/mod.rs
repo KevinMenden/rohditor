@@ -10,7 +10,7 @@
 //! This crate knows nothing about photos, caches or threads: it turns one
 //! proxy render into one [`MaskMap`].
 
-mod resize;
+pub(crate) mod resize;
 
 use std::fmt;
 

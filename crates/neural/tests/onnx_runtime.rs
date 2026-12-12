@@ -9,8 +9,9 @@ use rohditor_image::{
     BayerPattern, DisplayColorSpace, DisplayRgbImage, LinearRgbSpace, MosaicImage,
 };
 use rohditor_neural::{
-    Backend, CONFIG_FILE_NAME, ModelFile, ModelId, NeuralDemosaicer, NeuralError, OrtRunner,
-    PACKAGE_CONTRACT_VERSION, TileRunner, TileTensor, Tiling, UpscaleFactor, Upscaler,
+    Backend, CONFIG_FILE_NAME, InteractiveSegmenter, ModelFile, ModelId, NeuralDemosaicer,
+    NeuralError, OrtRunner, OrtSession, PACKAGE_CONTRACT_VERSION, PromptPoint, SessionRunner,
+    Tensor, TileRunner, TileTensor, Tiling, UpscaleFactor, Upscaler,
 };
 
 fn data(name: &str) -> PathBuf {
@@ -518,4 +519,749 @@ fn resize_onnx(tile_size: usize, scale: usize) -> Vec<u8> {
     field_bytes(&mut model, 7, &graph);
     field_bytes(&mut model, 8, &opset);
     model
+}
+
+#[derive(Clone, Copy)]
+enum OnnxDim<'a> {
+    Fixed(usize),
+    Dynamic(&'a str),
+}
+
+enum OnnxInitData<'a> {
+    Float(&'a [f32]),
+    Int64(&'a [i64]),
+}
+
+struct OnnxInit<'a> {
+    name: &'a str,
+    dims: &'a [usize],
+    data: OnnxInitData<'a>,
+}
+
+struct OnnxAttr<'a> {
+    name: &'a str,
+    int_val: i64,
+}
+
+struct OnnxNode<'a> {
+    inputs: &'a [&'a str],
+    outputs: &'a [&'a str],
+    op_type: &'a str,
+    attrs: &'a [OnnxAttr<'a>],
+}
+
+/// Build an opset-13 float/int64 ONNX graph with arbitrary named inputs, outputs,
+/// fixed/symbolic dimensions, initializers, and nodes for ONNX Runtime tests.
+fn build_onnx_graph(
+    graph_name: &str,
+    inputs: &[(&str, &[OnnxDim<'_>])],
+    outputs: &[(&str, &[OnnxDim<'_>])],
+    initializers: &[OnnxInit<'_>],
+    nodes: &[OnnxNode<'_>],
+) -> Vec<u8> {
+    fn varint(out: &mut Vec<u8>, mut v: u64) {
+        loop {
+            let byte = (v & 0x7f) as u8;
+            v >>= 7;
+            if v == 0 {
+                out.push(byte);
+                break;
+            }
+            out.push(byte | 0x80);
+        }
+    }
+    fn field_varint(out: &mut Vec<u8>, field: u32, v: u64) {
+        varint(out, u64::from(field << 3));
+        varint(out, v);
+    }
+    fn field_bytes(out: &mut Vec<u8>, field: u32, bytes: &[u8]) {
+        varint(out, u64::from((field << 3) | 2));
+        varint(out, bytes.len() as u64);
+        out.extend_from_slice(bytes);
+    }
+    fn value_info(name: &str, dims: &[OnnxDim<'_>]) -> Vec<u8> {
+        let mut shape = Vec::new();
+        for dim in dims {
+            let mut d = Vec::new();
+            match *dim {
+                OnnxDim::Fixed(v) => field_varint(&mut d, 1, v as u64),
+                OnnxDim::Dynamic(param) => field_bytes(&mut d, 2, param.as_bytes()),
+            }
+            field_bytes(&mut shape, 1, &d);
+        }
+        let mut tt = Vec::new();
+        field_varint(&mut tt, 1, 1); // FLOAT
+        field_bytes(&mut tt, 2, &shape);
+        let mut tp = Vec::new();
+        field_bytes(&mut tp, 1, &tt);
+        let mut vi = Vec::new();
+        field_bytes(&mut vi, 1, name.as_bytes());
+        field_bytes(&mut vi, 2, &tp);
+        vi
+    }
+    fn initializer(init: &OnnxInit<'_>) -> Vec<u8> {
+        let mut tp = Vec::new();
+        for &dim in init.dims {
+            field_varint(&mut tp, 1, dim as u64);
+        }
+        let (data_type, raw): (u64, Vec<u8>) = match init.data {
+            OnnxInitData::Float(values) => {
+                (1, values.iter().flat_map(|v| v.to_le_bytes()).collect())
+            }
+            OnnxInitData::Int64(values) => {
+                (7, values.iter().flat_map(|v| v.to_le_bytes()).collect())
+            }
+        };
+        field_varint(&mut tp, 2, data_type);
+        field_bytes(&mut tp, 8, init.name.as_bytes());
+        field_bytes(&mut tp, 9, &raw);
+        tp
+    }
+    fn node_proto(node: &OnnxNode<'_>) -> Vec<u8> {
+        let mut np = Vec::new();
+        for input in node.inputs {
+            field_bytes(&mut np, 1, input.as_bytes());
+        }
+        for output in node.outputs {
+            field_bytes(&mut np, 2, output.as_bytes());
+        }
+        field_bytes(&mut np, 4, node.op_type.as_bytes());
+        for attr in node.attrs {
+            let mut ap = Vec::new();
+            field_bytes(&mut ap, 1, attr.name.as_bytes());
+            field_varint(&mut ap, 3, attr.int_val as u64);
+            field_varint(&mut ap, 20, 2); // AttributeProto.INT
+            field_bytes(&mut np, 5, &ap);
+        }
+        np
+    }
+
+    let mut graph = Vec::new();
+    for node in nodes {
+        field_bytes(&mut graph, 1, &node_proto(node));
+    }
+    field_bytes(&mut graph, 2, graph_name.as_bytes());
+    for init in initializers {
+        field_bytes(&mut graph, 5, &initializer(init));
+    }
+    for (name, dims) in inputs {
+        field_bytes(&mut graph, 11, &value_info(name, dims));
+    }
+    for (name, dims) in outputs {
+        field_bytes(&mut graph, 12, &value_info(name, dims));
+    }
+
+    let mut opset = Vec::new();
+    field_bytes(&mut opset, 1, b"");
+    field_varint(&mut opset, 2, 13);
+
+    let mut model = Vec::new();
+    field_varint(&mut model, 1, 8); // ir_version
+    field_bytes(&mut model, 7, &graph);
+    field_bytes(&mut model, 8, &opset);
+    model
+}
+
+fn synthetic_multi_tensor_onnx() -> Vec<u8> {
+    let keepdims_one = [OnnxAttr {
+        name: "keepdims",
+        int_val: 1,
+    }];
+    build_onnx_graph(
+        "multi_io",
+        &[
+            (
+                "point_coords",
+                &[
+                    OnnxDim::Fixed(1),
+                    OnnxDim::Dynamic("num_points"),
+                    OnnxDim::Fixed(2),
+                ],
+            ),
+            (
+                "point_labels",
+                &[OnnxDim::Fixed(1), OnnxDim::Dynamic("num_points")],
+            ),
+            ("has_mask_input", &[OnnxDim::Fixed(1)]),
+            (
+                "mask_input",
+                &[
+                    OnnxDim::Fixed(1),
+                    OnnxDim::Fixed(1),
+                    OnnxDim::Fixed(4),
+                    OnnxDim::Fixed(4),
+                ],
+            ),
+        ],
+        &[
+            (
+                "coords_sum",
+                &[OnnxDim::Fixed(1), OnnxDim::Fixed(1), OnnxDim::Fixed(2)],
+            ),
+            ("labels_sum", &[OnnxDim::Fixed(1), OnnxDim::Fixed(1)]),
+            (
+                "mask_scaled",
+                &[
+                    OnnxDim::Fixed(1),
+                    OnnxDim::Fixed(1),
+                    OnnxDim::Fixed(4),
+                    OnnxDim::Fixed(4),
+                ],
+            ),
+        ],
+        &[OnnxInit {
+            name: "axis1",
+            dims: &[1],
+            data: OnnxInitData::Int64(&[1]),
+        }],
+        &[
+            OnnxNode {
+                inputs: &["point_coords", "axis1"],
+                outputs: &["coords_sum"],
+                op_type: "ReduceSum",
+                attrs: &keepdims_one,
+            },
+            OnnxNode {
+                inputs: &["point_labels", "axis1"],
+                outputs: &["labels_sum"],
+                op_type: "ReduceSum",
+                attrs: &keepdims_one,
+            },
+            OnnxNode {
+                inputs: &["mask_input", "has_mask_input"],
+                outputs: &["mask_scaled"],
+                op_type: "Mul",
+                attrs: &[],
+            },
+        ],
+    )
+}
+
+#[test]
+fn ort_session_runs_named_multi_tensor_inputs_and_outputs() {
+    let bytes = synthetic_multi_tensor_onnx();
+    let session = OrtSession::from_bytes(&bytes, Backend::Cpu).expect("from_bytes");
+    assert_eq!(session.backend(), Backend::Cpu);
+    assert_eq!(
+        session.input_names(),
+        &[
+            "point_coords",
+            "point_labels",
+            "has_mask_input",
+            "mask_input"
+        ]
+    );
+    assert_eq!(
+        session.output_names(),
+        &["coords_sum", "labels_sum", "mask_scaled"]
+    );
+
+    let missing = Path::new("/nonexistent/sam2_encoder.onnx");
+    assert!(matches!(
+        OrtSession::from_file(missing, Backend::Cpu),
+        Err(NeuralError::ModelMissing { .. })
+    ));
+    assert!(matches!(
+        OrtSession::preferring_gpu_from_file(missing),
+        Err(NeuralError::ModelMissing { .. })
+    ));
+
+    // Empty inputs should be rejected cleanly before calling ORT.
+    assert!(matches!(
+        session.run(&[]),
+        Err(NeuralError::InvalidInput { .. })
+    ));
+
+    // Supply N=2 points with inputs passed in shuffled order.
+    let coords = Tensor::new(vec![1, 2, 2], vec![10.0, 20.0, 30.0, 40.0]).expect("coords");
+    let labels = Tensor::new(vec![1, 2], vec![1.0, 0.0]).expect("labels");
+    let has_mask = Tensor::new(vec![1], vec![2.0]).expect("has_mask");
+    let mask = Tensor::new(vec![1, 1, 4, 4], vec![0.5; 16]).expect("mask");
+
+    let outputs = session
+        .run(&[
+            ("mask_input", &mask),
+            ("has_mask_input", &has_mask),
+            ("point_labels", &labels),
+            ("point_coords", &coords),
+        ])
+        .expect("run N=2");
+    let find = |name: &str| {
+        outputs
+            .iter()
+            .find(|(out_name, _)| out_name == name)
+            .expect(name)
+            .1
+            .clone()
+    };
+    let coords_sum = find("coords_sum");
+    assert_eq!(coords_sum.shape(), &[1, 1, 2]);
+    assert_eq!(coords_sum.data(), &[40.0, 60.0]);
+    let labels_sum = find("labels_sum");
+    assert_eq!(labels_sum.shape(), &[1, 1]);
+    assert_eq!(labels_sum.data(), &[1.0]);
+    let mask_scaled = find("mask_scaled");
+    assert_eq!(mask_scaled.shape(), &[1, 1, 4, 4]);
+    assert!(mask_scaled.data().iter().all(|&v| (v - 1.0).abs() < 1e-6));
+
+    // Dynamic num_points = 4 and file-backed load.
+    let dir = ScratchDir::new("ort-session-file");
+    let model_path = dir.0.join("multi.onnx");
+    std::fs::write(&model_path, &bytes).expect("write onnx");
+    let file_session = OrtSession::from_file(&model_path, Backend::Cpu).expect("from_file");
+    let coords4 =
+        Tensor::new(vec![1, 4, 2], vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]).expect("coords4");
+    let labels4 = Tensor::new(vec![1, 4], vec![1.0, 0.0, 1.0, -1.0]).expect("labels4");
+    let has_mask4 = Tensor::new(vec![1], vec![0.0]).expect("has_mask4");
+    let outputs4 = file_session
+        .run(&[
+            ("point_coords", &coords4),
+            ("point_labels", &labels4),
+            ("has_mask_input", &has_mask4),
+            ("mask_input", &mask),
+        ])
+        .expect("run N=4");
+    let coords4_sum = &outputs4
+        .iter()
+        .find(|(name, _)| name == "coords_sum")
+        .expect("coords_sum")
+        .1;
+    assert_eq!(coords4_sum.data(), &[16.0, 20.0]);
+    let mask4_scaled = &outputs4
+        .iter()
+        .find(|(name, _)| name == "mask_scaled")
+        .expect("mask_scaled")
+        .1;
+    assert!(mask4_scaled.data().iter().all(|&v| v == 0.0));
+}
+
+fn synthetic_sam2_encoder_onnx() -> Vec<u8> {
+    let starts = [0_i64, 0, 0, 0];
+    let end_hr0 = [1_i64, 1, 256, 256];
+    let end_hr1 = [1_i64, 1, 128, 128];
+    let end_embed = [1_i64, 1, 64, 64];
+    build_onnx_graph(
+        "sam2_encoder",
+        &[(
+            "image",
+            &[
+                OnnxDim::Fixed(1),
+                OnnxDim::Fixed(3),
+                OnnxDim::Fixed(1024),
+                OnnxDim::Fixed(1024),
+            ],
+        )],
+        &[
+            (
+                "high_res_feats_0",
+                &[
+                    OnnxDim::Fixed(1),
+                    OnnxDim::Fixed(1),
+                    OnnxDim::Fixed(256),
+                    OnnxDim::Fixed(256),
+                ],
+            ),
+            (
+                "high_res_feats_1",
+                &[
+                    OnnxDim::Fixed(1),
+                    OnnxDim::Fixed(1),
+                    OnnxDim::Fixed(128),
+                    OnnxDim::Fixed(128),
+                ],
+            ),
+            (
+                "image_embed",
+                &[
+                    OnnxDim::Fixed(1),
+                    OnnxDim::Fixed(1),
+                    OnnxDim::Fixed(64),
+                    OnnxDim::Fixed(64),
+                ],
+            ),
+        ],
+        &[
+            OnnxInit {
+                name: "starts",
+                dims: &[4],
+                data: OnnxInitData::Int64(&starts),
+            },
+            OnnxInit {
+                name: "end_hr0",
+                dims: &[4],
+                data: OnnxInitData::Int64(&end_hr0),
+            },
+            OnnxInit {
+                name: "end_hr1",
+                dims: &[4],
+                data: OnnxInitData::Int64(&end_hr1),
+            },
+            OnnxInit {
+                name: "end_embed",
+                dims: &[4],
+                data: OnnxInitData::Int64(&end_embed),
+            },
+        ],
+        &[
+            OnnxNode {
+                inputs: &["image", "starts", "end_hr0"],
+                outputs: &["high_res_feats_0"],
+                op_type: "Slice",
+                attrs: &[],
+            },
+            OnnxNode {
+                inputs: &["image", "starts", "end_hr1"],
+                outputs: &["high_res_feats_1"],
+                op_type: "Slice",
+                attrs: &[],
+            },
+            OnnxNode {
+                inputs: &["image", "starts", "end_embed"],
+                outputs: &["image_embed"],
+                op_type: "Slice",
+                attrs: &[],
+            },
+        ],
+    )
+}
+
+fn synthetic_sam2_decoder_onnx() -> Vec<u8> {
+    let keepdims_one = [OnnxAttr {
+        name: "keepdims",
+        int_val: 1,
+    }];
+    let plane = 256 * 256;
+    let mut cand_bias = Vec::with_capacity(3 * plane);
+    cand_bias.extend(std::iter::repeat_n(-2.0_f32, plane));
+    cand_bias.extend(std::iter::repeat_n(1.5_f32, plane));
+    cand_bias.extend(std::iter::repeat_n(-1.0_f32, plane));
+    let iou_const = [0.25_f32, 0.92, 0.40];
+
+    build_onnx_graph(
+        "sam2_decoder",
+        &[
+            (
+                "image_embed",
+                &[
+                    OnnxDim::Fixed(1),
+                    OnnxDim::Fixed(1),
+                    OnnxDim::Fixed(64),
+                    OnnxDim::Fixed(64),
+                ],
+            ),
+            (
+                "high_res_feats_0",
+                &[
+                    OnnxDim::Fixed(1),
+                    OnnxDim::Fixed(1),
+                    OnnxDim::Fixed(256),
+                    OnnxDim::Fixed(256),
+                ],
+            ),
+            (
+                "high_res_feats_1",
+                &[
+                    OnnxDim::Fixed(1),
+                    OnnxDim::Fixed(1),
+                    OnnxDim::Fixed(128),
+                    OnnxDim::Fixed(128),
+                ],
+            ),
+            (
+                "point_coords",
+                &[
+                    OnnxDim::Fixed(1),
+                    OnnxDim::Dynamic("num_points"),
+                    OnnxDim::Fixed(2),
+                ],
+            ),
+            (
+                "point_labels",
+                &[OnnxDim::Fixed(1), OnnxDim::Dynamic("num_points")],
+            ),
+            (
+                "mask_input",
+                &[
+                    OnnxDim::Fixed(1),
+                    OnnxDim::Fixed(1),
+                    OnnxDim::Fixed(256),
+                    OnnxDim::Fixed(256),
+                ],
+            ),
+            ("has_mask_input", &[OnnxDim::Fixed(1)]),
+        ],
+        &[
+            (
+                "masks",
+                &[
+                    OnnxDim::Fixed(1),
+                    OnnxDim::Fixed(3),
+                    OnnxDim::Fixed(256),
+                    OnnxDim::Fixed(256),
+                ],
+            ),
+            ("iou_predictions", &[OnnxDim::Fixed(1), OnnxDim::Fixed(3)]),
+        ],
+        &[
+            OnnxInit {
+                name: "cand_bias",
+                dims: &[1, 3, 256, 256],
+                data: OnnxInitData::Float(&cand_bias),
+            },
+            OnnxInit {
+                name: "iou_const",
+                dims: &[1, 3],
+                data: OnnxInitData::Float(&iou_const),
+            },
+            OnnxInit {
+                name: "eps",
+                dims: &[1],
+                data: OnnxInitData::Float(&[1e-6]),
+            },
+            OnnxInit {
+                name: "zero",
+                dims: &[1],
+                data: OnnxInitData::Float(&[0.0]),
+            },
+            OnnxInit {
+                name: "axis1",
+                dims: &[1],
+                data: OnnxInitData::Int64(&[1]),
+            },
+        ],
+        &[
+            OnnxNode {
+                inputs: &["image_embed"],
+                outputs: &["sum_e"],
+                op_type: "ReduceSum",
+                attrs: &keepdims_one,
+            },
+            OnnxNode {
+                inputs: &["high_res_feats_0"],
+                outputs: &["sum_h0"],
+                op_type: "ReduceSum",
+                attrs: &keepdims_one,
+            },
+            OnnxNode {
+                inputs: &["high_res_feats_1"],
+                outputs: &["sum_h1"],
+                op_type: "ReduceSum",
+                attrs: &keepdims_one,
+            },
+            OnnxNode {
+                inputs: &["point_coords"],
+                outputs: &["sum_pc"],
+                op_type: "ReduceSum",
+                attrs: &keepdims_one,
+            },
+            OnnxNode {
+                inputs: &["point_labels"],
+                outputs: &["sum_pl"],
+                op_type: "ReduceSum",
+                attrs: &keepdims_one,
+            },
+            OnnxNode {
+                inputs: &["sum_e", "sum_h0"],
+                outputs: &["s01"],
+                op_type: "Add",
+                attrs: &[],
+            },
+            OnnxNode {
+                inputs: &["s01", "sum_h1"],
+                outputs: &["s012"],
+                op_type: "Add",
+                attrs: &[],
+            },
+            OnnxNode {
+                inputs: &["s012", "sum_pc"],
+                outputs: &["s0123"],
+                op_type: "Add",
+                attrs: &[],
+            },
+            OnnxNode {
+                inputs: &["s0123", "sum_pl"],
+                outputs: &["s_all"],
+                op_type: "Add",
+                attrs: &[],
+            },
+            OnnxNode {
+                inputs: &["s_all", "eps"],
+                outputs: &["feat_term"],
+                op_type: "Mul",
+                attrs: &[],
+            },
+            OnnxNode {
+                inputs: &["mask_input", "has_mask_input"],
+                outputs: &["refined"],
+                op_type: "Mul",
+                attrs: &[],
+            },
+            OnnxNode {
+                inputs: &["refined", "feat_term"],
+                outputs: &["signal"],
+                op_type: "Add",
+                attrs: &[],
+            },
+            OnnxNode {
+                inputs: &["signal", "cand_bias"],
+                outputs: &["masks"],
+                op_type: "Add",
+                attrs: &[],
+            },
+            OnnxNode {
+                inputs: &["point_labels", "axis1"],
+                outputs: &["lbl_axis1"],
+                op_type: "ReduceSum",
+                attrs: &keepdims_one,
+            },
+            OnnxNode {
+                inputs: &["lbl_axis1", "zero"],
+                outputs: &["iou_zero"],
+                op_type: "Mul",
+                attrs: &[],
+            },
+            OnnxNode {
+                inputs: &["iou_zero", "iou_const"],
+                outputs: &["iou_predictions"],
+                op_type: "Add",
+                attrs: &[],
+            },
+        ],
+    )
+}
+
+#[test]
+fn sam2_package_loads_and_runs_encode_and_decode_through_onnx_runtime() {
+    let dir = ScratchDir::new("sam2-ort");
+    let config = r#"{
+        "id": "mask-object-sam21-fixture",
+        "name": "mask sam2.1 fixture",
+        "description": "synthetic split SAM 2.1 package",
+        "task": "mask",
+        "arch": "sam2",
+        "backend": "onnx",
+        "version": "1.0",
+        "tiling": false
+    }"#;
+    std::fs::write(dir.0.join(CONFIG_FILE_NAME), config).expect("config");
+    std::fs::write(dir.0.join("encoder.onnx"), synthetic_sam2_encoder_onnx())
+        .expect("encoder.onnx");
+    std::fs::write(dir.0.join("decoder.onnx"), synthetic_sam2_decoder_onnx())
+        .expect("decoder.onnx");
+
+    let segmenter = InteractiveSegmenter::load_package(&dir.0, Backend::Cpu).expect("load_package");
+    assert_eq!(segmenter.input_size(), 1024);
+    assert_eq!(segmenter.low_res_size(), 256);
+
+    // Asymmetric 120x80 sRGB proxy.
+    let (w, h) = (120, 80);
+    let data: Vec<u8> = (0..w * h)
+        .flat_map(|i| [(i % 255) as u8, ((i * 3) % 255) as u8, 128])
+        .collect();
+    let proxy =
+        DisplayRgbImage::new(w, h, w * 3, DisplayColorSpace::SRGB, data).expect("srgb proxy");
+    let embedding = segmenter.encode(&proxy, &|| false).expect("encode");
+    assert_eq!((embedding.image_width(), embedding.image_height()), (w, h));
+    assert_eq!(
+        (embedding.scaled_width(), embedding.scaled_height()),
+        (1024, 683)
+    );
+
+    // First foreground click without previous mask.
+    let first = segmenter
+        .decode(
+            &embedding,
+            &[PromptPoint::foreground(0.3, 0.4)],
+            None,
+            &|| false,
+        )
+        .expect("decode 1");
+    assert_eq!(first.selected_candidate, 1);
+    assert!((first.iou - 0.92).abs() < 1e-6);
+    assert_eq!((first.mask.width(), first.mask.height()), (w, h));
+    assert!(first.mask.data().iter().all(|&v| (0.0..=1.0).contains(&v)));
+    let mean1 = first.mask.data().iter().sum::<f32>() / first.mask.data().len() as f32;
+    assert!(
+        mean1 > 0.75,
+        "expected high probability for candidate 1, got {mean1}"
+    );
+
+    // Second pass refining with `first.low_res_mask` increases mask logits/probabilities.
+    let second = segmenter
+        .decode(
+            &embedding,
+            &[
+                PromptPoint::foreground(0.3, 0.4),
+                PromptPoint::background(0.8, 0.2),
+            ],
+            Some(&first.low_res_mask),
+            &|| false,
+        )
+        .expect("decode 2");
+    assert_eq!(second.selected_candidate, 1);
+    let mean2 = second.mask.data().iter().sum::<f32>() / second.mask.data().len() as f32;
+    assert!(
+        mean2 > mean1 + 0.05,
+        "expected refinement to raise probability ({mean1} -> {mean2})"
+    );
+
+    // Reject SegNext packages, non-mask packages, and SAM2 packages with wrong ONNX tensor names.
+    let segnext_dir = ScratchDir::new("sam2-rejects-segnext");
+    std::fs::write(
+        segnext_dir.0.join(CONFIG_FILE_NAME),
+        r#"{
+            "id": "mask-object-segnext",
+            "name": "segnext",
+            "description": "segnext mask",
+            "task": "mask",
+            "arch": "segnext",
+            "backend": "onnx",
+            "version": "1.0"
+        }"#,
+    )
+    .expect("segnext config");
+    std::fs::write(segnext_dir.0.join("encoder.onnx"), b"stub").expect("enc");
+    std::fs::write(segnext_dir.0.join("decoder.onnx"), b"stub").expect("dec");
+    assert!(matches!(
+        InteractiveSegmenter::load_package(&segnext_dir.0, Backend::Cpu),
+        Err(NeuralError::UnsupportedModel { .. })
+    ));
+
+    let wrong_decoder_dir = ScratchDir::new("sam2-rejects-bad-decoder");
+    std::fs::write(wrong_decoder_dir.0.join(CONFIG_FILE_NAME), config).expect("config");
+    std::fs::write(
+        wrong_decoder_dir.0.join("encoder.onnx"),
+        synthetic_sam2_encoder_onnx(),
+    )
+    .expect("enc");
+    std::fs::write(
+        wrong_decoder_dir.0.join("decoder.onnx"),
+        synthetic_multi_tensor_onnx(),
+    )
+    .expect("bad dec");
+    assert!(matches!(
+        InteractiveSegmenter::load_package(&wrong_decoder_dir.0, Backend::Cpu),
+        Err(NeuralError::UnsupportedModel { .. })
+    ));
+
+    let upscale_dir = ScratchDir::new("sam2-rejects-upscale");
+    std::fs::write(
+        upscale_dir.0.join(CONFIG_FILE_NAME),
+        r#"{
+            "id": "upscale-not-mask",
+            "name": "upscale",
+            "description": "wrong task",
+            "task": "upscale",
+            "backend": "onnx",
+            "version": "1.0",
+            "tiling": true,
+            "attributes": { "model_x2": { "input_sizes": [64] } }
+        }"#,
+    )
+    .expect("upscale config");
+    std::fs::write(upscale_dir.0.join("model_x2.onnx"), resize_onnx(64, 2)).expect("model");
+    assert!(matches!(
+        InteractiveSegmenter::load_package(&upscale_dir.0, Backend::Cpu),
+        Err(NeuralError::UnsupportedModel { .. })
+    ));
 }

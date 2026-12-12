@@ -30,7 +30,7 @@ fn taps(source: usize, target: usize) -> Vec<Tap> {
 /// Resize `plane` (`source_width * source_height` values, row-major) to
 /// `target_width * target_height`. All dimensions must be non-zero and the
 /// plane must have the stated length.
-pub(super) fn resize_plane(
+pub(crate) fn resize_plane(
     plane: &[f32],
     (source_width, source_height): (usize, usize),
     (target_width, target_height): (usize, usize),
