@@ -1,0 +1,12 @@
+# Spike for #366, outside the main workspace on purpose. The guest builds
+# separately for wasm32-wasip2 (see README in the PR description).
+[workspace]
+members = ["host", "ops", "bindgen-check"]
+exclude = ["guest"]
+resolver = "3"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[profile.release]
+debug = false

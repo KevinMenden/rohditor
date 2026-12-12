@@ -1,0 +1,9 @@
+package rohditor:spike@0.0.1;
+
+/// Spike-only contract for #366: one tiled pixel adjustment.
+world adjustment {
+    /// `pixels` is a padded tile of interleaved Working space RGB `f32`:
+    /// (`width` + 2 * `margin`) x (`height` + 2 * `margin`) pixels.
+    /// Returns the inner `width` x `height` pixels.
+    export process-tile: func(params: list<f32>, width: u32, height: u32, margin: u32, pixels: list<f32>) -> list<f32>;
+}

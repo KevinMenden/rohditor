@@ -1,0 +1,12 @@
+[package]
+name = "spike-host"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+spike-ops = { path = "../ops" }
+wasmtime = { version = "51", default-features = false, features = ["cranelift", "component-model", "runtime", "parallel-compilation", "cache", "std"] }
+
+[lints]
+workspace = true

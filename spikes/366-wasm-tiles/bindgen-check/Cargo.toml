@@ -1,0 +1,11 @@
+[package]
+name = "bindgen-check"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+wasmtime = { version = "51", default-features = false, features = ["cranelift", "component-model", "runtime", "std"] }
+
+[lints]
+workspace = true

@@ -1,0 +1,24 @@
+[package]
+name = "spike-guest"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+wit-bindgen = "0.64"
+spike-ops = { path = "../ops" }
+
+[features]
+# `margin = 0` point operation by default; `spatial` builds the `margin > 0` one.
+spatial = []
+identity = []
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+
+[workspace]

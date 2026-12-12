@@ -1,0 +1,18 @@
+package rohditor:spike-records@0.0.1;
+
+/// A contract shaped like the real one: records and variants, which make
+/// `bindgen!` derive Wasmtime's `unsafe trait`s.
+world adjustment {
+    record tile {
+        width: u32,
+        height: u32,
+        margin: u32,
+        pixels: list<f32>,
+    }
+    variant param-value {
+        number(f32),
+        toggle(bool),
+        choice(string),
+    }
+    export process-tile: func(params: list<param-value>, input: tile) -> result<list<f32>, string>;
+}
