@@ -1,0 +1,93 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+package rohditor:plugin@0.1.0;
+
+/// Shared data types across Rohditor plugin worlds.
+interface types {
+    /// A rectangular tile of the Working space frame passed to a pixel adjustment.
+    ///
+    /// Coordinates `(x, y)` and dimensions `(width, height)` describe the output
+    /// core region within the current rendered frame (`full-width` by `full-height`).
+    /// `pixels` contains the symmetrically padded `(width + 2 * margin)` by
+    /// `(height + 2 * margin)` region with clamp-to-edge border padding.
+    record tile {
+        /// X coordinate of the tile core's top-left pixel in the current frame.
+        x: u32,
+        /// Y coordinate of the tile core's top-left pixel in the current frame.
+        y: u32,
+        /// Width of the tile core (and returned output) in pixels (>= 1).
+        width: u32,
+        /// Height of the tile core (and returned output) in pixels (>= 1).
+        height: u32,
+        /// Full width of the current rendered frame in pixels (preview or export size).
+        full-width: u32,
+        /// Full height of the current rendered frame in pixels (preview or export size).
+        full-height: u32,
+        /// Symmetric halo padding in pixels on all four sides (0..=64 in v0.1).
+        margin: u32,
+        /// Interleaved linear Rec.2020/D65 RGB `f32` samples of the padded tile,
+        /// row-major, with exact length `(width + 2 * margin) * (height + 2 * margin) * 3`.
+        pixels: list<f32>,
+    }
+
+    /// Typed parameter value declared by a contribution in `rohditor-plugin.toml`.
+    variant param-value {
+        /// Continuous slider or numeric control value.
+        number(f32),
+        /// Boolean toggle state.
+        toggle(bool),
+        /// Zero-based index into a choice control's option list.
+        choice(u32),
+    }
+
+    /// Named parameter passed from the recipe (or manifest default) to the plugin.
+    record param {
+        /// Parameter identifier from `rohditor-plugin.toml`.
+        id: string,
+        /// Validated value for this parameter.
+        value: param-value,
+    }
+}
+
+/// Host services offered to sandboxed Rohditor plugins.
+interface host {
+    /// Diagnostic severity levels for `log`.
+    enum log-level {
+        debug,
+        info,
+        warn,
+        error,
+    }
+
+    /// Emit a diagnostic message to the host log.
+    ///
+    /// Intended for rare diagnostics (such as load or asset parsing errors), not
+    /// per-pixel or per-tile tracing. The host may truncate or rate-limit messages.
+    log: func(level: log-level, message: string);
+
+    /// Read a bundled file from the plugin's own folder.
+    ///
+    /// Requires the `bundle-read` capability in `rohditor-plugin.toml`. Rejects
+    /// absolute paths, traversal (`.` or `..`), backslashes, NUL bytes, symlinks,
+    /// and assets exceeding the host's size cap.
+    read-asset: func(name: string) -> result<list<u8>, string>;
+}
+
+/// Contract for pixel adjustment plugins (`[[adjustment]]` contributions).
+///
+/// No WASI interfaces are part of this world; plugins remain pure and deterministic
+/// across machines like the CPU reference.
+world adjustment {
+    use types.{param, param-value, tile};
+
+    import host;
+
+    /// Process one padded tile of the Working space frame for the named `[[adjustment]]`
+    /// contribution and return the core-only output pixels (`input.width * input.height * 3`
+    /// interleaved linear Rec.2020/D65 `f32` samples, row-major).
+    export process-tile: func(
+        contribution: string,
+        input: tile,
+        params: list<param>,
+    ) -> result<list<f32>, string>;
+}
