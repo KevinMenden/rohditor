@@ -1,6 +1,7 @@
 use super::processor::{GUIDE, ITERATION, MASK, Op};
 use super::*;
-use crate::test_support::{Comparison, Measure};
+use crate::test_support::Comparison;
+use crate::test_support::tolerances::CAPTURE;
 use rohditor_edit::CaptureSharpening;
 
 pub(super) fn processor() -> GpuCaptureProcessor {
@@ -119,8 +120,8 @@ fn cancellation_and_constrained_budget_recovery() {
     contract
         .apply_cpu(&mut reference, &CancellationToken::new())
         .expect("CPU recovery");
-    Comparison::new(result.image.data(), reference.data(), Measure::F32_PARITY)
-        .assert_max("capture after budget recovery", 1.0);
+    Comparison::new(result.image.data(), reference.data(), CAPTURE.measure)
+        .assert_within("capture after budget recovery", &CAPTURE);
 }
 
 #[test]
@@ -206,9 +207,9 @@ fn intermediate_guide_mask_and_every_iteration_match() {
                 .chain(&expected.estimate)
                 .copied()
                 .collect();
-            Comparison::new(&actual[..expected.len()], &expected, Measure::F32_PARITY).assert_max(
+            Comparison::new(&actual[..expected.len()], &expected, CAPTURE.measure).assert_within(
                 format!("capture stage={stage} guide, mask and estimate"),
-                1.0,
+                &CAPTURE,
             );
         }
         staging.unmap();
@@ -271,13 +272,13 @@ fn slow_asymmetric_tiled_camera_rgb_parity_and_bypass() {
                         )
                         .expect("capture fixture")
                         .expect("capture fixture");
-                    Comparison::new(result.image.data(), cpu.data(), Measure::F32_PARITY)
+                    Comparison::new(result.image.data(), cpu.data(), CAPTURE.measure)
                         .located(w, 3)
-                        .assert_max(
+                        .assert_within(
                             format!(
                                 "capture {w}x{h} radius={radius} noise={noise_protection} edge={edge}"
                             ),
-                            1.0,
+                            &CAPTURE,
                         );
                 }
             }

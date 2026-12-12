@@ -14,11 +14,8 @@ use super::highlight::readback_for_qualification;
 use super::normalize::readback_for_qualification as readback_normalized;
 use super::tests::processor;
 use crate::GpuPreviewError;
-use crate::test_support::{Comparison, Measure};
-
-/// The estimate uses `cbrt`, `log2` and a division, which WGSL computes to a
-/// few ULP rather than correctly rounded; lavapipe lands within 2e-7.
-const OPPOSED_TOLERANCE: Measure = Measure::MagnitudeTolerance(1.0e-6);
+use crate::test_support::Comparison;
+use crate::test_support::tolerances::OPPOSED;
 const WIDTH: usize = 45;
 const HEIGHT: usize = 35;
 const WHITE: f32 = 4095.0;
@@ -167,9 +164,9 @@ fn opposed_matches_cpu_reconstruction_and_diagnostics() {
 
             let actual = readback_for_qualification(&gpu, &highlighted, &cancellation)
                 .expect("GPU Opposed qualification readback");
-            Comparison::new(&actual, expected.mosaic.data(), OPPOSED_TOLERANCE)
+            Comparison::new(&actual, expected.mosaic.data(), OPPOSED.measure)
                 .located(WIDTH, 1)
-                .assert_max(format!("Opposed {pattern}, tile edge {edge}"), 1.0);
+                .assert_within(format!("Opposed {pattern}, tile edge {edge}"), &OPPOSED);
         }
     }
 }

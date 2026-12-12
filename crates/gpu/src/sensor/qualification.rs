@@ -4,7 +4,8 @@
 //! Adapter identity is printed first; software adapters only validate structure.
 use super::demosaic_tests::{description, readback};
 use super::tests::processor;
-use crate::test_support::{Comparison, Measure};
+use crate::test_support::Comparison;
+use crate::test_support::tolerances::SENSOR_QUALIFICATION;
 use rohditor_core::{CancellationToken, HighlightExecution, RawCropPolicy, normalize_raw};
 use rohditor_demosaic::{ChannelBalance, DemosaicAlgorithm, demosaic};
 use rohditor_edit::CaptureSharpening;
@@ -39,6 +40,8 @@ struct Cell {
     cpu: Vec<Duration>,
     max_error: f32,
     outlier_fraction: f64,
+    /// Whether every image met [`SENSOR_QUALIFICATION`].
+    failed: bool,
     upload: u64,
     readback: u64,
     submissions: u64,
@@ -76,6 +79,7 @@ fn private_off_clip_qualification_matrix() -> Result<(), Box<dyn std::error::Err
                 .inverse()
                 .into_iter()
                 .fold(1.0_f32, f32::max);
+            let tolerance = SENSOR_QUALIFICATION.scaled(slack);
             for run in 0..=WARM_RUNS {
                 let started = Instant::now();
                 let (normalized, norm) = gpu.normalize(&frame, desc.normalization(), &token)?;
@@ -86,15 +90,17 @@ fn private_off_clip_qualification_matrix() -> Result<(), Box<dyn std::error::Err
                     cell.cold.push(total);
                     // Parity and byte counters are deterministic; check them once per image.
                     let actual = readback(&gpu, &source);
-                    let comparison =
-                        Comparison::new(&actual, reference.data(), Measure::F32_PARITY);
-                    let outliers = comparison.count_over(f64::from(slack));
+                    let comparison = Comparison::new(&actual, reference.data(), tolerance.measure);
+                    let outliers = tolerance
+                        .outliers
+                        .map_or(0, |outliers| comparison.count_over(outliers.over));
                     let maximum = comparison.max_absolute() as f32;
-                    if maximum > 5e-3 {
+                    if !tolerance.holds(&comparison) {
+                        cell.failed = true;
                         eprintln!(
                             "{}",
                             comparison.report(format_args!(
-                                "{name} {algorithm:?} clip={clip}: {outliers} outliers over slack {slack}"
+                                "{name} {algorithm:?} clip={clip}, {tolerance}"
                             ))
                         );
                     }
@@ -138,8 +144,8 @@ fn private_off_clip_qualification_matrix() -> Result<(), Box<dyn std::error::Err
             cell.peak
         );
         assert!(
-            cell.max_error <= 5e-3 && cell.outlier_fraction <= 1e-5,
-            "{algorithm:?} {clip}: parity outside tolerance"
+            !cell.failed,
+            "{algorithm:?} {clip}: parity outside {SENSOR_QUALIFICATION}"
         );
     }
     Ok(())

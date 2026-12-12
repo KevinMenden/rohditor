@@ -11,7 +11,8 @@ use rohditor_image::Orientation;
 use rohditor_raw::{RawDecoder, RawlerDecoder};
 use std::sync::Arc;
 
-use crate::test_support::{Comparison, Measure};
+use crate::test_support::Comparison;
+use crate::test_support::tolerances::{self, CAPTURE, PREVIEW_MATCHES_EXPORT};
 
 pub(super) fn processor(hardware: bool) -> Option<GpuExportProcessor> {
     let adapter = crate::request_hardware_adapter().expect("GPU adapter");
@@ -109,15 +110,7 @@ fn optics_export_reads_back_only_final_integer_bands() {
             (actual.image.width() * actual.image.height() * 12 + 4 + 4) as u64
         );
         let comparison = Comparison::exports(&actual.image, &expected.image);
-        let (max_limit, mean_limit) = if depth == OutputBitDepth::Eight {
-            (2.0, 0.1)
-        } else {
-            (16.0, 1.0)
-        };
-        comparison.assert(
-            format_args!("export {depth:?}, limits max {max_limit} mean {mean_limit}"),
-            comparison.max() <= max_limit && comparison.mean() <= mean_limit,
-        );
+        comparison.assert_within(format!("export {depth:?}"), tolerances::export(depth));
     }
 }
 
@@ -181,16 +174,9 @@ fn rcd_export_matches_cpu_with_capture_and_both_gamut_policies() {
                 assert!(actual.sensor_gpu);
                 assert_eq!(actual.capture.readback_bytes, 0);
                 let comparison = Comparison::exports(&actual.image, &expected.image);
-                let (max_limit, mean_limit) = if depth == OutputBitDepth::Eight {
-                    (2.0, 0.1)
-                } else {
-                    (16.0, 1.0)
-                };
-                comparison.assert(
-                    format_args!(
-                        "RCD capture={capture_on} {output_policy:?} {depth:?}, limits max {max_limit} mean {mean_limit}"
-                    ),
-                    comparison.max() <= max_limit && comparison.mean() <= mean_limit,
+                comparison.assert_within(
+                    format!("RCD capture={capture_on} {output_policy:?} {depth:?}"),
+                    tolerances::export(depth),
                 );
             }
         }
@@ -261,16 +247,9 @@ fn display_p3_export_matches_cpu_on_direct_and_staged_paths() {
                     .expect("GPU P3 export");
                 assert_eq!(actual.image.color_space(), DisplayColorSpace::DISPLAY_P3);
                 let comparison = Comparison::exports(&actual.image, &expected.image);
-                let (max_limit, mean_limit) = if depth == OutputBitDepth::Eight {
-                    (2.0, 0.1)
-                } else {
-                    (16.0, 1.0)
-                };
-                comparison.assert(
-                    format_args!(
-                        "P3 {size:?} {output_policy:?} {depth:?}, limits max {max_limit} mean {mean_limit}"
-                    ),
-                    comparison.max() <= max_limit && comparison.mean() <= mean_limit,
+                comparison.assert_within(
+                    format!("P3 {size:?} {output_policy:?} {depth:?}"),
+                    tolerances::export(depth),
                 );
                 // The fixture leaves the sRGB gamut, so the output space matters.
                 let srgb = render_cpu(ExportColorSpace::Srgb);
@@ -327,10 +306,10 @@ fn capture_bridge_precedes_reduction_and_matches_export() {
             Comparison::new(
                 actual.image().data(),
                 reference.image().data(),
-                Measure::F32_PARITY,
+                CAPTURE.measure,
             )
             .located(actual.image().width(), 3)
-            .assert_max(format!("{method:?} capture"), 1.0);
+            .assert_within(format!("{method:?} capture"), &CAPTURE);
             assert!(actual.matches_highlight_recipe(&recipe));
             assert!(actual.matches_capture_recipe(&recipe));
         }
@@ -375,16 +354,9 @@ fn capture_bridge_precedes_reduction_and_matches_export() {
                         .expect("GPU export");
                     assert!(actual.capture.tiles > 0);
                     let comparison = Comparison::exports(&actual.image, &reference.image);
-                    let (max_limit, mean_limit) = if depth == OutputBitDepth::Eight {
-                        (2.0, 0.1)
-                    } else {
-                        (16.0, 1.0)
-                    };
-                    comparison.assert(
-                        format_args!(
-                            "{method:?} {depth:?} {output_policy:?} {dither:?}, limits max {max_limit} mean {mean_limit}"
-                        ),
-                        comparison.max() <= max_limit && comparison.mean() <= mean_limit,
+                    comparison.assert_within(
+                        format!("{method:?} {depth:?} {output_policy:?} {dither:?}"),
+                        tolerances::export(depth),
                     );
                 }
             }
@@ -473,14 +445,9 @@ fn slow_export_bands_precision_geometry_and_cancellation() {
                     eprintln!(
                         "export {label} {orientation:?} {depth:?} {dither:?}: max={max}, mean={mean:.4}"
                     );
-                    let limit = if depth == OutputBitDepth::Eight {
-                        2.0
-                    } else {
-                        16.0
-                    };
-                    comparison.assert_max(
+                    comparison.assert_within(
                         format!("export {label} {orientation:?} {depth:?} {dither:?}"),
-                        limit,
+                        tolerances::export_matrix(depth),
                     );
                     if depth == OutputBitDepth::Eight && dither == DitherMode::None {
                         let source = gpu
@@ -506,9 +473,9 @@ fn slow_export_bands_precision_geometry_and_cancellation() {
                             unreachable!()
                         };
                         // The preview display against the 8-bit export as its reference.
-                        Comparison::display(&display, image.data()).assert_max(
+                        Comparison::display(&display, image.data()).assert_within(
                             format!("preview display vs export {label} {orientation:?}"),
-                            1.0,
+                            &PREVIEW_MATCHES_EXPORT,
                         );
                     }
                 }
@@ -707,32 +674,11 @@ fn private_export_parity(
                     actual.readback_bytes,
                     actual.submissions
                 );
-                // Full-resolution photographs contain a few edge/gamut-boundary samples
-                // where a 1-ULP float difference flips a discrete decision (RCD
-                // direction choice, chroma-compression clamp). Require the strict
-                // limit almost everywhere and a looser cap on the rest. The cap only
-                // guards against gross errors: a flip next to the sRGB black clip
-                // lands on the steep toe of the curve, so a single pixel can move by
-                // ~40/255 (seen with RCD on DSC01166 and DSC03687, RX 9070 XT).
-                let (strict, cap) = if depth == OutputBitDepth::Eight {
-                    (2.0, 64.0)
-                } else {
-                    (16.0, 16384.0)
-                };
-                let over = comparison.count_over(strict);
-                let label = format!("{name} {algorithm:?} {depth:?} {policy:?}");
-                comparison.assert(
-                    format_args!("{label}: {over} samples over {strict}, cap {cap}"),
-                    max <= cap && over <= comparison.samples() / 100_000,
-                );
-                let mean_limit = if depth == OutputBitDepth::Eight {
-                    0.1
-                } else {
-                    1.0
-                };
-                comparison.assert(
-                    format_args!("{label}: mean limit {mean_limit}"),
-                    mean <= mean_limit,
+                // A few edge and gamut-boundary samples may flip a discrete decision; the
+                // bound is strict almost everywhere with a loose cap on the rest.
+                comparison.assert_within(
+                    format!("{name} {algorithm:?} {depth:?} {policy:?}"),
+                    tolerances::export_photo(depth),
                 );
             }
         }
@@ -850,15 +796,7 @@ fn resize_and_output_sharpening_match_cpu() {
                     let comparison = Comparison::exports(&actual.image, &expected.image);
                     let label = format!("{name} {orientation:?} {depth:?} {dithering:?}");
                     eprintln!("{}", comparison.report(&label));
-                    let (max_limit, mean_limit) = if depth == OutputBitDepth::Eight {
-                        (1.0, 0.01)
-                    } else {
-                        (16.0, 1.0)
-                    };
-                    comparison.assert(
-                        format_args!("{label}, limits max {max_limit} mean {mean_limit}"),
-                        comparison.max() <= max_limit && comparison.mean() <= mean_limit,
-                    );
+                    comparison.assert_within(label, tolerances::export_resized(depth));
                 }
             }
         }
@@ -981,10 +919,7 @@ fn effects_export_matches_cpu_at_original_and_reduced_size() {
         let comparison = Comparison::exports(&actual.image, &expected.image);
         let label = format!("effects {size:?}");
         eprintln!("{}", comparison.report(&label));
-        comparison.assert(
-            format_args!("{label}, limits max 2 mean 0.1"),
-            comparison.max() <= 2.0 && comparison.mean() <= 0.1,
-        );
+        comparison.assert_within(label, &tolerances::EXPORT_8_BIT);
         // The effects did something.
         let plain = cpu
             .render_export(

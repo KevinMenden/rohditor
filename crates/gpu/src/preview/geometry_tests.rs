@@ -5,7 +5,8 @@ use rohditor_image::{Homography, resample};
 use wgpu::util::DeviceExt;
 
 use super::super::parameters::{PARAMETER_WORDS, TO_DEVELOPED_WORD};
-use crate::test_support::{Comparison, Measure};
+use crate::test_support::Comparison;
+use crate::test_support::tolerances::GEOMETRY_RESAMPLE;
 
 const WIDTH: u32 = 9;
 const HEIGHT: u32 = 7;
@@ -210,11 +211,8 @@ fn fractional_homographies_sample_like_the_cpu_reference() {
                 resample::sample_rgb(&rgb, WIDTH as usize * 3, 9, 7, point)
             })
             .collect();
-        let comparison =
-            Comparison::new(&gpu, &cpu, Measure::Absolute).located(WIDTH as usize - 1, 3);
-        comparison.assert(
-            format_args!("resample {homography:?}, limit < 2e-5"),
-            comparison.max() < 2e-5,
-        );
+        Comparison::new(&gpu, &cpu, GEOMETRY_RESAMPLE.measure)
+            .located(WIDTH as usize - 1, 3)
+            .assert_within(format!("resample {homography:?}"), &GEOMETRY_RESAMPLE);
     }
 }

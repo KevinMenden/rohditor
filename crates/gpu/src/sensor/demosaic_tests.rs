@@ -11,7 +11,10 @@ use rohditor_raw::{ImageRect, LevelPattern, RawFrame};
 
 use super::tests::processor;
 use super::{GpuSensorCameraSource, GpuSensorProcessor};
-use crate::test_support::{Comparison, Measure};
+use crate::test_support::Comparison;
+use crate::test_support::tolerances::{
+    AMAZE_NOISY, AMAZE_PHOTO, DEMOSAIC, DEMOSAIC_PHOTO, DETAIL_AFTER_DEMOSAIC, RCD_EXTREME_VALUES,
+};
 
 pub(super) fn frame(pattern: &str, width: usize, height: usize, kind: usize) -> RawFrame {
     let mut frame = super::tests::frame(pattern, vec![2048.0]);
@@ -205,11 +208,11 @@ fn bilinear_and_mhc_match_cpu_at_borders_and_across_mosaic_tiles() {
                     assert_eq!(metrics.diagnostic_readback_bytes, 4);
                     assert_eq!(metrics.capture.uploaded_bytes, 0);
                     let actual = readback(&gpu, &source);
-                    Comparison::new(&actual, reference.data(), Measure::F32_PARITY)
+                    Comparison::new(&actual, reference.data(), DEMOSAIC.measure)
                         .located(width, 3)
-                        .assert_max(
+                        .assert_within(
                             format!("{algorithm:?} {pattern} {width}x{height} kind={kind}"),
-                            1.0,
+                            &DEMOSAIC,
                         );
                     for y in 0..height {
                         for x in 0..width {
@@ -253,9 +256,9 @@ fn rcd_matches_cpu_under_a_non_unit_channel_balance() {
                 )
                 .expect("GPU balanced RCD");
             let actual = readback(&gpu, &source);
-            Comparison::new(&actual, reference.data(), Measure::F32_PARITY)
+            Comparison::new(&actual, reference.data(), DEMOSAIC.measure)
                 .located(199, 3)
-                .assert_max(format!("balanced RCD {pattern} kind={kind}"), 1.0);
+                .assert_within(format!("balanced RCD {pattern} kind={kind}"), &DEMOSAIC);
         }
     }
 }
@@ -300,13 +303,18 @@ fn slow_rcd_matches_cpu_with_mosaic_layer_seams_and_scratch_reuse() {
                 assert_eq!(metrics.diagnostic_readback_bytes, 4);
                 let actual = readback(&gpu, &source);
                 // Kind 5 is the extreme [0 .. 65535] pattern (normalized values up to ~64, RCD
-                // overshoots to about -10), so fused multiply-add differences grow with the
-                // values: on Apple Metal 162 of 4.4M samples fail, all in kind 5, worst 3.7x
-                // the tolerance (GPU -4.163223 vs CPU -4.163114). Kinds 0, 2 and 6 are clean (#303).
-                let slack = if kind == 5 { 5.0 } else { 1.0 };
-                Comparison::new(&actual, reference.data(), Measure::F32_PARITY)
+                // overshoots to about -10). Kinds 0, 2 and 6 are clean.
+                let tolerance = if kind == 5 {
+                    RCD_EXTREME_VALUES
+                } else {
+                    DEMOSAIC
+                };
+                Comparison::new(&actual, reference.data(), tolerance.measure)
                     .located(width, 3)
-                    .assert_max(format!("RCD {pattern} {width}x{height} kind={kind}"), slack);
+                    .assert_within(
+                        format!("RCD {pattern} {width}x{height} kind={kind}"),
+                        &tolerance,
+                    );
                 for y in 0..height {
                     for x in 0..width {
                         let channel = mosaic.pattern().color_at(x, y).channel_index();
@@ -424,7 +432,8 @@ fn rcd_intermediate_stages_match_signed_partial_tile_cpu_snapshot() {
         .map(|&(stage, index, expected)| (snapshots[stage][index], expected))
         .unzip();
     // The worst sample's index is its position in `probes`.
-    Comparison::new(&actual, &expected, Measure::F32_PARITY).assert_max("RCD stage probes", 1.0);
+    Comparison::new(&actual, &expected, DEMOSAIC.measure)
+        .assert_within("RCD stage probes", &DEMOSAIC);
     for stage in &snapshots {
         // The far window corner mirrors into the image (there is no longer an
         // unused zero region beyond the clipped window).
@@ -450,9 +459,9 @@ fn rcd_intermediate_stages_match_signed_partial_tile_cpu_snapshot() {
         .demosaic(mosaic, &desc, &capture, &CancellationToken::new())
         .expect("signed GPU RCD");
     let actual = readback(&gpu, &source);
-    Comparison::new(&actual, reference.data(), Measure::F32_PARITY)
+    Comparison::new(&actual, reference.data(), DEMOSAIC.measure)
         .located(29, 3)
-        .assert_max("signed RCD", 1.0);
+        .assert_within("signed RCD", &DEMOSAIC);
     for y in 0..31 {
         for x in 0..29 {
             let channel = cpu_mosaic.pattern().color_at(x, y).channel_index();
@@ -656,17 +665,12 @@ fn mhc_rcd_and_amaze_feed_capture_without_rgb_upload_or_readback() {
                 // Kind 6 is one of AMaZE's noisy inputs, where threshold decisions may flip:
                 // on Apple Metal 36 of 16,281 samples (0.22%) miss the exact tolerance, worst
                 // 6.1e-4 (#303). Use AMaZE's own noisy-input rule; MHC and RCD stay exact.
-                super::amaze_tests::compare(
-                    &format!("{algorithm:?} capture"),
-                    &actual,
-                    reference.data(),
-                    false,
-                    1.0,
-                );
+                Comparison::new(&actual, reference.data(), AMAZE_NOISY.measure)
+                    .assert_within(format!("{algorithm:?} capture"), &AMAZE_NOISY);
                 continue;
             }
-            Comparison::new(&actual, reference.data(), Measure::F32_PARITY)
-                .assert_max(format!("{algorithm:?} capture"), 1.0);
+            Comparison::new(&actual, reference.data(), DEMOSAIC.measure)
+                .assert_within(format!("{algorithm:?} capture"), &DEMOSAIC);
         }
     }
 }
@@ -714,12 +718,12 @@ fn slow_detail_stage_runs_on_resident_planes_for_every_algorithm() {
         let comparison = Comparison::new(
             &readback(&gpu, &source),
             reference.data(),
-            Measure::Relative,
+            DETAIL_AFTER_DEMOSAIC.measure,
         )
         .located(301, 3);
         let label = format!("{algorithm:?} detail stage");
         eprintln!("{}", comparison.report(&label));
-        comparison.assert_max(label, 1e-3);
+        comparison.assert_within(label, &DETAIL_AFTER_DEMOSAIC);
     }
 }
 
@@ -923,22 +927,16 @@ fn private_camera_parity_and_timings(
         let (highlighted, _, highlight) = gpu.apply_highlight(normalized, &desc, &token)?;
         let (source, metrics) = gpu.demosaic(highlighted, &desc, &capture, &token)?;
         let actual = readback(&gpu, &source);
-        let comparison = Comparison::new(&actual, reference.data(), Measure::F32_PARITY);
-        let outliers = comparison.count_over(f64::from(slack));
-        let maximum = comparison.max_absolute();
         // A few directional decisions can flip on f32 rounding differences;
-        // everything else must match within tolerance. Measured on DSC00851:
-        // RCD has a cluster of 84 samples with max error 1.8e-3. AMaZE makes
-        // many more threshold decisions and has about 1.2k isolated samples
-        // with max error 3.2e-3 (1.6e-5 of all samples).
-        let allowed_fraction = match algorithm {
-            DemosaicAlgorithm::Amaze => 5e-5,
-            _ => 1e-5,
-        };
-        comparison.assert(
-            format_args!("sensor {algorithm:?} DSC00851: {outliers} samples outside slack {slack}"),
-            outliers as f64 <= allowed_fraction * actual.len() as f64 && maximum <= 5e-3,
-        );
+        // everything else must match within tolerance.
+        let tolerance = match algorithm {
+            DemosaicAlgorithm::Amaze => AMAZE_PHOTO,
+            _ => DEMOSAIC_PHOTO,
+        }
+        .scaled(slack);
+        let comparison = Comparison::new(&actual, reference.data(), tolerance.measure);
+        let maximum = comparison.max_absolute();
+        comparison.assert_within(format!("sensor {algorithm:?} DSC00851"), &tolerance);
         eprintln!(
             "sensor {algorithm:?} DSC00851 {:?} iteration={iteration} (first/repeated dispatch, same device): CPU={cpu_time:?}, GPU normalization={:?}, Clip={:?}, demosaic={:?}, max camera error={maximum:e}, uploaded={} diagnostic readback={} logical demosaic peak={} retained={} RCD/base tiles={} submissions={}",
             source.dimensions(),

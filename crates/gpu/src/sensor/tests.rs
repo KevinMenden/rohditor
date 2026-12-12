@@ -11,11 +11,8 @@ use rohditor_raw::{CfaPattern, ImageRect, LevelPattern, PhotometricInterpretatio
 use super::GpuSensorProcessor;
 use super::highlight::readback_for_qualification as readback_highlight_for_qualification;
 use super::normalize::readback_for_qualification;
-use crate::test_support::{Comparison, Measure};
-
-/// Normalized samples can exceed 1.0 (e.g. 72.48), where one f32 ULP is already
-/// ~7.6e-6, so the 1e-6 bound is relative above 1.0 and absolute below it.
-const NORMALIZATION_TOLERANCE: Measure = Measure::MagnitudeTolerance(1.0e-6);
+use crate::test_support::Comparison;
+use crate::test_support::tolerances::NORMALIZATION;
 
 pub(super) fn processor() -> GpuSensorProcessor {
     let adapter = crate::request_hardware_adapter().expect("GPU adapter");
@@ -109,8 +106,8 @@ fn u16_tiles_match_cpu_normalization_for_all_cfa_and_white_level_forms() {
             let actual = readback_for_qualification(&gpu, &mosaic, &cancellation)
                 .expect("GPU normalized readback");
             assert_eq!(actual.len(), reference.data().len());
-            Comparison::new(&actual, reference.data(), NORMALIZATION_TOLERANCE)
-                .assert_max(format!("normalization {pattern}"), 1.0);
+            Comparison::new(&actual, reference.data(), NORMALIZATION.measure)
+                .assert_within(format!("normalization {pattern}"), &NORMALIZATION);
         }
     }
 }
@@ -186,8 +183,8 @@ fn off_and_clip_match_cpu_highlight_with_bounded_diagnostics() {
         let actual = readback_highlight_for_qualification(&gpu, &highlighted, &cancellation)
             .expect("GPU Clip qualification readback");
         assert_eq!(actual.len(), expected.mosaic.data().len());
-        Comparison::new(&actual, expected.mosaic.data(), NORMALIZATION_TOLERANCE)
-            .assert_max(format!("Clip {pattern}"), 1.0);
+        Comparison::new(&actual, expected.mosaic.data(), NORMALIZATION.measure)
+            .assert_within(format!("Clip {pattern}"), &NORMALIZATION);
     }
 
     let frame = frame("RGGB", vec![1200.0]);
@@ -210,8 +207,8 @@ fn off_and_clip_match_cpu_highlight_with_bounded_diagnostics() {
         normalize_raw(&frame, RawCropPolicy::Recommended).expect("CPU Off normalization reference");
     let actual = readback_highlight_for_qualification(&gpu, &highlighted, &cancellation)
         .expect("GPU Off qualification readback");
-    Comparison::new(&actual, expected.data(), NORMALIZATION_TOLERANCE)
-        .assert_max("highlight Off", 1.0);
+    Comparison::new(&actual, expected.data(), NORMALIZATION.measure)
+        .assert_within("highlight Off", &NORMALIZATION);
 }
 
 #[test]

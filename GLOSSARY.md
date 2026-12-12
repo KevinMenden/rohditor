@@ -179,6 +179,9 @@ _Avoid_: CPU path, software path
 **GPU path**:
 The wgpu implementation of the same stages.
 
+**Parity tolerance**:
+How far a **GPU path** result may differ from the **CPU reference** in a test. Every one is an entry in one table (`test_support/tolerances.rs` in `rohditor-gpu`) with its reason and the issue that set it; *rounding* entries allow only float rounding, *bounded* ones a known wider divergence (a flipped discrete decision, a different precision path).
+
 **Fallback**:
 Running a request on the CPU because the GPU cannot, always observable and never silent.
 

@@ -6,7 +6,8 @@ use rohditor_edit::EditRecipe;
 use rohditor_raw::{RawDecoder, RawlerDecoder};
 use std::error::Error;
 
-use crate::test_support::{Comparison, Measure};
+use crate::test_support::Comparison;
+use crate::test_support::tolerances::CAPTURE;
 
 #[test]
 #[ignore = "private Sony RAWs and a GPU adapter; optional ROHDITOR_GPU_CAPTURE_ARTIFACTS directory"]
@@ -46,12 +47,14 @@ fn private_capture_camera_parity_and_visual_crops() -> Result<(), Box<dyn Error>
             let comparison = Comparison::new(
                 actual.image().data(),
                 reference.image().data(),
-                Measure::F32_PARITY,
+                CAPTURE.measure,
             )
             .located(actual.image().width(), 3);
-            if comparison.max() > 1.0 {
+            if !CAPTURE.holds(&comparison) {
                 return Err(comparison
-                    .report(format_args!("capture corpus {name} noise={noise}"))
+                    .report(format_args!(
+                        "capture corpus {name} noise={noise}, {CAPTURE}"
+                    ))
                     .into());
             }
             let max_error = comparison.max_absolute();
