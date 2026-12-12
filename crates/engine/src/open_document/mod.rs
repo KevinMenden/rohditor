@@ -14,6 +14,7 @@ mod comparison;
 mod lens;
 mod mask_tint;
 mod noise;
+mod object_selection;
 mod paste;
 mod picks;
 mod presets;
@@ -39,6 +40,7 @@ pub use comparison::{BeforeBaseline, ComparisonEvent};
 pub use lens::LensProfiles;
 pub use mask_tint::TintUpdate;
 pub use noise::{NoisePurpose, NoiseState, NoiseSuggestion};
+pub use object_selection::{ObjectClick, ObjectSelectionStatus};
 
 use crate::autosave::Autosave;
 use crate::document::{EditSession, PreviewIntent, PreviewTicket};
@@ -85,6 +87,8 @@ pub struct OpenDocument {
     mask_tint: mask_tint::MaskTint,
     /// The subject or sky mask being made, or why it failed.
     ai_mask: ai_masks::AiMaskState,
+    /// The object being selected by clicks, while the frontend selects one.
+    object_selection: Option<object_selection::ObjectSelection>,
 }
 
 impl OpenDocument {
@@ -114,6 +118,7 @@ impl OpenDocument {
             pending_pick: None,
             mask_tint: mask_tint::MaskTint::default(),
             ai_mask: ai_masks::AiMaskState::default(),
+            object_selection: None,
         }
     }
 

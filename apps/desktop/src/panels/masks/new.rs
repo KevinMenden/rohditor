@@ -6,7 +6,7 @@ use rohditor_engine::open_document::AiMaskStatus;
 use rohditor_engine::tools::{MaskAction, MaskEditMode, RangeKind};
 
 use super::MasksPanel;
-use crate::actions::{AddToMask, NewAiMask, NewMask};
+use crate::actions::{AddToMask, NewAiMask, NewMask, SelectObject};
 use crate::assets::Icon;
 use crate::theme::{SMALL_FONT_SIZE, theme};
 use crate::ui::button::command_button;
@@ -110,9 +110,9 @@ impl Shape {
 }
 
 impl MasksPanel {
-    /// One button per shape, each starting a new mask of it, then one per AI mask. The shape
-    /// being made, or the AI mask being found, looks pressed, like the active tool in the tool
-    /// strip.
+    /// One button per shape, each starting a new mask of it, then one per AI mask, the last one
+    /// for object selection. The shape being made, or the AI mask being found, looks pressed,
+    /// like the active tool in the tool strip.
     pub(super) fn new_mask_buttons(&self) -> impl IntoElement + use<> {
         let ready = self.model.ready;
         let mode = self.model.mode;
@@ -128,15 +128,24 @@ impl MasksPanel {
                 .when(shape.is_made_in(mode), |button| button.bg(selected))
         });
         // Not shapes: they come from a model, so they are not in the "add to mask" menu.
-        let ai = AiMaskKind::ALL.map(|kind| {
-            let (id, icon) = match kind {
-                AiMaskKind::Subject => ("new-mask-subject", Icon::Subject),
-                AiMaskKind::Sky => ("new-mask-sky", Icon::Sky),
-            };
+        let detected = [
+            (AiMaskKind::Subject, "new-mask-subject", Icon::Subject),
+            (AiMaskKind::Sky, "new-mask-sky", Icon::Sky),
+        ];
+        let ai = detected.map(|(kind, id, icon)| {
             command_button(id, icon, NewAiMask(kind), ready)
                 .when(finding == Some(kind), |button| button.bg(selected))
         });
-        div().flex().gap_1().children(shapes).children(ai)
+        let object = command_button("new-mask-object", Icon::Object, SelectObject, ready)
+            .when(mode == MaskEditMode::PickObject, |button| {
+                button.bg(selected)
+            });
+        div()
+            .flex()
+            .gap_1()
+            .children(shapes)
+            .children(ai)
+            .child(object)
     }
 
     /// Adds to the selected mask.

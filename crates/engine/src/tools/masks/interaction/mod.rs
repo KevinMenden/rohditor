@@ -115,6 +115,9 @@ pub enum MaskAction {
     },
     /// Pick the colors of the selected color range on the image.
     PickColor,
+    /// Start object selection: clicks on the image select an object as a new mask. The frontend
+    /// starts it on the document too (`OpenDocument::start_object_selection`).
+    SelectObject,
     /// A slider event of a range component (the luminance bar or the color tolerance).
     RangeSlider {
         layer: u32,
@@ -219,6 +222,7 @@ impl MaskToolSession {
                 }
             }
             MaskAction::PickColor => self.start_color_pick(),
+            MaskAction::SelectObject => self.create_layer(MaskEditMode::PickObject),
             MaskAction::RangeSlider {
                 layer,
                 component,

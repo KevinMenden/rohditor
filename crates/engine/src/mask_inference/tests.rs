@@ -8,16 +8,16 @@ use rohditor_image::DisplayColorSpace;
 use super::testing::{FakeProvider, TIMEOUT};
 use super::*;
 
-struct Fixture {
-    service: MaskService,
-    provider: Arc<FakeProvider>,
+pub(super) struct Fixture {
+    pub(super) service: MaskService,
+    pub(super) provider: Arc<FakeProvider>,
     /// Test side of the gate.
     started: mpsc::Receiver<()>,
-    release: mpsc::Sender<()>,
+    pub(super) release: mpsc::Sender<()>,
 }
 
 impl Fixture {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         Self::with_limits(MaskServiceLimits::default())
     }
 
@@ -36,16 +36,16 @@ impl Fixture {
         self.provider.passes()
     }
 
-    fn gate(&self) {
+    pub(super) fn gate(&self) {
         self.provider.control.gated.store(true, Ordering::SeqCst);
     }
 
-    fn wait_for_pass(&self) {
+    pub(super) fn wait_for_pass(&self) {
         self.started.recv_timeout(TIMEOUT).expect("a network pass");
     }
 
     /// Events up to and including the `count`-th that ends a request.
-    fn finished(&self, count: usize) -> Vec<MaskEvent> {
+    pub(super) fn finished(&self, count: usize) -> Vec<MaskEvent> {
         let deadline = Instant::now() + TIMEOUT;
         let mut events = Vec::new();
         let mut ended = 0;
@@ -94,7 +94,7 @@ fn ready(event: MaskEvent) -> Arc<MaskResult> {
     }
 }
 
-fn failed(event: MaskEvent) -> MaskFailure {
+pub(super) fn failed(event: MaskEvent) -> MaskFailure {
     match event {
         MaskEvent::Failed { failure, .. } => failure,
         other => panic!("expected a failure, got {other:?}"),

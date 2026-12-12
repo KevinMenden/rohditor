@@ -6,8 +6,8 @@ use rohditor_engine::tools::{Bracket, BrushKeySteps, LayerEdit, MaskAction, Tool
 use super::Workspace;
 use crate::actions::{
     AddToMask, CancelAiMask, DeleteMask, GrowBrush, HardenBrush, MasksTool, MoveMaskDown,
-    MoveMaskUp, NewAiMask, NewMask, PaintMask, PickMaskColors, RenameMask, ShrinkBrush,
-    SoftenBrush, ToggleErase, ToggleMask, ToggleMaskOverlay,
+    MoveMaskUp, NewAiMask, NewMask, PaintMask, PickMaskColors, RenameMask, SelectObject,
+    ShrinkBrush, SoftenBrush, ToggleErase, ToggleMask, ToggleMaskOverlay,
 };
 
 impl Workspace {
@@ -59,6 +59,9 @@ impl Workspace {
         }))
         .on_action(cx.listener(|this, _: &PickMaskColors, window, cx| {
             this.use_on_photo(MaskAction::PickColor, window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &SelectObject, window, cx| {
+            this.use_on_photo(MaskAction::SelectObject, window, cx);
         }))
         .on_action(cx.listener(|this, _: &ToggleErase, _, cx| {
             this.act_on_masks(MaskAction::ToggleErase, cx);

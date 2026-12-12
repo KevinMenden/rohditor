@@ -15,6 +15,7 @@ mod export;
 mod mask_tint;
 mod masks;
 mod models;
+mod object_selection;
 mod optics;
 mod picking;
 mod presets;
@@ -336,6 +337,7 @@ impl Session {
         if let Some(mut document) = self.document.take() {
             // The model should not go on for a photo that is not shown any more.
             document.cancel_ai_mask(&self.masks);
+            document.end_object_selection(&self.masks);
             self.renderer.coordinator.abandon(document.id);
         }
         self.remove_retired_images(cx);
@@ -382,6 +384,11 @@ impl Session {
             if document.sync_ai_mask(self.tool.masks_mut()) {
                 self.renderer.queue_preview(document, &mut self.display);
             }
+        }
+        if self.sync_object_selection() {
+            self.queue_preview();
+        }
+        if let Some(document) = self.document.as_mut() {
             delays.extend(self.renderer.poll(document, &mut self.display));
             delays.extend(self.saves.autosave(document));
         }

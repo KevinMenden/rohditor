@@ -1,15 +1,16 @@
-//! Rohditor's Subject and Sky segmentation models from the model registry
-//! ([`crate::models`]), as the provider for a [`MaskService`](super::MaskService).
+//! Rohditor's Subject and Sky segmentation models and the interactive model of object selection
+//! from the model registry ([`crate::models`]), as the provider for a
+//! [`MaskService`](super::MaskService).
 
 use std::path::Path;
 use std::sync::Arc;
 
-use rohditor_neural::{Backend, NeuralError, Segmenter};
+use rohditor_neural::{Backend, InteractiveSegmenter, NeuralError, Segmenter};
 
 use super::{AiMaskKind, MaskModelProvider, spec};
 use crate::models::{ModelRegistry, ModelRole};
 
-/// Loads the registry's Subject and Sky models, on the GPU when possible.
+/// Loads the registry's Subject, Sky and interactive models, on the GPU when possible.
 #[derive(Debug, Clone)]
 pub struct RegistryMaskModels {
     registry: ModelRegistry,
@@ -28,18 +29,36 @@ const fn role(kind: AiMaskKind) -> ModelRole {
     match kind {
         AiMaskKind::Subject => ModelRole::SubjectMask,
         AiMaskKind::Sky => ModelRole::SkyMask,
+        AiMaskKind::Object => ModelRole::InteractiveMask,
     }
 }
 
 impl MaskModelProvider for RegistryMaskModels {
     fn load(&self, kind: AiMaskKind) -> Result<Segmenter, NeuralError> {
+        let no_model = || NeuralError::Runtime {
+            reason: format!("there is no model for {} masks", role(kind)),
+        };
+        let spec = spec(kind).ok_or_else(no_model)?;
         let path = self
             .registry
             .rohditor_path(role(kind))
-            .ok_or_else(|| NeuralError::Runtime {
-                reason: format!("there is no model for {} masks", role(kind)),
+            .ok_or_else(no_model)?;
+        Segmenter::load(&path, spec, self.backend)
+    }
+
+    /// Interactive models only come as packages, so a missing one is reported with the models
+    /// directory, where a package would be installed.
+    fn load_interactive(
+        &self,
+        selected: Option<&str>,
+    ) -> Result<InteractiveSegmenter, NeuralError> {
+        let listing = self.registry.list();
+        let model = listing
+            .active(ModelRole::InteractiveMask, selected)
+            .ok_or_else(|| NeuralError::ModelMissing {
+                path: self.registry.directory().display().to_string(),
             })?;
-        Segmenter::load(&path, spec(kind), self.backend)
+        InteractiveSegmenter::load_package(&model.path, self.backend)
     }
 }
 
@@ -69,12 +88,22 @@ pub fn installed_mask_models(
 /// The frontend could not tell where models would be installed.
 struct NoDataDirectory;
 
-impl MaskModelProvider for NoDataDirectory {
-    fn load(&self, _kind: AiMaskKind) -> Result<Segmenter, NeuralError> {
-        Err(NeuralError::Runtime {
+impl NoDataDirectory {
+    fn error() -> NeuralError {
+        NeuralError::Runtime {
             reason: "the Rohditor data directory is unknown, so no mask models can be found"
                 .to_owned(),
-        })
+        }
+    }
+}
+
+impl MaskModelProvider for NoDataDirectory {
+    fn load(&self, _kind: AiMaskKind) -> Result<Segmenter, NeuralError> {
+        Err(Self::error())
+    }
+
+    fn load_interactive(&self, _: Option<&str>) -> Result<InteractiveSegmenter, NeuralError> {
+        Err(Self::error())
     }
 }
 
@@ -114,5 +143,14 @@ mod tests {
             provider.load(AiMaskKind::Sky),
             Err(NeuralError::ModelMissing { .. })
         ));
+        // Interactive models are packages: a missing one points at the models directory.
+        match provider.load_interactive(None) {
+            Err(NeuralError::ModelMissing { path }) => {
+                assert_eq!(Path::new(&path), Path::new("/nonexistent/models"));
+            }
+            other => panic!("expected a missing model, got {other:?}"),
+        }
+        // Object masks come from clicks, never from the detecting models.
+        assert!(provider.load(AiMaskKind::Object).is_err());
     }
 }

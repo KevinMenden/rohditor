@@ -31,18 +31,21 @@ pub const MAX_RASTER_LONG_EDGE: u32 = 1024;
 /// Most raster mask components in one recipe.
 pub const MAX_RASTER_MASKS: usize = 8;
 
-/// What an AI mask selects, which also picks the segmentation model that makes it.
+/// What an AI mask selects, which also picks the model that makes it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AiMaskKind {
     /// The salient subject.
     Subject,
     Sky,
+    /// What the user clicked on, found by the interactive segmentation model (object
+    /// selection). The clicks are not stored, so it cannot be detected again.
+    Object,
 }
 
 impl AiMaskKind {
-    /// Both kinds, in the order a UI lists them.
-    pub const ALL: [Self; 2] = [Self::Subject, Self::Sky];
+    /// The kinds a model finds on its own, without clicks, in the order a UI lists them.
+    pub const DETECTED: [Self; 2] = [Self::Subject, Self::Sky];
 
     /// The name of the mask, for the layer and its component.
     #[must_use]
@@ -50,6 +53,7 @@ impl AiMaskKind {
         match self {
             Self::Subject => "Subject",
             Self::Sky => "Sky",
+            Self::Object => "Object",
         }
     }
 }
@@ -208,6 +212,7 @@ mod tests {
     fn kinds_have_their_user_facing_names() {
         assert_eq!(AiMaskKind::Subject.label(), "Subject");
         assert_eq!(AiMaskKind::Sky.label(), "Sky");
+        assert_eq!(AiMaskKind::Object.label(), "Object");
     }
 
     #[test]

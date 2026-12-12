@@ -1,5 +1,7 @@
 //! The service's thread: takes the queued job, loads the model, answers from
-//! the cache or runs the network.
+//! the cache or runs the network. Object selection's jobs are in `select`.
+
+mod select;
 
 use std::any::Any;
 use std::collections::HashMap;
@@ -7,13 +9,13 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 use std::time::Instant;
 
-use rohditor_neural::{NeuralError, Segmenter};
+use rohditor_neural::{InteractiveSegmenter, NeuralError, Segmenter};
 use tracing::{info, warn};
 
-use super::cache::{MaskCache, MaskKey};
+use super::cache::{EmbeddingCache, MaskCache, MaskKey};
 use super::{
-    AiMaskKind, Job, MaskEvent, MaskFailure, MaskModelProvider, MaskResult, MaskServiceLimits,
-    MaskStage, MaskTicket, Shared,
+    AiMaskKind, Job, JobRequest, MaskEvent, MaskFailure, MaskModelProvider, MaskRequest,
+    MaskResult, MaskServiceLimits, MaskStage, MaskTicket, Shared,
 };
 
 /// How a job ended, short of a mask.
@@ -40,6 +42,10 @@ pub(super) struct Worker {
     cache: MaskCache,
     /// Models stay loaded between jobs: loading takes seconds.
     models: HashMap<AiMaskKind, Arc<Segmenter>>,
+    /// Encodings of object selection, by photo and model.
+    embeddings: EmbeddingCache,
+    /// The interactive model, with the id it was asked for (`None`: the default one).
+    interactive: Option<(Option<String>, Arc<InteractiveSegmenter>)>,
 }
 
 impl Worker {
@@ -54,6 +60,8 @@ impl Worker {
             limits,
             cache: MaskCache::new(limits.cache_bytes),
             models: HashMap::new(),
+            embeddings: EmbeddingCache::new(limits.embedding_cache_bytes),
+            interactive: None,
         }
     }
 
@@ -68,7 +76,8 @@ impl Worker {
                 });
             self.shared.lock().active = None;
             self.shared.emit(match outcome {
-                Ok(result) => MaskEvent::Ready { ticket, result },
+                Ok(Answer::Mask(result)) => MaskEvent::Ready { ticket, result },
+                Ok(Answer::Selection(result)) => MaskEvent::Selected { ticket, result },
                 Err(Stopped::Cancelled) => MaskEvent::Cancelled { ticket },
                 Err(Stopped::Failed(failure)) => {
                     warn!(%failure, "mask inference failed");
@@ -87,6 +96,7 @@ impl Worker {
             }
             if std::mem::take(&mut state.models_changed) {
                 self.models.clear();
+                self.interactive = None;
             }
             if let Some(job) = state.pending.take() {
                 state.active = Some(job.cancellation.clone());
@@ -100,15 +110,28 @@ impl Worker {
         }
     }
 
-    fn process(&mut self, job: &Job) -> Result<Arc<MaskResult>, Stopped> {
-        let request = &job.request;
-        let pixels = request.proxy.width().saturating_mul(request.proxy.height());
+    fn process(&mut self, job: &Job) -> Result<Answer, Stopped> {
+        match &job.request {
+            JobRequest::Detect(request) => self.detect(job, request).map(Answer::Mask),
+            JobRequest::Select(request) => self.select(job, request).map(Answer::Selection),
+        }
+    }
+
+    /// Refuses a proxy larger than the limits allow, before anything is allocated for it.
+    fn check_proxy(&self, width: usize, height: usize) -> Result<(), Stopped> {
+        let pixels = width.saturating_mul(height);
         if pixels > self.limits.max_proxy_pixels {
             return Err(Stopped::Failed(MaskFailure::ProxyTooLarge {
                 pixels,
                 max: self.limits.max_proxy_pixels,
             }));
         }
+        Ok(())
+    }
+
+    /// Finds the subject or the sky of a photo.
+    fn detect(&mut self, job: &Job, request: &MaskRequest) -> Result<Arc<MaskResult>, Stopped> {
+        self.check_proxy(request.proxy.width(), request.proxy.height())?;
         let segmenter = self.model(request.kind, job.ticket)?;
         if job.cancellation.is_cancelled() {
             return Err(Stopped::Cancelled);
@@ -188,6 +211,12 @@ impl Worker {
         self.models.insert(kind, Arc::clone(&model));
         Ok(model)
     }
+}
+
+/// What a finished job produced.
+enum Answer {
+    Mask(Arc<MaskResult>),
+    Selection(Arc<super::Selection>),
 }
 
 fn panic_message(payload: &(dyn Any + Send)) -> &str {

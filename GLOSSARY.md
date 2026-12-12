@@ -160,7 +160,11 @@ All **Mask layers** of a **Recipe** with their sliders.
 A **Component** selected by luminance or color from the **Working space** pixels.
 
 **AI mask**:
-A raster **Component** produced by a segmentation model (Subject or Sky) from a **Proxy**. It records its kind in the **Recipe**, so reopening a photo runs no model and "Detect again" knows which one to use (`AiMaskKind`, `RasterMask` in `rohditor-edit`).
+A raster **Component** produced by a segmentation model from a **Proxy**: Subject or Sky, found by the model on its own, or Object, made by **Object selection**. It records its kind in the **Recipe**, so reopening a photo runs no model and "Detect again" knows which one to use (`AiMaskKind`, `RasterMask` in `rohditor-edit`).
+
+**Object selection**:
+Making an Object **AI mask** by clicking on the photo: a click adds what is there, an Alt-click leaves it out. The interactive model (SAM 2.1) encodes the **Proxy** once per photo and model, which is cached, and every click then only runs its small decoder on all clicks so far. The first answer adds a **Mask layer** named "Object" and each later one replaces its raster, so each click is one undo step and nothing needs committing; after an undo the next click continues from what is left (`OpenDocument::click_object`, `MaskService::select` in `rohditor-engine`).
+_Avoid_: select subject (that is the Subject AI mask), magic wand
 
 ### Execution
 

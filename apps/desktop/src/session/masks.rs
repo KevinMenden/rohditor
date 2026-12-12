@@ -18,7 +18,11 @@ impl Session {
 
     /// Carry out a request of the panel or a command.
     pub fn edit_masks(&mut self, action: MaskAction, cx: &mut Context<Self>) {
+        let selects_object = matches!(action, MaskAction::SelectObject);
         self.change_masks(|masks, edits| masks.apply_action(edits, action), cx);
+        if selects_object {
+            self.start_object_selection(cx);
+        }
     }
 
     /// Forward what the pointer did on the photo, which is shown as `view`.

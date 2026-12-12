@@ -1,9 +1,10 @@
 //! The AI masks (subject, sky): the buttons that start them live in `new.rs`; this is the row
-//! that says how the request is going.
+//! that says how the request is going. Object selection says it in the row of the tool's mode
+//! instead, with [`object_hint`].
 
 use gpui::{IntoElement, div, prelude::*};
 use rohditor_edit::AiMaskKind;
-use rohditor_engine::open_document::{AiMaskFailure, AiMaskStatus};
+use rohditor_engine::open_document::{AiMaskFailure, AiMaskStatus, ObjectSelectionStatus};
 
 use super::MasksPanel;
 use crate::actions::{CancelAiMask, NewAiMask};
@@ -29,6 +30,36 @@ pub(super) fn status_text(status: &AiMaskStatus) -> String {
             }
             AiMaskFailure::Limit(limit) => limit.to_string(),
             AiMaskFailure::Other(reason) => format!("Could not find the {}: {reason}", what(*kind)),
+        },
+    }
+}
+
+/// What the row of object selection says.
+pub(super) fn object_hint(status: Option<&ObjectSelectionStatus>) -> String {
+    let Some(status) = status else {
+        return "Preparing the photo…".to_owned();
+    };
+    match status {
+        ObjectSelectionStatus::Preparing => "Preparing the photo…".to_owned(),
+        ObjectSelectionStatus::LoadingModel => "Loading the object selection model…".to_owned(),
+        ObjectSelectionStatus::Analyzing => "Analyzing the photo…".to_owned(),
+        ObjectSelectionStatus::Ready { clicks: 0 } => {
+            "Click the object to select it. Alt-click leaves a part out.".to_owned()
+        }
+        ObjectSelectionStatus::Ready { .. } => {
+            "Click to add to the selection, Alt-click to leave a part out.".to_owned()
+        }
+        ObjectSelectionStatus::Selecting => "Selecting…".to_owned(),
+        ObjectSelectionStatus::NothingFound => {
+            "Nothing was selected there. Try another spot on the object.".to_owned()
+        }
+        ObjectSelectionStatus::Failed(reason) => match reason {
+            AiMaskFailure::ModelMissing { path } => format!(
+                "No object selection model is installed. Add a SAM 2.1 model in Settings \
+                 (models folder: {path})"
+            ),
+            AiMaskFailure::Limit(limit) => limit.to_string(),
+            AiMaskFailure::Other(reason) => format!("Could not select the object: {reason}"),
         },
     }
 }
@@ -104,6 +135,19 @@ mod tests {
         assert!(text.contains("sky model is not installed"), "{text}");
         assert!(text.contains("/data/skyseg/model.onnx"), "{text}");
         assert_eq!(can_retry(&status), Some(AiMaskKind::Sky));
+    }
+
+    #[test]
+    fn object_selection_says_what_a_click_does_and_where_a_model_goes() {
+        let hint = |status| object_hint(Some(&status));
+        assert!(hint(ObjectSelectionStatus::Ready { clicks: 0 }).starts_with("Click the object"));
+        assert!(hint(ObjectSelectionStatus::Ready { clicks: 2 }).starts_with("Click to add"));
+        let missing = hint(ObjectSelectionStatus::Failed(AiMaskFailure::ModelMissing {
+            path: "/data/models".to_owned(),
+        }));
+        assert!(missing.contains("No object selection model"), "{missing}");
+        assert!(missing.contains("/data/models"), "{missing}");
+        assert_eq!(object_hint(None), "Preparing the photo…");
     }
 
     #[test]
