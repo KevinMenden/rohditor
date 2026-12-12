@@ -214,6 +214,32 @@ The task-indexed collection of installed Rohditor `.onnx` models and `.dtmodel` 
 **Ticket**:
 The identity on every async preview request, used to drop stale results. It names the document, the **Preview lane**, the revision and the sequence.
 
+### Plugins
+
+**Plugin**:
+A sandboxed WebAssembly component (`wasm32-wasip2`) with its **Plugin manifest**, which extends Rohditor through versioned WIT contracts in `wit/` without shipping any UI code. Its Wasm code on the CPU is the **CPU reference** for what it does; a faster **GPU path** for it must match it. See `docs/decisions/0001-plugin-architecture.md`.
+_Avoid_: extension, add-on, module
+
+**Plugin manifest**:
+The `rohditor-plugin.toml` of a **Plugin**: its id, version, the API version it targets, its **Capabilities** and its **Plugin contributions** with their declared controls.
+_Avoid_: plugin config, plugin.json
+
+**Plugin host**:
+The part of Rohditor that loads, validates and runs **Plugins** with Wasmtime: manifest checks, tiling, time and memory limits, cancellation and disabling a faulty plugin (`crates/plugin`, `rohditor-plugin`).
+_Avoid_: plugin runtime, plugin manager
+
+**Plugin contribution**:
+One extension point a **Plugin** provides, declared as a table in its **Plugin manifest** with its own `id`: an adjustment, command, export format, preset pack or model pack. One plugin can make several.
+_Avoid_: plugin feature, hook
+
+**Plugin stage**:
+Where in the pipeline a plugin adjustment runs, declared by its `stage` field. The only one so far is `rendered`: **Working space** tiles after the per-pixel global and local adjustments (including base rendering) and before **Presence** and **Effects**, so it sees rendered values, not **Scene-linear** ones. `scene-linear` and `display` are reserved. A GPU render never silently drops an active plugin: it runs it, or makes an observable **Fallback**.
+_Avoid_: plugin slot, hook point
+
+**Capability**:
+Access beyond pure computation that a **Plugin** declares in its **Plugin manifest** and the user accepts at install time. The default is none; so far only `bundle-read` (read-only access to the plugin's own folder) exists.
+_Avoid_: permission, entitlement
+
 ### Library
 
 **Document**:

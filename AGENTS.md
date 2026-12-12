@@ -49,7 +49,13 @@ Placement rules:
 - Only toolkit-specific code stays in `apps/*` (e.g. GPUI image upload in
   `apps/desktop/src/atlas_image.rs`). The per-platform config, data and cache directories are
   chosen by `crates/app-dirs`, which the apps share and the lower crates never depend on.
-- No pluggable-pipeline abstraction until a real second frontend needs one.
+- Plugins are the one pluggable part of the pipeline, and only through the boundary in
+  [docs/decisions/0001-plugin-architecture.md](docs/decisions/0001-plugin-architecture.md):
+  sandboxed WebAssembly components behind versioned WIT contracts in `wit/`, run by the
+  building-block crate `crates/plugin`, with no plugin UI code and no access beyond declared
+  capabilities. `crates/plugin` follows the building-block rules (no dependency on `core`, `gpu`,
+  `engine`, `app-dirs` or a UI toolkit), and the apps pass plugin directories in explicitly. Add
+  no other pluggable-pipeline abstraction until a real second frontend needs one.
 
 `scripts/check.sh` enforces the dependency direction (lower crates never depend on `core`, `gpu`,
 `engine` or an app; `rohditor-engine` never depends on an app and has no `pub use rohditor_*`
