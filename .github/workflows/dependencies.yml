@@ -1,0 +1,32 @@
+name: Dependencies
+
+# Checks the dependency tree against deny.toml: RustSec advisories, licenses, banned
+# crates and allowed sources. The weekly run catches advisories published after the
+# last change to Cargo.lock.
+
+on:
+  push:
+  pull_request:
+  schedule:
+    # Mondays, 06:00 UTC.
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  cargo-deny:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # cargo-deny reads the workspace through `cargo metadata`, so use the pinned toolchain.
+      - name: Install the Rust version pinned in rust-toolchain.toml
+        run: |
+          version=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
+          rustup toolchain install "$version" --profile minimal
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny
+      - name: Check advisories, bans, licenses and sources
+        run: cargo deny --locked check
