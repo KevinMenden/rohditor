@@ -128,10 +128,29 @@ impl Keystone {
         Ok(())
     }
 
+    /// The mean direction of `lines` once warped, each turned to point the way of `towards`, as
+    /// an angle clockwise from the x axis.
+    fn middle_direction(self, lines: [((f64, f64), (f64, f64)); 2], towards: (f64, f64)) -> f64 {
+        let (x, y) = lines.iter().fold((0.0, 0.0), |(x, y), (from, to)| {
+            let (a, b) = (self.warp(*from), self.warp(*to));
+            let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+            let length = dx.hypot(dy);
+            let sign = if dx * towards.0 + dy * towards.1 < 0.0 {
+                -1.0
+            } else {
+                1.0
+            };
+            (x + sign * dx / length, y + sign * dy / length)
+        });
+        y.atan2(x).to_degrees()
+    }
+
     /// The vertical amount (for two `verticals`) or horizontal one (for two horizontals) that
     /// makes two lines of the photo parallel, keeping the other amount: the lines' vanishing
     /// point goes to infinity. Also the direction they then run in, as an angle clockwise from
-    /// the x axis. The lines are pairs of points of the photo, as for [`Self::warp`]. `None`
+    /// the x axis. An amount beyond the limit is clamped, and the direction is then halfway
+    /// between the lines, which stay apart. The lines are pairs of points of the photo, as for
+    /// [`Self::warp`]. `None`
     /// for a line without length, two lines on top of each other, or lines that meet across
     /// the other axis (two horizontals given as verticals).
     #[must_use]
@@ -177,8 +196,12 @@ impl Keystone {
             }
         }
         .canonical();
-        // At infinity the warp keeps the direction `(x, y)`.
-        Some((solved, y.atan2(x).to_degrees()))
+        if solved.vertical.abs() < 1.0 && solved.horizontal.abs() < 1.0 {
+            // At infinity the warp keeps the direction `(x, y)`.
+            return Some((solved, y.atan2(x).to_degrees()));
+        }
+        // Clamped at the limit, the lines stay apart: the direction halfway between them.
+        Some((solved, solved.middle_direction(lines, (x, y))))
     }
 }
 
@@ -295,6 +318,29 @@ mod tests {
         assert_eq!(Keystone::NEUTRAL.making_parallel(horizontals, true), None);
         let point = [((0.1, 0.1), (0.1, 0.1)), lines[1]];
         assert_eq!(Keystone::NEUTRAL.making_parallel(point, true), None);
+    }
+
+    #[test]
+    fn guides_beyond_the_limit_clamp_and_turn_halfway_between_them() {
+        // Steeply converging verticals that lean right: they need more than a full amount.
+        let lines = [((-0.9, 0.8), (-0.2, -0.8)), ((0.7, 0.8), (0.6, -0.8))];
+        let (solved, direction) = Keystone::NEUTRAL
+            .making_parallel(lines, true)
+            .expect("solvable");
+        assert_eq!(solved.vertical, 1.0);
+        let angle_of = |(from, to): ((f64, f64), (f64, f64))| {
+            let (a, b) = (solved.warp(from), solved.warp(to));
+            (a.1 - b.1).atan2(a.0 - b.0).to_degrees()
+        };
+        // Both drawn upwards here, so both point down after `(a - b)`: compare with the middle.
+        let (first, second) = (angle_of(lines[0]), angle_of(lines[1]));
+        assert!(first != second);
+        let middle = (first + second) / 2.0;
+        let difference = (middle - direction).rem_euclid(180.0);
+        assert!(
+            difference.min(180.0 - difference) < 0.5,
+            "{first} {second} {direction}"
+        );
     }
 
     #[test]
