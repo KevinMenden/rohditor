@@ -4,6 +4,7 @@
 
 use gpui::{IntoElement, div, prelude::*};
 use rohditor_edit::AiMaskKind;
+use rohditor_engine::models::{ModelDownload, ModelRole};
 use rohditor_engine::open_document::{AiMaskFailure, AiMaskStatus, ObjectSelectionStatus};
 
 use super::MasksPanel;
@@ -23,10 +24,17 @@ pub(super) fn status_text(status: &AiMaskStatus) -> String {
         AiMaskStatus::NotFound(kind) => format!("No {} found.", what(*kind)),
         AiMaskStatus::Failed { kind, reason, .. } => match reason {
             AiMaskFailure::ModelMissing { path } => {
-                format!(
-                    "The {} model is not installed. Expected at {path}",
-                    what(*kind)
-                )
+                if ModelDownload::for_role(ModelRole::for_ai_mask(*kind)).is_some() {
+                    format!(
+                        "The {} model is not installed. Download it in Settings, Neural Models.",
+                        what(*kind)
+                    )
+                } else {
+                    format!(
+                        "The {} model is not installed. Expected at {path}",
+                        what(*kind)
+                    )
+                }
             }
             AiMaskFailure::Limit(limit) => limit.to_string(),
             AiMaskFailure::Other(reason) => format!("Could not find the {}: {reason}", what(*kind)),
@@ -123,18 +131,24 @@ mod tests {
     use super::*;
 
     #[test]
-    fn model_missing_says_where_it_is_expected() {
-        let status = AiMaskStatus::Failed {
-            kind: AiMaskKind::Sky,
+    fn model_missing_points_to_the_download_or_the_expected_path() {
+        let missing = |kind, path: &str| AiMaskStatus::Failed {
+            kind,
             target: rohditor_engine::open_document::AiMaskTarget::NewLayer,
             reason: AiMaskFailure::ModelMissing {
-                path: "/data/skyseg/model.onnx".to_owned(),
+                path: path.to_owned(),
             },
         };
-        let text = status_text(&status);
+        let sky = missing(AiMaskKind::Sky, "/data/skyseg/model.onnx");
+        let text = status_text(&sky);
         assert!(text.contains("sky model is not installed"), "{text}");
-        assert!(text.contains("/data/skyseg/model.onnx"), "{text}");
-        assert_eq!(can_retry(&status), Some(AiMaskKind::Sky));
+        assert!(text.contains("Download it in Settings"), "{text}");
+        assert_eq!(can_retry(&sky), Some(AiMaskKind::Sky));
+
+        let subject = missing(AiMaskKind::Subject, "/data/birefnet-lite/model.onnx");
+        let text = status_text(&subject);
+        assert!(text.contains("subject model is not installed"), "{text}");
+        assert!(text.contains("/data/birefnet-lite/model.onnx"), "{text}");
     }
 
     #[test]

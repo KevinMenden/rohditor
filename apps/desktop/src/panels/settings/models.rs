@@ -1,9 +1,11 @@
 //! The installed-models list inside the Settings dialog: grouped by task role, showing model
 //! card metadata (description, author, license, source), status, and controls to select or remove
-//! a model.
+//! a model. Rohditor's own mask models that are not installed get a card with a Download button.
 
 use gpui::{App, ClickEvent, Entity, IntoElement, Role, SharedString, Window, div, prelude::*, px};
-use rohditor_engine::models::{BrokenModel, InstalledModel, ModelListing, ModelRole, ModelSource};
+use rohditor_engine::models::{
+    BrokenModel, InstalledModel, ModelDownload, ModelListing, ModelRole, ModelSource,
+};
 
 use crate::session::{ModelInstall, Session};
 use crate::theme::{RADIUS, SMALL_FONT_SIZE, theme};
@@ -49,32 +51,33 @@ pub(super) fn summary_note(session: &Session) -> SharedString {
     }
 }
 
-/// Render all installed models grouped by role, plus any unusable package directories.
+/// Render all installed models grouped by role, the downloads of Rohditor's own models that are
+/// not installed, and any unusable package directories.
 pub(super) fn models_list(
     session_entity: &Entity<Session>,
     session: &Session,
 ) -> Option<gpui::AnyElement> {
     let listing: &ModelListing = session.models();
-    if listing.models.is_empty() && listing.broken.is_empty() {
-        return None;
-    }
-
     let mut groups = Vec::new();
     for role in ModelRole::ALL {
         let role_models: Vec<&InstalledModel> = listing.for_role(role).collect();
-        if role_models.is_empty() {
-            continue;
-        }
-        let active_id = listing
-            .active(role, session.settings().active_model(role))
-            .map(|model| model.id.as_str());
-        let cards: Vec<gpui::AnyElement> = role_models
-            .into_iter()
-            .map(|model| {
-                let is_active = active_id == Some(model.id.as_str());
-                model_card(session_entity, session, model, is_active)
-            })
-            .collect();
+        let cards: Vec<gpui::AnyElement> = if role_models.is_empty() {
+            let Some(download) = ModelDownload::for_role(role) else {
+                continue;
+            };
+            vec![download_card(session_entity, session, download)]
+        } else {
+            let active_id = listing
+                .active(role, session.settings().active_model(role))
+                .map(|model| model.id.as_str());
+            role_models
+                .into_iter()
+                .map(|model| {
+                    let is_active = active_id == Some(model.id.as_str());
+                    model_card(session_entity, session, model, is_active)
+                })
+                .collect()
+        };
         groups.push(
             div()
                 .flex()
@@ -113,6 +116,9 @@ pub(super) fn models_list(
         );
     }
 
+    if groups.is_empty() {
+        return None;
+    }
     Some(
         div()
             .test_id("models-list")
@@ -247,6 +253,84 @@ fn model_card(
     }
 
     card.into_any_element()
+}
+
+/// A card for Rohditor's own model that is not installed: its size and source, and a Download
+/// button, or the progress and a Cancel button while it downloads.
+fn download_card(
+    session_entity: &Entity<Session>,
+    session: &Session,
+    download: &ModelDownload,
+) -> gpui::AnyElement {
+    let theme = theme();
+    let role = download.role;
+    let role_name = role.stable_name();
+    let size = megabytes(download.size);
+    let (note, action) = if let Some(progress) = session.model_download(role) {
+        let percent = progress.received.saturating_mul(100) / progress.total.max(1);
+        let note = format!(
+            "Downloading… {percent}% ({} of {} MB)",
+            megabytes(progress.received),
+            megabytes(progress.total)
+        );
+        let session = session_entity.clone();
+        let cancel = small_button(
+            format!("cancel-model-download:{role_name}"),
+            "Cancel",
+            move |_, _, cx| {
+                session.update(cx, |session, cx| session.cancel_model_download(role, cx));
+            },
+        );
+        (note, cancel.into_any_element())
+    } else {
+        let note = format!(
+            "Not installed. Downloads {size} MB from {}.",
+            download.host()
+        );
+        let session = session_entity.clone();
+        let start = small_button(
+            format!("download-model:{role_name}"),
+            "Download",
+            move |_, _, cx| {
+                session.update(cx, |session, cx| session.download_model(role, cx));
+            },
+        );
+        (note, start.into_any_element())
+    };
+    div()
+        .test_id(format!("model-download:{role_name}"))
+        .flex()
+        .items_start()
+        .justify_between()
+        .gap_2()
+        .p_2()
+        .rounded(RADIUS)
+        .border_1()
+        .border_color(theme.border)
+        .bg(theme.editor)
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w_0()
+                .gap_0p5()
+                .child(div().text_color(theme.text).child(download.name()))
+                .child(
+                    div()
+                        .test_id(format!("model-download-note:{role_name}"))
+                        .text_size(SMALL_FONT_SIZE)
+                        .text_color(theme.muted)
+                        .child(note),
+                ),
+        )
+        .child(action)
+        .into_any_element()
+}
+
+/// Whole megabytes (10^6 bytes), as download sizes are usually given.
+fn megabytes(bytes: u64) -> u64 {
+    bytes / 1_000_000
 }
 
 fn broken_card(session_entity: &Entity<Session>, broken: &BrokenModel) -> gpui::AnyElement {

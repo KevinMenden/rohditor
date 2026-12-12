@@ -26,11 +26,7 @@ impl RegistryMaskModels {
 
 /// The registry role of the model that makes masks of `kind`.
 const fn role(kind: AiMaskKind) -> ModelRole {
-    match kind {
-        AiMaskKind::Subject => ModelRole::SubjectMask,
-        AiMaskKind::Sky => ModelRole::SkyMask,
-        AiMaskKind::Object => ModelRole::InteractiveMask,
-    }
+    ModelRole::for_ai_mask(kind)
 }
 
 impl MaskModelProvider for RegistryMaskModels {

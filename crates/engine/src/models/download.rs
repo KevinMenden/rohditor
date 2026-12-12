@@ -1,0 +1,226 @@
+//! Downloading Rohditor's own mask models. Nothing is fetched unless a frontend asks for it (the
+//! desktop app has a Download button in its settings); there is no download on first use.
+//!
+//! Every downloadable model is pinned to a fixed URL and SHA-256. The file is streamed into a
+//! hidden scratch file in the models directory, checked against the checksum and loaded into
+//! ONNX Runtime, and only then renamed to its place, so an interrupted, cancelled or wrong
+//! download never replaces or half-writes a model.
+
+use std::fs::{self, File};
+use std::io::{self, Read, Write};
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+use rohditor_neural::check_onnx_file;
+use sha2::{Digest, Sha256};
+
+use super::install::scratch_path;
+use super::{InstalledModel, ModelRegistry, ModelRole, ModelSource, ROHDITOR_MODELS};
+
+/// One of Rohditor's own models that can be downloaded, pinned to a URL and checksum.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ModelDownload {
+    /// The role of the Rohditor model the file installs as.
+    pub role: ModelRole,
+    pub url: &'static str,
+    /// The file's SHA-256, as lowercase hex.
+    pub sha256: &'static str,
+    /// The file's size in bytes, shown before the download starts. A response more than twice
+    /// as large is cut off.
+    pub size: u64,
+}
+
+/// The Sky model: skyseg (U²-Net), published upstream as ONNX at a fixed revision
+/// (`ml/rohditor_ml/masks/models.py`).
+const SKY: ModelDownload = ModelDownload {
+    role: ModelRole::SkyMask,
+    url: "https://huggingface.co/JianyuanWang/skyseg/resolve/\
+          3ba8c6df1d9ba9ff26f637c7ba9568ac11a9aa7f/skyseg.onnx",
+    sha256: "ab9c34c64c3d821220a2886a4a06da4642ffa14d5b30e8d5339056a089aa1d39",
+    size: 176_000_000,
+};
+
+/// The models the app can download.
+pub const MODEL_DOWNLOADS: [ModelDownload; 1] = [SKY];
+
+impl ModelDownload {
+    /// The download for Rohditor's own model for `role`, if there is one.
+    #[must_use]
+    pub fn for_role(role: ModelRole) -> Option<&'static Self> {
+        MODEL_DOWNLOADS
+            .iter()
+            .find(|download| download.role == role)
+    }
+
+    /// The name of the model it installs.
+    #[must_use]
+    pub fn name(&self) -> &'static str {
+        ROHDITOR_MODELS
+            .iter()
+            .find(|model| model.role == self.role)
+            .map_or("Rohditor model", |model| model.name)
+    }
+
+    /// The host it downloads from, to tell the user where the file comes from.
+    #[must_use]
+    pub fn host(&self) -> &'static str {
+        let after_scheme = self
+            .url
+            .split_once("://")
+            .map_or(self.url, |(_, rest)| rest);
+        after_scheme.split('/').next().unwrap_or(after_scheme)
+    }
+}
+
+/// How far a download is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DownloadProgress {
+    pub received: u64,
+    /// The size the server announced, otherwise the pinned size.
+    pub total: u64,
+}
+
+/// Why a download did not install a model.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum DownloadError {
+    #[error("the download was cancelled")]
+    Cancelled,
+    #[error("{0}")]
+    Failed(String),
+}
+
+/// Bytes read from the network between progress reports and cancellation checks.
+const CHUNK: usize = 256 * 1024;
+
+impl ModelRegistry {
+    /// Download `download` and install it as Rohditor's own model for its role, replacing an
+    /// installed one. This blocks until the file is installed, so run it on a background thread.
+    /// `progress` is called after every chunk; setting `cancel` stops the download after the
+    /// chunk being read.
+    pub fn download(
+        &self,
+        download: &ModelDownload,
+        cancel: &AtomicBool,
+        progress: &mut dyn FnMut(DownloadProgress),
+    ) -> Result<InstalledModel, DownloadError> {
+        let model = ROHDITOR_MODELS
+            .iter()
+            .find(|model| model.role == download.role)
+            .ok_or_else(|| {
+                DownloadError::Failed(format!("Rohditor has no own {} model", download.role))
+            })?;
+        let target = self.rohditor_model_path(model);
+        fs::create_dir_all(&self.directory).map_err(|error| {
+            failed(format!(
+                "could not create {}: {error}",
+                self.directory.display()
+            ))
+        })?;
+        let scratch = ScratchFile(scratch_path(&self.directory, "download"));
+        fetch(download, &scratch.0, cancel, progress)?;
+        check_onnx_file(&scratch.0).map_err(|error| {
+            failed(format!(
+                "the downloaded {} model does not load: {error}",
+                download.role
+            ))
+        })?;
+        let parent = target.parent().unwrap_or(&self.directory);
+        fs::create_dir_all(parent)
+            .and_then(|()| fs::rename(&scratch.0, &target))
+            .map_err(|error| {
+                failed(format!(
+                    "could not install to {}: {error}",
+                    target.display()
+                ))
+            })?;
+        Ok(InstalledModel {
+            id: model.id.to_owned(),
+            role: model.role,
+            path: target,
+            source: ModelSource::Rohditor,
+        })
+    }
+}
+
+/// Stream `download` into `path`, hashing it on the way, and check the checksum.
+fn fetch(
+    download: &ModelDownload,
+    path: &Path,
+    cancel: &AtomicBool,
+    progress: &mut dyn FnMut(DownloadProgress),
+) -> Result<(), DownloadError> {
+    let network =
+        |error: ureq::Error| failed(format!("could not download {}: {error}", download.url));
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_connect(Some(Duration::from_secs(30)))
+        .timeout_recv_response(Some(Duration::from_secs(60)))
+        .build()
+        .into();
+    let response = agent.get(download.url).call().map_err(network)?;
+    let body = response.into_body();
+    let total = body.content_length().unwrap_or(download.size);
+    let limit = download.size.saturating_mul(2);
+    if total > limit {
+        return Err(failed(format!(
+            "{} is {total} bytes, far more than the expected {}",
+            download.url, download.size
+        )));
+    }
+    let mut reader = body.into_with_config().limit(limit).reader();
+    let write_failed =
+        |error: io::Error| failed(format!("could not write {}: {error}", path.display()));
+    let mut file = File::create_new(path).map_err(write_failed)?;
+    let mut hasher = Sha256::new();
+    let mut buffer = vec![0; CHUNK];
+    let mut received = 0_u64;
+    loop {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(DownloadError::Cancelled);
+        }
+        let read = reader
+            .read(&mut buffer)
+            .map_err(|error| failed(format!("the download of {} failed: {error}", download.url)))?;
+        if read == 0 {
+            break;
+        }
+        let chunk = &buffer[..read];
+        hasher.update(chunk);
+        file.write_all(chunk).map_err(write_failed)?;
+        received += read as u64;
+        progress(DownloadProgress {
+            received,
+            total: total.max(received),
+        });
+    }
+    file.sync_all().map_err(write_failed)?;
+    let actual = hex(&hasher.finalize());
+    if actual != download.sha256 {
+        return Err(failed(format!(
+            "the download of {} is damaged or changed: its SHA-256 is {actual}, not {}",
+            download.url, download.sha256
+        )));
+    }
+    Ok(())
+}
+
+fn failed(message: String) -> DownloadError {
+    DownloadError::Failed(message)
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// A download's scratch file, removed when dropped unless it was renamed into place.
+struct ScratchFile(std::path::PathBuf);
+
+impl Drop for ScratchFile {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
+    }
+}
+
+#[cfg(test)]
+#[path = "download_tests.rs"]
+mod tests;

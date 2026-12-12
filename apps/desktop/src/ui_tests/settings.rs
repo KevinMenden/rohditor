@@ -3,6 +3,8 @@
 use rohditor_demosaic::DemosaicAlgorithm;
 
 use super::*;
+use rohditor_engine::models::ModelRole;
+
 use crate::session::ModelInstall;
 
 fn demosaic(harness: &mut Harness) -> DemosaicAlgorithm {
@@ -181,6 +183,14 @@ fn a_neural_model_is_installed_for_the_next_start() {
     harness.click("settings-section:Neural Models");
     harness.find("setting:Neural models");
     harness.find("button:install-neural-model");
+    // Rohditor's own Sky model can be downloaded; nothing is fetched until the button is pressed.
+    harness.find("model-download-note:sky_mask");
+    harness.find("button:download-model:sky_mask");
+    assert_eq!(harness.lookup("model-download:subject_mask"), None);
+    assert_eq!(
+        harness.with_session(|session, _| session.model_download(ModelRole::SkyMask)),
+        None
+    );
     harness.capture("settings-model-missing");
 
     // A file that is not a model is refused and nothing is installed.
