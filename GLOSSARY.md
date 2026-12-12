@@ -195,6 +195,9 @@ _Avoid_: thumbnail, proxy
 **Export**:
 A full-resolution **Render** written to a file transactionally.
 
+**AI upscale**:
+Optional 2× or 4× neural spatial upscaling applied to sRGB **Display RGB** during **Export** only, before final **Output color space** conversion, output sharpening, and quantization (`Upscaler`, `UpscaleFactor` in `rohditor-neural`, `upscale_export_image` in `rohditor-core`). Previews never run it.
+
 **Proxy**:
 A small stand-in image, such as the one fed to a segmentation model: a neutral (unedited), upright render of the **Developed frame** of at most 1024 px on the long edge (`MaskProxy` in `rohditor-core`).
 

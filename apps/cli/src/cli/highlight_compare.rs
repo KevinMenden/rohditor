@@ -176,6 +176,7 @@ pub(super) fn highlight_compare(
         size: OutputSize::Original,
         sharpening: None,
         color_space: ExportColorSpace::Srgb,
+        upscale: None,
     };
     let decoder = RawlerDecoder::default();
     let mut sources = Vec::new();

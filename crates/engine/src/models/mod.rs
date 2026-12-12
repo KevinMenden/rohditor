@@ -25,6 +25,7 @@ use std::sync::Arc;
 
 use rohditor_neural::{
     Backend, ModelCard, ModelManifest, ModelPackage, ModelTask, NeuralDemosaicer, NeuralError,
+    UpscaleFactor, Upscaler,
 };
 use tracing::{info, warn};
 
@@ -172,6 +173,22 @@ impl InstalledModel {
     pub fn card(&self) -> Option<&ModelCard> {
         self.manifest().map(|manifest| &manifest.card)
     }
+
+    /// Upscale factors supported by this model (`2x` and/or `4x`), or empty for
+    /// non-upscale models.
+    #[must_use]
+    pub fn upscale_factors(&self) -> Vec<UpscaleFactor> {
+        let Some(manifest) = self.manifest() else {
+            return Vec::new();
+        };
+        let ModelTask::Upscale(spec) = &manifest.task else {
+            return Vec::new();
+        };
+        spec.variants
+            .iter()
+            .filter_map(|variant| UpscaleFactor::from_scale(variant.scale))
+            .collect()
+    }
 }
 
 /// A directory in the models directory that is not a usable package, listed so that it can be
@@ -306,6 +323,15 @@ impl ModelRegistry {
         }
         .map(Arc::new)
     }
+
+    /// Load `model` as an AI upscaler for `factor`.
+    pub fn load_upscaler(
+        model: &InstalledModel,
+        factor: UpscaleFactor,
+        backend: Backend,
+    ) -> Result<Arc<Upscaler>, NeuralError> {
+        Upscaler::load_package(&model.path, factor, backend).map(Arc::new)
+    }
 }
 
 /// Open the package directory `path` named `id` as a registry model.
@@ -361,6 +387,29 @@ pub fn load_installed(
     };
     ModelRegistry::load_demosaicer(&model, backend).map_err(|error| {
         warn!(%error, model = model.id, "neural model failed to load");
+        error.to_string()
+    })
+}
+
+/// Load the active AI upscale model for `factor`, or explain why none is available.
+pub fn load_installed_upscaler(
+    data_directory: Option<&Path>,
+    settings: &AppSettings,
+    factor: UpscaleFactor,
+) -> Result<Arc<Upscaler>, String> {
+    let directory =
+        data_directory.ok_or_else(|| "the Rohditor data directory is unknown".to_owned())?;
+    let registry = ModelRegistry::new(directory);
+    let Some(model) = registry.active(ModelRole::Upscale, settings) else {
+        return Err("no upscale model is installed".to_owned());
+    };
+    let backend = if settings.cpu_only() {
+        Backend::Cpu
+    } else {
+        Backend::Gpu
+    };
+    ModelRegistry::load_upscaler(&model, factor, backend).map_err(|error| {
+        warn!(%error, model = model.id, %factor, "upscale model failed to load");
         error.to_string()
     })
 }

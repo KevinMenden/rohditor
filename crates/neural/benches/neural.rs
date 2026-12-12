@@ -9,10 +9,13 @@
 //!         cargo bench -p rohditor-neural
 
 use criterion::{Criterion, criterion_group, criterion_main};
-use rohditor_image::{BayerPattern, LinearRgbImage, LinearRgbSpace, MosaicImage};
+use rohditor_image::{
+    BayerPattern, DisplayColorSpace, DisplayRgbImage, LinearRgbImage, LinearRgbSpace, MosaicImage,
+};
 use rohditor_neural::{
     Backend, BayerContract, BayerEdgePad, BayerOrientation, Grain, ModelId, NeuralDemosaicer,
-    NeuralError, OutputScale, PACKAGE_CONTRACT_VERSION, TileRunner, TileTensor, WhiteBalanceNorm,
+    NeuralError, OutputScale, PACKAGE_CONTRACT_VERSION, TileRunner, TileTensor, UpscaleFactor,
+    Upscaler, WhiteBalanceNorm,
 };
 
 const WIDTH: usize = 6000;
@@ -160,11 +163,82 @@ fn bench_grain(c: &mut Criterion) {
     group.finish();
 }
 
+/// Host overhead for AI upscaling (mirror tile packing + overlap-trimmed
+/// stitching) on a 1920x1280 sRGB frame using an in-process stub runner.
+fn bench_upscale_host(c: &mut Criterion) {
+    struct FlatUpscaleRunner(usize);
+    impl TileRunner for FlatUpscaleRunner {
+        fn run_tile(&self, input: &TileTensor) -> Result<TileTensor, NeuralError> {
+            let (h, w) = (input.height() * self.0, input.width() * self.0);
+            TileTensor::new(3, h, w, vec![0.25_f32; 3 * w * h])
+        }
+    }
+
+    let (w, h) = (1920, 1280);
+    let image = DisplayRgbImage::new(
+        w,
+        h,
+        w * 3,
+        DisplayColorSpace::SRGB,
+        vec![0.4_f32; w * h * 3],
+    )
+    .expect("srgb image");
+    let id = ModelId {
+        contract_version: PACKAGE_CONTRACT_VERSION,
+        sha256: [0; 32],
+    };
+    let x2 = Upscaler::new(Box::new(FlatUpscaleRunner(2)), id, UpscaleFactor::X2, 512)
+        .expect("upscaler 2x");
+    let x4 = Upscaler::new(Box::new(FlatUpscaleRunner(4)), id, UpscaleFactor::X4, 256)
+        .expect("upscaler 4x");
+
+    let mut group = c.benchmark_group("upscale_host");
+    group.sample_size(10);
+    group.bench_function("pack_stitch_2x_1920x1280", |b| {
+        b.iter(|| x2.upscale(&image, &|| false).expect("upscale 2x"));
+    });
+    group.bench_function("pack_stitch_4x_1920x1280", |b| {
+        b.iter(|| x4.upscale(&image, &|| false).expect("upscale 4x"));
+    });
+    group.finish();
+}
+
+/// Real upscale inference through ONNX Runtime when `ROHDITOR_UPSCALE_PACKAGE`
+/// points to an extracted `.dtmodel` directory (such as `upscale-realplksr` or
+/// `upscale-bsrgan`).
+fn bench_upscale_package(c: &mut Criterion) {
+    let Some(path) = std::env::var_os("ROHDITOR_UPSCALE_PACKAGE") else {
+        eprintln!("ROHDITOR_UPSCALE_PACKAGE is not set; skipping the upscale package benchmark");
+        return;
+    };
+    let (w, h) = (1920, 1280);
+    let image = DisplayRgbImage::new(
+        w,
+        h,
+        w * 3,
+        DisplayColorSpace::SRGB,
+        vec![0.4_f32; w * h * 3],
+    )
+    .expect("srgb image");
+    let mut group = c.benchmark_group("upscale_package");
+    group.sample_size(10);
+    for (name, backend) in [("gpu_ort_2x", Backend::Gpu), ("cpu_ort_2x", Backend::Cpu)] {
+        let upscaler = Upscaler::load_package(path.as_ref(), UpscaleFactor::X2, backend)
+            .expect("load upscale package");
+        group.bench_function(name, |b| {
+            b.iter(|| upscaler.upscale(&image, &|| false).expect("upscale"));
+        });
+    }
+    group.finish();
+}
+
 criterion_group!(
     benches,
     bench,
     bench_bayer_v1_host,
     bench_bayer_v1_package,
-    bench_grain
+    bench_grain,
+    bench_upscale_host,
+    bench_upscale_package
 );
 criterion_main!(benches);

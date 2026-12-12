@@ -13,11 +13,13 @@ use rohditor_core::{
     ExportColorSpace, OutputMedium, OutputSharpening, OutputSharpeningStrength, TiffCompression,
 };
 use rohditor_engine::export_options::{BitDepth, ExportKind, ExportOptions, SizeMode};
+use rohditor_engine::models::InstalledModel;
+use rohditor_neural::UpscaleFactor;
 
 use crate::session::Session;
 use crate::theme::{RADIUS, SMALL_FONT_SIZE, theme};
 use crate::ui::button::button;
-use crate::ui::choice::choice;
+use crate::ui::choice::{choice, choice_except};
 use crate::ui::keys::{Cancel, Confirm};
 use crate::ui::test_id::TestId as _;
 use crate::ui::text_input::TextInput;
@@ -45,6 +47,11 @@ const SIZES: [(SizeMode, &str); 3] = [
     (SizeMode::Original, "Original"),
     (SizeMode::LongEdge, "Long edge"),
     (SizeMode::Fit, "Fit in box"),
+];
+const UPSCALES: [(Option<UpscaleFactor>, &str); 3] = [
+    (None, "Off"),
+    (Some(UpscaleFactor::X2), "2×"),
+    (Some(UpscaleFactor::X4), "4×"),
 ];
 const MEDIA: [(Option<OutputMedium>, &str); 4] = [
     (None, "Off"),
@@ -78,7 +85,22 @@ impl Focusable for ExportDialog {
 
 impl ExportDialog {
     /// Starts with the options of the last export.
-    pub fn new(session: Entity<Session>, options: ExportOptions, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        session: Entity<Session>,
+        mut options: ExportOptions,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let supported = session
+            .read(cx)
+            .active_upscale_model()
+            .map(InstalledModel::upscale_factors)
+            .unwrap_or_default();
+        if options
+            .upscale
+            .is_some_and(|factor| !supported.contains(&factor))
+        {
+            options.upscale = None;
+        }
         let fields = Fields::new(
             &options,
             |this: &mut Self, cx| {
@@ -249,6 +271,57 @@ impl ExportDialog {
             .children(limits.map(|limits| row("", limits)))
     }
 
+    /// Post-render AI upscaling using the active upscale `.dtmodel` package.
+    fn upscale(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let (active_name, supported) = {
+            let session = self.session.read(cx);
+            let active = session.active_upscale_model();
+            (
+                active.map(|model| model.name().to_owned()),
+                active
+                    .map(InstalledModel::upscale_factors)
+                    .unwrap_or_default(),
+            )
+        };
+        let unavailable: Vec<Option<UpscaleFactor>> = [UpscaleFactor::X2, UpscaleFactor::X4]
+            .into_iter()
+            .filter(|factor| !supported.contains(factor))
+            .map(Some)
+            .collect();
+        let current = self
+            .options
+            .upscale
+            .filter(|factor| supported.contains(factor));
+        let scale = choice_except(
+            "upscale",
+            "AI upscale",
+            &UPSCALES,
+            &unavailable,
+            current,
+            self.set(cx, |options, factor| options.upscale = factor),
+        );
+        let note = match (active_name.as_deref(), current) {
+            (None, _) => "Install an upscale .dtmodel in Settings → Neural models.".to_owned(),
+            (Some(name), None) => format!("Model: {name}."),
+            (Some(name), Some(_)) => {
+                format!("Using {name}. Applied on export only; not shown in the preview.")
+            }
+        };
+        div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(row("AI upscale", scale))
+            .child(row(
+                "",
+                div()
+                    .test_id("export-upscale-note")
+                    .text_size(SMALL_FONT_SIZE)
+                    .text_color(theme().faint)
+                    .child(note),
+            ))
+    }
+
     /// Applied on export only, so the preview does not show it.
     fn sharpening(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let current = self.options.sharpening;
@@ -354,6 +427,7 @@ impl Render for ExportDialog {
             .child(title)
             .child(self.format(cx))
             .child(self.size(cx))
+            .child(self.upscale(cx))
             .child(self.sharpening(cx))
             .child(self.switches(cx))
             .children(self.batch_section(cx))
@@ -399,7 +473,7 @@ fn row(label: impl Into<SharedString>, content: impl IntoElement) -> Div {
                 .text_color(theme().muted)
                 .child(label.into()),
         )
-        .child(div().flex_1().child(content))
+        .child(div().flex_1().min_w_0().child(content))
 }
 
 fn number_field(input: &Entity<TextInput>) -> impl IntoElement + use<> {

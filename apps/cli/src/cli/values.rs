@@ -6,7 +6,7 @@ use anyhow::Result;
 use clap::ValueEnum;
 use rohditor_core::{
     ExportColorSpace, ExportMetadataPolicy, OutputBitDepth, OutputPolicy, PngBitDepth,
-    RawCropPolicy, TiffCompression,
+    RawCropPolicy, TiffCompression, UpscaleFactor,
 };
 use rohditor_demosaic::DemosaicAlgorithm;
 use rohditor_edit::{HighlightMethod, RenderingProfileSelection};
@@ -269,6 +269,24 @@ impl From<ExportProcessor> for ExportBackend {
             ExportProcessor::Auto => Self::PreferGpu,
             ExportProcessor::Cpu => Self::Cpu,
             ExportProcessor::Gpu => Self::RequireGpu,
+        }
+    }
+}
+
+/// Spatial factor for optional AI export upscaling.
+#[derive(Debug, Clone, Copy, ValueEnum)]
+pub(super) enum CliUpscale {
+    #[value(name = "2x")]
+    X2,
+    #[value(name = "4x")]
+    X4,
+}
+
+impl From<CliUpscale> for UpscaleFactor {
+    fn from(value: CliUpscale) -> Self {
+        match value {
+            CliUpscale::X2 => Self::X2,
+            CliUpscale::X4 => Self::X4,
         }
     }
 }

@@ -115,7 +115,7 @@ fn the_palette_chooses_the_demosaic() {
 }
 
 /// The test model of `rohditor-neural`.
-fn tiny_model() -> std::path::PathBuf {
+pub(super) fn tiny_model() -> std::path::PathBuf {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../crates/neural/tests/data/tiny.onnx")
 }
@@ -163,7 +163,7 @@ fn a_neural_model_is_installed_for_the_next_start() {
     harness.capture("settings-model-installed");
 }
 
-fn write_dtmodel(path: &std::path::Path, entries: &[(&str, &[u8])]) {
+pub(super) fn write_dtmodel(path: &std::path::Path, entries: &[(&str, &[u8])]) {
     use std::io::Write as _;
     use zip::ZipWriter;
     use zip::write::SimpleFileOptions;

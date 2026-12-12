@@ -5436,6 +5436,7 @@ dependencies = [
  "rohditor-highlight",
  "rohditor-image",
  "rohditor-mask",
+ "rohditor-neural",
  "rohditor-raw",
  "serde_json",
  "thiserror 2.0.21",

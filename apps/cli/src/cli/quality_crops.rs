@@ -179,6 +179,7 @@ pub(super) fn quality_crops(
         size: OutputSize::Original,
         sharpening: None,
         color_space: ExportColorSpace::Srgb,
+        upscale: None,
     };
     let mut source_reports = Vec::new();
     let mut artifacts = Vec::new();

@@ -78,6 +78,20 @@ fn process_export(
     );
     let _guard = span.enter();
     let started = Instant::now();
+    let upscaler = match resolve_upscaler(&job, sink) {
+        Ok(upscaler) => upscaler,
+        Err(message) => {
+            sink.failure(
+                job.document_id,
+                JobKind::Export,
+                Some(job.recipe_revision),
+                Some(job.export_id),
+                message,
+            );
+            return;
+        }
+    };
+
     sink.progress(
         job.document_id,
         JobKind::Export,
@@ -90,7 +104,7 @@ fn process_export(
     } else {
         ExportBackend::Cpu
     };
-    let rendered = exporter.render(
+    let rendered = exporter.render_with_upscale(
         backend,
         pipeline,
         &job.frame,
@@ -101,6 +115,8 @@ fn process_export(
         job.settings.size,
         job.settings.sharpening,
         job.settings.color_space,
+        upscaler.as_deref(),
+        &|| false,
         |error| {
             tracing::warn!(%error, "GPU export failed; using CPU reference");
             sink.progress(
@@ -110,6 +126,17 @@ fn process_export(
                 Some(job.export_id),
                 &format!("GPU unavailable; exporting on CPU: {error}"),
             );
+        },
+        || {
+            if let Some(factor) = job.settings.upscale {
+                sink.progress(
+                    job.document_id,
+                    JobKind::Export,
+                    Some(job.recipe_revision),
+                    Some(job.export_id),
+                    &format!("Upscaling export ({})", factor.label()),
+                );
+            }
         },
     );
     let (image, processor) = match rendered {
@@ -179,5 +206,57 @@ fn process_export(
             Some(job.export_id),
             format!("Could not write {file_name}: {error}"),
         ),
+    }
+}
+
+fn resolve_upscaler(
+    job: &ExportJob,
+    sink: &EventSink<WorkerEvent>,
+) -> Result<Option<Arc<Upscaler>>, String> {
+    match (job.settings.upscale, &job.upscaler) {
+        (None, None) => Ok(None),
+        (None, Some(_)) => Err("Upscaler model supplied when AI upscaling is disabled".to_owned()),
+        (Some(factor), None) => Err(format!(
+            "AI upscaling ({}) was requested without an installed upscale model",
+            factor.label()
+        )),
+        (Some(requested), Some(UpscalerSource::Loaded(upscaler))) => {
+            if upscaler.factor() != requested {
+                return Err(format!(
+                    "Loaded upscaler is {} but {} was requested",
+                    upscaler.factor(),
+                    requested
+                ));
+            }
+            Ok(Some(Arc::clone(upscaler)))
+        }
+        (
+            Some(requested),
+            Some(UpscalerSource::Package {
+                dir,
+                factor,
+                backend,
+            }),
+        ) => {
+            if *factor != requested {
+                return Err(format!(
+                    "Selected upscaler factor ({}) does not match export setting ({})",
+                    factor, requested
+                ));
+            }
+            sink.progress(
+                job.document_id,
+                JobKind::Export,
+                Some(job.recipe_revision),
+                Some(job.export_id),
+                &format!("Loading {} upscale model", factor.label()),
+            );
+            Upscaler::load_package(dir, *factor, *backend)
+                .map(Arc::new)
+                .map(Some)
+                .map_err(|error| {
+                    format!("Could not load {} upscale model: {error}", factor.label())
+                })
+        }
     }
 }

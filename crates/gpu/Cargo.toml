@@ -20,6 +20,7 @@ rohditor-detail = { path = "../detail" }
 rohditor-edit = { path = "../edit" }
 rohditor-image = { path = "../image" }
 rohditor-mask = { path = "../mask" }
+rohditor-neural = { path = "../neural", default-features = false }
 rohditor-raw = { path = "../raw" }
 thiserror.workspace = true
 wgpu.workspace = true

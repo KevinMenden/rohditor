@@ -107,7 +107,7 @@ fn encode_f32(
     Ok((image, diagnostics))
 }
 
-fn quantize_u8(
+pub(crate) fn quantize_u8(
     image: &DisplayRgbImage<f32>,
     dithering: DitherMode,
 ) -> Result<DisplayRgbImage<u8>, PipelineError> {
@@ -139,7 +139,7 @@ fn quantize_u8(
     )?)
 }
 
-fn quantize_u16(
+pub(crate) fn quantize_u16(
     image: &DisplayRgbImage<f32>,
     dithering: DitherMode,
 ) -> Result<DisplayRgbImage<u16>, PipelineError> {

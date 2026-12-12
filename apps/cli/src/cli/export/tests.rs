@@ -296,6 +296,7 @@ fn bad_options_are_rejected_before_anything_is_exported() {
         (&["--tiff-compression", "lzw"][..], "--tiff-compression"),
         (&["--name-template", "{nope}"][..], "--name-template"),
         (&["--recipe", "/nonexistent/look.rohdit"][..], "--recipe"),
+        (&["--upscale-model", "/tmp/pkg"][..], "--upscale"),
     ] {
         let mut arguments = vec![input.as_str()];
         arguments.extend_from_slice(options);
@@ -304,4 +305,185 @@ fn bad_options_are_rejected_before_anything_is_exported() {
         assert!(error.contains(message), "{options:?}: {error}");
     }
     assert!(shoot.files("jpg").is_empty());
+}
+
+#[test]
+fn upscale_flag_scales_2x_and_4x_outputs_and_rejects_missing_variant() {
+    let shoot = Shoot::new(&["a.arw"]);
+    let pkg = shoot.path("upscale-pkg");
+    fs::create_dir(&pkg).unwrap();
+    let config = r#"{
+        "id": "cli-upscale-fixture",
+        "name": "cli upscale fixture",
+        "description": "synthetic nearest-neighbor resize fixture",
+        "task": "upscale",
+        "backend": "onnx",
+        "version": "1.0",
+        "tiling": true,
+        "attributes": {
+            "model_x2": { "input_sizes": [64] },
+            "model_x4": { "input_sizes": [48] }
+        }
+    }"#;
+    fs::write(pkg.join("config.json"), config).unwrap();
+    fs::write(pkg.join("model_x2.onnx"), resize_onnx(64, 2)).unwrap();
+    fs::write(pkg.join("model_x4.onnx"), resize_onnx(48, 4)).unwrap();
+
+    let (result, _) = export(&[
+        path_text(&shoot.path("a.arw")),
+        "--format",
+        "png",
+        "--upscale",
+        "2x",
+        "--upscale-model",
+        path_text(&pkg),
+        "--neural-cpu",
+        "--name-template",
+        "{name}-x2",
+    ]);
+    result.unwrap();
+    let img_x2 = image::open(shoot.path("a-x2.png")).unwrap();
+    assert_eq!((img_x2.width(), img_x2.height()), (8, 8));
+
+    let (result, _) = export(&[
+        path_text(&shoot.path("a.arw")),
+        "--format",
+        "png",
+        "--upscale",
+        "4x",
+        "--upscale-model",
+        path_text(&pkg),
+        "--neural-cpu",
+        "--name-template",
+        "{name}-x4",
+    ]);
+    result.unwrap();
+    let img_x4 = image::open(shoot.path("a-x4.png")).unwrap();
+    assert_eq!((img_x4.width(), img_x4.height()), (16, 16));
+
+    // A 2x-only package rejects `--upscale 4x` without writing output files.
+    let only_x2 = shoot.path("upscale-x2-only");
+    fs::create_dir(&only_x2).unwrap();
+    fs::write(
+        only_x2.join("config.json"),
+        r#"{
+            "id": "cli-x2-only",
+            "name": "x2 only",
+            "description": "2x only",
+            "task": "upscale",
+            "backend": "onnx",
+            "version": "1.0",
+            "tiling": true,
+            "attributes": { "model_x2": { "input_sizes": [64] } }
+        }"#,
+    )
+    .unwrap();
+    fs::write(only_x2.join("model_x2.onnx"), resize_onnx(64, 2)).unwrap();
+    let (result, _) = export(&[
+        path_text(&shoot.path("a.arw")),
+        "--format",
+        "png",
+        "--upscale",
+        "4x",
+        "--upscale-model",
+        path_text(&only_x2),
+        "--neural-cpu",
+        "--name-template",
+        "{name}-missing",
+    ]);
+    assert!(result.is_err());
+    assert!(!shoot.path("a-missing.png").exists());
+}
+
+fn resize_onnx(tile_size: usize, scale: usize) -> Vec<u8> {
+    fn varint(out: &mut Vec<u8>, mut v: u64) {
+        loop {
+            let byte = (v & 0x7f) as u8;
+            v >>= 7;
+            if v == 0 {
+                out.push(byte);
+                break;
+            }
+            out.push(byte | 0x80);
+        }
+    }
+    fn field_varint(out: &mut Vec<u8>, field: u32, v: u64) {
+        varint(out, u64::from(field << 3));
+        varint(out, v);
+    }
+    fn field_bytes(out: &mut Vec<u8>, field: u32, bytes: &[u8]) {
+        varint(out, u64::from((field << 3) | 2));
+        varint(out, bytes.len() as u64);
+        out.extend_from_slice(bytes);
+    }
+    fn str_attr(name: &str, val: &[u8]) -> Vec<u8> {
+        let mut attr = Vec::new();
+        field_bytes(&mut attr, 1, name.as_bytes());
+        field_bytes(&mut attr, 4, val);
+        field_varint(&mut attr, 20, 3);
+        attr
+    }
+    fn value_info(name: &str, dims: [usize; 4]) -> Vec<u8> {
+        let mut shape = Vec::new();
+        for dim in dims {
+            let mut d = Vec::new();
+            field_varint(&mut d, 1, dim as u64);
+            field_bytes(&mut shape, 1, &d);
+        }
+        let mut tt = Vec::new();
+        field_varint(&mut tt, 1, 1);
+        field_bytes(&mut tt, 2, &shape);
+        let mut tp = Vec::new();
+        field_bytes(&mut tp, 1, &tt);
+        let mut vi = Vec::new();
+        field_bytes(&mut vi, 1, name.as_bytes());
+        field_bytes(&mut vi, 2, &tp);
+        vi
+    }
+
+    let mut scales_init = Vec::new();
+    field_varint(&mut scales_init, 1, 4);
+    field_varint(&mut scales_init, 2, 1);
+    field_bytes(&mut scales_init, 8, b"scales");
+    let raw: Vec<u8> = [1.0_f32, 1.0, scale as f32, scale as f32]
+        .into_iter()
+        .flat_map(f32::to_le_bytes)
+        .collect();
+    field_bytes(&mut scales_init, 9, &raw);
+
+    let mut node = Vec::new();
+    field_bytes(&mut node, 1, b"x");
+    field_bytes(&mut node, 1, b"");
+    field_bytes(&mut node, 1, b"scales");
+    field_bytes(&mut node, 2, b"y");
+    field_bytes(&mut node, 4, b"Resize");
+    field_bytes(&mut node, 5, &str_attr("mode", b"nearest"));
+    field_bytes(&mut node, 5, &str_attr("nearest_mode", b"floor"));
+    field_bytes(
+        &mut node,
+        5,
+        &str_attr("coordinate_transformation_mode", b"asymmetric"),
+    );
+
+    let out_tile = tile_size * scale;
+    let mut graph = Vec::new();
+    field_bytes(&mut graph, 1, &node);
+    field_bytes(&mut graph, 2, b"upscale");
+    field_bytes(&mut graph, 5, &scales_init);
+    field_bytes(
+        &mut graph,
+        11,
+        &value_info("x", [1, 3, tile_size, tile_size]),
+    );
+    field_bytes(&mut graph, 12, &value_info("y", [1, 3, out_tile, out_tile]));
+
+    let mut opset = Vec::new();
+    field_bytes(&mut opset, 1, b"");
+    field_varint(&mut opset, 2, 13);
+
+    let mut model = Vec::new();
+    field_varint(&mut model, 1, 8);
+    field_bytes(&mut model, 7, &graph);
+    field_bytes(&mut model, 8, &opset);
+    model
 }

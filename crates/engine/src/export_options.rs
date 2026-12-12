@@ -7,7 +7,7 @@ use std::path::Path;
 use rohditor_core::{
     CollisionPolicy, DitherMode, ExportColorSpace, ExportFormat, ExportMetadataPolicy,
     ExportSettings, FileNameTemplate, OutputBitDepth, OutputSharpening, OutputSize, PhotoNameInfo,
-    PngBitDepth, TiffCompression,
+    PngBitDepth, TiffCompression, UpscaleFactor,
 };
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -46,6 +46,8 @@ pub struct ExportOptions {
     pub long_edge: u32,
     pub fit_width: u32,
     pub fit_height: u32,
+    /// Post-render AI upscaling; export-only (`None` is off).
+    pub upscale: Option<UpscaleFactor>,
     /// Export-only; `None` is off.
     pub sharpening: Option<OutputSharpening>,
     /// Color space of the exported file (sRGB or Display P3).
@@ -66,6 +68,7 @@ impl ExportOptions {
             long_edge: 2048,
             fit_width: 2048,
             fit_height: 2048,
+            upscale: None,
             sharpening: None,
             color_space: ExportColorSpace::Srgb,
             dither: false,
@@ -118,6 +121,7 @@ impl ExportOptions {
             },
             sharpening: self.sharpening,
             color_space: self.color_space,
+            upscale: self.upscale,
         }
     }
 
@@ -151,6 +155,7 @@ mod tests {
             long_edge: 1000,
             fit_width: 1200,
             fit_height: 800,
+            upscale: Some(UpscaleFactor::X2),
             sharpening: None,
             color_space: ExportColorSpace::DisplayP3,
             dither: true,
@@ -166,6 +171,7 @@ mod tests {
             }
         );
         assert_eq!(settings.color_space, ExportColorSpace::DisplayP3);
+        assert_eq!(settings.upscale, Some(UpscaleFactor::X2));
         assert_eq!(settings.dithering, DitherMode::Ordered8x8);
         assert_eq!(settings.metadata, ExportMetadataPolicy::None);
         assert_eq!(settings.collision, CollisionPolicy::Overwrite);

@@ -39,6 +39,7 @@ use rohditor_core::{
 };
 use rohditor_edit::{EditError, EditRecipe};
 use rohditor_gpu::ExportBackend;
+use rohditor_neural::Upscaler;
 use rohditor_raw::RawDecoder;
 use thiserror::Error;
 
@@ -67,6 +68,8 @@ pub struct BatchRequest {
     /// Where noise estimates are kept: a photo without a sidecar that was opened (or exported)
     /// before is not profiled again. `None` profiles every such photo.
     pub noise_cache: Option<NoiseCache>,
+    /// Pre-loaded AI upscaler matching `settings.upscale`, if upscaling is enabled.
+    pub upscaler: Option<Arc<Upscaler>>,
 }
 
 /// Where each photo's recipe comes from.
@@ -87,6 +90,8 @@ pub enum BatchError {
     NoPhotos,
     #[error(transparent)]
     Settings(#[from] ExportError),
+    #[error("upscaler configuration is invalid: {0}")]
+    Upscaler(String),
     #[error("the recipe for the batch is invalid: {0}")]
     Recipe(#[source] EditError),
     #[error(transparent)]
@@ -103,6 +108,7 @@ pub enum BatchStage {
     /// reduction, which needs a full-resolution demosaic.
     EstimatingNoise,
     Developing,
+    Upscaling,
     Encoding,
 }
 
@@ -221,6 +227,26 @@ impl Prepared {
         let mut settings = request.settings;
         settings.collision = request.naming.collision;
         settings.validate()?;
+        match (settings.upscale, request.upscaler.as_ref()) {
+            (None, None) => {}
+            (Some(factor), None) => {
+                return Err(BatchError::Upscaler(format!(
+                    "AI upscaling ({factor}) requested without a loaded upscaler"
+                )));
+            }
+            (None, Some(_)) => {
+                return Err(BatchError::Upscaler(
+                    "upscaler model supplied when upscaling is disabled".to_owned(),
+                ));
+            }
+            (Some(requested), Some(upscaler)) if upscaler.factor() != requested => {
+                return Err(BatchError::Upscaler(format!(
+                    "loaded upscaler is {} but {requested} was requested",
+                    upscaler.factor()
+                )));
+            }
+            (Some(_), Some(_)) => {}
+        }
         if let RecipeSource::Fixed(recipe) = &request.recipe {
             recipe.validate().map_err(BatchError::Recipe)?;
         }
@@ -279,6 +305,7 @@ impl BatchExport {
             request.render_options,
             request.backend,
             request.noise_cache.clone(),
+            request.upscaler,
         );
         let cancelled = Arc::clone(&cancel);
         thread::Builder::new()

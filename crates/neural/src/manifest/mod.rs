@@ -15,6 +15,7 @@ use std::path::{Component, Path, PathBuf};
 
 use crate::NeuralError;
 use crate::model::{ModelId, hash_file};
+use crate::upscale::UpscaleFactor;
 
 /// Upper bound on `config.json` size so malformed inputs cannot exhaust memory.
 pub const MAX_MANIFEST_BYTES: usize = 1024 * 1024;
@@ -139,6 +140,21 @@ pub struct UpscaleVariant {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UpscaleSpec {
     pub variants: Vec<UpscaleVariant>,
+}
+
+impl UpscaleSpec {
+    /// The variant matching `factor`, if declared by this manifest.
+    #[must_use]
+    pub fn variant(&self, factor: UpscaleFactor) -> Option<&UpscaleVariant> {
+        let scale = factor.scale_u8();
+        self.variants.iter().find(|variant| variant.scale == scale)
+    }
+
+    /// Whether this manifest declares a variant for `factor`.
+    #[must_use]
+    pub fn supports(&self, factor: UpscaleFactor) -> bool {
+        self.variant(factor).is_some()
+    }
 }
 
 /// Supported split encoder/decoder interactive mask architectures.

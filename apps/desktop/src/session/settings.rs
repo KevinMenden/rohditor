@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use gpui::Context;
 use rohditor_demosaic::DemosaicAlgorithm;
-use rohditor_engine::models::{ModelListing, ModelRegistry, ModelRole};
+use rohditor_engine::models::{InstalledModel, ModelListing, ModelRegistry, ModelRole};
 use rohditor_engine::preview::ProcessorPreference;
 use rohditor_engine::settings::{self, AppSettings};
 use rohditor_neural::{ModelId, NeuralDemosaicer};
@@ -167,6 +167,14 @@ impl Session {
     /// Installed and broken models in `<data>/models`.
     pub fn models(&self) -> &ModelListing {
         &self.settings_file.models
+    }
+
+    /// The active upscale package, if one is installed.
+    pub fn active_upscale_model(&self) -> Option<&InstalledModel> {
+        self.models().active(
+            ModelRole::Upscale,
+            self.settings().active_model(ModelRole::Upscale),
+        )
     }
 
     /// The model install started in this run, if any.

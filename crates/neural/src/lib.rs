@@ -27,6 +27,7 @@ mod ort_runner;
 mod pack;
 mod runner;
 mod segment;
+mod upscale;
 
 use std::fmt;
 
@@ -49,6 +50,7 @@ pub use ort_runner::{Backend, OrtRunner, check_onnx_file};
 pub use pack::Balance;
 pub use runner::{TileRunner, TileTensor};
 pub use segment::{MaskMap, MaskOutput, SegmentationSpec, Segmenter};
+pub use upscale::{DEFAULT_UPSCALE_OVERLAP, UpscaleFactor, Upscaler};
 
 use layout::Canvas;
 

@@ -44,6 +44,7 @@ fn png8_and_jpeg_embed_srgb_and_orientation_safe_exif() -> Result<(), Box<dyn Er
                 size: OutputSize::Original,
                 sharpening: None,
                 color_space: ExportColorSpace::Srgb,
+                upscale: None,
             },
         )?;
         assert_eq!((report.width, report.height), (96, 64));

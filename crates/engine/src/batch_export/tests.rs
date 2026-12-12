@@ -208,6 +208,7 @@ fn run_with(
         backend: ExportBackend::Cpu,
         recipe: RecipeSource::Sidecar,
         noise_cache: None,
+        upscaler: None,
     };
     let prepared = Prepared::new(&request).unwrap();
     let runner = BatchRunner::new(
@@ -217,6 +218,7 @@ fn run_with(
         prepared.recipe,
         request.render_options,
         ExportBackend::Cpu,
+        None,
         None,
     );
     let mut events = Vec::new();
@@ -550,6 +552,7 @@ fn a_batch_without_photos_or_with_a_bad_subfolder_does_not_start() {
         backend: ExportBackend::Cpu,
         recipe: RecipeSource::Sidecar,
         noise_cache: None,
+        upscaler: None,
     };
 
     let none = BatchExport::start(
@@ -592,6 +595,7 @@ fn a_started_batch_reports_events_and_wakes_the_frontend() {
         backend: ExportBackend::Cpu,
         recipe: RecipeSource::Sidecar,
         noise_cache: None,
+        upscaler: None,
     };
 
     let batch = BatchExport::start(
@@ -646,6 +650,7 @@ fn a_file_that_appears_after_planning_is_not_overwritten() {
         backend: ExportBackend::Cpu,
         recipe: RecipeSource::Sidecar,
         noise_cache: None,
+        upscaler: None,
     };
     // Planned while the destination is free ...
     let prepared = Prepared::new(&request).unwrap();
@@ -659,6 +664,7 @@ fn a_file_that_appears_after_planning_is_not_overwritten() {
         prepared.recipe,
         request.render_options,
         ExportBackend::Cpu,
+        None,
         None,
     );
 
@@ -700,6 +706,7 @@ fn a_fixed_recipe_replaces_every_sidecar() {
             backend: ExportBackend::Cpu,
             recipe: recipe.clone(),
             noise_cache: None,
+            upscaler: None,
         };
         let prepared = Prepared::new(&request).unwrap();
         let summary = BatchRunner::new(
@@ -709,6 +716,7 @@ fn a_fixed_recipe_replaces_every_sidecar() {
             prepared.recipe,
             request.render_options,
             request.backend,
+            None,
             None,
         )
         .run(
@@ -755,6 +763,7 @@ fn an_invalid_fixed_recipe_stops_the_batch_before_it_starts() {
         backend: ExportBackend::Cpu,
         recipe: RecipeSource::Fixed(Box::new(recipe)),
         noise_cache: None,
+        upscaler: None,
     };
 
     assert!(matches!(
@@ -778,6 +787,7 @@ fn a_photo_without_a_sidecar_uses_and_fills_the_noise_cache() {
             RenderOptions::default(),
             ExportBackend::Cpu,
             cache,
+            None,
         )
     };
     let mut frame = fake_frame();
@@ -811,4 +821,175 @@ fn a_photo_without_a_sidecar_uses_and_fills_the_noise_cache() {
     let uncached = runner(None).default_recipe(&source, &frame);
     assert_eq!(uncached.noise_reduction.chroma, 0.0);
     drop(fs::remove_dir_all(root));
+}
+
+#[test]
+fn batch_upscaling_scales_outputs_validates_settings_and_cancels() {
+    use rohditor_neural::{
+        ModelId, NeuralError, PACKAGE_CONTRACT_VERSION, TileRunner, TileTensor, UpscaleFactor,
+        Upscaler,
+    };
+
+    struct DoubleRunner;
+    impl TileRunner for DoubleRunner {
+        fn run_tile(&self, input: &TileTensor) -> Result<TileTensor, NeuralError> {
+            let (in_h, in_w) = (input.height(), input.width());
+            let (out_h, out_w) = (in_h * 2, in_w * 2);
+            let mut data = vec![0.0_f32; 3 * out_h * out_w];
+            let plane = out_h * out_w;
+            for c in 0..3 {
+                let src = input.plane(c);
+                let dst = &mut data[c * plane..(c + 1) * plane];
+                for sy in 0..in_h {
+                    for sx in 0..in_w {
+                        let v = src[sy * in_w + sx];
+                        for dy in 0..2 {
+                            for dx in 0..2 {
+                                dst[(sy * 2 + dy) * out_w + sx * 2 + dx] = v;
+                            }
+                        }
+                    }
+                }
+            }
+            TileTensor::new(3, out_h, out_w, data)
+        }
+    }
+
+    struct CancellingRunner(Arc<AtomicBool>);
+    impl TileRunner for CancellingRunner {
+        fn run_tile(&self, input: &TileTensor) -> Result<TileTensor, NeuralError> {
+            self.0.store(true, Ordering::Relaxed);
+            DoubleRunner.run_tile(input)
+        }
+    }
+
+    let directory = TestDirectory::new();
+    let photo = directory.photo("a.arw");
+    let upscaler = Arc::new(
+        Upscaler::new(
+            Box::new(DoubleRunner),
+            ModelId {
+                contract_version: PACKAGE_CONTRACT_VERSION,
+                sha256: [3; 32],
+            },
+            UpscaleFactor::X2,
+            48,
+        )
+        .unwrap(),
+    );
+
+    // Mismatched / missing upscaler combinations are rejected before starting.
+    let base_request = || BatchRequest {
+        photos: vec![PhotoNameInfo::from_path(&photo)],
+        settings: ExportSettings {
+            upscale: Some(UpscaleFactor::X2),
+            ..ExportSettings::default()
+        },
+        naming: ExportNaming::default(),
+        render_options: RenderOptions::default(),
+        backend: ExportBackend::Cpu,
+        recipe: RecipeSource::Sidecar,
+        noise_cache: None,
+        upscaler: Some(Arc::clone(&upscaler)),
+    };
+    let mut missing_model = base_request();
+    missing_model.upscaler = None;
+    assert!(matches!(
+        Prepared::new(&missing_model),
+        Err(BatchError::Upscaler(_))
+    ));
+    let mut disabled = base_request();
+    disabled.settings.upscale = None;
+    assert!(matches!(
+        Prepared::new(&disabled),
+        Err(BatchError::Upscaler(_))
+    ));
+    let mut wrong_factor = base_request();
+    wrong_factor.settings.upscale = Some(UpscaleFactor::X4);
+    assert!(matches!(
+        Prepared::new(&wrong_factor),
+        Err(BatchError::Upscaler(_))
+    ));
+
+    // Normal 2x batch upscale emits BatchStage::Upscaling and 8x8 PNG.
+    let request = base_request();
+    let prepared = Prepared::new(&request).unwrap();
+    let mut stages = Vec::new();
+    let summary = BatchRunner::new(
+        Arc::new(FakeDecoder::default()),
+        CpuPipeline::default(),
+        prepared.settings,
+        prepared.recipe,
+        request.render_options,
+        ExportBackend::Cpu,
+        None,
+        request.upscaler,
+    )
+    .run(
+        prepared.sources,
+        prepared.plans,
+        &AtomicBool::new(false),
+        &mut |event| {
+            if let BatchEvent::FileProgress { stage, .. } = event {
+                stages.push(stage);
+            }
+        },
+    );
+    assert!(stages.contains(&BatchStage::Upscaling), "{stages:?}");
+    let FileOutcome::Exported { report, .. } = outcomes(&summary)[0] else {
+        panic!("expected exported outcome");
+    };
+    assert_eq!((report.width, report.height), (8, 8));
+    let decoded = image::open(directory.output("a-edited.png")).unwrap();
+    assert_eq!((decoded.width(), decoded.height()), (8, 8));
+
+    // Cancellation during upscaling leaves no file and marks Cancelled.
+    let directory_cancel = TestDirectory::new();
+    let cancel_photo = directory_cancel.photo("c.arw");
+    let cancel_flag = Arc::new(AtomicBool::new(false));
+    let cancelling_upscaler = Arc::new(
+        Upscaler::new(
+            Box::new(CancellingRunner(Arc::clone(&cancel_flag))),
+            ModelId {
+                contract_version: PACKAGE_CONTRACT_VERSION,
+                sha256: [4; 32],
+            },
+            UpscaleFactor::X2,
+            48,
+        )
+        .unwrap(),
+    );
+    let cancel_req = BatchRequest {
+        photos: vec![PhotoNameInfo::from_path(&cancel_photo)],
+        settings: ExportSettings {
+            upscale: Some(UpscaleFactor::X2),
+            ..ExportSettings::default()
+        },
+        naming: ExportNaming::default(),
+        render_options: RenderOptions::default(),
+        backend: ExportBackend::Cpu,
+        recipe: RecipeSource::Sidecar,
+        noise_cache: None,
+        upscaler: Some(cancelling_upscaler),
+    };
+    let prepared_cancel = Prepared::new(&cancel_req).unwrap();
+    let cancel_summary = BatchRunner::new(
+        Arc::new(FakeDecoder::default()),
+        CpuPipeline::default(),
+        prepared_cancel.settings,
+        prepared_cancel.recipe,
+        cancel_req.render_options,
+        ExportBackend::Cpu,
+        None,
+        cancel_req.upscaler,
+    )
+    .run(
+        prepared_cancel.sources,
+        prepared_cancel.plans,
+        &cancel_flag,
+        &mut |_| {},
+    );
+    assert!(cancel_summary.cancelled);
+    assert_eq!(outcomes(&cancel_summary), [&FileOutcome::Cancelled]);
+    assert!(directory_cancel.files_with_extension("png").is_empty());
 }

@@ -6,8 +6,10 @@
 use rohditor_core::{
     CancellationToken, CpuPipeline, DitherMode, ExportColorSpace, ExportRenderResult,
     OutputBitDepth, OutputSharpening, OutputSize, PipelineError, RenderOptions,
+    upscale_export_image,
 };
 use rohditor_edit::EditRecipe;
+use rohditor_neural::Upscaler;
 use rohditor_raw::RawFrame;
 use thiserror::Error;
 
@@ -73,6 +75,136 @@ impl FallbackExporter {
     /// just before the CPU path starts, so callers can report progress.
     #[allow(clippy::too_many_arguments)]
     pub fn render(
+        &mut self,
+        backend: ExportBackend,
+        pipeline: &CpuPipeline,
+        frame: &RawFrame,
+        recipe: &EditRecipe,
+        options: RenderOptions,
+        bit_depth: OutputBitDepth,
+        dithering: DitherMode,
+        size: OutputSize,
+        sharpening: Option<OutputSharpening>,
+        color_space: ExportColorSpace,
+        on_fallback: impl FnOnce(&str),
+    ) -> Result<ExportRender, ExportRenderError> {
+        self.render_with_upscale(
+            backend,
+            pipeline,
+            frame,
+            recipe,
+            options,
+            bit_depth,
+            dithering,
+            size,
+            sharpening,
+            color_space,
+            None,
+            &|| false,
+            on_fallback,
+            || {},
+        )
+    }
+
+    /// Render under `backend` and optionally run post-render AI upscaling
+    /// (`upscaler`). When upscaling is active, the base render produces a clean
+    /// 16-bit sRGB image without dithering or output sharpening, and color-space
+    /// conversion, sharpening, and final quantization happen after upscaling.
+    #[allow(clippy::too_many_arguments)]
+    pub fn render_with_upscale(
+        &mut self,
+        backend: ExportBackend,
+        pipeline: &CpuPipeline,
+        frame: &RawFrame,
+        recipe: &EditRecipe,
+        options: RenderOptions,
+        bit_depth: OutputBitDepth,
+        dithering: DitherMode,
+        size: OutputSize,
+        sharpening: Option<OutputSharpening>,
+        color_space: ExportColorSpace,
+        upscaler: Option<&Upscaler>,
+        cancelled: &(dyn Fn() -> bool + Sync),
+        on_fallback: impl FnOnce(&str),
+        on_upscale: impl FnOnce(),
+    ) -> Result<ExportRender, ExportRenderError> {
+        if cancelled() {
+            return Err(ExportRenderError::Cpu(PipelineError::Cancelled));
+        }
+
+        let (render_depth, render_dithering, render_sharpening, render_color_space) =
+            if upscaler.is_some() {
+                (
+                    OutputBitDepth::Sixteen,
+                    DitherMode::None,
+                    None,
+                    ExportColorSpace::Srgb,
+                )
+            } else {
+                (bit_depth, dithering, sharpening, color_space)
+            };
+
+        let rendered = self.render_base(
+            backend,
+            pipeline,
+            frame,
+            recipe,
+            options,
+            render_depth,
+            render_dithering,
+            size,
+            render_sharpening,
+            render_color_space,
+            on_fallback,
+        )?;
+
+        let Some(upscaler) = upscaler else {
+            return Ok(rendered);
+        };
+        if cancelled() {
+            return Err(ExportRenderError::Cpu(PipelineError::Cancelled));
+        }
+        on_upscale();
+
+        Ok(match rendered {
+            ExportRender::Gpu {
+                mut result,
+                capabilities,
+            } => {
+                result.image = upscale_export_image(
+                    result.image,
+                    upscaler,
+                    color_space,
+                    sharpening,
+                    bit_depth,
+                    dithering,
+                    cancelled,
+                )?;
+                ExportRender::Gpu {
+                    result,
+                    capabilities,
+                }
+            }
+            ExportRender::Cpu {
+                mut result,
+                gpu_error,
+            } => {
+                result.image = upscale_export_image(
+                    result.image,
+                    upscaler,
+                    color_space,
+                    sharpening,
+                    bit_depth,
+                    dithering,
+                    cancelled,
+                )?;
+                ExportRender::Cpu { result, gpu_error }
+            }
+        })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn render_base(
         &mut self,
         backend: ExportBackend,
         pipeline: &CpuPipeline,
@@ -265,5 +397,100 @@ mod tests {
             matches!(exporter.gpu, Some(Ok(_))),
             "an over-budget export must keep the device"
         );
+    }
+
+    #[test]
+    fn render_with_upscale_scales_dimensions_and_honors_cancellation() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        use rohditor_neural::{
+            ModelId, NeuralError, PACKAGE_CONTRACT_VERSION, TileRunner, TileTensor, UpscaleFactor,
+        };
+
+        struct DoubleRunner;
+        impl TileRunner for DoubleRunner {
+            fn run_tile(&self, input: &TileTensor) -> Result<TileTensor, NeuralError> {
+                let (in_h, in_w) = (input.height(), input.width());
+                let (out_h, out_w) = (in_h * 2, in_w * 2);
+                let mut data = vec![0.0_f32; 3 * out_h * out_w];
+                let plane = out_h * out_w;
+                for c in 0..3 {
+                    let src = input.plane(c);
+                    let dst = &mut data[c * plane..(c + 1) * plane];
+                    for sy in 0..in_h {
+                        for sx in 0..in_w {
+                            let v = src[sy * in_w + sx];
+                            for dy in 0..2 {
+                                for dx in 0..2 {
+                                    dst[(sy * 2 + dy) * out_w + sx * 2 + dx] = v;
+                                }
+                            }
+                        }
+                    }
+                }
+                TileTensor::new(3, out_h, out_w, data)
+            }
+        }
+
+        let upscaler = Upscaler::new(
+            Box::new(DoubleRunner),
+            ModelId {
+                contract_version: PACKAGE_CONTRACT_VERSION,
+                sha256: [7; 32],
+            },
+            UpscaleFactor::X2,
+            48,
+        )
+        .expect("upscaler");
+        let frame = synthetic_frame(Orientation::Normal);
+        let (expected_w, expected_h) = (frame.info.width * 2, frame.info.height * 2);
+        let mut upscaled_callback = false;
+        let rendered = FallbackExporter::default()
+            .render_with_upscale(
+                ExportBackend::Cpu,
+                &CpuPipeline::default(),
+                &frame,
+                &EditRecipe::default(),
+                RenderOptions::default(),
+                OutputBitDepth::Eight,
+                DitherMode::None,
+                OutputSize::Original,
+                None,
+                ExportColorSpace::DisplayP3,
+                Some(&upscaler),
+                &|| false,
+                |_| {},
+                || upscaled_callback = true,
+            )
+            .expect("upscaled export");
+        assert!(upscaled_callback);
+        let image = rendered.into_image();
+        assert_eq!((image.width(), image.height()), (expected_w, expected_h));
+        assert_eq!(
+            image.color_space(),
+            rohditor_image::DisplayColorSpace::DISPLAY_P3
+        );
+
+        let cancel = AtomicBool::new(true);
+        let err = FallbackExporter::default().render_with_upscale(
+            ExportBackend::Cpu,
+            &CpuPipeline::default(),
+            &frame,
+            &EditRecipe::default(),
+            RenderOptions::default(),
+            OutputBitDepth::Eight,
+            DitherMode::None,
+            OutputSize::Original,
+            None,
+            ExportColorSpace::Srgb,
+            Some(&upscaler),
+            &|| cancel.load(Ordering::Relaxed),
+            |_| {},
+            || {},
+        );
+        assert!(matches!(
+            err,
+            Err(ExportRenderError::Cpu(PipelineError::Cancelled))
+        ));
     }
 }

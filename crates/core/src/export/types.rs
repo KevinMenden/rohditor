@@ -1,6 +1,7 @@
 use std::path::Path;
 
 use rohditor_image::{DisplayColorSpace, DisplayRgbImage};
+use rohditor_neural::UpscaleFactor;
 use serde::{Deserialize, Serialize};
 
 use super::{ExportError, OutputSharpening};
@@ -280,6 +281,9 @@ pub struct ExportSettings {
     /// sRGB. Settings saved before this option read as sRGB.
     #[serde(default)]
     pub color_space: ExportColorSpace,
+    /// Optional post-render AI upscaling (2x or 4x) on export only.
+    #[serde(default)]
+    pub upscale: Option<UpscaleFactor>,
 }
 
 impl Default for ExportSettings {
@@ -294,6 +298,7 @@ impl Default for ExportSettings {
             size: OutputSize::Original,
             sharpening: None,
             color_space: ExportColorSpace::Srgb,
+            upscale: None,
         }
     }
 }
