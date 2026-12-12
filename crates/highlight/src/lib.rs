@@ -9,6 +9,7 @@ mod clip;
 mod detect;
 mod opposed;
 mod region_correction;
+mod region_tables;
 mod regions;
 mod support;
 
@@ -17,6 +18,10 @@ pub use detect::{
     detect_clipping, detect_clipping_cancellable, detect_opposed, detect_opposed_cancellable,
 };
 pub use opposed::{opposed_scratch_bytes, reconstruct_opposed, reconstruct_opposed_cancellable};
+pub use region_tables::{
+    BorderCorrection, OPPOSED_SLOTS_PER_REGION, OpposedCellGrid, OpposedRegionTables,
+    opposed_cell_grid, opposed_region_tables,
+};
 
 /// Fixed safety margin between nominal white and the highest level the
 /// detection predicate may use (issue #64). Many sensors clip a little

@@ -77,6 +77,7 @@ pub struct GpuSensorProcessor {
     pub(super) queue: wgpu::Queue,
     normalization_pipeline: wgpu::ComputePipeline,
     pub(super) clip_pipeline: wgpu::ComputePipeline,
+    pub(super) opposed_pipelines: super::opposed::OpposedPipelines,
     pub(super) demosaic_planes_pipeline: wgpu::ComputePipeline,
     pub(super) demosaic_tile_pipeline: wgpu::ComputePipeline,
     pub(super) budget: u64,
@@ -121,6 +122,7 @@ impl GpuSensorProcessor {
             compilation_options: Default::default(),
             cache: None,
         });
+        let opposed_pipelines = super::opposed::OpposedPipelines::new(device);
         let demosaic_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("Bayer bilinear and MHC"),
             source: wgpu::ShaderSource::Wgsl(include_str!("demosaic.wgsl").into()),
@@ -146,6 +148,7 @@ impl GpuSensorProcessor {
             queue: queue.clone(),
             normalization_pipeline,
             clip_pipeline,
+            opposed_pipelines,
             demosaic_planes_pipeline,
             demosaic_tile_pipeline,
             budget: DEFAULT_BUDGET,

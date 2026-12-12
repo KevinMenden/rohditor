@@ -91,7 +91,7 @@ pub(super) fn description(
 }
 
 #[test]
-fn rcd_and_amaze_support_is_limited_to_off_and_clip_highlights() {
+fn rcd_and_amaze_support_every_highlight_method() {
     let frame = frame("RGGB", 29, 31, 0);
     assert!(GpuSensorProcessor::supports(&description(
         &frame,
@@ -110,7 +110,7 @@ fn rcd_and_amaze_support_is_limited_to_off_and_clip_highlights() {
     )));
     let mut recipe = EditRecipe::default();
     recipe.raw.highlights.method = HighlightMethod::Opposed;
-    let unsupported = SensorDevelopmentDescription::from_frame(
+    let opposed = SensorDevelopmentDescription::from_frame(
         &frame,
         &recipe,
         RenderOptions {
@@ -119,7 +119,7 @@ fn rcd_and_amaze_support_is_limited_to_off_and_clip_highlights() {
         },
     )
     .expect("RCD highlight description");
-    assert!(!GpuSensorProcessor::supports(&unsupported));
+    assert!(GpuSensorProcessor::supports(&opposed));
     assert_eq!(DemosaicAlgorithm::Rcd.contract().algorithm_version(), 4);
 }
 

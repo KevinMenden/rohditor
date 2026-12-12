@@ -18,9 +18,9 @@ use crate::support::{self, ChannelMask};
 use crate::{CancellationCheck, ChannelDetectionLevels, HighlightError, checkpoint};
 
 /// Non-empty subsets of the two opposing channels, per target channel.
-const PATTERNS_PER_CHANNEL: usize = 3;
+pub(crate) const PATTERNS_PER_CHANNEL: usize = 3;
 /// Accumulators per region: 3 target channels x 3 support sets.
-const SLOTS_PER_REGION: usize = 3 * PATTERNS_PER_CHANNEL;
+pub(crate) const SLOTS_PER_REGION: usize = 3 * PATTERNS_PER_CHANNEL;
 /// A region (or the global pool) needs this many border samples to be used.
 const MIN_BORDER_CELLS: u32 = 3;
 /// Samples further than this many standard deviations from the mean are
@@ -110,13 +110,13 @@ impl Slot {
 }
 
 /// A region's (or the pool's) robust border estimate for one target.
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct BorderCorrection {
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BorderCorrection {
     /// Trimmed-mean offset of the target channel above its opposing reference.
-    pub(crate) offset: f32,
+    pub offset: f32,
     /// Mean `log2` ratio of the two support channels over the same border
     /// samples; `None` unless the support set has two channels.
-    pub(crate) support_log_ratio: Option<f32>,
+    pub support_log_ratio: Option<f32>,
 }
 
 /// Which `(channel, support set)` slots are ever looked up: a region only
@@ -270,7 +270,14 @@ impl RegionCorrections {
         support: ChannelMask,
     ) -> Option<BorderCorrection> {
         let offset = channel * PATTERNS_PER_CHANNEL + pattern_position(channel, support)?;
-        let has_ratio = support.count_ones() == 2;
+        self.lookup_slot(label, offset)
+    }
+
+    /// [`Self::lookup`] by slot index `channel * 3 + pattern`, where
+    /// `pattern` follows [`support_patterns`].
+    pub(crate) fn lookup_slot(&self, label: u32, offset: usize) -> Option<BorderCorrection> {
+        // Only the two-channel pattern (the last one) carries a ratio.
+        let has_ratio = offset % PATTERNS_PER_CHANNEL == PATTERNS_PER_CHANNEL - 1;
         self.slots[label as usize * SLOTS_PER_REGION + offset]
             .value(has_ratio)
             .or_else(|| self.slots[offset].value(has_ratio))
