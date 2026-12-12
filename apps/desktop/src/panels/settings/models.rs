@@ -262,11 +262,14 @@ fn download_card(
     session: &Session,
     download: &ModelDownload,
 ) -> gpui::AnyElement {
-    let theme = theme();
     let role = download.role;
     let role_name = role.stable_name();
     let size = megabytes(download.size);
-    let (note, action) = if let Some(progress) = session.model_download(role) {
+    let (note, action) = if let Some(running) = session.model_download(role) {
+        if running.is_cancelling() {
+            return download_card_layout(download, role_name, "Cancelling…".to_owned(), None);
+        }
+        let progress = running.progress();
         let percent = progress.received.saturating_mul(100) / progress.total.max(1);
         let note = format!(
             "Downloading… {percent}% ({} of {} MB)",
@@ -281,7 +284,7 @@ fn download_card(
                 session.update(cx, |session, cx| session.cancel_model_download(role, cx));
             },
         );
-        (note, cancel.into_any_element())
+        (note, Some(cancel.into_any_element()))
     } else {
         let note = format!(
             "Not installed. Downloads {size} MB from {}.",
@@ -295,8 +298,19 @@ fn download_card(
                 session.update(cx, |session, cx| session.download_model(role, cx));
             },
         );
-        (note, start.into_any_element())
+        (note, Some(start.into_any_element()))
     };
+    download_card_layout(download, role_name, note, action)
+}
+
+/// The download card around its `note` and `action` button.
+fn download_card_layout(
+    download: &ModelDownload,
+    role_name: &str,
+    note: String,
+    action: Option<gpui::AnyElement>,
+) -> gpui::AnyElement {
+    let theme = theme();
     div()
         .test_id(format!("model-download:{role_name}"))
         .flex()
@@ -324,7 +338,7 @@ fn download_card(
                         .child(note),
                 ),
         )
-        .child(action)
+        .children(action)
         .into_any_element()
 }
 

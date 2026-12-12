@@ -151,12 +151,9 @@ impl Session {
         .detach();
     }
 
-    /// How far the download of Rohditor's own model for `role` is, while it runs.
-    pub fn model_download(&self, role: ModelRole) -> Option<DownloadProgress> {
-        self.settings_file
-            .downloads
-            .get(&role)
-            .map(|download| download.progress)
+    /// The download of Rohditor's own model for `role`, while it runs.
+    pub fn model_download(&self, role: ModelRole) -> Option<&ModelDownloading> {
+        self.settings_file.downloads.get(&role)
     }
 
     /// Download and install Rohditor's own model for `role` on a background thread.
@@ -196,10 +193,7 @@ impl Session {
             received: 0,
             total: download.size,
         };
-        let state = ModelDownloading {
-            progress,
-            cancel: Arc::clone(&cancel),
-        };
+        let state = ModelDownloading { progress, cancel };
         self.settings_file.downloads.insert(role, state);
         self.settings_file.warning = None;
         cx.notify();
@@ -210,7 +204,7 @@ impl Session {
                     event = next;
                 }
                 let updated = this.update(cx, |session, cx| {
-                    session.download_event(role, &cancel, event, cx);
+                    session.download_event(role, event, cx);
                 });
                 if updated.is_err() {
                     break;
@@ -220,29 +214,19 @@ impl Session {
         .detach();
     }
 
-    /// Stop the download for `role`. Its partial file is removed and nothing is installed.
+    /// Stop the download for `role`. It stays listed as cancelling until its thread ends; its
+    /// partial file is removed and nothing is installed.
     pub fn cancel_model_download(&mut self, role: ModelRole, cx: &mut Context<Self>) {
-        if let Some(download) = self.settings_file.downloads.remove(&role) {
+        if let Some(download) = self.settings_file.downloads.get(&role) {
             download.cancel.store(true, Ordering::Relaxed);
             cx.notify();
         }
     }
 
-    /// Apply what the download thread of `role` (the one with `cancel`) reported.
-    fn download_event(
-        &mut self,
-        role: ModelRole,
-        cancel: &Arc<AtomicBool>,
-        event: DownloadEvent,
-        cx: &mut Context<Self>,
-    ) {
-        // A cancelled download may still report after a new one for the same role started.
-        let Some(state) = self
-            .settings_file
-            .downloads
-            .get_mut(&role)
-            .filter(|state| Arc::ptr_eq(&state.cancel, cancel))
-        else {
+    /// Apply what the download thread of `role` reported. Only one runs per role: a new one
+    /// can start only after the last one ended.
+    fn download_event(&mut self, role: ModelRole, event: DownloadEvent, cx: &mut Context<Self>) {
+        let Some(state) = self.settings_file.downloads.get_mut(&role) else {
             return;
         };
         match event {
@@ -280,6 +264,17 @@ pub struct ModelDownloading {
     progress: DownloadProgress,
     /// Shared with the download thread; set to stop it.
     cancel: Arc<AtomicBool>,
+}
+
+impl ModelDownloading {
+    pub fn progress(&self) -> DownloadProgress {
+        self.progress
+    }
+
+    /// Cancel was pressed; the thread has not ended yet.
+    pub fn is_cancelling(&self) -> bool {
+        self.cancel.load(Ordering::Relaxed)
+    }
 }
 
 /// What a download thread reports.

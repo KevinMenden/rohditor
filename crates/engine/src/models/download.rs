@@ -97,7 +97,7 @@ impl ModelRegistry {
     /// Download `download` and install it as Rohditor's own model for its role, replacing an
     /// installed one. This blocks until the file is installed, so run it on a background thread.
     /// `progress` is called after every chunk; setting `cancel` stops the download after the
-    /// chunk being read.
+    /// chunk being read, or the install before the file is moved into place.
     pub fn download(
         &self,
         download: &ModelDownload,
@@ -119,12 +119,15 @@ impl ModelRegistry {
         })?;
         let scratch = ScratchFile(scratch_path(&self.directory, "download"));
         fetch(download, &scratch.0, cancel, progress)?;
+        cancelled(cancel)?;
         check_onnx_file(&scratch.0).map_err(|error| {
             failed(format!(
                 "the downloaded {} model does not load: {error}",
                 download.role
             ))
         })?;
+        // Loading takes a moment; a cancel during it still installs nothing.
+        cancelled(cancel)?;
         let parent = target.parent().unwrap_or(&self.directory);
         fs::create_dir_all(parent)
             .and_then(|()| fs::rename(&scratch.0, &target))
@@ -155,6 +158,8 @@ fn fetch(
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_connect(Some(Duration::from_secs(30)))
         .timeout_recv_response(Some(Duration::from_secs(60)))
+        // A stalled connection fails instead of blocking the thread, and so a cancel, forever.
+        .timeout_per_read(Some(Duration::from_secs(30)))
         .build()
         .into();
     let response = agent.get(download.url).call().map_err(network)?;
@@ -175,9 +180,7 @@ fn fetch(
     let mut buffer = vec![0; CHUNK];
     let mut received = 0_u64;
     loop {
-        if cancel.load(Ordering::Relaxed) {
-            return Err(DownloadError::Cancelled);
-        }
+        cancelled(cancel)?;
         let read = reader
             .read(&mut buffer)
             .map_err(|error| failed(format!("the download of {} failed: {error}", download.url)))?;
@@ -202,6 +205,15 @@ fn fetch(
         )));
     }
     Ok(())
+}
+
+/// `Err(Cancelled)` once `cancel` is set.
+fn cancelled(cancel: &AtomicBool) -> Result<(), DownloadError> {
+    if cancel.load(Ordering::Relaxed) {
+        Err(DownloadError::Cancelled)
+    } else {
+        Ok(())
+    }
 }
 
 fn failed(message: String) -> DownloadError {

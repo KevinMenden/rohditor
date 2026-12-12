@@ -210,6 +210,27 @@ fn a_cancelled_download_installs_nothing() {
 }
 
 #[test]
+fn a_cancel_after_the_last_chunk_installs_nothing() {
+    let scratch = Scratch::new("cancel-late");
+    let registry = scratch.registry();
+    let model = tiny_model();
+    let (url, server) = serve_once("200 OK", model.clone());
+    let download = sky_download(url, sha256(&model), model.len() as u64);
+    let cancel = AtomicBool::new(false);
+
+    // The model fits in one chunk, so this cancels after the last one.
+    let error = registry
+        .download(&download, &cancel, &mut |_| {
+            cancel.store(true, Ordering::Relaxed);
+        })
+        .expect_err("cancelled");
+    server.join().expect("server");
+
+    assert_eq!(error, DownloadError::Cancelled);
+    assert_eq!(files_below(registry.directory()), Vec::<String>::new());
+}
+
+#[test]
 fn only_mask_models_are_downloadable() {
     for download in &MODEL_DOWNLOADS {
         assert!(matches!(

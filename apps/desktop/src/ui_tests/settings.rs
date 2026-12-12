@@ -187,9 +187,8 @@ fn a_neural_model_is_installed_for_the_next_start() {
     harness.find("model-download-note:sky_mask");
     harness.find("button:download-model:sky_mask");
     assert_eq!(harness.lookup("model-download:subject_mask"), None);
-    assert_eq!(
-        harness.with_session(|session, _| session.model_download(ModelRole::SkyMask)),
-        None
+    assert!(
+        harness.with_session(|session, _| session.model_download(ModelRole::SkyMask).is_none())
     );
     harness.capture("settings-model-missing");
 
