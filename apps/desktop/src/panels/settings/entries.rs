@@ -1,4 +1,28 @@
-//! The settings the dialog lists, with what they are called and do.
+//! The settings the dialog lists: top-level sections, their sub-sections, and the individual
+//! setting rows with their titles, descriptions, and search text.
+
+use crate::ui::matching;
+
+/// One top-level section in the settings sidebar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SectionId {
+    Appearance,
+    Processing,
+    NeuralModels,
+    Editing,
+    Performance,
+}
+
+/// One sub-section inside a settings section.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SubsectionId {
+    Theme,
+    Demosaic,
+    Output,
+    InstalledModels,
+    Defaults,
+    Hardware,
+}
 
 /// One row of the dialog.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -11,20 +35,156 @@ pub enum Setting {
     CpuOnly,
 }
 
-/// The sections of the dialog, in order.
-pub const SECTIONS: [(&str, &[Setting]); 4] = [
-    ("Appearance", &[Setting::ColorTheme]),
-    (
-        "Processing",
-        &[
-            Setting::Demosaic,
-            Setting::NeuralModel,
-            Setting::OutputGamut,
+/// Metadata for a sub-section within a settings section.
+#[derive(Debug, Clone, Copy)]
+pub struct SubsectionDef {
+    pub id: SubsectionId,
+    pub title: &'static str,
+    pub settings: &'static [Setting],
+}
+
+/// Metadata for a top-level settings section.
+#[derive(Debug, Clone, Copy)]
+pub struct SectionDef {
+    pub id: SectionId,
+    pub title: &'static str,
+    pub subsections: &'static [SubsectionDef],
+}
+
+/// The sections of the dialog, in sidebar order.
+pub const SECTIONS: &[SectionDef] = &[
+    SectionDef {
+        id: SectionId::Appearance,
+        title: "Appearance",
+        subsections: &[SubsectionDef {
+            id: SubsectionId::Theme,
+            title: "Theme",
+            settings: &[Setting::ColorTheme],
+        }],
+    },
+    SectionDef {
+        id: SectionId::Processing,
+        title: "Processing",
+        subsections: &[
+            SubsectionDef {
+                id: SubsectionId::Demosaic,
+                title: "Demosaic",
+                settings: &[Setting::Demosaic],
+            },
+            SubsectionDef {
+                id: SubsectionId::Output,
+                title: "Output",
+                settings: &[Setting::OutputGamut],
+            },
         ],
-    ),
-    ("Editing", &[Setting::AutoNoiseReduction]),
-    ("Performance", &[Setting::CpuOnly]),
+    },
+    SectionDef {
+        id: SectionId::NeuralModels,
+        title: "Neural Models",
+        subsections: &[SubsectionDef {
+            id: SubsectionId::InstalledModels,
+            title: "Installed models",
+            settings: &[Setting::NeuralModel],
+        }],
+    },
+    SectionDef {
+        id: SectionId::Editing,
+        title: "Editing",
+        subsections: &[SubsectionDef {
+            id: SubsectionId::Defaults,
+            title: "Defaults",
+            settings: &[Setting::AutoNoiseReduction],
+        }],
+    },
+    SectionDef {
+        id: SectionId::Performance,
+        title: "Performance",
+        subsections: &[SubsectionDef {
+            id: SubsectionId::Hardware,
+            title: "Hardware",
+            settings: &[Setting::CpuOnly],
+        }],
+    },
 ];
+
+/// Look up the static definition for a section id.
+pub fn section(id: SectionId) -> &'static SectionDef {
+    SECTIONS
+        .iter()
+        .find(|section| section.id == id)
+        .expect("every SectionId is in SECTIONS")
+}
+
+/// Matching sub-sections for a search query within one section.
+pub struct SearchSection {
+    pub section: &'static SectionDef,
+    pub subsections: Vec<SearchSubsection>,
+}
+
+/// Matching settings for a search query within one sub-section.
+pub struct SearchSubsection {
+    pub subsection: &'static SubsectionDef,
+    pub settings: Vec<Setting>,
+}
+
+/// Filter all sections and sub-sections against `query`.
+pub fn search_sections(query: &str) -> Vec<SearchSection> {
+    SECTIONS
+        .iter()
+        .filter_map(|section| {
+            let subsections: Vec<SearchSubsection> = section
+                .subsections
+                .iter()
+                .filter_map(|subsection| {
+                    let settings: Vec<Setting> = subsection
+                        .settings
+                        .iter()
+                        .copied()
+                        .filter(|setting| {
+                            matching::words(
+                                &setting.search_text(section.title, subsection.title),
+                                query,
+                            )
+                        })
+                        .collect();
+                    (!settings.is_empty()).then_some(SearchSubsection {
+                        subsection,
+                        settings,
+                    })
+                })
+                .collect();
+            (!subsections.is_empty()).then_some(SearchSection {
+                section,
+                subsections,
+            })
+        })
+        .collect()
+}
+
+impl SubsectionDef {
+    /// Whether any setting in this sub-section matches `query`.
+    pub fn matches(&self, section_title: &str, query: &str) -> bool {
+        self.settings
+            .iter()
+            .any(|setting| matching::words(&setting.search_text(section_title, self.title), query))
+    }
+}
+
+impl SectionDef {
+    /// Whether any setting in this section matches `query`.
+    pub fn matches(&self, query: &str) -> bool {
+        self.subsections
+            .iter()
+            .any(|subsection| subsection.matches(self.title, query))
+    }
+
+    /// Position of `id` in this section's sub-sections, if present.
+    pub fn subsection_index(&self, id: SubsectionId) -> Option<usize> {
+        self.subsections
+            .iter()
+            .position(|subsection| subsection.id == id)
+    }
+}
 
 impl Setting {
     pub const fn title(self) -> &'static str {
@@ -66,11 +226,48 @@ impl Setting {
     }
 
     /// What a search looks through.
-    pub fn search_text(self, section: &str) -> String {
+    pub fn search_text(self, section: &str, subsection: &str) -> String {
         let extra = match self {
             Self::NeuralModel => " dtmodel onnx demosaic upscale mask license",
             _ => "",
         };
-        format!("{section} {} {}{extra}", self.title(), self.description())
+        format!(
+            "{section} {subsection} {} {}{extra}",
+            self.title(),
+            self.description()
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_section_id_resolves() {
+        for id in [
+            SectionId::Appearance,
+            SectionId::Processing,
+            SectionId::NeuralModels,
+            SectionId::Editing,
+            SectionId::Performance,
+        ] {
+            assert_eq!(section(id).id, id);
+            assert!(!section(id).subsections.is_empty());
+        }
+    }
+
+    #[test]
+    fn search_matches_section_and_subsection_names() {
+        let hardware = search_sections("hardware");
+        assert_eq!(hardware.len(), 1);
+        assert_eq!(hardware[0].section.id, SectionId::Performance);
+        assert_eq!(hardware[0].subsections[0].settings, vec![Setting::CpuOnly]);
+
+        let output = search_sections("output");
+        assert_eq!(output.len(), 1);
+        assert_eq!(output[0].section.id, SectionId::Processing);
+        assert_eq!(output[0].subsections.len(), 1);
+        assert_eq!(output[0].subsections[0].subsection.id, SubsectionId::Output);
     }
 }

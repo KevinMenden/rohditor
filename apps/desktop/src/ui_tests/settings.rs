@@ -16,11 +16,45 @@ fn saved(harness: &Harness) -> String {
 
 #[test]
 #[ignore = "requires a wgpu adapter"]
+fn settings_button_is_on_the_top_left_and_opens_settings() {
+    let mut harness = Harness::new();
+    let settings = harness.find("button:settings");
+    let search = harness.find("button:search");
+    assert!(
+        settings.left() < harness.size.width / 2.0,
+        "settings button should sit on the left half of the title bar: {settings:?}"
+    );
+    assert!(
+        settings.right() < search.left(),
+        "settings button should sit to the left of the top-right actions: {settings:?} vs {search:?}"
+    );
+    harness.capture("workspace-top-left-settings");
+
+    harness.click("button:settings");
+    harness.find("settings-dialog");
+    harness.find("settings-sidebar");
+    harness.find("settings-heading:Theme");
+    harness.find("setting:Color theme");
+    harness.capture("settings-appearance");
+}
+
+#[test]
+#[ignore = "requires a wgpu adapter"]
 fn settings_are_used_and_saved_at_once() {
     let mut harness = Harness::new();
     harness.keys("secondary-,");
     harness.find("settings-dialog");
+    harness.find("settings-sidebar");
+    // Opens on Appearance; other sections stay hidden until selected or searched.
+    harness.find("setting:Color theme");
+    assert_eq!(harness.lookup("setting:Demosaic algorithm"), None);
+
+    // Navigate to Processing via the sidebar.
+    harness.click("settings-section:Processing");
+    harness.find("settings-heading:Demosaic");
     harness.find("setting:Demosaic algorithm");
+    harness.find("settings-heading:Output");
+    harness.find("setting:Output gamut mapping");
 
     // Without an installed model, Neural is shown but cannot be chosen.
     harness.click("choice:demosaic:Neural");
@@ -33,23 +67,42 @@ fn settings_are_used_and_saved_at_once() {
 
     harness.capture("settings");
 
-    // CPU only is below the fold; the search brings it up.
+    // Sub-section navigation highlights that sub-section; toggling collapses/expands the group.
+    harness.click("settings-subsection:Output");
+    harness.find("setting:Output gamut mapping");
+    harness.capture("settings-processing-output");
+
+    harness.click("settings-toggle:Processing");
+    assert_eq!(harness.lookup("settings-subsection:Output"), None);
+    harness.click("settings-toggle:Processing");
+    harness.find("settings-subsection:Output");
+
+    // Search searches across all sections even while another section is active.
+    harness.click("settings-section:Appearance");
+    assert_eq!(harness.lookup("setting:CPU only"), None);
     harness.keys("c p u");
     harness.click("toggle:cpu-only");
     assert!(harness.with_session(|session, _| session.settings().cpu_only()));
     assert!(saved(&harness).contains("\"cpu_only\": true"));
+    harness.capture("settings-search");
     harness.keys("escape");
+    // Clearing search returns to the active section.
+    harness.find("setting:Color theme");
+    assert_eq!(harness.lookup("setting:CPU only"), None);
 
-    // The search has the focus and narrows the list.
+    // The search has the focus and narrows across all sections.
     harness.keys("n o i s e");
     harness.find("setting:Automatic noise reduction");
     assert_eq!(harness.lookup("setting:CPU only"), None);
     harness.keys("x y z");
     assert_eq!(harness.lookup("setting:Automatic noise reduction"), None);
 
-    // Escape clears the search, then closes.
-    harness.keys("escape");
-    harness.find("setting:CPU only");
+    // Clicking a sidebar section while searching clears the search and switches to that section.
+    harness.click("settings-section:Editing");
+    harness.find("settings-heading:Defaults");
+    harness.find("setting:Automatic noise reduction");
+
+    // Escape closes when the search is empty.
     harness.keys("escape");
     harness.draw();
     assert_eq!(harness.lookup("settings-dialog"), None);
@@ -125,6 +178,7 @@ pub(super) fn tiny_model() -> std::path::PathBuf {
 fn a_neural_model_is_installed_for_the_next_start() {
     let mut harness = Harness::new();
     harness.keys("secondary-,");
+    harness.click("settings-section:Neural Models");
     harness.find("setting:Neural models");
     harness.find("button:install-neural-model");
     harness.capture("settings-model-missing");
@@ -154,13 +208,15 @@ fn a_neural_model_is_installed_for_the_next_start() {
     let listing = rohditor_engine::models::ModelRegistry::new(&harness.config.join("data")).list();
     assert_eq!(listing.models.len(), 1);
     assert_eq!(listing.models[0].id, "rohditor-neural-demosaic");
-    // Until the restart, the render worker has no model.
-    harness.click("choice:demosaic:Neural");
-    assert_eq!(demosaic(&mut harness), DemosaicAlgorithm::Amaze);
     assert_eq!(harness.lookup("settings-warning"), None);
     harness.find("button:install-neural-model");
     harness.find("model-card:rohditor-neural-demosaic");
     harness.capture("settings-model-installed");
+
+    // Until the restart, the render worker has no model.
+    harness.click("settings-section:Processing");
+    harness.click("choice:demosaic:Neural");
+    assert_eq!(demosaic(&mut harness), DemosaicAlgorithm::Amaze);
 }
 
 pub(super) fn write_dtmodel(path: &std::path::Path, entries: &[(&str, &[u8])]) {
@@ -234,8 +290,8 @@ fn dtmodel_packages_are_installed_selected_and_removed() {
     );
 
     harness.keys("secondary-,");
+    harness.click("settings-section:Neural Models");
     harness.find("setting:Neural models");
-    harness.keys("m o d e l s");
 
     // Install Rohditor's ONNX model, then two .dtmodel packages.
     harness.with_session(|session, cx| session.install_neural_model(tiny_model(), cx));

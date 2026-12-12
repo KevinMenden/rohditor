@@ -78,6 +78,12 @@ impl Workspace {
                             .size(crate::app_icon::SIZE),
                     )
                     .child("Rohditor")
+                    .child(command_button(
+                        "settings",
+                        Icon::Settings,
+                        OpenSettings,
+                        true,
+                    ))
                     .children(folder.map(|name| div().text_color(theme.muted).child(name))),
             )
             .child(
@@ -98,12 +104,6 @@ impl Workspace {
                         Icon::Export,
                         Export,
                         session.export_ready() || self.library.read(cx).selected_count() > 1,
-                    ))
-                    .child(command_button(
-                        "settings",
-                        Icon::Settings,
-                        OpenSettings,
-                        true,
                     ))
                     .when(own_controls, |bar| bar.child(window_controls())),
             )

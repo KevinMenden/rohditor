@@ -1,12 +1,16 @@
-//! The settings dialog, after Zed's: searchable rows of a title, a description and the control,
-//! grouped in sections. A change is used and saved at once; there is nothing to apply.
+//! The settings dialog, after Zed's: a sidebar of sections and sub-sections next to a
+//! searchable pane of rows (title, description and control). A change is used and saved at once;
+//! there is nothing to apply.
 
 mod entries;
 mod models;
+mod sidebar;
+
+use std::collections::HashSet;
 
 use gpui::{
     App, Context, DismissEvent, Entity, EventEmitter, FocusHandle, Focusable, IntoElement, Render,
-    Role, SharedString, Window, div, prelude::*, px,
+    Role, ScrollHandle, SharedString, Window, div, point, prelude::*, px,
 };
 use rohditor_core::OutputPolicy;
 use rohditor_demosaic::DemosaicAlgorithm;
@@ -19,11 +23,11 @@ use crate::theme::{RADIUS, SMALL_FONT_SIZE, theme};
 use crate::ui::button::{icon, icon_button};
 use crate::ui::choice::choice_except;
 use crate::ui::keys::Cancel;
-use crate::ui::matching;
 use crate::ui::test_id::TestId as _;
 use crate::ui::text_input::{Changed, TextInput};
 use crate::ui::toggle::switch;
-use entries::{SECTIONS, Setting};
+use entries::{SectionId, Setting, SubsectionId};
+use sidebar::SidebarState;
 
 /// The demosaic algorithms to choose from, also in the command palette.
 pub const DEMOSAICS: [(DemosaicAlgorithm, &str); 4] = [
@@ -43,9 +47,16 @@ const GAMUT_POLICIES: [(OutputPolicy, &str); 2] = [
     (OutputPolicy::ChromaCompressToSrgb, "Chroma compress"),
 ];
 
+const DIALOG_WIDTH: gpui::Pixels = px(820.0);
+const BODY_HEIGHT: gpui::Pixels = px(480.0);
+
 pub struct SettingsDialog {
     session: Entity<Session>,
     search: Entity<TextInput>,
+    active_section: SectionId,
+    active_subsection: Option<SubsectionId>,
+    collapsed: HashSet<SectionId>,
+    content_scroll: ScrollHandle,
 }
 
 impl EventEmitter<DismissEvent> for SettingsDialog {}
@@ -60,11 +71,21 @@ impl Focusable for SettingsDialog {
 impl SettingsDialog {
     pub fn new(session: Entity<Session>, cx: &mut Context<Self>) -> Self {
         let search = cx.new(|cx| TextInput::new("Search settings", "Search…", String::new(), cx));
-        cx.subscribe(&search, |_, _, _: &Changed, cx| cx.notify())
-            .detach();
+        cx.subscribe(&search, |this, _, _: &Changed, cx| {
+            this.content_scroll.set_offset(point(px(0.0), px(0.0)));
+            cx.notify();
+        })
+        .detach();
         // Settings change through the session; show them as they are.
         cx.observe(&session, |_, _, cx| cx.notify()).detach();
-        Self { session, search }
+        Self {
+            session,
+            search,
+            active_section: SectionId::Appearance,
+            active_subsection: None,
+            collapsed: HashSet::new(),
+            content_scroll: ScrollHandle::new(),
+        }
     }
 
     /// Escape clears the search first, then closes.
@@ -72,6 +93,45 @@ impl SettingsDialog {
         if self.search.read(cx).text().is_empty() {
             cx.emit(DismissEvent);
         } else {
+            self.search.update(cx, |search, cx| search.clear(cx));
+        }
+    }
+
+    pub(super) fn select_section(&mut self, section: SectionId, cx: &mut Context<Self>) {
+        self.clear_search_if_active(cx);
+        self.active_section = section;
+        self.active_subsection = None;
+        self.collapsed.remove(&section);
+        self.content_scroll.set_offset(point(px(0.0), px(0.0)));
+        cx.notify();
+    }
+
+    pub(super) fn select_subsection(
+        &mut self,
+        section: SectionId,
+        subsection: SubsectionId,
+        cx: &mut Context<Self>,
+    ) {
+        self.clear_search_if_active(cx);
+        self.active_section = section;
+        self.active_subsection = Some(subsection);
+        self.collapsed.remove(&section);
+        // Child 0 is the section heading; sub-sections start at index 1.
+        if let Some(index) = entries::section(section).subsection_index(subsection) {
+            self.content_scroll.scroll_to_item(index + 1);
+        }
+        cx.notify();
+    }
+
+    pub(super) fn toggle_section_collapsed(&mut self, section: SectionId, cx: &mut Context<Self>) {
+        if !self.collapsed.remove(&section) {
+            self.collapsed.insert(section);
+        }
+        cx.notify();
+    }
+
+    fn clear_search_if_active(&self, cx: &mut Context<Self>) {
+        if !self.search.read(cx).text().is_empty() {
             self.search.update(cx, |search, cx| search.clear(cx));
         }
     }
@@ -124,30 +184,60 @@ impl SettingsDialog {
             ))
     }
 
-    /// The sections with the settings the search finds.
-    fn sections(&self, cx: &mut Context<Self>) -> Vec<gpui::AnyElement> {
-        let query = self.search.read(cx).text().to_owned();
-        let mut shown = Vec::new();
-        for (section, settings) in SECTIONS {
-            let found: Vec<_> = settings
-                .iter()
-                .filter(|setting| matching::words(&setting.search_text(section), &query))
-                .collect();
-            if found.is_empty() {
-                continue;
-            }
-            shown.push(section_title(section).into_any_element());
-            for &setting in found {
-                shown.push(self.row(setting, cx).into_any_element());
-            }
+    /// The right pane: either the selected section's sub-sections, or all matching settings when
+    /// searching.
+    fn content(&self, query: &str, cx: &mut Context<Self>) -> Vec<gpui::AnyElement> {
+        if query.is_empty() {
+            self.active_section_content(cx)
+        } else {
+            self.search_results(query, cx)
         }
-        if shown.is_empty() {
-            let nothing = div()
-                .py_6()
-                .text_center()
-                .text_color(theme().muted)
-                .child("No settings match the search.");
-            shown.push(nothing.into_any_element());
+    }
+
+    fn active_section_content(&self, cx: &mut Context<Self>) -> Vec<gpui::AnyElement> {
+        let section = entries::section(self.active_section);
+        let mut children = Vec::with_capacity(section.subsections.len() + 1);
+        children.push(section_heading(section.title, true).into_any_element());
+        for subsection in section.subsections {
+            let highlighted = self.active_subsection == Some(subsection.id);
+            let rows: Vec<gpui::AnyElement> = subsection
+                .settings
+                .iter()
+                .map(|&setting| self.row(setting, cx).into_any_element())
+                .collect();
+            children.push(
+                div()
+                    .flex()
+                    .flex_col()
+                    .child(subsection_heading(subsection.title, highlighted))
+                    .children(rows)
+                    .into_any_element(),
+            );
+        }
+        children
+    }
+
+    fn search_results(&self, query: &str, cx: &mut Context<Self>) -> Vec<gpui::AnyElement> {
+        let matches = entries::search_sections(query);
+        if matches.is_empty() {
+            return vec![
+                div()
+                    .py_6()
+                    .text_center()
+                    .text_color(theme().muted)
+                    .child("No settings match the search.")
+                    .into_any_element(),
+            ];
+        }
+        let mut shown = Vec::new();
+        for (index, group) in matches.into_iter().enumerate() {
+            shown.push(section_heading(group.section.title, index == 0).into_any_element());
+            for sub in group.subsections {
+                shown.push(subsection_heading(sub.subsection.title, false).into_any_element());
+                for setting in sub.settings {
+                    shown.push(self.row(setting, cx).into_any_element());
+                }
+            }
         }
         shown
     }
@@ -179,7 +269,10 @@ impl SettingsDialog {
                         "Neural can be chosen after Rohditor restarts with the installed model."
                             .into()
                     } else {
-                        format!("Neural is unavailable: {reason}. Install a model below.").into()
+                        format!(
+                            "Neural is unavailable: {reason}. Install a model in Neural Models."
+                        )
+                        .into()
                     }
                 },
             )),
@@ -310,6 +403,13 @@ impl SettingsDialog {
 impl Render for SettingsDialog {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = theme();
+        let query = self.search.read(cx).text().to_owned();
+        let sidebar_state = SidebarState {
+            active_section: self.active_section,
+            active_subsection: self.active_subsection,
+            collapsed: &self.collapsed,
+            query: &query,
+        };
         let warning = self.session.read(cx).settings_warning().map(|warning| {
             div()
                 .test_id("settings-warning")
@@ -328,10 +428,11 @@ impl Render for SettingsDialog {
             .aria_label("Settings")
             .test_id("settings-dialog")
             .on_action(cx.listener(|this, _: &Cancel, _, cx| this.cancel(cx)))
-            .w(px(640.0))
+            .w(DIALOG_WIDTH)
             .flex()
             .flex_col()
             .rounded(px(8.0))
+            .overflow_hidden()
             .border_1()
             .border_color(theme.border)
             .bg(theme.elevated)
@@ -339,26 +440,52 @@ impl Render for SettingsDialog {
             .child(self.header(cx))
             .child(
                 div()
-                    .id("settings-list")
                     .flex()
-                    .flex_col()
-                    .max_h(px(520.0))
-                    .overflow_y_scroll()
-                    .px_4()
-                    .pb_3()
-                    .children(self.sections(cx)),
+                    .flex_none()
+                    .h(BODY_HEIGHT)
+                    .child(sidebar::sidebar(&sidebar_state, cx))
+                    .child(
+                        div()
+                            .id("settings-list")
+                            .track_scroll(&self.content_scroll)
+                            .flex()
+                            .flex_col()
+                            .flex_1()
+                            .min_w_0()
+                            .h_full()
+                            .overflow_y_scroll()
+                            .px_5()
+                            .py_4()
+                            .children(self.content(&query, cx)),
+                    ),
             )
             .children(warning)
     }
 }
 
-fn section_title(title: &'static str) -> impl IntoElement {
+fn section_heading(title: &'static str, first: bool) -> impl IntoElement {
     div()
-        .pt_4()
+        .when(!first, |heading| heading.pt_5())
         .pb_1()
+        .text_size(px(16.0))
+        .text_color(theme().text)
+        .child(title)
+}
+
+fn subsection_heading(title: &'static str, highlighted: bool) -> impl IntoElement {
+    let theme = theme();
+    div()
+        .test_id(format!("settings-heading:{title}"))
+        .pt_3()
+        .pb_1()
+        .mb_1()
         .border_b_1()
-        .border_color(theme().border)
+        .border_color(if highlighted {
+            theme.accent
+        } else {
+            theme.border
+        })
         .text_size(SMALL_FONT_SIZE)
-        .text_color(theme().muted)
+        .text_color(if highlighted { theme.text } else { theme.muted })
         .child(title)
 }
