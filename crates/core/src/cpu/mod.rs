@@ -57,7 +57,9 @@ pub(crate) use refined_masks::{
     RefineSource, RefinedMaskCache, refine_layer_peak_bytes, refine_peak_bytes,
 };
 pub(crate) use rendition::Rendition;
-pub(crate) use sharpened_output::{render_sharpened_export, sharpened_output_bytes};
+pub(crate) use sharpened_output::{
+    quantize_u8, quantize_u16, render_sharpened_export, sharpened_output_bytes,
+};
 pub use stages::raw_crop_dimensions;
 pub(crate) use white_balance::{
     apply_camera_color_transform_cancellable, apply_white_balance_cancellable,

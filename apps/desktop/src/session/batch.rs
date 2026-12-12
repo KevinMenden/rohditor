@@ -50,6 +50,7 @@ struct PreparedBatch {
     decoder: Arc<dyn RawDecoder>,
     options: ExportOptions,
     naming: BatchNaming,
+    upscaler: Option<Arc<rohditor_neural::Upscaler>>,
 }
 
 impl Session {
@@ -74,6 +75,31 @@ impl Session {
         if self.batch.is_some() || photos.is_empty() {
             return;
         }
+        let upscale_load = match options.upscale {
+            None => None,
+            Some(factor) => {
+                let Some(model) = self.active_upscale_model() else {
+                    return self.end_batch(Err("No upscale model is installed.".to_owned()), cx);
+                };
+                if !model.upscale_factors().contains(&factor) {
+                    return self.end_batch(
+                        Err(format!(
+                            "{} does not support {} upscaling.",
+                            model.name(),
+                            factor.label()
+                        )),
+                        cx,
+                    );
+                }
+                let backend = if self.settings().cpu_only() {
+                    rohditor_neural::Backend::Cpu
+                } else {
+                    rohditor_neural::Backend::Gpu
+                };
+                Some((model.path.clone(), factor, backend))
+            }
+        };
+
         // The open photo's latest edits must be in its sidecar when the batch gets to it.
         self.apply_tool(cx);
         self.save_now();
@@ -90,7 +116,7 @@ impl Session {
             export: None,
         });
 
-        // Reading the photos' metadata and the lens database takes a while.
+        // Reading the photos' metadata, lens database, and optional upscaler takes a while.
         let neural = self.neural.clone();
         let prepared = cx.background_spawn(async move {
             let decoder: Arc<dyn RawDecoder> = Arc::new(RawlerDecoder::default());
@@ -98,22 +124,30 @@ impl Session {
                 .iter()
                 .map(|photo| photo_info(decoder.as_ref(), photo))
                 .collect();
-            (infos, session_pipeline(neural), decoder)
+            let upscaler = upscale_load
+                .map(|(dir, factor, backend)| {
+                    rohditor_neural::Upscaler::load_package(&dir, factor, backend).map(Arc::new)
+                })
+                .transpose()
+                .map_err(|error| error.to_string());
+            (infos, session_pipeline(neural), decoder, upscaler)
         });
         cx.spawn(async move |this, cx| {
-            let (infos, pipeline, decoder) = prepared.await;
+            let (infos, pipeline, decoder, upscaler) = prepared.await;
             // Gone only while the application quits.
-            let _ = this.update(cx, |session, cx| {
-                session.prepare_batch(
+            let _ = this.update(cx, |session, cx| match upscaler {
+                Ok(upscaler) => session.prepare_batch(
                     PreparedBatch {
                         photos: infos,
                         pipeline,
                         decoder,
                         options,
                         naming,
+                        upscaler,
                     },
                     cx,
-                );
+                ),
+                Err(error) => session.end_batch(Err(error), cx),
             });
         })
         .detach();
@@ -143,6 +177,7 @@ impl Session {
             decoder,
             options,
             naming,
+            upscaler,
         }) = batch.prepared.take()
         else {
             return;
@@ -171,6 +206,7 @@ impl Session {
                 },
                 recipe: RecipeSource::Sidecar,
                 noise_cache: self.renderer.coordinator.noise_cache().cloned(),
+                upscaler,
             });
         let wake = self.wake.clone();
         let started = request.and_then(|request| {

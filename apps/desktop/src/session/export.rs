@@ -84,6 +84,31 @@ impl Session {
         if let Err(error) = settings.validate_destination(&destination) {
             return self.fail_export(error.to_string());
         }
+        let upscaler = match settings.upscale {
+            None => None,
+            Some(factor) => {
+                let Some(model) = self.active_upscale_model() else {
+                    return self.fail_export("No upscale model is installed.".to_owned());
+                };
+                if !model.upscale_factors().contains(&factor) {
+                    return self.fail_export(format!(
+                        "{} does not support {} upscaling.",
+                        model.name(),
+                        factor.label()
+                    ));
+                }
+                let backend = if self.settings().cpu_only() {
+                    rohditor_neural::Backend::Cpu
+                } else {
+                    rohditor_neural::Backend::Gpu
+                };
+                Some(rohditor_engine::coordinator::UpscalerSource::Package {
+                    dir: model.path.clone(),
+                    factor,
+                    backend,
+                })
+            }
+        };
         let Some(document) = self.document.as_mut() else {
             return;
         };
@@ -115,6 +140,7 @@ impl Session {
             settings,
             self.renderer.settings.render_options(),
             self.renderer.gpu_allowed(),
+            upscaler,
         ) {
             document.export_status = None;
             document.error = Some(error);

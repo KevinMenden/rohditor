@@ -5,10 +5,12 @@
 
 use std::path::{Path, PathBuf};
 
-use rohditor_image::{BayerPattern, LinearRgbSpace, MosaicImage};
+use rohditor_image::{
+    BayerPattern, DisplayColorSpace, DisplayRgbImage, LinearRgbSpace, MosaicImage,
+};
 use rohditor_neural::{
     Backend, CONFIG_FILE_NAME, ModelFile, ModelId, NeuralDemosaicer, NeuralError, OrtRunner,
-    PACKAGE_CONTRACT_VERSION, TileRunner, TileTensor, Tiling,
+    PACKAGE_CONTRACT_VERSION, TileRunner, TileTensor, Tiling, UpscaleFactor, Upscaler,
 };
 
 fn data(name: &str) -> PathBuf {
@@ -311,4 +313,209 @@ fn real_bayer_v1_package_reconstructs_seamlessly() {
         output_mean >= 0.25 * input_mean && output_mean <= 4.0 * input_mean,
         "output mean {output_mean} drifted far from input mean {input_mean}"
     );
+}
+
+#[test]
+fn upscale_package_loads_and_upscales_2x_and_4x_through_onnx_runtime() {
+    let dir = ScratchDir::new("upscale-ort");
+    let config = r#"{
+        "id": "upscale-resize-fixture",
+        "name": "upscale resize fixture",
+        "description": "synthetic nearest-neighbor resize fixture",
+        "task": "upscale",
+        "arch": "realplksr",
+        "backend": "onnx",
+        "version": "1.0",
+        "tiling": true,
+        "attributes": {
+            "model_x2": { "input_sizes": [64] },
+            "model_x4": { "input_sizes": [48] }
+        }
+    }"#;
+    std::fs::write(dir.0.join(CONFIG_FILE_NAME), config).expect("config");
+    std::fs::write(dir.0.join("model_x2.onnx"), resize_onnx(64, 2)).expect("model_x2.onnx");
+    std::fs::write(dir.0.join("model_x4.onnx"), resize_onnx(48, 4)).expect("model_x4.onnx");
+
+    let run = |width: usize, height: usize, factor: UpscaleFactor| {
+        let upscaler =
+            Upscaler::load_package(&dir.0, factor, Backend::Cpu).expect("load_package upscale");
+        assert_eq!(
+            upscaler.model_id().contract_version,
+            PACKAGE_CONTRACT_VERSION
+        );
+        let data: Vec<f32> = (0..height)
+            .flat_map(|y| {
+                (0..width).flat_map(move |x| {
+                    [
+                        ((x * 11 + y * 3) % 97) as f32 / 96.0,
+                        ((x * 7 + y * 13 + 19) % 97) as f32 / 96.0,
+                        ((x * 17 + y * 5 + 31) % 97) as f32 / 96.0,
+                    ]
+                })
+            })
+            .collect();
+        let src = DisplayRgbImage::new(width, height, width * 3, DisplayColorSpace::SRGB, data)
+            .expect("src image");
+        let dst = upscaler.upscale(&src, &|| false).expect("upscale");
+        let scale = factor.scale();
+        assert_eq!((dst.width(), dst.height()), (width * scale, height * scale));
+        assert_eq!(dst.color_space(), DisplayColorSpace::SRGB);
+        for y in 0..height {
+            for x in 0..width {
+                let s = src.pixel(x, y).expect("src px");
+                for dy in 0..scale {
+                    for dx in 0..scale {
+                        let d = dst.pixel(x * scale + dx, y * scale + dy).expect("dst px");
+                        for c in 0..3 {
+                            assert!(
+                                (d[c] - s[c]).abs() < 1e-6,
+                                "{factor} at ({x},{y})+({dx},{dy}) c={c}: {} vs {}",
+                                d[c],
+                                s[c]
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    };
+
+    run(95, 67, UpscaleFactor::X2);
+    run(53, 39, UpscaleFactor::X4);
+
+    // A 2x-only package rejects requests for 4x, and rawdenoise packages are rejected.
+    let only_x2_dir = ScratchDir::new("upscale-only-x2");
+    let only_x2_config = r#"{
+        "id": "upscale-only-x2",
+        "name": "upscale only x2",
+        "description": "2x only",
+        "task": "upscale",
+        "backend": "onnx",
+        "version": "1.0",
+        "tiling": true,
+        "attributes": { "model_x2": { "input_sizes": [64] } }
+    }"#;
+    std::fs::write(only_x2_dir.0.join(CONFIG_FILE_NAME), only_x2_config).expect("config");
+    std::fs::write(only_x2_dir.0.join("model_x2.onnx"), resize_onnx(64, 2)).expect("model_x2.onnx");
+    assert!(matches!(
+        Upscaler::load_package(&only_x2_dir.0, UpscaleFactor::X4, Backend::Cpu),
+        Err(NeuralError::UnsupportedModel { .. })
+    ));
+
+    let raw_dir = ScratchDir::new("upscale-rejects-raw");
+    let raw_config = r#"{
+        "id": "raw-not-upscale",
+        "name": "raw",
+        "description": "not an upscale model",
+        "task": "rawdenoise",
+        "backend": "onnx",
+        "version": "1.0",
+        "tiling": true,
+        "attributes": {
+            "input_sizes": [128],
+            "model_bayer": { "input_kind": "bayer_v1" }
+        }
+    }"#;
+    std::fs::write(raw_dir.0.join(CONFIG_FILE_NAME), raw_config).expect("raw config");
+    std::fs::copy(data("tiny.onnx"), raw_dir.0.join("model_bayer.onnx")).expect("tiny.onnx");
+    assert!(matches!(
+        Upscaler::load_package(&raw_dir.0, UpscaleFactor::X2, Backend::Cpu),
+        Err(NeuralError::UnsupportedModel { .. })
+    ));
+}
+
+/// Encode a minimal valid opset-13 ONNX `Resize` graph (`[1, 3, T, T] -> [1, 3, T*S, T*S]`)
+/// with nearest-neighbor scaling so ORT package loading and execution can be tested end-to-end
+/// without external model weights.
+fn resize_onnx(tile_size: usize, scale: usize) -> Vec<u8> {
+    fn varint(out: &mut Vec<u8>, mut v: u64) {
+        loop {
+            let byte = (v & 0x7f) as u8;
+            v >>= 7;
+            if v == 0 {
+                out.push(byte);
+                break;
+            }
+            out.push(byte | 0x80);
+        }
+    }
+    fn field_varint(out: &mut Vec<u8>, field: u32, v: u64) {
+        varint(out, u64::from(field << 3));
+        varint(out, v);
+    }
+    fn field_bytes(out: &mut Vec<u8>, field: u32, bytes: &[u8]) {
+        varint(out, u64::from((field << 3) | 2));
+        varint(out, bytes.len() as u64);
+        out.extend_from_slice(bytes);
+    }
+    fn str_attr(name: &str, val: &[u8]) -> Vec<u8> {
+        let mut attr = Vec::new();
+        field_bytes(&mut attr, 1, name.as_bytes());
+        field_bytes(&mut attr, 4, val);
+        field_varint(&mut attr, 20, 3); // AttributeProto.STRING
+        attr
+    }
+    fn value_info(name: &str, dims: [usize; 4]) -> Vec<u8> {
+        let mut shape = Vec::new();
+        for dim in dims {
+            let mut d = Vec::new();
+            field_varint(&mut d, 1, dim as u64);
+            field_bytes(&mut shape, 1, &d);
+        }
+        let mut tt = Vec::new();
+        field_varint(&mut tt, 1, 1); // FLOAT
+        field_bytes(&mut tt, 2, &shape);
+        let mut tp = Vec::new();
+        field_bytes(&mut tp, 1, &tt);
+        let mut vi = Vec::new();
+        field_bytes(&mut vi, 1, name.as_bytes());
+        field_bytes(&mut vi, 2, &tp);
+        vi
+    }
+
+    let mut scales_init = Vec::new();
+    field_varint(&mut scales_init, 1, 4); // dims: [4]
+    field_varint(&mut scales_init, 2, 1); // data_type: FLOAT
+    field_bytes(&mut scales_init, 8, b"scales");
+    let raw: Vec<u8> = [1.0_f32, 1.0, scale as f32, scale as f32]
+        .into_iter()
+        .flat_map(f32::to_le_bytes)
+        .collect();
+    field_bytes(&mut scales_init, 9, &raw);
+
+    let mut node = Vec::new();
+    field_bytes(&mut node, 1, b"x");
+    field_bytes(&mut node, 1, b"");
+    field_bytes(&mut node, 1, b"scales");
+    field_bytes(&mut node, 2, b"y");
+    field_bytes(&mut node, 4, b"Resize");
+    field_bytes(&mut node, 5, &str_attr("mode", b"nearest"));
+    field_bytes(&mut node, 5, &str_attr("nearest_mode", b"floor"));
+    field_bytes(
+        &mut node,
+        5,
+        &str_attr("coordinate_transformation_mode", b"asymmetric"),
+    );
+
+    let out_tile = tile_size * scale;
+    let mut graph = Vec::new();
+    field_bytes(&mut graph, 1, &node);
+    field_bytes(&mut graph, 2, b"upscale");
+    field_bytes(&mut graph, 5, &scales_init);
+    field_bytes(
+        &mut graph,
+        11,
+        &value_info("x", [1, 3, tile_size, tile_size]),
+    );
+    field_bytes(&mut graph, 12, &value_info("y", [1, 3, out_tile, out_tile]));
+
+    let mut opset = Vec::new();
+    field_bytes(&mut opset, 1, b"");
+    field_varint(&mut opset, 2, 13);
+
+    let mut model = Vec::new();
+    field_varint(&mut model, 1, 8); // ir_version
+    field_bytes(&mut model, 7, &graph);
+    field_bytes(&mut model, 8, &opset);
+    model
 }

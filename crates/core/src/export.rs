@@ -22,12 +22,15 @@ mod naming;
 mod sharpening;
 mod tiff_output;
 mod types;
+mod upscale;
 
 use exif::SafeMetadata;
 use icc::icc_profile;
 pub use naming::*;
+pub use rohditor_neural::UpscaleFactor;
 pub use sharpening::*;
 pub use types::*;
+pub use upscale::upscale_export_image;
 
 #[derive(Debug, Error)]
 pub enum ExportError {
@@ -274,7 +277,7 @@ mod tests {
     use super::{
         CollisionPolicy, DitherMode, ExportColorSpace, ExportFormat, ExportMetadataPolicy,
         ExportSettings, OutputMedium, OutputSharpening, OutputSharpeningStrength, OutputSize,
-        PngBitDepth,
+        PngBitDepth, UpscaleFactor,
     };
 
     #[test]
@@ -311,6 +314,7 @@ mod tests {
                 strength: OutputSharpeningStrength::High,
             }),
             color_space: ExportColorSpace::DisplayP3,
+            upscale: Some(UpscaleFactor::X2),
         };
         let json = serde_json::to_string(&settings).expect("serialize export settings");
         let decoded: ExportSettings =

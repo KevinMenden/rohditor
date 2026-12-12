@@ -47,3 +47,123 @@ fn the_export_dialog_offers_the_options_of_the_format() {
     assert_eq!(harness.lookup("export-dialog"), None);
     assert_eq!(options(&mut harness), defaults);
 }
+
+#[test]
+#[ignore = "requires a wgpu adapter"]
+fn upscale_options_reflect_installed_packages() {
+    use rohditor_engine::models::ModelRole;
+    use rohditor_neural::UpscaleFactor;
+
+    let trip = super::files::scratch_tree("export-upscale");
+    let mut harness = Harness::new();
+    harness.open_folder(&trip);
+
+    // Select one photo so the batch export dialog opens without requiring a decoded RAW.
+    harness.click_secondary("file:a.arw");
+    let open_batch_export = |harness: &mut Harness| {
+        harness.keys("secondary-shift-e");
+        harness.find("export-dialog");
+    };
+
+    // Without an upscale model installed, both 2x and 4x are unavailable.
+    open_batch_export(&mut harness);
+    harness.find("choice:upscale:Off");
+    harness.find("export-upscale-note");
+    harness.click("choice:upscale:2×");
+    harness.click("choice:upscale:4×");
+    harness.capture("export-upscale-unavailable");
+    harness.keys("escape");
+    harness.draw();
+
+    // Install a 2x-only package: 2x becomes selectable while 4x stays unavailable.
+    std::fs::create_dir_all(&harness.config).expect("scratch");
+    let tiny = std::fs::read(super::settings::tiny_model()).expect("tiny.onnx");
+    let only_x2_path = harness.config.join("upscale-bsrgan.dtmodel");
+    super::settings::write_dtmodel(
+        &only_x2_path,
+        &[
+            (
+                "upscale-bsrgan/config.json",
+                br#"{
+                    "id": "upscale-bsrgan",
+                    "name": "BSRGAN 2x",
+                    "description": "2x upscaler",
+                    "task": "upscale",
+                    "arch": "bsrgan",
+                    "backend": "onnx",
+                    "version": "1.0",
+                    "tiling": true,
+                    "attributes": { "model_x2": { "input_sizes": [512] } }
+                }"#,
+            ),
+            ("upscale-bsrgan/model_x2.onnx", &tiny),
+        ],
+    );
+    harness.with_session(|session, cx| session.install_neural_model(only_x2_path, cx));
+    harness.wait_until("2x upscale installed", |session| {
+        session
+            .models()
+            .models
+            .iter()
+            .any(|model| model.id == "upscale-bsrgan")
+    });
+
+    open_batch_export(&mut harness);
+    harness.click("choice:upscale:2×");
+    harness.click("choice:upscale:4×");
+    harness.capture("export-upscale-2x");
+    harness.keys("escape");
+    harness.draw();
+
+    // Install a 2x+4x package and select it: both 2x and 4x are selectable.
+    let both_path = harness.config.join("upscale-realplksr.dtmodel");
+    super::settings::write_dtmodel(
+        &both_path,
+        &[
+            (
+                "upscale-realplksr/config.json",
+                br#"{
+                    "id": "upscale-realplksr",
+                    "name": "RealPLKSR",
+                    "description": "2x and 4x upscaler",
+                    "task": "upscale",
+                    "arch": "realplksr",
+                    "backend": "onnx",
+                    "version": "1.0",
+                    "tiling": true,
+                    "attributes": {
+                        "model_x2": { "input_sizes": [512] },
+                        "model_x4": { "input_sizes": [256] }
+                    }
+                }"#,
+            ),
+            ("upscale-realplksr/model_x2.onnx", &tiny),
+            ("upscale-realplksr/model_x4.onnx", &tiny),
+        ],
+    );
+    harness.with_session(|session, cx| session.install_neural_model(both_path, cx));
+    harness.wait_until("2x+4x upscale installed", |session| {
+        session
+            .models()
+            .models
+            .iter()
+            .any(|model| model.id == "upscale-realplksr")
+    });
+    harness.with_session(|session, cx| {
+        session.select_model(ModelRole::Upscale, "upscale-realplksr".to_owned(), cx);
+    });
+    assert_eq!(
+        harness.with_session(|session, _| {
+            session
+                .active_upscale_model()
+                .map(|model| model.upscale_factors())
+        }),
+        Some(vec![UpscaleFactor::X2, UpscaleFactor::X4])
+    );
+
+    open_batch_export(&mut harness);
+    harness.click("choice:upscale:4×");
+    harness.capture("export-upscale-4x");
+    harness.keys("escape");
+    harness.draw();
+}

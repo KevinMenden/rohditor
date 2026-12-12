@@ -18,6 +18,7 @@ use rohditor_demosaic::DemosaicAlgorithm;
 use rohditor_edit::EditRecipe;
 use rohditor_gpu::{GpuPreviewError, GpuPreviewFrame, GpuSpatialFullSource, GpuSpatialPreview};
 use rohditor_image::{DisplayRgbImage, Orientation, OrientationMap};
+use rohditor_neural::{Backend, UpscaleFactor, Upscaler};
 use rohditor_raw::{RawDecoder, RawFileInfo, RawFrame, RawSession, RawlerDecoder};
 use tracing::{info, info_span};
 
@@ -353,6 +354,19 @@ pub struct PreviewJob {
     pub(super) resolution: PreviewResolution,
 }
 
+/// How a single-photo export worker obtains an [`Upscaler`] when upscaling is enabled.
+#[derive(Debug, Clone)]
+pub enum UpscalerSource {
+    /// Pre-loaded upscaler (used by tests or callers that already loaded a model).
+    Loaded(Arc<Upscaler>),
+    /// Package directory loaded lazily on the export thread so UI frames stay responsive.
+    Package {
+        dir: PathBuf,
+        factor: UpscaleFactor,
+        backend: Backend,
+    },
+}
+
 #[derive(Debug)]
 pub struct ExportJob {
     document_id: u64,
@@ -364,6 +378,7 @@ pub struct ExportJob {
     settings: ExportSettings,
     render_options: RenderOptions,
     prefer_gpu: bool,
+    upscaler: Option<UpscalerSource>,
 }
 
 #[derive(Debug)]
@@ -754,6 +769,7 @@ impl RenderCoordinator {
         settings: ExportSettings,
         render_options: RenderOptions,
         prefer_gpu: bool,
+        upscaler: Option<UpscalerSource>,
     ) -> Result<(), String> {
         self.send(WorkerRequest::Export(Box::new(ExportJob {
             document_id,
@@ -765,6 +781,7 @@ impl RenderCoordinator {
             settings,
             render_options,
             prefer_gpu,
+            upscaler,
         })))
     }
 

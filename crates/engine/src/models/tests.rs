@@ -485,3 +485,67 @@ fn role_names_round_trip() {
     }
     assert_eq!(ModelRole::from_stable_name("denoise"), None);
 }
+
+#[test]
+fn upscale_factors_reflect_package_variants() {
+    use rohditor_neural::UpscaleFactor;
+
+    let scratch = Scratch::new("upscale-factors");
+    let registry = scratch.registry();
+    let tiny = tiny_model();
+
+    let single = scratch.archive(
+        "upscale-x2.dtmodel",
+        &[
+            ("upscale-bsrgan/config.json", UPSCALE_CONFIG.as_bytes()),
+            ("upscale-bsrgan/model_x2.onnx", &tiny),
+        ],
+    );
+    let model = registry.install(&single).expect("install 2x upscale");
+    assert_eq!(model.upscale_factors(), vec![UpscaleFactor::X2]);
+
+    let both_config = r#"{
+        "id": "upscale-realplksr",
+        "name": "upscale realplksr",
+        "description": "RealPLKSR 2x/4x upscaler",
+        "task": "upscale",
+        "arch": "realplksr",
+        "backend": "onnx",
+        "version": "1.0",
+        "tiling": true,
+        "attributes": {
+            "model_x2": { "input_sizes": [512] },
+            "model_x4": { "input_sizes": [256] }
+        }
+    }"#;
+    let both = scratch.archive(
+        "upscale-both.dtmodel",
+        &[
+            ("upscale-realplksr/config.json", both_config.as_bytes()),
+            ("upscale-realplksr/model_x2.onnx", &tiny),
+            ("upscale-realplksr/model_x4.onnx", &tiny),
+        ],
+    );
+    let model_both = registry.install(&both).expect("install 2x+4x upscale");
+    assert_eq!(
+        model_both.upscale_factors(),
+        vec![UpscaleFactor::X2, UpscaleFactor::X4]
+    );
+
+    let demosaic_path = tiny_model_path();
+    let rohditor = registry.install(&demosaic_path).expect("install rohditor");
+    assert!(rohditor.upscale_factors().is_empty());
+
+    let settings = AppSettings::default();
+    assert!(
+        load_installed_upscaler(None, &settings, UpscaleFactor::X2)
+            .expect_err("missing data directory should fail")
+            .contains("data directory")
+    );
+    let empty_scratch = Scratch::new("upscale-empty");
+    assert_eq!(
+        load_installed_upscaler(Some(&empty_scratch.0), &settings, UpscaleFactor::X2)
+            .expect_err("empty registry should fail"),
+        "no upscale model is installed"
+    );
+}

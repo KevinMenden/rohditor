@@ -961,6 +961,7 @@ fn private_worker_opens_previews_and_exports_a_recipe_snapshot() -> Result<(), B
             },
             RenderOptions::default(),
             false,
+            None,
         )
         .map_err(std::io::Error::other)?;
 
@@ -1224,5 +1225,115 @@ fn open_to_final_preview_with_and_without_a_stored_noise_estimate() -> Result<()
         );
     }
     drop(fs::remove_dir_all(root));
+    Ok(())
+}
+
+#[test]
+fn export_worker_upscales_and_reports_progress() -> Result<(), Box<dyn Error>> {
+    use rohditor_neural::{
+        ModelId, NeuralError, PACKAGE_CONTRACT_VERSION, TileRunner, TileTensor, UpscaleFactor,
+        Upscaler,
+    };
+
+    struct DoubleRunner;
+    impl TileRunner for DoubleRunner {
+        fn run_tile(&self, input: &TileTensor) -> Result<TileTensor, NeuralError> {
+            let (in_h, in_w) = (input.height(), input.width());
+            let (out_h, out_w) = (in_h * 2, in_w * 2);
+            let mut data = vec![0.0_f32; 3 * out_h * out_w];
+            let plane = out_h * out_w;
+            for c in 0..3 {
+                let src = input.plane(c);
+                let dst = &mut data[c * plane..(c + 1) * plane];
+                for sy in 0..in_h {
+                    for sx in 0..in_w {
+                        let v = src[sy * in_w + sx];
+                        for dy in 0..2 {
+                            for dx in 0..2 {
+                                dst[(sy * 2 + dy) * out_w + sx * 2 + dx] = v;
+                            }
+                        }
+                    }
+                }
+            }
+            TileTensor::new(3, out_h, out_w, data)
+        }
+    }
+
+    let upscaler = Arc::new(Upscaler::new(
+        Box::new(DoubleRunner),
+        ModelId {
+            contract_version: PACKAGE_CONTRACT_VERSION,
+            sha256: [0x22; 32],
+        },
+        UpscaleFactor::X2,
+        48,
+    )?);
+
+    let destination = std::env::temp_dir().join(format!(
+        "rohditor-export-upscale-worker-{}.png",
+        std::process::id()
+    ));
+    drop(fs::remove_file(&destination));
+
+    let coordinator = RenderCoordinator::new(Arc::new(|| {}))?;
+    let frame = Arc::new(fake_frame());
+    coordinator
+        .export(
+            5,
+            1,
+            0,
+            destination.clone(),
+            frame,
+            EditRecipe::default(),
+            ExportSettings {
+                upscale: Some(UpscaleFactor::X2),
+                ..ExportSettings::default()
+            },
+            RenderOptions::default(),
+            false,
+            Some(UpscalerSource::Loaded(upscaler)),
+        )
+        .map_err(std::io::Error::other)?;
+
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let mut progress_messages = Vec::new();
+    let mut completed = None;
+    while completed.is_none() {
+        for event in coordinator.try_events() {
+            match event {
+                WorkerEvent::Progress {
+                    job: JobKind::Export,
+                    detail,
+                    ..
+                } => progress_messages.push(detail),
+                WorkerEvent::ExportReady { report, .. } => {
+                    completed = Some(report);
+                }
+                WorkerEvent::Failed { message, .. } => {
+                    drop(fs::remove_file(&destination));
+                    return Err(message.into());
+                }
+                _ => {}
+            }
+        }
+        if Instant::now() >= deadline {
+            drop(fs::remove_file(&destination));
+            return Err("timed out waiting for upscaled export".into());
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+
+    let report = completed.expect("export report");
+    assert_eq!((report.width, report.height), (8, 8));
+    assert!(
+        progress_messages
+            .iter()
+            .any(|msg| msg.contains("Upscaling export (2x)")),
+        "progress messages: {progress_messages:?}"
+    );
+    let decoded = image::open(&destination)?;
+    assert_eq!((decoded.width(), decoded.height()), (8, 8));
+    drop(fs::remove_file(destination));
     Ok(())
 }

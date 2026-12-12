@@ -8,12 +8,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 use rohditor_core::{
-    CpuPipeline, ExportSettings, PlannedExport, RenderOptions, StartingWhiteBalance,
+    CpuPipeline, ExportSettings, PipelineError, PlannedExport, RenderOptions, StartingWhiteBalance,
     estimate_noise_profile, export_image, noise_estimate_options, paths_refer_to_same_file,
     starting_recipe,
 };
 use rohditor_edit::EditRecipe;
-use rohditor_gpu::{ExportBackend, FallbackExporter};
+use rohditor_gpu::{ExportBackend, ExportRenderError, FallbackExporter};
+use rohditor_neural::Upscaler;
 use rohditor_raw::RawDecoder;
 
 use super::{
@@ -45,9 +46,11 @@ pub(super) struct BatchRunner {
     render_options: RenderOptions,
     backend: ExportBackend,
     noise_cache: Option<NoiseCache>,
+    upscaler: Option<Arc<Upscaler>>,
 }
 
 impl BatchRunner {
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn new(
         decoder: Arc<dyn RawDecoder>,
         pipeline: CpuPipeline,
@@ -56,6 +59,7 @@ impl BatchRunner {
         render_options: RenderOptions,
         backend: ExportBackend,
         noise_cache: Option<NoiseCache>,
+        upscaler: Option<Arc<Upscaler>>,
     ) -> Self {
         Self {
             decoder,
@@ -66,6 +70,7 @@ impl BatchRunner {
             render_options,
             backend,
             noise_cache,
+            upscaler,
         }
     }
 
@@ -194,7 +199,7 @@ impl BatchRunner {
         progress(BatchStage::Developing);
         let rendered = self
             .exporter
-            .render(
+            .render_with_upscale(
                 self.backend,
                 &self.pipeline,
                 &frame,
@@ -205,9 +210,15 @@ impl BatchRunner {
                 self.settings.size,
                 self.settings.sharpening,
                 self.settings.color_space,
+                self.upscaler.as_deref(),
+                &|| cancel.load(Ordering::Relaxed),
                 |error| tracing::warn!(%error, "GPU export failed; using CPU reference"),
+                || progress(BatchStage::Upscaling),
             )
-            .map_err(|error| Stop::failed("could not develop the photo", error))?;
+            .map_err(|error| match error {
+                ExportRenderError::Cpu(PipelineError::Cancelled) => Stop::Cancelled,
+                other => Stop::failed("could not develop the photo", other),
+            })?;
         let processor = Processor::from(&rendered);
         let image = rendered.into_image();
         // Last chance to stop without touching the destination.

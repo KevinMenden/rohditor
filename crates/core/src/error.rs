@@ -66,7 +66,7 @@ pub enum PipelineError {
     #[error("the neural demosaic is unavailable: {reason}")]
     NeuralUnavailable { reason: String },
 
-    #[error("neural demosaicing failed: {reason}")]
+    #[error("neural processing failed: {reason}")]
     Neural { reason: String },
 }
 

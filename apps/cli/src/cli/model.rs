@@ -7,7 +7,7 @@
 //! installed as Rohditor's own neural demosaic model.
 
 use std::fmt::Write as _;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::{Context, Result, anyhow, bail};
@@ -15,7 +15,7 @@ use clap::{Args, Subcommand};
 use rohditor_app_dirs::AppDirs;
 use rohditor_engine::models::{InstalledModel, ModelListing, ModelRegistry, ModelRole};
 use rohditor_engine::settings::{self, AppSettings};
-use rohditor_neural::{Backend, NeuralDemosaicer};
+use rohditor_neural::{Backend, NeuralDemosaicer, UpscaleFactor, Upscaler};
 
 use super::output::write_stdout;
 
@@ -127,22 +127,27 @@ fn describe(model: &InstalledModel) -> String {
     line
 }
 
-/// Model options for `--demosaic neural`.
+/// Model options for `--demosaic neural` and `--upscale`.
 #[derive(Debug, Clone, Default, Args)]
 pub(super) struct NeuralArgs {
     /// Model for `--demosaic neural` instead of the active one.
     #[arg(long = "neural-model", value_name = "FILE")]
     model: Option<PathBuf>,
 
-    /// Run the neural demosaic on the CPU instead of the GPU.
+    /// Run neural inference (demosaic and upscale) on the CPU instead of the GPU.
     #[arg(long = "neural-cpu")]
     cpu: bool,
 }
 
 impl NeuralArgs {
+    #[must_use]
+    pub(super) const fn backend(&self) -> Backend {
+        if self.cpu { Backend::Cpu } else { Backend::Gpu }
+    }
+
     /// The `--neural-model` file if given, otherwise the active installed model.
     pub(super) fn load(&self) -> Result<Arc<NeuralDemosaicer>> {
-        let backend = if self.cpu { Backend::Cpu } else { Backend::Gpu };
+        let backend = self.backend();
         if let Some(path) = &self.model {
             return NeuralDemosaicer::load(path, backend)
                 .map(Arc::new)
@@ -156,6 +161,36 @@ impl NeuralArgs {
         ModelRegistry::load_demosaicer(&model, backend)
             .with_context(|| format!("could not load the neural model {}", model.path.display()))
     }
+}
+
+/// Load the upscale `.dtmodel` directory for `factor` from `--upscale-model`,
+/// or the active installed upscale model from the registry.
+pub(super) fn load_upscaler(
+    model_dir: Option<&Path>,
+    factor: UpscaleFactor,
+    backend: Backend,
+) -> Result<Arc<Upscaler>> {
+    if let Some(dir) = model_dir {
+        return Upscaler::load_package(dir, factor, backend)
+            .map(Arc::new)
+            .with_context(|| {
+                format!(
+                    "could not load {factor} upscale model package {}",
+                    dir.display()
+                )
+            });
+    }
+    let registry = registry()?;
+    let settings = settings::load(config_directory().as_deref()).settings;
+    let model = registry.active(ModelRole::Upscale, &settings).context(
+        "no upscale model is installed; install one with `rohditor-cli model install <FILE.dtmodel>` or pass --upscale-model",
+    )?;
+    ModelRegistry::load_upscaler(&model, factor, backend).with_context(|| {
+        format!(
+            "could not load {factor} upscale model {}",
+            model.path.display()
+        )
+    })
 }
 
 fn registry() -> Result<ModelRegistry> {

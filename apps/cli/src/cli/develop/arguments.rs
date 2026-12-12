@@ -159,6 +159,7 @@ pub(super) fn develop_export_settings(
         },
         sharpening: arguments.output_sharpen,
         color_space: arguments.color_space.into(),
+        upscale: None,
     };
     settings
         .validate_destination(output)

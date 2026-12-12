@@ -13,10 +13,10 @@ use rohditor_engine::batch_export::{BatchRequest, RecipeSource};
 use rohditor_engine::persistence::load_recipe_file;
 
 use crate::cli::args::{parse_fit_box, parse_output_sharpening};
-use crate::cli::model::NeuralArgs;
+use crate::cli::model::{NeuralArgs, load_upscaler};
 use crate::cli::values::{
     CliBitDepth, CliColorSpace, CliCropPolicy, CliDemosaic, CliMetadata, CliOutputGamut,
-    CliTiffCompression, ExportProcessor,
+    CliTiffCompression, CliUpscale, ExportProcessor,
 };
 
 #[derive(Debug, Clone, Copy, Default, ValueEnum)]
@@ -151,6 +151,16 @@ pub(in crate::cli) struct ExportArguments {
     /// Color space of the exported files; its ICC profile is embedded.
     #[arg(long, value_enum, default_value_t = CliColorSpace::Srgb)]
     color_space: CliColorSpace,
+
+    /// Optional post-render AI upscaling (needs an installed upscale `.dtmodel`
+    /// package or `--upscale-model`).
+    #[arg(long, value_enum, value_name = "2x|4x")]
+    upscale: Option<CliUpscale>,
+
+    /// Extracted upscale `.dtmodel` package directory for `--upscale` instead of
+    /// the active installed model.
+    #[arg(long = "upscale-model", value_name = "DIR")]
+    upscale_model: Option<PathBuf>,
 }
 
 impl ExportArguments {
@@ -165,6 +175,14 @@ impl ExportArguments {
                 load_recipe_file(path).context("could not load --recipe")?,
             )),
             None => RecipeSource::Sidecar,
+        };
+        let upscaler = match settings.upscale {
+            Some(factor) => Some(load_upscaler(
+                self.upscale_model.as_deref(),
+                factor,
+                self.neural.backend(),
+            )?),
+            None => None,
         };
         Ok(BatchRequest {
             photos,
@@ -190,6 +208,7 @@ impl ExportArguments {
             recipe,
             // The command line does not keep estimates between runs.
             noise_cache: None,
+            upscaler,
         })
     }
 
@@ -218,6 +237,9 @@ impl ExportArguments {
         if !matches!(self.format, CliFormat::Tiff) && self.tiff_compression.is_some() {
             bail!("--tiff-compression can only be used with --format tiff");
         }
+        if self.upscale_model.is_some() && self.upscale.is_none() {
+            bail!("--upscale-model requires --upscale");
+        }
         Ok(ExportSettings {
             format,
             dithering: if self.dither {
@@ -235,6 +257,7 @@ impl ExportArguments {
             },
             sharpening: self.output_sharpen,
             color_space: self.color_space.into(),
+            upscale: self.upscale.map(Into::into),
         })
     }
 }
