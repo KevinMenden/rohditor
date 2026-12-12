@@ -41,4 +41,5 @@ wgpu.workspace = true
 gpui = { version = "=0.3.0", default-features = false, features = ["test-support"] }
 gpui_platform = { version = "=0.3.0", default-features = false, features = ["test-support"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+zip.workspace = true
 

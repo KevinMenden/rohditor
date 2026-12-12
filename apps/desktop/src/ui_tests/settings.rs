@@ -125,7 +125,7 @@ fn tiny_model() -> std::path::PathBuf {
 fn a_neural_model_is_installed_for_the_next_start() {
     let mut harness = Harness::new();
     harness.keys("secondary-,");
-    harness.find("setting:Neural model");
+    harness.find("setting:Neural models");
     harness.find("button:install-neural-model");
     harness.capture("settings-model-missing");
 
@@ -138,7 +138,7 @@ fn a_neural_model_is_installed_for_the_next_start() {
         session.settings_warning().is_some()
     });
     assert_eq!(
-        harness.with_session(|session, _| session.model_install()),
+        harness.with_session(|session, _| session.model_install().cloned()),
         None
     );
     harness.find("settings-warning");
@@ -146,19 +146,155 @@ fn a_neural_model_is_installed_for_the_next_start() {
     // The file dialog cannot run headless; install the chosen file directly.
     harness.with_session(|session, cx| session.install_neural_model(tiny_model(), cx));
     harness.wait_until("the installed model", |session| {
-        matches!(session.model_install(), Some(ModelInstall::Installed(_)))
+        matches!(
+            session.model_install(),
+            Some(ModelInstall::Installed { .. })
+        )
     });
-    let installed = rohditor_engine::models::ModelStore::new(&harness.config.join("data"));
-    assert!(matches!(
-        installed.status(),
-        rohditor_engine::models::ModelStatus::Installed { .. }
-    ));
+    let listing = rohditor_engine::models::ModelRegistry::new(&harness.config.join("data")).list();
+    assert_eq!(listing.models.len(), 1);
+    assert_eq!(listing.models[0].id, "rohditor-neural-demosaic");
     // Until the restart, the render worker has no model.
     harness.click("choice:demosaic:Neural");
     assert_eq!(demosaic(&mut harness), DemosaicAlgorithm::Amaze);
     assert_eq!(harness.lookup("settings-warning"), None);
     harness.find("button:install-neural-model");
+    harness.find("model-card:rohditor-neural-demosaic");
     harness.capture("settings-model-installed");
+}
+
+fn write_dtmodel(path: &std::path::Path, entries: &[(&str, &[u8])]) {
+    use std::io::Write as _;
+    use zip::ZipWriter;
+    use zip::write::SimpleFileOptions;
+
+    let mut zip = ZipWriter::new(std::fs::File::create(path).expect("create dtmodel"));
+    for (name, contents) in entries {
+        zip.start_file(*name, SimpleFileOptions::default())
+            .expect("start entry");
+        zip.write_all(contents).expect("write entry");
+    }
+    zip.finish().expect("finish zip");
+}
+
+#[test]
+#[ignore = "requires a wgpu adapter"]
+fn dtmodel_packages_are_installed_selected_and_removed() {
+    use rohditor_engine::models::ModelRole;
+
+    let mut harness = Harness::new();
+    std::fs::create_dir_all(&harness.config).expect("scratch");
+    let tiny = std::fs::read(tiny_model()).expect("tiny.onnx");
+    let nind_config = br#"{
+        "id": "rawdenoise-nind",
+        "name": "Raw Denoise NIND",
+        "description": "UtNet2 raw denoiser trained on RawNIND",
+        "task": "rawdenoise",
+        "arch": "utnet2",
+        "backend": "onnx",
+        "version": "1.0",
+        "tiling": true,
+        "model_card": {
+            "author": "Benoit Brummer",
+            "license": "GPL-3.0",
+            "training_data": "RawNIND"
+        },
+        "attributes": {
+            "input_sizes": [512],
+            "model_bayer": { "input_kind": "bayer_v1", "wb_norm": "none" }
+        }
+    }"#;
+    let bsrgan_config = br#"{
+        "id": "upscale-bsrgan",
+        "name": "BSRGAN 2x",
+        "description": "Blind super-resolution 2x upscaler",
+        "task": "upscale",
+        "arch": "bsrgan",
+        "backend": "onnx",
+        "version": "1.0",
+        "tiling": true,
+        "model_card": { "license": "MIT" },
+        "attributes": { "model_x2": { "input_sizes": [512] } }
+    }"#;
+    let nind_path = harness.config.join("rawdenoise-nind.dtmodel");
+    write_dtmodel(
+        &nind_path,
+        &[
+            ("rawdenoise-nind/config.json", nind_config),
+            ("rawdenoise-nind/model_bayer.onnx", &tiny),
+        ],
+    );
+    let bsrgan_path = harness.config.join("upscale-bsrgan.dtmodel");
+    write_dtmodel(
+        &bsrgan_path,
+        &[
+            ("upscale-bsrgan/config.json", bsrgan_config),
+            ("upscale-bsrgan/model_x2.onnx", &tiny),
+        ],
+    );
+
+    harness.keys("secondary-,");
+    harness.find("setting:Neural models");
+    harness.keys("m o d e l s");
+
+    // Install Rohditor's ONNX model, then two .dtmodel packages.
+    harness.with_session(|session, cx| session.install_neural_model(tiny_model(), cx));
+    harness.wait_until("rohditor onnx installed", |session| {
+        session
+            .models()
+            .models
+            .iter()
+            .any(|model| model.id == "rohditor-neural-demosaic")
+    });
+    harness.with_session(|session, cx| session.install_neural_model(nind_path, cx));
+    harness.wait_until("nind installed", |session| {
+        session
+            .models()
+            .models
+            .iter()
+            .any(|model| model.id == "rawdenoise-nind")
+    });
+    harness.with_session(|session, cx| session.install_neural_model(bsrgan_path, cx));
+    harness.wait_until("bsrgan installed", |session| {
+        session
+            .models()
+            .models
+            .iter()
+            .any(|model| model.id == "upscale-bsrgan")
+    });
+
+    harness.find("models-list");
+    harness.find("model-card:rohditor-neural-demosaic");
+    harness.find("model-card:rawdenoise-nind");
+    harness.find("model-card:upscale-bsrgan");
+    harness.find("model-status:rohditor-neural-demosaic");
+    harness.find("model-status:upscale-bsrgan");
+
+    // Select rawdenoise-nind for Demosaic and verify settings persistence.
+    harness.click("button:select-model:rawdenoise-nind");
+    assert_eq!(
+        harness.with_session(|session, _| {
+            session
+                .settings()
+                .active_model(ModelRole::Demosaic)
+                .map(str::to_owned)
+        }),
+        Some("rawdenoise-nind".to_owned())
+    );
+    assert!(saved(&harness).contains("\"demosaic\": \"rawdenoise-nind\""));
+    harness.find("model-status:rawdenoise-nind");
+    harness.capture("settings-models-selected");
+
+    // Remove the upscale model.
+    harness.click("button:remove-model:upscale-bsrgan");
+    harness.wait_until("upscale model removed", |session| {
+        !session
+            .models()
+            .models
+            .iter()
+            .any(|model| model.id == "upscale-bsrgan")
+    });
+    assert_eq!(harness.lookup("model-card:upscale-bsrgan"), None);
 }
 
 #[test]

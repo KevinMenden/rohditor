@@ -1,5 +1,6 @@
 //! Versioned desktop preferences and their tolerant JSON persistence.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::io;
 use std::path::Path;
@@ -9,12 +10,13 @@ use rohditor_demosaic::DemosaicAlgorithm;
 use serde::{Deserialize, Serialize};
 use tracing::warn;
 
+use crate::models::ModelRole;
 use crate::storage;
 
 const SCHEMA_VERSION: u32 = 1;
 const SETTINGS_FILE_NAME: &str = "settings.json";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AppSettings {
     schema_version: u32,
     demosaic: DemosaicAlgorithm,
@@ -27,6 +29,9 @@ pub struct AppSettings {
     /// keep what they have.
     auto_noise_reduction: bool,
     color_theme: ColorTheme,
+    /// The model chosen for each selectable [`ModelRole`] by its registry id. A role without
+    /// one, or whose model is gone, uses the registry's default (`crate::models`).
+    active_models: BTreeMap<ModelRole, String>,
 }
 
 /// The desktop's palette: the tint of its panels and text, and its accent. The photo surround
@@ -69,12 +74,13 @@ impl Default for AppSettings {
             cpu_only: false,
             auto_noise_reduction: true,
             color_theme: ColorTheme::default(),
+            active_models: BTreeMap::new(),
         }
     }
 }
 
 impl AppSettings {
-    pub const fn demosaic(self) -> DemosaicAlgorithm {
+    pub const fn demosaic(&self) -> DemosaicAlgorithm {
         self.demosaic
     }
 
@@ -83,7 +89,7 @@ impl AppSettings {
         self.demosaic = demosaic;
     }
 
-    pub const fn output_policy(self) -> OutputPolicy {
+    pub const fn output_policy(&self) -> OutputPolicy {
         self.output_policy
     }
 
@@ -91,7 +97,7 @@ impl AppSettings {
         self.output_policy = output_policy;
     }
 
-    pub const fn cpu_only(self) -> bool {
+    pub const fn cpu_only(&self) -> bool {
         self.cpu_only
     }
 
@@ -99,7 +105,7 @@ impl AppSettings {
         self.cpu_only = cpu_only;
     }
 
-    pub const fn auto_noise_reduction(self) -> bool {
+    pub const fn auto_noise_reduction(&self) -> bool {
         self.auto_noise_reduction
     }
 
@@ -107,7 +113,7 @@ impl AppSettings {
         self.auto_noise_reduction = enabled;
     }
 
-    pub const fn color_theme(self) -> ColorTheme {
+    pub const fn color_theme(&self) -> ColorTheme {
         self.color_theme
     }
 
@@ -115,14 +121,31 @@ impl AppSettings {
         self.color_theme = color_theme;
     }
 
+    /// The registry id of the model chosen for `role`, if any.
+    pub fn active_model(&self, role: ModelRole) -> Option<&str> {
+        self.active_models.get(&role).map(String::as_str)
+    }
+
+    /// Choose the model `id` for `role`, which must be selectable.
+    pub fn set_active_model(&mut self, role: ModelRole, id: String) {
+        debug_assert!(role.is_selectable());
+        self.active_models.insert(role, id);
+    }
+
+    /// Clear the explicitly chosen model for `role`, returning to the registry default.
+    pub fn clear_active_model(&mut self, role: ModelRole) {
+        self.active_models.remove(&role);
+    }
+
     /// Whether going from `self` to `other` changes the developed pixels.
-    /// The processor is chosen at startup, so `cpu_only` does not count, and
-    /// automatic noise reduction only applies to photos opened afterwards.
-    pub fn changes_pixels(self, other: Self) -> bool {
+    /// The processor and the models are chosen at startup, so `cpu_only` and the
+    /// active models do not count, and automatic noise reduction only applies to
+    /// photos opened afterwards.
+    pub fn changes_pixels(&self, other: &Self) -> bool {
         self.demosaic != other.demosaic || self.output_policy != other.output_policy
     }
 
-    pub fn render_options(self) -> RenderOptions {
+    pub fn render_options(&self) -> RenderOptions {
         RenderOptions {
             demosaic: self.demosaic,
             output_policy: self.output_policy,
@@ -150,6 +173,10 @@ struct StoredSettings {
     auto_noise_reduction: Option<bool>,
     #[serde(default)]
     color_theme: Option<String>,
+    /// Role stable name to model id. Unknown roles are ignored, so that a newer
+    /// file still loads.
+    #[serde(default)]
+    active_models: BTreeMap<String, String>,
 }
 
 /// Load settings from `config_directory`; `None` means the application could
@@ -161,7 +188,7 @@ pub fn load(config_directory: Option<&Path>) -> SettingsLoad {
     load_from_path(&directory.join(SETTINGS_FILE_NAME))
 }
 
-pub fn save(config_directory: Option<&Path>, settings: AppSettings) -> io::Result<()> {
+pub fn save(config_directory: Option<&Path>, settings: &AppSettings) -> io::Result<()> {
     let directory = config_directory.ok_or_else(|| {
         io::Error::new(
             io::ErrorKind::NotFound,
@@ -189,11 +216,11 @@ pub fn saved_demosaic(name: &str) -> Option<DemosaicAlgorithm> {
 /// The settings to run with when the neural demosaic is unavailable for
 /// `reason`: a saved "neural" choice falls back to the classic stand-in for
 /// this run, with a warning. The saved file is not changed.
-pub fn without_neural(settings: AppSettings, reason: &str) -> (AppSettings, Option<String>) {
+pub fn without_neural(settings: &AppSettings, reason: &str) -> (AppSettings, Option<String>) {
     if settings.demosaic != DemosaicAlgorithm::Neural {
-        return (settings, None);
+        return (settings.clone(), None);
     }
-    let mut fallback = settings;
+    let mut fallback = settings.clone();
     fallback.demosaic = NEURAL_FALLBACK_DEMOSAIC;
     let warning = format!(
         "The neural demosaic is unavailable ({reason}); using {} instead.",
@@ -256,6 +283,14 @@ fn decode(bytes: &[u8]) -> Result<AppSettings, String> {
     let theme = stored.color_theme.as_deref().unwrap_or("violet");
     let color_theme = ColorTheme::from_stable_name(theme)
         .ok_or_else(|| format!("unknown color theme {theme:?}"))?;
+    let active_models = stored
+        .active_models
+        .into_iter()
+        .filter_map(|(role, id)| {
+            let role = ModelRole::from_stable_name(&role).filter(|role| role.is_selectable())?;
+            Some((role, id))
+        })
+        .collect();
     Ok(AppSettings {
         schema_version: SCHEMA_VERSION,
         demosaic,
@@ -263,10 +298,11 @@ fn decode(bytes: &[u8]) -> Result<AppSettings, String> {
         cpu_only: stored.cpu_only.unwrap_or(false),
         auto_noise_reduction: stored.auto_noise_reduction.unwrap_or(true),
         color_theme,
+        active_models,
     })
 }
 
-fn save_to_path(path: &Path, settings: AppSettings) -> io::Result<()> {
+fn save_to_path(path: &Path, settings: &AppSettings) -> io::Result<()> {
     if settings.demosaic == DemosaicAlgorithm::Bilinear {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -286,6 +322,11 @@ fn save_to_path(path: &Path, settings: AppSettings) -> io::Result<()> {
         cpu_only: Some(settings.cpu_only),
         auto_noise_reduction: Some(settings.auto_noise_reduction),
         color_theme: Some(settings.color_theme.stable_name().to_owned()),
+        active_models: settings
+            .active_models
+            .iter()
+            .map(|(role, id)| (role.stable_name().to_owned(), id.clone()))
+            .collect(),
     };
     let mut bytes = serde_json::to_vec_pretty(&stored).map_err(io::Error::other)?;
     bytes.push(b'\n');
@@ -345,7 +386,7 @@ mod tests {
             let path = directory.path().join("settings.json");
             let mut settings = AppSettings::default();
             settings.set_demosaic(algorithm);
-            save_to_path(&path, settings).expect("save settings");
+            save_to_path(&path, &settings).expect("save settings");
             let text = fs::read_to_string(&path).expect("read saved settings");
             assert!(text.contains(&format!("\"demosaic\": \"{stable_name}\"")));
             assert_eq!(load_from_path(&path).settings, settings);
@@ -361,7 +402,7 @@ mod tests {
         let path = directory.path().join("settings.json");
         let mut settings = AppSettings::default();
         settings.set_output_policy(OutputPolicy::ChromaCompressToSrgb);
-        save_to_path(&path, settings).expect("save output gamut setting");
+        save_to_path(&path, &settings).expect("save output gamut setting");
         let text = fs::read_to_string(&path).expect("read saved settings");
         assert!(text.contains("\"output_policy\": \"chroma_compress_to_srgb\""));
         assert_eq!(load_from_path(&path).settings, settings);
@@ -376,7 +417,7 @@ mod tests {
         let path = directory.path().join("settings.json");
         let mut settings = AppSettings::default();
         settings.set_cpu_only(true);
-        save_to_path(&path, settings).expect("save cpu-only setting");
+        save_to_path(&path, &settings).expect("save cpu-only setting");
         let text = fs::read_to_string(&path).expect("read saved settings");
         assert!(text.contains("\"cpu_only\": true"));
         assert_eq!(load_from_path(&path).settings, settings);
@@ -391,7 +432,7 @@ mod tests {
         let path = directory.path().join("settings.json");
         let mut settings = AppSettings::default();
         settings.set_auto_noise_reduction(false);
-        save_to_path(&path, settings).expect("save auto noise reduction setting");
+        save_to_path(&path, &settings).expect("save auto noise reduction setting");
         let text = fs::read_to_string(&path).expect("read saved settings");
         assert!(text.contains("\"auto_noise_reduction\": false"));
         assert_eq!(load_from_path(&path).settings, settings);
@@ -407,12 +448,39 @@ mod tests {
             let path = directory.path().join("settings.json");
             let mut settings = AppSettings::default();
             settings.set_color_theme(theme);
-            save_to_path(&path, settings).expect("save color theme");
+            save_to_path(&path, &settings).expect("save color theme");
             let text = fs::read_to_string(&path).expect("read saved settings");
             assert!(text.contains(&format!("\"color_theme\": \"{}\"", theme.stable_name())));
             assert_eq!(load_from_path(&path).settings, settings);
         }
         assert!(decode(br#"{"schema_version":1,"color_theme":"neon"}"#).is_err());
+    }
+
+    #[test]
+    fn active_models_round_trip_and_unknown_roles_are_ignored() {
+        let defaults = decode(br#"{"schema_version":1}"#).expect("missing field uses default");
+        assert_eq!(defaults.active_model(ModelRole::Demosaic), None);
+
+        let directory = TestDirectory::new();
+        let path = directory.path().join("settings.json");
+        let mut settings = AppSettings::default();
+        settings.set_active_model(ModelRole::Demosaic, "rawdenoise-nind".to_owned());
+        settings.set_active_model(ModelRole::Upscale, "upscale-bsrgan".to_owned());
+        save_to_path(&path, &settings).expect("save active models");
+        let text = fs::read_to_string(&path).expect("read saved settings");
+        assert!(text.contains("\"demosaic\": \"rawdenoise-nind\""), "{text}");
+        assert!(text.contains("\"upscale\": \"upscale-bsrgan\""), "{text}");
+        assert_eq!(load_from_path(&path).settings, settings);
+
+        let tolerant = decode(
+            br#"{"schema_version":1,"active_models":{"denoise":"x","sky_mask":"y","interactive_mask":"sam"}}"#,
+        )
+        .expect("unknown and fixed roles are ignored");
+        assert_eq!(tolerant.active_model(ModelRole::SkyMask), None);
+        assert_eq!(
+            tolerant.active_model(ModelRole::InteractiveMask),
+            Some("sam")
+        );
     }
 
     #[test]
@@ -449,9 +517,9 @@ mod tests {
         let path = directory.path().join("nested/rohditor/settings.json");
         let mut settings = AppSettings::default();
         settings.set_demosaic(DemosaicAlgorithm::Rcd);
-        save_to_path(&path, settings).expect("first save creates directories");
+        save_to_path(&path, &settings).expect("first save creates directories");
         settings.set_demosaic(DemosaicAlgorithm::Amaze);
-        save_to_path(&path, settings).expect("second save replaces file");
+        save_to_path(&path, &settings).expect("second save replaces file");
         assert_eq!(load_from_path(&path).settings, settings);
     }
 
@@ -463,7 +531,7 @@ mod tests {
             demosaic: DemosaicAlgorithm::Bilinear,
             ..AppSettings::default()
         };
-        let error = save_to_path(&path, settings).expect_err("bilinear must not be persisted");
+        let error = save_to_path(&path, &settings).expect_err("bilinear must not be persisted");
         assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
         assert!(!path.exists());
     }
@@ -471,26 +539,27 @@ mod tests {
     #[test]
     fn only_demosaic_and_gamut_changes_alter_pixels() {
         let settings = AppSettings::default();
-        let mut other = settings;
+        let mut other = settings.clone();
         other.set_cpu_only(true);
+        other.set_active_model(ModelRole::Demosaic, "rawdenoise-nind".to_owned());
         other.set_auto_noise_reduction(false);
-        assert!(!settings.changes_pixels(other));
+        assert!(!settings.changes_pixels(&other));
         other.set_demosaic(DemosaicAlgorithm::Rcd);
-        assert!(settings.changes_pixels(other));
-        let mut gamut = settings;
+        assert!(settings.changes_pixels(&other));
+        let mut gamut = settings.clone();
         gamut.set_output_policy(OutputPolicy::ChromaCompressToSrgb);
-        assert!(settings.changes_pixels(gamut));
+        assert!(settings.changes_pixels(&gamut));
     }
 
     #[test]
     fn an_unavailable_model_falls_back_with_a_warning() {
         let mut neural = AppSettings::default();
         neural.set_demosaic(DemosaicAlgorithm::Neural);
-        let (fallback, warning) = without_neural(neural, "no model");
+        let (fallback, warning) = without_neural(&neural, "no model");
         assert_eq!(fallback.demosaic(), NEURAL_FALLBACK_DEMOSAIC);
         assert!(warning.is_some_and(|warning| warning.contains("no model")));
 
         let classic = AppSettings::default();
-        assert_eq!(without_neural(classic, "no model"), (classic, None));
+        assert_eq!(without_neural(&classic, "no model"), (classic, None));
     }
 }
