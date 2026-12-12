@@ -260,7 +260,18 @@ impl Workspace {
         if algorithm == DemosaicAlgorithm::Neural
             && let Some(reason) = session.neural_unavailable()
         {
-            let text = if matches!(session.model_install(), Some(ModelInstall::Installed(_))) {
+            let has_demosaic_model = matches!(
+                session.model_install(),
+                Some(ModelInstall::Installed {
+                    role: rohditor_engine::models::ModelRole::Demosaic,
+                    ..
+                })
+            ) || session
+                .models()
+                .for_role(rohditor_engine::models::ModelRole::Demosaic)
+                .next()
+                .is_some();
+            let text = if has_demosaic_model {
                 "Neural can be chosen after Rohditor restarts with the installed model.".to_owned()
             } else {
                 format!("Neural is unavailable: {reason}. Install a model in the settings.")

@@ -2,6 +2,7 @@
 //! grouped in sections. A change is used and saved at once; there is nothing to apply.
 
 mod entries;
+mod models;
 
 use gpui::{
     App, Context, DismissEvent, Entity, EventEmitter, FocusHandle, Focusable, IntoElement, Render,
@@ -9,12 +10,13 @@ use gpui::{
 };
 use rohditor_core::OutputPolicy;
 use rohditor_demosaic::DemosaicAlgorithm;
+use rohditor_engine::models::ModelRole;
 use rohditor_engine::settings::{AppSettings, ColorTheme};
 
 use crate::assets::Icon;
 use crate::session::{ModelInstall, Session};
 use crate::theme::{RADIUS, SMALL_FONT_SIZE, theme};
-use crate::ui::button::{button, icon, icon_button};
+use crate::ui::button::{icon, icon_button};
 use crate::ui::choice::choice_except;
 use crate::ui::keys::Cancel;
 use crate::ui::matching;
@@ -162,7 +164,18 @@ impl SettingsDialog {
                     )
                 },
                 |reason| {
-                    if matches!(session.model_install(), Some(ModelInstall::Installed(_))) {
+                    if matches!(
+                        session.model_install(),
+                        Some(ModelInstall::Installed {
+                            role: ModelRole::Demosaic,
+                            ..
+                        })
+                    ) || session
+                        .models()
+                        .for_role(ModelRole::Demosaic)
+                        .next()
+                        .is_some()
+                    {
                         "Neural can be chosen after Rohditor restarts with the installed model."
                             .into()
                     } else {
@@ -170,9 +183,12 @@ impl SettingsDialog {
                     }
                 },
             )),
-            Setting::NeuralModel => Some(model_note(session)),
+            Setting::NeuralModel => Some(models::summary_note(session)),
             _ => None,
         };
+        let extra = (setting == Setting::NeuralModel)
+            .then(|| models::models_list(&self.session, session))
+            .flatten();
         let text = div()
             .flex()
             .flex_col()
@@ -192,14 +208,11 @@ impl SettingsDialog {
                     .text_color(theme.faint)
                     .child(note)
             }));
-        div()
-            .test_id(format!("setting:{}", setting.title()))
-            .relative()
+        let header_row = div()
             .flex()
             .items_start()
             .justify_between()
             .gap_6()
-            .py_2()
             .child(text)
             .child(
                 div()
@@ -208,7 +221,15 @@ impl SettingsDialog {
                     .justify_end()
                     .max_w(px(340.0))
                     .child(self.control(setting, cx)),
-            )
+            );
+        div()
+            .test_id(format!("setting:{}", setting.title()))
+            .relative()
+            .flex()
+            .flex_col()
+            .py_2()
+            .child(header_row)
+            .children(extra)
     }
 
     fn control(&self, setting: Setting, cx: &mut Context<Self>) -> gpui::AnyElement {
@@ -242,7 +263,10 @@ impl SettingsDialog {
                 .justify_end()
                 .into_any_element()
             }
-            Setting::NeuralModel => self.model_control(session),
+            Setting::NeuralModel => models::install_button(
+                &self.session,
+                session.model_install() == Some(&ModelInstall::Installing),
+            ),
             Setting::OutputGamut => choice_except(
                 "output-gamut",
                 setting.title(),
@@ -266,25 +290,6 @@ impl SettingsDialog {
                 AppSettings::set_cpu_only,
             ),
         }
-    }
-
-    /// Install a model, or replace the installed one; nothing while an install runs.
-    fn model_control(&self, session: &Session) -> gpui::AnyElement {
-        let installed = session.neural_model().is_some()
-            || matches!(session.model_install(), Some(ModelInstall::Installed(_)));
-        if session.model_install() == Some(ModelInstall::Installing) {
-            return div().into_any_element();
-        }
-        let label = if installed {
-            "Replace…"
-        } else {
-            "Install…"
-        };
-        let session = self.session.clone();
-        button("install-neural-model", label, move |_, _, cx| {
-            session.update(cx, |session, cx| session.prompt_neural_model(cx));
-        })
-        .into_any_element()
     }
 
     fn switch(
@@ -345,29 +350,6 @@ impl Render for SettingsDialog {
             )
             .children(warning)
     }
-}
-
-/// Which model is in use, or is installed for the next start.
-fn model_note(session: &Session) -> SharedString {
-    match (session.model_install(), session.neural_model()) {
-        (Some(ModelInstall::Installing), _) => "Installing…".into(),
-        (Some(ModelInstall::Installed(id)), _) => format!(
-            "Installed ({}). Restart Rohditor to use it.",
-            short_id(&id.sha256_hex())
-        )
-        .into(),
-        (None, Some(id)) => format!("In use: {}", short_id(&id.sha256_hex())).into(),
-        (None, None) => session
-            .neural_unavailable()
-            .map_or_else(SharedString::default, |reason| {
-                format!("Not in use: {reason}.").into()
-            }),
-    }
-}
-
-/// The start of a model's sha256, enough to tell models apart.
-fn short_id(sha256: &str) -> String {
-    format!("sha256 {}…", &sha256[..12])
 }
 
 fn section_title(title: &'static str) -> impl IntoElement {

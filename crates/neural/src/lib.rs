@@ -45,7 +45,7 @@ pub use manifest::{
 };
 pub use model::{CONTRACT_VERSION, ModelFile, ModelId, PACKAGE_CONTRACT_VERSION, hash_file};
 #[cfg(feature = "onnx-runtime")]
-pub use ort_runner::{Backend, OrtRunner};
+pub use ort_runner::{Backend, OrtRunner, check_onnx_file};
 pub use pack::Balance;
 pub use runner::{TileRunner, TileTensor};
 pub use segment::{MaskMap, MaskOutput, SegmentationSpec, Segmenter};

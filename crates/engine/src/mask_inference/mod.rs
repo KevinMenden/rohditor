@@ -43,7 +43,7 @@ use rohditor_neural::{MaskMap, ModelId, NeuralError, SegmentationSpec, Segmenter
 use thiserror::Error;
 
 use crate::wake::WakeFn;
-pub use models::{MaskModelDirectory, installed_mask_models};
+pub use models::{RegistryMaskModels, installed_mask_models};
 
 /// The input/output contract of the model that makes masks of `kind`.
 #[must_use]

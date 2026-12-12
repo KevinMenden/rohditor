@@ -1,61 +1,136 @@
-//! `model`: install and check the neural demosaic model, and load it for
-//! `--demosaic neural`.
+//! `model`: install, list, select and remove neural models, and load the active neural demosaic
+//! model for `--demosaic neural`.
 //!
-//! The model lives in the `models` folder of the Rohditor data directory (see
-//! [`AppDirs`]), shared with the desktop app. Any ONNX
-//! export of the v1 layout can be installed; its sha256 identifies it.
+//! Models live in the `models` folder of the Rohditor data directory and the active choices in
+//! the settings of the configuration directory (see [`AppDirs`]), both shared with the desktop
+//! app. A model is a `.dtmodel` package (darktable's format) or a single `.onnx` file, which is
+//! installed as Rohditor's own neural demosaic model.
 
+use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use anyhow::{Context, Result, anyhow};
+use anyhow::{Context, Result, anyhow, bail};
 use clap::{Args, Subcommand};
 use rohditor_app_dirs::AppDirs;
-use rohditor_engine::models::{ModelStatus, ModelStore};
+use rohditor_engine::models::{InstalledModel, ModelListing, ModelRegistry, ModelRole};
+use rohditor_engine::settings::{self, AppSettings};
 use rohditor_neural::{Backend, NeuralDemosaicer};
 
 use super::output::write_stdout;
 
 #[derive(Debug, Subcommand)]
 pub(super) enum ModelCommand {
-    /// Show where the model is installed and its sha256.
-    Status,
-    /// Install a local `model.onnx`, replacing the installed one.
+    /// List the installed models by task, marking the active ones.
+    List,
+    /// Install a `.dtmodel` package or an `.onnx` neural demosaic model, replacing an installed
+    /// model with the same id.
     Install {
-        /// For example `ml/runs/shippable/export/model.onnx`.
+        /// For example `rawdenoise-nind.dtmodel` or `ml/runs/shippable/export/model.onnx`.
         file: PathBuf,
+    },
+    /// Make an installed model the active one for its task.
+    Select {
+        /// The model's id, as `model list` shows it.
+        id: String,
+    },
+    /// Remove an installed model.
+    Remove {
+        /// The model's id, as `model list` shows it.
+        id: String,
     },
 }
 
 pub(super) fn model(command: &ModelCommand) -> Result<()> {
-    let store = store()?;
+    let registry = registry()?;
     match command {
-        ModelCommand::Status => write_stdout(&match store.status() {
-            ModelStatus::Installed { path, id } => {
-                format!("installed: {} ({id})", path.display())
-            }
-            ModelStatus::Missing(path) => format!(
-                "not installed: {} (run `rohditor-cli model install <FILE>`)",
-                path.display()
-            ),
-            ModelStatus::Unreadable { reason, .. } => format!("unreadable: {reason}"),
-        }),
+        ModelCommand::List => {
+            let settings = settings::load(config_directory().as_deref()).settings;
+            write_stdout(&list(&registry.list(), &settings))
+        }
         ModelCommand::Install { file } => {
-            let (path, id) = store
-                .install_from_file(file)
-                .map_err(|error| anyhow!(error))?;
+            let model = registry.install(file).map_err(|error| anyhow!(error))?;
             write_stdout(&format!(
-                "Installed the neural demosaic model to {} ({id})",
-                path.display()
+                "Installed {} ({}) for {} to {}",
+                model.id,
+                model.name(),
+                model.role,
+                model.path.display()
             ))
         }
+        ModelCommand::Select { id } => {
+            let listing = registry.list();
+            let Some(model) = listing.models.iter().find(|model| model.id == *id) else {
+                bail!("no model '{id}' is installed; see `rohditor-cli model list`");
+            };
+            if !model.role.is_selectable() {
+                bail!("{} is the only model for {}", model.id, model.role);
+            }
+            let config = config_directory();
+            let loaded = settings::load(config.as_deref());
+            if let Some(warning) = loaded.warning {
+                bail!("the settings were not changed: {warning}");
+            }
+            let mut chosen = loaded.settings;
+            chosen.set_active_model(model.role, model.id.clone());
+            settings::save(config.as_deref(), &chosen).context("could not save the settings")?;
+            write_stdout(&format!(
+                "{} is now the active {} model",
+                model.id, model.role
+            ))
+        }
+        ModelCommand::Remove { id } => {
+            let path = registry.remove(id).map_err(|error| anyhow!(error))?;
+            write_stdout(&format!("Removed {id} from {}", path.display()))
+        }
     }
+}
+
+/// `model list`: each role's models, `*` before the active one, then the broken packages.
+fn list(listing: &ModelListing, settings: &AppSettings) -> String {
+    let mut text = String::new();
+    for role in ModelRole::ALL {
+        let _ = writeln!(text, "{role}:");
+        let active = listing
+            .active(role, settings.active_model(role))
+            .map(|model| model.id.as_str());
+        let mut models = listing.for_role(role).peekable();
+        if models.peek().is_none() {
+            let _ = writeln!(text, "    (none installed)");
+        }
+        for model in models {
+            let marker = if Some(model.id.as_str()) == active {
+                '*'
+            } else {
+                ' '
+            };
+            let _ = writeln!(text, "  {marker} {}", describe(model));
+        }
+    }
+    for broken in &listing.broken {
+        let _ = writeln!(text, "unusable: {} ({})", broken.id, broken.reason);
+    }
+    text.pop();
+    text
+}
+
+/// One model's line: its id, name, version and license.
+fn describe(model: &InstalledModel) -> String {
+    let mut line = format!("{} ({}", model.id, model.name());
+    if let Some(manifest) = model.manifest() {
+        let _ = write!(line, ", version {}", manifest.version);
+        if let Some(license) = &manifest.card.license {
+            let _ = write!(line, ", {license}");
+        }
+    }
+    line.push(')');
+    line
 }
 
 /// Model options for `--demosaic neural`.
 #[derive(Debug, Clone, Default, Args)]
 pub(super) struct NeuralArgs {
-    /// Model for `--demosaic neural` instead of the installed one.
+    /// Model for `--demosaic neural` instead of the active one.
     #[arg(long = "neural-model", value_name = "FILE")]
     model: Option<PathBuf>,
 
@@ -65,29 +140,31 @@ pub(super) struct NeuralArgs {
 }
 
 impl NeuralArgs {
-    /// The `--neural-model` file if given, otherwise the installed model.
+    /// The `--neural-model` file if given, otherwise the active installed model.
     pub(super) fn load(&self) -> Result<Arc<NeuralDemosaicer>> {
         let backend = if self.cpu { Backend::Cpu } else { Backend::Gpu };
-        match &self.model {
-            Some(path) => NeuralDemosaicer::load(path, backend)
+        if let Some(path) = &self.model {
+            return NeuralDemosaicer::load(path, backend)
                 .map(Arc::new)
-                .with_context(|| format!("could not load the neural model {}", path.display())),
-            None => {
-                let store = store()?;
-                store.load(backend).with_context(|| {
-                    format!(
-                        "could not load the neural model {}; install one with `rohditor-cli model install <FILE>` or pass --neural-model",
-                        store.path().display()
-                    )
-                })
-            }
+                .with_context(|| format!("could not load the neural model {}", path.display()));
         }
+        let registry = registry()?;
+        let settings = settings::load(config_directory().as_deref()).settings;
+        let model = registry.active(ModelRole::Demosaic, &settings).context(
+            "no neural demosaic model is installed; install one with `rohditor-cli model install <FILE>` or pass --neural-model",
+        )?;
+        ModelRegistry::load_demosaicer(&model, backend)
+            .with_context(|| format!("could not load the neural model {}", model.path.display()))
     }
 }
 
-fn store() -> Result<ModelStore> {
+fn registry() -> Result<ModelRegistry> {
     let directory = AppDirs::locate()
         .data
         .context("could not determine the Rohditor data directory (no home directory)")?;
-    Ok(ModelStore::new(&directory))
+    Ok(ModelRegistry::new(&directory))
+}
+
+fn config_directory() -> Option<PathBuf> {
+    AppDirs::locate().config
 }
