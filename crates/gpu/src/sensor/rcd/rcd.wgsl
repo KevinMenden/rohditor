@@ -1,3 +1,19 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// RCD demosaic algorithm (Ratio Corrected Demosaicing), derived from the tiled
+// implementations in RawTherapee rtengine/rcd_demosaic.cc and darktable
+// src/iop/demosaicing/rcd.c:
+//
+//   Copyright (c) 2017-2020 Luis Sanz Rodriguez and Ingo Weyrich (RawTherapee)
+//   Copyright (C) 2010-2026 darktable developers (darktable; tuning by
+//   Hanno Schwalm with Ingo Weyrich and Luis Sanz Rodriguez)
+//   Original code from https://github.com/LuisSR/RCD-Demosaicing, licensed
+//   under the GNU GPL version 3
+//
+// Modified for Rohditor in 2026 (ported to Rust and WGSL). This file is
+// distributed under the GNU General Public License, version 3 or (at your
+// option) any later version; see LICENSE and THIRD_PARTY_NOTICES.md.
+
 // Port of crates/demosaic/src/rcd.rs and rcd_stages.rs. RCD follows the
 // RawTherapee/darktable tiled formulation attributed there to Luis Sanz
 // Rodríguez, Ingo Weyrich, and Hanno Schwalm. Keep stage domains and arithmetic

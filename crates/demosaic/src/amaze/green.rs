@@ -1,3 +1,16 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// AMaZE demosaic algorithm (Aliasing Minimization and Zipper Elimination),
+// derived from RawTherapee 5.13 rtengine/amaze_demosaic_RT.cc:
+//
+//   copyright (c) 2008-2010  Emil Martinec <ejmartin@uchicago.edu>
+//   optimized for speed by Ingo Weyrich
+//   incorporating ideas of Luis Sanz Rodrigues and Paul Lee
+//
+// Modified for Rohditor in 2026 (ported to Rust and WGSL, re-tiled). This file
+// is distributed under the GNU General Public License, version 3 or (at your
+// option) any later version; see LICENSE and THIRD_PARTY_NOTICES.md.
+
 //! AMaZE green reconstruction: gradients, vertical/horizontal color
 //! differences, their bounding, and the directional weight `hvwt`.
 
