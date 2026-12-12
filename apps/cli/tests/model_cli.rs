@@ -1,5 +1,10 @@
 //! End-to-end tests of `rohditor-cli model` (install, list, select, remove) through the real
 //! binary, isolated into temporary XDG directories.
+//!
+//! Linux only: `rohditor-app-dirs` follows `XDG_CONFIG_HOME`/`XDG_DATA_HOME` there, but
+//! macOS and Windows ignore them, so elsewhere the binary would read and write the real
+//! user's directories instead of the temporary ones these tests inspect.
+#![cfg(target_os = "linux")]
 
 use std::error::Error;
 use std::fs;
