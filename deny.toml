@@ -1,0 +1,68 @@
+# cargo-deny configuration (https://embarkstudios.github.io/cargo-deny/). CI runs
+# `cargo deny check` on every push and once a week, so new RustSec advisories show up
+# without a code change.
+
+[graph]
+# The platforms Rohditor ships on, so platform-only dependencies are checked too.
+targets = [
+    "x86_64-unknown-linux-gnu",
+    "aarch64-apple-darwin",
+    "x86_64-pc-windows-msvc",
+]
+
+[advisories]
+# Vulnerabilities, unsound and yanked crates fail the check. Unmaintained crates fail it
+# too, unless they are listed here with the reason they are still in the tree.
+unmaintained = "all"
+yanked = "deny"
+ignore = [
+    { id = "RUSTSEC-2026-0543", reason = "chrono: transitive through rawler" },
+    { id = "RUSTSEC-2026-0192", reason = "ttf-parser: transitive through GPUI's text stack" },
+    { id = "RUSTSEC-2026-0370", reason = "zvariant: transitive through GPUI's Linux accessibility" },
+    { id = "RUSTSEC-2026-0371", reason = "zbus_names: transitive through GPUI's Linux accessibility" },
+    { id = "RUSTSEC-2026-0372", reason = "zvariant_derive: transitive through GPUI's Linux accessibility" },
+]
+
+[licenses]
+# Licenses that can be combined into a GPL-3.0-or-later program.
+allow = [
+    "0BSD",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "CC0-1.0",
+    "CDLA-Permissive-2.0",
+    "ISC",
+    # rawler declares the deprecated identifier "LGPL-2.1".
+    "LGPL-2.1",
+    "LGPL-3.0-or-later",
+    "MIT",
+    "MIT-0",
+    "MPL-2.0",
+    "Unicode-3.0",
+    "Unlicense",
+    "Zlib",
+]
+confidence-threshold = 0.9
+
+# The workspace crates are not published (`publish = false`); only the root package
+# declares GPL-3.0-or-later.
+[licenses.private]
+ignore = true
+
+[bans]
+multiple-versions = "allow"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+# GPUI's recommended Linux patches (see [patch.crates-io] in Cargo.toml), pinned by commit.
+allow-git = [
+    "https://github.com/zed-industries/calloop",
+    "https://github.com/zed-industries/khronos-egl",
+]

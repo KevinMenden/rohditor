@@ -8,6 +8,9 @@ name: Release
 # - macOS (Apple Silicon): Rohditor-<version>-macos-arm64.dmg (scripts/package-macos.sh)
 # - Linux (x86_64):        rohditor-<version>-linux-x86_64.tar.gz (scripts/package-linux.sh)
 # - Windows: added the same way once #290 has a packaging script.
+#
+# Each platform also gets CycloneDX SBOMs of the desktop app and the CLI
+# (scripts/sbom.sh): rohditor-<version>-<platform>-{desktop,cli}.cdx.json.
 
 on:
   release:
@@ -21,6 +24,7 @@ on:
       - assets/io.github.kevin.rohditor.desktop
       - scripts/install-desktop.sh
       - scripts/package-*.sh
+      - scripts/sbom.sh
 
 permissions:
   contents: read
@@ -61,9 +65,13 @@ jobs:
           - os: macos-latest
             script: scripts/package-macos.sh
             file: Rohditor-${{ needs.version.outputs.version }}-macos-arm64.dmg
+            target: aarch64-apple-darwin
+            platform: macos-arm64
           - os: ubuntu-latest
             script: scripts/package-linux.sh
             file: rohditor-${{ needs.version.outputs.version }}-linux-x86_64.tar.gz
+            target: x86_64-unknown-linux-gnu
+            platform: linux-x86_64
           # Windows (#290): add an entry here with its packaging script and file.
     runs-on: ${{ matrix.os }}
     # Only the upload to the release needs write access.
@@ -85,15 +93,24 @@ jobs:
           sudo apt-get install --yes libfontconfig-dev libwayland-dev libxkbcommon-dev
       - name: Build the package
         run: ./${{ matrix.script }}
-      - name: Keep the package as a workflow artifact
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-cyclonedx
+      - name: Write the SBOMs
+        run: ./scripts/sbom.sh ${{ matrix.target }} ${{ matrix.platform }} target/package
+      - name: Keep the package and its SBOMs as a workflow artifact
         uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.file }}
-          path: target/package/${{ matrix.file }}
+          path: |
+            target/package/${{ matrix.file }}
+            target/package/*.cdx.json
           if-no-files-found: error
-      - name: Attach the package to the release
+      - name: Attach the package and its SBOMs to the release
         if: github.event_name == 'release'
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event.release.tag_name }}
-        run: gh release upload "$TAG" "target/package/${{ matrix.file }}" --clobber
+        run: |
+          gh release upload "$TAG" "target/package/${{ matrix.file }}" \
+            target/package/*.cdx.json --clobber
