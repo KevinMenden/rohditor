@@ -1,3 +1,16 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// AMaZE demosaic algorithm (Aliasing Minimization and Zipper Elimination),
+// derived from RawTherapee 5.13 rtengine/amaze_demosaic_RT.cc:
+//
+//   copyright (c) 2008-2010  Emil Martinec <ejmartin@uchicago.edu>
+//   optimized for speed by Ingo Weyrich
+//   incorporating ideas of Luis Sanz Rodrigues and Paul Lee
+//
+// Modified for Rohditor in 2026 (ported to Rust and WGSL, re-tiled). This file
+// is distributed under the GNU General Public License, version 3 or (at your
+// option) any later version; see LICENSE and THIRD_PARTY_NOTICES.md.
+
 // Port of amaze/chroma.rs fused with the CPU's `write_tile`: fancy chrominance
 // interpolation, then the final red/blue planes written straight to the camera
 // planes (the CPU's `red`/`blue` scratch planes are not materialised).

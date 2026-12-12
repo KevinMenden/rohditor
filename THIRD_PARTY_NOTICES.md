@@ -1,5 +1,35 @@
 # Third-party notices
 
+## AMaZE and RCD demosaicing (RawTherapee, darktable)
+
+The AMaZE and RCD demosaic algorithms are ports of GPL-3.0-or-later code. The
+derived files carry the upstream notices at the top.
+
+- AMaZE (`crates/demosaic/src/amaze/`, `crates/gpu/src/sensor/amaze/*.wgsl`)
+  is derived from RawTherapee 5.13 `rtengine/amaze_demosaic_RT.cc`,
+  copyright (c) 2008-2010 Emil Martinec, optimized by Ingo Weyrich,
+  incorporating ideas of Luis Sanz Rodrigues and Paul Lee; see
+  <https://github.com/RawTherapee/RawTherapee>.
+- RCD (`crates/demosaic/src/rcd.rs`, `crates/demosaic/src/rcd_stages.rs`,
+  `crates/gpu/src/sensor/rcd/rcd.wgsl`) is derived from RawTherapee
+  `rtengine/rcd_demosaic.cc`, Copyright (c) 2017-2020 Luis Sanz Rodriguez and
+  Ingo Weyrich, and darktable `src/iop/demosaicing/rcd.c`, Copyright (C)
+  2010-2026 darktable developers; original code from
+  <https://github.com/LuisSR/RCD-Demosaicing>. See
+  <https://github.com/darktable-org/darktable>.
+
+Both are distributed with Rohditor under the GNU General Public License,
+version 3 or later (see `LICENSE`).
+
+## rawler 0.7.2
+
+Rohditor decodes camera RAW files with the `rawler` crate, version 0.7.2, from
+the dnglab project (authors Daniel Vogelbacher and Pedro Côrte-Real). It is
+licensed under the GNU Lesser General Public License, version 2.1, and is
+linked into the Rohditor binaries, whose complete source is available under
+GPL-3.0-or-later. The source and license text are available at
+<https://github.com/dnglab/dnglab>.
+
 ## lensfun-rs 0.7.0
 
 Rohditor uses the pure-Rust `lensfun` crate, version 0.7.0, for Lensfun
