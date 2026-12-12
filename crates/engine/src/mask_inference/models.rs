@@ -1,54 +1,45 @@
-//! Segmentation models in a directory the user installed them into.
-//!
-//! The layout is the output of `python -m rohditor_ml.masks.export`
-//! (`ml/masks.md`): one folder per model with a `model.onnx`. Weights are never
-//! shipped or downloaded; the frontend passes the directory in.
+//! Rohditor's Subject and Sky segmentation models from the model registry
+//! ([`crate::models`]), as the provider for a [`MaskService`](super::MaskService).
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 
 use rohditor_neural::{Backend, NeuralError, Segmenter};
 
 use super::{AiMaskKind, MaskModelProvider, spec};
+use crate::models::{ModelRegistry, ModelRole};
 
-/// Loads the models of `<root>/birefnet-lite` and `<root>/skyseg`, on the GPU
-/// when possible.
+/// Loads the registry's Subject and Sky models, on the GPU when possible.
 #[derive(Debug, Clone)]
-pub struct MaskModelDirectory {
-    root: PathBuf,
+pub struct RegistryMaskModels {
+    registry: ModelRegistry,
     backend: Backend,
 }
 
-impl MaskModelDirectory {
+impl RegistryMaskModels {
     #[must_use]
-    pub fn new(root: &Path, backend: Backend) -> Self {
-        Self {
-            root: root.to_owned(),
-            backend,
-        }
-    }
-
-    /// The models in `<data directory>/models/masks`, next to the neural demosaic model
-    /// (`crate::models`), which the CLI shares.
-    #[must_use]
-    pub fn in_data_directory(data_directory: &Path, backend: Backend) -> Self {
-        Self::new(&data_directory.join("models").join("masks"), backend)
-    }
-
-    /// Where the model of `kind` is (or would be) installed.
-    #[must_use]
-    pub fn path(&self, kind: AiMaskKind) -> PathBuf {
-        let folder = match kind {
-            AiMaskKind::Subject => "birefnet-lite",
-            AiMaskKind::Sky => "skyseg",
-        };
-        self.root.join(folder).join("model.onnx")
+    pub const fn new(registry: ModelRegistry, backend: Backend) -> Self {
+        Self { registry, backend }
     }
 }
 
-impl MaskModelProvider for MaskModelDirectory {
+/// The registry role of the model that makes masks of `kind`.
+const fn role(kind: AiMaskKind) -> ModelRole {
+    match kind {
+        AiMaskKind::Subject => ModelRole::SubjectMask,
+        AiMaskKind::Sky => ModelRole::SkyMask,
+    }
+}
+
+impl MaskModelProvider for RegistryMaskModels {
     fn load(&self, kind: AiMaskKind) -> Result<Segmenter, NeuralError> {
-        Segmenter::load(&self.path(kind), spec(kind), self.backend)
+        let path = self
+            .registry
+            .rohditor_path(role(kind))
+            .ok_or_else(|| NeuralError::Runtime {
+                reason: format!("there is no model for {} masks", role(kind)),
+            })?;
+        Segmenter::load(&path, spec(kind), self.backend)
     }
 }
 
@@ -66,7 +57,10 @@ pub fn installed_mask_models(
     match data_directory {
         Some(directory) => {
             let backend = if cpu_only { Backend::Cpu } else { Backend::Gpu };
-            Arc::new(MaskModelDirectory::in_data_directory(directory, backend))
+            Arc::new(RegistryMaskModels::new(
+                ModelRegistry::new(directory),
+                backend,
+            ))
         }
         None => Arc::new(NoDataDirectory),
     }
@@ -86,27 +80,20 @@ impl MaskModelProvider for NoDataDirectory {
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     use super::*;
 
     #[test]
     fn models_are_found_where_the_export_script_writes_them() {
-        let directory = MaskModelDirectory::new(Path::new("/models"), Backend::Cpu);
+        let registry = ModelRegistry::new(Path::new("/data"));
         assert_eq!(
-            directory.path(AiMaskKind::Subject),
-            Path::new("/models/birefnet-lite/model.onnx")
+            registry.rohditor_path(role(AiMaskKind::Subject)).as_deref(),
+            Some(Path::new("/data/models/masks/birefnet-lite/model.onnx"))
         );
         assert_eq!(
-            directory.path(AiMaskKind::Sky),
-            Path::new("/models/skyseg/model.onnx")
-        );
-    }
-
-    #[test]
-    fn the_models_live_beside_the_neural_demosaic_model() {
-        let directory = MaskModelDirectory::in_data_directory(Path::new("/data"), Backend::Cpu);
-        assert_eq!(
-            directory.path(AiMaskKind::Sky),
-            Path::new("/data/models/masks/skyseg/model.onnx")
+            registry.rohditor_path(role(AiMaskKind::Sky)).as_deref(),
+            Some(Path::new("/data/models/masks/skyseg/model.onnx"))
         );
     }
 
@@ -123,13 +110,8 @@ mod tests {
             provider.load(AiMaskKind::Subject),
             Err(NeuralError::ModelMissing { .. })
         ));
-    }
-
-    #[test]
-    fn a_missing_model_is_reported_as_missing() {
-        let directory = MaskModelDirectory::new(Path::new("/nonexistent"), Backend::Cpu);
         assert!(matches!(
-            directory.load(AiMaskKind::Sky),
+            provider.load(AiMaskKind::Sky),
             Err(NeuralError::ModelMissing { .. })
         ));
     }

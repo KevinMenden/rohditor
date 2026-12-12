@@ -201,6 +201,9 @@ A small stand-in image, such as the one fed to a segmentation model: a neutral (
 **Model package**:
 An installed directory (or `.dtmodel` archive) containing a `config.json` manifest and one or more ONNX files (`ModelPackage`, `ModelManifest` in `rohditor-neural`).
 
+**Model registry**:
+The task-indexed collection of installed Rohditor `.onnx` models and `.dtmodel` **Model packages** under `<data_dir>/models/`, keyed by `ModelRole` (`Demosaic`, `Upscale`, `InteractiveMask`, `SubjectMask`, `SkyMask`). The active model per selectable role is stored in `AppSettings` (`ModelRegistry`, `ModelRole` in `rohditor-engine`).
+
 **Ticket**:
 The identity on every async preview request, used to drop stale results. It names the document, the **Preview lane**, the revision and the sequence.
 

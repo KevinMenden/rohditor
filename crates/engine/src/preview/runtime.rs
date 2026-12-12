@@ -49,7 +49,7 @@ pub enum ProcessorPreference {
 impl ProcessorPreference {
     /// The processor for a run: the command line's choice when it made one, otherwise the
     /// "CPU only" setting decides between `Cpu` and `Auto`. It is fixed for the whole run.
-    pub const fn for_run(settings: AppSettings, command_line: Option<Self>) -> Self {
+    pub const fn for_run(settings: &AppSettings, command_line: Option<Self>) -> Self {
         match command_line {
             Some(choice) => choice,
             None if settings.cpu_only() => Self::Cpu,
@@ -733,16 +733,16 @@ mod tests {
         cpu_only.set_cpu_only(true);
         let for_run = ProcessorPreference::for_run;
         assert_eq!(
-            for_run(AppSettings::default(), None),
+            for_run(&AppSettings::default(), None),
             ProcessorPreference::Auto
         );
-        assert_eq!(for_run(cpu_only, None), ProcessorPreference::Cpu);
+        assert_eq!(for_run(&cpu_only, None), ProcessorPreference::Cpu);
         assert_eq!(
-            for_run(cpu_only, Some(ProcessorPreference::Gpu)),
+            for_run(&cpu_only, Some(ProcessorPreference::Gpu)),
             ProcessorPreference::Gpu
         );
         assert_eq!(
-            for_run(AppSettings::default(), Some(ProcessorPreference::Cpu)),
+            for_run(&AppSettings::default(), Some(ProcessorPreference::Cpu)),
             ProcessorPreference::Cpu
         );
     }

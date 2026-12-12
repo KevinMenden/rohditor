@@ -31,7 +31,7 @@ impl Setting {
         match self {
             Self::ColorTheme => "Color theme",
             Self::Demosaic => "Demosaic algorithm",
-            Self::NeuralModel => "Neural model",
+            Self::NeuralModel => "Neural models",
             Self::OutputGamut => "Output gamut mapping",
             Self::AutoNoiseReduction => "Automatic noise reduction",
             Self::CpuOnly => "CPU only",
@@ -49,8 +49,8 @@ impl Setting {
                  and export. AMaZE is the default."
             }
             Self::NeuralModel => {
-                "The ONNX model the neural demosaic and denoise runs. Installing one replaces \
-                 the installed model and takes effect after a restart."
+                "Install .dtmodel packages or ONNX models and choose which one each task uses. \
+                 Demosaic changes take effect after a restart."
             }
             Self::OutputGamut => {
                 "How colors outside sRGB are brought into it. Clipping is the most compatible."
@@ -67,6 +67,10 @@ impl Setting {
 
     /// What a search looks through.
     pub fn search_text(self, section: &str) -> String {
-        format!("{section} {} {}", self.title(), self.description())
+        let extra = match self {
+            Self::NeuralModel => " dtmodel onnx demosaic upscale mask license",
+            _ => "",
+        };
+        format!("{section} {} {}{extra}", self.title(), self.description())
     }
 }

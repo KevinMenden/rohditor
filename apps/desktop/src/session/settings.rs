@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use gpui::Context;
 use rohditor_demosaic::DemosaicAlgorithm;
+use rohditor_engine::models::{ModelListing, ModelRegistry, ModelRole};
 use rohditor_engine::preview::ProcessorPreference;
 use rohditor_engine::settings::{self, AppSettings};
 use rohditor_neural::{ModelId, NeuralDemosaicer};
@@ -19,9 +20,9 @@ pub struct StartupSettings {
     pub processor: ProcessorPreference,
     /// Where they are saved; `None` when there is no configuration directory.
     pub config: Option<PathBuf>,
-    /// Where the neural model is installed; `None` when there is no data directory.
+    /// Where the neural models are installed; `None` when there is no data directory.
     pub data: Option<PathBuf>,
-    /// The loaded neural model, or why the neural demosaic cannot be chosen.
+    /// The loaded neural demosaic model, or why the neural demosaic cannot be chosen.
     pub neural: Result<ModelId, String>,
     /// Why the settings in use are not the saved ones.
     pub warning: Option<String>,
@@ -45,22 +46,23 @@ impl StartupSettings {
         choices: StartupChoices,
     ) -> (Self, Option<Arc<NeuralDemosaicer>>) {
         let loaded = settings::load(config.as_deref());
-        let mut chosen = loaded.settings;
+        let mut chosen = loaded.settings.clone();
         if let Some(demosaic) = choices.demosaic {
             chosen.set_demosaic(demosaic);
         }
-        let processor = ProcessorPreference::for_run(chosen, choices.processor);
-        let model = rohditor_engine::models::load_installed(data.as_deref(), chosen.cpu_only());
+        let processor = ProcessorPreference::for_run(&chosen, choices.processor);
+        let model = rohditor_engine::models::load_installed(data.as_deref(), &chosen);
         let neural = model
             .as_ref()
             .map(|model| model.model_id())
             .map_err(Clone::clone);
-        let (settings, neural_warning) = neural.as_ref().err().map_or((chosen, None), |reason| {
-            settings::without_neural(chosen, reason)
-        });
+        let (settings, neural_warning) = neural.as_ref().err().map_or_else(
+            || (chosen.clone(), None),
+            |reason| settings::without_neural(&chosen, reason),
+        );
         // A choice the run cannot use (neural without its model) is not saved.
         let save_warning = (settings != loaded.settings && settings == chosen)
-            .then(|| save(config.as_deref(), settings))
+            .then(|| save(config.as_deref(), &settings))
             .flatten();
         crate::theme::set_color_theme(settings.color_theme());
         let startup = Self {
@@ -76,7 +78,7 @@ impl StartupSettings {
 }
 
 /// Save `settings`; the warning to show when that fails.
-fn save(config: Option<&Path>, settings: AppSettings) -> Option<String> {
+fn save(config: Option<&Path>, settings: &AppSettings) -> Option<String> {
     settings::save(config, settings).err().map(|error| {
         log::warn!("the settings could not be saved: {error}");
         format!("The setting is used now, but could not be saved: {error}")
@@ -89,25 +91,52 @@ pub(super) struct SettingsFile {
     pub(super) data: Option<PathBuf>,
     /// The model the render worker has for this run, or why there is none.
     neural: Result<ModelId, String>,
+    /// Registry id of the demosaic model loaded at startup, if any.
+    pub(super) loaded_demosaic_id: Option<String>,
+    /// Cached listing of models in `<data>/models`, refreshed after install or remove.
+    pub(super) models: ModelListing,
     /// A model install started from the settings dialog during this run.
     pub(super) model_install: Option<ModelInstall>,
     pub(super) warning: Option<String>,
 }
 
-/// A model install from the settings dialog. The render worker gets its model at startup, so an
-/// installed model is used after a restart.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// A model install from the settings dialog. The render worker gets its demosaic model at startup,
+/// so an installed demosaic model is used after a restart.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ModelInstall {
     Installing,
-    Installed(ModelId),
+    Installed {
+        id: String,
+        name: String,
+        role: ModelRole,
+    },
 }
 
 impl SettingsFile {
     pub(super) fn new(startup: StartupSettings) -> (AppSettings, ProcessorPreference, Self) {
+        let models = startup
+            .data
+            .as_deref()
+            .map(|dir| ModelRegistry::new(dir).list())
+            .unwrap_or_default();
+        let loaded_demosaic_id = startup
+            .neural
+            .is_ok()
+            .then(|| {
+                models
+                    .active(
+                        ModelRole::Demosaic,
+                        startup.settings.active_model(ModelRole::Demosaic),
+                    )
+                    .map(|model| model.id.clone())
+            })
+            .flatten();
         let file = Self {
             config: startup.config,
             data: startup.data,
             neural: startup.neural,
+            loaded_demosaic_id,
+            models,
             model_install: None,
             warning: startup.warning,
         };
@@ -116,8 +145,8 @@ impl SettingsFile {
 }
 
 impl Session {
-    pub fn settings(&self) -> AppSettings {
-        self.renderer.settings
+    pub fn settings(&self) -> &AppSettings {
+        &self.renderer.settings
     }
 
     /// Why the neural demosaic cannot be chosen; `None` when its model is loaded.
@@ -130,9 +159,19 @@ impl Session {
         self.settings_file.neural.as_ref().ok().copied()
     }
 
+    /// Registry id of the demosaic model loaded for this run, if any.
+    pub fn loaded_demosaic_id(&self) -> Option<&str> {
+        self.settings_file.loaded_demosaic_id.as_deref()
+    }
+
+    /// Installed and broken models in `<data>/models`.
+    pub fn models(&self) -> &ModelListing {
+        &self.settings_file.models
+    }
+
     /// The model install started in this run, if any.
-    pub fn model_install(&self) -> Option<ModelInstall> {
-        self.settings_file.model_install
+    pub fn model_install(&self) -> Option<&ModelInstall> {
+        self.settings_file.model_install.as_ref()
     }
 
     /// What the settings dialog warns about: the settings in use are not the saved ones (they
@@ -147,12 +186,12 @@ impl Session {
         change: impl FnOnce(&mut AppSettings),
         cx: &mut Context<Self>,
     ) {
-        let mut next = self.renderer.settings;
+        let mut next = self.renderer.settings.clone();
         change(&mut next);
         if next == self.renderer.settings {
             return;
         }
-        let changes_pixels = self.renderer.settings.changes_pixels(next);
+        let changes_pixels = self.renderer.settings.changes_pixels(&next);
         if next.color_theme() != self.renderer.settings.color_theme() {
             // Every view reads the theme while it renders.
             crate::theme::set_color_theme(next.color_theme());
@@ -164,7 +203,10 @@ impl Session {
             self.stop_picking(cx);
             self.queue_preview();
         }
-        self.settings_file.warning = save(self.settings_file.config.as_deref(), next);
+        self.settings_file.warning = save(
+            self.settings_file.config.as_deref(),
+            &self.renderer.settings,
+        );
         cx.notify();
     }
 }

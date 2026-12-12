@@ -58,6 +58,8 @@ tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 # Primary backend per platform: Vulkan (Linux), Metal (macOS), DX12 (Windows). wgpu ignores the
 # features of the other platforms' backends.
 wgpu = { version = "=31.0.1", default-features = false, features = ["vulkan", "metal", "dx12", "wgsl"] }
+# `.dtmodel` model packages are zip archives; only deflate is needed.
+zip = { version = "9.9", default-features = false, features = ["deflate"] }
 
 # GPUI's wgpu renderer, vendored with local changes (apps/desktop/vendor/gpui_renderer_wgpu), so
 # that GPUI's Linux platform crate picks up our copy. The other entries are the registry patches

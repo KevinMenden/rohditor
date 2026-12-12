@@ -115,22 +115,7 @@ impl OrtRunner {
         output_index: Option<usize>,
     ) -> Result<Self, NeuralError> {
         if let ModelSource::File(path) = source {
-            let display = path.display().to_string();
-            let metadata = std::fs::metadata(path).map_err(|error| match error.kind() {
-                std::io::ErrorKind::NotFound => NeuralError::ModelMissing {
-                    path: display.clone(),
-                },
-                _ => NeuralError::ModelUnreadable {
-                    path: display.clone(),
-                    reason: error.to_string(),
-                },
-            })?;
-            if !metadata.is_file() {
-                return Err(NeuralError::ModelUnreadable {
-                    path: display,
-                    reason: "model path is not a regular file".to_owned(),
-                });
-            }
+            require_regular_file(path)?;
         }
         let mut builder = base_builder()?;
         if backend == Backend::Gpu {
@@ -218,6 +203,35 @@ impl OrtRunner {
     pub const fn backend(&self) -> Backend {
         self.backend
     }
+}
+
+/// Check that ONNX Runtime accepts the model at `path` on the CPU, whatever its
+/// inputs and outputs (an installer validates package components this way;
+/// each task's loader checks the tensor layout it needs).
+pub fn check_onnx_file(path: &Path) -> Result<(), NeuralError> {
+    require_regular_file(path)?;
+    base_builder()?.commit_from_file(path).map_err(runtime)?;
+    Ok(())
+}
+
+fn require_regular_file(path: &Path) -> Result<(), NeuralError> {
+    let display = path.display().to_string();
+    let metadata = std::fs::metadata(path).map_err(|error| match error.kind() {
+        std::io::ErrorKind::NotFound => NeuralError::ModelMissing {
+            path: display.clone(),
+        },
+        _ => NeuralError::ModelUnreadable {
+            path: display.clone(),
+            reason: error.to_string(),
+        },
+    })?;
+    if !metadata.is_file() {
+        return Err(NeuralError::ModelUnreadable {
+            path: display,
+            reason: "model path is not a regular file".to_owned(),
+        });
+    }
+    Ok(())
 }
 
 fn base_builder() -> Result<SessionBuilder, NeuralError> {
