@@ -11,9 +11,10 @@ Part of epic #160. This is a decision, not an implementation. The export script 
 | sky | **skyseg** (U²-Net trained for sky) | 320² | finest masks in foliage gaps; fast |
 | promptable (later) | SAM 2.1 Hiera-T | 1024² | Apache-2.0 weights; out of scope for #160 |
 
-**Use policy:** weights are only used locally. They are never committed, attached to
-a release or shipped, so research and non-commercial training-data terms are
-acceptable. Each model's `model.json` records its terms.
+**Use policy:** weights are never committed or bundled. The app downloads them when
+the user asks (see "Delivery"); Rohditor is non-commercial, so research and
+non-commercial training-data terms are acceptable. Each model's `model.json`
+records its terms.
 
 ## Licences
 
@@ -109,20 +110,39 @@ arena on and off.
 
 ## Delivery
 
-**Weights never enter git and are not downloaded by the app.** The user creates the
-models once with the export script below, and the app finds them by path (the
-inference service, #160 step 3, takes a model directory).
+**Weights never enter git and are not bundled.** Since #346 the desktop app can
+download the models: when one is not installed, Settings → Neural Models shows a
+**Download** button with its size. Nothing is fetched on first use or in the
+background. Kevin decided in 2026-12 that non-commercial training-data terms are
+acceptable, because Rohditor will never be commercial.
 
-- **Pinning:** every upstream file is downloaded at a fixed Hugging Face commit
-  and checked against a SHA-256 in `rohditor_ml/masks/models.py`.
-- **ONNX checksum:** the exported ONNX's own SHA-256 depends on the PyTorch
-  version, so it is recorded in `model.json`, not pinned. The engine should key its
-  mask cache on (model id, ONNX SHA-256).
-- **Rejected: bundling.** 364 MB together, and the training data does not allow
-  distribution.
-- **Rejected: download on first use.** The app would fetch weights with
-  non-commercial training data on the user's behalf. It would also need network
-  code in the engine.
+- **Pinning:** every file the app downloads has a fixed URL and SHA-256
+  (`MODEL_DOWNLOADS` in `crates/engine/src/models/download.rs`). The engine checks
+  the checksum and loads the file into ONNX Runtime before it moves it into the
+  models directory.
+- **Sky:** skyseg's ONNX is downloaded from its pinned Hugging Face revision, the
+  same file and checksum as `rohditor_ml/masks/models.py`.
+- **Subject:** BiRefNet_lite is published only as PyTorch, so its ONNX export is
+  attached to a GitHub release of this repository and pinned from there (see
+  "Publishing" below).
+- **Developer path:** the export script below still works; the app finds the
+  models at the same place whichever way they got there.
+- **Rejected: bundling.** 364 MB together in every package.
+
+## Publishing the Subject model
+
+The exported ONNX's SHA-256 depends on the PyTorch version, so it is pinned after
+it is published, not before:
+
+1. Export it (below) and copy `ml/runs/masks/birefnet-lite/model.onnx` to
+   `birefnet-lite.onnx`.
+2. Attach it to a release tagged `models-<n>` (the release workflow skips these
+   tags), for example
+   `gh release create models-1 birefnet-lite.onnx --title "Mask models 1" --notes "..."`.
+3. Add its URL, SHA-256 (`sha256sum`) and size to `MODEL_DOWNLOADS`.
+
+Never replace an asset of a published `models-<n>` release: installed apps pin its
+checksum. Publish a new `models-<n+1>` instead.
 
 ## Export
 

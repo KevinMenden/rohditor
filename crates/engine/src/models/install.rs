@@ -148,7 +148,7 @@ fn replace_directory(staged: &Path, target: &Path) -> Result<(), String> {
 }
 
 /// A unique hidden path in `directory`, which the registry never lists.
-fn scratch_path(directory: &Path, purpose: &str) -> PathBuf {
+pub(super) fn scratch_path(directory: &Path, purpose: &str) -> PathBuf {
     let sequence = NEXT_SCRATCH.fetch_add(1, Ordering::Relaxed);
     directory.join(format!(".{purpose}-{}-{sequence}", std::process::id()))
 }

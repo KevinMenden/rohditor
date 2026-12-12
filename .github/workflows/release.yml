@@ -33,6 +33,8 @@ jobs:
   # The release tag must be v<workspace version>, so the version inside the
   # packages and in their names always matches the release they are attached to.
   version:
+    # `models-<n>` releases only hold downloadable mask models (ml/masks.md), not packages.
+    if: github.event_name != 'release' || !startsWith(github.event.release.tag_name, 'models-')
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.read.outputs.version }}

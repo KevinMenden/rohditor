@@ -215,6 +215,9 @@ An installed directory (or `.dtmodel` archive) containing a `config.json` manife
 **Model registry**:
 The task-indexed collection of installed Rohditor `.onnx` models and `.dtmodel` **Model packages** under `<data_dir>/models/`, keyed by `ModelRole` (`Demosaic`, `Upscale`, `InteractiveMask`, `SubjectMask`, `SkyMask`). The active model per selectable role is stored in `AppSettings` (`ModelRegistry`, `ModelRole` in `rohditor-engine`).
 
+**Model download**:
+Fetching one of Rohditor's own mask models into the **Model registry** when the user asks for it in Settings, never on first use. Each file is pinned to a URL and SHA-256 and is checked and loaded before it is moved into place (`ModelDownload`, `ModelRegistry::download` in `rohditor-engine`).
+
 **Ticket**:
 The identity on every async preview request, used to drop stale results. It names the document, the **Preview lane**, the revision and the sequence.
 

@@ -1,12 +1,13 @@
 //! The neural models installed in `<data directory>/models`: the model registry.
 //!
-//! Models are not shipped in git or in the binaries, nor downloaded; the user installs them.
-//! The frontend chooses the data directory (the same one for the desktop and CLI) and passes it
+//! Models are not shipped in git or in the binaries. The user installs them, or downloads
+//! Rohditor's own mask models from their pinned sources ([`ModelDownload`]). The frontend chooses the data directory (the same one for the desktop and CLI) and passes it
 //! in. The directory holds:
 //!
 //! * `neural-demosaic.onnx`: Rohditor's own neural demosaic model.
 //! * `masks/birefnet-lite/model.onnx` and `masks/skyseg/model.onnx`: Rohditor's Subject and Sky
-//!   segmentation models (the output of `python -m rohditor_ml.masks.export`, `ml/masks.md`).
+//!   segmentation models (downloaded, or the output of `python -m rohditor_ml.masks.export`,
+//!   `ml/masks.md`).
 //! * `<id>/`: a **Model package** imported from a `.dtmodel` archive (`config.json` plus its ONNX
 //!   files), named after its manifest id.
 //!
@@ -15,6 +16,7 @@
 //! which model is active (see [`ModelRegistry::active`]).
 
 mod archive;
+mod download;
 mod install;
 #[cfg(test)]
 mod tests;
@@ -23,6 +25,7 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use rohditor_edit::AiMaskKind;
 use rohditor_neural::{
     Backend, ModelCard, ModelManifest, ModelPackage, ModelTask, NeuralDemosaicer, NeuralError,
     UpscaleFactor, Upscaler,
@@ -30,6 +33,8 @@ use rohditor_neural::{
 use tracing::{info, warn};
 
 use crate::settings::AppSettings;
+
+pub use download::{DownloadError, DownloadProgress, MODEL_DOWNLOADS, ModelDownload};
 
 /// The job a model does in Rohditor. The registry is indexed by it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -76,6 +81,16 @@ impl ModelRole {
         Self::ALL
             .into_iter()
             .find(|role| role.stable_name() == name)
+    }
+
+    /// The role of the model that makes AI masks of `kind`.
+    #[must_use]
+    pub const fn for_ai_mask(kind: AiMaskKind) -> Self {
+        match kind {
+            AiMaskKind::Subject => Self::SubjectMask,
+            AiMaskKind::Sky => Self::SkyMask,
+            AiMaskKind::Object => Self::InteractiveMask,
+        }
     }
 
     #[must_use]

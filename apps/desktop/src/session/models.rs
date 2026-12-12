@@ -1,13 +1,21 @@
-//! Installing, selecting, and removing models from the settings dialog.
+//! Installing, downloading, selecting, and removing models from the settings dialog.
 //!
-//! Models go into `<data directory>/models`, shared with the CLI. The render worker takes its
+//! Models go into `<data directory>/models`, shared with the CLI. Rohditor's own mask models can
+//! be downloaded from their pinned sources; nothing is downloaded unless the user asks. The render worker takes its
 //! demosaic model at startup, so installing, selecting, or removing a demosaic model takes effect
 //! after a restart.
 
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
+use futures::StreamExt as _;
+use futures::channel::mpsc;
 use gpui::{AppContext as _, Context, PathPromptOptions};
-use rohditor_engine::models::{ModelRegistry, ModelRole};
+use rohditor_engine::models::{
+    DownloadError, DownloadProgress, InstalledModel, ModelDownload, ModelListing, ModelRegistry,
+    ModelRole,
+};
 
 use super::Session;
 use super::settings::ModelInstall;
@@ -143,9 +151,135 @@ impl Session {
         .detach();
     }
 
+    /// The download of Rohditor's own model for `role`, while it runs.
+    pub fn model_download(&self, role: ModelRole) -> Option<&ModelDownloading> {
+        self.settings_file.downloads.get(&role)
+    }
+
+    /// Download and install Rohditor's own model for `role` on a background thread.
+    pub fn download_model(&mut self, role: ModelRole, cx: &mut Context<Self>) {
+        let Some(download) = ModelDownload::for_role(role) else {
+            return;
+        };
+        if self.settings_file.downloads.contains_key(&role) {
+            return;
+        }
+        let Some(data) = self.settings_file.data.clone() else {
+            self.model_install_failed(
+                "The model cannot be downloaded: the Rohditor data directory is unknown.".into(),
+                cx,
+            );
+            return;
+        };
+        let cancel = Arc::new(AtomicBool::new(false));
+        let (sender, mut receiver) = mpsc::unbounded();
+        let worker_cancel = Arc::clone(&cancel);
+        let spawned = std::thread::Builder::new()
+            .name("model-download".into())
+            .spawn(move || {
+                let registry = ModelRegistry::new(&data);
+                // The receiver only goes away while the application quits.
+                let result = registry.download(download, &worker_cancel, &mut |progress| {
+                    let _ = sender.unbounded_send(DownloadEvent::Progress(progress));
+                });
+                let listing = registry.list();
+                let _ = sender.unbounded_send(DownloadEvent::Done(result, listing));
+            });
+        if let Err(error) = spawned {
+            self.model_install_failed(format!("The download could not start: {error}"), cx);
+            return;
+        }
+        let progress = DownloadProgress {
+            received: 0,
+            total: download.size,
+        };
+        let state = ModelDownloading { progress, cancel };
+        self.settings_file.downloads.insert(role, state);
+        self.settings_file.warning = None;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            while let Some(mut event) = receiver.next().await {
+                // Only the latest progress matters.
+                while let Ok(next) = receiver.try_recv() {
+                    event = next;
+                }
+                let updated = this.update(cx, |session, cx| {
+                    session.download_event(role, event, cx);
+                });
+                if updated.is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    /// Stop the download for `role`. It stays listed as cancelling until its thread ends; its
+    /// partial file is removed and nothing is installed.
+    pub fn cancel_model_download(&mut self, role: ModelRole, cx: &mut Context<Self>) {
+        if let Some(download) = self.settings_file.downloads.get(&role) {
+            download.cancel.store(true, Ordering::Relaxed);
+            cx.notify();
+        }
+    }
+
+    /// Apply what the download thread of `role` reported. Only one runs per role: a new one
+    /// can start only after the last one ended.
+    fn download_event(&mut self, role: ModelRole, event: DownloadEvent, cx: &mut Context<Self>) {
+        let Some(state) = self.settings_file.downloads.get_mut(&role) else {
+            return;
+        };
+        match event {
+            DownloadEvent::Progress(progress) => state.progress = progress,
+            DownloadEvent::Done(result, listing) => {
+                self.settings_file.downloads.remove(&role);
+                self.settings_file.models = listing;
+                match result {
+                    Ok(model) => {
+                        // Load the new mask model for the next mask.
+                        self.masks.models_changed();
+                        self.settings_file.model_install = Some(ModelInstall::Installed {
+                            name: model.name().to_owned(),
+                            id: model.id,
+                            role: model.role,
+                        });
+                    }
+                    Err(DownloadError::Cancelled) => {}
+                    Err(DownloadError::Failed(error)) => self.model_install_failed(error, cx),
+                }
+            }
+        }
+        cx.notify();
+    }
+
     fn model_install_failed(&mut self, message: String, cx: &mut Context<Self>) {
         log::warn!("the neural model was not installed: {message}");
         self.settings_file.warning = Some(message);
         cx.notify();
     }
+}
+
+/// A mask model download that is running.
+pub struct ModelDownloading {
+    progress: DownloadProgress,
+    /// Shared with the download thread; set to stop it.
+    cancel: Arc<AtomicBool>,
+}
+
+impl ModelDownloading {
+    pub fn progress(&self) -> DownloadProgress {
+        self.progress
+    }
+
+    /// Cancel was pressed; the thread has not ended yet.
+    pub fn is_cancelling(&self) -> bool {
+        self.cancel.load(Ordering::Relaxed)
+    }
+}
+
+/// What a download thread reports.
+enum DownloadEvent {
+    Progress(DownloadProgress),
+    /// The download ended, with the models directory as it is now.
+    Done(Result<InstalledModel, DownloadError>, ModelListing),
 }

@@ -1,6 +1,7 @@
 //! The app settings: loaded at startup with the neural model, changed by the settings dialog,
 //! and saved at once.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -12,6 +13,7 @@ use rohditor_engine::settings::{self, AppSettings};
 use rohditor_neural::{ModelId, NeuralDemosaicer};
 
 use super::Session;
+use super::models::ModelDownloading;
 
 /// The settings to start with, and what the session needs to change them later.
 pub struct StartupSettings {
@@ -97,6 +99,8 @@ pub(super) struct SettingsFile {
     pub(super) models: ModelListing,
     /// A model install started from the settings dialog during this run.
     pub(super) model_install: Option<ModelInstall>,
+    /// Mask model downloads started from the settings dialog that are still running.
+    pub(super) downloads: BTreeMap<ModelRole, ModelDownloading>,
     pub(super) warning: Option<String>,
 }
 
@@ -138,6 +142,7 @@ impl SettingsFile {
             loaded_demosaic_id,
             models,
             model_install: None,
+            downloads: BTreeMap::new(),
             warning: startup.warning,
         };
         (startup.settings, startup.processor, file)
