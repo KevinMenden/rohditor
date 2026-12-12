@@ -7,6 +7,7 @@ use std::sync::atomic::Ordering;
 use rohditor_image::DisplayColorSpace;
 use rohditor_neural::PromptPoint;
 
+use super::testing::SeenPrompt;
 use super::tests::{Fixture, failed};
 use super::*;
 
@@ -42,7 +43,7 @@ impl Fixture {
         self.finished(1).pop().unwrap()
     }
 
-    fn last_prompt(&self) -> (Vec<(f32, f32, f32)>, bool) {
+    fn last_prompt(&self) -> SeenPrompt {
         self.provider
             .control
             .last_prompt

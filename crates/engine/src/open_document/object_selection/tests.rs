@@ -9,7 +9,8 @@ use rohditor_image::{LinearRgbImage, LinearRgbSpace, Orientation};
 use super::*;
 use crate::coordinator::fake_frame;
 use crate::mask_inference::MaskServiceLimits;
-use crate::mask_inference::testing::{FakeProvider, TIMEOUT};
+use crate::mask_inference::testing::{FakeProvider, SeenPrompt, TIMEOUT};
+use crate::tools::{MaskAction, MaskEditMode};
 
 /// A document, the fake interactive model behind a real service, and a Masks tool.
 struct Harness {
@@ -48,6 +49,8 @@ impl Harness {
 
     /// Starts a selection without a worker: [`Self::give_proxy`] plays the worker.
     fn begin(&mut self) {
+        self.tool
+            .apply_action(&mut self.document.edits, MaskAction::SelectObject);
         let ticket = self.document.ticket();
         self.document.object_selection = Some(ObjectSelection {
             proxy: ProxyState::Rendering(ticket),
@@ -117,7 +120,7 @@ impl Harness {
     }
 
     /// The clicks of the last decoder pass and whether it refined an earlier answer.
-    fn last_prompt(&self) -> (Vec<(f32, f32, f32)>, bool) {
+    fn last_prompt(&self) -> SeenPrompt {
         (self.provider.control.last_prompt.lock().unwrap())
             .clone()
             .unwrap()
@@ -154,6 +157,11 @@ fn clicks_before_the_photo_is_prepared_wait_and_the_first_answer_adds_an_object_
     assert_eq!(layers.len(), 1);
     assert_eq!(layers[0].name, "Object");
     assert_eq!(harness.tool.selected_layer, Some(layers[0].id));
+    assert_eq!(
+        harness.tool.mode,
+        MaskEditMode::PickObject,
+        "more clicks can follow"
+    );
     // The fake selects the top half; the frame is upright, so the raster's top half too.
     let raster = harness.raster();
     assert_eq!(raster.source, Some(AiMaskKind::Object));
@@ -285,7 +293,6 @@ fn ending_the_selection_stops_the_model_and_keeps_the_mask() {
     harness.started.recv_timeout(TIMEOUT).unwrap();
     harness.document.end_object_selection(&harness.service);
     harness.release.send(()).unwrap();
-    assert!(!harness.document.is_selecting_object());
     assert_eq!(harness.document.object_selection_status(), None);
     assert_eq!(*harness.document.edits.recipe(), kept);
     // The answer that comes anyway is nobody's.

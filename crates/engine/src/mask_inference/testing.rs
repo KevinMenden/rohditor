@@ -39,10 +39,13 @@ pub(crate) struct Control {
     /// Passes of the interactive model's encoder and decoder.
     pub(crate) encodes: AtomicUsize,
     pub(crate) decodes: AtomicUsize,
-    /// The last decoder pass: its clicks as `(x, y, label)` over the proxy, without SAM's padding
-    /// point, and whether it refined an earlier answer.
-    pub(crate) last_prompt: Mutex<Option<(Vec<(f32, f32, f32)>, bool)>>,
+    /// The last decoder pass.
+    pub(crate) last_prompt: Mutex<Option<SeenPrompt>>,
 }
+
+/// What a decoder pass was given: its clicks as `(x, y, label)` over the proxy, without SAM's
+/// padding point, and whether it refined an earlier answer.
+pub(crate) type SeenPrompt = (Vec<(f32, f32, f32)>, bool);
 
 impl Control {
     /// Reports the pass and waits for the test, when the network is gated.

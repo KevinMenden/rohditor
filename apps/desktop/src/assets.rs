@@ -138,6 +138,7 @@ impl AssetSource for Assets {
             "color-range.svg",
             "subject.svg",
             "sky.svg",
+            "object.svg",
             "settings.svg",
             "activity.svg",
             "rotate-left.svg",

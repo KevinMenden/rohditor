@@ -99,7 +99,7 @@ impl SessionRunner for FakeDecoder {
             .expect("labels");
         // The last label is SAM's padding point.
         let clicks = &labels[..labels.len() - 1];
-        let foreground = clicks.iter().any(|&label| label == 1.0);
+        let foreground = clicks.contains(&1.0);
         let background = clicks.iter().filter(|&&label| label == 0.0).count();
         let size = INTERACTIVE_INPUT;
         let rows = if foreground {
@@ -358,10 +358,6 @@ fn a_running_detection_is_cancelled() {
     assert!(layers(&mut harness).is_empty());
 }
 
-fn object_status(harness: &mut Harness) -> Option<ObjectSelectionStatus> {
-    harness.with_session(|session, _| session.object_selection_status())
-}
-
 fn wait_for_object(harness: &mut Harness, what: &str, wanted: ObjectSelectionStatus) {
     harness.wait_until(what, |session| {
         session.object_selection_status().as_ref() == Some(&wanted)
@@ -421,7 +417,9 @@ fn clicks_select_an_object_as_one_mask_that_alt_clicks_trim() {
     harness.click("button:cancel-mask");
     let mode = harness.with_session(|session, _| session.masks().map(|masks| masks.mode));
     assert_eq!(mode, Some(MaskEditMode::Select));
-    assert_eq!(object_status(&mut harness), None);
+    harness.wait_until("the end of object selection", |session| {
+        session.object_selection_status().is_none()
+    });
     assert_eq!(layers(&mut harness), made);
 }
 

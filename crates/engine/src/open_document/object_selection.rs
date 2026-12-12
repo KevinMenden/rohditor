@@ -53,17 +53,6 @@ pub enum ObjectSelectionStatus {
     Failed(AiMaskFailure),
 }
 
-impl ObjectSelectionStatus {
-    /// The model is working.
-    #[must_use]
-    pub const fn is_running(&self) -> bool {
-        matches!(
-            self,
-            Self::Preparing | Self::LoadingModel | Self::Analyzing | Self::Selecting
-        )
-    }
-}
-
 /// One click: where on the developed frame (`0..1`), and whether it selects or leaves out.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ObjectClick {
@@ -223,12 +212,6 @@ impl OpenDocument {
         {
             service.cancel();
         }
-    }
-
-    /// Whether object selection is going on (or failed and says why).
-    #[must_use]
-    pub const fn is_selecting_object(&self) -> bool {
-        self.object_selection.is_some()
     }
 
     /// What to show about object selection, while it goes on.
@@ -423,7 +406,10 @@ impl OpenDocument {
             selection.target = Some((layer, 0));
             selection.steps.clear();
             if let Some(tool) = tool {
+                // Selected, so that its tint shows, and still in object selection for more clicks.
+                let mode = tool.mode;
                 tool.select_layer(self.edits.recipe(), layer);
+                tool.mode = mode;
             }
         }
         selection.steps.push(step);
