@@ -114,7 +114,7 @@ impl MaskToolSession {
             MaskEditMode::CreateLinear
             | MaskEditMode::CreateRadial
             | MaskEditMode::Paint { .. } => true,
-            MaskEditMode::PickColor => false,
+            MaskEditMode::PickColor | MaskEditMode::PickObject => false,
         }
     }
 }
@@ -259,6 +259,7 @@ mod tests {
             (MaskEditMode::CreateRadial, true),
             (MaskEditMode::Paint { erase: true }, true),
             (MaskEditMode::PickColor, false),
+            (MaskEditMode::PickObject, false),
         ] {
             session.mode = mode;
             assert_eq!(session.grabs(&recipe, &view, (0.1, 0.9)), grabs);

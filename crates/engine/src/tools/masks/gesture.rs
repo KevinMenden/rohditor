@@ -130,6 +130,8 @@ impl MaskToolSession {
             MaskEditMode::Paint { erase } => self.press_paint(recipe, view.space(), at, erase),
             // The frontend samples the color and calls `pick_color`; there is no gesture.
             MaskEditMode::PickColor => None,
+            // `OpenDocument::click_object` takes the clicks of object selection.
+            MaskEditMode::PickObject => None,
         }
     }
 

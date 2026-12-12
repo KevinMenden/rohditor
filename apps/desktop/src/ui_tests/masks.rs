@@ -425,7 +425,7 @@ fn strokes(layer: &MaskLayer) -> &[BrushStroke] {
 }
 
 /// Press with these modifiers at an image position, and release.
-fn click_with(harness: &mut Harness, (x, y): (f32, f32), modifiers: Modifiers) {
+pub(super) fn click_with(harness: &mut Harness, (x, y): (f32, f32), modifiers: Modifiers) {
     let area = photo(harness);
     let position = area.origin + point(area.size.width * x, area.size.height * y);
     harness.send(PlatformInput::MouseDown(MouseDownEvent {
@@ -450,7 +450,7 @@ pub(super) fn redness(harness: &mut Harness, shot: &image::RgbaImage, (x, y): (f
     f64::from(pixel[0]) - (f64::from(pixel[1]) + f64::from(pixel[2])) / 2.0
 }
 
-const ALT: Modifiers = Modifiers {
+pub(super) const ALT: Modifiers = Modifiers {
     alt: true,
     control: false,
     shift: false,

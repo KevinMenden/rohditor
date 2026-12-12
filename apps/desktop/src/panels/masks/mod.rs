@@ -13,12 +13,13 @@ mod sliders;
 
 use gpui::{Context, Entity, IntoElement, Render, Role, Window, div, prelude::*, px};
 use rohditor_edit::{AiMaskKind, MAX_MASK_COMPONENTS};
+use rohditor_engine::open_document::{AiMaskFailure, ObjectSelectionStatus};
 use rohditor_engine::tools::{
     BrushSlider, LayerEdit, LocalSection, LocalSlider, MaskAction, MaskEditMode, RangeSlider,
 };
 
 use super::controls::{Controls, FocusControls as _, Gestures as _, drag_tracker};
-use crate::actions::CancelTool;
+use crate::actions::{CancelTool, SelectObject};
 use crate::session::Session;
 use crate::theme::{SMALL_FONT_SIZE, TAB_HEIGHT, theme};
 use crate::ui::button::link;
@@ -147,8 +148,9 @@ impl MasksPanel {
             .child(self.new_mask_buttons())
     }
 
-    /// What the pointer does on the photo, while it makes a shape.
+    /// What the pointer does on the photo, while it makes a shape or selects an object.
     fn creation(&self) -> Option<impl IntoElement + use<>> {
+        let object = self.model.object.as_ref();
         let (hint, end) = match self.model.mode {
             MaskEditMode::CreateLinear => ("Drag on the photo from full to no effect.", "Cancel"),
             MaskEditMode::CreateRadial => ("Drag on the photo from the center outwards.", "Cancel"),
@@ -157,26 +159,51 @@ impl MasksPanel {
                 "Click a color on the photo. Shift adds it, Alt removes the nearest.",
                 "Done",
             ),
+            MaskEditMode::PickObject => {
+                return Some(self.creation_row(ai::object_hint(object), "Done"));
+            }
             MaskEditMode::Select => return None,
         };
-        let theme = theme();
-        Some(
-            div()
-                .test_id("mask-creation")
-                .relative()
-                .flex()
-                .flex_none()
-                .items_center()
-                .justify_between()
-                .gap_2()
-                .px_3()
-                .py_1()
-                .bg(theme.element)
-                .text_size(SMALL_FONT_SIZE)
-                .text_color(theme.accent)
-                .child(div().min_w_0().child(hint))
-                .child(link("cancel-mask", end, CancelTool, true).flex_none()),
+        Some(self.creation_row(hint.to_owned(), end))
+    }
+
+    /// The row of [`Self::creation`]: what to do, and how to stop. While an object is selected,
+    /// a failure is shown as a warning and "Try again" when that can help.
+    fn creation_row(&self, hint: String, end: &'static str) -> impl IntoElement + use<> {
+        let object = self.model.object.as_ref();
+        let failed = matches!(object, Some(ObjectSelectionStatus::Failed(_)));
+        // A missing model can be installed meanwhile; a full recipe stays full.
+        let retry = matches!(
+            object,
+            Some(ObjectSelectionStatus::Failed(
+                AiMaskFailure::ModelMissing { .. } | AiMaskFailure::Other(_)
+            ))
         )
+        .then(|| link("object-retry", "Try again", SelectObject, true));
+        let theme = theme();
+        div()
+            .test_id("mask-creation")
+            .relative()
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .px_3()
+            .py_1()
+            .bg(theme.element)
+            .text_size(SMALL_FONT_SIZE)
+            .text_color(if failed { theme.warning } else { theme.accent })
+            .child(div().min_w_0().child(hint))
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .gap_2()
+                    .children(retry)
+                    .child(link("cancel-mask", end, CancelTool, true)),
+            )
     }
 
     fn body(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {

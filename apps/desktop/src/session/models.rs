@@ -71,6 +71,8 @@ impl Session {
                 Ok((model, listing)) => {
                     let name = model.name().to_owned();
                     session.settings_file.models = listing;
+                    // A mask model may have been replaced: load it afresh for the next mask.
+                    session.masks.models_changed();
                     session.settings_file.model_install = Some(ModelInstall::Installed {
                         id: model.id,
                         name,
@@ -116,6 +118,7 @@ impl Session {
             let _ = this.update(cx, |session, cx| match removed {
                 Ok(listing) => {
                     session.settings_file.models = listing;
+                    session.masks.models_changed();
                     if matches!(
                         &session.settings_file.model_install,
                         Some(ModelInstall::Installed { id, .. }) if id == &removed_id

@@ -9,6 +9,8 @@
 //! * [`MaskProxy::raster_mask`] maps the model's per-proxy-pixel answer back into the
 //!   *developed frame* orientation, which is where a [`RasterMask`] lives, as an exact pixel
 //!   permutation: nothing is resampled.
+//! * [`MaskProxy::prompt_point`] maps a point of the developed frame (a click of object
+//!   selection) onto the proxy, the other way.
 
 use std::sync::Arc;
 
@@ -118,6 +120,16 @@ impl MaskProxy {
     }
 }
 
+impl MaskProxy {
+    /// The point of [`Self::image`] that shows `developed`, a point `0..1` over the developed
+    /// frame (as a [`MaskPoint`](rohditor_edit::MaskPoint) stores it), also `0..1` over the
+    /// proxy. Points of an interactive segmentation model are given this way.
+    #[must_use]
+    pub fn prompt_point(&self, developed: (f64, f64)) -> (f64, f64) {
+        self.orientation.output_point(developed)
+    }
+}
+
 fn quantize(value: f32) -> u8 {
     // `as` maps NaN to 0.
     (value.clamp(0.0, 1.0) * 255.0).round() as u8
@@ -193,6 +205,27 @@ mod tests {
 
     fn map_of(width: usize, height: usize, data: Vec<f32>) -> MaskMap {
         MaskMap::new(width, height, data).expect("map")
+    }
+
+    #[test]
+    fn a_prompt_point_lands_on_the_proxy_pixel_its_raster_comes_back_to() {
+        // An 6x4 developed frame stored sideways. A click on developed pixel (4, 1) must select
+        // the proxy pixel whose mask value lands on developed pixel (4, 1) again.
+        let proxy = proxy_of((6, 4), Orientation::Rotate90);
+        let (width, height) = (proxy.image.width(), proxy.image.height());
+        let developed = ((4.0 + 0.5) / 6.0, (1.0 + 0.5) / 4.0);
+        let (x, y) = proxy.prompt_point(developed);
+        let (column, row) = ((x * width as f64) as usize, (y * height as f64) as usize);
+        let mut data = vec![0.0; width * height];
+        data[row * width + column] = 1.0;
+        let raster = proxy
+            .raster_mask(&map_of(width, height, data), AiMaskKind::Object)
+            .expect("raster");
+        let selected: Vec<_> = (raster.alpha.iter().enumerate())
+            .filter(|(_, alpha)| **alpha == 255)
+            .map(|(index, _)| (index % 6, index / 6))
+            .collect();
+        assert_eq!(selected, [(4, 1)]);
     }
 
     #[test]

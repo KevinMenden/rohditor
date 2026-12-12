@@ -1,5 +1,5 @@
 //! The masks: a tint over the selected one, the handles of its shape or the brush that paints it,
-//! and pins for the others.
+//! pins for the others, and the clicks of object selection.
 
 use std::sync::Arc;
 
@@ -13,6 +13,7 @@ use rohditor_engine::tools::{
     MaskToolSession, MaskView,
 };
 use rohditor_engine::view::ImagePlacement;
+use rohditor_neural::PromptLabel;
 
 use super::overlay::{Overlay, pair};
 use super::{Viewport, bounds_of};
@@ -21,6 +22,8 @@ use crate::theme::theme;
 
 const HANDLE_RADIUS: f32 = 5.0;
 const PIN_RADIUS: f32 = 4.5;
+/// The dot where object selection was clicked.
+const CLICK_RADIUS: f32 = 4.0;
 /// How far the pointer may move in a click.
 const CLICK_SLOP: f32 = 3.0;
 /// What one notch of a wheel reports.
@@ -94,6 +97,24 @@ impl MaskOverlay {
         }
     }
 
+    /// A dot at every click of object selection: in the accent color where it selects, in the
+    /// warning color where it leaves out.
+    fn paint_clicks(&self, photo: ImagePlacement, window: &mut Window, cx: &App) {
+        let session = self.session.read(cx);
+        let Some(view) = view(session, photo) else {
+            return;
+        };
+        let theme = theme();
+        for click in session.object_clicks() {
+            let at = screen(photo, view.geometry.developed_to_display(click.at));
+            let fill = match click.label {
+                PromptLabel::Foreground => theme.accent,
+                PromptLabel::Background => theme.warning,
+            };
+            dot(at, CLICK_RADIUS, fill, white(), 1.5, window);
+        }
+    }
+
     fn drive(&self, events: &MaskPointerEvents, photo: ImagePlacement, cx: &mut Context<Viewport>) {
         self.session.update(cx, |session, cx| {
             if let Some(view) = view(session, photo) {
@@ -152,6 +173,7 @@ impl Overlay for MaskOverlay {
             None => {}
         }
         self.paint_brush(photo, window, cx);
+        self.paint_clicks(photo, window, cx);
     }
 
     fn press(
@@ -172,6 +194,14 @@ impl Overlay for MaskOverlay {
                 let pick = color_pick(event.modifiers);
                 self.session.update(cx, |session, cx| {
                     session.pick_mask_color(pick, position, cx);
+                });
+                return true;
+            }
+            // Alt leaves out what is clicked, as it erases with the brush.
+            Some(MaskEditMode::PickObject) if on_photo => {
+                let exclude = event.modifiers.alt;
+                self.session.update(cx, |session, cx| {
+                    session.click_object(position, exclude, cx);
                 });
                 return true;
             }

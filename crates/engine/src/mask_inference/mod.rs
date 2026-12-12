@@ -2,8 +2,9 @@
 //! of a photo into a soft mask (AI masks, epic #160).
 //!
 //! UI-free, like [`crate::batch_export`]: a frontend starts a [`MaskService`],
-//! sends a [`MaskRequest`] and polls [`MaskEvent`]s; it is woken through the
-//! same [`WakeFn`] as the other workers.
+//! sends a [`MaskRequest`] (Subject, Sky) or a [`SelectRequest`] (the clicks of
+//! object selection) and polls [`MaskEvent`]s; it is woken through the same
+//! [`WakeFn`] as the other workers.
 //!
 //! * The model runs on its own thread, never on the preview or export
 //!   workers, so slider work is not delayed by a multi-second inference.
@@ -14,6 +15,11 @@
 //! * Results are cached by photo, kind and [`ModelId`] (contract version and
 //!   file hash), so a new model never serves an old mask. The cache is bounded
 //!   in bytes, and so is the proxy that may be segmented.
+//! * Object selection runs the interactive model's heavy encoder once per photo
+//!   and model, and keeps its [`ImageEmbedding`](rohditor_neural::ImageEmbedding)
+//!   in a second byte-bounded cache; every click then only runs the small
+//!   decoder. A [`SelectRequest`] without clicks only encodes, so that the
+//!   first click is answered quickly.
 //! * Loaded models stay in memory until [`MaskService::models_changed`]; the
 //!   [`MaskModelProvider`] decides where they come from.
 //! * A missing model, a failing model or a panic is reported as a
@@ -25,6 +31,9 @@
 
 mod cache;
 mod models;
+mod select;
+#[cfg(test)]
+mod select_tests;
 #[cfg(test)]
 pub(crate) mod testing;
 #[cfg(test)]
@@ -39,25 +48,36 @@ use std::time::Duration;
 use rohditor_core::CancellationToken;
 use rohditor_edit::AiMaskKind;
 use rohditor_image::DisplayRgbImage;
-use rohditor_neural::{MaskMap, ModelId, NeuralError, SegmentationSpec, Segmenter};
+use rohditor_neural::{
+    InteractiveSegmenter, MaskMap, ModelId, NeuralError, SegmentationSpec, Segmenter,
+};
 use thiserror::Error;
 
 use crate::wake::WakeFn;
 pub use models::{RegistryMaskModels, installed_mask_models};
+pub use select::{Prompt, SelectRequest, Selection};
 
-/// The input/output contract of the model that makes masks of `kind`.
+/// The input/output contract of the model that makes masks of `kind`; `None` for
+/// [`AiMaskKind::Object`], which the interactive model makes from clicks.
 #[must_use]
-pub const fn spec(kind: AiMaskKind) -> SegmentationSpec {
+pub const fn spec(kind: AiMaskKind) -> Option<SegmentationSpec> {
     match kind {
-        AiMaskKind::Subject => SegmentationSpec::SUBJECT,
-        AiMaskKind::Sky => SegmentationSpec::SKY,
+        AiMaskKind::Subject => Some(SegmentationSpec::SUBJECT),
+        AiMaskKind::Sky => Some(SegmentationSpec::SKY),
+        AiMaskKind::Object => None,
     }
 }
 
 /// Where segmentation models come from. Called on the service's thread, so
 /// loading a large model never blocks the caller.
 pub trait MaskModelProvider: Send + Sync {
+    /// The model that finds masks of `kind` on its own (Subject, Sky).
     fn load(&self, kind: AiMaskKind) -> Result<Segmenter, NeuralError>;
+
+    /// The interactive model of object selection: the installed one with the id `selected`
+    /// if there is one, otherwise the default one.
+    fn load_interactive(&self, selected: Option<&str>)
+    -> Result<InteractiveSegmenter, NeuralError>;
 }
 
 /// Bounds of a [`MaskService`].
@@ -68,6 +88,9 @@ pub struct MaskServiceLimits {
     pub max_proxy_pixels: usize,
     /// Memory the cached masks may use together.
     pub cache_bytes: usize,
+    /// Memory the cached encodings of object selection may use together. One photo takes
+    /// about 16 MB with SAM 2.1.
+    pub embedding_cache_bytes: usize,
 }
 
 impl Default for MaskServiceLimits {
@@ -75,6 +98,7 @@ impl Default for MaskServiceLimits {
         Self {
             max_proxy_pixels: 2048 * 2048,
             cache_bytes: 64 * 1024 * 1024,
+            embedding_cache_bytes: 64 * 1024 * 1024,
         }
     }
 }
@@ -98,6 +122,8 @@ pub struct MaskTicket(u64);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MaskStage {
     LoadingModel,
+    /// The interactive model's encoder looks at the photo, once per photo and model.
+    Encoding,
     Segmenting,
 }
 
@@ -131,11 +157,12 @@ fn kind_name(kind: AiMaskKind) -> &'static str {
     match kind {
         AiMaskKind::Subject => "subject",
         AiMaskKind::Sky => "sky",
+        AiMaskKind::Object => "object selection",
     }
 }
 
 /// What happened to a request. Every request ends with exactly one of
-/// `Ready`, `Cancelled` or `Failed`.
+/// `Ready` (a [`MaskRequest`]), `Selected` (a [`SelectRequest`]), `Cancelled` or `Failed`.
 #[derive(Debug, Clone)]
 pub enum MaskEvent {
     Progress {
@@ -146,6 +173,10 @@ pub enum MaskEvent {
         ticket: MaskTicket,
         result: Arc<MaskResult>,
     },
+    Selected {
+        ticket: MaskTicket,
+        result: Arc<Selection>,
+    },
     /// Superseded by a newer request, or cancelled.
     Cancelled { ticket: MaskTicket },
     Failed {
@@ -154,10 +185,16 @@ pub enum MaskEvent {
     },
 }
 
+/// What a job does.
+enum JobRequest {
+    Detect(MaskRequest),
+    Select(SelectRequest),
+}
+
 /// A job waiting for the worker, or being run by it.
 struct Job {
     ticket: MaskTicket,
-    request: MaskRequest,
+    request: JobRequest,
     cancellation: CancellationToken,
 }
 
@@ -226,6 +263,17 @@ impl MaskService {
 
     /// Segment a photo. Cancels the running job and replaces a queued one.
     pub fn request(&self, request: MaskRequest) -> MaskTicket {
+        self.enqueue(JobRequest::Detect(request))
+    }
+
+    /// Select what the clicks of `request` point at, or only prepare the photo for that. Like
+    /// [`Self::request`], it cancels the running job and replaces a queued one; an encoding that
+    /// has started is still finished and cached, so the next request on the photo reuses it.
+    pub fn select(&self, request: SelectRequest) -> MaskTicket {
+        self.enqueue(JobRequest::Select(request))
+    }
+
+    fn enqueue(&self, request: JobRequest) -> MaskTicket {
         let mut state = self.shared.lock();
         state.next_ticket += 1;
         let ticket = MaskTicket(state.next_ticket);

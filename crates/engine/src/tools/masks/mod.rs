@@ -79,6 +79,10 @@ pub enum MaskEditMode {
     /// [`MaskToolSession::pick_color`]. The frontend does the sampling, so the session ignores
     /// presses in this mode.
     PickColor,
+    /// Object selection: a click adds a point to the object to select (or, held with the erase
+    /// modifier, one to leave out); see `OpenDocument::click_object`. The frontend hands the
+    /// clicks over, so the session ignores presses in this mode.
+    PickObject,
 }
 
 /// A limit of the recipe model that stopped an edit.

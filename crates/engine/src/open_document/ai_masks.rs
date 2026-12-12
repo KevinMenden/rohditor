@@ -8,7 +8,8 @@
 //! ai_mask_event        -> the raster joins the recipe     (one undo step)
 //! ```
 //!
-//! The frontend routes the two events here and shows [`OpenDocument::ai_mask_status`]. Nothing
+//! The frontend routes the two events here and shows [`OpenDocument::ai_mask_status`]. Object
+//! selection (`object_selection`) uses the same two events, and takes those that are its own. Nothing
 //! enters the recipe until the mask exists, so undo history never holds a half-made layer, and
 //! the result is stored as a raster shape: reopening the photo, undo and redo never run a model.
 //!
@@ -229,6 +230,9 @@ impl OpenDocument {
         proxy: Arc<MaskProxy>,
         service: &MaskService,
     ) {
+        if self.object_proxy_ready(ticket, &proxy, service) {
+            return;
+        }
         let AiMaskState::Proxy {
             kind,
             target,
@@ -256,6 +260,9 @@ impl OpenDocument {
 
     /// The worker could not render the proxy.
     pub fn ai_mask_proxy_failed(&mut self, ticket: PreviewTicket, message: String) {
+        if self.object_proxy_failed(ticket, &message) {
+            return;
+        }
         if let AiMaskState::Proxy {
             kind,
             target,
@@ -276,10 +283,17 @@ impl OpenDocument {
     /// for (superseded, cancelled, or another document's) are ignored, so the frontend can hand
     /// every event to every document.
     ///
-    /// A finished mask is installed through [`Self::sync_ai_mask`], with `tool` to select the new
-    /// layer when the Masks tool is open. Returns whether the recipe changed, so the caller must
-    /// queue a preview.
-    pub fn ai_mask_event(&mut self, event: MaskEvent, tool: Option<&mut MaskToolSession>) -> bool {
+    /// A finished mask is installed through [`Self::sync_ai_mask`] (or, for object selection,
+    /// `sync_object_selection`), with `tool` to select the new layer when the Masks tool is open.
+    /// Returns whether the recipe changed, so the caller must queue a preview.
+    pub fn ai_mask_event(
+        &mut self,
+        event: MaskEvent,
+        mut tool: Option<&mut MaskToolSession>,
+    ) -> bool {
+        if let Some(changed) = self.object_selection_event(&event, tool.as_deref_mut()) {
+            return changed;
+        }
         let AiMaskState::Inference {
             kind,
             target,

@@ -73,6 +73,7 @@ actions!(
         ToggleMaskOverlay,
         PaintMask,
         PickMaskColors,
+        SelectObject,
         ToggleErase,
         GrowBrush,
         ShrinkBrush,
@@ -423,10 +424,11 @@ pub fn commands() -> Vec<Command> {
             command(name, None, AddToMask { shape, mode })
         }));
     }
-    commands.extend(AiMaskKind::ALL.into_iter().map(|kind| {
+    commands.extend(AiMaskKind::DETECTED.into_iter().map(|kind| {
         let name = format!("masks: new {} mask", kind.label().to_lowercase());
         command(name, None, NewAiMask(kind))
     }));
+    commands.push(command("masks: select object", None, SelectObject));
     commands.push(command("masks: stop finding the mask", None, CancelAiMask));
     commands.extend(RENDERINGS.into_iter().map(|rendering| {
         let name = format!(

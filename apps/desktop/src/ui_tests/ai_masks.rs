@@ -1,5 +1,5 @@
-//! The AI masks (subject, sky) of the Masks tool. The models are a fake network, so these run
-//! without the exported weights; what a real model finds is checked by hand.
+//! The AI masks (subject, sky, object selection) of the Masks tool. The models are a fake network,
+//! so these run without the exported weights; what a real model finds is checked by hand.
 
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
@@ -7,11 +7,14 @@ use std::time::Duration;
 
 use rohditor_edit::{AiMaskKind, MaskLayer, MaskShape};
 use rohditor_engine::mask_inference::{MaskModelProvider, spec};
-use rohditor_engine::open_document::{AiMaskFailure, AiMaskStatus};
+use rohditor_engine::open_document::{AiMaskFailure, AiMaskStatus, ObjectSelectionStatus};
+use rohditor_engine::tools::MaskEditMode;
 use rohditor_neural::{
-    MaskOutput, ModelId, NeuralError, SegmentationSpec, Segmenter, TileRunner, TileTensor,
+    InteractiveSegmenter, MaskOutput, ModelId, NeuralError, SegmentationSpec, Segmenter,
+    SessionRunner, Tensor, TileRunner, TileTensor,
 };
 
+use super::masks::{ALT, click_with};
 use super::*;
 
 /// A network that selects the top half of what it looks at, so a mask that comes back flipped
@@ -65,7 +68,65 @@ impl TileRunner for FakeRunner {
     }
 }
 
-/// The network as the provider of both models.
+/// The interactive model's encoder: features that the fake decoder does not read.
+struct FakeEncoder;
+
+impl SessionRunner for FakeEncoder {
+    fn run(&self, _: &[(&str, &Tensor)]) -> Result<Vec<(String, Tensor)>, NeuralError> {
+        let feature = |name: &str| {
+            let tensor = Tensor::new(vec![1, 1, 2, 2], vec![0.5; 4]).expect("tensor");
+            (name.to_owned(), tensor)
+        };
+        Ok(vec![
+            feature("high_res_feats_0"),
+            feature("high_res_feats_1"),
+            feature("image_embed"),
+        ])
+    }
+}
+
+/// The interactive model's decoder: the top half of the photo for a foreground click, and one
+/// row of eight fewer for every background click, so that a click that leaves out is seen.
+struct FakeDecoder(Arc<Fake>);
+
+impl SessionRunner for FakeDecoder {
+    fn run(&self, inputs: &[(&str, &Tensor)]) -> Result<Vec<(String, Tensor)>, NeuralError> {
+        self.0.passes.fetch_add(1, Ordering::SeqCst);
+        let labels = inputs
+            .iter()
+            .find(|(name, _)| *name == "point_labels")
+            .map(|(_, tensor)| tensor.data())
+            .expect("labels");
+        // The last label is SAM's padding point.
+        let clicks = &labels[..labels.len() - 1];
+        let foreground = clicks.contains(&1.0);
+        let background = clicks.iter().filter(|&&label| label == 0.0).count();
+        let size = INTERACTIVE_INPUT;
+        let rows = if foreground {
+            (size / 2).saturating_sub(background).max(1)
+        } else {
+            0
+        };
+        let logits = (0..size * size)
+            .map(|index| if index / size < rows { 10.0 } else { -10.0 })
+            .collect();
+        Ok(vec![
+            (
+                "masks".to_owned(),
+                Tensor::new(vec![1, 1, size, size], logits).expect("masks"),
+            ),
+            (
+                "iou_predictions".to_owned(),
+                Tensor::new(vec![1, 1], vec![0.9]).expect("iou"),
+            ),
+        ])
+    }
+}
+
+/// Square input of the fake interactive model.
+const INTERACTIVE_INPUT: usize = 8;
+
+/// The network as the provider of every model.
 struct Models(Arc<Fake>);
 
 impl MaskModelProvider for Models {
@@ -77,13 +138,26 @@ impl MaskModelProvider for Models {
         let spec = SegmentationSpec {
             input_size: 4,
             output: MaskOutput::Probability,
-            ..spec(kind)
+            ..spec(kind).expect("Subject and Sky are detected")
         };
         Ok(Segmenter::new(
             Box::new(FakeRunner(Arc::clone(&self.0))),
             spec,
             id,
         ))
+    }
+
+    fn load_interactive(&self, _: Option<&str>) -> Result<InteractiveSegmenter, NeuralError> {
+        let id = ModelId {
+            contract_version: 2,
+            sha256: [2; 32],
+        };
+        InteractiveSegmenter::new(
+            Box::new(FakeEncoder),
+            Box::new(FakeDecoder(Arc::clone(&self.0))),
+            id,
+        )
+        .with_sizes(INTERACTIVE_INPUT, 4)
     }
 }
 
@@ -281,5 +355,91 @@ fn a_running_detection_is_cancelled() {
     let _ = release.send(());
     harness.wait_until("the service to settle", |_| true);
     assert_eq!(status(&mut harness), None);
+    assert!(layers(&mut harness).is_empty());
+}
+
+fn wait_for_object(harness: &mut Harness, what: &str, wanted: ObjectSelectionStatus) {
+    harness.wait_until(what, |session| {
+        session.object_selection_status().as_ref() == Some(&wanted)
+    });
+}
+
+#[test]
+#[ignore = "requires a wgpu adapter and ROHDITOR_RAW"]
+fn clicks_select_an_object_as_one_mask_that_alt_clicks_trim() {
+    let (fake, ..) = Fake::new();
+    let Some((mut harness, ..)) =
+        opened_with("object-selection", Some(Arc::new(Models(fake.clone()))))
+    else {
+        return;
+    };
+    harness.keys("m");
+    harness.click("button:new-mask-object");
+    wait_for_object(
+        &mut harness,
+        "the prepared photo",
+        ObjectSelectionStatus::Ready { clicks: 0 },
+    );
+    harness.find("mask-creation");
+    harness.capture("object-selection-ready");
+    assert!(layers(&mut harness).is_empty(), "preparing adds no mask");
+
+    // A click selects the top half (the fake's answer) as a new mask named after it.
+    click_with(&mut harness, (0.5, 0.25), Modifiers::default());
+    wait_for_object(
+        &mut harness,
+        "the first answer",
+        ObjectSelectionStatus::Ready { clicks: 1 },
+    );
+    let made = layers(&mut harness);
+    assert_eq!(made.len(), 1);
+    assert_eq!(made[0].name, "Object");
+    assert_eq!(kind_of(&made[0]), AiMaskKind::Object);
+    harness.wait_until("the tinted preview", settled);
+    harness.capture("object-selection-selected");
+
+    // Alt-click leaves a part out: the same mask, now smaller.
+    click_with(&mut harness, (0.5, 0.45), ALT);
+    wait_for_object(
+        &mut harness,
+        "the second answer",
+        ObjectSelectionStatus::Ready { clicks: 2 },
+    );
+    let trimmed = layers(&mut harness);
+    assert_eq!(trimmed.len(), 1);
+    assert_ne!(trimmed[0].components, made[0].components);
+    harness.wait_until("the trimmed preview", settled);
+    harness.capture("object-selection-trimmed");
+
+    // One click is one undo step; Done leaves the mode and keeps the mask.
+    harness.keys("secondary-z");
+    assert_eq!(layers(&mut harness), made);
+    harness.click("button:cancel-mask");
+    let mode = harness.with_session(|session, _| session.masks().map(|masks| masks.mode));
+    assert_eq!(mode, Some(MaskEditMode::Select));
+    harness.wait_until("the end of object selection", |session| {
+        session.object_selection_status().is_none()
+    });
+    assert_eq!(layers(&mut harness), made);
+}
+
+#[test]
+#[ignore = "requires a wgpu adapter and ROHDITOR_RAW"]
+fn object_selection_without_a_model_says_so() {
+    let Some((mut harness, ..)) = opened_with("object-selection-missing", None) else {
+        return;
+    };
+    harness.keys("m");
+    harness.click("button:new-mask-object");
+    harness.wait_until("the failure", |session| {
+        matches!(
+            session.object_selection_status(),
+            Some(ObjectSelectionStatus::Failed(
+                AiMaskFailure::ModelMissing { .. }
+            ))
+        )
+    });
+    harness.find("button:object-retry");
+    harness.capture("object-selection-missing");
     assert!(layers(&mut harness).is_empty());
 }
