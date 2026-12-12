@@ -527,6 +527,11 @@ fn validate_levels(options: OpposedOptions) -> Result<(), GpuPreviewError> {
     Ok(())
 }
 
+/// The `OpposedParameters` uniform of `opposed.wgsl`, field by field in its
+/// declaration order: crop width/height, tile width/height, columns, Bayer
+/// pattern, cell width/height, tile left/top/layer/extent x/extent y, the
+/// neutral-ceiling flag, two padding words, then the detection levels and
+/// the neutral ceilings as `vec4<u32>` bit patterns (fourth lane unused).
 fn parameter_words(
     geometry: Geometry,
     options: OpposedOptions,
