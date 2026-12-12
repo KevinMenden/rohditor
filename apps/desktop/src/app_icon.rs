@@ -16,7 +16,7 @@ pub const SIZE: Pixels = px(20.0);
 const SOURCE_SIZE: &str = r#"width="256" height="256" viewBox"#;
 
 /// The SVG of `color_theme`'s icon.
-const fn svg(color_theme: ColorTheme) -> &'static [u8] {
+pub(crate) const fn svg(color_theme: ColorTheme) -> &'static [u8] {
     match color_theme {
         ColorTheme::Violet => include_bytes!("../../../assets/app-icons/violet.svg"),
         ColorTheme::Ocean => include_bytes!("../../../assets/app-icons/ocean.svg"),
