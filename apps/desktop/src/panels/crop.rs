@@ -3,12 +3,12 @@
 use gpui::{
     App, Context, Entity, IntoElement, Render, Role, SharedString, Window, div, prelude::*,
 };
-use rohditor_edit::STRAIGHTEN_RANGE;
-use rohditor_engine::tools::{CropAspect, CropToolSession};
+use rohditor_edit::{KEYSTONE_RANGE, Keystone, STRAIGHTEN_RANGE};
+use rohditor_engine::tools::{CropAspect, CropToolSession, LineTool};
 
 use crate::actions::{
-    ApplyTool, CancelTool, FlipCrop, FlipHorizontal, FlipVertical, LockCrop, ResetCrop, RotateLeft,
-    RotateRight, SetCropAspect, StraightenLine,
+    ApplyTool, CancelTool, FlipCrop, FlipHorizontal, FlipVertical, KeystoneGuides, LockCrop,
+    ResetCrop, RotateLeft, RotateRight, SetCropAspect, StraightenLine,
 };
 use crate::assets::Icon;
 use crate::panels::controls::{
@@ -28,6 +28,9 @@ use crate::ui::toggle::toggle;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Control {
     Straighten,
+    /// The keystone amounts.
+    Vertical,
+    Horizontal,
 }
 
 /// What the panel shows. Compared on every session change, so that the panel only redraws for
@@ -43,8 +46,9 @@ struct Model {
     /// The photo is shown without its crop.
     ready: bool,
     straighten_degrees: f32,
-    /// A drag draws a straighten line.
-    line_tool: bool,
+    keystone: (f32, f32),
+    /// What a drag draws instead of moving the crop.
+    line_tool: Option<LineTool>,
 }
 
 impl Model {
@@ -57,7 +61,11 @@ impl Model {
             flipped: crop.is_some_and(CropToolSession::portrait),
             ready: session.crop_draft().is_some(),
             straighten_degrees: crop.map_or(0.0, |crop| crop.straighten_degrees() as f32),
-            line_tool: crop.is_some_and(CropToolSession::line_tool),
+            keystone: crop.map_or((0.0, 0.0), |crop| {
+                let keystone = crop.keystone();
+                (keystone.vertical as f32, keystone.horizontal as f32)
+            }),
+            line_tool: crop.and_then(CropToolSession::line_tool),
         }
     }
 
@@ -97,7 +105,10 @@ impl CropPanel {
             model: Model::of(session.read(cx)),
             session,
             overlays,
-            controls: Controls::new([Control::Straighten], cx),
+            controls: Controls::new(
+                [Control::Straighten, Control::Vertical, Control::Horizontal],
+                cx,
+            ),
         }
     }
 
@@ -121,8 +132,41 @@ impl CropPanel {
             .child(toggle(
                 "straighten-line",
                 "Draw a level line",
-                self.model.line_tool,
+                self.model.line_tool == Some(LineTool::Straighten),
                 |window, cx| window.dispatch_action(Box::new(StraightenLine), cx),
+            ))
+    }
+
+    /// The keystone amounts, and the guided tool that sets them from two lines that should be
+    /// parallel.
+    fn keystone(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let (vertical, horizontal) = self.model.keystone;
+        let row = |control: Control, id: &'static str, value: f32, cx: &mut Context<Self>| {
+            let state = RowState {
+                value,
+                origin: KEYSTONE_RANGE.neutral,
+                edited: value != KEYSTONE_RANGE.neutral,
+                effective: self.model.ready,
+            };
+            let slider = self.slider(control).expect("keystone is a slider");
+            self.slider_row(control, id, slider, state, cx)
+        };
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(row(Control::Vertical, "keystone-vertical", vertical, cx))
+            .child(row(
+                Control::Horizontal,
+                "keystone-horizontal",
+                horizontal,
+                cx,
+            ))
+            .child(toggle(
+                "keystone-guides",
+                "Draw two guides",
+                self.model.line_tool == Some(LineTool::Guides),
+                |window, cx| window.dispatch_action(Box::new(KeystoneGuides), cx),
             ))
     }
 
@@ -241,6 +285,18 @@ impl ControlPanel for CropPanel {
                 range: STRAIGHTEN_RANGE,
                 ramp: None,
             }),
+            Control::Vertical => Some(Slider {
+                label: "Vertical".into(),
+                format: Format::Percent,
+                range: KEYSTONE_RANGE,
+                ramp: None,
+            }),
+            Control::Horizontal => Some(Slider {
+                label: "Horizontal".into(),
+                format: Format::Percent,
+                range: KEYSTONE_RANGE,
+                ramp: None,
+            }),
         }
     }
 
@@ -250,12 +306,21 @@ impl ControlPanel for CropPanel {
                 let crop = self.session.read(cx).crop_draft()?;
                 Some(crop.straighten_degrees() as f32)
             }
+            Control::Vertical => {
+                let crop = self.session.read(cx).crop_draft()?;
+                Some(crop.keystone().vertical as f32)
+            }
+            Control::Horizontal => {
+                let crop = self.session.read(cx).crop_draft()?;
+                Some(crop.keystone().horizontal as f32)
+            }
         }
     }
 
     fn default_value(&self, control: Control, _: &App) -> Option<f32> {
         match control {
             Control::Straighten => Some(STRAIGHTEN_RANGE.neutral),
+            Control::Vertical | Control::Horizontal => Some(KEYSTONE_RANGE.neutral),
         }
     }
 
@@ -269,6 +334,24 @@ impl ControlPanel for CropPanel {
         match control {
             Control::Straighten => self.session.update(cx, |session, cx| {
                 session.straighten(f64::from(value), phase, cx);
+            }),
+            Control::Vertical | Control::Horizontal => self.session.update(cx, |session, cx| {
+                let Some(current) = session.current_keystone() else {
+                    return;
+                };
+                let value = f64::from(value);
+                let keystone = if control == Control::Vertical {
+                    Keystone {
+                        vertical: value,
+                        ..current
+                    }
+                } else {
+                    Keystone {
+                        horizontal: value,
+                        ..current
+                    }
+                };
+                session.correct_keystone(keystone, phase, cx);
             }),
         }
     }
@@ -320,6 +403,7 @@ impl Render for CropPanel {
                     .gap_3()
                     .p_3()
                     .child(self.straighten(cx))
+                    .child(self.keystone(cx))
                     .child(self.crop_controls())
                     .child(div().text_color(theme.muted).children(size).when(
                         !self.model.ready,

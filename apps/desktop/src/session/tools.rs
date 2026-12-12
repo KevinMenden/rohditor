@@ -1,8 +1,9 @@
 //! The active tool: changing it, and applying or discarding what it drafted.
 
 use gpui::Context;
+use rohditor_edit::Keystone;
 use rohditor_engine::open_document::OpenDocument;
-use rohditor_engine::tools::{ActiveTool, CropToolSession, ToolKind};
+use rohditor_engine::tools::{ActiveTool, CropToolSession, LineTool, ToolKind};
 
 use super::{EditPhase, Session};
 
@@ -54,16 +55,65 @@ impl Session {
     /// Straighten the photo by `degrees`, as a step of a drag or as one of its own. The crop
     /// shrinks to stay inside the photo.
     pub fn straighten(&mut self, degrees: f64, phase: EditPhase, cx: &mut Context<Self>) {
+        let Some(keystone) = self.current_keystone() else {
+            return;
+        };
+        self.transform(keystone, degrees, phase, cx);
+    }
+
+    /// Correct the perspective by `keystone`, keeping the straighten angle, as `straighten`.
+    pub fn correct_keystone(
+        &mut self,
+        keystone: Keystone,
+        phase: EditPhase,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(degrees) = self
+            .document
+            .as_ref()
+            .map(|document| document.edits.recipe().geometry.straighten_degrees)
+        else {
+            return;
+        };
+        self.transform(keystone, degrees, phase, cx);
+    }
+
+    /// The keystone correction of the open photo.
+    pub fn current_keystone(&self) -> Option<Keystone> {
+        let document = self.document.as_ref()?;
+        Some(document.edits.recipe().geometry.keystone)
+    }
+
+    /// Correct the perspective and straighten the photo, as a step of a drag or as one change
+    /// of its own. The crop shrinks to stay inside the photo.
+    fn transform(
+        &mut self,
+        keystone: Keystone,
+        degrees: f64,
+        phase: EditPhase,
+        cx: &mut Context<Self>,
+    ) {
         let policy = self.renderer.settings.render_options().raw_crop_policy;
         let dragging = phase == EditPhase::Dragging;
         if self
             .document
             .as_mut()
-            .is_some_and(|document| document.straighten(degrees, policy, dragging))
+            .is_some_and(|document| document.transform(keystone, degrees, policy, dragging))
         {
             self.queue_preview();
         }
         self.tick(cx);
+    }
+
+    /// Choose the line tool `tool`, or go back to moving the crop if it is chosen already.
+    pub fn toggle_line_tool(&mut self, tool: LineTool, cx: &mut Context<Self>) {
+        self.edit_crop(
+            |crop| {
+                let next = (crop.line_tool() != Some(tool)).then_some(tool);
+                crop.set_line_tool(next);
+            },
+            cx,
+        );
     }
 
     /// Whether the straighten angle is being dragged, while the photo is shown for cropping.
@@ -75,10 +125,11 @@ impl Session {
                 .is_some_and(|document| document.edits.gesture_active())
     }
 
-    /// End the straighten line being drawn, straightening the photo along it.
-    pub fn finish_straighten_line(&mut self, cx: &mut Context<Self>) {
+    /// End the line being drawn: straighten the photo along it, or correct its perspective
+    /// along two guides once the second is drawn.
+    pub fn finish_line(&mut self, cx: &mut Context<Self>) {
         match self.tool.crop_mut().and_then(CropToolSession::finish_line) {
-            Some(degrees) => self.straighten(degrees, EditPhase::Finished, cx),
+            Some((keystone, degrees)) => self.transform(keystone, degrees, EditPhase::Finished, cx),
             None => cx.notify(),
         }
     }

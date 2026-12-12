@@ -36,7 +36,7 @@ pub(crate) fn crop_and_resize(
     resize_area_with_plan_cancellable(cropped, &plan, cancellation)
 }
 
-/// Sample `image` through `geometry`: the cropped, oriented and straightened output.
+/// Sample `image` through `geometry`: the cropped, oriented, keystoned and straightened output.
 pub(crate) fn crop_and_orient(
     image: &LinearRgbImage<f32>,
     geometry: OutputGeometry,

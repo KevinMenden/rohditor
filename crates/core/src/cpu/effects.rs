@@ -2,7 +2,7 @@
 //!
 //! The per-pixel math is `rohditor_edit::EffectsField`; this stage runs it over the pixels of a
 //! developed linear image that the output geometry keeps, at their output coordinates. Pixels
-//! the crop leaves out are not touched. A straightened photo is sampled to the output first.
+//! the crop leaves out are not touched. A straightened or keystoned photo is sampled to the output first.
 
 use rayon::prelude::*;
 use rohditor_edit::{EffectsAdjustments, EffectsField};
@@ -14,7 +14,7 @@ use crate::{CancellationToken, OutputGeometry, PipelineError};
 /// Apply `effects` in place to `image`, the uncropped source of `geometry`. A no-op (the image
 /// stays bit-identical) when no effect is active.
 ///
-/// Effects belong to output pixels. A straighten turn does not map those onto developed pixels,
+/// Effects belong to output pixels. A straighten turn or keystone warp does not map those onto developed pixels,
 /// so then `image` is first replaced by the output it shows (sampled as the GPU does before its
 /// effects) and `geometry` by the identity on it.
 pub fn apply_effects(
@@ -171,7 +171,7 @@ mod tests {
     #[test]
     fn a_straightened_photo_gets_its_effects_on_the_sampled_output() {
         let (width, height) = (12, 8);
-        let crop = rohditor_edit::StraightenedCanvas::new((width, height), 10.0)
+        let crop = rohditor_edit::TransformedCanvas::straightened((width, height), 10.0)
             .largest_crop(width as f64 / height as f64);
         let mut geometry =
             OutputGeometry::straightened(width, height, Orientation::Normal, 10.0, Some(crop))

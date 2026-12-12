@@ -1,5 +1,5 @@
 use rohditor_edit::{
-    CROP_TOLERANCE_PIXELS, GeometryAdjustments, NormalizedCropRect, StraightenedCanvas,
+    CROP_TOLERANCE_PIXELS, GeometryAdjustments, Keystone, NormalizedCropRect, TransformedCanvas,
 };
 use rohditor_image::{Homography, Orientation, OrientationMap, WholePixelMap, resample};
 use rohditor_raw::RawFileInfo;
@@ -28,8 +28,8 @@ impl ResolvedCropRect {
 }
 
 /// CPU-reference mapping from a cropped output pixel to the developed frame it shows. Crop
-/// edges are resolved once here and composed with the straighten turn and the orientation into
-/// one homography ([`Self::to_developed`]), the single geometry seam that CPU and GPU paths
+/// edges are resolved once here and composed with the straighten turn, the keystone warp and the
+/// orientation into one homography ([`Self::to_developed`]), the single geometry seam that CPU and GPU paths
 /// sample through.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct OutputGeometry {
@@ -54,13 +54,32 @@ impl OutputGeometry {
     }
 
     /// As [`Self::new`], with the oriented photo turned by `straighten_degrees` (clockwise on
-    /// screen) around the centre of its canvas, in which the crop is drawn. The crop must lie
-    /// inside the turned photo, to within [`CROP_TOLERANCE_PIXELS`]; without one, the whole
-    /// canvas shows. Any angle is accepted here; the recipe limits it.
+    /// screen) around the centre of its canvas.
     pub fn straightened(
         source_width: usize,
         source_height: usize,
         orientation: Orientation,
+        straighten_degrees: f64,
+        crop: Option<NormalizedCropRect>,
+    ) -> Result<Self, PipelineError> {
+        Self::transformed(
+            (source_width, source_height),
+            orientation,
+            Keystone::NEUTRAL,
+            straighten_degrees,
+            crop,
+        )
+    }
+
+    /// As [`Self::new`], with the oriented photo warped by `keystone` and then turned by
+    /// `straighten_degrees` (clockwise on screen) around the centre of its canvas, in which the
+    /// crop is drawn. The crop must lie inside the transformed photo, to within
+    /// [`CROP_TOLERANCE_PIXELS`]; without one, the whole canvas shows. Any angle and amount is
+    /// accepted here; the recipe limits them.
+    pub fn transformed(
+        (source_width, source_height): (usize, usize),
+        orientation: Orientation,
+        keystone: Keystone,
         straighten_degrees: f64,
         crop: Option<NormalizedCropRect>,
     ) -> Result<Self, PipelineError> {
@@ -70,6 +89,14 @@ impl OutputGeometry {
                 reason: "must be finite".to_owned(),
             });
         }
+        let (nx, ny) = keystone.normal();
+        if !nx.is_finite() || !ny.is_finite() || nx.abs() + ny.abs() >= 1.0 {
+            return Err(PipelineError::InvalidRecipe {
+                field: "geometry.keystone",
+                reason: "must be finite and within -1.0..=1.0".to_owned(),
+            });
+        }
+        let transformed = straighten_degrees != 0.0 || !keystone.is_neutral();
         let orientation = OrientationMap::new(source_width, source_height, orientation)?;
         let (width, height) = orientation.output_dimensions();
         let cropped = crop;
@@ -100,24 +127,27 @@ impl OutputGeometry {
             }
         };
         // Without a crop the whole canvas shows, corners and all, as the crop tool draws over.
-        let turned = StraightenedCanvas::new((width, height), straighten_degrees);
-        if straighten_degrees != 0.0
+        let canvas = TransformedCanvas::new((width, height), keystone, straighten_degrees);
+        if transformed
             && cropped.is_some()
-            && !turned.contains(crop_of_canvas(crop, width, height), CROP_TOLERANCE_PIXELS)
+            && !canvas.contains(crop_of_canvas(crop, width, height), CROP_TOLERANCE_PIXELS)
         {
             return Err(PipelineError::InvalidRecipe {
                 field: "geometry.crop",
-                reason: format!(
-                    "has a corner outside the photo straightened by {straighten_degrees}°"
-                ),
+                reason: "has a corner outside the straightened or keystoned photo".to_owned(),
             });
         }
-        // Output pixel → canvas pixel → the oriented pixel the turn shows there → developed.
+        // Output pixel → canvas pixel → the point the turn shows there → the oriented pixel the
+        // keystone warp shows there → developed.
         let mut to_developed = Homography::translation(crop.left as f64, crop.top as f64);
+        let centre = ((width as f64 - 1.0) * 0.5, (height as f64 - 1.0) * 0.5);
         if straighten_degrees != 0.0 {
-            let centre = ((width as f64 - 1.0) * 0.5, (height as f64 - 1.0) * 0.5);
             to_developed =
                 to_developed.followed_by(Homography::rotation_about(centre, -straighten_degrees));
+        }
+        if !keystone.is_neutral() {
+            let unit = width.max(height) as f64 * 0.5;
+            to_developed = to_developed.followed_by(unwarp(centre, unit, (nx, ny)));
         }
         let to_developed = to_developed.followed_by(Homography::of_orientation(orientation));
         Ok(Self {
@@ -151,17 +181,17 @@ impl OutputGeometry {
         let orientation = adjustments
             .orientation_override
             .unwrap_or(source_orientation);
-        Self::straightened(
-            width,
-            height,
+        Self::transformed(
+            (width, height),
             orientation,
+            adjustments.keystone,
             adjustments.straighten_degrees,
             adjustments.crop,
         )
     }
 
     /// Whether every output pixel shows a whole developed pixel: true for orientation and crop,
-    /// false once the photo is straightened.
+    /// false once the photo is straightened or keystoned.
     #[must_use]
     pub const fn is_whole_pixel(self) -> bool {
         self.whole_pixels.is_some()
@@ -248,7 +278,7 @@ impl OutputGeometry {
             let (x, y) = self
                 .to_developed
                 .inverse()
-                .expect("a turn is invertible")
+                .expect("a turn and a keystone warp are invertible")
                 .apply((source_x as f64, source_y as f64));
             let (x, y) = (x.round(), y.round());
             let (width, height) = self.output_dimensions();
@@ -308,11 +338,23 @@ impl OutputGeometry {
         let output = self
             .to_developed
             .inverse()
-            .expect("orientation, turn and crop are invertible")
+            .expect("orientation, keystone, turn and crop are invertible")
             .apply(developed);
         let (width, height) = self.output_dimensions();
         to_normalized(output, width, height)
     }
+}
+
+/// The inverse keystone warp over pixel-centre coordinates of a canvas with this `centre`:
+/// points relative to it in units of `unit` pixels are taken to `q / (1 - n·q)`.
+fn unwarp(centre: (f64, f64), unit: f64, (nx, ny): (f64, f64)) -> Homography {
+    Homography::translation(-centre.0, -centre.1)
+        .followed_by(Homography::from_rows([
+            [1.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0],
+            [-nx / unit, -ny / unit, 1.0],
+        ]))
+        .followed_by(Homography::translation(centre.0, centre.1))
 }
 
 /// Normalized `0..1` image coordinates to pixel-centre coordinates.
@@ -361,7 +403,7 @@ fn resolve_edge(normalized: f64, dimension: usize) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use rohditor_edit::{GeometryAdjustments, NormalizedCropRect};
+    use rohditor_edit::{GeometryAdjustments, Keystone, NormalizedCropRect, TransformedCanvas};
     use rohditor_image::{Orientation, OrientationMap};
 
     use super::{OutputGeometry, ResolvedCropRect};
@@ -692,7 +734,8 @@ mod tests {
     fn a_small_turn_samples_the_hand_computed_point() {
         // 7×5 canvas, turned by 20° with the largest crop that fits. An output pixel shows the
         // canvas point it lies on turned back by 20° around the canvas centre (3, 2).
-        let crop = rohditor_edit::StraightenedCanvas::new((7, 5), 20.0).largest_crop(7.0 / 5.0);
+        let crop =
+            rohditor_edit::TransformedCanvas::straightened((7, 5), 20.0).largest_crop(7.0 / 5.0);
         let geometry = OutputGeometry::straightened(7, 5, Orientation::Normal, 20.0, Some(crop))
             .expect("the largest crop fits");
         let resolved = geometry.crop();
@@ -741,11 +784,64 @@ mod tests {
             OutputGeometry::straightened(60, 40, Orientation::Normal, 10.0, Some(crop)).is_err()
         );
         assert!(OutputGeometry::straightened(60, 40, Orientation::Normal, 0.0, Some(crop)).is_ok());
-        let fitted = rohditor_edit::StraightenedCanvas::new((60, 40), 10.0).fit(crop);
+        let fitted = rohditor_edit::TransformedCanvas::straightened((60, 40), 10.0).fit(crop);
         assert!(
             OutputGeometry::straightened(60, 40, Orientation::Normal, 10.0, Some(fitted)).is_ok()
         );
         // Without a crop the whole canvas shows, as the crop tool draws over it.
         assert!(OutputGeometry::straightened(60, 40, Orientation::Normal, 10.0, None).is_ok());
+    }
+
+    #[test]
+    fn a_keystone_warp_samples_the_point_it_unwarps_to() {
+        // 60×40 canvas, warped and then turned by 4°, with the largest crop that fits. An
+        // output pixel shows its canvas point turned back around the centre (29.5, 19.5), then
+        // unwarped in units of half the long edge (30 pixels).
+        let keystone = Keystone {
+            vertical: 0.5,
+            horizontal: -0.3,
+        };
+        let crop = TransformedCanvas::new((60, 40), keystone, 4.0).largest_crop(1.5);
+        let geometry =
+            OutputGeometry::transformed((60, 40), Orientation::Normal, keystone, 4.0, Some(crop))
+                .expect("the largest crop fits");
+        assert!(!geometry.is_whole_pixel());
+        let resolved = geometry.crop();
+        let (sin, cos) = 4.0_f64.to_radians().sin_cos();
+        for (x, y) in [
+            (0, 0),
+            (10, 3),
+            (resolved.width() - 1, resolved.height() - 1),
+        ] {
+            let (dx, dy) = (
+                (resolved.left + x) as f64 - 29.5,
+                (resolved.top + y) as f64 - 19.5,
+            );
+            let (tx, ty) = (cos * dx + sin * dy, -sin * dx + cos * dy);
+            let (px, py) = keystone.unwarp((tx / 30.0, ty / 30.0));
+            let expected = (29.5 + px * 30.0, 19.5 + py * 30.0);
+            let point = geometry.developed_point(x, y);
+            assert!(
+                (point.0 - expected.0).abs() < 1e-9 && (point.1 - expected.1).abs() < 1e-9,
+                "({x}, {y}): {point:?} != {expected:?}"
+            );
+            // Every output pixel of the crop shows a point inside the photo.
+            assert!((0.0..=59.0).contains(&point.0) && (0.0..=39.0).contains(&point.1));
+        }
+        // The display round trip holds through the warp.
+        let back = geometry.developed_to_display(geometry.display_to_developed((0.3, 0.8)));
+        assert!((back.0 - 0.3).abs() < 1e-12 && (back.1 - 0.8).abs() < 1e-12);
+        // A crop with a corner where the warp leaves the canvas empty is rejected.
+        let full = Some(NormalizedCropRect::FULL_FRAME);
+        let warped =
+            OutputGeometry::transformed((60, 40), Orientation::Normal, keystone, 0.0, full);
+        assert!(warped.is_err());
+        let limit = Keystone {
+            vertical: 1.5,
+            horizontal: 1.0,
+        };
+        assert!(
+            OutputGeometry::transformed((60, 40), Orientation::Normal, limit, 0.0, None).is_err()
+        );
     }
 }
