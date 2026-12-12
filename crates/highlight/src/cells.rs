@@ -112,6 +112,25 @@ impl CellSummaries {
         })
     }
 
+    /// Wrap cell evidence that was computed elsewhere (for example on a GPU)
+    /// with exactly the [`Self::build`] semantics. The caller guarantees
+    /// `means.len() == flags.len() == width * height`.
+    pub(crate) fn from_parts(
+        width: usize,
+        height: usize,
+        means: Vec<[f32; 3]>,
+        flags: Vec<u8>,
+    ) -> Self {
+        debug_assert_eq!(means.len(), width * height);
+        debug_assert_eq!(flags.len(), width * height);
+        Self {
+            width,
+            height,
+            means,
+            flags,
+        }
+    }
+
     /// Bitmask of the channels with a suspected-clipped sample in one cell,
     /// without loading its means.
     #[must_use]

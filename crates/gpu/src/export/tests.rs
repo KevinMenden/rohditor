@@ -340,27 +340,6 @@ fn capture_bridge_precedes_reduction_and_matches_export() {
             right: 0.9,
             bottom: 0.85,
         });
-        if !matches!(
-            method,
-            rohditor_edit::HighlightMethod::Off | rohditor_edit::HighlightMethod::Clip
-        ) {
-            assert!(matches!(
-                gpu.render(
-                    &cpu,
-                    &frame,
-                    &recipe,
-                    RenderOptions::default(),
-                    OutputBitDepth::Eight,
-                    DitherMode::None,
-                    OutputSize::Original,
-                    None,
-                    ExportColorSpace::Srgb,
-                    &token
-                ),
-                Err(GpuPreviewError::UnsupportedEdits { .. })
-            ));
-            continue;
-        }
         for output_policy in [OutputPolicy::ClipToSrgb, OutputPolicy::ChromaCompressToSrgb] {
             let options = RenderOptions {
                 output_policy,

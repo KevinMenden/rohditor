@@ -78,6 +78,11 @@ impl Regions {
         &self.labels[y * self.width..(y + 1) * self.width]
     }
 
+    /// The per-cell labels in raster order.
+    pub(crate) fn into_labels(self) -> Vec<u32> {
+        self.labels
+    }
+
     /// Channels with suspected-clipped samples inside `label`.
     pub(crate) fn clipped_channels(&self, label: u32) -> u8 {
         self.clipped_channels[label as usize]

@@ -54,9 +54,6 @@ impl GpuDevelopedSource {
 impl GpuSensorProcessor {
     pub fn supports(description: &rohditor_core::SensorDevelopmentDescription) -> bool {
         matches!(
-            description.highlight_execution(),
-            rohditor_core::HighlightExecution::Off | rohditor_core::HighlightExecution::Clip(_)
-        ) && matches!(
             description.demosaic().algorithm(),
             DemosaicAlgorithm::Bilinear
                 | DemosaicAlgorithm::MalvarHeCutler

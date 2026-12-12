@@ -2,8 +2,9 @@
 //!
 //! RAW decoding remains in `rohditor-core`; its immutable u16 mosaic is the
 //! reference and recovery source. Bounded GPU sensor normalization and its
-//! Off/Clip highlight methods feed GPU bilinear/MHC and optional capture without
-//! an image readback. Preview and export use this sensor path for supported
+//! Off/Clip/Opposed highlight methods feed GPU demosaic and optional capture
+//! without an image readback (Opposed downloads only its quarter-resolution
+//! cell grid for the region step). Preview and export use this sensor path for supported
 //! methods, with observable CPU recovery owned by the application. Camera-native f32 planes stay
 //! resident after optional bounded capture sharpening; optics and exact area
 //! reduction execute from the same tiled

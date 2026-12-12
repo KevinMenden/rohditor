@@ -39,11 +39,11 @@ pub struct HighlightMetrics {
 /// It retains the exact normalization and highlight provenance needed by the
 /// upcoming GPU demosaic stage. It deliberately has no CPU pixel conversion.
 pub struct GpuHighlightedMosaic {
-    _memory: Reservation,
+    pub(super) _memory: Reservation,
     pub(super) _texture: wgpu::Texture,
     pub(super) layout: MosaicLayout,
     pub(super) normalization: rohditor_core::NormalizationContract,
-    execution: HighlightExecution,
+    pub(super) execution: HighlightExecution,
 }
 
 impl GpuHighlightedMosaic {
@@ -82,8 +82,8 @@ impl std::fmt::Debug for GpuHighlightedMosaic {
 
 impl GpuSensorProcessor {
     /// Apply the resolved RAW highlight operation to a resident normalized
-    /// mosaic. Only Off and Clip are implemented in this slice; the remaining
-    /// methods keep using the CPU sensor path until their GPU ports exist.
+    /// mosaic. Off and Clip run entirely on the device; Opposed downloads its
+    /// cell grid for the region step (see `opposed.rs`).
     pub fn apply_highlight(
         &self,
         normalized: GpuNormalizedMosaic,
@@ -101,12 +101,7 @@ impl GpuSensorProcessor {
         match description.highlight_execution() {
             HighlightExecution::Off => Ok(self.pass_off(normalized)),
             HighlightExecution::Clip(levels) => self.clip(normalized, levels, cancellation),
-            unsupported => Err(GpuPreviewError::UnsupportedEdits {
-                reason: format!(
-                    "GPU sensor highlight method '{}' is not implemented",
-                    unsupported.stable_name()
-                ),
-            }),
+            HighlightExecution::Opposed(options) => self.opposed(normalized, options, cancellation),
         }
     }
 
@@ -369,7 +364,7 @@ fn validate_clip_levels(levels: rohditor_core::ChannelClipLevels) -> Result<(), 
     Ok(())
 }
 
-fn validate_counter_range(layout: MosaicLayout) -> Result<(), GpuPreviewError> {
+pub(super) fn validate_counter_range(layout: MosaicLayout) -> Result<(), GpuPreviewError> {
     let sites = u64::from(layout.width)
         .checked_mul(u64::from(layout.height))
         .ok_or_else(|| invalid("GPU Clip pixel count overflowed"))?;
@@ -424,6 +419,28 @@ fn read_clip_statistics(
     staging: &wgpu::Buffer,
     cancellation: &CancellationToken,
 ) -> Result<ClipStats, GpuPreviewError> {
+    let mut counters = [0_u32; CLIP_COUNTER_WORDS];
+    counters.copy_from_slice(&read_staging_words(device, staging, cancellation)?);
+    Ok(ClipStats {
+        affected_sites: counters[0] as usize,
+        changed_sites: counters[1] as usize,
+        nominal_over_white_sites: counters[2] as usize,
+        affected_by_channel: [
+            counters[3] as usize,
+            counters[4] as usize,
+            counters[5] as usize,
+        ],
+    })
+}
+
+/// Map a `MAP_READ` staging buffer whose copy has been submitted and return
+/// its contents as u32 words, polling so cancellation is observed while
+/// waiting.
+pub(super) fn read_staging_words(
+    device: &wgpu::Device,
+    staging: &wgpu::Buffer,
+    cancellation: &CancellationToken,
+) -> Result<Vec<u32>, GpuPreviewError> {
     let (sender, receiver) = mpsc::sync_channel(1);
     staging
         .slice(..)
@@ -443,29 +460,18 @@ fn read_clip_statistics(
             }
             Err(mpsc::TryRecvError::Disconnected) => {
                 return Err(GpuPreviewError::Readback {
-                    reason: "GPU Clip diagnostic map callback disconnected".into(),
+                    reason: "GPU highlight readback map callback disconnected".into(),
                 });
             }
             Err(mpsc::TryRecvError::Empty) => check_cancel(cancellation)?,
         }
         std::thread::yield_now();
     }
-    let mut counters = [0_u32; CLIP_COUNTER_WORDS];
-    {
-        let mapped = staging.slice(..).get_mapped_range()?;
-        counters.copy_from_slice(bytemuck::cast_slice(&mapped));
-    }
+    // Mapped ranges are aligned to at least 4 bytes, so the cast is safe;
+    // a plain byte `Vec` would not be.
+    let words = bytemuck::cast_slice::<u8, u32>(&staging.slice(..).get_mapped_range()?).to_vec();
     staging.unmap();
-    Ok(ClipStats {
-        affected_sites: counters[0] as usize,
-        changed_sites: counters[1] as usize,
-        nominal_over_white_sites: counters[2] as usize,
-        affected_by_channel: [
-            counters[3] as usize,
-            counters[4] as usize,
-            counters[5] as usize,
-        ],
-    })
+    Ok(words)
 }
 
 #[cfg(test)]

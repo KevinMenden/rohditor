@@ -18,6 +18,7 @@ rohditor-core = { path = "../core" }
 rohditor-demosaic = { path = "../demosaic" }
 rohditor-detail = { path = "../detail" }
 rohditor-edit = { path = "../edit" }
+rohditor-highlight = { path = "../highlight" }
 rohditor-image = { path = "../image" }
 rohditor-mask = { path = "../mask" }
 rohditor-raw = { path = "../raw" }
@@ -27,5 +28,4 @@ wgpu.workspace = true
 [dev-dependencies]
 image.workspace = true
 rohditor-camera-profile = { path = "../camera-profile" }
-rohditor-highlight = { path = "../highlight" }
 serde_json.workspace = true

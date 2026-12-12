@@ -1,8 +1,9 @@
 //! Bounded GPU execution for RAW sensor-development stages.
 //!
 //! This module begins at immutable decoded u16 Bayer samples and keeps every
-//! completed state on the device. Normalization and the Off/Clip highlight
-//! methods feed bilinear/MHC and optional capture into resident camera planes.
+//! completed state on the device. Normalization and the Off/Clip/Opposed
+//! highlight methods feed demosaic and optional capture into resident camera
+//! planes.
 //! Application backend selection and other reconstruction methods remain separate.
 
 mod amaze;
@@ -15,6 +16,9 @@ pub use develop::GpuDevelopedSource;
 mod demosaic_tests;
 mod highlight;
 mod normalize;
+mod opposed;
+#[cfg(test)]
+mod opposed_tests;
 #[cfg(test)]
 mod qualification;
 mod rcd;
