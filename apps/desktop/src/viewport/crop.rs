@@ -1,4 +1,5 @@
-//! The rectangle of the Crop tool, with its handles, and the straighten line and grid.
+//! The rectangle of the Crop tool, with its handles, the straighten line or keystone guides,
+//! and the grid.
 
 use gpui::{
     App, BorderStyle, Bounds, ContentMask, Context, CursorStyle, Entity, MouseDownEvent,
@@ -38,7 +39,7 @@ impl CropOverlay {
         self.0
             .read(cx)
             .crop_draft()
-            .is_some_and(CropToolSession::line_tool)
+            .is_some_and(|crop| crop.line_tool().is_some())
     }
 }
 
@@ -49,7 +50,8 @@ impl Overlay for CropOverlay {
             return;
         };
         let draft = crop_session.draft();
-        if let Some(corners) = crop_session.turned_photo_corners() {
+        // Black outside the transformed photo: the crop can only go where it is not.
+        if let Some(corners) = crop_session.transformed_photo_corners() {
             blacken_outside_photo(photo, corners, window);
         }
         let crop = crop_bounds(photo, draft);
@@ -59,7 +61,10 @@ impl Overlay for CropOverlay {
         } else {
             grid(crop, 3, window);
         }
-        if let Some(line) = crop_session.line() {
+        for line in [crop_session.guide(), crop_session.line()]
+            .into_iter()
+            .flatten()
+        {
             straighten_line(photo, line, window);
         }
         let accent = theme().accent;
@@ -142,7 +147,7 @@ impl Overlay for CropOverlay {
                 .and_then(CropToolSession::line)
                 .is_some()
             {
-                session.finish_straighten_line(cx);
+                session.finish_line(cx);
             } else {
                 session.edit_crop(|crop| crop.finish_drag(), cx);
             }
@@ -199,8 +204,8 @@ fn dim_outside(photo: Bounds<Pixels>, crop: Bounds<Pixels>, window: &mut Window)
     }
 }
 
-/// Black where the canvas shows no photo: outside each edge of the straightened photo, within
-/// the canvas.
+/// Black where the canvas shows no photo: outside each edge of the straightened or keystoned
+/// photo, within the canvas.
 fn blacken_outside_photo(photo: ImagePlacement, corners: [(f64, f64); 4], window: &mut Window) {
     let screen = |(x, y): (f64, f64)| photo.to_screen((x, y));
     let canvas = bounds_of(photo);
@@ -231,7 +236,7 @@ fn blacken_outside_photo(photo: ImagePlacement, corners: [(f64, f64); 4], window
     });
 }
 
-/// The straighten line being drawn.
+/// A straighten line or keystone guide, drawn or being drawn.
 fn straighten_line(photo: ImagePlacement, line: StraightenLine, window: &mut Window) {
     let screen = |(x, y): (f64, f64)| {
         let [x, y] = photo.to_screen((x, y)).map(px);

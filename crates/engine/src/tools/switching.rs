@@ -67,7 +67,10 @@ impl ActiveTool {
                 tool.enter_crop(
                     CropToolSession::new(recipe.geometry.crop, width, height)
                         .with_orientation(source, shown)
-                        .with_straighten(recipe.geometry.straighten_degrees),
+                        .with_transform(
+                            recipe.geometry.keystone,
+                            recipe.geometry.straighten_degrees,
+                        ),
                 );
             }
             ToolKind::Masks => {

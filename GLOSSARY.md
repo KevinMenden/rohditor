@@ -50,12 +50,16 @@ _Avoid_: base image
 The image as it enters the adjustment stage, after optics and before orientation and crop.
 
 **Output geometry**:
-The map from each displayed (oriented, straightened, cropped) pixel to the point of the **Developed frame** it shows: one 3×3 homography that every renderer samples through, CPU and GPU (`OutputGeometry` in `rohditor-core`). Pixels are read with a Catmull-Rom sampler in linear light, and directly wherever the map lands on pixel centres, as orientation and crop always do (`Homography`, `resample` in `rohditor-image`).
+The map from each displayed (oriented, keystoned, straightened, cropped) pixel to the point of the **Developed frame** it shows: one 3×3 homography that every renderer samples through, CPU and GPU (`OutputGeometry` in `rohditor-core`). Pixels are read with a Catmull-Rom sampler in linear light, and directly wherever the map lands on pixel centres, as orientation and crop always do (`Homography`, `resample` in `rohditor-image`).
 _Avoid_: transform, warp
 
 **Straighten**:
-Turning the oriented photo by a small angle (±45°, clockwise for a positive one) around the centre of its canvas, which keeps its size; the crop is drawn in that canvas. Lightroom-style, the crop must stay inside the turned photo, so there are never empty corners: straightening without a crop chooses the largest one at the photo's aspect, and a crop of the user's own shrinks just enough to fit (`GeometryAdjustments::straightened`, `StraightenedCanvas` in `rohditor-edit`). The line tool sets the angle that makes a drawn line level or plumb.
+Turning the oriented photo by a small angle (±45°, clockwise for a positive one) around the centre of its canvas, which keeps its size; the crop is drawn in that canvas. Lightroom-style, the crop must stay inside the turned photo, so there are never empty corners: straightening without a crop chooses the largest one at the photo's aspect, and a crop of the user's own shrinks just enough to fit (`GeometryAdjustments::straightened`, `TransformedCanvas` in `rohditor-edit`). The line tool sets the angle that makes a drawn line level or plumb.
 _Avoid_: rotate (that is the quarter turns of the orientation), level, tilt
+
+**Keystone**:
+Correcting the perspective of the oriented photo before it is straightened, with a Vertical and a Horizontal amount (-100 to 100, stored as -1 to 1): a projective warp about the photo's centre that makes converging verticals or horizontals parallel. The canvas keeps its size, and the crop follows the same rules as for **Straighten**: it stays inside the warped photo, a convex quadrilateral, with the largest crop at the photo's aspect chosen when there is none (`Keystone`, `GeometryAdjustments::keystoned`, `TransformedCanvas` in `rohditor-edit`). The guides tool sets both the amount and the straighten angle from two lines drawn along edges that should be parallel verticals (or horizontals).
+_Avoid_: perspective transform, upright (that is the automatic correction, which does not exist yet)
 
 **Highlight handling**:
 The destructive treatment of clipped sensor channels before demosaic.

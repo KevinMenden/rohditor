@@ -371,17 +371,11 @@ impl GpuExportProcessor {
             )
             .map_err(input_error)?,
         );
-        let orientation = recipe
-            .geometry
-            .orientation_override
-            .unwrap_or(description.source_orientation());
         let source_dimensions = description.source_dimensions();
-        let geometry = OutputGeometry::straightened(
-            source_dimensions.0,
-            source_dimensions.1,
-            orientation,
-            recipe.geometry.straighten_degrees,
-            recipe.geometry.crop,
+        let geometry = OutputGeometry::adjusted(
+            source_dimensions,
+            description.source_orientation(),
+            &recipe.geometry,
         )
         .map_err(input_error)?;
         let (width, height) = geometry.output_dimensions();
@@ -723,16 +717,10 @@ impl GpuExportProcessor {
             });
         }
         let color = source.resolve_recipe_color(recipe, false)?;
-        let orientation = recipe
-            .geometry
-            .orientation_override
-            .unwrap_or(source.source_orientation);
-        let geometry = OutputGeometry::straightened(
-            source.width as usize,
-            source.height as usize,
-            orientation,
-            recipe.geometry.straighten_degrees,
-            recipe.geometry.crop,
+        let geometry = OutputGeometry::adjusted(
+            (source.width as usize, source.height as usize),
+            source.source_orientation,
+            &recipe.geometry,
         )
         .map_err(input_error)?;
         let (width, height) = geometry.output_dimensions();

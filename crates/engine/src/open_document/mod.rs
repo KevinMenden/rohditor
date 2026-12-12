@@ -29,7 +29,7 @@ use rohditor_core::{
     WhiteBalanceCoordinates, resolve_camera_color, starting_recipe,
 };
 use rohditor_edit::{
-    CameraProfileSelection, EditRecipe, TEMPERATURE_RANGE, TINT_RANGE, WhiteBalance,
+    CameraProfileSelection, EditRecipe, Keystone, TEMPERATURE_RANGE, TINT_RANGE, WhiteBalance,
 };
 use rohditor_image::Orientation;
 use rohditor_raw::{RawFileInfo, RawFrame};
@@ -236,12 +236,25 @@ impl OpenDocument {
         self.edits.set_discrete(next)
     }
 
-    /// Straighten the photo by `degrees`, the crop fitted to stay inside it (see
-    /// `GeometryAdjustments::straightened`). While `dragging`, every step is part of one gesture
-    /// and starts from the recipe before it, so that dragging back grows a chosen crop again;
-    /// otherwise it is one undo step. Nothing happens before the photo is decoded, since the
-    /// fit needs its size. Returns whether the recipe changed.
+    /// Straighten the photo by `degrees`, keeping its keystone correction (see
+    /// [`Self::transform`]).
     pub fn straighten(&mut self, degrees: f64, policy: RawCropPolicy, dragging: bool) -> bool {
+        let keystone = self.edits.recipe().geometry.keystone;
+        self.transform(keystone, degrees, policy, dragging)
+    }
+
+    /// Correct the perspective by `keystone` and straighten the photo by `degrees`, the crop
+    /// fitted to stay inside it (see `GeometryAdjustments::transformed`). While `dragging`,
+    /// every step is part of one gesture and starts from the recipe before it, so that dragging
+    /// back grows a chosen crop again; otherwise it is one undo step. Nothing happens before the
+    /// photo is decoded, since the fit needs its size. Returns whether the recipe changed.
+    pub fn transform(
+        &mut self,
+        keystone: Keystone,
+        degrees: f64,
+        policy: RawCropPolicy,
+        dragging: bool,
+    ) -> bool {
         let Some(frame) = self.frame.as_ref() else {
             return false;
         };
@@ -257,7 +270,7 @@ impl OpenDocument {
         let mut next = current.clone();
         next.geometry = start
             .geometry
-            .straightened(photo.full_dimensions(), degrees);
+            .transformed(photo.full_dimensions(), keystone, degrees);
         if dragging {
             self.edits.set_during_gesture(next)
         } else {
@@ -323,5 +336,28 @@ mod tests {
         assert_eq!(document.edits.recipe().geometry.straighten_degrees, 3.0);
         assert!(document.edits.undo());
         assert_eq!(document.edits.recipe(), &opened);
+    }
+
+    #[test]
+    fn a_keystone_correction_keeps_the_angle_and_chooses_a_crop() {
+        let mut document =
+            OpenDocument::opening(1, PathBuf::from("a.arw"), default_recipe(None), None);
+        document.frame = Some(Arc::new(fake_frame()));
+        let policy = RawCropPolicy::default();
+        assert!(document.straighten(2.0, policy, false));
+        let keystone = Keystone {
+            vertical: 0.4,
+            horizontal: 0.0,
+        };
+        assert!(document.transform(keystone, 2.0, policy, false));
+        let geometry = &document.edits.recipe().geometry;
+        assert_eq!(geometry.keystone, keystone);
+        assert_eq!(geometry.straighten_degrees, 2.0);
+        // Straightening again keeps the correction.
+        assert!(document.straighten(1.0, policy, false));
+        assert_eq!(document.edits.recipe().geometry.keystone, keystone);
+        assert!(document.edits.undo());
+        assert!(document.edits.undo());
+        assert!(document.edits.recipe().geometry.keystone.is_neutral());
     }
 }

@@ -1,6 +1,8 @@
 use rohditor_core::{CancellationToken, CpuPreviewWorkspace};
 use rohditor_core::{CpuPipeline, DatabaseProvenance, LensProfileSummary, PreviewOptions};
-use rohditor_edit::{CameraProfileSelection, HighlightMethod, NormalizedCropRect, ToneCurve};
+use rohditor_edit::{
+    CameraProfileSelection, HighlightMethod, Keystone, NormalizedCropRect, ToneCurve,
+};
 use rohditor_raw::{RawDecoder, RawFrame, RawlerDecoder};
 
 use crate::GpuPreviewError;
@@ -551,7 +553,7 @@ fn gpu_crop_matches_cpu_for_all_orientations_and_reuses_compatible_output_textur
 
 #[test]
 #[ignore = "requires a locally available GPU; run cargo test -p rohditor-gpu -- --ignored"]
-fn gpu_straighten_matches_cpu_for_all_orientations_with_and_without_effects() {
+fn gpu_straighten_and_keystone_match_cpu_for_all_orientations_with_and_without_effects() {
     let _gpu_test_guard = gpu_test_guard();
     let Some(processor) = gpu_test_processor() else {
         return;
@@ -587,9 +589,18 @@ fn gpu_straighten_matches_cpu_for_all_orientations_with_and_without_effects() {
             .expect("GPU preview should render")
             .output_dimensions();
         let canvas = (canvas.0 as usize, canvas.1 as usize);
-        for degrees in [-7.5, 3.25] {
+        let keystone = Keystone {
+            vertical: 0.6,
+            horizontal: -0.3,
+        };
+        for (keystone, degrees) in [
+            (Keystone::NEUTRAL, -7.5),
+            (Keystone::NEUTRAL, 3.25),
+            (keystone, 0.0),
+            (keystone, 2.0),
+        ] {
             let mut recipe = EditRecipe::default();
-            recipe.geometry = recipe.geometry.straightened(canvas, degrees);
+            recipe.geometry = recipe.geometry.transformed(canvas, keystone, degrees);
             assert!(recipe.geometry.crop.is_some());
             let straightened = processor
                 .render(&source, &recipe, OutputPolicy::ClipToSrgb, None)

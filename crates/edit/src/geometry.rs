@@ -1,13 +1,16 @@
-#[path = "geometry/straighten.rs"]
-mod straighten;
+#[path = "geometry/canvas.rs"]
+mod canvas;
+#[path = "geometry/keystone.rs"]
+mod keystone;
 
 use rohditor_image::Orientation;
 use serde::{Deserialize, Serialize};
 
-pub use straighten::{
-    CROP_TOLERANCE_PIXELS, STRAIGHTEN_LIMIT_DEGREES, StraightenedCanvas, canonical_degrees,
+pub use canvas::{
+    CROP_TOLERANCE_PIXELS, STRAIGHTEN_LIMIT_DEGREES, TransformedCanvas, canonical_degrees,
     straighten_angle_for_line,
 };
+pub use keystone::Keystone;
 
 use crate::EditError;
 
@@ -15,11 +18,16 @@ use crate::EditError;
 ///
 /// `crop` is deliberately late, after all pixel adjustments. Its coordinates
 /// are normalized pixel edges in the already oriented developed canvas, in which the photo is
-/// turned by `straighten_degrees`; the crop must lie inside the turned photo.
+/// warped by `keystone` and then turned by `straighten_degrees`; the crop must lie inside the
+/// transformed photo.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct GeometryAdjustments {
     #[serde(default)]
     pub orientation_override: Option<Orientation>,
+    /// Corrects the perspective of the oriented photo, before it is straightened. Neutral is
+    /// left out of a sidecar.
+    #[serde(default, skip_serializing_if = "is_neutral")]
+    pub keystone: Keystone,
     /// Turns the oriented photo around the centre of its canvas, clockwise on screen for a
     /// positive angle, within ±[`STRAIGHTEN_LIMIT_DEGREES`]. Neutral 0 is left out of a sidecar.
     #[serde(default, skip_serializing_if = "is_zero")]
@@ -52,33 +60,65 @@ impl GeometryAdjustments {
         };
         Self {
             orientation_override: (orientation != source).then_some(orientation),
+            keystone: self.keystone.reoriented(change),
             straighten_degrees,
             crop: self.crop.map(|crop| crop.reoriented(change)),
         }
     }
 
-    /// Straighten by `degrees` (clamped to the limit) on an oriented canvas of `canvas` pixels,
-    /// fitting the crop Lightroom-style so that it stays inside the turned photo:
-    /// - without a crop, or with the one straightening chose for the old angle, the crop
-    ///   becomes the largest one at the canvas's aspect (none at all without a turn);
-    /// - a crop of the user's own shrinks just enough to fit, at the same aspect.
+    /// Whether the photo is warped or turned in its canvas, so that a crop must keep inside it.
+    #[must_use]
+    pub fn is_transformed(&self) -> bool {
+        self.straighten_degrees != 0.0 || !self.keystone.is_neutral()
+    }
+
+    /// The oriented canvas of `canvas` pixels with the photo transformed in it.
+    #[must_use]
+    pub fn canvas(&self, canvas: (usize, usize)) -> TransformedCanvas {
+        TransformedCanvas::new(canvas, self.keystone, self.straighten_degrees)
+    }
+
+    /// Straighten by `degrees` (clamped to the limit), fitting the crop as
+    /// [`Self::transformed`] does.
     #[must_use]
     pub fn straightened(&self, canvas: (usize, usize), degrees: f64) -> Self {
-        let degrees = canonical_degrees(degrees);
-        let before = StraightenedCanvas::new(canvas, self.straighten_degrees);
-        let after = StraightenedCanvas::new(canvas, degrees);
+        self.transformed(canvas, self.keystone, degrees)
+    }
+
+    /// Correct the perspective by `keystone` (clamped to its limits), fitting the crop as
+    /// [`Self::transformed`] does.
+    #[must_use]
+    pub fn keystoned(&self, canvas: (usize, usize), keystone: Keystone) -> Self {
+        self.transformed(canvas, keystone, self.straighten_degrees)
+    }
+
+    /// Warp by `keystone` and straighten by `degrees` on an oriented canvas of `canvas` pixels,
+    /// fitting the crop Lightroom-style so that it stays inside the transformed photo:
+    /// - without a crop, or with the one the transform chose before, the crop becomes the
+    ///   largest one at the canvas's aspect (none at all for an untransformed photo);
+    /// - a crop of the user's own shrinks just enough to fit, at the same aspect.
+    #[must_use]
+    pub fn transformed(&self, canvas: (usize, usize), keystone: Keystone, degrees: f64) -> Self {
+        let before = self.canvas(canvas);
+        let next = Self {
+            orientation_override: self.orientation_override,
+            keystone: keystone.canonical(),
+            straighten_degrees: canonical_degrees(degrees),
+            crop: None,
+        };
+        let after = next.canvas(canvas);
         let chosen = self
             .crop
             .is_none_or(|crop| crop.is_close_to(before.largest_crop(before.aspect())));
         let crop = if chosen {
-            (degrees != 0.0).then(|| after.largest_crop(after.aspect()))
+            next.is_transformed()
+                .then(|| after.largest_crop(after.aspect()))
         } else {
             self.crop.map(|crop| after.fit(crop))
         };
         Self {
-            orientation_override: self.orientation_override,
-            straighten_degrees: degrees,
             crop: crop.and_then(NormalizedCropRect::canonicalized),
+            ..next
         }
     }
 
@@ -90,6 +130,7 @@ impl GeometryAdjustments {
                 reason: format!("must be finite and within ±{STRAIGHTEN_LIMIT_DEGREES} degrees"),
             });
         }
+        self.keystone.validate()?;
         if let Some(crop) = self.crop {
             crop.validate()?;
         }
@@ -100,6 +141,11 @@ impl GeometryAdjustments {
 #[allow(clippy::trivially_copy_pass_by_ref)] // serde passes a reference
 fn is_zero(value: &f64) -> bool {
     *value == 0.0
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)] // serde passes a reference
+fn is_neutral(keystone: &Keystone) -> bool {
+    keystone.is_neutral()
 }
 
 /// A non-destructive rectangle in the full oriented developed canvas.
@@ -239,6 +285,7 @@ mod tests {
             for orientation_override in [None, Some(Orientation::Transverse)] {
                 let geometry = GeometryAdjustments {
                     orientation_override,
+                    keystone: super::Keystone::NEUTRAL,
                     straighten_degrees: 0.0,
                     crop: Some(CROP),
                 };
@@ -317,7 +364,7 @@ mod tests {
         let straight = GeometryAdjustments::default().straightened(CANVAS, 5.0);
         assert_eq!(straight.straighten_degrees, 5.0);
         let crop = straight.crop.expect("chosen crop");
-        let canvas = super::StraightenedCanvas::new(CANVAS, 5.0);
+        let canvas = super::TransformedCanvas::straightened(CANVAS, 5.0);
         assert!(crop.is_close_to(canvas.largest_crop(1.5)));
         // A larger angle grows the chosen crop's margins, and a smaller one shrinks them.
         let more = straight.straightened(CANVAS, 10.0).crop.expect("crop");
@@ -338,11 +385,68 @@ mod tests {
         };
         let straight = geometry.straightened(CANVAS, 6.0);
         let crop = straight.crop.expect("crop");
-        assert!(super::StraightenedCanvas::new(CANVAS, 6.0).contains(crop, 1e-9));
+        assert!(super::TransformedCanvas::straightened(CANVAS, 6.0).contains(crop, 1e-9));
         assert!(crop.right - crop.left < CROP.right - CROP.left);
         let back = straight.straightened(CANVAS, 0.0);
         assert_eq!(back.crop, Some(crop));
         assert_eq!(back.straighten_degrees, 0.0);
+    }
+
+    #[test]
+    fn a_keystone_correction_fits_the_crop_like_straightening() {
+        let keystone = super::Keystone {
+            vertical: 0.5,
+            horizontal: 0.0,
+        };
+        // Without a crop it chooses the largest one, and neutral again removes it.
+        let corrected = GeometryAdjustments::default().keystoned(CANVAS, keystone);
+        assert_eq!(corrected.keystone, keystone);
+        let crop = corrected.crop.expect("chosen crop");
+        assert!(crop.is_close_to(corrected.canvas(CANVAS).largest_crop(1.5)));
+        let both = corrected.straightened(CANVAS, 3.0);
+        assert!(both.canvas(CANVAS).contains(both.crop.expect("crop"), 1e-9));
+        assert_eq!(
+            corrected.keystoned(CANVAS, super::Keystone::NEUTRAL),
+            GeometryAdjustments::default()
+        );
+        // A crop of the user's own shrinks to fit.
+        let geometry = GeometryAdjustments {
+            crop: Some(CROP),
+            ..GeometryAdjustments::default()
+        };
+        let fitted = geometry.keystoned(CANVAS, keystone);
+        let crop = fitted.crop.expect("crop");
+        assert!(fitted.canvas(CANVAS).contains(crop, 1e-9));
+        assert!(crop.right - crop.left < CROP.right - CROP.left);
+        // A quarter turn makes it a horizontal correction.
+        let turned = corrected.reoriented(Orientation::Normal, Orientation::Rotate90);
+        assert_eq!(turned.keystone.horizontal, 0.5);
+    }
+
+    #[test]
+    fn a_neutral_keystone_is_left_out_of_the_sidecar() {
+        let json = serde_json::to_string(&GeometryAdjustments::default()).expect("json");
+        assert!(!json.contains("keystone"), "{json}");
+        let keystone = super::Keystone {
+            vertical: 0.0,
+            horizontal: -0.25,
+        };
+        let geometry = GeometryAdjustments::default().keystoned(CANVAS, keystone);
+        let json = serde_json::to_string(&geometry).expect("json");
+        assert!(
+            json.contains("\"keystone\":{\"horizontal\":-0.25}"),
+            "{json}"
+        );
+        let back: GeometryAdjustments = serde_json::from_str(&json).expect("parse");
+        assert_eq!(back, geometry);
+        let invalid = GeometryAdjustments {
+            keystone: super::Keystone {
+                vertical: 2.0,
+                horizontal: 0.0,
+            },
+            ..GeometryAdjustments::default()
+        };
+        assert!(invalid.validate().is_err());
     }
 
     #[test]

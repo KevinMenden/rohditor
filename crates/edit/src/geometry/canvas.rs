@@ -1,27 +1,70 @@
-//! Straightening: turning the oriented photo by a small angle, and keeping a crop inside it.
+//! The canvas a transformed photo is shown in, and keeping a crop inside the photo.
 //!
-//! The photo turns around the centre of its oriented canvas, which keeps its size. A crop is
-//! drawn in that canvas as before and must lie inside the turned photo, so that a straightened
+//! The oriented photo is warped by its keystone correction, then turned around the centre of
+//! its canvas by the straighten angle; the canvas keeps the photo's size. A crop is drawn in
+//! that canvas and must lie inside the transformed photo, a convex quadrilateral, so that the
 //! photo never shows empty corners (Lightroom-style). Everything here is in pixels of the
 //! canvas, relative to its centre, with y pointing down: a positive angle turns the photo
 //! clockwise on screen.
 
-use super::NormalizedCropRect;
+use super::{Keystone, NormalizedCropRect};
 
 /// The largest angle, either way, that a photo can be straightened by.
 pub const STRAIGHTEN_LIMIT_DEGREES: f64 = 45.0;
 
-/// How far a crop corner may lie outside the turned photo and still count as inside, in
+/// How far a crop corner may lie outside the transformed photo and still count as inside, in
 /// pixels: the rounding of a fitted crop, and the slightly different aspect of a preview.
 pub const CROP_TOLERANCE_PIXELS: f64 = 1.0;
 
-/// An oriented canvas with the photo turned in it by a straighten angle.
+/// An oriented canvas with the photo in it warped by a keystone correction and turned by a
+/// straighten angle.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct StraightenedCanvas {
+pub struct TransformedCanvas {
     half_width: f64,
     half_height: f64,
+    keystone: Keystone,
     cos: f64,
     sin: f64,
+    /// The corners of the transformed photo: its top left, top right, bottom right and bottom
+    /// left, clockwise on screen.
+    corners: [(f64, f64); 4],
+    /// The photo's edges, in the same order, as the half planes `n·p <= c` that it lies in,
+    /// with `n` of unit length and `c > 0` (the centre is inside).
+    edges: [HalfPlane; 4],
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct HalfPlane {
+    x: f64,
+    y: f64,
+    c: f64,
+}
+
+impl HalfPlane {
+    /// The half plane on the side of the line through `a` and `b` that holds the origin.
+    fn through(a: (f64, f64), b: (f64, f64)) -> Self {
+        let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+        let length = dx.hypot(dy);
+        let (x, y) = (dy / length, -dx / length);
+        let c = x * a.0 + y * a.1;
+        if c < 0.0 {
+            Self {
+                x: -x,
+                y: -y,
+                c: -c,
+            }
+        } else {
+            Self { x, y, c }
+        }
+    }
+
+    /// How far `rect` reaches towards the edge: the largest `n·p` of its corners.
+    fn reach(self, rect: CentredRect) -> f64 {
+        self.x * rect.x
+            + self.y * rect.y
+            + self.x.abs() * rect.half_width
+            + self.y.abs() * rect.half_height
+    }
 }
 
 /// A crop as its centre (relative to the canvas centre) and half its width and height, in
@@ -34,40 +77,59 @@ struct CentredRect {
     half_height: f64,
 }
 
-impl StraightenedCanvas {
+impl TransformedCanvas {
     /// The oriented canvas of `width` × `height` pixels with the photo turned by `degrees`.
     #[must_use]
-    pub fn new((width, height): (usize, usize), degrees: f64) -> Self {
+    pub fn straightened(canvas: (usize, usize), degrees: f64) -> Self {
+        Self::new(canvas, Keystone::NEUTRAL, degrees)
+    }
+
+    /// The oriented canvas of `width` × `height` pixels with the photo warped by `keystone`,
+    /// then turned by `degrees`.
+    #[must_use]
+    pub fn new((width, height): (usize, usize), keystone: Keystone, degrees: f64) -> Self {
         let (sin, cos) = degrees.to_radians().sin_cos();
+        let (half_width, half_height) = (width.max(1) as f64 * 0.5, height.max(1) as f64 * 0.5);
+        let unit = half_width.max(half_height);
+        let corners = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)].map(|(sx, sy)| {
+            let (x, y) = keystone.warp((sx * half_width / unit, sy * half_height / unit));
+            let (x, y) = (x * unit, y * unit);
+            (cos * x - sin * y, sin * x + cos * y)
+        });
+        let edges =
+            [0, 1, 2, 3].map(|index| HalfPlane::through(corners[index], corners[(index + 1) % 4]));
         Self {
-            half_width: width.max(1) as f64 * 0.5,
-            half_height: height.max(1) as f64 * 0.5,
+            half_width,
+            half_height,
+            keystone,
             cos,
             sin,
+            corners,
+            edges,
         }
     }
 
-    /// The canvas's pixel aspect, width over height: the crop a straightened photo starts with
+    /// The canvas's pixel aspect, width over height: the crop a transformed photo starts with
     /// keeps it.
     #[must_use]
     pub fn aspect(self) -> f64 {
         self.half_width / self.half_height
     }
 
-    /// Whether every corner of `crop` lies inside the turned photo and the canvas, to within
-    /// `tolerance` pixels.
+    /// Whether every corner of `crop` lies inside the transformed photo and the canvas, to
+    /// within `tolerance` pixels.
     #[must_use]
     pub fn contains(self, crop: NormalizedCropRect, tolerance: f64) -> bool {
         let rect = self.centred(crop);
-        let [photo_x, photo_y] = self.photo_extent(rect);
-        photo_x <= self.half_width + tolerance
-            && photo_y <= self.half_height + tolerance
+        self.edges
+            .iter()
+            .all(|edge| edge.reach(rect) <= edge.c + tolerance)
             && rect.x.abs() + rect.half_width <= self.half_width + tolerance
             && rect.y.abs() + rect.half_height <= self.half_height + tolerance
     }
 
-    /// The largest crop of pixel aspect `aspect` (width over height) inside the turned photo,
-    /// centred on the canvas. Without a turn and at the canvas's aspect, the whole frame.
+    /// The largest crop of pixel aspect `aspect` (width over height) inside the transformed
+    /// photo, centred on the canvas. Untransformed and at the canvas's aspect, the whole frame.
     #[must_use]
     pub fn largest_crop(self, aspect: f64) -> NormalizedCropRect {
         let half_height = self.largest_half_height(0.0, 0.0, aspect);
@@ -79,9 +141,10 @@ impl StraightenedCanvas {
         })
     }
 
-    /// `crop` shrunk just enough to lie inside the turned photo, at the same aspect: around its
-    /// own centre, unless that keeps less than half of what moving it towards the middle of the
-    /// canvas keeps (a crop near a corner). A crop that fits already comes back unchanged.
+    /// `crop` shrunk just enough to lie inside the transformed photo, at the same aspect:
+    /// around its own centre, unless that keeps less than half of what moving it towards the
+    /// middle of the canvas keeps (a crop near a corner). A crop that fits already comes back
+    /// unchanged.
     #[must_use]
     pub fn fit(self, crop: NormalizedCropRect) -> NormalizedCropRect {
         if self.contains(crop, 0.0) {
@@ -94,15 +157,16 @@ impl StraightenedCanvas {
             .largest_half_height(rect.x, rect.y, aspect)
             .min(rect.half_height);
         // Scaled by `k` towards the canvas centre: every constraint is linear in `k`.
-        let [photo_x, photo_y] = self.photo_extent(rect);
-        let scale = [
-            self.half_width / photo_x,
-            self.half_height / photo_y,
-            self.half_width / (rect.x.abs() + rect.half_width),
-            self.half_height / (rect.y.abs() + rect.half_height),
-        ]
-        .into_iter()
-        .fold(1.0, f64::min);
+        let scale = self
+            .edges
+            .iter()
+            .map(|edge| edge.c / edge.reach(rect))
+            .chain([
+                self.half_width / (rect.x.abs() + rect.half_width),
+                self.half_height / (rect.y.abs() + rect.half_height),
+            ])
+            .filter(|scale| *scale > 0.0)
+            .fold(1.0, f64::min);
         let fitted = if in_place >= 0.5 * scale * rect.half_height {
             CentredRect {
                 half_width: in_place * aspect,
@@ -122,7 +186,7 @@ impl StraightenedCanvas {
 
     /// The rectangle furthest along the way from `from`, which fits, to `to` (every edge moved
     /// by the same share) that still fits. For the crop tool, so that a drag stops at the edge
-    /// of the turned photo.
+    /// of the transformed photo.
     #[must_use]
     pub fn furthest_fitting(
         self,
@@ -151,48 +215,69 @@ impl StraightenedCanvas {
         between(inside)
     }
 
-    /// How far the corners of `rect` reach along the photo's own axes, from its centre: the
-    /// largest |x| and |y| of a corner turned back by the angle.
-    fn photo_extent(self, rect: CentredRect) -> [f64; 2] {
-        let (cos, sin) = (self.cos.abs(), self.sin.abs());
-        let x = (self.cos * rect.x + self.sin * rect.y).abs();
-        let y = (self.cos * rect.y - self.sin * rect.x).abs();
-        [
-            x + cos * rect.half_width + sin * rect.half_height,
-            y + sin * rect.half_width + cos * rect.half_height,
-        ]
-    }
-
-    /// The corners of the turned photo, normalized over the canvas (they reach outside it): its
-    /// top left, top right, bottom right and bottom left.
+    /// The corners of the transformed photo, normalized over the canvas (they may reach
+    /// outside it): its top left, top right, bottom right and bottom left.
     #[must_use]
     pub fn photo_corners(self) -> [(f64, f64); 4] {
+        self.corners.map(|point| self.to_normalized(point))
+    }
+
+    /// The point of the oriented photo, relative to its centre in half long edges (as
+    /// [`Keystone::warp`] takes it), that `point` of the canvas (normalized over it) shows.
+    pub(crate) fn photo_point(self, (x, y): (f64, f64)) -> (f64, f64) {
+        let x = x * self.half_width * 2.0 - self.half_width;
+        let y = y * self.half_height * 2.0 - self.half_height;
+        // Turned back, then unwarped.
+        let (x, y) = (self.cos * x + self.sin * y, self.cos * y - self.sin * x);
+        let unit = self.half_width.max(self.half_height);
+        self.keystone.unwarp((x / unit, y / unit))
+    }
+
+    /// The keystone correction and straighten angle that make two guides, drawn along lines
+    /// that should be vertical (or horizontal), parallel and plumb (or level), keeping the
+    /// other keystone amount. Each guide is a pair of points normalized over the canvas; they
+    /// count as verticals when they are steeper on average. `None` when the guides cannot tell
+    /// (see [`Keystone::making_parallel`]).
+    #[must_use]
+    pub fn guided(self, guides: [((f64, f64), (f64, f64)); 2]) -> Option<(Keystone, f64)> {
         let (width, height) = (self.half_width * 2.0, self.half_height * 2.0);
-        [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)].map(|(sx, sy)| {
-            let (x, y) = (sx * self.half_width, sy * self.half_height);
-            (
-                (self.half_width + self.cos * x - self.sin * y) / width,
-                (self.half_height + self.sin * x + self.cos * y) / height,
-            )
-        })
+        let (across, along) = guides.iter().fold((0.0, 0.0), |(x, y), (from, to)| {
+            let (dx, dy) = ((to.0 - from.0) * width, (to.1 - from.1) * height);
+            let length = dx.hypot(dy).max(f64::MIN_POSITIVE);
+            (x + dx.abs() / length, y + dy.abs() / length)
+        });
+        let verticals = along > across;
+        let lines = guides.map(|(from, to)| (self.photo_point(from), self.photo_point(to)));
+        let (keystone, direction) = self.keystone.making_parallel(lines, verticals)?;
+        // The turn that takes the lines' direction to plumb or level, as a line has no
+        // direction: folded into -90..=90.
+        let target = if verticals { 90.0 } else { 0.0 };
+        let turn = (target - direction + 90.0).rem_euclid(180.0) - 90.0;
+        Some((keystone, canonical_degrees(turn)))
     }
 
     /// The largest half height of a crop of `aspect` centred at `(x, y)` that fits, or 0.
     fn largest_half_height(self, x: f64, y: f64, aspect: f64) -> f64 {
-        let (cos, sin) = (self.cos.abs(), self.sin.abs());
-        let along_x = (self.cos * x + self.sin * y).abs();
-        let along_y = (self.cos * y - self.sin * x).abs();
-        [
-            (self.half_width - along_x) / (aspect * cos + sin),
-            (self.half_height - along_y) / (aspect * sin + cos),
-            (self.half_width - x.abs()) / aspect,
-            self.half_height - y.abs(),
-        ]
-        .into_iter()
-        .fold(f64::INFINITY, f64::min)
-        .max(0.0)
+        self.edges
+            .iter()
+            .map(|edge| {
+                (edge.c - edge.x * x - edge.y * y) / (edge.x.abs() * aspect + edge.y.abs())
+            })
+            .chain([
+                (self.half_width - x.abs()) / aspect,
+                self.half_height - y.abs(),
+            ])
+            .fold(f64::INFINITY, f64::min)
+            .max(0.0)
             // Rounding to normalized edges must not push a corner out.
             * (1.0 - 1.0e-12)
+    }
+
+    fn to_normalized(self, (x, y): (f64, f64)) -> (f64, f64) {
+        (
+            (self.half_width + x) / (self.half_width * 2.0),
+            (self.half_height + y) / (self.half_height * 2.0),
+        )
     }
 
     fn centred(self, crop: NormalizedCropRect) -> CentredRect {
@@ -278,7 +363,7 @@ mod tests {
 
     #[test]
     fn without_a_turn_the_largest_crop_is_the_whole_frame() {
-        let canvas = StraightenedCanvas::new(CANVAS, 0.0);
+        let canvas = TransformedCanvas::straightened(CANVAS, 0.0);
         assert_close(
             canvas.largest_crop(canvas.aspect()),
             NormalizedCropRect::FULL_FRAME,
@@ -293,7 +378,7 @@ mod tests {
         let degrees = 10.0_f64;
         let (sin, cos) = degrees.to_radians().sin_cos();
         let v = (300.0 / (1.5 * cos + sin)).min(200.0 / (1.5 * sin + cos));
-        let canvas = StraightenedCanvas::new(CANVAS, degrees);
+        let canvas = TransformedCanvas::straightened(CANVAS, degrees);
         let crop = canvas.largest_crop(1.5);
         let expected = NormalizedCropRect {
             left: (300.0 - 1.5 * v) / 600.0,
@@ -313,7 +398,7 @@ mod tests {
         assert!(!canvas.contains(grown, 0.0));
         // The other way round gives the mirror image.
         assert_close(
-            StraightenedCanvas::new(CANVAS, -degrees).largest_crop(1.5),
+            TransformedCanvas::straightened(CANVAS, -degrees).largest_crop(1.5),
             crop,
         );
     }
@@ -322,7 +407,7 @@ mod tests {
     fn a_quarter_turn_fits_the_turned_photo_exactly() {
         // A 6×4 photo turned by 90° is 4 wide and 6 tall: at its aspect, the largest crop is
         // all of it that the canvas shows, 4×4 in the middle.
-        let canvas = StraightenedCanvas::new((6, 4), 90.0);
+        let canvas = TransformedCanvas::straightened((6, 4), 90.0);
         let crop = canvas.largest_crop(1.0);
         assert_close(
             crop,
@@ -337,7 +422,7 @@ mod tests {
 
     #[test]
     fn the_photo_corners_turn_clockwise() {
-        let corners = StraightenedCanvas::new((6, 4), 90.0).photo_corners();
+        let corners = TransformedCanvas::straightened((6, 4), 90.0).photo_corners();
         // A quarter turn clockwise takes the top left corner to the top right of the turned
         // photo: 2 right of the centre, 3 above it.
         let (x, y) = corners[0];
@@ -345,13 +430,13 @@ mod tests {
             (x - 5.0 / 6.0).abs() < 1e-12 && (y + 0.25).abs() < 1e-12,
             "{corners:?}"
         );
-        let straight = StraightenedCanvas::new((6, 4), 0.0).photo_corners();
+        let straight = TransformedCanvas::straightened((6, 4), 0.0).photo_corners();
         assert_eq!(straight, [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]);
     }
 
     #[test]
     fn fitting_keeps_the_aspect_and_the_centre() {
-        let canvas = StraightenedCanvas::new(CANVAS, 8.0);
+        let canvas = TransformedCanvas::straightened(CANVAS, 8.0);
         let crop = NormalizedCropRect {
             left: 0.05,
             top: 0.1,
@@ -373,7 +458,7 @@ mod tests {
     #[test]
     fn a_crop_in_a_corner_moves_towards_the_middle() {
         // Its centre lies outside the turned photo, so it cannot shrink in place.
-        let canvas = StraightenedCanvas::new(CANVAS, 20.0);
+        let canvas = TransformedCanvas::straightened(CANVAS, 20.0);
         let corner = NormalizedCropRect {
             left: 0.0,
             top: 0.0,
@@ -387,7 +472,7 @@ mod tests {
 
     #[test]
     fn a_drag_stops_at_the_edge_of_the_turned_photo() {
-        let canvas = StraightenedCanvas::new(CANVAS, 10.0);
+        let canvas = TransformedCanvas::straightened(CANVAS, 10.0);
         let from = canvas.largest_crop(1.5);
         let to = NormalizedCropRect {
             left: from.left + 0.3,
@@ -398,6 +483,88 @@ mod tests {
         assert!(canvas.contains(stopped, 0.0));
         // The largest crop has no room to move.
         assert!((stopped.left - from.left).abs() < 1e-6, "{stopped:?}");
+    }
+
+    /// Whether `point` (canvas pixels from the centre) lies inside the convex polygon `corners`,
+    /// clockwise on screen, to within `tolerance`: independent of the half planes.
+    fn inside(corners: [(f64, f64); 4], point: (f64, f64), tolerance: f64) -> bool {
+        (0..4).all(|index| {
+            let (a, b) = (corners[index], corners[(index + 1) % 4]);
+            let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+            // Clockwise with y down: inside is to the right of each edge.
+            (dx * (point.1 - a.1) - dy * (point.0 - a.0)) / dx.hypot(dy) >= -tolerance
+        })
+    }
+
+    #[test]
+    fn the_largest_crop_fits_inside_a_keystoned_photo() {
+        let keystone = Keystone {
+            vertical: 1.0,
+            horizontal: -0.4,
+        };
+        for degrees in [0.0, 7.0] {
+            let canvas = TransformedCanvas::new(CANVAS, keystone, degrees);
+            let crop = canvas.largest_crop(1.5);
+            assert!(canvas.contains(crop, 0.0));
+            let corners = canvas.photo_corners().map(|(x, y)| (x * 600.0, y * 400.0));
+            for corner in [
+                (crop.left, crop.top),
+                (crop.right, crop.top),
+                (crop.right, crop.bottom),
+                (crop.left, crop.bottom),
+            ] {
+                assert!(inside(corners, (corner.0 * 600.0, corner.1 * 400.0), 1e-6));
+            }
+            // It touches an edge: any larger, and a corner sticks out.
+            let grown = NormalizedCropRect {
+                left: crop.left - 1e-4,
+                right: crop.right + 1e-4,
+                top: crop.top - 1e-4,
+                bottom: crop.bottom + 1e-4,
+            };
+            assert!(!canvas.contains(grown, 0.0));
+            // A narrowed bottom leaves less than the whole height.
+            assert!(crop.bottom - crop.top < 0.95, "{crop:?}");
+            let fitted = canvas.fit(NormalizedCropRect::FULL_FRAME);
+            assert!(canvas.contains(fitted, 1e-9), "{fitted:?}");
+        }
+    }
+
+    #[test]
+    fn the_photo_corners_follow_the_keystone() {
+        // A full vertical amount on a 600×400 canvas: the top edge divides by 1 - 0.4·2/3.
+        let keystone = Keystone {
+            vertical: 1.0,
+            horizontal: 0.0,
+        };
+        let corners = TransformedCanvas::new(CANVAS, keystone, 0.0).photo_corners();
+        let top = 1.0 - 0.4 * 2.0 / 3.0;
+        let (x, y) = corners[1];
+        assert!((x - (0.5 + 0.5 / top)).abs() < 1e-12, "{corners:?}");
+        assert!((y - (0.5 - 0.5 / top)).abs() < 1e-12, "{corners:?}");
+    }
+
+    #[test]
+    fn two_guides_give_back_the_keystone_and_turn_that_straighten_them() {
+        let keystone = Keystone {
+            vertical: 0.6,
+            horizontal: 0.0,
+        };
+        let canvas = TransformedCanvas::straightened(CANVAS, 0.0);
+        // Over the untransformed canvas, a photo point (in half long edges) is here.
+        let shown = |(x, y): (f64, f64)| ((x * 300.0 + 300.0) / 600.0, (y * 300.0 + 200.0) / 400.0);
+        for tilt in [0.0_f64, -3.0] {
+            // Two lines that the keystone makes parallel, leaning by `tilt`.
+            let (sin, cos) = tilt.to_radians().sin_cos();
+            let line = |x: f64| {
+                let point = |y: f64| keystone.unwarp((x * cos - y * sin, x * sin + y * cos));
+                (shown(point(0.5)), shown(point(-0.5)))
+            };
+            let (solved, degrees) = canvas.guided([line(-0.6), line(0.5)]).expect("solvable");
+            assert!((solved.vertical - 0.6).abs() < 1e-9, "{solved:?}");
+            assert_eq!(solved.horizontal, 0.0);
+            assert!((degrees + tilt).abs() < 1e-9, "{tilt}: {degrees}");
+        }
     }
 
     #[test]

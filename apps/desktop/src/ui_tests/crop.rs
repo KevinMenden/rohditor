@@ -1,6 +1,6 @@
 //! Changing to the Crop tool and back, and dragging its rectangle.
 
-use rohditor_edit::NormalizedCropRect;
+use rohditor_edit::{Keystone, NormalizedCropRect};
 use rohditor_engine::tools::{CropAspect, Picker, ToolKind};
 
 use super::*;
@@ -418,9 +418,13 @@ fn straightening_by_slider_and_by_line_keeps_a_crop_and_undoes() {
     drag(&mut harness, (0.3, 0.4), (0.7, 0.4 + rise), px(0.0));
     let leveled = straighten_degrees(&mut harness);
     assert!((leveled - (angle - 3.0)).abs() < 0.2, "{angle} → {leveled}");
-    assert!(
-        !harness.with_session(|session, _| session.crop_draft().expect("drafting").line_tool())
-    );
+    assert!(harness.with_session(|session, _| {
+        session
+            .crop_draft()
+            .expect("drafting")
+            .line_tool()
+            .is_none()
+    }));
     harness.wait_until("the leveled preview", settled);
     harness.capture("straighten-leveled");
 
@@ -429,5 +433,59 @@ fn straightening_by_slider_and_by_line_keeps_a_crop_and_undoes() {
     harness.wait_until("the cropped preview", settled);
     harness.keys("secondary-z secondary-z");
     assert_eq!(straighten_degrees(&mut harness), 0.0);
+    assert_eq!(crop(&mut harness), None);
+}
+
+fn keystone(harness: &mut Harness) -> Keystone {
+    harness.with_session(|session, _| {
+        let document = session.document().expect("a photo is open");
+        document.edits.recipe().geometry.keystone
+    })
+}
+
+#[test]
+#[ignore = "requires a wgpu adapter and ROHDITOR_RAW"]
+fn correcting_perspective_by_slider_and_by_guides_keeps_a_crop_and_undoes() {
+    let Some((mut harness, ..)) = opened("crop-keystone") else {
+        return;
+    };
+    enter(&mut harness);
+    // Dragging the Vertical slider widens the top and chooses a crop inside the warped photo.
+    let row = harness.find("adjustment:keystone-vertical").center();
+    harness.press(row, 1);
+    harness.drag_to(row + point(px(20.0), px(0.0)));
+    harness.drag_to(row + point(px(40.0), px(0.0)));
+    harness.wait_until("the keystoned preview", settled);
+    harness.capture("keystone-dragging");
+    harness.release(row + point(px(40.0), px(0.0)));
+    let dragged = keystone(&mut harness);
+    assert!(dragged.vertical > 0.05, "{dragged:?}");
+    assert!(crop(&mut harness).is_some(), "the correction chose a crop");
+    harness.wait_until("the keystoned preview", settled);
+    harness.capture("keystone-dragged");
+
+    // Two guides along verticals that lean towards each other at the top set a stronger
+    // vertical correction (over the photo as warped now, they still converge).
+    harness.click("toggle:keystone-guides");
+    drag(&mut harness, (0.25, 0.85), (0.3, 0.15), px(0.0));
+    assert!(
+        harness.with_session(|session, _| {
+            session.crop_draft().expect("drafting").guide().is_some()
+        })
+    );
+    drag(&mut harness, (0.75, 0.85), (0.7, 0.15), px(0.0));
+    let guided = keystone(&mut harness);
+    assert!(
+        guided.vertical > dragged.vertical,
+        "{dragged:?} → {guided:?}"
+    );
+    harness.wait_until("the guided preview", settled);
+    harness.capture("keystone-guided");
+
+    // Applying keeps it; two undo steps go back to the uncorrected, uncropped photo.
+    harness.click("button:apply-tool");
+    harness.wait_until("the cropped preview", settled);
+    harness.keys("secondary-z secondary-z");
+    assert!(keystone(&mut harness).is_neutral());
     assert_eq!(crop(&mut harness), None);
 }

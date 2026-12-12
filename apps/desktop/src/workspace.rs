@@ -22,22 +22,24 @@ use std::path::PathBuf;
 use rohditor_demosaic::DemosaicAlgorithm;
 use rohditor_engine::batch_export::BatchSummary;
 use rohditor_engine::marks::MarksFilter;
-use rohditor_engine::tools::{CropToolSession, MaskToolSession, Picker, ToneTarget, ToolKind};
+use rohditor_engine::tools::{
+    CropToolSession, LineTool, MaskToolSession, Picker, ToneTarget, ToolKind,
+};
 use rohditor_image::Orientation;
 
 use crate::actions::{
     ActualPixels, AddToAlbum, ApplyPreset, ApplyTool, AutoNoiseReduction, AutoTone, CancelTool,
     ChooseLens, CloseFile, CompareWith, CopySettings, CropTool, EditTool, Export, ExportPhotos,
     ExportSelection, FilterByLabel, FilterByRating, FlipCrop, FlipHorizontal, FlipVertical,
-    FocusAdjustments, FocusPhoto, ImportCameraProfile, LabelPhotos, LockCrop, NewAlbum, NextPhoto,
-    OpenFile, OpenFolder, OpenSettings, PAINTING_CONTEXT, PHOTO_CONTEXT, PasteSettings,
-    PickMixerColor, PickWhiteBalance, PreviousPhoto, Quit, RatePhotos, Redo, RefreshFolders,
-    RemoveFromAlbum, ResetAdjustments, ResetCrop, ResetSection, RotateLeft, RotateRight, Save,
-    SavePreset, SearchAdjustments, SelectAllPhotos, SetColorTheme, SetCropAspect, SetDemosaic,
-    SetHighlightMethod, SetLensProfile, SetRendering, SetWhiteBalance, ShowAlbums, ShowFiles,
-    SortPhotos, StraightenLine, SyncSettings, TargetTone, TargetToneSliders, ToggleClipping,
-    ToggleCommandPalette, ToggleComparison, ToggleDevelop, ToggleDiagnostics, ToggleFiles,
-    ToggleFilmstrip, Undo, WORKSPACE_CONTEXT, ZoomToFit,
+    FocusAdjustments, FocusPhoto, ImportCameraProfile, KeystoneGuides, LabelPhotos, LockCrop,
+    NewAlbum, NextPhoto, OpenFile, OpenFolder, OpenSettings, PAINTING_CONTEXT, PHOTO_CONTEXT,
+    PasteSettings, PickMixerColor, PickWhiteBalance, PreviousPhoto, Quit, RatePhotos, Redo,
+    RefreshFolders, RemoveFromAlbum, ResetAdjustments, ResetCrop, ResetSection, RotateLeft,
+    RotateRight, Save, SavePreset, SearchAdjustments, SelectAllPhotos, SetColorTheme,
+    SetCropAspect, SetDemosaic, SetHighlightMethod, SetLensProfile, SetRendering, SetWhiteBalance,
+    ShowAlbums, ShowFiles, SortPhotos, StraightenLine, SyncSettings, TargetTone, TargetToneSliders,
+    ToggleClipping, ToggleCommandPalette, ToggleComparison, ToggleDevelop, ToggleDiagnostics,
+    ToggleFiles, ToggleFilmstrip, Undo, WORKSPACE_CONTEXT, ZoomToFit,
 };
 use crate::library::Library;
 use crate::panels::albums::{AlbumCommands, AlbumsPanel};
@@ -416,9 +418,8 @@ impl Workspace {
             LockCrop => |session, cx| session.edit_crop(|crop| crop.set_locked(!crop.locked()), cx),
             FlipCrop => |session, cx| session.edit_crop(CropToolSession::flip_ratio, cx),
             ResetCrop => |session, cx| session.edit_crop(CropToolSession::reset, cx),
-            StraightenLine => |session, cx| {
-                session.edit_crop(|crop| crop.set_line_tool(!crop.line_tool()), cx);
-            },
+            StraightenLine => |session, cx| session.toggle_line_tool(LineTool::Straighten, cx),
+            KeystoneGuides => |session, cx| session.toggle_line_tool(LineTool::Guides, cx),
             RotateLeft => |session, cx| session.reorient(Orientation::Rotate270, cx),
             RotateRight => |session, cx| session.reorient(Orientation::Rotate90, cx),
             FlipHorizontal => |session, cx| session.reorient(Orientation::HorizontalFlip, cx),
