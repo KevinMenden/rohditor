@@ -13,9 +13,9 @@ use rohditor_image::{
     BayerPattern, DisplayColorSpace, DisplayRgbImage, LinearRgbImage, LinearRgbSpace, MosaicImage,
 };
 use rohditor_neural::{
-    Backend, BayerContract, BayerEdgePad, BayerOrientation, Grain, ModelId, NeuralDemosaicer,
-    NeuralError, OutputScale, PACKAGE_CONTRACT_VERSION, TileRunner, TileTensor, UpscaleFactor,
-    Upscaler, WhiteBalanceNorm,
+    Backend, BayerContract, BayerEdgePad, BayerOrientation, Grain, InteractiveSegmenter, ModelId,
+    NeuralDemosaicer, NeuralError, OutputScale, PACKAGE_CONTRACT_VERSION, PromptPoint,
+    SessionRunner, Tensor, TileRunner, TileTensor, UpscaleFactor, Upscaler, WhiteBalanceNorm,
 };
 
 const WIDTH: usize = 6000;
@@ -232,6 +232,116 @@ fn bench_upscale_package(c: &mut Criterion) {
     group.finish();
 }
 
+/// Host preprocessing + postprocessing overhead for SAM 2.1 interactive
+/// segmentation on a 1024x683 sRGB Proxy using stub session runners.
+fn bench_interactive_host(c: &mut Criterion) {
+    struct StubEncoder;
+    impl SessionRunner for StubEncoder {
+        fn run(&self, _: &[(&str, &Tensor)]) -> Result<Vec<(String, Tensor)>, NeuralError> {
+            Ok(vec![
+                (
+                    "high_res_feats_0".to_owned(),
+                    Tensor::new(vec![1, 1, 8, 8], vec![0.1; 64])?,
+                ),
+                (
+                    "high_res_feats_1".to_owned(),
+                    Tensor::new(vec![1, 1, 4, 4], vec![0.2; 16])?,
+                ),
+                (
+                    "image_embed".to_owned(),
+                    Tensor::new(vec![1, 1, 4, 4], vec![0.3; 16])?,
+                ),
+            ])
+        }
+    }
+
+    struct StubDecoder;
+    impl SessionRunner for StubDecoder {
+        fn run(&self, _: &[(&str, &Tensor)]) -> Result<Vec<(String, Tensor)>, NeuralError> {
+            Ok(vec![
+                (
+                    "masks".to_owned(),
+                    Tensor::new(vec![1, 3, 256, 256], vec![1.0; 3 * 256 * 256])?,
+                ),
+                (
+                    "iou_predictions".to_owned(),
+                    Tensor::new(vec![1, 3], vec![0.2, 0.9, 0.5])?,
+                ),
+            ])
+        }
+    }
+
+    let (w, h) = (1024, 683);
+    let proxy = DisplayRgbImage::new(
+        w,
+        h,
+        w * 3,
+        DisplayColorSpace::SRGB,
+        vec![128_u8; w * h * 3],
+    )
+    .expect("srgb proxy");
+    let id = ModelId {
+        contract_version: PACKAGE_CONTRACT_VERSION,
+        sha256: [0; 32],
+    };
+    let segmenter = InteractiveSegmenter::new(Box::new(StubEncoder), Box::new(StubDecoder), id);
+    let embedding = segmenter.encode(&proxy, &|| false).expect("encode");
+    let prompt = [PromptPoint::foreground(0.5, 0.5)];
+
+    let mut group = c.benchmark_group("interactive_host");
+    group.sample_size(20);
+    group.bench_function("encode_1024x683", |b| {
+        b.iter(|| segmenter.encode(&proxy, &|| false).expect("encode"));
+    });
+    group.bench_function("decode_1024x683", |b| {
+        b.iter(|| {
+            segmenter
+                .decode(&embedding, &prompt, None, &|| false)
+                .expect("decode")
+        });
+    });
+    group.finish();
+}
+
+/// Real SAM 2.1 encode/decode inference through ONNX Runtime when
+/// `ROHDITOR_SAM2_PACKAGE` points to an extracted `.dtmodel` directory.
+fn bench_interactive_package(c: &mut Criterion) {
+    let Some(path) = std::env::var_os("ROHDITOR_SAM2_PACKAGE") else {
+        eprintln!(
+            "ROHDITOR_SAM2_PACKAGE is not set; skipping the SAM2 interactive package benchmark"
+        );
+        return;
+    };
+    let (w, h) = (1024, 683);
+    let proxy = DisplayRgbImage::new(
+        w,
+        h,
+        w * 3,
+        DisplayColorSpace::SRGB,
+        vec![128_u8; w * h * 3],
+    )
+    .expect("srgb proxy");
+    let prompt = [PromptPoint::foreground(0.5, 0.5)];
+    let mut group = c.benchmark_group("interactive_package");
+    group.sample_size(10);
+    for (name, backend) in [("gpu_ort", Backend::Gpu), ("cpu_ort", Backend::Cpu)] {
+        let segmenter =
+            InteractiveSegmenter::load_package(path.as_ref(), backend).expect("load sam2 package");
+        let embedding = segmenter.encode(&proxy, &|| false).expect("encode");
+        group.bench_function(format!("{name}_encode"), |b| {
+            b.iter(|| segmenter.encode(&proxy, &|| false).expect("encode"));
+        });
+        group.bench_function(format!("{name}_decode"), |b| {
+            b.iter(|| {
+                segmenter
+                    .decode(&embedding, &prompt, None, &|| false)
+                    .expect("decode")
+            });
+        });
+    }
+    group.finish();
+}
+
 criterion_group!(
     benches,
     bench,
@@ -239,6 +349,8 @@ criterion_group!(
     bench_bayer_v1_package,
     bench_grain,
     bench_upscale_host,
-    bench_upscale_package
+    bench_upscale_package,
+    bench_interactive_host,
+    bench_interactive_package
 );
 criterion_main!(benches);

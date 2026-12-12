@@ -19,6 +19,7 @@ mod bayer_v1;
 mod error;
 mod grain;
 mod highlights;
+mod interactive;
 mod layout;
 mod manifest;
 mod model;
@@ -37,6 +38,10 @@ pub use bayer_v1::DEFAULT_BAYER_OVERLAP_PACKED;
 pub use error::NeuralError;
 pub use grain::Grain;
 pub use highlights::{FALLBACK_FULL, FALLBACK_START, blend_highlights, needs_highlight_fallback};
+pub use interactive::{
+    ImageEmbedding, InteractiveMask, InteractiveSegmenter, LowResMask, PromptLabel, PromptPoint,
+    SAM2_INPUT_SIZE, SAM2_LOW_RES_MASK_SIZE,
+};
 pub use layout::{SIZE_MULTIPLE, Tiling};
 pub use manifest::{
     BayerContract, BayerEdgePad, BayerOrientation, BayerVariant, CONFIG_FILE_NAME,
@@ -46,9 +51,9 @@ pub use manifest::{
 };
 pub use model::{CONTRACT_VERSION, ModelFile, ModelId, PACKAGE_CONTRACT_VERSION, hash_file};
 #[cfg(feature = "onnx-runtime")]
-pub use ort_runner::{Backend, OrtRunner, check_onnx_file};
+pub use ort_runner::{Backend, OrtRunner, OrtSession, check_onnx_file};
 pub use pack::Balance;
-pub use runner::{TileRunner, TileTensor};
+pub use runner::{SessionRunner, Tensor, TileRunner, TileTensor};
 pub use segment::{MaskMap, MaskOutput, SegmentationSpec, Segmenter};
 pub use upscale::{DEFAULT_UPSCALE_OVERLAP, UpscaleFactor, Upscaler};
 
