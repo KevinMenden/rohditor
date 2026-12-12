@@ -1,0 +1,113 @@
+{
+  "schema_version": 1,
+  "crops": [
+    {
+      "source": "DSC02382.ARW",
+      "name": "sun-disc",
+      "category": "sun; large clipped region",
+      "x": 2890,
+      "y": 466,
+      "width": 768,
+      "height": 768
+    },
+    {
+      "source": "DSC02382.ARW",
+      "name": "sunlit-frost-branches",
+      "category": "thin structure near sun",
+      "x": 2850,
+      "y": 1780,
+      "width": 512,
+      "height": 512
+    },
+    {
+      "source": "DSC02156.ARW",
+      "name": "candle-lights",
+      "category": "coloured point lights",
+      "x": 4005,
+      "y": 2170,
+      "width": 512,
+      "height": 512
+    },
+    {
+      "source": "DSC02156.ARW",
+      "name": "window-edge",
+      "category": "large border-touching fully blown area",
+      "x": 5100,
+      "y": 2700,
+      "width": 640,
+      "height": 640
+    },
+    {
+      "source": "DSC01166.ARW",
+      "name": "sky-through-canopy",
+      "category": "sky; clouds; thin structure",
+      "x": 3200,
+      "y": 100,
+      "width": 640,
+      "height": 640
+    },
+    {
+      "source": "DSC01166.ARW",
+      "name": "sky-top-border",
+      "category": "border-touching sky",
+      "x": 3950,
+      "y": 0,
+      "width": 512,
+      "height": 512
+    },
+    {
+      "source": "DSC03687.ARW",
+      "name": "sunlit-leaf",
+      "category": "saturated object edge; specular",
+      "x": 2836,
+      "y": 1952,
+      "width": 640,
+      "height": 640
+    },
+    {
+      "source": "DSC03270.ARW",
+      "name": "chrome-specular",
+      "category": "neutral specular",
+      "x": 3900,
+      "y": 2240,
+      "width": 512,
+      "height": 512
+    },
+    {
+      "source": "DSC00851.ARW",
+      "name": "moss-speculars",
+      "category": "small speculars; foliage",
+      "x": 2180,
+      "y": 2200,
+      "width": 512,
+      "height": 512
+    },
+    {
+      "source": "DSC00929.ARW",
+      "name": "bright-stars",
+      "category": "coloured point lights",
+      "x": 2400,
+      "y": 1320,
+      "width": 256,
+      "height": 256
+    },
+    {
+      "source": "DSC03821.ARW",
+      "name": "dew-bokeh",
+      "category": "coloured specular bokeh at sunrise",
+      "x": 4150,
+      "y": 2160,
+      "width": 512,
+      "height": 512
+    },
+    {
+      "source": "DSC03235.ARW",
+      "name": "red-rose",
+      "category": "saturated object; red channel clipping",
+      "x": 3220,
+      "y": 1670,
+      "width": 512,
+      "height": 512
+    }
+  ]
+}

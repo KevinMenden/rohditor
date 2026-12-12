@@ -387,6 +387,11 @@ pub(super) enum Command {
         #[arg(long, value_enum, default_value_t = CliDemosaic::Amaze)]
         demosaic: CliDemosaic,
 
+        /// Exposure compensation in stops (-5 to +5) for every method. Pulling
+        /// exposure down shows what each method recovered above the clip.
+        #[arg(long, default_value_t = EXPOSURE_EV_RANGE.neutral, allow_hyphen_values = true)]
+        exposure: f32,
+
         /// Also write each method's full-resolution PNG export.
         #[arg(long)]
         full_exports: bool,

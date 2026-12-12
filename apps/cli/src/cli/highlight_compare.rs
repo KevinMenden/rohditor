@@ -15,7 +15,7 @@ use rohditor_core::{
     OutputSize, PngBitDepth, RawCropPolicy, RenderOptions, export_image, write_output_bytes,
 };
 use rohditor_demosaic::DemosaicAlgorithm;
-use rohditor_edit::{EditRecipe, HighlightMethod, RenderingProfileSelection};
+use rohditor_edit::{EditRecipe, HighlightMethod, RenderingProfileSelection, WhiteBalance};
 use rohditor_image::{DisplayRgbImage, Orientation};
 use rohditor_raw::{RawDecoder, RawlerDecoder};
 use serde::Serialize;
@@ -74,6 +74,7 @@ struct HighlightCompareReport {
     schema_version: u32,
     pipeline_version: &'static str,
     demosaic: &'static str,
+    exposure_ev: f32,
     manifest: String,
     sources: Vec<SourceReport>,
 }
@@ -147,6 +148,7 @@ pub(super) fn highlight_compare(
     corpus: &Path,
     output: &Path,
     demosaic: DemosaicAlgorithm,
+    exposure_ev: f32,
     full_exports: bool,
     force: bool,
 ) -> Result<()> {
@@ -200,8 +202,12 @@ pub(super) fn highlight_compare(
         // alive; the (small) crops are kept for the Clip comparison.
         let mut rendered_methods = Vec::new();
         for method in METHODS {
+            // As Shot white balance, as an opened photo starts with: the
+            // WB-aware ceilings of both methods depend on it.
             let mut recipe = EditRecipe::default();
             recipe.rendering.profile = RenderingProfileSelection::NEUTRAL;
+            recipe.color.white_balance = WhiteBalance::AsShot;
+            recipe.light.exposure_ev = exposure_ev;
             recipe.geometry.orientation_override = Some(Orientation::Normal);
             recipe.raw.highlights.method = method;
 
@@ -300,6 +306,7 @@ pub(super) fn highlight_compare(
         schema_version: 1,
         pipeline_version: env!("CARGO_PKG_VERSION"),
         demosaic: demosaic.stable_name(),
+        exposure_ev,
         manifest: manifest_path.display().to_string(),
         sources,
     };
