@@ -33,6 +33,10 @@ pub struct FilmstripPanel {
     overlays: Entity<Overlays>,
     /// The open photo, which stands out.
     open: Option<PathBuf>,
+    /// Whether the open photo is being worked on (opened, rendered, exported or masked).
+    open_busy: bool,
+    /// The photo the batch export is at.
+    exporting: Option<PathBuf>,
     scroll: VirtualRowScroll,
     /// What the row was last scrolled for.
     revealed: Option<Revealed>,
@@ -54,9 +58,17 @@ impl FilmstripPanel {
         cx: &mut Context<Self>,
     ) -> Self {
         cx.observe(&session, |panel, session, cx| {
-            let open = session.read(cx).document().map(|document| &document.path);
-            if panel.open.as_ref() != open {
+            let session = session.read(cx);
+            let open = session.document().map(|document| &document.path);
+            let busy = session.busy();
+            let exporting = session.batch().and_then(|batch| batch.current.as_ref());
+            if panel.open.as_ref() != open
+                || panel.open_busy != busy
+                || panel.exporting.as_ref() != exporting
+            {
                 panel.open = open.cloned();
+                panel.open_busy = busy;
+                panel.exporting = exporting.cloned();
                 cx.notify();
             }
         })
@@ -67,6 +79,8 @@ impl FilmstripPanel {
             library,
             overlays,
             open: None,
+            open_busy: false,
+            exporting: None,
             scroll: VirtualRowScroll::default(),
             revealed: None,
         }

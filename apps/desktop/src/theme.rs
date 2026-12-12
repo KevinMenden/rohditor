@@ -4,7 +4,7 @@
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use gpui::{Hsla, Pixels, Point, hsla, px, rgb, rgba};
+use gpui::{Hsla, Pixels, Point, Rgba, hsla, px, rgb, rgba};
 use rohditor_engine::marks::ColorLabel;
 use rohditor_engine::settings::ColorTheme;
 
@@ -36,6 +36,8 @@ struct Palette {
     tint: f32,
     /// Taken from the app icon's gradient and lightened enough to read on the dark panels.
     accent: u32,
+    /// The app icon's gradient: offsets along it and their sRGB colors.
+    logo: [(f32, u32); 3],
 }
 
 const fn palette(color_theme: ColorTheme) -> Palette {
@@ -44,21 +46,25 @@ const fn palette(color_theme: ColorTheme) -> Palette {
             hue: 250.0,
             tint: 0.16,
             accent: 0x9d8cff,
+            logo: [(0.05, 0x7c5cff), (0.55, 0xff5fa2), (0.95, 0xffb86b)],
         },
         ColorTheme::Ocean => Palette {
             hue: 215.0,
             tint: 0.20,
             accent: 0x5aa8f0,
+            logo: [(0.05, 0x22d3ee), (0.55, 0x3b82f6), (0.95, 0x6366f1)],
         },
         ColorTheme::Citrus => Palette {
             hue: 155.0,
             tint: 0.12,
             accent: 0x6fd08c,
+            logo: [(0.05, 0xd9f99d), (0.55, 0x4ade80), (0.95, 0x14b8a6)],
         },
         ColorTheme::Ember => Palette {
             hue: 22.0,
             tint: 0.13,
             accent: 0xf2a057,
+            logo: [(0.05, 0xfde68a), (0.5, 0xfb923c), (0.95, 0xef4444)],
         },
     }
 }
@@ -89,6 +95,8 @@ pub struct Theme {
     pub warning: Hsla,
     pub error: Hsla,
     pub success: Hsla,
+    /// The app icon's gradient, for drawing the icon: offsets along it and their colors.
+    pub logo_gradient: [(f32, Rgba); 3],
 }
 
 pub fn theme() -> Theme {
@@ -112,6 +120,7 @@ pub fn theme() -> Theme {
         warning: rgb(0xd9b36c).into(),
         error: rgb(0xd9737a).into(),
         success: rgb(0x93bf7a).into(),
+        logo_gradient: palette.logo.map(|(offset, color)| (offset, rgb(color))),
     }
 }
 
@@ -144,3 +153,24 @@ pub const DEVELOP_WIDTH: Pixels = px(300.0);
 pub const UI_FONT_SIZE: Pixels = px(13.0);
 pub const SMALL_FONT_SIZE: Pixels = px(11.5);
 pub const RADIUS: Pixels = px(4.0);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_logo_gradient_is_the_app_icons() {
+        for color_theme in ColorTheme::ALL {
+            let svg = String::from_utf8_lossy(crate::app_icon::svg(color_theme)).into_owned();
+            let stops: Vec<_> = palette(color_theme)
+                .logo
+                .iter()
+                .map(|(offset, color)| {
+                    let offset = format!("{offset}").trim_start_matches('0').to_owned();
+                    format!(r##"<stop offset="{offset}" stop-color="#{color:06x}"/>"##)
+                })
+                .collect();
+            assert!(svg.contains(&stops.concat()), "{color_theme:?}: {stops:?}");
+        }
+    }
+}

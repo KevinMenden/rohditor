@@ -17,6 +17,7 @@ use crate::panels::photo_menu::{
 };
 use crate::theme::{RADIUS, SMALL_FONT_SIZE, label_color, theme};
 use crate::ui::button::icon;
+use crate::ui::spinner::logo_spinner;
 use crate::ui::test_id::TestId as _;
 use crate::ui::tooltip::tooltip;
 
@@ -30,9 +31,14 @@ impl FilmstripPanel {
         let name = SharedString::from(photo.name.to_owned());
         let (missing, selected, marks) = (photo.missing, photo.selected, photo.marks);
         let open = self.open.as_deref() == Some(photo.path);
+        let working = photo.pending
+            || (open && self.open_busy)
+            || self.exporting.as_deref() == Some(photo.path);
         let content = match photo.thumbnail {
             Some(thumbnail) => picture(Arc::clone(thumbnail.image())).into_any_element(),
-            None => placeholder(name.clone(), !photo.pending).into_any_element(),
+            // The spinner takes its place.
+            None if photo.pending => div().into_any_element(),
+            None => placeholder(name.clone()).into_any_element(),
         };
         let hint = match (missing, marks.is_unmarked()) {
             (true, _) => SharedString::from(format!("{name} is missing")),
@@ -58,6 +64,7 @@ impl FilmstripPanel {
             .cursor_pointer()
             .when(missing, |cell| cell.opacity(MISSING_OPACITY))
             .child(content)
+            .when(working, |cell| cell.child(working_overlay(&name)))
             .when(!marks.is_unmarked(), |cell| {
                 cell.child(badge(marks).test_id(format!("marks:{name}")))
             })
@@ -181,8 +188,21 @@ fn picture(image: Arc<RenderImage>) -> impl IntoElement {
     .size_full()
 }
 
-/// Instead of a thumbnail that is not ready, or that there is none of, which then has the name.
-fn placeholder(name: SharedString, named: bool) -> impl IntoElement {
+/// The spinner over a photo that is being worked on: its thumbnail being made, or the photo
+/// being opened, rendered or exported.
+fn working_overlay(name: &str) -> impl IntoElement {
+    div()
+        .absolute()
+        .inset_0()
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(logo_spinner("working"))
+        .test_id(format!("working:{name}"))
+}
+
+/// Instead of a thumbnail that there is none of: the name.
+fn placeholder(name: SharedString) -> impl IntoElement {
     let theme = theme();
     div()
         .size_full()
@@ -192,14 +212,12 @@ fn placeholder(name: SharedString, named: bool) -> impl IntoElement {
         .justify_center()
         .gap_1()
         .child(icon(Icon::Image, theme.faint))
-        .when(named, |cell| {
-            cell.child(
-                div()
-                    .max_w_full()
-                    .truncate()
-                    .text_size(SMALL_FONT_SIZE)
-                    .text_color(theme.muted)
-                    .child(name),
-            )
-        })
+        .child(
+            div()
+                .max_w_full()
+                .truncate()
+                .text_size(SMALL_FONT_SIZE)
+                .text_color(theme.muted)
+                .child(name),
+        )
 }
