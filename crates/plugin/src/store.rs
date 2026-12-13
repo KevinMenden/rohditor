@@ -28,7 +28,8 @@ const LOG_BUDGET_PER_RUN: u32 = 32;
 pub struct Limits {
     /// How long one `process-tile` call may run before it counts as hung.
     pub call_timeout: Duration,
-    /// The most linear memory one instance may grow to, in bytes.
+    /// The most linear memory one instance may grow to, in bytes, including its initial
+    /// memory. The cap is per instance, so a run can use up to `threads` times this.
     pub memory_bytes: usize,
     /// The largest file `host.read-asset` returns, in bytes.
     pub max_asset_bytes: u64,

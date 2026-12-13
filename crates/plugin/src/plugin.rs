@@ -34,7 +34,8 @@ const MAX_REPORTED_BYTES: usize = 512;
 /// How a run is split up and limited.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RunOptions {
-    /// Worker threads (and so at most this many plugin instances) for the run.
+    /// Worker threads (and so at most this many plugin instances) for the run. Each instance
+    /// has its own `limits.memory_bytes`.
     pub threads: usize,
     /// Edge length of a core tile in pixels.
     pub tile_size: u32,
@@ -239,7 +240,8 @@ impl Plugin {
                     tiles::scatter(&mut lock(&job.output), job.geometry.width, rect, &output);
                     instance = Some(done);
                 }
-                // The instance is dropped: after an interrupted or failed call it is not reused.
+                // The instance is dropped. Any trap, including the host's own interrupt for a
+                // cancellation, poisons a Wasmtime component store, so it cannot be entered again.
                 Err(error) => return job.fail(error),
             }
         }
