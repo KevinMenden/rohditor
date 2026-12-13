@@ -1,0 +1,51 @@
+//! The **Plugin host**: one Wasmtime engine shared by every loaded plugin, with the optional
+//! disk compilation cache.
+
+use std::path::Path;
+
+use wasmtime::{Cache, CacheConfig, Config, Engine};
+
+use crate::error::{HostError, LoadError};
+use crate::plugin::Plugin;
+
+/// Loads plugins and owns the Wasmtime engine they run on.
+pub struct PluginHost {
+    engine: Engine,
+    cache: Option<Cache>,
+}
+
+impl PluginHost {
+    /// Start a host. With `cache_dir`, compiled components are cached there (Wasmtime's own
+    /// cache, keyed by the component bytes and the compiler settings), so a plugin compiles
+    /// once rather than at every start. The app chooses the directory; this crate never does.
+    pub fn new(cache_dir: Option<&Path>) -> Result<Self, HostError> {
+        let mut config = Config::new();
+        config.wasm_component_model(true);
+        // Timeouts and cancellation interrupt running Wasm through epochs; no fuel metering.
+        config.epoch_interruption(true);
+        let cache = cache_dir.map(compile_cache).transpose()?;
+        config.cache(cache.clone());
+        let engine = Engine::new(&config).map_err(|error| HostError(format!("{error:#}")))?;
+        Ok(Self { engine, cache })
+    }
+
+    /// Load the plugin in `bundle_dir`: its manifest and its compiled component.
+    pub fn load(&self, bundle_dir: &Path) -> Result<Plugin, LoadError> {
+        Plugin::load(&self.engine, bundle_dir)
+    }
+
+    /// How often a component was found in the compilation cache so far (diagnostics).
+    #[must_use]
+    pub fn compile_cache_hits(&self) -> usize {
+        self.cache.as_ref().map_or(0, Cache::cache_hits)
+    }
+}
+
+fn compile_cache(dir: &Path) -> Result<Cache, HostError> {
+    // Wasmtime wants an absolute cache directory.
+    let dir = std::path::absolute(dir)
+        .map_err(|error| HostError(format!("cache directory {}: {error}", dir.display())))?;
+    let mut config = CacheConfig::new();
+    config.with_directory(dir);
+    Cache::new(config).map_err(|error| HostError(format!("compilation cache: {error:#}")))
+}

@@ -1,0 +1,338 @@
+//! The **Plugin manifest** (`rohditor-plugin.toml`): parsing and validation.
+//!
+//! A manifest names the plugin, the WIT API version it targets, the **Capabilities** it asks
+//! for and its **Plugin contributions**. Only `[[adjustment]]` contributions exist in v0.1.
+//! Unknown keys and tables are rejected, so a typo never silently drops a control.
+
+mod param;
+
+use std::collections::BTreeSet;
+
+use serde::Deserialize;
+use thiserror::Error;
+
+pub use param::{ChoiceSpec, ParamKind, ParamSpec, SliderSpec, ToggleSpec};
+
+/// File name of the manifest inside a plugin folder.
+pub const MANIFEST_FILE: &str = "rohditor-plugin.toml";
+
+/// Largest halo (`margin`) an adjustment may declare, in pixels (see `wit/README.md`).
+pub const MAX_TILE_MARGIN: u32 = 64;
+
+/// Longest id (plugin, contribution or parameter) in bytes.
+const MAX_ID_LEN: usize = 64;
+/// Longest display text (plugin name, labels, choice options) in bytes.
+const MAX_LABEL_LEN: usize = 80;
+/// Longest plugin `version` string in bytes.
+const MAX_VERSION_LEN: usize = 32;
+
+/// A WIT contract version, `<major>.<minor>`, as declared by `api_version`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct ApiVersion {
+    pub major: u32,
+    pub minor: u32,
+}
+
+impl ApiVersion {
+    /// `rohditor:plugin@0.1.0`, the first contract.
+    pub const V0_1: Self = Self { major: 0, minor: 1 };
+
+    /// Every version this host has bindings for, oldest first.
+    pub const SUPPORTED: &'static [Self] = &[Self::V0_1];
+
+    fn parse(text: &str) -> Option<Self> {
+        let (major, minor) = text.split_once('.')?;
+        // Reject signs, spaces and leading zeros such as "+0.1" or "0.01".
+        let number = |part: &str| {
+            let canonical = !part.is_empty()
+                && part.bytes().all(|b| b.is_ascii_digit())
+                && (part == "0" || !part.starts_with('0'));
+            canonical.then(|| part.parse().ok()).flatten()
+        };
+        Some(Self {
+            major: number(major)?,
+            minor: number(minor)?,
+        })
+    }
+}
+
+impl std::fmt::Display for ApiVersion {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}.{}", self.major, self.minor)
+    }
+}
+
+/// Access beyond pure computation that a plugin declares.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Capability {
+    /// Read-only access to the plugin's own folder through `host.read-asset`.
+    BundleRead,
+}
+
+impl Capability {
+    fn parse(text: &str) -> Option<Self> {
+        match text {
+            "bundle-read" => Some(Self::BundleRead),
+            _ => None,
+        }
+    }
+}
+
+/// Where in the pipeline an adjustment runs. Only `rendered` exists in v0.1; `scene-linear`
+/// and `display` are reserved and rejected like any unknown stage.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PluginStage {
+    Rendered,
+}
+
+/// One validated `[[adjustment]]` contribution.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AdjustmentContribution {
+    pub id: String,
+    pub label: String,
+    pub stage: PluginStage,
+    /// Halo in pixels on every side of a tile, `0..=MAX_TILE_MARGIN`.
+    pub margin: u32,
+    /// Declared controls, in manifest order (the order the host passes them in).
+    pub params: Vec<ParamSpec>,
+}
+
+impl AdjustmentContribution {
+    /// The declared parameter with `id`.
+    #[must_use]
+    pub fn param(&self, id: &str) -> Option<&ParamSpec> {
+        self.params.iter().find(|param| param.id == id)
+    }
+}
+
+/// A validated **Plugin manifest**.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Manifest {
+    pub id: String,
+    pub name: String,
+    /// The plugin's own version (independent of `api_version`).
+    pub version: String,
+    pub api_version: ApiVersion,
+    pub capabilities: BTreeSet<Capability>,
+    pub adjustments: Vec<AdjustmentContribution>,
+}
+
+impl Manifest {
+    /// Parse and validate the text of a `rohditor-plugin.toml`.
+    pub fn parse(text: &str) -> Result<Self, ManifestError> {
+        let raw: RawManifest =
+            toml::from_str(text).map_err(|error| ManifestError::Syntax(error.to_string()))?;
+        raw.validate()
+    }
+
+    /// Whether the plugin declared `capability`.
+    #[must_use]
+    pub fn has_capability(&self, capability: Capability) -> bool {
+        self.capabilities.contains(&capability)
+    }
+
+    /// The adjustment contribution with `id`.
+    #[must_use]
+    pub fn adjustment(&self, id: &str) -> Option<&AdjustmentContribution> {
+        self.adjustments
+            .iter()
+            .find(|adjustment| adjustment.id == id)
+    }
+}
+
+/// Why a manifest was rejected.
+#[derive(Debug, Clone, PartialEq, Error)]
+pub enum ManifestError {
+    #[error("the manifest is not valid TOML for a plugin manifest: {0}")]
+    Syntax(String),
+    #[error("{field}: {reason}")]
+    Invalid { field: String, reason: String },
+    #[error(
+        "api_version {declared} is not supported by this version of Rohditor (supported: {supported})"
+    )]
+    UnsupportedApiVersion { declared: String, supported: String },
+}
+
+pub(crate) fn invalid(field: impl Into<String>, reason: impl Into<String>) -> ManifestError {
+    ManifestError::Invalid {
+        field: field.into(),
+        reason: reason.into(),
+    }
+}
+
+/// Check an id: 1 to 64 bytes of lowercase ASCII letters, digits, `-`, `_` and `.`, starting
+/// with a letter or digit.
+pub(crate) fn check_id(field: &str, id: &str) -> Result<(), ManifestError> {
+    let starts_well = id
+        .bytes()
+        .next()
+        .is_some_and(|b| b.is_ascii_lowercase() || b.is_ascii_digit());
+    let allowed = id
+        .bytes()
+        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'-' | b'_' | b'.'));
+    if !starts_well || !allowed || id.len() > MAX_ID_LEN {
+        return Err(invalid(
+            field,
+            format!(
+                "{id:?} must be 1 to {MAX_ID_LEN} lowercase letters, digits, '-', '_' or '.', \
+                 starting with a letter or digit"
+            ),
+        ));
+    }
+    Ok(())
+}
+
+/// Check display text: not blank, at most 80 bytes, no control characters.
+pub(crate) fn check_label(field: &str, label: &str) -> Result<(), ManifestError> {
+    if label.trim().is_empty() || label.len() > MAX_LABEL_LEN || label.chars().any(char::is_control)
+    {
+        return Err(invalid(
+            field,
+            format!("must be non-blank text of at most {MAX_LABEL_LEN} bytes"),
+        ));
+    }
+    Ok(())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawManifest {
+    id: String,
+    name: String,
+    version: String,
+    api_version: String,
+    #[serde(default)]
+    capabilities: Vec<String>,
+    #[serde(default)]
+    adjustment: Vec<RawAdjustment>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawAdjustment {
+    id: String,
+    label: String,
+    stage: String,
+    #[serde(default)]
+    margin: u32,
+    #[serde(default)]
+    param: Vec<param::RawParam>,
+}
+
+impl RawManifest {
+    fn validate(self) -> Result<Manifest, ManifestError> {
+        let api_version = ApiVersion::parse(&self.api_version)
+            .filter(|version| ApiVersion::SUPPORTED.contains(version))
+            .ok_or_else(|| ManifestError::UnsupportedApiVersion {
+                declared: self.api_version.clone(),
+                supported: ApiVersion::SUPPORTED
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect::<Vec<_>>()
+                    .join(", "),
+            })?;
+        check_id("id", &self.id)?;
+        check_label("name", &self.name)?;
+        if self.version.is_empty()
+            || self.version.len() > MAX_VERSION_LEN
+            || !self.version.bytes().all(|b| b.is_ascii_graphic())
+        {
+            return Err(invalid(
+                "version",
+                format!("must be 1 to {MAX_VERSION_LEN} printable ASCII characters"),
+            ));
+        }
+
+        let mut capabilities = BTreeSet::new();
+        for name in &self.capabilities {
+            let capability = Capability::parse(name).ok_or_else(|| {
+                invalid(
+                    "capabilities",
+                    format!("unknown capability {name:?} (v0.1 knows only \"bundle-read\")"),
+                )
+            })?;
+            if !capabilities.insert(capability) {
+                return Err(invalid("capabilities", format!("{name:?} is listed twice")));
+            }
+        }
+
+        if self.adjustment.is_empty() {
+            return Err(invalid(
+                "adjustment",
+                "a plugin must declare at least one contribution",
+            ));
+        }
+        let mut ids = BTreeSet::new();
+        let mut adjustments = Vec::with_capacity(self.adjustment.len());
+        for (index, raw) in self.adjustment.into_iter().enumerate() {
+            let adjustment = raw.validate(index)?;
+            if !ids.insert(adjustment.id.clone()) {
+                return Err(invalid(
+                    format!("adjustment[{index}].id"),
+                    format!("contribution id {:?} is used twice", adjustment.id),
+                ));
+            }
+            adjustments.push(adjustment);
+        }
+
+        Ok(Manifest {
+            id: self.id,
+            name: self.name,
+            version: self.version,
+            api_version,
+            capabilities,
+            adjustments,
+        })
+    }
+}
+
+impl RawAdjustment {
+    fn validate(self, index: usize) -> Result<AdjustmentContribution, ManifestError> {
+        let field = |name: &str| format!("adjustment[{index}].{name}");
+        check_id(&field("id"), &self.id)?;
+        check_label(&field("label"), &self.label)?;
+        let stage = match self.stage.as_str() {
+            "rendered" => PluginStage::Rendered,
+            "scene-linear" | "display" => {
+                return Err(invalid(
+                    field("stage"),
+                    format!("stage {:?} is reserved and not supported yet", self.stage),
+                ));
+            }
+            other => {
+                return Err(invalid(
+                    field("stage"),
+                    format!("unknown stage {other:?} (v0.1 supports only \"rendered\")"),
+                ));
+            }
+        };
+        if self.margin > MAX_TILE_MARGIN {
+            return Err(invalid(
+                field("margin"),
+                format!("{} exceeds the maximum of {MAX_TILE_MARGIN}", self.margin),
+            ));
+        }
+        let mut ids = BTreeSet::new();
+        let mut params = Vec::with_capacity(self.param.len());
+        for (param_index, raw) in self.param.into_iter().enumerate() {
+            let param = raw.validate(&format!("adjustment[{index}].param[{param_index}]"))?;
+            if !ids.insert(param.id.clone()) {
+                return Err(invalid(
+                    format!("adjustment[{index}].param[{param_index}].id"),
+                    format!("parameter id {:?} is used twice", param.id),
+                ));
+            }
+            params.push(param);
+        }
+        Ok(AdjustmentContribution {
+            id: self.id,
+            label: self.label,
+            stage,
+            margin: self.margin,
+            params,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests;
