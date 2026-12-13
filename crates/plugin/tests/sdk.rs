@@ -181,3 +181,36 @@ fn bw_mixer_follows_the_channel_weights_and_tints() {
     assert!(gray > 0.0 && r > g && g > b, "warm tint: {:?}", [r, g, b]);
     assert!((0.2627 * r + 0.678 * g + 0.0593 * b - gray).abs() < 1e-4);
 }
+
+#[test]
+#[ignore = "builds sdk/ for wasm32-wasip2"]
+fn bw_mixer_applies_contrast_without_normalizing() {
+    let bundle = tempfile::tempdir().unwrap();
+    let plugin = load(
+        &PluginHost::new(None).unwrap(),
+        bundle.path(),
+        "bw-mixer",
+        "rohditor_plugin_bw_mixer.wasm",
+    );
+    let input = frame(29, 13);
+    let params = BTreeMap::from([
+        number("red", 0.5),
+        number("green", 1.0),
+        number("blue", 0.0),
+        ("normalize".to_owned(), ParamValue::Toggle(false)),
+        number("contrast", 0.5),
+    ]);
+    let output = plugin
+        .run("bw-mixer", &input, &params, &options(), &|| false)
+        .unwrap();
+    for y in 0..13 {
+        for x in 0..29 {
+            let [r, g, _] = px(&input, x, y);
+            // Unnormalized weights, then a power curve of exponent 1.5 through middle gray,
+            // mirrored for negative values.
+            let gray: f32 = 0.5 * r + g;
+            let expected = 0.18 * (gray.abs() / 0.18).powf(1.5).copysign(gray);
+            assert_close(px(&output, x, y), [expected; 3], (x, y));
+        }
+    }
+}

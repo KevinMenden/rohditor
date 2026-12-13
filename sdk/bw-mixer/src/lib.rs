@@ -52,14 +52,10 @@ impl Mix {
     }
 }
 
-/// Power curve through middle gray for positive values; linear (and continuous at 0) for the rest,
-/// where a power is undefined.
+/// Power curve through middle gray, mirrored for negative values (where a power is undefined),
+/// so the curve is odd and has no slope jump at 0.
 fn contrast(gray: f32, exponent: f32) -> f32 {
-    if gray > 0.0 {
-        MIDDLE_GRAY * (gray / MIDDLE_GRAY).powf(exponent)
-    } else {
-        gray * exponent
-    }
+    MIDDLE_GRAY * (gray.abs() / MIDDLE_GRAY).powf(exponent).copysign(gray)
 }
 
 /// The tint color for `hue` (degrees) at saturation `amount`, scaled to luminance 1.
@@ -134,9 +130,10 @@ mod tests {
         assert!(contrast(0.09, 1.5) < 0.09);
         // HDR values stay above 1 and grow smoothly.
         assert!(contrast(4.0, 1.2) > 4.0);
-        // Negative and zero values stay finite.
-        assert_eq!(contrast(-0.2, 1.5), -0.3);
+        // Negative values mirror the positive ones, and zero stays zero.
+        assert_eq!(contrast(-0.36, 1.5), -contrast(0.36, 1.5));
         assert_eq!(contrast(0.0, 0.5), 0.0);
+        assert_eq!(contrast(0.0, 1.5), 0.0);
     }
 
     #[test]
