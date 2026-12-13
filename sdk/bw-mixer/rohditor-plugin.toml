@@ -1,0 +1,72 @@
+# Reference plugin: black-and-white conversion with a channel mixer, contrast and tint.
+id = "rohditor.bw-mixer"
+name = "Black & White Channel Mixer"
+version = "0.1.0"
+api_version = "0.1"
+
+[[adjustment]]
+id = "bw-mixer"
+label = "Black & White Mixer"
+stage = "rendered"
+
+# The defaults are the Rec.2020 luminance weights, so the default conversion keeps luminance.
+[[adjustment.param]]
+id = "red"
+label = "Red"
+kind = "slider"
+min = -2.0
+max = 3.0
+step = 0.01
+default = 0.2627
+
+[[adjustment.param]]
+id = "green"
+label = "Green"
+kind = "slider"
+min = -2.0
+max = 3.0
+step = 0.01
+default = 0.678
+
+[[adjustment.param]]
+id = "blue"
+label = "Blue"
+kind = "slider"
+min = -2.0
+max = 3.0
+step = 0.01
+default = 0.0593
+
+# Divide by the sum of the weights, so a neutral pixel keeps its brightness whatever the mix.
+[[adjustment.param]]
+id = "normalize"
+label = "Keep neutral brightness"
+kind = "toggle"
+default = true
+
+[[adjustment.param]]
+id = "contrast"
+label = "Contrast"
+kind = "slider"
+min = -0.5
+max = 1.0
+step = 0.01
+default = 0.0
+
+[[adjustment.param]]
+id = "tint_hue"
+label = "Tint hue"
+kind = "slider"
+min = 0.0
+max = 360.0
+step = 1.0
+default = 35.0
+
+[[adjustment.param]]
+id = "tint_amount"
+label = "Tint amount"
+kind = "slider"
+min = 0.0
+max = 1.0
+step = 0.01
+default = 0.0

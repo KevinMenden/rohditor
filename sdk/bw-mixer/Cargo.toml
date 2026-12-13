@@ -1,0 +1,13 @@
+# Reference plugin: black-and-white conversion with a channel mixer, contrast and tint.
+[package]
+name = "rohditor-plugin-bw-mixer"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+rohditor-plugin-sdk = { path = "../rohditor-plugin-sdk" }

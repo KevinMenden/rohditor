@@ -1,0 +1,183 @@
+//! The plugins under `sdk/` (the starter template and the reference Black & White Channel Mixer)
+//! build with the plugin SDK, load in the plugin host and compute what they promise.
+//!
+//! Ignored by default: it builds `sdk/` for `wasm32-wasip2`, which needs that target
+//! (`rustup target add wasm32-wasip2`). `scripts/check.sh` runs it when the target is installed.
+
+#![allow(clippy::unwrap_used)]
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::OnceLock;
+
+use rohditor_image::{LinearRgbImage, LinearRgbSpace};
+use rohditor_plugin::{
+    COMPONENT_FILE, Limits, MANIFEST_FILE, ParamValue, Plugin, PluginHost, RunOptions,
+};
+
+fn sdk_dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../sdk")
+}
+
+/// Build every plugin under `sdk/` once, in release, as the template tells authors to.
+fn build_sdk() {
+    static BUILT: OnceLock<()> = OnceLock::new();
+    BUILT.get_or_init(|| {
+        let status = Command::new(env!("CARGO"))
+            .args([
+                "build",
+                "--release",
+                "--locked",
+                "--target",
+                "wasm32-wasip2",
+            ])
+            .arg("--manifest-path")
+            .arg(sdk_dir().join("Cargo.toml"))
+            .status()
+            .unwrap();
+        assert!(
+            status.success(),
+            "building sdk/ failed (is the target installed? rustup target add wasm32-wasip2)"
+        );
+    });
+}
+
+/// Bundle the plugin in `sdk/<folder>` (its manifest and its built component) and load it.
+fn load(host: &PluginHost, bundle: &Path, folder: &str, wasm: &str) -> Plugin {
+    build_sdk();
+    let sdk = sdk_dir();
+    std::fs::copy(
+        sdk.join(folder).join(MANIFEST_FILE),
+        bundle.join(MANIFEST_FILE),
+    )
+    .unwrap();
+    std::fs::copy(
+        sdk.join("target/wasm32-wasip2/release").join(wasm),
+        bundle.join(COMPONENT_FILE),
+    )
+    .unwrap();
+    host.load(bundle).unwrap()
+}
+
+/// An asymmetric frame with negative samples and samples above 1.
+fn frame(width: usize, height: usize) -> LinearRgbImage<f32> {
+    let mut data = Vec::with_capacity(width * height * 3);
+    for y in 0..height {
+        for x in 0..width {
+            data.push(x as f32 * 0.03 - 0.2);
+            data.push(y as f32 * 0.05 + 0.1);
+            data.push(((x * 7 + y * 3) % 11) as f32 * 0.4);
+        }
+    }
+    LinearRgbImage::new(width, height, width * 3, LinearRgbSpace::Rec2020D65, data).unwrap()
+}
+
+fn options() -> RunOptions {
+    RunOptions {
+        threads: 2,
+        tile_size: 16,
+        limits: Limits::default(),
+    }
+}
+
+/// The pixel at `(x, y)`.
+fn px(image: &LinearRgbImage<f32>, x: usize, y: usize) -> [f32; 3] {
+    image.pixel(x, y).unwrap().try_into().unwrap()
+}
+
+fn number(id: &str, value: f32) -> (String, ParamValue) {
+    (id.to_owned(), ParamValue::Number(value))
+}
+
+fn assert_close(actual: [f32; 3], expected: [f32; 3], at: (usize, usize)) {
+    for (a, e) in actual.iter().zip(expected) {
+        assert!(
+            (a - e).abs() <= 1e-5 * e.abs().max(1.0),
+            "pixel {at:?}: {actual:?} != {expected:?}"
+        );
+    }
+}
+
+#[test]
+#[ignore = "builds sdk/ for wasm32-wasip2"]
+fn template_scales_by_stops() {
+    let bundle = tempfile::tempdir().unwrap();
+    let plugin = load(
+        &PluginHost::new(None).unwrap(),
+        bundle.path(),
+        "template",
+        "rohditor_plugin_template.wasm",
+    );
+    let input = frame(37, 21);
+    let params = BTreeMap::from([number("stops", 1.0)]);
+    let output = plugin
+        .run("exposure", &input, &params, &options(), &|| false)
+        .unwrap();
+    let expected: Vec<f32> = input.data().iter().map(|v| v * 2.0).collect();
+    assert_eq!(output.data(), expected);
+}
+
+#[test]
+#[ignore = "builds sdk/ for wasm32-wasip2"]
+fn bw_mixer_defaults_to_rec2020_luminance() {
+    let bundle = tempfile::tempdir().unwrap();
+    let plugin = load(
+        &PluginHost::new(None).unwrap(),
+        bundle.path(),
+        "bw-mixer",
+        "rohditor_plugin_bw_mixer.wasm",
+    );
+    let input = frame(37, 21);
+    let output = plugin
+        .run("bw-mixer", &input, &BTreeMap::new(), &options(), &|| false)
+        .unwrap();
+    for y in 0..21 {
+        for x in 0..37 {
+            let [r, g, b] = px(&input, x, y);
+            // The default weights sum to 1, so normalizing leaves them as they are.
+            let luma = (0.2627 * r + 0.678 * g + 0.0593 * b) / (0.2627 + 0.678 + 0.0593);
+            assert_close(px(&output, x, y), [luma; 3], (x, y));
+        }
+    }
+}
+
+#[test]
+#[ignore = "builds sdk/ for wasm32-wasip2"]
+fn bw_mixer_follows_the_channel_weights_and_tints() {
+    let bundle = tempfile::tempdir().unwrap();
+    let plugin = load(
+        &PluginHost::new(None).unwrap(),
+        bundle.path(),
+        "bw-mixer",
+        "rohditor_plugin_bw_mixer.wasm",
+    );
+    let input = frame(29, 13);
+
+    // Blue only, normalized: the gray value is the blue channel.
+    let blue = BTreeMap::from([
+        number("red", 0.0),
+        number("green", 0.0),
+        number("blue", 2.0),
+    ]);
+    let output = plugin
+        .run("bw-mixer", &input, &blue, &options(), &|| false)
+        .unwrap();
+    for y in 0..13 {
+        for x in 0..29 {
+            let b = px(&input, x, y)[2];
+            assert_close(px(&output, x, y), [b; 3], (x, y));
+        }
+    }
+
+    // A warm tint changes the hue but keeps the Rec.2020 luminance of the gray value.
+    let tinted = BTreeMap::from([number("tint_hue", 35.0), number("tint_amount", 0.5)]);
+    let output = plugin
+        .run("bw-mixer", &input, &tinted, &options(), &|| false)
+        .unwrap();
+    let [r, g, b] = px(&output, 20, 10);
+    let [ir, ig, ib] = px(&input, 20, 10);
+    let gray = 0.2627 * ir + 0.678 * ig + 0.0593 * ib;
+    assert!(gray > 0.0 && r > g && g > b, "warm tint: {:?}", [r, g, b]);
+    assert!((0.2627 * r + 0.678 * g + 0.0593 * b - gray).abs() < 1e-4);
+}

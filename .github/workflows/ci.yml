@@ -28,6 +28,8 @@ jobs:
         run: |
           version=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
           rustup toolchain install "$version" --profile minimal --component rustfmt,clippy
+          # The plugin SDK and the reference plugins under sdk/ build for wasm32-wasip2.
+          rustup target add wasm32-wasip2 --toolchain "$version"
       # mesa-vulkan-drivers adds lavapipe, the software Vulkan adapter the gate runs GPU tests on.
       - name: Install the libraries GPUI links and a software Vulkan adapter
         if: runner.os == 'Linux'
