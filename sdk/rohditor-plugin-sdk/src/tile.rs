@@ -59,20 +59,20 @@ impl Tile {
 mod tests {
     use super::*;
 
-    /// A 2 x 1 core at (5, 7) with a margin of 1: a padded 4 x 3 tile whose pixel `(px, py)` is
+    /// A 3 x 2 core at (5, 7) with a margin of 1: a padded 5 x 4 tile whose pixel `(px, py)` is
     /// `[px, py, 10 * py + px]`.
     fn tile() -> Tile {
         let mut pixels = Vec::new();
-        for py in 0..3 {
-            for px in 0..4 {
+        for py in 0..4 {
+            for px in 0..5 {
                 pixels.extend_from_slice(&[px as f32, py as f32, (10 * py + px) as f32]);
             }
         }
         Tile {
             x: 5,
             y: 7,
-            width: 2,
-            height: 1,
+            width: 3,
+            height: 2,
             full_width: 20,
             full_height: 10,
             margin: 1,
@@ -83,16 +83,21 @@ mod tests {
     #[test]
     fn core_pixels_skip_the_margin() {
         let tile = tile();
-        assert_eq!((tile.padded_width(), tile.padded_height()), (4, 3));
-        assert_eq!(tile.padded(3, 2), [3.0, 2.0, 23.0]);
+        assert_eq!((tile.padded_width(), tile.padded_height()), (5, 4));
+        assert_eq!(tile.padded(4, 3), [4.0, 3.0, 34.0]);
         assert_eq!(tile.core(0, 0), [1.0, 1.0, 11.0]);
-        assert_eq!(tile.core(1, 0), [2.0, 1.0, 12.0]);
+        assert_eq!(tile.core(2, 1), [3.0, 2.0, 23.0]);
     }
 
     #[test]
-    fn map_core_passes_frame_positions_and_returns_only_the_core() {
+    fn map_core_passes_frame_positions_row_by_row_and_returns_only_the_core() {
         let tile = tile();
         let out = tile.map_core(|rgb, x, y| [rgb[2], x as f32, y as f32]);
-        assert_eq!(out, vec![11.0, 5.0, 7.0, 12.0, 6.0, 7.0]);
+        #[rustfmt::skip]
+        let expected = vec![
+            11.0, 5.0, 7.0, 12.0, 6.0, 7.0, 13.0, 7.0, 7.0,
+            21.0, 5.0, 8.0, 22.0, 6.0, 8.0, 23.0, 7.0, 8.0,
+        ];
+        assert_eq!(out, expected);
     }
 }
