@@ -1,0 +1,71 @@
+# Manifest of the test component (guest/), one adjustment per host behavior under test.
+id = "test.fixture"
+name = "Test fixture"
+version = "0.1.0"
+api_version = "0.1"
+capabilities = ["bundle-read"]
+
+[[adjustment]]
+id = "gain"
+label = "Gain"
+stage = "rendered"
+
+[[adjustment.param]]
+id = "gain"
+label = "Gain"
+kind = "slider"
+min = 0.0
+max = 4.0
+step = 0.01
+default = 1.0
+
+[[adjustment]]
+id = "coords"
+label = "Coordinates"
+stage = "rendered"
+
+[[adjustment]]
+id = "shift"
+label = "Shift"
+stage = "rendered"
+margin = 2
+
+[[adjustment]]
+id = "asset"
+label = "Asset gain"
+stage = "rendered"
+
+[[adjustment]]
+id = "trap"
+label = "Trap"
+stage = "rendered"
+
+[[adjustment]]
+id = "spin"
+label = "Spin"
+stage = "rendered"
+
+[[adjustment]]
+id = "grow"
+label = "Grow"
+stage = "rendered"
+
+[[adjustment]]
+id = "nan"
+label = "NaN"
+stage = "rendered"
+
+[[adjustment]]
+id = "short"
+label = "Short"
+stage = "rendered"
+
+[[adjustment]]
+id = "fail"
+label = "Fail"
+stage = "rendered"
+
+[[adjustment]]
+id = "wasi"
+label = "WASI"
+stage = "rendered"

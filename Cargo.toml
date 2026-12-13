@@ -19,6 +19,7 @@ members = [
     "crates/mask",
     "crates/neural",
     "crates/optics",
+    "crates/plugin",
     "crates/raw",
     "crates/reference",
 ]

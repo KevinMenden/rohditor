@@ -1,0 +1,22 @@
+# Test component for the plugin host's tests (not a workspace member: it builds for
+# wasm32-wasip2). Rebuild `../test-plugin/plugin.wasm` with `../build.sh` after changing it.
+[package]
+name = "rohditor-plugin-test-guest"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+wit-bindgen = "0.64"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"
+
+[workspace]
