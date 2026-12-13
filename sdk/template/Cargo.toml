@@ -1,0 +1,17 @@
+# Starter template for a Rohditor plugin. To start a plugin of your own, copy this folder, give
+# the package its own name, point `rohditor-plugin-sdk` at the SDK (a path or a git dependency)
+# and edit `rohditor-plugin.toml` and `src/lib.rs`. Build it with
+# `cargo build --target wasm32-wasip2 --release`, then put the `.wasm` next to the manifest as
+# `plugin.wasm`.
+[package]
+name = "rohditor-plugin-template"
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+rohditor-plugin-sdk = { path = "../rohditor-plugin-sdk" }

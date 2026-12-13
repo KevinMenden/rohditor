@@ -1,0 +1,80 @@
+//! Write Rohditor **Plugins** in Rust.
+//!
+//! A plugin is a `cdylib` crate built with `cargo build --target wasm32-wasip2 --release`. The
+//! resulting `.wasm` component goes next to its **Plugin manifest** (`rohditor-plugin.toml`) as
+//! `plugin.wasm`. The SDK wraps the WIT contract in `wit/rohditor-plugin.wit`; read
+//! `wit/README.md` for what the host guarantees (pixel format, tile and halo geometry,
+//! parameters, the sandbox).
+//!
+//! Each `[[adjustment]]` contribution in the manifest is a function from a padded [`Tile`] and
+//! its [`Params`] to the core output pixels, and [`export_plugin!`] dispatches the host's calls to
+//! them by contribution id:
+//!
+//! ```ignore
+//! use rohditor_plugin_sdk::{Params, Tile, export_plugin};
+//!
+//! fn exposure(tile: &Tile, params: &Params) -> Result<Vec<f32>, String> {
+//!     let gain = params.number("stops")?.exp2();
+//!     Ok(tile.map_core(|rgb, _, _| rgb.map(|v| v * gain)))
+//! }
+//!
+//! export_plugin!("exposure" => exposure);
+//! ```
+//!
+//! Plugins run without any system access: `std::time`, `std::fs`, `std::env`, `println!` and
+//! `std::collections::HashMap` (its default hasher reads `wasi:random`) trap and disable the
+//! plugin. Use `BTreeMap`, [`log`] and [`read_asset`] instead.
+
+mod host;
+mod params;
+mod tile;
+
+pub use host::{LogLevel, log, read_asset};
+pub use params::Params;
+pub use tile::{Rgb, luminance};
+
+/// Bindings generated from the WIT contract (`world adjustment`). Plugin code uses the
+/// re-exported types and [`export_plugin!`] rather than these directly.
+#[doc(hidden)]
+#[allow(clippy::too_many_arguments)] // generated code
+pub mod bindings {
+    wit_bindgen::generate!({
+        path: "../../wit",
+        world: "adjustment",
+        pub_export_macro: true,
+        export_macro_name: "__export_adjustment",
+    });
+}
+
+pub use bindings::rohditor::plugin::types::{Param, ParamValue, Tile};
+
+/// Export the plugin's `[[adjustment]]` contributions, each as `"id" => function`.
+///
+/// Every function has the signature
+/// `fn(&Tile, &Params) -> Result<Vec<f32>, String>` and returns the core pixels of the tile
+/// (`width * height * 3` samples). A call for an id that is not listed returns an error, which
+/// the host reports as a plugin fault. Use the macro once per plugin crate.
+#[macro_export]
+macro_rules! export_plugin {
+    ($($id:literal => $adjustment:path),+ $(,)?) => {
+        struct RohditorPlugin;
+
+        impl $crate::bindings::Guest for RohditorPlugin {
+            fn process_tile(
+                contribution: ::std::string::String,
+                input: $crate::Tile,
+                params: ::std::vec::Vec<$crate::Param>,
+            ) -> ::std::result::Result<::std::vec::Vec<f32>, ::std::string::String> {
+                let params = $crate::Params::new(&params);
+                match contribution.as_str() {
+                    $($id => $adjustment(&input, &params),)+
+                    other => ::std::result::Result::Err(::std::format!(
+                        "this plugin has no adjustment {other:?}"
+                    )),
+                }
+            }
+        }
+
+        $crate::bindings::__export_adjustment!(RohditorPlugin with_types_in $crate::bindings);
+    };
+}

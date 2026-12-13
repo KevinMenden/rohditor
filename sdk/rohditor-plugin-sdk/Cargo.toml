@@ -1,0 +1,10 @@
+[package]
+name = "rohditor-plugin-sdk"
+version = "0.1.0"
+description = "Write Rohditor plugins in Rust: bindings for the WIT contract and pixel helpers"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+wit-bindgen = "0.64"

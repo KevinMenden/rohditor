@@ -1,0 +1,19 @@
+# Guest side of Rohditor plugins: the plugin SDK, the starter template and the reference
+# plugins. These build for `wasm32-wasip2` (`cargo build --target wasm32-wasip2 --release`), so
+# they form their own workspace and are not members of the host workspace in the repository root.
+[workspace]
+members = ["rohditor-plugin-sdk", "template", "bw-mixer"]
+resolver = "3"
+
+[workspace.package]
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+# Small components: plugins are loaded and compiled by the host on every start (or cached).
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

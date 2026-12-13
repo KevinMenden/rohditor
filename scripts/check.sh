@@ -79,6 +79,19 @@ cargo clippy --workspace --exclude gpui_renderer_wgpu --no-deps --all-targets --
 # --no-fail-fast reports failures from every test binary, not only the first one that fails.
 cargo test --workspace --locked --no-fail-fast
 
+# The guest side of plugins (sdk/: the plugin SDK, the template and the reference plugins) is
+# its own workspace that builds for wasm32-wasip2. With that target installed (rustup target add
+# wasm32-wasip2), lint and test it, then build it and run its plugins in the plugin host.
+if rustup target list --installed 2>/dev/null | grep -q '^wasm32-wasip2'; then
+    cargo fmt --manifest-path sdk/Cargo.toml --all --check
+    cargo clippy --manifest-path sdk/Cargo.toml --target wasm32-wasip2 --all-targets --locked \
+        -- -D warnings
+    cargo test --manifest-path sdk/Cargo.toml --locked --lib
+    cargo test --locked -p rohditor-plugin --test sdk -- --ignored
+else
+    echo "skipping sdk/ (the wasm32-wasip2 target is not installed)"
+fi
+
 # GPU shaders on a software Vulkan adapter (lavapipe, e.g. Debian/Ubuntu `mesa-vulkan-drivers`):
 # the ignored rohditor-gpu tests, except `private_` (RAW corpus), `hardware_` (timings, memory,
 # or beyond lavapipe's precision) and `slow_` (large CPU references). A software adapter shows
