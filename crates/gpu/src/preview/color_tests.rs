@@ -9,7 +9,8 @@ use crate::preview::test_support::{
 };
 use crate::preview::upload::GpuPreviewUpload;
 use crate::preview::upload::pack_rgba32f;
-use crate::test_support::{Comparison, Measure, rgb_of_rgba};
+use crate::test_support::tolerances::{COLOR_WORKING_LINEAR, DISPLAY};
+use crate::test_support::{Comparison, rgb_of_rgba};
 use half::f16;
 use rohditor_core::{CancellationToken, CpuPreviewWorkspace};
 use rohditor_core::{CpuPipeline, PreviewOptions, apply_adjustments, render_display_srgb8};
@@ -197,19 +198,13 @@ fn gpu_hsl_grading_matches_cpu_and_reuses_resident_source() {
                 .expect("color parity fixture should succeed");
             assert_eq!(frame.textures_reused(), reused);
             let linear = read_working(&processor, &frame);
-            // Lossless source upload isolates shader math; RGBA16F output contributes
-            // up to about 0.1% relative rounding (including device truncation). A non-finite
-            // sample fails too.
-            let linear = Comparison::new(
-                &linear,
-                cpu.data(),
-                Measure::Tolerance {
-                    absolute: 2.0e-5,
-                    relative: 0.0015,
-                },
-            )
-            .located(13, 3);
-            linear.assert_max(format!("color recipe {index} working linear"), 1.0);
+            // A non-finite sample fails too.
+            let linear =
+                Comparison::new(&linear, cpu.data(), COLOR_WORKING_LINEAR.measure).located(13, 3);
+            linear.assert_within(
+                format!("color recipe {index} working linear"),
+                &COLOR_WORKING_LINEAR,
+            );
             maximum_linear_error = maximum_linear_error.max(linear.max_absolute());
             let gpu = processor
                 .readback_display(&frame)
@@ -218,7 +213,10 @@ fn gpu_hsl_grading_matches_cpu_and_reuses_resident_source() {
                 let display = render_display_srgb8(&cpu, Orientation::Normal, policy)
                     .expect("CPU display reference should render");
                 let codes = Comparison::display(&gpu, display.data());
-                codes.assert_max(format!("color recipe {index}, {policy:?} display"), 2.0);
+                codes.assert_within(
+                    format!("color recipe {index}, {policy:?} display"),
+                    &DISPLAY,
+                );
                 maximum_code_error = maximum_code_error.max(codes.max());
             }
             reusable = Some(frame);
@@ -408,7 +406,7 @@ fn private_hsl_grading_corpus_parity_and_timings() {
                     "{}",
                     comparison.report(format_args!("{name} {label} {policy:?}"))
                 );
-                comparison.assert_max(format!("{name} {label} {policy:?}"), 2.0);
+                comparison.assert_within(format!("{name} {label} {policy:?}"), &DISPLAY);
                 if *label == "combined_supported" {
                     // Side-by-side CPU/GPU, lossless PPM for manual inspection.
                     let mut ppm =

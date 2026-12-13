@@ -4,9 +4,9 @@
 //! arithmetic (variances such as `3 * sum(x^2) - (sum x)^2`), and a GPU's fused
 //! multiply-adds and non-exact division can flip a decision that the CPU takes
 //! the other way. Smooth, gradient and clipped inputs have no such near-ties and
-//! must match within [`Measure::F32_PARITY`]. Noisy inputs and real photographs may have
+//! must match within [`DEMOSAIC`]. Noisy inputs and real photographs may have
 //! isolated flipped samples; they are bounded by a small outlier fraction and a
-//! maximum error (measured on a 24 MP photo: 1.6e-5 of samples, 3.2e-3 max).
+//! maximum error ([`AMAZE_NOISY`], and `AMAZE_PHOTO` for a 24 MP photo).
 
 use rohditor_core::{CancellationToken, DetailContract, RawCropPolicy, normalize_raw};
 use rohditor_demosaic::{
@@ -19,7 +19,8 @@ use super::demosaic_tests::{description, frame, highlighted, readback, readback_
 use super::tests::processor;
 use super::{GpuHighlightedMosaic, GpuSensorProcessor};
 use crate::spatial::{resources::ResidentLayout, source::ResidentCameraPlanes};
-use crate::test_support::{Comparison, Measure};
+use crate::test_support::Comparison;
+use crate::test_support::tolerances::{AMAZE_NOISY, DEMOSAIC};
 
 /// Pixel patterns of `demosaic_tests::frame`: flat, gradient and clipped inputs
 /// match exactly; the two noisy ones only statistically.
@@ -28,23 +29,6 @@ const NOISY_KINDS: [usize; 2] = [6, 7];
 
 fn capture_off() -> DetailContract {
     crate::capture_only_contract(CaptureSharpening::default(), [1.0; 3]).expect("capture off")
-}
-
-/// AMaZE's parity rule for a full image, in units of the f32 parity tolerance scaled by
-/// `slack`: `exact` kinds must all be within it, noisy ones may have a few flipped decisions.
-pub(super) fn compare(label: &str, actual: &[f32], expected: &[f32], exact: bool, slack: f32) {
-    let comparison = Comparison::new(actual, expected, Measure::F32_PARITY);
-    let outliers = comparison.count_over(f64::from(slack));
-    let label = format_args!("{label}: {outliers} outliers over slack {slack}");
-    if exact {
-        comparison.assert(label, outliers == 0);
-    } else {
-        comparison.assert(
-            label,
-            outliers * 200 <= comparison.samples()
-                && comparison.max_absolute() <= 4e-3 * f64::from(slack),
-        );
-    }
 }
 
 #[test]
@@ -92,13 +76,13 @@ fn slow_amaze_matches_cpu_with_partial_tiles_border_ring_and_mosaic_seams() {
                 assert_eq!(metrics.diagnostic_readback_bytes, 4);
                 let actual = readback(&gpu, &source);
                 let label = format!("AMaZE {pattern} {width}x{height} kind={kind}");
-                compare(
-                    &label,
-                    &actual,
-                    reference.data(),
-                    EXACT_KINDS.contains(&kind),
-                    1.0,
-                );
+                let tolerance = if EXACT_KINDS.contains(&kind) {
+                    DEMOSAIC
+                } else {
+                    AMAZE_NOISY
+                };
+                Comparison::new(&actual, reference.data(), tolerance.measure)
+                    .assert_within(&label, &tolerance);
                 // The measured sample always survives bit for bit.
                 for y in 0..height {
                     for x in 0..width {
@@ -147,12 +131,15 @@ fn amaze_matches_cpu_under_a_non_unit_channel_balance() {
                     .inverse()
                     .into_iter()
                     .fold(1.0_f32, f32::max);
-                compare(
-                    &format!("balanced AMaZE {pattern} {width}x{height} kind={kind}"),
+                let tolerance = DEMOSAIC.scaled(slack);
+                Comparison::new(
                     &readback(&gpu, &source),
                     reference.data(),
-                    true,
-                    slack,
+                    tolerance.measure,
+                )
+                .assert_within(
+                    format!("balanced AMaZE {pattern} {width}x{height} kind={kind}"),
+                    &tolerance,
                 );
             }
         }
@@ -260,9 +247,9 @@ fn amaze_batches_of_any_size_ignore_stale_scratch() {
                         }
                     }
                 }
-                Comparison::new(&written, &expected, Measure::F32_PARITY).assert_max(
+                Comparison::new(&written, &expected, DEMOSAIC.measure).assert_within(
                     format!("batch={batch} {width}x{height} kind={kind} tile cores"),
-                    1.0,
+                    &DEMOSAIC,
                 );
             }
         }
@@ -443,8 +430,8 @@ fn amaze_intermediate_stages_match_frozen_cpu_probes() {
         })
         .unzip();
     // The worst sample's index is its position in `PROBES`.
-    Comparison::new(&actual, &expected, Measure::F32_PARITY)
-        .assert_max("AMaZE scratch probes", 1.0);
+    Comparison::new(&actual, &expected, DEMOSAIC.measure)
+        .assert_within("AMaZE scratch probes", &DEMOSAIC);
 }
 
 #[test]

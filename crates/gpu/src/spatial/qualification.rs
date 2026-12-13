@@ -12,14 +12,7 @@ use rohditor_raw::{RawDecoder, RawlerDecoder};
 
 use super::*;
 use crate::test_support::Comparison;
-
-const FIT_MAX_DISPLAY_CODE_ERROR: u8 = 3;
-// Source 1:1 exposes the f64 Lensfun versus f32 WGSL coordinate rounding at
-// isolated high-contrast cubic samples. The real-RAW gate retains both a
-// maximum and a population bound, and the test writes the worst crop for
-// visual review instead of hiding that difference behind an average.
-const SOURCE_SCALE_MAX_DISPLAY_CODE_ERROR: u8 = 32;
-const SOURCE_SCALE_MAX_OUTLIER_SAMPLES: usize = 256;
+use crate::test_support::tolerances::{SPATIAL_QUALIFICATION_FIT, SPATIAL_QUALIFICATION_SOURCE};
 
 #[test]
 #[ignore = "private Sony RAW, a GPU adapter, and optional ROHDITOR_GPU_SPATIAL_ARTIFACTS directory"]
@@ -143,20 +136,13 @@ fn private_spatial_display_parity_and_visual_crops() -> Result<(), Box<dyn Error
             full_error.worst_pixel().unwrap_or_default(),
         )?;
     }
-    let threshold = f64::from(FIT_MAX_DISPLAY_CODE_ERROR);
-    let fit_over = fit_error.count_over(threshold);
-    let full_over = full_error.count_over(threshold);
-    if fit_error.max() > threshold
-        || full_error.max() > f64::from(SOURCE_SCALE_MAX_DISPLAY_CODE_ERROR)
-        || full_over > SOURCE_SCALE_MAX_OUTLIER_SAMPLES
+    if !SPATIAL_QUALIFICATION_FIT.holds(&fit_error)
+        || !SPATIAL_QUALIFICATION_SOURCE.holds(&full_error)
     {
         return Err(format!(
-            "CPU/GPU display error exceeds its real-RAW bound: fit={} ({fit_over} samples over {}), Source 1:1={} ({full_over} samples over {}, max {} samples)",
-            fit_error.report("fit"),
-            FIT_MAX_DISPLAY_CODE_ERROR,
-            full_error.report("Source 1:1"),
-            FIT_MAX_DISPLAY_CODE_ERROR,
-            SOURCE_SCALE_MAX_OUTLIER_SAMPLES,
+            "CPU/GPU display error exceeds its real-RAW bound: {}; {}",
+            fit_error.report(format_args!("fit, {SPATIAL_QUALIFICATION_FIT}")),
+            full_error.report(format_args!("Source 1:1, {SPATIAL_QUALIFICATION_SOURCE}")),
         )
         .into());
     }
@@ -194,9 +180,10 @@ fn display_error(
         .collect();
     let comparison = Comparison::display(actual, &packed);
     eprintln!(
-        "{}, samples above {FIT_MAX_DISPLAY_CODE_ERROR}={}",
+        "{}, samples above {}={}",
         comparison.report(format_args!("private spatial {label}")),
-        comparison.count_over(f64::from(FIT_MAX_DISPLAY_CODE_ERROR))
+        SPATIAL_QUALIFICATION_FIT.max,
+        comparison.count_over(SPATIAL_QUALIFICATION_FIT.max)
     );
     Ok(comparison)
 }

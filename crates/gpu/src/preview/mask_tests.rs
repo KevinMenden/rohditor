@@ -14,6 +14,7 @@ use crate::preview::test_support::{
 use crate::preview::upload::pack_rgba32f;
 use crate::preview::upload::{GpuPreviewSource, GpuPreviewUpload};
 use crate::test_support::Comparison;
+use crate::test_support::tolerances::{DISPLAY, MASK_WORKING_LINEAR};
 use rohditor_core::{CancellationToken, OutputGeometry, OutputPolicy};
 use rohditor_core::{CpuPipeline, PreviewOptions, apply_adjustments, sample_color_range};
 use rohditor_edit::EditRecipe;
@@ -198,8 +199,10 @@ fn fit_preview_masks_match_cpu_with_orientation_and_crop() {
                         worst.0.max(comparison.max()),
                         worst.1.max(comparison.mean()),
                     );
-                    comparison
-                        .assert_max(format!("{base_name} {name} {orientation:?} {crop:?}"), 2.0);
+                    comparison.assert_within(
+                        format!("{base_name} {name} {orientation:?} {crop:?}"),
+                        &DISPLAY,
+                    );
                 }
             }
             eprintln!(
@@ -226,17 +229,10 @@ fn fit_preview_masks_match_cpu_in_linear_light() {
             .render(&source, &recipe, OutputPolicy::ClipToSrgb, None)
             .expect("GPU render");
         let linear = super::color_tests::read_working(&processor, &frame);
-        let mut maximum = 0.0_f32;
-        for (sample, (&actual, &expected)) in linear.iter().zip(cpu.data()).enumerate() {
-            let error = (actual - expected).abs();
-            maximum = maximum.max(error);
-            // RGBA16F output rounds by up to about 0.1%; 16-bit coverage adds 1/131070 of a mask.
-            assert!(
-                actual.is_finite() && error <= 2.0e-4 + 0.003 * expected.abs(),
-                "{name} sample {sample}: GPU {actual}, CPU {expected}"
-            );
-        }
-        eprintln!("linear {name}: max error {maximum}");
+        let comparison =
+            Comparison::new(&linear, cpu.data(), MASK_WORKING_LINEAR.measure).located(WIDTH, 3);
+        eprintln!("{}", comparison.report(format_args!("linear {name}")));
+        comparison.assert_within(format!("linear {name}"), &MASK_WORKING_LINEAR);
     }
 }
 
@@ -283,7 +279,7 @@ fn the_recipe_limits_fit_the_tables_and_match_cpu() {
         .expect("GPU render");
     let comparison = display_difference(&processor, &frame, &cpu, &recipe);
     eprintln!("{}", comparison.report("32 layers x 16 components"));
-    comparison.assert_max("32 layers x 16 components", 2.0);
+    comparison.assert_within("32 layers x 16 components", &DISPLAY);
 }
 
 /// Coverage planes follow the strokes across renders, and go away with the last brush.
@@ -356,7 +352,8 @@ fn fit_coverage_follows_stroke_changes_between_renders() {
         let frame = processor
             .render(&source, &recipe, OutputPolicy::ClipToSrgb, reusable.take())
             .expect("GPU render");
-        display_difference(&processor, &frame, &cpu, &recipe).assert_max("brush planes", 2.0);
+        display_difference(&processor, &frame, &cpu, &recipe)
+            .assert_within("brush planes", &DISPLAY);
         reusable = Some(frame);
     }
 }
@@ -414,7 +411,7 @@ fn a_failed_coverage_update_leaves_no_stale_plane_behind() {
             let mut cpu = fixture_image(WIDTH, HEIGHT);
             apply_adjustments(&mut cpu, &good).expect("CPU reference");
             display_difference(&processor, &frame, &cpu, &good)
-                .assert_max("after a failed brush update", 2.0);
+                .assert_within("after a failed brush update", &DISPLAY);
         }
         other => panic!(
             "the fixture must reach the dab limit to test this path: {:?}",

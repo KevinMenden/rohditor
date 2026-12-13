@@ -6,6 +6,7 @@ use rohditor_demosaic::WhiteBalanceGains;
 use rohditor_edit::EditRecipe;
 use rohditor_image::LinearRgbSpace;
 
+use crate::test_support::tolerances::DETAIL;
 use crate::test_support::{Comparison, Measure};
 
 const BALANCE: WhiteBalanceGains = WhiteBalanceGains {
@@ -72,13 +73,13 @@ fn compare_to_cpu(name: &str, contract: &DetailContract, maximum_tile_edge: usiz
     assert!(result.metrics.tiles > 1, "{name}: tiles cross halo edges");
     let change = Comparison::new(reference.data(), input.data(), Measure::Absolute);
     let comparison =
-        Comparison::new(result.image.data(), reference.data(), Measure::Relative).located(331, 3);
+        Comparison::new(result.image.data(), reference.data(), DETAIL.measure).located(331, 3);
     eprintln!("{}, max change {:e}", comparison.report(name), change.max());
     change.assert(
         format_args!("{name}: the stage must visibly act"),
         change.max() > 1e-3,
     );
-    comparison.assert_max(name, 1e-4);
+    comparison.assert_within(name, &DETAIL);
 }
 
 #[test]

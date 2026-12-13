@@ -19,6 +19,7 @@ use crate::preview::test_support::{
 use crate::preview::upload::pack_rgba32f;
 use crate::preview::upload::{GpuPreviewUpload, optics_provenance_matches};
 use crate::test_support::Comparison;
+use crate::test_support::tolerances::DISPLAY;
 use rohditor_color::{CHROMA_COMPRESS_EPSILON, CHROMA_COMPRESS_SEARCH_ITERATIONS};
 use rohditor_core::{
     CorrectionComponents, DemosaicedBase, OpticsProvenance, OutputGeometry, OutputPolicy,
@@ -423,7 +424,7 @@ fn gpu_profile_tables_match_cpu_reference_and_do_not_leak_between_renders() {
             .render(&source, recipe, OutputPolicy::ClipToSrgb, None)
             .expect("GPU preview with profile tables should render");
         gpu_reconstructed_frame_comparison(&processor, &frame, options, recipe, &gpu)
-            .assert_max("preview with profile tables", 2.0);
+            .assert_within("preview with profile tables", &DISPLAY);
     }
 }
 
@@ -737,7 +738,7 @@ fn gpu_preview_control_matrix_reports_cpu_parity() {
                 .expect("GPU control matrix dispatch should complete");
             let comparison =
                 gpu_reconstructed_frame_comparison(&processor, &frame, options, recipe, &gpu);
-            comparison.assert_max(format!("{label} orientation {orientation:?}"), 2.0);
+            comparison.assert_within(format!("{label} orientation {orientation:?}"), &DISPLAY);
             aggregate[control_index].add(&comparison);
             queue_samples.push(
                 gpu.queue_completion_time()
@@ -952,7 +953,7 @@ fn private_arw_gpu_preview_matches_cpu_reference_within_two_srgb_codes() {
         .render(&source, &recipe, OutputPolicy::ClipToSrgb, None)
         .expect("private GPU preview should render");
     let comparison = gpu_reconstructed_frame_comparison(&processor, &frame, options, &recipe, &gpu);
-    comparison.assert_max("private ARW", 2.0);
+    comparison.assert_within("private ARW", &DISPLAY);
     eprintln!(
         "{}, over_two={}",
         comparison.report(format_args!(
@@ -960,7 +961,7 @@ fn private_arw_gpu_preview_matches_cpu_reference_within_two_srgb_codes() {
             gpu.output_dimensions().0,
             gpu.output_dimensions().1
         )),
-        comparison.count_over(2.0),
+        comparison.count_over(DISPLAY.max),
     );
 }
 
@@ -1014,9 +1015,9 @@ fn private_arw_gpu_matches_cpu_with_a_real_adobe_dcp() {
         eprintln!(
             "{}, over_two={}",
             comparison.report(label),
-            comparison.count_over(2.0)
+            comparison.count_over(DISPLAY.max)
         );
-        comparison.assert_max(label, 2.0);
+        comparison.assert_within(label, &DISPLAY);
     }
 }
 
@@ -1065,7 +1066,7 @@ fn private_arw_gpu_control_matrix_reports_cpu_parity() {
             .expect("private GPU control matrix dispatch should complete");
         let comparison =
             gpu_reconstructed_frame_comparison(&processor, &frame, options, recipe, &gpu);
-        comparison.assert_max(format!("private {label}"), 2.0);
+        comparison.assert_within(format!("private {label}"), &DISPLAY);
         aggregate[control_index].add(&comparison);
         queue_samples.push(
             gpu.queue_completion_time()
@@ -1202,7 +1203,7 @@ fn assert_gpu_frame_matches_cpu(
         .readback_display(gpu)
         .expect("GPU display texture should be readable for parity testing");
     display_comparison((cpu.width(), cpu.height()), cpu.data(), &readback)
-        .assert_max("preview from the demosaiced base", 2.0);
+        .assert_within("preview from the demosaiced base", &DISPLAY);
 }
 
 fn assert_gpu_reconstructed_frame_matches_cpu(
@@ -1213,7 +1214,7 @@ fn assert_gpu_reconstructed_frame_matches_cpu(
     gpu: &GpuPreviewFrame,
 ) {
     gpu_reconstructed_frame_comparison(processor, frame, options, recipe, gpu)
-        .assert_max("preview from the reconstruction", 2.0);
+        .assert_within("preview from the reconstruction", &DISPLAY);
 }
 
 fn gpu_reconstructed_frame_comparison(
@@ -1264,7 +1265,7 @@ impl ParityTotals {
         self.max = self.max.max(comparison.max());
         self.total += comparison.mean() * comparison.samples() as f64;
         self.samples += comparison.samples();
-        self.over_two += comparison.count_over(2.0);
+        self.over_two += comparison.count_over(DISPLAY.max);
     }
 
     fn mean(self) -> f64 {

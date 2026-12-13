@@ -7,6 +7,7 @@ use crate::masks::test_recipes::{
 };
 use crate::preview::test_support::{gpu_test_guard, neutral_recipe};
 use crate::test_support::Comparison;
+use crate::test_support::tolerances;
 use rohditor_core::{ExportColorSpace, OutputMedium, OutputSharpeningStrength, sample_color_range};
 use rohditor_edit::{ColorSample, LocalSettings, MaskMode, NormalizedCropRect};
 use rohditor_image::Orientation;
@@ -141,31 +142,11 @@ fn slow_exported_masks_match_cpu_at_full_resolution_with_orientation_and_crop() 
                             worst[slot].0.max(comparison.max()),
                             worst[slot].1.max(comparison.mean()),
                         );
-                        // The GPU and CPU sensor stages differ slightly: this fixture differs
-                        // by 26 16-bit codes with no mask at all, on the near-zero channel of
-                        // saturated pixels, and a mask's gain amplifies that. The mask maths
-                        // itself is pinned much tighter by the prepared-source test below.
-                        //
-                        // The 16-bit rule is therefore an outlier rule: at most 0.01% of
-                        // samples may exceed 160 codes, and none may exceed 512. Metal fuses
-                        // multiply-adds, so in the sharpened case 4 of 177,891 samples exceed
-                        // 160 (max 264), all on the green channel of near-saturated red
-                        // pixels at the image edge where the raster mask is fully on;
-                        // unsharpened the max is 148, and lavapipe's is 175 (#303).
-                        let (outlier_limit, max_limit, mean_limit) =
-                            if depth == OutputBitDepth::Eight {
-                                (2.0, 2.0, 0.05)
-                            } else {
-                                (160.0, 512.0, 1.0)
-                            };
-                        let over = comparison.count_over(outlier_limit);
-                        comparison.assert(
-                            format_args!(
-                                "{name} {orientation:?} {size_name} {crop:?} {depth:?}: {over} samples over {outlier_limit}, limits max {max_limit} mean {mean_limit}"
-                            ),
-                            comparison.max() <= max_limit
-                                && comparison.mean() <= mean_limit
-                                && over * 10_000 <= comparison.samples(),
+                        // The 16-bit bound is an outlier rule: the GPU and CPU sensor stages
+                        // differ slightly and a mask's gain amplifies that (see the table).
+                        comparison.assert_within(
+                            format!("{name} {orientation:?} {size_name} {crop:?} {depth:?}"),
+                            tolerances::export_masks(depth),
                         );
                     }
                 }
@@ -235,12 +216,10 @@ fn slow_prepared_export_masks_match_cpu_without_sensor_differences() {
                 if depth == OutputBitDepth::Sixteen {
                     worst = (comparison.max(), comparison.mean());
                 }
-                let limit = if depth == OutputBitDepth::Eight {
-                    1.0
-                } else {
-                    16.0
-                };
-                comparison.assert_max(format!("{name} {orientation:?} {depth:?}"), limit);
+                comparison.assert_within(
+                    format!("{name} {orientation:?} {depth:?}"),
+                    tolerances::export_masks_prepared(depth),
+                );
             }
             eprintln!(
                 "prepared {name} {orientation:?}: 16-bit max {} mean {:.3}",

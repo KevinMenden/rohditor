@@ -11,6 +11,7 @@ use std::sync::OnceLock;
 
 use rohditor_core::ExportImage;
 
+use super::tolerances::Tolerance;
 use crate::GpuDisplayReadback;
 
 /// How the difference of one sample is measured.
@@ -29,13 +30,6 @@ pub(crate) enum Measure {
 }
 
 impl Measure {
-    /// The f32 parity tolerance of the reconstruction and detail stages,
-    /// `2e-5 + 2e-5 * |expected|`.
-    pub(crate) const F32_PARITY: Self = Self::Tolerance {
-        absolute: 2e-5,
-        relative: 2e-5,
-    };
-
     fn of(self, actual: f64, expected: f64) -> f64 {
         let difference = (actual - expected).abs();
         match self {
@@ -194,16 +188,20 @@ impl Comparison {
         Some((pixel % width, pixel / width))
     }
 
-    /// Panic with the uniform report unless the maximum difference is at most `limit`.
+    /// Panic with the uniform report unless every bound of `tolerance`, an entry of the
+    /// [tolerance table](super::tolerances), holds.
     #[track_caller]
-    pub(crate) fn assert_max(&self, label: impl fmt::Display, limit: f64) {
-        self.assert(
-            format_args!("{label}, max limit {limit}"),
-            self.max() <= limit,
+    pub(crate) fn assert_within(&self, label: impl fmt::Display, tolerance: &Tolerance) {
+        assert_eq!(
+            self.measure, tolerance.measure,
+            "{label}: {} needs its own measure",
+            tolerance.name
         );
+        self.assert(format_args!("{label}, {tolerance}"), tolerance.holds(self));
     }
 
-    /// Panic with the uniform report unless `holds`, the test's own condition on these numbers.
+    /// Panic with the uniform report unless `holds`, a condition on these numbers that is not a
+    /// parity bound (such as "the stage must visibly act").
     #[track_caller]
     pub(crate) fn assert(&self, label: impl fmt::Display, holds: bool) {
         assert!(holds, "{}", self.report(label));
@@ -274,6 +272,7 @@ fn adapter_name() -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::tolerances;
 
     #[test]
     fn statistics_of_an_asymmetric_f32_plane() {
@@ -317,7 +316,7 @@ mod tests {
 
     #[test]
     fn a_non_finite_sample_is_the_worst_and_over_every_threshold() {
-        let comparison = Comparison::new(&[f32::NAN, 1.0], &[0.0, 1.0], Measure::F32_PARITY);
+        let comparison = Comparison::new(&[f32::NAN, 1.0], &[0.0, 1.0], tolerances::F32_PARITY);
         assert!(comparison.max().is_nan());
         assert_eq!(comparison.count_over(f64::MAX), 1);
         assert!(comparison.to_string().contains("worst at sample 0"));

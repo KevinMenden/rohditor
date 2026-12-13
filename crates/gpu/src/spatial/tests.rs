@@ -7,21 +7,11 @@ use rohditor_raw::{CaptureMetadata, RationalValue};
 use wgpu::util::DeviceExt;
 
 use super::*;
-use crate::test_support::{Comparison, Measure, rgb_of_rgba};
-
-/// Tolerance of the GPU optics resample against the CPU one.
-const OPTICS_TOLERANCE: Measure = Measure::Tolerance {
-    absolute: 2.0e-4,
-    relative: 2.0e-4,
+use crate::test_support::tolerances::{
+    DEFRINGE, DEFRINGE_WITH_OPTICS, DISPLAY, OPTICS, OPTICS_COORDINATES, OPTICS_COORDINATES_PHOTO,
+    OPTICS_PHOTO, SPATIAL_CAPTURE, SPATIAL_REDUCTION, Tolerance,
 };
-
-const SMALL_FIXTURE_COORDINATE_TOLERANCE: f32 = 2.0e-4;
-// Lensfun resolves the real profile in f64 before producing f32 coordinates,
-// whereas WGSL executes the same Newton path in f32. This bound is in source
-// pixels and is paired below with the unchanged camera-linear output gate.
-const REAL_RAW_COORDINATE_TOLERANCE: f32 = 1.0e-3;
-const REAL_RAW_OUTPUT_ABSOLUTE_TOLERANCE: f32 = 2.0e-3;
-const REAL_RAW_OUTPUT_RELATIVE_TOLERANCE: f32 = 2.0e-4;
+use crate::test_support::{Comparison, Measure, rgb_of_rgba};
 
 fn processors() -> (GpuSpatialProcessor, crate::GpuPreviewProcessor) {
     let adapter = crate::request_hardware_adapter().expect("GPU adapter");
@@ -86,17 +76,14 @@ fn capture_residency_and_exact_reduction_match_cpu_without_camera_readback() {
             .expect("GPU reduction");
         assert_eq!(metrics.readback_bytes, 4);
         let actual = rgb_of_rgba(&readback(&processor, &preview));
-        let tolerance = if capture { 4.0e-5 } else { 2.0e-6 };
-        Comparison::new(
-            &actual,
-            reference.image().data(),
-            Measure::Tolerance {
-                absolute: tolerance,
-                relative: tolerance,
-            },
-        )
-        .located(reference.image().width(), 3)
-        .assert_max(format!("spatial reduction capture={capture}"), 1.0);
+        let tolerance = if capture {
+            SPATIAL_CAPTURE
+        } else {
+            SPATIAL_REDUCTION
+        };
+        Comparison::new(&actual, reference.image().data(), tolerance.measure)
+            .located(reference.image().width(), 3)
+            .assert_within(format!("spatial reduction capture={capture}"), &tolerance);
     }
 
     let mut optics_frame = frame.clone();
@@ -162,10 +149,10 @@ fn capture_residency_and_exact_reduction_match_cpu_without_camera_readback() {
     Comparison::new(
         &optics_actual,
         optics_reference.image().data(),
-        OPTICS_TOLERANCE,
+        OPTICS.measure,
     )
     .located(optics_reference.image().width(), 3)
-    .assert_max("optics reduction", 1.0);
+    .assert_within("optics reduction", &OPTICS);
 
     let mut recipe = EditRecipe::default();
     recipe.capture_sharpening.enabled = true;
@@ -205,13 +192,10 @@ fn capture_residency_and_exact_reduction_match_cpu_without_camera_readback() {
     Comparison::new(
         &materialized,
         camera_reference.image().data(),
-        Measure::Tolerance {
-            absolute: 4.0e-5,
-            relative: 4.0e-5,
-        },
+        SPATIAL_CAPTURE.measure,
     )
     .located(camera_reference.image().width(), 3)
-    .assert_max("no-reduction optics materialization", 1.0);
+    .assert_within("no-reduction optics materialization", &SPATIAL_CAPTURE);
     let full = processor
         .full_resolution_source(&resident, description, &CancellationToken::new())
         .expect("full spatial source");
@@ -233,7 +217,8 @@ fn capture_residency_and_exact_reduction_match_cpu_without_camera_readback() {
         (actual.width as usize, actual.height as usize),
         (expected.image.width(), expected.image.height()),
     );
-    Comparison::display(&actual, expected.image.data()).assert_max("direct source 1:1", 2.0);
+    Comparison::display(&actual, expected.image.data())
+        .assert_within("direct source 1:1", &DISPLAY);
     let cancelled = CancellationToken::new();
     cancelled.cancel();
     assert!(matches!(
@@ -379,12 +364,7 @@ fn every_optics_model_matches_the_cpu_reference_with_fractional_reduction() {
                     execution.vignetting(),
                     Some(rohditor_core::VignettingModel::Pa { .. })
                 ));
-                qualify_coordinates(
-                    &processor,
-                    &resident,
-                    execution,
-                    SMALL_FIXTURE_COORDINATE_TOLERANCE,
-                );
+                qualify_coordinates(&processor, &resident, execution, &OPTICS_COORDINATES);
             }
             let (preview, metrics) = processor
                 .reduce_preview(&resident, description, &token)
@@ -392,9 +372,9 @@ fn every_optics_model_matches_the_cpu_reference_with_fractional_reduction() {
             assert_eq!(metrics.uploaded_bytes, upload.uploaded_bytes);
             assert_eq!(metrics.readback_bytes, 4);
             let actual = rgb_of_rgba(&readback(&processor, &preview));
-            Comparison::new(&actual, reference.image().data(), OPTICS_TOLERANCE)
+            Comparison::new(&actual, reference.image().data(), OPTICS.measure)
                 .located(reference.image().width(), 3)
-                .assert_max(format!("optics model focal={focal} mask={mask}"), 1.0);
+                .assert_within(format!("optics model focal={focal} mask={mask}"), &OPTICS);
         }
     }
 }
@@ -445,49 +425,28 @@ fn private_full_resolution_optics_and_fractional_preview_parity() {
         .upload_captured_source(&cpu, &source, &token)
         .expect("private resident source");
     assert_eq!(upload.capture.readback_bytes, 0);
-    qualify_coordinates(
-        &processor,
-        &resident,
-        execution,
-        REAL_RAW_COORDINATE_TOLERANCE,
-    );
+    qualify_coordinates(&processor, &resident, execution, &OPTICS_COORDINATES_PHOTO);
     let (preview, metrics) = processor
         .reduce_preview(&resident, description, &token)
         .expect("private GPU reduction");
     assert_eq!(metrics.readback_bytes, 4);
-    let actual = readback(&processor, &preview);
-    let mut maximum = 0.0_f32;
-    let mut maximum_allowed = 0.0_f32;
-    for (actual, expected) in actual
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .zip(reference.image().data().as_chunks::<3>().0.iter())
-    {
-        for channel in 0..3 {
-            let difference = (actual[channel] - expected[channel]).abs();
-            maximum = maximum.max(difference);
-            maximum_allowed = maximum_allowed.max(
-                REAL_RAW_OUTPUT_ABSOLUTE_TOLERANCE
-                    + REAL_RAW_OUTPUT_RELATIVE_TOLERANCE * expected[channel].abs(),
-            );
-        }
-    }
+    let actual = rgb_of_rgba(&readback(&processor, &preview));
+    let comparison = Comparison::new(&actual, reference.image().data(), OPTICS_PHOTO.measure)
+        .located(reference.image().width(), 3);
     eprintln!(
-        "Private spatial preview max camera error={maximum:e}, upload={} bytes, failure readback={} bytes",
-        upload.uploaded_bytes, metrics.readback_bytes
+        "{}, upload={} bytes, failure readback={} bytes",
+        comparison.report("private spatial preview"),
+        upload.uploaded_bytes,
+        metrics.readback_bytes
     );
-    assert!(
-        maximum <= maximum_allowed,
-        "private spatial preview maximum camera error {maximum:e} exceeds {maximum_allowed:e}"
-    );
+    comparison.assert_within("private spatial preview", &OPTICS_PHOTO);
 }
 
 fn qualify_coordinates(
     processor: &GpuSpatialProcessor,
     resident: &GpuCapturedSource,
     execution: &rohditor_core::OpticsExecution,
-    coordinate_tolerance: f32,
+    tolerance: &Tolerance,
 ) {
     let (width, height) = execution.dimensions();
     let mut points = vec![
@@ -644,11 +603,11 @@ fn qualify_coordinates(
                 .flat_map(|(x, y)| [x, y])
         })
         .collect();
-    Comparison::new(&actual[..expected.len()], &expected, Measure::Absolute)
+    Comparison::new(&actual[..expected.len()], &expected, tolerance.measure)
         .located(points.len(), 6)
-        .assert_max(
+        .assert_within(
             "optics coordinates (x = point index, channel = 2 * color + axis)",
-            f64::from(coordinate_tolerance),
+            tolerance,
         );
     drop(mapped);
     staging.unmap();
@@ -867,7 +826,12 @@ fn defringe_matches_the_cpu_across_tile_seams() {
         );
         assert_eq!(metrics.readback_bytes, 4);
         let actual = rgb_of_rgba(&readback(&processor, &preview));
-        let comparison = Comparison::new(&actual, reference.image().data(), Measure::Relative)
+        let tolerance = if optics {
+            DEFRINGE_WITH_OPTICS
+        } else {
+            DEFRINGE
+        };
+        let comparison = Comparison::new(&actual, reference.image().data(), tolerance.measure)
             .located(reference.image().width(), 3);
         let change = Comparison::new(
             reference.image().data(),
@@ -883,14 +847,7 @@ fn defringe_matches_the_cpu_across_tile_seams() {
             format_args!("{name}: defringe must visibly act"),
             change.max() > 1e-3,
         );
-        // With optics the GPU drifts from the CPU through the optics resample: measured
-        // 2.30e-4 on Apple Metal (fused multiply-adds) and 2.4e-4 on lavapipe, against
-        // 2.7e-7 without optics and 5.5e-5 for the reduced case with optics (#303).
-        // The 5 px green band sits where the green coverage fades the correction, which
-        // passes that drift on with some gain: 3.42e-4 on Apple Metal (#314). Without
-        // optics the defringe port itself is pinned tightly: 4.1e-7 on Apple Metal.
-        let limit = if optics { 5.0e-4 } else { 1.0e-5 };
-        comparison.assert_max(name, limit);
+        comparison.assert_within(name, &tolerance);
     }
 }
 
@@ -1011,7 +968,10 @@ fn slow_source_scale_display_masks_match_cpu_with_orientation_and_crop() {
                     "{name} {orientation:?} {crop:?}"
                 );
                 let comparison = Comparison::display(&actual, expected.image.data());
-                comparison.assert_max(format!("source 1:1 {name} {orientation:?} {crop:?}"), 2.0);
+                comparison.assert_within(
+                    format!("source 1:1 {name} {orientation:?} {crop:?}"),
+                    &DISPLAY,
+                );
                 largest = largest.max(comparison.max());
             }
             eprintln!("source 1:1 {name} {orientation:?}: max {largest} codes");
