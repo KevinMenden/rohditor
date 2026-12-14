@@ -74,6 +74,11 @@ work queue; there is no separate tracking issue.
 - `needs-decision`: Kevin has to decide something first. The question is in a comment.
 - `p1`, `p2`: order among `ready` issues. Take `p1` before `p2`, and the oldest first within a
   priority.
+- `postponed`: Kevin deferred it on purpose. Never pick it, and never add `ready`, `p1` or `p2` to
+  it, even when its blockers are gone; only Kevin removes `postponed`.
+
+The current focus is the [Launch milestone](https://github.com/KevinMenden/rohditor/milestone/1):
+the first public release. Its issues get `p1`; work outside it is at most `p2`.
 
 Find the next issue with `label:ready -label:in-progress` (for example
 `gh api -X GET repos/kevinmenden/rohditor/issues -f labels=ready -f state=open -f sort=created -f direction=asc`,
