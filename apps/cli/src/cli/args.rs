@@ -15,6 +15,7 @@ use rohditor_edit::{
 use super::detail_compare::DetailStage;
 use super::export::ExportArguments;
 use super::model::{ModelCommand, NeuralArgs};
+use super::plugin::PluginCommand;
 use super::values::{
     CliBitDepth, CliColorSpace, CliCropPolicy, CliDemosaic, CliHighlightMethod, CliMetadata,
     CliOrientation, CliOutputGamut, CliRenderingProfile, CliTiffCompression, ExportProcessor,
@@ -493,6 +494,12 @@ pub(super) enum Command {
     Model {
         #[command(subcommand)]
         command: ModelCommand,
+    },
+
+    /// List the installed plugins.
+    Plugin {
+        #[command(subcommand)]
+        command: PluginCommand,
     },
 }
 

@@ -22,9 +22,9 @@ const APPLICATION: &str = "rohditor";
 pub struct AppDirs {
     /// Settings, sessions, presets and camera profiles.
     pub config: Option<PathBuf>,
-    /// Installed neural models.
+    /// Installed neural models and plugins.
     pub data: Option<PathBuf>,
-    /// Regenerable files such as thumbnails.
+    /// Regenerable files such as thumbnails and compiled plugins.
     pub cache: Option<PathBuf>,
 }
 
@@ -56,6 +56,18 @@ impl AppDirs {
     #[must_use]
     pub fn noise_cache(&self) -> Option<PathBuf> {
         self.cache.as_ref().map(|cache| cache.join("noise"))
+    }
+
+    /// Where plugins are installed, one folder each: `plugins` inside the data directory.
+    #[must_use]
+    pub fn plugins(&self) -> Option<PathBuf> {
+        self.data.as_ref().map(|data| data.join("plugins"))
+    }
+
+    /// Where compiled plugins are cached: `plugins` inside the cache directory.
+    #[must_use]
+    pub fn plugin_cache(&self) -> Option<PathBuf> {
+        self.cache.as_ref().map(|cache| cache.join("plugins"))
     }
 }
 

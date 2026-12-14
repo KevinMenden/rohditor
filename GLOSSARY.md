@@ -238,6 +238,10 @@ _Avoid_: plugin config, plugin.json
 The part of Rohditor that loads, validates and runs **Plugins** with Wasmtime: manifest checks, tiling, time and memory limits, cancellation and disabling a faulty plugin (`crates/plugin`, `rohditor-plugin`).
 _Avoid_: plugin runtime, plugin manager
 
+**Plugin registry**:
+The installed **Plugins** the app runtime found in the plugins folder (`<data dir>/plugins/<id>/`, the folder named after the plugin's id), each with its status: enabled, disabled by the user (saved in the settings; a new plugin starts enabled), unable to load (with the reason), or off for the rest of the session after a fault (`PluginRegistry` in `rohditor-engine`).
+_Avoid_: plugin list, plugin manager
+
 **Plugin SDK**:
 The Rust library plugin authors build **Plugins** with (`sdk/rohditor-plugin-sdk`, `rohditor-plugin-sdk`): bindings for the WIT contract, tile and parameter helpers, and `export_plugin!`, which dispatches each call to an adjustment by its **Plugin contribution** id. It lives in its own `wasm32-wasip2` workspace under `sdk/` with the starter template and the reference plugins, outside the host workspace.
 _Avoid_: guest library, plugin API crate

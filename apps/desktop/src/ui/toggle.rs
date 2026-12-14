@@ -22,16 +22,17 @@ pub fn toggle(
 /// An on/off switch alone, for where its label is shown elsewhere. `label` is what screen
 /// readers say.
 pub fn switch(
-    id: &'static str,
+    id: impl Into<SharedString>,
     label: impl Into<SharedString>,
     on: bool,
     on_click: impl Fn(&mut Window, &mut App) + 'static,
 ) -> Stateful<Div> {
+    let id: SharedString = id.into();
     let theme = theme();
     let track = if on { theme.accent } else { theme.selected };
     let knob = if on { px(11.0) } else { px(1.0) };
     div()
-        .id(id)
+        .id(id.clone())
         .role(Role::Switch)
         .aria_label(label.into())
         .aria_toggled(if on { Toggled::True } else { Toggled::False })

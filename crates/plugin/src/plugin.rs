@@ -14,7 +14,7 @@ use wasmtime::{Engine, Store};
 use crate::bindings::rohditor::plugin::types;
 use crate::bindings::{Adjustment, AdjustmentPre};
 use crate::error::{LoadError, PluginFault, RunError};
-use crate::manifest::{MANIFEST_FILE, Manifest};
+use crate::manifest::Manifest;
 use crate::param::{ParamValue, resolve_params};
 use crate::store::{Bundle, Interrupt, Limits, StoreState};
 use crate::tiles::{self, DEFAULT_TILE_SIZE, TileRect};
@@ -72,18 +72,13 @@ pub struct Plugin {
 
 impl Plugin {
     pub(crate) fn load(engine: &Engine, bundle_dir: &Path) -> Result<Self, LoadError> {
-        let read = |file: &str| {
-            std::fs::read(bundle_dir.join(file)).map_err(|error| LoadError::Io {
-                file: file.to_owned(),
+        let manifest = Manifest::read(bundle_dir)?;
+        let component_bytes =
+            std::fs::read(bundle_dir.join(COMPONENT_FILE)).map_err(|error| LoadError::Io {
+                file: COMPONENT_FILE.to_owned(),
                 message: error.to_string(),
-            })
-        };
-        let manifest_text = String::from_utf8(read(MANIFEST_FILE)?).map_err(|_| LoadError::Io {
-            file: MANIFEST_FILE.to_owned(),
-            message: "not UTF-8 text".to_owned(),
-        })?;
-        let manifest = Manifest::parse(&manifest_text)?;
-        let component = Component::new(engine, read(COMPONENT_FILE)?)
+            })?;
+        let component = Component::new(engine, component_bytes)
             .map_err(|error| LoadError::Compile(format!("{error:#}")))?;
         check_imports(engine, &component)?;
 

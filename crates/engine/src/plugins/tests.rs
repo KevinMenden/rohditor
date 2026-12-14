@@ -1,0 +1,169 @@
+use std::collections::BTreeMap;
+use std::fs;
+
+use rohditor_image::{LinearRgbImage, LinearRgbSpace};
+use rohditor_plugin::{COMPONENT_FILE, MANIFEST_FILE, RunOptions};
+
+use super::*;
+
+/// The test component of `rohditor-plugin`, whose id is `test.fixture`.
+fn fixture() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../plugin/tests/fixtures/test-plugin")
+}
+
+/// Install the test component as `<plugins>/<folder>`, with its manifest passed through `edit`.
+fn install(plugins: &Path, folder: &str, edit: impl FnOnce(String) -> String) {
+    let dir = plugins.join(folder);
+    fs::create_dir_all(&dir).expect("create the plugin folder");
+    fs::copy(fixture().join(COMPONENT_FILE), dir.join(COMPONENT_FILE)).expect("copy component");
+    let manifest = fs::read_to_string(fixture().join(MANIFEST_FILE)).expect("read manifest");
+    fs::write(dir.join(MANIFEST_FILE), edit(manifest)).expect("write manifest");
+}
+
+fn discover(plugins: &Path, settings: &AppSettings) -> PluginRegistry {
+    PluginRegistry::discover(Some(plugins), None, settings)
+}
+
+#[test]
+fn no_plugins_directory_means_no_plugins_and_no_host() {
+    let registry = PluginRegistry::discover(None, None, &AppSettings::default());
+    assert!(registry.plugins().is_empty());
+    assert!(registry.host.is_none());
+
+    let missing = tempfile::tempdir().expect("temporary directory");
+    let registry = discover(&missing.path().join("plugins"), &AppSettings::default());
+    assert!(registry.plugins().is_empty());
+    assert!(registry.host.is_none());
+}
+
+#[test]
+fn installed_plugins_are_listed_by_id_with_their_status() {
+    let plugins = tempfile::tempdir().expect("temporary directory");
+    install(plugins.path(), "test.fixture", |manifest| manifest);
+    // Not plugins: a file, a hidden folder.
+    fs::write(plugins.path().join("README.txt"), "notes").expect("write file");
+    fs::create_dir(plugins.path().join(".trash")).expect("create hidden folder");
+    // Broken ones: an empty folder, a wrong folder name, bad TOML, an invalid component.
+    fs::create_dir(plugins.path().join("a.empty")).expect("create empty folder");
+    install(plugins.path(), "b.renamed", |manifest| manifest);
+    install(plugins.path(), "c.syntax", |_| "id = [".to_owned());
+    install(plugins.path(), "d.component", |manifest| {
+        manifest.replace("test.fixture", "d.component")
+    });
+    fs::write(
+        plugins.path().join("d.component").join(COMPONENT_FILE),
+        b"not wasm",
+    )
+    .expect("break the component");
+
+    let registry = discover(plugins.path(), &AppSettings::default());
+    let ids: Vec<&str> = registry.plugins().iter().map(|p| p.id.as_str()).collect();
+    assert_eq!(
+        ids,
+        [
+            "a.empty",
+            "b.renamed",
+            "c.syntax",
+            "d.component",
+            "test.fixture"
+        ]
+    );
+
+    let error = |id: &str| match registry.get(id).expect("listed").status() {
+        PluginStatus::LoadError(reason) => reason,
+        other => panic!("{id}: expected a load error, got {other:?}"),
+    };
+    assert!(
+        error("a.empty").contains(MANIFEST_FILE),
+        "{}",
+        error("a.empty")
+    );
+    assert!(error("b.renamed").contains("\"test.fixture\""));
+    assert!(error("c.syntax").contains("invalid plugin manifest"));
+    assert!(error("d.component").contains("cannot be compiled"));
+    // A broken manifest leaves nothing to show; a broken component keeps its manifest.
+    assert!(
+        registry
+            .get("c.syntax")
+            .expect("listed")
+            .manifest()
+            .is_none()
+    );
+    assert!(
+        registry
+            .get("d.component")
+            .expect("listed")
+            .manifest()
+            .is_some()
+    );
+
+    let fixture = registry.get("test.fixture").expect("listed");
+    assert_eq!(fixture.status(), PluginStatus::Enabled);
+    assert!(fixture.enabled_plugin().is_some());
+    let manifest = fixture.manifest().expect("valid manifest");
+    assert_eq!(manifest.name, "Test fixture");
+    assert_eq!(manifest.adjustments.len(), 11);
+}
+
+#[test]
+fn disabled_plugins_are_not_loaded_until_turned_on() {
+    let plugins = tempfile::tempdir().expect("temporary directory");
+    install(plugins.path(), "test.fixture", |manifest| manifest);
+    let mut settings = AppSettings::default();
+    settings.set_plugin_enabled("test.fixture", false);
+
+    let mut registry = discover(plugins.path(), &settings);
+    let plugin = registry.get("test.fixture").expect("listed");
+    assert_eq!(plugin.status(), PluginStatus::Disabled);
+    assert!(!plugin.is_enabled());
+    assert!(matches!(plugin.loaded, LoadState::NotYet));
+    assert!(plugin.enabled_plugin().is_none());
+    // Its manifest is shown all the same.
+    assert_eq!(plugin.manifest().expect("manifest").version, "0.1.0");
+
+    settings.set_plugin_enabled("test.fixture", true);
+    registry.apply(&settings);
+    let plugin = registry.get("test.fixture").expect("listed");
+    assert_eq!(plugin.status(), PluginStatus::Enabled);
+    let loaded = Arc::clone(plugin.enabled_plugin().expect("loaded"));
+
+    // Turning it off again keeps the compiled plugin for the next time it is turned on.
+    settings.set_plugin_enabled("test.fixture", false);
+    registry.apply(&settings);
+    assert_eq!(
+        registry.get("test.fixture").expect("listed").status(),
+        PluginStatus::Disabled
+    );
+    settings.set_plugin_enabled("test.fixture", true);
+    registry.apply(&settings);
+    let again = registry
+        .get("test.fixture")
+        .expect("listed")
+        .enabled_plugin();
+    assert!(again.is_some_and(|again| Arc::ptr_eq(again, &loaded)));
+}
+
+#[test]
+fn a_fault_disables_the_plugin_for_the_session() {
+    let plugins = tempfile::tempdir().expect("temporary directory");
+    install(plugins.path(), "test.fixture", |manifest| manifest);
+    let registry = discover(plugins.path(), &AppSettings::default());
+    let installed = registry.get("test.fixture").expect("listed");
+    let plugin = installed.enabled_plugin().expect("loaded");
+
+    let frame =
+        LinearRgbImage::new(4, 2, 12, LinearRgbSpace::Rec2020D65, vec![0.5; 24]).expect("frame");
+    let options = RunOptions {
+        threads: 1,
+        ..RunOptions::default()
+    };
+    plugin
+        .run("trap", &frame, &BTreeMap::new(), &options, &|| false)
+        .expect_err("the trap adjustment traps");
+
+    let PluginStatus::RuntimeDisabled(reason) = installed.status() else {
+        panic!("expected a runtime fault, got {:?}", installed.status());
+    };
+    assert!(reason.contains("crashed"), "{reason}");
+    assert!(installed.enabled_plugin().is_none());
+}

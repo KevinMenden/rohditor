@@ -9,6 +9,7 @@ pub enum SectionId {
     Appearance,
     Processing,
     NeuralModels,
+    Plugins,
     Editing,
     Performance,
 }
@@ -20,6 +21,7 @@ pub enum SubsectionId {
     Demosaic,
     Output,
     InstalledModels,
+    InstalledPlugins,
     Defaults,
     Hardware,
 }
@@ -30,6 +32,7 @@ pub enum Setting {
     ColorTheme,
     Demosaic,
     NeuralModel,
+    Plugins,
     OutputGamut,
     AutoNoiseReduction,
     CpuOnly,
@@ -85,6 +88,15 @@ pub const SECTIONS: &[SectionDef] = &[
             id: SubsectionId::InstalledModels,
             title: "Installed models",
             settings: &[Setting::NeuralModel],
+        }],
+    },
+    SectionDef {
+        id: SectionId::Plugins,
+        title: "Plugins",
+        subsections: &[SubsectionDef {
+            id: SubsectionId::InstalledPlugins,
+            title: "Installed plugins",
+            settings: &[Setting::Plugins],
         }],
     },
     SectionDef {
@@ -192,6 +204,7 @@ impl Setting {
             Self::ColorTheme => "Color theme",
             Self::Demosaic => "Demosaic algorithm",
             Self::NeuralModel => "Neural models",
+            Self::Plugins => "Plugins",
             Self::OutputGamut => "Output gamut mapping",
             Self::AutoNoiseReduction => "Automatic noise reduction",
             Self::CpuOnly => "CPU only",
@@ -212,6 +225,10 @@ impl Setting {
                 "Install .dtmodel packages or ONNX models and choose which one each task uses. \
                  Demosaic changes take effect after a restart."
             }
+            Self::Plugins => {
+                "Plugins add adjustments that run sandboxed, without access to your files. \
+                 Put each plugin's folder in the plugins folder and restart Rohditor."
+            }
             Self::OutputGamut => {
                 "How colors outside sRGB are brought into it. Clipping is the most compatible."
             }
@@ -229,6 +246,7 @@ impl Setting {
     pub fn search_text(self, section: &str, subsection: &str) -> String {
         let extra = match self {
             Self::NeuralModel => " dtmodel onnx demosaic upscale mask license",
+            Self::Plugins => " wasm extension adjustment capability enable disable",
             _ => "",
         };
         format!(
@@ -249,6 +267,7 @@ mod tests {
             SectionId::Appearance,
             SectionId::Processing,
             SectionId::NeuralModels,
+            SectionId::Plugins,
             SectionId::Editing,
             SectionId::Performance,
         ] {
@@ -269,5 +288,13 @@ mod tests {
         assert_eq!(output[0].section.id, SectionId::Processing);
         assert_eq!(output[0].subsections.len(), 1);
         assert_eq!(output[0].subsections[0].subsection.id, SubsectionId::Output);
+    }
+
+    #[test]
+    fn search_finds_plugins() {
+        let plugins = search_sections("wasm");
+        assert_eq!(plugins.len(), 1);
+        assert_eq!(plugins[0].section.id, SectionId::Plugins);
+        assert_eq!(plugins[0].subsections[0].settings, vec![Setting::Plugins]);
     }
 }

@@ -408,3 +408,66 @@ fn a_new_demosaic_renders_the_photo_again() {
     harness.find("diagnostics-panel");
     harness.capture("diagnostics-preview");
 }
+
+/// Install the test plugin of `rohditor-plugin` as `<plugins>/<folder>`, its manifest passed
+/// through `edit`.
+fn install_test_plugin(plugins: &Path, folder: &str, edit: impl FnOnce(String) -> String) {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../crates/plugin/tests/fixtures/test-plugin");
+    let dir = plugins.join(folder);
+    std::fs::create_dir_all(&dir).expect("create the plugin folder");
+    std::fs::copy(fixture.join("plugin.wasm"), dir.join("plugin.wasm")).expect("copy component");
+    let manifest =
+        std::fs::read_to_string(fixture.join("rohditor-plugin.toml")).expect("read manifest");
+    std::fs::write(dir.join("rohditor-plugin.toml"), edit(manifest)).expect("write manifest");
+}
+
+#[test]
+#[ignore = "requires a wgpu adapter"]
+fn plugins_are_listed_with_their_status_and_can_be_turned_off() {
+    let mut harness = Harness::with_plugins(|plugins| {
+        install_test_plugin(plugins, "test.fixture", |manifest| manifest);
+        install_test_plugin(plugins, "old.api", |manifest| {
+            manifest
+                .replace("test.fixture", "old.api")
+                .replace("api_version = \"0.1\"", "api_version = \"9.0\"")
+        });
+    });
+    harness.keys("secondary-,");
+    harness.click("settings-section:Plugins");
+    harness.find("settings-heading:Installed plugins");
+    harness.find("plugins-list");
+    harness.find("plugin-card:test.fixture");
+    harness.find("plugin-card:old.api");
+    // A plugin that cannot load says why, and the rest of the app carries on.
+    harness.find("plugin-error:old.api");
+    assert_eq!(harness.lookup("plugin-error:test.fixture"), None);
+    harness.capture("settings-plugins");
+
+    harness.click("toggle:plugin-enabled:test.fixture");
+    let enabled =
+        harness.with_session(|session, _| session.settings().plugin_enabled("test.fixture"));
+    assert!(!enabled);
+    assert!(saved(&harness).contains("\"disabled_plugins\": [\n    \"test.fixture\"\n  ]"));
+    harness.capture("settings-plugins-disabled");
+
+    harness.click("toggle:plugin-enabled:test.fixture");
+    let status = harness.with_session(|session, _| {
+        session
+            .plugins()
+            .get("test.fixture")
+            .expect("listed")
+            .status()
+    });
+    assert_eq!(status, rohditor_engine::plugins::PluginStatus::Enabled);
+}
+
+#[test]
+#[ignore = "requires a wgpu adapter"]
+fn without_plugins_the_section_shows_the_plugins_folder() {
+    let mut harness = Harness::new();
+    harness.keys("secondary-,");
+    harness.click("settings-section:Plugins");
+    harness.find("setting:Plugins");
+    assert_eq!(harness.lookup("plugins-list"), None);
+}

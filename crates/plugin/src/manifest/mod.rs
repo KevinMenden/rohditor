@@ -7,9 +7,12 @@
 mod param;
 
 use std::collections::BTreeSet;
+use std::path::Path;
 
 use serde::Deserialize;
 use thiserror::Error;
+
+use crate::error::LoadError;
 
 pub use param::{ChoiceSpec, ParamKind, ParamSpec, SliderSpec, ToggleSpec};
 
@@ -70,11 +73,20 @@ pub enum Capability {
 }
 
 impl Capability {
-    fn parse(text: &str) -> Option<Self> {
-        match text {
-            "bundle-read" => Some(Self::BundleRead),
-            _ => None,
+    pub const ALL: [Self; 1] = [Self::BundleRead];
+
+    /// The name a manifest declares it by.
+    #[must_use]
+    pub const fn stable_name(self) -> &'static str {
+        match self {
+            Self::BundleRead => "bundle-read",
         }
+    }
+
+    fn parse(text: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|capability| capability.stable_name() == text)
     }
 }
 
@@ -123,6 +135,20 @@ impl Manifest {
         let raw: RawManifest =
             toml::from_str(text).map_err(|error| ManifestError::Syntax(error.to_string()))?;
         raw.validate()
+    }
+
+    /// Read and validate the manifest in the plugin folder `bundle_dir`.
+    pub fn read(bundle_dir: &Path) -> Result<Self, LoadError> {
+        let bytes =
+            std::fs::read(bundle_dir.join(MANIFEST_FILE)).map_err(|error| LoadError::Io {
+                file: MANIFEST_FILE.to_owned(),
+                message: error.to_string(),
+            })?;
+        let text = String::from_utf8(bytes).map_err(|_| LoadError::Io {
+            file: MANIFEST_FILE.to_owned(),
+            message: "not UTF-8 text".to_owned(),
+        })?;
+        Ok(Self::parse(&text)?)
     }
 
     /// Whether the plugin declared `capability`.
