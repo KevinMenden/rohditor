@@ -16,9 +16,10 @@ use rawler::{Orientation as RawlerOrientation, RawlerError};
 use rohditor_image::Orientation;
 use tracing::{info_span, warn};
 
+use crate::layout;
 use crate::{
     CameraColorMatrix, CameraMatrixOrigin, CaptureMetadata, CfaPattern, DecoderLimits,
-    EmbeddedPreviewInfo, EncodedPreview, EncodedPreviewFormat, ImageRect, LevelPattern,
+    EmbeddedPreviewInfo, EncodedPreview, EncodedPreviewFormat, ImageRect,
     PhotometricInterpretation, RationalValue, RawDecoder, RawError, RawFileInfo, RawFrame,
     RawSession, SourceIdentity,
 };
@@ -91,6 +92,7 @@ impl RawlerSession {
             .raw_image(&self.source, &self.params, true)
             .map_err(|error| map_rawler_error(&self.path, error))?;
         self.validate_dimensions(&raw_image)?;
+        layout::refuse_unsupported(&raw_image, self.decoder.format_hint(), &self.path)?;
         let metadata = self
             .decoder
             .raw_metadata(&self.source, &self.params)
@@ -132,12 +134,16 @@ impl RawlerSession {
         // Probe first so dimensions are rejected before rawler allocates the
         // complete sensor buffer. The resulting metadata is cached in this
         // session and describes the same mapped source as the decoded pixels.
-        let info = self.probe_impl()?;
+        let mut info = self.probe_impl()?;
         let raw_image = self
             .decoder
             .raw_image(&self.source, &self.params, false)
             .map_err(|error| map_rawler_error(&self.path, error))?;
         let expected_samples = self.validate_dimensions(&raw_image)?;
+        // Levels measured on the masked border exist only now (see
+        // `layout::levels`); keep the session's metadata in step with them.
+        (info.black_levels, info.white_levels) = layout::levels(&raw_image);
+        self.info = Some(info.clone());
         let row_stride = raw_image
             .width
             .checked_mul(raw_image.cpp)
@@ -576,6 +582,8 @@ fn map_file_info(
         .collect::<Vec<_>>();
     color_matrices.sort_by(|left, right| left.illuminant.cmp(&right.illuminant));
 
+    let (black_levels, white_levels) = layout::levels(image);
+    let crop_area = image.crop_area.map(map_rect);
     RawFileInfo {
         format: format!("{format_hint:?}"),
         make: image.make.clone(),
@@ -590,16 +598,11 @@ fn map_file_info(
         source_bits_per_sample: encoding.bits_per_sample,
         decoded_bits_per_sample: image.bps,
         compression: encoding.compression,
-        active_area: image.active_area.map(map_rect),
-        crop_area: image.crop_area.map(map_rect),
+        active_area: layout::reconciled_active_area(image.active_area.map(map_rect), crop_area),
+        crop_area,
         photometric_interpretation: map_photometric(&image.photometric),
-        black_levels: LevelPattern {
-            values: image.blacklevel.as_vec(),
-            repeat_width: image.blacklevel.width,
-            repeat_height: image.blacklevel.height,
-            components_per_pixel: image.blacklevel.cpp,
-        },
-        white_levels: image.whitelevel.as_vec(),
+        black_levels,
+        white_levels,
         as_shot_white_balance: image.wb_coeffs.map(finite_value),
         xyz_to_camera: image.xyz_to_cam,
         color_matrices,

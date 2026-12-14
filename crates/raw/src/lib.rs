@@ -6,6 +6,7 @@
 mod decoder;
 mod details;
 mod display;
+mod layout;
 mod model;
 mod rawler_adapter;
 
