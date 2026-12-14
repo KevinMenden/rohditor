@@ -355,6 +355,12 @@ fn map_rawler_error(path: &Path, error: RawlerError) -> RawError {
             path: path.to_path_buf(),
             reason: format!("{what}; make={make}, model={model}, mode={mode}"),
         },
+        RawlerError::DecoderFailed(reason) if layout::is_unsupported_variant(&reason) => {
+            RawError::Unsupported {
+                path: path.to_path_buf(),
+                reason: layout::unsupported_variant_reason(&reason),
+            }
+        }
         RawlerError::DecoderFailed(reason) => RawError::Corrupt {
             path: path.to_path_buf(),
             reason,

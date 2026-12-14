@@ -190,6 +190,10 @@ impl Qualifier<'_> {
         );
 
         match &camera {
+            Some(camera) if metadata::is_thumbnail(camera) => checks.push(Check::warn(
+                "camera match",
+                "the embedded preview is only a thumbnail; compare the develop by eye",
+            )),
             Some(camera) => {
                 checks.push(color::camera_match(
                     &self.pipeline,
