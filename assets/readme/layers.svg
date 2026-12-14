@@ -59,5 +59,6 @@
     <rect x="717" y="354" width="73" height="26" rx="8" fill="#2c2939" stroke="#373447"/><text x="753.5" y="371.5" font-size="12.5" fill="#d7d5e0" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">gainmap</text>
     <rect x="334" y="388" width="73" height="26" rx="8" fill="#2c2939" stroke="#373447"/><text x="370.5" y="405.5" font-size="12.5" fill="#d7d5e0" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">catalog</text>
     <rect x="415" y="388" width="66" height="26" rx="8" fill="#2c2939" stroke="#373447"/><text x="448" y="405.5" font-size="12.5" fill="#d7d5e0" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">neural</text>
+    <rect x="489" y="388" width="66" height="26" rx="8" fill="#2c2939" stroke="#373447"/><text x="522" y="405.5" font-size="12.5" fill="#d7d5e0" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">plugin</text>
   </g>
 </svg>
