@@ -34,7 +34,12 @@ probabilities).
 | skywater_seg (SegFormer-B2) | person only (IoU 77.8 %) | 384² | 25 M, ONNX 95 MB | MIT | useful as a cheap "is there a person" gate, not for parts |
 | SAM 2.1 (Hiera-T) | instances, promptable | 1024² | 27 M | Apache-2.0 | already used for object selection (#388); not class-aware |
 
-Sources: model cards on Hugging Face and Google AI Edge (see the links in #347's closing PR).
+Sources: [fashn-human-parser](https://huggingface.co/fashn-ai/fashn-human-parser),
+[Sapiens-seg 0.3B](https://huggingface.co/facebook/sapiens-seg-0.3b-torchscript) and its
+[ONNX files](https://huggingface.co/onnx-community/sapiens-seg-0.3b),
+[MediaPipe image segmenter](https://developers.google.com/edge/mediapipe/solutions/vision/image_segmenter),
+[segformer_b2_clothes](https://huggingface.co/mattmdjaga/segformer_b2_clothes),
+[skywater_seg](https://huggingface.co/Realcat/skywater_seg).
 
 ## Recommendation
 
