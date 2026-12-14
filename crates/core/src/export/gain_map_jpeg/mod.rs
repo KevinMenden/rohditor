@@ -55,7 +55,11 @@ pub fn export_gain_map_image(
     settings: ExportSettings,
 ) -> Result<ExportReport, ExportError> {
     settings.validate_destination(destination)?;
-    let ExportFormat::GainMapJpeg { quality, .. } = settings.format else {
+    let ExportFormat::GainMapJpeg {
+        quality,
+        headroom_stops,
+    } = settings.format
+    else {
         return Err(ExportError::InvalidSettings {
             reason: format!(
                 "{} settings cannot write a gain-map image",
@@ -63,6 +67,15 @@ pub fn export_gain_map_image(
             ),
         });
     };
+    // The map was computed for some headroom; refuse settings that claim another one.
+    if image.metadata.alternate_hdr_headroom_log2 != f32::from(headroom_stops) {
+        return Err(ExportError::InvalidSettings {
+            reason: format!(
+                "the gain map was computed for {} stops of headroom, but the settings ask for {headroom_stops}",
+                image.metadata.alternate_hdr_headroom_log2
+            ),
+        });
+    }
     let base = &image.base;
     if Some(base.row_stride()) != base.width().checked_mul(3) {
         return Err(ExportError::InvalidImageLayout {

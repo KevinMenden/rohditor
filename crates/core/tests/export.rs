@@ -165,6 +165,17 @@ fn gain_map_jpeg_keeps_p3_profile_and_safe_exif_on_its_base() -> Result<(), Box<
         assert!(contains_bytes(&bytes, marker), "missing {marker:?}");
     }
 
+    // Settings that disagree with the map's headroom are refused.
+    let other_headroom = ExportSettings {
+        format: ExportFormat::GainMapJpeg {
+            quality: 90,
+            headroom_stops: 2,
+        },
+        collision: CollisionPolicy::Overwrite,
+        ..settings
+    };
+    assert!(export_gain_map_image(&path, &image, &source_info(), other_headroom).is_err());
+
     // The existing file is kept unless overwriting is asked for.
     assert!(export_gain_map_image(&path, &image, &source_info(), settings).is_err());
     let without_exif = ExportSettings {
