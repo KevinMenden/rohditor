@@ -75,9 +75,11 @@ second download, and click-to-select covers the use case first.
 **One mask component per (person, part group), created from a picker; stored as the raster
 every AI mask already is.** Not a new parametric mask type.
 
-- Add `AiMaskKind::Person` (alongside `Subject`, `Sky`, `Object`) so labels read "Person",
-  "Hair", "Skin", and so that a part group is a label, not a schema change. The component
-  stores a raster (`MaskShape::Raster`) like `Object`, because the clicks are not stored.
+- Add `AiMaskKind::Person { part }` (alongside `Subject`, `Sky`, `Object`), where `part` is the
+  part group (Person, Face, Hair, Skin, Clothes). The recipe then records which part a
+  component is, and the layer label reads "Person", "Hair", "Skin". Like `Object`, the
+  component stores a raster (`MaskShape::Raster`) and is **not re-detectable**: it came from a
+  click, and the clicks are not stored, so "Detect again" does not apply to it.
 - Part groups in the UI (a fixed list, mapped from each model's classes in `model.json`):
   **Person** (whole), **Face**, **Hair**, **Skin** (face + body skin), **Clothes**; Sapiens
   could add Lips / Teeth / Eyes later.
@@ -88,7 +90,8 @@ every AI mask already is.** Not a new parametric mask type.
 - Limits: `MAX_RASTER_MASKS` is 8 components per recipe. A group photo with several people
   and parts reaches it quickly; raising it or merging people into one component is a
   follow-up for the implementation issue to decide.
-- Schema: new `AiMaskKind` variant plus a bump of `EDIT_RECIPE_SCHEMA_VERSION`; nothing else.
+- Schema: the new `AiMaskKind::Person { part }` variant, a bump of `EDIT_RECIPE_SCHEMA_VERSION`,
+  and a GLOSSARY update for the new kind.
 
 ## Delivery and export
 
