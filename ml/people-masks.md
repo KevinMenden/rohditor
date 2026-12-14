@@ -72,7 +72,7 @@ second download, and click-to-select covers the use case first.
 
 ## Recipe and UI shape
 
-**One mask component per (person, part group), created from a picker; stored as the raster
+**One mask layer (holding one raster component) per (person, part group), created from a picker; stored as the raster
 every AI mask already is.** Not a new parametric mask type.
 
 - Add `AiMaskKind::Person { part }` (alongside `Subject`, `Sky`, `Object`), where `part` is the
@@ -84,10 +84,10 @@ every AI mask already is.** Not a new parametric mask type.
   **Person** (whole), **Face**, **Hair**, **Skin** (face + body skin), **Clothes**; Sapiens
   could add Lips / Teeth / Eyes later.
 - UI: after "Add people mask" and a click on a person, the panel shows toggle chips for the
-  part groups. Each chip creates (or removes) one component; each component keeps its own
+  part groups. Each chip creates (or removes) one Mask layer holding one raster Component; each layer keeps its own
   adjustments. This matches how Subject / Sky / Object work today and needs no UI for
   "N people × M parts" up front.
-- Limits: `MAX_RASTER_MASKS` is 8 components per recipe. A group photo with several people
+- Limits: `MAX_RASTER_MASKS` counts raster components, 8 per recipe. A group photo with several people
   and parts reaches it quickly; raising it or merging people into one component is a
   follow-up for the implementation issue to decide.
 - Schema: the new `AiMaskKind::Person { part }` variant, a bump of `EDIT_RECIPE_SCHEMA_VERSION`,
