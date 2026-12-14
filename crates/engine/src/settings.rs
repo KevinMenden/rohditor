@@ -1,6 +1,6 @@
 //! Versioned desktop preferences and their tolerant JSON persistence.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io;
 use std::path::Path;
@@ -32,6 +32,9 @@ pub struct AppSettings {
     /// The model chosen for each selectable [`ModelRole`] by its registry id. A role without
     /// one, or whose model is gone, uses the registry's default (`crate::models`).
     active_models: BTreeMap<ModelRole, String>,
+    /// Ids of the installed **Plugins** the user turned off. A plugin is enabled unless it is
+    /// listed here, so a newly installed one is on.
+    disabled_plugins: BTreeSet<String>,
 }
 
 /// The desktop's palette: the tint of its panels and text, and its accent. The photo surround
@@ -75,6 +78,7 @@ impl Default for AppSettings {
             auto_noise_reduction: true,
             color_theme: ColorTheme::default(),
             active_models: BTreeMap::new(),
+            disabled_plugins: BTreeSet::new(),
         }
     }
 }
@@ -137,12 +141,27 @@ impl AppSettings {
         self.active_models.remove(&role);
     }
 
+    /// Whether the user left the plugin `id` enabled.
+    pub fn plugin_enabled(&self, id: &str) -> bool {
+        !self.disabled_plugins.contains(id)
+    }
+
+    pub fn set_plugin_enabled(&mut self, id: &str, enabled: bool) {
+        if enabled {
+            self.disabled_plugins.remove(id);
+        } else {
+            self.disabled_plugins.insert(id.to_owned());
+        }
+    }
+
     /// Whether going from `self` to `other` changes the developed pixels.
     /// The processor and the models are chosen at startup, so `cpu_only` and the
     /// active models do not count, and automatic noise reduction only applies to
-    /// photos opened afterwards.
+    /// photos opened afterwards. Turning a plugin on or off changes photos that use it.
     pub fn changes_pixels(&self, other: &Self) -> bool {
-        self.demosaic != other.demosaic || self.output_policy != other.output_policy
+        self.demosaic != other.demosaic
+            || self.output_policy != other.output_policy
+            || self.disabled_plugins != other.disabled_plugins
     }
 
     pub fn render_options(&self) -> RenderOptions {
@@ -177,6 +196,9 @@ struct StoredSettings {
     /// file still loads.
     #[serde(default)]
     active_models: BTreeMap<String, String>,
+    /// Plugin ids, sorted.
+    #[serde(default)]
+    disabled_plugins: BTreeSet<String>,
 }
 
 /// Load settings from `config_directory`; `None` means the application could
@@ -299,6 +321,7 @@ fn decode(bytes: &[u8]) -> Result<AppSettings, String> {
         auto_noise_reduction: stored.auto_noise_reduction.unwrap_or(true),
         color_theme,
         active_models,
+        disabled_plugins: stored.disabled_plugins,
     })
 }
 
@@ -327,6 +350,7 @@ fn save_to_path(path: &Path, settings: &AppSettings) -> io::Result<()> {
             .iter()
             .map(|(role, id)| (role.stable_name().to_owned(), id.clone()))
             .collect(),
+        disabled_plugins: settings.disabled_plugins.clone(),
     };
     let mut bytes = serde_json::to_vec_pretty(&stored).map_err(io::Error::other)?;
     bytes.push(b'\n');
@@ -484,6 +508,31 @@ mod tests {
     }
 
     #[test]
+    fn plugins_are_enabled_by_default_and_disabled_ones_round_trip() {
+        let defaults = decode(br#"{"schema_version":1}"#).expect("missing field uses default");
+        assert!(defaults.plugin_enabled("any.plugin"));
+
+        let directory = TestDirectory::new();
+        let path = directory.path().join("settings.json");
+        let mut settings = AppSettings::default();
+        settings.set_plugin_enabled("b.second", false);
+        settings.set_plugin_enabled("a.first", false);
+        settings.set_plugin_enabled("c.third", false);
+        settings.set_plugin_enabled("c.third", true);
+        save_to_path(&path, &settings).expect("save disabled plugins");
+        let text = fs::read_to_string(&path).expect("read saved settings");
+        assert!(
+            text.contains("\"disabled_plugins\": [\n    \"a.first\",\n    \"b.second\"\n  ]"),
+            "{text}"
+        );
+        let loaded = load_from_path(&path).settings;
+        assert_eq!(loaded, settings);
+        assert!(!loaded.plugin_enabled("a.first"));
+        assert!(!loaded.plugin_enabled("b.second"));
+        assert!(loaded.plugin_enabled("c.third"));
+    }
+
+    #[test]
     fn missing_fields_default_and_unknown_fields_are_ignored() {
         let settings = decode(br#"{"schema_version":1,"future":true}"#)
             .expect("supported schema remains forward compatible");
@@ -537,7 +586,7 @@ mod tests {
     }
 
     #[test]
-    fn only_demosaic_and_gamut_changes_alter_pixels() {
+    fn only_demosaic_gamut_and_plugin_changes_alter_pixels() {
         let settings = AppSettings::default();
         let mut other = settings.clone();
         other.set_cpu_only(true);
@@ -549,6 +598,9 @@ mod tests {
         let mut gamut = settings.clone();
         gamut.set_output_policy(OutputPolicy::ChromaCompressToSrgb);
         assert!(settings.changes_pixels(&gamut));
+        let mut plugin = settings.clone();
+        plugin.set_plugin_enabled("bw.mixer", false);
+        assert!(settings.changes_pixels(&plugin));
     }
 
     #[test]

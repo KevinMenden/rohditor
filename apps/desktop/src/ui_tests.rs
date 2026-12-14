@@ -96,6 +96,24 @@ impl Harness {
         neural: Option<Arc<rohditor_neural::NeuralDemosaicer>>,
         mask_models: Option<Arc<dyn MaskModelProvider>>,
     ) -> Self {
+        Self::start_in(scratch_config(), window, gpu, neural, mask_models)
+    }
+
+    /// The default window with the plugins `install` puts in the plugins folder it is given.
+    fn with_plugins(install: impl FnOnce(&Path)) -> Self {
+        let config = scratch_config();
+        install(&config.join("data/plugins"));
+        Self::start_in(config, WINDOW, device::engine_context, None, None)
+    }
+
+    /// Start with `config` as the configuration folder; the data folder is inside it.
+    fn start_in(
+        config: PathBuf,
+        window: Size<Pixels>,
+        gpu: fn() -> Option<WgpuContext>,
+        neural: Option<Arc<rohditor_neural::NeuralDemosaicer>>,
+        mask_models: Option<Arc<dyn MaskModelProvider>>,
+    ) -> Self {
         let mut cx = HeadlessAppContext::with_platform(
             Arc::new(gpui_renderer_wgpu::CosmicTextSystem::new("Noto Sans")),
             Arc::new(assets::Assets),
@@ -106,7 +124,6 @@ impl Harness {
         cx.update(actions::bind_keys);
         let mut created = None;
         let size = window;
-        let config = scratch_config();
         let window = cx
             .open_window(size, |window, cx| {
                 let session = cx.new(|cx| {
@@ -130,6 +147,11 @@ impl Harness {
                         Some(config.join("noise")),
                     )
                     .expect("the engine starts");
+                    let plugins = rohditor_engine::plugins::PluginRegistry::discover(
+                        Some(&config.join("data/plugins")),
+                        None,
+                        &settings,
+                    );
                     let settings = StartupSettings {
                         settings,
                         processor: rohditor_engine::preview::ProcessorPreference::Auto,
@@ -137,6 +159,7 @@ impl Harness {
                         // The neural model is installed next to the settings.
                         data: Some(config.join("data")),
                         neural: model_id,
+                        plugins,
                         warning: None,
                     };
                     let profiles =

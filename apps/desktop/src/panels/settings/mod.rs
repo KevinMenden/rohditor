@@ -4,6 +4,7 @@
 
 mod entries;
 mod models;
+mod plugins;
 mod sidebar;
 
 use std::collections::HashSet;
@@ -277,11 +278,14 @@ impl SettingsDialog {
                 },
             )),
             Setting::NeuralModel => Some(models::summary_note(session)),
+            Setting::Plugins => Some(plugins::summary_note(session.plugins())),
             _ => None,
         };
-        let extra = (setting == Setting::NeuralModel)
-            .then(|| models::models_list(&self.session, session))
-            .flatten();
+        let extra = match setting {
+            Setting::NeuralModel => models::models_list(&self.session, session),
+            Setting::Plugins => plugins::plugins_list(&self.session, session),
+            _ => None,
+        };
         let text = div()
             .flex()
             .flex_col()
@@ -360,6 +364,8 @@ impl SettingsDialog {
                 &self.session,
                 session.model_install() == Some(&ModelInstall::Installing),
             ),
+            // Each plugin has its own switch in the list below the row.
+            Setting::Plugins => div().into_any_element(),
             Setting::OutputGamut => choice_except(
                 "output-gamut",
                 setting.title(),

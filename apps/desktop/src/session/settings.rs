@@ -6,8 +6,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gpui::Context;
+use rohditor_app_dirs::AppDirs;
 use rohditor_demosaic::DemosaicAlgorithm;
 use rohditor_engine::models::{InstalledModel, ModelListing, ModelRegistry, ModelRole};
+use rohditor_engine::plugins::PluginRegistry;
 use rohditor_engine::preview::ProcessorPreference;
 use rohditor_engine::settings::{self, AppSettings};
 use rohditor_neural::{ModelId, NeuralDemosaicer};
@@ -26,6 +28,8 @@ pub struct StartupSettings {
     pub data: Option<PathBuf>,
     /// The loaded neural demosaic model, or why the neural demosaic cannot be chosen.
     pub neural: Result<ModelId, String>,
+    /// The installed plugins, the enabled ones loaded.
+    pub plugins: PluginRegistry,
     /// Why the settings in use are not the saved ones.
     pub warning: Option<String>,
 }
@@ -40,13 +44,15 @@ pub struct StartupChoices {
 }
 
 impl StartupSettings {
-    /// Load the settings from `config` and the neural model from `data`, and apply `choices`.
-    /// The model is for the render worker, which starts before the session.
+    /// Load the settings from the configuration directory, the neural model from the data
+    /// directory and the plugins they leave enabled, and apply `choices`. The model is for the
+    /// render worker, which starts before the session.
     pub fn load(
-        config: Option<PathBuf>,
-        data: Option<PathBuf>,
+        directories: &AppDirs,
         choices: StartupChoices,
     ) -> (Self, Option<Arc<NeuralDemosaicer>>) {
+        let config = directories.config.clone();
+        let data = directories.data.clone();
         let loaded = settings::load(config.as_deref());
         let mut chosen = loaded.settings.clone();
         if let Some(demosaic) = choices.demosaic {
@@ -67,12 +73,18 @@ impl StartupSettings {
             .then(|| save(config.as_deref(), &settings))
             .flatten();
         crate::theme::set_color_theme(settings.color_theme());
+        let plugins = PluginRegistry::discover(
+            directories.plugins().as_deref(),
+            directories.plugin_cache().as_deref(),
+            &settings,
+        );
         let startup = Self {
             settings,
             processor,
             config,
             data,
             neural,
+            plugins,
             warning: neural_warning.or(save_warning).or(loaded.warning),
         };
         (startup, model.ok())
@@ -101,6 +113,8 @@ pub(super) struct SettingsFile {
     pub(super) model_install: Option<ModelInstall>,
     /// Mask model downloads started from the settings dialog that are still running.
     pub(super) downloads: BTreeMap<ModelRole, ModelDownloading>,
+    /// The installed plugins; they follow the settings' enable/disable choices.
+    pub(super) plugins: PluginRegistry,
     pub(super) warning: Option<String>,
 }
 
@@ -143,6 +157,7 @@ impl SettingsFile {
             models,
             model_install: None,
             downloads: BTreeMap::new(),
+            plugins: startup.plugins,
             warning: startup.warning,
         };
         (startup.settings, startup.processor, file)
@@ -182,6 +197,16 @@ impl Session {
         )
     }
 
+    /// The installed plugins and their status.
+    pub fn plugins(&self) -> &PluginRegistry {
+        &self.settings_file.plugins
+    }
+
+    /// Turn the installed plugin `id` on or off, and save that.
+    pub fn set_plugin_enabled(&mut self, id: &str, enabled: bool, cx: &mut Context<Self>) {
+        self.change_settings(|settings| settings.set_plugin_enabled(id, enabled), cx);
+    }
+
     /// The model install started in this run, if any.
     pub fn model_install(&self) -> Option<&ModelInstall> {
         self.settings_file.model_install.as_ref()
@@ -211,6 +236,8 @@ impl Session {
             cx.refresh_windows();
         }
         self.renderer.settings = next;
+        // Load a plugin that was turned on before anything renders with it.
+        self.settings_file.plugins.apply(&self.renderer.settings);
         if changes_pixels {
             // A pick samples the pixels it was started on.
             self.stop_picking(cx);

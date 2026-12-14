@@ -58,11 +58,7 @@ fn main() -> Result<ExitCode> {
     if directories.cache.is_none() {
         log::warn!("no cache directory is available; catalog thumbnails will not be cached");
     }
-    let (settings, neural) = StartupSettings::load(
-        directories.config.clone(),
-        directories.data.clone(),
-        arguments.startup_choices(),
-    );
+    let (settings, neural) = StartupSettings::load(&directories, arguments.startup_choices());
     let mask_models = rohditor_engine::mask_inference::installed_mask_models(
         settings.data.as_deref(),
         settings.settings.cpu_only(),

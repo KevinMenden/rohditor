@@ -14,6 +14,7 @@ mod model;
 mod neural_input;
 mod npy;
 mod output;
+mod plugin;
 mod quality_crops;
 mod values;
 mod verify_libraw;
@@ -37,6 +38,7 @@ use inspect::inspect;
 use look_report::look_report;
 use model::model;
 use neural_input::neural_input_npy;
+use plugin::plugin;
 use quality_crops::quality_crops;
 use values::CliDemosaic;
 use verify_libraw::verify_libraw;
@@ -257,6 +259,7 @@ pub(crate) fn run() -> Result<()> {
             force,
         } => neural_input_npy(&file, &output, force),
         Command::Model { command } => model(&command),
+        Command::Plugin { command } => plugin(&command),
     }
 }
 

@@ -2,7 +2,8 @@
 //!
 //! Owns what an interactive RAW editor needs beyond algorithms: render and
 //! export workers with preview scheduling, preview caches, undo-aware edit
-//! sessions, recipe sidecars, settings, and the catalog thumbnail worker.
+//! sessions, recipe sidecars, settings, installed plugins, and the catalog
+//! thumbnail worker.
 //!
 //! Nothing here depends on a UI toolkit. Frontends are woken through a plain
 //! callback ([`WakeFn`]), receive plain pixel buffers, inject their own wgpu
@@ -29,6 +30,7 @@ pub mod noise_cache;
 pub mod open_document;
 pub mod persistence;
 pub mod pipeline;
+pub mod plugins;
 pub mod presets;
 pub mod preview;
 pub mod preview_cache;
