@@ -203,6 +203,10 @@ One of a document's two preview streams: the edit's, or the **Comparison**'s. Ea
 The camera JPEG inside the RAW, shown first as a placeholder.
 _Avoid_: thumbnail, proxy
 
+**Format qualification**:
+The checklist a camera format or body must pass before Rohditor supports it (`crates/raw/QUALIFICATION.md`). `rohditor-cli qualify-format` runs its automatic checks on a set of real files and writes a pass/fail report plus each file's develop next to its **Embedded preview** for the visual review; the format is supported once its files pass both.
+_Avoid_: certification, validation
+
 **Export**:
 A full-resolution **Render** written to a file transactionally.
 

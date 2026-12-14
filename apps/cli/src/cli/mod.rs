@@ -15,6 +15,7 @@ mod neural_input;
 mod npy;
 mod output;
 mod plugin;
+mod qualify;
 mod quality_crops;
 mod values;
 mod verify_libraw;
@@ -39,6 +40,7 @@ use look_report::look_report;
 use model::model;
 use neural_input::neural_input_npy;
 use plugin::plugin;
+use qualify::qualify_format;
 use quality_crops::quality_crops;
 use values::CliDemosaic;
 use verify_libraw::verify_libraw;
@@ -221,6 +223,11 @@ pub(crate) fn run() -> Result<()> {
             camera_profile,
             json,
         } => look_report(&files, camera_profile.as_deref(), json),
+        Command::QualifyFormat {
+            files,
+            output,
+            force,
+        } => qualify_format(&files, &output, force),
         Command::VerifyLibraw {
             file,
             libraw_pgm,
