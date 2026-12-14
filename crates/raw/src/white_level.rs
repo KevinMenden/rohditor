@@ -46,11 +46,17 @@ pub(crate) fn measured(
     row_stride: usize,
     area: ImageRect,
     color_at: impl Fn(usize, usize) -> usize,
-    black: f32,
-    metadata_white: f32,
-) -> [f32; 3] {
+    black_levels: &[f32],
+    white_levels: &[f32],
+) -> Vec<f32> {
+    // Per-site black differences are a few codes at most, far below the
+    // plateau window and the level threshold.
+    let black = black_levels.iter().sum::<f32>() / black_levels.len().max(1) as f32;
+    let metadata_white = white_levels.iter().copied().fold(0.0, f32::max);
     let histograms = histograms(mosaic, row_stride, area, color_at);
-    histograms.map(|histogram| channel_white(&histogram, black, metadata_white))
+    histograms
+        .map(|histogram| channel_white(&histogram, black, metadata_white))
+        .to_vec()
 }
 
 fn channel_white(histogram: &[u64], black: f32, metadata_white: f32) -> f32 {
@@ -62,10 +68,11 @@ fn channel_white(histogram: &[u64], black: f32, metadata_white: f32) -> f32 {
     let below_start = top_start.saturating_sub(window);
     let top_sites: u64 = histogram[top_start..=maximum].iter().sum();
     let below_sites: u64 = histogram[below_start..top_start].iter().sum();
-    let level = (maximum as f32 - black) / (metadata_white - black);
-    if level > MIN_PLATEAU_LEVEL
-        && top_sites >= MIN_PLATEAU_SITES
-        && top_sites >= MIN_PLATEAU_RATIO * below_sites
+    // Without a usable metadata white (missing, or not above black) there is
+    // no range to place the plateau in, so the plateau test decides alone.
+    let high_enough = metadata_white <= black
+        || (maximum as f32 - black) / (metadata_white - black) > MIN_PLATEAU_LEVEL;
+    if high_enough && top_sites >= MIN_PLATEAU_SITES && top_sites >= MIN_PLATEAU_RATIO * below_sites
     {
         maximum as f32
     } else {
@@ -128,7 +135,7 @@ mod tests {
 
     /// The measured white of an all-green mosaic.
     fn white(data: &[u16], area: ImageRect, black: f32, metadata_white: f32) -> f32 {
-        measured(data, WIDTH, area, |_, _| 1, black, metadata_white)[1]
+        measured(data, WIDTH, area, |_, _| 1, &[black], &[metadata_white])[1]
     }
 
     #[test]
@@ -151,7 +158,7 @@ mod tests {
         };
 
         assert_eq!(
-            measured(&data, WIDTH, area, rggb, 1024.0, 14_512.0),
+            measured(&data, WIDTH, area, rggb, &[1024.0; 4], &[14_512.0]),
             [13_060.0, 14_512.0, 14_512.0]
         );
     }
@@ -180,6 +187,17 @@ mod tests {
 
         let (data, area) = mosaic(2000, &[(13_500, 400), (14_100, 10)]);
         assert_eq!(white(&data, area, 512.0, 14_008.0), 14_100.0);
+    }
+
+    #[test]
+    fn without_a_metadata_white_the_plateau_decides_alone() {
+        let (data, area) = mosaic(2000, &[(12_900, 10), (13_060, 300)]);
+        assert_eq!(white(&data, area, 1024.0, 0.0), 13_060.0);
+        assert_eq!(white(&data, area, 1024.0, 1024.0), 13_060.0);
+
+        // No plateau: the data's maximum is the only white there is.
+        let (data, area) = mosaic(2000, &[(9_200, 400), (9_400, 60), (9_500, 10)]);
+        assert_eq!(white(&data, area, 1024.0, 0.0), 9_500.0);
     }
 
     #[test]

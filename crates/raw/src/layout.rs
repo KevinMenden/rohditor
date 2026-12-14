@@ -46,8 +46,8 @@ pub(crate) fn reconciled_active_area(
 fn contains(outer: ImageRect, inner: ImageRect) -> bool {
     inner.x >= outer.x
         && inner.y >= outer.y
-        && inner.x + inner.width <= outer.x + outer.width
-        && inner.y + inner.height <= outer.y + outer.height
+        && inner.x.saturating_add(inner.width) <= outer.x.saturating_add(outer.width)
+        && inner.y.saturating_add(inner.height) <= outer.y.saturating_add(outer.height)
 }
 
 /// Refuse sensor data the pipeline cannot develop, with a reason a person can

@@ -316,11 +316,20 @@ fn measured_white_levels(
         width: info.width,
         height: info.height,
     });
-    let black = &info.black_levels.values;
-    let black = black.iter().sum::<f32>() / black.len().max(1) as f32;
-    let metadata_white = info.white_levels.iter().copied().fold(0.0, f32::max);
-    let color_at = |x, y| cfa.color_at(y, x);
-    white_level::measured(mosaic, row_stride, area, color_at, black, metadata_white).to_vec()
+    white_level::measured(
+        mosaic,
+        row_stride,
+        area,
+        cfa_color(cfa),
+        &info.black_levels.values,
+        &info.white_levels,
+    )
+}
+
+/// The color (0 red, 1 green, 2 blue) of the photosite at (`x`, `y`); `rawler`
+/// takes the row first.
+fn cfa_color(cfa: &CFA) -> impl Fn(usize, usize) -> usize + '_ {
+    move |x, y| cfa.color_at(y, x)
 }
 
 fn invalid_dimensions(path: &Path, image: &RawImage, limits: DecoderLimits) -> RawError {
@@ -801,7 +810,9 @@ fn file_name(path: &Path) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{SourceLensMetadata, map_capture_metadata, map_positive_rational};
+    use rawler::cfa::CFA;
+
+    use super::{SourceLensMetadata, cfa_color, map_capture_metadata, map_positive_rational};
     use crate::RationalValue;
 
     #[test]
@@ -847,5 +858,23 @@ mod tests {
         let capture = map_capture_metadata(&metadata, Some(&source_lens));
         assert_eq!(capture.lens_make.as_deref(), Some("Source make"));
         assert_eq!(capture.lens_model.as_deref(), Some("Source model"));
+    }
+
+    #[test]
+    fn cfa_colors_are_looked_up_by_column_then_row() {
+        let cfa = CFA::new("GRBG");
+        let color_at = cfa_color(&cfa);
+
+        assert_eq!(
+            [
+                color_at(0, 0),
+                color_at(1, 0),
+                color_at(0, 1),
+                color_at(1, 1)
+            ],
+            [1, 0, 2, 1]
+        );
+        // The pattern repeats past the first 2x2 tile.
+        assert_eq!(color_at(3, 2), 0);
     }
 }
