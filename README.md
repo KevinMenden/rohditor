@@ -78,6 +78,15 @@ Rohditor runs on Apple Silicon Macs. Download the `.dmg` from a release, or buil
 System Settings → Privacy & Security and click "Open Anyway" (on macOS 14 and older, right-click
 the app → Open also works), or run `xattr -dr com.apple.quarantine /Applications/Rohditor.app`.
 
+### Windows
+
+Rohditor runs on 64-bit Windows. Download the `.zip` from a release (or build one with
+`./scripts/package-windows.sh` in Git Bash), extract the folder anywhere and run
+`rohditor-desktop.exe`; keep the DLLs beside it. The app is not code-signed, so SmartScreen warns on
+first launch: click "More info", then "Run anyway". The release build opens no console window, so
+`--help` and error messages print nothing in a terminal; build with `cargo run -p rohditor-desktop`
+(a debug build) when you need them.
+
 ### Command line
 
 ```console

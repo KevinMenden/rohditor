@@ -1,5 +1,10 @@
 //! Rohditor on GPUI: `rohditor-desktop [FILE|FOLDER]`; `--help` lists the options.
 
+// Release builds on Windows are GUI-subsystem programs, so double-clicking the .exe opens no
+// console window. The price: a terminal shows none of the program's output, neither `--help` nor
+// error messages. Debug builds keep the console, and `RUST_LOG` output needs one.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 mod actions;
 mod app_icon;
 mod app_menu;
