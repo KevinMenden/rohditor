@@ -96,6 +96,10 @@ impl Matrix3 {
 pub const D65_WHITE: [f32; 3] = [0.950_455_9, 1.0, 1.089_057_8];
 /// CIE XYZ reference white for D50.
 pub const D50_WHITE: [f32; 3] = [0.964_22, 1.0, 0.825_21];
+/// CIE XYZ reference white for D55 (x 0.33242, y 0.34743).
+pub const D55_WHITE: [f32; 3] = [0.956_82, 1.0, 0.921_49];
+/// CIE XYZ reference white for D75 (x 0.29902, y 0.31485).
+pub const D75_WHITE: [f32; 3] = [0.949_72, 1.0, 1.226_38];
 /// CIE XYZ reference white for standard illuminant A.
 pub const A_WHITE: [f32; 3] = [1.098_5, 1.0, 0.355_85];
 

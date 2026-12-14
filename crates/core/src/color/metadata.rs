@@ -4,8 +4,8 @@ use rohditor_camera_profile::{
     CAMERA_PROFILE_EVALUATOR_VERSION, CalibrationIlluminant, MatrixCameraProfile, ProfileTable,
 };
 use rohditor_color::{
-    A_WHITE, D50_WHITE, D65_WHITE, GamutMapResult, clip_linear_srgb, compress_linear_srgb_chroma,
-    linear_srgb_to_srgb,
+    A_WHITE, D50_WHITE, D55_WHITE, D65_WHITE, D75_WHITE, GamutMapResult, clip_linear_srgb,
+    compress_linear_srgb_chroma, linear_srgb_to_srgb,
 };
 use rohditor_demosaic::WhiteBalanceGains;
 use rohditor_edit::{CameraProfileSelection, WhiteBalance};
@@ -694,12 +694,22 @@ fn camera_identity(calibration: &CameraCalibration) -> (String, String) {
     )
 }
 
+/// The reference white of a calibration illuminant and its preference (lower
+/// is preferred: daylight matrices suit most photos best).
+///
+/// Besides the CIE illuminants, DNGs from phones and CHDK name EXIF light
+/// sources; these take the color temperatures the DNG SDK gives them (Daylight,
+/// Fine weather and Flash 5500 K, Cloudy 6500 K, Shade 7500 K, Tungsten
+/// 2850 K). Fluorescent light sources are off the daylight locus and are not
+/// used.
 fn illuminant(name: &str) -> Option<([f32; 3], u8)> {
     let normalized = name.to_ascii_uppercase().replace([' ', '_', '-'], "");
     match normalized.as_str() {
-        "D65" => Some((D65_WHITE, 0)),
+        "D65" | "CLOUDYWEATHER" => Some((D65_WHITE, 0)),
         "D50" => Some((D50_WHITE, 1)),
-        "A" | "STANDARDLIGHTA" => Some((A_WHITE, 2)),
+        "D55" | "DAYLIGHT" | "FINEWEATHER" | "FLASH" => Some((D55_WHITE, 2)),
+        "D75" | "SHADE" => Some((D75_WHITE, 3)),
+        "A" | "STANDARDLIGHTA" | "TUNGSTEN" | "ISOSTUDIOTUNGSTEN" => Some((A_WHITE, 4)),
         _ => None,
     }
 }
@@ -767,6 +777,21 @@ mod tests {
                 evaluator_version: super::CAMERA_PROFILE_EVALUATOR_VERSION,
             }
         );
+    }
+
+    #[test]
+    fn exif_light_sources_resolve_to_daylight_whites_by_preference() {
+        use super::illuminant;
+
+        assert_eq!(illuminant("Daylight"), illuminant("D55"));
+        assert_eq!(illuminant("Tungsten"), illuminant("A"));
+        assert_eq!(illuminant("CloudyWeather"), illuminant("D65"));
+        assert_eq!(illuminant("Fluorescent"), None);
+        assert_eq!(illuminant("Unknown"), None);
+        // With a Daylight and a Tungsten matrix (Samsung phone DNGs), Daylight wins.
+        let preference = |name| illuminant(name).map(|(_, preference)| preference);
+        assert!(preference("Daylight") < preference("Tungsten"));
+        assert!(preference("D65") < preference("Daylight"));
     }
 
     #[test]

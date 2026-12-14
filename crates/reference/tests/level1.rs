@@ -43,7 +43,12 @@ fn dng_round_trips_through_the_raw_decoder() -> Result<(), Box<dyn Error>> {
     let frame = frame?;
 
     assert_eq!((frame.info.width, frame.info.height), (width, height));
-    assert_eq!(frame.info.white_levels, vec![f32::from(dng::WHITE_LEVEL)]);
+    // DNG white levels are measured per color (red, green, blue); this data
+    // never clips, so each stays at the declared white.
+    assert_eq!(
+        frame.info.white_levels,
+        vec![f32::from(dng::WHITE_LEVEL); 3]
+    );
     for (index, expected) in samples.iter().enumerate() {
         let decoded = f32::from(frame.mosaic[index]) / f32::from(dng::WHITE_LEVEL);
         assert!((decoded - expected).abs() < 1e-4, "sample {index}");

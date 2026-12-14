@@ -15,9 +15,10 @@ pub use gamut::{
 };
 pub use local_white_balance::{REC2020_LUMINANCE, local_white_balance_gains};
 pub use matrix::{
-    A_WHITE, ColorMathError, D50_WHITE, D65_WHITE, LINEAR_DISPLAY_P3_TO_XYZ_D65,
-    LINEAR_REC2020_TO_XYZ_D65, Matrix3, XYZ_D65_TO_LINEAR_DISPLAY_P3, XYZ_D65_TO_LINEAR_REC2020,
-    XYZ_D65_TO_LINEAR_SRGB, adapt_xyz_to_d65, chromatic_adaptation_to_d65,
+    A_WHITE, ColorMathError, D50_WHITE, D55_WHITE, D65_WHITE, D75_WHITE,
+    LINEAR_DISPLAY_P3_TO_XYZ_D65, LINEAR_REC2020_TO_XYZ_D65, Matrix3, XYZ_D65_TO_LINEAR_DISPLAY_P3,
+    XYZ_D65_TO_LINEAR_REC2020, XYZ_D65_TO_LINEAR_SRGB, adapt_xyz_to_d65,
+    chromatic_adaptation_to_d65,
 };
 pub use oklab::{
     LINEAR_DISPLAY_P3_TO_LINEAR_SRGB, LINEAR_SRGB_TO_LINEAR_DISPLAY_P3, linear_display_p3_to_oklab,

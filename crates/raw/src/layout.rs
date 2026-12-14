@@ -5,7 +5,7 @@
 use std::path::Path;
 
 use rawler::decoders::FormatHint;
-use rawler::rawimage::RawImage;
+use rawler::rawimage::{RawImage, RawPhotometricInterpretation};
 
 use crate::{ImageRect, LevelPattern, RawError};
 
@@ -53,39 +53,67 @@ fn contains(outer: ImageRect, inner: ImageRect) -> bool {
 /// Refuse sensor data the pipeline cannot develop, with a reason a person can
 /// act on, instead of letting it fail later on a metadata check.
 ///
-/// Only Bayer mosaics are developed so far. Linear DNGs are left to the
-/// pipeline (#190); other multi-component data is a camera's reduced-size
-/// RGB mode, such as Canon's sRAW and mRAW.
+/// Only 2x2 Bayer mosaics are developed so far: linear DNGs (phones, DNG
+/// converters, monochrome bodies) wait for their own develop path, and other
+/// multi-component data is a camera's reduced-size RGB mode, such as Canon's
+/// sRAW and mRAW.
 pub(crate) fn refuse_unsupported(
     image: &RawImage,
     format_hint: FormatHint,
     path: &Path,
 ) -> Result<(), RawError> {
-    if image.cpp == 1 || format_hint == FormatHint::DNG {
-        return Ok(());
+    let cfa = match &image.photometric {
+        RawPhotometricInterpretation::Cfa(config) => Some((config.cfa.width, config.cfa.height)),
+        _ => None,
+    };
+    match unsupported_layout(format_hint, cfa, image.cpp) {
+        None => Ok(()),
+        Some(reason) => Err(RawError::Unsupported {
+            path: path.to_path_buf(),
+            reason: format!("{} {} {reason}", image.clean_make, image.clean_model),
+        }),
     }
-    Err(RawError::Unsupported {
-        path: path.to_path_buf(),
-        reason: format!(
-            "{} {} stores reduced-size RGB ({} components per pixel, such as Canon sRAW or \
-             mRAW); only full-size RAW is supported",
-            image.clean_make, image.clean_model, image.cpp
+}
+
+/// Why sensor data with this color filter array (width and height, `None`
+/// when the data is not a mosaic) and component count cannot be developed.
+fn unsupported_layout(
+    format_hint: FormatHint,
+    cfa: Option<(usize, usize)>,
+    components_per_pixel: usize,
+) -> Option<String> {
+    match cfa {
+        Some((2, 2)) if components_per_pixel == 1 => None,
+        Some((width, height)) if (width, height) != (2, 2) => Some(format!(
+            "has a {width}x{height} color filter array (such as Fujifilm X-Trans); only 2x2 \
+             Bayer mosaics are supported"
+        )),
+        None if format_hint == FormatHint::DNG => Some(
+            "is a linear (already demosaiced) DNG; only mosaic DNGs are supported so far"
+                .to_owned(),
         ),
-    })
+        None if components_per_pixel == 1 => None,
+        _ => Some(format!(
+            "stores reduced-size RGB ({components_per_pixel} components per pixel, such as Canon \
+             sRAW or mRAW); only full-size RAW is supported"
+        )),
+    }
 }
 
-/// `rawler` reports Nikon's High Efficiency compression (HE and HE*,
-/// TicoRAW-based) as a decoder failure, which would read as a corrupt file.
-/// Recognize it by `rawler`'s message so it is refused as unsupported instead.
-pub(crate) fn is_unsupported_variant(rawler_reason: &str) -> bool {
-    rawler_reason.starts_with("NEF compression Some(HighEfficency")
-}
-
-pub(crate) fn unsupported_variant_reason(rawler_reason: &str) -> String {
-    format!(
+/// A variant `rawler` reports as a decoder failure although the file is fine,
+/// which would read as a corrupt file: the reason to refuse it as unsupported
+/// instead, recognized by `rawler`'s message.
+pub(crate) fn unsupported_variant(rawler_reason: &str) -> Option<String> {
+    let what = if rawler_reason.starts_with("NEF compression Some(HighEfficency") {
+        // HE and HE* are TicoRAW-based.
         "Nikon High Efficiency compression (HE or HE*) is not supported; only Lossless, Lossy \
-         and uncompressed NEF are ({rawler_reason})"
-    )
+         and uncompressed NEF are"
+    } else if rawler_reason.starts_with("TODO: Unsupported DNG compression") {
+        "this DNG compression is not supported"
+    } else {
+        return None;
+    };
+    Some(format!("{what} ({rawler_reason})"))
 }
 
 #[cfg(test)]
@@ -125,16 +153,30 @@ mod tests {
     }
 
     #[test]
-    fn nikon_high_efficiency_is_an_unsupported_variant() {
-        assert!(is_unsupported_variant(
-            "NEF compression Some(HighEfficency) is not supported"
-        ));
-        assert!(is_unsupported_variant(
-            "NEF compression Some(HighEfficencyStar) is not supported"
-        ));
-        assert!(!is_unsupported_variant(
-            "Failed to find a suitable IFD in NEF decoder"
-        ));
+    fn only_single_component_2x2_mosaics_are_developed() {
+        assert_eq!(unsupported_layout(FormatHint::CR3, Some((2, 2)), 1), None);
+        assert_eq!(unsupported_layout(FormatHint::DNG, Some((2, 2)), 1), None);
+        let refusal = |hint, cfa, cpp| unsupported_layout(hint, cfa, cpp).unwrap_or_default();
+        assert!(refusal(FormatHint::DNG, Some((6, 6)), 1).contains("X-Trans"));
+        assert!(refusal(FormatHint::DNG, None, 3).contains("linear"));
+        // Monochrome bodies write linear DNGs with one component.
+        assert!(refusal(FormatHint::DNG, None, 1).contains("linear"));
+        assert!(refusal(FormatHint::CR2, Some((2, 2)), 3).contains("sRAW"));
+    }
+
+    #[test]
+    fn variants_rawler_cannot_read_are_unsupported_not_corrupt() {
+        let he = unsupported_variant("NEF compression Some(HighEfficency) is not supported");
+        assert!(he.is_some_and(|reason| reason.starts_with("Nikon High Efficiency")));
+        assert!(
+            unsupported_variant("NEF compression Some(HighEfficencyStar) is not supported")
+                .is_some()
+        );
+        assert!(unsupported_variant("TODO: Unsupported DNG compression").is_some());
+        assert_eq!(
+            unsupported_variant("Failed to find a suitable IFD in NEF decoder"),
+            None
+        );
     }
 
     #[test]
