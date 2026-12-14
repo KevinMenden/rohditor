@@ -45,6 +45,10 @@ fn format_components(components: rohditor_core::CorrectionComponents) -> String 
 pub(super) fn format_quality(format: ExportFormat) -> String {
     match format {
         ExportFormat::Jpeg { quality } => format!(" (quality {quality})"),
+        ExportFormat::GainMapJpeg {
+            quality,
+            headroom_stops,
+        } => format!(" (quality {quality}, {headroom_stops} stops of headroom)"),
         ExportFormat::Png { .. } | ExportFormat::Tiff { .. } => String::new(),
     }
 }

@@ -3,7 +3,8 @@
 //! The quantized [`ExportImage`] and format settings live in `types.rs` so the
 //! CPU pipeline can produce a codec-independent result. This module owns only
 //! format dispatch (JPEG, PNG, TIFF) and transactional destination writes.
-//! Metadata construction lives in `exif.rs`, TIFF encoding in `tiff_output.rs`.
+//! Metadata construction lives in `exif.rs`, TIFF encoding in `tiff_output.rs`,
+//! and gain-map JPEG assembly in `gain_map_jpeg/`.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -17,6 +18,7 @@ use thiserror::Error;
 use crate::output::{WriteSeek, write_transactionally};
 
 mod exif;
+mod gain_map_jpeg;
 mod icc;
 mod naming;
 mod sharpening;
@@ -25,6 +27,7 @@ mod types;
 mod upscale;
 
 use exif::SafeMetadata;
+pub use gain_map_jpeg::{GainMapExportImage, export_gain_map_image};
 use icc::icc_profile;
 pub use naming::*;
 pub use rohditor_neural::UpscaleFactor;
@@ -89,20 +92,16 @@ pub fn export_image(
     settings: ExportSettings,
 ) -> Result<ExportReport, ExportError> {
     settings.validate_destination(destination)?;
+    if let ExportFormat::GainMapJpeg { .. } = settings.format {
+        return Err(ExportError::InvalidSettings {
+            reason: "a gain-map JPEG needs a gain map; export it with export_gain_map_image"
+                .to_owned(),
+        });
+    }
     validate_image(image, settings.format)?;
 
-    let width = u32::try_from(image.width()).map_err(|_| ExportError::InvalidSettings {
-        reason: format!(
-            "output width {} does not fit in a file format",
-            image.width()
-        ),
-    })?;
-    let height = u32::try_from(image.height()).map_err(|_| ExportError::InvalidSettings {
-        reason: format!(
-            "output height {} does not fit in a file format",
-            image.height()
-        ),
-    })?;
+    let width = output_dimension("width", image.width())?;
+    let height = output_dimension("height", image.height())?;
     let icc_profile = icc_profile(image.color_space());
     let metadata = match settings.metadata {
         ExportMetadataPolicy::None => None,
@@ -132,6 +131,13 @@ pub fn export_image(
         bit_depth: image.bit_depth(),
         bytes_written,
         metadata_embedded: metadata.is_some(),
+    })
+}
+
+/// A pixel dimension as the `u32` every file format stores.
+fn output_dimension(axis: &str, value: usize) -> Result<u32, ExportError> {
+    u32::try_from(value).map_err(|_| ExportError::InvalidSettings {
+        reason: format!("output {axis} {value} does not fit in a file format"),
     })
 }
 

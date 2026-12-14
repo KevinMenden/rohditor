@@ -453,3 +453,54 @@ fn compare_with_sdr_export(
     assert!(peak > 2.0 && peak <= HEADROOM, "{size:?}: peak {peak}");
     Ok(())
 }
+
+#[test]
+fn gain_map_export_boosts_the_highlights_of_its_base_only() -> Result<(), Box<dyn Error>> {
+    let mut recipe = EditRecipe::default();
+    recipe.light.exposure_ev = 1.5;
+    let result = CpuPipeline::default().render_gain_map_export(
+        &ramp_frame(),
+        &recipe,
+        RenderOptions::default(),
+        DitherMode::None,
+        OutputSize::Original,
+        ExportColorSpace::DisplayP3,
+        3.0,
+    )?;
+    let image = result.image;
+    // The 48x32 frame is rotated to 32x48; the map is half size.
+    assert_eq!((image.base.width(), image.base.height()), (32, 48));
+    assert_eq!(image.base.color_space().primaries, RgbPrimaries::DisplayP3);
+    assert_eq!((image.gain_map.width(), image.gain_map.height()), (16, 24));
+    assert_eq!(image.metadata.alternate_hdr_headroom_log2, 3.0);
+    assert_eq!(image.metadata.channels[0].max_log2, 3.0);
+    // The ramp runs down the rotated output: the dark top gets no boost, the bright bottom
+    // more than 3/4 of a stop (64 of 255 codes span 3/4 of the 3-stop range).
+    let map = |x: usize, y: usize| image.gain_map.data()[y * 16 + x];
+    assert_eq!(map(8, 0), 0, "shadows must not be boosted");
+    assert!(map(8, 23) > 64, "highlights boosted by only {}", map(8, 23));
+    assert!(
+        (12..24).all(|y| map(8, y - 1) <= map(8, y)),
+        "boost not rising with the ramp"
+    );
+    Ok(())
+}
+
+#[test]
+fn gain_map_export_rejects_unusable_headroom() {
+    for headroom_log2 in [0.0, -1.0, f32::NAN] {
+        let result = CpuPipeline::default().render_gain_map_export(
+            &ramp_frame(),
+            &EditRecipe::default(),
+            RenderOptions::default(),
+            DitherMode::None,
+            OutputSize::Original,
+            ExportColorSpace::DisplayP3,
+            headroom_log2,
+        );
+        assert!(
+            matches!(result, Err(PipelineError::InvalidHeadroom { .. })),
+            "{headroom_log2}: {result:?}"
+        );
+    }
+}

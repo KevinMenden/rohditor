@@ -5,7 +5,8 @@ use std::path::PathBuf;
 use anyhow::Result;
 use clap::{Parser, Subcommand};
 use rohditor_core::{
-    JPEG_QUALITY_MAX, JPEG_QUALITY_MIN, OutputMedium, OutputSharpening, OutputSharpeningStrength,
+    HDR_HEADROOM_STOPS_MAX, HDR_HEADROOM_STOPS_MIN, JPEG_QUALITY_MAX, JPEG_QUALITY_MIN,
+    OutputMedium, OutputSharpening, OutputSharpeningStrength,
 };
 use rohditor_edit::{
     BLACKS_RANGE, CONTRAST_RANGE, EXPOSURE_EV_RANGE, HIGHLIGHTS_RANGE, NoiseReduction,
@@ -255,6 +256,15 @@ pub(super) enum Command {
             value_parser = clap::value_parser!(u8).range(i64::from(JPEG_QUALITY_MIN)..=i64::from(JPEG_QUALITY_MAX))
         )]
         jpeg_quality: Option<u8>,
+
+        /// Write an HDR gain-map JPEG whose highlights reach this many stops above diffuse
+        /// white on an HDR display (CPU only); JPEG only. Pair it with `--color-space display-p3`.
+        #[arg(
+            long,
+            value_name = "STOPS",
+            value_parser = clap::value_parser!(u8).range(i64::from(HDR_HEADROOM_STOPS_MIN)..=i64::from(HDR_HEADROOM_STOPS_MAX))
+        )]
+        hdr_headroom: Option<u8>,
 
         /// Integer sample depth; PNG and TIFF only (default: 8).
         #[arg(long, value_enum, value_name = "8|16")]

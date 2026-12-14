@@ -10,6 +10,11 @@ pub const JPEG_QUALITY_MIN: u8 = 1;
 pub const JPEG_QUALITY_MAX: u8 = 100;
 pub const JPEG_QUALITY_DEFAULT: u8 = 90;
 
+/// Headroom range of a gain-map JPEG, in whole stops above diffuse white. Four stops (16x)
+/// is about the most current Apple XDR displays offer; more only costs gain-map precision.
+pub const HDR_HEADROOM_STOPS_MIN: u8 = 1;
+pub const HDR_HEADROOM_STOPS_MAX: u8 = 4;
+
 /// Encoded file format and format-specific settings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -24,6 +29,13 @@ pub enum ExportFormat {
         bit_depth: OutputBitDepth,
         compression: TiffCompression,
     },
+    /// An 8-bit SDR JPEG base with an appended gain-map JPEG that lifts highlights up to
+    /// `headroom_stops` above diffuse white on an HDR display. It carries both ISO 21496-1
+    /// and Ultra HDR metadata (see `export_gain_map_image`).
+    GainMapJpeg {
+        quality: u8,
+        headroom_stops: u8,
+    },
 }
 
 impl ExportFormat {
@@ -31,6 +43,7 @@ impl ExportFormat {
     pub const fn bit_depth(self) -> OutputBitDepth {
         match self {
             Self::Jpeg { .. }
+            | Self::GainMapJpeg { .. }
             | Self::Png {
                 bit_depth: PngBitDepth::Eight,
             } => OutputBitDepth::Eight,
@@ -45,6 +58,7 @@ impl ExportFormat {
     pub const fn description(self) -> &'static str {
         match self {
             Self::Jpeg { .. } => "JPEG",
+            Self::GainMapJpeg { .. } => "HDR gain-map JPEG",
             Self::Png { .. } => "PNG",
             Self::Tiff { .. } => "TIFF",
         }
@@ -54,7 +68,7 @@ impl ExportFormat {
     #[must_use]
     pub const fn file_extension(self) -> &'static str {
         match self {
-            Self::Jpeg { .. } => "jpg",
+            Self::Jpeg { .. } | Self::GainMapJpeg { .. } => "jpg",
             Self::Png { .. } => "png",
             Self::Tiff { .. } => "tif",
         }
@@ -63,7 +77,7 @@ impl ExportFormat {
     #[must_use]
     pub fn accepts_extension(self, extension: &str) -> bool {
         match self {
-            Self::Jpeg { .. } => {
+            Self::Jpeg { .. } | Self::GainMapJpeg { .. } => {
                 extension.eq_ignore_ascii_case("jpg") || extension.eq_ignore_ascii_case("jpeg")
             }
             Self::Png { .. } => extension.eq_ignore_ascii_case("png"),
@@ -306,16 +320,35 @@ impl Default for ExportSettings {
 impl ExportSettings {
     pub fn validate(self) -> Result<(), ExportError> {
         self.size.validate()?;
-        if let ExportFormat::Jpeg { quality } = self.format
-            && !(JPEG_QUALITY_MIN..=JPEG_QUALITY_MAX).contains(&quality)
-        {
-            return Err(ExportError::InvalidSettings {
-                reason: format!(
-                    "JPEG quality {quality} is outside the inclusive range {JPEG_QUALITY_MIN}..={JPEG_QUALITY_MAX}"
-                ),
-            });
+        match self.format {
+            ExportFormat::Jpeg { quality } => validate_jpeg_quality(quality),
+            ExportFormat::GainMapJpeg {
+                quality,
+                headroom_stops,
+            } => {
+                validate_jpeg_quality(quality)?;
+                self.validate_gain_map(headroom_stops)
+            }
+            ExportFormat::Png { .. } | ExportFormat::Tiff { .. } => Ok(()),
         }
-        Ok(())
+    }
+
+    /// Gain-map limits of v1: the HDR rendition has neither output sharpening nor AI
+    /// upscaling, so a base with either would no longer match the map computed against it.
+    fn validate_gain_map(self, headroom_stops: u8) -> Result<(), ExportError> {
+        let reason = if !(HDR_HEADROOM_STOPS_MIN..=HDR_HEADROOM_STOPS_MAX).contains(&headroom_stops)
+        {
+            format!(
+                "HDR headroom {headroom_stops} stops is outside the inclusive range {HDR_HEADROOM_STOPS_MIN}..={HDR_HEADROOM_STOPS_MAX}"
+            )
+        } else if self.sharpening.is_some() {
+            "output sharpening is not supported for gain-map JPEG export yet".to_owned()
+        } else if self.upscale.is_some() {
+            "AI upscaling is not supported for gain-map JPEG export yet".to_owned()
+        } else {
+            return Ok(());
+        };
+        Err(ExportError::InvalidSettings { reason })
     }
 
     pub fn validate_destination(self, destination: &Path) -> Result<(), ExportError> {
@@ -335,6 +368,17 @@ impl ExportSettings {
             ),
         })
     }
+}
+
+fn validate_jpeg_quality(quality: u8) -> Result<(), ExportError> {
+    if (JPEG_QUALITY_MIN..=JPEG_QUALITY_MAX).contains(&quality) {
+        return Ok(());
+    }
+    Err(ExportError::InvalidSettings {
+        reason: format!(
+            "JPEG quality {quality} is outside the inclusive range {JPEG_QUALITY_MIN}..={JPEG_QUALITY_MAX}"
+        ),
+    })
 }
 
 /// Quantized, transfer-encoded pixels ready for a file encoder. The color

@@ -7,9 +7,11 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use image::{ColorType, ImageDecoder, ImageReader};
 use rohditor_core::{
     CollisionPolicy, DitherMode, ExportColorSpace, ExportFormat, ExportImage, ExportMetadataPolicy,
-    ExportSettings, OutputBitDepth, OutputSize, PngBitDepth, TiffCompression, export_image,
-    paths_refer_to_same_file, write_output_bytes,
+    ExportSettings, GainMapExportImage, OutputBitDepth, OutputMedium, OutputSharpening,
+    OutputSharpeningStrength, OutputSize, PngBitDepth, TiffCompression, export_gain_map_image,
+    export_image, paths_refer_to_same_file, write_output_bytes,
 };
+use rohditor_gainmap::{ChannelMetadata, GainMapImage, GainMapMetadata};
 use rohditor_image::{DisplayColorSpace, DisplayRgbImage, Orientation};
 use rohditor_raw::{
     CameraColorMatrix, CameraMatrixOrigin, CaptureMetadata, CfaPattern, LevelPattern,
@@ -111,6 +113,115 @@ fn display_p3_image_embeds_the_p3_profile_not_srgb() -> Result<(), Box<dyn Error
         assert!(contains_bytes(&profile, b"Rohditor Display P3"));
         assert!(!contains_bytes(&profile, b"Rohditor sRGB"));
     }
+    Ok(())
+}
+
+#[test]
+fn gain_map_jpeg_keeps_p3_profile_and_safe_exif_on_its_base() -> Result<(), Box<dyn Error>> {
+    let outputs = TempDirectory::new("gain-map")?;
+    let (width, height) = (96, 64);
+    let srgb = rgb8_pattern(width, height)?;
+    let image = GainMapExportImage {
+        base: DisplayRgbImage::new(
+            width,
+            height,
+            srgb.row_stride(),
+            DisplayColorSpace::DISPLAY_P3,
+            srgb.into_data(),
+        )?,
+        gain_map: GainMapImage::new(48, 32, 1, vec![128; 48 * 32])?,
+        metadata: GainMapMetadata::single_channel(ChannelMetadata::new(0.0, 3.0), 3.0),
+    };
+    let settings = ExportSettings {
+        format: ExportFormat::GainMapJpeg {
+            quality: 90,
+            headroom_stops: 3,
+        },
+        color_space: ExportColorSpace::DisplayP3,
+        ..ExportSettings::default()
+    };
+    let path = outputs.path().join("hdr.jpg");
+    let report = export_gain_map_image(&path, &image, &source_info(), settings)?;
+    assert_eq!((report.width, report.height), (96, 64));
+    assert!(report.metadata_embedded);
+    let bytes = fs::read(&path)?;
+    assert_eq!(report.bytes_written, bytes.len() as u64);
+
+    // Readers without gain-map support see an ordinary tagged JPEG.
+    let mut decoder = ImageReader::open(&path)?
+        .with_guessed_format()?
+        .into_decoder()?;
+    assert_eq!(decoder.dimensions(), (96, 64));
+    let profile = decoder.icc_profile()?.ok_or("missing ICC profile")?;
+    assert!(contains_bytes(&profile, b"Rohditor Display P3"));
+    let exif = decoder.exif_metadata()?.ok_or("missing EXIF")?;
+    assert!(contains_bytes(&exif, b"ILCE-6400"));
+    // Gain-map metadata is written whatever the EXIF policy says.
+    for marker in [
+        &b"urn:iso:std:iso:ts:21496:-1"[..],
+        b"hdrgm:GainMapMax",
+        b"MPF\0",
+    ] {
+        assert!(contains_bytes(&bytes, marker), "missing {marker:?}");
+    }
+
+    // The existing file is kept unless overwriting is asked for.
+    assert!(export_gain_map_image(&path, &image, &source_info(), settings).is_err());
+    let without_exif = ExportSettings {
+        metadata: ExportMetadataPolicy::None,
+        collision: CollisionPolicy::Overwrite,
+        ..settings
+    };
+    let report = export_gain_map_image(&path, &image, &source_info(), without_exif)?;
+    assert!(!report.metadata_embedded);
+    assert!(contains_bytes(&fs::read(&path)?, b"hdrgm:GainMapMax"));
+    Ok(())
+}
+
+#[test]
+fn gain_map_settings_are_checked_against_the_writer_used() -> Result<(), Box<dyn Error>> {
+    let outputs = TempDirectory::new("gain-map-settings")?;
+    let gain_map = ExportSettings {
+        format: ExportFormat::GainMapJpeg {
+            quality: 90,
+            headroom_stops: 3,
+        },
+        ..ExportSettings::default()
+    };
+    // A plain SDR image cannot silently become a "gain-map" JPEG without its map.
+    let sdr = ExportImage::Rgb8(rgb8_pattern(8, 6)?);
+    let path = outputs.path().join("sdr.jpg");
+    assert!(export_image(&path, &sdr, &source_info(), gain_map).is_err());
+    assert!(!path.exists());
+
+    for headroom_stops in [0, 5] {
+        let settings = ExportSettings {
+            format: ExportFormat::GainMapJpeg {
+                quality: 90,
+                headroom_stops,
+            },
+            ..gain_map
+        };
+        assert!(settings.validate().is_err(), "{headroom_stops} stops");
+    }
+    let sharpened = ExportSettings {
+        sharpening: Some(OutputSharpening {
+            medium: OutputMedium::Screen,
+            strength: OutputSharpeningStrength::Standard,
+        }),
+        ..gain_map
+    };
+    assert!(sharpened.validate().is_err());
+    assert!(
+        gain_map
+            .validate_destination(Path::new("photo.JPEG"))
+            .is_ok()
+    );
+    assert!(
+        gain_map
+            .validate_destination(Path::new("photo.png"))
+            .is_err()
+    );
     Ok(())
 }
 

@@ -14,6 +14,7 @@ rohditor-color = { path = "../color" }
 rohditor-demosaic = { path = "../demosaic" }
 rohditor-detail = { path = "../detail" }
 rohditor-edit = { path = "../edit" }
+rohditor-gainmap = { path = "../gainmap" }
 rohditor-highlight = { path = "../highlight" }
 rohditor-image = { path = "../image" }
 rohditor-look = { path = "../look" }

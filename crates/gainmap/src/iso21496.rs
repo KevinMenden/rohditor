@@ -54,6 +54,14 @@ pub fn to_bytes(metadata: &GainMapMetadata) -> Result<Vec<u8>, GainMapError> {
     Ok(out)
 }
 
+/// The version-only payload the *base* image of a JPEG carries to announce that a gain map
+/// follows (as libultrahdr writes it); the full metadata sits in the gain-map image.
+#[must_use]
+pub fn version_only_bytes() -> [u8; 4] {
+    let [a, b] = VERSION.to_be_bytes();
+    [a, b, a, b] // minimum_version, writer_version
+}
+
 /// Parses a payload written by this module or by another ISO 21496-1 writer.
 ///
 /// Flag bits other than multichannel and use-base-color-space are rejected rather than

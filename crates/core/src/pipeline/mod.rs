@@ -7,6 +7,7 @@ mod defringe;
 mod detail;
 mod detail_contract;
 mod extended_export;
+mod gain_map_export;
 mod local_detail;
 mod local_work;
 mod mask_overlay;
@@ -27,6 +28,7 @@ pub use detail::{
 };
 pub use detail_contract::DetailContract;
 pub use extended_export::ExtendedRenderResult;
+pub use gain_map_export::GainMapRenderResult;
 pub use local_detail::{LocalDetailImage, local_detail_variants};
 pub use mask_overlay::render_mask_overlay_from_base;
 pub use memory::{CPU_WORKING_SET_LIMIT_BYTES, MemoryEstimate};

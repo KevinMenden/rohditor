@@ -68,6 +68,20 @@ pub enum PipelineError {
 
     #[error("neural processing failed: {reason}")]
     Neural { reason: String },
+
+    #[error("gain-map computation failed: {reason}")]
+    GainMap { reason: String },
+}
+
+impl From<rohditor_gainmap::GainMapError> for PipelineError {
+    fn from(error: rohditor_gainmap::GainMapError) -> Self {
+        match error {
+            rohditor_gainmap::GainMapError::Cancelled => Self::Cancelled,
+            error => Self::GainMap {
+                reason: error.to_string(),
+            },
+        }
+    }
 }
 
 impl From<ImageError> for PipelineError {

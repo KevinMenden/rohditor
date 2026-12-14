@@ -56,6 +56,9 @@ pub const GAINMAP_ALGORITHM_VERSION: u32 = 1;
 /// Luminance weights of the Display P3 primaries (D65), the base primaries Apple uses.
 pub const P3_LUMA_WEIGHTS: [f32; 3] = [0.228_975, 0.691_738, 0.079_287];
 
+/// Luminance weights of the sRGB / Rec.709 primaries (D65).
+pub const SRGB_LUMA_WEIGHTS: [f32; 3] = [0.212_6, 0.715_2, 0.072_2];
+
 /// Offset both Ultra HDR and Apple use to keep the ratio finite near black (1/64).
 pub const DEFAULT_OFFSET: f32 = 1.0 / 64.0;
 
