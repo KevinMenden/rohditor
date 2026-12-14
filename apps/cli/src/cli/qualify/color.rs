@@ -28,6 +28,14 @@ const MAX_TINT_ERROR: f32 = 0.01;
 /// 0.03 to 0.13 with the fitted Matched rendering, depending on the scene.
 const WARN_CAMERA_ERROR: f32 = 0.2;
 const FAIL_CAMERA_ERROR: f32 = 0.3;
+/// Largest mean offset of the render's red or blue difference from the JPEG's.
+/// Sony and well-decoded Canon files stay below 0.12; the magenta casts of
+/// broken Canon decodes start at 0.25.
+const WARN_CAST: f32 = 0.15;
+const FAIL_CAST: f32 = 0.2;
+/// Below this chroma spread the camera JPEG is treated as monochrome. A
+/// monochrome picture style measures 0, a frosty, nearly neutral scene 0.004.
+const MONOCHROME_SPREAD: f32 = 0.001;
 /// Long edge of the render compared with the camera JPEG.
 const CAMERA_MATCH_LONG_EDGE: usize = 768;
 
@@ -167,10 +175,10 @@ pub(super) fn camera_match(
     let Some(difference) = compare_proxies(&proxy, &camera_proxy) else {
         return Check::fail("camera match", "the render and the JPEG share no framing");
     };
-    let chroma = ChromaCorrelation::between(proxy.pixels(), camera_proxy.pixels());
+    let chroma = ChromaComparison::between(proxy.pixels(), camera_proxy.pixels());
     let detail = format!(
-        "{} rendering, mean color error {:.3}, luminance RMS {:.3}, chroma correlation {:.2} \
-         (red and blue swapped {:.2})",
+        "{} rendering, mean color error {:.3}, luminance RMS {:.3}, cast {:+.3}/{:+.3} \
+         (red/blue minus green), chroma correlation {:.2} (red and blue swapped {:.2})",
         if look.is_some() {
             "fitted Matched"
         } else {
@@ -178,20 +186,36 @@ pub(super) fn camera_match(
         },
         difference.mean_color_error,
         difference.luminance_rms,
+        chroma.cast[0],
+        chroma.cast[1],
         chroma.same,
         chroma.swapped,
     );
-    if chroma.swapped > chroma.same {
+    if chroma.camera_spread < MONOCHROME_SPREAD {
+        Check::warn(
+            "camera match",
+            format!(
+                "{detail}: the camera JPEG is monochrome (chroma spread {:.4}), compare the \
+                 colors by eye",
+                chroma.camera_spread
+            ),
+        )
+    } else if chroma.swapped > chroma.same {
         Check::fail(
             "camera match",
             format!("{detail}: red and blue look swapped (CFA phase or pattern)"),
+        )
+    } else if chroma.largest_cast() > FAIL_CAST {
+        Check::fail(
+            "camera match",
+            format!("{detail}: color cast (white balance, matrix or black level)"),
         )
     } else if difference.mean_color_error > FAIL_CAMERA_ERROR {
         Check::fail(
             "camera match",
             format!("{detail}: far from the camera JPEG"),
         )
-    } else if difference.mean_color_error > WARN_CAMERA_ERROR {
+    } else if chroma.largest_cast() > WARN_CAST || difference.mean_color_error > WARN_CAMERA_ERROR {
         Check::warn("camera match", format!("{detail}: compare the images"))
     } else {
         Check::pass("camera match", detail)
@@ -201,16 +225,23 @@ pub(super) fn camera_match(
 /// How the render's color differences (red minus green, blue minus green)
 /// follow the camera JPEG's. A red/blue swap from a wrong CFA phase can keep
 /// the mean color error low in a muted scene, but it always makes the render's
-/// red difference follow the JPEG's blue difference instead of its red one.
+/// red difference follow the JPEG's blue difference instead of its red one. A
+/// wrong white balance or matrix shows as a cast: the same differences offset
+/// over the whole frame.
 #[derive(Debug, Clone, Copy, PartialEq)]
-struct ChromaCorrelation {
+struct ChromaComparison {
     /// Mean correlation of red with red and blue with blue.
     same: f32,
     /// Mean correlation of red with blue and blue with red.
     swapped: f32,
+    /// Mean red and blue difference of the render minus the JPEG's.
+    cast: [f32; 2],
+    /// Larger standard deviation of the JPEG's two differences; near zero for
+    /// a monochrome picture style, which has no color to compare.
+    camera_spread: f32,
 }
 
-impl ChromaCorrelation {
+impl ChromaComparison {
     fn between(render: &[[f32; 3]], camera: &[[f32; 3]]) -> Self {
         let red =
             |pixels: &[[f32; 3]]| -> Vec<f32> { pixels.iter().map(|p| p[0] - p[1]).collect() };
@@ -223,8 +254,36 @@ impl ChromaCorrelation {
                 * (correlation(&render_red, &camera_red) + correlation(&render_blue, &camera_blue)),
             swapped: 0.5
                 * (correlation(&render_red, &camera_blue) + correlation(&render_blue, &camera_red)),
+            cast: [
+                mean(&render_red) - mean(&camera_red),
+                mean(&render_blue) - mean(&camera_blue),
+            ],
+            camera_spread: deviation(&camera_red).max(deviation(&camera_blue)),
         }
     }
+
+    fn largest_cast(self) -> f32 {
+        self.cast[0].abs().max(self.cast[1].abs())
+    }
+}
+
+fn mean(values: &[f32]) -> f32 {
+    if values.is_empty() {
+        0.0
+    } else {
+        values.iter().sum::<f32>() / values.len() as f32
+    }
+}
+
+fn deviation(values: &[f32]) -> f32 {
+    let center = mean(values);
+    mean(
+        &values
+            .iter()
+            .map(|value| (value - center).powi(2))
+            .collect::<Vec<_>>(),
+    )
+    .sqrt()
 }
 
 /// Pearson correlation; 0 when either side does not vary.
@@ -273,7 +332,7 @@ mod tests {
             .map(|p| p.map(|value| 0.1 + 0.8 * value))
             .collect();
 
-        let chroma = ChromaCorrelation::between(&render, &camera);
+        let chroma = ChromaComparison::between(&render, &camera);
         assert!(chroma.same > 0.99, "{chroma:?}");
         assert!(chroma.swapped < chroma.same, "{chroma:?}");
     }
@@ -283,8 +342,32 @@ mod tests {
         let camera = pixels();
         let render: Vec<[f32; 3]> = camera.iter().map(|p| [p[2], p[1], p[0]]).collect();
 
-        let chroma = ChromaCorrelation::between(&render, &camera);
+        let chroma = ChromaComparison::between(&render, &camera);
         assert!(chroma.swapped > chroma.same, "{chroma:?}");
+    }
+
+    #[test]
+    fn a_tint_shows_as_a_cast() {
+        let camera = pixels();
+        let render: Vec<[f32; 3]> = camera
+            .iter()
+            .map(|p| [p[0] + 0.1, p[1] - 0.1, p[2]])
+            .collect();
+
+        let chroma = ChromaComparison::between(&render, &camera);
+        assert!((chroma.cast[0] - 0.2).abs() < 1.0e-6, "{chroma:?}");
+        assert!((chroma.cast[1] - 0.1).abs() < 1.0e-6, "{chroma:?}");
+        assert!((chroma.largest_cast() - 0.2).abs() < 1.0e-6);
+    }
+
+    #[test]
+    fn a_gray_camera_jpeg_has_no_spread() {
+        let camera: Vec<[f32; 3]> = pixels().iter().map(|p| [p[1]; 3]).collect();
+
+        assert_eq!(
+            ChromaComparison::between(&pixels(), &camera).camera_spread,
+            0.0
+        );
     }
 
     #[test]

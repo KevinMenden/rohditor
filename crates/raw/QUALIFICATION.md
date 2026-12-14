@@ -27,7 +27,7 @@ Each item is a column of the report.
 | saturation | Where each CFA channel saturates, from the top of its histogram, relative to the metadata white. | A channel clips below 0.99 of white, so highlight handling would not detect its clipping. |
 | color matrix | The automatic camera color resolves; white-balanced neutral stays neutral. | No matrix, or neutral input comes out tinted. WARN when only the decoder's legacy fallback matrix exists. |
 | white balance | As Shot gains to Temperature/Tint and back, unchanged and after a 1000 K, +0.1 tint edit. | The round trip changes the gains or the edit. WARN when As Shot has no coordinates. |
-| camera match | The default render (Matched, camera look fitted) against the embedded JPEG on a coarse proxy: mean color error, and whether the red and blue color differences follow the JPEG's red and blue or each other's. | Red and blue correlate crosswise (wrong CFA phase), or the mean color error exceeds 0.3. WARN above 0.2. |
+| camera match | The default render (Matched, camera look fitted) against the embedded JPEG on a coarse proxy: mean color error, the mean offset of the red-minus-green and blue-minus-green differences (a cast), and whether those differences follow the JPEG's red and blue or each other's. | Red and blue correlate crosswise (wrong CFA phase), a cast above 0.2 (white balance, matrix or black level), or a mean color error above 0.3. WARN for a cast above 0.15, an error above 0.2, or a monochrome camera JPEG (nothing to compare colors with). |
 | highlights | Clip's affected sites per channel in the default develop. | A channel the saturation check found clipped has no affected sites. |
 | optics | The lens name as decoded, matched against the bundled Lensfun database. | Never; WARN when the camera or lens is missing or ambiguous. |
 | orientation | The orientation tag is read. | Never; WARN when it is missing. |
@@ -35,9 +35,10 @@ Each item is a column of the report.
 | metadata | The capture facts of the info panel. | Capture time, camera, focal length, shutter, aperture or ISO is missing. |
 | develop | The default recipe develops at full resolution on the CPU. | The pipeline refuses the file. |
 
-On the Sony A6400 corpus, the Matched mean color error is 0.03 to 0.13, the same-channel chroma
-correlation 0.65 to 0.99, and every channel saturates at 1.07 to 1.09x the metadata white. With a
-deliberately wrong CFA phase, every file fails the camera match.
+On the Sony A6400 corpus, the Matched mean color error is 0.03 to 0.13, the cast at most 0.12, the
+same-channel chroma correlation 0.65 to 0.99, and every channel saturates at 1.07 to 1.09x the
+metadata white. With red and blue deliberately swapped, every file fails the camera match. On
+raw.pixls.us Canon files, broken decodes show magenta casts of 0.25 and more.
 
 ## Visual review
 
