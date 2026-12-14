@@ -61,8 +61,8 @@ Download the latest build for your platform from [GitHub Releases](https://githu
 
 ### Linux
 
-Release builds for x86_64 come as a tarball laid out like an install prefix. Extract it into
-`~/.local` (or `/usr/local`), which puts the app on the desktop menu:
+Rohditor runs on Wayland and X11. Release builds for x86_64 come as a tarball laid out like an
+install prefix. Extract it into `~/.local` (or `/usr/local`), which puts the app on the desktop menu:
 
 ```console
 tar -xzf rohditor-<version>-linux-x86_64.tar.gz -C ~/.local --strip-components=1
@@ -88,7 +88,9 @@ first launch: click "More info", then "Run anyway". The release build opens no c
 
 ### Build from source
 
-You need a recent Rust toolchain (pinned in `rust-toolchain.toml`).
+You need a recent Rust toolchain (pinned in `rust-toolchain.toml`). On Debian/Ubuntu, install
+`libfontconfig-dev`, `libwayland-dev`, `libxcb1-dev`, `libxkbcommon-dev` and
+`libxkbcommon-x11-dev`.
 
 ```console
 cargo run --release -p rohditor-desktop                  # open the editor

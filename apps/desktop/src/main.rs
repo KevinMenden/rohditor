@@ -43,9 +43,9 @@ use crate::library::{Library, LibraryWorker};
 use crate::session::{Session, SessionWorkers, StartupSettings};
 use crate::workspace::Workspace;
 
-/// The Wayland app id. It must match the installed desktop file
-/// (`assets/io.github.kevin.rohditor.desktop`) and icon name, or the compositor shows neither for
-/// the window.
+/// The desktop application id (Wayland `app_id` and X11 `WM_CLASS`). It must match the
+/// installed desktop file (`assets/io.github.kevin.rohditor.desktop`) and icon name, or the
+/// desktop environment shows neither for the window.
 const APPLICATION_ID: &str = "io.github.kevin.rohditor";
 /// The window's size once it is no longer maximized, if the display is that large.
 const RESTORED_SIZE: Size<Pixels> = size(px(2560.0), px(1440.0));
