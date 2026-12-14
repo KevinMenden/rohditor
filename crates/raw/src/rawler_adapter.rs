@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::time::UNIX_EPOCH;
 
 use image::ImageDecoder as _;
+use rawler::cfa::CFA;
 use rawler::decoders::{Decoder, FormatHint, RawDecodeParams, RawMetadata};
 use rawler::formats::tiff::reader::{GenericTiffReader, TiffReader};
 use rawler::imgop::Rect;
@@ -16,13 +17,13 @@ use rawler::{Orientation as RawlerOrientation, RawlerError};
 use rohditor_image::Orientation;
 use tracing::{info_span, warn};
 
-use crate::layout;
 use crate::{
     CameraColorMatrix, CameraMatrixOrigin, CaptureMetadata, CfaPattern, DecoderLimits,
     EmbeddedPreviewInfo, EncodedPreview, EncodedPreviewFormat, ImageRect,
     PhotometricInterpretation, RationalValue, RawDecoder, RawError, RawFileInfo, RawFrame,
     RawSession, SourceIdentity,
 };
+use crate::{layout, white_level};
 
 /// `rawler` implementation of Rohditor's private decoder boundary.
 #[derive(Debug, Clone, Copy, Default)]
@@ -143,7 +144,14 @@ impl RawlerSession {
         // Levels measured on the masked border exist only now (see
         // `layout::levels`); keep the session's metadata in step with them.
         (info.black_levels, info.white_levels) = layout::levels(&raw_image);
-        self.info = Some(info.clone());
+        let measured_cfa = match &raw_image.photometric {
+            RawPhotometricInterpretation::Cfa(config)
+                if white_level::is_measured(self.decoder.format_hint()) =>
+            {
+                Some(config.cfa.clone())
+            }
+            _ => None,
+        };
         let row_stride = raw_image
             .width
             .checked_mul(raw_image.cpp)
@@ -167,6 +175,10 @@ impl RawlerSession {
             }
         };
 
+        if let Some(cfa) = measured_cfa {
+            info.white_levels = measured_white_levels(&info, &cfa, row_stride, &mosaic);
+        }
+        self.info = Some(info.clone());
         Ok(RawFrame {
             info,
             row_stride,
@@ -288,6 +300,27 @@ fn filesystem_identity(metadata: &std::fs::Metadata) -> (Option<u64>, Option<u64
 #[cfg(not(unix))]
 const fn filesystem_identity(_metadata: &std::fs::Metadata) -> (Option<u64>, Option<u64>) {
     (None, None)
+}
+
+/// The red, green and blue white levels measured on the active area (see
+/// `white_level::measured`).
+fn measured_white_levels(
+    info: &RawFileInfo,
+    cfa: &CFA,
+    row_stride: usize,
+    mosaic: &[u16],
+) -> Vec<f32> {
+    let area = info.active_area.unwrap_or(ImageRect {
+        x: 0,
+        y: 0,
+        width: info.width,
+        height: info.height,
+    });
+    let black = &info.black_levels.values;
+    let black = black.iter().sum::<f32>() / black.len().max(1) as f32;
+    let metadata_white = info.white_levels.iter().copied().fold(0.0, f32::max);
+    let color_at = |x, y| cfa.color_at(y, x);
+    white_level::measured(mosaic, row_stride, area, color_at, black, metadata_white).to_vec()
 }
 
 fn invalid_dimensions(path: &Path, image: &RawImage, limits: DecoderLimits) -> RawError {

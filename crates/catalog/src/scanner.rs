@@ -4,11 +4,8 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
-use rohditor_raw::SourceIdentity;
+use rohditor_raw::{SUPPORTED_EXTENSIONS, SourceIdentity};
 use thiserror::Error;
-
-/// File extensions included by the first catalog implementation.
-pub const SUPPORTED_EXTENSIONS: &[&str] = &["arw"];
 
 /// A supported image discovered in a catalog folder.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -394,11 +391,12 @@ mod tests {
     }
 
     #[test]
-    fn scans_visible_arw_files_in_natural_order() {
+    fn scans_visible_raw_files_in_natural_order() {
         let directory = TestDirectory::new();
         directory.create_file("image10.ARW");
         directory.create_file("image2.arw");
         directory.create_file("image1.arw");
+        directory.create_file("canon.CR3");
         directory.create_file("notes.txt");
         directory.create_file(".hidden.arw");
         fs::create_dir(directory.path().join("nested.arw")).expect("create nested directory");
@@ -410,7 +408,7 @@ mod tests {
                 .iter()
                 .map(CatalogEntry::file_name)
                 .collect::<Vec<_>>(),
-            ["image1.arw", "image2.arw", "image10.ARW"]
+            ["canon.CR3", "image1.arw", "image2.arw", "image10.ARW"]
         );
         assert_eq!(entries[0].source_identity().size_bytes, 0);
     }

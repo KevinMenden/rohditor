@@ -4,6 +4,11 @@ use thiserror::Error;
 
 use crate::{EncodedPreview, RawFileInfo, RawFrame};
 
+/// File extensions of the RAW formats that passed the format qualification
+/// (`crates/raw/QUALIFICATION.md`), lowercase. Frontends and the catalog list
+/// only these files.
+pub const SUPPORTED_EXTENSIONS: &[&str] = &["arw", "cr2", "cr3"];
+
 /// Hard limits checked before allocating a decoded sensor buffer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DecoderLimits {
