@@ -58,6 +58,9 @@ impl CpuPipeline {
     /// `headroom_log2` stops above diffuse white, and the single-channel, half-resolution gain
     /// map between them, all in `color_space`.
     ///
+    /// Not cancellable yet, like [`Self::render_export`]: an export worker that needs to stop it
+    /// must wait for it to finish.
+    ///
     /// # Errors
     ///
     /// Fails like [`Self::render_export`] and [`Self::render_extended_export`], and when the
