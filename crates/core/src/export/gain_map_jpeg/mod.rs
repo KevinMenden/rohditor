@@ -64,7 +64,7 @@ pub fn export_gain_map_image(
         });
     };
     let base = &image.base;
-    if base.row_stride() != base.width() * 3 {
+    if Some(base.row_stride()) != base.width().checked_mul(3) {
         return Err(ExportError::InvalidImageLayout {
             reason: format!(
                 "the gain-map JPEG base needs tightly packed RGB rows, received stride {}",
