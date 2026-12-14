@@ -39,7 +39,7 @@ pub(super) fn develop_gain_map(
         .with_context(|| format!("could not export developed image to {}", output.display()))?;
     let encode_time = encode_started.elapsed();
     write_stdout(&format!(
-        "Developed {}x{} {} {}{} to {} ({} bytes, {})\nGain map: {}x{}, rendered in {:?} (HDR rendition total {:?})\nSDR base: {}\nEstimated CPU buffer peak of one render: {} MiB",
+        "Developed {}x{} {} {}{} to {} ({} bytes, {})\nGain map: {}x{}, rendered in {:?} (HDR rendition total {:?})\nSDR base: {}\nEstimated CPU buffer peak: {} MiB",
         report.width,
         report.height,
         settings.color_space.description(),

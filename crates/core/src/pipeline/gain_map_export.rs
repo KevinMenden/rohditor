@@ -49,7 +49,9 @@ pub struct GainMapRenderResult {
     /// Gamut mapping of the SDR base.
     pub output_gamut_diagnostics: GamutMappingDiagnostics,
     pub optics_provenance: Option<OpticsProvenance>,
-    /// Peak estimate of one render; the HDR rendition and the 8-bit base overlap briefly.
+    /// Peak estimate: the HDR rendition's render (the larger of the two, with f32 output) plus
+    /// the 8-bit base, which is held through it. The 256-row linear band of the gain-map step is
+    /// left out.
     pub memory: MemoryEstimate,
 }
 
@@ -98,6 +100,11 @@ impl CpuPipeline {
         let primaries = color_space.display().primaries;
         let hdr = self.render_extended_export(frame, recipe, options, primaries, headroom, size)?;
 
+        let base_bytes = base.data().len();
+        let mut memory = hdr.memory;
+        memory.display_rgb_bytes = memory.display_rgb_bytes.saturating_add(base_bytes);
+        memory.estimated_peak_bytes = memory.estimated_peak_bytes.saturating_add(base_bytes);
+
         let started = Instant::now();
         let params = GainMapParams {
             luma_weights: luma_weights(primaries),
@@ -122,7 +129,7 @@ impl CpuPipeline {
             detail: sdr.detail,
             output_gamut_diagnostics: sdr.output_gamut_diagnostics,
             optics_provenance: sdr.optics_provenance,
-            memory: sdr.memory,
+            memory,
         })
     }
 }
