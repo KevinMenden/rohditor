@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::time::UNIX_EPOCH;
 
 use image::ImageDecoder as _;
+use rawler::cfa::CFA;
 use rawler::decoders::{Decoder, FormatHint, RawDecodeParams, RawMetadata};
 use rawler::formats::tiff::reader::{GenericTiffReader, TiffReader};
 use rawler::imgop::Rect;
@@ -18,10 +19,11 @@ use tracing::{info_span, warn};
 
 use crate::{
     CameraColorMatrix, CameraMatrixOrigin, CaptureMetadata, CfaPattern, DecoderLimits,
-    EmbeddedPreviewInfo, EncodedPreview, EncodedPreviewFormat, ImageRect, LevelPattern,
+    EmbeddedPreviewInfo, EncodedPreview, EncodedPreviewFormat, ImageRect,
     PhotometricInterpretation, RationalValue, RawDecoder, RawError, RawFileInfo, RawFrame,
     RawSession, SourceIdentity,
 };
+use crate::{layout, white_level};
 
 /// `rawler` implementation of Rohditor's private decoder boundary.
 #[derive(Debug, Clone, Copy, Default)]
@@ -91,6 +93,7 @@ impl RawlerSession {
             .raw_image(&self.source, &self.params, true)
             .map_err(|error| map_rawler_error(&self.path, error))?;
         self.validate_dimensions(&raw_image)?;
+        layout::refuse_unsupported(&raw_image, self.decoder.format_hint(), &self.path)?;
         let metadata = self
             .decoder
             .raw_metadata(&self.source, &self.params)
@@ -132,12 +135,23 @@ impl RawlerSession {
         // Probe first so dimensions are rejected before rawler allocates the
         // complete sensor buffer. The resulting metadata is cached in this
         // session and describes the same mapped source as the decoded pixels.
-        let info = self.probe_impl()?;
+        let mut info = self.probe_impl()?;
         let raw_image = self
             .decoder
             .raw_image(&self.source, &self.params, false)
             .map_err(|error| map_rawler_error(&self.path, error))?;
         let expected_samples = self.validate_dimensions(&raw_image)?;
+        // Levels measured on the masked border exist only now (see
+        // `layout::levels`); keep the session's metadata in step with them.
+        (info.black_levels, info.white_levels) = layout::levels(&raw_image);
+        let measured_cfa = match &raw_image.photometric {
+            RawPhotometricInterpretation::Cfa(config)
+                if white_level::is_measured(self.decoder.format_hint()) =>
+            {
+                Some(config.cfa.clone())
+            }
+            _ => None,
+        };
         let row_stride = raw_image
             .width
             .checked_mul(raw_image.cpp)
@@ -161,6 +175,10 @@ impl RawlerSession {
             }
         };
 
+        if let Some(cfa) = measured_cfa {
+            info.white_levels = measured_white_levels(&info, &cfa, row_stride, &mosaic);
+        }
+        self.info = Some(info.clone());
         Ok(RawFrame {
             info,
             row_stride,
@@ -282,6 +300,36 @@ fn filesystem_identity(metadata: &std::fs::Metadata) -> (Option<u64>, Option<u64
 #[cfg(not(unix))]
 const fn filesystem_identity(_metadata: &std::fs::Metadata) -> (Option<u64>, Option<u64>) {
     (None, None)
+}
+
+/// The red, green and blue white levels measured on the active area (see
+/// `white_level::measured`).
+fn measured_white_levels(
+    info: &RawFileInfo,
+    cfa: &CFA,
+    row_stride: usize,
+    mosaic: &[u16],
+) -> Vec<f32> {
+    let area = info.active_area.unwrap_or(ImageRect {
+        x: 0,
+        y: 0,
+        width: info.width,
+        height: info.height,
+    });
+    white_level::measured(
+        mosaic,
+        row_stride,
+        area,
+        cfa_color(cfa),
+        &info.black_levels.values,
+        &info.white_levels,
+    )
+}
+
+/// The color (0 red, 1 green, 2 blue) of the photosite at (`x`, `y`); `rawler`
+/// takes the row first.
+fn cfa_color(cfa: &CFA) -> impl Fn(usize, usize) -> usize + '_ {
+    move |x, y| cfa.color_at(y, x)
 }
 
 fn invalid_dimensions(path: &Path, image: &RawImage, limits: DecoderLimits) -> RawError {
@@ -576,6 +624,8 @@ fn map_file_info(
         .collect::<Vec<_>>();
     color_matrices.sort_by(|left, right| left.illuminant.cmp(&right.illuminant));
 
+    let (black_levels, white_levels) = layout::levels(image);
+    let crop_area = image.crop_area.map(map_rect);
     RawFileInfo {
         format: format!("{format_hint:?}"),
         make: image.make.clone(),
@@ -590,16 +640,11 @@ fn map_file_info(
         source_bits_per_sample: encoding.bits_per_sample,
         decoded_bits_per_sample: image.bps,
         compression: encoding.compression,
-        active_area: image.active_area.map(map_rect),
-        crop_area: image.crop_area.map(map_rect),
+        active_area: layout::reconciled_active_area(image.active_area.map(map_rect), crop_area),
+        crop_area,
         photometric_interpretation: map_photometric(&image.photometric),
-        black_levels: LevelPattern {
-            values: image.blacklevel.as_vec(),
-            repeat_width: image.blacklevel.width,
-            repeat_height: image.blacklevel.height,
-            components_per_pixel: image.blacklevel.cpp,
-        },
-        white_levels: image.whitelevel.as_vec(),
+        black_levels,
+        white_levels,
         as_shot_white_balance: image.wb_coeffs.map(finite_value),
         xyz_to_camera: image.xyz_to_cam,
         color_matrices,
@@ -765,7 +810,9 @@ fn file_name(path: &Path) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{SourceLensMetadata, map_capture_metadata, map_positive_rational};
+    use rawler::cfa::CFA;
+
+    use super::{SourceLensMetadata, cfa_color, map_capture_metadata, map_positive_rational};
     use crate::RationalValue;
 
     #[test]
@@ -811,5 +858,23 @@ mod tests {
         let capture = map_capture_metadata(&metadata, Some(&source_lens));
         assert_eq!(capture.lens_make.as_deref(), Some("Source make"));
         assert_eq!(capture.lens_model.as_deref(), Some("Source model"));
+    }
+
+    #[test]
+    fn cfa_colors_are_looked_up_by_column_then_row() {
+        let cfa = CFA::new("GRBG");
+        let color_at = cfa_color(&cfa);
+
+        assert_eq!(
+            [
+                color_at(0, 0),
+                color_at(1, 0),
+                color_at(0, 1),
+                color_at(1, 1)
+            ],
+            [1, 0, 2, 1]
+        );
+        // The pattern repeats past the first 2x2 tile.
+        assert_eq!(color_at(3, 2), 0);
     }
 }

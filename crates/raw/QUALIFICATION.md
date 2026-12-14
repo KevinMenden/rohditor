@@ -40,6 +40,11 @@ same-channel chroma correlation 0.65 to 0.99, and every channel saturates at 1.0
 metadata white. With red and blue deliberately swapped, every file fails the camera match. On
 raw.pixls.us Canon files, broken decodes show magenta casts of 0.25 and more.
 
+Canon metadata white levels are wrong in both directions for many bodies (too low for the EOS 5D
+Mark IV, 80D and M200, too high for the 50D and 1000D), so the decoder measures each color's white
+level on the data of CR2 and CR3 files (`crates/raw/src/white_level.rs`). For those formats the
+levels and saturation rows check that measurement rather than the metadata.
+
 ## Visual review
 
 Open the report's images side by side and look for what the numbers cannot see:
@@ -63,5 +68,6 @@ Open the report's images side by side and look for what the numbers cannot see:
 
 ## When a format passes
 
-Lift the format's gates (the catalog's supported extensions and any format-specific decoder
-decision in `rawler_adapter.rs`) in the same PR, and note the bodies and files that qualified it.
+Lift the format's gates (`SUPPORTED_EXTENSIONS` in `crates/raw/src/decoder.rs`, which the catalog
+lists, and any format-specific decoder decision in `rawler_adapter.rs`) in the same PR, and note
+the bodies and files that qualified it.
