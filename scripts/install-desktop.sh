@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install a release build of the desktop app (GPUI, Wayland only) and its
+# Install a release build of the desktop app (GPUI, Wayland and X11) and its
 # Freedesktop metadata below a user-controlled prefix. The default is ~/.local,
 # so no root access is required.
 set -euo pipefail

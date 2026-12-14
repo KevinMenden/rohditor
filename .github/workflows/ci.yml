@@ -35,8 +35,8 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install --yes libfontconfig-dev libwayland-dev libxkbcommon-dev \
-            mesa-vulkan-drivers
+          sudo apt-get install --yes libfontconfig-dev libwayland-dev libxcb1-dev \
+            libxkbcommon-dev libxkbcommon-x11-dev mesa-vulkan-drivers
       - name: Run the project gate
         run: ./scripts/check.sh
       # cargo runs tests with its own library search path. Run the neural smoke test binary
@@ -63,7 +63,8 @@ jobs:
       - name: Install the libraries GPUI links
         run: |
           sudo apt-get update
-          sudo apt-get install --yes libfontconfig-dev libwayland-dev libxkbcommon-dev
+          sudo apt-get install --yes libfontconfig-dev libwayland-dev libxcb1-dev \
+            libxkbcommon-dev libxkbcommon-x11-dev
       - name: Check the declared minimum Rust version
         run: cargo +1.100.0 check --workspace --exclude gpui_renderer_wgpu --all-targets --locked
 

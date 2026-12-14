@@ -97,7 +97,8 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install --yes libfontconfig-dev libwayland-dev libxkbcommon-dev
+          sudo apt-get install --yes libfontconfig-dev libwayland-dev libxcb1-dev \
+            libxkbcommon-dev libxkbcommon-x11-dev
       - name: Build the package
         run: ./${{ matrix.script }}
       - uses: taiki-e/install-action@v2
