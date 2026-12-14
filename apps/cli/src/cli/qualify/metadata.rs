@@ -19,6 +19,15 @@ const REQUIRED_CAPTURE_ROWS: [&str; 6] = [
 /// The preview and the developed crop may differ this much in aspect ratio
 /// (a camera crops its JPEG slightly differently from the RAW's crop).
 const MAX_PREVIEW_ASPECT_ERROR: f64 = 0.03;
+/// A preview with a shorter long edge is a thumbnail (old Nikon bodies such as
+/// the D2H embed only a letterboxed 160x120 one): too small to compare colors
+/// with, and its aspect need not match the RAW's.
+pub(super) const MIN_PREVIEW_LONG_EDGE: usize = 320;
+
+/// Whether `camera` is only a thumbnail (see [`MIN_PREVIEW_LONG_EDGE`]).
+pub(super) fn is_thumbnail(camera: &DisplayRgbImage<u8>) -> bool {
+    camera.width().max(camera.height()) < MIN_PREVIEW_LONG_EDGE
+}
 
 pub(super) fn orientation(info: &RawFileInfo) -> Check {
     if info.orientation == Orientation::Unknown {
@@ -42,6 +51,12 @@ pub(super) fn preview(
         );
     };
     let detail = format!("{}x{} upright", camera.width(), camera.height());
+    if is_thumbnail(camera) {
+        return Check::warn(
+            "preview",
+            format!("{detail}: only a thumbnail, so library thumbnails stay small"),
+        );
+    }
     let Some((width, height)) = developed else {
         return Check::pass("preview", detail);
     };
@@ -140,7 +155,7 @@ mod tests {
 
     #[test]
     fn preview_aspect_must_match_the_developed_frame() {
-        let camera = image(30, 20);
+        let camera = image(600, 400);
 
         assert_eq!(
             preview(Some(&camera), Some((6000, 4000))).status,
@@ -152,5 +167,10 @@ mod tests {
             Status::Fail
         );
         assert_eq!(preview(None, Some((6000, 4000))).status, Status::Warn);
+        // A letterboxed 4:3 thumbnail of a 3:2 photo.
+        assert_eq!(
+            preview(Some(&image(160, 120)), Some((6000, 4000))).status,
+            Status::Warn
+        );
     }
 }

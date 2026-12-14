@@ -74,6 +74,20 @@ pub(crate) fn refuse_unsupported(
     })
 }
 
+/// `rawler` reports Nikon's High Efficiency compression (HE and HE*,
+/// TicoRAW-based) as a decoder failure, which would read as a corrupt file.
+/// Recognize it by `rawler`'s message so it is refused as unsupported instead.
+pub(crate) fn is_unsupported_variant(rawler_reason: &str) -> bool {
+    rawler_reason.starts_with("NEF compression Some(HighEfficency")
+}
+
+pub(crate) fn unsupported_variant_reason(rawler_reason: &str) -> String {
+    format!(
+        "Nikon High Efficiency compression (HE or HE*) is not supported; only Lossless, Lossy \
+         and uncompressed NEF are ({rawler_reason})"
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -108,6 +122,19 @@ mod tests {
         let crop = rect(272, 172, 5088, 3392);
 
         assert_eq!(reconciled_active_area(Some(active), Some(crop)), Some(crop));
+    }
+
+    #[test]
+    fn nikon_high_efficiency_is_an_unsupported_variant() {
+        assert!(is_unsupported_variant(
+            "NEF compression Some(HighEfficency) is not supported"
+        ));
+        assert!(is_unsupported_variant(
+            "NEF compression Some(HighEfficencyStar) is not supported"
+        ));
+        assert!(!is_unsupported_variant(
+            "Failed to find a suitable IFD in NEF decoder"
+        ));
     }
 
     #[test]
