@@ -7,7 +7,7 @@ name: Release
 # Packages, one job per platform:
 # - macOS (Apple Silicon): Rohditor-<version>-macos-arm64.dmg (scripts/package-macos.sh)
 # - Linux (x86_64):        rohditor-<version>-linux-x86_64.tar.gz (scripts/package-linux.sh)
-# - Windows: added the same way once #290 has a packaging script.
+# - Windows (x86_64):      Rohditor-<version>-windows-x86_64.zip (scripts/package-windows.sh)
 #
 # Each platform also gets CycloneDX SBOMs of the desktop app and the CLI
 # (scripts/sbom.sh): rohditor-<version>-<platform>-{desktop,cli}.cdx.json.
@@ -20,6 +20,7 @@ on:
     paths:
       - .github/workflows/release.yml
       - .cargo/config.toml
+      - apps/desktop/build.rs
       - assets/app-icons/**
       - assets/io.github.kevin.rohditor.desktop
       - scripts/install-desktop.sh
@@ -74,7 +75,11 @@ jobs:
             file: rohditor-${{ needs.version.outputs.version }}-linux-x86_64.tar.gz
             target: x86_64-unknown-linux-gnu
             platform: linux-x86_64
-          # Windows (#290): add an entry here with its packaging script and file.
+          - os: windows-latest
+            script: scripts/package-windows.sh
+            file: Rohditor-${{ needs.version.outputs.version }}-windows-x86_64.zip
+            target: x86_64-pc-windows-msvc
+            platform: windows-x86_64
     runs-on: ${{ matrix.os }}
     # Only the upload to the release needs write access.
     permissions:

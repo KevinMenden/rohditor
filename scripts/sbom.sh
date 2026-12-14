@@ -24,13 +24,19 @@ project_root=$(cd -- "$script_dir/.." && pwd)
 cd "$project_root"
 mkdir -p "$out_dir"
 
+# On Windows, cargo reports paths as `D:\a\...` and jq may end its lines in CRLF; Git Bash's
+# tools want `D:/a/...` and plain LF. A no-op elsewhere.
+to_posix_path() {
+    tr -d '\r' | tr '\\' '/'
+}
+
 version=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)
 metadata=$(cargo metadata --locked --format-version 1 --filter-platform "$target")
 
 # ort-sys picks the first archive for the target that has the `webgpu` feature the
 # workspace enables (on macOS that is the CoreML + WebGPU build). Read the same row.
-ort_sys_dir=$(jq -r '.packages[] | select(.name == "ort-sys") | .manifest_path' <<<"$metadata" \
-    | xargs dirname)
+ort_sys_dir=$(dirname "$(jq -r '.packages[] | select(.name == "ort-sys") | .manifest_path' \
+    <<<"$metadata" | to_posix_path)")
 ort_row=$(awk -F'\t' -v target="$target" \
     '$1 == target && $2 ~ /(^|,)webgpu(,|$)/ { print; exit }' \
     "$ort_sys_dir/build/download/dist.tsv")
@@ -47,7 +53,7 @@ ort_version=$(sed -n 's#.*/ms@\([^/]*\)/.*#\1#p' <<<"$ort_url")
 # Cargo.toml; keep the two apps' files and remove the rest.
 cargo cyclonedx --quiet --format json --spec-version 1.5 --target "$target" --target-in-filename
 member_dirs=$(jq -r '.workspace_members as $m | .packages[] | select(.id as $id | $m | index($id))
-    | .manifest_path' <<<"$metadata" | xargs -n1 dirname)
+    | .manifest_path' <<<"$metadata" | to_posix_path | xargs -n1 dirname)
 
 for app in desktop cli; do
     jq --arg version "$ort_version" --arg url "$ort_url" --arg sha256 "$ort_sha256" '
