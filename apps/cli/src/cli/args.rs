@@ -423,6 +423,22 @@ pub(super) enum Command {
         json: bool,
     },
 
+    /// Run the RAW format qualification checklist (`crates/raw/QUALIFICATION.md`)
+    /// on a set of files: a pass/fail report plus images for visual review.
+    QualifyFormat {
+        /// RAW files to qualify, ideally several bodies and shooting modes.
+        #[arg(value_name = "FILE", required = true)]
+        files: Vec<PathBuf>,
+
+        /// Directory for `report.md`, `report.json` and the review images.
+        #[arg(long, value_name = "DIR")]
+        output: PathBuf,
+
+        /// Replace an existing report and images.
+        #[arg(long)]
+        force: bool,
+    },
+
     /// Compare Rohditor's decoded sensor mosaic with LibRaw unprocessed_raw PGM output.
     VerifyLibraw {
         /// RAW source decoded by Rohditor/rawler.
