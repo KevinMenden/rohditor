@@ -45,6 +45,10 @@ Mark IV, 80D and M200, too high for the 50D and 1000D), so the decoder measures 
 level on the data of CR2 and CR3 files (`crates/raw/src/white_level.rs`). For those formats the
 levels and saturation rows check that measurement rather than the metadata.
 
+Nikon NEF qualified on 222 raw.pixls.us files from over 60 bodies (D1-era to Z6 III) without
+format-specific corrections. High Efficiency NEFs (HE and HE*, from the Z 8, Z 9, Z f, Z5 II, Z50 II
+and Z6 III) and small-RAW files are refused, and the D2H embeds only a 160x120 thumbnail.
+
 ## Visual review
 
 Open the report's images side by side and look for what the numbers cannot see:
