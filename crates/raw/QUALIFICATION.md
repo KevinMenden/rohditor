@@ -21,7 +21,7 @@ Each item is a column of the report.
 
 | Item | Checks | Fails when |
 | --- | --- | --- |
-| decode | The decoder reads the sensor data. | The file is unsupported, corrupt or not integer data. |
+| decode | The decoder reads the sensor data. | The file is corrupt or not integer data. WARN when the decoder refuses it as unsupported (an unknown body, or a variant such as Canon sRAW): check that only the variants meant to be refused are. |
 | layout | Dimensions, active area, crop and CFA pattern, validated as the pipeline validates them. | A crop lies outside the active area, or the CFA is not a 2x2 Bayer layout (X-Trans needs its own demosaic). |
 | levels | Black and white levels against the data. | The data reaches 1.25x white or more: the white level is on the wrong scale (for example 12-bit white for 14-bit data). |
 | saturation | Where each CFA channel saturates, from the top of its histogram, relative to the metadata white. | A channel clips below 0.99 of white, so highlight handling would not detect its clipping. |

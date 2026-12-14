@@ -20,7 +20,7 @@ use rohditor_core::{
     CpuPipeline, OpticsService, decode_camera_preview, default_recipe, match_camera_look,
     write_output_bytes,
 };
-use rohditor_raw::{RawDecoder, RawFrame, RawlerDecoder};
+use rohditor_raw::{RawDecoder, RawError, RawFrame, RawlerDecoder};
 
 use super::output::{milliseconds, write_stdout};
 use report::{Check, FileReport, QualificationReport, Status};
@@ -105,6 +105,15 @@ impl Qualifier<'_> {
         let started = Instant::now();
         let frame = match self.decoder.decode(file) {
             Ok(frame) => frame,
+            // A clear refusal is the expected outcome for variants a
+            // format does not support (sRAW, pixel shift, unknown bodies);
+            // check that the refused files are the ones meant to be.
+            Err(error @ RawError::Unsupported { .. }) => {
+                report
+                    .checks
+                    .push(Check::warn("decode", format!("refused: {error}")));
+                return report;
+            }
             Err(error) => {
                 report.checks.push(Check::fail("decode", error.to_string()));
                 return report;
