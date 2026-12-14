@@ -61,10 +61,11 @@ pub use error::PipelineError;
 pub use export::{
     BatchPlanner, CollisionPolicy, DitherMode, ExportColorSpace, ExportDestination, ExportError,
     ExportFolder, ExportFormat, ExportImage, ExportMetadataPolicy, ExportNaming, ExportReport,
-    ExportSettings, FileNameTemplate, JPEG_QUALITY_DEFAULT, JPEG_QUALITY_MAX, JPEG_QUALITY_MIN,
-    NamingError, OutputBitDepth, OutputMedium, OutputSharpening, OutputSharpeningStrength,
-    OutputSize, PhotoNameInfo, PlannedExport, PngBitDepth, TiffCompression, UpscaleFactor,
-    export_image, upscale_export_image,
+    ExportSettings, FileNameTemplate, GainMapExportImage, HDR_HEADROOM_STOPS_MAX,
+    HDR_HEADROOM_STOPS_MIN, JPEG_QUALITY_DEFAULT, JPEG_QUALITY_MAX, JPEG_QUALITY_MIN, NamingError,
+    OutputBitDepth, OutputMedium, OutputSharpening, OutputSharpeningStrength, OutputSize,
+    PhotoNameInfo, PlannedExport, PngBitDepth, TiffCompression, UpscaleFactor,
+    export_gain_map_image, export_image, upscale_export_image,
 };
 pub use geometry::{OutputGeometry, ResolvedCropRect};
 pub use highlight::HighlightDiagnostics;
@@ -74,11 +75,11 @@ pub use pipeline::{
     CPU_WORKING_SET_LIMIT_BYTES, CapturedCameraSource, CpuPipeline, CpuPreviewWorkspace,
     DEFAULT_PREVIEW_LONG_EDGE, DEFRINGE_ALGORITHM_VERSION, DefringeContract, DefringeProvenance,
     DemosaicedBase, DemosaicedCameraSource, DetailContract, DetailProvenance, ExportRenderResult,
-    ExtendedRenderResult, FALSE_COLOR_ALGORITHM_VERSION, LocalDetailImage, MemoryEstimate,
-    NOISE_REDUCTION_ALGORITHM_VERSION, NormalizationContract, OutputPolicy, PreviewOptions,
-    RawCropPolicy, ReconstructedPreview, RenderOptions, RenderResult, SensorCameraMetadata,
-    SensorCrop, SensorDevelopmentDescription, SpatialCompletionDescription, SpatialOptics,
-    StageTimings, detail_is_active, local_detail_variants, neural_denoise_matches,
+    ExtendedRenderResult, FALSE_COLOR_ALGORITHM_VERSION, GainMapRenderResult, LocalDetailImage,
+    MemoryEstimate, NOISE_REDUCTION_ALGORITHM_VERSION, NormalizationContract, OutputPolicy,
+    PreviewOptions, RawCropPolicy, ReconstructedPreview, RenderOptions, RenderResult,
+    SensorCameraMetadata, SensorCrop, SensorDevelopmentDescription, SpatialCompletionDescription,
+    SpatialOptics, StageTimings, detail_is_active, local_detail_variants, neural_denoise_matches,
     render_mask_overlay_from_base,
 };
 pub use rendering::{

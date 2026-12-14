@@ -1,6 +1,7 @@
 //! The `develop` subcommand: build a recipe from the arguments, render and export.
 
 mod arguments;
+mod gain_map;
 mod report;
 
 use std::path::{Path, PathBuf};
@@ -10,8 +11,9 @@ use std::time::Instant;
 use anyhow::{Context, Result, bail};
 use rohditor_camera_profile::parse_dcp_file;
 use rohditor_core::{
-    CameraCalibration, CpuPipeline, HighlightDiagnostics, OpticsService, OutputPolicy,
-    OutputSharpening, RenderOptions, export_image, paths_refer_to_same_file, resolve_camera_color,
+    CameraCalibration, CpuPipeline, ExportFormat, HighlightDiagnostics, OpticsService,
+    OutputPolicy, OutputSharpening, RenderOptions, export_image, paths_refer_to_same_file,
+    resolve_camera_color,
 };
 use rohditor_edit::{
     CameraProfileSelection, EditRecipe, HIGHLIGHT_THRESHOLD_RANGE, HighlightMethod,
@@ -78,6 +80,8 @@ pub(super) struct DevelopArguments {
     pub(super) no_lens_tca: bool,
     pub(super) orientation: Option<CliOrientation>,
     pub(super) jpeg_quality: Option<u8>,
+    /// Stops of HDR headroom; selects a gain-map JPEG.
+    pub(super) hdr_headroom: Option<u8>,
     pub(super) bit_depth: Option<CliBitDepth>,
     pub(super) tiff_compression: Option<CliTiffCompression>,
     pub(super) long_edge: Option<u32>,
@@ -95,6 +99,11 @@ pub(super) fn develop(file: &Path, output: &Path, arguments: DevelopArguments) -
         arguments.highlight_detection_threshold,
     )?;
     let export_settings = develop_export_settings(output, &arguments)?;
+    if matches!(export_settings.format, ExportFormat::GainMapJpeg { .. })
+        && matches!(arguments.processor, ExportProcessor::Gpu)
+    {
+        bail!("--processor gpu cannot write a gain-map JPEG yet; use cpu or auto");
+    }
     if paths_refer_to_same_file(file, output).with_context(|| {
         format!(
             "could not compare RAW source {} with output {}",
@@ -216,17 +225,30 @@ pub(super) fn develop(file: &Path, output: &Path, arguments: DevelopArguments) -
     if recipe.rendering.profile == RenderingProfileSelection::MATCHED {
         fit_recipe_camera_tone(&decoder, &pipeline, file, &frame, &mut recipe)?;
     }
+    let render_options = RenderOptions {
+        raw_crop_policy: arguments.crop.into(),
+        demosaic: arguments.demosaic.into(),
+        output_policy: arguments.output_gamut.into(),
+    };
+    if let ExportFormat::GainMapJpeg { headroom_stops, .. } = export_settings.format {
+        return gain_map::develop_gain_map(
+            &pipeline,
+            &frame,
+            &recipe,
+            render_options,
+            export_settings,
+            headroom_stops,
+            output,
+            decode_time,
+        );
+    }
     let rendered = FallbackExporter::default()
         .render(
             arguments.processor.into(),
             &pipeline,
             &frame,
             &recipe,
-            RenderOptions {
-                raw_crop_policy: arguments.crop.into(),
-                demosaic: arguments.demosaic.into(),
-                output_policy: arguments.output_gamut.into(),
-            },
+            render_options,
             export_settings.format.bit_depth(),
             export_settings.dithering,
             export_settings.size,

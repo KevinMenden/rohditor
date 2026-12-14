@@ -115,6 +115,9 @@ pub(super) fn develop_export_settings(
     if !is_jpeg && arguments.jpeg_quality.is_some() {
         bail!("--jpeg-quality can only be used with a .jpg or .jpeg destination");
     }
+    if !is_jpeg && arguments.hdr_headroom.is_some() {
+        bail!("--hdr-headroom can only be used with a .jpg or .jpeg destination");
+    }
     if is_jpeg && arguments.bit_depth.is_some() {
         bail!("--bit-depth can only be used with a .png, .tif or .tiff destination");
     }
@@ -122,10 +125,14 @@ pub(super) fn develop_export_settings(
         bail!("--tiff-compression can only be used with a .tif or .tiff destination");
     }
     let bit_depth = arguments.bit_depth.unwrap_or(CliBitDepth::Eight);
-    let format = if is_jpeg {
-        ExportFormat::Jpeg {
-            quality: arguments.jpeg_quality.unwrap_or(JPEG_QUALITY_DEFAULT),
+    let quality = arguments.jpeg_quality.unwrap_or(JPEG_QUALITY_DEFAULT);
+    let format = if let (true, Some(headroom_stops)) = (is_jpeg, arguments.hdr_headroom) {
+        ExportFormat::GainMapJpeg {
+            quality,
+            headroom_stops,
         }
+    } else if is_jpeg {
+        ExportFormat::Jpeg { quality }
     } else if is_png {
         ExportFormat::Png {
             bit_depth: bit_depth.into(),
@@ -229,6 +236,7 @@ mod tests {
             no_lens_tca: false,
             orientation: None,
             jpeg_quality: None,
+            hdr_headroom: None,
             bit_depth: None,
             tiff_compression: None,
             long_edge: None,
@@ -265,6 +273,21 @@ mod tests {
         );
         assert!(develop_export_settings(Path::new("developed.png"), &sixteen).is_err());
         assert!(develop_export_settings(Path::new("developed.jpg"), &sixteen).is_err());
+
+        // --hdr-headroom turns a JPEG destination into a gain-map JPEG, and nothing else.
+        let mut hdr = base.clone();
+        hdr.hdr_headroom = Some(2);
+        hdr.jpeg_quality = Some(85);
+        assert_eq!(
+            develop_export_settings(Path::new("developed.jpg"), &hdr)
+                .expect("gain-map jpeg")
+                .format,
+            ExportFormat::GainMapJpeg {
+                quality: 85,
+                headroom_stops: 2,
+            }
+        );
+        assert!(develop_export_settings(Path::new("developed.png"), &hdr).is_err());
 
         let values = RgbMultipliers::from_str("1.2,1.0,0.8").expect("valid multipliers");
         assert_eq!((values.red, values.green, values.blue), (1.2, 1.0, 0.8));
