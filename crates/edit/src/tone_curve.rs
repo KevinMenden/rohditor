@@ -12,7 +12,7 @@
 use rohditor_color::{linear_srgb_to_srgb, srgb_to_linear_srgb};
 use serde::{Deserialize, Serialize};
 
-use crate::recipe::sample_lut;
+use crate::light::sample_lut;
 use crate::{EditError, monotone_spline};
 
 /// Most points a curve may have, the two end points included.

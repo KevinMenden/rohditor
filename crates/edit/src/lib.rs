@@ -7,7 +7,9 @@ mod color;
 mod defringe;
 mod effects;
 mod false_color;
+mod geometry;
 mod grading_wheel;
+mod light;
 mod light_settings;
 mod local;
 mod local_detail;
@@ -16,11 +18,13 @@ mod local_raster;
 mod local_refine;
 mod monotone_spline;
 mod noise_reduction;
+mod optics;
 mod parameter;
 mod presence;
 mod profile;
 mod raw;
 mod recipe;
+mod rendering;
 mod section;
 mod sharpening;
 #[cfg(test)]
@@ -36,7 +40,12 @@ pub use color::*;
 pub use defringe::*;
 pub use effects::*;
 pub use false_color::*;
+pub use geometry::{
+    CROP_TOLERANCE_PIXELS, GeometryAdjustments, Keystone, NormalizedCropRect,
+    STRAIGHTEN_LIMIT_DEGREES, TransformedCanvas, canonical_degrees, straighten_angle_for_line,
+};
 pub use grading_wheel::*;
+pub use light::{LIGHT_TONE_LUT_SIZE, LightToneLut, ToneSliders, tone_slider_at};
 pub use light_settings::*;
 pub use local::*;
 pub use local_detail::*;
@@ -44,17 +53,15 @@ pub use local_range::*;
 pub use local_raster::*;
 pub use local_refine::*;
 pub use noise_reduction::*;
+pub use optics::{LensCorrection, LensProfileSelection, OpticsAdjustments};
 pub use parameter::Parameter;
 pub use presence::*;
 pub use profile::*;
 pub use raw::*;
-pub use recipe::{
-    CROP_TOLERANCE_PIXELS, EditError, EditRecipe, GeometryAdjustments, KEYSTONE_RANGE, Keystone,
-    LIGHT_TONE_LUT_SIZE, LensCorrection, LensProfileSelection, LightToneLut, MatchedLook,
-    NormalizedCropRect, OpticsAdjustments, ROHDITOR_MATCHED_PROCESS_VERSION,
-    ROHDITOR_STANDARD_PROCESS_VERSION, RenderingAdjustments, RenderingProfileSelection,
-    STRAIGHTEN_LIMIT_DEGREES, STRAIGHTEN_RANGE, ToneSliders, TransformedCanvas, canonical_degrees,
-    straighten_angle_for_line, tone_slider_at,
+pub use recipe::EditRecipe;
+pub use rendering::{
+    MatchedLook, ROHDITOR_MATCHED_PROCESS_VERSION, ROHDITOR_STANDARD_PROCESS_VERSION,
+    RenderingAdjustments, RenderingProfileSelection,
 };
 pub use section::{RecipeSection, blend_sections, changed_sections, copy_sections};
 pub use sharpening::*;

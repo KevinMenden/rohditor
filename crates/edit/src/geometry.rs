@@ -1,6 +1,4 @@
-#[path = "geometry/canvas.rs"]
 mod canvas;
-#[path = "geometry/keystone.rs"]
 mod keystone;
 
 use rohditor_image::Orientation;
