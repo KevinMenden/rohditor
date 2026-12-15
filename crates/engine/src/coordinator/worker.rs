@@ -12,7 +12,7 @@ use image::RgbImage;
 use rohditor_core::{
     CancellationToken, CpuPipeline, ExportReport, ExportSettings, HighlightDiagnostics, Histogram,
     MemoryEstimate, OpticsProvenance, OpticsService, PipelineError, PreviewOptions, RenderOptions,
-    StageTimings, export_image, optics_query_from_info,
+    StageTimings, export_gain_map_image, export_image, optics_query_from_info,
 };
 use rohditor_demosaic::DemosaicAlgorithm;
 use rohditor_edit::EditRecipe;

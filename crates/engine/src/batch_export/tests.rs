@@ -8,8 +8,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use rohditor_core::{
-    CollisionPolicy, CpuPipeline, ExportFolder, ExportNaming, ExportSettings, FileNameTemplate,
-    PhotoNameInfo, RenderOptions,
+    CollisionPolicy, CpuPipeline, ExportFolder, ExportFormat, ExportNaming, ExportSettings,
+    FileNameTemplate, PhotoNameInfo, RenderOptions,
 };
 use rohditor_edit::EditRecipe;
 use rohditor_gpu::ExportBackend;
@@ -195,6 +195,24 @@ fn run_with(
     naming: ExportNaming,
     photos: &[PathBuf],
     cancel: &AtomicBool,
+    on_event: impl FnMut(&BatchEvent),
+) -> (Vec<BatchEvent>, BatchSummary) {
+    run_with_settings(
+        decoder,
+        ExportSettings::default(),
+        naming,
+        photos,
+        cancel,
+        on_event,
+    )
+}
+
+fn run_with_settings(
+    decoder: &Arc<FakeDecoder>,
+    settings: ExportSettings,
+    naming: ExportNaming,
+    photos: &[PathBuf],
+    cancel: &AtomicBool,
     mut on_event: impl FnMut(&BatchEvent),
 ) -> (Vec<BatchEvent>, BatchSummary) {
     let request = BatchRequest {
@@ -202,7 +220,7 @@ fn run_with(
             .iter()
             .map(|photo| PhotoNameInfo::from_path(photo))
             .collect(),
-        settings: ExportSettings::default(),
+        settings,
         naming,
         render_options: RenderOptions::default(),
         backend: ExportBackend::Cpu,
@@ -290,6 +308,46 @@ fn photos_are_exported_in_order_with_ordered_events() {
     let second_start = shape.iter().position(|s| s == "start 1").unwrap();
     assert!(first_finish < second_start, "photos never overlap");
     assert!(matches!(events.last(), Some(BatchEvent::Finished(last)) if *last == summary));
+}
+
+#[test]
+fn a_batch_can_export_hdr_gain_map_jpegs() {
+    let directory = TestDirectory::new();
+    let photos = ["a.arw", "b.arw"].map(|name| directory.photo(name));
+    let decoder = Arc::new(FakeDecoder::default());
+    let settings = ExportSettings {
+        format: ExportFormat::GainMapJpeg {
+            quality: 90,
+            headroom_stops: 2,
+        },
+        ..ExportSettings::default()
+    };
+
+    let (_, summary) = run_with_settings(
+        &decoder,
+        settings,
+        naming(CollisionPolicy::Skip),
+        &photos,
+        &AtomicBool::new(false),
+        |_| {},
+    );
+
+    assert_eq!(
+        (summary.exported(), summary.failed()),
+        (2, 0),
+        "{summary:?}"
+    );
+    assert_eq!(
+        directory.files_with_extension("jpg"),
+        ["a-edited.jpg", "b-edited.jpg"]
+    );
+    // The gain map is a second JPEG appended after the base.
+    let bytes = fs::read(directory.output("a-edited.jpg")).unwrap();
+    let starts = bytes
+        .windows(3)
+        .filter(|w| *w == [0xFF, 0xD8, 0xFF])
+        .count();
+    assert!(starts >= 2, "base and gain map: {starts} JPEG starts");
 }
 
 #[test]

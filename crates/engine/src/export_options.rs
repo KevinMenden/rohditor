@@ -16,7 +16,19 @@ pub enum ExportKind {
     Jpeg,
     Png,
     Tiff,
+    /// An HDR gain-map JPEG; it has no output sharpening or AI upscaling.
+    GainMapJpeg,
 }
+
+impl ExportKind {
+    /// Whether the format is a JPEG with a quality setting.
+    pub const fn has_jpeg_quality(self) -> bool {
+        matches!(self, Self::Jpeg | Self::GainMapJpeg)
+    }
+}
+
+/// The headroom a new dialog starts with, in stops above diffuse white.
+pub const DEFAULT_HDR_HEADROOM_STOPS: u8 = 2;
 
 /// Integer sample depth of the formats that offer a choice (PNG and TIFF).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -39,7 +51,10 @@ pub enum SizeMode {
 #[derive(Debug, Clone)]
 pub struct ExportOptions {
     pub kind: ExportKind,
+    /// Quality of a JPEG, and of both JPEGs of a gain-map JPEG.
     pub jpeg_quality: u8,
+    /// Stops above diffuse white that a gain-map JPEG's highlights reach on an HDR display.
+    pub hdr_headroom_stops: u8,
     pub bit_depth: BitDepth,
     pub tiff_compression: TiffCompression,
     pub size_mode: SizeMode,
@@ -62,6 +77,7 @@ impl ExportOptions {
         Self {
             kind: ExportKind::Jpeg,
             jpeg_quality,
+            hdr_headroom_stops: DEFAULT_HDR_HEADROOM_STOPS,
             bit_depth: BitDepth::Eight,
             tiff_compression: TiffCompression::Deflate,
             size_mode: SizeMode::Original,
@@ -79,10 +95,17 @@ impl ExportOptions {
 
     /// The core settings an export job runs with.
     pub fn core(&self) -> ExportSettings {
+        // A gain-map JPEG cannot be sharpened or upscaled; the choices are kept for when the
+        // user goes back to another format.
+        let hdr = self.kind == ExportKind::GainMapJpeg;
         ExportSettings {
             format: match self.kind {
                 ExportKind::Jpeg => ExportFormat::Jpeg {
                     quality: self.jpeg_quality,
+                },
+                ExportKind::GainMapJpeg => ExportFormat::GainMapJpeg {
+                    quality: self.jpeg_quality,
+                    headroom_stops: self.hdr_headroom_stops,
                 },
                 ExportKind::Png => ExportFormat::Png {
                     bit_depth: match self.bit_depth {
@@ -119,9 +142,9 @@ impl ExportOptions {
                     height: self.fit_height,
                 },
             },
-            sharpening: self.sharpening,
+            sharpening: self.sharpening.filter(|_| !hdr),
             color_space: self.color_space,
-            upscale: self.upscale,
+            upscale: self.upscale.filter(|_| !hdr),
         }
     }
 
@@ -143,12 +166,14 @@ impl ExportOptions {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rohditor_core::{OutputMedium, OutputSharpeningStrength};
 
     #[test]
     fn options_map_to_ui_independent_core_settings() {
         let settings = ExportOptions {
             kind: ExportKind::Png,
             jpeg_quality: 42,
+            hdr_headroom_stops: 3,
             bit_depth: BitDepth::Sixteen,
             tiff_compression: TiffCompression::None,
             size_mode: SizeMode::Fit,
@@ -182,6 +207,35 @@ mod tests {
                 height: 800
             }
         );
+    }
+
+    #[test]
+    fn a_gain_map_jpeg_carries_the_headroom_and_drops_what_it_cannot_do() {
+        let mut options = ExportOptions::with_jpeg_quality(88);
+        options.sharpening = Some(OutputSharpening {
+            medium: OutputMedium::Screen,
+            strength: OutputSharpeningStrength::Standard,
+        });
+        options.upscale = Some(UpscaleFactor::X4);
+        options.kind = ExportKind::GainMapJpeg;
+        options.hdr_headroom_stops = 3;
+        let settings = options.core();
+        assert_eq!(
+            settings.format,
+            ExportFormat::GainMapJpeg {
+                quality: 88,
+                headroom_stops: 3
+            }
+        );
+        assert_eq!((settings.sharpening, settings.upscale), (None, None));
+        assert!(settings.validate().is_ok());
+        assert_eq!(options.extension(), "jpg");
+
+        // Back to a JPEG, the remembered choices apply again.
+        options.kind = ExportKind::Jpeg;
+        let settings = options.core();
+        assert_eq!(settings.upscale, Some(UpscaleFactor::X4));
+        assert!(settings.sharpening.is_some());
     }
 
     #[test]

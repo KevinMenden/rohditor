@@ -50,6 +50,35 @@ fn the_export_dialog_offers_the_options_of_the_format() {
 
 #[test]
 #[ignore = "requires a wgpu adapter"]
+fn the_hdr_format_offers_a_headroom_and_hides_what_it_cannot_do() {
+    let trip = super::files::scratch_tree("export-hdr");
+    let mut harness = Harness::new();
+    harness.open_folder(&trip);
+    harness.click_secondary("file:a.arw");
+    harness.keys("secondary-shift-e");
+    harness.find("export-dialog");
+
+    // A plain JPEG has no headroom, but can be upscaled and sharpened.
+    harness.find("choice:upscale:Off");
+    harness.find("choice:sharpening:Off");
+    assert_eq!(harness.lookup("choice:hdr-headroom:2 stops"), None);
+
+    // A gain-map JPEG has a headroom and neither of the other two.
+    harness.click("choice:format:HDR (gain map)");
+    harness.find("export-hdr-note");
+    harness.click("choice:hdr-headroom:3 stops");
+    assert_eq!(harness.lookup("choice:upscale:Off"), None);
+    assert_eq!(harness.lookup("choice:sharpening:Off"), None);
+    harness.capture("export-hdr");
+
+    // Going back remembers nothing of the headroom's place, but the choices are there again.
+    harness.click("choice:format:JPEG");
+    harness.find("choice:upscale:Off");
+    assert_eq!(harness.lookup("choice:hdr-headroom:3 stops"), None);
+}
+
+#[test]
+#[ignore = "requires a wgpu adapter"]
 fn upscale_options_reflect_installed_packages() {
     use rohditor_engine::models::ModelRole;
     use rohditor_neural::UpscaleFactor;

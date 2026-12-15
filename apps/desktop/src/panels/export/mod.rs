@@ -28,10 +28,17 @@ use batch::BatchPane;
 use fields::Fields;
 pub use summary::BatchSummaryDialog;
 
-const KINDS: [(ExportKind, &str); 3] = [
+const KINDS: [(ExportKind, &str); 4] = [
     (ExportKind::Jpeg, "JPEG"),
     (ExportKind::Png, "PNG"),
     (ExportKind::Tiff, "TIFF"),
+    (ExportKind::GainMapJpeg, "HDR (gain map)"),
+];
+const HEADROOMS: [(u8, &str); 4] = [
+    (1, "1 stop"),
+    (2, "2 stops"),
+    (3, "3 stops"),
+    (4, "4 stops"),
 ];
 const DEPTHS: [(BitDepth, &str); 2] = [(BitDepth::Eight, "8-bit"), (BitDepth::Sixteen, "16-bit")];
 const COMPRESSIONS: [(TiffCompression, &str); 3] = [
@@ -182,6 +189,7 @@ impl ExportDialog {
             ExportKind::Jpeg => {
                 div().child(row("JPEG quality", number_field(&self.fields.quality)))
             }
+            ExportKind::GainMapJpeg => self.hdr_detail(cx),
             ExportKind::Png => div().child(self.depth_row(cx)),
             ExportKind::Tiff => div()
                 .flex()
@@ -215,6 +223,34 @@ impl ExportDialog {
             .child(row("Format", format))
             .child(detail)
             .child(row("Color space", color_space))
+    }
+
+    /// The gain-map JPEG's quality and how far its highlights may rise above diffuse white.
+    fn hdr_detail(&self, cx: &mut Context<Self>) -> Div {
+        let headroom = choice(
+            "hdr-headroom",
+            "HDR headroom",
+            &HEADROOMS,
+            self.options.hdr_headroom_stops,
+            self.set(cx, |options, stops| options.hdr_headroom_stops = stops),
+        );
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(row("JPEG quality", number_field(&self.fields.quality)))
+            .child(row("HDR headroom", headroom))
+            .child(row(
+                "",
+                div()
+                    .test_id("export-hdr-note")
+                    .text_size(SMALL_FONT_SIZE)
+                    .text_color(theme().faint)
+                    .child(
+                        "A normal JPEG that HDR displays brighten in the highlights. \
+                         Other viewers show the normal JPEG. Display P3 suits HDR best.",
+                    ),
+            ))
     }
 
     /// Integer sample depth, shared by PNG and TIFF.
@@ -427,8 +463,9 @@ impl Render for ExportDialog {
             .child(title)
             .child(self.format(cx))
             .child(self.size(cx))
-            .child(self.upscale(cx))
-            .child(self.sharpening(cx))
+            // A gain-map JPEG cannot be upscaled or sharpened.
+            .children((self.options.kind != ExportKind::GainMapJpeg).then(|| self.upscale(cx)))
+            .children((self.options.kind != ExportKind::GainMapJpeg).then(|| self.sharpening(cx)))
             .child(self.switches(cx))
             .children(self.batch_section(cx))
             .children(self.error.clone().map(|error| {
