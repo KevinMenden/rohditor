@@ -17,8 +17,8 @@ use std::time::Instant;
 
 use anyhow::{Context, Result, bail};
 use rohditor_core::{
-    CpuPipeline, OpticsService, decode_camera_preview, default_recipe, match_camera_look,
-    write_output_bytes,
+    CpuPipeline, OpticsService, SensorLayout, decode_camera_preview, default_recipe,
+    match_camera_look, write_output_bytes,
 };
 use rohditor_raw::{RawDecoder, RawError, RawFrame, RawlerDecoder};
 
@@ -144,11 +144,11 @@ impl Qualifier<'_> {
     fn develop_checks(&self, file: &Path, frame: &RawFrame, report: &mut FileReport) -> Result<()> {
         let info = &frame.info;
         let checks = &mut report.checks;
-        let (layout, contract) = sensor::layout(frame);
-        checks.push(layout);
-        let peaks = contract
+        let (layout_check, layout) = sensor::layout(frame);
+        checks.push(layout_check);
+        let peaks = layout
             .as_ref()
-            .map(|contract| sensor::channel_peaks(frame, contract));
+            .map(|layout| sensor::channel_peaks(frame, layout));
         checks.push(sensor::levels(
             &info.black_levels.values,
             &info.white_levels,
@@ -218,7 +218,13 @@ impl Qualifier<'_> {
             &stem,
             self.force,
         )?;
-        checks.push(develop::highlights(developed.highlight_stats, peaks));
+        checks.push(match layout {
+            Some(SensorLayout::Linear(_)) => Check::pass(
+                "highlights",
+                "linear data: clipped at white, no highlight handling",
+            ),
+            _ => develop::highlights(developed.highlight_stats, peaks),
+        });
         checks.push(metadata::optics(&self.optics, info));
         checks.push(metadata::orientation(info));
         checks.push(metadata::preview(

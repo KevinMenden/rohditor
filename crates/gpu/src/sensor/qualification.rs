@@ -82,7 +82,8 @@ fn private_off_clip_qualification_matrix() -> Result<(), Box<dyn std::error::Err
             let tolerance = SENSOR_QUALIFICATION.scaled(slack);
             for run in 0..=WARM_RUNS {
                 let started = Instant::now();
-                let (normalized, norm) = gpu.normalize(&frame, desc.normalization(), &token)?;
+                let (normalized, norm) =
+                    gpu.normalize(&frame, desc.normalization().expect("mosaic sensor"), &token)?;
                 let (highlighted, _, hl) = gpu.apply_highlight(normalized, &desc, &token)?;
                 let (source, metrics) = gpu.demosaic(highlighted, &desc, &capture, &token)?;
                 let total = started.elapsed();

@@ -19,6 +19,7 @@ use rohditor_image::{
 };
 use rohditor_raw::{ImageRect, LevelPattern, PhotometricInterpretation, RawFileInfo, RawFrame};
 
+use super::linear_sensor::LinearNormalization;
 use super::{RawCropPolicy, RenderOptions};
 use crate::{
     CameraCalibration, CameraColorTransform, CameraProfileKey, CancellationToken, Matrix3,
@@ -277,10 +278,19 @@ impl NormalizationContract {
     }
 }
 
+/// How a frame's samples become camera RGB.
+#[derive(Debug, Clone, PartialEq)]
+pub enum SensorLayout {
+    /// A Bayer mosaic: normalized, highlight-handled and demosaiced.
+    Mosaic(NormalizationContract),
+    /// Already demosaiced RGB (linear DNG): normalized only.
+    Linear(LinearNormalization),
+}
+
 /// Complete validated description for the RAW stages before capture sharpening.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SensorDevelopmentDescription {
-    normalization: NormalizationContract,
+    layout: SensorLayout,
     calibration: CameraCalibration,
     profile_selection: CameraProfileSelection,
     camera_profile: CameraProfileKey,
@@ -306,7 +316,17 @@ impl SensorDevelopmentDescription {
         options: RenderOptions,
     ) -> Result<Self, PipelineError> {
         recipe.validate()?;
-        let normalization = NormalizationContract::from_frame(frame, options.raw_crop_policy)?;
+        let layout = if LinearNormalization::describes(&frame.info) {
+            SensorLayout::Linear(LinearNormalization::from_frame(
+                frame,
+                options.raw_crop_policy,
+            )?)
+        } else {
+            SensorLayout::Mosaic(NormalizationContract::from_frame(
+                frame,
+                options.raw_crop_policy,
+            )?)
+        };
         let calibration = CameraCalibration::from_raw_info(&frame.info);
         let profile_selection = recipe.color.camera_profile.clone();
         let white_balance = recipe.color.white_balance;
@@ -317,8 +337,18 @@ impl SensorDevelopmentDescription {
             Matrix3::identity(),
             WhiteBalance::AsShot,
         )?;
+        let highlight_execution = match layout {
+            // Linear data was demosaiced (and its highlights handled) by
+            // whatever wrote it; there is no mosaic to reconstruct.
+            SensorLayout::Linear(_) => HighlightExecution::Off,
+            SensorLayout::Mosaic(_) => highlight_execution(
+                highlight_adjustments,
+                resolved.white_balance_gains,
+                demosaic_balance,
+            ),
+        };
         Ok(Self {
-            normalization,
+            layout,
             calibration,
             camera_profile: camera_profile_key(&profile_selection),
             camera_color_transform: resolved.camera_color_transform(),
@@ -326,11 +356,7 @@ impl SensorDevelopmentDescription {
             white_balance,
             white_balance_gains: resolved.white_balance_gains,
             demosaic_balance,
-            highlight_execution: highlight_execution(
-                highlight_adjustments,
-                resolved.white_balance_gains,
-                demosaic_balance,
-            ),
+            highlight_execution,
             highlight_adjustments,
             demosaic: options.demosaic.contract(),
             source_orientation: frame.info.orientation,
@@ -338,8 +364,36 @@ impl SensorDevelopmentDescription {
     }
 
     #[must_use]
-    pub const fn normalization(&self) -> &NormalizationContract {
-        &self.normalization
+    pub const fn layout(&self) -> &SensorLayout {
+        &self.layout
+    }
+
+    /// The mosaic normalization; an error for linear data, which has none.
+    pub fn normalization(&self) -> Result<&NormalizationContract, PipelineError> {
+        match &self.layout {
+            SensorLayout::Mosaic(normalization) => Ok(normalization),
+            SensorLayout::Linear(_) => Err(PipelineError::InvalidMetadata {
+                field: "photometric_interpretation",
+                reason: "linear RGB data has no mosaic to normalize".to_owned(),
+            }),
+        }
+    }
+
+    /// Width and height of the developed crop.
+    #[must_use]
+    pub const fn crop_dimensions(&self) -> (usize, usize) {
+        match &self.layout {
+            SensorLayout::Mosaic(normalization) => normalization.crop().dimensions(),
+            SensorLayout::Linear(linear) => linear.crop_dimensions(),
+        }
+    }
+
+    /// Bytes of the normalized sensor data (mosaic or RGB).
+    pub fn normalized_bytes(&self) -> Result<usize, PipelineError> {
+        match &self.layout {
+            SensorLayout::Mosaic(normalization) => normalization.normalized_mosaic_bytes(),
+            SensorLayout::Linear(linear) => linear.normalized_bytes(),
+        }
     }
 
     #[must_use]
@@ -458,6 +512,10 @@ pub(crate) fn raw_crop_dimensions(
     info: &RawFileInfo,
     policy: RawCropPolicy,
 ) -> Result<(usize, usize), PipelineError> {
+    if LinearNormalization::describes(info) {
+        let crop = crop_region(info, policy)?;
+        return Ok((crop.width, crop.height));
+    }
     let contract = NormalizationContract::from_raw_info(info, info.width, policy)?;
     Ok(contract.crop.dimensions())
 }
@@ -509,7 +567,15 @@ fn development_geometry(
     info: &RawFileInfo,
     policy: RawCropPolicy,
 ) -> Result<(BayerPattern, ImageRegion), PipelineError> {
-    let pattern = sensor_pattern(info)?;
+    Ok((sensor_pattern(info)?, crop_region(info, policy)?))
+}
+
+/// The region of the sensor `policy` develops: the active area, or the
+/// file's recommended crop inside it.
+pub(super) fn crop_region(
+    info: &RawFileInfo,
+    policy: RawCropPolicy,
+) -> Result<ImageRegion, PipelineError> {
     let full = ImageRegion {
         x: 0,
         y: 0,
@@ -524,7 +590,7 @@ fn development_geometry(
         RawCropPolicy::Recommended => info.crop_area.map_or(active, image_region),
     };
     validate_region(crop, active, "crop_area")?;
-    Ok((pattern, crop))
+    Ok(crop)
 }
 
 fn sensor_pattern(info: &RawFileInfo) -> Result<BayerPattern, PipelineError> {
@@ -665,7 +731,7 @@ fn phase_preserving_sample(
     phase + source_phase_index * 2
 }
 
-fn invalid_dimensions(
+pub(super) fn invalid_dimensions(
     width: usize,
     height: usize,
     row_stride: usize,
@@ -680,7 +746,7 @@ fn invalid_dimensions(
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use std::sync::Arc;
 
     use rohditor_demosaic::DemosaicAlgorithm;
@@ -692,7 +758,7 @@ mod tests {
 
     use super::*;
 
-    fn info(pattern: &str) -> RawFileInfo {
+    pub(in crate::pipeline) fn info(pattern: &str) -> RawFileInfo {
         RawFileInfo {
             format: "synthetic".to_owned(),
             make: "Rohditor".to_owned(),
@@ -826,7 +892,7 @@ mod tests {
         let description = SensorDevelopmentDescription::from_frame(&frame, &recipe, options)
             .expect("valid description");
         assert_eq!(description.source_orientation(), Orientation::Rotate90);
-        assert_eq!(description.normalization().crop().dimensions(), (4, 4));
+        assert_eq!(description.crop_dimensions(), (4, 4));
         assert_eq!(
             description.demosaic().algorithm(),
             DemosaicAlgorithm::MalvarHeCutler

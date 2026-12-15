@@ -52,14 +52,17 @@ impl GpuDevelopedSource {
 }
 
 impl GpuSensorProcessor {
+    /// Linear (already demosaiced) data has no GPU path yet; the CPU develops
+    /// it and the GPU takes over at the spatial stages.
     pub fn supports(description: &rohditor_core::SensorDevelopmentDescription) -> bool {
-        matches!(
-            description.demosaic().algorithm(),
-            DemosaicAlgorithm::Bilinear
-                | DemosaicAlgorithm::MalvarHeCutler
-                | DemosaicAlgorithm::Rcd
-                | DemosaicAlgorithm::Amaze
-        )
+        matches!(description.layout(), rohditor_core::SensorLayout::Mosaic(_))
+            && matches!(
+                description.demosaic().algorithm(),
+                DemosaicAlgorithm::Bilinear
+                    | DemosaicAlgorithm::MalvarHeCutler
+                    | DemosaicAlgorithm::Rcd
+                    | DemosaicAlgorithm::Amaze
+            )
     }
 
     pub fn develop(
@@ -79,16 +82,25 @@ impl GpuSensorProcessor {
         let metadata = SensorCameraMetadata::new(frame, recipe, options).map_err(pipeline_error)?;
         if !Self::supports(metadata.sensor()) {
             return Err(GpuPreviewError::UnsupportedEdits {
-                reason: format!(
-                    "GPU sensor development does not support {} highlights with {} demosaic",
-                    metadata.sensor().highlight_execution().stable_name(),
-                    metadata.sensor().demosaic().stable_name()
-                ),
+                reason: match metadata.sensor().layout() {
+                    rohditor_core::SensorLayout::Linear(_) => {
+                        "GPU sensor development does not support linear (already demosaiced) data"
+                            .to_owned()
+                    }
+                    rohditor_core::SensorLayout::Mosaic(_) => format!(
+                        "GPU sensor development does not support {} highlights with {} demosaic",
+                        metadata.sensor().highlight_execution().stable_name(),
+                        metadata.sensor().demosaic().stable_name()
+                    ),
+                },
             });
         }
         let contract = metadata.detail_contract().map_err(pipeline_error)?;
-        let (normalized, normalization) =
-            self.normalize(frame, metadata.sensor().normalization(), cancellation)?;
+        let (normalized, normalization) = self.normalize(
+            frame,
+            metadata.sensor().normalization().map_err(pipeline_error)?,
+            cancellation,
+        )?;
         let (highlighted, diagnostics, highlight) =
             self.apply_highlight(normalized, metadata.sensor(), cancellation)?;
         let (camera, demosaic) =

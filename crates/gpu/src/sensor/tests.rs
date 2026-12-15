@@ -165,7 +165,11 @@ fn off_and_clip_match_cpu_highlight_with_bounded_diagnostics() {
         };
         let expected = rohditor_highlight::clip(reference, levels).expect("CPU Clip reference");
         let (normalized, _) = gpu
-            .normalize(&frame, description.normalization(), &cancellation)
+            .normalize(
+                &frame,
+                description.normalization().expect("mosaic sensor"),
+                &cancellation,
+            )
             .expect("GPU normalization");
         let (highlighted, diagnostics, metrics) = gpu
             .apply_highlight(normalized, &description, &cancellation)
@@ -193,7 +197,11 @@ fn off_and_clip_match_cpu_highlight_with_bounded_diagnostics() {
     let description = SensorDevelopmentDescription::from_frame(&frame, &recipe, options)
         .expect("Off sensor description");
     let (normalized, _) = gpu
-        .normalize(&frame, description.normalization(), &cancellation)
+        .normalize(
+            &frame,
+            description.normalization().expect("mosaic sensor"),
+            &cancellation,
+        )
         .expect("GPU normalization for Off");
     let (highlighted, diagnostics, metrics) = gpu
         .apply_highlight(normalized, &description, &cancellation)
@@ -233,7 +241,7 @@ fn clip_cancellation_and_budget_failure_preserve_cpu_recovery() {
     let normalized = gpu
         .normalize(
             &frame,
-            description.normalization(),
+            description.normalization().expect("mosaic sensor"),
             &CancellationToken::new(),
         )
         .expect("GPU normalization before cancellation")
@@ -249,7 +257,7 @@ fn clip_cancellation_and_budget_failure_preserve_cpu_recovery() {
     let normalized = gpu
         .normalize(
             &frame,
-            description.normalization(),
+            description.normalization().expect("mosaic sensor"),
             &CancellationToken::new(),
         )
         .expect("GPU normalization before budget rejection")

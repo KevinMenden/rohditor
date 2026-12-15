@@ -28,6 +28,7 @@ use rohditor_demosaic::DemosaicAlgorithm;
 use rohditor_edit::{CurveChannel, EditRecipe, RecipeSection};
 use rohditor_engine::open_document::{LensProfiles, NoiseSuggestion};
 use rohditor_engine::tools::Picker;
+use rohditor_raw::PhotometricInterpretation;
 
 use control::Control;
 use info::PhotoInfo;
@@ -60,8 +61,11 @@ struct Model {
     presets: Arc<[PresetEntry]>,
     /// The name and amount of the preset that was applied last.
     applied_preset: Option<(SharedString, f32)>,
-    /// The neural demosaic is selected, so its denoise strength does something.
+    /// The neural demosaic develops this photo, so its denoise strength does something.
     neural: bool,
+    /// The photo is linear (already demosaiced) data, so highlight
+    /// reconstruction does not run.
+    linear: bool,
 }
 
 impl Model {
@@ -72,6 +76,9 @@ impl Model {
         else {
             return Self::default();
         };
+        let linear = document.info.as_ref().is_some_and(|info| {
+            info.photometric_interpretation == PhotometricInterpretation::LinearRaw
+        });
         Self {
             recipes: Some((document.edits.recipe().clone(), document.default_recipe())),
             histogram: document.preview.histogram,
@@ -94,7 +101,8 @@ impl Model {
             applied_preset: document
                 .applied_preset()
                 .map(|(name, amount)| (name.to_owned().into(), amount)),
-            neural: session.settings().demosaic() == DemosaicAlgorithm::Neural,
+            neural: session.settings().demosaic() == DemosaicAlgorithm::Neural && !linear,
+            linear,
         }
     }
 }

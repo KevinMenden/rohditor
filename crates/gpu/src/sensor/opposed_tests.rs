@@ -146,7 +146,11 @@ fn opposed_matches_cpu_reconstruction_and_diagnostics() {
             assert!(stats.neutralised_sites > 0, "{pattern}: {stats:?}");
 
             let (normalized, _) = gpu
-                .normalize(&frame, description.normalization(), &cancellation)
+                .normalize(
+                    &frame,
+                    description.normalization().expect("mosaic sensor"),
+                    &cancellation,
+                )
                 .expect("GPU normalization");
             let (highlighted, diagnostics, metrics) = gpu
                 .apply_highlight(normalized, &description, &cancellation)
@@ -182,7 +186,11 @@ fn opposed_without_suspected_sites_keeps_the_normalized_mosaic() {
     frame.mosaic = frame.mosaic.iter().map(|&value| value / 2).collect();
     let description = opposed_description(&frame);
     let (normalized, _) = gpu
-        .normalize(&frame, description.normalization(), &cancellation)
+        .normalize(
+            &frame,
+            description.normalization().expect("mosaic sensor"),
+            &cancellation,
+        )
         .expect("GPU normalization");
     let input = readback_normalized(&gpu, &normalized, &cancellation).expect("input readback");
     let (highlighted, diagnostics, metrics) = gpu
@@ -207,7 +215,7 @@ fn opposed_observes_cancellation() {
     let (normalized, _) = gpu
         .normalize(
             &frame,
-            description.normalization(),
+            description.normalization().expect("mosaic sensor"),
             &CancellationToken::new(),
         )
         .expect("GPU normalization");
@@ -249,7 +257,11 @@ fn hardware_opposed_timing_at_24_megapixels() {
         let expected = rohditor_highlight::reconstruct_opposed(reference, options).expect("CPU");
         let cpu = started.elapsed();
         let (normalized, _) = gpu
-            .normalize(&frame, description.normalization(), &cancellation)
+            .normalize(
+                &frame,
+                description.normalization().expect("mosaic sensor"),
+                &cancellation,
+            )
             .expect("GPU normalization");
         let (_, diagnostics, metrics) = gpu
             .apply_highlight(normalized, &description, &cancellation)

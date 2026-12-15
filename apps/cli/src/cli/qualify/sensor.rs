@@ -1,7 +1,7 @@
 //! Checks on the decoded sensor data: layout, levels and where the sensor
 //! really saturates.
 
-use rohditor_core::{NormalizationContract, RawCropPolicy};
+use rohditor_core::{LinearNormalization, NormalizationContract, RawCropPolicy, SensorLayout};
 use rohditor_raw::RawFrame;
 
 use super::report::Check;
@@ -23,10 +23,32 @@ const MAX_PEAK: f32 = 1.25;
 /// which shows as colored casts in blown areas.
 const MIN_SATURATION: f32 = 0.99;
 
-/// Dimensions, active area, crop and CFA phase, validated exactly as the
-/// pipeline will validate them.
-pub(super) fn layout(frame: &RawFrame) -> (Check, Option<NormalizationContract>) {
+/// Dimensions, active area, crop and CFA phase (or linear RGB), validated
+/// exactly as the pipeline will validate them.
+pub(super) fn layout(frame: &RawFrame) -> (Check, Option<SensorLayout>) {
     let info = &frame.info;
+    let size = format!(
+        "{}x{}, active area {}",
+        info.width,
+        info.height,
+        format_rect(info.active_area)
+    );
+    if LinearNormalization::describes(info) {
+        return match LinearNormalization::from_frame(frame, RawCropPolicy::Recommended) {
+            Ok(linear) => {
+                let crop = linear.crop();
+                let check = Check::pass(
+                    "layout",
+                    format!(
+                        "{size}, crop {}x{} at {},{}, linear RGB (no mosaic)",
+                        crop.width, crop.height, crop.x, crop.y
+                    ),
+                );
+                (check, Some(SensorLayout::Linear(linear)))
+            }
+            Err(error) => (Check::fail("layout", error.to_string()), None),
+        };
+    }
     match NormalizationContract::from_frame(frame, RawCropPolicy::Recommended) {
         Ok(contract) => {
             let crop = contract.crop();
@@ -35,15 +57,12 @@ pub(super) fn layout(frame: &RawFrame) -> (Check, Option<NormalizationContract>)
             let check = Check::pass(
                 "layout",
                 format!(
-                    "{}x{}, active area {}, crop {crop_width}x{crop_height} at {crop_x},{crop_y}, \
-                     CFA {} at the crop origin",
-                    info.width,
-                    info.height,
-                    format_rect(info.active_area),
+                    "{size}, crop {crop_width}x{crop_height} at {crop_x},{crop_y}, CFA {} at the \
+                     crop origin",
                     crop.pattern().name(),
                 ),
             );
-            (check, Some(contract))
+            (check, Some(SensorLayout::Mosaic(contract)))
         }
         Err(error) => (Check::fail("layout", error.to_string()), None),
     }
@@ -65,7 +84,7 @@ pub(super) fn levels(black: &[f32], white: &[f32], peaks: Option<[ChannelPeak; 3
     Check::pass("levels", summary)
 }
 
-/// Where each CFA channel's values pile up, relative to the metadata white.
+/// Where each channel's values pile up, relative to the metadata white.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct ChannelPeak {
     /// The brightest value, normalized so black is 0 and white is 1.
@@ -84,15 +103,28 @@ impl ChannelPeak {
 }
 
 /// Measure the red, green and blue peaks inside the crop.
-pub(super) fn channel_peaks(
+pub(super) fn channel_peaks(frame: &RawFrame, layout: &SensorLayout) -> [ChannelPeak; 3] {
+    let mut histograms = [(); 3].map(|()| vec![0_u64; usize::from(u16::MAX) + 1]);
+    let levels = match layout {
+        SensorLayout::Mosaic(contract) => mosaic_histograms(frame, contract, &mut histograms),
+        SensorLayout::Linear(linear) => linear_histograms(frame, linear, &mut histograms),
+    };
+    [0, 1, 2].map(|channel| {
+        let (black, white) = levels[channel];
+        channel_peak(&histograms[channel], black, white)
+    })
+}
+
+/// Fill one histogram per CFA color; returns each color's black and white.
+fn mosaic_histograms(
     frame: &RawFrame,
     contract: &NormalizationContract,
-) -> [ChannelPeak; 3] {
+    histograms: &mut [Vec<u64>; 3],
+) -> [(f32, f32); 3] {
     let crop = contract.crop();
     let (origin_x, origin_y) = crop.origin();
     let (width, height) = crop.dimensions();
     let pattern = crop.pattern();
-    let mut histograms = [(); 3].map(|()| vec![0_u64; usize::from(u16::MAX) + 1]);
     for y in 0..height {
         let row = &frame.mosaic[(origin_y + y) * frame.row_stride + origin_x..][..width];
         for (x, &value) in row.iter().enumerate() {
@@ -107,10 +139,25 @@ pub(super) fn channel_peaks(
             levels[pattern.color_at(x, y).channel_index()] = pair;
         }
     }
-    [0, 1, 2].map(|channel| {
-        let (black, white) = levels[channel];
-        channel_peak(&histograms[channel], black, white)
-    })
+    levels
+}
+
+/// Fill one histogram per RGB component; returns each component's black and
+/// white.
+fn linear_histograms(
+    frame: &RawFrame,
+    linear: &LinearNormalization,
+    histograms: &mut [Vec<u64>; 3],
+) -> [(f32, f32); 3] {
+    let crop = linear.crop();
+    for y in 0..crop.height {
+        let start = (crop.y + y) * frame.row_stride + crop.x * 3;
+        for (index, &value) in frame.mosaic[start..][..crop.width * 3].iter().enumerate() {
+            histograms[index % 3][usize::from(value)] += 1;
+        }
+    }
+    let (black, white) = linear.levels();
+    [0, 1, 2].map(|channel| (black[channel], white[channel]))
 }
 
 /// The peak of one channel's value histogram.

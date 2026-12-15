@@ -64,7 +64,9 @@ impl GpuHighlightedMosaic {
 
     #[must_use]
     pub fn matches_description(&self, description: &SensorDevelopmentDescription) -> bool {
-        self.normalization == *description.normalization()
+        description
+            .normalization()
+            .is_ok_and(|normalization| *normalization == self.normalization)
             && self.execution == description.highlight_execution()
     }
 }
@@ -92,7 +94,10 @@ impl GpuSensorProcessor {
     ) -> Result<(GpuHighlightedMosaic, HighlightDiagnostics, HighlightMetrics), GpuPreviewError>
     {
         check_cancel(cancellation)?;
-        if !normalized.matches_contract(description.normalization()) {
+        if !description
+            .normalization()
+            .is_ok_and(|normalization| normalized.matches_contract(normalization))
+        {
             return Err(GpuPreviewError::BaseMismatch {
                 reason: "normalized GPU mosaic does not match the sensor-development contract"
                     .into(),

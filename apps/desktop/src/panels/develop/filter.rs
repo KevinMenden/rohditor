@@ -49,7 +49,7 @@ impl DevelopPanel {
         cx: &Context<Self>,
     ) -> bool {
         let parameter = adjustment.parameter;
-        if !applies(parameter, recipe, self.model.neural) {
+        if !applies(parameter, recipe, self.model.neural, self.model.linear) {
             return false;
         }
         // A slider must not vanish while it is changed.
@@ -74,7 +74,10 @@ impl DevelopPanel {
         defaults: &EditRecipe,
         cx: &Context<Self>,
     ) -> bool {
-        choice.section() == section.section
+        // Linear data has no highlight reconstruction to choose.
+        let applies = !(self.model.linear && choice == Choice::HighlightMethod);
+        applies
+            && choice.section() == section.section
             && (!self.edited_only || choice.is_changed(recipe, defaults))
             && self.finds(group, section, choice.label(), cx)
     }
@@ -176,13 +179,15 @@ impl DevelopPanel {
     }
 }
 
-/// Whether the parameter does something with the choices made in `recipe`, and
-/// whether the `neural` demosaic is selected (a setting, not part of the recipe).
-fn applies(parameter: Parameter, recipe: &EditRecipe, neural: bool) -> bool {
+/// Whether the parameter does something with the choices made in `recipe`,
+/// whether the `neural` demosaic develops the photo (a setting, not part of the
+/// recipe), and whether the photo is `linear` data, which skips highlight
+/// reconstruction.
+fn applies(parameter: Parameter, recipe: &EditRecipe, neural: bool, linear: bool) -> bool {
     let method = recipe.raw.highlights.method;
     match parameter {
-        Parameter::HighlightClipThreshold => method == HighlightMethod::Clip,
-        Parameter::HighlightDetectionThreshold => method == HighlightMethod::Opposed,
+        Parameter::HighlightClipThreshold => !linear && method == HighlightMethod::Clip,
+        Parameter::HighlightDetectionThreshold => !linear && method == HighlightMethod::Opposed,
         Parameter::NeuralDenoise => neural,
         _ => true,
     }
@@ -237,7 +242,7 @@ mod tests {
             let mut recipe = EditRecipe::default();
             recipe.raw.highlights.method = method;
             assert_eq!(
-                [clip, detection].map(|p| applies(p, &recipe, false)),
+                [clip, detection].map(|p| applies(p, &recipe, false, false)),
                 applying
             );
         }
@@ -246,8 +251,28 @@ mod tests {
     #[test]
     fn the_neural_denoise_strength_needs_the_neural_demosaic() {
         let recipe = EditRecipe::default();
-        assert!(!applies(Parameter::NeuralDenoise, &recipe, false));
-        assert!(applies(Parameter::NeuralDenoise, &recipe, true));
-        assert!(applies(Parameter::LuminanceNoiseReduction, &recipe, false));
+        assert!(!applies(Parameter::NeuralDenoise, &recipe, false, false));
+        assert!(applies(Parameter::NeuralDenoise, &recipe, true, false));
+        assert!(applies(
+            Parameter::LuminanceNoiseReduction,
+            &recipe,
+            false,
+            false
+        ));
+    }
+
+    #[test]
+    fn linear_photos_have_no_highlight_thresholds() {
+        let mut recipe = EditRecipe::default();
+        for method in [HighlightMethod::Clip, HighlightMethod::Opposed] {
+            recipe.raw.highlights.method = method;
+            for threshold in [
+                Parameter::HighlightClipThreshold,
+                Parameter::HighlightDetectionThreshold,
+            ] {
+                assert!(!applies(threshold, &recipe, false, true));
+            }
+        }
+        assert!(applies(Parameter::CaptureAmount, &recipe, false, true));
     }
 }
