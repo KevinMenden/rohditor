@@ -11,13 +11,13 @@ use rohditor_edit::{
 };
 use rohditor_image::{LinearRgbImage, Orientation};
 
+use super::adjustments::ReferenceChain;
 use super::local_tests::{
     HEIGHT, WIDTH, adjusted, flat_image, image_of, layer, linear, neutral_recipe, pixel,
     varied_image,
 };
 use super::mask_overlay::{MaskAlphaImage, render_mask_overlay_preview};
 use super::refined_masks::RefinedMaskCache;
-use super::stages::adjustments::ReferenceChain;
 use rohditor_edit::LocalSettings;
 
 /// One EV of local exposure: any pixel the layer selects changes visibly.

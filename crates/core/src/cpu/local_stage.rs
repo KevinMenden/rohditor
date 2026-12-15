@@ -42,10 +42,11 @@ use rohditor_edit::{EditRecipe, LightToneLut, MaskLayer, PresenceAdjustments};
 use rohditor_image::LinearRgbImage;
 use rohditor_mask::{MaskError, MaskFrame, PreparedMask, ReferenceNeeds};
 
+use super::adjustments::apply_light_tone;
+use super::common::luminance;
 use super::range_reference::{ReferenceRows, row_bytes};
 use super::refined_masks::RefineSource;
 use super::rendition::Rendition;
-use super::stages::adjustments::{apply_light_tone, luminance};
 use crate::PipelineError;
 
 #[path = "local_presence.rs"]

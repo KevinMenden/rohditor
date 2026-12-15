@@ -1,6 +1,6 @@
 //! Export output with output sharpening between encoding and quantization.
 //!
-//! The fused conversions in `stages::display` encode and quantize in one
+//! The fused conversions in `cpu::display` encode and quantize in one
 //! pass. Output sharpening needs the transfer-encoded floats in between, so
 //! this path runs the same per-pixel encode, sharpens, then quantizes with
 //! the same rounding and dither.
@@ -12,7 +12,7 @@ use rohditor_image::{
     allocate_zeroed_u8, allocate_zeroed_u16,
 };
 
-use super::stages::display::quantization_dither;
+use super::display::quantization_dither;
 use crate::color::DisplayOutputTransform;
 use crate::{
     CancellationToken, DitherMode, ExportImage, GamutMappingDiagnostics, OutputBitDepth,
