@@ -1229,6 +1229,66 @@ fn open_to_final_preview_with_and_without_a_stored_noise_estimate() -> Result<()
 }
 
 #[test]
+fn export_worker_writes_an_hdr_gain_map_jpeg() -> Result<(), Box<dyn Error>> {
+    let destination = std::env::temp_dir().join(format!(
+        "rohditor-export-gain-map-worker-{}.jpg",
+        std::process::id()
+    ));
+    drop(fs::remove_file(&destination));
+
+    let coordinator = RenderCoordinator::new(Arc::new(|| {}))?;
+    coordinator
+        .export(
+            6,
+            1,
+            0,
+            destination.clone(),
+            Arc::new(fake_frame()),
+            EditRecipe::default(),
+            ExportSettings {
+                format: rohditor_core::ExportFormat::GainMapJpeg {
+                    quality: 90,
+                    headroom_stops: 2,
+                },
+                ..ExportSettings::default()
+            },
+            RenderOptions::default(),
+            // Even when the GPU is preferred, the HDR rendition renders on the CPU.
+            true,
+            None,
+        )
+        .map_err(std::io::Error::other)?;
+
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let outcome = loop {
+        let events = coordinator.try_events();
+        let finished = events.into_iter().find_map(|event| match event {
+            WorkerEvent::ExportReady { processor, .. } => Some(Ok(processor)),
+            WorkerEvent::Failed { message, .. } => Some(Err(message)),
+            _ => None,
+        });
+        if let Some(finished) = finished {
+            break finished;
+        }
+        if Instant::now() >= deadline {
+            drop(fs::remove_file(&destination));
+            return Err("timed out waiting for the HDR export".into());
+        }
+        thread::sleep(Duration::from_millis(10));
+    };
+    let processor = outcome.map_err(std::io::Error::other)?;
+    assert_eq!(processor, Processor::Cpu { gpu_error: None });
+    let bytes = fs::read(&destination)?;
+    let starts = bytes
+        .windows(3)
+        .filter(|w| *w == [0xFF, 0xD8, 0xFF])
+        .count();
+    assert!(starts >= 2, "base and gain map: {starts} JPEG starts");
+    drop(fs::remove_file(destination));
+    Ok(())
+}
+
+#[test]
 fn export_worker_upscales_and_reports_progress() -> Result<(), Box<dyn Error>> {
     use rohditor_neural::{
         ModelId, NeuralError, PACKAGE_CONTRACT_VERSION, TileRunner, TileTensor, UpscaleFactor,

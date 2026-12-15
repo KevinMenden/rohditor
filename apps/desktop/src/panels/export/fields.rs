@@ -3,7 +3,7 @@
 use std::ops::RangeInclusive;
 
 use gpui::{App, AppContext as _, Context, Entity};
-use rohditor_engine::export_options::{ExportKind, ExportOptions, SizeMode};
+use rohditor_engine::export_options::{ExportOptions, SizeMode};
 
 use crate::ui::text_input::{Changed, TextInput};
 
@@ -76,7 +76,7 @@ pub struct Texts<'a> {
 /// are not shown are not checked. `options` stays as it was if any number is wrong.
 pub fn apply(options: &mut ExportOptions, texts: &Texts) -> Result<(), String> {
     let mut parsed = options.clone();
-    if parsed.kind == ExportKind::Jpeg {
+    if parsed.kind.has_jpeg_quality() {
         let quality = parse_number("JPEG quality", texts.quality, QUALITY)?;
         // Parsed within 1 to 100.
         parsed.jpeg_quality = quality as u8;
@@ -97,6 +97,8 @@ pub fn apply(options: &mut ExportOptions, texts: &Texts) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    use rohditor_engine::export_options::ExportKind;
+
     use super::*;
 
     #[test]

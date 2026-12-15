@@ -9,8 +9,8 @@ use std::time::Instant;
 
 use rohditor_core::{
     CpuPipeline, ExportSettings, PipelineError, PlannedExport, RenderOptions, StartingWhiteBalance,
-    estimate_noise_profile, export_image, noise_estimate_options, paths_refer_to_same_file,
-    starting_recipe,
+    estimate_noise_profile, export_gain_map_image, export_image, noise_estimate_options,
+    paths_refer_to_same_file, starting_recipe,
 };
 use rohditor_edit::EditRecipe;
 use rohditor_gpu::{ExportBackend, ExportRenderError, FallbackExporter};
@@ -21,6 +21,7 @@ use super::{
     BatchEvent, BatchStage, BatchSummary, FileOutcome, FileReport, Processor, RecipeOrigin,
     RecipeSource,
 };
+use crate::gain_map_export::{gain_map_headroom, render_gain_map};
 use crate::noise_cache::{NoiseCache, NoiseCacheEntry};
 use crate::persistence;
 
@@ -197,6 +198,23 @@ impl BatchRunner {
         running()?;
 
         progress(BatchStage::Developing);
+        if let Some(headroom_stops) = gain_map_headroom(&self.settings) {
+            let image = render_gain_map(
+                &self.pipeline,
+                &frame,
+                &recipe,
+                self.render_options,
+                &self.settings,
+                headroom_stops,
+            )
+            .map_err(|error| Stop::failed("could not develop the photo", error))?;
+            // The HDR render cannot be cancelled part way; stop before touching the destination.
+            running()?;
+            progress(BatchStage::Encoding);
+            let report = export_gain_map_image(destination, &image, &frame.info, self.settings)
+                .map_err(|error| Stop::failed("could not write the file", error))?;
+            return Ok((report, origin, Processor::Cpu { gpu_error: None }));
+        }
         let rendered = self
             .exporter
             .render_with_upscale(

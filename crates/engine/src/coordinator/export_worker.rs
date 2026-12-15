@@ -1,5 +1,6 @@
 //! Serial export execution, independent of preview/source preparation requests.
 use super::*;
+use crate::gain_map_export::{gain_map_headroom, render_gain_map};
 use rohditor_gpu::{ExportBackend, ExportRender, FallbackExporter};
 
 pub(super) fn start(
@@ -78,6 +79,10 @@ fn process_export(
     );
     let _guard = span.enter();
     let started = Instant::now();
+    if let Some(headroom_stops) = gain_map_headroom(&job.settings) {
+        process_gain_map_export(job, headroom_stops, sink, pipeline, &file_name, started);
+        return;
+    }
     let upscaler = match resolve_upscaler(&job, sink) {
         Ok(upscaler) => upscaler,
         Err(message) => {
@@ -206,6 +211,69 @@ fn process_export(
             Some(job.export_id),
             format!("Could not write {file_name}: {error}"),
         ),
+    }
+}
+
+/// An HDR gain-map JPEG: always rendered on the CPU, with no upscaling (see `gain_map_export`).
+fn process_gain_map_export(
+    job: ExportJob,
+    headroom_stops: u8,
+    sink: &EventSink<WorkerEvent>,
+    pipeline: &CpuPipeline,
+    file_name: &str,
+    started: Instant,
+) {
+    let progress = |message: &str| {
+        sink.progress(
+            job.document_id,
+            JobKind::Export,
+            Some(job.recipe_revision),
+            Some(job.export_id),
+            message,
+        );
+    };
+    let fail = |message: String| {
+        sink.failure(
+            job.document_id,
+            JobKind::Export,
+            Some(job.recipe_revision),
+            Some(job.export_id),
+            message,
+        );
+    };
+    progress("Developing full-resolution HDR export");
+    let image = match render_gain_map(
+        pipeline,
+        &job.frame,
+        &job.recipe,
+        job.render_options,
+        &job.settings,
+        headroom_stops,
+    ) {
+        Ok(image) => image,
+        Err(error) => return fail(format!("Full-resolution CPU development failed: {error}")),
+    };
+    progress("Encoding and committing output");
+    match export_gain_map_image(&job.destination, &image, &job.frame.info, job.settings) {
+        Ok(report) => {
+            let elapsed = started.elapsed();
+            info!(
+                elapsed_ms = elapsed.as_millis(),
+                bytes = report.bytes_written,
+                headroom_stops,
+                "HDR export complete"
+            );
+            sink.send(WorkerEvent::ExportReady {
+                document_id: job.document_id,
+                export_id: job.export_id,
+                recipe_revision: job.recipe_revision,
+                destination: job.destination,
+                report,
+                processor: Processor::Cpu { gpu_error: None },
+                elapsed,
+            });
+        }
+        Err(error) => fail(format!("Could not write {file_name}: {error}")),
     }
 }
 
