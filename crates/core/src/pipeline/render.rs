@@ -13,10 +13,7 @@ use super::timings::StageTimings;
 use super::types::{ExportRenderResult, OutputPolicy, PreviewOptions, RenderOptions, RenderResult};
 use crate::analysis::Histogram;
 use crate::cpu::{
-    Rendition, apply_adjustments_with_local, apply_effects,
-    render_display_srgb8_cancellable_with_geometry,
-    render_display_srgb8_dithered_with_geometry_and_diagnostics,
-    render_display8_with_geometry_and_diagnostics, render_display16_with_geometry_and_diagnostics,
+    DisplayOutput, Rendition, apply_adjustments_with_local, apply_effects, render_display,
     render_sharpened_export,
 };
 use crate::export_resize::crop_and_resize;
@@ -237,10 +234,9 @@ impl CpuPipeline {
         timings.adjustments = adjustments_started.elapsed();
 
         let output_started = Instant::now();
-        let (image, output_gamut_diagnostics) = render_display_srgb8_cancellable_with_geometry(
+        let (image, output_gamut_diagnostics) = render_display(
             working,
-            geometry,
-            output_policy,
+            &DisplayOutput::srgb(geometry, output_policy),
             cancellation,
         )?;
         let histogram = Histogram::from_display_rgb8(&image);
@@ -317,10 +313,9 @@ impl CpuPipeline {
         )?;
         base.timings.adjustments = adjustments_started.elapsed();
         let output_started = Instant::now();
-        let (image, output_gamut_diagnostics) = render_display_srgb8_cancellable_with_geometry(
+        let (image, output_gamut_diagnostics) = render_display(
             &base.image,
-            geometry,
-            options.output_policy,
+            &DisplayOutput::srgb(geometry, options.output_policy),
             cancellation,
         )?;
         let histogram = Histogram::from_display_rgb8(&image);
@@ -434,25 +429,20 @@ impl CpuPipeline {
                 &CancellationToken::new(),
             )?
         } else {
+            let output = DisplayOutput {
+                geometry,
+                color_space,
+                output_policy: options.output_policy,
+                dithering,
+            };
+            let cancellation = CancellationToken::new();
             match bit_depth {
                 OutputBitDepth::Eight => {
-                    let (image, diagnostics) = render_display8_with_geometry_and_diagnostics(
-                        source,
-                        geometry,
-                        color_space,
-                        options.output_policy,
-                        dithering,
-                    )?;
+                    let (image, diagnostics) = render_display(source, &output, &cancellation)?;
                     (ExportImage::Rgb8(image), diagnostics)
                 }
                 OutputBitDepth::Sixteen => {
-                    let (image, diagnostics) = render_display16_with_geometry_and_diagnostics(
-                        source,
-                        geometry,
-                        color_space,
-                        options.output_policy,
-                        dithering,
-                    )?;
+                    let (image, diagnostics) = render_display(source, &output, &cancellation)?;
                     (ExportImage::Rgb16(image), diagnostics)
                 }
             }
@@ -508,13 +498,11 @@ fn render_base(
     base.timings.adjustments = adjustments_started.elapsed();
 
     let output_started = Instant::now();
-    let (image, output_gamut_diagnostics) =
-        render_display_srgb8_dithered_with_geometry_and_diagnostics(
-            &base.image,
-            geometry,
-            output_policy,
-            DitherMode::None,
-        )?;
+    let (image, output_gamut_diagnostics) = render_display(
+        &base.image,
+        &DisplayOutput::srgb(geometry, output_policy),
+        &CancellationToken::new(),
+    )?;
     base.timings.output_conversion = output_started.elapsed();
     base.timings.total = base.timings.metadata
         + base.timings.normalization

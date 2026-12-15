@@ -4,13 +4,8 @@ use rohditor_image::{
     DisplayColorSpace, LinearRgbImage, LinearRgbSpace, Orientation, OrientationMap,
 };
 
-use super::display::{
-    render_display_srgb8, render_display_srgb8_dithered,
-    render_display_srgb8_dithered_with_geometry_and_diagnostics, render_display_srgb16,
-    render_display_srgb16_with_geometry_and_diagnostics,
-    render_display16_with_geometry_and_diagnostics,
-};
-use crate::{DitherMode, OutputGeometry, OutputPolicy};
+use super::display::{DisplayOutput, render_display, render_display_srgb8};
+use crate::{CancellationToken, DitherMode, OutputGeometry, OutputPolicy, PipelineError};
 
 #[test]
 fn rotate_ninety_maps_pixels_and_swaps_dimensions() {
@@ -42,13 +37,17 @@ fn a_patch_that_clips_in_srgb_survives_a_display_p3_export() {
         .expect("valid wide-gamut fixture");
     let geometry =
         OutputGeometry::new(2, 1, Orientation::Normal, None).expect("valid output geometry");
+    let token = CancellationToken::new();
     let render = |color_space| {
-        render_display16_with_geometry_and_diagnostics(
+        render_display::<u16>(
             &image,
-            geometry,
-            color_space,
-            OutputPolicy::ClipToSrgb,
-            DitherMode::None,
+            &DisplayOutput {
+                geometry,
+                color_space,
+                output_policy: OutputPolicy::ClipToSrgb,
+                dithering: DitherMode::None,
+            },
+            &token,
         )
         .expect("16-bit output")
     };
@@ -81,28 +80,18 @@ fn output_policy_dispatch_preserves_clip_and_reports_chroma_compression() {
     .expect("valid wide-gamut fixture");
     let geometry =
         OutputGeometry::new(2, 1, Orientation::Normal, None).expect("valid output geometry");
-    let (clipped, clip_diagnostics) = render_display_srgb8_dithered_with_geometry_and_diagnostics(
+    let token = CancellationToken::new();
+    let (clipped, clip_diagnostics) = render_display::<u8>(
         &image,
-        geometry,
-        OutputPolicy::ClipToSrgb,
-        DitherMode::None,
+        &DisplayOutput::srgb(geometry, OutputPolicy::ClipToSrgb),
+        &token,
     )
     .expect("clip output");
+    let compressed_output = DisplayOutput::srgb(geometry, OutputPolicy::ChromaCompressToSrgb);
     let (compressed, compression_diagnostics) =
-        render_display_srgb8_dithered_with_geometry_and_diagnostics(
-            &image,
-            geometry,
-            OutputPolicy::ChromaCompressToSrgb,
-            DitherMode::None,
-        )
-        .expect("compressed output");
-    let (_, compression_16_diagnostics) = render_display_srgb16_with_geometry_and_diagnostics(
-        &image,
-        geometry,
-        OutputPolicy::ChromaCompressToSrgb,
-        DitherMode::None,
-    )
-    .expect("16-bit compressed output");
+        render_display::<u8>(&image, &compressed_output, &token).expect("compressed output");
+    let (_, compression_16_diagnostics) = render_display::<u16>(&image, &compressed_output, &token)
+        .expect("16-bit compressed output");
 
     assert_eq!(clipped.pixel(0, 0), Some([255, 0, 0].as_slice()));
     assert_ne!(compressed.pixel(0, 0), clipped.pixel(0, 0));
@@ -128,19 +117,21 @@ fn chroma_compression_is_deterministic_across_rayon_thread_counts() {
         .expect("valid asymmetric gamut fixture");
     let geometry = OutputGeometry::new(width, height, Orientation::Normal, None)
         .expect("valid output geometry");
+    let output = DisplayOutput {
+        geometry,
+        color_space: DisplayColorSpace::SRGB,
+        output_policy: OutputPolicy::ChromaCompressToSrgb,
+        dithering: DitherMode::Ordered8x8,
+    };
+    let token = CancellationToken::new();
     let render = |threads| {
         rayon::ThreadPoolBuilder::new()
             .num_threads(threads)
             .build()
             .expect("test thread pool")
             .install(|| {
-                render_display_srgb8_dithered_with_geometry_and_diagnostics(
-                    &image,
-                    geometry,
-                    OutputPolicy::ChromaCompressToSrgb,
-                    DitherMode::Ordered8x8,
-                )
-                .expect("deterministic compressed output")
+                render_display::<u8>(&image, &output, &token)
+                    .expect("deterministic compressed output")
             })
     };
     let one = render(1);
@@ -163,11 +154,12 @@ fn sixteen_bit_output_is_quantized_directly_from_float() {
         .expect("valid gradient");
     let eight = render_display_srgb8(&image, Orientation::Normal, OutputPolicy::ClipToSrgb)
         .expect("8-bit output");
-    let sixteen = render_display_srgb16(
+    let geometry =
+        OutputGeometry::new(width, 1, Orientation::Normal, None).expect("valid output geometry");
+    let (sixteen, _) = render_display::<u16>(
         &image,
-        Orientation::Normal,
-        OutputPolicy::ClipToSrgb,
-        DitherMode::None,
+        &DisplayOutput::srgb(geometry, OutputPolicy::ClipToSrgb),
+        &CancellationToken::new(),
     )
     .expect("16-bit output");
 
@@ -188,6 +180,22 @@ fn sixteen_bit_output_is_quantized_directly_from_float() {
 }
 
 #[test]
+fn sixteen_bit_output_stops_when_cancelled() {
+    let image = LinearRgbImage::new(3, 2, 9, LinearRgbSpace::Rec2020D65, vec![0.25; 18])
+        .expect("valid image");
+    let geometry =
+        OutputGeometry::new(3, 2, Orientation::Normal, None).expect("valid output geometry");
+    let token = CancellationToken::new();
+    token.cancel();
+    let result = render_display::<u16>(
+        &image,
+        &DisplayOutput::srgb(geometry, OutputPolicy::ClipToSrgb),
+        &token,
+    );
+    assert!(matches!(result, Err(PipelineError::Cancelled)));
+}
+
+#[test]
 fn ordered_dithering_is_optional_and_deterministic() {
     let width = 64;
     let height = 64;
@@ -200,27 +208,24 @@ fn ordered_dithering_is_optional_and_deterministic() {
         .collect();
     let image = LinearRgbImage::new(width, height, width * 3, LinearRgbSpace::Rec2020D65, data)
         .expect("valid dither fixture");
-    let without = render_display_srgb8_dithered(
+    let geometry = OutputGeometry::new(width, height, Orientation::Normal, None)
+        .expect("valid output geometry");
+    let token = CancellationToken::new();
+    let (without, _) = render_display::<u8>(
         &image,
-        Orientation::Normal,
-        OutputPolicy::ClipToSrgb,
-        DitherMode::None,
+        &DisplayOutput::srgb(geometry, OutputPolicy::ClipToSrgb),
+        &token,
     )
     .expect("undithered output");
-    let with = render_display_srgb8_dithered(
-        &image,
-        Orientation::Normal,
-        OutputPolicy::ClipToSrgb,
-        DitherMode::Ordered8x8,
-    )
-    .expect("dithered output");
-    let repeated = render_display_srgb8_dithered(
-        &image,
-        Orientation::Normal,
-        OutputPolicy::ClipToSrgb,
-        DitherMode::Ordered8x8,
-    )
-    .expect("repeated dithered output");
+    let dithered = DisplayOutput {
+        geometry,
+        color_space: DisplayColorSpace::SRGB,
+        output_policy: OutputPolicy::ClipToSrgb,
+        dithering: DitherMode::Ordered8x8,
+    };
+    let (with, _) = render_display::<u8>(&image, &dithered, &token).expect("dithered output");
+    let (repeated, _) =
+        render_display::<u8>(&image, &dithered, &token).expect("repeated dithered output");
 
     assert_ne!(with.data(), without.data());
     assert_eq!(with.data(), repeated.data());

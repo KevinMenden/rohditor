@@ -3,8 +3,8 @@ use crate::preview::test_support::{
     gpu_control_matrix, gpu_test_guard, neutral_recipe, synthetic_frame,
 };
 use rohditor_core::{
-    ExportColorSpace, OutputSharpening, OutputSize, apply_adjustments,
-    render_display_srgb8_dithered, render_display_srgb16,
+    DisplayOutput, ExportColorSpace, OutputGeometry, OutputSharpening, OutputSize,
+    apply_adjustments, render_display,
 };
 use rohditor_edit::{LensProfileSelection, WhiteBalance};
 use rohditor_image::Orientation;
@@ -618,24 +618,30 @@ fn private_export_parity(
                     .expect("export qualification fixture");
                 assert!(actual.sensor_gpu);
                 assert_eq!(actual.uploaded_bytes, 6000 * 4000 * 2);
+                let geometry = OutputGeometry::new(
+                    linear.width(),
+                    linear.height(),
+                    prepared.source_orientation(),
+                    None,
+                )
+                .expect("export qualification fixture");
+                let display_output = DisplayOutput {
+                    geometry,
+                    color_space: rohditor_image::DisplayColorSpace::SRGB,
+                    output_policy: policy,
+                    dithering: DitherMode::Ordered8x8,
+                };
+                let token = CancellationToken::new();
                 let reference = match depth {
                     OutputBitDepth::Eight => ExportImage::Rgb8(
-                        render_display_srgb8_dithered(
-                            &linear,
-                            prepared.source_orientation(),
-                            policy,
-                            DitherMode::Ordered8x8,
-                        )
-                        .expect("export qualification fixture"),
+                        render_display(&linear, &display_output, &token)
+                            .expect("export qualification fixture")
+                            .0,
                     ),
                     OutputBitDepth::Sixteen => ExportImage::Rgb16(
-                        render_display_srgb16(
-                            &linear,
-                            prepared.source_orientation(),
-                            policy,
-                            DitherMode::Ordered8x8,
-                        )
-                        .expect("export qualification fixture"),
+                        render_display(&linear, &display_output, &token)
+                            .expect("export qualification fixture")
+                            .0,
                     ),
                 };
                 if algorithm == rohditor_demosaic::DemosaicAlgorithm::Rcd

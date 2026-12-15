@@ -38,11 +38,7 @@ pub use adjustments::{
     HSL_CHANNEL_CENTERS, HSL_HUE_SHIFT_PER_FULL_VALUE, apply_adjustments,
     apply_adjustments_extended, hsl_channel_weights,
 };
-pub use display::{
-    render_display_p3_8_with_geometry, render_display_srgb8, render_display_srgb8_dithered,
-    render_display_srgb8_dithered_with_geometry, render_display_srgb8_with_geometry,
-    render_display_srgb16, render_display_srgb16_with_geometry,
-};
+pub use display::{DisplayOutput, OutputSample, render_display, render_display_srgb8};
 pub use effects::apply_effects;
 pub use extended::render_extended_linear_with_geometry;
 pub use normalize::{normalize_raw, normalize_raw_preview, raw_crop_dimensions};
@@ -50,11 +46,6 @@ pub use white_balance::{white_balance_gains, white_balance_gains_from_calibratio
 
 pub(crate) use adjustments::{
     ReferenceChain, apply_adjustments_with_local, hsl_channel_weights_from_working,
-};
-pub(crate) use display::{
-    render_display_srgb8_cancellable_with_geometry,
-    render_display_srgb8_dithered_with_geometry_and_diagnostics,
-    render_display8_with_geometry_and_diagnostics, render_display16_with_geometry_and_diagnostics,
 };
 pub(crate) use local_stage::LocalStage;
 pub(crate) use mask_overlay::render_mask_overlay_from_image;
