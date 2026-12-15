@@ -59,6 +59,10 @@ https://github.com/user-attachments/assets/ee6f9e99-6461-4976-b5ea-7e50fc18d6bc
 
 Download the latest build for your platform from [GitHub Releases](https://github.com/KevinMenden/rohditor/releases), or [build from source](#build-from-source) below.
 
+Every release lists the SHA-256 of each package in `SHA256SUMS`, and the packages carry a build
+attestation from CI. To check a download, run `grep <file> SHA256SUMS | sha256sum -c` (on macOS, `shasum -a 256 -c`) and
+`gh attestation verify <file> --repo KevinMenden/rohditor`.
+
 ### Linux
 
 Rohditor runs on Wayland and X11. Release builds for x86_64 come as a tarball laid out like an
