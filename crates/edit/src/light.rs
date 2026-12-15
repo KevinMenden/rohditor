@@ -12,6 +12,29 @@ const HIGHLIGHT_STRENGTH: f32 = 0.45;
 const BLACK_STRENGTH: f32 = 0.25;
 const WHITE_STRENGTH: f32 = 0.25;
 
+/// The five tonal sliders shared by global [`LightAdjustments`] and per-layer
+/// [`crate::LocalSettings`], which feed [`LightToneLut`].
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct ToneSliders {
+    pub contrast: f32,
+    pub highlights: f32,
+    pub shadows: f32,
+    pub whites: f32,
+    pub blacks: f32,
+}
+
+impl ToneSliders {
+    /// Whether all five tone sliders are at their neutral zero.
+    #[must_use]
+    pub fn is_neutral(self) -> bool {
+        self.contrast == 0.0
+            && self.highlights == 0.0
+            && self.shadows == 0.0
+            && self.whites == 0.0
+            && self.blacks == 0.0
+    }
+}
+
 /// Bounded, monotonic scene-to-display tonal transform for the Light controls.
 ///
 /// Exposure is deliberately not part of this table. Values in `[0, 1]` are
@@ -26,11 +49,17 @@ impl LightToneLut {
     /// Build the shared CPU/GPU transfer table for one validated recipe.
     #[must_use]
     pub fn new(light: &LightAdjustments) -> Self {
+        Self::from_sliders(light.tone_sliders())
+    }
+
+    /// Build the shared CPU/GPU transfer table from the five tonal sliders.
+    #[must_use]
+    pub fn from_sliders(sliders: ToneSliders) -> Self {
         let mut values = [0.0; LIGHT_TONE_LUT_SIZE];
         let denominator = (LIGHT_TONE_LUT_SIZE - 1) as f32;
         for (index, value) in values.iter_mut().enumerate() {
             let input = index as f32 / denominator;
-            *value = evaluate_light_tone(light, input);
+            *value = evaluate_light_tone(sliders, input);
         }
 
         // Interacting regional controls must never invert tonal order. Do the
@@ -87,17 +116,17 @@ pub(crate) fn sample_lut(values: &[f32], input: f32) -> f32 {
     values[lower] + (values[upper] - values[lower]) * fraction
 }
 
-fn evaluate_light_tone(light: &LightAdjustments, input: f32) -> f32 {
-    let mut output = protected_contrast(input, light.contrast);
+fn evaluate_light_tone(sliders: ToneSliders, input: f32) -> f32 {
+    let mut output = protected_contrast(input, sliders.contrast);
 
     // Blacks and Whites own the toe and shoulder endpoints. Moving toward a
     // boundary is proportional to the remaining room, so no control can push
     // an in-range luminance below zero or above one.
     let [black, shadow, highlight, white] = regional_strengths(input);
-    output = bounded_move(output, light.shadows, shadow);
-    output = bounded_move(output, light.highlights, highlight);
-    output = bounded_move(output, light.blacks, black);
-    output = bounded_move(output, light.whites, white);
+    output = bounded_move(output, sliders.shadows, shadow);
+    output = bounded_move(output, sliders.highlights, highlight);
+    output = bounded_move(output, sliders.blacks, black);
+    output = bounded_move(output, sliders.whites, white);
     output.clamp(0.0, 1.0)
 }
 

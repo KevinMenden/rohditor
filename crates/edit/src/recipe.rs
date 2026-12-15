@@ -20,7 +20,7 @@ pub use geometry::{
     STRAIGHTEN_LIMIT_DEGREES, TransformedCanvas, canonical_degrees, straighten_angle_for_line,
 };
 pub(crate) use light::sample_lut;
-pub use light::{LIGHT_TONE_LUT_SIZE, LightToneLut, tone_slider_at};
+pub use light::{LIGHT_TONE_LUT_SIZE, LightToneLut, ToneSliders, tone_slider_at};
 pub use optics::{LensCorrection, LensProfileSelection, OpticsAdjustments};
 pub use rendering::{
     MatchedLook, ROHDITOR_MATCHED_PROCESS_VERSION, ROHDITOR_STANDARD_PROCESS_VERSION,
@@ -438,6 +438,20 @@ pub(super) mod light_settings {
             }
         }
     }
+
+    impl LightAdjustments {
+        /// The five tone sliders that feed [`LightToneLut`].
+        #[must_use]
+        pub const fn tone_sliders(&self) -> ToneSliders {
+            ToneSliders {
+                contrast: self.contrast,
+                highlights: self.highlights,
+                shadows: self.shadows,
+                whites: self.whites,
+                blacks: self.blacks,
+            }
+        }
+    }
 }
 
 pub(super) mod color_adjustments {
@@ -463,6 +477,14 @@ pub(super) mod color_adjustments {
         }
     }
 
+    impl HslChannelAdjustments {
+        /// Whether all three controls on this color band are neutral zero.
+        #[must_use]
+        pub fn is_neutral(self) -> bool {
+            self.hue == 0.0 && self.saturation == 0.0 && self.luminance == 0.0
+        }
+    }
+
     #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
     pub struct HslAdjustments {
         #[serde(default = "default_hsl_channels")]
@@ -474,6 +496,14 @@ pub(super) mod color_adjustments {
             Self {
                 channels: default_hsl_channels(),
             }
+        }
+    }
+
+    impl HslAdjustments {
+        /// Whether every HSL channel is neutral zero.
+        #[must_use]
+        pub fn is_neutral(&self) -> bool {
+            self.channels.iter().all(|channel| channel.is_neutral())
         }
     }
 
@@ -497,6 +527,14 @@ pub(super) mod color_adjustments {
                 midtones: [COLOR_GRADING_RANGE.neutral; 3],
                 highlights: [COLOR_GRADING_RANGE.neutral; 3],
             }
+        }
+    }
+
+    impl ColorGradingAdjustments {
+        /// Whether shadows, midtones and highlights grading are all neutral zero.
+        #[must_use]
+        pub fn is_neutral(self) -> bool {
+            self.shadows == [0.0; 3] && self.midtones == [0.0; 3] && self.highlights == [0.0; 3]
         }
     }
 
@@ -1580,5 +1618,52 @@ mod tests {
         recipe.raw.highlights.method = HighlightMethod::Clip;
         assert_eq!(recipe.raw.highlights.clip.threshold, 1.3);
         assert_eq!(recipe.raw.highlights.opposed.detection_threshold, 0.8);
+    }
+
+    #[test]
+    fn neutral_checks_report_every_single_field_change() {
+        use super::{ColorGradingAdjustments, HslAdjustments, LightAdjustments, ToneSliders};
+
+        assert!(ToneSliders::default().is_neutral());
+        assert!(LightAdjustments::default().tone_sliders().is_neutral());
+        for set in [
+            |sliders: &mut ToneSliders| sliders.contrast = 0.15,
+            |sliders: &mut ToneSliders| sliders.highlights = -0.25,
+            |sliders: &mut ToneSliders| sliders.shadows = 0.2,
+            |sliders: &mut ToneSliders| sliders.whites = -0.1,
+            |sliders: &mut ToneSliders| sliders.blacks = 0.05,
+        ] {
+            let mut sliders = ToneSliders::default();
+            set(&mut sliders);
+            assert!(!sliders.is_neutral(), "{sliders:?}");
+        }
+
+        // Asymmetric single-channel HSL changes: every band and every control.
+        assert!(HslAdjustments::default().is_neutral());
+        for band in 0..super::HSL_CHANNEL_COUNT {
+            for set in [
+                |ch: &mut super::HslChannelAdjustments| ch.hue = -0.1,
+                |ch: &mut super::HslChannelAdjustments| ch.saturation = 0.2,
+                |ch: &mut super::HslChannelAdjustments| ch.luminance = -0.3,
+            ] {
+                let mut hsl = HslAdjustments::default();
+                set(&mut hsl.channels[band]);
+                assert!(!hsl.is_neutral(), "band {band}: {hsl:?}");
+            }
+        }
+
+        // Single-tone, single-channel color grading changes.
+        assert!(ColorGradingAdjustments::default().is_neutral());
+        for channel in 0..3 {
+            for set in [
+                |g: &mut ColorGradingAdjustments, c| g.shadows[c] = 0.2,
+                |g: &mut ColorGradingAdjustments, c| g.midtones[c] = -0.15,
+                |g: &mut ColorGradingAdjustments, c| g.highlights[c] = 0.3,
+            ] {
+                let mut grading = ColorGradingAdjustments::default();
+                set(&mut grading, channel);
+                assert!(!grading.is_neutral(), "channel {channel}: {grading:?}");
+            }
+        }
     }
 }

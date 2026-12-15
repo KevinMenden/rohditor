@@ -256,6 +256,18 @@ impl LocalSettings {
         *self == Self::default()
     }
 
+    /// The five tone sliders of this layer, which feed [`crate::LightToneLut`].
+    #[must_use]
+    pub const fn tone_sliders(&self) -> crate::ToneSliders {
+        crate::ToneSliders {
+            contrast: self.contrast,
+            highlights: self.highlights,
+            shadows: self.shadows,
+            whites: self.whites,
+            blacks: self.blacks,
+        }
+    }
+
     fn validate(&self) -> Result<(), EditError> {
         check(
             "local.layers.settings.exposure_ev",

@@ -53,7 +53,7 @@ pub use recipe::{
     LIGHT_TONE_LUT_SIZE, LensCorrection, LensProfileSelection, LightToneLut, MatchedLook,
     NormalizedCropRect, OpticsAdjustments, ROHDITOR_MATCHED_PROCESS_VERSION,
     ROHDITOR_STANDARD_PROCESS_VERSION, RenderingAdjustments, RenderingProfileSelection,
-    STRAIGHTEN_LIMIT_DEGREES, STRAIGHTEN_RANGE, TransformedCanvas, canonical_degrees,
+    STRAIGHTEN_LIMIT_DEGREES, STRAIGHTEN_RANGE, ToneSliders, TransformedCanvas, canonical_degrees,
     straighten_angle_for_line, tone_slider_at,
 };
 pub use section::{RecipeSection, blend_sections, changed_sections, copy_sections};

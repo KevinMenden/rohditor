@@ -120,22 +120,16 @@ pub(crate) fn build_parameters(
         let offset = 84 + index * 4;
         words[offset..offset + 3].copy_from_slice(&channels.map(f32::to_bits));
     }
-    words[96] =
-        if recipe.color.hsl.channels.iter().any(|channel| {
-            channel.hue != 0.0 || channel.saturation != 0.0 || channel.luminance != 0.0
-        }) {
-            1.0_f32
-        } else {
-            0.0_f32
-        }
-        .to_bits();
-    words[97] = if grading.shadows != [0.0; 3]
-        || grading.midtones != [0.0; 3]
-        || grading.highlights != [0.0; 3]
-    {
-        1.0_f32
-    } else {
+    words[96] = if recipe.color.hsl.is_neutral() {
         0.0_f32
+    } else {
+        1.0_f32
+    }
+    .to_bits();
+    words[97] = if grading.is_neutral() {
+        0.0_f32
+    } else {
+        1.0_f32
     }
     .to_bits();
     words[98] = rohditor_core::HSL_HUE_SHIFT_PER_FULL_VALUE.to_bits();

@@ -449,22 +449,15 @@ pub(super) mod adjustments {
         // checking all neutral controls for every pixel. This is especially
         // useful for the common global-adjustment path, where HSL and grading are
         // normally neutral but the image still contains millions of pixels.
-        let has_light_tone = light.contrast != 0.0
-            || light.highlights != 0.0
-            || light.shadows != 0.0
-            || light.whites != 0.0
-            || light.blacks != 0.0;
-        let light_tone_lut = has_light_tone.then(|| LightToneLut::new(&light));
+        let tone_sliders = light.tone_sliders();
+        let light_tone_lut =
+            (!tone_sliders.is_neutral()).then(|| LightToneLut::from_sliders(tone_sliders));
         let tone_curve_lut =
             (!light.tone_curve.is_identity()).then(|| ToneCurveLut::new(&light.tone_curve));
         let channel_curve_luts = ChannelCurveLuts::new(&light.channel_curves);
         let has_saturation = (color.saturation - 1.0).abs() > f32::EPSILON || color.vibrance != 0.0;
-        let has_hsl = color.hsl.channels.iter().any(|channel| {
-            channel.hue != 0.0 || channel.saturation != 0.0 || channel.luminance != 0.0
-        });
-        let has_grading = color.grading.shadows != [0.0; 3]
-            || color.grading.midtones != [0.0; 3]
-            || color.grading.highlights != [0.0; 3];
+        let has_hsl = !color.hsl.is_neutral();
+        let has_grading = !color.grading.is_neutral();
         let reference_pixel = |pixel: &mut [f32; 3]| reference_chain.apply(pixel);
         // Local presence reads the masks of the frame as it enters the stage, so before the
         // loop below changes it.
@@ -837,10 +830,7 @@ pub(super) mod adjustments {
     }
 
     fn apply_color_grading(pixel: &mut [f32], grading: &ColorGradingAdjustments) {
-        if grading.shadows == [0.0; 3]
-            && grading.midtones == [0.0; 3]
-            && grading.highlights == [0.0; 3]
-        {
+        if grading.is_neutral() {
             return;
         }
         let value = luminance(pixel).clamp(0.0, 1.0);
