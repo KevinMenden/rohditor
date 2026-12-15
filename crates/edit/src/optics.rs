@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
 
+use crate::EditError;
+
 /// Lens-profile corrections applied in camera-native linear RGB.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct OpticsAdjustments {
@@ -21,6 +23,26 @@ impl Default for OpticsAdjustments {
             vignetting: true,
             chromatic_aberration: true,
         }
+    }
+}
+
+impl OpticsAdjustments {
+    pub(crate) fn validate(&self) -> Result<(), EditError> {
+        if let LensProfileSelection::Lensfun { profile_id } = &self.profile {
+            if profile_id.trim().is_empty() {
+                return Err(EditError {
+                    field: "optics.profile.profile_id",
+                    reason: "profile ID must not be empty".to_owned(),
+                });
+            }
+            if profile_id.len() > 256 {
+                return Err(EditError {
+                    field: "optics.profile.profile_id",
+                    reason: "profile ID is limited to 256 bytes".to_owned(),
+                });
+            }
+        }
+        Ok(())
     }
 }
 

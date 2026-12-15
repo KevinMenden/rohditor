@@ -9,9 +9,9 @@ use rohditor_image::{
     BayerPattern, DisplayColorSpace, DisplayRgbImage, LinearRgbSpace, MosaicImage,
 };
 use rohditor_neural::{
-    Backend, CONFIG_FILE_NAME, InteractiveSegmenter, ModelFile, ModelId, NeuralDemosaicer,
-    NeuralError, OrtRunner, OrtSession, PACKAGE_CONTRACT_VERSION, PromptPoint, SessionRunner,
-    Tensor, TileRunner, TileTensor, Tiling, UpscaleFactor, Upscaler,
+    Backend, BackendChoice, CONFIG_FILE_NAME, InteractiveSegmenter, ModelFile, ModelId,
+    ModelSource, NeuralDemosaicer, NeuralError, OrtRunner, OrtSession, PACKAGE_CONTRACT_VERSION,
+    PromptPoint, SessionRunner, Tensor, TileRunner, TileTensor, Tiling, UpscaleFactor, Upscaler,
 };
 
 fn data(name: &str) -> PathBuf {
@@ -48,7 +48,12 @@ fn read_npy(path: &Path) -> (Vec<usize>, Vec<f32>) {
 
 fn tiny_model(backend: Backend) -> (OrtRunner, ModelId) {
     let model = ModelFile::read(&data("tiny.onnx")).expect("fixture model");
-    let runner = OrtRunner::new(&model, backend).expect("session");
+    let runner = OrtRunner::open(
+        ModelSource::Bytes(model.bytes()),
+        BackendChoice::Exactly(backend),
+        None,
+    )
+    .expect("session");
     assert_eq!(runner.backend(), backend);
     (runner, model.id())
 }
@@ -75,14 +80,25 @@ fn onnx_runtime_prefers_the_gpu_and_falls_back_to_the_cpu() {
         .with_test_writer()
         .try_init();
     let model = ModelFile::read(&data("tiny.onnx")).expect("fixture model");
-    let runner = OrtRunner::preferring_gpu(&model).expect("a GPU or CPU session");
+    let runner = OrtRunner::open(
+        ModelSource::Bytes(model.bytes()),
+        BackendChoice::PreferGpu,
+        None,
+    )
+    .expect("a GPU or CPU session");
     eprintln!("neural smoke test ran on: {}", runner.backend());
     check_against_pytorch(&runner, runner.backend());
 }
 
 #[test]
 fn from_file_matches_pytorch_on_the_fixture() {
-    let runner = OrtRunner::from_file(&data("tiny.onnx"), Backend::Cpu).expect("from_file session");
+    let path = data("tiny.onnx");
+    let runner = OrtRunner::open(
+        ModelSource::File(&path),
+        BackendChoice::Exactly(Backend::Cpu),
+        None,
+    )
+    .expect("from_file session");
     assert_eq!(runner.backend(), Backend::Cpu);
     check_against_pytorch(&runner, Backend::Cpu);
 }
@@ -91,11 +107,15 @@ fn from_file_matches_pytorch_on_the_fixture() {
 fn from_file_reports_missing_file() {
     let missing = Path::new("/nonexistent/model.onnx");
     assert!(matches!(
-        OrtRunner::from_file(missing, Backend::Cpu),
+        OrtRunner::open(
+            ModelSource::File(missing),
+            BackendChoice::Exactly(Backend::Cpu),
+            None,
+        ),
         Err(NeuralError::ModelMissing { .. })
     ));
     assert!(matches!(
-        OrtRunner::preferring_gpu_from_file(missing),
+        OrtRunner::open(ModelSource::File(missing), BackendChoice::PreferGpu, None),
         Err(NeuralError::ModelMissing { .. })
     ));
 }
@@ -740,7 +760,11 @@ fn synthetic_multi_tensor_onnx() -> Vec<u8> {
 #[test]
 fn ort_session_runs_named_multi_tensor_inputs_and_outputs() {
     let bytes = synthetic_multi_tensor_onnx();
-    let session = OrtSession::from_bytes(&bytes, Backend::Cpu).expect("from_bytes");
+    let session = OrtSession::open(
+        ModelSource::Bytes(&bytes),
+        BackendChoice::Exactly(Backend::Cpu),
+    )
+    .expect("from_bytes");
     assert_eq!(session.backend(), Backend::Cpu);
     assert_eq!(
         session.input_names(),
@@ -758,11 +782,14 @@ fn ort_session_runs_named_multi_tensor_inputs_and_outputs() {
 
     let missing = Path::new("/nonexistent/sam2_encoder.onnx");
     assert!(matches!(
-        OrtSession::from_file(missing, Backend::Cpu),
+        OrtSession::open(
+            ModelSource::File(missing),
+            BackendChoice::Exactly(Backend::Cpu),
+        ),
         Err(NeuralError::ModelMissing { .. })
     ));
     assert!(matches!(
-        OrtSession::preferring_gpu_from_file(missing),
+        OrtSession::open(ModelSource::File(missing), BackendChoice::PreferGpu),
         Err(NeuralError::ModelMissing { .. })
     ));
 
@@ -808,7 +835,11 @@ fn ort_session_runs_named_multi_tensor_inputs_and_outputs() {
     let dir = ScratchDir::new("ort-session-file");
     let model_path = dir.0.join("multi.onnx");
     std::fs::write(&model_path, &bytes).expect("write onnx");
-    let file_session = OrtSession::from_file(&model_path, Backend::Cpu).expect("from_file");
+    let file_session = OrtSession::open(
+        ModelSource::File(&model_path),
+        BackendChoice::Exactly(Backend::Cpu),
+    )
+    .expect("from_file");
     let coords4 =
         Tensor::new(vec![1, 4, 2], vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]).expect("coords4");
     let labels4 = Tensor::new(vec![1, 4], vec![1.0, 0.0, 1.0, -1.0]).expect("labels4");

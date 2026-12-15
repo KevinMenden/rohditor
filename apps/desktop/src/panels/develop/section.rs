@@ -8,7 +8,6 @@ use rohditor_engine::tools::{Picker, ToneTarget};
 use super::DevelopPanel;
 use super::choices::Choice;
 use super::control::Control;
-use super::filter::has_effect;
 use crate::actions::{
     AutoNoiseReduction, PickMixerColor, PickWhiteBalance, TargetTone, TargetToneSliders,
 };
@@ -216,7 +215,7 @@ impl DevelopPanel {
             value: parameter.get(recipe, defaults),
             origin: parameter.get(defaults, defaults),
             edited: parameter.is_changed(recipe, defaults),
-            effective: has_effect(parameter, recipe, defaults),
+            effective: parameter.has_effect(recipe, defaults),
         };
         let control = Control::Parameter(parameter);
         let id = format!("{parameter:?}");

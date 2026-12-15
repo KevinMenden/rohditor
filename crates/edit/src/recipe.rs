@@ -1,535 +1,33 @@
-// Recipe assembly remains the public edit-domain implementation.
-use rohditor_camera_profile::MatrixCameraProfile;
+//! Top-level non-destructive edit recipe, schema migration and validation.
+
 use rohditor_image::Orientation;
 use serde::de::Error as _;
-use serde::ser::SerializeStruct;
-use serde::{Deserialize, Deserializer, Serialize, Serializer};
-use thiserror::Error;
+use serde::{Deserialize, Deserializer, Serialize};
 
-#[path = "geometry.rs"]
-mod geometry;
-#[path = "light.rs"]
-mod light;
-#[path = "optics.rs"]
-mod optics;
-#[path = "rendering.rs"]
-mod rendering;
-
-pub use geometry::{
-    CROP_TOLERANCE_PIXELS, GeometryAdjustments, Keystone, NormalizedCropRect,
-    STRAIGHTEN_LIMIT_DEGREES, TransformedCanvas, canonical_degrees, straighten_angle_for_line,
-};
-pub(crate) use light::sample_lut;
-pub use light::{LIGHT_TONE_LUT_SIZE, LightToneLut, tone_slider_at};
-pub use optics::{LensCorrection, LensProfileSelection, OpticsAdjustments};
-pub use rendering::{
-    MatchedLook, ROHDITOR_MATCHED_PROCESS_VERSION, ROHDITOR_STANDARD_PROCESS_VERSION,
-    RenderingAdjustments, RenderingProfileSelection,
-};
-
+use crate::raw::legacy_raw_adjustments;
 use crate::{
-    CaptureSharpening, ChannelCurves, Defringe, EffectsAdjustments, FalseColorSuppression,
-    LocalAdjustments, NoiseReduction, PresenceAdjustments, ToneCurve,
-};
-use color_adjustments::*;
-use color_settings::WhiteBalance;
-use light_settings::*;
-use profile_settings::CameraProfileSelection;
-use raw_settings::*;
-
-/// Validation errors for serialized, non-destructive edit recipes.
-#[derive(Debug, Error, PartialEq, Eq)]
-#[error("invalid edit recipe field {field}: {reason}")]
-pub struct EditError {
-    pub field: &'static str,
-    pub reason: String,
-}
-
-/// Schema version of the current non-destructive edit recipe.
-pub const EDIT_RECIPE_SCHEMA_VERSION: u32 = 24;
-const LEGACY_EDIT_RECIPE_SCHEMA_VERSION: u32 = 1;
-const PREVIOUS_EDIT_RECIPE_SCHEMA_VERSION: u32 = 2;
-const PREVIOUS_RAW_EDIT_RECIPE_SCHEMA_VERSION: u32 = 3;
-const PREVIOUS_HIGHLIGHT_EDIT_RECIPE_SCHEMA_VERSION: u32 = 4;
-const PREVIOUS_LOCAL_RATIOS_EDIT_RECIPE_SCHEMA_VERSION: u32 = 5;
-const PREVIOUS_OPPOSED_EDIT_RECIPE_SCHEMA_VERSION: u32 = 6;
-const PREVIOUS_CAMERA_PROFILE_EDIT_RECIPE_SCHEMA_VERSION: u32 = 7;
-const PREVIOUS_OPTICS_EDIT_RECIPE_SCHEMA_VERSION: u32 = 8;
-const PREVIOUS_WHITE_BALANCE_EDIT_RECIPE_SCHEMA_VERSION: u32 = 9;
-/// Schemas 10 to 23 load as they are, with fields added since at their defaults. Up to 19 the
-/// tone curve was four offsets, and those curves are dropped to the identity; up to 20 mask
-/// layers had no texture, clarity or dehaze; up to 21 there were no effects; up to 22 there was
-/// no straighten angle; up to 23 there was no keystone correction.
-const PREVIOUS_KEYSTONE_EDIT_RECIPE_SCHEMA_VERSION: u32 = 23;
-
-/// Inclusive range and neutral value for one adjustment parameter.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct ParameterRange {
-    pub minimum: f32,
-    pub maximum: f32,
-    pub neutral: f32,
-}
-
-impl ParameterRange {
-    #[must_use]
-    pub fn contains(self, value: f32) -> bool {
-        value.is_finite() && value >= self.minimum && value <= self.maximum
-    }
-}
-
-/// The straighten slider: ±[`STRAIGHTEN_LIMIT_DEGREES`].
-pub const STRAIGHTEN_RANGE: ParameterRange = ParameterRange {
-    minimum: -(STRAIGHTEN_LIMIT_DEGREES as f32),
-    maximum: STRAIGHTEN_LIMIT_DEGREES as f32,
-    neutral: 0.0,
+    CaptureSharpening, ColorAdjustments, Defringe, EDIT_RECIPE_SCHEMA_VERSION, EditError,
+    EffectsAdjustments, FalseColorSuppression, GeometryAdjustments, LightAdjustments,
+    LocalAdjustments, NoiseReduction, OpticsAdjustments, PresenceAdjustments, RawAdjustments,
+    RenderingAdjustments, WhiteBalance,
 };
 
-/// Each keystone amount, shown as -100 to 100.
-pub const KEYSTONE_RANGE: ParameterRange = ParameterRange {
-    minimum: -1.0,
-    maximum: 1.0,
-    neutral: 0.0,
-};
-
-pub const EXPOSURE_EV_RANGE: ParameterRange = ParameterRange {
-    minimum: -5.0,
-    maximum: 5.0,
-    neutral: 0.0,
-};
-pub const CONTRAST_RANGE: ParameterRange = ParameterRange {
-    minimum: -1.0,
-    maximum: 1.0,
-    neutral: 0.0,
-};
-pub const SATURATION_RANGE: ParameterRange = ParameterRange {
-    minimum: 0.0,
-    maximum: 2.0,
-    neutral: 1.0,
-};
-pub const HIGHLIGHTS_RANGE: ParameterRange = ParameterRange {
-    minimum: -1.0,
-    maximum: 1.0,
-    neutral: 0.0,
-};
-pub const SHADOWS_RANGE: ParameterRange = ParameterRange {
-    minimum: -1.0,
-    maximum: 1.0,
-    neutral: 0.0,
-};
-pub const WHITES_RANGE: ParameterRange = ParameterRange {
-    minimum: -1.0,
-    maximum: 1.0,
-    neutral: 0.0,
-};
-pub const BLACKS_RANGE: ParameterRange = ParameterRange {
-    minimum: -1.0,
-    maximum: 1.0,
-    neutral: 0.0,
-};
-pub const VIBRANCE_RANGE: ParameterRange = ParameterRange {
-    minimum: -1.0,
-    maximum: 1.0,
-    neutral: 0.0,
-};
-pub const WHITE_BALANCE_MULTIPLIER_RANGE: ParameterRange = ParameterRange {
-    minimum: 0.25,
-    maximum: 4.0,
-    neutral: 1.0,
-};
-pub const TEMPERATURE_RANGE: ParameterRange = ParameterRange {
-    minimum: 2_000.0,
-    maximum: 25_000.0,
-    neutral: 6_500.0,
-};
-pub const TINT_RANGE: ParameterRange = ParameterRange {
-    minimum: -1.0,
-    maximum: 1.0,
-    neutral: 0.0,
-};
-pub const HIGHLIGHT_THRESHOLD_RANGE: ParameterRange = ParameterRange {
-    minimum: 0.5,
-    maximum: 1.5,
-    neutral: 1.0,
-};
-pub const HSL_HUE_RANGE: ParameterRange = ParameterRange {
-    minimum: -1.0,
-    maximum: 1.0,
-    neutral: 0.0,
-};
-pub const HSL_SATURATION_RANGE: ParameterRange = ParameterRange {
-    minimum: -1.0,
-    maximum: 1.0,
-    neutral: 0.0,
-};
-pub const HSL_LUMINANCE_RANGE: ParameterRange = ParameterRange {
-    minimum: -1.0,
-    maximum: 1.0,
-    neutral: 0.0,
-};
-pub const COLOR_GRADING_RANGE: ParameterRange = ParameterRange {
-    minimum: -1.0,
-    maximum: 1.0,
-    neutral: 0.0,
-};
-
-pub const HSL_CHANNEL_COUNT: usize = 8;
-
-pub(super) mod color_settings {
-    use super::*;
-
-    /// White-balance selection for a RAW recipe. Manual multipliers are relative
-    /// to the decoder's As Shot gains. Temperature is camera-calibrated, while
-    /// Tint is an offset around the As Shot locus position.
-    #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-    #[serde(tag = "mode", rename_all = "snake_case")]
-    pub enum WhiteBalance {
-        AsShot,
-        ManualMultipliers { red: f32, green: f32, blue: f32 },
-        TemperatureTint { temperature: f32, tint: f32 },
-    }
-
-    impl Default for WhiteBalance {
-        fn default() -> Self {
-            Self::TemperatureTint {
-                temperature: TEMPERATURE_RANGE.neutral,
-                tint: TINT_RANGE.neutral,
-            }
-        }
-    }
-}
-
-/// Camera color transform selected for a recipe. Automatic is intentionally
-/// the default and retains the decoder's existing matrix behavior.
-pub(super) mod profile_settings {
-    use super::*;
-
-    #[derive(Debug, Clone, Default, PartialEq)]
-    pub enum CameraProfileSelection {
-        #[default]
-        Automatic,
-        Matrix(MatrixCameraProfile),
-    }
-
-    impl Serialize for CameraProfileSelection {
-        fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-        where
-            S: Serializer,
-        {
-            let mut fields = serializer.serialize_struct("CameraProfileSelection", 2)?;
-            match self {
-                Self::Automatic => {
-                    fields.serialize_field("mode", "automatic")?;
-                    fields.serialize_field("profile", &Option::<&MatrixCameraProfile>::None)?;
-                }
-                Self::Matrix(profile) => {
-                    fields.serialize_field("mode", "matrix")?;
-                    fields.serialize_field("profile", profile)?;
-                }
-            }
-            fields.end()
-        }
-    }
-
-    impl<'de> Deserialize<'de> for CameraProfileSelection {
-        fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-        where
-            D: Deserializer<'de>,
-        {
-            #[derive(Deserialize)]
-            struct Fields {
-                mode: String,
-                #[serde(default)]
-                profile: Option<MatrixCameraProfile>,
-            }
-
-            let fields = Fields::deserialize(deserializer)?;
-            match fields.mode.as_str() {
-                "automatic" if fields.profile.is_none() => Ok(Self::Automatic),
-                "matrix" => fields.profile.map(Self::Matrix).ok_or_else(|| {
-                    D::Error::custom("matrix camera profile selection is missing profile")
-                }),
-                "automatic" => Err(D::Error::custom(
-                    "automatic camera profile selection must not include a profile",
-                )),
-                other => Err(D::Error::custom(format!(
-                    "unknown camera profile selection mode {other}"
-                ))),
-            }
-        }
-    }
-}
-
-/// Destructive RAW-stage highlight handling. Clip is the default so the
-/// initial developed image has a useful treatment for clipped highlights.
-pub(super) mod raw_settings {
-    use super::*;
-
-    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-    #[serde(rename_all = "snake_case")]
-    pub enum HighlightMethod {
-        #[default]
-        Clip,
-        Off,
-        Opposed,
-    }
-
-    #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-    pub struct ClipAdjustments {
-        #[serde(default = "default_highlight_threshold")]
-        pub threshold: f32,
-    }
-
-    impl Default for ClipAdjustments {
-        fn default() -> Self {
-            Self {
-                threshold: HIGHLIGHT_THRESHOLD_RANGE.neutral,
-            }
-        }
-    }
-
-    #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-    pub struct OpposedAdjustments {
-        #[serde(default = "default_opposed_detection_threshold")]
-        pub detection_threshold: f32,
-    }
-
-    impl Default for OpposedAdjustments {
-        fn default() -> Self {
-            Self {
-                detection_threshold: HIGHLIGHT_THRESHOLD_RANGE.neutral,
-            }
-        }
-    }
-
-    #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
-    pub struct HighlightAdjustments {
-        #[serde(default)]
-        pub method: HighlightMethod,
-        #[serde(default)]
-        pub clip: ClipAdjustments,
-        #[serde(default)]
-        pub opposed: OpposedAdjustments,
-    }
-
-    impl Default for HighlightAdjustments {
-        fn default() -> Self {
-            Self {
-                method: HighlightMethod::Clip,
-                clip: ClipAdjustments::default(),
-                opposed: OpposedAdjustments::default(),
-            }
-        }
-    }
-
-    /// Highlight method as recorded in serialized recipes. `local_ratios` was
-    /// removed in schema 19 (superseded by Opposed); old sidecars keep
-    /// loading it and map onto `Opposed`, mirroring how schema 4 stored
-    /// Clip's threshold directly.
-    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
-    #[serde(rename_all = "snake_case")]
-    enum WireHighlightMethod {
-        #[default]
-        Clip,
-        Off,
-        LocalRatios,
-        Opposed,
-    }
-
-    /// Removed in schema 19; kept only to carry an old recipe's active
-    /// detection threshold into Opposed.
-    #[derive(Deserialize)]
-    struct LegacyLocalRatioAdjustments {
-        #[serde(default = "default_highlight_threshold")]
-        detection_threshold: f32,
-    }
-
-    #[derive(Deserialize)]
-    struct HighlightAdjustmentsFields {
-        #[serde(default)]
-        method: WireHighlightMethod,
-        #[serde(default)]
-        clip: Option<ClipAdjustments>,
-        #[serde(default)]
-        local_ratios: Option<LegacyLocalRatioAdjustments>,
-        #[serde(default)]
-        opposed: Option<OpposedAdjustments>,
-        // Schema version 4 stored Clip's threshold directly on this object.
-        #[serde(default, rename = "threshold")]
-        legacy_threshold: Option<f32>,
-    }
-
-    impl<'de> Deserialize<'de> for HighlightAdjustments {
-        fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-        where
-            D: Deserializer<'de>,
-        {
-            let fields = HighlightAdjustmentsFields::deserialize(deserializer)?;
-            let mut clip = fields.clip.unwrap_or_default();
-            if let Some(threshold) = fields.legacy_threshold {
-                clip.threshold = threshold;
-            }
-            let method = match fields.method {
-                WireHighlightMethod::Clip => HighlightMethod::Clip,
-                WireHighlightMethod::Off => HighlightMethod::Off,
-                WireHighlightMethod::LocalRatios | WireHighlightMethod::Opposed => {
-                    HighlightMethod::Opposed
-                }
-            };
-            let mut opposed = fields.opposed.unwrap_or_default();
-            if fields.method == WireHighlightMethod::LocalRatios {
-                // The removed method was the active one, so its detection
-                // threshold is the value the user actually set.
-                if let Some(local_ratios) = fields.local_ratios {
-                    opposed.detection_threshold = local_ratios.detection_threshold;
-                }
-            }
-            Ok(Self {
-                method,
-                clip,
-                opposed,
-            })
-        }
-    }
-
-    #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
-    pub struct RawAdjustments {
-        #[serde(default)]
-        pub highlights: HighlightAdjustments,
-    }
-}
-
-/// Exposure is scene-referred. The remaining Light controls are applied after
-/// the selected base rendering and operate on its linear display-rendered result.
-pub(super) mod light_settings {
-    use super::*;
-
-    #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-    pub struct LightAdjustments {
-        #[serde(default)]
-        pub exposure_ev: f32,
-        #[serde(default)]
-        pub contrast: f32,
-        #[serde(default)]
-        pub highlights: f32,
-        #[serde(default)]
-        pub shadows: f32,
-        #[serde(default)]
-        pub whites: f32,
-        #[serde(default)]
-        pub blacks: f32,
-        #[serde(default)]
-        pub tone_curve: ToneCurve,
-        /// Per-channel curves, applied right after `tone_curve`.
-        #[serde(default)]
-        pub channel_curves: ChannelCurves,
-    }
-
-    impl Default for LightAdjustments {
-        fn default() -> Self {
-            Self {
-                exposure_ev: EXPOSURE_EV_RANGE.neutral,
-                contrast: CONTRAST_RANGE.neutral,
-                highlights: HIGHLIGHTS_RANGE.neutral,
-                shadows: SHADOWS_RANGE.neutral,
-                whites: WHITES_RANGE.neutral,
-                blacks: BLACKS_RANGE.neutral,
-                tone_curve: ToneCurve::default(),
-                channel_curves: ChannelCurves::default(),
-            }
-        }
-    }
-}
-
-pub(super) mod color_adjustments {
-    use super::*;
-
-    #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-    pub struct HslChannelAdjustments {
-        #[serde(default)]
-        pub hue: f32,
-        #[serde(default)]
-        pub saturation: f32,
-        #[serde(default)]
-        pub luminance: f32,
-    }
-
-    impl Default for HslChannelAdjustments {
-        fn default() -> Self {
-            Self {
-                hue: HSL_HUE_RANGE.neutral,
-                saturation: HSL_SATURATION_RANGE.neutral,
-                luminance: HSL_LUMINANCE_RANGE.neutral,
-            }
-        }
-    }
-
-    #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-    pub struct HslAdjustments {
-        #[serde(default = "default_hsl_channels")]
-        pub channels: [HslChannelAdjustments; HSL_CHANNEL_COUNT],
-    }
-
-    impl Default for HslAdjustments {
-        fn default() -> Self {
-            Self {
-                channels: default_hsl_channels(),
-            }
-        }
-    }
-
-    /// Three-way scene-linear RGB tint strengths. Each group is a chroma tint
-    /// applied with a luminance-preserving positive multiplier; it is deliberately
-    /// not a lift/gamma/gain or color-wheel grade.
-    #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-    pub struct ColorGradingAdjustments {
-        #[serde(default)]
-        pub shadows: [f32; 3],
-        #[serde(default)]
-        pub midtones: [f32; 3],
-        #[serde(default)]
-        pub highlights: [f32; 3],
-    }
-
-    impl Default for ColorGradingAdjustments {
-        fn default() -> Self {
-            Self {
-                shadows: [COLOR_GRADING_RANGE.neutral; 3],
-                midtones: [COLOR_GRADING_RANGE.neutral; 3],
-                highlights: [COLOR_GRADING_RANGE.neutral; 3],
-            }
-        }
-    }
-
-    /// Global color controls. White balance remains upstream of the camera matrix.
-    #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-    pub struct ColorAdjustments {
-        #[serde(default)]
-        pub camera_profile: CameraProfileSelection,
-        #[serde(default)]
-        pub white_balance: WhiteBalance,
-        #[serde(default = "neutral_saturation")]
-        pub saturation: f32,
-        #[serde(default)]
-        pub vibrance: f32,
-        #[serde(default)]
-        pub hsl: HslAdjustments,
-        #[serde(default)]
-        pub grading: ColorGradingAdjustments,
-    }
-
-    impl Default for ColorAdjustments {
-        fn default() -> Self {
-            Self {
-                camera_profile: CameraProfileSelection::Automatic,
-                white_balance: WhiteBalance::default(),
-                saturation: SATURATION_RANGE.neutral,
-                vibrance: VIBRANCE_RANGE.neutral,
-                hsl: HslAdjustments::default(),
-                grading: ColorGradingAdjustments::default(),
-            }
-        }
-    }
-}
+/// First schema version (flat top-level fields, before grouped sections).
+const SCHEMA_V1_LEGACY: u32 = 1;
+/// First schema version that stored RAW highlight settings.
+const SCHEMA_RAW_HIGHLIGHTS: u32 = 4;
+/// First schema version that stored optics settings.
+const SCHEMA_OPTICS: u32 = 7;
+/// First schema version with the Standard rendering default; Temperature/Tint
+/// in schema 9 used relative white-balance semantics and cannot migrate without
+/// the source RAW.
+const SCHEMA_RELATIVE_WB: u32 = 9;
+/// Schemas 10..EDIT_RECIPE_SCHEMA_VERSION load as they are, with fields added
+/// since at their defaults. Up to 19 the tone curve was four offsets, and those
+/// curves are dropped to the identity; up to 20 mask layers had no texture,
+/// clarity or dehaze; up to 21 there were no effects; up to 22 there was no
+/// straighten angle; up to 23 there was no keystone correction.
+const SCHEMA_CURRENT_LAYOUT: u32 = 10;
 
 /// Serializable, non-destructive global edits.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -591,105 +89,19 @@ impl EditRecipe {
                 ),
             });
         }
+        self.raw.validate()?;
+        self.optics.validate()?;
         self.rendering.validate()?;
         self.false_color.validate()?;
         self.noise_reduction.validate()?;
         self.capture_sharpening.validate()?;
         self.defringe.validate()?;
+        self.light.validate()?;
+        self.color.validate()?;
         self.presence.validate()?;
         self.effects.validate()?;
-        if let LensProfileSelection::Lensfun { profile_id } = &self.optics.profile {
-            if profile_id.trim().is_empty() {
-                return Err(EditError {
-                    field: "optics.profile.profile_id",
-                    reason: "profile ID must not be empty".to_owned(),
-                });
-            }
-            if profile_id.len() > 256 {
-                return Err(EditError {
-                    field: "optics.profile.profile_id",
-                    reason: "profile ID is limited to 256 bytes".to_owned(),
-                });
-            }
-        }
-        if let CameraProfileSelection::Matrix(profile) = &self.color.camera_profile {
-            profile.validate().map_err(|error| EditError {
-                field: "color.camera_profile",
-                reason: error.to_string(),
-            })?;
-        }
-        validate_parameter(
-            "raw.highlights.clip.threshold",
-            self.raw.highlights.clip.threshold,
-            HIGHLIGHT_THRESHOLD_RANGE,
-        )?;
-        validate_parameter(
-            "raw.highlights.opposed.detection_threshold",
-            self.raw.highlights.opposed.detection_threshold,
-            HIGHLIGHT_THRESHOLD_RANGE,
-        )?;
-        validate_parameter(
-            "light.exposure_ev",
-            self.light.exposure_ev,
-            EXPOSURE_EV_RANGE,
-        )?;
-        validate_parameter("light.contrast", self.light.contrast, CONTRAST_RANGE)?;
-        validate_parameter("light.highlights", self.light.highlights, HIGHLIGHTS_RANGE)?;
-        validate_parameter("light.shadows", self.light.shadows, SHADOWS_RANGE)?;
-        validate_parameter("light.whites", self.light.whites, WHITES_RANGE)?;
-        validate_parameter("light.blacks", self.light.blacks, BLACKS_RANGE)?;
-        self.light.tone_curve.validate()?;
-        self.light.channel_curves.validate()?;
-        validate_parameter("color.saturation", self.color.saturation, SATURATION_RANGE)?;
-        validate_parameter("color.vibrance", self.color.vibrance, VIBRANCE_RANGE)?;
-        for channel in self.color.hsl.channels {
-            validate_parameter("color.hsl.hue", channel.hue, HSL_HUE_RANGE)?;
-            validate_parameter(
-                "color.hsl.saturation",
-                channel.saturation,
-                HSL_SATURATION_RANGE,
-            )?;
-            validate_parameter(
-                "color.hsl.luminance",
-                channel.luminance,
-                HSL_LUMINANCE_RANGE,
-            )?;
-        }
-        for grade in [
-            self.color.grading.shadows,
-            self.color.grading.midtones,
-            self.color.grading.highlights,
-        ] {
-            for value in grade {
-                validate_parameter("color.grading", value, COLOR_GRADING_RANGE)?;
-            }
-        }
-        if let WhiteBalance::ManualMultipliers { red, green, blue } = self.color.white_balance {
-            for (field, value) in [
-                ("color.white_balance.red", red),
-                ("color.white_balance.green", green),
-                ("color.white_balance.blue", blue),
-            ] {
-                validate_parameter(field, value, WHITE_BALANCE_MULTIPLIER_RANGE)?;
-            }
-        }
-        if let WhiteBalance::TemperatureTint { temperature, tint } = self.color.white_balance {
-            validate_parameter(
-                "color.white_balance.temperature",
-                temperature,
-                TEMPERATURE_RANGE,
-            )?;
-            validate_parameter("color.white_balance.tint", tint, TINT_RANGE)?;
-        }
-        if self.geometry.orientation_override == Some(Orientation::Unknown) {
-            return Err(EditError {
-                field: "geometry.orientation_override",
-                reason: "unknown is metadata state, not a usable override".to_owned(),
-            });
-        }
         self.geometry.validate()?;
-        self.local.validate()?;
-        Ok(())
+        self.local.validate()
     }
 }
 
@@ -735,208 +147,116 @@ struct RecipeFields {
     legacy_orientation_override: Option<Orientation>,
 }
 
+struct LegacyFields {
+    white_balance: Option<WhiteBalance>,
+    exposure_ev: Option<f32>,
+    contrast: Option<f32>,
+    saturation: Option<f32>,
+    orientation_override: Option<Orientation>,
+}
+
+/// Supported older schemas (`1..EDIT_RECIPE_SCHEMA_VERSION`) bump to the
+/// current version; version `0` and unknown future versions keep their number
+/// so [`EditRecipe::validate`] rejects them with a clear message.
+const fn migrated_schema_version(from: u32) -> u32 {
+    if from >= SCHEMA_V1_LEGACY && from < EDIT_RECIPE_SCHEMA_VERSION {
+        EDIT_RECIPE_SCHEMA_VERSION
+    } else {
+        from
+    }
+}
+
+/// Apply schema-version resets in version order to a recipe built from wire
+/// fields as if it were current.
+fn migrate(recipe: &mut EditRecipe, from: u32, legacy: LegacyFields) -> Result<(), &'static str> {
+    if !(SCHEMA_V1_LEGACY..EDIT_RECIPE_SCHEMA_VERSION).contains(&from) {
+        return Ok(());
+    }
+    if from == SCHEMA_V1_LEGACY {
+        recipe.light.exposure_ev = legacy.exposure_ev.unwrap_or(recipe.light.exposure_ev);
+        recipe.light.contrast = legacy.contrast.unwrap_or(recipe.light.contrast);
+        recipe.color.white_balance = legacy.white_balance.unwrap_or(recipe.color.white_balance);
+        recipe.color.saturation = legacy.saturation.unwrap_or(recipe.color.saturation);
+        recipe.geometry = GeometryAdjustments {
+            orientation_override: legacy.orientation_override,
+            ..GeometryAdjustments::default()
+        };
+    }
+    if from < SCHEMA_RAW_HIGHLIGHTS {
+        recipe.raw = legacy_raw_adjustments();
+    }
+    if from < SCHEMA_OPTICS {
+        recipe.optics = OpticsAdjustments::default();
+    }
+    if from < SCHEMA_RELATIVE_WB {
+        recipe.rendering = RenderingAdjustments::NEUTRAL;
+    }
+    if from == SCHEMA_RELATIVE_WB
+        && matches!(
+            recipe.color.white_balance,
+            WhiteBalance::TemperatureTint { .. }
+        )
+    {
+        return Err(
+            "schema 9 Temperature/Tint values used relative white-balance semantics and cannot be migrated without the source RAW",
+        );
+    }
+    if from < SCHEMA_CURRENT_LAYOUT {
+        recipe.false_color = FalseColorSuppression::default();
+        recipe.noise_reduction = NoiseReduction::default();
+        recipe.capture_sharpening = CaptureSharpening::default();
+        recipe.defringe = Defringe::default();
+        recipe.presence = PresenceAdjustments::default();
+        recipe.effects = EffectsAdjustments::default();
+        recipe.local = LocalAdjustments::default();
+    }
+    Ok(())
+}
+
 impl<'de> Deserialize<'de> for EditRecipe {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: Deserializer<'de>,
     {
         let fields = RecipeFields::deserialize(deserializer)?;
-        let recipe = if fields.schema_version == LEGACY_EDIT_RECIPE_SCHEMA_VERSION {
-            let mut light = fields.light;
-            light.exposure_ev = fields.legacy_exposure_ev.unwrap_or(light.exposure_ev);
-            light.contrast = fields.legacy_contrast.unwrap_or(light.contrast);
-            let mut color = fields.color;
-            color.white_balance = fields.legacy_white_balance.unwrap_or(color.white_balance);
-            color.saturation = fields.legacy_saturation.unwrap_or(color.saturation);
-            Self {
-                schema_version: EDIT_RECIPE_SCHEMA_VERSION,
-                raw: legacy_raw_adjustments(),
-                optics: OpticsAdjustments::default(),
-                rendering: RenderingAdjustments::NEUTRAL,
-                false_color: FalseColorSuppression::default(),
-                noise_reduction: NoiseReduction::default(),
-                capture_sharpening: CaptureSharpening::default(),
-                defringe: Defringe::default(),
-                light,
-                color,
-                presence: PresenceAdjustments::default(),
-                effects: EffectsAdjustments::default(),
-                geometry: GeometryAdjustments {
-                    orientation_override: fields.legacy_orientation_override,
-                    keystone: Keystone::NEUTRAL,
-                    straighten_degrees: 0.0,
-                    crop: None,
-                },
-                local: LocalAdjustments::default(),
-            }
-        } else if matches!(
-            fields.schema_version,
-            PREVIOUS_EDIT_RECIPE_SCHEMA_VERSION | PREVIOUS_RAW_EDIT_RECIPE_SCHEMA_VERSION
-        ) {
-            Self {
-                schema_version: EDIT_RECIPE_SCHEMA_VERSION,
-                raw: legacy_raw_adjustments(),
-                optics: OpticsAdjustments::default(),
-                rendering: RenderingAdjustments::NEUTRAL,
-                false_color: FalseColorSuppression::default(),
-                noise_reduction: NoiseReduction::default(),
-                capture_sharpening: CaptureSharpening::default(),
-                defringe: Defringe::default(),
-                light: fields.light,
-                color: fields.color,
-                presence: PresenceAdjustments::default(),
-                effects: EffectsAdjustments::default(),
-                geometry: fields.geometry,
-                local: LocalAdjustments::default(),
-            }
-        } else if matches!(
-            fields.schema_version,
-            PREVIOUS_HIGHLIGHT_EDIT_RECIPE_SCHEMA_VERSION
-                | PREVIOUS_LOCAL_RATIOS_EDIT_RECIPE_SCHEMA_VERSION
-                | PREVIOUS_OPPOSED_EDIT_RECIPE_SCHEMA_VERSION
-        ) {
-            Self {
-                schema_version: EDIT_RECIPE_SCHEMA_VERSION,
-                raw: fields.raw,
-                optics: OpticsAdjustments::default(),
-                rendering: RenderingAdjustments::NEUTRAL,
-                false_color: FalseColorSuppression::default(),
-                noise_reduction: NoiseReduction::default(),
-                capture_sharpening: CaptureSharpening::default(),
-                defringe: Defringe::default(),
-                light: fields.light,
-                color: fields.color,
-                presence: PresenceAdjustments::default(),
-                effects: EffectsAdjustments::default(),
-                geometry: fields.geometry,
-                local: LocalAdjustments::default(),
-            }
-        } else if matches!(
-            fields.schema_version,
-            PREVIOUS_CAMERA_PROFILE_EDIT_RECIPE_SCHEMA_VERSION
-                | PREVIOUS_OPTICS_EDIT_RECIPE_SCHEMA_VERSION
-        ) {
-            Self {
-                schema_version: EDIT_RECIPE_SCHEMA_VERSION,
-                raw: fields.raw,
-                optics: fields.optics,
-                rendering: RenderingAdjustments::NEUTRAL,
-                false_color: FalseColorSuppression::default(),
-                noise_reduction: NoiseReduction::default(),
-                capture_sharpening: CaptureSharpening::default(),
-                defringe: Defringe::default(),
-                light: fields.light,
-                color: fields.color,
-                presence: PresenceAdjustments::default(),
-                effects: EffectsAdjustments::default(),
-                geometry: fields.geometry,
-                local: LocalAdjustments::default(),
-            }
-        } else if fields.schema_version == PREVIOUS_WHITE_BALANCE_EDIT_RECIPE_SCHEMA_VERSION {
-            if matches!(
-                fields.color.white_balance,
-                WhiteBalance::TemperatureTint { .. }
-            ) {
-                return Err(D::Error::custom(
-                    "schema 9 Temperature/Tint values used relative white-balance semantics and cannot be migrated without the source RAW",
-                ));
-            }
-            Self {
-                schema_version: EDIT_RECIPE_SCHEMA_VERSION,
-                raw: fields.raw,
-                optics: fields.optics,
-                rendering: fields.rendering.unwrap_or_default(),
-                false_color: FalseColorSuppression::default(),
-                noise_reduction: NoiseReduction::default(),
-                capture_sharpening: CaptureSharpening::default(),
-                defringe: Defringe::default(),
-                light: fields.light,
-                color: fields.color,
-                presence: PresenceAdjustments::default(),
-                effects: EffectsAdjustments::default(),
-                geometry: fields.geometry,
-                local: LocalAdjustments::default(),
-            }
-        } else {
-            Self {
-                schema_version: if matches!(
-                    fields.schema_version,
-                    10..=PREVIOUS_KEYSTONE_EDIT_RECIPE_SCHEMA_VERSION
-                ) {
-                    EDIT_RECIPE_SCHEMA_VERSION
-                } else {
-                    fields.schema_version
-                },
-                raw: fields.raw,
-                optics: fields.optics,
-                rendering: fields.rendering.unwrap_or_default(),
-                false_color: fields.false_color,
-                noise_reduction: fields.noise_reduction,
-                capture_sharpening: fields.capture_sharpening,
-                defringe: fields.defringe,
-                light: fields.light,
-                color: fields.color,
-                presence: fields.presence,
-                effects: fields.effects,
-                geometry: fields.geometry,
-                local: fields.local,
-            }
+        let from = fields.schema_version;
+        let legacy = LegacyFields {
+            white_balance: fields.legacy_white_balance,
+            exposure_ev: fields.legacy_exposure_ev,
+            contrast: fields.legacy_contrast,
+            saturation: fields.legacy_saturation,
+            orientation_override: fields.legacy_orientation_override,
         };
+        let mut recipe = Self {
+            schema_version: migrated_schema_version(from),
+            raw: fields.raw,
+            optics: fields.optics,
+            rendering: fields.rendering.unwrap_or_default(),
+            false_color: fields.false_color,
+            noise_reduction: fields.noise_reduction,
+            capture_sharpening: fields.capture_sharpening,
+            defringe: fields.defringe,
+            light: fields.light,
+            color: fields.color,
+            presence: fields.presence,
+            effects: fields.effects,
+            geometry: fields.geometry,
+            local: fields.local,
+        };
+        migrate(&mut recipe, from, legacy).map_err(D::Error::custom)?;
         recipe.validate().map_err(D::Error::custom)?;
         Ok(recipe)
     }
 }
 
-const fn neutral_saturation() -> f32 {
-    SATURATION_RANGE.neutral
-}
-
-const fn default_highlight_threshold() -> f32 {
-    HIGHLIGHT_THRESHOLD_RANGE.neutral
-}
-
-const fn default_opposed_detection_threshold() -> f32 {
-    HIGHLIGHT_THRESHOLD_RANGE.neutral
-}
-
-fn legacy_raw_adjustments() -> RawAdjustments {
-    RawAdjustments {
-        highlights: HighlightAdjustments {
-            method: HighlightMethod::Off,
-            ..HighlightAdjustments::default()
-        },
-    }
-}
-
-fn default_hsl_channels() -> [HslChannelAdjustments; HSL_CHANNEL_COUNT] {
-    [HslChannelAdjustments::default(); HSL_CHANNEL_COUNT]
-}
-
-fn validate_parameter(
-    field: &'static str,
-    value: f32,
-    range: ParameterRange,
-) -> Result<(), EditError> {
-    if range.contains(value) {
-        Ok(())
-    } else {
-        Err(EditError {
-            field,
-            reason: format!(
-                "{value} is outside the inclusive range {}..={}",
-                range.minimum, range.maximum
-            ),
-        })
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{
-        CameraProfileSelection, EDIT_RECIPE_SCHEMA_VERSION, EditRecipe, HIGHLIGHT_THRESHOLD_RANGE,
-        HighlightMethod, LensProfileSelection, NormalizedCropRect,
+    use crate::{
+        CameraProfileSelection, ColorGradingAdjustments, EDIT_RECIPE_SCHEMA_VERSION, EditRecipe,
+        HIGHLIGHT_THRESHOLD_RANGE, HSL_CHANNEL_COUNT, HighlightMethod, HslAdjustments,
+        HslChannelAdjustments, LensProfileSelection, LightAdjustments, NormalizedCropRect,
         ROHDITOR_STANDARD_PROCESS_VERSION, RenderingAdjustments, RenderingProfileSelection,
-        TEMPERATURE_RANGE, TINT_RANGE, WhiteBalance,
+        TEMPERATURE_RANGE, TINT_RANGE, ToneSliders, WhiteBalance,
     };
 
     #[test]
@@ -1546,7 +866,7 @@ mod tests {
     #[test]
     fn optics_defaults_are_off_but_component_choices_are_enabled() {
         let recipe = EditRecipe::default();
-        assert_eq!(recipe.optics.profile, super::LensProfileSelection::Off);
+        assert_eq!(recipe.optics.profile, LensProfileSelection::Off);
         assert!(recipe.optics.distortion);
         assert!(recipe.optics.vignetting);
         assert!(recipe.optics.chromatic_aberration);
@@ -1555,15 +875,15 @@ mod tests {
     #[test]
     fn optics_profile_id_is_bounded_and_opaque() {
         let mut recipe = EditRecipe::default();
-        recipe.optics.profile = super::LensProfileSelection::Lensfun {
+        recipe.optics.profile = LensProfileSelection::Lensfun {
             profile_id: "  ".to_owned(),
         };
         assert!(recipe.validate().is_err());
-        recipe.optics.profile = super::LensProfileSelection::Lensfun {
+        recipe.optics.profile = LensProfileSelection::Lensfun {
             profile_id: "camera|lens|mount/with punctuation".to_owned(),
         };
         assert!(recipe.validate().is_ok());
-        recipe.optics.profile = super::LensProfileSelection::Lensfun {
+        recipe.optics.profile = LensProfileSelection::Lensfun {
             profile_id: "x".repeat(257),
         };
         assert!(recipe.validate().is_err());
@@ -1580,5 +900,50 @@ mod tests {
         recipe.raw.highlights.method = HighlightMethod::Clip;
         assert_eq!(recipe.raw.highlights.clip.threshold, 1.3);
         assert_eq!(recipe.raw.highlights.opposed.detection_threshold, 0.8);
+    }
+
+    #[test]
+    fn neutral_checks_report_every_single_field_change() {
+        assert!(ToneSliders::default().is_neutral());
+        assert!(LightAdjustments::default().tone_sliders().is_neutral());
+        for set in [
+            |sliders: &mut ToneSliders| sliders.contrast = 0.15,
+            |sliders: &mut ToneSliders| sliders.highlights = -0.25,
+            |sliders: &mut ToneSliders| sliders.shadows = 0.2,
+            |sliders: &mut ToneSliders| sliders.whites = -0.1,
+            |sliders: &mut ToneSliders| sliders.blacks = 0.05,
+        ] {
+            let mut sliders = ToneSliders::default();
+            set(&mut sliders);
+            assert!(!sliders.is_neutral(), "{sliders:?}");
+        }
+
+        // Asymmetric single-channel HSL changes: every band and every control.
+        assert!(HslAdjustments::default().is_neutral());
+        for band in 0..HSL_CHANNEL_COUNT {
+            for set in [
+                |ch: &mut HslChannelAdjustments| ch.hue = -0.1,
+                |ch: &mut HslChannelAdjustments| ch.saturation = 0.2,
+                |ch: &mut HslChannelAdjustments| ch.luminance = -0.3,
+            ] {
+                let mut hsl = HslAdjustments::default();
+                set(&mut hsl.channels[band]);
+                assert!(!hsl.is_neutral(), "band {band}: {hsl:?}");
+            }
+        }
+
+        // Single-tone, single-channel color grading changes.
+        assert!(ColorGradingAdjustments::default().is_neutral());
+        for channel in 0..3 {
+            for set in [
+                |g: &mut ColorGradingAdjustments, c| g.shadows[c] = 0.2,
+                |g: &mut ColorGradingAdjustments, c| g.midtones[c] = -0.15,
+                |g: &mut ColorGradingAdjustments, c| g.highlights[c] = 0.3,
+            ] {
+                let mut grading = ColorGradingAdjustments::default();
+                set(&mut grading, channel);
+                assert!(!grading.is_neutral(), "channel {channel}: {grading:?}");
+            }
+        }
     }
 }

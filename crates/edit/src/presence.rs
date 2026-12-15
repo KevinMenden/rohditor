@@ -40,15 +40,7 @@ impl PresenceAdjustments {
             ("presence.clarity", self.clarity),
             ("presence.dehaze", self.dehaze),
         ] {
-            if !PRESENCE_RANGE.contains(value) {
-                return Err(EditError {
-                    field,
-                    reason: format!(
-                        "expected a finite value in {}..={}",
-                        PRESENCE_RANGE.minimum, PRESENCE_RANGE.maximum
-                    ),
-                });
-            }
+            PRESENCE_RANGE.check(field, value)?;
         }
         Ok(())
     }

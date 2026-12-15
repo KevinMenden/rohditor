@@ -11,13 +11,13 @@ use rohditor_edit::{
 };
 use rohditor_image::{LinearRgbImage, LinearRgbSpace, Orientation};
 
+use super::adjustments::apply_adjustments;
 use super::local_stage::LocalStage;
 use super::local_tests::{layer, linear, neutral_recipe};
 use super::mask_overlay::{
     MaskAlphaImage, render_mask_overlay_from_image, render_mask_overlay_preview,
 };
 use super::refined_masks::{RefineSource, RefinedMaskCache};
-use super::stages::adjustments::apply_adjustments;
 use crate::CancellationToken;
 
 const WIDTH: usize = 41;

@@ -5,9 +5,8 @@
 
 use rohditor_color::{LINEAR_DISPLAY_P3_TO_XYZ_D65, XYZ_D65_TO_LINEAR_REC2020};
 use rohditor_core::{
-    CancellationToken, DitherMode, OutputGeometry, OutputPolicy, PipelineError,
-    linear_srgb_to_srgb, render_display_p3_8_with_geometry, render_display_srgb8_with_geometry,
-    render_extended_linear_with_geometry,
+    CancellationToken, DisplayOutput, DitherMode, OutputGeometry, OutputPolicy, PipelineError,
+    linear_srgb_to_srgb, render_display, render_extended_linear_with_geometry,
 };
 use rohditor_image::{
     DisplayColorSpace, LinearRgbImage, LinearRgbSpace, Orientation, RgbPrimaries,
@@ -50,18 +49,23 @@ fn p3_8_bit_matches_srgb_on_neutrals_in_every_position() {
         neutral(0.75),
         neutral(1.0),
     ]);
+    let token = CancellationToken::new();
     for orientation in [Orientation::Normal, Orientation::Rotate90] {
-        let p3 = render_display_p3_8_with_geometry(
+        let (p3, _) = render_display::<u8>(
             &image,
-            geometry(orientation),
-            OutputPolicy::ChromaCompressToSrgb,
-            DitherMode::None,
+            &DisplayOutput {
+                geometry: geometry(orientation),
+                color_space: DisplayColorSpace::DISPLAY_P3,
+                output_policy: OutputPolicy::ChromaCompressToSrgb,
+                dithering: DitherMode::None,
+            },
+            &token,
         )
         .expect("p3 render");
-        let srgb = render_display_srgb8_with_geometry(
+        let (srgb, _) = render_display::<u8>(
             &image,
-            geometry(orientation),
-            OutputPolicy::ChromaCompressToSrgb,
+            &DisplayOutput::srgb(geometry(orientation), OutputPolicy::ChromaCompressToSrgb),
+            &token,
         )
         .expect("srgb render");
         assert_eq!(p3.color_space(), DisplayColorSpace::DISPLAY_P3);
@@ -79,12 +83,17 @@ fn p3_8_bit_keeps_colors_that_srgb_cannot_represent() {
     pixels[4] = p3_to_rec2020(p3_linear);
     let image = rec2020_image(pixels);
 
+    let token = CancellationToken::new();
     for policy in [OutputPolicy::ClipToSrgb, OutputPolicy::ChromaCompressToSrgb] {
-        let p3 = render_display_p3_8_with_geometry(
+        let (p3, _) = render_display::<u8>(
             &image,
-            geometry(Orientation::Normal),
-            policy,
-            DitherMode::None,
+            &DisplayOutput {
+                geometry: geometry(Orientation::Normal),
+                color_space: DisplayColorSpace::DISPLAY_P3,
+                output_policy: policy,
+                dithering: DitherMode::None,
+            },
+            &token,
         )
         .expect("p3 render");
         let expected = p3_linear.map(|value| (linear_srgb_to_srgb(value) * 255.0).round() as u8);
@@ -92,17 +101,24 @@ fn p3_8_bit_keeps_colors_that_srgb_cannot_represent() {
         assert_eq!(p3.pixel(1, 1), Some(&expected[..]), "{policy:?}");
     }
 
-    let srgb = render_display_srgb8_with_geometry(
+    let (srgb, _) = render_display::<u8>(
         &image,
-        geometry(Orientation::Normal),
-        OutputPolicy::ChromaCompressToSrgb,
+        &DisplayOutput::srgb(
+            geometry(Orientation::Normal),
+            OutputPolicy::ChromaCompressToSrgb,
+        ),
+        &token,
     )
     .expect("srgb render");
-    let p3 = render_display_p3_8_with_geometry(
+    let (p3, _) = render_display::<u8>(
         &image,
-        geometry(Orientation::Normal),
-        OutputPolicy::ChromaCompressToSrgb,
-        DitherMode::None,
+        &DisplayOutput {
+            geometry: geometry(Orientation::Normal),
+            color_space: DisplayColorSpace::DISPLAY_P3,
+            output_policy: OutputPolicy::ChromaCompressToSrgb,
+            dithering: DitherMode::None,
+        },
+        &token,
     )
     .expect("p3 render");
     assert_ne!(srgb.pixel(1, 1), p3.pixel(1, 1));

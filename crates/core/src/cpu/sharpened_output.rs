@@ -1,19 +1,15 @@
 //! Export output with output sharpening between encoding and quantization.
 //!
-//! The fused conversions in `stages::display` encode and quantize in one
+//! The fused conversion in `cpu::display` encodes and quantizes in one
 //! pass. Output sharpening needs the transfer-encoded floats in between, so
-//! this path runs the same per-pixel encode, sharpens, then quantizes with
-//! the same rounding and dither.
+//! this path runs `render_display::<f32>`, sharpens, then quantizes with
+//! the same `OutputSample` rounding and dither.
 
 use rayon::prelude::*;
 use rohditor_detail::{DetailError, OutputSharpen, sharpen_output};
-use rohditor_image::{
-    DisplayColorSpace, DisplayRgbImage, LinearRgbImage, LinearRgbSpace, allocate_zeroed_f32,
-    allocate_zeroed_u8, allocate_zeroed_u16,
-};
+use rohditor_image::{DisplayColorSpace, DisplayRgbImage, LinearRgbImage};
 
-use super::stages::display::quantization_dither;
-use crate::color::DisplayOutputTransform;
+use super::display::{DisplayOutput, OutputSample, quantization_dither, render_display};
 use crate::{
     CancellationToken, DitherMode, ExportImage, GamutMappingDiagnostics, OutputBitDepth,
     OutputGeometry, OutputPolicy, PipelineError,
@@ -31,8 +27,16 @@ pub(crate) fn render_sharpened_export(
     sharpening: OutputSharpen,
     cancellation: &CancellationToken,
 ) -> Result<(ExportImage, GamutMappingDiagnostics), PipelineError> {
-    let (mut encoded, diagnostics) =
-        encode_f32(image, geometry, color_space, output_policy, cancellation)?;
+    let (mut encoded, diagnostics) = render_display::<f32>(
+        image,
+        &DisplayOutput {
+            geometry,
+            color_space,
+            output_policy,
+            dithering: DitherMode::None,
+        },
+        cancellation,
+    )?;
     sharpen_output(&mut encoded, sharpening, &|| cancellation.is_cancelled()).map_err(|error| {
         match error {
             DetailError::Cancelled => PipelineError::Cancelled,
@@ -60,91 +64,26 @@ pub(crate) fn sharpened_output_bytes(width: usize, height: usize) -> Option<usiz
     )?)
 }
 
-fn encode_f32(
-    image: &LinearRgbImage<f32>,
-    geometry: OutputGeometry,
-    color_space: DisplayColorSpace,
-    output_policy: OutputPolicy,
-    cancellation: &CancellationToken,
-) -> Result<(DisplayRgbImage<f32>, GamutMappingDiagnostics), PipelineError> {
-    cancellation.checkpoint()?;
-    if image.space() != LinearRgbSpace::Rec2020D65 {
-        return Err(PipelineError::WrongImageState {
-            expected: LinearRgbSpace::Rec2020D65.description(),
-            actual: image.space().description(),
-        });
-    }
-    let (width, height) = geometry.output_dimensions();
-    let stride = width
-        .checked_mul(3)
-        .ok_or_else(|| overflow(width, height))?;
-    let elements = stride
-        .checked_mul(height)
-        .ok_or_else(|| overflow(width, height))?;
-    let mut data = allocate_zeroed_f32(elements)?;
-    let transform = DisplayOutputTransform::new(color_space.primaries);
-    let diagnostics = data
-        .par_chunks_mut(stride)
-        .enumerate()
-        .try_fold(
-            GamutMappingDiagnostics::default,
-            |mut diagnostics, (y, row)| -> Result<_, PipelineError> {
-                cancellation.checkpoint()?;
-                for (x, destination) in row.as_chunks_mut::<3>().0.iter_mut().enumerate() {
-                    let source = geometry.sample_rgb(image.data(), image.row_stride(), x, y);
-                    let (encoded, status) =
-                        transform.encode([source[0], source[1], source[2]], output_policy);
-                    diagnostics.record(status);
-                    *destination = encoded;
-                }
-                Ok(diagnostics)
-            },
-        )
-        .try_reduce(GamutMappingDiagnostics::default, |left, right| {
-            Ok(left.merge(right))
-        })?;
-    let image = DisplayRgbImage::new(width, height, stride, color_space, data)?;
-    Ok((image, diagnostics))
-}
-
 pub(crate) fn quantize_u8(
     image: &DisplayRgbImage<f32>,
     dithering: DitherMode,
 ) -> Result<DisplayRgbImage<u8>, PipelineError> {
-    let (width, height, stride) = (image.width(), image.height(), image.row_stride());
-    let mut output = allocate_zeroed_u8(image.data().len())?;
-    output
-        .par_chunks_mut(stride)
-        .zip(image.data().par_chunks(stride))
-        .enumerate()
-        .for_each(|(y, (out_row, in_row))| {
-            let pixels = out_row
-                .as_chunks_mut::<3>()
-                .0
-                .iter_mut()
-                .zip(in_row.as_chunks::<3>().0);
-            for (x, (out, value)) in pixels.enumerate() {
-                let dither = quantization_dither(dithering, x, y);
-                for (out, value) in out.iter_mut().zip(value) {
-                    *out = (value * 255.0 + dither).round().clamp(0.0, 255.0) as u8;
-                }
-            }
-        });
-    Ok(DisplayRgbImage::new(
-        width,
-        height,
-        stride,
-        image.color_space(),
-        output,
-    )?)
+    quantize(image, dithering)
 }
 
 pub(crate) fn quantize_u16(
     image: &DisplayRgbImage<f32>,
     dithering: DitherMode,
 ) -> Result<DisplayRgbImage<u16>, PipelineError> {
+    quantize(image, dithering)
+}
+
+fn quantize<T: OutputSample>(
+    image: &DisplayRgbImage<f32>,
+    dithering: DitherMode,
+) -> Result<DisplayRgbImage<T>, PipelineError> {
     let (width, height, stride) = (image.width(), image.height(), image.row_stride());
-    let mut output = allocate_zeroed_u16(image.data().len())?;
+    let mut output = T::allocate_zeroed(image.data().len())?;
     output
         .par_chunks_mut(stride)
         .zip(image.data().par_chunks(stride))
@@ -156,9 +95,13 @@ pub(crate) fn quantize_u16(
                 .iter_mut()
                 .zip(in_row.as_chunks::<3>().0);
             for (x, (out, value)) in pixels.enumerate() {
-                let dither = quantization_dither(dithering, x, y);
+                let dither = if T::USES_DITHER {
+                    quantization_dither(dithering, x, y)
+                } else {
+                    0.0
+                };
                 for (out, value) in out.iter_mut().zip(value) {
-                    *out = (value * 65_535.0 + dither).round().clamp(0.0, 65_535.0) as u16;
+                    *out = T::from_encoded(*value, dither);
                 }
             }
         });
@@ -171,25 +114,12 @@ pub(crate) fn quantize_u16(
     )?)
 }
 
-fn overflow(width: usize, height: usize) -> PipelineError {
-    PipelineError::InvalidDimensions {
-        width,
-        height,
-        row_stride: 0,
-        reason: "sharpened export buffer size overflowed".to_owned(),
-    }
-}
-
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
-    use rohditor_image::Orientation;
+    use rohditor_image::{LinearRgbSpace, Orientation};
 
     use super::*;
-    use crate::cpu::{
-        render_display8_with_geometry_and_diagnostics,
-        render_display16_with_geometry_and_diagnostics,
-    };
 
     /// Asymmetric 5x3 linear image with values above 1, a negative sample
     /// and a saturated color, so gamut mapping and clamping are exercised.
@@ -232,12 +162,15 @@ mod tests {
                 &token,
             )
             .unwrap();
-            let (fused, fused_diagnostics) = render_display8_with_geometry_and_diagnostics(
+            let (fused, fused_diagnostics) = render_display::<u8>(
                 &image,
-                geometry,
-                color_space,
-                policy,
-                DitherMode::Ordered8x8,
+                &DisplayOutput {
+                    geometry,
+                    color_space,
+                    output_policy: policy,
+                    dithering: DitherMode::Ordered8x8,
+                },
+                &token,
             )
             .unwrap();
             let ExportImage::Rgb8(sharpened) = sharpened else {
@@ -257,12 +190,15 @@ mod tests {
                 &token,
             )
             .unwrap();
-            let (fused, _) = render_display16_with_geometry_and_diagnostics(
+            let (fused, _) = render_display::<u16>(
                 &image,
-                geometry,
-                color_space,
-                policy,
-                DitherMode::None,
+                &DisplayOutput {
+                    geometry,
+                    color_space,
+                    output_policy: policy,
+                    dithering: DitherMode::None,
+                },
+                &token,
             )
             .unwrap();
             let ExportImage::Rgb16(sharpened) = sharpened else {

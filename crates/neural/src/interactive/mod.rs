@@ -21,7 +21,7 @@ use crate::runner::{SessionRunner, Tensor};
 use crate::segment::MaskMap;
 use crate::segment::resize::resize_plane;
 #[cfg(feature = "onnx-runtime")]
-use crate::{Backend, InteractiveMaskArch, ModelPackage, ModelTask, OrtSession};
+use crate::{Backend, InteractiveMaskArch, ModelPackage, ModelSource, ModelTask, OrtSession};
 
 /// Square encoder input side length expected by SAM 2.1 (`1024×1024`).
 pub const SAM2_INPUT_SIZE: usize = 1024;
@@ -292,14 +292,9 @@ impl InteractiveSegmenter {
         let decoder_path = package.file_path(&spec.decoder_file)?;
         let id = package.model_id(&[&spec.encoder_file, &spec.decoder_file])?;
 
-        let encoder = match backend {
-            Backend::Gpu => OrtSession::preferring_gpu_from_file(&encoder_path)?,
-            Backend::Cpu => OrtSession::from_file(&encoder_path, Backend::Cpu)?,
-        };
-        let decoder = match backend {
-            Backend::Gpu => OrtSession::preferring_gpu_from_file(&decoder_path)?,
-            Backend::Cpu => OrtSession::from_file(&decoder_path, Backend::Cpu)?,
-        };
+        let choice = backend.fallback_choice();
+        let encoder = OrtSession::open(ModelSource::File(&encoder_path), choice)?;
+        let decoder = OrtSession::open(ModelSource::File(&decoder_path), choice)?;
 
         validate_sam2_sessions(&manifest.id, &encoder, &decoder)?;
 

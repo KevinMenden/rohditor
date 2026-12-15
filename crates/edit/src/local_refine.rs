@@ -6,7 +6,6 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::local::check;
 use crate::{EditError, ParameterRange};
 
 /// Refinement window radius, in long-edge units (like every mask length). 0.01 is 1 % of the
@@ -51,16 +50,8 @@ impl EdgeRefinement {
     }
 
     pub(crate) fn validate(&self) -> Result<(), EditError> {
-        check(
-            "local.layers.refine.radius",
-            self.radius,
-            REFINE_RADIUS_RANGE,
-        )?;
-        check(
-            "local.layers.refine.strength",
-            self.strength,
-            REFINE_STRENGTH_RANGE,
-        )
+        REFINE_RADIUS_RANGE.check("local.layers.refine.radius", self.radius)?;
+        REFINE_STRENGTH_RANGE.check("local.layers.refine.strength", self.strength)
     }
 }
 

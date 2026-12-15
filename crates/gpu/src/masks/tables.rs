@@ -3,8 +3,8 @@
 //! `masks.wgsl` documents the word layout and repeats its constants; a test keeps them equal.
 
 use rohditor_edit::{
-    EditRecipe, LIGHT_TONE_LUT_SIZE, LightAdjustments, LightToneLut, MAX_COLOR_SAMPLES,
-    MAX_MASK_COMPONENTS, MAX_MASK_LAYERS, MaskLayer, MaskMode, MaskShape, TONE_CURVE_LUT_SIZE,
+    EditRecipe, LIGHT_TONE_LUT_SIZE, LightToneLut, MAX_COLOR_SAMPLES, MAX_MASK_COMPONENTS,
+    MAX_MASK_LAYERS, MaskLayer, MaskMode, MaskShape, TONE_CURVE_LUT_SIZE,
 };
 use rohditor_mask::{MaskFrame, ResolvedShape, reads_coverage_plane, resolve_component};
 
@@ -106,22 +106,12 @@ impl<'recipe> MaskTables<'recipe> {
         frame: MaskFrame,
     ) -> Result<(), GpuPreviewError> {
         let settings = &layer.settings;
-        let has_tone = settings.contrast != 0.0
-            || settings.highlights != 0.0
-            || settings.shadows != 0.0
-            || settings.whites != 0.0
-            || settings.blacks != 0.0;
+        let tone_sliders = settings.tone_sliders();
+        let has_tone = !tone_sliders.is_neutral();
         if has_tone {
             self.tones.push(LayerTone {
                 word: LIGHT_TONE_LUT_SIZE * (1 + index),
-                lut: Box::new(LightToneLut::new(&LightAdjustments {
-                    contrast: settings.contrast,
-                    highlights: settings.highlights,
-                    shadows: settings.shadows,
-                    whites: settings.whites,
-                    blacks: settings.blacks,
-                    ..LightAdjustments::default()
-                })),
+                lut: Box::new(LightToneLut::from_sliders(tone_sliders)),
             });
         }
         let record = index * LAYER_WORDS;

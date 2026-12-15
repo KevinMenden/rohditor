@@ -8,11 +8,11 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use rohditor_core::{ExportReport, white_balance_from_camera_sample};
+use rohditor_core::{ExportReport, Histogram, white_balance_from_camera_sample};
 use rohditor_raw::{RawFileInfo, RawFrame};
 
 use super::{ExportActivity, OpenDocument};
-use crate::coordinator::JobKind;
+use crate::coordinator::{JobKind, PreviewResolution, WorkerPreviewDiagnostics};
 use crate::document::PreviewTicket;
 use crate::export_processor::Processor;
 
@@ -70,6 +70,28 @@ impl OpenDocument {
         self.info = Some(frame.info.clone());
         self.frame = Some(frame);
         self.open_status = None;
+    }
+
+    /// Accept a completed CPU preview frame from the worker. Returns whether
+    /// the frontend should sync its display and show the frame's pixels.
+    pub fn install_cpu_frame(
+        &mut self,
+        ticket: PreviewTicket,
+        resolution: PreviewResolution,
+        histogram: Histogram,
+        diagnostics: WorkerPreviewDiagnostics,
+    ) -> bool {
+        if !self.preview.install_cpu_frame(
+            self.edits.revision(),
+            ticket,
+            resolution,
+            histogram,
+            diagnostics,
+        ) {
+            return false;
+        }
+        self.error = None;
+        true
     }
 
     /// An export finished. Returns false for an export the document no longer

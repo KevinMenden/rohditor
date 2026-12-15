@@ -16,7 +16,7 @@ use super::gpu::GpuDocumentPreview;
 use super::histogram::PendingGpuHistogram;
 use super::routing::{gpu_supports_recipe, preview_intent_matches_resolution};
 use super::{DocumentPreviewDiagnostics, PreviewRequest, PreviewSource};
-use crate::coordinator::PreviewResolution;
+use crate::coordinator::{PreviewResolution, WorkerPreviewDiagnostics};
 use crate::document::{PreviewIntent, PreviewLane, PreviewTicket};
 use crate::view::ViewState;
 
@@ -201,6 +201,72 @@ impl DocumentPreview {
         let mut request = request.clone();
         request.recipe.geometry.crop = None;
         Cow::Owned(request)
+    }
+
+    /// Accept a completed CPU preview frame from the worker and update preview
+    /// state.
+    ///
+    /// Rejects frames superseded by a resident GPU frame for the same ticket,
+    /// frames whose resolution no longer matches the fit / Source 1:1 request,
+    /// and stale tickets. Returns whether the frontend should display the
+    /// frame's pixels.
+    pub fn install_cpu_frame(
+        &mut self,
+        revision: u64,
+        ticket: PreviewTicket,
+        resolution: PreviewResolution,
+        histogram: Histogram,
+        diagnostics: WorkerPreviewDiagnostics,
+    ) -> bool {
+        let gpu_ticket = self.gpu.as_ref().map(|gpu| gpu.ticket);
+        self.install_cpu_frame_inner(
+            revision,
+            ticket,
+            resolution,
+            histogram,
+            diagnostics,
+            gpu_ticket,
+        )
+    }
+
+    fn install_cpu_frame_inner(
+        &mut self,
+        revision: u64,
+        ticket: PreviewTicket,
+        resolution: PreviewResolution,
+        histogram: Histogram,
+        diagnostics: WorkerPreviewDiagnostics,
+        resident_gpu_ticket: Option<PreviewTicket>,
+    ) -> bool {
+        let source_scale = resolution == PreviewResolution::SourceScale;
+        // A fit frame is stale once 1:1 was asked for, and the other way round.
+        let intent = if source_scale {
+            PreviewIntent::SourceScale
+        } else {
+            PreviewIntent::CommittedFit
+        };
+        let superseded = !source_scale && resident_gpu_ticket == Some(ticket);
+        if superseded
+            || self.source_scale_requested != source_scale
+            || !self.accepts(revision, ticket, intent)
+        {
+            return false;
+        }
+        self.release_gpu();
+        let previous_source = self.source;
+        self.source = Some(if source_scale {
+            PreviewSource::OneToOneCpu
+        } else {
+            PreviewSource::developed(diagnostics.algorithm, false)
+        });
+        if source_scale {
+            self.view.source_scale_frame_ready(previous_source);
+        }
+        self.cpu_frame_installed(histogram, ticket.revision);
+        self.status = None;
+        self.last_time = Some(diagnostics.timings.total);
+        self.diagnostics = Some(DocumentPreviewDiagnostics::cpu(diagnostics));
+        true
     }
 
     /// The frontend shows a CPU frame that answers the current request.
@@ -507,5 +573,102 @@ mod tests {
         preview.source = Some(PreviewSource::HighQualityGpu);
         preview.release_gpu();
         assert_eq!(preview.source, None);
+    }
+
+    fn cpu_diagnostics(resolution: PreviewResolution) -> WorkerPreviewDiagnostics {
+        let mut diagnostics = WorkerPreviewDiagnostics::new(
+            crate::coordinator::PreviewBackend::Cpu,
+            resolution,
+            rohditor_demosaic::DemosaicAlgorithm::Rcd,
+            crate::preview_cache::PreviewCacheHits::default(),
+        );
+        diagnostics.timings.total = Duration::from_millis(12);
+        diagnostics
+    }
+
+    #[test]
+    fn install_cpu_frame_updates_state_and_rejects_stale_fit_after_source_scale() {
+        let mut preview = DocumentPreview::new(4);
+        let fit_ticket = preview.begin_request(2, PreviewIntent::CommittedFit);
+        preview.status = Some((2, "rendering".to_owned()));
+
+        assert!(preview.install_cpu_frame(
+            2,
+            fit_ticket,
+            PreviewResolution::Fit,
+            Histogram::default(),
+            cpu_diagnostics(PreviewResolution::Fit),
+        ));
+        assert_eq!(preview.source, Some(PreviewSource::HighQualityCpu));
+        assert_eq!(preview.status, None);
+        assert_eq!(preview.last_time, Some(Duration::from_millis(12)));
+        assert_eq!(preview.histogram_revision, Some(2));
+        assert!(preview.diagnostics.is_some());
+
+        // Switching to Source 1:1 rejects a late fit frame even before a new
+        // ticket is minted, and also once a source-scale ticket is active.
+        assert!(preview.request_actual_size());
+        assert!(!preview.install_cpu_frame(
+            2,
+            fit_ticket,
+            PreviewResolution::Fit,
+            Histogram::default(),
+            cpu_diagnostics(PreviewResolution::Fit),
+        ));
+        let source_ticket = preview.begin_request(2, PreviewIntent::SourceScale);
+        assert!(!preview.install_cpu_frame(
+            2,
+            fit_ticket,
+            PreviewResolution::Fit,
+            Histogram::default(),
+            cpu_diagnostics(PreviewResolution::Fit),
+        ));
+
+        // The matching Source 1:1 frame installs and switches the view to 100%.
+        assert!(preview.install_cpu_frame(
+            2,
+            source_ticket,
+            PreviewResolution::SourceScale,
+            Histogram::default(),
+            cpu_diagnostics(PreviewResolution::SourceScale),
+        ));
+        assert_eq!(preview.source, Some(PreviewSource::OneToOneCpu));
+        assert!(preview.view.is_actual_size());
+    }
+
+    #[test]
+    fn install_cpu_frame_drops_fit_frame_superseded_by_resident_gpu_ticket() {
+        let mut preview = DocumentPreview::new(9);
+        let ticket = preview.begin_request(3, PreviewIntent::CommittedFit);
+        preview.source = Some(PreviewSource::HighQualityGpu);
+        preview.status = Some((3, "pending".to_owned()));
+
+        // Same ticket is already shown on the GPU: the CPU fit frame is dropped.
+        assert!(!preview.install_cpu_frame_inner(
+            3,
+            ticket,
+            PreviewResolution::Fit,
+            Histogram::default(),
+            cpu_diagnostics(PreviewResolution::Fit),
+            Some(ticket),
+        ));
+        assert_eq!(preview.source, Some(PreviewSource::HighQualityGpu));
+        assert!(preview.status.is_some());
+
+        // A different (older) GPU ticket does not block the current CPU frame.
+        let older_gpu = PreviewTicket {
+            sequence: ticket.sequence - 1,
+            ..ticket
+        };
+        assert!(preview.install_cpu_frame_inner(
+            3,
+            ticket,
+            PreviewResolution::Fit,
+            Histogram::default(),
+            cpu_diagnostics(PreviewResolution::Fit),
+            Some(older_gpu),
+        ));
+        assert_eq!(preview.source, Some(PreviewSource::HighQualityCpu));
+        assert_eq!(preview.status, None);
     }
 }

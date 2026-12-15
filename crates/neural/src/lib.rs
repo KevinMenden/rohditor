@@ -51,7 +51,7 @@ pub use manifest::{
 };
 pub use model::{CONTRACT_VERSION, ModelFile, ModelId, PACKAGE_CONTRACT_VERSION, hash_file};
 #[cfg(feature = "onnx-runtime")]
-pub use ort_runner::{Backend, OrtRunner, OrtSession, check_onnx_file};
+pub use ort_runner::{Backend, BackendChoice, ModelSource, OrtRunner, OrtSession, check_onnx_file};
 pub use pack::Balance;
 pub use runner::{SessionRunner, Tensor, TileRunner, TileTensor};
 pub use segment::{MaskMap, MaskOutput, SegmentationSpec, Segmenter};
@@ -110,10 +110,11 @@ impl NeuralDemosaicer {
     #[cfg(feature = "onnx-runtime")]
     pub fn load(path: &std::path::Path, backend: Backend) -> Result<Self, NeuralError> {
         let model = ModelFile::read(path)?;
-        let runner = match backend {
-            Backend::Gpu => OrtRunner::preferring_gpu(&model)?,
-            Backend::Cpu => OrtRunner::new(&model, Backend::Cpu)?,
-        };
+        let runner = OrtRunner::open(
+            ModelSource::Bytes(model.bytes()),
+            backend.fallback_choice(),
+            None,
+        )?;
         tracing::info!(
             path = %path.display(),
             backend = %runner.backend(),
@@ -148,10 +149,11 @@ impl NeuralDemosaicer {
         };
         let onnx_path = package.file_path(&bayer.file)?;
         let id = package.model_id(&[&bayer.file])?;
-        let runner = match backend {
-            Backend::Gpu => OrtRunner::preferring_gpu_from_file(&onnx_path)?,
-            Backend::Cpu => OrtRunner::from_file(&onnx_path, Backend::Cpu)?,
-        };
+        let runner = OrtRunner::open(
+            ModelSource::File(&onnx_path),
+            backend.fallback_choice(),
+            None,
+        )?;
         tracing::info!(
             dir = %dir.display(),
             model = %manifest.id,

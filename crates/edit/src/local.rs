@@ -256,43 +256,35 @@ impl LocalSettings {
         *self == Self::default()
     }
 
+    /// The five tone sliders of this layer, which feed [`crate::LightToneLut`].
+    #[must_use]
+    pub const fn tone_sliders(&self) -> crate::ToneSliders {
+        crate::ToneSliders {
+            contrast: self.contrast,
+            highlights: self.highlights,
+            shadows: self.shadows,
+            whites: self.whites,
+            blacks: self.blacks,
+        }
+    }
+
     fn validate(&self) -> Result<(), EditError> {
-        check(
-            "local.layers.settings.exposure_ev",
-            self.exposure_ev,
-            EXPOSURE_EV_RANGE,
-        )?;
-        check(
-            "local.layers.settings.temperature",
-            self.temperature,
-            LOCAL_TEMPERATURE_RANGE,
-        )?;
-        check("local.layers.settings.tint", self.tint, LOCAL_TINT_RANGE)?;
-        check(
-            "local.layers.settings.contrast",
-            self.contrast,
-            CONTRAST_RANGE,
-        )?;
-        check(
-            "local.layers.settings.highlights",
-            self.highlights,
-            HIGHLIGHTS_RANGE,
-        )?;
-        check("local.layers.settings.shadows", self.shadows, SHADOWS_RANGE)?;
-        check("local.layers.settings.whites", self.whites, WHITES_RANGE)?;
-        check("local.layers.settings.blacks", self.blacks, BLACKS_RANGE)?;
-        check(
-            "local.layers.settings.saturation",
-            self.saturation,
-            LOCAL_SATURATION_RANGE,
-        )?;
+        EXPOSURE_EV_RANGE.check("local.layers.settings.exposure_ev", self.exposure_ev)?;
+        LOCAL_TEMPERATURE_RANGE.check("local.layers.settings.temperature", self.temperature)?;
+        LOCAL_TINT_RANGE.check("local.layers.settings.tint", self.tint)?;
+        CONTRAST_RANGE.check("local.layers.settings.contrast", self.contrast)?;
+        HIGHLIGHTS_RANGE.check("local.layers.settings.highlights", self.highlights)?;
+        SHADOWS_RANGE.check("local.layers.settings.shadows", self.shadows)?;
+        WHITES_RANGE.check("local.layers.settings.whites", self.whites)?;
+        BLACKS_RANGE.check("local.layers.settings.blacks", self.blacks)?;
+        LOCAL_SATURATION_RANGE.check("local.layers.settings.saturation", self.saturation)?;
         let presence = self.presence;
         for (field, value) in [
             ("local.layers.settings.presence.texture", presence.texture),
             ("local.layers.settings.presence.clarity", presence.clarity),
             ("local.layers.settings.presence.dehaze", presence.dehaze),
         ] {
-            check(field, value, PRESENCE_RANGE)?;
+            PRESENCE_RANGE.check(field, value)?;
         }
         self.detail.validate()
     }
@@ -419,7 +411,7 @@ impl MaskLayer {
                 format!("limited to {MAX_MASK_NAME_BYTES} bytes"),
             ));
         }
-        check("local.layers.opacity", self.opacity, MASK_OPACITY_RANGE)?;
+        MASK_OPACITY_RANGE.check("local.layers.opacity", self.opacity)?;
         if self.components.len() > MAX_MASK_COMPONENTS {
             return Err(error(
                 "local.layers.components",
@@ -474,7 +466,7 @@ impl MaskShape {
                     ("local.layers.components.shape.radius_x", radial.radius_x),
                     ("local.layers.components.shape.radius_y", radial.radius_y),
                 ] {
-                    check(field, radius, MASK_RADIUS_RANGE)?;
+                    MASK_RADIUS_RANGE.check(field, radius)?;
                     if radius < MIN_RADIAL_RADIUS {
                         return Err(error(
                             field,
@@ -482,16 +474,11 @@ impl MaskShape {
                         ));
                     }
                 }
-                check(
+                MASK_ANGLE_RANGE.check(
                     "local.layers.components.shape.angle_degrees",
                     radial.angle_degrees,
-                    MASK_ANGLE_RANGE,
                 )?;
-                check(
-                    "local.layers.components.shape.feather",
-                    radial.feather,
-                    MASK_UNIT_RANGE,
-                )?;
+                MASK_UNIT_RANGE.check("local.layers.components.shape.feather", radial.feather)?;
             }
             Self::Luminance(range) => range.validate()?,
             Self::Color(range) => range.validate()?,
@@ -531,27 +518,18 @@ impl BrushStroke {
         for point in &self.points {
             check_point(POINTS, *point)?;
         }
-        check(
-            "local.layers.components.shape.strokes.radius",
-            self.radius,
-            MASK_RADIUS_RANGE,
-        )?;
+        MASK_RADIUS_RANGE.check("local.layers.components.shape.strokes.radius", self.radius)?;
         if self.radius <= 0.0 {
             return Err(error(
                 "local.layers.components.shape.strokes.radius",
                 "must be greater than 0".to_owned(),
             ));
         }
-        check(
+        MASK_UNIT_RANGE.check(
             "local.layers.components.shape.strokes.feather",
             self.feather,
-            MASK_UNIT_RANGE,
         )?;
-        check(
-            "local.layers.components.shape.strokes.flow",
-            self.flow,
-            MASK_UNIT_RANGE,
-        )
+        MASK_UNIT_RANGE.check("local.layers.components.shape.strokes.flow", self.flow)
     }
 }
 
@@ -559,27 +537,9 @@ pub(crate) fn error(field: &'static str, reason: String) -> EditError {
     EditError { field, reason }
 }
 
-pub(crate) fn check(
-    field: &'static str,
-    value: f32,
-    range: ParameterRange,
-) -> Result<(), EditError> {
-    if range.contains(value) {
-        Ok(())
-    } else {
-        Err(error(
-            field,
-            format!(
-                "{value} is outside the inclusive range {}..={}",
-                range.minimum, range.maximum
-            ),
-        ))
-    }
-}
-
 fn check_point(field: &'static str, point: MaskPoint) -> Result<(), EditError> {
-    check(field, point.x, MASK_POINT_RANGE)?;
-    check(field, point.y, MASK_POINT_RANGE)
+    MASK_POINT_RANGE.check(field, point.x)?;
+    MASK_POINT_RANGE.check(field, point.y)
 }
 
 #[cfg(test)]

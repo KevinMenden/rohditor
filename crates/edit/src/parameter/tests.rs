@@ -164,3 +164,37 @@ fn false_color_steps_are_whole_and_in_range() {
     assert_eq!(steps(99.0), FALSE_COLOR_MAX_STEPS);
     assert_eq!(steps(-1.0), 0);
 }
+
+#[test]
+fn details_need_their_amount() {
+    let mut recipe = EditRecipe::default();
+    let defaults = recipe.clone();
+    let radius = Parameter::CaptureRadius;
+    assert_eq!(radius.depends_on(), Some(Parameter::CaptureAmount));
+    assert!(Parameter::CaptureAmount.has_effect(&recipe, &defaults));
+    assert!(!radius.has_effect(&recipe, &defaults));
+    recipe = Parameter::CaptureAmount.with_value(&recipe, &defaults, 0.3);
+    assert!(radius.has_effect(&recipe, &defaults));
+
+    let green = Parameter::DefringeGreenHueEnd;
+    assert_eq!(green.depends_on(), Some(Parameter::DefringeGreenAmount));
+    recipe.defringe.purple_amount = 0.3;
+    assert!(!green.has_effect(&recipe, &defaults));
+    recipe.defringe.green_amount = 0.3;
+    assert!(green.has_effect(&recipe, &defaults));
+}
+
+#[test]
+fn only_the_threshold_of_the_chosen_method_applies() {
+    let clip = Parameter::HighlightClipThreshold;
+    let detection = Parameter::HighlightDetectionThreshold;
+    for (method, applying) in [
+        (HighlightMethod::Off, [false, false]),
+        (HighlightMethod::Clip, [true, false]),
+        (HighlightMethod::Opposed, [false, true]),
+    ] {
+        let mut recipe = EditRecipe::default();
+        recipe.raw.highlights.method = method;
+        assert_eq!([clip, detection].map(|p| p.applies(&recipe)), applying);
+    }
+}

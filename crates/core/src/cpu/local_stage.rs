@@ -38,14 +38,15 @@
 use std::mem::size_of;
 use std::sync::Arc;
 
-use rohditor_edit::{EditRecipe, LightAdjustments, LightToneLut, MaskLayer, PresenceAdjustments};
+use rohditor_edit::{EditRecipe, LightToneLut, MaskLayer, PresenceAdjustments};
 use rohditor_image::LinearRgbImage;
 use rohditor_mask::{MaskError, MaskFrame, PreparedMask, ReferenceNeeds};
 
+use super::adjustments::apply_light_tone;
+use super::common::luminance;
 use super::range_reference::{ReferenceRows, row_bytes};
 use super::refined_masks::RefineSource;
 use super::rendition::Rendition;
-use super::stages::adjustments::{apply_light_tone, luminance};
 use crate::PipelineError;
 
 #[path = "local_presence.rs"]
@@ -326,21 +327,9 @@ impl StageLayer {
                 })?;
             mask = source.refine(layer, mask)?;
         }
-        let has_tone = settings.contrast != 0.0
-            || settings.highlights != 0.0
-            || settings.shadows != 0.0
-            || settings.whites != 0.0
-            || settings.blacks != 0.0;
-        let tone = has_tone.then(|| {
-            Box::new(LightToneLut::new(&LightAdjustments {
-                contrast: settings.contrast,
-                highlights: settings.highlights,
-                shadows: settings.shadows,
-                whites: settings.whites,
-                blacks: settings.blacks,
-                ..LightAdjustments::default()
-            }))
-        });
+        let tone_sliders = settings.tone_sliders();
+        let tone = (!tone_sliders.is_neutral())
+            .then(|| Box::new(LightToneLut::from_sliders(tone_sliders)));
         Ok(Self {
             mask,
             exposure_ev: settings.exposure_ev,

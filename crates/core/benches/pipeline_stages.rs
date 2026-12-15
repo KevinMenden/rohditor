@@ -3,9 +3,9 @@ use std::hint::black_box;
 use criterion::{BatchSize, Criterion, Throughput, criterion_group, criterion_main};
 use rayon::prelude::*;
 use rohditor_core::{
-    CancellationToken, OutputGeometry, OutputPolicy, RawCropPolicy, apply_adjustments,
-    apply_adjustments_extended, normalize_raw_preview, render_display_srgb8,
-    render_display_srgb8_with_geometry, render_extended_linear_with_geometry, render_mask_proxy,
+    CancellationToken, DisplayOutput, OutputGeometry, OutputPolicy, RawCropPolicy,
+    apply_adjustments, apply_adjustments_extended, normalize_raw_preview, render_display,
+    render_display_srgb8, render_extended_linear_with_geometry, render_mask_proxy,
 };
 use rohditor_edit::{
     AiMaskKind, BrushMask, BrushStroke, ColorRange, ColorSample, EditRecipe, LinearGradient,
@@ -354,11 +354,12 @@ fn benchmark_hdr_rendition(criterion: &mut Criterion) {
     ));
     group.bench_function("output_srgb8_6000x4000", |bencher| {
         bencher.iter(|| {
-            must(render_display_srgb8_with_geometry(
+            must(render_display::<u8>(
                 black_box(&adjusted),
-                geometry,
-                OutputPolicy::ChromaCompressToSrgb,
+                &DisplayOutput::srgb(geometry, OutputPolicy::ChromaCompressToSrgb),
+                &CancellationToken::new(),
             ))
+            .0
         });
     });
     group.bench_function("output_extended_p3_6000x4000", |bencher| {
@@ -472,11 +473,12 @@ fn benchmark_output_geometry(criterion: &mut Criterion) {
         let geometry = must(OutputGeometry::new(WIDTH, HEIGHT, orientation, crop));
         group.bench_function(name, |bencher| {
             bencher.iter(|| {
-                must(render_display_srgb8_with_geometry(
+                must(render_display::<u8>(
                     black_box(&image),
-                    geometry,
-                    OutputPolicy::ClipToSrgb,
+                    &DisplayOutput::srgb(geometry, OutputPolicy::ClipToSrgb),
+                    &CancellationToken::new(),
                 ))
+                .0
             });
         });
     }
