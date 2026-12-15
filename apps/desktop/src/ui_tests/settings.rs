@@ -5,6 +5,7 @@ use rohditor_demosaic::DemosaicAlgorithm;
 use super::*;
 use rohditor_engine::models::ModelRole;
 
+use crate::panels::settings::SHOW_PLUGINS_SECTION;
 use crate::session::ModelInstall;
 
 fn demosaic(harness: &mut Harness) -> DemosaicAlgorithm {
@@ -425,6 +426,9 @@ fn install_test_plugin(plugins: &Path, folder: &str, edit: impl FnOnce(String) -
 #[test]
 #[ignore = "requires a wgpu adapter"]
 fn plugins_are_listed_with_their_status_and_can_be_turned_off() {
+    if !SHOW_PLUGINS_SECTION {
+        return; // Covered by `the_plugins_section_is_hidden_until_plugins_can_run` (#374).
+    }
     let mut harness = Harness::with_plugins(|plugins| {
         install_test_plugin(plugins, "test.fixture", |manifest| manifest);
         install_test_plugin(plugins, "old.api", |manifest| {
@@ -465,9 +469,28 @@ fn plugins_are_listed_with_their_status_and_can_be_turned_off() {
 #[test]
 #[ignore = "requires a wgpu adapter"]
 fn without_plugins_the_section_shows_the_plugins_folder() {
+    if !SHOW_PLUGINS_SECTION {
+        return; // Covered by `the_plugins_section_is_hidden_until_plugins_can_run` (#374).
+    }
     let mut harness = Harness::new();
     harness.keys("secondary-,");
     harness.click("settings-section:Plugins");
     harness.find("setting:Plugins");
     assert_eq!(harness.lookup("plugins-list"), None);
+}
+
+#[test]
+#[ignore = "requires a wgpu adapter"]
+fn the_plugins_section_is_hidden_until_plugins_can_run() {
+    if SHOW_PLUGINS_SECTION {
+        return;
+    }
+    // Even with a plugin installed, Settings neither lists nor finds the Plugins section.
+    let mut harness = Harness::with_plugins(|plugins| {
+        install_test_plugin(plugins, "test.fixture", |manifest| manifest);
+    });
+    harness.keys("secondary-,");
+    harness.find("settings-section:Neural Models");
+    assert_eq!(harness.lookup("settings-section:Plugins"), None);
+    harness.capture("settings-without-plugins");
 }

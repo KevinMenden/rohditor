@@ -119,6 +119,18 @@ pub const SECTIONS: &[SectionDef] = &[
     },
 ];
 
+/// Whether the dialog lists the Plugins section. Off for the launch: plugins are discovered and
+/// can be turned off, but nothing applies one to a photo yet. Turn it on when the pixel plugin
+/// path lands (#374).
+pub const SHOW_PLUGINS_SECTION: bool = false;
+
+/// The sections the dialog shows, in sidebar order.
+pub fn visible_sections() -> impl Iterator<Item = &'static SectionDef> {
+    SECTIONS
+        .iter()
+        .filter(|section| SHOW_PLUGINS_SECTION || section.id != SectionId::Plugins)
+}
+
 /// Look up the static definition for a section id.
 pub fn section(id: SectionId) -> &'static SectionDef {
     SECTIONS
@@ -139,10 +151,9 @@ pub struct SearchSubsection {
     pub settings: Vec<Setting>,
 }
 
-/// Filter all sections and sub-sections against `query`.
+/// Filter the visible sections and their sub-sections against `query`.
 pub fn search_sections(query: &str) -> Vec<SearchSection> {
-    SECTIONS
-        .iter()
+    visible_sections()
         .filter_map(|section| {
             let subsections: Vec<SearchSubsection> = section
                 .subsections
@@ -291,10 +302,20 @@ mod tests {
     }
 
     #[test]
-    fn search_finds_plugins() {
+    fn search_finds_plugins_only_while_the_section_is_shown() {
         let plugins = search_sections("wasm");
+        if !SHOW_PLUGINS_SECTION {
+            assert!(plugins.is_empty());
+            return;
+        }
         assert_eq!(plugins.len(), 1);
         assert_eq!(plugins[0].section.id, SectionId::Plugins);
         assert_eq!(plugins[0].subsections[0].settings, vec![Setting::Plugins]);
+    }
+
+    #[test]
+    fn the_plugins_section_is_listed_only_while_shown() {
+        let listed = visible_sections().any(|section| section.id == SectionId::Plugins);
+        assert_eq!(listed, SHOW_PLUGINS_SECTION);
     }
 }
