@@ -27,6 +27,8 @@ use crate::ui::keys::Cancel;
 use crate::ui::test_id::TestId as _;
 use crate::ui::text_input::{Changed, TextInput};
 use crate::ui::toggle::switch;
+#[cfg(test)]
+pub(crate) use entries::SHOW_PLUGINS_SECTION;
 use entries::{SectionId, Setting, SubsectionId};
 use sidebar::SidebarState;
 

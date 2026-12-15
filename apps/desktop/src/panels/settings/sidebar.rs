@@ -6,7 +6,7 @@ use std::collections::HashSet;
 use gpui::{Context, IntoElement, MouseButton, Role, SharedString, div, prelude::*, px};
 
 use super::SettingsDialog;
-use super::entries::{SECTIONS, SectionDef, SectionId, SubsectionDef, SubsectionId};
+use super::entries::{SectionDef, SectionId, SubsectionDef, SubsectionId, visible_sections};
 use crate::assets::Icon;
 use crate::theme::{RADIUS, SMALL_FONT_SIZE, theme};
 use crate::ui::button::icon;
@@ -27,7 +27,7 @@ pub(super) fn sidebar(
 ) -> impl IntoElement + use<> {
     let theme = theme();
     let mut items = Vec::new();
-    for section in SECTIONS {
+    for section in visible_sections() {
         items.push(section_group(section, state, cx).into_any_element());
     }
     div()
