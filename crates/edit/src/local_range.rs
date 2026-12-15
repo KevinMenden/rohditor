@@ -9,7 +9,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::local::{check, error};
+use crate::local::error;
 use crate::{EditError, MASK_UNIT_RANGE, ParameterRange};
 
 /// Most color samples in one color range.
@@ -92,25 +92,15 @@ impl Default for ColorRange {
 
 impl LuminanceRange {
     pub(crate) fn validate(&self) -> Result<(), EditError> {
-        check(
-            "local.layers.components.shape.low",
-            self.low,
-            MASK_UNIT_RANGE,
-        )?;
-        check(
-            "local.layers.components.shape.high",
-            self.high,
-            MASK_UNIT_RANGE,
-        )?;
-        check(
+        MASK_UNIT_RANGE.check("local.layers.components.shape.low", self.low)?;
+        MASK_UNIT_RANGE.check("local.layers.components.shape.high", self.high)?;
+        MASK_UNIT_RANGE.check(
             "local.layers.components.shape.feather_low",
             self.feather_low,
-            MASK_UNIT_RANGE,
         )?;
-        check(
+        MASK_UNIT_RANGE.check(
             "local.layers.components.shape.feather_high",
             self.feather_high,
-            MASK_UNIT_RANGE,
         )?;
         if self.low > self.high {
             return Err(error(
@@ -125,9 +115,9 @@ impl LuminanceRange {
 impl ColorSample {
     fn validate(&self) -> Result<(), EditError> {
         const FIELD: &str = "local.layers.components.shape.samples";
-        check(FIELD, self.lightness, COLOR_SAMPLE_LIGHTNESS_RANGE)?;
-        check(FIELD, self.a, COLOR_SAMPLE_AB_RANGE)?;
-        check(FIELD, self.b, COLOR_SAMPLE_AB_RANGE)
+        COLOR_SAMPLE_LIGHTNESS_RANGE.check(FIELD, self.lightness)?;
+        COLOR_SAMPLE_AB_RANGE.check(FIELD, self.a)?;
+        COLOR_SAMPLE_AB_RANGE.check(FIELD, self.b)
     }
 }
 
@@ -142,11 +132,7 @@ impl ColorRange {
         for sample in &self.samples {
             sample.validate()?;
         }
-        check(
-            "local.layers.components.shape.tolerance",
-            self.tolerance,
-            COLOR_TOLERANCE_RANGE,
-        )
+        COLOR_TOLERANCE_RANGE.check("local.layers.components.shape.tolerance", self.tolerance)
     }
 }
 

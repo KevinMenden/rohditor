@@ -123,6 +123,12 @@ impl GeometryAdjustments {
     }
 
     pub(crate) fn validate(&self) -> Result<(), EditError> {
+        if self.orientation_override == Some(Orientation::Unknown) {
+            return Err(EditError {
+                field: "geometry.orientation_override",
+                reason: "unknown is metadata state, not a usable override".to_owned(),
+            });
+        }
         let degrees = self.straighten_degrees;
         if !degrees.is_finite() || degrees.abs() > STRAIGHTEN_LIMIT_DEGREES {
             return Err(EditError {

@@ -72,12 +72,7 @@ impl Defringe {
             ("defringe.purple_amount", self.purple_amount),
             ("defringe.green_amount", self.green_amount),
         ] {
-            if !DEFRINGE_AMOUNT_RANGE.contains(amount) {
-                return Err(EditError {
-                    field,
-                    reason: "expected a finite value in 0..=1".to_owned(),
-                });
-            }
+            DEFRINGE_AMOUNT_RANGE.check(field, amount)?;
         }
         validate_hue_range("defringe.purple_hue", self.purple_hue)?;
         validate_hue_range("defringe.green_hue", self.green_hue)

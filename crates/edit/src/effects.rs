@@ -169,15 +169,7 @@ impl EffectsAdjustments {
                 GRAIN_ROUGHNESS_RANGE,
             ),
         ] {
-            if !range.contains(value) {
-                return Err(EditError {
-                    field,
-                    reason: format!(
-                        "expected a finite value in {}..={}",
-                        range.minimum, range.maximum
-                    ),
-                });
-            }
+            range.check(field, value)?;
         }
         Ok(())
     }

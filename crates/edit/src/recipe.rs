@@ -77,6 +77,21 @@ impl ParameterRange {
     pub fn contains(self, value: f32) -> bool {
         value.is_finite() && value >= self.minimum && value <= self.maximum
     }
+
+    /// Reject a non-finite or out-of-range value with an [`EditError`] naming `field`.
+    pub fn check(self, field: &'static str, value: f32) -> Result<(), EditError> {
+        if self.contains(value) {
+            Ok(())
+        } else {
+            Err(EditError {
+                field,
+                reason: format!(
+                    "{value} is outside the inclusive range {}..={}",
+                    self.minimum, self.maximum
+                ),
+            })
+        }
+    }
 }
 
 /// The straighten slider: ±[`STRAIGHTEN_LIMIT_DEGREES`].
@@ -195,6 +210,23 @@ pub(super) mod color_settings {
             Self::TemperatureTint {
                 temperature: TEMPERATURE_RANGE.neutral,
                 tint: TINT_RANGE.neutral,
+            }
+        }
+    }
+
+    impl WhiteBalance {
+        pub(crate) fn validate(self) -> Result<(), EditError> {
+            match self {
+                Self::AsShot => Ok(()),
+                Self::ManualMultipliers { red, green, blue } => {
+                    WHITE_BALANCE_MULTIPLIER_RANGE.check("color.white_balance.red", red)?;
+                    WHITE_BALANCE_MULTIPLIER_RANGE.check("color.white_balance.green", green)?;
+                    WHITE_BALANCE_MULTIPLIER_RANGE.check("color.white_balance.blue", blue)
+                }
+                Self::TemperatureTint { temperature, tint } => {
+                    TEMPERATURE_RANGE.check("color.white_balance.temperature", temperature)?;
+                    TINT_RANGE.check("color.white_balance.tint", tint)
+                }
             }
         }
     }
@@ -398,6 +430,19 @@ pub(super) mod raw_settings {
         #[serde(default)]
         pub highlights: HighlightAdjustments,
     }
+
+    impl RawAdjustments {
+        pub(crate) fn validate(self) -> Result<(), EditError> {
+            HIGHLIGHT_THRESHOLD_RANGE.check(
+                "raw.highlights.clip.threshold",
+                self.highlights.clip.threshold,
+            )?;
+            HIGHLIGHT_THRESHOLD_RANGE.check(
+                "raw.highlights.opposed.detection_threshold",
+                self.highlights.opposed.detection_threshold,
+            )
+        }
+    }
 }
 
 /// Exposure is scene-referred. The remaining Light controls are applied after
@@ -452,6 +497,17 @@ pub(super) mod light_settings {
                 whites: self.whites,
                 blacks: self.blacks,
             }
+        }
+
+        pub(crate) fn validate(&self) -> Result<(), EditError> {
+            EXPOSURE_EV_RANGE.check("light.exposure_ev", self.exposure_ev)?;
+            CONTRAST_RANGE.check("light.contrast", self.contrast)?;
+            HIGHLIGHTS_RANGE.check("light.highlights", self.highlights)?;
+            SHADOWS_RANGE.check("light.shadows", self.shadows)?;
+            WHITES_RANGE.check("light.whites", self.whites)?;
+            BLACKS_RANGE.check("light.blacks", self.blacks)?;
+            self.tone_curve.validate()?;
+            self.channel_curves.validate()
         }
     }
 }
@@ -569,6 +625,34 @@ pub(super) mod color_adjustments {
             }
         }
     }
+
+    impl ColorAdjustments {
+        pub(crate) fn validate(&self) -> Result<(), EditError> {
+            if let CameraProfileSelection::Matrix(profile) = &self.camera_profile {
+                profile.validate().map_err(|error| EditError {
+                    field: "color.camera_profile",
+                    reason: error.to_string(),
+                })?;
+            }
+            SATURATION_RANGE.check("color.saturation", self.saturation)?;
+            VIBRANCE_RANGE.check("color.vibrance", self.vibrance)?;
+            for channel in self.hsl.channels {
+                HSL_HUE_RANGE.check("color.hsl.hue", channel.hue)?;
+                HSL_SATURATION_RANGE.check("color.hsl.saturation", channel.saturation)?;
+                HSL_LUMINANCE_RANGE.check("color.hsl.luminance", channel.luminance)?;
+            }
+            for grade in [
+                self.grading.shadows,
+                self.grading.midtones,
+                self.grading.highlights,
+            ] {
+                for value in grade {
+                    COLOR_GRADING_RANGE.check("color.grading", value)?;
+                }
+            }
+            self.white_balance.validate()
+        }
+    }
 }
 
 /// Serializable, non-destructive global edits.
@@ -631,105 +715,19 @@ impl EditRecipe {
                 ),
             });
         }
+        self.raw.validate()?;
+        self.optics.validate()?;
         self.rendering.validate()?;
         self.false_color.validate()?;
         self.noise_reduction.validate()?;
         self.capture_sharpening.validate()?;
         self.defringe.validate()?;
+        self.light.validate()?;
+        self.color.validate()?;
         self.presence.validate()?;
         self.effects.validate()?;
-        if let LensProfileSelection::Lensfun { profile_id } = &self.optics.profile {
-            if profile_id.trim().is_empty() {
-                return Err(EditError {
-                    field: "optics.profile.profile_id",
-                    reason: "profile ID must not be empty".to_owned(),
-                });
-            }
-            if profile_id.len() > 256 {
-                return Err(EditError {
-                    field: "optics.profile.profile_id",
-                    reason: "profile ID is limited to 256 bytes".to_owned(),
-                });
-            }
-        }
-        if let CameraProfileSelection::Matrix(profile) = &self.color.camera_profile {
-            profile.validate().map_err(|error| EditError {
-                field: "color.camera_profile",
-                reason: error.to_string(),
-            })?;
-        }
-        validate_parameter(
-            "raw.highlights.clip.threshold",
-            self.raw.highlights.clip.threshold,
-            HIGHLIGHT_THRESHOLD_RANGE,
-        )?;
-        validate_parameter(
-            "raw.highlights.opposed.detection_threshold",
-            self.raw.highlights.opposed.detection_threshold,
-            HIGHLIGHT_THRESHOLD_RANGE,
-        )?;
-        validate_parameter(
-            "light.exposure_ev",
-            self.light.exposure_ev,
-            EXPOSURE_EV_RANGE,
-        )?;
-        validate_parameter("light.contrast", self.light.contrast, CONTRAST_RANGE)?;
-        validate_parameter("light.highlights", self.light.highlights, HIGHLIGHTS_RANGE)?;
-        validate_parameter("light.shadows", self.light.shadows, SHADOWS_RANGE)?;
-        validate_parameter("light.whites", self.light.whites, WHITES_RANGE)?;
-        validate_parameter("light.blacks", self.light.blacks, BLACKS_RANGE)?;
-        self.light.tone_curve.validate()?;
-        self.light.channel_curves.validate()?;
-        validate_parameter("color.saturation", self.color.saturation, SATURATION_RANGE)?;
-        validate_parameter("color.vibrance", self.color.vibrance, VIBRANCE_RANGE)?;
-        for channel in self.color.hsl.channels {
-            validate_parameter("color.hsl.hue", channel.hue, HSL_HUE_RANGE)?;
-            validate_parameter(
-                "color.hsl.saturation",
-                channel.saturation,
-                HSL_SATURATION_RANGE,
-            )?;
-            validate_parameter(
-                "color.hsl.luminance",
-                channel.luminance,
-                HSL_LUMINANCE_RANGE,
-            )?;
-        }
-        for grade in [
-            self.color.grading.shadows,
-            self.color.grading.midtones,
-            self.color.grading.highlights,
-        ] {
-            for value in grade {
-                validate_parameter("color.grading", value, COLOR_GRADING_RANGE)?;
-            }
-        }
-        if let WhiteBalance::ManualMultipliers { red, green, blue } = self.color.white_balance {
-            for (field, value) in [
-                ("color.white_balance.red", red),
-                ("color.white_balance.green", green),
-                ("color.white_balance.blue", blue),
-            ] {
-                validate_parameter(field, value, WHITE_BALANCE_MULTIPLIER_RANGE)?;
-            }
-        }
-        if let WhiteBalance::TemperatureTint { temperature, tint } = self.color.white_balance {
-            validate_parameter(
-                "color.white_balance.temperature",
-                temperature,
-                TEMPERATURE_RANGE,
-            )?;
-            validate_parameter("color.white_balance.tint", tint, TINT_RANGE)?;
-        }
-        if self.geometry.orientation_override == Some(Orientation::Unknown) {
-            return Err(EditError {
-                field: "geometry.orientation_override",
-                reason: "unknown is metadata state, not a usable override".to_owned(),
-            });
-        }
         self.geometry.validate()?;
-        self.local.validate()?;
-        Ok(())
+        self.local.validate()
     }
 }
 
@@ -900,24 +898,6 @@ fn legacy_raw_adjustments() -> RawAdjustments {
 
 fn default_hsl_channels() -> [HslChannelAdjustments; HSL_CHANNEL_COUNT] {
     [HslChannelAdjustments::default(); HSL_CHANNEL_COUNT]
-}
-
-fn validate_parameter(
-    field: &'static str,
-    value: f32,
-    range: ParameterRange,
-) -> Result<(), EditError> {
-    if range.contains(value) {
-        Ok(())
-    } else {
-        Err(EditError {
-            field,
-            reason: format!(
-                "{value} is outside the inclusive range {}..={}",
-                range.minimum, range.maximum
-            ),
-        })
-    }
 }
 
 #[cfg(test)]

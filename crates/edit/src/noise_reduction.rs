@@ -96,12 +96,7 @@ impl NoiseReduction {
             ),
             ("noise_reduction.neural", self.neural, NEURAL_DENOISE_RANGE),
         ] {
-            if !range.contains(value) {
-                return Err(EditError {
-                    field,
-                    reason: "expected a finite value in 0..=1".to_owned(),
-                });
-            }
+            range.check(field, value)?;
         }
         Ok(())
     }
