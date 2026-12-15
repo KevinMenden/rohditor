@@ -65,7 +65,7 @@ impl SensorCameraMetadata {
         if !Arc::ptr_eq(&self.frame.mosaic, &frame.mosaic)
             || self.frame.info != frame.info
             || self.frame.row_stride != frame.row_stride
-            || self.sensor.normalization() != next.sensor.normalization()
+            || self.sensor.layout() != next.sensor.layout()
             || self.sensor.highlight_execution() != next.sensor.highlight_execution()
             || self.sensor.demosaic() != next.sensor.demosaic()
             || crate::DetailProvenance::for_recipe(&self.recipe)
@@ -93,7 +93,7 @@ impl CpuPipeline {
         cancellation: &CancellationToken,
     ) -> Result<SpatialCompletionDescription, PipelineError> {
         cancellation.checkpoint()?;
-        let source_dimensions = source.sensor.normalization().crop().dimensions();
+        let source_dimensions = source.sensor.crop_dimensions();
         let target_dimensions = preview_dimensions(
             source_dimensions.0,
             source_dimensions.1,

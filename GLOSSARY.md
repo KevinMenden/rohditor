@@ -14,6 +14,10 @@ _Avoid_: RAW image, raw buffer
 One sample per photosite, laid out in the Bayer color-filter pattern.
 _Avoid_: sensor image, CFA image
 
+**Linear raw**:
+A **Raw frame** that is already demosaiced: three samples per pixel in the camera's primaries, as linear DNGs from phones and DNG converters store it. It is only normalized to **Camera-native RGB**, with no **Highlight handling** or **Demosaic** (`SensorLayout::Linear`, `LinearNormalization` in `rohditor-core`).
+_Avoid_: linear DNG (that is one file format that holds it), demosaiced raw
+
 **Camera-native RGB**:
 A demosaiced **Scene-linear** image in the camera's own primaries, not yet white balanced.
 _Avoid_: camera RGB, camera space

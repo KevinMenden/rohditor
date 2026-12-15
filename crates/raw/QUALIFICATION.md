@@ -52,8 +52,11 @@ and Z6 III) and small-RAW files are refused, and the D2H embeds only a 160x120 t
 DNG was qualified on 207 raw.pixls.us files from cameras, phones, drones, CHDK and converters.
 Mosaic DNGs develop. Phone and action-camera DNGs often clip below their declared white (Huawei
 phones at 0.94), so DNG white levels are measured like Canon's. CHDK and phone DNGs calibrate
-their matrices for EXIF light sources (Daylight, Tungsten), which map to D55 and A. Linear DNGs,
-floating-point DNGs, X-Trans DNGs and DNG compressions `rawler` cannot read are refused. Many of
+their matrices for EXIF light sources (Daylight, Tungsten), which map to D55 and A. RGB linear
+DNGs (iPhone ProRAW, Samsung, Sigma, Adobe DNG Converter) develop without highlight handling or
+demosaic. Refused are monochrome linear DNGs, floating-point DNGs, X-Trans DNGs, DNG compressions
+`rawler` cannot read, lossless JPEG with restart markers (Samsung Expert RAW; `rawler` decodes
+it to noise) and data behind a MapTable or MapPolynomial opcode (Adobe's lossy DNGs). Many of
 these files lack capture facts (manual lenses, drones, cinema cameras), and some embed a preview
 of a different crop or a broken one, so check those rows by eye.
 

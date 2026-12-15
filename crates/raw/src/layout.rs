@@ -53,10 +53,9 @@ fn contains(outer: ImageRect, inner: ImageRect) -> bool {
 /// Refuse sensor data the pipeline cannot develop, with a reason a person can
 /// act on, instead of letting it fail later on a metadata check.
 ///
-/// Only 2x2 Bayer mosaics are developed so far: linear DNGs (phones, DNG
-/// converters, monochrome bodies) wait for their own develop path, and other
-/// multi-component data is a camera's reduced-size RGB mode, such as Canon's
-/// sRAW and mRAW.
+/// Developed are 2x2 Bayer mosaics and RGB linear DNGs (phones, DNG
+/// converters). Monochrome linear DNGs are not, and other multi-component data
+/// is a camera's reduced-size RGB mode, such as Canon's sRAW and mRAW.
 pub(crate) fn refuse_unsupported(
     image: &RawImage,
     format_hint: FormatHint,
@@ -88,10 +87,12 @@ fn unsupported_layout(
             "has a {width}x{height} color filter array (such as Fujifilm X-Trans); only 2x2 \
              Bayer mosaics are supported"
         )),
-        None if format_hint == FormatHint::DNG => Some(
-            "is a linear (already demosaiced) DNG; only mosaic DNGs are supported so far"
-                .to_owned(),
-        ),
+        // Linear (already demosaiced) RGB, as phones and converters write.
+        None if format_hint == FormatHint::DNG && components_per_pixel == 3 => None,
+        None if format_hint == FormatHint::DNG => Some(format!(
+            "is a linear DNG with {components_per_pixel} components per pixel (such as from a \
+             monochrome camera); only RGB linear DNGs are supported"
+        )),
         None if components_per_pixel == 1 => None,
         _ => Some(format!(
             "stores reduced-size RGB ({components_per_pixel} components per pixel, such as Canon \
@@ -153,14 +154,15 @@ mod tests {
     }
 
     #[test]
-    fn only_single_component_2x2_mosaics_are_developed() {
+    fn mosaics_and_rgb_linear_dngs_are_developed() {
         assert_eq!(unsupported_layout(FormatHint::CR3, Some((2, 2)), 1), None);
         assert_eq!(unsupported_layout(FormatHint::DNG, Some((2, 2)), 1), None);
         let refusal = |hint, cfa, cpp| unsupported_layout(hint, cfa, cpp).unwrap_or_default();
         assert!(refusal(FormatHint::DNG, Some((6, 6)), 1).contains("X-Trans"));
-        assert!(refusal(FormatHint::DNG, None, 3).contains("linear"));
+        assert_eq!(unsupported_layout(FormatHint::DNG, None, 3), None);
         // Monochrome bodies write linear DNGs with one component.
-        assert!(refusal(FormatHint::DNG, None, 1).contains("linear"));
+        assert!(refusal(FormatHint::DNG, None, 1).contains("monochrome"));
+        assert!(refusal(FormatHint::DNG, None, 4).contains("linear DNG"));
         assert!(refusal(FormatHint::CR2, Some((2, 2)), 3).contains("sRAW"));
     }
 

@@ -3,10 +3,7 @@
 
 use super::local_detail;
 use super::local_detail::{LocalDetailImage, local_detail_variants};
-use super::memory::{
-    DevelopmentBuffers, dimension_overflow, estimated_highlight_scratch_bytes,
-    validate_base_working_set,
-};
+use super::memory::{DevelopmentBuffers, dimension_overflow, validate_base_working_set};
 use super::neural_frame::neural_denoise_matches;
 use super::render::CpuPipeline;
 use super::sensor::SensorDevelopmentDescription;
@@ -16,8 +13,7 @@ use crate::color::{CameraCalibration, CameraProfileKey, camera_profile_key, reso
 use crate::cpu::{
     RefinedMaskCache, apply_camera_color_transform_cancellable, apply_white_balance_cancellable,
 };
-use crate::demosaic::demosaic_cancellable;
-use crate::highlight::{HighlightDiagnostics, apply_cancellable as apply_highlight_cancellable};
+use crate::highlight::HighlightDiagnostics;
 use crate::{CancellationToken, DetailProvenance, PipelineError};
 use rohditor_demosaic::{DemosaicAlgorithm, WhiteBalanceGains};
 use rohditor_edit::{
@@ -638,37 +634,22 @@ fn develop_full_linear(
     cancellation: &CancellationToken,
 ) -> Result<DevelopedLinear, PipelineError> {
     let gains = sensor.white_balance_gains();
-    let normalization_started = Instant::now();
-    let normalized = sensor.normalization().normalize_full(frame, cancellation)?;
-    let normalization = normalization_started.elapsed();
-    let normalized_mosaic = sensor.normalization().normalized_mosaic_bytes()?;
-    let (normalized_width, normalized_height) = (normalized.width(), normalized.height());
-
-    let highlight_started = Instant::now();
-    let highlighted =
-        apply_highlight_cancellable(normalized, sensor.highlight_execution(), cancellation)?;
-    let highlight_processing = highlight_started.elapsed();
-    let highlight_diagnostics = highlighted.diagnostics;
-    let highlight_scratch = estimated_highlight_scratch_bytes(
-        recipe.raw.highlights.method,
-        highlight_diagnostics,
-        normalized_width,
-        normalized_height,
-    )?;
-
-    let demosaic_started = Instant::now();
     let strength = recipe.noise_reduction.neural;
-    let mut linear = demosaic_cancellable(
-        pipeline.neural(),
-        &highlighted.mosaic,
-        sensor.demosaic_balance(),
-        sensor.demosaic().algorithm(),
+    let developed = super::sensor_rgb::develop(
+        pipeline,
+        frame,
+        recipe,
+        sensor,
         strength < 1.0,
         cancellation,
-    )?
-    .at_strength(strength)?;
-    let demosaic = demosaic_started.elapsed();
-    drop(highlighted);
+    )?;
+    let normalization = developed.normalization;
+    let normalized_mosaic = developed.normalized_bytes;
+    let highlight_processing = developed.highlight_processing;
+    let highlight_diagnostics = developed.highlight_diagnostics;
+    let highlight_scratch = developed.highlight_scratch_bytes;
+    let demosaic = developed.demosaic;
+    let mut linear = developed.demosaiced.at_strength(strength)?;
     let capture = super::detail::apply(
         &mut linear,
         recipe,

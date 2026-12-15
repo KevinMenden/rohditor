@@ -23,7 +23,7 @@ use crate::{
     PhotometricInterpretation, RationalValue, RawDecoder, RawError, RawFileInfo, RawFrame,
     RawSession, SourceIdentity,
 };
-use crate::{layout, white_level};
+use crate::{dng_encoding, layout, white_level};
 
 /// `rawler` implementation of Rohditor's private decoder boundary.
 #[derive(Debug, Clone, Copy, Default)]
@@ -94,6 +94,17 @@ impl RawlerSession {
             .map_err(|error| map_rawler_error(&self.path, error))?;
         self.validate_dimensions(&raw_image)?;
         layout::refuse_unsupported(&raw_image, self.decoder.format_hint(), &self.path)?;
+        if let Some(reason) =
+            dng_encoding::unsupported_encoding(self.decoder.as_ref(), &self.source)
+        {
+            return Err(RawError::Unsupported {
+                path: self.path.clone(),
+                reason: format!(
+                    "{} {} {reason}",
+                    raw_image.clean_make, raw_image.clean_model
+                ),
+            });
+        }
         let metadata = self
             .decoder
             .raw_metadata(&self.source, &self.params)

@@ -75,12 +75,12 @@ pub use pipeline::{
     CPU_WORKING_SET_LIMIT_BYTES, CapturedCameraSource, CpuPipeline, CpuPreviewWorkspace,
     DEFAULT_PREVIEW_LONG_EDGE, DEFRINGE_ALGORITHM_VERSION, DefringeContract, DefringeProvenance,
     DemosaicedBase, DemosaicedCameraSource, DetailContract, DetailProvenance, ExportRenderResult,
-    ExtendedRenderResult, FALSE_COLOR_ALGORITHM_VERSION, GainMapRenderResult, LocalDetailImage,
-    MemoryEstimate, NOISE_REDUCTION_ALGORITHM_VERSION, NormalizationContract, OutputPolicy,
-    PreviewOptions, RawCropPolicy, ReconstructedPreview, RenderOptions, RenderResult,
-    SensorCameraMetadata, SensorCrop, SensorDevelopmentDescription, SpatialCompletionDescription,
-    SpatialOptics, StageTimings, detail_is_active, local_detail_variants, neural_denoise_matches,
-    render_mask_overlay_from_base,
+    ExtendedRenderResult, FALSE_COLOR_ALGORITHM_VERSION, GainMapRenderResult, LinearNormalization,
+    LocalDetailImage, MemoryEstimate, NOISE_REDUCTION_ALGORITHM_VERSION, NormalizationContract,
+    OutputPolicy, PreviewOptions, RawCropPolicy, ReconstructedPreview, RenderOptions, RenderResult,
+    SensorCameraMetadata, SensorCrop, SensorDevelopmentDescription, SensorLayout,
+    SpatialCompletionDescription, SpatialOptics, StageTimings, detail_is_active,
+    local_detail_variants, neural_denoise_matches, render_mask_overlay_from_base,
 };
 pub use rendering::{
     BASE_RENDERING_LUT_SIZE, BaseRenderingLut, HDR_SHOULDER_KNEE, ROHDITOR_STANDARD_MIDDLE_GRAY,

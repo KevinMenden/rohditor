@@ -133,7 +133,11 @@ pub(super) fn highlighted(
 ) -> super::GpuHighlightedMosaic {
     let token = CancellationToken::new();
     let normalized = gpu
-        .normalize(frame, description.normalization(), &token)
+        .normalize(
+            frame,
+            description.normalization().expect("mosaic sensor"),
+            &token,
+        )
         .expect("normalize")
         .0;
     gpu.apply_highlight(normalized, description, &token)
@@ -923,7 +927,8 @@ fn private_camera_parity_and_timings(
         .into_iter()
         .fold(1.0_f32, f32::max);
     for iteration in 0..iterations {
-        let (normalized, normalization) = gpu.normalize(&frame, desc.normalization(), &token)?;
+        let (normalized, normalization) =
+            gpu.normalize(&frame, desc.normalization().expect("mosaic sensor"), &token)?;
         let (highlighted, _, highlight) = gpu.apply_highlight(normalized, &desc, &token)?;
         let (source, metrics) = gpu.demosaic(highlighted, &desc, &capture, &token)?;
         let actual = readback(&gpu, &source);

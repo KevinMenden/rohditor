@@ -1,8 +1,7 @@
 //! Typed full-resolution camera-native preparation, capture, and CPU completion.
 
 use super::memory::{
-    DevelopmentBuffers, dimension_overflow, estimated_highlight_scratch_bytes,
-    validate_preview_working_set, validate_working_set,
+    DevelopmentBuffers, dimension_overflow, validate_preview_working_set, validate_working_set,
 };
 use super::neural_frame::NeuralFrame;
 use super::prepare::{
@@ -18,8 +17,8 @@ use super::types::{
 };
 use crate::color::{CameraCalibration, camera_profile_key, resolve_camera_color};
 use crate::cpu::preview_dimensions;
-use crate::demosaic::{Demosaiced, demosaic_cancellable};
-use crate::highlight::{HighlightDiagnostics, apply_cancellable as apply_highlight_cancellable};
+use crate::demosaic::Demosaiced;
+use crate::highlight::HighlightDiagnostics;
 use crate::resample::resize_area_with_plan_cancellable;
 use crate::{CancellationToken, DetailContract, DetailProvenance, PipelineError};
 use rohditor_demosaic::{DemosaicAlgorithm, WhiteBalanceGains};
@@ -376,42 +375,26 @@ pub(super) fn prepare_camera_source(
     let metadata = metadata_started.elapsed();
     drop(metadata_guard);
 
-    let normalization_started = Instant::now();
-    let mosaic = sensor.normalization().normalize_full(frame, cancellation)?;
-    let normalization = normalization_started.elapsed();
     let decoded_raw_bytes = frame
         .mosaic
         .len()
         .checked_mul(size_of::<u16>())
         .ok_or_else(|| dimension_overflow(frame.info.width, frame.info.height))?;
-    let source_width = mosaic.width();
-    let source_height = mosaic.height();
-    let normalized_mosaic_bytes = sensor.normalization().normalized_mosaic_bytes()?;
-
-    let highlight_started = Instant::now();
-    let highlighted =
-        apply_highlight_cancellable(mosaic, sensor.highlight_execution(), cancellation)?;
-    let highlight_processing = highlight_started.elapsed();
-    let highlight_diagnostics = highlighted.diagnostics;
-    let highlight_scratch_bytes = estimated_highlight_scratch_bytes(
-        recipe.raw.highlights.method,
-        highlight_diagnostics,
-        source_width,
-        source_height,
-    )?;
-    let mosaic = highlighted.mosaic;
-
-    let demosaic_started = Instant::now();
     let strength = recipe.noise_reduction.neural;
-    let demosaiced = demosaic_cancellable(
-        pipeline.neural(),
-        &mosaic,
-        sensor.demosaic_balance(),
-        sensor.demosaic().algorithm(),
+    let developed = super::sensor_rgb::develop(
+        pipeline,
+        frame,
+        recipe,
+        &sensor,
         keep_grain || strength < 1.0,
         cancellation,
     )?;
-    drop(mosaic);
+    let normalization = developed.normalization;
+    let normalized_mosaic_bytes = developed.normalized_bytes;
+    let highlight_processing = developed.highlight_processing;
+    let highlight_diagnostics = developed.highlight_diagnostics;
+    let highlight_scratch_bytes = developed.highlight_scratch_bytes;
+    let demosaiced = developed.demosaiced;
     let (image, neural) = match demosaiced.grain {
         Some(grain) if keep_grain => {
             let (neural, image) = NeuralFrame::new(demosaiced.image, grain, strength)?;
@@ -425,7 +408,7 @@ pub(super) fn prepare_camera_source(
             (Arc::new(demosaiced.at_strength(strength)?), None)
         }
     };
-    let demosaic = demosaic_started.elapsed();
+    let demosaic = developed.demosaic;
 
     Ok(DemosaicedCameraSource {
         identity: CameraSourceIdentity::default(),

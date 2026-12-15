@@ -34,7 +34,7 @@ pub(super) fn neural_input_npy(file: &Path, output: &Path, force: bool) -> Resul
     let (packed, (shift_x, shift_y)) =
         rohditor_neural::pack_image(&mosaic, [gains.red, gains.green, gains.blue])?;
     write_output_bytes(output, &encode_f32(&packed.shape(), packed.data()), force)?;
-    let normalization = sensor.normalization();
+    let normalization = sensor.normalization()?;
     let (origin_x, origin_y) = normalization.crop().origin();
     // Black and white of the first whole RGGB block inside the image, in
     // packed channel order R, G1, G2, B.
