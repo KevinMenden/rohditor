@@ -17,10 +17,11 @@ use crate::{
     DEFRINGE_HUE_RANGE_DEGREES, EXPOSURE_EV_RANGE, EditRecipe, FALSE_COLOR_MAX_STEPS,
     GRAIN_AMOUNT_RANGE, GRAIN_ROUGHNESS_RANGE, GRAIN_SIZE_RANGE, HIGHLIGHT_THRESHOLD_RANGE,
     HIGHLIGHTS_RANGE, HSL_CHANNEL_COUNT, HSL_HUE_RANGE, HSL_LUMINANCE_RANGE, HSL_SATURATION_RANGE,
-    LUMINANCE_DETAIL_RANGE, LUMINANCE_NOISE_REDUCTION_RANGE, NEURAL_DENOISE_RANGE, PRESENCE_RANGE,
-    ParameterRange, RecipeSection, SATURATION_RANGE, SHADOWS_RANGE, TEMPERATURE_RANGE, TINT_RANGE,
-    VIBRANCE_RANGE, VIGNETTE_AMOUNT_RANGE, VIGNETTE_FEATHER_RANGE, VIGNETTE_HIGHLIGHTS_RANGE,
-    VIGNETTE_MIDPOINT_RANGE, VIGNETTE_ROUNDNESS_RANGE, WHITES_RANGE, WhiteBalance, with_hue_edge,
+    HighlightMethod, LUMINANCE_DETAIL_RANGE, LUMINANCE_NOISE_REDUCTION_RANGE, NEURAL_DENOISE_RANGE,
+    PRESENCE_RANGE, ParameterRange, RecipeSection, SATURATION_RANGE, SHADOWS_RANGE,
+    TEMPERATURE_RANGE, TINT_RANGE, VIBRANCE_RANGE, VIGNETTE_AMOUNT_RANGE, VIGNETTE_FEATHER_RANGE,
+    VIGNETTE_HIGHLIGHTS_RANGE, VIGNETTE_MIDPOINT_RANGE, VIGNETTE_ROUNDNESS_RANGE, WHITES_RANGE,
+    WhiteBalance, with_hue_edge,
 };
 
 /// Values closer than this part of the range count as the same: dragging a
@@ -311,6 +312,42 @@ impl Parameter {
         let mut next = recipe.clone();
         self.write(&mut next, defaults, value);
         next
+    }
+
+    /// Whether this parameter applies to the choices made in `recipe`.
+    #[must_use]
+    pub const fn applies(self, recipe: &EditRecipe) -> bool {
+        let method = recipe.raw.highlights.method;
+        match self {
+            Self::HighlightClipThreshold => matches!(method, HighlightMethod::Clip),
+            Self::HighlightDetectionThreshold => matches!(method, HighlightMethod::Opposed),
+            _ => true,
+        }
+    }
+
+    /// The enabling parameter that must be above zero for this parameter to
+    /// have an effect, if any.
+    #[must_use]
+    pub const fn depends_on(self) -> Option<Self> {
+        match self {
+            Self::LuminanceDetail => Some(Self::LuminanceNoiseReduction),
+            Self::CaptureRadius | Self::CaptureNoise => Some(Self::CaptureAmount),
+            Self::DefringePurpleHueStart | Self::DefringePurpleHueEnd => {
+                Some(Self::DefringePurpleAmount)
+            }
+            Self::DefringeGreenHueStart | Self::DefringeGreenHueEnd => {
+                Some(Self::DefringeGreenAmount)
+            }
+            _ => None,
+        }
+    }
+
+    /// Whether this parameter has an effect in `recipe`, given its enabling
+    /// parameter (`depends_on`).
+    #[must_use]
+    pub fn has_effect(self, recipe: &EditRecipe, defaults: &EditRecipe) -> bool {
+        self.depends_on()
+            .is_none_or(|amount| amount.get(recipe, defaults) > 0.0)
     }
 
     /// Whether `recipe` has another value than `defaults`.

@@ -1,7 +1,7 @@
 //! Which adjustments the panel lists: a search and "Edited only".
 
 use gpui::{App, Context, Focusable as _, IntoElement, SharedString, Window, div, prelude::*, px};
-use rohditor_edit::{EditRecipe, GradingTones, HighlightMethod, Parameter, RecipeSection};
+use rohditor_edit::{EditRecipe, GradingTones, Parameter, RecipeSection};
 
 use super::DevelopPanel;
 use super::choices::Choice;
@@ -182,71 +182,23 @@ impl DevelopPanel {
 /// Whether the parameter does something with the choices made in `recipe`,
 /// whether the `neural` demosaic develops the photo (a setting, not part of the
 /// recipe), and whether the photo is `linear` data, which skips highlight
-/// reconstruction.
+/// handling.
 fn applies(parameter: Parameter, recipe: &EditRecipe, neural: bool, linear: bool) -> bool {
-    let method = recipe.raw.highlights.method;
+    if !parameter.applies(recipe) {
+        return false;
+    }
     match parameter {
-        Parameter::HighlightClipThreshold => !linear && method == HighlightMethod::Clip,
-        Parameter::HighlightDetectionThreshold => !linear && method == HighlightMethod::Opposed,
+        Parameter::HighlightClipThreshold | Parameter::HighlightDetectionThreshold => !linear,
         Parameter::NeuralDenoise => neural,
         _ => true,
     }
 }
 
-/// Whether the parameter does something with the amount it depends on. Unlike one that does not
-/// apply, it stays listed: turning up the amount must not move the rows below.
-pub(super) fn has_effect(parameter: Parameter, recipe: &EditRecipe, defaults: &EditRecipe) -> bool {
-    let amount = match parameter {
-        Parameter::LuminanceDetail => Parameter::LuminanceNoiseReduction,
-        Parameter::CaptureRadius | Parameter::CaptureNoise => Parameter::CaptureAmount,
-        Parameter::DefringePurpleHueStart | Parameter::DefringePurpleHueEnd => {
-            Parameter::DefringePurpleAmount
-        }
-        Parameter::DefringeGreenHueStart | Parameter::DefringeGreenHueEnd => {
-            Parameter::DefringeGreenAmount
-        }
-        _ => return true,
-    };
-    amount.get(recipe, defaults) > 0.0
-}
-
 #[cfg(test)]
 mod tests {
+    use rohditor_edit::HighlightMethod;
+
     use super::*;
-
-    #[test]
-    fn details_need_their_amount() {
-        let mut recipe = EditRecipe::default();
-        let defaults = recipe.clone();
-        let radius = Parameter::CaptureRadius;
-        assert!(has_effect(Parameter::CaptureAmount, &recipe, &defaults));
-        assert!(!has_effect(radius, &recipe, &defaults));
-        recipe = Parameter::CaptureAmount.with_value(&recipe, &defaults, 0.3);
-        assert!(has_effect(radius, &recipe, &defaults));
-        let green = Parameter::DefringeGreenHueEnd;
-        recipe.defringe.purple_amount = 0.3;
-        assert!(!has_effect(green, &recipe, &defaults));
-        recipe.defringe.green_amount = 0.3;
-        assert!(has_effect(green, &recipe, &defaults));
-    }
-
-    #[test]
-    fn only_the_threshold_of_the_chosen_method_applies() {
-        let clip = Parameter::HighlightClipThreshold;
-        let detection = Parameter::HighlightDetectionThreshold;
-        for (method, applying) in [
-            (HighlightMethod::Off, [false, false]),
-            (HighlightMethod::Clip, [true, false]),
-            (HighlightMethod::Opposed, [false, true]),
-        ] {
-            let mut recipe = EditRecipe::default();
-            recipe.raw.highlights.method = method;
-            assert_eq!(
-                [clip, detection].map(|p| applies(p, &recipe, false, false)),
-                applying
-            );
-        }
-    }
 
     #[test]
     fn the_neural_denoise_strength_needs_the_neural_demosaic() {
