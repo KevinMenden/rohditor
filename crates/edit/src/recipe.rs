@@ -47,20 +47,22 @@ pub struct EditError {
 
 /// Schema version of the current non-destructive edit recipe.
 pub const EDIT_RECIPE_SCHEMA_VERSION: u32 = 24;
-const LEGACY_EDIT_RECIPE_SCHEMA_VERSION: u32 = 1;
-const PREVIOUS_EDIT_RECIPE_SCHEMA_VERSION: u32 = 2;
-const PREVIOUS_RAW_EDIT_RECIPE_SCHEMA_VERSION: u32 = 3;
-const PREVIOUS_HIGHLIGHT_EDIT_RECIPE_SCHEMA_VERSION: u32 = 4;
-const PREVIOUS_LOCAL_RATIOS_EDIT_RECIPE_SCHEMA_VERSION: u32 = 5;
-const PREVIOUS_OPPOSED_EDIT_RECIPE_SCHEMA_VERSION: u32 = 6;
-const PREVIOUS_CAMERA_PROFILE_EDIT_RECIPE_SCHEMA_VERSION: u32 = 7;
-const PREVIOUS_OPTICS_EDIT_RECIPE_SCHEMA_VERSION: u32 = 8;
-const PREVIOUS_WHITE_BALANCE_EDIT_RECIPE_SCHEMA_VERSION: u32 = 9;
-/// Schemas 10 to 23 load as they are, with fields added since at their defaults. Up to 19 the
-/// tone curve was four offsets, and those curves are dropped to the identity; up to 20 mask
-/// layers had no texture, clarity or dehaze; up to 21 there were no effects; up to 22 there was
-/// no straighten angle; up to 23 there was no keystone correction.
-const PREVIOUS_KEYSTONE_EDIT_RECIPE_SCHEMA_VERSION: u32 = 23;
+/// First schema version (flat top-level fields, before grouped sections).
+const SCHEMA_V1_LEGACY: u32 = 1;
+/// First schema version that stored RAW highlight settings.
+const SCHEMA_RAW_HIGHLIGHTS: u32 = 4;
+/// First schema version that stored optics settings.
+const SCHEMA_OPTICS: u32 = 7;
+/// First schema version with the Standard rendering default; Temperature/Tint
+/// in schema 9 used relative white-balance semantics and cannot migrate without
+/// the source RAW.
+const SCHEMA_RELATIVE_WB: u32 = 9;
+/// Schemas 10..EDIT_RECIPE_SCHEMA_VERSION load as they are, with fields added
+/// since at their defaults. Up to 19 the tone curve was four offsets, and those
+/// curves are dropped to the identity; up to 20 mask layers had no texture,
+/// clarity or dehaze; up to 21 there were no effects; up to 22 there was no
+/// straighten angle; up to 23 there was no keystone correction.
+const SCHEMA_CURRENT_LAYOUT: u32 = 10;
 
 /// Inclusive range and neutral value for one adjustment parameter.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -773,153 +775,103 @@ struct RecipeFields {
     legacy_orientation_override: Option<Orientation>,
 }
 
+struct LegacyFields {
+    white_balance: Option<WhiteBalance>,
+    exposure_ev: Option<f32>,
+    contrast: Option<f32>,
+    saturation: Option<f32>,
+    orientation_override: Option<Orientation>,
+}
+
+/// Supported older schemas (`1..EDIT_RECIPE_SCHEMA_VERSION`) bump to the
+/// current version; version `0` and unknown future versions keep their number
+/// so [`EditRecipe::validate`] rejects them with a clear message.
+const fn migrated_schema_version(from: u32) -> u32 {
+    if from >= SCHEMA_V1_LEGACY && from < EDIT_RECIPE_SCHEMA_VERSION {
+        EDIT_RECIPE_SCHEMA_VERSION
+    } else {
+        from
+    }
+}
+
+/// Apply schema-version resets in version order to a recipe built from wire
+/// fields as if it were current.
+fn migrate(recipe: &mut EditRecipe, from: u32, legacy: LegacyFields) -> Result<(), &'static str> {
+    if !(SCHEMA_V1_LEGACY..EDIT_RECIPE_SCHEMA_VERSION).contains(&from) {
+        return Ok(());
+    }
+    if from == SCHEMA_V1_LEGACY {
+        recipe.light.exposure_ev = legacy.exposure_ev.unwrap_or(recipe.light.exposure_ev);
+        recipe.light.contrast = legacy.contrast.unwrap_or(recipe.light.contrast);
+        recipe.color.white_balance = legacy.white_balance.unwrap_or(recipe.color.white_balance);
+        recipe.color.saturation = legacy.saturation.unwrap_or(recipe.color.saturation);
+        recipe.geometry = GeometryAdjustments {
+            orientation_override: legacy.orientation_override,
+            ..GeometryAdjustments::default()
+        };
+    }
+    if from < SCHEMA_RAW_HIGHLIGHTS {
+        recipe.raw = legacy_raw_adjustments();
+    }
+    if from < SCHEMA_OPTICS {
+        recipe.optics = OpticsAdjustments::default();
+    }
+    if from < SCHEMA_RELATIVE_WB {
+        recipe.rendering = RenderingAdjustments::NEUTRAL;
+    }
+    if from == SCHEMA_RELATIVE_WB
+        && matches!(
+            recipe.color.white_balance,
+            WhiteBalance::TemperatureTint { .. }
+        )
+    {
+        return Err(
+            "schema 9 Temperature/Tint values used relative white-balance semantics and cannot be migrated without the source RAW",
+        );
+    }
+    if from < SCHEMA_CURRENT_LAYOUT {
+        recipe.false_color = FalseColorSuppression::default();
+        recipe.noise_reduction = NoiseReduction::default();
+        recipe.capture_sharpening = CaptureSharpening::default();
+        recipe.defringe = Defringe::default();
+        recipe.presence = PresenceAdjustments::default();
+        recipe.effects = EffectsAdjustments::default();
+        recipe.local = LocalAdjustments::default();
+    }
+    Ok(())
+}
+
 impl<'de> Deserialize<'de> for EditRecipe {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: Deserializer<'de>,
     {
         let fields = RecipeFields::deserialize(deserializer)?;
-        let recipe = if fields.schema_version == LEGACY_EDIT_RECIPE_SCHEMA_VERSION {
-            let mut light = fields.light;
-            light.exposure_ev = fields.legacy_exposure_ev.unwrap_or(light.exposure_ev);
-            light.contrast = fields.legacy_contrast.unwrap_or(light.contrast);
-            let mut color = fields.color;
-            color.white_balance = fields.legacy_white_balance.unwrap_or(color.white_balance);
-            color.saturation = fields.legacy_saturation.unwrap_or(color.saturation);
-            Self {
-                schema_version: EDIT_RECIPE_SCHEMA_VERSION,
-                raw: legacy_raw_adjustments(),
-                optics: OpticsAdjustments::default(),
-                rendering: RenderingAdjustments::NEUTRAL,
-                false_color: FalseColorSuppression::default(),
-                noise_reduction: NoiseReduction::default(),
-                capture_sharpening: CaptureSharpening::default(),
-                defringe: Defringe::default(),
-                light,
-                color,
-                presence: PresenceAdjustments::default(),
-                effects: EffectsAdjustments::default(),
-                geometry: GeometryAdjustments {
-                    orientation_override: fields.legacy_orientation_override,
-                    keystone: Keystone::NEUTRAL,
-                    straighten_degrees: 0.0,
-                    crop: None,
-                },
-                local: LocalAdjustments::default(),
-            }
-        } else if matches!(
-            fields.schema_version,
-            PREVIOUS_EDIT_RECIPE_SCHEMA_VERSION | PREVIOUS_RAW_EDIT_RECIPE_SCHEMA_VERSION
-        ) {
-            Self {
-                schema_version: EDIT_RECIPE_SCHEMA_VERSION,
-                raw: legacy_raw_adjustments(),
-                optics: OpticsAdjustments::default(),
-                rendering: RenderingAdjustments::NEUTRAL,
-                false_color: FalseColorSuppression::default(),
-                noise_reduction: NoiseReduction::default(),
-                capture_sharpening: CaptureSharpening::default(),
-                defringe: Defringe::default(),
-                light: fields.light,
-                color: fields.color,
-                presence: PresenceAdjustments::default(),
-                effects: EffectsAdjustments::default(),
-                geometry: fields.geometry,
-                local: LocalAdjustments::default(),
-            }
-        } else if matches!(
-            fields.schema_version,
-            PREVIOUS_HIGHLIGHT_EDIT_RECIPE_SCHEMA_VERSION
-                | PREVIOUS_LOCAL_RATIOS_EDIT_RECIPE_SCHEMA_VERSION
-                | PREVIOUS_OPPOSED_EDIT_RECIPE_SCHEMA_VERSION
-        ) {
-            Self {
-                schema_version: EDIT_RECIPE_SCHEMA_VERSION,
-                raw: fields.raw,
-                optics: OpticsAdjustments::default(),
-                rendering: RenderingAdjustments::NEUTRAL,
-                false_color: FalseColorSuppression::default(),
-                noise_reduction: NoiseReduction::default(),
-                capture_sharpening: CaptureSharpening::default(),
-                defringe: Defringe::default(),
-                light: fields.light,
-                color: fields.color,
-                presence: PresenceAdjustments::default(),
-                effects: EffectsAdjustments::default(),
-                geometry: fields.geometry,
-                local: LocalAdjustments::default(),
-            }
-        } else if matches!(
-            fields.schema_version,
-            PREVIOUS_CAMERA_PROFILE_EDIT_RECIPE_SCHEMA_VERSION
-                | PREVIOUS_OPTICS_EDIT_RECIPE_SCHEMA_VERSION
-        ) {
-            Self {
-                schema_version: EDIT_RECIPE_SCHEMA_VERSION,
-                raw: fields.raw,
-                optics: fields.optics,
-                rendering: RenderingAdjustments::NEUTRAL,
-                false_color: FalseColorSuppression::default(),
-                noise_reduction: NoiseReduction::default(),
-                capture_sharpening: CaptureSharpening::default(),
-                defringe: Defringe::default(),
-                light: fields.light,
-                color: fields.color,
-                presence: PresenceAdjustments::default(),
-                effects: EffectsAdjustments::default(),
-                geometry: fields.geometry,
-                local: LocalAdjustments::default(),
-            }
-        } else if fields.schema_version == PREVIOUS_WHITE_BALANCE_EDIT_RECIPE_SCHEMA_VERSION {
-            if matches!(
-                fields.color.white_balance,
-                WhiteBalance::TemperatureTint { .. }
-            ) {
-                return Err(D::Error::custom(
-                    "schema 9 Temperature/Tint values used relative white-balance semantics and cannot be migrated without the source RAW",
-                ));
-            }
-            Self {
-                schema_version: EDIT_RECIPE_SCHEMA_VERSION,
-                raw: fields.raw,
-                optics: fields.optics,
-                rendering: fields.rendering.unwrap_or_default(),
-                false_color: FalseColorSuppression::default(),
-                noise_reduction: NoiseReduction::default(),
-                capture_sharpening: CaptureSharpening::default(),
-                defringe: Defringe::default(),
-                light: fields.light,
-                color: fields.color,
-                presence: PresenceAdjustments::default(),
-                effects: EffectsAdjustments::default(),
-                geometry: fields.geometry,
-                local: LocalAdjustments::default(),
-            }
-        } else {
-            Self {
-                schema_version: if matches!(
-                    fields.schema_version,
-                    10..=PREVIOUS_KEYSTONE_EDIT_RECIPE_SCHEMA_VERSION
-                ) {
-                    EDIT_RECIPE_SCHEMA_VERSION
-                } else {
-                    fields.schema_version
-                },
-                raw: fields.raw,
-                optics: fields.optics,
-                rendering: fields.rendering.unwrap_or_default(),
-                false_color: fields.false_color,
-                noise_reduction: fields.noise_reduction,
-                capture_sharpening: fields.capture_sharpening,
-                defringe: fields.defringe,
-                light: fields.light,
-                color: fields.color,
-                presence: fields.presence,
-                effects: fields.effects,
-                geometry: fields.geometry,
-                local: fields.local,
-            }
+        let from = fields.schema_version;
+        let legacy = LegacyFields {
+            white_balance: fields.legacy_white_balance,
+            exposure_ev: fields.legacy_exposure_ev,
+            contrast: fields.legacy_contrast,
+            saturation: fields.legacy_saturation,
+            orientation_override: fields.legacy_orientation_override,
         };
+        let mut recipe = Self {
+            schema_version: migrated_schema_version(from),
+            raw: fields.raw,
+            optics: fields.optics,
+            rendering: fields.rendering.unwrap_or_default(),
+            false_color: fields.false_color,
+            noise_reduction: fields.noise_reduction,
+            capture_sharpening: fields.capture_sharpening,
+            defringe: fields.defringe,
+            light: fields.light,
+            color: fields.color,
+            presence: fields.presence,
+            effects: fields.effects,
+            geometry: fields.geometry,
+            local: fields.local,
+        };
+        migrate(&mut recipe, from, legacy).map_err(D::Error::custom)?;
         recipe.validate().map_err(D::Error::custom)?;
         Ok(recipe)
     }
