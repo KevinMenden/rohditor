@@ -128,12 +128,13 @@ impl Segmenter {
         spec: SegmentationSpec,
         backend: crate::Backend,
     ) -> Result<Self, NeuralError> {
-        use crate::{Backend, ModelFile, OrtRunner};
+        use crate::{ModelFile, ModelSource, OrtRunner};
         let model = ModelFile::read(path)?;
-        let runner = match backend {
-            Backend::Gpu => OrtRunner::preferring_gpu_with_output(&model, spec.output_index)?,
-            Backend::Cpu => OrtRunner::new_with_output(&model, Backend::Cpu, spec.output_index)?,
-        };
+        let runner = OrtRunner::open(
+            ModelSource::Bytes(model.bytes()),
+            backend.fallback_choice(),
+            Some(spec.output_index),
+        )?;
         tracing::info!(
             path = %path.display(),
             backend = %runner.backend(),

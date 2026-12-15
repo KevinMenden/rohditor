@@ -18,7 +18,7 @@ use crate::NeuralError;
 use crate::model::ModelId;
 use crate::runner::{TileRunner, TileTensor};
 #[cfg(feature = "onnx-runtime")]
-use crate::{Backend, ModelPackage, ModelTask, OrtRunner};
+use crate::{Backend, ModelPackage, ModelSource, ModelTask, OrtRunner};
 
 /// Overlap in input pixels around each tile's core region (`step = tile - 2 * overlap`).
 pub const DEFAULT_UPSCALE_OVERLAP: usize = 16;
@@ -140,10 +140,11 @@ impl Upscaler {
         })?;
         let onnx_path = package.file_path(&variant.file)?;
         let id = package.model_id(&[&variant.file])?;
-        let runner = match backend {
-            Backend::Gpu => OrtRunner::preferring_gpu_from_file(&onnx_path)?,
-            Backend::Cpu => OrtRunner::from_file(&onnx_path, Backend::Cpu)?,
-        };
+        let runner = OrtRunner::open(
+            ModelSource::File(&onnx_path),
+            backend.fallback_choice(),
+            None,
+        )?;
         tracing::info!(
             dir = %dir.display(),
             model = %manifest.id,

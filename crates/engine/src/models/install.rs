@@ -6,7 +6,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use rohditor_neural::{
-    Backend, ModelFile, ModelPackage, NeuralDemosaicer, OrtRunner, check_onnx_file,
+    Backend, BackendChoice, ModelFile, ModelPackage, ModelSource as NeuralModelSource,
+    NeuralDemosaicer, OrtRunner, check_onnx_file,
 };
 
 use super::archive::{self, Limits};
@@ -41,8 +42,12 @@ impl ModelRegistry {
     /// demosaic model. It must load into ONNX Runtime first, and is written atomically.
     fn install_rohditor_demosaic(&self, source: &Path) -> Result<InstalledModel, String> {
         let model = ModelFile::read(source).map_err(|error| error.to_string())?;
-        OrtRunner::new(&model, Backend::Cpu)
-            .map_err(|error| format!("{} is not a usable model: {error}", source.display()))?;
+        OrtRunner::open(
+            NeuralModelSource::Bytes(model.bytes()),
+            BackendChoice::Exactly(Backend::Cpu),
+            None,
+        )
+        .map_err(|error| format!("{} is not a usable model: {error}", source.display()))?;
         let path = self.rohditor_model_path(&ROHDITOR_DEMOSAIC);
         storage::write_transactionally(&path, model.bytes())
             .map_err(|error| format!("could not write {}: {error}", path.display()))?;

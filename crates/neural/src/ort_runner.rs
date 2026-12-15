@@ -26,7 +26,6 @@ use ort::session::{Session, SessionInputValue};
 use ort::value::TensorRef;
 
 use crate::NeuralError;
-use crate::model::ModelFile;
 use crate::runner::{SessionRunner, Tensor, TileRunner, TileTensor};
 
 /// Dawn's shared library on this platform, which the WebGPU provider needs.
@@ -60,9 +59,33 @@ impl fmt::Display for Backend {
     }
 }
 
-#[derive(Clone, Copy)]
-enum ModelSource<'a> {
+/// Backend policy when opening an ONNX Runtime session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BackendChoice {
+    /// Require this exact backend; fail if it is unavailable.
+    Exactly(Backend),
+    /// Try the GPU (WebGPU) first and fall back to the CPU if unavailable.
+    PreferGpu,
+}
+
+impl Backend {
+    /// Convert a requested backend into a [`BackendChoice`] where `Gpu` falls
+    /// back to the CPU if unavailable and `Cpu` never touches the GPU.
+    #[must_use]
+    pub const fn fallback_choice(self) -> BackendChoice {
+        match self {
+            Self::Gpu => BackendChoice::PreferGpu,
+            Self::Cpu => BackendChoice::Exactly(Self::Cpu),
+        }
+    }
+}
+
+/// Where an ONNX model is loaded from.
+#[derive(Debug, Clone, Copy)]
+pub enum ModelSource<'a> {
+    /// Already buffered in memory.
     Bytes(&'a [u8]),
+    /// Loaded directly from disk without buffering the entire file in memory first.
     File(&'a Path),
 }
 
@@ -75,47 +98,17 @@ pub struct OrtRunner {
 }
 
 impl OrtRunner {
-    /// A session on exactly `backend`; fails if it is unavailable. The model
-    /// must have one input and one output.
-    pub fn new(model: &ModelFile, backend: Backend) -> Result<Self, NeuralError> {
-        Self::open(ModelSource::Bytes(model.bytes()), backend, None)
-    }
-
-    /// Like [`Self::new`] for a model with several outputs, returning output
-    /// `output_index` (segmentation models also export auxiliary maps).
-    pub fn new_with_output(
-        model: &ModelFile,
-        backend: Backend,
-        output_index: usize,
-    ) -> Result<Self, NeuralError> {
-        Self::open(
-            ModelSource::Bytes(model.bytes()),
-            backend,
-            Some(output_index),
-        )
-    }
-
-    /// A session loaded directly from `path` on disk without buffering the
-    /// entire file in memory first.
-    pub fn from_file(path: &Path, backend: Backend) -> Result<Self, NeuralError> {
-        Self::open(ModelSource::File(path), backend, None)
-    }
-
-    /// Like [`Self::from_file`] for a model with several outputs.
-    pub fn from_file_with_output(
-        path: &Path,
-        backend: Backend,
-        output_index: usize,
-    ) -> Result<Self, NeuralError> {
-        Self::open(ModelSource::File(path), backend, Some(output_index))
-    }
-
-    fn open(
+    /// Open an ONNX Runtime session from `source` using `backend`.
+    ///
+    /// When `output_index` is `None`, the model must declare one input and one
+    /// output. When `Some(index)`, the model may have several outputs (such as
+    /// segmentation models with auxiliary maps) and output `index` is returned.
+    pub fn open(
         source: ModelSource<'_>,
-        backend: Backend,
+        backend: BackendChoice,
         output_index: Option<usize>,
     ) -> Result<Self, NeuralError> {
-        let session = open_session(source, backend)?;
+        let (session, backend) = open_with_choice(source, backend)?;
         Self::from_session(session, backend, output_index)
     }
 
@@ -149,40 +142,6 @@ impl OrtRunner {
         })
     }
 
-    /// The GPU if it works, otherwise the CPU.
-    pub fn preferring_gpu(model: &ModelFile) -> Result<Self, NeuralError> {
-        Self::preferring(ModelSource::Bytes(model.bytes()), None)
-    }
-
-    /// [`Self::preferring_gpu`] for a model with several outputs.
-    pub fn preferring_gpu_with_output(
-        model: &ModelFile,
-        output_index: usize,
-    ) -> Result<Self, NeuralError> {
-        Self::preferring(ModelSource::Bytes(model.bytes()), Some(output_index))
-    }
-
-    /// The GPU if it works, otherwise the CPU, loading directly from `path`.
-    pub fn preferring_gpu_from_file(path: &Path) -> Result<Self, NeuralError> {
-        Self::preferring(ModelSource::File(path), None)
-    }
-
-    /// [`Self::preferring_gpu_from_file`] for a model with several outputs.
-    pub fn preferring_gpu_from_file_with_output(
-        path: &Path,
-        output_index: usize,
-    ) -> Result<Self, NeuralError> {
-        Self::preferring(ModelSource::File(path), Some(output_index))
-    }
-
-    fn preferring(
-        source: ModelSource<'_>,
-        output_index: Option<usize>,
-    ) -> Result<Self, NeuralError> {
-        let (session, backend) = open_preferring_gpu(source)?;
-        Self::from_session(session, backend, output_index)
-    }
-
     #[must_use]
     pub const fn backend(&self) -> Backend {
         self.backend
@@ -199,21 +158,9 @@ pub struct OrtSession {
 }
 
 impl OrtSession {
-    /// Load a model from memory on `backend`; fails if `backend` is unavailable.
-    pub fn from_bytes(bytes: &[u8], backend: Backend) -> Result<Self, NeuralError> {
-        let session = open_session(ModelSource::Bytes(bytes), backend)?;
-        Ok(Self::from_session(session, backend))
-    }
-
-    /// Load a model from `path` on `backend`; fails if `backend` is unavailable.
-    pub fn from_file(path: &Path, backend: Backend) -> Result<Self, NeuralError> {
-        let session = open_session(ModelSource::File(path), backend)?;
-        Ok(Self::from_session(session, backend))
-    }
-
-    /// The GPU if it works, otherwise the CPU, loading directly from `path`.
-    pub fn preferring_gpu_from_file(path: &Path) -> Result<Self, NeuralError> {
-        let (session, backend) = open_preferring_gpu(ModelSource::File(path))?;
+    /// Open an ONNX Runtime session from `source` using `backend`.
+    pub fn open(source: ModelSource<'_>, backend: BackendChoice) -> Result<Self, NeuralError> {
+        let (session, backend) = open_with_choice(source, backend)?;
         Ok(Self::from_session(session, backend))
     }
 
@@ -290,6 +237,16 @@ impl SessionRunner for OrtSession {
 
     fn description(&self) -> String {
         self.backend.to_string()
+    }
+}
+
+fn open_with_choice(
+    source: ModelSource<'_>,
+    choice: BackendChoice,
+) -> Result<(Session, Backend), NeuralError> {
+    match choice {
+        BackendChoice::Exactly(backend) => Ok((open_session(source, backend)?, backend)),
+        BackendChoice::PreferGpu => open_preferring_gpu(source),
     }
 }
 
