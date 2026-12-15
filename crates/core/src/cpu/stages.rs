@@ -13,7 +13,7 @@ use rohditor_image::{
 };
 use rohditor_raw::{RawFileInfo, RawFrame};
 
-use super::local_stage::{LocalStage, RowAlphas};
+use super::local_stage::{LocalStage, RowAlphas, SceneTerms};
 use super::refined_masks::{RefineSource, RefinedMaskCache};
 use super::rendition::Rendition;
 use crate::color::{CameraColorTransform, DisplayOutputTransform, camera_color_transform};
@@ -430,7 +430,6 @@ pub(super) mod adjustments {
             ));
         }
         let reference_chain = ReferenceChain::new(recipe);
-        let exposure_gain = reference_chain.exposure_gain;
         // Range masks keep measuring the SDR reference; only the rendered pixels change.
         let extended_rendering = match rendition {
             Rendition::Sdr => None,
@@ -441,23 +440,9 @@ pub(super) mod adjustments {
         let rendering = extended_rendering
             .as_ref()
             .unwrap_or(&reference_chain.rendering);
+        let chain = PixelChain::new(recipe, reference_chain.exposure_gain, rendering, rendition);
         let width_samples = image.width() * 3;
         let row_stride = image.row_stride();
-        let light = recipe.light.clone();
-        let color = recipe.color.clone();
-        // Resolve stage participation once per recipe instead of repeatedly
-        // checking all neutral controls for every pixel. This is especially
-        // useful for the common global-adjustment path, where HSL and grading are
-        // normally neutral but the image still contains millions of pixels.
-        let tone_sliders = light.tone_sliders();
-        let light_tone_lut =
-            (!tone_sliders.is_neutral()).then(|| LightToneLut::from_sliders(tone_sliders));
-        let tone_curve_lut =
-            (!light.tone_curve.is_identity()).then(|| ToneCurveLut::new(&light.tone_curve));
-        let channel_curve_luts = ChannelCurveLuts::new(&light.channel_curves);
-        let has_saturation = (color.saturation - 1.0).abs() > f32::EPSILON || color.vibrance != 0.0;
-        let has_hsl = !color.hsl.is_neutral();
-        let has_grading = !color.grading.is_neutral();
         let reference_pixel = |pixel: &mut [f32; 3]| reference_chain.apply(pixel);
         // Local presence reads the masks of the frame as it enters the stage, so before the
         // loop below changes it.
@@ -483,61 +468,8 @@ pub(super) mod adjustments {
                         .iter_mut()
                         .enumerate()
                     {
-                        // Scene-referred local terms join the global exposure gain: where a
-                        // mask has exposure, one exp2 of the summed stops replaces the global gain.
                         let scene = local.and_then(|local| local.scene_terms(alphas, x));
-                        match scene {
-                            Some(scene) if scene.exposure_ev != 0.0 => {
-                                let gain = (light.exposure_ev + scene.exposure_ev).exp2();
-                                for value in pixel.iter_mut() {
-                                    *value *= gain;
-                                }
-                            }
-                            _ if light.exposure_ev != 0.0 => {
-                                for value in pixel.iter_mut() {
-                                    *value *= exposure_gain;
-                                }
-                            }
-                            _ => {}
-                        }
-                        if let Some(scene) = scene
-                            && (scene.temperature != 0.0 || scene.tint != 0.0)
-                        {
-                            let gains = local_white_balance_gains(scene.temperature, scene.tint);
-                            for (value, gain) in pixel.iter_mut().zip(gains) {
-                                *value *= gain;
-                            }
-                        }
-                        rendering.apply(pixel);
-                        if let Some(light_tone_lut) = &light_tone_lut {
-                            apply_light_tone(pixel, light_tone_lut, rendition);
-                        }
-                        if let Some(tone_curve_lut) = &tone_curve_lut {
-                            apply_tone_curve(pixel, tone_curve_lut);
-                        }
-                        if let Some(channel_curve_luts) = &channel_curve_luts {
-                            channel_curve_luts.apply(pixel);
-                        }
-                        if let Some(local) = local {
-                            local.apply_display(pixel, alphas, x, rendition);
-                        }
-                        if has_saturation {
-                            let luminance = luminance(pixel);
-                            let saturation = color.saturation
-                                * (1.0
-                                    + color.vibrance * (1.0 - color_saturation(pixel, luminance)));
-                            if (saturation - 1.0).abs() > f32::EPSILON {
-                                for value in pixel.iter_mut() {
-                                    *value = luminance + saturation * (*value - luminance);
-                                }
-                            }
-                        }
-                        if has_hsl {
-                            apply_hsl_adjustments(pixel, &color.hsl);
-                        }
-                        if has_grading {
-                            apply_color_grading(pixel, &color.grading);
-                        }
+                        chain.apply(pixel, scene, local, alphas, x);
                     }
                     Ok(())
                 },
@@ -551,6 +483,130 @@ pub(super) mod adjustments {
             local_presence.as_ref(),
             cancellation,
         )
+    }
+
+    /// Prepared per-pixel adjustment chain for one recipe and rendition.
+    ///
+    /// Resolves stage participation and builds the LUTs once per frame so the
+    /// hot loop skips neutral stages, and keeps the ordered per-pixel contract
+    /// of the Adjustments stage in one place ([`Self::apply`]).
+    struct PixelChain<'a> {
+        exposure_ev: f32,
+        exposure_gain: f32,
+        rendering: &'a BaseRendering,
+        rendition: Rendition,
+        light_tone_lut: Option<LightToneLut>,
+        tone_curve_lut: Option<ToneCurveLut>,
+        channel_curve_luts: Option<ChannelCurveLuts>,
+        saturation: f32,
+        vibrance: f32,
+        has_saturation: bool,
+        hsl: Option<&'a HslAdjustments>,
+        grading: Option<&'a ColorGradingAdjustments>,
+    }
+
+    impl<'a> PixelChain<'a> {
+        fn new(
+            recipe: &'a EditRecipe,
+            exposure_gain: f32,
+            rendering: &'a BaseRendering,
+            rendition: Rendition,
+        ) -> Self {
+            let light = &recipe.light;
+            let color = &recipe.color;
+            let tone_sliders = light.tone_sliders();
+            let light_tone_lut =
+                (!tone_sliders.is_neutral()).then(|| LightToneLut::from_sliders(tone_sliders));
+            let tone_curve_lut =
+                (!light.tone_curve.is_identity()).then(|| ToneCurveLut::new(&light.tone_curve));
+            let channel_curve_luts = ChannelCurveLuts::new(&light.channel_curves);
+            let has_saturation =
+                (color.saturation - 1.0).abs() > f32::EPSILON || color.vibrance != 0.0;
+            Self {
+                exposure_ev: light.exposure_ev,
+                exposure_gain,
+                rendering,
+                rendition,
+                light_tone_lut,
+                tone_curve_lut,
+                channel_curve_luts,
+                saturation: color.saturation,
+                vibrance: color.vibrance,
+                has_saturation,
+                hsl: (!color.hsl.is_neutral()).then_some(&color.hsl),
+                grading: (!color.grading.is_neutral()).then_some(&color.grading),
+            }
+        }
+
+        /// Scene-referred exposure and local white-balance shift, before base rendering.
+        #[inline(always)]
+        fn apply_scene(&self, pixel: &mut [f32; 3], scene: Option<SceneTerms>) {
+            // Scene-referred local terms join the global exposure gain: where a
+            // mask has exposure, one exp2 of the summed stops replaces the global gain.
+            match scene {
+                Some(scene) if scene.exposure_ev != 0.0 => {
+                    let gain = (self.exposure_ev + scene.exposure_ev).exp2();
+                    for value in pixel.iter_mut() {
+                        *value *= gain;
+                    }
+                }
+                _ if self.exposure_ev != 0.0 => {
+                    for value in pixel.iter_mut() {
+                        *value *= self.exposure_gain;
+                    }
+                }
+                _ => {}
+            }
+            if let Some(scene) = scene
+                && (scene.temperature != 0.0 || scene.tint != 0.0)
+            {
+                let gains = local_white_balance_gains(scene.temperature, scene.tint);
+                for (value, gain) in pixel.iter_mut().zip(gains) {
+                    *value *= gain;
+                }
+            }
+        }
+
+        #[inline(always)]
+        fn apply(
+            &self,
+            pixel: &mut [f32; 3],
+            scene: Option<SceneTerms>,
+            local: Option<&LocalStage>,
+            alphas: &RowAlphas,
+            x: usize,
+        ) {
+            self.apply_scene(pixel, scene);
+            self.rendering.apply(pixel);
+            if let Some(light_tone_lut) = &self.light_tone_lut {
+                apply_light_tone(pixel, light_tone_lut, self.rendition);
+            }
+            if let Some(tone_curve_lut) = &self.tone_curve_lut {
+                apply_tone_curve(pixel, tone_curve_lut);
+            }
+            if let Some(channel_curve_luts) = &self.channel_curve_luts {
+                channel_curve_luts.apply(pixel);
+            }
+            if let Some(local) = local {
+                local.apply_display(pixel, alphas, x, self.rendition);
+            }
+            if self.has_saturation {
+                let luminance = luminance(pixel);
+                let saturation = self.saturation
+                    * (1.0 + self.vibrance * (1.0 - color_saturation(pixel, luminance)));
+                if (saturation - 1.0).abs() > f32::EPSILON {
+                    for value in pixel.iter_mut() {
+                        *value = luminance + saturation * (*value - luminance);
+                    }
+                }
+            }
+            if let Some(hsl) = self.hsl {
+                apply_hsl_adjustments(pixel, hsl);
+            }
+            if let Some(grading) = self.grading {
+                apply_color_grading(pixel, grading);
+            }
+        }
     }
 
     /// The part of the adjustment chain that range masks measure: the global exposure and the
