@@ -106,9 +106,10 @@ impl Qualifier<'_> {
         let frame = match self.decoder.decode(file) {
             Ok(frame) => frame,
             // A clear refusal is the expected outcome for variants a
-            // format does not support (sRAW, pixel shift, unknown bodies);
-            // check that the refused files are the ones meant to be.
-            Err(error @ RawError::Unsupported { .. }) => {
+            // format does not support (sRAW, pixel shift, unknown bodies,
+            // floating-point DNGs); check that the refused files are the ones
+            // meant to be.
+            Err(error @ (RawError::Unsupported { .. } | RawError::UnsupportedPixelData { .. })) => {
                 report
                     .checks
                     .push(Check::warn("decode", format!("refused: {error}")));

@@ -6,8 +6,10 @@
 //! (blown skies turn magenta, because the channels are clipped at white before
 //! they really saturate) and too high for bodies such as the EOS 50D (the
 //! sensor saturates at 0.90 of white, so highlight handling never sees the
-//! clipping). Where the data piles up at its maximum, that pile is where the
-//! sensor saturates.
+//! clipping). DNGs from phones and action cameras are off the same way: many
+//! Huawei phones clip at 0.94 of the declared white, and a YI 4K reaches twice
+//! it. Where the data piles up at its maximum, that pile is where the sensor
+//! saturates.
 
 use rawler::decoders::FormatHint;
 
@@ -31,7 +33,7 @@ const MIN_PLATEAU_LEVEL: f32 = 0.2;
 pub(crate) fn is_measured(format_hint: FormatHint) -> bool {
     matches!(
         format_hint,
-        FormatHint::CR2 | FormatHint::CR3 | FormatHint::CRW
+        FormatHint::CR2 | FormatHint::CR3 | FormatHint::CRW | FormatHint::DNG
     )
 }
 
@@ -208,10 +210,11 @@ mod tests {
     }
 
     #[test]
-    fn only_canon_formats_are_measured() {
+    fn only_canon_and_dng_are_measured() {
         assert!(is_measured(FormatHint::CR2));
         assert!(is_measured(FormatHint::CR3));
         assert!(!is_measured(FormatHint::ARW));
-        assert!(!is_measured(FormatHint::DNG));
+        assert!(is_measured(FormatHint::DNG));
+        assert!(!is_measured(FormatHint::NEF));
     }
 }

@@ -49,6 +49,14 @@ Nikon NEF qualified on 222 raw.pixls.us files from over 60 bodies (D1-era to Z6 
 format-specific corrections. High Efficiency NEFs (HE and HE*, from the Z 8, Z 9, Z f, Z5 II, Z50 II
 and Z6 III) and small-RAW files are refused, and the D2H embeds only a 160x120 thumbnail.
 
+DNG was qualified on 207 raw.pixls.us files from cameras, phones, drones, CHDK and converters.
+Mosaic DNGs develop. Phone and action-camera DNGs often clip below their declared white (Huawei
+phones at 0.94), so DNG white levels are measured like Canon's. CHDK and phone DNGs calibrate
+their matrices for EXIF light sources (Daylight, Tungsten), which map to D55 and A. Linear DNGs,
+floating-point DNGs, X-Trans DNGs and DNG compressions `rawler` cannot read are refused. Many of
+these files lack capture facts (manual lenses, drones, cinema cameras), and some embed a preview
+of a different crop or a broken one, so check those rows by eye.
+
 ## Visual review
 
 Open the report's images side by side and look for what the numbers cannot see:
