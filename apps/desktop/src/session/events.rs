@@ -1,9 +1,9 @@
 //! Translates render-worker events into document state.
 
-use rohditor_engine::coordinator::{PreviewResolution, WorkerEvent};
-use rohditor_engine::document::{PreviewIntent, PreviewTicket};
+use rohditor_engine::coordinator::WorkerEvent;
+use rohditor_engine::document::PreviewTicket;
 use rohditor_engine::open_document::OpenDocument;
-use rohditor_engine::preview::{DocumentPreviewDiagnostics, GpuUpload, PreviewSource};
+use rohditor_engine::preview::{GpuUpload, PreviewSource};
 use rohditor_engine::tools::ColorPick;
 
 use super::Session;
@@ -103,7 +103,6 @@ impl Session {
                 histogram,
                 diagnostics,
             } => {
-                let source_scale = resolution == PreviewResolution::SourceScale;
                 let Some(document) = self
                     .document
                     .as_mut()
@@ -111,40 +110,10 @@ impl Session {
                 else {
                     return;
                 };
-                // A fit frame is stale once 1:1 was asked for, and the other way round.
-                let intent = if source_scale {
-                    PreviewIntent::SourceScale
-                } else {
-                    PreviewIntent::CommittedFit
-                };
-                let superseded = !source_scale
-                    && document
-                        .preview
-                        .gpu()
-                        .is_some_and(|gpu| gpu.ticket == ticket);
-                if superseded
-                    || document.preview.source_scale_requested != source_scale
-                    || !document.accepts_preview(ticket, intent)
-                {
+                if !document.install_cpu_frame(ticket, resolution, *histogram, diagnostics) {
                     return;
                 }
-                document.preview.release_gpu();
-                let preview = &mut document.preview;
-                let previous_source = preview.source;
-                preview.source = Some(if source_scale {
-                    PreviewSource::OneToOneCpu
-                } else {
-                    PreviewSource::developed(diagnostics.algorithm, false)
-                });
-                if source_scale {
-                    preview.view.source_scale_frame_ready(previous_source);
-                }
-                preview.cpu_frame_installed(*histogram, ticket.revision);
-                preview.status = None;
-                preview.last_time = Some(diagnostics.timings.total);
-                preview.diagnostics = Some(DocumentPreviewDiagnostics::cpu(diagnostics));
-                self.display.sync(preview);
-                document.error = None;
+                self.display.sync(&document.preview);
                 self.display.show_cpu_image(
                     FrameKind::Cpu,
                     image.width,
