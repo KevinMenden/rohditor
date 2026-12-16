@@ -265,6 +265,10 @@ _Avoid_: guest library, plugin API crate
 One extension point a **Plugin** provides, declared as a table in its **Plugin manifest** with its own `id`: an adjustment, command, export format, preset pack or model pack. One plugin can make several.
 _Avoid_: plugin feature, hook
 
+**Plugin edit**:
+One use of a plugin adjustment in a **Recipe**: its instance id (unique in the recipe, so the same adjustment can be used twice), the plugin's id, the **Plugin contribution**, the plugin version it was made with, whether it is on, and its parameter values (`PluginEdit` in `rohditor-edit`). The recipe keeps them in execution order and never drops one: an edit whose plugin is missing, not running or of another version stays as it is, and the engine warns about it (`PluginEditWarning`, `PluginRegistry::check_recipe` in `rohditor-engine`). Together they are the Plugins **Section**; a blend mixes the numbers of the same instance and switches everything else at half strength. The **Before** takes them from the baseline.
+_Avoid_: plugin instance, plugin layer, plugin settings
+
 **Plugin stage**:
 Where in the pipeline a plugin adjustment runs, declared by its `stage` field. The only one so far is `rendered`: **Working space** tiles after the per-pixel global and local adjustments (including base rendering) and before **Presence** and **Effects**, so it sees rendered values, not **Scene-linear** ones. `scene-linear` and `display` are reserved. A GPU render never silently drops an active plugin: it runs it, or makes an observable **Fallback**.
 _Avoid_: plugin slot, hook point

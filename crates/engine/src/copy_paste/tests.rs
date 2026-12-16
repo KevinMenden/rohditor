@@ -85,6 +85,39 @@ fn a_copy_starts_without_the_sections_of_one_photo() {
 }
 
 #[test]
+fn plugin_adjustments_are_copied_and_pasted_in_their_order() {
+    use rohditor_edit::{PluginEdit, PluginParamValue};
+
+    let edit = |instance_id: &str, gain: f32| PluginEdit {
+        instance_id: instance_id.to_owned(),
+        plugin_id: "not.installed".to_owned(),
+        contribution: "mixer".to_owned(),
+        plugin_version: "2.1".to_owned(),
+        enabled: true,
+        params: [("gain".to_owned(), PluginParamValue::Number(gain))].into(),
+    };
+    let mut source = edited();
+    source.plugins = vec![edit("second", 0.25), edit("first", 0.75)];
+    assert!(CopiedSettings::default_sections().contains(&Section::Plugins));
+    let copied = CopiedSettings::new(
+        Path::new("source.arw"),
+        &source,
+        &CopiedSettings::default_sections(),
+    )
+    .unwrap();
+
+    let directory = TestDirectory::new();
+    let photo = directory.photo("target.arw");
+    let own = EditRecipe {
+        plugins: vec![edit("own", 0.5)],
+        ..EditRecipe::default()
+    };
+    persistence::save_recipe(&photo, &own).unwrap();
+    paste_to_sidecars(&copied, std::slice::from_ref(&photo), None);
+    assert_eq!(saved(&photo).plugins, source.plugins);
+}
+
+#[test]
 fn pasting_onto_five_photos_writes_only_the_copied_sections() {
     let directory = TestDirectory::new();
     let photos: Vec<PathBuf> = (0..5)
