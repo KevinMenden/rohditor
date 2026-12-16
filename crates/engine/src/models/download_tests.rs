@@ -319,3 +319,27 @@ fn a_damaged_upscale_download_installs_nothing_and_keeps_the_installed_model() {
     assert!(error.to_string().contains("SHA-256"), "{error}");
     assert_eq!(files_below(registry.directory()), before);
 }
+
+#[test]
+fn a_cancelled_upscale_download_leaves_no_staging_directory_behind() {
+    let scratch = Scratch::new("upscale-cancel");
+    let registry = scratch.registry();
+    let model = tiny_model();
+    let (url, server) = serve_once("200 OK", model.clone());
+    let download = upscale_download(url, sha256(&model), model.len() as u64);
+    let cancel = AtomicBool::new(false);
+
+    // The model fits in one chunk, so this cancels after the fetch and before the install.
+    let error = registry
+        .download(&download, &cancel, &mut |_| {
+            cancel.store(true, Ordering::Relaxed);
+        })
+        .expect_err("cancelled");
+    server.join().expect("server");
+
+    assert_eq!(error, DownloadError::Cancelled);
+    // `files_below` lists hidden entries too, so a leftover `.download-*` staging directory
+    // with the config and the partial model would show here.
+    assert_eq!(files_below(registry.directory()), Vec::<String>::new());
+    assert!(registry.list().models.is_empty());
+}
