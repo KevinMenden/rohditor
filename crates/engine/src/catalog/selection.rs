@@ -31,6 +31,11 @@ impl PhotoSelection {
         self.open.as_deref()
     }
 
+    /// The photo last clicked without Shift, where a range starts and a gallery's cursor is.
+    pub fn anchor(&self) -> Option<&Path> {
+        self.anchor.as_deref()
+    }
+
     pub fn contains(&self, photo: &Path) -> bool {
         self.selected.contains(photo)
     }

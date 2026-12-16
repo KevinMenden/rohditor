@@ -297,6 +297,10 @@ _Avoid_: color tag, flag
 **Album**:
 A named list of photos from any folder that only refers to them. The Albums tab lists each album with its photos below it, as a tree (`AlbumTree` in `rohditor-engine`).
 
+**Gallery**:
+The folder or album shown as a grid of thumbnails in the main area, instead of the editor with its viewport and filmstrip; `G` shows it, and `E`, Enter or a double click opens the photo at the cursor in the editor. The selection, filter and order are the library's, shared with the filmstrip. The cursor is the photo last clicked, or else the open one; the arrow keys move it in rows and select the photo it lands on (`GalleryPanel` in the desktop app, `grid_step` and `LibraryState::step_cursor` in `rohditor-engine`).
+_Avoid_: grid view, library view, contact sheet
+
 ### Desktop app
 
 **Photo tab**:
