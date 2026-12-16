@@ -26,7 +26,9 @@ mod error_scopes;
 // LUT owners, and its facade is independent of presentation: it accepts any wgpu device.
 mod export;
 mod export_fallback;
-pub use export_fallback::{ExportBackend, ExportRender, ExportRenderError, FallbackExporter};
+pub use export_fallback::{
+    ExportBackend, ExportRender, ExportRenderError, FallbackExporter, GainMapRender,
+};
 mod memory;
 pub use memory::{GpuMemoryReservations, gpu_memory_reservations};
 mod capture;
@@ -40,7 +42,7 @@ mod preview;
 mod sensor;
 mod spatial;
 
-pub use export::{GpuExportProcessor, GpuExportResult};
+pub use export::{GpuExportProcessor, GpuExportResult, GpuGainMapResult};
 pub use spatial::{
     GpuCapturedSource, GpuSpatialFullSource, GpuSpatialPreview, GpuSpatialProcessor, SpatialMetrics,
 };

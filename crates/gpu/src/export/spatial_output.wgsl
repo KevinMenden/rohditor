@@ -29,9 +29,17 @@ fn develop_spatial_export(@builtin(global_invocation_id) invocation: vec3<u32>) 
     let source = nearest_developed_pixel(point);
     let camera_native = sample_corrected(point);
     let size = vec2<u32>(parameters.output_width, parameters.output_height);
-    let encoded = encode_output(
+    let rendered = rendition_output(
         apply_effects(develop_camera_color(camera_native, source), output, size),
     );
+    let offset = (invocation.y * parameters.output_width + invocation.x) * 3u;
+    // The HDR rendition is read back as the f32 values themselves.
+    if extended_rendition() {
+        spatial_export_samples[offset] = bitcast<u32>(rendered.r);
+        spatial_export_samples[offset + 1u] = bitcast<u32>(rendered.g);
+        spatial_export_samples[offset + 2u] = bitcast<u32>(rendered.b);
+        return;
+    }
     var dither = 0.0;
     if spatial_export_parameters.ordered_dither != 0u {
         dither = (f32(SPATIAL_BAYER_8X8[(output.y & 7u) * 8u + (output.x & 7u)]) + 0.5)
@@ -39,11 +47,10 @@ fn develop_spatial_export(@builtin(global_invocation_id) invocation: vec3<u32>) 
     }
     let maximum = f32(spatial_export_parameters.maximum);
     let samples = vec3<u32>(floor(clamp(
-        encoded * maximum + vec3<f32>(dither),
+        rendered * maximum + vec3<f32>(dither),
         vec3<f32>(0.0),
         vec3<f32>(maximum),
     ) + vec3<f32>(0.5)));
-    let offset = (invocation.y * parameters.output_width + invocation.x) * 3u;
     spatial_export_samples[offset] = samples.r;
     spatial_export_samples[offset + 1u] = samples.g;
     spatial_export_samples[offset + 2u] = samples.b;

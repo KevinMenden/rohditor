@@ -1253,7 +1253,7 @@ fn export_worker_writes_an_hdr_gain_map_jpeg() -> Result<(), Box<dyn Error>> {
                 ..ExportSettings::default()
             },
             RenderOptions::default(),
-            // Even when the GPU is preferred, the HDR rendition renders on the CPU.
+            // The GPU is preferred, so the HDR export goes through the GPU route.
             true,
             None,
         )
@@ -1277,7 +1277,14 @@ fn export_worker_writes_an_hdr_gain_map_jpeg() -> Result<(), Box<dyn Error>> {
         thread::sleep(Duration::from_millis(10));
     };
     let processor = outcome.map_err(std::io::Error::other)?;
-    assert_eq!(processor, Processor::Cpu { gpu_error: None });
+    // Rendered on the GPU, or on the CPU after the GPU was tried (no adapter on CI).
+    assert!(
+        matches!(
+            processor,
+            Processor::Gpu | Processor::Cpu { gpu_error: Some(_) }
+        ),
+        "{processor}"
+    );
     let bytes = fs::read(&destination)?;
     let starts = bytes
         .windows(3)

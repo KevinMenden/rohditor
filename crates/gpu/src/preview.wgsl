@@ -11,8 +11,10 @@ struct PreviewParameters {
     tone_curve_active: u32,
     // Bit n is set when channel n (red, green, blue) has a curve that is not the identity.
     channel_curves_active: u32,
-    unused_tone_curve_1: u32,
-    unused_tone_curve_2: u32,
+    // The rendition (export only): 0 for SDR, otherwise the linear headroom of the
+    // extended-range (HDR) rendition, and the OKLab lightness of a neutral at it.
+    rendition_headroom: f32,
+    rendition_lightness_ceiling: f32,
     unused_geometry_0: u32,
     source_width: u32,
     source_height: u32,
@@ -82,8 +84,10 @@ var<uniform> parameters: PreviewParameters;
 @group(0) @binding(4)
 var<storage, read> adjustment_tables: array<f32>;
 
+// The SDR base-rendering table, then (HDR exports only) the extended one of the rendition;
+// BASE_RENDERING_LUT_SIZE (4096) entries each. Range masks always measure the SDR table.
 @group(0) @binding(5)
-var<storage, read> base_rendering_lut: array<f32, 4096>;
+var<storage, read> base_rendering_lut: array<f32, 8192>;
 
 // Hue/saturation map deltas first, then the look table's, three floats per
 // entry; the look table starts at PROFILE_LOOK_TABLE_OFFSET.
@@ -182,15 +186,20 @@ fn finite_rgb(value: vec3<f32>) -> bool {
     return finite_value(value.r) && finite_value(value.g) && finite_value(value.b);
 }
 
-fn in_output_gamut(value: vec3<f32>) -> bool {
-    return all(value >= vec3<f32>(0.0)) && all(value <= vec3<f32>(1.0));
+fn in_output_gamut(value: vec3<f32>, ceiling: f32) -> bool {
+    return all(value >= vec3<f32>(0.0)) && all(value <= vec3<f32>(ceiling));
 }
 
-fn sanitize_and_clip(value: f32) -> f32 {
+// rohditor_color's sanitize_and_clip: NaN and -inf become 0, +inf the ceiling.
+fn sanitize_and_clip(value: f32, ceiling: f32) -> f32 {
     if !finite_value(value) {
-        return select(0.0, 1.0, value > 0.0);
+        return select(0.0, ceiling, value > 0.0);
     }
-    return clamp(value, 0.0, 1.0);
+    return clamp(value, 0.0, ceiling);
+}
+
+fn clip_rgb(value: vec3<f32>, ceiling: f32) -> vec3<f32> {
+    return clamp(value, vec3<f32>(0.0), vec3<f32>(ceiling));
 }
 
 fn signed_cbrt(value: f32) -> f32 {
@@ -250,33 +259,35 @@ fn oklab_to_linear_output(lab: vec3<f32>) -> vec3<f32> {
     return oklab_to_linear_srgb(lab);
 }
 
-// Chroma compression into the output gamut, rohditor_color::compress_chroma.
-fn chroma_compress_to_output(rgb: vec3<f32>) -> vec3<f32> {
+// Chroma compression into the output gamut up to `ceiling` (1.0 for SDR, the headroom for
+// the HDR rendition), rohditor_color::compress_chroma. `lightness_ceiling` is the OKLab
+// lightness of a neutral at the ceiling, its cube root.
+fn chroma_compress_to_output(rgb: vec3<f32>, ceiling: f32, lightness_ceiling: f32) -> vec3<f32> {
     if !finite_rgb(rgb) {
         return vec3<f32>(
-            sanitize_and_clip(rgb.r),
-            sanitize_and_clip(rgb.g),
-            sanitize_and_clip(rgb.b),
+            sanitize_and_clip(rgb.r, ceiling),
+            sanitize_and_clip(rgb.g, ceiling),
+            sanitize_and_clip(rgb.b, ceiling),
         );
     }
-    if in_output_gamut(rgb) {
+    if in_output_gamut(rgb, ceiling) {
         return rgb;
     }
     let lab = linear_output_to_oklab(rgb);
     if !finite_rgb(lab) {
-        return clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0));
+        return clip_rgb(rgb, ceiling);
     }
-    let lightness = clamp(lab.x, 0.0, 1.0);
+    let lightness = clamp(lab.x, 0.0, lightness_ceiling);
     let chroma = length(lab.yz);
     if chroma <= parameters.chroma_epsilon {
-        return clamp(oklab_to_linear_output(vec3<f32>(lightness, 0.0, 0.0)), vec3<f32>(0.0), vec3<f32>(1.0));
+        return clip_rgb(oklab_to_linear_output(vec3<f32>(lightness, 0.0, 0.0)), ceiling);
     }
     var lower = 0.0;
     var upper = 1.0;
     for (var iteration = 0u; iteration < parameters.chroma_search_iterations; iteration += 1u) {
         let scale = (lower + upper) * 0.5;
         let candidate = oklab_to_linear_output(vec3<f32>(lightness, lab.yz * scale));
-        if finite_rgb(candidate) && in_output_gamut(candidate) {
+        if finite_rgb(candidate) && in_output_gamut(candidate, ceiling) {
             lower = scale;
         } else {
             upper = scale;
@@ -284,9 +295,9 @@ fn chroma_compress_to_output(rgb: vec3<f32>) -> vec3<f32> {
     }
     let mapped = oklab_to_linear_output(vec3<f32>(lightness, lab.yz * lower));
     if !finite_rgb(mapped) {
-        return clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0));
+        return clip_rgb(rgb, ceiling);
     }
-    return clamp(mapped, vec3<f32>(0.0), vec3<f32>(1.0));
+    return clip_rgb(mapped, ceiling);
 }
 
 fn smoothstep(edge0: f32, edge1: f32, value: f32) -> f32 {
@@ -344,9 +355,19 @@ fn apply_light_tone(pixel: vec3<f32>) -> vec3<f32> {
     return apply_light_tone_table(pixel, 0u);
 }
 
-// `table` is the first word of a 4096-entry LUT in adjustment_tables.
+// `table` is the first word of a 4096-entry LUT in adjustment_tables. Above 1.0 the SDR
+// rendition passes luminance through; the HDR rendition continues the curve from its value at
+// 1.0 with unit slope (rohditor_edit::LightToneLut::sample_extended).
 fn apply_light_tone_table(pixel: vec3<f32>, table: u32) -> vec3<f32> {
     let current = dot(pixel, vec3<f32>(0.2627, 0.6780, 0.0593));
+    if current > 1.0 && extended_rendition() && finite_value(current) {
+        let desired = current + adjustment_tables[table + 4095u] - 1.0;
+        // As the CPU: a change within f32::EPSILON leaves the pixel alone.
+        if abs(desired - current) <= 1.1920929e-7 {
+            return pixel;
+        }
+        return apply_luminance_delta(pixel, current, desired);
+    }
     if current < 0.0 || current > 1.0 {
         return pixel;
     }
@@ -360,7 +381,18 @@ fn apply_light_tone_table(pixel: vec3<f32>, table: u32) -> vec3<f32> {
     return apply_luminance_delta(pixel, current, desired);
 }
 
+// Whether this render develops the extended-range (HDR) rendition.
+fn extended_rendition() -> bool {
+    return parameters.rendition_headroom > 0.0;
+}
+
+// The developed rendition's base rendering.
 fn apply_base_rendering(pixel: vec3<f32>) -> vec3<f32> {
+    return apply_base_rendering_table(pixel, select(0u, 4096u, extended_rendition()));
+}
+
+// `table` is the first entry of a table in base_rendering_lut: 0 for the SDR one.
+fn apply_base_rendering_table(pixel: vec3<f32>, table: u32) -> vec3<f32> {
     if parameters.rendering_profile == 0u {
         return pixel;
     }
@@ -373,8 +405,8 @@ fn apply_base_rendering(pixel: vec3<f32>) -> vec3<f32> {
     let lower = min(u32(floor(position)), 4095u);
     let upper = min(lower + 1u, 4095u);
     let desired = mix(
-        base_rendering_lut[lower],
-        base_rendering_lut[upper],
+        base_rendering_lut[table + lower],
+        base_rendering_lut[table + upper],
         position - f32(lower),
     );
     if desired == current {
@@ -637,7 +669,7 @@ fn encode_output(adjusted: vec3<f32>) -> vec3<f32> {
     let linear_output = transform_rows(parameters.rec2020_to_output, adjusted);
     var mapped = linear_output;
     if parameters.output_policy == 1u && parameters.output_policy_version == 1u {
-        mapped = chroma_compress_to_output(linear_output);
+        mapped = chroma_compress_to_output(linear_output, 1.0, 1.0);
     }
     let encoded = vec3<f32>(
         linear_srgb_to_srgb(mapped.r),
@@ -645,4 +677,32 @@ fn encode_output(adjusted: vec3<f32>) -> vec3<f32> {
         linear_srgb_to_srgb(mapped.b),
     );
     return encoded;
+}
+
+// Linear Rec.2020 to the output primaries, gamut-mapped into 0..=headroom and left linear:
+// the extended-range rendition of an HDR export (render_extended_linear_with_geometry).
+fn extended_output(adjusted: vec3<f32>) -> vec3<f32> {
+    let linear_output = transform_rows(parameters.rec2020_to_output, adjusted);
+    let headroom = parameters.rendition_headroom;
+    if parameters.output_policy == 1u && parameters.output_policy_version == 1u {
+        return chroma_compress_to_output(
+            linear_output,
+            headroom,
+            parameters.rendition_lightness_ceiling,
+        );
+    }
+    return vec3<f32>(
+        sanitize_and_clip(linear_output.r, headroom),
+        sanitize_and_clip(linear_output.g, headroom),
+        sanitize_and_clip(linear_output.b, headroom),
+    );
+}
+
+// What an export writes for an adjusted pixel: sRGB-encoded codes in 0..=1 for the SDR
+// rendition, linear values in 0..=headroom for the HDR one.
+fn rendition_output(adjusted: vec3<f32>) -> vec3<f32> {
+    if extended_rendition() {
+        return extended_output(adjusted);
+    }
+    return encode_output(adjusted);
 }

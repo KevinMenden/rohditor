@@ -215,7 +215,7 @@ _Avoid_: certification, validation
 A full-resolution **Render** written to a file transactionally.
 
 **Gain-map JPEG**:
-An HDR **Export**: an 8-bit SDR base JPEG (the normal export of the recipe) with a second, grayscale JPEG appended that stores per pixel how many stops brighter the **Extended linear RGB** rendition is, up to a headroom chosen at export time. HDR displays apply it; every other viewer shows the base. It carries ISO 21496-1 and Ultra HDR metadata and an MPF index (`ExportFormat::GainMapJpeg`, `render_gain_map_export`, `export_gain_map_image` in `rohditor-core`; the map itself in `rohditor-gainmap`).
+An HDR **Export**: an 8-bit SDR base JPEG (the normal export of the recipe) with a second, grayscale JPEG appended that stores per pixel how many stops brighter the **Extended linear RGB** rendition is, up to a headroom chosen at export time. HDR displays apply it; every other viewer shows the base. It carries ISO 21496-1 and Ultra HDR metadata and an MPF index (`ExportFormat::GainMapJpeg`, `render_gain_map_export`, `export_gain_map_image` in `rohditor-core`; the map itself in `rohditor-gainmap`). The **GPU path** renders both renditions from one developed source, reads the HDR one back as f32 and computes the map on the CPU with the same code, `gain_map_export_image` (`GpuExportProcessor::render_gain_map`, with **Fallback** through `FallbackExporter::render_gain_map`, in `rohditor-gpu`).
 _Avoid_: HDR JPEG, Ultra HDR (that is one of its two metadata forms)
 
 **Headroom overlay**:

@@ -1,12 +1,13 @@
-//! HDR gain-map JPEG exports, shared by the export worker and the batch runner. They render on
-//! the CPU until the GPU path renders the HDR rendition too (#109), and the render cannot be
-//! cancelled part way, so callers check their cancel flag before and after it.
+//! HDR gain-map JPEG exports, shared by the export worker and the batch runner. They go through
+//! the same GPU-with-CPU-fallback route as every other export, with no upscaling, and the
+//! render cannot be cancelled part way, so callers check their cancel flag before and after it.
 
-use rohditor_core::{
-    CpuPipeline, ExportFormat, ExportSettings, GainMapExportImage, PipelineError, RenderOptions,
-};
+use rohditor_core::{CpuPipeline, ExportFormat, ExportSettings, GainMapExportImage, RenderOptions};
 use rohditor_edit::EditRecipe;
+use rohditor_gpu::{ExportBackend, ExportRenderError, FallbackExporter};
 use rohditor_raw::RawFrame;
+
+use crate::export_processor::Processor;
 
 /// The headroom, in stops above diffuse white, when `settings` ask for a gain-map JPEG.
 pub(crate) fn gain_map_headroom(settings: &ExportSettings) -> Option<u8> {
@@ -16,26 +17,35 @@ pub(crate) fn gain_map_headroom(settings: &ExportSettings) -> Option<u8> {
     }
 }
 
-/// Render the SDR base and the gain map of `recipe`, ready for `export_gain_map_image`.
+/// Render the SDR base and the gain map of `recipe` under `backend`, ready for
+/// `export_gain_map_image`, with the processor that rendered them. `on_fallback` hears why
+/// the GPU was not used when it was asked for.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn render_gain_map(
+    exporter: &mut FallbackExporter,
+    backend: ExportBackend,
     pipeline: &CpuPipeline,
     frame: &RawFrame,
     recipe: &EditRecipe,
     render_options: RenderOptions,
     settings: &ExportSettings,
     headroom_stops: u8,
-) -> Result<GainMapExportImage, PipelineError> {
-    pipeline
-        .render_gain_map_export(
-            frame,
-            recipe,
-            render_options,
-            settings.dithering,
-            settings.size,
-            settings.color_space,
-            f32::from(headroom_stops),
-        )
-        .map(|result| result.image)
+    on_fallback: impl FnOnce(&str),
+) -> Result<(GainMapExportImage, Processor), ExportRenderError> {
+    let rendered = exporter.render_gain_map(
+        backend,
+        pipeline,
+        frame,
+        recipe,
+        render_options,
+        settings.dithering,
+        settings.size,
+        settings.color_space,
+        f32::from(headroom_stops),
+        on_fallback,
+    )?;
+    let processor = Processor::from(&rendered);
+    Ok((rendered.into_image(), processor))
 }
 
 #[cfg(test)]

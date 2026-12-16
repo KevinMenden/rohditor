@@ -99,11 +99,6 @@ pub(super) fn develop(file: &Path, output: &Path, arguments: DevelopArguments) -
         arguments.highlight_detection_threshold,
     )?;
     let export_settings = develop_export_settings(output, &arguments)?;
-    if matches!(export_settings.format, ExportFormat::GainMapJpeg { .. })
-        && matches!(arguments.processor, ExportProcessor::Gpu)
-    {
-        bail!("--processor gpu cannot write a gain-map JPEG yet; use cpu or auto");
-    }
     if paths_refer_to_same_file(file, output).with_context(|| {
         format!(
             "could not compare RAW source {} with output {}",
@@ -232,6 +227,7 @@ pub(super) fn develop(file: &Path, output: &Path, arguments: DevelopArguments) -
     };
     if let ExportFormat::GainMapJpeg { headroom_stops, .. } = export_settings.format {
         return gain_map::develop_gain_map(
+            arguments.processor.into(),
             &pipeline,
             &frame,
             &recipe,

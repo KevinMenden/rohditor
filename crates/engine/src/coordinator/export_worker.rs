@@ -80,7 +80,15 @@ fn process_export(
     let _guard = span.enter();
     let started = Instant::now();
     if let Some(headroom_stops) = gain_map_headroom(&job.settings) {
-        process_gain_map_export(job, headroom_stops, sink, pipeline, &file_name, started);
+        process_gain_map_export(
+            job,
+            headroom_stops,
+            sink,
+            pipeline,
+            exporter,
+            &file_name,
+            started,
+        );
         return;
     }
     let upscaler = match resolve_upscaler(&job, sink) {
@@ -104,11 +112,7 @@ fn process_export(
         Some(job.export_id),
         "Developing full-resolution export",
     );
-    let backend = if job.prefer_gpu {
-        ExportBackend::PreferGpu
-    } else {
-        ExportBackend::Cpu
-    };
+    let backend = export_backend(&job);
     let rendered = exporter.render_with_upscale(
         backend,
         pipeline,
@@ -214,12 +218,22 @@ fn process_export(
     }
 }
 
-/// An HDR gain-map JPEG: always rendered on the CPU, with no upscaling (see `gain_map_export`).
+/// The GPU-with-CPU-fallback route, unless the job asks for the CPU.
+fn export_backend(job: &ExportJob) -> ExportBackend {
+    if job.prefer_gpu {
+        ExportBackend::PreferGpu
+    } else {
+        ExportBackend::Cpu
+    }
+}
+
+/// An HDR gain-map JPEG, with no upscaling (see `gain_map_export`).
 fn process_gain_map_export(
     job: ExportJob,
     headroom_stops: u8,
     sink: &EventSink<WorkerEvent>,
     pipeline: &CpuPipeline,
+    exporter: &mut FallbackExporter,
     file_name: &str,
     started: Instant,
 ) {
@@ -242,15 +256,21 @@ fn process_gain_map_export(
         );
     };
     progress("Developing full-resolution HDR export");
-    let image = match render_gain_map(
+    let (image, processor) = match render_gain_map(
+        exporter,
+        export_backend(&job),
         pipeline,
         &job.frame,
         &job.recipe,
         job.render_options,
         &job.settings,
         headroom_stops,
+        |error| {
+            tracing::warn!(%error, "GPU HDR export failed; using CPU reference");
+            progress(&format!("GPU unavailable; exporting on CPU: {error}"));
+        },
     ) {
-        Ok(image) => image,
+        Ok(rendered) => rendered,
         Err(error) => return fail(format!("Full-resolution CPU development failed: {error}")),
     };
     progress("Encoding and committing output");
@@ -261,6 +281,7 @@ fn process_gain_map_export(
                 elapsed_ms = elapsed.as_millis(),
                 bytes = report.bytes_written,
                 headroom_stops,
+                processor = %processor,
                 "HDR export complete"
             );
             sink.send(WorkerEvent::ExportReady {
@@ -269,7 +290,7 @@ fn process_gain_map_export(
                 recipe_revision: job.recipe_revision,
                 destination: job.destination,
                 report,
-                processor: Processor::Cpu { gpu_error: None },
+                processor,
                 elapsed,
             });
         }

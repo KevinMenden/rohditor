@@ -1,5 +1,125 @@
 use super::*;
 
+/// What a resident export pass reads back: the quantized display codes of the SDR rendition,
+/// or the f32 values of the extended-range (HDR) rendition of a gain-map export.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum BandOutput {
+    Display(OutputBitDepth),
+    /// Linear values in `0..=headroom`, a validated linear headroom.
+    Extended {
+        headroom: f32,
+    },
+}
+
+impl BandOutput {
+    /// CPU bytes of one read-back sample.
+    pub(super) const fn sample_bytes(self) -> u64 {
+        match self {
+            Self::Display(depth) => (depth.bits() / 8) as u64,
+            Self::Extended { .. } => 4,
+        }
+    }
+
+    /// The largest code the shader quantizes to; unused for the extended rendition.
+    const fn maximum(self) -> u32 {
+        match self {
+            Self::Display(OutputBitDepth::Eight) => 255,
+            Self::Display(OutputBitDepth::Sixteen) => 65535,
+            Self::Extended { .. } => 0,
+        }
+    }
+}
+
+/// The image of one resident export pass.
+pub(super) enum BandImage {
+    Display(ExportImage),
+    Extended(ExtendedLinearRgbImage<f32>),
+}
+
+impl BandImage {
+    /// The image of a [`BandOutput::Display`] pass.
+    pub(super) fn into_display(self) -> ExportImage {
+        match self {
+            Self::Display(image) => image,
+            Self::Extended(_) => unreachable!("a display pass reads back display codes"),
+        }
+    }
+
+    /// The image of a [`BandOutput::Extended`] pass.
+    pub(super) fn into_extended(self) -> ExtendedLinearRgbImage<f32> {
+        match self {
+            Self::Extended(image) => image,
+            Self::Display(_) => unreachable!("an extended pass reads back f32 values"),
+        }
+    }
+}
+
+/// Read-back samples as they are assembled, one band at a time.
+enum Samples {
+    Eight(Vec<u8>),
+    Sixteen(Vec<u16>),
+    Float(Vec<f32>),
+}
+
+impl Samples {
+    fn with_capacity(output: BandOutput, count: usize) -> Result<Self, GpuPreviewError> {
+        fn reserved<T>(count: usize) -> Result<Vec<T>, GpuPreviewError> {
+            let mut samples = Vec::new();
+            samples.try_reserve_exact(count).map_err(input_error)?;
+            Ok(samples)
+        }
+        Ok(match output {
+            BandOutput::Display(OutputBitDepth::Eight) => Self::Eight(reserved(count)?),
+            BandOutput::Display(OutputBitDepth::Sixteen) => Self::Sixteen(reserved(count)?),
+            BandOutput::Extended { .. } => Self::Float(reserved(count)?),
+        })
+    }
+
+    /// Append the 32-bit words of one band: integer codes, or the bits of f32 values.
+    fn extend(&mut self, words: &[u32]) {
+        match self {
+            Self::Eight(samples) => samples.extend(words.iter().map(|&word| word as u8)),
+            Self::Sixteen(samples) => samples.extend(words.iter().map(|&word| word as u16)),
+            Self::Float(samples) => samples.extend(words.iter().map(|&word| f32::from_bits(word))),
+        }
+    }
+
+    fn into_image(
+        self,
+        width: usize,
+        height: usize,
+        color_space: DisplayColorSpace,
+        output: BandOutput,
+    ) -> Result<BandImage, GpuPreviewError> {
+        let stride = width * 3;
+        match (self, output) {
+            (Self::Eight(samples), _) => {
+                DisplayRgbImage::new(width, height, stride, color_space, samples)
+                    .map(|image| BandImage::Display(ExportImage::Rgb8(image)))
+            }
+            (Self::Sixteen(samples), _) => {
+                DisplayRgbImage::new(width, height, stride, color_space, samples)
+                    .map(|image| BandImage::Display(ExportImage::Rgb16(image)))
+            }
+            (Self::Float(samples), BandOutput::Extended { headroom }) => {
+                ExtendedLinearRgbImage::new(
+                    width,
+                    height,
+                    stride,
+                    color_space.primaries,
+                    headroom,
+                    samples,
+                )
+                .map(BandImage::Extended)
+            }
+            (Self::Float(_), BandOutput::Display(_)) => {
+                unreachable!("display codes are never read back as f32")
+            }
+        }
+        .map_err(input_error)
+    }
+}
+
 impl GpuExportProcessor {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn read_bands(
@@ -19,7 +139,7 @@ impl GpuExportProcessor {
         self.read_bands_with_pipeline(
             width,
             height,
-            depth,
+            BandOutput::Display(depth),
             color_space,
             dithering,
             cancellation,
@@ -30,6 +150,7 @@ impl GpuExportProcessor {
             &[(0, bindings)],
             coverage,
         )
+        .map(BandImage::into_display)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -37,7 +158,7 @@ impl GpuExportProcessor {
         &self,
         width: usize,
         height: usize,
-        depth: OutputBitDepth,
+        band_output: BandOutput,
         color_space: DisplayColorSpace,
         dithering: DitherMode,
         cancellation: &CancellationToken,
@@ -47,11 +168,11 @@ impl GpuExportProcessor {
         pipeline: &wgpu::ComputePipeline,
         bindings: &[(u32, &wgpu::BindGroup)],
         coverage: &mut BandCoverage,
-    ) -> Result<ExportImage, GpuPreviewError> {
+    ) -> Result<BandImage, GpuPreviewError> {
         self.read_bands_with(
             width,
             height,
-            depth,
+            band_output,
             color_space,
             cancellation,
             output,
@@ -91,36 +212,27 @@ impl GpuExportProcessor {
     }
 
     /// Run `record` for each band of output rows to fill `output` with the
-    /// band's integer samples, read them back through `staging`, and
-    /// assemble the image. Only one band is in flight at a time.
+    /// band's 32-bit samples (integer codes, or f32 bits for the extended
+    /// rendition), read them back through `staging`, and assemble the image.
+    /// Only one band is in flight at a time.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn read_bands_with(
         &self,
         width: usize,
         height: usize,
-        depth: OutputBitDepth,
+        band_output: BandOutput,
         color_space: DisplayColorSpace,
         cancellation: &CancellationToken,
         output: &wgpu::Buffer,
         staging: &wgpu::Buffer,
         mut record: impl FnMut(&mut wgpu::CommandEncoder, u32, u32, u32) -> Result<(), GpuPreviewError>,
-    ) -> Result<ExportImage, GpuPreviewError> {
+    ) -> Result<BandImage, GpuPreviewError> {
         let count = width
             .checked_mul(height)
             .and_then(|n| n.checked_mul(3))
             .ok_or_else(|| input_error("export sample count overflow"))?;
-        let mut eight = Vec::<u8>::new();
-        let mut sixteen = Vec::<u16>::new();
-        let maximum = match depth {
-            OutputBitDepth::Eight => {
-                eight.try_reserve_exact(count).map_err(input_error)?;
-                255_u32
-            }
-            OutputBitDepth::Sixteen => {
-                sixteen.try_reserve_exact(count).map_err(input_error)?;
-                65535_u32
-            }
-        };
+        let mut samples = Samples::with_capacity(band_output, count)?;
+        let maximum = band_output.maximum();
         let device = &self.processor.device;
         let queue = &self.processor.queue;
         for first in (0..height as u32).step_by(BAND_ROWS as usize) {
@@ -164,30 +276,11 @@ impl GpuExportProcessor {
             }
             {
                 let mapped = staging.slice(..bytes).get_mapped_range()?;
-                let samples: &[u32] = bytemuck::cast_slice(&mapped);
-                match depth {
-                    OutputBitDepth::Eight => {
-                        eight.extend(samples.iter().map(|&sample| sample as u8))
-                    }
-                    OutputBitDepth::Sixteen => {
-                        sixteen.extend(samples.iter().map(|&sample| sample as u16))
-                    }
-                }
+                samples.extend(bytemuck::cast_slice(&mapped));
             }
             staging.unmap();
         }
         check_cancel(cancellation)?;
-        match depth {
-            OutputBitDepth::Eight => {
-                DisplayRgbImage::new(width, height, width * 3, color_space, eight)
-                    .map(ExportImage::Rgb8)
-                    .map_err(input_error)
-            }
-            OutputBitDepth::Sixteen => {
-                DisplayRgbImage::new(width, height, width * 3, color_space, sixteen)
-                    .map(ExportImage::Rgb16)
-                    .map_err(input_error)
-            }
-        }
+        samples.into_image(width, height, color_space, band_output)
     }
 }
