@@ -281,9 +281,8 @@ fn show_folder(harness: &mut Harness, folder: &Path) {
         .cx
         .update(|cx| library.update(cx, |library, cx| library.open_folder(root, cx)));
     harness.wait_for_library("the folder scanned", |library| {
-        library.folder() == Some(folder)
-            && !library.scanning()
-            && library.unsupported_raw_note().is_some()
+        // The unsupported formats arrive before the scan ends.
+        library.folder() == Some(folder) && !library.scanning()
     });
     harness.draw();
 }

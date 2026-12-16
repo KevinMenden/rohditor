@@ -120,11 +120,8 @@ impl CatalogWorker {
                     .cloned()
                     .collect();
                 let marks = read_marks(&self.entries);
-                self.send(CatalogEvent::ScanEntries {
-                    generation,
-                    files,
-                    marks,
-                });
+                // Before the entries, which end the scan: an empty folder must never show
+                // "no RAW files" for a moment before it learns about the unsupported ones.
                 if let CatalogSource::Folder(folder) = &source {
                     // Only a hint; a folder that cannot be listed twice just shows none.
                     let formats = scan_unsupported_raw(folder).unwrap_or_default();
@@ -133,6 +130,11 @@ impl CatalogWorker {
                         formats,
                     });
                 }
+                self.send(CatalogEvent::ScanEntries {
+                    generation,
+                    files,
+                    marks,
+                });
             }
             Err(error) => self.send(CatalogEvent::ScanFailed {
                 generation,

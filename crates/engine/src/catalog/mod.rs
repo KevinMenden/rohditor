@@ -44,7 +44,7 @@ pub enum CatalogEvent {
         /// The rating and color label of each marked photo, from its sidecar.
         marks: HashMap<PathBuf, PhotoMarks>,
     },
-    /// Follows [`Self::ScanEntries`] of a folder: the RAW files it holds that were left out
+    /// Precedes [`Self::ScanEntries`] of a folder: the RAW files it holds that were left out
     /// because their format is not supported yet.
     ScanUnsupported {
         generation: u64,
