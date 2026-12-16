@@ -337,7 +337,8 @@ impl ExportDialog {
             self.set(cx, |options, factor| options.upscale = factor),
         );
         let note = match (active_name.as_deref(), current) {
-            (None, _) => "Install an upscale .dtmodel in Settings → Neural models.".to_owned(),
+            (None, _) => "No upscale model is installed. Download one in Settings → Neural models."
+                .to_owned(),
             (Some(name), None) => format!("Model: {name}."),
             (Some(name), Some(_)) => {
                 format!("Using {name}. Applied on export only; not shown in the preview.")

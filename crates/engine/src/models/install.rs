@@ -118,7 +118,7 @@ impl ModelRegistry {
 
 /// Check that ONNX Runtime accepts the package's models. A demosaic package is loaded the way it
 /// will run, which also checks its tensor layout.
-fn check_loads(model: &InstalledModel) -> Result<(), String> {
+pub(super) fn check_loads(model: &InstalledModel) -> Result<(), String> {
     let unusable = |error| format!("'{}' is not a usable model: {error}", model.id);
     if model.role == ModelRole::Demosaic {
         return NeuralDemosaicer::load_package(&model.path, Backend::Cpu)
@@ -135,7 +135,7 @@ fn check_loads(model: &InstalledModel) -> Result<(), String> {
 
 /// Move `staged` to `target`, replacing what is there. The old directory is moved aside first and
 /// put back if the move fails, so `target` is always either the old or the new package.
-fn replace_directory(staged: &Path, target: &Path) -> Result<(), String> {
+pub(super) fn replace_directory(staged: &Path, target: &Path) -> Result<(), String> {
     let failed = |error| format!("could not install to {}: {error}", target.display());
     if fs::symlink_metadata(target).is_err() {
         return fs::rename(staged, target).map_err(failed);
@@ -159,10 +159,14 @@ pub(super) fn scratch_path(directory: &Path, purpose: &str) -> PathBuf {
 }
 
 /// A hidden staging directory, removed with whatever is left in it when dropped.
-struct Scratch(PathBuf);
+pub(super) struct Scratch(PathBuf);
 
 impl Scratch {
-    fn create(directory: &Path, purpose: &str) -> Result<Self, String> {
+    pub(super) fn path(&self) -> &Path {
+        &self.0
+    }
+
+    pub(super) fn create(directory: &Path, purpose: &str) -> Result<Self, String> {
         let path = scratch_path(directory, purpose);
         fs::create_dir(&path)
             .map_err(|error| format!("could not create {}: {error}", path.display()))?;

@@ -1,8 +1,8 @@
 //! Installing, downloading, selecting, and removing models from the settings dialog.
 //!
-//! Models go into `<data directory>/models`, shared with the CLI. Rohditor's own mask models can
-//! be downloaded from their pinned sources; nothing is downloaded unless the user asks. The render worker takes its
-//! demosaic model at startup, so installing, selecting, or removing a demosaic model takes effect
+//! Models go into `<data directory>/models`, shared with the CLI. Rohditor's own Sky mask and upscale
+//! models can be downloaded from their pinned sources; nothing is downloaded unless the user asks.
+//! The render worker takes its demosaic model at startup, so installing, selecting, or removing a demosaic model takes effect
 //! after a restart.
 
 use std::path::PathBuf;
@@ -238,6 +238,14 @@ impl Session {
                     Ok(model) => {
                         // Load the new mask model for the next mask.
                         self.masks.models_changed();
+                        // A downloaded model is the one the user wants to use.
+                        if model.role.is_selectable() {
+                            let (role, id) = (model.role, model.id.clone());
+                            self.change_settings(
+                                |settings| settings.set_active_model(role, id),
+                                cx,
+                            );
+                        }
                         self.settings_file.model_install = Some(ModelInstall::Installed {
                             name: model.name().to_owned(),
                             id: model.id,
@@ -259,7 +267,7 @@ impl Session {
     }
 }
 
-/// A mask model download that is running.
+/// A model download that is running.
 pub struct ModelDownloading {
     progress: DownloadProgress,
     /// Shared with the download thread; set to stop it.
