@@ -261,3 +261,59 @@ fn the_selection_is_rated_and_labelled_by_key_and_filtered_in_the_header() {
     harness.keys("enter");
     assert_eq!(shown(&mut harness), 3);
 }
+
+/// A folder with the given (empty) files.
+fn scratch_files(name: &str, files: &[&str]) -> PathBuf {
+    let folder = std::env::temp_dir().join(format!("rohditor-desktop-filmstrip-{name}"));
+    drop(std::fs::remove_dir_all(&folder));
+    std::fs::create_dir_all(&folder).expect("scratch folder");
+    for file in files {
+        std::fs::write(folder.join(file), b"not a photo").expect("file");
+    }
+    folder
+}
+
+/// Show `folder` and wait until it was scanned, whether it has supported photos or not.
+fn show_folder(harness: &mut Harness, folder: &Path) {
+    let library = harness.library.clone();
+    let root = folder.to_path_buf();
+    harness
+        .cx
+        .update(|cx| library.update(cx, |library, cx| library.open_folder(root, cx)));
+    harness.wait_for_library("the folder scanned", |library| {
+        library.folder() == Some(folder)
+            && !library.scanning()
+            && library.unsupported_raw_note().is_some()
+    });
+    harness.draw();
+}
+
+#[test]
+#[ignore = "requires a wgpu adapter"]
+fn the_filmstrip_says_which_raw_files_are_not_supported_yet() {
+    let folder = scratch_files(
+        "unsupported",
+        &["a.arw", "b.RAF", "c.raf", "d.orf", "e.jpg"],
+    );
+    let mut harness = Harness::new();
+    show_folder(&mut harness, &folder);
+    harness.find("thumbnail:a.arw");
+    harness.find("unsupported-raw");
+    let library = harness.library.clone();
+    let note = harness
+        .cx
+        .update(|cx| library.read(cx).unsupported_raw_note());
+    assert_eq!(note.as_deref(), Some("1 ORF, 2 RAF not supported yet"));
+    harness.capture("filmstrip-unsupported-raw");
+}
+
+#[test]
+#[ignore = "requires a wgpu adapter"]
+fn a_folder_of_unsupported_raw_files_is_not_just_empty() {
+    let folder = scratch_files("only-unsupported", &["a.RAF", "b.RAF"]);
+    let mut harness = Harness::new();
+    show_folder(&mut harness, &folder);
+    assert_eq!(thumbnails(&mut harness), 0);
+    harness.find("unsupported-raw");
+    harness.capture("filmstrip-only-unsupported-raw");
+}

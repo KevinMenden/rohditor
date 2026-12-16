@@ -7,6 +7,7 @@ use std::sync::{Arc, mpsc};
 use rohditor_catalog::{
     CachedThumbnail, CatalogEntry, GeneratedThumbnail, ScanError, ScannedFile, ThumbnailCache,
     ThumbnailGenerator, ThumbnailOptions, ThumbnailOutcome, list_folder, scan_files, scan_folder,
+    scan_unsupported_raw,
 };
 use rohditor_raw::{RawDecoder, RawError, RawSession};
 use tracing::{info, warn};
@@ -124,6 +125,14 @@ impl CatalogWorker {
                     files,
                     marks,
                 });
+                if let CatalogSource::Folder(folder) = &source {
+                    // Only a hint; a folder that cannot be listed twice just shows none.
+                    let formats = scan_unsupported_raw(folder).unwrap_or_default();
+                    self.send(CatalogEvent::ScanUnsupported {
+                        generation,
+                        formats,
+                    });
+                }
             }
             Err(error) => self.send(CatalogEvent::ScanFailed {
                 generation,

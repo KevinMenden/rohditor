@@ -12,7 +12,10 @@ mod model;
 mod rawler_adapter;
 mod white_level;
 
-pub use decoder::{DecoderLimits, RawDecoder, RawError, RawSession, SUPPORTED_EXTENSIONS};
+pub use decoder::{
+    DecoderLimits, RawDecoder, RawError, RawSession, SUPPORTED_EXTENSIONS,
+    UNSUPPORTED_RAW_EXTENSIONS,
+};
 pub use details::InfoRow;
 pub use model::{
     CameraColorMatrix, CameraMatrixOrigin, CaptureMetadata, CfaPattern, EmbeddedPreviewInfo,

@@ -117,6 +117,11 @@ impl Library {
         self.error.as_deref().or(self.catalog.failure())
     }
 
+    /// That the folder shown has RAW files of formats that are not supported yet.
+    pub fn unsupported_raw_note(&self) -> Option<String> {
+        self.catalog.unsupported_raw_note()
+    }
+
     /// Add a folder to the tree and show it.
     pub fn open_folder(&mut self, folder: PathBuf, cx: &mut Context<Self>) {
         self.change_tree(|tree| tree.add_root(folder.clone()), cx);

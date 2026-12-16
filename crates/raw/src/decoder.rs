@@ -9,6 +9,14 @@ use crate::{EncodedPreview, RawFileInfo, RawFrame};
 /// only these files.
 pub const SUPPORTED_EXTENSIONS: &[&str] = &["arw", "cr2", "cr3", "dng", "nef"];
 
+/// File extensions of other camera RAW formats, lowercase. They are not supported yet, so
+/// frontends do not list them, but they can tell the user that such files were left out instead of
+/// showing an unexplained empty folder.
+pub const UNSUPPORTED_RAW_EXTENSIONS: &[&str] = &[
+    "3fr", "crw", "dcr", "erf", "fff", "iiq", "kdc", "mef", "mos", "mrw", "nrw", "orf", "pef",
+    "raf", "rw2", "rwl", "sr2", "srf", "srw", "x3f",
+];
+
 /// Hard limits checked before allocating a decoded sensor buffer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DecoderLimits {
