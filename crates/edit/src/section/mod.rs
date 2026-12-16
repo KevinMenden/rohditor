@@ -12,6 +12,8 @@
 mod blend;
 mod changes;
 #[cfg(test)]
+mod plugin_tests;
+#[cfg(test)]
 mod tests;
 
 use serde::{Deserialize, Serialize};
@@ -55,11 +57,13 @@ pub enum RecipeSection {
     Geometry,
     /// All mask layers with their adjustments.
     LocalMasks,
+    /// The plugin adjustments, their order and their values.
+    Plugins,
 }
 
 impl RecipeSection {
     /// Every section, in the order the Edit panel lists them.
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 19] = [
         Self::Tone,
         Self::ToneCurve,
         Self::Presence,
@@ -78,6 +82,7 @@ impl RecipeSection {
         Self::Optics,
         Self::Geometry,
         Self::LocalMasks,
+        Self::Plugins,
     ];
 
     /// The section's name for a person, as shown in lists of sections.
@@ -102,6 +107,7 @@ impl RecipeSection {
             Self::Optics => "Optics",
             Self::Geometry => "Crop & orientation",
             Self::LocalMasks => "Masks",
+            Self::Plugins => "Plugins",
         }
     }
 

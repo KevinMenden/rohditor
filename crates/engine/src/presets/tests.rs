@@ -247,6 +247,61 @@ fn saved_presets_survive_a_reload() {
 }
 
 #[test]
+fn a_preset_carries_plugin_adjustments_and_blends_them() {
+    use rohditor_edit::{PluginEdit, PluginParamValue};
+
+    let edit = |gain: f32, invert: bool| PluginEdit {
+        instance_id: "mixer-1".to_owned(),
+        plugin_id: "bw.mixer".to_owned(),
+        contribution: "mixer".to_owned(),
+        plugin_version: "1.0".to_owned(),
+        enabled: true,
+        params: [
+            ("gain".to_owned(), PluginParamValue::Number(gain)),
+            ("invert".to_owned(), PluginParamValue::Toggle(invert)),
+        ]
+        .into(),
+    };
+    let look = EditRecipe {
+        plugins: vec![edit(0.8, true)],
+        ..EditRecipe::default()
+    };
+    let directory = TestDirectory::new();
+    let mut store = PresetStore::load(Some(directory.path()));
+    store
+        .save(Preset::new("Mono", &look, &[RecipeSection::Plugins]).unwrap())
+        .unwrap();
+    let preset = PresetStore::load(Some(directory.path()))
+        .get("Mono")
+        .unwrap()
+        .clone();
+
+    let photo = EditRecipe {
+        plugins: vec![edit(0.2, false)],
+        ..EditRecipe::default()
+    };
+    let quarter = preset.apply(
+        &photo,
+        &ApplyOptions {
+            amount: 0.25,
+            ..ApplyOptions::default()
+        },
+    );
+    assert_eq!(
+        quarter.plugins[0].params["invert"],
+        PluginParamValue::Toggle(false)
+    );
+    let PluginParamValue::Number(gain) = quarter.plugins[0].params["gain"] else {
+        panic!("gain is a number");
+    };
+    assert!((gain - 0.35).abs() < 1.0e-6, "{gain}");
+    assert_eq!(
+        preset.apply(&photo, &ApplyOptions::default()).plugins,
+        look.plugins
+    );
+}
+
+#[test]
 fn a_duplicate_name_is_refused_and_leaves_the_first_preset() {
     let directory = TestDirectory::new();
     let mut store = PresetStore::load(Some(directory.path()));

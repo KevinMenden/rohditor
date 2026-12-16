@@ -68,6 +68,8 @@ fn every_number_of_a_recipe_is_a_parameter() {
         "recipe.local",
         "recipe.light.tone_curve",
         "recipe.light.channel_curves",
+        // Plugin parameters are declared by each plugin's manifest.
+        "recipe.plugins",
     ];
     for path in changed_paths(&copied, &edited) {
         assert!(

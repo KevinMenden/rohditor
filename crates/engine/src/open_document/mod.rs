@@ -44,6 +44,7 @@ pub use object_selection::{ObjectClick, ObjectSelectionStatus};
 
 use crate::autosave::Autosave;
 use crate::document::{EditSession, PreviewIntent, PreviewTicket};
+use crate::plugins::{PluginEditWarning, PluginRegistry};
 use crate::preview::{ComparisonPreview, DocumentPreview};
 
 /// An export in flight for the document.
@@ -216,6 +217,14 @@ impl OpenDocument {
             StartingWhiteBalance::Coordinates(self.as_shot_coordinates()),
             self.noise.default_profile(),
         )
+    }
+
+    /// What the document warns about its plugin adjustments: plugins that are missing, not
+    /// running or of another version. Never fatal; the recipe keeps every entry as it is.
+    /// Worked out from the current recipe on every call, so it follows undo, paste and a
+    /// plugin being turned on or off.
+    pub fn plugin_warnings(&self, plugins: &PluginRegistry) -> Vec<PluginEditWarning> {
+        plugins.check_recipe(self.edits.recipe())
     }
 
     /// What the Detail panel shows next to the noise Auto button.

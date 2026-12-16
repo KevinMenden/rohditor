@@ -5,7 +5,8 @@
 //! (`rohditor-plugin.toml`) and its component (`plugin.wasm`); the folder name must be the
 //! manifest's `id`. The app passes both directories in; this module never chooses them.
 //! Nothing here is fatal: a folder that is not a usable plugin is listed with the reason, and
-//! startup carries on.
+//! startup carries on. A recipe's plugin adjustments are checked against the installed plugins
+//! by [`PluginRegistry::check_recipe`].
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -14,6 +15,10 @@ use rohditor_plugin::{LoadError, Manifest, Plugin, PluginHost};
 use tracing::warn;
 
 use crate::settings::AppSettings;
+
+mod recipe_check;
+
+pub use recipe_check::PluginEditWarning;
 
 /// Where a listed plugin stands.
 #[derive(Debug, Clone, PartialEq, Eq)]

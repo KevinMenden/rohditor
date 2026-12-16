@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::fs;
 
+use rohditor_edit::{EditRecipe, PluginEdit};
 use rohditor_image::{LinearRgbImage, LinearRgbSpace};
 use rohditor_plugin::{COMPONENT_FILE, MANIFEST_FILE, RunOptions};
 
@@ -166,4 +167,79 @@ fn a_fault_disables_the_plugin_for_the_session() {
     };
     assert!(reason.contains("crashed"), "{reason}");
     assert!(installed.enabled_plugin().is_none());
+}
+
+fn plugin_edit(instance_id: &str, plugin_id: &str, version: &str) -> PluginEdit {
+    PluginEdit {
+        instance_id: instance_id.to_owned(),
+        plugin_id: plugin_id.to_owned(),
+        contribution: "gain".to_owned(),
+        plugin_version: version.to_owned(),
+        enabled: true,
+        params: BTreeMap::new(),
+    }
+}
+
+#[test]
+fn a_recipe_is_warned_about_missing_and_other_version_plugins() {
+    let plugins = tempfile::tempdir().expect("temporary directory");
+    install(plugins.path(), "test.fixture", |manifest| manifest);
+    let registry = discover(plugins.path(), &AppSettings::default());
+
+    let mut recipe = EditRecipe::default();
+    assert!(registry.check_recipe(&recipe).is_empty());
+    recipe.plugins.extend([
+        plugin_edit("same", "test.fixture", "0.1.0"),
+        plugin_edit("old", "test.fixture", "0.0.9"),
+        plugin_edit("gone", "not.installed", "1.0"),
+        // Said once per plugin and version.
+        plugin_edit("gone-again", "not.installed", "1.0"),
+        plugin_edit("old-again", "test.fixture", "0.0.9"),
+    ]);
+    let mut off = plugin_edit("off", "also.missing", "1.0");
+    off.enabled = false;
+    recipe.plugins.push(off.clone());
+
+    let warnings = registry.check_recipe(&recipe);
+    assert_eq!(
+        warnings,
+        [
+            PluginEditWarning::VersionMismatch {
+                plugin_id: "test.fixture".to_owned(),
+                recipe_version: "0.0.9".to_owned(),
+                installed_version: "0.1.0".to_owned(),
+            },
+            PluginEditWarning::Missing {
+                plugin_id: "not.installed".to_owned(),
+            },
+        ]
+    );
+    assert!(warnings[0].to_string().contains("0.0.9"));
+    assert!(warnings[1].to_string().contains("not installed"));
+    // `check_edit` also answers for a switched-off adjustment.
+    assert!(registry.check_edit(&off).is_some());
+    assert_eq!(registry.check_edit(&recipe.plugins[0]), None);
+}
+
+#[test]
+fn a_recipe_is_warned_about_a_plugin_that_is_turned_off() {
+    let plugins = tempfile::tempdir().expect("temporary directory");
+    install(plugins.path(), "test.fixture", |manifest| manifest);
+    let mut settings = AppSettings::default();
+    settings.set_plugin_enabled("test.fixture", false);
+    let registry = discover(plugins.path(), &settings);
+
+    let recipe = EditRecipe {
+        plugins: vec![plugin_edit("same", "test.fixture", "0.1.0")],
+        ..EditRecipe::default()
+    };
+    let warnings = registry.check_recipe(&recipe);
+    assert_eq!(
+        warnings,
+        [PluginEditWarning::Unavailable {
+            plugin_id: "test.fixture".to_owned(),
+            status: PluginStatus::Disabled,
+        }]
+    );
+    assert!(warnings[0].to_string().contains("turned off"));
 }

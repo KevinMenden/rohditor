@@ -163,6 +163,8 @@ impl EditRecipe {
             effects: EffectsAdjustments::default(),
             geometry: self.geometry.clone(),
             local: LocalAdjustments::default(),
+            // Plugin adjustments run in the adjustment stage too.
+            plugins: Vec::new(),
         }
     }
 }

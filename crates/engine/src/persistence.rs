@@ -522,6 +522,60 @@ mod tests {
     }
 
     #[test]
+    fn plugin_adjustments_round_trip_verbatim_whatever_is_installed() {
+        use rohditor_edit::{PluginEdit, PluginParamValue};
+
+        let directory = TestDirectory::new();
+        let source = directory.source();
+        let edit = |instance_id: &str, plugin_id: &str, version: &str| PluginEdit {
+            instance_id: instance_id.to_owned(),
+            plugin_id: plugin_id.to_owned(),
+            contribution: "mixer".to_owned(),
+            plugin_version: version.to_owned(),
+            enabled: true,
+            params: [
+                ("red".to_owned(), PluginParamValue::Number(0.37)),
+                ("mode".to_owned(), PluginParamValue::Choice(3)),
+                ("invert".to_owned(), PluginParamValue::Toggle(true)),
+            ]
+            .into(),
+        };
+        // Neither plugin is installed anywhere, and the order is not alphabetical.
+        let mut off = edit("z-second", "nowhere.plugin", "0.0.1-beta");
+        off.enabled = false;
+        let expected = EditRecipe {
+            plugins: vec![edit("b-first", "bw.mixer", "9.9.9"), off],
+            ..EditRecipe::default()
+        };
+
+        let path = save_recipe(&source, &expected).expect("save recipe");
+        let first = fs::read(&path).expect("read sidecar");
+        let loaded = load_recipe(&source)
+            .expect("load recipe")
+            .expect("a recipe");
+        assert_eq!(loaded, expected);
+        save_recipe(&source, &loaded).expect("save again");
+        assert_eq!(fs::read(&path).expect("read sidecar"), first);
+    }
+
+    #[test]
+    fn a_sidecar_from_before_plugins_opens_with_none() {
+        let directory = TestDirectory::new();
+        let source = directory.source();
+        let path = sidecar_path(&source).expect("sidecar path");
+        fs::write(
+            &path,
+            br#"{"format_version":1,"recipe":{"schema_version":24,"light":{"exposure_ev":0.5},"color":{},"geometry":{}}}"#,
+        )
+        .expect("write an old sidecar");
+        let recipe = load_recipe(&source)
+            .expect("load recipe")
+            .expect("a recipe");
+        assert!(recipe.plugins.is_empty());
+        assert_eq!(recipe.light.exposure_ev, 0.5);
+    }
+
+    #[test]
     fn absent_sidecars_are_distinct_from_load_errors() {
         let directory = TestDirectory::new();
         assert_eq!(

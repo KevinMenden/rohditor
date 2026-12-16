@@ -16,6 +16,11 @@
 //!   at the same inputs, and switches at `t >= 0.5` otherwise.
 //! - **White balance** interpolates its numbers when both sides use the same
 //!   mode, and switches at `t >= 0.5` when the modes differ.
+//! - **Plugin adjustments** take the list of one side: the base's below
+//!   `t = 0.5` and the preset's from there, so added and removed entries, their
+//!   order, switches, versions, toggles and choices switch at `t >= 0.5`. A
+//!   number interpolates when both sides have it for the same instance (the
+//!   same `instance_id`, plugin and contribution). No manifest is needed.
 //!
 //! Interpolating two valid values gives a valid value, so a blend of valid
 //! recipes is valid.
@@ -23,7 +28,8 @@
 use crate::{
     CaptureSharpening, ChannelCurves, ClipAdjustments, ColorGradingAdjustments, Defringe,
     EffectsAdjustments, FalseColorSuppression, Grain, HighlightAdjustments, HslChannelAdjustments,
-    NoiseReduction, OpposedAdjustments, PresenceAdjustments, ToneCurve, Vignette, WhiteBalance,
+    NoiseReduction, OpposedAdjustments, PluginEdit, PluginParamValue, PresenceAdjustments,
+    ToneCurve, Vignette, WhiteBalance,
 };
 use crate::{EditRecipe, RecipeSection};
 
@@ -141,6 +147,39 @@ impl Mix {
             },
             _ => self.pick(&base, &preset),
         }
+    }
+
+    fn plugins(self, base: &[PluginEdit], preset: &[PluginEdit]) -> Vec<PluginEdit> {
+        let preset_wins = self.t >= 0.5;
+        // The list that is kept, and the other side's entries that lend it their numbers.
+        let (kept, other) = if preset_wins {
+            (preset, base)
+        } else {
+            (base, preset)
+        };
+        kept.iter()
+            .map(|edit| {
+                let mut blended = edit.clone();
+                let Some(partner) = other.iter().find(|other| other.is_instance_of_same(edit))
+                else {
+                    return blended;
+                };
+                for (id, value) in &mut blended.params {
+                    let (PluginParamValue::Number(kept), Some(&PluginParamValue::Number(other))) =
+                        (*value, partner.params.get(id))
+                    else {
+                        continue;
+                    };
+                    let (base, preset) = if preset_wins {
+                        (other, kept)
+                    } else {
+                        (kept, other)
+                    };
+                    *value = PluginParamValue::Number(self.num(base, preset));
+                }
+                blended
+            })
+            .collect()
     }
 }
 
@@ -287,5 +326,6 @@ fn blend_section(
         RecipeSection::Optics => blended.optics = mix.pick(&base.optics, &preset.optics),
         RecipeSection::Geometry => blended.geometry = mix.pick(&base.geometry, &preset.geometry),
         RecipeSection::LocalMasks => blended.local = mix.pick(&base.local, &preset.local),
+        RecipeSection::Plugins => blended.plugins = mix.plugins(&base.plugins, &preset.plugins),
     }
 }

@@ -9,7 +9,7 @@ use serde_json::Value;
 use crate::{
     CameraChroma, CameraProfileSelection, CameraTone, EditRecipe, HighlightMethod,
     HslChannelAdjustments, LensProfileSelection, LocalSettings, MaskLayer, NormalizedCropRect,
-    RenderingProfileSelection, ToneCurve, WhiteBalance,
+    PluginEdit, PluginParamValue, RenderingProfileSelection, ToneCurve, WhiteBalance,
 };
 
 /// A valid recipe whose every serialized value differs from the defaults, with
@@ -127,6 +127,15 @@ pub(crate) fn fully_edited() -> EditRecipe {
             },
             ..LocalSettings::default()
         },
+    });
+
+    recipe.plugins.push(PluginEdit {
+        instance_id: "mixer-1".to_owned(),
+        plugin_id: "bw.mixer".to_owned(),
+        contribution: "mixer".to_owned(),
+        plugin_version: "1.0.0".to_owned(),
+        enabled: true,
+        params: BTreeMap::from([("red".to_owned(), PluginParamValue::Number(0.4))]),
     });
 
     recipe

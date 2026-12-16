@@ -4,12 +4,13 @@ use rohditor_image::Orientation;
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize};
 
+use crate::plugin_edit::validate_plugin_edits;
 use crate::raw::legacy_raw_adjustments;
 use crate::{
     CaptureSharpening, ColorAdjustments, Defringe, EDIT_RECIPE_SCHEMA_VERSION, EditError,
     EffectsAdjustments, FalseColorSuppression, GeometryAdjustments, LightAdjustments,
-    LocalAdjustments, NoiseReduction, OpticsAdjustments, PresenceAdjustments, RawAdjustments,
-    RenderingAdjustments, WhiteBalance,
+    LocalAdjustments, NoiseReduction, OpticsAdjustments, PluginEdit, PresenceAdjustments,
+    RawAdjustments, RenderingAdjustments, WhiteBalance,
 };
 
 /// First schema version (flat top-level fields, before grouped sections).
@@ -26,7 +27,8 @@ const SCHEMA_RELATIVE_WB: u32 = 9;
 /// since at their defaults. Up to 19 the tone curve was four offsets, and those
 /// curves are dropped to the identity; up to 20 mask layers had no texture,
 /// clarity or dehaze; up to 21 there were no effects; up to 22 there was no
-/// straighten angle; up to 23 there was no keystone correction.
+/// straighten angle; up to 23 there was no keystone correction; up to 24 there
+/// were no plugin adjustments.
 const SCHEMA_CURRENT_LAYOUT: u32 = 10;
 
 /// Serializable, non-destructive global edits.
@@ -55,6 +57,10 @@ pub struct EditRecipe {
     /// Mask layers applied on top of the global adjustments.
     #[serde(default)]
     pub local: LocalAdjustments,
+    /// Plugin adjustments in execution order. Entries whose plugin is missing
+    /// or has another version are kept as they are.
+    #[serde(default)]
+    pub plugins: Vec<PluginEdit>,
 }
 
 impl Default for EditRecipe {
@@ -74,6 +80,7 @@ impl Default for EditRecipe {
             effects: EffectsAdjustments::default(),
             geometry: GeometryAdjustments::default(),
             local: LocalAdjustments::default(),
+            plugins: Vec::new(),
         }
     }
 }
@@ -101,7 +108,8 @@ impl EditRecipe {
         self.presence.validate()?;
         self.effects.validate()?;
         self.geometry.validate()?;
-        self.local.validate()
+        self.local.validate()?;
+        validate_plugin_edits(&self.plugins)
     }
 }
 
@@ -134,6 +142,8 @@ struct RecipeFields {
     geometry: GeometryAdjustments,
     #[serde(default)]
     local: LocalAdjustments,
+    #[serde(default)]
+    plugins: Vec<PluginEdit>,
     // v1 fields are accepted only to migrate old sidecars/recipes.
     #[serde(default, alias = "white_balance")]
     legacy_white_balance: Option<WhiteBalance>,
@@ -242,6 +252,7 @@ impl<'de> Deserialize<'de> for EditRecipe {
             effects: fields.effects,
             geometry: fields.geometry,
             local: fields.local,
+            plugins: fields.plugins,
         };
         migrate(&mut recipe, from, legacy).map_err(D::Error::custom)?;
         recipe.validate().map_err(D::Error::custom)?;

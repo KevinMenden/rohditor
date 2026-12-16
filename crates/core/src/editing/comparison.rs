@@ -13,7 +13,8 @@ use rohditor_edit::EditRecipe;
 ///   reconstruction instead of doubling the sensor work.
 ///
 /// What comes from `baseline` is the development itself: white balance, camera
-/// profile, rendering, light, color, presence and mask layers. The fitted
+/// profile, rendering, light, color, presence, mask layers and plugin
+/// adjustments. The fitted
 /// camera look is kept when both use the same camera profile, as it was fitted
 /// for that profile and `baseline` would otherwise fall back to the typical
 /// look.
@@ -48,7 +49,7 @@ mod tests {
     use rohditor_edit::{
         CameraProfileSelection, HighlightMethod, LensProfileSelection, LinearGradient,
         LocalSettings, MaskComponent, MaskLayer, MaskMode, MaskPoint, MaskShape,
-        NormalizedCropRect, RenderingProfileSelection, WhiteBalance,
+        NormalizedCropRect, PluginEdit, PluginParamValue, RenderingProfileSelection, WhiteBalance,
     };
     use rohditor_image::Orientation;
 
@@ -174,6 +175,33 @@ mod tests {
         assert_eq!(before.presence, baseline.presence);
         assert_eq!(before.local, baseline.local);
         assert_eq!(before.schema_version, baseline.schema_version);
+    }
+
+    #[test]
+    fn plugin_adjustments_come_from_the_baseline() {
+        let plugin = |instance_id: &str, gain: f32| PluginEdit {
+            instance_id: instance_id.to_owned(),
+            plugin_id: "bw.mixer".to_owned(),
+            contribution: "mixer".to_owned(),
+            plugin_version: "1.0".to_owned(),
+            enabled: true,
+            params: [("gain".to_owned(), PluginParamValue::Number(gain))].into(),
+        };
+        let mut current = edited();
+        current.plugins = vec![plugin("added", 0.9), plugin("kept", 0.7)];
+        let mut baseline = default_recipe(None);
+        baseline.plugins = vec![plugin("kept", 0.2)];
+
+        assert_eq!(
+            before_recipe(&current, baseline.clone()).plugins,
+            baseline.plugins
+        );
+        // A baseline without plugins shows the photo without them.
+        assert!(
+            before_recipe(&current, default_recipe(None))
+                .plugins
+                .is_empty()
+        );
     }
 
     fn layer(id: u32) -> MaskLayer {
