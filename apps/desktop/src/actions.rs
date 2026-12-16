@@ -3,6 +3,7 @@
 use gpui::{
     Action, App, KeyBinding, Keystroke, Modifiers, NoAction, OperatingSystem, SharedString, actions,
 };
+use rohditor_core::{HDR_HEADROOM_STOPS_MAX, HDR_HEADROOM_STOPS_MIN};
 use rohditor_demosaic::DemosaicAlgorithm;
 use rohditor_edit::{
     AiMaskKind, HighlightMethod, LensProfileSelection, MaskMode, RecipeSection,
@@ -86,6 +87,7 @@ actions!(
         ZoomToFit,
         ActualPixels,
         ToggleClipping,
+        ToggleHdrHeadroom,
         ToggleFiles,
         ShowFiles,
         ShowAlbums,
@@ -101,6 +103,12 @@ actions!(
         Quit,
     ]
 );
+
+/// Choose the HDR headroom ceiling, in stops above diffuse white, used by both the headroom
+/// preview overlay and gain-map JPEG export.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Action)]
+#[action(namespace = rohditor, no_json)]
+pub struct SetHdrHeadroom(pub u8);
 
 /// Export these photos with one set of options. `ExportSelection` is the same for the selected
 /// photos.
@@ -329,6 +337,11 @@ pub fn commands() -> Vec<Command> {
         ),
         command("view: toggle clipping overlay", Some("j"), ToggleClipping),
         command(
+            "view: toggle HDR headroom overlay",
+            Some("shift-j"),
+            ToggleHdrHeadroom,
+        ),
+        command(
             "view: compare before",
             Some("\\"),
             ToggleComparison(ComparisonMode::Before),
@@ -451,6 +464,16 @@ pub fn commands() -> Vec<Command> {
         let name = format!("settings: color theme {}", label.to_lowercase());
         command(name, None, SetColorTheme(color_theme))
     }));
+    commands.extend(
+        (HDR_HEADROOM_STOPS_MIN..=HDR_HEADROOM_STOPS_MAX).map(|stops| {
+            let name = if stops == 1 {
+                "view: HDR headroom 1 stop".to_owned()
+            } else {
+                format!("view: HDR headroom {stops} stops")
+            };
+            command(name, None, SetHdrHeadroom(stops))
+        }),
+    );
     commands
 }
 

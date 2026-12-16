@@ -31,6 +31,7 @@ impl Session {
     /// Export with `options`, which the next export dialog then starts from.
     pub fn export_with(&mut self, options: ExportOptions, cx: &mut Context<Self>) {
         self.export_options = options;
+        self.refresh_headroom_overlay();
         self.prompt_export(cx);
     }
 

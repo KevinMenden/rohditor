@@ -175,6 +175,7 @@ impl OpenDocument {
     pub fn worker_stopped(&mut self, message: String) {
         self.open_status = None;
         self.preview.status = None;
+        self.headroom_overlay.clear_in_flight();
         if let Some(comparison) = self.comparison.as_mut() {
             comparison.worker_stopped();
         }

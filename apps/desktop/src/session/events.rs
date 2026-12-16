@@ -276,6 +276,18 @@ impl Session {
             WorkerEvent::MaskOverlayFailed { ticket, layer, .. } => {
                 self.mask_measured(ticket, layer, None);
             }
+            WorkerEvent::HeadroomOverlayReady {
+                ticket,
+                headroom_stops,
+                full_frame,
+                overlay,
+            } => self.headroom_overlay_ready(ticket, headroom_stops, full_frame, *overlay),
+            WorkerEvent::HeadroomOverlayFailed {
+                ticket,
+                headroom_stops,
+                full_frame,
+                message,
+            } => self.headroom_overlay_failed(ticket, headroom_stops, full_frame, &message),
             WorkerEvent::MaskProxyReady { ticket, proxy } => {
                 self.ai_mask_proxy_ready(ticket, proxy)
             }

@@ -22,6 +22,7 @@ pub mod document;
 pub mod export_options;
 pub mod export_processor;
 mod gain_map_export;
+pub mod headroom_overlay;
 pub mod library_file;
 pub mod marks;
 pub mod mask_inference;

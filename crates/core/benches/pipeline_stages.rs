@@ -3,7 +3,7 @@ use std::hint::black_box;
 use criterion::{BatchSize, Criterion, Throughput, criterion_group, criterion_main};
 use rayon::prelude::*;
 use rohditor_core::{
-    CancellationToken, DisplayOutput, OutputGeometry, OutputPolicy, RawCropPolicy,
+    CancellationToken, DisplayOutput, HeadroomMap, OutputGeometry, OutputPolicy, RawCropPolicy,
     apply_adjustments, apply_adjustments_extended, normalize_raw_preview, render_display,
     render_display_srgb8, render_extended_linear_with_geometry, render_mask_proxy,
 };
@@ -373,6 +373,33 @@ fn benchmark_hdr_rendition(criterion: &mut Criterion) {
                 &CancellationToken::new(),
             ))
         });
+    });
+
+    let mut preview_adjusted = scene_ramp_image(PREVIEW_WIDTH, PREVIEW_HEIGHT);
+    must(apply_adjustments_extended(
+        &mut preview_adjusted,
+        &recipe,
+        HEADROOM,
+    ));
+    let preview_geometry = must(OutputGeometry::new(
+        PREVIEW_WIDTH,
+        PREVIEW_HEIGHT,
+        Orientation::Normal,
+        None,
+    ));
+    let (preview_extended, _) = must(render_extended_linear_with_geometry(
+        &preview_adjusted,
+        preview_geometry,
+        RgbPrimaries::Srgb,
+        HEADROOM,
+        OutputPolicy::ChromaCompressToSrgb,
+        &CancellationToken::new(),
+    ));
+    group.throughput(Throughput::Elements(
+        (PREVIEW_WIDTH * PREVIEW_HEIGHT) as u64,
+    ));
+    group.bench_function("headroom_map_2560x1703", |bencher| {
+        bencher.iter(|| HeadroomMap::from_extended_linear(black_box(&preview_extended)));
     });
     group.finish();
 }

@@ -8,14 +8,14 @@ use std::sync::Arc;
 
 use rohditor_color::REC2020_LUMINANCE;
 use rohditor_core::{
-    CancellationToken, CpuPipeline, DitherMode, ExportColorSpace, ExportImage, HDR_SHOULDER_KNEE,
-    OutputBitDepth, OutputGeometry, OutputPolicy, OutputSize, PipelineError, RenderOptions,
-    apply_adjustments, apply_adjustments_extended, base_rendering_lut,
-    render_extended_linear_with_geometry, srgb_to_linear_srgb,
+    CancellationToken, CpuPipeline, CpuPreviewWorkspace, DitherMode, ExportColorSpace, ExportImage,
+    HDR_SHOULDER_KNEE, HeadroomMap, OutputBitDepth, OutputGeometry, OutputPolicy, OutputSize,
+    PipelineError, PreviewOptions, RenderOptions, apply_adjustments, apply_adjustments_extended,
+    base_rendering_lut, render_extended_linear_with_geometry, srgb_to_linear_srgb,
 };
 use rohditor_edit::{
     EditRecipe, LinearGradient, LocalSettings, LuminanceRange, MaskComponent, MaskLayer, MaskMode,
-    MaskPoint, MaskShape, RenderingProfileSelection, ToneCurve,
+    MaskPoint, MaskShape, NormalizedCropRect, RenderingProfileSelection, ToneCurve,
 };
 use rohditor_image::{LinearRgbImage, LinearRgbSpace, Orientation, RgbPrimaries};
 use rohditor_raw::{
@@ -503,4 +503,146 @@ fn gain_map_export_rejects_unusable_headroom() {
             "{headroom_log2}: {result:?}"
         );
     }
+}
+
+#[test]
+fn headroom_overlay_from_base_matches_extended_export() -> Result<(), Box<dyn Error>> {
+    let frame = ramp_frame();
+    let mut recipe = EditRecipe::default();
+    recipe.light.exposure_ev = 1.5;
+    let pipeline = CpuPipeline::default();
+    let options = PreviewOptions::default();
+    let base =
+        pipeline.prepare_preview_base(&frame, &recipe, options, &CancellationToken::new())?;
+    let mut workspace = CpuPreviewWorkspace::default();
+    let map = pipeline.render_headroom_overlay_from_base(
+        &base,
+        &recipe,
+        options.render.output_policy,
+        RgbPrimaries::Srgb,
+        3.0,
+        &mut workspace,
+        &CancellationToken::new(),
+    )?;
+    let extended = pipeline.render_extended_export(
+        &frame,
+        &recipe,
+        options.render,
+        RgbPrimaries::Srgb,
+        8.0,
+        OutputSize::Original,
+    )?;
+    let expected = HeadroomMap::from_extended_linear(&extended.image);
+    assert_eq!(map, expected);
+
+    // Dark top stays in SDR (0), bright bottom rises monotonically above diffuse white.
+    let code = |x: usize, y: usize| map.data()[y * map.width() + x];
+    assert_eq!(code(16, 0), 0);
+    assert!(code(16, map.height() - 4) > 60);
+    let col: Vec<u8> = (0..map.height()).map(|y| code(16, y)).collect();
+    assert!(
+        (24..map.height() - 4).all(|y| code(16, y - 1) <= code(16, y)),
+        "headroom map should rise along the ramp: {col:?}"
+    );
+
+    // Higher headroom stops allow bright highlights to encode more stops above diffuse white.
+    let one_stop = pipeline.render_headroom_overlay_from_base(
+        &base,
+        &recipe,
+        options.render.output_policy,
+        RgbPrimaries::Srgb,
+        1.0,
+        &mut workspace,
+        &CancellationToken::new(),
+    )?;
+    assert!(code(16, map.height() - 1) > one_stop.data()[(map.height() - 1) * map.width() + 16]);
+    Ok(())
+}
+
+#[test]
+fn headroom_overlay_follows_crop_and_straighten_dimensions() -> Result<(), Box<dyn Error>> {
+    let frame = ramp_frame();
+    let mut recipe = EditRecipe::default();
+    recipe.light.exposure_ev = 1.5;
+    recipe.geometry.orientation_override = Some(Orientation::Rotate90);
+    recipe.geometry.crop = Some(NormalizedCropRect {
+        left: 0.1,
+        top: 0.15,
+        right: 0.85,
+        bottom: 0.9,
+    });
+    recipe.geometry.straighten_degrees = 4.0;
+
+    let pipeline = CpuPipeline::default();
+    let options = PreviewOptions::default();
+    let base =
+        pipeline.prepare_preview_base(&frame, &recipe, options, &CancellationToken::new())?;
+    let mut workspace = CpuPreviewWorkspace::default();
+    let preview = pipeline.render_preview_from_base(
+        &base,
+        &recipe,
+        options.render.output_policy,
+        &mut workspace,
+        &CancellationToken::new(),
+    )?;
+    let map = pipeline.render_headroom_overlay_from_base(
+        &base,
+        &recipe,
+        options.render.output_policy,
+        RgbPrimaries::Srgb,
+        2.0,
+        &mut workspace,
+        &CancellationToken::new(),
+    )?;
+    assert_eq!(
+        (map.width(), map.height()),
+        (preview.image.width(), preview.image.height())
+    );
+    Ok(())
+}
+
+#[test]
+fn headroom_overlay_rejects_unusable_headroom_and_honors_cancellation() -> Result<(), Box<dyn Error>>
+{
+    let frame = ramp_frame();
+    let recipe = EditRecipe::default();
+    let pipeline = CpuPipeline::default();
+    let options = PreviewOptions::default();
+    let base =
+        pipeline.prepare_preview_base(&frame, &recipe, options, &CancellationToken::new())?;
+    let mut workspace = CpuPreviewWorkspace::default();
+
+    for headroom_stops in [0.0, -1.0, f32::NAN, f32::INFINITY] {
+        let error = pipeline
+            .render_headroom_overlay_from_base(
+                &base,
+                &recipe,
+                options.render.output_policy,
+                RgbPrimaries::Srgb,
+                headroom_stops,
+                &mut workspace,
+                &CancellationToken::new(),
+            )
+            .expect_err("unusable headroom should fail");
+        assert!(
+            matches!(error, PipelineError::InvalidHeadroom { .. }),
+            "{headroom_stops}: {error:?}"
+        );
+    }
+
+    let token = CancellationToken::new();
+    token.cancel();
+    let error = pipeline
+        .render_headroom_overlay_from_base(
+            &base,
+            &recipe,
+            options.render.output_policy,
+            RgbPrimaries::Srgb,
+            2.0,
+            &mut workspace,
+            &token,
+        )
+        .expect_err("cancelled token should stop overlay");
+    assert!(matches!(error, PipelineError::Cancelled), "{error:?}");
+    Ok(())
 }
