@@ -187,6 +187,9 @@ fn a_neural_model_is_installed_for_the_next_start() {
     // Rohditor's own Sky model can be downloaded; nothing is fetched until the button is pressed.
     harness.find("model-download-note:sky_mask");
     harness.find("button:download-model:sky_mask");
+    // So can the default upscale model.
+    harness.find("model-download-note:upscale");
+    harness.find("button:download-model:upscale");
     assert_eq!(harness.lookup("model-download:subject_mask"), None);
     assert!(
         harness.with_session(|session, _| session.model_download(ModelRole::SkyMask).is_none())

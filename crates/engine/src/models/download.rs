@@ -1,10 +1,12 @@
-//! Downloading Rohditor's own mask models. Nothing is fetched unless a frontend asks for it (the
-//! desktop app has a Download button in its settings); there is no download on first use.
+//! Downloading the models Rohditor offers (the Sky mask model and the default upscale model).
+//! Nothing is fetched unless a frontend asks for it (the desktop app has a Download button in its
+//! settings); there is no download on first use.
 //!
 //! Every downloadable model is pinned to a fixed URL and SHA-256. The file is streamed into a
-//! hidden scratch file in the models directory, checked against the checksum and loaded into
+//! hidden scratch location in the models directory, checked against the checksum and loaded into
 //! ONNX Runtime, and only then renamed to its place, so an interrupted, cancelled or wrong
-//! download never replaces or half-writes a model.
+//! download never replaces or half-writes a model. A model that is a package (the upscale
+//! model) is downloaded as its ONNX file; Rohditor adds the package's `config.json`.
 
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
@@ -12,17 +14,19 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use rohditor_neural::check_onnx_file;
+use rohditor_neural::{CONFIG_FILE_NAME, check_onnx_file};
 use sha2::{Digest, Sha256};
 
-use super::install::scratch_path;
-use super::{InstalledModel, ModelRegistry, ModelRole, ModelSource, ROHDITOR_MODELS};
+use super::install::{Scratch, check_loads, replace_directory, scratch_path};
+use super::{InstalledModel, ModelRegistry, ModelRole, ModelSource, ROHDITOR_MODELS, open_package};
 
-/// One of Rohditor's own models that can be downloaded, pinned to a URL and checksum.
+/// One model that can be downloaded, pinned to a URL and checksum.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ModelDownload {
-    /// The role of the Rohditor model the file installs as.
+    /// The role the model serves.
     pub role: ModelRole,
+    /// Where the file installs: one of Rohditor's own single-file models, or a package.
+    pub install: DownloadInstall,
     pub url: &'static str,
     /// The file's SHA-256, as lowercase hex.
     pub sha256: &'static str,
@@ -31,18 +35,58 @@ pub struct ModelDownload {
     pub size: u64,
 }
 
+/// How a downloaded file becomes an installed model.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DownloadInstall {
+    /// Rohditor's own single-file model for the role (`ROHDITOR_MODELS`).
+    Single,
+    /// A package directory `<models>/<id>/`: the file as `file`, next to `config.json`.
+    Package(DownloadPackage),
+}
+
+/// The package a downloaded ONNX file is installed in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DownloadPackage {
+    /// The package id, which is also its directory name.
+    pub id: &'static str,
+    /// The name shown to the user.
+    pub name: &'static str,
+    /// The ONNX file's name in the package, as `config.json` expects it.
+    pub file: &'static str,
+    /// The package's `config.json`.
+    pub config: &'static str,
+}
+
 /// The Sky model: skyseg (U²-Net), published upstream as ONNX at a fixed revision
 /// (`ml/rohditor_ml/masks/models.py`).
 const SKY: ModelDownload = ModelDownload {
     role: ModelRole::SkyMask,
+    install: DownloadInstall::Single,
     url: "https://huggingface.co/JianyuanWang/skyseg/resolve/\
           3ba8c6df1d9ba9ff26f637c7ba9568ac11a9aa7f/skyseg.onnx",
     sha256: "ab9c34c64c3d821220a2886a4a06da4642ffa14d5b30e8d5339056a089aa1d39",
     size: 176_000_000,
 };
 
+/// The default upscale model: Real-ESRGAN `realesr-general-x4v3`, converted to ONNX by
+/// `ml/rohditor_ml/upscale` and attached to a `models-<n>` release of this repository
+/// (`ml/upscale.md`).
+const UPSCALE: ModelDownload = ModelDownload {
+    role: ModelRole::Upscale,
+    install: DownloadInstall::Package(DownloadPackage {
+        id: "rohditor-realesrgan-general-x4v3",
+        name: "Real-ESRGAN general x4v3",
+        file: "model_x4.onnx",
+        config: include_str!("packages/realesrgan-general-x4v3.json"),
+    }),
+    url: "https://github.com/KevinMenden/rohditor/releases/download/models-2/\
+          realesrgan-general-x4v3.onnx",
+    sha256: "89ccb17ae5f9028461953d440c1dc15fb9767bfcaf584d554d545623e3ea25b7",
+    size: 4_858_998,
+};
+
 /// The models the app can download.
-pub const MODEL_DOWNLOADS: [ModelDownload; 1] = [SKY];
+pub const MODEL_DOWNLOADS: [ModelDownload; 2] = [SKY, UPSCALE];
 
 impl ModelDownload {
     /// The download for Rohditor's own model for `role`, if there is one.
@@ -56,10 +100,13 @@ impl ModelDownload {
     /// The name of the model it installs.
     #[must_use]
     pub fn name(&self) -> &'static str {
-        ROHDITOR_MODELS
-            .iter()
-            .find(|model| model.role == self.role)
-            .map_or("Rohditor model", |model| model.name)
+        match &self.install {
+            DownloadInstall::Package(package) => package.name,
+            DownloadInstall::Single => ROHDITOR_MODELS
+                .iter()
+                .find(|model| model.role == self.role)
+                .map_or("Rohditor model", |model| model.name),
+        }
     }
 
     /// The host it downloads from, to tell the user where the file comes from.
@@ -94,11 +141,32 @@ pub enum DownloadError {
 const CHUNK: usize = 256 * 1024;
 
 impl ModelRegistry {
-    /// Download `download` and install it as Rohditor's own model for its role, replacing an
-    /// installed one. This blocks until the file is installed, so run it on a background thread.
+    /// Download `download` and install it as the model for its role, replacing an installed
+    /// one. This blocks until the file is installed, so run it on a background thread.
     /// `progress` is called after every chunk; setting `cancel` stops the download after the
     /// chunk being read, or the install before the file is moved into place.
     pub fn download(
+        &self,
+        download: &ModelDownload,
+        cancel: &AtomicBool,
+        progress: &mut dyn FnMut(DownloadProgress),
+    ) -> Result<InstalledModel, DownloadError> {
+        fs::create_dir_all(&self.directory).map_err(|error| {
+            failed(format!(
+                "could not create {}: {error}",
+                self.directory.display()
+            ))
+        })?;
+        match &download.install {
+            DownloadInstall::Single => self.download_single(download, cancel, progress),
+            DownloadInstall::Package(package) => {
+                self.download_package(download, package, cancel, progress)
+            }
+        }
+    }
+
+    /// Download Rohditor's own single-file model for `download.role`.
+    fn download_single(
         &self,
         download: &ModelDownload,
         cancel: &AtomicBool,
@@ -111,21 +179,10 @@ impl ModelRegistry {
                 DownloadError::Failed(format!("Rohditor has no own {} model", download.role))
             })?;
         let target = self.rohditor_model_path(model);
-        fs::create_dir_all(&self.directory).map_err(|error| {
-            failed(format!(
-                "could not create {}: {error}",
-                self.directory.display()
-            ))
-        })?;
         let scratch = ScratchFile(scratch_path(&self.directory, "download"));
         fetch(download, &scratch.0, cancel, progress)?;
         cancelled(cancel)?;
-        check_onnx_file(&scratch.0).map_err(|error| {
-            failed(format!(
-                "the downloaded {} model does not load: {error}",
-                download.role
-            ))
-        })?;
+        check_loads_onnx(download, &scratch.0)?;
         // Loading takes a moment; a cancel during it still installs nothing.
         cancelled(cancel)?;
         let parent = target.parent().unwrap_or(&self.directory);
@@ -144,6 +201,43 @@ impl ModelRegistry {
             source: ModelSource::Rohditor,
         })
     }
+
+    /// Download the ONNX file of `package` into a staging directory next to its `config.json`,
+    /// and move the directory into place once the package opens and its model loads.
+    fn download_package(
+        &self,
+        download: &ModelDownload,
+        package: &DownloadPackage,
+        cancel: &AtomicBool,
+        progress: &mut dyn FnMut(DownloadProgress),
+    ) -> Result<InstalledModel, DownloadError> {
+        let staging = Scratch::create(&self.directory, "download").map_err(failed)?;
+        let staged = staging.path().join(package.id);
+        let write_failed = |error: io::Error| failed(format!("could not stage the model: {error}"));
+        fs::create_dir(&staged).map_err(write_failed)?;
+        fs::write(staged.join(CONFIG_FILE_NAME), package.config).map_err(write_failed)?;
+        fetch(download, &staged.join(package.file), cancel, progress)?;
+        cancelled(cancel)?;
+        let model = open_package(package.id, &staged).map_err(failed)?;
+        check_loads(&model).map_err(failed)?;
+        cancelled(cancel)?;
+        let target = self.directory.join(package.id);
+        replace_directory(&staged, &target).map_err(failed)?;
+        Ok(InstalledModel {
+            path: target,
+            ..model
+        })
+    }
+}
+
+/// Check that ONNX Runtime accepts the downloaded `file`.
+fn check_loads_onnx(download: &ModelDownload, file: &Path) -> Result<(), DownloadError> {
+    check_onnx_file(file).map_err(|error| {
+        failed(format!(
+            "the downloaded {} model does not load: {error}",
+            download.role
+        ))
+    })
 }
 
 /// Stream `download` into `path`, hashing it on the way, and check the checksum.

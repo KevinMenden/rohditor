@@ -1,0 +1,22 @@
+{
+  "id": "rohditor-realesrgan-general-x4v3",
+  "name": "Real-ESRGAN general x4v3",
+  "description": "Real-ESRGAN's compact general-purpose 4x upscaler: sharpens and enlarges photos by 4x.",
+  "task": "upscale",
+  "backend": "onnx",
+  "version": "1",
+  "tiling": true,
+  "attributes": {
+    "input_sizes": [256],
+    "model_x4": {}
+  },
+  "model_card": {
+    "scope": "General photos; a small network, so it is fast but does not invent fine detail.",
+    "author": "Xintao Wang et al. (Tencent ARC Lab)",
+    "source": "https://github.com/xinntao/Real-ESRGAN (realesr-general-x4v3.pth, converted to ONNX by ml/rohditor_ml/upscale)",
+    "paper": "https://arxiv.org/abs/2107.10833",
+    "license": "BSD-3-Clause",
+    "training_data": "Photos with synthetic degradations; see the Real-ESRGAN repository",
+    "notes": "Downloaded by Rohditor from a release of its repository; see ml/upscale.md."
+  }
+}

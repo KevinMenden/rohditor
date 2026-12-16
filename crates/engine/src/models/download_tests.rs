@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::thread::JoinHandle;
 
+use rohditor_neural::UpscaleFactor;
 use sha2::Sha256;
 
 use super::*;
@@ -73,6 +74,7 @@ fn sha256(bytes: &[u8]) -> &'static str {
 fn sky_download(url: String, sha256: &'static str, size: u64) -> ModelDownload {
     ModelDownload {
         role: ModelRole::SkyMask,
+        install: DownloadInstall::Single,
         url: url.leak(),
         sha256,
         size,
@@ -231,11 +233,11 @@ fn a_cancel_after_the_last_chunk_installs_nothing() {
 }
 
 #[test]
-fn only_mask_models_are_downloadable() {
+fn only_the_sky_and_upscale_models_are_downloadable() {
     for download in &MODEL_DOWNLOADS {
         assert!(matches!(
             download.role,
-            ModelRole::SubjectMask | ModelRole::SkyMask
+            ModelRole::SkyMask | ModelRole::Upscale
         ));
         assert!(download.url.starts_with("https://"), "{}", download.url);
         assert_eq!(download.sha256.len(), 64);
@@ -245,4 +247,99 @@ fn only_mask_models_are_downloadable() {
     let sky = ModelDownload::for_role(ModelRole::SkyMask).expect("sky");
     assert_eq!(sky.name(), "Rohditor Sky (SkySeg)");
     assert_eq!(sky.host(), "huggingface.co");
+    let upscale = ModelDownload::for_role(ModelRole::Upscale).expect("upscale");
+    assert_eq!(upscale.name(), "Real-ESRGAN general x4v3");
+    assert_eq!(upscale.host(), "github.com");
+}
+
+/// The shipped upscale download, pointed at a local server.
+fn upscale_download(url: String, sha256: &'static str, size: u64) -> ModelDownload {
+    ModelDownload {
+        url: url.leak(),
+        sha256,
+        size,
+        ..ModelDownload::for_role(ModelRole::Upscale)
+            .expect("an upscale download")
+            .clone()
+    }
+}
+
+#[test]
+fn a_downloaded_upscale_model_installs_as_a_package_and_is_the_active_upscaler() {
+    let scratch = Scratch::new("upscale");
+    let registry = scratch.registry();
+    let model = tiny_model();
+    let (url, server) = serve_once("200 OK", model.clone());
+    let download = upscale_download(url, sha256(&model), model.len() as u64);
+
+    let installed = registry
+        .download(&download, &AtomicBool::new(false), &mut |_| {})
+        .expect("download");
+    server.join().expect("server");
+
+    assert_eq!(installed.id, "rohditor-realesrgan-general-x4v3");
+    assert_eq!(installed.role, ModelRole::Upscale);
+    assert_eq!(installed.name(), download.name());
+    assert_eq!(installed.upscale_factors(), vec![UpscaleFactor::X4]);
+    assert_eq!(
+        files_below(registry.directory()),
+        vec![
+            "rohditor-realesrgan-general-x4v3/config.json",
+            "rohditor-realesrgan-general-x4v3/model_x4.onnx"
+        ]
+    );
+    let listing = registry.list();
+    assert!(listing.broken.is_empty(), "{:?}", listing.broken);
+    assert_eq!(
+        listing.active(ModelRole::Upscale, None).map(|m| &m.id),
+        Some(&installed.id)
+    );
+}
+
+#[test]
+fn a_damaged_upscale_download_installs_nothing_and_keeps_the_installed_model() {
+    let scratch = Scratch::new("upscale-damaged");
+    let registry = scratch.registry();
+    let model = tiny_model();
+    let (url, server) = serve_once("200 OK", model.clone());
+    let download = upscale_download(url, sha256(&model), model.len() as u64);
+    registry
+        .download(&download, &AtomicBool::new(false), &mut |_| {})
+        .expect("first download");
+    server.join().expect("server");
+    let before = files_below(registry.directory());
+
+    let (url, server) = serve_once("200 OK", model.clone());
+    let wrong = upscale_download(url, sha256(b"another file"), model.len() as u64);
+    let error = registry
+        .download(&wrong, &AtomicBool::new(false), &mut |_| {})
+        .expect_err("refused");
+    server.join().expect("server");
+
+    assert!(error.to_string().contains("SHA-256"), "{error}");
+    assert_eq!(files_below(registry.directory()), before);
+}
+
+#[test]
+fn a_cancelled_upscale_download_leaves_no_staging_directory_behind() {
+    let scratch = Scratch::new("upscale-cancel");
+    let registry = scratch.registry();
+    let model = tiny_model();
+    let (url, server) = serve_once("200 OK", model.clone());
+    let download = upscale_download(url, sha256(&model), model.len() as u64);
+    let cancel = AtomicBool::new(false);
+
+    // The model fits in one chunk, so this cancels after the fetch and before the install.
+    let error = registry
+        .download(&download, &cancel, &mut |_| {
+            cancel.store(true, Ordering::Relaxed);
+        })
+        .expect_err("cancelled");
+    server.join().expect("server");
+
+    assert_eq!(error, DownloadError::Cancelled);
+    // `files_below` lists hidden entries too, so a leftover `.download-*` staging directory
+    // with the config and the partial model would show here.
+    assert_eq!(files_below(registry.directory()), Vec::<String>::new());
+    assert!(registry.list().models.is_empty());
 }

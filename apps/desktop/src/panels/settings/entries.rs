@@ -233,8 +233,9 @@ impl Setting {
                  and export. AMaZE is the default."
             }
             Self::NeuralModel => {
-                "Install .dtmodel packages or ONNX models and choose which one each task uses. \
-                 Demosaic changes take effect after a restart."
+                "Download Rohditor's Sky mask and upscale models, or install .dtmodel packages or \
+                 ONNX models, and choose which one each task uses. Demosaic changes take effect \
+                 after a restart."
             }
             Self::Plugins => {
                 "Plugins add adjustments that run sandboxed, without access to your files. \

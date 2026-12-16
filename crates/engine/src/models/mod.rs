@@ -1,7 +1,8 @@
 //! The neural models installed in `<data directory>/models`: the model registry.
 //!
-//! Models are not shipped in git or in the binaries. The user installs them, or downloads
-//! Rohditor's own mask models from their pinned sources ([`ModelDownload`]). The frontend chooses the data directory (the same one for the desktop and CLI) and passes it
+//! Models are not shipped in git or in the binaries. The user installs them, or downloads the
+//! Sky mask model and the default upscale model from their pinned sources ([`ModelDownload`]).
+//! The frontend chooses the data directory (the same one for the desktop and CLI) and passes it
 //! in. The directory holds:
 //!
 //! * `neural-demosaic.onnx`: Rohditor's own neural demosaic model.
@@ -9,7 +10,7 @@
 //!   segmentation models (downloaded, or the output of `python -m rohditor_ml.masks.export`,
 //!   `ml/masks.md`).
 //! * `<id>/`: a **Model package** imported from a `.dtmodel` archive (`config.json` plus its ONNX
-//!   files), named after its manifest id.
+//!   files), named after its manifest id. The downloaded upscale model is one too.
 //!
 //! Names starting with `.` are an installer's staging or backup directories and are never
 //! listed. Every model serves one [`ModelRole`]; for the selectable roles, the settings remember
