@@ -63,7 +63,7 @@ pub struct LibraryState<T> {
     /// catalog entry indices.
     order: Vec<usize>,
     pub sort: LibrarySort,
-    /// Which photos are shown, by rating and color label.
+    /// Which photos are shown, by rating, color label and pick flag.
     pub filter: MarksFilter,
     textures: HashMap<PathBuf, Texture<T>>,
     /// Versions of photos whose thumbnail bytes could not be decoded, so
@@ -210,6 +210,22 @@ impl<T> LibraryState<T> {
             active => self.catalog_index(self.adjacent_position(catalog, active, forward)?)?,
         };
         catalog.entry_path(index)
+    }
+
+    /// The photo to open next after marking for auto-advance: the one shown
+    /// after the open photo, when the open photo is the whole selection (a
+    /// multi-selection is marked in place). `None` at the end, and when the
+    /// open photo is not shown.
+    ///
+    /// Ask before marking: the mark may hide the open photo from the filter.
+    pub fn after_marking<'a>(&self, catalog: &'a CatalogState) -> Option<&'a Path> {
+        let open = self.selection.open()?;
+        if self.selection.len() != 1 || !self.selection.contains(open) {
+            return None;
+        }
+        let active = catalog.entry_index_for_path(open);
+        let position = self.adjacent_position(catalog, active, true)?;
+        catalog.entry_path(self.catalog_index(position)?)
     }
 
     /// Select every photo shown, which leaves out those the filter hides.
@@ -565,14 +581,18 @@ mod tests {
         let [a, b, c] = ["a.arw", "b.arw", "c.arw"].map(|name| directory.create_arw(name));
         let (mut catalog, mut library) = (CatalogState::default(), LibraryState::default());
         show(&mut catalog, &mut library, 1, folder(&directory));
-        let marks = |rating, label| PhotoMarks { rating, label };
+        let marks = |rating, label| PhotoMarks {
+            rating,
+            label,
+            ..PhotoMarks::default()
+        };
         catalog.set_marks(&a, marks(4, Some(ColorLabel::Green)));
         catalog.set_marks(&b, marks(2, Some(ColorLabel::Green)));
         catalog.set_marks(&c, marks(5, None));
 
         library.filter = MarksFilter {
             min_rating: 3,
-            label: None,
+            ..MarksFilter::default()
         };
         library.sync(&catalog);
         assert_eq!(library.order(), [0, 2]);
@@ -601,6 +621,52 @@ mod tests {
         assert_eq!(library.position(1), Some(1));
         assert!(library.selection.contains(&a));
         assert!(!library.selection.contains(&b));
+    }
+
+    #[test]
+    fn auto_advance_steps_from_the_open_photo_in_display_order_only() {
+        use crate::marks::{PhotoMarks, PickFlag};
+
+        let directory = TestDirectory::new();
+        let [a, b, c, d] =
+            ["a.arw", "b.arw", "c.arw", "d.arw"].map(|name| directory.create_arw(name));
+        let (mut catalog, mut library) = (CatalogState::default(), LibraryState::default());
+        show(&mut catalog, &mut library, 1, folder(&directory));
+        for (path, date) in [
+            (&a, "2024:04"),
+            (&b, "2024:01"),
+            (&c, "2024:03"),
+            (&d, "2024:02"),
+        ] {
+            resolve(&mut catalog, 1, path, failed(), Some(date));
+        }
+        library.sort = LibrarySort::CaptureDate;
+        let rejected = PhotoMarks {
+            flag: PickFlag::Rejected,
+            ..PhotoMarks::default()
+        };
+        catalog.set_marks(&c, rejected);
+        library.filter.flag = Some(PickFlag::Unflagged);
+        library.sync(&catalog);
+        // By date b, d, (c rejected and hidden), a.
+        assert_eq!(library.order(), [1, 3, 0]);
+
+        assert_eq!(library.after_marking(&catalog), None, "nothing is open");
+        library.selection.set_open(&d);
+        assert_eq!(library.after_marking(&catalog), Some(a.as_path()));
+        library.selection.set_open(&a);
+        assert_eq!(library.after_marking(&catalog), None, "the last one");
+
+        // A multi-selection is marked in place.
+        library.selection.set_open(&b);
+        library.selection.toggle(&d);
+        assert_eq!(library.after_marking(&catalog), None);
+        // So is a selection the open photo is not part of.
+        library.selection.select_only(&d);
+        assert_eq!(library.after_marking(&catalog), None);
+        // And the open photo the filter hides has no place to step from.
+        library.selection.set_open(&c);
+        assert_eq!(library.after_marking(&catalog), None);
     }
 
     #[test]

@@ -223,6 +223,7 @@ fn the_selection_is_rated_and_labelled_by_key_and_filtered_in_the_header() {
     let four_red = PhotoMarks {
         rating: 4,
         label: Some(ColorLabel::Red),
+        ..PhotoMarks::default()
     };
     assert_eq!(marks(&mut harness, "a.arw"), four_red);
     assert_eq!(marks(&mut harness, "b.arw"), four_red);
@@ -238,7 +239,8 @@ fn the_selection_is_rated_and_labelled_by_key_and_filtered_in_the_header() {
         marks(&mut harness, "a.arw"),
         PhotoMarks {
             rating: 2,
-            label: None
+            label: None,
+            ..PhotoMarks::default()
         }
     );
     assert_eq!(marks(&mut harness, "b.arw"), four_red);
@@ -260,6 +262,110 @@ fn the_selection_is_rated_and_labelled_by_key_and_filtered_in_the_header() {
     }
     harness.keys("enter");
     assert_eq!(shown(&mut harness), 3);
+}
+
+#[test]
+#[ignore = "requires a wgpu adapter"]
+fn culling_flags_by_key_advances_and_fades_the_rejected() {
+    use rohditor_engine::marks::{PhotoMarks, PickFlag};
+
+    let trip = scratch_tree("filmstrip-culling");
+    let mut harness = Harness::new();
+    harness.open_folder(&trip);
+    let library = harness.library.clone();
+    let marks = |harness: &mut Harness, name: &str| {
+        let photo = trip.join(name);
+        harness.cx.update(|cx| {
+            let catalog = library.read(cx).catalog();
+            let index = catalog.entry_index_for_path(&photo).expect("shown");
+            catalog.marks(index).expect("shown")
+        })
+    };
+    let flag = |harness: &mut Harness, name: &str| marks(harness, name).flag;
+    let shown = |harness: &mut Harness| harness.cx.update(|cx| library.read(cx).len());
+    let open = |harness: &mut Harness| open_photo(harness).expect("a photo is open");
+
+    // Each key marks the open photo and opens the next one.
+    harness.click("thumbnail:a.arw");
+    harness.keys("p");
+    assert_eq!(flag(&mut harness, "a.arw"), PickFlag::Picked);
+    assert_eq!(open(&mut harness), trip.join("b.arw"));
+    harness.keys("x");
+    assert_eq!(flag(&mut harness, "b.arw"), PickFlag::Rejected);
+    assert_eq!(open(&mut harness), trip.join("c.arw"));
+    // A rating advances too, but the last photo has nothing after it.
+    harness.keys("3");
+    assert_eq!(open(&mut harness), trip.join("c.arw"));
+    assert_eq!(
+        marks(&mut harness, "c.arw"),
+        PhotoMarks {
+            rating: 3,
+            ..PhotoMarks::default()
+        }
+    );
+    harness.find("rejected:b.arw");
+    assert_eq!(harness.lookup("rejected:a.arw"), None);
+    let shot = harness.capture("filmstrip-culling");
+    let picked = ink(&mut harness, &shot, "thumbnail:a.arw");
+    let rejected = ink(&mut harness, &shot, "thumbnail:b.arw");
+    assert!(rejected < picked * 0.6, "faded: {rejected} vs {picked}");
+
+    // A multi-selection is flagged in place.
+    harness.click_secondary("thumbnail:a.arw");
+    harness.keys("x");
+    assert_eq!(flag(&mut harness, "a.arw"), PickFlag::Rejected);
+    assert_eq!(flag(&mut harness, "c.arw"), PickFlag::Rejected);
+    assert_eq!(open(&mut harness), trip.join("c.arw"));
+
+    // The filter shows only the rejected, which the next key steps through.
+    harness.click("dropdown:flag-filter");
+    harness.draw();
+    harness.click("menu:Rejected");
+    assert_eq!(shown(&mut harness), 3);
+    harness.click("thumbnail:a.arw");
+    harness.keys("u");
+    assert_eq!(flag(&mut harness, "a.arw"), PickFlag::Unflagged);
+    assert_eq!(open(&mut harness), trip.join("b.arw"), "a left the filter");
+    assert_eq!(shown(&mut harness), 2);
+    harness.capture("filmstrip-culling-rejected");
+
+    // Without auto-advance the open photo stays.
+    harness.with_session(|session, cx| {
+        session.change_settings(|settings| settings.set_auto_advance(false), cx);
+    });
+    harness.keys("secondary-shift-p");
+    for key in "showanyflag".chars() {
+        harness.keys(&key.to_string());
+    }
+    harness.keys("enter");
+    assert_eq!(shown(&mut harness), 3);
+    harness.keys("p");
+    assert_eq!(flag(&mut harness, "b.arw"), PickFlag::Picked);
+    assert_eq!(open(&mut harness), trip.join("b.arw"));
+}
+
+/// How far the upper part of a thumbnail (its picture, above the marks) differs from the color
+/// at its top-left corner, on average per pixel.
+fn ink(harness: &mut Harness, shot: &image::RgbaImage, name: &str) -> f64 {
+    let cell = harness.find(name);
+    let scale = f64::from(shot.width()) / f64::from(WINDOW.width.as_f32());
+    let at = |x: f32, y: f32| ((f64::from(x) * scale) as u32, (f64::from(y) * scale) as u32);
+    let (left, top) = at(cell.left().as_f32() + 6.0, cell.top().as_f32() + 6.0);
+    let (right, bottom) = at(
+        cell.right().as_f32() - 6.0,
+        cell.top().as_f32() + cell.size.height.as_f32() * 0.65,
+    );
+    let ground = *shot.get_pixel(left, top);
+    let mut total = 0.0;
+    for y in top..bottom {
+        for x in left..right {
+            let pixel = shot.get_pixel(x, y);
+            total += (0..3)
+                .map(|channel| (f64::from(pixel[channel]) - f64::from(ground[channel])).abs())
+                .sum::<f64>();
+        }
+    }
+    total / f64::from((right - left) * (bottom - top))
 }
 
 /// A folder with the given (empty) files.

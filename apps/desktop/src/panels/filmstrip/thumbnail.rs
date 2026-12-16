@@ -8,7 +8,7 @@ use gpui::{
     Pixels, Point, RenderImage, Role, SharedString, Window, canvas, div, prelude::*, px, size,
 };
 
-use rohditor_engine::marks::PhotoMarks;
+use rohditor_engine::marks::{PhotoMarks, PickFlag};
 
 use super::FilmstripPanel;
 use crate::assets::Icon;
@@ -22,6 +22,8 @@ use crate::ui::test_id::TestId as _;
 use crate::ui::tooltip::tooltip;
 
 const MISSING_OPACITY: f32 = 0.4;
+/// How much of a rejected photo's thumbnail shows through.
+const REJECTED_OPACITY: f32 = 0.35;
 
 impl FilmstripPanel {
     pub(super) fn thumbnail(&self, position: usize, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -40,6 +42,14 @@ impl FilmstripPanel {
             None if photo.pending => div().into_any_element(),
             None => placeholder(name.clone()).into_any_element(),
         };
+        // Rejected photos stay in the strip, faded, until the filter hides them; their marks
+        // stay readable.
+        let rejected = marks.flag == PickFlag::Rejected;
+        let content = div().size_full().child(content).when(rejected, |content| {
+            content
+                .opacity(REJECTED_OPACITY)
+                .test_id(format!("rejected:{name}"))
+        });
         let hint = match (missing, marks.is_unmarked()) {
             (true, _) => SharedString::from(format!("{name} is missing")),
             (false, true) => name.clone(),
@@ -118,7 +128,7 @@ impl FilmstripPanel {
     }
 }
 
-/// The rating and label in words, for the tooltip and screen readers: `3 stars, Red`.
+/// The marks in words, for the tooltip and screen readers: `3 stars, Red, Picked`.
 fn describe(marks: PhotoMarks) -> String {
     let stars = match marks.rating {
         0 => None,
@@ -126,23 +136,25 @@ fn describe(marks: PhotoMarks) -> String {
         rating => Some(format!("{rating} stars")),
     };
     let label = marks.label.map(|label| label.label().to_owned());
+    let flag = (marks.flag != PickFlag::Unflagged).then(|| marks.flag.label().to_owned());
     stars
         .into_iter()
         .chain(label)
+        .chain(flag)
         .collect::<Vec<_>>()
         .join(", ")
 }
 
-/// The stars and the label's swatch along the bottom of the thumbnail.
+/// The pick flag, the stars and the label's swatch along the bottom of the thumbnail.
 fn badge(marks: PhotoMarks) -> gpui::Div {
     let theme = theme();
-    let stars = (0..marks.rating).map(|_| {
-        gpui::svg()
-            .path(Icon::Star.path())
-            .size(px(9.0))
-            .flex_none()
-            .text_color(theme.accent)
-    });
+    let glyph = |icon: Icon| gpui::svg().path(icon.path()).size(px(9.0)).flex_none();
+    let flag = match marks.flag {
+        PickFlag::Unflagged => None,
+        PickFlag::Picked => Some(glyph(Icon::Flag).text_color(theme.text)),
+        PickFlag::Rejected => Some(glyph(Icon::Close).text_color(theme.text)),
+    };
+    let stars = (0..marks.rating).map(|_| glyph(Icon::Star).text_color(theme.accent));
     let swatch = marks.label.map(|label| {
         div()
             .size(px(9.0))
@@ -163,6 +175,11 @@ fn badge(marks: PhotoMarks) -> gpui::Div {
         .py(px(2.0))
         .rounded(RADIUS)
         .bg(theme.panel.opacity(0.8))
+        .when_some(flag, |row, flag| {
+            let more = marks.rating > 0 || marks.label.is_some();
+            row.child(flag)
+                .when(more, |row| row.child(div().w(px(2.0))))
+        })
         .children(stars)
         .when_some(swatch, |row, swatch| {
             row.child(div().w(px(2.0))).child(swatch)

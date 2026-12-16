@@ -29,6 +29,9 @@ pub struct AppSettings {
     /// keep what they have.
     auto_noise_reduction: bool,
     color_theme: ColorTheme,
+    /// Open the next photo after the open one is rated, labelled or flagged on its own, for
+    /// culling with one key per photo.
+    auto_advance: bool,
     /// The model chosen for each selectable [`ModelRole`] by its registry id. A role without
     /// one, or whose model is gone, uses the registry's default (`crate::models`).
     active_models: BTreeMap<ModelRole, String>,
@@ -77,6 +80,7 @@ impl Default for AppSettings {
             cpu_only: false,
             auto_noise_reduction: true,
             color_theme: ColorTheme::default(),
+            auto_advance: true,
             active_models: BTreeMap::new(),
             disabled_plugins: BTreeSet::new(),
         }
@@ -123,6 +127,14 @@ impl AppSettings {
 
     pub fn set_color_theme(&mut self, color_theme: ColorTheme) {
         self.color_theme = color_theme;
+    }
+
+    pub const fn auto_advance(&self) -> bool {
+        self.auto_advance
+    }
+
+    pub fn set_auto_advance(&mut self, enabled: bool) {
+        self.auto_advance = enabled;
     }
 
     /// The registry id of the model chosen for `role`, if any.
@@ -192,6 +204,8 @@ struct StoredSettings {
     auto_noise_reduction: Option<bool>,
     #[serde(default)]
     color_theme: Option<String>,
+    #[serde(default)]
+    auto_advance: Option<bool>,
     /// Role stable name to model id. Unknown roles are ignored, so that a newer
     /// file still loads.
     #[serde(default)]
@@ -320,6 +334,7 @@ fn decode(bytes: &[u8]) -> Result<AppSettings, String> {
         cpu_only: stored.cpu_only.unwrap_or(false),
         auto_noise_reduction: stored.auto_noise_reduction.unwrap_or(true),
         color_theme,
+        auto_advance: stored.auto_advance.unwrap_or(true),
         active_models,
         disabled_plugins: stored.disabled_plugins,
     })
@@ -345,6 +360,7 @@ fn save_to_path(path: &Path, settings: &AppSettings) -> io::Result<()> {
         cpu_only: Some(settings.cpu_only),
         auto_noise_reduction: Some(settings.auto_noise_reduction),
         color_theme: Some(settings.color_theme.stable_name().to_owned()),
+        auto_advance: Some(settings.auto_advance),
         active_models: settings
             .active_models
             .iter()
@@ -481,6 +497,21 @@ mod tests {
     }
 
     #[test]
+    fn auto_advance_defaults_to_on_and_round_trips() {
+        let defaults = decode(br#"{"schema_version":1}"#).expect("missing field uses default");
+        assert!(defaults.auto_advance());
+
+        let directory = TestDirectory::new();
+        let path = directory.path().join("settings.json");
+        let mut settings = AppSettings::default();
+        settings.set_auto_advance(false);
+        save_to_path(&path, &settings).expect("save auto-advance setting");
+        let text = fs::read_to_string(&path).expect("read saved settings");
+        assert!(text.contains("\"auto_advance\": false"), "{text}");
+        assert_eq!(load_from_path(&path).settings, settings);
+    }
+
+    #[test]
     fn active_models_round_trip_and_unknown_roles_are_ignored() {
         let defaults = decode(br#"{"schema_version":1}"#).expect("missing field uses default");
         assert_eq!(defaults.active_model(ModelRole::Demosaic), None);
@@ -592,6 +623,7 @@ mod tests {
         other.set_cpu_only(true);
         other.set_active_model(ModelRole::Demosaic, "rawdenoise-nind".to_owned());
         other.set_auto_noise_reduction(false);
+        other.set_auto_advance(false);
         assert!(!settings.changes_pixels(&other));
         other.set_demosaic(DemosaicAlgorithm::Rcd);
         assert!(settings.changes_pixels(&other));

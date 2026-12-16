@@ -9,9 +9,9 @@ use gpui::{
 };
 use rohditor_engine::catalog::CatalogSource;
 use rohditor_engine::catalog::library::LibrarySort;
-use rohditor_engine::marks::{ColorLabel, MAX_RATING, MarksFilter};
+use rohditor_engine::marks::{ColorLabel, MAX_RATING, MarksFilter, PickFlag};
 
-use crate::actions::{FilterByLabel, FilterByRating, SortPhotos, ToggleFilmstrip};
+use crate::actions::{FilterByFlag, FilterByLabel, FilterByRating, SortPhotos, ToggleFilmstrip};
 use crate::assets::Icon;
 use crate::library::Library;
 use crate::session::Session;
@@ -217,6 +217,23 @@ impl FilmstripPanel {
                     [None].into_iter().chain(labels).map(entry).collect()
                 },
             ))
+            .child(faint("Flag".to_owned()))
+            .child(dropdown(
+                "flag-filter",
+                "Show photos flagged",
+                flag_filter_label(filter.flag),
+                self.overlays.clone(),
+                move |_, _| {
+                    let entry = |flag: Option<PickFlag>| {
+                        MenuEntry::new(flag_filter_label(flag), move |window, cx| {
+                            window.dispatch_action(Box::new(FilterByFlag(flag)), cx);
+                        })
+                        .checked(flag == filter.flag)
+                    };
+                    let flags = PickFlag::ALL.into_iter().map(Some);
+                    [None].into_iter().chain(flags).map(entry).collect()
+                },
+            ))
             .child(faint("Sort by".to_owned()))
             .child(dropdown(
                 "sort",
@@ -250,7 +267,9 @@ impl FilmstripPanel {
         let text = match library.source() {
             None => "Open a folder to see its photos here.",
             Some(_) if library.scanning() => "Looking for photos…",
-            Some(_) if library.unfiltered_len() > 0 => "No photos match the stars and label shown.",
+            Some(_) if library.unfiltered_len() > 0 => {
+                "No photos match the stars, label and flag shown."
+            }
             Some(CatalogSource::Folder(_)) if library.unsupported_raw_note().is_some() => {
                 "No supported RAW files in this folder."
             }
@@ -292,6 +311,10 @@ fn rating_filter_label(min_rating: u8) -> String {
 
 fn label_filter_label(label: Option<ColorLabel>) -> &'static str {
     label.map_or("All", ColorLabel::label)
+}
+
+fn flag_filter_label(flag: Option<PickFlag>) -> &'static str {
+    flag.map_or("All", PickFlag::label)
 }
 
 impl Render for FilmstripPanel {

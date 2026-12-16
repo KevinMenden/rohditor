@@ -384,6 +384,12 @@ impl SettingsDialog {
                 settings.auto_noise_reduction(),
                 AppSettings::set_auto_noise_reduction,
             ),
+            Setting::AutoAdvance => self.switch(
+                "auto-advance",
+                setting,
+                settings.auto_advance(),
+                AppSettings::set_auto_advance,
+            ),
             Setting::CpuOnly => self.switch(
                 "cpu-only",
                 setting,

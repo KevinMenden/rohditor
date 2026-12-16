@@ -1,4 +1,4 @@
-//! Rating and labelling photos: the sidecars hold the marks, and the catalog
+//! Rating, labelling and flagging photos: the sidecars hold the marks, and the catalog
 //! shows them.
 
 use std::path::PathBuf;

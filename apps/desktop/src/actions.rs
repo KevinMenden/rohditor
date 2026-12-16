@@ -10,7 +10,7 @@ use rohditor_edit::{
     RenderingProfileSelection, WhiteBalancePreset,
 };
 use rohditor_engine::catalog::library::LibrarySort;
-use rohditor_engine::marks::{ColorLabel, MAX_RATING};
+use rohditor_engine::marks::{ColorLabel, MAX_RATING, PickFlag};
 use rohditor_engine::open_document::BeforeBaseline;
 use rohditor_engine::settings::ColorTheme;
 use rohditor_engine::tools::CropAspect;
@@ -178,6 +178,16 @@ pub struct FilterByRating(pub u8);
 #[action(namespace = rohditor, no_json)]
 pub struct FilterByLabel(pub Option<ColorLabel>);
 
+/// Pick or reject the selected photos, or take their flag away.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Action)]
+#[action(namespace = rohditor, no_json)]
+pub struct FlagPhotos(pub PickFlag);
+
+/// Show only the photos with this pick flag, or with any.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Action)]
+#[action(namespace = rohditor, no_json)]
+pub struct FilterByFlag(pub Option<PickFlag>);
+
 /// Choose the demosaic algorithm, an app setting used for every photo.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Action)]
 #[action(namespace = rohditor, no_json)]
@@ -241,6 +251,11 @@ pub fn commands() -> Vec<Command> {
         command("photo: next", Some("right"), NextPhoto),
         command("photo: previous", Some("left"), PreviousPhoto),
         command("photo: select all", Some("secondary-a"), SelectAllPhotos),
+        // Culling, with the keys of other editors. Before the crop's own X, which comes first
+        // while cropping.
+        command("photo: pick", Some("p"), FlagPhotos(PickFlag::Picked)),
+        command("photo: reject", Some("x"), FlagPhotos(PickFlag::Rejected)),
+        command("photo: unflag", Some("u"), FlagPhotos(PickFlag::Unflagged)),
         command("album: new album", None, NewAlbum),
         command("album: add selected photos to album", None, AddToAlbum),
         command(
@@ -277,7 +292,7 @@ pub fn commands() -> Vec<Command> {
             None,
             ImportCameraProfile,
         ),
-        command("develop: apply preset", Some("p"), ApplyPreset),
+        command("develop: apply preset", Some("shift-p"), ApplyPreset),
         command("develop: save as preset", None, SavePreset),
         command("develop: choose lens profile", None, ChooseLens),
         command(
@@ -510,6 +525,11 @@ fn marking_commands() -> Vec<Command> {
         let name = format!("photo: show only {}", label.label().to_lowercase());
         command(name, None, FilterByLabel(Some(label)))
     }));
+    commands.push(command("photo: show any flag", None, FilterByFlag(None)));
+    commands.extend(PickFlag::ALL.into_iter().map(|flag| {
+        let name = format!("photo: show only {}", flag.label().to_lowercase());
+        command(name, None, FilterByFlag(Some(flag)))
+    }));
     commands
 }
 
@@ -617,6 +637,9 @@ pub fn bind_keys(cx: &mut App) {
             Some(context(PHOTO_CONTEXT))
         } else if is_for_painting(command.action.as_ref()) {
             Some(context(PAINTING_CONTEXT))
+        } else if command.action.partial_eq(&FlipCrop) {
+            // Its X rejects the photo outside the crop tool.
+            Some(context(CROPPING_CONTEXT))
         } else {
             Some(context(WORKSPACE_CONTEXT))
         };
@@ -668,6 +691,8 @@ pub const WORKSPACE_CONTEXT: &str = "Workspace";
 pub const PHOTO_CONTEXT: &str = "Photo";
 /// Added while painting a mask.
 pub const PAINTING_CONTEXT: &str = "Painting";
+/// Added while the crop tool is active.
+pub const CROPPING_CONTEXT: &str = "Cropping";
 
 fn context(name: &'static str) -> std::rc::Rc<gpui::KeyBindingContextPredicate> {
     std::rc::Rc::new(gpui::KeyBindingContextPredicate::Identifier(name.into()))

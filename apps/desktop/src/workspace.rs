@@ -4,6 +4,7 @@ mod batch_status;
 mod chrome;
 mod copy_paste;
 mod left_dock;
+mod marking;
 mod masks;
 mod notifications;
 mod peek;
@@ -21,26 +22,24 @@ use std::path::PathBuf;
 
 use rohditor_demosaic::DemosaicAlgorithm;
 use rohditor_engine::batch_export::BatchSummary;
-use rohditor_engine::marks::MarksFilter;
 use rohditor_engine::tools::{
     CropToolSession, LineTool, MaskToolSession, Picker, ToneTarget, ToolKind,
 };
 use rohditor_image::Orientation;
 
 use crate::actions::{
-    ActualPixels, AddToAlbum, ApplyPreset, ApplyTool, AutoNoiseReduction, AutoTone, CancelTool,
-    ChooseLens, CloseFile, CompareWith, CopySettings, CropTool, EditTool, Export, ExportPhotos,
-    ExportSelection, FilterByLabel, FilterByRating, FlipCrop, FlipHorizontal, FlipVertical,
-    FocusAdjustments, FocusPhoto, ImportCameraProfile, KeystoneGuides, LabelPhotos, LockCrop,
-    NewAlbum, NextPhoto, OpenFile, OpenFolder, OpenSettings, PAINTING_CONTEXT, PHOTO_CONTEXT,
-    PasteSettings, PickMixerColor, PickWhiteBalance, PreviousPhoto, Quit, RatePhotos, Redo,
-    RefreshFolders, RemoveFromAlbum, ResetAdjustments, ResetCrop, ResetSection, RotateLeft,
-    RotateRight, Save, SavePreset, SearchAdjustments, SelectAllPhotos, SetColorTheme,
-    SetCropAspect, SetDemosaic, SetHdrHeadroom, SetHighlightMethod, SetLensProfile, SetRendering,
-    SetWhiteBalance, ShowAlbums, ShowFiles, SortPhotos, StraightenLine, SyncSettings, TargetTone,
-    TargetToneSliders, ToggleClipping, ToggleCommandPalette, ToggleComparison, ToggleDevelop,
-    ToggleDiagnostics, ToggleFiles, ToggleFilmstrip, ToggleHdrHeadroom, Undo, WORKSPACE_CONTEXT,
-    ZoomToFit,
+    ActualPixels, AddToAlbum, ApplyPreset, ApplyTool, AutoNoiseReduction, AutoTone,
+    CROPPING_CONTEXT, CancelTool, ChooseLens, CloseFile, CompareWith, CopySettings, CropTool,
+    EditTool, Export, ExportPhotos, ExportSelection, FlipCrop, FlipHorizontal, FlipVertical,
+    FocusAdjustments, FocusPhoto, ImportCameraProfile, KeystoneGuides, LockCrop, NewAlbum,
+    NextPhoto, OpenFile, OpenFolder, OpenSettings, PAINTING_CONTEXT, PHOTO_CONTEXT, PasteSettings,
+    PickMixerColor, PickWhiteBalance, PreviousPhoto, Quit, Redo, RefreshFolders, RemoveFromAlbum,
+    ResetAdjustments, ResetCrop, ResetSection, RotateLeft, RotateRight, Save, SavePreset,
+    SearchAdjustments, SelectAllPhotos, SetColorTheme, SetCropAspect, SetDemosaic, SetHdrHeadroom,
+    SetHighlightMethod, SetLensProfile, SetRendering, SetWhiteBalance, ShowAlbums, ShowFiles,
+    SortPhotos, StraightenLine, SyncSettings, TargetTone, TargetToneSliders, ToggleClipping,
+    ToggleCommandPalette, ToggleComparison, ToggleDevelop, ToggleDiagnostics, ToggleFiles,
+    ToggleFilmstrip, ToggleHdrHeadroom, Undo, WORKSPACE_CONTEXT, ZoomToFit,
 };
 use crate::library::Library;
 use crate::panels::albums::{AlbumCommands, AlbumsPanel};
@@ -508,40 +507,6 @@ impl Workspace {
                 this.library
                     .update(cx, |library, cx| library.set_sort(action.0, cx));
             }))
-            .on_action(cx.listener(|this, action: &RatePhotos, _, cx| {
-                let rating = action.0;
-                let result = this
-                    .library
-                    .update(cx, |library, cx| library.rate_selection(rating, cx));
-                this.toast_failure(result, cx);
-            }))
-            .on_action(cx.listener(|this, action: &LabelPhotos, _, cx| {
-                let label = action.0;
-                let result = this
-                    .library
-                    .update(cx, |library, cx| library.label_selection(label, cx));
-                this.toast_failure(result, cx);
-            }))
-            .on_action(cx.listener(|this, action: &FilterByRating, _, cx| {
-                this.library.update(cx, |library, cx| {
-                    let filter = library.filter();
-                    let min_rating = action.0;
-                    library.set_filter(
-                        MarksFilter {
-                            min_rating,
-                            ..filter
-                        },
-                        cx,
-                    );
-                });
-            }))
-            .on_action(cx.listener(|this, action: &FilterByLabel, _, cx| {
-                this.library.update(cx, |library, cx| {
-                    let filter = library.filter();
-                    let label = action.0;
-                    library.set_filter(MarksFilter { label, ..filter }, cx);
-                });
-            }))
             .on_action(cx.listener(|this, _: &ToggleDevelop, _, cx| {
                 this.develop_open = !this.develop_open;
                 cx.notify();
@@ -668,6 +633,9 @@ impl Render for Workspace {
                 if masks.is_some_and(MaskToolSession::is_painting) {
                     context.add(PAINTING_CONTEXT);
                 }
+                if self.session.read(cx).tool().kind() == ToolKind::Crop {
+                    context.add(CROPPING_CONTEXT);
+                }
                 root.key_context(context)
             })
             .track_focus(&self.focus)
@@ -680,6 +648,7 @@ impl Render for Workspace {
             .text_size(UI_FONT_SIZE)
             .text_color(theme.text);
         let root = self.with_actions(root, cx);
+        let root = self.with_marking_actions(root, cx);
         self.with_mask_actions(root, cx)
             .child(self.title_bar(window, cx))
             .child(

@@ -11,6 +11,7 @@ pub enum SectionId {
     NeuralModels,
     Plugins,
     Editing,
+    Library,
     Performance,
 }
 
@@ -23,6 +24,7 @@ pub enum SubsectionId {
     InstalledModels,
     InstalledPlugins,
     Defaults,
+    Culling,
     Hardware,
 }
 
@@ -35,6 +37,7 @@ pub enum Setting {
     Plugins,
     OutputGamut,
     AutoNoiseReduction,
+    AutoAdvance,
     CpuOnly,
 }
 
@@ -106,6 +109,15 @@ pub const SECTIONS: &[SectionDef] = &[
             id: SubsectionId::Defaults,
             title: "Defaults",
             settings: &[Setting::AutoNoiseReduction],
+        }],
+    },
+    SectionDef {
+        id: SectionId::Library,
+        title: "Library",
+        subsections: &[SubsectionDef {
+            id: SubsectionId::Culling,
+            title: "Culling",
+            settings: &[Setting::AutoAdvance],
         }],
     },
     SectionDef {
@@ -218,6 +230,7 @@ impl Setting {
             Self::Plugins => "Plugins",
             Self::OutputGamut => "Output gamut mapping",
             Self::AutoNoiseReduction => "Automatic noise reduction",
+            Self::AutoAdvance => "Auto-advance",
             Self::CpuOnly => "CPU only",
         }
     }
@@ -247,6 +260,10 @@ impl Setting {
             Self::AutoNoiseReduction => {
                 "Estimate each new photo's noise and start noisy ones with color noise \
                  reduction; low-ISO photos are left alone. Photos with saved edits keep them."
+            }
+            Self::AutoAdvance => {
+                "Open the next photo after rating, labelling, picking or rejecting the open one \
+                 by key, to cull a shoot one key per photo."
             }
             Self::CpuOnly => {
                 "Don't use the GPU for image processing. Takes effect after a restart."
@@ -281,6 +298,7 @@ mod tests {
             SectionId::NeuralModels,
             SectionId::Plugins,
             SectionId::Editing,
+            SectionId::Library,
             SectionId::Performance,
         ] {
             assert_eq!(section(id).id, id);

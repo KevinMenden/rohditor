@@ -1,16 +1,16 @@
-//! Rating and labelling the selected photos, and showing only some of them.
+//! Rating, labelling and flagging the selected photos, and showing only some of them.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use gpui::Context;
 use rohditor_engine::catalog::CatalogState;
 use rohditor_engine::catalog::marking::{mark_photos, toggle_label};
-use rohditor_engine::marks::{ColorLabel, MarksChange, MarksFilter};
+use rohditor_engine::marks::{ColorLabel, MarksChange, MarksFilter, PickFlag};
 
 use super::Library;
 
 impl Library {
-    /// Which photos are shown, by rating and color label.
+    /// Which photos are shown, by rating, color label and pick flag.
     pub fn filter(&self) -> MarksFilter {
         self.state.filter
     }
@@ -39,6 +39,18 @@ impl Library {
             },
             cx,
         )
+    }
+
+    /// Give the selected photos `flag`; [`PickFlag::Unflagged`] takes it away.
+    pub fn flag_selection(&mut self, flag: PickFlag, cx: &mut Context<Self>) -> Result<(), String> {
+        self.mark_selection(|_, _| MarksChange::Flag(flag), cx)
+    }
+
+    /// The photo to open after the open one was marked on its own, for auto-advance. Asked
+    /// before marking, since the mark may make the filter hide the open photo.
+    pub fn after_marking(&self) -> Option<PathBuf> {
+        let next = self.state.after_marking(&self.catalog);
+        next.map(Path::to_path_buf)
     }
 
     /// Write a change to the selected photos' sidecars. Says how many could not be changed, and

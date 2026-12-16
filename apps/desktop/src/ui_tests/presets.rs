@@ -56,7 +56,7 @@ fn presets_are_saved_applied_and_managed() {
     assert_eq!(harness.lookup("adjustment:preset-amount"), None);
 
     // By key.
-    harness.keys("escape p");
+    harness.keys("escape shift-p");
     type_text(&mut harness, "bri");
     harness.keys("enter");
     harness.draw();
