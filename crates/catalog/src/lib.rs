@@ -9,7 +9,8 @@ mod thumbnail;
 
 pub use cache::{CacheError, CachedThumbnail, ThumbnailCache, ThumbnailCacheKey};
 pub use scanner::{
-    CatalogEntry, FolderListing, ScanError, ScannedFile, list_folder, scan_files, scan_folder,
+    CatalogEntry, FolderListing, ScanError, ScannedFile, UnsupportedRaw, list_folder, scan_files,
+    scan_folder, scan_unsupported_raw,
 };
 pub use thumbnail::{
     DEFAULT_THUMBNAIL_JPEG_QUALITY, DEFAULT_THUMBNAIL_LONG_EDGE, GeneratedThumbnail,

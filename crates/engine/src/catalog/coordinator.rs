@@ -130,7 +130,7 @@ mod tests {
     use image::{Rgb, RgbImage};
     use rohditor_catalog::Thumbnail;
 
-    use rohditor_catalog::scan_folder;
+    use rohditor_catalog::{UnsupportedRaw, scan_folder};
 
     use super::*;
     use crate::catalog::ThumbnailResult;
@@ -184,6 +184,7 @@ mod tests {
         directory.create_arw("b.arw");
         directory.create_arw("a.arw");
         File::create(directory.path().join("notes.txt")).expect("create unrelated file");
+        File::create(directory.path().join("c.RAF")).expect("create unsupported RAW file");
 
         let catalog = coordinator(Some(ThumbnailCache::new(directory.path().join("thumbs"))));
         catalog
@@ -205,8 +206,23 @@ mod tests {
             .next()
             .expect("scan entries event");
         assert_eq!(names, ["a.arw", "b.arw"]);
-        // Exactly one scan start, one entries batch, and one result per file.
-        assert_eq!(events.len(), 4);
+        // Exactly one scan start, one entries batch, the unsupported formats, and one result per
+        // file.
+        assert_eq!(events.len(), 5);
+        let unsupported = events
+            .iter()
+            .find_map(|event| match event {
+                CatalogEvent::ScanUnsupported { formats, .. } => Some(formats.as_slice()),
+                _ => None,
+            })
+            .expect("unsupported formats event");
+        assert_eq!(
+            unsupported,
+            [UnsupportedRaw {
+                extension: "RAF".to_owned(),
+                count: 1
+            }]
+        );
         for event in &events {
             if let CatalogEvent::ThumbnailReady {
                 outcome: ThumbnailResult::Failed(reason),

@@ -1,10 +1,11 @@
 use std::cmp::Ordering;
+use std::collections::BTreeMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
-use rohditor_raw::{SUPPORTED_EXTENSIONS, SourceIdentity};
+use rohditor_raw::{SUPPORTED_EXTENSIONS, SourceIdentity, UNSUPPORTED_RAW_EXTENSIONS};
 use thiserror::Error;
 
 /// A supported image discovered in a catalog folder.
@@ -194,6 +195,44 @@ pub fn list_folder(path: impl AsRef<Path>) -> Result<FolderListing, ScanError> {
         });
     }
     Ok(listing)
+}
+
+/// How many files of one RAW format a folder holds that Rohditor does not support yet.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnsupportedRaw {
+    /// The format's file extension in capitals, for example `RAF`.
+    pub extension: String,
+    pub count: usize,
+}
+
+/// The files of `path` that [`scan_folder`] leaves out because their RAW format is not supported
+/// yet, counted by extension and sorted by it. Other files (JPEGs, sidecars) are not RAWs and not
+/// counted.
+pub fn scan_unsupported_raw(path: impl AsRef<Path>) -> Result<Vec<UnsupportedRaw>, ScanError> {
+    let mut counts: BTreeMap<String, usize> = BTreeMap::new();
+    for directory_entry in read_folder(path.as_ref())? {
+        let Ok(directory_entry) = directory_entry else {
+            continue;
+        };
+        let file_name = directory_entry.file_name();
+        let is_file = directory_entry
+            .file_type()
+            .is_ok_and(|file_type| file_type.is_file());
+        if !is_file || is_hidden(&file_name) {
+            continue;
+        }
+        let Some(extension) = Path::new(&file_name).extension() else {
+            continue;
+        };
+        let extension = extension.to_string_lossy().to_ascii_lowercase();
+        if UNSUPPORTED_RAW_EXTENSIONS.contains(&extension.as_str()) {
+            *counts.entry(extension.to_ascii_uppercase()).or_default() += 1;
+        }
+    }
+    Ok(counts
+        .into_iter()
+        .map(|(extension, count)| UnsupportedRaw { extension, count })
+        .collect())
 }
 
 fn read_folder(path: &Path) -> Result<fs::ReadDir, ScanError> {
@@ -496,6 +535,35 @@ mod tests {
         assert_eq!(files, ["b2.arw", "b10.ARW"]);
         assert!(matches!(
             list_folder(directory.path().join("missing")),
+            Err(ScanError::NotFound { .. })
+        ));
+    }
+
+    #[test]
+    fn unsupported_raw_files_are_counted_by_format() {
+        let directory = TestDirectory::new();
+        for name in [
+            "a.RAF",
+            "b.raf",
+            "c.orf",
+            ".hidden.raf",
+            "photo.jpg",
+            "d.arw",
+            "noext",
+        ] {
+            directory.create_file(name);
+        }
+        fs::create_dir(directory.path().join("folder.raf")).expect("create subfolder");
+
+        let unsupported = scan_unsupported_raw(directory.path()).expect("scan test directory");
+
+        let counts: Vec<(&str, usize)> = unsupported
+            .iter()
+            .map(|format| (format.extension.as_str(), format.count))
+            .collect();
+        assert_eq!(counts, [("ORF", 1), ("RAF", 2)]);
+        assert!(matches!(
+            scan_unsupported_raw(directory.path().join("missing")),
             Err(ScanError::NotFound { .. })
         ));
     }

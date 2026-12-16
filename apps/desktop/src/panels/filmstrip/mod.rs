@@ -146,6 +146,7 @@ impl FilmstripPanel {
         let sort = library.sort();
         let filter = library.filter();
         let title = library.source().map(CatalogSource::title);
+        let unsupported = library.unsupported_raw_note();
         let photos = if count == 1 { "photo" } else { "photos" };
         let faint = |text: String| div().flex_none().text_color(theme.faint).child(text);
         div()
@@ -160,6 +161,16 @@ impl FilmstripPanel {
             .child(div().min_w_0().truncate().children(title))
             .when(count > 0, |header| {
                 header.child(faint(format!("{count} {photos}")))
+            })
+            .when_some(unsupported, |header, note| {
+                header.child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .text_color(theme.faint)
+                        .child(note)
+                        .test_id("unsupported-raw"),
+                )
             })
             .when(selected > 1, |header| {
                 let label = format!("{selected} selected");
@@ -240,6 +251,9 @@ impl FilmstripPanel {
             None => "Open a folder to see its photos here.",
             Some(_) if library.scanning() => "Looking for photos…",
             Some(_) if library.unfiltered_len() > 0 => "No photos match the stars and label shown.",
+            Some(CatalogSource::Folder(_)) if library.unsupported_raw_note().is_some() => {
+                "No supported RAW files in this folder."
+            }
             Some(CatalogSource::Folder(_)) => "No RAW files in this folder.",
             Some(CatalogSource::Album { .. }) => "No photos in this album.",
         };

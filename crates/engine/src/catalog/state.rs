@@ -7,7 +7,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use rohditor_catalog::{PlaceholderReason, ScannedFile, Thumbnail};
+use rohditor_catalog::{PlaceholderReason, ScannedFile, Thumbnail, UnsupportedRaw};
 use rohditor_raw::SourceIdentity;
 
 use super::{CatalogEvent, CatalogSource, ThumbnailResult};
@@ -34,6 +34,8 @@ pub struct CatalogState {
     index_by_path: HashMap<PathBuf, usize>,
     failure: Option<String>,
     scanning: bool,
+    /// The RAW formats of the folder shown that are not supported yet.
+    unsupported_raw: Vec<UnsupportedRaw>,
 }
 
 #[derive(Debug)]
@@ -81,6 +83,7 @@ impl CatalogState {
                 self.generation = generation;
                 self.failure = None;
                 self.scanning = true;
+                self.unsupported_raw.clear();
             }
             CatalogEvent::ScanEntries {
                 generation,
@@ -90,6 +93,14 @@ impl CatalogState {
                 if generation == self.generation {
                     self.replace_photos(files, &marks);
                     self.scanning = false;
+                }
+            }
+            CatalogEvent::ScanUnsupported {
+                generation,
+                formats,
+            } => {
+                if generation == self.generation {
+                    self.unsupported_raw = formats;
                 }
             }
             CatalogEvent::ScanFailed { generation, reason } => {
@@ -127,6 +138,7 @@ impl CatalogState {
         self.generation = 0;
         self.failure = None;
         self.scanning = false;
+        self.unsupported_raw.clear();
     }
 
     /// Take over a scan, keeping the thumbnails of photos that did not change.
@@ -205,6 +217,26 @@ impl CatalogState {
 
     pub fn scanning(&self) -> bool {
         self.scanning
+    }
+
+    /// The RAW files of the folder shown that are left out because their format is not supported
+    /// yet. Empty for an album and until the folder is scanned.
+    pub fn unsupported_raw(&self) -> &[UnsupportedRaw] {
+        &self.unsupported_raw
+    }
+
+    /// Says that RAW files were left out because their format is not supported yet, for example
+    /// `3 RAF, 1 ORF not supported yet`. `None` when there are none.
+    pub fn unsupported_raw_note(&self) -> Option<String> {
+        if self.unsupported_raw.is_empty() {
+            return None;
+        }
+        let formats: Vec<String> = self
+            .unsupported_raw
+            .iter()
+            .map(|format| format!("{} {}", format.count, format.extension))
+            .collect();
+        Some(format!("{} not supported yet", formats.join(", ")))
     }
 
     /// The paths of all photos, missing ones included.
@@ -340,6 +372,44 @@ mod tests {
         });
         assert_eq!((state.entry_count(), state.source()), (0, None));
         assert!(!state.scanning());
+    }
+
+    #[test]
+    fn unsupported_formats_belong_to_the_scan_that_found_them() {
+        let directory = TestDirectory::new();
+        let source = CatalogSource::Folder(directory.path().to_path_buf());
+        let raf = |count| {
+            vec![UnsupportedRaw {
+                extension: "RAF".to_owned(),
+                count,
+            }]
+        };
+        let mut state = CatalogState::default();
+        start(&mut state, 2, source.clone());
+        state.apply_event(CatalogEvent::ScanUnsupported {
+            generation: 1,
+            formats: raf(9),
+        });
+        assert!(state.unsupported_raw().is_empty());
+        assert_eq!(state.unsupported_raw_note(), None);
+        state.apply_event(CatalogEvent::ScanUnsupported {
+            generation: 2,
+            formats: raf(3),
+        });
+        assert_eq!(state.unsupported_raw(), raf(3));
+        assert_eq!(
+            state.unsupported_raw_note().as_deref(),
+            Some("3 RAF not supported yet")
+        );
+        // A new scan, and clearing, forget them until the scan reports again.
+        start(&mut state, 3, source);
+        assert!(state.unsupported_raw().is_empty());
+        state.apply_event(CatalogEvent::ScanUnsupported {
+            generation: 3,
+            formats: raf(1),
+        });
+        state.clear();
+        assert!(state.unsupported_raw().is_empty());
     }
 
     fn start(state: &mut CatalogState, generation: u64, source: CatalogSource) {
