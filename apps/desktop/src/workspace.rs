@@ -36,10 +36,11 @@ use crate::actions::{
     PasteSettings, PickMixerColor, PickWhiteBalance, PreviousPhoto, Quit, RatePhotos, Redo,
     RefreshFolders, RemoveFromAlbum, ResetAdjustments, ResetCrop, ResetSection, RotateLeft,
     RotateRight, Save, SavePreset, SearchAdjustments, SelectAllPhotos, SetColorTheme,
-    SetCropAspect, SetDemosaic, SetHighlightMethod, SetLensProfile, SetRendering, SetWhiteBalance,
-    ShowAlbums, ShowFiles, SortPhotos, StraightenLine, SyncSettings, TargetTone, TargetToneSliders,
-    ToggleClipping, ToggleCommandPalette, ToggleComparison, ToggleDevelop, ToggleDiagnostics,
-    ToggleFiles, ToggleFilmstrip, Undo, WORKSPACE_CONTEXT, ZoomToFit,
+    SetCropAspect, SetDemosaic, SetHdrHeadroom, SetHighlightMethod, SetLensProfile, SetRendering,
+    SetWhiteBalance, ShowAlbums, ShowFiles, SortPhotos, StraightenLine, SyncSettings, TargetTone,
+    TargetToneSliders, ToggleClipping, ToggleCommandPalette, ToggleComparison, ToggleDevelop,
+    ToggleDiagnostics, ToggleFiles, ToggleFilmstrip, ToggleHdrHeadroom, Undo, WORKSPACE_CONTEXT,
+    ZoomToFit,
 };
 use crate::library::Library;
 use crate::panels::albums::{AlbumCommands, AlbumsPanel};
@@ -435,6 +436,7 @@ impl Workspace {
             },
             ImportCameraProfile => |session, cx| session.prompt_camera_profile(cx),
             ToggleClipping => |session, cx| session.toggle_clipping(cx),
+            ToggleHdrHeadroom => |session, cx| session.toggle_hdr_headroom(cx),
         );
         root.on_action(cx.listener(|this, _: &Export, window, cx| this.open_export(window, cx)))
             .on_action(cx.listener(|this, _: &ExportSelection, window, cx| {
@@ -464,6 +466,11 @@ impl Workspace {
             }))
             .on_action(cx.listener(|this, _: &ActualPixels, _, cx| {
                 this.viewport.update(cx, Viewport::actual_pixels);
+            }))
+            .on_action(cx.listener(|this, action: &SetHdrHeadroom, _, cx| {
+                let stops = action.0;
+                this.session
+                    .update(cx, |session, cx| session.set_hdr_headroom_stops(stops, cx));
             }))
             .on_action(cx.listener(|this, action: &ToggleComparison, _, cx| {
                 let mode = action.0;

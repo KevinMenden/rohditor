@@ -6,15 +6,16 @@ use gpui::{
     Context, CursorStyle, Decorations, Div, Hsla, IntoElement, MouseButton, ResizeEdge, Role,
     SharedString, Window, div, img, prelude::*, px,
 };
+use rohditor_core::{HDR_HEADROOM_STOPS_MAX, HDR_HEADROOM_STOPS_MIN};
 use rohditor_engine::catalog::CatalogSource;
 use rohditor_engine::open_document::{BeforeBaseline, OpenDocument, file_name};
 use rohditor_engine::view::{ComparisonMode, ViewState};
 
 use super::Workspace;
 use crate::actions::{
-    ActualPixels, CompareWith, Export, OpenSettings, Quit, Redo, ToggleClipping,
-    ToggleCommandPalette, ToggleComparison, ToggleDevelop, ToggleFiles, ToggleFilmstrip, Undo,
-    ZoomToFit,
+    ActualPixels, CompareWith, Export, OpenSettings, Quit, Redo, SetHdrHeadroom, ToggleClipping,
+    ToggleCommandPalette, ToggleComparison, ToggleDevelop, ToggleFiles, ToggleFilmstrip,
+    ToggleHdrHeadroom, Undo, ZoomToFit,
 };
 use crate::assets::Icon;
 use crate::theme::{
@@ -249,6 +250,15 @@ impl Workspace {
                         )
                         .when(session.clipping_shown(), |button| button.bg(theme.selected)),
                     )
+                    .child(
+                        command_button("toggle-hdr-headroom", Icon::Hdr, ToggleHdrHeadroom, true)
+                            .when(session.hdr_headroom_shown(), |button| {
+                                button.bg(theme.selected)
+                            }),
+                    )
+                    .when(session.hdr_headroom_shown(), |bar| {
+                        bar.child(self.hdr_headroom_dropdown(session.hdr_headroom_stops()))
+                    })
                     .child(text(session.processor()))
                     .child(
                         command_button("toggle-develop", Icon::Sliders, ToggleDevelop, true)
@@ -278,6 +288,25 @@ impl Workspace {
                     .into_iter()
                     .map(|one| MenuEntry::command(CompareWith(one)).checked(baseline == one));
                 modes.chain(baselines).collect()
+            },
+        )
+    }
+
+    fn hdr_headroom_dropdown(&self, stops: u8) -> impl IntoElement + use<> {
+        let value = if stops == 1 {
+            "1 stop".to_owned()
+        } else {
+            format!("{stops} stops")
+        };
+        dropdown(
+            "hdr-headroom",
+            "HDR headroom",
+            value,
+            self.overlays.clone(),
+            move |_, _| {
+                (HDR_HEADROOM_STOPS_MIN..=HDR_HEADROOM_STOPS_MAX)
+                    .map(|one| MenuEntry::command(SetHdrHeadroom(one)).checked(one == stops))
+                    .collect()
             },
         )
     }

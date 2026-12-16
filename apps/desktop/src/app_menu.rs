@@ -6,8 +6,8 @@ use gpui::{Action, App, Menu, MenuItem, OsAction};
 use crate::actions::{
     ActualPixels, CloseFile, Command, CopySettings, Export, ExportSelection, Hide, OpenFile,
     OpenFolder, OpenSettings, PasteSettings, Quit, Redo, RefreshFolders, Save, SyncSettings,
-    ToggleClipping, ToggleCommandPalette, ToggleDevelop, ToggleFiles, ToggleFilmstrip, Undo,
-    ZoomToFit,
+    ToggleClipping, ToggleCommandPalette, ToggleDevelop, ToggleFiles, ToggleFilmstrip,
+    ToggleHdrHeadroom, Undo, ZoomToFit,
 };
 
 /// Sets the menu bar on macOS. Its entries show the keys bound to their commands, so call it
@@ -53,6 +53,7 @@ fn menus() -> Vec<Menu> {
             item(ZoomToFit),
             item(ActualPixels),
             item(ToggleClipping),
+            item(ToggleHdrHeadroom),
             MenuItem::separator(),
             item(ToggleFiles),
             item(ToggleFilmstrip),

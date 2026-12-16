@@ -39,6 +39,8 @@ mod camera_look_worker;
 mod diagnostics;
 #[path = "export_worker.rs"]
 mod export_worker;
+#[path = "headroom_job.rs"]
+mod headroom_job;
 #[path = "local_detail.rs"]
 mod local_detail;
 #[path = "mask_proxy.rs"]
@@ -56,6 +58,7 @@ mod tone_sample;
 
 pub use camera_look_worker::CameraLookJob;
 pub use diagnostics::WorkerPreviewDiagnostics;
+pub use headroom_job::HeadroomOverlayJob;
 pub use mask_proxy::{MASK_PROXY_LONG_EDGE, MaskProxyJob};
 pub use mixer_sample::MixerSampleJob;
 pub use neural_worker::NeuralResult;
@@ -290,6 +293,19 @@ pub enum WorkerEvent {
         layer: u32,
         message: String,
     },
+    /// Preview-resolution HDR headroom overlay computed from the cached preview base.
+    HeadroomOverlayReady {
+        ticket: PreviewTicket,
+        headroom_stops: u8,
+        full_frame: bool,
+        overlay: Box<rohditor_core::HeadroomMap>,
+    },
+    HeadroomOverlayFailed {
+        ticket: PreviewTicket,
+        headroom_stops: u8,
+        full_frame: bool,
+        message: String,
+    },
     /// The proxy image a mask is segmented from.
     MaskProxyReady {
         ticket: PreviewTicket,
@@ -408,6 +424,7 @@ pub enum WorkerRequest {
     SampleTone(Box<ToneSampleJob>),
     SampleColorRange(Box<ColorSampleJob>),
     RenderMaskOverlay(Box<MaskOverlayJob>),
+    RenderHeadroomOverlay(Box<HeadroomOverlayJob>),
     RenderMaskProxy(Box<MaskProxyJob>),
     FitCameraLook(Box<CameraLookJob>),
     EstimateNoise(Box<NoiseProfileJob>),
@@ -425,6 +442,7 @@ pub struct RenderCoordinator {
     events: mpsc::Receiver<WorkerEvent>,
     previews: Arc<PreviewMailbox>,
     range_jobs: range_jobs::RangeJobControl,
+    headroom_jobs: headroom_job::HeadroomJobControl,
     worker: Option<JoinHandle<()>>,
     /// Where noise estimates are kept between runs; `None` estimates every open.
     noise_cache: Option<NoiseCache>,
@@ -525,6 +543,7 @@ impl RenderCoordinator {
             events: event_receiver,
             previews,
             range_jobs: range_jobs::RangeJobControl::default(),
+            headroom_jobs: headroom_job::HeadroomJobControl::default(),
             worker: Some(worker),
             noise_cache: None,
         })
@@ -702,6 +721,37 @@ impl RenderCoordinator {
         })))
     }
 
+    /// Render the preview-resolution HDR headroom overlay for `headroom_stops` above diffuse
+    /// white, sharing the worker's cached demosaiced base. The result arrives as
+    /// [`WorkerEvent::HeadroomOverlayReady`].
+    pub fn render_headroom_overlay(
+        &self,
+        ticket: PreviewTicket,
+        frame: Arc<RawFrame>,
+        recipe: EditRecipe,
+        headroom_stops: u8,
+        full_frame: bool,
+        options: PreviewOptions,
+    ) -> Result<(), String> {
+        self.send(WorkerRequest::RenderHeadroomOverlay(Box::new(
+            HeadroomOverlayJob {
+                ticket,
+                frame,
+                recipe,
+                headroom_stops,
+                full_frame,
+                options,
+                liveness: self.headroom_jobs.request(ticket.document_id),
+            },
+        )))
+    }
+
+    /// Cancel any queued or running HDR headroom overlay render for `document_id` while leaving
+    /// base preparation alive.
+    pub fn cancel_headroom_overlay(&self, document_id: u64) {
+        self.headroom_jobs.cancel_headroom(document_id);
+    }
+
     /// Render the proxy a segmentation model is run on, from the document's developed image.
     /// The result arrives as [`WorkerEvent::MaskProxyReady`]. Later edits do not make it stale,
     /// only closing the document does.
@@ -788,6 +838,7 @@ impl RenderCoordinator {
     pub fn abandon(&self, document_id: u64) {
         self.previews.abandon(document_id, None);
         self.range_jobs.cancel_document(document_id);
+        self.headroom_jobs.cancel_document(document_id);
         drop(
             self.requests
                 .send(WorkerRequest::AbandonDocument(document_id)),
@@ -924,6 +975,10 @@ fn worker_loop(
                 neural.route_job(&mut *job, &preview_cache, false);
                 range_jobs::process_mask_overlay(*job, &sink, &pipeline, &mut preview_cache);
             }
+            WorkerRequest::RenderHeadroomOverlay(mut job) => {
+                neural.route_job(&mut *job, &preview_cache, false);
+                headroom_job::process_headroom_overlay(*job, &sink, &pipeline, &mut preview_cache);
+            }
             WorkerRequest::RenderMaskProxy(mut job) => {
                 neural.route_job(&mut *job, &preview_cache, false);
                 mask_proxy::process_mask_proxy(*job, &sink, &pipeline, &mut preview_cache);
@@ -1003,6 +1058,7 @@ impl WorkerRequest {
             Self::SampleTone(job) => Some(job.ticket.document_id),
             Self::SampleColorRange(job) => Some(job.ticket.document_id),
             Self::RenderMaskOverlay(job) => Some(job.ticket.document_id),
+            Self::RenderHeadroomOverlay(job) => Some(job.ticket.document_id),
             Self::RenderMaskProxy(job) => Some(job.ticket.document_id),
             Self::NeuralFinished(result) => Some(result.document_id()),
             Self::PreviewAvailable | Self::Shutdown | Self::CaptureDevice { .. } => None,

@@ -12,6 +12,7 @@ mod display;
 mod editing;
 mod events;
 mod export;
+mod headroom;
 mod mask_tint;
 mod masks;
 mod models;
@@ -134,6 +135,7 @@ pub struct Session {
     /// The tone under the press that arrived from the worker and is not grabbed yet.
     tone_sampled: Option<f32>,
     mask_tint: mask_tint::MaskTint,
+    headroom: headroom::Headroom,
     next_document_id: u64,
     next_export_id: u64,
     /// What the export dialog chose last.
@@ -190,6 +192,7 @@ impl Session {
             tone_drag: None,
             tone_sampled: None,
             mask_tint: mask_tint::MaskTint::default(),
+            headroom: headroom::Headroom::default(),
             next_document_id: 1,
             next_export_id: 1,
             export_options: export::default_options(),
@@ -334,6 +337,7 @@ impl Session {
         self.save_now();
         self.display.clear();
         self.mask_tint.clear();
+        self.headroom.clear();
         if let Some(mut document) = self.document.take() {
             // The model should not go on for a photo that is not shown any more.
             document.cancel_ai_mask(&self.masks);
@@ -393,6 +397,7 @@ impl Session {
             delays.extend(self.saves.autosave(document));
         }
         self.refresh_mask_tint();
+        self.refresh_headroom_overlay();
         self.remove_retired_images(cx);
         if self.saves.pending() {
             // The save worker has no wake-up of its own.
@@ -413,6 +418,7 @@ impl Session {
     fn remove_retired_images(&self, cx: &mut App) {
         self.display.remove_retired(cx);
         self.mask_tint.remove_retired(cx);
+        self.headroom.remove_retired(cx);
     }
 }
 

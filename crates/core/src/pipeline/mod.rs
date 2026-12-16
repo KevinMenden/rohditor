@@ -8,6 +8,7 @@ mod detail;
 mod detail_contract;
 mod extended_export;
 mod gain_map_export;
+mod headroom_overlay;
 mod linear_sensor;
 mod local_detail;
 mod local_work;

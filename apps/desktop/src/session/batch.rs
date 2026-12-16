@@ -104,6 +104,7 @@ impl Session {
         self.apply_tool(cx);
         self.save_now();
         self.export_options = options.clone();
+        self.refresh_headroom_overlay();
         self.batch_naming = naming.clone();
         self.batch = Some(ActiveBatch {
             progress: BatchProgress {

@@ -11,6 +11,7 @@
 mod ai_masks;
 mod camera_look;
 mod comparison;
+mod headroom_overlay;
 mod lens;
 mod mask_tint;
 mod noise;
@@ -37,6 +38,7 @@ use rohditor_raw::{RawFileInfo, RawFrame};
 pub use ai_masks::{AiMaskFailure, AiMaskStatus, AiMaskTarget};
 pub use camera_look::CameraLookState;
 pub use comparison::{BeforeBaseline, ComparisonEvent};
+pub use headroom_overlay::HeadroomUpdate;
 pub use lens::LensProfiles;
 pub use mask_tint::TintUpdate;
 pub use noise::{NoisePurpose, NoiseState, NoiseSuggestion};
@@ -85,6 +87,7 @@ pub struct OpenDocument {
     /// A picker's sample on its way from the worker.
     pending_pick: Option<PreviewTicket>,
     mask_tint: mask_tint::MaskTint,
+    headroom_overlay: headroom_overlay::HeadroomOverlayState,
     /// The subject or sky mask being made, or why it failed.
     ai_mask: ai_masks::AiMaskState,
     /// The object being selected by clicks, while the frontend selects one.
@@ -117,6 +120,7 @@ impl OpenDocument {
             noise: NoiseState::default(),
             pending_pick: None,
             mask_tint: mask_tint::MaskTint::default(),
+            headroom_overlay: headroom_overlay::HeadroomOverlayState::default(),
             ai_mask: ai_masks::AiMaskState::default(),
             object_selection: None,
         }
@@ -145,6 +149,7 @@ impl OpenDocument {
         self.open_status.is_none()
             && self.preview.status.is_none()
             && self.preview.histogram_revision == Some(self.edits.revision())
+            && self.is_headroom_overlay_settled()
             && !self.camera_look_pending()
             && self
                 .comparison

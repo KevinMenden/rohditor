@@ -17,6 +17,7 @@ mod driver;
 mod export;
 mod files;
 mod filmstrip;
+mod headroom;
 mod light;
 mod masks;
 mod optics;

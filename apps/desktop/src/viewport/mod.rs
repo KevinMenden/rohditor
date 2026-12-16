@@ -7,6 +7,7 @@
 mod clipping;
 mod comparison;
 mod crop;
+mod headroom;
 mod masks;
 pub mod overlay;
 mod picker;
@@ -21,7 +22,7 @@ use gpui::{
     Role, ScrollEvent, Window, canvas, div, point, prelude::*, px, size,
 };
 use rohditor_engine::view::{
-    ComparisonLayout, ImagePlacement, Pane, ViewRect, ViewState, fit_scale,
+    ComparisonLayout, ComparisonMode, ImagePlacement, Pane, ViewRect, ViewState, fit_scale,
 };
 
 use crate::session::{Display, Session};
@@ -29,6 +30,7 @@ use crate::theme::theme;
 use crate::ui::test_id::TestId as _;
 use clipping::ClippingOverlay;
 use crop::CropOverlay;
+use headroom::HeadroomOverlay;
 use masks::MaskOverlay;
 use overlay::{Overlay, pair};
 use picker::PickerOverlay;
@@ -84,6 +86,7 @@ impl Viewport {
         Self {
             overlays: vec![
                 Box::new(ClippingOverlay(session.clone())),
+                Box::new(HeadroomOverlay(session.clone())),
                 Box::new(CropOverlay(session.clone())),
                 Box::new(MaskOverlay::new(session.clone())),
                 Box::new(PickerOverlay(session.clone())),
@@ -424,6 +427,11 @@ impl Render for Viewport {
         let opening = session.display().is_none() && !empty;
         let marks =
             comparison::marks(session.comparison(), session.before_baseline()).filter(|_| !empty);
+        let headroom_legend = (!empty
+            && session.hdr_headroom_shown()
+            && session.hdr_headroom_image().is_some()
+            && session.comparison().mode() != Some(ComparisonMode::Before))
+        .then(|| headroom::legend(session.hdr_headroom_stops()));
         div()
             .id("viewport")
             .role(Role::Image)
@@ -451,6 +459,7 @@ impl Render for Viewport {
                 .size_full(),
             )
             .children(marks)
+            .children(headroom_legend)
             .when(empty, |view| view.child(welcome()))
             .when(opening, |view| {
                 view.child(
