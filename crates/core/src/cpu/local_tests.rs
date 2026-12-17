@@ -569,6 +569,7 @@ fn adjusted_with_copy(
         recipe,
         Some(&stage),
         super::Rendition::Sdr,
+        &crate::PluginSet::default(),
         &CancellationToken::new(),
     )
     .expect("adjusts");

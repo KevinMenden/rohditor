@@ -9,6 +9,7 @@ use rohditor_edit::{
     AiMaskKind, HighlightMethod, LensProfileSelection, MaskMode, RecipeSection,
     RenderingProfileSelection, WhiteBalancePreset,
 };
+use rohditor_engine::catalog::grid::GridStep;
 use rohditor_engine::catalog::library::LibrarySort;
 use rohditor_engine::marks::{ColorLabel, MAX_RATING, PickFlag};
 use rohditor_engine::open_document::BeforeBaseline;
@@ -93,6 +94,8 @@ actions!(
         ShowAlbums,
         ToggleFilmstrip,
         ToggleDevelop,
+        ShowGallery,
+        ShowEditor,
         FocusAdjustments,
         SearchAdjustments,
         FocusPhoto,
@@ -156,6 +159,11 @@ pub struct CompareWith(pub BeforeBaseline);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Action)]
 #[action(namespace = rohditor, no_json)]
 pub struct SortPhotos(pub LibrarySort);
+
+/// Move the gallery's cursor, which selects the photo it lands on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Action)]
+#[action(namespace = rohditor, no_json)]
+pub struct MoveCursor(pub GridStep);
 
 /// Give the selected photos this many stars; 0 takes them away.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Action)]
@@ -400,6 +408,8 @@ pub fn commands() -> Vec<Command> {
             ToggleDevelop,
         ),
         command("view: toggle diagnostics", None, ToggleDiagnostics),
+        command("view: gallery", Some("g"), ShowGallery),
+        command("view: editor", None, ShowEditor),
         command(
             "view: focus adjustments",
             Some("secondary-d"),
@@ -659,6 +669,7 @@ pub fn bind_keys(cx: &mut App) {
     panels::develop::bind_keys(cx);
     panels::file_tree::bind_keys(cx);
     panels::albums::bind_keys(cx);
+    panels::gallery::bind_keys(cx);
 }
 
 /// Commands with a plain letter as their key, or a capital one, leave it alone in text inputs.
@@ -689,6 +700,8 @@ fn is_for_painting(action: &dyn Action) -> bool {
 pub const WORKSPACE_CONTEXT: &str = "Workspace";
 /// Added while the photo has the focus.
 pub const PHOTO_CONTEXT: &str = "Photo";
+/// Added instead of [`PHOTO_CONTEXT`] while the gallery is shown and nothing else has the focus.
+pub const GALLERY_CONTEXT: &str = "Gallery";
 /// Added while painting a mask.
 pub const PAINTING_CONTEXT: &str = "Painting";
 /// Added while the crop tool is active.

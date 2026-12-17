@@ -1,22 +1,25 @@
-//! One thumbnail of the strip.
+//! One thumbnail: the picture, its stars and label, and a spinner while the photo is worked on.
 
 use std::path::Path;
 use std::sync::Arc;
 
 use gpui::{
-    AnyElement, Bounds, ClickEvent, Context, Corners, IntoElement, MouseButton, MouseDownEvent,
-    Pixels, Point, RenderImage, Role, SharedString, Window, canvas, div, prelude::*, px, size,
+    App, Bounds, ClickEvent, Corners, Div, ElementId, Entity, IntoElement, MouseButton,
+    MouseDownEvent, Pixels, Point, RenderImage, Role, SharedString, Stateful, Window, canvas, div,
+    prelude::*, px, size,
 };
 
 use rohditor_engine::marks::{PhotoMarks, PickFlag};
 
-use super::FilmstripPanel;
+use super::PhotoActivity;
 use crate::assets::Icon;
+use crate::library::{Library, ShownPhoto};
 use crate::panels::photo_menu::{
     add_to_album, export_selection, paste_settings, path_entries, remove_from_album, sync_settings,
 };
 use crate::theme::{RADIUS, SMALL_FONT_SIZE, label_color, theme};
 use crate::ui::button::icon;
+use crate::ui::overlays::Overlays;
 use crate::ui::spinner::logo_spinner;
 use crate::ui::test_id::TestId as _;
 use crate::ui::tooltip::tooltip;
@@ -25,107 +28,102 @@ const MISSING_OPACITY: f32 = 0.4;
 /// How much of a rejected photo's thumbnail shows through.
 const REJECTED_OPACITY: f32 = 0.35;
 
-impl FilmstripPanel {
-    pub(super) fn thumbnail(&self, position: usize, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let theme = theme();
-        let photo = self.library.read(cx).photo(position)?;
-        let path = photo.path.to_path_buf();
-        let name = SharedString::from(photo.name.to_owned());
-        let (missing, selected, marks) = (photo.missing, photo.selected, photo.marks);
-        let open = self.open.as_deref() == Some(photo.path);
-        let working = photo.pending
-            || (open && self.open_busy)
-            || self.exporting.as_deref() == Some(photo.path);
-        let content = match photo.thumbnail {
-            Some(thumbnail) => picture(Arc::clone(thumbnail.image())).into_any_element(),
-            // The spinner takes its place.
-            None if photo.pending => div().into_any_element(),
-            None => placeholder(name.clone()).into_any_element(),
-        };
-        // Rejected photos stay in the strip, faded, until the filter hides them; their marks
-        // stay readable.
-        let rejected = marks.flag == PickFlag::Rejected;
-        let content = div().size_full().child(content).when(rejected, |content| {
-            content
-                .opacity(REJECTED_OPACITY)
-                .test_id(format!("rejected:{name}"))
-        });
-        let hint = match (missing, marks.is_unmarked()) {
-            (true, _) => SharedString::from(format!("{name} is missing")),
-            (false, true) => name.clone(),
-            (false, false) => SharedString::from(format!("{name}, {}", describe(marks))),
-        };
-        let menu_path = path.clone();
-        let cell = div()
-            .id(position)
-            .role(Role::ListItem)
-            .aria_label(hint.clone())
-            .aria_selected(selected)
-            .relative()
-            .size_full()
-            .p_1()
-            .rounded(RADIUS)
-            .border_1()
-            .border_color(if open {
-                theme.accent
-            } else {
-                gpui::transparent_black()
-            })
-            .cursor_pointer()
-            .when(missing, |cell| cell.opacity(MISSING_OPACITY))
-            .child(content)
-            .when(working, |cell| cell.child(working_overlay(&name)))
-            .when(!marks.is_unmarked(), |cell| {
-                cell.child(badge(marks).test_id(format!("marks:{name}")))
-            })
-            .test_id(format!("thumbnail:{name}"))
-            .tooltip(tooltip(hint, None))
-            .on_mouse_down(
-                MouseButton::Right,
-                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                    this.show_menu(&menu_path, event.position, window, cx);
-                }),
-            )
-            .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
-                let open = this.library.update(cx, |library, cx| {
-                    library.click_shown_photo(&path, event.modifiers(), cx)
-                });
-                if open {
-                    this.open_photo(path.clone(), cx);
-                }
-            }));
-        let cell = if selected {
-            cell.bg(theme.selected)
+/// The cell of `photo`, as large as its parent. A right click shows the menu of the selection;
+/// what a left click does is up to `on_click`.
+pub fn thumbnail_cell(
+    id: impl Into<ElementId>,
+    photo: &ShownPhoto<'_>,
+    activity: &PhotoActivity,
+    (library, overlays): (&Entity<Library>, &Entity<Overlays>),
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> Stateful<Div> {
+    let theme = theme();
+    let name = SharedString::from(photo.name.to_owned());
+    let (missing, selected, marks) = (photo.missing, photo.selected, photo.marks);
+    let open = activity.open() == Some(photo.path);
+    let working = photo.pending || activity.working_on(photo.path);
+    let content = match photo.thumbnail {
+        Some(thumbnail) => picture(Arc::clone(thumbnail.image())).into_any_element(),
+        // The spinner takes its place.
+        None if photo.pending => div().into_any_element(),
+        None => placeholder(name.clone()).into_any_element(),
+    };
+    // Rejected photos stay in the strip, faded, until the filter hides them; their marks
+    // stay readable.
+    let rejected = marks.flag == PickFlag::Rejected;
+    let content = div().size_full().child(content).when(rejected, |content| {
+        content
+            .opacity(REJECTED_OPACITY)
+            .test_id(format!("rejected:{name}"))
+    });
+    let hint = match (missing, marks.is_unmarked()) {
+        (true, _) => SharedString::from(format!("{name} is missing")),
+        (false, true) => name.clone(),
+        (false, false) => SharedString::from(format!("{name}, {}", describe(marks))),
+    };
+    let (library, overlays) = (library.clone(), overlays.clone());
+    let menu_path = photo.path.to_path_buf();
+    let cell = div()
+        .id(id)
+        .role(Role::ListItem)
+        .aria_label(hint.clone())
+        .aria_selected(selected)
+        .relative()
+        .size_full()
+        .p_1()
+        .rounded(RADIUS)
+        .border_1()
+        .border_color(if open {
+            theme.accent
         } else {
-            cell.hover(move |style| style.bg(theme.hover))
-        };
-        let padded = div().size_full().px(px(2.0)).pb_1().child(cell);
-        Some(padded.into_any_element())
+            gpui::transparent_black()
+        })
+        .cursor_pointer()
+        .when(missing, |cell| cell.opacity(MISSING_OPACITY))
+        .child(content)
+        .when(working, |cell| cell.child(working_overlay(&name)))
+        .when(!marks.is_unmarked(), |cell| {
+            cell.child(badge(marks).test_id(format!("marks:{name}")))
+        })
+        .test_id(format!("thumbnail:{name}"))
+        .tooltip(tooltip(hint, None))
+        .on_mouse_down(
+            MouseButton::Right,
+            move |event: &MouseDownEvent, window, cx| {
+                show_menu(&library, &overlays, &menu_path, event.position, window, cx);
+            },
+        )
+        .on_click(on_click);
+    if selected {
+        cell.bg(theme.selected)
+    } else {
+        cell.hover(move |style| style.bg(theme.hover))
     }
+}
 
-    fn show_menu(
-        &self,
-        path: &Path,
-        at: Point<Pixels>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.library
-            .update(cx, |library, cx| library.select_for_menu(path, cx));
-        let mut entries = vec![
-            add_to_album(),
-            export_selection(),
-            paste_settings(),
-            sync_settings(),
-        ];
-        if self.library.read(cx).shown_album().is_some() {
-            entries.push(remove_from_album());
-        }
-        entries.extend(path_entries(path));
-        self.overlays.update(cx, |overlays, cx| {
-            overlays.show_menu(at, entries, window, cx);
-        });
+/// The menu of the selection, which `path` becomes unless it is part of it.
+fn show_menu(
+    library: &Entity<Library>,
+    overlays: &Entity<Overlays>,
+    path: &Path,
+    at: Point<Pixels>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    library.update(cx, |library, cx| library.select_for_menu(path, cx));
+    let mut entries = vec![
+        add_to_album(),
+        export_selection(),
+        paste_settings(),
+        sync_settings(),
+    ];
+    if library.read(cx).shown_album().is_some() {
+        entries.push(remove_from_album());
     }
+    entries.extend(path_entries(path));
+    overlays.update(cx, |overlays, cx| {
+        overlays.show_menu(at, entries, window, cx);
+    });
 }
 
 /// The marks in words, for the tooltip and screen readers: `3 stars, Red, Picked`.

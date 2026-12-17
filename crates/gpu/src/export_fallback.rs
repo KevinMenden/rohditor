@@ -406,16 +406,35 @@ mod tests {
     /// and must fail a GPU-required export instead of silently rendering it on the CPU.
     #[test]
     fn a_cpu_only_stage_never_reaches_the_gpu() {
-        let frame = synthetic_frame(Orientation::Normal);
         let mut recipe = EditRecipe::default();
         recipe.presence.clarity = 0.5;
+        assert_cpu_only_routing(&recipe, "clarity");
+    }
+
+    /// A plugin edit is such a stage too: an export never renders without it unnoticed.
+    #[test]
+    fn a_plugin_edit_never_reaches_the_gpu() {
+        let mut recipe = EditRecipe::default();
+        recipe.plugins.push(rohditor_edit::PluginEdit {
+            instance_id: "mix".to_owned(),
+            plugin_id: "rohditor.bw-mixer".to_owned(),
+            contribution: "bw-mixer".to_owned(),
+            plugin_version: "0.1.0".to_owned(),
+            enabled: true,
+            params: Default::default(),
+        });
+        assert_cpu_only_routing(&recipe, "plugin");
+    }
+
+    fn assert_cpu_only_routing(recipe: &EditRecipe, reason_word: &str) {
+        let frame = synthetic_frame(Orientation::Normal);
         let render = |backend| {
             let mut fallback = None;
             let result = FallbackExporter::default().render(
                 backend,
                 &CpuPipeline::default(),
                 &frame,
-                &recipe,
+                recipe,
                 RenderOptions::default(),
                 OutputBitDepth::Eight,
                 DitherMode::None,
@@ -435,7 +454,7 @@ mod tests {
                 ..
             })
         ));
-        assert!(reported.is_some_and(|reason| reason.contains("clarity")));
+        assert!(reported.is_some_and(|reason| reason.contains(reason_word)));
 
         let (result, _) = render(ExportBackend::RequireGpu);
         assert!(matches!(result, Err(ExportRenderError::GpuRequired(_))));

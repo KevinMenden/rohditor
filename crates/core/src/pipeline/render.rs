@@ -17,6 +17,7 @@ use crate::cpu::{
     render_sharpened_export,
 };
 use crate::export_resize::crop_and_resize;
+use crate::plugin_stage::PluginSet;
 use crate::{
     CancellationToken, DitherMode, ExportColorSpace, ExportImage, OutputBitDepth, OutputGeometry,
     OutputSharpening, OutputSize, PipelineError,
@@ -37,6 +38,8 @@ pub struct CpuPipeline {
     /// Loaded model for [`DemosaicAlgorithm::Neural`]; without one, that
     /// algorithm fails with [`PipelineError::NeuralUnavailable`].
     neural: Option<Arc<NeuralDemosaicer>>,
+    /// Plugins the **Plugin stage** can run; none unless the app runtime loaded some.
+    pub(super) plugins: PluginSet,
 }
 
 impl Default for CpuPipeline {
@@ -52,15 +55,17 @@ impl CpuPipeline {
         Self {
             optics: Some(optics),
             neural: None,
+            plugins: PluginSet::default(),
         }
     }
 
     /// Construct a pipeline for recipes whose optics profile is off.
     #[must_use]
-    pub const fn without_optics() -> Self {
+    pub fn without_optics() -> Self {
         Self {
             optics: None,
             neural: None,
+            plugins: PluginSet::default(),
         }
     }
 
@@ -68,6 +73,14 @@ impl CpuPipeline {
     #[must_use]
     pub fn with_neural(mut self, neural: Arc<NeuralDemosaicer>) -> Self {
         self.neural = Some(neural);
+        self
+    }
+
+    /// Run the plugin edits of recipes with `plugins`. Without them, plugin edits are kept in
+    /// the recipe but not applied.
+    #[must_use]
+    pub fn with_plugins(mut self, plugins: PluginSet) -> Self {
+        self.plugins = plugins;
         self
     }
 
@@ -109,7 +122,7 @@ impl CpuPipeline {
     ) -> Result<RenderResult, PipelineError> {
         let total_started = Instant::now();
         let base = prepare_base(self, frame, recipe, options, &CancellationToken::new())?;
-        let mut result = render_base(base, recipe, options)?;
+        let mut result = render_base(base, recipe, options, &self.plugins)?;
         result.timings.total = total_started.elapsed();
         Ok(result)
     }
@@ -200,7 +213,7 @@ impl CpuPipeline {
             .checked_mul(size_of::<f32>())
             .ok_or_else(|| dimension_overflow(base.image.width(), base.image.height()))?;
         let mut geometry = output_geometry(base.image(), base.source_orientation, recipe)?;
-        let local = LocalWork::prepare(base, recipe, cancellation)?;
+        let local = LocalWork::prepare(base, recipe, &self.plugins, cancellation)?;
         let mut memory = memory_estimate(
             base,
             size_of::<u8>(),
@@ -228,6 +241,7 @@ impl CpuPipeline {
             recipe,
             local.stage.as_ref(),
             Rendition::Sdr,
+            &self.plugins,
             cancellation,
         )?;
         apply_effects(working, &mut geometry, &recipe.effects, cancellation)?;
@@ -266,7 +280,7 @@ impl CpuPipeline {
     ) -> Result<RenderResult, PipelineError> {
         let total_started = Instant::now();
         let base = self.prepare_preview_base(frame, recipe, options, &CancellationToken::new())?;
-        let mut result = render_base(base, recipe, options.render)?;
+        let mut result = render_base(base, recipe, options.render, &self.plugins)?;
         result.timings.total = total_started.elapsed();
         Ok(result)
     }
@@ -288,7 +302,7 @@ impl CpuPipeline {
         let total_started = Instant::now();
         let mut base = prepare_base(self, frame, recipe, options, cancellation)?;
         let mut geometry = output_geometry(&base.image, base.source_orientation, recipe)?;
-        let local = LocalWork::prepare(&base, recipe, cancellation)?;
+        let local = LocalWork::prepare(&base, recipe, &self.plugins, cancellation)?;
         let memory = memory_estimate(
             &base,
             size_of::<u8>(),
@@ -303,6 +317,7 @@ impl CpuPipeline {
             recipe,
             local.stage.as_ref(),
             Rendition::Sdr,
+            &self.plugins,
             cancellation,
         )?;
         apply_effects(
@@ -374,7 +389,7 @@ impl CpuPipeline {
         let mut geometry = output_geometry(&base.image, base.source_orientation, recipe)?;
         let (output_width, output_height) = geometry.output_dimensions();
         let target = size.resolve(output_width, output_height);
-        let local = LocalWork::prepare(&base, recipe, &CancellationToken::new())?;
+        let local = LocalWork::prepare(&base, recipe, &self.plugins, &CancellationToken::new())?;
         let memory = memory_estimate(
             &base,
             bit_depth.bytes_per_sample(),
@@ -389,6 +404,7 @@ impl CpuPipeline {
             recipe,
             local.stage.as_ref(),
             Rendition::Sdr,
+            &self.plugins,
             &CancellationToken::new(),
         )?;
         base.timings.adjustments = adjustments_started.elapsed();
@@ -467,11 +483,12 @@ fn render_base(
     mut base: DemosaicedBase,
     recipe: &EditRecipe,
     options: RenderOptions,
+    plugins: &PluginSet,
 ) -> Result<RenderResult, PipelineError> {
     validate_base_recipe(&base, recipe)?;
     let output_policy = options.output_policy;
     let mut geometry = output_geometry(&base.image, base.source_orientation, recipe)?;
-    let local = LocalWork::prepare(&base, recipe, &CancellationToken::new())?;
+    let local = LocalWork::prepare(&base, recipe, plugins, &CancellationToken::new())?;
     let memory = memory_estimate(
         &base,
         size_of::<u8>(),
@@ -487,6 +504,7 @@ fn render_base(
         recipe,
         local.stage.as_ref(),
         Rendition::Sdr,
+        plugins,
         &CancellationToken::new(),
     )?;
     apply_effects(

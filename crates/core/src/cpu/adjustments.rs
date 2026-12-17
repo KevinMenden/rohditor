@@ -12,6 +12,7 @@ use super::common::{invalid_dimensions, luminance, require_space};
 use super::local_stage::{LocalStage, RowAlphas, SceneTerms};
 use super::refined_masks::{RefineSource, RefinedMaskCache};
 use super::rendition::Rendition;
+use crate::plugin_stage::{PluginSet, apply_plugin_edits};
 use crate::{CancellationToken, PipelineError, base_rendering_lut};
 
 /// Conventional Red, Orange, Yellow, Green, Aqua, Blue, Purple, and Magenta
@@ -77,6 +78,7 @@ pub fn apply_adjustments_extended(
         recipe,
         local.as_ref(),
         Rendition::Extended { headroom },
+        &PluginSet::default(),
         &cancellation,
     )
 }
@@ -94,7 +96,14 @@ fn apply_adjustments_cancellable(
     cancellation: &CancellationToken,
 ) -> Result<(), PipelineError> {
     let local = prepare_local(image, recipe, cancellation)?;
-    apply_adjustments_with_local(image, recipe, local.as_ref(), Rendition::Sdr, cancellation)
+    apply_adjustments_with_local(
+        image,
+        recipe,
+        local.as_ref(),
+        Rendition::Sdr,
+        &PluginSet::default(),
+        cancellation,
+    )
 }
 
 /// The mask layers of `recipe` for `image`, which also serves as the image that edge
@@ -118,11 +127,15 @@ fn prepare_local(
 
 /// The adjustment stage with its mask layers already resolved. Render paths prepare the
 /// [`LocalStage`] themselves so its bytes are part of their working-set check.
+///
+/// `plugins` runs the recipe's plugin edits between the per-pixel chain and presence. The
+/// public stage functions pass none: plugin edits need the render paths of `CpuPipeline`.
 pub(crate) fn apply_adjustments_with_local(
     image: &mut LinearRgbImage<f32>,
     recipe: &EditRecipe,
     local: Option<&LocalStage>,
     rendition: Rendition,
+    plugins: &PluginSet,
     cancellation: &CancellationToken,
 ) -> Result<(), PipelineError> {
     let span = tracing::info_span!(
@@ -197,6 +210,9 @@ pub(crate) fn apply_adjustments_with_local(
                 Ok(())
             },
         )?;
+    // Plugin adjustments see the rendered values of the whole frame, so they follow the
+    // per-pixel chain too. The local presence offsets were measured before it and stay.
+    apply_plugin_edits(image, recipe, plugins, cancellation)?;
     cancellation.checkpoint()?;
     // Texture, clarity and dehaze look at neighbourhoods, so they follow the per-pixel
     // chain (local adjustments included) rather than being part of it.

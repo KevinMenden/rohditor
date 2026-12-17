@@ -88,6 +88,8 @@ if rustup target list --installed 2>/dev/null | grep -q '^wasm32-wasip2'; then
         -- -D warnings
     cargo test --manifest-path sdk/Cargo.toml --locked --lib
     cargo test --locked -p rohditor-plugin --test sdk -- --ignored
+    # The reference mixer through the default pipeline: preview and export match.
+    cargo test --locked -p rohditor-core --test plugins -- --ignored
 else
     echo "skipping sdk/ (the wasm32-wasip2 target is not installed)"
 fi

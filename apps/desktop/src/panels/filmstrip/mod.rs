@@ -1,24 +1,24 @@
 //! Bottom dock: the thumbnails of the folder or album shown.
 
-mod thumbnail;
-
 use std::path::PathBuf;
 
 use gpui::{
-    Context, Entity, IntoElement, MouseButton, Pixels, Render, Role, Window, div, prelude::*, px,
+    AnyElement, ClickEvent, Context, Entity, IntoElement, MouseButton, Pixels, Render, Role,
+    Window, div, prelude::*, px,
 };
 use rohditor_engine::catalog::CatalogSource;
 use rohditor_engine::catalog::library::LibrarySort;
-use rohditor_engine::marks::{ColorLabel, MAX_RATING, MarksFilter, PickFlag};
+use rohditor_engine::marks::MarksFilter;
 
-use crate::actions::{FilterByFlag, FilterByLabel, FilterByRating, SortPhotos, ToggleFilmstrip};
+use crate::actions::ToggleFilmstrip;
 use crate::assets::Icon;
 use crate::library::Library;
+use crate::panels::thumbnails::{
+    PhotoActivity, empty_message, filters_and_sort, summary, thumbnail_cell,
+};
 use crate::session::Session;
 use crate::theme::{FILMSTRIP_HEIGHT, SMALL_FONT_SIZE, theme};
 use crate::ui::button::command_button;
-use crate::ui::dropdown::dropdown;
-use crate::ui::menu::MenuEntry;
 use crate::ui::overlays::Overlays;
 use crate::ui::test_id::TestId as _;
 use crate::ui::virtual_row::{VirtualRowScroll, virtual_row};
@@ -31,12 +31,7 @@ pub struct FilmstripPanel {
     session: Entity<Session>,
     library: Entity<Library>,
     overlays: Entity<Overlays>,
-    /// The open photo, which stands out.
-    open: Option<PathBuf>,
-    /// Whether the open photo is being worked on (opened, rendered, exported or masked).
-    open_busy: bool,
-    /// The photo the batch export is at.
-    exporting: Option<PathBuf>,
+    activity: PhotoActivity,
     scroll: VirtualRowScroll,
     /// What the row was last scrolled for.
     revealed: Option<Revealed>,
@@ -58,17 +53,7 @@ impl FilmstripPanel {
         cx: &mut Context<Self>,
     ) -> Self {
         cx.observe(&session, |panel, session, cx| {
-            let session = session.read(cx);
-            let open = session.document().map(|document| &document.path);
-            let busy = session.busy();
-            let exporting = session.batch().and_then(|batch| batch.current.as_ref());
-            if panel.open.as_ref() != open
-                || panel.open_busy != busy
-                || panel.exporting.as_ref() != exporting
-            {
-                panel.open = open.cloned();
-                panel.open_busy = busy;
-                panel.exporting = exporting.cloned();
+            if panel.activity.follow(session.read(cx)) {
                 cx.notify();
             }
         })
@@ -78,9 +63,7 @@ impl FilmstripPanel {
             session,
             library,
             overlays,
-            open: None,
-            open_busy: false,
-            exporting: None,
+            activity: PhotoActivity::default(),
             scroll: VirtualRowScroll::default(),
             revealed: None,
         }
@@ -98,19 +81,17 @@ impl FilmstripPanel {
         let Some(source) = library.source().filter(|_| !library.scanning()) else {
             return;
         };
+        let open = self.activity.open().map(PathBuf::from);
         let last = self.revealed.as_ref();
         let same_source = last.is_some_and(|last| last.source.is_same_place(source));
         if same_source
             && last.is_some_and(|last| {
-                last.open == self.open
-                    && last.sort == library.sort()
-                    && last.filter == library.filter()
+                last.open == open && last.sort == library.sort() && last.filter == library.filter()
             })
         {
             return;
         }
-        let open = self.open.as_deref();
-        let done = match open.and_then(|open| library.position(open)) {
+        let done = match open.as_deref().and_then(|open| library.position(open)) {
             Some(position) => self.scroll.reveal(position, library.len(), CELL_WIDTH),
             None => {
                 if !same_source {
@@ -121,7 +102,7 @@ impl FilmstripPanel {
         };
         if done {
             self.revealed = Some(Revealed {
-                open: self.open.clone(),
+                open,
                 sort: library.sort(),
                 filter: library.filter(),
                 source: source.clone(),
@@ -133,22 +114,8 @@ impl FilmstripPanel {
         }
     }
 
-    fn open_photo(&self, photo: PathBuf, cx: &mut Context<Self>) {
-        self.session
-            .update(cx, |session, cx| session.open_file(photo, cx));
-    }
-
     fn header(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
-        let theme = theme();
         let library = self.library.read(cx);
-        let count = library.len();
-        let selected = library.selected_count();
-        let sort = library.sort();
-        let filter = library.filter();
-        let title = library.source().map(CatalogSource::title);
-        let unsupported = library.unsupported_raw_note();
-        let photos = if count == 1 { "photo" } else { "photos" };
-        let faint = |text: String| div().flex_none().text_color(theme.faint).child(text);
         div()
             .flex()
             .flex_none()
@@ -158,98 +125,9 @@ impl FilmstripPanel {
             .pl_3()
             .pr_1()
             .text_size(SMALL_FONT_SIZE)
-            .child(div().min_w_0().truncate().children(title))
-            .when(count > 0, |header| {
-                header.child(faint(format!("{count} {photos}")))
-            })
-            .when_some(unsupported, |header, note| {
-                header.child(
-                    div()
-                        .min_w_0()
-                        .truncate()
-                        .text_color(theme.faint)
-                        .child(note)
-                        .test_id("unsupported-raw"),
-                )
-            })
-            .when(selected > 1, |header| {
-                let label = format!("{selected} selected");
-                header.child(
-                    div()
-                        .relative()
-                        .flex_none()
-                        .text_color(theme.accent)
-                        .child(label)
-                        .test_id(format!("selected:{selected}")),
-                )
-            })
+            .children(summary(library))
             .child(div().flex_1())
-            .child(faint("Stars".to_owned()))
-            .child(dropdown(
-                "rating-filter",
-                "Show photos with at least",
-                rating_filter_label(filter.min_rating),
-                self.overlays.clone(),
-                move |_, _| {
-                    let entry = |rating: u8| {
-                        MenuEntry::new(rating_filter_label(rating), move |window, cx| {
-                            window.dispatch_action(Box::new(FilterByRating(rating)), cx);
-                        })
-                        .checked(rating == filter.min_rating)
-                    };
-                    (0..=MAX_RATING).map(entry).collect()
-                },
-            ))
-            .child(faint("Label".to_owned()))
-            .child(dropdown(
-                "label-filter",
-                "Show photos labelled",
-                label_filter_label(filter.label),
-                self.overlays.clone(),
-                move |_, _| {
-                    let entry = |label: Option<ColorLabel>| {
-                        MenuEntry::new(label_filter_label(label), move |window, cx| {
-                            window.dispatch_action(Box::new(FilterByLabel(label)), cx);
-                        })
-                        .checked(label == filter.label)
-                    };
-                    let labels = ColorLabel::ALL.into_iter().map(Some);
-                    [None].into_iter().chain(labels).map(entry).collect()
-                },
-            ))
-            .child(faint("Flag".to_owned()))
-            .child(dropdown(
-                "flag-filter",
-                "Show photos flagged",
-                flag_filter_label(filter.flag),
-                self.overlays.clone(),
-                move |_, _| {
-                    let entry = |flag: Option<PickFlag>| {
-                        MenuEntry::new(flag_filter_label(flag), move |window, cx| {
-                            window.dispatch_action(Box::new(FilterByFlag(flag)), cx);
-                        })
-                        .checked(flag == filter.flag)
-                    };
-                    let flags = PickFlag::ALL.into_iter().map(Some);
-                    [None].into_iter().chain(flags).map(entry).collect()
-                },
-            ))
-            .child(faint("Sort by".to_owned()))
-            .child(dropdown(
-                "sort",
-                "Sort by",
-                sort.label(),
-                self.overlays.clone(),
-                move |_, _| {
-                    let entry = |order: LibrarySort| {
-                        MenuEntry::new(order.label(), move |window, cx| {
-                            window.dispatch_action(Box::new(SortPhotos(order)), cx);
-                        })
-                        .checked(order == sort)
-                    };
-                    LibrarySort::ALL.into_iter().map(entry).collect()
-                },
-            ))
+            .children(filters_and_sort(library, &self.overlays))
             .child(command_button(
                 "close-filmstrip",
                 Icon::Close,
@@ -258,25 +136,25 @@ impl FilmstripPanel {
             ))
     }
 
-    /// What to say instead of thumbnails while there are none.
-    fn message(&self, cx: &Context<Self>) -> String {
-        let library = self.library.read(cx);
-        if let Some(failure) = library.failure() {
-            return failure.to_owned();
-        }
-        let text = match library.source() {
-            None => "Open a folder to see its photos here.",
-            Some(_) if library.scanning() => "Looking for photos…",
-            Some(_) if library.unfiltered_len() > 0 => {
-                "No photos match the stars, label and flag shown."
+    /// The thumbnail at `position`; a click selects the photo and, without Shift or the
+    /// secondary key, opens it.
+    fn thumbnail(&self, position: usize, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let path = self.library.read(cx).photo(position)?.path.to_path_buf();
+        let on_click = cx.listener(move |this, event: &ClickEvent, _, cx| {
+            let open = this.library.update(cx, |library, cx| {
+                library.click_shown_photo(&path, event.modifiers(), cx)
+            });
+            if open {
+                let path = path.clone();
+                this.session
+                    .update(cx, |session, cx| session.open_file(path, cx));
             }
-            Some(CatalogSource::Folder(_)) if library.unsupported_raw_note().is_some() => {
-                "No supported RAW files in this folder."
-            }
-            Some(CatalogSource::Folder(_)) => "No RAW files in this folder.",
-            Some(CatalogSource::Album { .. }) => "No photos in this album.",
-        };
-        text.to_owned()
+        });
+        let photo = self.library.read(cx).photo(position)?;
+        let panels = (&self.library, &self.overlays);
+        let cell = thumbnail_cell(position, &photo, &self.activity, panels, on_click);
+        let padded = div().size_full().px(px(2.0)).pb_1().child(cell);
+        Some(padded.into_any_element())
     }
 
     fn strip(
@@ -298,23 +176,6 @@ impl FilmstripPanel {
             .collect();
         virtual_row("thumbnails", &self.scroll, count, CELL_WIDTH, cells)
     }
-}
-
-/// `3+` for photos with at least three stars, `All` for every photo.
-fn rating_filter_label(min_rating: u8) -> String {
-    match min_rating {
-        0 => "All".to_owned(),
-        MAX_RATING => MAX_RATING.to_string(),
-        rating => format!("{rating}+"),
-    }
-}
-
-fn label_filter_label(label: Option<ColorLabel>) -> &'static str {
-    label.map_or("All", ColorLabel::label)
-}
-
-fn flag_filter_label(flag: Option<PickFlag>) -> &'static str {
-    flag.map_or("All", PickFlag::label)
 }
 
 impl Render for FilmstripPanel {
@@ -342,7 +203,7 @@ impl Render for FilmstripPanel {
                     .px_3()
                     .py_1()
                     .text_color(theme.faint)
-                    .child(self.message(cx))
+                    .child(empty_message(self.library.read(cx)))
                     .into_any_element()
             } else {
                 self.strip(count, window, cx).into_any_element()

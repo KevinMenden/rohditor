@@ -22,6 +22,7 @@ rohditor-mask = { path = "../mask" }
 # Only the executor types: frontends that load models enable `onnx-runtime`.
 rohditor-neural = { path = "../neural", default-features = false }
 rohditor-optics = { path = "../optics" }
+rohditor-plugin = { path = "../plugin" }
 rohditor-raw = { path = "../raw" }
 serde.workspace = true
 thiserror.workspace = true
@@ -36,6 +37,7 @@ same-file.workspace = true
 criterion.workspace = true
 rohditor-neural = { path = "../neural" }
 serde_json.workspace = true
+tempfile = "3"
 
 [[bench]]
 name = "pipeline_stages"

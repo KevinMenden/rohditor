@@ -5,6 +5,7 @@ use gpui::{Context, Div, Stateful, prelude::*};
 use rohditor_engine::marks::MarksFilter;
 
 use super::Workspace;
+use super::views::MainView;
 use crate::actions::{
     FilterByFlag, FilterByLabel, FilterByRating, FlagPhotos, LabelPhotos, RatePhotos,
 };
@@ -49,13 +50,15 @@ impl Workspace {
     }
 
     /// Mark the selected photos. With auto-advance on, a mark given to the open photo alone
-    /// then opens the next photo shown, so a shoot is culled with one key per photo.
+    /// then opens the next photo shown, so a shoot is culled with one key per photo. The gallery
+    /// marks in place: it has its own cursor, which is not the open photo.
     fn mark(
         &mut self,
         mark: impl FnOnce(&mut Library, &mut Context<Library>) -> Result<(), String>,
         cx: &mut Context<Self>,
     ) {
-        let advance = self.session.read(cx).settings().auto_advance();
+        let advance =
+            self.view == MainView::Editor && self.session.read(cx).settings().auto_advance();
         // Before marking: the mark may make the filter hide the open photo.
         let next = advance
             .then(|| self.library.read(cx).after_marking())

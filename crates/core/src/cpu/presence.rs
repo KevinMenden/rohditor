@@ -117,6 +117,49 @@ mod tests {
     }
 
     #[test]
+    fn plugin_edits_run_after_the_per_pixel_chain_and_before_presence() {
+        use crate::plugin_stage::tests::{edit, fixture_plugin, fixture_set};
+
+        let plugin = fixture_plugin();
+        let plugins = fixture_set(&plugin);
+        let mut recipe = EditRecipe::default();
+        recipe.presence.texture = 1.0;
+        recipe.plugins.push(edit("a", "gain", Some(1.5)));
+
+        // What the stages should give, one after the other.
+        let mut expected = checkerboard();
+        apply_adjustments(&mut expected, &EditRecipe::default()).expect("chain");
+        for sample in expected.data_mut() {
+            *sample *= 1.5;
+        }
+        apply_recipe_presence(&mut expected, &recipe, None, &CancellationToken::new())
+            .expect("presence");
+
+        let mut image = checkerboard();
+        crate::cpu::apply_adjustments_with_local(
+            &mut image,
+            &recipe,
+            None,
+            crate::cpu::Rendition::Sdr,
+            &plugins,
+            &CancellationToken::new(),
+        )
+        .expect("stage");
+        assert_eq!(image.data(), expected.data());
+
+        // Texture looks at contrast between neighbors, so applying it first gives another
+        // picture: the order is observable.
+        let mut presence_first = checkerboard();
+        let mut no_plugin = recipe.clone();
+        no_plugin.plugins.clear();
+        apply_adjustments(&mut presence_first, &no_plugin).expect("presence first");
+        for sample in presence_first.data_mut() {
+            *sample *= 1.5;
+        }
+        assert_ne!(presence_first.data(), expected.data());
+    }
+
+    #[test]
     fn a_cancelled_token_stops_the_stage() {
         let mut recipe = EditRecipe::default();
         recipe.presence.clarity = 0.5;

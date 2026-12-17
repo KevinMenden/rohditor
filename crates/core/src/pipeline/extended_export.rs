@@ -65,7 +65,7 @@ impl CpuPipeline {
         let mut geometry = output_geometry(&base.image, base.source_orientation, recipe)?;
         let (output_width, output_height) = geometry.output_dimensions();
         let target = size.resolve(output_width, output_height);
-        let local = LocalWork::prepare(&base, recipe, &cancellation)?;
+        let local = LocalWork::prepare(&base, recipe, &self.plugins, &cancellation)?;
         let memory = memory_estimate(
             &base,
             size_of::<f32>(),
@@ -80,6 +80,7 @@ impl CpuPipeline {
             recipe,
             local.stage.as_ref(),
             Rendition::Extended { headroom },
+            &self.plugins,
             &cancellation,
         )?;
         base.timings.adjustments = adjustments_started.elapsed();
