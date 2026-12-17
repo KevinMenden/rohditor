@@ -26,6 +26,7 @@ mod profile;
 mod raw;
 mod recipe;
 mod rendering;
+mod retouch;
 mod section;
 mod sharpening;
 #[cfg(test)]
@@ -65,6 +66,7 @@ pub use rendering::{
     MatchedLook, ROHDITOR_MATCHED_PROCESS_VERSION, ROHDITOR_STANDARD_PROCESS_VERSION,
     RenderingAdjustments, RenderingProfileSelection,
 };
+pub use retouch::*;
 pub use section::{RecipeSection, blend_sections, changed_sections, copy_sections};
 pub use sharpening::*;
 pub use tone_curve::*;

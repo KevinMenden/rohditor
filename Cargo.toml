@@ -22,6 +22,7 @@ members = [
     "crates/plugin",
     "crates/raw",
     "crates/reference",
+    "crates/retouch",
 ]
 resolver = "3"
 

@@ -17,6 +17,7 @@ mod memory;
 mod neural_frame;
 mod prepare;
 mod render;
+mod retouch;
 pub(crate) mod sensor;
 mod sensor_rgb;
 mod sensor_source;

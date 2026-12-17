@@ -12,7 +12,8 @@ use rohditor_core::{
 use rohditor_demosaic::DemosaicAlgorithm;
 use rohditor_edit::{
     CurveChannel, DetailSettings, EditRecipe, EffectsAdjustments, HighlightMethod,
-    LensProfileSelection, LocalAdjustments, MaskLayer, RenderingProfileSelection, WhiteBalance,
+    LensProfileSelection, LocalAdjustments, MaskLayer, RenderingProfileSelection, RetouchSpot,
+    WhiteBalance,
 };
 use rohditor_image::Orientation;
 use rohditor_neural::ModelId;
@@ -123,6 +124,10 @@ impl PreviewCacheKeys {
                 .into_iter()
                 .map(DetailKey::from_settings)
                 .collect(),
+            retouch: RetouchKey {
+                spots: recipe.retouch.spots.clone(),
+                version: rohditor_retouch::RETOUCH_ALGORITHM_VERSION,
+            },
         };
         let matched_look = recipe.rendering.matched_look();
         let adjusted = AdjustedPreviewKey {
@@ -469,7 +474,22 @@ pub(super) struct DemosaicedBaseKey {
     /// The detail settings of the copies blended into this base, not the masks that blend them:
     /// editing a mask's shape keeps the base.
     pub(super) local_detail: Vec<DetailKey>,
+    /// The spots are applied to the base, so the adjustments above them reuse it.
+    pub(super) retouch: RetouchKey,
 }
+
+/// The retouch spots of a base and the algorithm that applied them. All spots count, also
+/// invisible ones, because the pipeline checks that a base was built for exactly the recipe's
+/// spots.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct RetouchKey {
+    pub(super) spots: Vec<RetouchSpot>,
+    pub(super) version: u16,
+}
+
+// Recipes are validated before they reach the cache and hold only finite numbers, for which
+// `==` is reflexive.
+impl Eq for RetouchKey {}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum WhiteBalanceKey {

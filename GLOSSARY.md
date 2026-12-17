@@ -47,7 +47,7 @@ _Avoid_: process, convert
 Turn a **Base** into **Display RGB** by applying adjustments and output conversion.
 
 **Base**:
-The cached, edit-independent image after demosaic, white balance and camera color conversion.
+The cached image after demosaic, white balance and camera color conversion, with the **Retouch spots** applied; every adjustment starts from it.
 _Avoid_: base image
 
 **Developed frame**:
@@ -114,6 +114,17 @@ Texture, clarity and dehaze: the spatial sliders that run on the whole image aft
 **Effects**:
 The post-crop vignette and film grain: applied after every other adjustment, just before output conversion, in output coordinates (after crop and any export resize), so the vignette is centred on the crop and the grain looks the same in the preview, at 1:1 and in a downscaled export (`EffectsAdjustments`, `EffectsField` in `rohditor-edit`). The lens vignetting correction of **Optics** is a different thing.
 _Avoid_: post-crop vignetting (user-facing label only), film effects
+
+**Retouch spot**:
+One spot of the spot heal and clone tool, stored in the **Recipe**: a target, the source offset it takes its pixels from, feather, opacity and a mode, **Heal** or **Clone**. The target is a circle (a click) or a painted stroke (a drag) in the representation of the brush mask, in **Developed frame** coordinates like mask **Components**, so it stays on its content when the crop, straighten or keystone changes. The spots are applied in order to the **Base**, in the **Working space** before every adjustment, so every slider still applies on top. A spot placed without a source gets the nearby patch whose surroundings and texture match the target's surroundings best (`RetouchSpot` in `rohditor-edit`, `apply_spots` and `auto_source` in `rohditor-retouch`). They run on the CPU only so far: a recipe with a visible spot renders through the **CPU reference**.
+_Avoid_: spot removal (user-facing label only), healing brush, patch
+
+**Heal**:
+The **Retouch spot** mode that copies the source's texture and matches its color and brightness to the target's surroundings: the ratio of target to source, known around the spot, is filled in smoothly across it (a membrane on its logarithm) and applied to the source.
+_Avoid_: content-aware fill (that would make up new content)
+
+**Clone**:
+The **Retouch spot** mode that copies the source as it is, blended in with the spot's feathered alpha and opacity.
 
 **Section**:
 The unit in which a **Recipe** is reset, copied, pasted and blended.

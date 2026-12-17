@@ -13,8 +13,8 @@ use rohditor_edit::EditRecipe;
 ///   reconstruction instead of doubling the sensor work.
 ///
 /// What comes from `baseline` is the development itself: white balance, camera
-/// profile, rendering, light, color, presence, mask layers and plugin
-/// adjustments. The fitted
+/// profile, rendering, light, color, presence, mask layers, retouch spots and
+/// plugin adjustments. The fitted
 /// camera look is kept when both use the same camera profile, as it was fitted
 /// for that profile and `baseline` would otherwise fall back to the typical
 /// look.
@@ -49,7 +49,8 @@ mod tests {
     use rohditor_edit::{
         CameraProfileSelection, HighlightMethod, LensProfileSelection, LinearGradient,
         LocalSettings, MaskComponent, MaskLayer, MaskMode, MaskPoint, MaskShape,
-        NormalizedCropRect, PluginEdit, PluginParamValue, RenderingProfileSelection, WhiteBalance,
+        NormalizedCropRect, PluginEdit, PluginParamValue, RenderingProfileSelection, RetouchMode,
+        RetouchSpot, WhiteBalance,
     };
     use rohditor_image::Orientation;
 
@@ -141,6 +142,14 @@ mod tests {
         current.defringe.purple_amount = 0.5;
         current.presence.clarity = 0.4;
         current.local.layers.push(layer(1));
+        current.retouch.spots.push(RetouchSpot {
+            mode: RetouchMode::Heal,
+            points: vec![MaskPoint { x: 0.3, y: 0.4 }],
+            radius: 0.02,
+            feather: 0.5,
+            opacity: 1.0,
+            source_offset: MaskPoint { x: 0.1, y: 0.0 },
+        });
 
         let mut baseline = default_recipe(None);
         baseline.light.exposure_ev = -0.5;
@@ -174,6 +183,7 @@ mod tests {
         assert_eq!(before.rendering, baseline.rendering);
         assert_eq!(before.presence, baseline.presence);
         assert_eq!(before.local, baseline.local);
+        assert_eq!(before.retouch, baseline.retouch);
         assert_eq!(before.schema_version, baseline.schema_version);
     }
 

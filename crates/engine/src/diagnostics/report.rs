@@ -138,6 +138,7 @@ mod tests {
                 defringe: millis,
                 resampling: millis,
                 color_conversion: millis,
+                retouch: millis,
                 adjustments: millis,
                 output_conversion: millis,
                 total: millis,

@@ -1854,6 +1854,7 @@ fn log_preview_diagnostics(
         defringe_us = diagnostics.timings.defringe.as_micros(),
         resampling_us = diagnostics.timings.resampling.as_micros(),
         color_us = diagnostics.timings.color_conversion.as_micros(),
+        retouch_us = diagnostics.timings.retouch.as_micros(),
         adjustments_us = diagnostics.timings.adjustments.as_micros(),
         output_us = diagnostics.timings.output_conversion.as_micros(),
         total_us = diagnostics.timings.total.as_micros(),

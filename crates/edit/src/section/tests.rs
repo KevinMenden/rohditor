@@ -62,6 +62,7 @@ fn only_per_photo_sections_are_photo_specific() {
             RecipeSection::WhiteBalance,
             RecipeSection::ColorProfile,
             RecipeSection::CameraLook,
+            RecipeSection::Retouch,
             RecipeSection::Optics,
             RecipeSection::Geometry,
             RecipeSection::LocalMasks,
@@ -270,6 +271,7 @@ fn blend_switches_non_numeric_fields_at_half_strength() {
         RecipeSection::Optics,
         RecipeSection::Geometry,
         RecipeSection::LocalMasks,
+        RecipeSection::Retouch,
         RecipeSection::ColorProfile,
         RecipeSection::CameraLook,
     ];
@@ -281,6 +283,7 @@ fn blend_switches_non_numeric_fields_at_half_strength() {
     assert_eq!(at.optics, preset.optics);
     assert_eq!(at.geometry, preset.geometry);
     assert_eq!(at.local, preset.local);
+    assert_eq!(at.retouch, preset.retouch);
     assert_eq!(at.color.camera_profile, preset.color.camera_profile);
     assert_eq!(at.rendering, preset.rendering);
 }

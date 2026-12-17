@@ -23,6 +23,8 @@ pub struct StageTimings {
     pub defringe: Duration,
     pub resampling: Duration,
     pub color_conversion: Duration,
+    /// The spot heal and clone spots, on the base after color conversion.
+    pub retouch: Duration,
     pub adjustments: Duration,
     pub output_conversion: Duration,
     pub total: Duration,
@@ -37,7 +39,7 @@ impl StageTimings {
     /// sharpening), optics, defringe and resampling. `self` does not run those, so they
     /// are overwritten, except `metadata`, which `self` also spends time on (resolving
     /// the camera color), and `total`; both are added. The render stages `local_detail`,
-    /// `color_conversion`, `adjustments` and `output_conversion` are left alone.
+    /// `color_conversion`, `retouch`, `adjustments` and `output_conversion` are left alone.
     pub fn absorb_preparation(&mut self, preparation: &Self) {
         // Destructure without `..` so that adding a field to `StageTimings` is a compile
         // error here, where it has to be classified as a preparation or a render stage.
@@ -56,6 +58,7 @@ impl StageTimings {
             defringe,
             resampling,
             color_conversion: _,
+            retouch: _,
             adjustments: _,
             output_conversion: _,
             total,
@@ -94,6 +97,7 @@ impl AddAssign for StageTimings {
             defringe,
             resampling,
             color_conversion,
+            retouch,
             adjustments,
             output_conversion,
             total,
@@ -112,6 +116,7 @@ impl AddAssign for StageTimings {
         self.defringe += defringe;
         self.resampling += resampling;
         self.color_conversion += color_conversion;
+        self.retouch += retouch;
         self.adjustments += adjustments;
         self.output_conversion += output_conversion;
         self.total += total;
@@ -122,7 +127,7 @@ impl AddAssign for StageTimings {
 mod tests {
     use super::*;
 
-    /// Every field set to a distinct value, `base + 1` microseconds up to `base + 17`.
+    /// Every field set to a distinct value, `base + 1` microseconds up to `base + 18`.
     fn distinct(base: u64) -> StageTimings {
         let us = |n: u64| Duration::from_micros(base + n);
         StageTimings {
@@ -143,6 +148,7 @@ mod tests {
             adjustments: us(15),
             output_conversion: us(16),
             total: us(17),
+            retouch: us(18),
         }
     }
 
@@ -170,6 +176,7 @@ mod tests {
         assert_eq!(sum.adjustments, expected(15));
         assert_eq!(sum.output_conversion, expected(16));
         assert_eq!(sum.total, expected(17));
+        assert_eq!(sum.retouch, expected(18));
     }
 
     #[test]
@@ -197,6 +204,7 @@ mod tests {
         // The render stages stay as the target had them.
         assert_eq!(target.local_detail, own(10));
         assert_eq!(target.color_conversion, own(14));
+        assert_eq!(target.retouch, own(18));
         assert_eq!(target.adjustments, own(15));
         assert_eq!(target.output_conversion, own(16));
     }

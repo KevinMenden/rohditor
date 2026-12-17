@@ -8,8 +8,9 @@ use serde_json::Value;
 
 use crate::{
     CameraChroma, CameraProfileSelection, CameraTone, EditRecipe, HighlightMethod,
-    HslChannelAdjustments, LensProfileSelection, LocalSettings, MaskLayer, NormalizedCropRect,
-    PluginEdit, PluginParamValue, RenderingProfileSelection, ToneCurve, WhiteBalance,
+    HslChannelAdjustments, LensProfileSelection, LocalSettings, MaskLayer, MaskPoint,
+    NormalizedCropRect, PluginEdit, PluginParamValue, RenderingProfileSelection, RetouchMode,
+    RetouchSpot, ToneCurve, WhiteBalance,
 };
 
 /// A valid recipe whose every serialized value differs from the defaults, with
@@ -97,6 +98,15 @@ pub(crate) fn fully_edited() -> EditRecipe {
     recipe.defringe.purple_hue = [251.0, 291.0];
     recipe.defringe.green_amount = 0.4;
     recipe.defringe.green_hue = [81.0, 141.0];
+
+    recipe.retouch.spots.push(RetouchSpot {
+        mode: RetouchMode::Clone,
+        points: vec![MaskPoint { x: 0.4, y: 0.3 }],
+        radius: 0.05,
+        feather: 0.2,
+        opacity: 0.8,
+        source_offset: MaskPoint { x: 0.1, y: -0.2 },
+    });
 
     recipe.optics.profile = LensProfileSelection::Automatic;
     recipe.optics.distortion = false;

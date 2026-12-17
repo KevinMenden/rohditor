@@ -5675,6 +5675,7 @@ dependencies = [
  "rohditor-neural",
  "rohditor-optics",
  "rohditor-raw",
+ "rohditor-retouch",
  "same-file",
  "serde",
  "serde_json",
@@ -5763,6 +5764,7 @@ dependencies = [
  "rohditor-neural",
  "rohditor-plugin",
  "rohditor-raw",
+ "rohditor-retouch",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -5915,6 +5917,16 @@ dependencies = [
  "rohditor-raw",
  "thiserror 2.0.21",
  "tiff",
+]
+
+[[package]]
+name = "rohditor-retouch"
+version = "0.14.0"
+dependencies = [
+ "rohditor-edit",
+ "rohditor-image",
+ "rohditor-mask",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

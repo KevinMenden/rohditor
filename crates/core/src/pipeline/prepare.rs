@@ -17,7 +17,8 @@ use crate::highlight::HighlightDiagnostics;
 use crate::{CancellationToken, DetailProvenance, PipelineError};
 use rohditor_demosaic::{DemosaicAlgorithm, WhiteBalanceGains};
 use rohditor_edit::{
-    CameraProfileSelection, EditRecipe, HighlightAdjustments, HighlightMethod, WhiteBalance,
+    CameraProfileSelection, EditRecipe, HighlightAdjustments, HighlightMethod, RetouchAdjustments,
+    WhiteBalance,
 };
 use rohditor_image::{LinearRgbImage, Orientation};
 use rohditor_optics::OpticsProvenance;
@@ -246,6 +247,8 @@ pub struct DemosaicedBase {
     pub(super) local_detail: Vec<LocalDetailImage>,
     /// Edge-refined mask planes of this image, kept between renders; see `cpu::refined_masks`.
     pub(super) refined_masks: RefinedMaskCache,
+    /// The retouch spots already applied to `image` (see `retouch`).
+    pub(super) retouch: RetouchAdjustments,
     pub(super) optics_provenance: Option<OpticsProvenance>,
     pub(super) optics_output_bytes: usize,
     pub(super) optics_scratch_bytes: usize,
@@ -482,10 +485,17 @@ pub(super) fn prepare_demosaiced_preview_owned(
         cancellation,
     )?;
     let color_conversion = color_started.elapsed();
+    let retouch = super::retouch::apply(
+        &mut image,
+        recipe,
+        reconstructed.decoded_raw_bytes,
+        cancellation,
+    )?;
     let timings = StageTimings {
         metadata,
         optics: reconstructed.timings.optics,
         color_conversion,
+        retouch,
         total: total_started.elapsed(),
         ..StageTimings::default()
     };
@@ -503,6 +513,7 @@ pub(super) fn prepare_demosaiced_preview_owned(
         detail_scratch_bytes: reconstructed.detail_scratch_bytes,
         local_detail: Vec::new(),
         refined_masks: RefinedMaskCache::default(),
+        retouch: recipe.retouch.clone(),
         optics_provenance: reconstructed.optics_provenance.clone(),
         optics_output_bytes: reconstructed.optics_output_bytes,
         optics_scratch_bytes: reconstructed.optics_scratch_bytes,
@@ -573,15 +584,17 @@ pub(super) fn prepare_base(
     let developed = develop_full_linear(pipeline, frame, recipe, &sensor, cancellation)?;
     let preparation_peak_bytes = developed.buffers.base_peak()?;
     let DevelopedLinear {
-        image,
+        mut image,
         highlight_diagnostics,
         detail,
         optics_provenance,
         buffers,
         timings,
     } = developed;
+    let retouch = super::retouch::apply(&mut image, recipe, buffers.decoded_raw, cancellation)?;
     let mut timings = StageTimings {
         metadata,
+        retouch,
         ..timings
     };
     timings.total = total_started.elapsed();
@@ -600,6 +613,7 @@ pub(super) fn prepare_base(
         detail_scratch_bytes: buffers.detail_scratch,
         local_detail: Vec::new(),
         refined_masks: RefinedMaskCache::default(),
+        retouch: recipe.retouch.clone(),
         optics_provenance,
         optics_output_bytes: buffers.optics_output,
         optics_scratch_bytes: buffers.optics_scratch,
@@ -732,6 +746,12 @@ pub(super) fn validate_base_recipe(
         return Err(PipelineError::InvalidRecipe {
             field: "local.layers.settings.detail",
             reason: "local detail settings do not match the prepared base".to_owned(),
+        });
+    }
+    if base.retouch != recipe.retouch {
+        return Err(PipelineError::InvalidRecipe {
+            field: "retouch",
+            reason: "the retouch spots do not match the prepared base".to_owned(),
         });
     }
     if !highlight_adjustments_match(base.highlight_adjustments, recipe.raw.highlights) {

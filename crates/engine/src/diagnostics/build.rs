@@ -159,6 +159,7 @@ fn preview(
             defringe: timings.defringe,
             resampling: timings.resampling,
             color_conversion: timings.color_conversion,
+            retouch: timings.retouch,
             adjustments: timings.adjustments,
             output_conversion: timings.output_conversion,
             total: timings.total,

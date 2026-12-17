@@ -138,10 +138,12 @@ pub(super) fn prepare_base(
     let preparation = reconstructed.timings;
     let mut base = prepare_demosaiced_preview_owned(reconstructed, recipe, cancellation)?;
     let color_conversion = base.timings.color_conversion;
+    let retouch = base.timings.retouch;
     base.timings = preparation;
     base.timings.color_conversion = color_conversion;
+    base.timings.retouch = retouch;
     base.timings.local_detail = local_detail;
-    base.timings.total += color_conversion + local_detail;
+    base.timings.total += color_conversion + retouch + local_detail;
     base.preparation_peak_bytes = base.preparation_peak_bytes.max(peak);
     base.local_detail = images;
     Ok(base)
