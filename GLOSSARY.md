@@ -270,7 +270,7 @@ One use of a plugin adjustment in a **Recipe**: its instance id (unique in the r
 _Avoid_: plugin instance, plugin layer, plugin settings
 
 **Plugin stage**:
-Where in the pipeline a plugin adjustment runs, declared by its `stage` field. The only one so far is `rendered`: **Working space** tiles after the per-pixel global and local adjustments (including base rendering) and before **Presence** and **Effects**, so it sees rendered values, not **Scene-linear** ones. `scene-linear` and `display` are reserved. A GPU render never silently drops an active plugin: it runs it, or makes an observable **Fallback**.
+Where in the pipeline a plugin adjustment runs, declared by its `stage` field. The only one so far is `rendered`: **Working space** tiles after the per-pixel global and local adjustments (including base rendering) and before **Presence** and **Effects**, so it sees rendered values, not **Scene-linear** ones. `scene-linear` and `display` are reserved. It runs on the CPU only (`PluginSet` on `CpuPipeline`, `apply_plugin_edits` in `rohditor-core`): a recipe with a switched-on **Plugin edit** counts as a CPU-only stage (`cpu_only_stage_reason`), so its preview and **Export** take the CPU path. A GPU render never silently drops an active plugin: it runs it, or makes an observable **Fallback** (a GPU-required export fails). A plugin that faults is skipped for the rest of the session instead of failing the render.
 _Avoid_: plugin slot, hook point
 
 **Capability**:

@@ -65,7 +65,7 @@ impl CpuPipeline {
             .checked_mul(size_of::<f32>())
             .ok_or_else(|| dimension_overflow(base.image.width(), base.image.height()))?;
         let mut geometry = output_geometry(base.image(), base.source_orientation, recipe)?;
-        let local = LocalWork::prepare(base, recipe, cancellation)?;
+        let local = LocalWork::prepare(base, recipe, &self.plugins, cancellation)?;
         let mut memory = memory_estimate(
             base,
             size_of::<u8>(),
@@ -91,6 +91,7 @@ impl CpuPipeline {
             recipe,
             local.stage.as_ref(),
             Rendition::Extended { headroom },
+            &self.plugins,
             cancellation,
         )?;
         apply_effects(working, &mut geometry, &recipe.effects, cancellation)?;
