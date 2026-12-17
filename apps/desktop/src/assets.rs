@@ -49,6 +49,11 @@ pub enum Icon {
     FlipVertical,
     Star,
     Flag,
+    Light,
+    Color,
+    Detail,
+    Effects,
+    Lens,
 }
 
 impl Icon {
@@ -96,6 +101,11 @@ impl Icon {
             Self::FlipVertical => "flip-vertical.svg",
             Self::Star => "star.svg",
             Self::Flag => "flag.svg",
+            Self::Light => "light.svg",
+            Self::Color => "color.svg",
+            Self::Detail => "detail.svg",
+            Self::Effects => "effects.svg",
+            Self::Lens => "lens.svg",
         }
     }
 }
@@ -155,6 +165,11 @@ impl AssetSource for Assets {
             "flag.svg",
             "flip-horizontal.svg",
             "flip-vertical.svg",
+            "light.svg",
+            "color.svg",
+            "detail.svg",
+            "effects.svg",
+            "lens.svg",
         ];
         Ok(bytes.map(Cow::Borrowed))
     }

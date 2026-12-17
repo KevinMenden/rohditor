@@ -6,6 +6,7 @@ use rohditor_edit::{
     RenderingProfileSelection,
 };
 
+use crate::assets::Icon;
 use crate::panels::controls::Slider;
 use crate::ui::slider::{Format, Ramp, TEMPERATURE_RAMP, TINT_RAMP};
 
@@ -25,6 +26,8 @@ pub struct Section {
 
 pub struct Group {
     pub title: &'static str,
+    /// Shown before the title.
+    pub icon: Icon,
     pub sections: &'static [Section],
 }
 
@@ -74,6 +77,7 @@ impl Adjustment {
 pub const GROUPS: [Group; 5] = [
     Group {
         title: "Light",
+        icon: Icon::Light,
         sections: &[
             Section {
                 section: RecipeSection::Tone,
@@ -118,6 +122,7 @@ pub const GROUPS: [Group; 5] = [
     },
     Group {
         title: "Color",
+        icon: Icon::Color,
         sections: &[
             Section {
                 section: RecipeSection::WhiteBalance,
@@ -152,6 +157,7 @@ pub const GROUPS: [Group; 5] = [
     },
     Group {
         title: "Detail",
+        icon: Icon::Detail,
         sections: &[
             Section {
                 section: RecipeSection::NoiseReduction,
@@ -194,6 +200,7 @@ pub const GROUPS: [Group; 5] = [
     },
     Group {
         title: "Effects",
+        icon: Icon::Effects,
         sections: &[Section {
             section: RecipeSection::Effects,
             adjustments: &[
@@ -210,6 +217,7 @@ pub const GROUPS: [Group; 5] = [
     },
     Group {
         title: "Lens",
+        icon: Icon::Lens,
         sections: &[
             // A choice and switches.
             Section {
