@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use gpui::{Context, Modifiers};
+use rohditor_engine::catalog::grid::GridStep;
 use rohditor_engine::catalog::library::LibrarySort;
 use rohditor_engine::catalog::{CatalogSource, ThumbnailSlot};
 use rohditor_engine::marks::PhotoMarks;
@@ -133,5 +134,29 @@ impl Library {
             self.visible = visible;
             self.tick(cx);
         }
+    }
+
+    /// The position of the gallery's cursor: the photo last clicked, or else the open one.
+    pub fn cursor_position(&self) -> Option<usize> {
+        self.state.cursor_position(&self.catalog)
+    }
+
+    /// The photo at the cursor, unless it is missing.
+    pub fn cursor_photo(&self) -> Option<PathBuf> {
+        let photo = self.photo(self.cursor_position()?)?;
+        (!photo.missing).then(|| photo.path.to_path_buf())
+    }
+
+    /// Move the cursor through rows of `columns` photos; the photo it lands on becomes the
+    /// selection. Returns its position.
+    pub fn step_cursor(
+        &mut self,
+        step: GridStep,
+        columns: usize,
+        cx: &mut Context<Self>,
+    ) -> Option<usize> {
+        let position = self.state.step_cursor(&self.catalog, step, columns);
+        cx.notify();
+        position
     }
 }

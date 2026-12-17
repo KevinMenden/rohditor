@@ -12,6 +12,7 @@ use rohditor_engine::open_document::{BeforeBaseline, OpenDocument, file_name};
 use rohditor_engine::view::{ComparisonMode, ViewState};
 
 use super::Workspace;
+use super::views::MainView;
 use crate::actions::{
     ActualPixels, CompareWith, Export, OpenSettings, Quit, Redo, SetHdrHeadroom, ToggleClipping,
     ToggleCommandPalette, ToggleComparison, ToggleDevelop, ToggleFiles, ToggleFilmstrip,
@@ -92,6 +93,8 @@ impl Workspace {
                     .flex()
                     .items_center()
                     .gap_1()
+                    .child(self.view_switch())
+                    .child(div().w_2())
                     .child(command_button(
                         "search",
                         Icon::Search,
@@ -199,6 +202,7 @@ impl Workspace {
             Some(format!("{} × {}", info.width, info.height))
         });
         let zoom = self.viewport.read(cx).zoom_label(window, cx);
+        let editor = self.view == MainView::Editor;
         let text = |text: String| div().text_color(theme.muted).child(text);
         div()
             .flex()
@@ -222,10 +226,17 @@ impl Workspace {
                         command_button("toggle-files", Icon::Files, ToggleFiles, true)
                             .when(self.files_open, |button| button.bg(theme.selected)),
                     )
-                    .child(
-                        command_button("toggle-filmstrip", Icon::Filmstrip, ToggleFilmstrip, true)
+                    .when(editor, |bar| {
+                        bar.child(
+                            command_button(
+                                "toggle-filmstrip",
+                                Icon::Filmstrip,
+                                ToggleFilmstrip,
+                                true,
+                            )
                             .when(self.filmstrip_open, |button| button.bg(theme.selected)),
-                    )
+                        )
+                    })
                     .children(self.batch_status(cx))
                     .child(div().min_w_0().truncate().text_color(color).child(message)),
             )
@@ -235,35 +246,45 @@ impl Workspace {
                     .flex_none()
                     .items_center()
                     .gap_3()
-                    .children(details.map(text))
-                    .children(zoom.map(|zoom| self.zoom_dropdown(zoom)))
-                    .when(session.document().is_some(), |bar| {
-                        let mode = session.comparison().mode();
-                        bar.child(self.comparison_dropdown(mode, session.compared_with()))
-                    })
-                    .child(
-                        command_button(
-                            "toggle-clipping",
-                            Icon::Clipping,
-                            ToggleClipping,
-                            session.clipping_available(),
-                        )
-                        .when(session.clipping_shown(), |button| button.bg(theme.selected)),
-                    )
-                    .child(
-                        command_button("toggle-hdr-headroom", Icon::Hdr, ToggleHdrHeadroom, true)
-                            .when(session.hdr_headroom_shown(), |button| {
-                                button.bg(theme.selected)
-                            }),
-                    )
-                    .when(session.hdr_headroom_shown(), |bar| {
-                        bar.child(self.hdr_headroom_dropdown(session.hdr_headroom_stops()))
+                    // What is about the photo in the editor.
+                    .when(editor, |bar| {
+                        bar.children(details.map(text))
+                            .children(zoom.map(|zoom| self.zoom_dropdown(zoom)))
+                            .when(session.document().is_some(), |bar| {
+                                let mode = session.comparison().mode();
+                                bar.child(self.comparison_dropdown(mode, session.compared_with()))
+                            })
+                            .child(
+                                command_button(
+                                    "toggle-clipping",
+                                    Icon::Clipping,
+                                    ToggleClipping,
+                                    session.clipping_available(),
+                                )
+                                .when(session.clipping_shown(), |button| button.bg(theme.selected)),
+                            )
+                            .child(
+                                command_button(
+                                    "toggle-hdr-headroom",
+                                    Icon::Hdr,
+                                    ToggleHdrHeadroom,
+                                    true,
+                                )
+                                .when(session.hdr_headroom_shown(), |button| {
+                                    button.bg(theme.selected)
+                                }),
+                            )
+                            .when(session.hdr_headroom_shown(), |bar| {
+                                bar.child(self.hdr_headroom_dropdown(session.hdr_headroom_stops()))
+                            })
                     })
                     .child(text(session.processor()))
-                    .child(
-                        command_button("toggle-develop", Icon::Sliders, ToggleDevelop, true)
-                            .when(self.develop_open, |button| button.bg(theme.selected)),
-                    ),
+                    .when(editor, |bar| {
+                        bar.child(
+                            command_button("toggle-develop", Icon::Sliders, ToggleDevelop, true)
+                                .when(self.develop_open, |button| button.bg(theme.selected)),
+                        )
+                    }),
             )
     }
 

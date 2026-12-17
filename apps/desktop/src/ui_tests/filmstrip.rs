@@ -4,7 +4,7 @@ use super::files::{open_photo, scratch_tree, selected};
 use super::*;
 
 /// A folder of many files.
-fn scratch_many(name: &str, count: usize) -> PathBuf {
+pub(super) fn scratch_many(name: &str, count: usize) -> PathBuf {
     let folder = std::env::temp_dir().join(format!("rohditor-desktop-filmstrip-{name}"));
     drop(std::fs::remove_dir_all(&folder));
     std::fs::create_dir_all(&folder).expect("scratch folder");
