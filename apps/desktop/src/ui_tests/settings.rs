@@ -113,6 +113,23 @@ fn settings_are_used_and_saved_at_once() {
 
 #[test]
 #[ignore = "requires a wgpu adapter"]
+fn auto_advance_is_switched_off_in_the_library_section_and_saved() {
+    let mut harness = Harness::new();
+    let auto_advance = |harness: &mut Harness| {
+        harness.with_session(|session, _| session.settings().auto_advance())
+    };
+    assert!(auto_advance(&mut harness), "on by default");
+    harness.keys("secondary-,");
+    harness.click("settings-section:Library");
+    harness.find("settings-heading:Culling");
+    harness.click("toggle:auto-advance");
+    assert!(!auto_advance(&mut harness));
+    assert!(saved(&harness).contains("\"auto_advance\": false"));
+    harness.capture("settings-auto-advance");
+}
+
+#[test]
+#[ignore = "requires a wgpu adapter"]
 fn the_color_theme_changes_the_palette_and_is_saved() {
     use rohditor_engine::settings::ColorTheme;
 

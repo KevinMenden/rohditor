@@ -253,6 +253,7 @@ mod tests {
         let marks = PhotoMarks {
             rating: 3,
             label: Some(ColorLabel::Blue),
+            ..PhotoMarks::default()
         };
         crate::persistence::update_marks(&rated, |_| marks).expect("rate a photo");
 

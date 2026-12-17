@@ -4,9 +4,9 @@
 use gpui::{AnyElement, Entity, IntoElement, div, prelude::*};
 use rohditor_engine::catalog::CatalogSource;
 use rohditor_engine::catalog::library::LibrarySort;
-use rohditor_engine::marks::{ColorLabel, MAX_RATING};
+use rohditor_engine::marks::{ColorLabel, MAX_RATING, PickFlag};
 
-use crate::actions::{FilterByLabel, FilterByRating, SortPhotos};
+use crate::actions::{FilterByFlag, FilterByLabel, FilterByRating, SortPhotos};
 use crate::library::Library;
 use crate::theme::theme;
 use crate::ui::dropdown::dropdown;
@@ -54,7 +54,7 @@ pub fn summary(library: &Library) -> Vec<AnyElement> {
     parts
 }
 
-/// The stars and label to show photos with, and their order.
+/// The stars, label and flag to show photos with, and their order.
 pub fn filters_and_sort(library: &Library, overlays: &Entity<Overlays>) -> Vec<AnyElement> {
     let (filter, sort) = (library.filter(), library.sort());
     let rating = dropdown(
@@ -88,6 +88,22 @@ pub fn filters_and_sort(library: &Library, overlays: &Entity<Overlays>) -> Vec<A
             [None].into_iter().chain(labels).map(entry).collect()
         },
     );
+    let flag = dropdown(
+        "flag-filter",
+        "Show photos flagged",
+        flag_filter_label(filter.flag),
+        overlays.clone(),
+        move |_, _| {
+            let entry = |flag: Option<PickFlag>| {
+                MenuEntry::new(flag_filter_label(flag), move |window, cx| {
+                    window.dispatch_action(Box::new(FilterByFlag(flag)), cx);
+                })
+                .checked(flag == filter.flag)
+            };
+            let flags = PickFlag::ALL.into_iter().map(Some);
+            [None].into_iter().chain(flags).map(entry).collect()
+        },
+    );
     let order = dropdown(
         "sort",
         "Sort by",
@@ -108,6 +124,8 @@ pub fn filters_and_sort(library: &Library, overlays: &Entity<Overlays>) -> Vec<A
         rating.into_any_element(),
         faint("Label".to_owned()),
         label.into_any_element(),
+        faint("Flag".to_owned()),
+        flag.into_any_element(),
         faint("Sort by".to_owned()),
         order.into_any_element(),
     ]
@@ -121,7 +139,9 @@ pub fn empty_message(library: &Library) -> String {
     let text = match library.source() {
         None => "Open a folder to see its photos here.",
         Some(_) if library.scanning() => "Looking for photos…",
-        Some(_) if library.unfiltered_len() > 0 => "No photos match the stars and label shown.",
+        Some(_) if library.unfiltered_len() > 0 => {
+            "No photos match the stars, label and flag shown."
+        }
         Some(CatalogSource::Folder(_)) if library.unsupported_raw_note().is_some() => {
             "No supported RAW files in this folder."
         }
@@ -150,4 +170,8 @@ fn rating_filter_label(min_rating: u8) -> String {
 
 fn label_filter_label(label: Option<ColorLabel>) -> &'static str {
     label.map_or("All", ColorLabel::label)
+}
+
+fn flag_filter_label(flag: Option<PickFlag>) -> &'static str {
+    flag.map_or("All", PickFlag::label)
 }

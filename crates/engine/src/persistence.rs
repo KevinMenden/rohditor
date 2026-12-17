@@ -4,7 +4,7 @@
 //! bytes. The core recipe owns schema migration and validation; this module
 //! only owns the sidecar format and atomic replacement.
 //!
-//! The sidecar also holds the photo's [`PhotoMarks`] (rating and color label).
+//! The sidecar also holds the photo's [`PhotoMarks`] (rating, color label and pick flag).
 //! Either part may be absent: a photo that was only rated has no recipe yet.
 //! Each writer replaces only its own part and keeps the other, under one lock,
 //! so the recipe writer thread and a rating on the UI thread never undo each
@@ -174,8 +174,8 @@ pub fn load_marks(source: &Path) -> Result<PhotoMarks, PersistenceError> {
     read_marks(&sidecar_path(source)?)
 }
 
-/// Change the rating or color label of a source and return the new marks. The
-/// recipe in the sidecar is kept. A sidecar left with neither is removed.
+/// Change the rating, color label or pick flag of a source and return the new
+/// marks. The recipe in the sidecar is kept. A sidecar left with neither is removed.
 pub fn update_marks(
     source: &Path,
     change: impl FnOnce(PhotoMarks) -> PhotoMarks,
@@ -466,7 +466,7 @@ mod tests {
     use std::sync::atomic::{AtomicU64, Ordering};
 
     use super::*;
-    use crate::marks::{ColorLabel, MarksChange};
+    use crate::marks::{ColorLabel, MarksChange, PickFlag};
 
     static NEXT_DIRECTORY: AtomicU64 = AtomicU64::new(0);
 
@@ -631,6 +631,7 @@ mod tests {
         let three_red = PhotoMarks {
             rating: 3,
             label: Some(ColorLabel::Red),
+            flag: PickFlag::Picked,
         };
         assert_eq!(
             load_marks(&source).expect("no sidecar"),
@@ -654,6 +655,13 @@ mod tests {
         let cleared = update_marks(&source, |marks| marks.with(MarksChange::Rating(0)))
             .expect("clear the rating");
         assert_eq!(cleared.label, Some(ColorLabel::Red));
+        assert_eq!(cleared.flag, PickFlag::Picked);
+        let rejected = update_marks(&source, |marks| {
+            marks.with(MarksChange::Flag(PickFlag::Rejected))
+        })
+        .expect("reject");
+        assert_eq!((rejected.rating, rejected.flag), (0, PickFlag::Rejected));
+        assert_eq!(load_marks(&source).expect("load marks"), rejected);
         assert_eq!(load_recipe(&source).expect("load recipe"), Some(recipe));
     }
 
@@ -664,6 +672,12 @@ mod tests {
         update_marks(&source, |marks| marks.with(MarksChange::Rating(2))).expect("rate");
         assert!(sidecar_path(&source).expect("sidecar path").exists());
         update_marks(&source, |marks| marks.with(MarksChange::Rating(0))).expect("unrate");
+        assert!(!sidecar_path(&source).expect("sidecar path").exists());
+        // A flag alone keeps a sidecar too.
+        let flag = |flag| move |marks: PhotoMarks| marks.with(MarksChange::Flag(flag));
+        update_marks(&source, flag(PickFlag::Rejected)).expect("reject");
+        assert!(sidecar_path(&source).expect("sidecar path").exists());
+        update_marks(&source, flag(PickFlag::Unflagged)).expect("unflag");
         assert!(!sidecar_path(&source).expect("sidecar path").exists());
         // Clearing an unmarked photo writes nothing either.
         update_marks(&source, |marks| marks).expect("nothing to do");

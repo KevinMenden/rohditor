@@ -48,6 +48,7 @@ pub enum Icon {
     FlipHorizontal,
     FlipVertical,
     Star,
+    Flag,
 }
 
 impl Icon {
@@ -94,6 +95,7 @@ impl Icon {
             Self::FlipHorizontal => "flip-horizontal.svg",
             Self::FlipVertical => "flip-vertical.svg",
             Self::Star => "star.svg",
+            Self::Flag => "flag.svg",
         }
     }
 }
@@ -150,6 +152,7 @@ impl AssetSource for Assets {
             "rotate-left.svg",
             "rotate-right.svg",
             "star.svg",
+            "flag.svg",
             "flip-horizontal.svg",
             "flip-vertical.svg",
         ];

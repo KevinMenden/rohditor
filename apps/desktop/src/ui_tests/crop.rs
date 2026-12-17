@@ -306,8 +306,7 @@ fn the_crop_tool_is_used_by_keyboard_alone() {
     assert!((ratio(promised(&mut harness)) - 9.0 / 16.0).abs() < 1.0e-3);
     harness.keys("enter");
     assert!(crop(&mut harness).is_some());
-    // Without the tool its commands do nothing.
-    harness.keys("x");
+    // Without the tool its X rejects the photo instead (see ui_tests/filmstrip.rs).
     assert_eq!(tool(&mut harness), ToolKind::Edit);
     harness.keys("secondary-z");
     assert_eq!(crop(&mut harness), None);

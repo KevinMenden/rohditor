@@ -134,7 +134,7 @@ _Avoid_: group, panel, tab
 A named partial **Recipe** covering some **Sections**, applied at a strength.
 
 **Sidecar**:
-The `.rohdit` file beside the RAW that stores its **Recipe**, and its **Rating** and **Color label**. Either part may be missing: a photo that was only rated has no recipe yet.
+The `.rohdit` file beside the RAW that stores its **Recipe**, and its **Rating**, **Color label** and **Pick flag**. Either part may be missing: a photo that was only rated has no recipe yet.
 _Avoid_: project file, XMP
 
 **Selection**:
@@ -304,6 +304,10 @@ _Avoid_: score, stars (in code)
 **Color label**:
 One of Red, Yellow, Green, Blue or Purple given to a photo in the library (keys 6 to 9 for the first four; the same key again takes it away). The library can show only the photos with at least some stars and a given label (`MarksFilter` in `rohditor-engine`).
 _Avoid_: color tag, flag
+
+**Pick flag**:
+Whether culling kept a photo (Picked, key P), dropped it (Rejected, key X) or has not decided yet (Unflagged, key U). Library metadata like the **Rating**, stored with it in the **Sidecar** (`PickFlag` in `PhotoMarks`). Rejected photos are faded in the filmstrip, and the marks filter can show only one flag. Nothing is deleted: rejected photos are only marked. With auto-advance on (a setting, on by default), rating, labelling or flagging the open photo by key opens the next photo shown, so a shoot is culled with one key per photo; a multi-selection is marked in place (`LibraryState::after_marking` in `rohditor-engine`).
+_Avoid_: pick, reject flag, keep/discard
 
 **Album**:
 A named list of photos from any folder that only refers to them. The Albums tab lists each album with its photos below it, as a tree (`AlbumTree` in `rohditor-engine`).
