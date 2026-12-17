@@ -5900,6 +5900,7 @@ version = "0.14.1"
 dependencies = [
  "image",
  "rawler",
+ "rayon",
  "rohditor-image",
  "serde",
  "serde_json",
