@@ -18,7 +18,7 @@ use crate::panels::controls::{
     SliderRows as _,
 };
 use crate::theme::theme;
-use crate::ui::button::{command_button, link};
+use crate::ui::button::{command_button, icon, link};
 use crate::ui::test_id::TestId as _;
 use crate::ui::tooltip::tooltip;
 
@@ -66,7 +66,11 @@ impl DevelopPanel {
             .pb_1()
             .border_b_1()
             .border_color(theme.border)
+            .flex()
+            .items_center()
+            .gap_1p5()
             .text_color(theme.text)
+            .child(icon(group.icon, theme.muted))
             .child(group.title);
         Some(
             div()
