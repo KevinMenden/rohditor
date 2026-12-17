@@ -1,4 +1,5 @@
-//! Downloading the models Rohditor offers (the Sky mask model and the default upscale model).
+//! Downloading the models Rohditor offers (the Subject and Sky mask models and the default
+//! upscale model).
 //! Nothing is fetched unless a frontend asks for it (the desktop app has a Download button in its
 //! settings); there is no download on first use.
 //!
@@ -57,6 +58,16 @@ pub struct DownloadPackage {
     pub config: &'static str,
 }
 
+/// The Subject model: BiRefNet_lite, exported to ONNX by `ml/rohditor_ml/masks` and attached to
+/// the `models-1` release of this repository (`ml/masks.md`, "Publishing the Subject model").
+const SUBJECT: ModelDownload = ModelDownload {
+    role: ModelRole::SubjectMask,
+    install: DownloadInstall::Single,
+    url: "https://github.com/KevinMenden/rohditor/releases/download/models-1/birefnet-lite.onnx",
+    sha256: "1f80ef4d08a706ec2c1934df8e4ae27ba5252c266078e59a431bb570f8bfc7c3",
+    size: 188_338_559,
+};
+
 /// The Sky model: skyseg (U²-Net), published upstream as ONNX at a fixed revision
 /// (`ml/rohditor_ml/masks/models.py`).
 const SKY: ModelDownload = ModelDownload {
@@ -86,7 +97,7 @@ const UPSCALE: ModelDownload = ModelDownload {
 };
 
 /// The models the app can download.
-pub const MODEL_DOWNLOADS: [ModelDownload; 2] = [SKY, UPSCALE];
+pub const MODEL_DOWNLOADS: [ModelDownload; 3] = [SUBJECT, SKY, UPSCALE];
 
 impl ModelDownload {
     /// The download for Rohditor's own model for `role`, if there is one.

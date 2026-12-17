@@ -139,16 +139,28 @@ mod tests {
                 path: path.to_owned(),
             },
         };
-        let sky = missing(AiMaskKind::Sky, "/data/skyseg/model.onnx");
-        let text = status_text(&sky);
-        assert!(text.contains("sky model is not installed"), "{text}");
-        assert!(text.contains("Download it in Settings"), "{text}");
-        assert_eq!(can_retry(&sky), Some(AiMaskKind::Sky));
+        for (kind, path, what) in [
+            (AiMaskKind::Sky, "/data/skyseg/model.onnx", "sky"),
+            (
+                AiMaskKind::Subject,
+                "/data/birefnet-lite/model.onnx",
+                "subject",
+            ),
+        ] {
+            let status = missing(kind, path);
+            let text = status_text(&status);
+            assert!(
+                text.contains(&format!("{what} model is not installed")),
+                "{text}"
+            );
+            assert!(text.contains("Download it in Settings"), "{text}");
+            assert_eq!(can_retry(&status), Some(kind));
+        }
 
-        let subject = missing(AiMaskKind::Subject, "/data/birefnet-lite/model.onnx");
-        let text = status_text(&subject);
-        assert!(text.contains("subject model is not installed"), "{text}");
-        assert!(text.contains("/data/birefnet-lite/model.onnx"), "{text}");
+        // Object selection has no download, so the message names where the model goes.
+        let object = missing(AiMaskKind::Object, "/data/models/sam");
+        let text = status_text(&object);
+        assert!(text.contains("/data/models/sam"), "{text}");
     }
 
     #[test]

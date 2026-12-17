@@ -1,6 +1,7 @@
 //! The installed-models list inside the Settings dialog: grouped by task role, showing model
 //! card metadata (description, author, license, source), status, and controls to select or remove
-//! a model. Rohditor's own models (Sky mask, upscale) that are not installed get a card with a Download button.
+//! a model. Rohditor's own models (Subject and Sky mask, upscale) that are not installed get a
+//! card with a Download button.
 
 use gpui::{App, ClickEvent, Entity, IntoElement, Role, SharedString, Window, div, prelude::*, px};
 use rohditor_engine::models::{

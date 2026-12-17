@@ -233,17 +233,20 @@ fn a_cancel_after_the_last_chunk_installs_nothing() {
 }
 
 #[test]
-fn only_the_sky_and_upscale_models_are_downloadable() {
+fn only_the_mask_and_upscale_models_are_downloadable() {
     for download in &MODEL_DOWNLOADS {
         assert!(matches!(
             download.role,
-            ModelRole::SkyMask | ModelRole::Upscale
+            ModelRole::SubjectMask | ModelRole::SkyMask | ModelRole::Upscale
         ));
         assert!(download.url.starts_with("https://"), "{}", download.url);
         assert_eq!(download.sha256.len(), 64);
         assert_eq!(ModelDownload::for_role(download.role), Some(download));
     }
     assert_eq!(ModelDownload::for_role(ModelRole::Demosaic), None);
+    let subject = ModelDownload::for_role(ModelRole::SubjectMask).expect("subject");
+    assert_eq!(subject.name(), "Rohditor Subject (BiRefNet lite)");
+    assert_eq!(subject.host(), "github.com");
     let sky = ModelDownload::for_role(ModelRole::SkyMask).expect("sky");
     assert_eq!(sky.name(), "Rohditor Sky (SkySeg)");
     assert_eq!(sky.host(), "huggingface.co");

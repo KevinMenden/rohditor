@@ -48,5 +48,5 @@ gh release create models-2 realesrgan-general-x4v3.onnx --title "Upscale model 1
   --notes "Real-ESRGAN realesr-general-x4v3 (BSD-3-Clause) as ONNX, see ml/upscale.md"
 ```
 
-`models-1` is reserved for the Subject mask model. If the exported file's checksum differs from
+`models-1` holds the Subject mask model. If the exported file's checksum differs from
 the one pinned (a different `onnx` release), pin the checksum of the file you publish.
