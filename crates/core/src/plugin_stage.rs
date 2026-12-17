@@ -10,6 +10,12 @@
 //! (`rohditor_plugin::Plugin::fault`; the app runtime reports it through its plugin registry),
 //! and the edit is skipped from then on, like an edit whose plugin is not installed. Only a
 //! cancellation stops the render.
+//!
+//! A plugin runs on the frame the render path hands the stage, in pixels of that frame. A preview
+//! from a base reduced below the source (`max_long_edge`) therefore runs a spatial plugin (one
+//! with a tile margin, such as a blur) at the reduced scale and can differ from the export; a
+//! point operation does not. Making the preview match at any zoom is left to the app-runtime
+//! slice of #372.
 
 use std::collections::BTreeMap;
 use std::fmt;
