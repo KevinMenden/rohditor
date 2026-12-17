@@ -3,6 +3,8 @@
 //! The source is resident RGBA32F. Output is quantized directly from f32 in
 //! bounded bands, with one band in flight. CPU code only packs integer samples
 //! for the codec. There is no half-float or display-texture export intermediate.
+//! The HDR rendition of a gain-map export (`gain_map.rs`) is read back through
+//! the same bands as unquantized f32.
 
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
@@ -13,14 +15,18 @@ use rohditor_core::{
     RenderOptions, resolve_camera_color,
 };
 use rohditor_edit::EditRecipe;
-use rohditor_image::{DisplayColorSpace, DisplayRgbImage};
+use rohditor_image::{DisplayColorSpace, DisplayRgbImage, ExtendedLinearRgbImage};
 use rohditor_raw::RawFrame;
 
 use crate::masks::coverage::BandCoverage;
-use crate::preview::parameters::{RenderColor, build_parameters};
+use crate::preview::parameters::{RenderColor, build_parameters, set_extended_rendition};
 use crate::preview::processor::{GpuPreviewProcessor, WORKGROUP_EDGE};
 use crate::{GpuCapabilities, GpuPreviewError, GpuPreviewUpload};
+use readback::{BandImage, BandOutput};
 
+mod gain_map;
+#[cfg(test)]
+mod gain_map_tests;
 #[cfg(test)]
 mod mask_tests;
 #[cfg(test)]
@@ -30,16 +36,19 @@ mod staged;
 #[cfg(test)]
 mod tests;
 
+pub use gain_map::GpuGainMapResult;
+
 const BAND_ROWS: u32 = 64;
 /// Conservative per-export GPU allocation budget, including upload staging.
 const MEMORY_BUDGET: u64 = 768 * 1024 * 1024;
 
 /// Completed export pixels and separately measured preparation/GPU costs.
-pub struct GpuExportResult {
+/// `I` is the image: the export's, or `()` once it has moved elsewhere.
+pub struct GpuExportResult<I = ExportImage> {
     pub sensor_gpu: bool,
     pub combined_gpu_reservations: crate::GpuMemoryReservations,
     pub capture: crate::CaptureMetrics,
-    pub image: ExportImage,
+    pub image: I,
     pub preparation: rohditor_core::StageTimings,
     pub upload_time: Duration,
     /// Includes color execution, band readbacks, and integer packing.
@@ -50,6 +59,67 @@ pub struct GpuExportResult {
     pub uploaded_bytes: u64,
     pub readback_bytes: u64,
     pub submissions: u32,
+}
+
+impl<I> GpuExportResult<I> {
+    /// The same result with its image replaced by `f(image)`.
+    pub(crate) fn map_image<J>(self, f: impl FnOnce(I) -> J) -> GpuExportResult<J> {
+        let (result, image) = self.into_parts();
+        result.with_image(f(image))
+    }
+
+    /// The costs without the image, and the image.
+    pub(crate) fn into_parts(self) -> (GpuExportResult<()>, I) {
+        let Self {
+            sensor_gpu,
+            combined_gpu_reservations,
+            capture,
+            image,
+            preparation,
+            upload_time,
+            color_and_readback_time,
+            estimated_gpu_bytes,
+            estimated_cpu_bytes,
+            uploaded_bytes,
+            readback_bytes,
+            submissions,
+        } = self;
+        let result = GpuExportResult {
+            sensor_gpu,
+            combined_gpu_reservations,
+            capture,
+            image: (),
+            preparation,
+            upload_time,
+            color_and_readback_time,
+            estimated_gpu_bytes,
+            estimated_cpu_bytes,
+            uploaded_bytes,
+            readback_bytes,
+            submissions,
+        };
+        (result, image)
+    }
+}
+
+impl GpuExportResult<()> {
+    /// These costs with `image`.
+    pub(crate) fn with_image<I>(self, image: I) -> GpuExportResult<I> {
+        GpuExportResult {
+            sensor_gpu: self.sensor_gpu,
+            combined_gpu_reservations: self.combined_gpu_reservations,
+            capture: self.capture,
+            image,
+            preparation: self.preparation,
+            upload_time: self.upload_time,
+            color_and_readback_time: self.color_and_readback_time,
+            estimated_gpu_bytes: self.estimated_gpu_bytes,
+            estimated_cpu_bytes: self.estimated_cpu_bytes,
+            uploaded_bytes: self.uploaded_bytes,
+            readback_bytes: self.readback_bytes,
+            submissions: self.submissions,
+        }
+    }
 }
 
 /// A presentation-independent export processor. Use a dedicated instance per
@@ -230,8 +300,33 @@ impl GpuExportProcessor {
         color_space: ExportColorSpace,
         cancellation: &CancellationToken,
     ) -> Result<GpuExportResult, GpuPreviewError> {
-        check_cancel(cancellation)?;
         size.validate().map_err(input_error)?;
+        let (full, metrics) =
+            self.develop_full_source(cpu, frame, recipe, options, cancellation)?;
+        self.render_spatial_source(
+            &full,
+            recipe,
+            options.output_policy,
+            BandOutput::Display(bit_depth),
+            dithering,
+            (size, sharpening, color_space.display()),
+            cancellation,
+            metrics,
+        )
+        .map(|result| result.map_image(BandImage::into_display))
+    }
+
+    /// Develop `frame` into the resident full-resolution source that every
+    /// export pass of `recipe` renders from.
+    fn develop_full_source(
+        &mut self,
+        cpu: &CpuPipeline,
+        frame: &RawFrame,
+        recipe: &EditRecipe,
+        options: RenderOptions,
+        cancellation: &CancellationToken,
+    ) -> Result<(crate::GpuSpatialFullSource, crate::SpatialMetrics), GpuPreviewError> {
+        check_cancel(cancellation)?;
         if let Some(reason) = rohditor_core::cpu_only_stage_reason(recipe) {
             return Err(GpuPreviewError::UnsupportedEdits {
                 reason: reason.to_owned(),
@@ -264,16 +359,7 @@ impl GpuExportProcessor {
         let full =
             self.spatial
                 .full_resolution_source(resident.captured(), description, cancellation)?;
-        self.render_spatial_source(
-            &full,
-            recipe,
-            options.output_policy,
-            bit_depth,
-            dithering,
-            (size, sharpening, color_space.display()),
-            cancellation,
-            metrics,
-        )
+        Ok((full, metrics))
     }
 
     /// Export an already prepared camera source as sRGB, including
@@ -318,12 +404,12 @@ impl GpuExportProcessor {
         source: &crate::GpuSpatialFullSource,
         recipe: &EditRecipe,
         policy: OutputPolicy,
-        depth: OutputBitDepth,
+        band_output: BandOutput,
         dithering: DitherMode,
         output: (OutputSize, Option<OutputSharpening>, DisplayColorSpace),
         cancellation: &CancellationToken,
         spatial_metrics: crate::SpatialMetrics,
-    ) -> Result<GpuExportResult, GpuPreviewError> {
+    ) -> Result<GpuExportResult<BandImage>, GpuPreviewError> {
         check_cancel(cancellation)?;
         recipe.validate().map_err(input_error)?;
         let device = &self.processor.device;
@@ -332,7 +418,7 @@ impl GpuExportProcessor {
             source,
             recipe,
             policy,
-            depth,
+            band_output,
             dithering,
             output,
             cancellation,
@@ -351,12 +437,12 @@ impl GpuExportProcessor {
         source: &crate::GpuSpatialFullSource,
         recipe: &EditRecipe,
         policy: OutputPolicy,
-        depth: OutputBitDepth,
+        band_output: BandOutput,
         dithering: DitherMode,
         (size, sharpening, color_space): (OutputSize, Option<OutputSharpening>, DisplayColorSpace),
         cancellation: &CancellationToken,
         spatial_metrics: crate::SpatialMetrics,
-    ) -> Result<GpuExportResult, GpuPreviewError> {
+    ) -> Result<GpuExportResult<BandImage>, GpuPreviewError> {
         let description = &source.description;
         if !source.matches_recipe(recipe) {
             return Err(GpuPreviewError::BaseMismatch {
@@ -386,7 +472,7 @@ impl GpuExportProcessor {
         self.processor
             .capabilities
             .validate_dimensions(width, height)?;
-        let parameters = build_parameters(
+        let mut parameters = build_parameters(
             (source_width, source_height),
             geometry,
             recipe,
@@ -394,6 +480,9 @@ impl GpuExportProcessor {
             color_space,
             &color,
         );
+        if let BandOutput::Extended { headroom } = band_output {
+            set_extended_rendition(&mut parameters, headroom);
+        }
         let queue = &self.processor.queue;
         queue.write_buffer(
             &self.processor.parameters,
@@ -405,6 +494,9 @@ impl GpuExportProcessor {
             color.profile_look.as_ref(),
             (source_width, source_height),
         )?;
+        if let BandOutput::Extended { headroom } = band_output {
+            self.processor.upload_extended_rendering(recipe, headroom)?;
+        }
         let target = size.resolve(width, height);
         if target != (width, height) || sharpening.is_some() {
             return self.render_staged(
@@ -412,7 +504,7 @@ impl GpuExportProcessor {
                 geometry,
                 &planes,
                 target,
-                depth,
+                band_output,
                 color_space,
                 dithering,
                 sharpening,
@@ -455,7 +547,7 @@ impl GpuExportProcessor {
             } else {
                 source_pixels * 12
             }
-            + output_pixels * 3 * u64::from(depth.bits() / 8)
+            + output_pixels * 3 * band_output.sample_bytes()
             + band_bytes
             + coverage.cpu_bytes();
         if estimated_cpu_bytes > rohditor_core::CPU_WORKING_SET_LIMIT_BYTES as u64 {
@@ -510,7 +602,7 @@ impl GpuExportProcessor {
         let image = self.read_bands_with_pipeline(
             width,
             height,
-            depth,
+            band_output,
             color_space,
             dithering,
             cancellation,

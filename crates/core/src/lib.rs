@@ -77,7 +77,8 @@ pub use pipeline::{
     OutputPolicy, PreviewOptions, RawCropPolicy, ReconstructedPreview, RenderOptions, RenderResult,
     SensorCameraMetadata, SensorCrop, SensorDevelopmentDescription, SensorLayout,
     SpatialCompletionDescription, SpatialOptics, StageTimings, detail_is_active,
-    local_detail_variants, neural_denoise_matches, render_mask_overlay_from_base,
+    gain_map_export_image, linear_headroom, local_detail_variants, neural_denoise_matches,
+    render_mask_overlay_from_base,
 };
 pub use rendering::{
     BASE_RENDERING_LUT_SIZE, BaseRenderingLut, HDR_SHOULDER_KNEE, ROHDITOR_STANDARD_MIDDLE_GRAY,

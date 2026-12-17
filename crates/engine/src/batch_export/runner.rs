@@ -199,21 +199,27 @@ impl BatchRunner {
 
         progress(BatchStage::Developing);
         if let Some(headroom_stops) = gain_map_headroom(&self.settings) {
-            let image = render_gain_map(
+            let (image, processor) = render_gain_map(
+                &mut self.exporter,
+                self.backend,
                 &self.pipeline,
                 &frame,
                 &recipe,
                 self.render_options,
                 &self.settings,
                 headroom_stops,
+                |error| tracing::warn!(%error, "GPU HDR export failed; using CPU reference"),
             )
-            .map_err(|error| Stop::failed("could not develop the photo", error))?;
+            .map_err(|error| match error {
+                ExportRenderError::Cpu(PipelineError::Cancelled) => Stop::Cancelled,
+                other => Stop::failed("could not develop the photo", other),
+            })?;
             // The HDR render cannot be cancelled part way; stop before touching the destination.
             running()?;
             progress(BatchStage::Encoding);
             let report = export_gain_map_image(destination, &image, &frame.info, self.settings)
                 .map_err(|error| Stop::failed("could not write the file", error))?;
-            return Ok((report, origin, Processor::Cpu { gpu_error: None }));
+            return Ok((report, origin, processor));
         }
         let rendered = self
             .exporter

@@ -31,7 +31,7 @@ pub use detail::{
 };
 pub use detail_contract::DetailContract;
 pub use extended_export::ExtendedRenderResult;
-pub use gain_map_export::GainMapRenderResult;
+pub use gain_map_export::{GainMapRenderResult, gain_map_export_image, linear_headroom};
 pub use linear_sensor::LinearNormalization;
 pub use local_detail::{LocalDetailImage, local_detail_variants};
 pub use mask_overlay::render_mask_overlay_from_base;

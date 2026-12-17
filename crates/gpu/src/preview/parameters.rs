@@ -11,7 +11,8 @@ use rohditor_image::{DisplayColorSpace, Homography, RgbPrimaries};
 
 use crate::masks::tables::{self};
 
-// Keep this in sync with PreviewParameters in preview.wgsl. Words 12, 18 and
+// Keep this in sync with PreviewParameters in preview.wgsl. Words 10 and 11 hold the
+// rendition (`set_extended_rendition`). Words 12, 18 and
 // 19 are unused (they held the integer orientation and crop origin before the
 // geometry became a matrix). Output policy/version occupy words 20 and 21. Words 22 and 23 carry the
 // shared chroma-compression search contract; vec4 values begin at word 24.
@@ -24,6 +25,7 @@ use crate::masks::tables::{self};
 // output-to-developed homography (OutputGeometry::to_developed), and 172..208
 // hold the output matrices (Rec.2020 to output, output to sRGB, sRGB to output).
 pub(crate) const PARAMETER_WORDS: usize = 208;
+const RENDITION_WORD: usize = 10;
 const EFFECTS_WORD: usize = 149;
 const OUTPUT_GAMUT_WORD: usize = 157;
 pub(crate) const TO_DEVELOPED_WORD: usize = 160;
@@ -79,7 +81,7 @@ pub(crate) fn build_parameters(
     words[7] = recipe.light.blacks.to_bits();
     // The curves themselves are LUTs in adjustment_tables.
     words[8] = u32::from(!recipe.light.tone_curve.is_identity());
-    // One bit for each channel with a curve; words 10 and 11 are unused.
+    // One bit for each channel with a curve; words 10 and 11 stay 0 for the SDR rendition.
     words[9] = CurveChannel::ALL
         .iter()
         .filter(|&&channel| !recipe.light.channel_curves.curve(channel).is_identity())
@@ -178,6 +180,15 @@ pub(crate) fn build_parameters(
     );
     write_output_space(&mut words, color_space);
     words
+}
+
+/// Switch `words` to the extended-range (HDR) rendition up to the linear `headroom`, which
+/// the caller validated: the shaders use the extended base-rendering table and Light tone,
+/// and the export writes linear values gamut-mapped into `0..=headroom`. The second word is
+/// the OKLab lightness ceiling the CPU's chroma compression derives from the headroom.
+pub(crate) fn set_extended_rendition(words: &mut [u32; PARAMETER_WORDS], headroom: f32) {
+    words[RENDITION_WORD] = headroom.to_bits();
+    words[RENDITION_WORD + 1] = headroom.cbrt().to_bits();
 }
 
 /// The homography in `f32`. Orientation and crop stay exact: their entries are small integers.

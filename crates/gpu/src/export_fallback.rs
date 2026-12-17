@@ -5,15 +5,17 @@
 
 use rohditor_core::{
     CancellationToken, CpuPipeline, DitherMode, ExportColorSpace, ExportRenderResult,
-    OutputBitDepth, OutputSharpening, OutputSize, PipelineError, RenderOptions,
-    upscale_export_image,
+    GainMapExportImage, GainMapRenderResult, OutputBitDepth, OutputSharpening, OutputSize,
+    PipelineError, RenderOptions, upscale_export_image,
 };
 use rohditor_edit::EditRecipe;
 use rohditor_neural::Upscaler;
 use rohditor_raw::RawFrame;
 use thiserror::Error;
 
-use crate::{GpuCapabilities, GpuExportProcessor, GpuExportResult};
+use crate::{
+    GpuCapabilities, GpuExportProcessor, GpuExportResult, GpuGainMapResult, GpuPreviewError,
+};
 
 /// Which processor an export may use.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,6 +49,39 @@ impl ExportRender {
             Self::Cpu { result, .. } => result.image,
         }
     }
+}
+
+/// A completed gain-map (HDR) export and the backend that produced it.
+// The results are large, but a render is rare and short-lived.
+#[allow(clippy::large_enum_variant)]
+pub enum GainMapRender {
+    Gpu {
+        result: GpuGainMapResult,
+        capabilities: GpuCapabilities,
+    },
+    Cpu {
+        result: GainMapRenderResult,
+        /// Why the GPU was skipped, when it was attempted.
+        gpu_error: Option<String>,
+    },
+}
+
+impl GainMapRender {
+    pub fn into_image(self) -> GainMapExportImage {
+        match self {
+            Self::Gpu { result, .. } => result.image,
+            Self::Cpu { result, .. } => result.image,
+        }
+    }
+}
+
+/// The outcome of offering a render to the GPU.
+enum Attempt<T> {
+    Gpu(T, GpuCapabilities),
+    /// The CPU renders it; the reason when the GPU was attempted.
+    Cpu {
+        gpu_error: Option<String>,
+    },
 }
 
 #[derive(Debug, Error)]
@@ -218,19 +253,8 @@ impl FallbackExporter {
         color_space: ExportColorSpace,
         on_fallback: impl FnOnce(&str),
     ) -> Result<ExportRender, ExportRenderError> {
-        let mut gpu_error = None;
-        // A CPU-only stage is a routing choice, not a GPU failure: skip the
-        // GPU without touching (or discarding) its device.
-        if let Some(reason) = rohditor_core::cpu_only_stage_reason(recipe)
-            && backend != ExportBackend::Cpu
-        {
-            if backend == ExportBackend::RequireGpu {
-                return Err(ExportRenderError::GpuRequired(reason.to_owned()));
-            }
-            on_fallback(reason);
-            gpu_error = Some(reason.to_owned());
-        } else if backend != ExportBackend::Cpu {
-            match self.render_gpu(
+        let attempt = self.try_gpu(backend, recipe, on_fallback, |gpu| {
+            gpu.render(
                 pipeline,
                 frame,
                 recipe,
@@ -240,17 +264,18 @@ impl FallbackExporter {
                 size,
                 sharpening,
                 color_space,
-            ) {
-                Ok(rendered) => return Ok(rendered),
-                Err(error) if backend == ExportBackend::RequireGpu => {
-                    return Err(ExportRenderError::GpuRequired(error));
-                }
-                Err(error) => {
-                    on_fallback(&error);
-                    gpu_error = Some(error);
-                }
+                &CancellationToken::new(),
+            )
+        })?;
+        let gpu_error = match attempt {
+            Attempt::Gpu(result, capabilities) => {
+                return Ok(ExportRender::Gpu {
+                    result,
+                    capabilities,
+                });
             }
-        }
+            Attempt::Cpu { gpu_error } => gpu_error,
+        };
         let result = pipeline.render_export(
             frame,
             recipe,
@@ -264,42 +289,99 @@ impl FallbackExporter {
         Ok(ExportRender::Cpu { result, gpu_error })
     }
 
+    /// Render the gain-map (HDR) export of `recipe` under `backend`, `headroom_log2` stops
+    /// above diffuse white; see [`CpuPipeline::render_gain_map_export`]. `on_fallback` runs
+    /// like in [`Self::render`].
     #[allow(clippy::too_many_arguments)]
-    fn render_gpu(
+    pub fn render_gain_map(
         &mut self,
+        backend: ExportBackend,
         pipeline: &CpuPipeline,
         frame: &RawFrame,
         recipe: &EditRecipe,
         options: RenderOptions,
-        bit_depth: OutputBitDepth,
         dithering: DitherMode,
         size: OutputSize,
-        sharpening: Option<OutputSharpening>,
         color_space: ExportColorSpace,
-    ) -> Result<ExportRender, String> {
+        headroom_log2: f32,
+        on_fallback: impl FnOnce(&str),
+    ) -> Result<GainMapRender, ExportRenderError> {
+        let attempt = self.try_gpu(backend, recipe, on_fallback, |gpu| {
+            gpu.render_gain_map(
+                pipeline,
+                frame,
+                recipe,
+                options,
+                dithering,
+                size,
+                color_space,
+                headroom_log2,
+                &CancellationToken::new(),
+            )
+        })?;
+        let gpu_error = match attempt {
+            Attempt::Gpu(result, capabilities) => {
+                return Ok(GainMapRender::Gpu {
+                    result,
+                    capabilities,
+                });
+            }
+            Attempt::Cpu { gpu_error } => gpu_error,
+        };
+        let result = pipeline.render_gain_map_export(
+            frame,
+            recipe,
+            options,
+            dithering,
+            size,
+            color_space,
+            headroom_log2,
+        )?;
+        Ok(GainMapRender::Cpu { result, gpu_error })
+    }
+
+    /// Offer `render` to the GPU under `backend`. When the CPU has to render instead,
+    /// `on_fallback` hears why first; a GPU-required export fails with that reason.
+    fn try_gpu<T>(
+        &mut self,
+        backend: ExportBackend,
+        recipe: &EditRecipe,
+        on_fallback: impl FnOnce(&str),
+        render: impl FnOnce(&mut GpuExportProcessor) -> Result<T, GpuPreviewError>,
+    ) -> Result<Attempt<T>, ExportRenderError> {
+        if backend == ExportBackend::Cpu {
+            return Ok(Attempt::Cpu { gpu_error: None });
+        }
+        // A CPU-only stage is a routing choice, not a GPU failure: skip the
+        // GPU without touching (or discarding) its device.
+        let error = match rohditor_core::cpu_only_stage_reason(recipe) {
+            Some(reason) => reason.to_owned(),
+            None => match self.render_gpu(render) {
+                Ok((result, capabilities)) => return Ok(Attempt::Gpu(result, capabilities)),
+                Err(error) => error,
+            },
+        };
+        if backend == ExportBackend::RequireGpu {
+            return Err(ExportRenderError::GpuRequired(error));
+        }
+        on_fallback(&error);
+        Ok(Attempt::Cpu {
+            gpu_error: Some(error),
+        })
+    }
+
+    fn render_gpu<T>(
+        &mut self,
+        render: impl FnOnce(&mut GpuExportProcessor) -> Result<T, GpuPreviewError>,
+    ) -> Result<(T, GpuCapabilities), String> {
         let gpu = self
             .gpu
             .get_or_insert_with(|| GpuExportProcessor::headless().map_err(|e| e.to_string()))
             .as_mut()
             .map_err(|error| error.clone())?;
         let capabilities = gpu.capabilities().clone();
-        let rendered = gpu.render(
-            pipeline,
-            frame,
-            recipe,
-            options,
-            bit_depth,
-            dithering,
-            size,
-            sharpening,
-            color_space,
-            &CancellationToken::new(),
-        );
-        match rendered {
-            Ok(result) => Ok(ExportRender::Gpu {
-                result,
-                capabilities,
-            }),
+        match render(gpu) {
+            Ok(result) => Ok((result, capabilities)),
             Err(error) => {
                 // A failed device must not poison later exports. A routing answer (an image
                 // that does not fit, or edits the GPU lacks) is no device failure, so the
@@ -353,6 +435,48 @@ mod tests {
                 ..
             })
         ));
+        assert!(reported.is_some_and(|reason| reason.contains("clarity")));
+
+        let (result, _) = render(ExportBackend::RequireGpu);
+        assert!(matches!(result, Err(ExportRenderError::GpuRequired(_))));
+    }
+
+    /// A gain-map export takes the same route: a CPU-only stage renders the CPU reference and
+    /// reports why, and a GPU-required export fails instead.
+    #[test]
+    fn a_gain_map_export_with_a_cpu_only_stage_falls_back_to_the_cpu() {
+        let frame = synthetic_frame(Orientation::Normal);
+        let mut recipe = EditRecipe::default();
+        recipe.presence.clarity = 0.5;
+        let render = |backend| {
+            let mut fallback = None;
+            let result = FallbackExporter::default().render_gain_map(
+                backend,
+                &CpuPipeline::default(),
+                &frame,
+                &recipe,
+                RenderOptions::default(),
+                DitherMode::None,
+                OutputSize::Original,
+                ExportColorSpace::DisplayP3,
+                2.0,
+                |reason| fallback = Some(reason.to_owned()),
+            );
+            (result, fallback)
+        };
+
+        let (result, reported) = render(ExportBackend::PreferGpu);
+        let Ok(GainMapRender::Cpu {
+            result,
+            gpu_error: Some(_),
+        }) = result
+        else {
+            panic!("a CPU-only stage must render the CPU reference");
+        };
+        assert_eq!(
+            (result.image.base.width(), result.image.gain_map.width()),
+            (frame.info.width, frame.info.width.div_ceil(2))
+        );
         assert!(reported.is_some_and(|reason| reason.contains("clarity")));
 
         let (result, _) = render(ExportBackend::RequireGpu);

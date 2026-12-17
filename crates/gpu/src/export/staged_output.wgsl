@@ -9,6 +9,9 @@
 //             unsharp mask limited to the 3x3 luma range, quantize)
 //   otherwise: QUANTIZE
 //
+// The HDR rendition of a gain-map export encodes to extended linear values
+// (`rendition_output`) and QUANTIZE writes their f32 bits; it is never sharpened.
+//
 // Area reduction runs on developed linear Rec.2020 and sharpening on the
 // transfer-encoded floats, as on the CPU (`export_resize`, `output_sharpen`).
 // A band's buffers hold `band_rows` rows from real output row `band_first`;
@@ -119,7 +122,7 @@ fn staged_export(@builtin(global_invocation_id) invocation: vec3<u32>) {
             // Effects follow the output, so they run on the reduced pixel.
             let target_size = vec2<u32>(stage.target_width, stage.target_height);
             let pixel = vec2<u32>(x, stage.band_first + y);
-            let e = encode_output(apply_effects(sum, pixel, target_size));
+            let e = rendition_output(apply_effects(sum, pixel, target_size));
             let i = stage.encoded_offset + (y * stage.target_width + x) * 3u;
             work[i] = e.x; work[i + 1u] = e.y; work[i + 2u] = e.z;
         }
@@ -127,7 +130,7 @@ fn staged_export(@builtin(global_invocation_id) invocation: vec3<u32>) {
             if y >= stage.band_rows { return; }
             let pixel = vec2<u32>(x, stage.band_first + y);
             let target_size = vec2<u32>(stage.target_width, stage.target_height);
-            let e = encode_output(apply_effects(developed_pixel(pixel), pixel, target_size));
+            let e = rendition_output(apply_effects(developed_pixel(pixel), pixel, target_size));
             let i = stage.encoded_offset + (y * stage.target_width + x) * 3u;
             work[i] = e.x; work[i + 1u] = e.y; work[i + 2u] = e.z;
         }
@@ -179,8 +182,16 @@ fn staged_export(@builtin(global_invocation_id) invocation: vec3<u32>) {
         case QUANTIZE: {
             if y >= stage.core_rows { return; }
             let row = stage.core_first + y;
-            let samples = quantize(encoded_at(row - stage.band_first, x), x, row);
             let i = (y * stage.target_width + x) * 3u;
+            let encoded = encoded_at(row - stage.band_first, x);
+            // The HDR rendition is read back as the f32 values themselves.
+            if extended_rendition() {
+                output_samples[i] = bitcast<u32>(encoded.x);
+                output_samples[i + 1u] = bitcast<u32>(encoded.y);
+                output_samples[i + 2u] = bitcast<u32>(encoded.z);
+                return;
+            }
+            let samples = quantize(encoded, x, row);
             output_samples[i] = samples.x; output_samples[i + 1u] = samples.y; output_samples[i + 2u] = samples.z;
         }
         default: {}

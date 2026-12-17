@@ -73,7 +73,10 @@ fn measure_mask_reference(look: vec3<f32>) -> MaskReference {
     if parameters.mask_reference == 0u {
         return measured;
     }
-    let reference = apply_camera_chroma(apply_base_rendering(look * parameters.exposure_gain));
+    // Always the SDR rendering, so a mask selects the same pixels in both renditions.
+    let reference = apply_camera_chroma(
+        apply_base_rendering_table(look * parameters.exposure_gain, 0u),
+    );
     measured.valid = finite_rgb(reference);
     if !measured.valid {
         return measured;

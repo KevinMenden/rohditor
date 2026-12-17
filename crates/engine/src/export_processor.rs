@@ -7,7 +7,7 @@
 
 use std::fmt;
 
-use rohditor_gpu::ExportRender;
+use rohditor_gpu::{ExportRender, GainMapRender};
 
 /// What rendered the photo.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -24,6 +24,17 @@ impl From<&ExportRender> for Processor {
         match rendered {
             ExportRender::Gpu { .. } => Self::Gpu,
             ExportRender::Cpu { gpu_error, .. } => Self::Cpu {
+                gpu_error: gpu_error.clone(),
+            },
+        }
+    }
+}
+
+impl From<&GainMapRender> for Processor {
+    fn from(rendered: &GainMapRender) -> Self {
+        match rendered {
+            GainMapRender::Gpu { .. } => Self::Gpu,
+            GainMapRender::Cpu { gpu_error, .. } => Self::Cpu {
                 gpu_error: gpu_error.clone(),
             },
         }

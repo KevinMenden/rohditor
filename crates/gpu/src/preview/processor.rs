@@ -109,9 +109,10 @@ impl GpuPreviewProcessor {
             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+        // The SDR table, then the extended one of an HDR export (preview.wgsl).
         let base_rendering_lut = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("rohditor shared base-rendering LUT"),
-            size: (BASE_RENDERING_LUT_SIZE * size_of::<f32>()) as u64,
+            label: Some("rohditor shared base-rendering LUTs"),
+            size: (2 * BASE_RENDERING_LUT_SIZE * size_of::<f32>()) as u64,
             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -205,6 +206,28 @@ impl GpuPreviewProcessor {
             );
         }
         Ok(masks.planes)
+    }
+
+    /// Upload the extended-range base rendering of `recipe` up to the linear `headroom`
+    /// after its SDR table, for an HDR export. Neutral has no table and stays the identity.
+    pub(crate) fn upload_extended_rendering(
+        &self,
+        recipe: &EditRecipe,
+        headroom: f32,
+    ) -> Result<(), GpuPreviewError> {
+        if let Some(lut) = base_rendering_lut(&recipe.rendering) {
+            let extended =
+                lut.with_headroom(headroom)
+                    .map_err(|error| GpuPreviewError::InvalidInput {
+                        reason: error.to_string(),
+                    })?;
+            self.queue.write_buffer(
+                &self.base_rendering_lut,
+                (BASE_RENDERING_LUT_SIZE * size_of::<f32>()) as u64,
+                bytemuck::cast_slice(extended.values()),
+            );
+        }
+        Ok(())
     }
 
     /// Upload a DCP profile's tables. The shader reads the header words in the

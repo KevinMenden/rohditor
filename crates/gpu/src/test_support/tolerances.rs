@@ -544,6 +544,35 @@ pub(crate) fn export_resized(depth: OutputBitDepth) -> &'static Tolerance {
     }
 }
 
+/// The extended-range (HDR) rendition of a gain-map export, read back as linear f32.
+pub(crate) const EXPORT_EXTENDED_LINEAR: Tolerance = Tolerance {
+    name: "EXPORT_EXTENDED_LINEAR",
+    measure: Measure::Tolerance {
+        absolute: 1.0e-4,
+        relative: 1.0e-3,
+    },
+    max: 1.0,
+    reason: "The same f32 stages as the 8-bit export, without its quantization to hide \
+             rounding. On Metal the worst sample is 0.38 of this bound: values near zero \
+             after chroma compression (|GPU - CPU| up to 9e-5 absolute on values up to the \
+             headroom).",
+    source: "#109",
+    ..Tolerance::BASE
+};
+
+/// The gain map of a gain-map export, in 8-bit map codes.
+pub(crate) const GAIN_MAP: Tolerance = Tolerance {
+    name: "GAIN_MAP",
+    measure: Measure::Absolute,
+    max: 2.0,
+    mean: Some(0.05),
+    reason: "One implementation (rohditor-gainmap) on both sides, from the 8-bit base and the \
+             f32 rendition, so only their rounding reaches the map: on Metal at most one code \
+             (on 0.3% of the samples) for the parity fixture, two at 24 MP.",
+    source: "#109",
+    ..Tolerance::BASE
+};
+
 /// 8-bit full-resolution exports of the private photographs.
 pub(crate) const EXPORT_PHOTO_8_BIT: Tolerance = Tolerance {
     name: "EXPORT_PHOTO_8_BIT",

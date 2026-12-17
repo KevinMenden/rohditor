@@ -258,7 +258,7 @@ pub(super) enum Command {
         jpeg_quality: Option<u8>,
 
         /// Write an HDR gain-map JPEG whose highlights reach this many stops above diffuse
-        /// white on an HDR display (CPU only); JPEG only. Pair it with `--color-space display-p3`.
+        /// white on an HDR display; JPEG only. Pair it with `--color-space display-p3`.
         #[arg(
             long,
             value_name = "STOPS",

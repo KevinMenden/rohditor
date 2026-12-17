@@ -5,7 +5,8 @@
 //! extended-range rendition ([`CpuPipeline::render_extended_export`]), and then divides the
 //! second by the *decoded* base, so a viewer that applies the map to the base it actually
 //! shows gets the HDR rendition back. Sharing the base preparation between the two renders is
-//! a later optimisation.
+//! a later optimisation. The GPU export path renders both renditions itself and shares the
+//! last step, [`gain_map_export_image`].
 
 use std::time::{Duration, Instant};
 
@@ -78,12 +79,7 @@ impl CpuPipeline {
         color_space: ExportColorSpace,
         headroom_log2: f32,
     ) -> Result<GainMapRenderResult, PipelineError> {
-        let headroom = headroom_log2.exp2();
-        // Also rejects NaN, which `<=` alone would let through.
-        if headroom_log2.is_nan() || headroom_log2 <= 0.0 {
-            return Err(PipelineError::InvalidHeadroom { headroom });
-        }
-        crate::rendering::validate_headroom(headroom)?;
+        let headroom = linear_headroom(headroom_log2)?;
         let sdr = self.render_export(
             frame,
             recipe,
@@ -106,22 +102,12 @@ impl CpuPipeline {
         memory.estimated_peak_bytes = memory.estimated_peak_bytes.saturating_add(base_bytes);
 
         let started = Instant::now();
-        let params = GainMapParams {
-            luma_weights: luma_weights(primaries),
-            max_boost_log2: headroom_log2,
-            hdr_headroom_log2: headroom_log2,
-            ..GainMapParams::default()
-        };
-        let (gain_map, metadata) =
-            gain_map_from_base(&base, &hdr.image, &params, &CancellationToken::new())?;
+        let image =
+            gain_map_export_image(base, &hdr.image, headroom_log2, &CancellationToken::new())?;
         let gain_map_time = started.elapsed();
 
         Ok(GainMapRenderResult {
-            image: GainMapExportImage {
-                base,
-                gain_map,
-                metadata,
-            },
+            image,
             timings: sdr.timings,
             hdr_timings: hdr.timings,
             gain_map_time,
@@ -132,6 +118,50 @@ impl CpuPipeline {
             memory,
         })
     }
+}
+
+/// The linear headroom (diffuse white is 1.0) of a gain-map export `headroom_log2` stops above
+/// diffuse white.
+///
+/// # Errors
+///
+/// Fails when the headroom is not a finite, positive number of stops.
+pub fn linear_headroom(headroom_log2: f32) -> Result<f32, PipelineError> {
+    let headroom = headroom_log2.exp2();
+    // Also rejects NaN, which `<=` alone would let through.
+    if headroom_log2.is_nan() || headroom_log2 <= 0.0 {
+        return Err(PipelineError::InvalidHeadroom { headroom });
+    }
+    crate::rendering::validate_headroom(headroom)?;
+    Ok(headroom)
+}
+
+/// The gain-map export of an 8-bit SDR `base` and the extended-range rendition `hdr` of the
+/// same recipe, rendered up to `headroom_log2` stops by either pipeline: the CPU reference or
+/// the GPU export path. Both must have the same size and primaries.
+///
+/// # Errors
+///
+/// Fails when the renditions do not match, when the headroom is unusable, or when cancelled.
+pub fn gain_map_export_image(
+    base: DisplayRgbImage<u8>,
+    hdr: &ExtendedLinearRgbImage<f32>,
+    headroom_log2: f32,
+    cancellation: &CancellationToken,
+) -> Result<GainMapExportImage, PipelineError> {
+    linear_headroom(headroom_log2)?;
+    let params = GainMapParams {
+        luma_weights: luma_weights(base.color_space().primaries),
+        max_boost_log2: headroom_log2,
+        hdr_headroom_log2: headroom_log2,
+        ..GainMapParams::default()
+    };
+    let (gain_map, metadata) = gain_map_from_base(&base, hdr, &params, cancellation)?;
+    Ok(GainMapExportImage {
+        base,
+        gain_map,
+        metadata,
+    })
 }
 
 const fn luma_weights(primaries: RgbPrimaries) -> [f32; 3] {

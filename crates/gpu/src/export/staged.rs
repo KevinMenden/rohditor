@@ -108,13 +108,13 @@ impl GpuExportProcessor {
         geometry: OutputGeometry,
         planes: &[&rohditor_edit::MaskShape],
         target: (usize, usize),
-        depth: OutputBitDepth,
+        band_output: BandOutput,
         color_space: DisplayColorSpace,
         dithering: DitherMode,
         sharpening: Option<OutputSharpening>,
         cancellation: &CancellationToken,
         spatial_metrics: crate::SpatialMetrics,
-    ) -> Result<GpuExportResult, GpuPreviewError> {
+    ) -> Result<GpuExportResult<BandImage>, GpuPreviewError> {
         let description = &source.description;
         let device = &self.processor.device;
         let queue = &self.processor.queue;
@@ -222,7 +222,7 @@ impl GpuExportProcessor {
             } else {
                 source_pixels * 12
             }
-            + output_pixels * 3 * u64::from(depth.bits() / 8)
+            + output_pixels * 3 * band_output.sample_bytes()
             + band_bytes
             + coverage.cpu_bytes();
         if estimated_cpu_bytes > rohditor_core::CPU_WORKING_SET_LIMIT_BYTES as u64 {
@@ -289,7 +289,7 @@ impl GpuExportProcessor {
         let image = self.read_bands_with(
             target.0,
             target.1,
-            depth,
+            band_output,
             color_space,
             cancellation,
             &output,
