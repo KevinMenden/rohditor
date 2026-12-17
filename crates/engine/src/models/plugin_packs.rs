@@ -12,7 +12,7 @@ use rohditor_plugin::{Manifest, Plugin, resolve_bundle_path};
 use sha2::{Digest, Sha256};
 
 use super::archive::{self, Limits};
-use super::install::{Scratch, check_loads};
+use super::install::Scratch;
 use super::{BrokenModel, InstalledModel, ModelListing, ModelSource, role_of};
 
 /// Attribution retained alongside the model's own manifest and model card.
@@ -97,8 +97,11 @@ pub(crate) fn register(
             } else {
                 return Err("expected a .dtmodel archive or a model package directory".to_owned());
             };
+            // Like a user-installed package in a listing, a pack is checked by its manifest and
+            // files only: ONNX Runtime loads its weights when a task first uses it, so startup
+            // never pays for loading every bundled model.
             let package = safe_package(&path)?;
-            let model = InstalledModel {
+            Ok(InstalledModel {
                 id: id.clone(),
                 role: role_of(package.manifest())?,
                 path,
@@ -108,9 +111,7 @@ pub(crate) fn register(
                     version: manifest.version.clone(),
                     manifest: package.manifest().clone(),
                 })),
-            };
-            check_loads(&model)?;
-            Ok(model)
+            })
         })();
         match result {
             Ok(model) => listing.models.push(model),
@@ -163,10 +164,10 @@ fn unpack(archive: &Path, cache: Option<&Path>) -> Result<PathBuf, String> {
     safe_package(&extracted)?;
     // Another process may have cached the identical archive in the meantime. It is
     // immutable and content-addressed, so retain that copy rather than replacing it.
-    if let Err(error) = fs::rename(&extracted, &target) {
-        if !target.is_dir() {
-            return Err(format!("could not cache model package: {error}"));
-        }
+    if let Err(error) = fs::rename(&extracted, &target)
+        && !target.is_dir()
+    {
+        return Err(format!("could not cache model package: {error}"));
     }
     resolve_bundle_path(&cache, &digest)
 }

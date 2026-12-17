@@ -41,6 +41,7 @@ enum LoadState {
     /// Disabled at discovery, so only its manifest was read.
     NotYet,
     Ready(Arc<Plugin>),
+    /// Enabled, with only data contributions (model packs): there is no component to load.
     DataOnly,
     Failed(String),
 }
@@ -98,7 +99,7 @@ impl InstalledPlugin {
 pub struct PluginRegistry {
     /// `None` when the app has no data directory.
     dir: Option<PathBuf>,
-    /// Started only when there is a plugin folder; `Err` says why it could not start.
+    /// Started only when a plugin has code contributions; `Err` says why it could not start.
     host: Option<Result<PluginHost, String>>,
     plugins: Vec<InstalledPlugin>,
     cache_dir: Option<PathBuf>,
@@ -141,7 +142,12 @@ impl PluginRegistry {
                     .as_ref()
                     .is_some_and(|manifest| !manifest.adjustments.is_empty())
             })
-            .then(|| PluginHost::new(cache_dir).map_err(|error| error.to_string()));
+            .then(|| {
+                PluginHost::new(cache_dir).map_err(|error| {
+                    warn!("plugins cannot run: {error}");
+                    error.to_string()
+                })
+            });
         let mut registry = Self {
             dir: plugins_dir.map(Path::to_owned),
             host,
@@ -163,24 +169,10 @@ impl PluginRegistry {
                 plugin.models = None;
             }
             if plugin.enabled && matches!(plugin.loaded, LoadState::NotYet) {
-                plugin.loaded = if plugin
-                    .manifest
-                    .as_ref()
-                    .is_some_and(|manifest| manifest.adjustments.is_empty())
-                {
-                    LoadState::DataOnly
-                } else {
-                    match &self.host {
-                        Some(Ok(host)) => match host.load(&plugin.dir) {
-                            Ok(loaded) => LoadState::Ready(Arc::new(loaded)),
-                            Err(error) => LoadState::Failed(load_failure(&plugin.id, &error)),
-                        },
-                        Some(Err(reason)) => LoadState::Failed(reason.clone()),
-                        None => LoadState::Failed("the plugin host did not start".to_owned()),
-                    }
-                };
+                plugin.loaded = load(self.host.as_ref(), plugin);
             }
             if plugin.status() == PluginStatus::Enabled {
+                // Registered once per enable, so a toggle does not re-read the model packs.
                 let listing = plugin.models.get_or_insert_with(|| {
                     plugin
                         .manifest
@@ -265,6 +257,25 @@ fn read_manifest(id: &str, dir: &Path) -> Result<Manifest, String> {
         return Err(reason);
     }
     Ok(manifest)
+}
+
+/// Load an enabled plugin's component; one with only data contributions has none to load.
+fn load(host: Option<&Result<PluginHost, String>>, plugin: &InstalledPlugin) -> LoadState {
+    if plugin
+        .manifest
+        .as_ref()
+        .is_some_and(|manifest| manifest.adjustments.is_empty())
+    {
+        return LoadState::DataOnly;
+    }
+    match host {
+        Some(Ok(host)) => match host.load(&plugin.dir) {
+            Ok(loaded) => LoadState::Ready(Arc::new(loaded)),
+            Err(error) => LoadState::Failed(load_failure(&plugin.id, &error)),
+        },
+        Some(Err(reason)) => LoadState::Failed(reason.clone()),
+        None => LoadState::Failed("the plugin host did not start".to_owned()),
+    }
 }
 
 fn load_failure(id: &str, error: &LoadError) -> String {

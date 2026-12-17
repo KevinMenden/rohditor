@@ -110,7 +110,7 @@ fn archived_pack_is_cached_and_invalid_siblings_are_nonfatal() {
     fs::copy(archive, directory.join("weights.dtmodel")).expect("bundle archive");
     let bad = bundle(&scratch, "example.bad", "broken");
     unpacked(&bad.join("broken"));
-    fs::write(bad.join("broken/model_x2.onnx"), b"not ONNX").expect("corrupt model");
+    fs::remove_file(bad.join("broken/model_x2.onnx")).expect("incomplete package");
     let settings = AppSettings::default();
     let plugins = discover(&scratch, &settings);
     let registry = scratch.registry().with_plugins(plugins.models());
