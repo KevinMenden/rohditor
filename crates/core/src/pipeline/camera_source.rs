@@ -455,10 +455,15 @@ pub(super) fn prepare_full_capture_base(
     )?;
     let preparation = source.timings;
     let mut base = prepare_demosaiced_preview_owned(source, recipe, cancellation)?;
-    let color = base.timings.color_conversion;
+    let StageTimings {
+        color_conversion: color,
+        retouch,
+        ..
+    } = base.timings;
     base.timings = preparation;
     base.timings.color_conversion = color;
-    base.timings.total += color;
+    base.timings.retouch = retouch;
+    base.timings.total += color + retouch;
     Ok(base)
 }
 

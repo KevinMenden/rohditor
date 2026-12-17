@@ -35,6 +35,9 @@ pub fn cpu_only_stage_reason(recipe: &EditRecipe) -> Option<&'static str> {
     {
         return Some("edge refinement of masks is not available on the GPU");
     }
+    if recipe.retouch.is_active() {
+        return Some("spot heal and clone are not available on the GPU");
+    }
     if recipe.presence.is_active() || recipe.local.has_presence() {
         return Some("texture, clarity and dehaze are not available on the GPU");
     }
@@ -53,8 +56,8 @@ pub fn cpu_only_stage_reason(recipe: &EditRecipe) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use rohditor_edit::{
-        BrushMask, LocalSettings, MaskComponent, MaskLayer, MaskMode, MaskShape, PluginEdit,
-        RasterMask,
+        BrushMask, LocalSettings, MaskComponent, MaskLayer, MaskMode, MaskPoint, MaskShape,
+        PluginEdit, RasterMask, RetouchMode, RetouchSpot,
     };
 
     use super::*;
@@ -100,6 +103,22 @@ mod tests {
         assert_eq!(cpu_only_stage_reason(&recipe), None);
         recipe.presence.dehaze = -0.2;
         assert!(cpu_only_stage_reason(&recipe).is_some());
+    }
+
+    #[test]
+    fn retouch_runs_on_the_cpu_only_while_a_spot_is_visible() {
+        let mut recipe = EditRecipe::default();
+        recipe.retouch.spots.push(RetouchSpot {
+            mode: RetouchMode::Heal,
+            points: vec![MaskPoint { x: 0.3, y: 0.6 }],
+            radius: 0.02,
+            feather: 0.5,
+            opacity: 0.0,
+            source_offset: MaskPoint { x: 0.1, y: 0.0 },
+        });
+        assert_eq!(cpu_only_stage_reason(&recipe), None);
+        recipe.retouch.spots[0].opacity = 1.0;
+        assert!(cpu_only_stage_reason(&recipe).is_some_and(|r| r.contains("heal")));
     }
 
     #[test]

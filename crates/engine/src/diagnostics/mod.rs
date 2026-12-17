@@ -184,6 +184,8 @@ pub struct TimingDiagnostics {
     #[serde(serialize_with = "milliseconds")]
     pub color_conversion: Duration,
     #[serde(serialize_with = "milliseconds")]
+    pub retouch: Duration,
+    #[serde(serialize_with = "milliseconds")]
     pub adjustments: Duration,
     #[serde(serialize_with = "milliseconds")]
     pub output_conversion: Duration,
@@ -207,6 +209,7 @@ impl TimingDiagnostics {
             ("Defringe", self.defringe),
             ("Area reduction", self.resampling),
             ("Color conversion", self.color_conversion),
+            ("Retouch", self.retouch),
             ("Adjustments", self.adjustments),
             ("Output conversion", self.output_conversion),
             ("Total", self.total),

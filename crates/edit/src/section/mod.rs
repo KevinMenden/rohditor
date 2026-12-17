@@ -49,6 +49,8 @@ pub enum RecipeSection {
     CaptureSharpening,
     FalseColor,
     Defringe,
+    /// The spot heal and clone spots.
+    Retouch,
     /// Post-crop vignette and grain.
     Effects,
     /// Lens profile and the corrections it drives.
@@ -63,7 +65,7 @@ pub enum RecipeSection {
 
 impl RecipeSection {
     /// Every section, in the order the Edit panel lists them.
-    pub const ALL: [Self; 19] = [
+    pub const ALL: [Self; 20] = [
         Self::Tone,
         Self::ToneCurve,
         Self::Presence,
@@ -78,6 +80,7 @@ impl RecipeSection {
         Self::CaptureSharpening,
         Self::FalseColor,
         Self::Defringe,
+        Self::Retouch,
         Self::Effects,
         Self::Optics,
         Self::Geometry,
@@ -104,6 +107,7 @@ impl RecipeSection {
             Self::CaptureSharpening => "Capture sharpening",
             Self::FalseColor => "Moiré & false color",
             Self::Defringe => "Defringe",
+            Self::Retouch => "Retouch",
             Self::Optics => "Optics",
             Self::Geometry => "Crop & orientation",
             Self::LocalMasks => "Masks",
@@ -124,6 +128,7 @@ impl RecipeSection {
                 | Self::Optics
                 | Self::Geometry
                 | Self::LocalMasks
+                | Self::Retouch
         )
     }
 }

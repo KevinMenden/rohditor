@@ -10,7 +10,7 @@ use crate::{
     CaptureSharpening, ColorAdjustments, Defringe, EDIT_RECIPE_SCHEMA_VERSION, EditError,
     EffectsAdjustments, FalseColorSuppression, GeometryAdjustments, LightAdjustments,
     LocalAdjustments, NoiseReduction, OpticsAdjustments, PluginEdit, PresenceAdjustments,
-    RawAdjustments, RenderingAdjustments, WhiteBalance,
+    RawAdjustments, RenderingAdjustments, RetouchAdjustments, WhiteBalance,
 };
 
 /// First schema version (flat top-level fields, before grouped sections).
@@ -28,7 +28,7 @@ const SCHEMA_RELATIVE_WB: u32 = 9;
 /// curves are dropped to the identity; up to 20 mask layers had no texture,
 /// clarity or dehaze; up to 21 there were no effects; up to 22 there was no
 /// straighten angle; up to 23 there was no keystone correction; up to 24 there
-/// were no plugin adjustments.
+/// were no plugin adjustments; up to 25 there were no retouch spots.
 const SCHEMA_CURRENT_LAYOUT: u32 = 10;
 
 /// Serializable, non-destructive global edits.
@@ -45,6 +45,9 @@ pub struct EditRecipe {
     pub capture_sharpening: CaptureSharpening,
     /// Applied after optics (see the spatial stage), not in the detail stage.
     pub defringe: Defringe,
+    /// Spot heal and clone: after the spatial stage, before every adjustment.
+    #[serde(default)]
+    pub retouch: RetouchAdjustments,
     pub light: LightAdjustments,
     pub color: ColorAdjustments,
     /// Texture, clarity and dehaze: spatial, applied after every other adjustment.
@@ -74,6 +77,7 @@ impl Default for EditRecipe {
             noise_reduction: NoiseReduction::default(),
             capture_sharpening: CaptureSharpening::default(),
             defringe: Defringe::default(),
+            retouch: RetouchAdjustments::default(),
             light: LightAdjustments::default(),
             color: ColorAdjustments::default(),
             presence: PresenceAdjustments::default(),
@@ -103,6 +107,7 @@ impl EditRecipe {
         self.noise_reduction.validate()?;
         self.capture_sharpening.validate()?;
         self.defringe.validate()?;
+        self.retouch.validate()?;
         self.light.validate()?;
         self.color.validate()?;
         self.presence.validate()?;
@@ -130,6 +135,8 @@ struct RecipeFields {
     capture_sharpening: CaptureSharpening,
     #[serde(default)]
     defringe: Defringe,
+    #[serde(default)]
+    retouch: RetouchAdjustments,
     #[serde(default)]
     light: LightAdjustments,
     #[serde(default)]
@@ -216,6 +223,7 @@ fn migrate(recipe: &mut EditRecipe, from: u32, legacy: LegacyFields) -> Result<(
         recipe.noise_reduction = NoiseReduction::default();
         recipe.capture_sharpening = CaptureSharpening::default();
         recipe.defringe = Defringe::default();
+        recipe.retouch = RetouchAdjustments::default();
         recipe.presence = PresenceAdjustments::default();
         recipe.effects = EffectsAdjustments::default();
         recipe.local = LocalAdjustments::default();
@@ -246,6 +254,7 @@ impl<'de> Deserialize<'de> for EditRecipe {
             noise_reduction: fields.noise_reduction,
             capture_sharpening: fields.capture_sharpening,
             defringe: fields.defringe,
+            retouch: fields.retouch,
             light: fields.light,
             color: fields.color,
             presence: fields.presence,

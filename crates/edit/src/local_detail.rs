@@ -155,6 +155,8 @@ impl EditRecipe {
             noise_reduction: settings.noise_reduction,
             capture_sharpening: settings.capture_sharpening,
             defringe: self.defringe,
+            // Part of the developed base, so the copy is retouched like the image it blends into.
+            retouch: self.retouch.clone(),
             light: self.light.clone(),
             color: self.color.clone(),
             // Developed before the adjustment stage, which is where presence acts.

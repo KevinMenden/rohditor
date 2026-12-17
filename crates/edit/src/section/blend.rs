@@ -327,5 +327,6 @@ fn blend_section(
         RecipeSection::Geometry => blended.geometry = mix.pick(&base.geometry, &preset.geometry),
         RecipeSection::LocalMasks => blended.local = mix.pick(&base.local, &preset.local),
         RecipeSection::Plugins => blended.plugins = mix.plugins(&base.plugins, &preset.plugins),
+        RecipeSection::Retouch => blended.retouch = mix.pick(&base.retouch, &preset.retouch),
     }
 }

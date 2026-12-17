@@ -535,6 +535,7 @@ fn render_base(
         + base.timings.defringe
         + base.timings.resampling
         + base.timings.color_conversion
+        + base.timings.retouch
         + base.timings.adjustments
         + base.timings.output_conversion;
 

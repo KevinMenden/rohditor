@@ -24,6 +24,7 @@ rohditor-neural = { path = "../neural", default-features = false }
 rohditor-optics = { path = "../optics" }
 rohditor-plugin = { path = "../plugin" }
 rohditor-raw = { path = "../raw" }
+rohditor-retouch = { path = "../retouch" }
 serde.workspace = true
 thiserror.workspace = true
 tiff.workspace = true

@@ -84,6 +84,34 @@ fn spatial_cache_reuses_demosaic_capture_and_recomputes_after_eviction() {
 }
 
 #[test]
+fn retouch_spots_invalidate_the_base_but_not_the_reconstruction() {
+    let frame = frame();
+    let mut recipe = EditRecipe::default();
+    let options = PreviewOptions::default();
+    let original = PreviewCacheKeys::new(1, &frame, &recipe, options);
+    recipe.retouch.spots.push(rohditor_edit::RetouchSpot {
+        mode: rohditor_edit::RetouchMode::Heal,
+        points: vec![rohditor_edit::MaskPoint { x: 0.3, y: 0.6 }],
+        radius: 0.05,
+        feather: 0.5,
+        opacity: 1.0,
+        source_offset: rohditor_edit::MaskPoint { x: 0.2, y: 0.0 },
+    });
+    let spotted = PreviewCacheKeys::new(1, &frame, &recipe, options);
+    assert_eq!(spotted.reconstructed, original.reconstructed);
+    assert_ne!(spotted.demosaiced, original.demosaiced);
+    // Moving the source is a new base too ...
+    recipe.retouch.spots[0].source_offset.y = 0.1;
+    let moved = PreviewCacheKeys::new(1, &frame, &recipe, options);
+    assert_ne!(moved.demosaiced, spotted.demosaiced);
+    // ... while a slider on top of the spots keeps it.
+    recipe.light.exposure_ev = 0.5;
+    let brighter = PreviewCacheKeys::new(1, &frame, &recipe, options);
+    assert_eq!(brighter.demosaiced, moved.demosaiced);
+    assert_ne!(brighter.adjusted, moved.adjusted);
+}
+
+#[test]
 fn presence_invalidates_only_adjusted_output() {
     let frame = frame();
     let recipe = EditRecipe::default();
