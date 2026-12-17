@@ -9,6 +9,7 @@ mod display;
 mod dng_encoding;
 mod layout;
 mod model;
+mod panasonic;
 mod rawler_adapter;
 mod white_level;
 

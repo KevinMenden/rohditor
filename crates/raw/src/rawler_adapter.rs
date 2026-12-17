@@ -17,9 +17,10 @@ use rawler::{Orientation as RawlerOrientation, RawlerError};
 use rohditor_image::Orientation;
 use tracing::{info_span, warn};
 
+use crate::panasonic::{self, Rw2Tags};
 use crate::{
     CameraColorMatrix, CameraMatrixOrigin, CaptureMetadata, CfaPattern, DecoderLimits,
-    EmbeddedPreviewInfo, EncodedPreview, EncodedPreviewFormat, ImageRect,
+    EmbeddedPreviewInfo, EncodedPreview, EncodedPreviewFormat, ImageRect, LevelPattern,
     PhotometricInterpretation, RationalValue, RawDecoder, RawError, RawFileInfo, RawFrame,
     RawSession, SourceIdentity,
 };
@@ -50,12 +51,16 @@ impl RawlerDecoder {
         let source = open_source(path)?;
         let decoder =
             rawler::get_decoder(&source).map_err(|error| map_rawler_error(path, error))?;
+        let rw2 = (decoder.format_hint() == FormatHint::RW2)
+            .then(|| Rw2Tags::read(&source))
+            .flatten();
         Ok(RawlerSession {
             limits: self.limits,
             path: path.to_path_buf(),
             source,
             decoder,
             params: RawDecodeParams::default(),
+            rw2,
             source_identity,
             info: None,
             preview: PreviewState::default(),
@@ -69,6 +74,8 @@ struct RawlerSession {
     source: RawSource,
     decoder: Box<dyn Decoder>,
     params: RawDecodeParams,
+    /// The tags of a Panasonic file.
+    rw2: Option<Rw2Tags>,
     source_identity: SourceIdentity,
     info: Option<RawFileInfo>,
     preview: PreviewState,
@@ -112,11 +119,14 @@ impl RawlerSession {
         let format_hint = self.decoder.format_hint();
         let source_lens = if metadata.exif.lens_make.is_none() || metadata.exif.lens_model.is_none()
         {
-            source_lens_metadata(&self.source)
+            source_lens_metadata(&self.source).or_else(|| self.maker_note_lens())
         } else {
             None
         };
-        let encoding = source_encoding(&self.source, format_hint, &self.path)?;
+        let mut encoding = source_encoding(&self.source, format_hint, &self.path)?;
+        if let Some(tags) = &self.rw2 {
+            encoding.bits_per_sample = tags.bits_per_sample;
+        }
         let preview = match self.preview_impl() {
             Ok(preview) => preview.map(|preview| EmbeddedPreviewInfo {
                 width: preview.width,
@@ -129,7 +139,7 @@ impl RawlerSession {
             }
         };
 
-        let info = map_file_info(
+        let mut info = map_file_info(
             &raw_image,
             &metadata,
             self.source_identity,
@@ -138,6 +148,7 @@ impl RawlerSession {
             format_hint,
             source_lens.as_ref(),
         );
+        (info.black_levels, info.white_levels) = self.levels(&raw_image);
         self.info = Some(info.clone());
         Ok(info)
     }
@@ -147,17 +158,18 @@ impl RawlerSession {
         // complete sensor buffer. The resulting metadata is cached in this
         // session and describes the same mapped source as the decoded pixels.
         let mut info = self.probe_impl()?;
+        let packed = self.packed_mosaic(&info)?;
         let raw_image = self
             .decoder
-            .raw_image(&self.source, &self.params, false)
+            .raw_image(&self.source, &self.params, packed.is_some())
             .map_err(|error| map_rawler_error(&self.path, error))?;
         let expected_samples = self.validate_dimensions(&raw_image)?;
         // Levels measured on the masked border exist only now (see
         // `layout::levels`); keep the session's metadata in step with them.
-        (info.black_levels, info.white_levels) = layout::levels(&raw_image);
+        (info.black_levels, info.white_levels) = self.levels(&raw_image);
         let measured_cfa = match &raw_image.photometric {
             RawPhotometricInterpretation::Cfa(config)
-                if white_level::is_measured(self.decoder.format_hint()) =>
+                if white_level::is_measured(self.decoder.format_hint()) || self.rw2.is_some() =>
             {
                 Some(config.cfa.clone())
             }
@@ -168,32 +180,75 @@ impl RawlerSession {
             .checked_mul(raw_image.cpp)
             .ok_or_else(|| invalid_dimensions(&self.path, &raw_image, self.limits))?;
 
-        let mosaic = match raw_image.data {
-            RawImageData::Integer(samples) => {
-                if samples.len() != expected_samples {
-                    return Err(RawError::InvalidSampleCount {
-                        path: self.path.clone(),
-                        expected: expected_samples,
-                        actual: samples.len(),
-                    });
-                }
-                Arc::from(samples)
-            }
-            RawImageData::Float(_) => {
+        let samples = match (packed, raw_image.data) {
+            (Some(samples), _) | (None, RawImageData::Integer(samples)) => samples,
+            (None, RawImageData::Float(_)) => {
                 return Err(RawError::UnsupportedPixelData {
                     path: self.path.clone(),
                 });
             }
         };
+        if samples.len() != expected_samples {
+            return Err(RawError::InvalidSampleCount {
+                path: self.path.clone(),
+                expected: expected_samples,
+                actual: samples.len(),
+            });
+        }
+        let mosaic: Arc<[u16]> = Arc::from(samples);
 
         if let Some(cfa) = measured_cfa {
-            info.white_levels = measured_white_levels(&info, &cfa, row_stride, &mosaic);
+            let measure = |metadata_white: &[f32]| {
+                measured_white_levels(&info, &cfa, row_stride, &mosaic, metadata_white)
+            };
+            info.white_levels = match &self.rw2 {
+                Some(tags) => tags.white_levels(&info.white_levels, measure),
+                None => measure(&info.white_levels),
+            };
         }
         self.info = Some(info.clone());
         Ok(RawFrame {
             info,
             row_stride,
             mosaic,
+        })
+    }
+
+    /// Black and white levels, with the true black level of a Panasonic file.
+    fn levels(&self, image: &RawImage) -> (LevelPattern, Vec<f32>) {
+        let (mut black, white) = layout::levels(image);
+        if let Some(tags) = &self.rw2
+            && let RawPhotometricInterpretation::Cfa(config) = &image.photometric
+            && let Some(values) = tags.black_levels(&config.cfa)
+        {
+            black = LevelPattern {
+                values,
+                repeat_width: 2,
+                repeat_height: 2,
+                components_per_pixel: 1,
+            };
+        }
+        (black, white)
+    }
+
+    /// The sensor data of a Panasonic file `rawler` would misread.
+    fn packed_mosaic(&self, info: &RawFileInfo) -> Result<Option<Vec<u16>>, RawError> {
+        let Some(tags) = &self.rw2 else {
+            return Ok(None);
+        };
+        tags.packed_mosaic(&self.source, info.width, info.height, info.active_area)
+            .map_err(|error| RawError::Corrupt {
+                path: self.path.clone(),
+                reason: error.to_string(),
+            })
+    }
+
+    /// The lens of a Panasonic file that only its maker notes name.
+    fn maker_note_lens(&self) -> Option<SourceLensMetadata> {
+        self.rw2.as_ref()?;
+        Some(SourceLensMetadata {
+            lens_make: None,
+            lens_model: Some(panasonic::lens_model(&self.source)?),
         })
     }
 
@@ -320,6 +375,7 @@ fn measured_white_levels(
     cfa: &CFA,
     row_stride: usize,
     mosaic: &[u16],
+    metadata_white: &[f32],
 ) -> Vec<f32> {
     let area = info.active_area.unwrap_or(ImageRect {
         x: 0,
@@ -333,7 +389,7 @@ fn measured_white_levels(
         area,
         cfa_color(cfa),
         &info.black_levels.values,
-        &info.white_levels,
+        metadata_white,
     )
 }
 

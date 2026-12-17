@@ -49,6 +49,16 @@ Nikon NEF qualified on 222 raw.pixls.us files from over 60 bodies (D1-era to Z6 
 format-specific corrections. High Efficiency NEFs (HE and HE*, from the Z 8, Z 9, Z f, Z5 II, Z50 II
 and Z6 III) and small-RAW files are refused, and the D2H embeds only a 160x120 thumbnail.
 
+Panasonic RW2 was qualified on 319 files (312 from raw.pixls.us) from over 80 bodies, with every
+aspect ratio mode. RAW formats 3 and 4 (the `RawFormat` tag; most bodies until about 2020) need
+corrections, in `crates/raw/src/panasonic/`: their black lies 15 codes above the stated level, dead
+photosites are stored as 0, and `rawler` misreads a few photosites per 16 KiB of data, so Rohditor
+unpacks them itself. At extended low ISOs the sensor saturates below the nominal white, so the white
+level is measured there when the data passes the file's linearity limit. Later formats decode as
+LibRaw does. High-resolution mode files (80 MP and more) exceed the pipeline's CPU memory limit and
+are refused, and `rawler` does not know the S1 II, G97, FZ83 or the GM1S outside 4:3. Compact cameras rely on the lens corrections in their files, which Rohditor does not
+apply yet, so their wide-angle photos show distortion and dark corners.
+
 DNG was qualified on 207 raw.pixls.us files from cameras, phones, drones, CHDK and converters.
 Mosaic DNGs develop. Phone and action-camera DNGs often clip below their declared white (Huawei
 phones at 0.94), so DNG white levels are measured like Canon's. CHDK and phone DNGs calibrate
