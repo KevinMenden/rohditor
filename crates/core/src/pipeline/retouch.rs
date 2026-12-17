@@ -5,7 +5,8 @@
 //! [`DemosaicedBase`](super::DemosaicedBase) and of its cache level: moving a slider reuses the
 //! retouched base, and only a change of the spots (or of what comes before them) repeats them.
 //! A fit preview applies them to its reduced base, an export to the full-size one; the spots
-//! are in normalized coordinates, so both show the same.
+//! are in normalized coordinates, so both show the same content, up to the rounding of a
+//! spot's source offset to whole pixels at each size (at most half a fit-preview pixel).
 
 use std::time::{Duration, Instant};
 

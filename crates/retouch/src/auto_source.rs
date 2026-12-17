@@ -26,12 +26,16 @@ const DISTANCES: [f32; 3] = [1.15, 1.6, 2.3];
 ///   contrast, which keeps another blemish out of the source.
 ///
 /// The lowest score wins; ties go to the first candidate, so the choice is deterministic.
+/// `is_cancelled` is checked once per candidate, so a large stroke on a full-size frame can be
+/// stopped.
 ///
 /// # Errors
-/// [`RetouchError::Mask`] for a stroke that cannot be rasterized at this frame size.
+/// [`RetouchError::Mask`] for a stroke that cannot be rasterized at this frame size, and
+/// [`RetouchError::Cancelled`] once `is_cancelled` returns `true`.
 pub fn auto_source(
     image: &LinearRgbImage<f32>,
     spot: &RetouchSpot,
+    is_cancelled: &dyn Fn() -> bool,
 ) -> Result<Option<MaskPoint>, RetouchError> {
     let (width, height) = (image.width(), image.height());
     let Some(resolved) = resolve(spot, width, height)? else {
@@ -74,6 +78,9 @@ pub fn auto_source(
     };
     let mut best: Option<([isize; 2], f32)> = None;
     for offset in usable {
+        if is_cancelled() {
+            return Err(RetouchError::Cancelled);
+        }
         let score = score(&sample, offset, &ring, &interior, &target, &target_stats);
         if best.is_none_or(|(_, lowest)| score < lowest) {
             best = Some((offset, score));
@@ -203,7 +210,7 @@ mod tests {
 
     /// The pixel offset `auto_source` chose.
     fn chosen(image: &LinearRgbImage<f32>, target: &RetouchSpot) -> [isize; 2] {
-        let offset = auto_source(image, target).unwrap().unwrap();
+        let offset = auto_source(image, target, &|| false).unwrap().unwrap();
         [
             (offset.x * image.width() as f32).round() as isize,
             (offset.y * image.height() as f32).round() as isize,
@@ -249,10 +256,24 @@ mod tests {
     fn a_spot_outside_the_frame_or_covering_it_has_no_source() {
         let image = image_from(20, 10, half_striped);
         let outside = spot(RetouchMode::Clone, (-0.5, 0.5), 0.05);
-        assert_eq!(auto_source(&image, &outside).unwrap(), None);
+        assert_eq!(auto_source(&image, &outside, &|| false).unwrap(), None);
         // Larger than any valid spot, to leave no surroundings in the frame.
         let everything = spot(RetouchMode::Clone, (0.5, 0.5), 1.0);
-        assert_eq!(auto_source(&image, &everything).unwrap(), None);
+        assert_eq!(auto_source(&image, &everything, &|| false).unwrap(), None);
+    }
+
+    #[test]
+    fn a_cancelled_search_stops_with_an_error() {
+        let image = image_from(60, 40, half_striped);
+        let target = spot(RetouchMode::Heal, (15.0 / 60.0, 20.0 / 40.0), 3.0 / 60.0);
+        let checks = std::cell::Cell::new(0);
+        // Cancel on the third candidate, to show the check is made inside the search.
+        let result = auto_source(&image, &target, &|| {
+            checks.set(checks.get() + 1);
+            checks.get() > 2
+        });
+        assert!(matches!(result, Err(RetouchError::Cancelled)));
+        assert_eq!(checks.get(), 3);
     }
 
     #[test]
