@@ -19,6 +19,11 @@ const GPU_MAX_PLANE_COMPONENTS: usize = 16;
 /// A stage that lands on the CPU first is listed here until its port.
 #[must_use]
 pub fn cpu_only_stage_reason(recipe: &EditRecipe) -> Option<&'static str> {
+    // A **Plugin** runs as Wasm on the CPU, whether or not it is installed here: the GPU never
+    // gets to render a recipe with a switched-on plugin edit, so it cannot drop one silently.
+    if recipe.plugins.iter().any(|edit| edit.enabled) {
+        return Some("plugin adjustments are not available on the GPU");
+    }
     if !crate::local_detail_variants(recipe).is_empty() {
         return Some("local noise reduction, moiré and sharpening are not available on the GPU");
     }
@@ -48,7 +53,8 @@ pub fn cpu_only_stage_reason(recipe: &EditRecipe) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use rohditor_edit::{
-        BrushMask, LocalSettings, MaskComponent, MaskLayer, MaskMode, MaskShape, RasterMask,
+        BrushMask, LocalSettings, MaskComponent, MaskLayer, MaskMode, MaskShape, PluginEdit,
+        RasterMask,
     };
 
     use super::*;
@@ -69,6 +75,22 @@ mod tests {
         assert!(cpu_only_stage_reason(&recipe).is_some());
         // Taking away noise reduction the global settings don't have is no work at all.
         recipe.local.layers[0].settings.detail.luminance_noise = -0.5;
+        assert_eq!(cpu_only_stage_reason(&recipe), None);
+    }
+
+    #[test]
+    fn plugin_edits_run_on_the_cpu_only_while_switched_on() {
+        let mut recipe = EditRecipe::default();
+        recipe.plugins.push(PluginEdit {
+            instance_id: "mix".to_owned(),
+            plugin_id: "acme.mixer".to_owned(),
+            contribution: "mixer".to_owned(),
+            plugin_version: "1.0.0".to_owned(),
+            enabled: true,
+            params: Default::default(),
+        });
+        assert!(cpu_only_stage_reason(&recipe).is_some_and(|r| r.contains("plugin")));
+        recipe.plugins[0].enabled = false;
         assert_eq!(cpu_only_stage_reason(&recipe), None);
     }
 

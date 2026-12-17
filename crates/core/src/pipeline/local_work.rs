@@ -1,5 +1,5 @@
 //! Per-render preparation of the adjustment stage: local adjustments (mask layers) and the
-//! scratch of the presence stage.
+//! scratch of the presence stage and the frame the plugin stage writes into.
 //!
 //! Resolved before the working-set check, so the bytes of prepared masks, tone tables,
 //! per-thread row scratch, local detail copies and presence scratch count towards `MemoryEstimate` and the CPU
@@ -11,6 +11,7 @@ use super::local_detail;
 use super::memory::validate_working_set;
 use super::prepare::DemosaicedBase;
 use crate::cpu::{LocalStage, RefineSource, presence_stage_bytes, refine_peak_bytes};
+use crate::plugin_stage::{PluginSet, plugin_stage_bytes};
 use crate::{CancellationToken, PipelineError};
 
 /// Mask layers of one render, prepared for the developed frame.
@@ -19,12 +20,14 @@ pub(super) struct LocalWork {
     pub(super) stage: Option<LocalStage>,
     detail_bytes: usize,
     presence_bytes: usize,
+    plugin_bytes: usize,
 }
 
 impl LocalWork {
     pub(super) fn prepare(
         base: &DemosaicedBase,
         recipe: &EditRecipe,
+        plugins: &PluginSet,
         cancellation: &CancellationToken,
     ) -> Result<Self, PipelineError> {
         let images = &base.local_detail;
@@ -48,6 +51,7 @@ impl LocalWork {
             stage,
             detail_bytes: local_detail::images_bytes(images),
             presence_bytes: presence_stage_bytes(recipe, base.image.width(), base.image.height()),
+            plugin_bytes: plugin_stage_bytes(recipe, plugins, width, height),
         })
     }
 
@@ -58,5 +62,6 @@ impl LocalWork {
             .map_or(0, LocalStage::bytes)
             .saturating_add(self.detail_bytes)
             .saturating_add(self.presence_bytes)
+            .saturating_add(self.plugin_bytes)
     }
 }
