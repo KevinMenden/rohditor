@@ -50,10 +50,11 @@ impl Renderer {
 
     /// The adapter previews render on, or that the CPU does.
     pub fn processor(&self) -> String {
-        self.runtime.gpu().map_or_else(
-            || "CPU".to_owned(),
-            |gpu| gpu.processor().capabilities().adapter_name.clone(),
-        )
+        let adapter = self
+            .runtime
+            .gpu()
+            .map(|gpu| gpu.processor().capabilities().adapter_name.clone());
+        processor_label(self.runtime.preference(), adapter)
     }
 
     pub const fn runtime(&self) -> &PreviewRuntime {
@@ -153,5 +154,41 @@ impl Renderer {
     /// Let go of the GPU.
     pub fn release_gpu(&mut self) {
         self.runtime = PreviewRuntime::new(ProcessorPreference::Cpu, None);
+    }
+}
+
+/// The status bar's name of the processor. A CPU run that was not asked for says why, so a
+/// machine without a usable GPU is not mistaken for a slow one.
+fn processor_label(preference: ProcessorPreference, adapter: Option<String>) -> String {
+    match (adapter, preference) {
+        (Some(adapter), _) => adapter,
+        (None, ProcessorPreference::Cpu) => "CPU".to_owned(),
+        (None, _) => "CPU (no usable GPU found)".to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod processor_label_tests {
+    use super::*;
+
+    #[test]
+    fn names_the_adapter_when_there_is_one() {
+        let label = processor_label(ProcessorPreference::Auto, Some("RX 9070 XT".to_owned()));
+        assert_eq!(label, "RX 9070 XT");
+    }
+
+    #[test]
+    fn a_requested_cpu_run_is_plain_cpu() {
+        assert_eq!(processor_label(ProcessorPreference::Cpu, None), "CPU");
+    }
+
+    #[test]
+    fn a_missing_gpu_is_said_to_be_missing() {
+        for preference in [ProcessorPreference::Auto, ProcessorPreference::Gpu] {
+            assert_eq!(
+                processor_label(preference, None),
+                "CPU (no usable GPU found)"
+            );
+        }
     }
 }
