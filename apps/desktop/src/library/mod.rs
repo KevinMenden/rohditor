@@ -23,6 +23,8 @@ use crate::atlas_image::{AtlasImage, RetiredImages};
 use crate::session::{PhotoOpened, Session};
 use crate::wake::{self, Woken};
 
+pub use shown::ShownPhoto;
+
 /// The catalog's background worker.
 pub struct LibraryWorker {
     coordinator: CatalogCoordinator,

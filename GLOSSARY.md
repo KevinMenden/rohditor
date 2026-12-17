@@ -281,7 +281,7 @@ One use of a plugin adjustment in a **Recipe**: its instance id (unique in the r
 _Avoid_: plugin instance, plugin layer, plugin settings
 
 **Plugin stage**:
-Where in the pipeline a plugin adjustment runs, declared by its `stage` field. The only one so far is `rendered`: **Working space** tiles after the per-pixel global and local adjustments (including base rendering) and before **Presence** and **Effects**, so it sees rendered values, not **Scene-linear** ones. `scene-linear` and `display` are reserved. A GPU render never silently drops an active plugin: it runs it, or makes an observable **Fallback**.
+Where in the pipeline a plugin adjustment runs, declared by its `stage` field. The only one so far is `rendered`: **Working space** tiles after the per-pixel global and local adjustments (including base rendering) and before **Presence** and **Effects**, so it sees rendered values, not **Scene-linear** ones. `scene-linear` and `display` are reserved. It runs on the CPU only (`PluginSet` on `CpuPipeline`, `apply_plugin_edits` in `rohditor-core`): a recipe with a switched-on **Plugin edit** counts as a CPU-only stage (`cpu_only_stage_reason`), so its preview and **Export** take the CPU path. A GPU render never silently drops an active plugin: it runs it, or makes an observable **Fallback** (a GPU-required export fails). A plugin that faults is skipped for the rest of the session instead of failing the render.
 _Avoid_: plugin slot, hook point
 
 **Capability**:
@@ -307,6 +307,10 @@ _Avoid_: color tag, flag
 
 **Album**:
 A named list of photos from any folder that only refers to them. The Albums tab lists each album with its photos below it, as a tree (`AlbumTree` in `rohditor-engine`).
+
+**Gallery**:
+The folder or album shown as a grid of thumbnails in the main area, instead of the editor with its viewport and filmstrip; `G` shows it, and `E`, Enter or a double click opens the photo at the cursor in the editor. The selection, filter and order are the library's, shared with the filmstrip. The cursor is the photo last clicked, or else the open one; the arrow keys move it in rows and select the photo it lands on (`GalleryPanel` in the desktop app, `grid_step` and `LibraryState::step_cursor` in `rohditor-engine`).
+_Avoid_: grid view, library view, contact sheet
 
 ### Desktop app
 

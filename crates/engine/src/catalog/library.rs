@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use rohditor_raw::SourceIdentity;
 use tracing::warn;
 
+use super::grid::{GridStep, grid_step};
 use super::{CatalogSource, CatalogState, PhotoSelection, ThumbnailSlot};
 use crate::marks::MarksFilter;
 
@@ -230,6 +231,33 @@ impl<T> LibraryState<T> {
         self.selection.select_range(photo, order);
     }
 
+    /// The position of a gallery's cursor: the anchor of the selection, or else the open
+    /// photo, while it is shown.
+    pub fn cursor_position(&self, catalog: &CatalogState) -> Option<usize> {
+        let shown = |photo: &Path| self.position(catalog.entry_index_for_path(photo)?);
+        let anchor = self.selection.anchor().and_then(shown);
+        anchor.or_else(|| self.selection.open().and_then(shown))
+    }
+
+    /// Move the cursor through the photos shown in rows of `columns`, and make the photo it
+    /// lands on the selection. Without a cursor it starts at the first photo. Returns the
+    /// position it landed on, or `None` while nothing is shown.
+    pub fn step_cursor(
+        &mut self,
+        catalog: &CatalogState,
+        step: GridStep,
+        columns: usize,
+    ) -> Option<usize> {
+        let count = self.order.len();
+        let position = match self.cursor_position(catalog) {
+            Some(position) => grid_step(position, count, columns, step),
+            None => 0,
+        };
+        let path = catalog.entry_path(self.catalog_index(position)?)?;
+        self.selection.select_only(path);
+        Some(position)
+    }
+
     /// Whether more thumbnails are waiting for a later frame's decode budget.
     pub const fn decode_pending(&self) -> bool {
         self.decode_pending
@@ -240,7 +268,8 @@ impl<T> LibraryState<T> {
     }
 
     /// Decode thumbnails for positions around `range`, at most
-    /// [`DECODE_BUDGET`] per call, and keep at most [`TEXTURE_CAP`] resident.
+    /// [`DECODE_BUDGET`] per call, and keep at most [`TEXTURE_CAP`] resident, or as many as
+    /// `range` and its margin hold.
     /// `upload` turns a decoded thumbnail into the frontend's texture.
     pub fn fill_textures(
         &mut self,
@@ -302,7 +331,9 @@ impl<T> LibraryState<T> {
                 }
             }
         }
-        evict_least_recently_used(&mut self.textures, TEXTURE_CAP);
+        // A gallery of small cells can show more than the cap; those in the range all stay, or
+        // they would be decoded again on every frame.
+        evict_least_recently_used(&mut self.textures, TEXTURE_CAP.max(end - start));
     }
 }
 
@@ -633,6 +664,75 @@ mod tests {
         assert_eq!(fill(&catalog, &mut library), Some(1), "until it is known");
         resolve(&mut catalog, 3, &photo, thumbnail(200), None);
         assert_eq!(fill(&catalog, &mut library), Some(2));
+    }
+
+    #[test]
+    fn a_range_wider_than_the_cap_keeps_all_of_its_textures() {
+        let directory = TestDirectory::new();
+        let count = TEXTURE_CAP + 40;
+        let photos: Vec<_> = (0..count)
+            .map(|index| directory.create_arw(&format!("{index:03}.arw")))
+            .collect();
+        let (mut catalog, mut library) = (CatalogState::default(), LibraryState::default());
+        show(&mut catalog, &mut library, 1, folder(&directory));
+        let bytes = jpeg(&RgbImage::from_pixel(2, 2, Rgb([10, 0, 0])));
+        for photo in &photos {
+            let ready = ThumbnailResult::Ready(Thumbnail::new(2, 2, bytes.clone()));
+            resolve(&mut catalog, 1, photo, ready, None);
+        }
+        library.sync(&catalog);
+        let mut uploads = 0;
+        let mut fill = |library: &mut LibraryState<u32>| {
+            library.fill_textures(&catalog, (0, count), |_, _| {
+                uploads += 1;
+                uploads
+            });
+        };
+        for _ in 0..count.div_ceil(DECODE_BUDGET) {
+            fill(&mut library);
+        }
+        assert!(!library.decode_pending());
+        assert!(photos.iter().all(|photo| library.texture(photo).is_some()));
+        // Nothing is decoded again.
+        fill(&mut library);
+        assert!(!library.decode_pending());
+        assert_eq!(uploads, u32::try_from(count).expect("a few hundred photos"));
+    }
+
+    #[test]
+    fn the_cursor_starts_at_the_anchor_or_the_open_photo_and_selects_where_it_lands() {
+        let directory = TestDirectory::new();
+        let [a, b, c, d, e] =
+            ["a.arw", "b.arw", "c.arw", "d.arw", "e.arw"].map(|name| directory.create_arw(name));
+        let (mut catalog, mut library) = (CatalogState::default(), LibraryState::default());
+        show(&mut catalog, &mut library, 1, folder(&directory));
+        let selected = |library: &LibraryState<u32>| library.selection.in_order([]);
+
+        // Without a cursor, any key starts at the first photo.
+        assert_eq!(library.cursor_position(&catalog), None);
+        assert_eq!(library.step_cursor(&catalog, GridStep::Up, 2), Some(0));
+        assert_eq!(selected(&library), [a]);
+        // Rows of two: a b / c d / e.
+        assert_eq!(library.step_cursor(&catalog, GridStep::Down, 2), Some(2));
+        assert_eq!(library.step_cursor(&catalog, GridStep::Right, 2), Some(3));
+        assert_eq!(library.step_cursor(&catalog, GridStep::Down, 2), Some(4));
+        assert_eq!(selected(&library), std::slice::from_ref(&e));
+
+        // The open photo, while the anchor is not shown.
+        library.selection.set_open(&b);
+        library.selection.select_only(Path::new("/elsewhere.arw"));
+        assert_eq!(library.cursor_position(&catalog), Some(1));
+        assert_eq!(library.step_cursor(&catalog, GridStep::Down, 2), Some(3));
+        assert_eq!(selected(&library), [d]);
+        assert_eq!(library.step_cursor(&catalog, GridStep::Last, 2), Some(4));
+        assert_eq!(selected(&library), [e]);
+
+        // The cursor follows the display order.
+        resolve(&mut catalog, 1, &c, failed(), Some("2024:01"));
+        library.sort = LibrarySort::CaptureDate;
+        library.sync(&catalog);
+        assert_eq!(library.step_cursor(&catalog, GridStep::First, 2), Some(0));
+        assert_eq!(selected(&library), [c]);
     }
 
     #[test]

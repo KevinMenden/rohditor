@@ -8,6 +8,7 @@ mod masks;
 mod notifications;
 mod peek;
 mod tools;
+mod views;
 
 #[cfg(test)]
 pub use peek::{HOLD as PEEK_HOLD, REPEAT_GAP as PEEK_REPEAT_GAP};
@@ -31,16 +32,16 @@ use crate::actions::{
     ActualPixels, AddToAlbum, ApplyPreset, ApplyTool, AutoNoiseReduction, AutoTone, CancelTool,
     ChooseLens, CloseFile, CompareWith, CopySettings, CropTool, EditTool, Export, ExportPhotos,
     ExportSelection, FilterByLabel, FilterByRating, FlipCrop, FlipHorizontal, FlipVertical,
-    FocusAdjustments, FocusPhoto, ImportCameraProfile, KeystoneGuides, LabelPhotos, LockCrop,
-    NewAlbum, NextPhoto, OpenFile, OpenFolder, OpenSettings, PAINTING_CONTEXT, PHOTO_CONTEXT,
-    PasteSettings, PickMixerColor, PickWhiteBalance, PreviousPhoto, Quit, RatePhotos, Redo,
-    RefreshFolders, RemoveFromAlbum, ResetAdjustments, ResetCrop, ResetSection, RotateLeft,
-    RotateRight, Save, SavePreset, SearchAdjustments, SelectAllPhotos, SetColorTheme,
-    SetCropAspect, SetDemosaic, SetHdrHeadroom, SetHighlightMethod, SetLensProfile, SetRendering,
-    SetWhiteBalance, ShowAlbums, ShowFiles, SortPhotos, StraightenLine, SyncSettings, TargetTone,
-    TargetToneSliders, ToggleClipping, ToggleCommandPalette, ToggleComparison, ToggleDevelop,
-    ToggleDiagnostics, ToggleFiles, ToggleFilmstrip, ToggleHdrHeadroom, Undo, WORKSPACE_CONTEXT,
-    ZoomToFit,
+    FocusAdjustments, FocusPhoto, GALLERY_CONTEXT, ImportCameraProfile, KeystoneGuides,
+    LabelPhotos, LockCrop, MoveCursor, NewAlbum, NextPhoto, OpenFile, OpenFolder, OpenSettings,
+    PAINTING_CONTEXT, PHOTO_CONTEXT, PasteSettings, PickMixerColor, PickWhiteBalance,
+    PreviousPhoto, Quit, RatePhotos, Redo, RefreshFolders, RemoveFromAlbum, ResetAdjustments,
+    ResetCrop, ResetSection, RotateLeft, RotateRight, Save, SavePreset, SearchAdjustments,
+    SelectAllPhotos, SetColorTheme, SetCropAspect, SetDemosaic, SetHdrHeadroom, SetHighlightMethod,
+    SetLensProfile, SetRendering, SetWhiteBalance, ShowAlbums, ShowEditor, ShowFiles, ShowGallery,
+    SortPhotos, StraightenLine, SyncSettings, TargetTone, TargetToneSliders, ToggleClipping,
+    ToggleCommandPalette, ToggleComparison, ToggleDevelop, ToggleDiagnostics, ToggleFiles,
+    ToggleFilmstrip, ToggleHdrHeadroom, Undo, WORKSPACE_CONTEXT, ZoomToFit,
 };
 use crate::library::Library;
 use crate::panels::albums::{AlbumCommands, AlbumsPanel};
@@ -52,6 +53,7 @@ use crate::panels::diagnostics::DiagnosticsPanel;
 use crate::panels::export::{BatchSummaryDialog, ExportDialog};
 use crate::panels::file_tree::FileTreePanel;
 use crate::panels::filmstrip::FilmstripPanel;
+use crate::panels::gallery::GalleryPanel;
 use crate::panels::masks::MasksPanel;
 use crate::panels::settings::SettingsDialog;
 use crate::session::{BatchEnded, ModelInstall, Session, SettingsPasted};
@@ -63,6 +65,7 @@ use crate::ui::search_list::SearchList;
 use crate::viewport::Viewport;
 use left_dock::LeftTab;
 use notifications::Announced;
+use views::MainView;
 
 pub struct Workspace {
     session: Entity<Session>,
@@ -71,6 +74,9 @@ pub struct Workspace {
     albums: Entity<AlbumsPanel>,
     album_commands: AlbumCommands,
     filmstrip: Entity<FilmstripPanel>,
+    gallery: Entity<GalleryPanel>,
+    /// Whether the main area shows the editor or the gallery.
+    view: MainView,
     diagnostics: Entity<DiagnosticsPanel>,
     develop: Entity<DevelopPanel>,
     crop: Entity<CropPanel>,
@@ -161,6 +167,9 @@ impl Workspace {
             filmstrip: cx.new(|cx| {
                 FilmstripPanel::new(session.clone(), library.clone(), overlays.clone(), cx)
             }),
+            gallery: cx
+                .new(|cx| GalleryPanel::new(&session, library.clone(), overlays.clone(), cx)),
+            view: MainView::default(),
             diagnostics: cx.new(|cx| {
                 DiagnosticsPanel::new(session.clone(), library.clone(), overlays.clone(), cx)
             }),
@@ -231,9 +240,10 @@ impl Workspace {
 
     fn toggle_filmstrip(&mut self, cx: &mut Context<Self>) {
         self.filmstrip_open = !self.filmstrip_open;
-        if self.filmstrip_open {
+        // While the gallery is shown, it has the thumbnails.
+        if self.view == MainView::Editor && self.filmstrip_open {
             self.filmstrip.update(cx, FilmstripPanel::opened);
-        } else {
+        } else if self.view == MainView::Editor {
             self.library
                 .update(cx, |library, cx| library.set_visible(None, cx));
         }
@@ -620,7 +630,17 @@ impl Workspace {
                 this.develop
                     .update(cx, |panel, cx| panel.focus_first(window, cx));
             }))
-            .on_action(cx.listener(|this, _: &EditTool, _, cx| this.show_tool(ToolKind::Edit, cx)))
+            .on_action(cx.listener(|this, _: &EditTool, _, cx| {
+                this.show_editor(cx);
+                this.show_tool(ToolKind::Edit, cx);
+            }))
+            .on_action(cx.listener(|this, _: &ShowGallery, _, cx| this.show_gallery(cx)))
+            .on_action(cx.listener(|this, _: &ShowEditor, _, cx| this.show_editor(cx)))
+            .on_action(cx.listener(|this, action: &MoveCursor, _, cx| {
+                let step = action.0;
+                this.gallery
+                    .update(cx, |gallery, cx| gallery.move_cursor(step, cx));
+            }))
             .on_action(
                 cx.listener(|this, _: &CropTool, _, cx| this.toggle_tool(ToolKind::Crop, cx)),
             )
@@ -662,7 +682,10 @@ impl Render for Workspace {
                 context.add(WORKSPACE_CONTEXT);
                 // No button or other control has the focus.
                 if self.focus.is_focused(window) {
-                    context.add(PHOTO_CONTEXT);
+                    context.add(match self.view {
+                        MainView::Editor => PHOTO_CONTEXT,
+                        MainView::Gallery => GALLERY_CONTEXT,
+                    });
                 }
                 let masks = self.session.read(cx).masks();
                 if masks.is_some_and(MaskToolSession::is_painting) {
@@ -679,6 +702,7 @@ impl Render for Workspace {
             .bg(theme.editor)
             .text_size(UI_FONT_SIZE)
             .text_color(theme.text);
+        let gallery = self.view == MainView::Gallery;
         let root = self.with_actions(root, cx);
         self.with_mask_actions(root, cx)
             .child(self.title_bar(window, cx))
@@ -688,26 +712,31 @@ impl Render for Workspace {
                     .flex_1()
                     .min_h_0()
                     .when(self.files_open, |body| body.child(self.left_dock()))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .flex_1()
-                            .min_w_0()
-                            .children(self.tabs(cx))
-                            .child(self.viewport.clone())
-                            .when(self.filmstrip_open, |center| {
-                                center.child(
-                                    self.filmstrip.clone().cached(
-                                        StyleRefinement::default()
-                                            .flex_none()
-                                            .w_full()
-                                            .h(FILMSTRIP_HEIGHT),
-                                    ),
-                                )
-                            }),
-                    )
-                    .when(self.develop_open, |body| body.child(self.tool_dock(cx))),
+                    .when(gallery, |body| body.child(self.gallery.clone()))
+                    .when(!gallery, |body| {
+                        body.child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .flex_1()
+                                .min_w_0()
+                                .children(self.tabs(cx))
+                                .child(self.viewport.clone())
+                                .when(self.filmstrip_open, |center| {
+                                    center.child(
+                                        self.filmstrip.clone().cached(
+                                            StyleRefinement::default()
+                                                .flex_none()
+                                                .w_full()
+                                                .h(FILMSTRIP_HEIGHT),
+                                        ),
+                                    )
+                                }),
+                        )
+                    })
+                    .when(self.develop_open && !gallery, |body| {
+                        body.child(self.tool_dock(cx))
+                    }),
             )
             .child(self.status_bar(window, cx))
             .child(self.overlays.clone())

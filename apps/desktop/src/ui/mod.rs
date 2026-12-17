@@ -18,4 +18,5 @@ pub mod text_input;
 pub mod toggle;
 pub mod tooltip;
 pub mod tree;
+pub mod virtual_grid;
 pub mod virtual_row;

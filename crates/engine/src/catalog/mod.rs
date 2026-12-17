@@ -16,6 +16,7 @@ use crate::marks::PhotoMarks;
 
 mod coordinator;
 pub mod folder_tree;
+pub mod grid;
 pub mod library;
 pub mod marking;
 mod selection;
