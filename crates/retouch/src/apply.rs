@@ -347,7 +347,7 @@ mod tests {
         let cloned = scratch_bytes(std::slice::from_ref(&clone), 300, 200).unwrap();
         let healed = scratch_bytes(&[small.clone(), heal], 300, 200).unwrap();
         assert!(cloned > 0 && healed > cloned);
-        assert!(scratch_bytes(&[small.clone()], 300, 200).unwrap() < healed);
+        assert!(scratch_bytes(std::slice::from_ref(&small), 300, 200).unwrap() < healed);
         assert_eq!(scratch_bytes(&[], 300, 200).unwrap(), 0);
     }
 }
