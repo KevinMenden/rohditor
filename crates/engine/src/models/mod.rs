@@ -1,7 +1,8 @@
 //! The neural models installed in `<data directory>/models`: the model registry.
 //!
 //! Models are not shipped in git or in the binaries. The user installs them, or downloads the
-//! Sky mask model and the default upscale model from their pinned sources ([`ModelDownload`]).
+//! Subject and Sky mask models and the default upscale model from their pinned sources
+//! ([`ModelDownload`]).
 //! The frontend chooses the data directory (the same one for the desktop and CLI) and passes it
 //! in. The directory holds:
 //!

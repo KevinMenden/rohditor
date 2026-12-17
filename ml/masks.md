@@ -123,7 +123,7 @@ acceptable, because Rohditor will never be commercial.
 - **Sky:** skyseg's ONNX is downloaded from its pinned Hugging Face revision, the
   same file and checksum as `rohditor_ml/masks/models.py`.
 - **Subject:** BiRefNet_lite is published only as PyTorch, so its ONNX export is
-  attached to a GitHub release of this repository and pinned from there (see
+  attached to the `models-1` release of this repository and pinned from there (see
   "Publishing" below).
 - **Developer path:** the export script below still works; the app finds the
   models at the same place whichever way they got there.
