@@ -16,7 +16,10 @@ pub const DEFAULT_MAX_ASSET_BYTES: u64 = 16 * 1024 * 1024;
 /// Errors are messages for the plugin (they cross the WIT boundary as `err(string)`), so they
 /// name the asset but never the host's absolute paths.
 pub fn read_asset(bundle_dir: &Path, name: &str, max_bytes: u64) -> Result<Vec<u8>, String> {
-    let path = resolve(bundle_dir, name)?;
+    let path = resolve_bundle_path(bundle_dir, name)?;
+    if !path.is_file() {
+        return Err(format!("asset {name:?} is not a file"));
+    }
     let file = File::open(&path).map_err(|_| format!("asset {name:?} cannot be opened"))?;
     let length = file
         .metadata()
@@ -41,8 +44,9 @@ pub fn read_asset(bundle_dir: &Path, name: &str, max_bytes: u64) -> Result<Vec<u
 }
 
 /// The path of `name` inside `bundle_dir`, after checking its syntax and that no component
-/// is a symlink and the result is a regular file inside the (canonical) folder.
-fn resolve(bundle_dir: &Path, name: &str) -> Result<PathBuf, String> {
+/// is a symlink and the result is inside the (canonical) folder. The caller checks
+/// whether it needs a regular file or a directory.
+pub fn resolve_bundle_path(bundle_dir: &Path, name: &str) -> Result<PathBuf, String> {
     check_name(name)?;
     let root = bundle_dir
         .canonicalize()
@@ -56,9 +60,6 @@ fn resolve(bundle_dir: &Path, name: &str) -> Result<PathBuf, String> {
             return Err(format!("asset {name:?} goes through a symlink"));
         }
     }
-    if !path.is_file() {
-        return Err(format!("asset {name:?} is not a file"));
-    }
     // Belt and braces: the walk above already refuses symlinks and `..`.
     let canonical = path
         .canonicalize()
@@ -70,7 +71,7 @@ fn resolve(bundle_dir: &Path, name: &str) -> Result<PathBuf, String> {
 }
 
 /// Refuse names that are not plain relative `/`-separated paths.
-fn check_name(name: &str) -> Result<(), String> {
+pub(crate) fn check_name(name: &str) -> Result<(), String> {
     let refuse = |why: &str| Err(format!("asset name {name:?} {why}"));
     if name.is_empty() {
         return refuse("is empty");

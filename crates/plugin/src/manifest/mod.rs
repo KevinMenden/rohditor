@@ -1,7 +1,7 @@
 //! The **Plugin manifest** (`rohditor-plugin.toml`): parsing and validation.
 //!
 //! A manifest names the plugin, the WIT API version it targets, the **Capabilities** it asks
-//! for and its **Plugin contributions**. Only `[[adjustment]]` contributions exist in v0.1.
+//! for and its **Plugin contributions**: `[[adjustment]]` code and `[[models]]` data packs.
 //! Unknown keys and tables are rejected, so a typo never silently drops a control.
 
 mod param;
@@ -117,6 +117,15 @@ impl AdjustmentContribution {
     }
 }
 
+/// A data-only `[[models]]` contribution. `path` is relative to the plugin folder,
+/// naming a `.dtmodel` archive or an unpacked model package directory.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ModelContribution {
+    pub id: String,
+    pub path: String,
+}
+
 /// A validated **Plugin manifest**.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Manifest {
@@ -127,6 +136,7 @@ pub struct Manifest {
     pub api_version: ApiVersion,
     pub capabilities: BTreeSet<Capability>,
     pub adjustments: Vec<AdjustmentContribution>,
+    pub models: Vec<ModelContribution>,
 }
 
 impl Manifest {
@@ -231,6 +241,8 @@ struct RawManifest {
     capabilities: Vec<String>,
     #[serde(default)]
     adjustment: Vec<RawAdjustment>,
+    #[serde(default)]
+    models: Vec<ModelContribution>,
 }
 
 #[derive(Deserialize)]
@@ -282,7 +294,7 @@ impl RawManifest {
             }
         }
 
-        if self.adjustment.is_empty() {
+        if self.adjustment.is_empty() && self.models.is_empty() {
             return Err(invalid(
                 "adjustment",
                 "a plugin must declare at least one contribution",
@@ -301,6 +313,18 @@ impl RawManifest {
             adjustments.push(adjustment);
         }
 
+        for (index, model) in self.models.iter().enumerate() {
+            check_id(&format!("models[{index}].id"), &model.id)?;
+            if !ids.insert(model.id.clone()) {
+                return Err(invalid(
+                    format!("models[{index}].id"),
+                    format!("contribution id {:?} is used twice", model.id),
+                ));
+            }
+            crate::asset::check_name(&model.path)
+                .map_err(|reason| invalid(format!("models[{index}].path"), reason))?;
+        }
+
         Ok(Manifest {
             id: self.id,
             name: self.name,
@@ -308,6 +332,7 @@ impl RawManifest {
             api_version,
             capabilities,
             adjustments,
+            models: self.models,
         })
     }
 }

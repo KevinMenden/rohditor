@@ -40,6 +40,44 @@ stage = "rendered"
 margin = 4
 "#;
 
+#[test]
+fn model_packs_are_data_only_or_mixed_contributions() {
+    let header = VALID.split("[[adjustment]]").next().unwrap();
+    let pack = "\n[[models]]\nid = \"upscale\"\npath = \"models/upscale.dtmodel\"\n";
+    let manifest = Manifest::parse(&format!("{header}{pack}")).unwrap();
+    assert!(manifest.adjustments.is_empty());
+    assert_eq!(manifest.models[0].path, "models/upscale.dtmodel");
+    assert_eq!(
+        Manifest::parse(&format!("{VALID}{pack}"))
+            .unwrap()
+            .models
+            .len(),
+        1
+    );
+    assert!(Manifest::parse(&format!("{header}{pack}{pack}")).is_err());
+    assert!(Manifest::parse(&format!("{VALID}{}", pack.replace("upscale\"", "mixer\""))).is_err());
+    for path in [
+        "",
+        "../outside",
+        "/absolute",
+        "a/../b",
+        "a//b",
+        "C:/model",
+        "a\\\\b",
+        "./a",
+    ] {
+        assert!(
+            Manifest::parse(&format!(
+                "{header}{}",
+                pack.replace("models/upscale.dtmodel", path)
+            ))
+            .is_err(),
+            "{path}"
+        );
+    }
+    assert!(Manifest::parse(&format!("{header}{pack}unknown = true")).is_err());
+}
+
 fn rejected(text: &str) -> ManifestError {
     Manifest::parse(text).expect_err("manifest should be rejected")
 }

@@ -42,7 +42,10 @@ pub(super) fn plugins_list(
     )
 }
 
-fn plugin_card(session_entity: &Entity<Session>, plugin: &InstalledPlugin) -> gpui::AnyElement {
+pub(super) fn plugin_card(
+    session_entity: &Entity<Session>,
+    plugin: &InstalledPlugin,
+) -> gpui::AnyElement {
     let theme = theme();
     let status = plugin.status();
     let (status_text, status_color) = status_label(&status);
@@ -143,11 +146,23 @@ fn plugin_card(session_entity: &Entity<Session>, plugin: &InstalledPlugin) -> gp
         } else {
             capabilities.join(", ")
         };
+        let mut contributions = Vec::new();
+        if !adjustments.is_empty() {
+            contributions.push(format!("Adjustments: {}", adjustments.join(", ")));
+        }
+        if !manifest.models.is_empty() {
+            let models: Vec<_> = manifest
+                .models
+                .iter()
+                .map(|model| model.id.as_str())
+                .collect();
+            contributions.push(format!("Model packs: {}", models.join(", ")));
+        }
         card = card.child(
             div()
                 .text_size(SMALL_FONT_SIZE)
                 .text_color(theme.muted)
-                .child(format!("Adjustments: {}", adjustments.join(", "))),
+                .child(contributions.join(" · ")),
         );
         card = card.child(
             div()

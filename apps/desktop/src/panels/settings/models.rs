@@ -60,6 +60,35 @@ pub(super) fn models_list(
 ) -> Option<gpui::AnyElement> {
     let listing: &ModelListing = session.models();
     let mut groups = Vec::new();
+    // Model packs are usable even while the adjustment-plugin section is hidden.
+    // Keep their owner switches here, including when disabled or entirely broken.
+    let packs: Vec<_> = session
+        .plugins()
+        .plugins()
+        .iter()
+        .filter(|plugin| {
+            plugin
+                .manifest()
+                .is_some_and(|manifest| !manifest.models.is_empty())
+        })
+        .map(|plugin| super::plugins::plugin_card(session_entity, plugin))
+        .collect();
+    if !packs.is_empty() {
+        groups.push(
+            div()
+                .flex()
+                .flex_col()
+                .gap_1p5()
+                .child(
+                    div()
+                        .text_size(SMALL_FONT_SIZE)
+                        .text_color(theme().muted)
+                        .child("Plugin model packs"),
+                )
+                .children(packs)
+                .into_any_element(),
+        );
+    }
     for role in ModelRole::ALL {
         let role_models: Vec<&InstalledModel> = listing.for_role(role).collect();
         let cards: Vec<gpui::AnyElement> = if role_models.is_empty() {
@@ -196,14 +225,16 @@ fn model_card(
 
     let remove_id = model.id.clone();
     let session_remove = session_entity.clone();
-    actions = actions.child(small_button(
-        format!("remove-model:{}", model.id),
-        "Remove",
-        move |_, _, cx| {
-            let id = remove_id.clone();
-            session_remove.update(cx, |session, cx| session.remove_model(id, cx));
-        },
-    ));
+    if !matches!(model.source, ModelSource::Plugin(_)) {
+        actions = actions.child(small_button(
+            format!("remove-model:{}", model.id),
+            "Remove",
+            move |_, _, cx| {
+                let id = remove_id.clone();
+                session_remove.update(cx, |session, cx| session.remove_model(id, cx));
+            },
+        ));
+    }
 
     let mut card = div()
         .test_id(format!("model-card:{}", model.id))
@@ -225,32 +256,40 @@ fn model_card(
                 .child(actions),
         );
 
-    match &model.source {
-        ModelSource::Package(manifest) => {
+    if let Some(manifest) = model.manifest() {
+        if let ModelSource::Plugin(source) = &model.source {
             card = card.child(
                 div()
                     .text_size(SMALL_FONT_SIZE)
-                    .text_color(theme.muted)
-                    .child(manifest.description.clone()),
+                    .text_color(theme.accent)
+                    .child(format!(
+                        "Plugin: {} ({}, v{}) · read-only",
+                        source.name, source.id, source.version
+                    )),
             );
-            let meta = package_metadata(manifest);
-            if !meta.is_empty() {
-                card = card.child(
-                    div()
-                        .text_size(SMALL_FONT_SIZE)
-                        .text_color(theme.faint)
-                        .child(meta),
-                );
-            }
         }
-        ModelSource::Rohditor => {
+        card = card.child(
+            div()
+                .text_size(SMALL_FONT_SIZE)
+                .text_color(theme.muted)
+                .child(manifest.description.clone()),
+        );
+        let meta = package_metadata(manifest);
+        if !meta.is_empty() {
             card = card.child(
                 div()
                     .text_size(SMALL_FONT_SIZE)
                     .text_color(theme.faint)
-                    .child("Rohditor built-in ONNX model"),
+                    .child(meta),
             );
         }
+    } else {
+        card = card.child(
+            div()
+                .text_size(SMALL_FONT_SIZE)
+                .text_color(theme.faint)
+                .child("Rohditor built-in ONNX model"),
+        );
     }
 
     card.into_any_element()
@@ -378,14 +417,16 @@ fn broken_card(session_entity: &Entity<Session>, broken: &BrokenModel) -> gpui::
                         .child(broken.reason.clone()),
                 ),
         )
-        .child(small_button(
-            format!("remove-model:{}", broken.id),
-            "Remove",
-            move |_, _, cx| {
-                let id = id.clone();
-                session.update(cx, |session, cx| session.remove_model(id, cx));
-            },
-        ))
+        .when(!broken.is_plugin(), |card| {
+            card.child(small_button(
+                format!("remove-model:{}", broken.id),
+                "Remove",
+                move |_, _, cx| {
+                    let id = id.clone();
+                    session.update(cx, |session, cx| session.remove_model(id, cx));
+                },
+            ))
+        })
         .into_any_element()
 }
 

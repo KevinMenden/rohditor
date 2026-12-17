@@ -22,6 +22,7 @@ mod headroom;
 mod light;
 mod masks;
 mod optics;
+mod plugin_models;
 mod presets;
 mod settings;
 mod viewport;
@@ -137,10 +138,16 @@ impl Harness {
                         .as_ref()
                         .map(|model| model.model_id())
                         .ok_or_else(|| "no model is installed".to_owned());
+                    let plugins = rohditor_engine::plugins::PluginRegistry::discover(
+                        Some(&config.join("data/plugins")),
+                        Some(&config.join("plugin-cache")),
+                        &settings,
+                    );
                     let mask_models = mask_models.clone().unwrap_or_else(|| {
-                        rohditor_engine::mask_inference::installed_mask_models(
+                        rohditor_engine::mask_inference::installed_mask_models_with_plugins(
                             Some(&config.join("data")),
                             false,
+                            plugins.models(),
                         )
                     });
                     let workers = SessionWorkers::start(
@@ -149,11 +156,6 @@ impl Harness {
                         Some(config.join("noise")),
                     )
                     .expect("the engine starts");
-                    let plugins = rohditor_engine::plugins::PluginRegistry::discover(
-                        Some(&config.join("data/plugins")),
-                        None,
-                        &settings,
-                    );
                     let settings = StartupSettings {
                         settings,
                         processor: rohditor_engine::preview::ProcessorPreference::Auto,

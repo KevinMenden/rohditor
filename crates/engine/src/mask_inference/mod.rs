@@ -54,7 +54,7 @@ use rohditor_neural::{
 use thiserror::Error;
 
 use crate::wake::WakeFn;
-pub use models::{RegistryMaskModels, installed_mask_models};
+pub use models::{RegistryMaskModels, installed_mask_models, installed_mask_models_with_plugins};
 pub use select::{Prompt, SelectRequest, Selection};
 
 /// The input/output contract of the model that makes masks of `kind`; `None` for
