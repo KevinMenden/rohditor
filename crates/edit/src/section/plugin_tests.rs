@@ -119,6 +119,7 @@ fn plugin_blend_ends_are_exact_and_copying_takes_the_source() {
     let (base, preset) = recipes();
     let section = [RecipeSection::Plugins];
     assert_eq!(blend_sections(&base, &preset, &section, 0.0), base);
+    assert_eq!(blend_sections(&base, &preset, &section, 1.0), preset);
     assert_eq!(copy_sections(&base, &preset, &section), preset);
     // Resetting the section removes every plugin adjustment.
     assert!(

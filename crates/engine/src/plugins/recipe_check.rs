@@ -40,7 +40,9 @@ impl fmt::Display for PluginEditWarning {
                 let why = match status {
                     PluginStatus::LoadError(reason) => format!("could not be loaded ({reason})"),
                     PluginStatus::RuntimeDisabled(reason) => format!("stopped ({reason})"),
-                    PluginStatus::Disabled | PluginStatus::Enabled => "is turned off".to_owned(),
+                    PluginStatus::Disabled => "is turned off".to_owned(),
+                    // Not reached: an enabled, loaded plugin has an `enabled_plugin`.
+                    PluginStatus::Enabled => "is not running".to_owned(),
                 };
                 write!(
                     f,
