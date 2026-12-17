@@ -33,7 +33,7 @@ pub(super) fn apply(
     let started = Instant::now();
     let spots = &recipe.retouch.spots;
     let (width, height) = (image.width(), image.height());
-    let scratch = scratch_bytes(spots, width, height).map_err(retouch_error)?;
+    let scratch = scratch_bytes(spots, width, height);
     let peak = retained_bytes
         .checked_add(size_of_val(image.data()))
         .and_then(|bytes| bytes.checked_add(scratch))

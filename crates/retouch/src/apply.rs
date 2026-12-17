@@ -5,11 +5,12 @@ use rohditor_image::LinearRgbImage;
 
 use crate::RetouchError;
 use crate::membrane::Membrane;
-use crate::spot::{ResolvedSpot, Window, resolve};
+use crate::spot::{Located, ResolvedSpot, Window, locate, resolve};
 
 /// Applies the active spots of `spots` to `image` in order, each to the result of the ones
 /// before it. See the crate documentation for what Clone and Heal do. `is_cancelled` is checked
-/// before every spot.
+/// before every spot and inside a heal, once per row of its fill, so a spot with a large
+/// window does not hold up a cancelled render.
 ///
 /// # Errors
 /// [`RetouchError::Cancelled`], or [`RetouchError::Mask`] for a stroke that cannot be
@@ -24,26 +25,18 @@ pub fn apply_spots(
             return Err(RetouchError::Cancelled);
         }
         if let Some(resolved) = resolve(spot, image.width(), image.height())? {
-            apply_spot(image, spot, &resolved);
+            apply_spot(image, spot, &resolved, is_cancelled)?;
         }
     }
     Ok(())
 }
 
 /// The most scratch bytes [`apply_spots`] holds at once for `spots` on a `width` x `height`
-/// frame: the source copy, the alpha and the heal pyramid of its largest spot.
-///
-/// # Errors
-/// As [`apply_spots`] for a stroke that cannot be rasterized.
-pub fn scratch_bytes(
-    spots: &[RetouchSpot],
-    width: usize,
-    height: usize,
-) -> Result<usize, RetouchError> {
+/// frame: the source copy, the alpha and the heal pyramid of its largest spot. Only the windows are needed, so no stroke is rasterized.
+pub fn scratch_bytes(spots: &[RetouchSpot], width: usize, height: usize) -> usize {
     let mut largest = 0usize;
     for spot in spots.iter().filter(|spot| spot.is_active()) {
-        if let Some(resolved) = resolve(spot, width, height)? {
-            let window = &resolved.window;
+        if let Some(Located { window, .. }) = locate(spot, width, height) {
             let pixel = size_of::<[f32; 3]>() + size_of::<f32>();
             let mut bytes = window.pixels().saturating_mul(pixel);
             if spot.mode == RetouchMode::Heal {
@@ -52,15 +45,20 @@ pub fn scratch_bytes(
             largest = largest.max(bytes);
         }
     }
-    Ok(largest)
+    largest
 }
 
-fn apply_spot(image: &mut LinearRgbImage<f32>, spot: &RetouchSpot, resolved: &ResolvedSpot) {
+fn apply_spot(
+    image: &mut LinearRgbImage<f32>,
+    spot: &RetouchSpot,
+    resolved: &ResolvedSpot,
+    is_cancelled: &dyn Fn() -> bool,
+) -> Result<(), RetouchError> {
     let window = &resolved.window;
     // Copied first: the source may overlap the target, which is written in place.
     let mut patch = source_patch(image, window, resolved.offset);
     if spot.mode == RetouchMode::Heal {
-        heal(image, window, &resolved.alpha, &mut patch);
+        heal(image, window, &resolved.alpha, &mut patch, is_cancelled)?;
     }
     let stride = image.row_stride();
     let data = image.data_mut();
@@ -77,6 +75,7 @@ fn apply_spot(image: &mut LinearRgbImage<f32>, spot: &RetouchSpot, resolved: &Re
             }
         }
     }
+    Ok(())
 }
 
 /// The source pixels for each window pixel: the image at the pixel moved by `offset`, with
@@ -100,19 +99,34 @@ fn source_patch(image: &LinearRgbImage<f32>, window: &Window, offset: [isize; 2]
 /// is known around the spot (alpha 0), is added to the logarithm of the source. The correction
 /// is a smooth factor, so the source keeps its texture relative to its brightness and a result
 /// is never negative, however dark the target's surroundings are.
-fn heal(image: &LinearRgbImage<f32>, window: &Window, alpha: &[f32], patch: &mut [[f32; 3]]) {
+///
+/// # Errors
+/// [`RetouchError::Cancelled`] when `is_cancelled` turns true while the fill is fitted.
+fn heal(
+    image: &LinearRgbImage<f32>,
+    window: &Window,
+    alpha: &[f32],
+    patch: &mut [[f32; 3]],
+    is_cancelled: &dyn Fn() -> bool,
+) -> Result<(), RetouchError> {
     let width = window.width();
-    let correction = Membrane::fit(width, window.height(), |column, row| {
-        let index = row * width + column;
-        (alpha[index] == 0.0).then(|| {
-            let target = pixel(
-                image,
-                window.columns.start + column,
-                window.rows.start + row,
-            );
-            std::array::from_fn(|ch| encode(target[ch]) - encode(patch[index][ch]))
-        })
-    });
+    let correction = Membrane::fit(
+        width,
+        window.height(),
+        |column, row| {
+            let index = row * width + column;
+            (alpha[index] == 0.0).then(|| {
+                let target = pixel(
+                    image,
+                    window.columns.start + column,
+                    window.rows.start + row,
+                );
+                std::array::from_fn(|ch| encode(target[ch]) - encode(patch[index][ch]))
+            })
+        },
+        is_cancelled,
+    )
+    .ok_or(RetouchError::Cancelled)?;
     for (index, source) in patch.iter_mut().enumerate() {
         if alpha[index] > 0.0 {
             let difference = correction.at(index % width, index / width);
@@ -121,6 +135,7 @@ fn heal(image: &LinearRgbImage<f32>, window: &Window, alpha: &[f32], patch: &mut
             }
         }
     }
+    Ok(())
 }
 
 /// Offset that keeps the logarithm of black finite.
@@ -340,14 +355,33 @@ mod tests {
     }
 
     #[test]
+    fn a_heal_stops_inside_its_fill_when_cancelled() {
+        // The flag turns true on the second check, which is after the per-spot check and so
+        // inside the fill of the one heal; the image must be left as it was.
+        let input = gradient_with_blemish();
+        let heal = spot(RetouchMode::Heal, (10.0 / 37.0, 11.0 / 23.0), 5.0 / 37.0);
+        let checks = std::cell::Cell::new(0);
+        let cancelled = || {
+            checks.set(checks.get() + 1);
+            checks.get() > 1
+        };
+        let mut image = input.clone();
+        assert_eq!(
+            apply_spots(&mut image, &[heal], &cancelled),
+            Err(RetouchError::Cancelled)
+        );
+        assert_eq!(image, input);
+    }
+
+    #[test]
     fn scratch_covers_the_largest_spot_and_heal_needs_more() {
         let clone = spot(RetouchMode::Clone, (0.5, 0.5), 0.1);
         let heal = spot(RetouchMode::Heal, (0.5, 0.5), 0.1);
         let small = spot(RetouchMode::Heal, (0.5, 0.5), 0.02);
-        let cloned = scratch_bytes(std::slice::from_ref(&clone), 300, 200).unwrap();
-        let healed = scratch_bytes(&[small.clone(), heal], 300, 200).unwrap();
+        let cloned = scratch_bytes(std::slice::from_ref(&clone), 300, 200);
+        let healed = scratch_bytes(&[small.clone(), heal], 300, 200);
         assert!(cloned > 0 && healed > cloned);
-        assert!(scratch_bytes(std::slice::from_ref(&small), 300, 200).unwrap() < healed);
-        assert_eq!(scratch_bytes(&[], 300, 200).unwrap(), 0);
+        assert!(scratch_bytes(std::slice::from_ref(&small), 300, 200) < healed);
+        assert_eq!(scratch_bytes(&[], 300, 200), 0);
     }
 }

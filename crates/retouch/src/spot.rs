@@ -48,13 +48,18 @@ pub(crate) struct ResolvedSpot {
     pub(crate) offset: [isize; 2],
 }
 
-/// Resolves `spot` for a `width` x `height` frame; `None` when the target misses the frame.
-pub(crate) fn resolve(
-    spot: &RetouchSpot,
-    width: usize,
-    height: usize,
-) -> Result<Option<ResolvedSpot>, RetouchError> {
-    let frame = MaskFrame { width, height };
+/// Where a spot reaches in a frame, before its alpha is rasterized.
+#[derive(Debug, Clone)]
+pub(crate) struct Located {
+    /// The target with its surroundings, clipped to the frame.
+    pub(crate) window: Window,
+    /// Size of the target's own extent (the stroke and its radius), before clipping.
+    pub(crate) extent: [f32; 2],
+}
+
+/// The window of `spot` in a `width` x `height` frame; `None` when the target misses the
+/// frame. Cheap (no rasterizing), so callers that only need sizes use it instead of [`resolve`].
+pub(crate) fn locate(spot: &RetouchSpot, width: usize, height: usize) -> Option<Located> {
     let radius = spot.radius * width.max(height) as f32;
     let xs = spot.points.iter().map(|p| p.x * width as f32);
     let ys = spot.points.iter().map(|p| p.y * height as f32);
@@ -65,17 +70,31 @@ pub(crate) fn resolve(
     let columns = pixel_range(min_x - radius - ring, max_x + radius + ring, width);
     let rows = pixel_range(min_y - radius - ring, max_y + radius + ring, height);
     if columns.is_empty() || rows.is_empty() {
-        return Ok(None);
+        return None;
     }
-    let window = Window { columns, rows };
-    let alpha = rasterize(spot, frame, &window)?;
+    Some(Located {
+        window: Window { columns, rows },
+        extent: [max_x - min_x + 2.0 * radius, max_y - min_y + 2.0 * radius],
+    })
+}
+
+/// Resolves `spot` for a `width` x `height` frame; `None` when the target misses the frame.
+pub(crate) fn resolve(
+    spot: &RetouchSpot,
+    width: usize,
+    height: usize,
+) -> Result<Option<ResolvedSpot>, RetouchError> {
+    let Some(Located { window, extent }) = locate(spot, width, height) else {
+        return Ok(None);
+    };
+    let alpha = rasterize(spot, MaskFrame { width, height }, &window)?;
     let offset = [
         (spot.source_offset.x * width as f32).round() as isize,
         (spot.source_offset.y * height as f32).round() as isize,
     ];
     Ok(Some(ResolvedSpot {
         window,
-        extent: [max_x - min_x + 2.0 * radius, max_y - min_y + 2.0 * radius],
+        extent,
         alpha,
         offset,
     }))

@@ -75,30 +75,38 @@ pub(crate) struct Membrane {
 
 impl Membrane {
     /// Fits the fill to the values `known(x, y)` returns for the pixels where it knows one.
-    /// Without a single known value the fill is 0.
+    /// Without a single known value the fill is 0. `is_cancelled` is checked once per row of
+    /// every level, so a fit over a large window stops promptly; `None` then.
     pub(crate) fn fit(
         width: usize,
         height: usize,
         known: impl Fn(usize, usize) -> Option<[f32; 3]>,
-    ) -> Self {
-        let mut levels = vec![pull(width.div_ceil(2), height.div_ceil(2), |x, y| {
-            // The 2x2 block of the grid under half-resolution pixel (x, y).
-            let mut sum = ([0.0f32; 3], 0.0f32);
-            for fy in 2 * y..(2 * y + 2).min(height) {
-                for fx in 2 * x..(2 * x + 2).min(width) {
-                    if let Some(value) = known(fx, fy) {
-                        add(&mut sum, value, 1.0);
+        is_cancelled: &dyn Fn() -> bool,
+    ) -> Option<Self> {
+        let mut levels = vec![pull(
+            width.div_ceil(2),
+            height.div_ceil(2),
+            is_cancelled,
+            |x, y| {
+                // The 2x2 block of the grid under half-resolution pixel (x, y).
+                let mut sum = ([0.0f32; 3], 0.0f32);
+                for fy in 2 * y..(2 * y + 2).min(height) {
+                    for fx in 2 * x..(2 * x + 2).min(width) {
+                        if let Some(value) = known(fx, fy) {
+                            add(&mut sum, value, 1.0);
+                        }
                     }
                 }
-            }
-            sum
-        })];
+                sum
+            },
+        )?];
         while levels
             .last()
             .is_some_and(|last| last.width > 1 || last.height > 1)
         {
             let last = &levels[levels.len() - 1];
-            let coarser = pull(last.width.div_ceil(2), last.height.div_ceil(2), |x, y| {
+            let (w, h) = (last.width.div_ceil(2), last.height.div_ceil(2));
+            let coarser = pull(w, h, is_cancelled, |x, y| {
                 let mut sum = ([0.0f32; 3], 0.0f32);
                 for fy in 2 * y..(2 * y + 2).min(last.height) {
                     for fx in 2 * x..(2 * x + 2).min(last.width) {
@@ -107,16 +115,16 @@ impl Membrane {
                     }
                 }
                 sum
-            });
+            })?;
             levels.push(coarser);
         }
         for index in (0..levels.len() - 1).rev() {
             let (fine, coarse) = levels.split_at_mut(index + 1);
-            push(&coarse[0], &mut fine[index]);
+            push(&coarse[0], &mut fine[index], is_cancelled)?;
         }
-        Self {
+        Some(Self {
             half: levels.swap_remove(0),
-        }
+        })
     }
 
     /// The fill at pixel `(x, y)` of the grid.
@@ -146,10 +154,19 @@ fn add(sum: &mut ([f32; 3], f32), value: [f32; 3], weight: f32) {
     sum.1 += weight;
 }
 
-/// A level whose pixel `(x, y)` is the weighted average `block(x, y)` sums up.
-fn pull(width: usize, height: usize, block: impl Fn(usize, usize) -> ([f32; 3], f32)) -> Level {
+/// A level whose pixel `(x, y)` is the weighted average `block(x, y)` sums up; `None` when
+/// cancelled.
+fn pull(
+    width: usize,
+    height: usize,
+    is_cancelled: &dyn Fn() -> bool,
+    block: impl Fn(usize, usize) -> ([f32; 3], f32),
+) -> Option<Level> {
     let mut level = Level::empty(width, height);
     for y in 0..height {
+        if is_cancelled() {
+            return None;
+        }
         for x in 0..width {
             let (sum, weight) = block(x, y);
             let index = y * width + x;
@@ -159,12 +176,16 @@ fn pull(width: usize, height: usize, block: impl Fn(usize, usize) -> ([f32; 3], 
             }
         }
     }
-    level
+    Some(level)
 }
 
-/// Fills what `fine` does not know from `coarse`; afterwards all of `fine` is known.
-fn push(coarse: &Level, fine: &mut Level) {
+/// Fills what `fine` does not know from `coarse`; afterwards all of `fine` is known. `None`
+/// when cancelled.
+fn push(coarse: &Level, fine: &mut Level, is_cancelled: &dyn Fn() -> bool) -> Option<()> {
     for y in 0..fine.height {
+        if is_cancelled() {
+            return None;
+        }
         for x in 0..fine.width {
             let index = y * fine.width + x;
             let weight = fine.weights[index];
@@ -177,6 +198,7 @@ fn push(coarse: &Level, fine: &mut Level) {
             fine.weights[index] = 1.0;
         }
     }
+    Some(())
 }
 
 #[cfg(test)]
@@ -188,7 +210,8 @@ mod tests {
         // 13x7, known only on the border.
         let border = |x: usize, y: usize| x == 0 || y == 0 || x == 12 || y == 6;
         let constant = [0.25, -0.5, 2.0];
-        let membrane = Membrane::fit(13, 7, |x, y| border(x, y).then_some(constant));
+        let membrane =
+            Membrane::fit(13, 7, |x, y| border(x, y).then_some(constant), &|| false).unwrap();
         for y in 0..7 {
             for x in 0..13 {
                 let value = membrane.at(x, y);
@@ -197,7 +220,7 @@ mod tests {
                 }
             }
         }
-        let nothing = Membrane::fit(5, 3, |_, _| None);
+        let nothing = Membrane::fit(5, 3, |_, _| None, &|| false).unwrap();
         assert_eq!(nothing.at(2, 1), [0.0; 3]);
     }
 
@@ -207,9 +230,13 @@ mod tests {
         let (width, height) = (41, 17);
         let ramp = |x: usize| x as f32 / (width - 1) as f32;
         let hole = |x: usize, y: usize| (x as f32 - 20.0).hypot(y as f32 - 8.0) <= 6.0;
-        let membrane = Membrane::fit(width, height, |x, y| {
-            (!hole(x, y)).then_some([ramp(x), 1.0 - ramp(x), 0.5])
-        });
+        let membrane = Membrane::fit(
+            width,
+            height,
+            |x, y| (!hole(x, y)).then_some([ramp(x), 1.0 - ramp(x), 0.5]),
+            &|| false,
+        )
+        .unwrap();
         let mut previous = f32::NEG_INFINITY;
         for x in 14..=26 {
             let value = membrane.at(x, 8);
@@ -220,6 +247,11 @@ mod tests {
             assert!((value[2] - 0.5).abs() < 1e-6);
             previous = value[0];
         }
+    }
+
+    #[test]
+    fn a_cancelled_fit_returns_nothing() {
+        assert!(Membrane::fit(40, 30, |_, _| Some([1.0; 3]), &|| true).is_none());
     }
 
     #[test]
