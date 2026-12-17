@@ -305,6 +305,12 @@ fn culling_flags_by_key_advances_and_fades_the_rejected() {
     );
     harness.find("rejected:b.arw");
     assert_eq!(harness.lookup("rejected:a.arw"), None);
+    // Until the thumbnail worker gave up on the files, which are not photos, the cells show a
+    // spinner rather than the faded placeholder.
+    harness.wait_for_library("the thumbnails", |library| {
+        (0..library.len()).all(|position| library.photo(position).is_some_and(|p| !p.pending))
+    });
+    harness.draw();
     let shot = harness.capture("filmstrip-culling");
     let picked = ink(&mut harness, &shot, "thumbnail:a.arw");
     let rejected = ink(&mut harness, &shot, "thumbnail:b.arw");
