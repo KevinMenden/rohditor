@@ -805,3 +805,36 @@ fn text_search_matches_non_ascii_names_as_typed() {
     assert_eq!(search("Åre"), 1);
     assert_eq!(search("TRIP"), 1, "ASCII stays case-insensitive");
 }
+
+#[test]
+fn offline_root_nested_in_a_mounted_root_keeps_its_rows() {
+    let dir = TestDir::new();
+    let outer = dir.path().join("photos");
+    let inner = outer.join("external");
+    let a = outer.join("A.ARW");
+    let b = inner.join("B.ARW");
+    write_raw(&a, b"a");
+    write_raw(&b, b"b");
+
+    let decoder = StubDecoder::default();
+    for p in [&a, &b] {
+        decoder.insert(
+            p.clone(),
+            stub_info("Sony", "ILCE-7M4", None, None, Some(100), None, None),
+        );
+    }
+    let roots = [outer, inner.clone()];
+    let mut index = CatalogIndex::open_in_memory().expect("open");
+    index
+        .scan_roots(&roots, &decoder, &AtomicBool::new(false), &mut |_| {})
+        .expect("initial scan");
+    assert_eq!(index.stats().expect("stats").photo_count, 2);
+
+    // Only the inner root goes offline; the outer one is still mounted.
+    fs::remove_dir_all(&inner).expect("unplug");
+    let report = index
+        .scan_roots(&roots, &decoder, &AtomicBool::new(false), &mut |_| {})
+        .expect("scan with inner root offline");
+    assert_eq!(report.removed, 0);
+    assert_eq!(index.stats().expect("stats").photo_count, 2);
+}

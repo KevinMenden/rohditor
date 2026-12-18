@@ -401,9 +401,13 @@ impl CatalogIndex {
                 if unreadable_dirs.iter().any(|dir| path.starts_with(dir)) {
                     return false;
                 }
-                let under_mounted = mounted_roots.iter().any(|root| path.starts_with(root));
-                let under_any_root = roots.iter().any(|root| path.starts_with(root));
-                under_mounted || !under_any_root
+                // The most specific root containing the path decides, so an offline root
+                // nested inside a mounted one keeps its rows. Outside every root: remove.
+                let owner = roots
+                    .iter()
+                    .filter(|root| path.starts_with(root))
+                    .max_by_key(|root| root.components().count());
+                owner.is_none_or(|root| mounted_roots.contains(root))
             })
             .cloned()
             .collect();
