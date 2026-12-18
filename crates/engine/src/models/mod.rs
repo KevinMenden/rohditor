@@ -1,4 +1,5 @@
-//! The neural models installed in `<data directory>/models`: the model registry.
+//! The neural model registry: user-installed models in `<data directory>/models` and
+//! read-only model packs supplied through [`ModelRegistry::with_plugins`].
 //!
 //! Models are not shipped in git or in the binaries. The user installs them, or downloads the
 //! Subject and Sky mask models and the default upscale model from their pinned sources
@@ -20,6 +21,9 @@
 mod archive;
 mod download;
 mod install;
+pub(crate) mod plugin_packs;
+
+pub use plugin_packs::{PluginModelSource, PluginModels};
 #[cfg(test)]
 mod tests;
 
@@ -150,6 +154,8 @@ pub enum ModelSource {
     Rohditor,
     /// A model package; its manifest has the name, version and model card.
     Package(Box<ModelManifest>),
+    /// A read-only package owned by an enabled plugin.
+    Plugin(Box<PluginModelSource>),
 }
 
 /// A model in the registry.
@@ -173,6 +179,7 @@ impl InstalledModel {
                 .find(|model| model.id == self.id)
                 .map_or(self.id.as_str(), |model| model.name),
             ModelSource::Package(manifest) => &manifest.name,
+            ModelSource::Plugin(source) => &source.manifest.name,
         }
     }
 
@@ -182,6 +189,7 @@ impl InstalledModel {
         match &self.source {
             ModelSource::Rohditor => None,
             ModelSource::Package(manifest) => Some(manifest),
+            ModelSource::Plugin(source) => Some(&source.manifest),
         }
     }
 
@@ -215,6 +223,16 @@ pub struct BrokenModel {
     pub id: String,
     pub path: PathBuf,
     pub reason: String,
+    /// Owning plugin, if this is a read-only contribution rather than a user package.
+    pub plugin_id: Option<String>,
+}
+
+impl BrokenModel {
+    /// Plugin contributions are read-only; manage them through their owning plugin.
+    #[must_use]
+    pub fn is_plugin(&self) -> bool {
+        self.plugin_id.is_some()
+    }
 }
 
 /// Everything in the models directory, sorted by id.
@@ -248,6 +266,7 @@ impl ModelListing {
 #[derive(Debug, Clone)]
 pub struct ModelRegistry {
     directory: PathBuf,
+    plugins: PluginModels,
 }
 
 impl ModelRegistry {
@@ -255,7 +274,24 @@ impl ModelRegistry {
     pub fn new(data_directory: &Path) -> Self {
         Self {
             directory: data_directory.join("models"),
+            plugins: PluginModels::default(),
         }
+    }
+
+    /// Include read-only contributions from the plugin registry. Clones share changes.
+    #[must_use]
+    pub fn with_plugins(mut self, plugins: PluginModels) -> Self {
+        self.plugins = plugins;
+        self
+    }
+
+    /// All selectable models, including enabled plugins. `list` deliberately remains
+    /// restricted to user-installed models, which install/remove are allowed to mutate.
+    #[must_use]
+    pub fn available(&self) -> ModelListing {
+        let mut listing = self.list();
+        self.plugins.append_to(&mut listing);
+        listing
     }
 
     /// The models directory.
@@ -299,7 +335,12 @@ impl ModelRegistry {
         for (id, path) in self.package_directories() {
             match open_package(&id, &path) {
                 Ok(model) => listing.models.push(model),
-                Err(reason) => listing.broken.push(BrokenModel { id, path, reason }),
+                Err(reason) => listing.broken.push(BrokenModel {
+                    id,
+                    path,
+                    reason,
+                    plugin_id: None,
+                }),
             }
         }
         listing.models.sort_by(|a, b| a.id.cmp(&b.id));
@@ -310,7 +351,7 @@ impl ModelRegistry {
     /// The active model for `role`; see [`ModelListing::active`].
     #[must_use]
     pub fn active(&self, role: ModelRole, settings: &AppSettings) -> Option<InstalledModel> {
-        self.list()
+        self.available()
             .active(role, settings.active_model(role))
             .cloned()
     }
@@ -336,7 +377,9 @@ impl ModelRegistry {
     ) -> Result<Arc<NeuralDemosaicer>, NeuralError> {
         match model.source {
             ModelSource::Rohditor => NeuralDemosaicer::load(&model.path, backend),
-            ModelSource::Package(_) => NeuralDemosaicer::load_package(&model.path, backend),
+            ModelSource::Package(_) | ModelSource::Plugin(_) => {
+                NeuralDemosaicer::load_package(&model.path, backend)
+            }
         }
         .map(Arc::new)
     }
@@ -390,9 +433,18 @@ pub fn load_installed(
     data_directory: Option<&Path>,
     settings: &AppSettings,
 ) -> Result<Arc<NeuralDemosaicer>, String> {
+    load_installed_with_plugins(data_directory, settings, PluginModels::default())
+}
+
+/// Load the active neural demosaic including enabled plugin model packs.
+pub fn load_installed_with_plugins(
+    data_directory: Option<&Path>,
+    settings: &AppSettings,
+    plugins: PluginModels,
+) -> Result<Arc<NeuralDemosaicer>, String> {
     let directory =
         data_directory.ok_or_else(|| "the Rohditor data directory is unknown".to_owned())?;
-    let registry = ModelRegistry::new(directory);
+    let registry = ModelRegistry::new(directory).with_plugins(plugins);
     let Some(model) = registry.active(ModelRole::Demosaic, settings) else {
         info!(directory = %registry.directory().display(), "no neural demosaic model is installed");
         return Err("no model is installed".to_owned());

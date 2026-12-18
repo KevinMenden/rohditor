@@ -2,8 +2,9 @@
 //! from [`AppSettings`], and each plugin's status for a settings UI.
 //!
 //! A plugin is a folder `<plugins_dir>/<id>/` holding its **Plugin manifest**
-//! (`rohditor-plugin.toml`) and its component (`plugin.wasm`); the folder name must be the
-//! manifest's `id`. The app passes both directories in; this module never chooses them.
+//! (`rohditor-plugin.toml`) and, for code contributions, its component (`plugin.wasm`);
+//! the folder name must be the manifest's `id`. Data-only model packs need no component.
+//! The app passes both directories in; this module never chooses them.
 //! Nothing here is fatal: a folder that is not a usable plugin is listed with the reason, and
 //! startup carries on. A recipe's plugin adjustments are checked against the installed plugins
 //! by [`PluginRegistry::check_recipe`].
@@ -14,6 +15,8 @@ use std::sync::Arc;
 use rohditor_plugin::{LoadError, Manifest, Plugin, PluginHost};
 use tracing::warn;
 
+use crate::models::plugin_packs::{self, RegisteredModels};
+use crate::models::{ModelListing, PluginModels};
 use crate::settings::AppSettings;
 
 mod recipe_check;
@@ -38,6 +41,8 @@ enum LoadState {
     /// Disabled at discovery, so only its manifest was read.
     NotYet,
     Ready(Arc<Plugin>),
+    /// Enabled, with only data contributions (model packs): there is no component to load.
+    DataOnly,
     Failed(String),
 }
 
@@ -49,6 +54,7 @@ pub struct InstalledPlugin {
     manifest: Option<Manifest>,
     enabled: bool,
     loaded: LoadState,
+    models: Option<ModelListing>,
 }
 
 impl InstalledPlugin {
@@ -72,6 +78,7 @@ impl InstalledPlugin {
             LoadState::Ready(plugin) => plugin.fault().map_or(PluginStatus::Enabled, |fault| {
                 PluginStatus::RuntimeDisabled(fault.to_string())
             }),
+            LoadState::DataOnly => PluginStatus::Enabled,
             // `apply` loads every enabled plugin, so this is not reached.
             LoadState::NotYet => PluginStatus::Disabled,
         }
@@ -92,9 +99,11 @@ impl InstalledPlugin {
 pub struct PluginRegistry {
     /// `None` when the app has no data directory.
     dir: Option<PathBuf>,
-    /// Started only when there is a plugin folder; `Err` says why it could not start.
+    /// Started only when a plugin has code contributions; `Err` says why it could not start.
     host: Option<Result<PluginHost, String>>,
     plugins: Vec<InstalledPlugin>,
+    cache_dir: Option<PathBuf>,
+    models: PluginModels,
 }
 
 impl PluginRegistry {
@@ -108,13 +117,7 @@ impl PluginRegistry {
         settings: &AppSettings,
     ) -> Self {
         let folders = plugins_dir.map(plugin_folders).unwrap_or_default();
-        let host = (!folders.is_empty()).then(|| {
-            PluginHost::new(cache_dir).map_err(|error| {
-                warn!("plugins cannot run: {error}");
-                error.to_string()
-            })
-        });
-        let plugins = folders
+        let plugins: Vec<_> = folders
             .into_iter()
             .map(|(id, dir)| {
                 let (manifest, loaded) = match read_manifest(&id, &dir) {
@@ -127,13 +130,30 @@ impl PluginRegistry {
                     manifest,
                     enabled: false,
                     loaded,
+                    models: None,
                 }
             })
             .collect();
+        let host = plugins
+            .iter()
+            .any(|plugin| {
+                plugin
+                    .manifest
+                    .as_ref()
+                    .is_some_and(|manifest| !manifest.adjustments.is_empty())
+            })
+            .then(|| {
+                PluginHost::new(cache_dir).map_err(|error| {
+                    warn!("plugins cannot run: {error}");
+                    error.to_string()
+                })
+            });
         let mut registry = Self {
             dir: plugins_dir.map(Path::to_owned),
             host,
             plugins,
+            cache_dir: cache_dir.map(Path::to_owned),
+            models: PluginModels::default(),
         };
         registry.apply(settings);
         registry
@@ -141,19 +161,44 @@ impl PluginRegistry {
 
     /// Follow the enable/disable choices in `settings`, loading plugins that were turned on.
     pub fn apply(&mut self, settings: &AppSettings) {
+        let mut models = Vec::new();
         for plugin in &mut self.plugins {
             plugin.enabled = settings.plugin_enabled(&plugin.id);
+            if !plugin.enabled {
+                // Revalidate on the next enable; files may have been replaced while off.
+                plugin.models = None;
+            }
             if plugin.enabled && matches!(plugin.loaded, LoadState::NotYet) {
-                plugin.loaded = match &self.host {
-                    Some(Ok(host)) => match host.load(&plugin.dir) {
-                        Ok(loaded) => LoadState::Ready(Arc::new(loaded)),
-                        Err(error) => LoadState::Failed(load_failure(&plugin.id, &error)),
+                plugin.loaded = load(self.host.as_ref(), plugin);
+            }
+            if plugin.status() == PluginStatus::Enabled {
+                // Registered once per enable, so a toggle does not re-read the model packs.
+                let listing = plugin.models.get_or_insert_with(|| {
+                    plugin
+                        .manifest
+                        .as_ref()
+                        .map(|manifest| {
+                            plugin_packs::register(manifest, &plugin.dir, self.cache_dir.as_deref())
+                        })
+                        .unwrap_or_default()
+                });
+                models.push(RegisteredModels {
+                    directory: plugin.dir.clone(),
+                    runtime: match &plugin.loaded {
+                        LoadState::Ready(runtime) => Some(Arc::clone(runtime)),
+                        _ => None,
                     },
-                    Some(Err(reason)) => LoadState::Failed(reason.clone()),
-                    None => LoadState::Failed("the plugin host did not start".to_owned()),
-                };
+                    listing: listing.clone(),
+                });
             }
         }
+        self.models.replace(models);
+    }
+
+    /// Live read-only model contributions for a host model registry or mask worker.
+    #[must_use]
+    pub fn models(&self) -> PluginModels {
+        self.models.clone()
     }
 
     /// Where plugins are installed; `None` when the app has no data directory.
@@ -212,6 +257,25 @@ fn read_manifest(id: &str, dir: &Path) -> Result<Manifest, String> {
         return Err(reason);
     }
     Ok(manifest)
+}
+
+/// Load an enabled plugin's component; one with only data contributions has none to load.
+fn load(host: Option<&Result<PluginHost, String>>, plugin: &InstalledPlugin) -> LoadState {
+    if plugin
+        .manifest
+        .as_ref()
+        .is_some_and(|manifest| manifest.adjustments.is_empty())
+    {
+        return LoadState::DataOnly;
+    }
+    match host {
+        Some(Ok(host)) => match host.load(&plugin.dir) {
+            Ok(loaded) => LoadState::Ready(Arc::new(loaded)),
+            Err(error) => LoadState::Failed(load_failure(&plugin.id, &error)),
+        },
+        Some(Err(reason)) => LoadState::Failed(reason.clone()),
+        None => LoadState::Failed("the plugin host did not start".to_owned()),
+    }
 }
 
 fn load_failure(id: &str, error: &LoadError) -> String {

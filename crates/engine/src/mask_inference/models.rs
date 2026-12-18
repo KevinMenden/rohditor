@@ -8,7 +8,7 @@ use std::sync::Arc;
 use rohditor_neural::{Backend, InteractiveSegmenter, NeuralError, Segmenter};
 
 use super::{AiMaskKind, MaskModelProvider, spec};
-use crate::models::{ModelRegistry, ModelRole};
+use crate::models::{ModelRegistry, ModelRole, PluginModels};
 
 /// Loads the registry's Subject, Sky and interactive models, on the GPU when possible.
 #[derive(Debug, Clone)]
@@ -48,7 +48,7 @@ impl MaskModelProvider for RegistryMaskModels {
         &self,
         selected: Option<&str>,
     ) -> Result<InteractiveSegmenter, NeuralError> {
-        let listing = self.registry.list();
+        let listing = self.registry.available();
         let model = listing
             .active(ModelRole::InteractiveMask, selected)
             .ok_or_else(|| NeuralError::ModelMissing {
@@ -69,11 +69,21 @@ pub fn installed_mask_models(
     data_directory: Option<&Path>,
     cpu_only: bool,
 ) -> Arc<dyn MaskModelProvider> {
+    installed_mask_models_with_plugins(data_directory, cpu_only, PluginModels::default())
+}
+
+/// The installed mask models plus a live view of enabled plugin model packs.
+#[must_use]
+pub fn installed_mask_models_with_plugins(
+    data_directory: Option<&Path>,
+    cpu_only: bool,
+    plugins: PluginModels,
+) -> Arc<dyn MaskModelProvider> {
     match data_directory {
         Some(directory) => {
             let backend = if cpu_only { Backend::Cpu } else { Backend::Gpu };
             Arc::new(RegistryMaskModels::new(
-                ModelRegistry::new(directory),
+                ModelRegistry::new(directory).with_plugins(plugins),
                 backend,
             ))
         }

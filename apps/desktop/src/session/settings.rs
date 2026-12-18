@@ -59,7 +59,16 @@ impl StartupSettings {
             chosen.set_demosaic(demosaic);
         }
         let processor = ProcessorPreference::for_run(&chosen, choices.processor);
-        let model = rohditor_engine::models::load_installed(data.as_deref(), &chosen);
+        let plugins = PluginRegistry::discover(
+            directories.plugins().as_deref(),
+            directories.plugin_cache().as_deref(),
+            &chosen,
+        );
+        let model = rohditor_engine::models::load_installed_with_plugins(
+            data.as_deref(),
+            &chosen,
+            plugins.models(),
+        );
         let neural = model
             .as_ref()
             .map(|model| model.model_id())
@@ -73,11 +82,6 @@ impl StartupSettings {
             .then(|| save(config.as_deref(), &settings))
             .flatten();
         crate::theme::set_color_theme(settings.color_theme());
-        let plugins = PluginRegistry::discover(
-            directories.plugins().as_deref(),
-            directories.plugin_cache().as_deref(),
-            &settings,
-        );
         let startup = Self {
             settings,
             processor,
@@ -135,7 +139,11 @@ impl SettingsFile {
         let models = startup
             .data
             .as_deref()
-            .map(|dir| ModelRegistry::new(dir).list())
+            .map(|dir| {
+                ModelRegistry::new(dir)
+                    .with_plugins(startup.plugins.models())
+                    .available()
+            })
             .unwrap_or_default();
         let loaded_demosaic_id = startup
             .neural
@@ -165,6 +173,21 @@ impl SettingsFile {
 }
 
 impl Session {
+    pub(super) fn refresh_models(&mut self) {
+        let listing = self
+            .settings_file
+            .data
+            .as_deref()
+            .map(|dir| ModelRegistry::new(dir).list())
+            .unwrap_or_default();
+        self.set_model_listing(listing);
+    }
+
+    pub(super) fn set_model_listing(&mut self, mut listing: ModelListing) {
+        self.settings_file.plugins.models().append_to(&mut listing);
+        self.settings_file.models = listing;
+    }
+
     pub fn settings(&self) -> &AppSettings {
         &self.renderer.settings
     }
@@ -205,6 +228,8 @@ impl Session {
     /// Turn the installed plugin `id` on or off, and save that.
     pub fn set_plugin_enabled(&mut self, id: &str, enabled: bool, cx: &mut Context<Self>) {
         self.change_settings(|settings| settings.set_plugin_enabled(id, enabled), cx);
+        self.refresh_models();
+        self.masks.models_changed();
     }
 
     /// The model install started in this run, if any.

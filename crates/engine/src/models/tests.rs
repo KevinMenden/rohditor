@@ -1,6 +1,8 @@
 //! Tests of the model registry: `.dtmodel` imports (valid, corrupt, Zip Slip, oversized),
 //! atomic replacement, Rohditor's own models, active model choice and removal.
 
+mod plugin_packs;
+
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};

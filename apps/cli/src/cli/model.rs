@@ -46,7 +46,7 @@ pub(super) fn model(command: &ModelCommand) -> Result<()> {
     match command {
         ModelCommand::List => {
             let settings = settings::load(config_directory().as_deref()).settings;
-            write_stdout(&list(&registry.list(), &settings))
+            write_stdout(&list(&registry.available(), &settings))
         }
         ModelCommand::Install { file } => {
             let model = registry.install(file).map_err(|error| anyhow!(error))?;
@@ -59,7 +59,7 @@ pub(super) fn model(command: &ModelCommand) -> Result<()> {
             ))
         }
         ModelCommand::Select { id } => {
-            let listing = registry.list();
+            let listing = registry.available();
             let Some(model) = listing.models.iter().find(|model| model.id == *id) else {
                 bail!("no model '{id}' is installed; see `rohditor-cli model list`");
             };
@@ -124,6 +124,9 @@ fn describe(model: &InstalledModel) -> String {
         }
     }
     line.push(')');
+    if let rohditor_engine::models::ModelSource::Plugin(source) = &model.source {
+        let _ = write!(line, " [plugin: {}, read-only]", source.name);
+    }
     line
 }
 
@@ -194,10 +197,18 @@ pub(super) fn load_upscaler(
 }
 
 fn registry() -> Result<ModelRegistry> {
-    let directory = AppDirs::locate()
+    let directories = AppDirs::locate();
+    let directory = directories
         .data
+        .as_deref()
         .context("could not determine the Rohditor data directory (no home directory)")?;
-    Ok(ModelRegistry::new(&directory))
+    let settings = settings::load(directories.config.as_deref()).settings;
+    let plugins = rohditor_engine::plugins::PluginRegistry::discover(
+        directories.plugins().as_deref(),
+        directories.plugin_cache().as_deref(),
+        &settings,
+    );
+    Ok(ModelRegistry::new(directory).with_plugins(plugins.models()))
 }
 
 fn config_directory() -> Option<PathBuf> {

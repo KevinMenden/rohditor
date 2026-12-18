@@ -78,7 +78,7 @@ impl Session {
             let _ = this.update(cx, |session, cx| match installed {
                 Ok((model, listing)) => {
                     let name = model.name().to_owned();
-                    session.settings_file.models = listing;
+                    session.set_model_listing(listing);
                     // A mask model may have been replaced: load it afresh for the next mask.
                     session.masks.models_changed();
                     session.settings_file.model_install = Some(ModelInstall::Installed {
@@ -125,7 +125,7 @@ impl Session {
             let removed = removed.await;
             let _ = this.update(cx, |session, cx| match removed {
                 Ok(listing) => {
-                    session.settings_file.models = listing;
+                    session.set_model_listing(listing);
                     session.masks.models_changed();
                     if matches!(
                         &session.settings_file.model_install,
@@ -233,7 +233,7 @@ impl Session {
             DownloadEvent::Progress(progress) => state.progress = progress,
             DownloadEvent::Done(result, listing) => {
                 self.settings_file.downloads.remove(&role);
-                self.settings_file.models = listing;
+                self.set_model_listing(listing);
                 match result {
                     Ok(model) => {
                         // Load the new mask model for the next mask.

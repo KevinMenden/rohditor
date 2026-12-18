@@ -242,7 +242,7 @@ A small stand-in image, such as the one fed to a segmentation model: a neutral (
 An installed directory (or `.dtmodel` archive) containing a `config.json` manifest and one or more ONNX files (`ModelPackage`, `ModelManifest` in `rohditor-neural`).
 
 **Model registry**:
-The task-indexed collection of installed Rohditor `.onnx` models and `.dtmodel` **Model packages** under `<data_dir>/models/`, keyed by `ModelRole` (`Demosaic`, `Upscale`, `InteractiveMask`, `SubjectMask`, `SkyMask`). The active model per selectable role is stored in `AppSettings` (`ModelRegistry`, `ModelRole` in `rohditor-engine`).
+The task-indexed collection of installed Rohditor `.onnx` models and `.dtmodel` **Model packages** under `<data_dir>/models/`, plus enabled plugins' read-only **Model packs**, keyed by `ModelRole` (`Demosaic`, `Upscale`, `InteractiveMask`, `SubjectMask`, `SkyMask`). The active model per selectable role is stored in `AppSettings` (`ModelRegistry`, `ModelRole` in `rohditor-engine`).
 
 **Model download**:
 Fetching one of Rohditor's own models (the Subject and Sky mask models, the default upscale model) into the **Model registry** when the user asks for it in Settings, never on first use. Each file is pinned to a URL and SHA-256 and is checked and loaded before it is moved into place (`ModelDownload`, `ModelRegistry::download` in `rohditor-engine`).
@@ -253,8 +253,11 @@ The identity on every async preview request, used to drop stale results. It name
 ### Plugins
 
 **Plugin**:
-A sandboxed WebAssembly component (`wasm32-wasip2`) with its **Plugin manifest**, which extends Rohditor through versioned WIT contracts in `wit/` without shipping any UI code. Its Wasm code on the CPU is the **CPU reference** for what it does; a faster **GPU path** for it must match it. See `docs/decisions/0001-plugin-architecture.md`.
+A bundle with a **Plugin manifest** and contributions, without any UI code. Code contributions use a sandboxed WebAssembly component (`wasm32-wasip2`) through versioned WIT contracts in `wit/`; data-only **Model packs** need no component. Its Wasm code on the CPU is the **CPU reference** for what it does; a faster **GPU path** for it must match it. See `docs/decisions/0001-plugin-architecture.md`.
 _Avoid_: extension, add-on, module
+
+**Model pack**:
+A data-only **Plugin contribution** declared with `[[models]]`, an `id` and a bundle-relative `path` to a `.dtmodel` archive or unpacked **Model package**. The host validates and runs it with ONNX Runtime, not Wasm. A plugin containing only model packs needs no `plugin.wasm`. Enabled packs appear in the **Model registry** as read-only choices attributed to their plugin, with ids `plugin:<plugin-id>:<contribution-id>`; disabling or removing the plugin withdraws those choices without changing recipes or already generated masks. Archives are extracted into the plugin cache, not the user model directory.
 
 **Plugin manifest**:
 The `rohditor-plugin.toml` of a **Plugin**: its id, version, the API version it targets, its **Capabilities** and its **Plugin contributions** with their declared controls.
