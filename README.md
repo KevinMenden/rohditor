@@ -118,6 +118,34 @@ cargo run --release -p rohditor-cli -- develop photo.ARW out.png
 
 The CLI can also extract embedded previews, generate quality crops and verify decoding against LibRaw.
 
+### AI agents (MCP)
+
+`rohditor-cli mcp` is an [MCP](https://modelcontextprotocol.io) server over stdio. An agent can
+list the photos in a folder, read their metadata and Rohditor edits, look at rendered previews
+(edited, unedited or the camera's JPEG) and measure them (histograms, clipping). It changes
+nothing on disk, and refuses paths outside the folders given with `--root` (repeatable; the
+current folder by default).
+
+Build the CLI with `cargo build --release -p rohditor-cli`, then add it to Claude Code:
+
+```console
+claude mcp add --transport stdio rohditor -- /path/to/rohditor/target/release/rohditor-cli mcp --root ~/Pictures
+```
+
+For Claude Desktop, add it to `claude_desktop_config.json` (Settings → Developer → Edit Config)
+and restart the app:
+
+```json
+{
+  "mcpServers": {
+    "rohditor": {
+      "command": "/path/to/rohditor/target/release/rohditor-cli",
+      "args": ["mcp", "--root", "/Users/you/Pictures"]
+    }
+  }
+}
+```
+
 ## Supported cameras
 
 Rohditor develops files with a 2x2 Bayer sensor, from these makers:

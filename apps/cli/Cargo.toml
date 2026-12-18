@@ -20,6 +20,7 @@ rohditor-edit = { path = "../../crates/edit" }
 rohditor-engine = { path = "../../crates/engine" }
 rohditor-image = { path = "../../crates/image" }
 rohditor-look = { path = "../../crates/look" }
+rohditor-mcp = { path = "../../crates/mcp" }
 rohditor-neural = { path = "../../crates/neural" }
 rohditor-raw = { path = "../../crates/raw" }
 rohditor-reference = { path = "../../crates/reference" }

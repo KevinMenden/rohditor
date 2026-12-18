@@ -326,6 +326,16 @@ A named list of photos from any folder that only refers to them. The Albums tab 
 The folder or album shown as a grid of thumbnails in the main area, instead of the editor with its viewport and filmstrip; `G` shows it, and `E`, Enter or a double click opens the photo at the cursor in the editor. The selection, filter and order are the library's, shared with the filmstrip. The cursor is the photo last clicked, or else the open one; the arrow keys move it in rows and select the photo it lands on (`GalleryPanel` in the desktop app, `grid_step` and `LibraryState::step_cursor` in `rohditor-engine`).
 _Avoid_: grid view, library view, contact sheet
 
+### Agents
+
+**MCP server**:
+Rohditor's tools for AI agents over the Model Context Protocol (`crates/mcp`, `rohditor-mcp`), started with `rohditor-cli mcp`: list photos, read their metadata, render previews and measure them. Its tools are written against a **Photo host**.
+_Avoid_: agent API, AI server
+
+**Photo host**:
+Where the **MCP server**'s tools find photos (`PhotoHost` in `rohditor-mcp`): it lists them, reads their metadata, **Sidecar** marks and **Recipe**, and renders them. The headless host serves the RAW files below the root folders given on the command line and refuses every other path (`HeadlessHost`, `Roots`).
+_Avoid_: backend, photo provider
+
 ### Desktop app
 
 **Photo tab**:

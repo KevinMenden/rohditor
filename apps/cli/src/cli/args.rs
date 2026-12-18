@@ -527,6 +527,15 @@ pub(super) enum Command {
         #[command(subcommand)]
         command: PluginCommand,
     },
+
+    /// Serve Rohditor's tools to an AI agent over MCP (stdio): list photos, read their
+    /// metadata, render previews and measure them. Nothing is changed on disk.
+    Mcp {
+        /// A folder the agent may read photos from; repeat for more. Paths outside these
+        /// folders are refused. Defaults to the current folder.
+        #[arg(long = "root", value_name = "FOLDER")]
+        roots: Vec<PathBuf>,
+    },
 }
 
 /// Parse `START,END` degrees. Range checks are left to recipe validation.
