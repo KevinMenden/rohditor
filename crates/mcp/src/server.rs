@@ -1,0 +1,225 @@
+//! The MCP server: the tools an agent calls, written against a [`PhotoHost`].
+//!
+//! Every tool is read-only. Host calls block, so they run on tokio's blocking threads; a
+//! failure comes back to the agent as a tool error with the reason, not as a protocol error.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use base64::Engine as _;
+use rmcp::handler::server::wrapper::{Json, Parameters};
+use rmcp::model::{CallToolResult, ContentBlock};
+use rmcp::{ServerHandler, tool, tool_handler, tool_router};
+use rohditor_core::{CancellationToken, Histogram};
+use schemars::JsonSchema;
+use serde::Deserialize;
+
+use crate::host::{HostError, PhotoHost, PreviewVariant};
+use crate::info::{PhotoInfo, PhotoList};
+use crate::jpeg::encode_jpeg;
+use crate::stats::PhotoStats;
+
+/// The largest preview, in pixels on the long edge: enough to judge an edit, small enough for
+/// an agent's context.
+pub const MAX_PREVIEW_LONG_EDGE: u32 = 1024;
+/// The smallest preview an agent may ask for.
+const MIN_PREVIEW_LONG_EDGE: u32 = 64;
+/// The size of the render statistics are taken from. Coarse statistics hardly change with size.
+const STATS_LONG_EDGE: usize = 1024;
+
+/// The Rohditor tools over one photo host.
+#[derive(Clone)]
+pub struct PhotoServer {
+    host: Arc<dyn PhotoHost>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct ListPhotosRequest {
+    /// The folder to list. Defaults to the server's first root folder. Relative paths start
+    /// at that folder.
+    #[serde(default)]
+    pub folder: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct PhotoRequest {
+    /// The photo's path, as `list_photos` returns it.
+    pub path: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct RenderPreviewRequest {
+    /// The photo's path, as `list_photos` returns it.
+    pub path: String,
+    /// `edited` (the default): with the photo's edits. `unedited`: with the default edits a
+    /// new photo starts from. `camera`: the JPEG the camera embedded in the RAW file.
+    #[serde(default)]
+    pub variant: Variant,
+    /// Size in pixels of the preview's long edge, 64 to 1024 (the default).
+    #[serde(default)]
+    pub max_long_edge: Option<u32>,
+}
+
+#[derive(Debug, Default, Clone, Copy, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Variant {
+    #[default]
+    Edited,
+    Unedited,
+    Camera,
+}
+
+impl Variant {
+    const fn preview(self) -> PreviewVariant {
+        match self {
+            Self::Edited => PreviewVariant::Edited,
+            Self::Unedited => PreviewVariant::Unedited,
+            Self::Camera => PreviewVariant::Camera,
+        }
+    }
+
+    const fn name(self) -> &'static str {
+        match self {
+            Self::Edited => "edited",
+            Self::Unedited => "unedited",
+            Self::Camera => "camera",
+        }
+    }
+}
+
+#[tool_router]
+impl PhotoServer {
+    #[must_use]
+    pub fn new(host: Arc<dyn PhotoHost>) -> Self {
+        Self { host }
+    }
+
+    /// List the RAW photos and subfolders of a folder. Each photo comes with its path, star
+    /// rating (0 to 5), color label, pick flag and whether it has edits.
+    #[tool(annotations(read_only_hint = true))]
+    async fn list_photos(
+        &self,
+        Parameters(request): Parameters<ListPhotosRequest>,
+    ) -> Result<Json<PhotoList>, String> {
+        let folder = request.folder.map(PathBuf::from);
+        let host = Arc::clone(&self.host);
+        let listing = blocking(move |_| host.list_photos(folder.as_deref())).await?;
+        Ok(Json(PhotoList::new(listing)))
+    }
+
+    /// Read a photo's capture metadata (camera, lens, ISO, shutter speed, aperture, focal
+    /// length, capture time), its size, the camera profile and rendering profile in use, and
+    /// its rating, color label and pick flag.
+    #[tool(annotations(read_only_hint = true))]
+    async fn photo_info(
+        &self,
+        Parameters(request): Parameters<PhotoRequest>,
+    ) -> Result<Json<PhotoInfo>, String> {
+        let host = Arc::clone(&self.host);
+        let record = blocking(move |_| host.photo(Path::new(&request.path))).await?;
+        PhotoInfo::new(&record)
+            .map(Json)
+            .map_err(|error| error.to_string())
+    }
+
+    /// Look at a photo: a JPEG preview of at most 1024 pixels on the long edge. Rendering a
+    /// RAW takes a few seconds.
+    #[tool(annotations(read_only_hint = true))]
+    async fn render_preview(
+        &self,
+        Parameters(request): Parameters<RenderPreviewRequest>,
+    ) -> Result<CallToolResult, String> {
+        let long_edge = request.max_long_edge.unwrap_or(MAX_PREVIEW_LONG_EDGE);
+        if !(MIN_PREVIEW_LONG_EDGE..=MAX_PREVIEW_LONG_EDGE).contains(&long_edge) {
+            return Err(format!(
+                "max_long_edge must be {MIN_PREVIEW_LONG_EDGE} to {MAX_PREVIEW_LONG_EDGE}, not {long_edge}"
+            ));
+        }
+        let host = Arc::clone(&self.host);
+        let path = request.path.clone();
+        let variant = request.variant;
+        let image = blocking(move |cancel| {
+            host.render(
+                Path::new(&path),
+                variant.preview(),
+                long_edge as usize,
+                cancel,
+            )
+        })
+        .await?;
+        let jpeg = encode_jpeg(&image).map_err(|error| error.to_string())?;
+        let description = format!(
+            "{} preview of {}, {}x{} pixels",
+            variant.name(),
+            request.path,
+            image.width(),
+            image.height()
+        );
+        Ok(CallToolResult::success(vec![
+            ContentBlock::text(description),
+            ContentBlock::image(
+                base64::engine::general_purpose::STANDARD.encode(jpeg),
+                "image/jpeg",
+            ),
+        ]))
+    }
+
+    /// Measure the edited photo: luminance and RGB histograms in 16 bins (percent of pixels),
+    /// clipped shadows and highlights per channel (percent), mean levels and luminance
+    /// percentiles. Levels are 8-bit sRGB display values, 0 to 255.
+    #[tool(annotations(read_only_hint = true))]
+    async fn photo_stats(
+        &self,
+        Parameters(request): Parameters<PhotoRequest>,
+    ) -> Result<Json<PhotoStats>, String> {
+        let host = Arc::clone(&self.host);
+        let image = blocking(move |cancel| {
+            host.render(
+                Path::new(&request.path),
+                PreviewVariant::Edited,
+                STATS_LONG_EDGE,
+                cancel,
+            )
+        })
+        .await?;
+        let histogram = Histogram::from_display_rgb8(&image);
+        Ok(Json(PhotoStats::new(
+            image.width(),
+            image.height(),
+            &histogram,
+        )))
+    }
+}
+
+#[tool_handler(
+    name = "rohditor",
+    instructions = "Rohditor is a RAW photo editor. These tools look at RAW photos and their \
+        Rohditor edits: list_photos finds them, photo_info reads their metadata, render_preview \
+        shows them and photo_stats measures their tones. Paths outside the folders the server \
+        was started with are refused. Nothing is changed on disk."
+)]
+impl ServerHandler for PhotoServer {}
+
+/// Run host work on a blocking thread; a host error or a panic becomes the tool's error text.
+///
+/// The work gets a token that is cancelled when the tool call is dropped (the client cancelled
+/// it or went away), so queued renders stop instead of developing for nobody.
+async fn blocking<T: Send + 'static>(
+    work: impl FnOnce(&CancellationToken) -> Result<T, HostError> + Send + 'static,
+) -> Result<T, String> {
+    let cancel = CancelOnDrop(CancellationToken::new());
+    let token = cancel.0.clone();
+    match tokio::task::spawn_blocking(move || work(&token)).await {
+        Ok(result) => result.map_err(|error| error.to_string()),
+        Err(error) => Err(format!("the tool failed: {error}")),
+    }
+}
+
+/// Cancels its token when dropped. Dropped after the work finished too, which does no harm.
+struct CancelOnDrop(CancellationToken);
+
+impl Drop for CancelOnDrop {
+    fn drop(&mut self) {
+        self.0.cancel();
+    }
+}

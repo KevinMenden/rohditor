@@ -1,0 +1,49 @@
+//! Rohditor for AI agents: an MCP server whose tools look at RAW photos and their edits.
+//!
+//! The tools ([`PhotoServer`]) are written against the [`PhotoHost`] trait, so they work the
+//! same wherever the photos live. [`HeadlessHost`] serves photos and **Sidecars** on disk,
+//! below a set of root folders ([`Roots`]); `rohditor-cli mcp` runs it over stdio with
+//! [`serve_stdio`].
+//!
+//! This crate is part of the app runtime, beside `rohditor-engine`. The MCP SDK and its tokio
+//! runtime stay inside it: nothing below depends on this crate, and it depends on no app or
+//! UI toolkit.
+
+mod headless;
+mod host;
+mod info;
+mod jpeg;
+mod roots;
+mod server;
+mod stats;
+#[cfg(test)]
+mod tests;
+
+use std::io;
+use std::sync::Arc;
+
+use rmcp::ServiceExt as _;
+
+pub use headless::HeadlessHost;
+pub use host::{HostError, PhotoEntry, PhotoHost, PhotoListing, PhotoRecord, PreviewVariant};
+pub use info::{Marks, PhotoInfo, PhotoList, PhotoSummary};
+pub use roots::Roots;
+pub use server::{MAX_PREVIEW_LONG_EDGE, PhotoServer};
+pub use stats::{PhotoStats, STATS_BINS};
+
+/// Serve the tools over this process's stdin and stdout until the client disconnects.
+///
+/// Stdout carries the protocol, so nothing else may print to it while this runs.
+pub fn serve_stdio(host: Arc<dyn PhotoHost>) -> io::Result<()> {
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()?;
+    runtime.block_on(async {
+        let service = PhotoServer::new(host)
+            .serve(rmcp::transport::stdio())
+            .await
+            .map_err(io::Error::other)?;
+        service.waiting().await.map_err(io::Error::other)?;
+        Ok(())
+    })
+}

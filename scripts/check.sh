@@ -32,6 +32,12 @@ assert_no_dependencies rohditor-gpu 'rohditor-(engine|cli|desktop)'
 # Headless GPU export is an application-level dependency; core stays GPU-free.
 # The app runtime sits above the processing crates and below the apps.
 assert_no_dependencies rohditor-engine 'rohditor-(cli|desktop)'
+# The MCP server is app runtime too: it serves the apps and depends on none of them.
+assert_no_dependencies rohditor-mcp 'rohditor-(cli|desktop)'
+if grep -rl 'rohditor-mcp' --include=Cargo.toml crates | grep -v '^crates/mcp/'; then
+    echo "a crate below the apps depends on rohditor-mcp" >&2
+    exit 1
+fi
 assert_no_dependencies rohditor-cli 'rohditor-desktop'
 # The shared app directories stay a leaf.
 # (`tail` skips the package itself, which `cargo tree` lists first.)

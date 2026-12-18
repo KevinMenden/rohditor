@@ -11,6 +11,7 @@ mod highlight_compare;
 mod index;
 mod inspect;
 mod look_report;
+mod mcp;
 mod model;
 mod neural_input;
 mod npy;
@@ -39,6 +40,7 @@ use highlight_compare::highlight_compare;
 use index::index;
 use inspect::inspect;
 use look_report::look_report;
+use mcp::mcp;
 use model::model;
 use neural_input::neural_input_npy;
 use plugin::plugin;
@@ -272,6 +274,7 @@ pub(crate) fn run() -> Result<()> {
         Command::Model { command } => model(&command),
         Command::Plugin { command } => plugin(&command),
         Command::Index { command } => index(&command),
+        Command::Mcp { roots } => mcp(roots),
     }
 }
 
