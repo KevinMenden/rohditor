@@ -140,7 +140,7 @@ pub(super) fn index(command: &IndexCommand) -> Result<()> {
     match command {
         IndexCommand::Rebuild { db, folders, json } => {
             let db_path = resolve_db_path(db.as_deref(), &directories)?;
-            let roots = resolve_roots(folders, &directories);
+            let roots = resolve_roots(folders, &directories)?;
             let mut catalog = CatalogIndex::open(&db_path)
                 .with_context(|| format!("could not open index {}", db_path.display()))?;
             let decoder = RawlerDecoder::default();
@@ -150,7 +150,7 @@ pub(super) fn index(command: &IndexCommand) -> Result<()> {
         }
         IndexCommand::Scan { db, folders, json } => {
             let db_path = resolve_db_path(db.as_deref(), &directories)?;
-            let roots = resolve_roots(folders, &directories);
+            let roots = resolve_roots(folders, &directories)?;
             let mut catalog = CatalogIndex::open(&db_path)
                 .with_context(|| format!("could not open index {}", db_path.display()))?;
             let decoder = RawlerDecoder::default();
@@ -221,16 +221,25 @@ fn resolve_db_path(explicit: Option<&Path>, directories: &AppDirs) -> Result<Pat
     bail!("could not determine the Rohditor data directory; pass --db <FILE>")
 }
 
-fn resolve_roots(explicit: &[PathBuf], directories: &AppDirs) -> Vec<PathBuf> {
-    if !explicit.is_empty() {
-        return explicit.to_vec();
+/// The folders to index: the explicit ones, else the library roots from the settings.
+///
+/// An empty list is an error: a scan treats rows outside every root as stale, so scanning
+/// "no roots" would delete the whole index.
+fn resolve_roots(explicit: &[PathBuf], directories: &AppDirs) -> Result<Vec<PathBuf>> {
+    let roots = if explicit.is_empty() {
+        directories
+            .config
+            .as_deref()
+            .map(library_file::load)
+            .map(|file| file.roots)
+            .unwrap_or_default()
+    } else {
+        explicit.to_vec()
+    };
+    if roots.is_empty() {
+        bail!("no library folders configured; pass FOLDER arguments");
     }
-    directories
-        .config
-        .as_deref()
-        .map(library_file::load)
-        .map(|file| file.roots)
-        .unwrap_or_default()
+    Ok(roots)
 }
 
 fn parse_color_label(value: &str) -> Result<ColorLabel, String> {
@@ -334,6 +343,32 @@ mod tests {
             std::env::temp_dir().join(format!("rohditor-cli-index-{}-{id}", std::process::id()));
         fs::create_dir_all(&path).expect("create scratch dir");
         path
+    }
+
+    #[test]
+    fn scanning_without_any_roots_is_an_error() {
+        let no_dirs = AppDirs {
+            config: None,
+            data: None,
+            cache: None,
+        };
+        assert!(resolve_roots(&[], &no_dirs).is_err());
+
+        // A config directory without a library file has no roots either.
+        let dir = scratch_dir();
+        let empty_config = AppDirs {
+            config: Some(dir.clone()),
+            data: None,
+            cache: None,
+        };
+        assert!(resolve_roots(&[], &empty_config).is_err());
+
+        let folder = PathBuf::from("/photos");
+        assert_eq!(
+            resolve_roots(std::slice::from_ref(&folder), &no_dirs).expect("explicit roots"),
+            vec![folder]
+        );
+        fs::remove_dir_all(dir).expect("clean up");
     }
 
     #[test]
