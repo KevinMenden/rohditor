@@ -11,7 +11,7 @@ use base64::Engine as _;
 use rmcp::model::{CallToolRequestParams, CallToolResult};
 use rmcp::service::RunningService;
 use rmcp::{RoleClient, ServiceExt as _};
-use rohditor_core::CpuPipeline;
+use rohditor_core::{CancellationToken, CpuPipeline};
 use rohditor_engine::marks::{ColorLabel, PhotoMarks};
 use rohditor_engine::persistence::{save_recipe, update_marks};
 use rohditor_image::Orientation;
@@ -23,7 +23,7 @@ use rohditor_raw::{
 use serde_json::{Value, json};
 
 use crate::jpeg::{encode_jpeg, test_image};
-use crate::{HeadlessHost, PhotoServer, Roots, STATS_BINS};
+use crate::{HeadlessHost, HostError, PhotoHost, PhotoServer, PreviewVariant, Roots, STATS_BINS};
 
 /// Sensor size of the fixture frame: landscape and not square, so a swapped axis shows.
 const SENSOR: (usize, usize) = (96, 64);
@@ -422,4 +422,26 @@ async fn bad_requests_come_back_as_tool_errors() {
     let arguments = json!({"path": "a.ARW", "max_long_edge": 4096});
     let message = error_text(call(&client, "render_preview", arguments).await);
     assert!(message.contains("max_long_edge"), "{message}");
+}
+
+#[test]
+fn a_cancelled_render_stops_before_decoding() {
+    let shoot = Shoot::new();
+    let roots = Roots::new([shoot.root.clone()]).unwrap();
+    let host = HeadlessHost::new(
+        roots,
+        Arc::new(FixtureDecoder),
+        CpuPipeline::without_optics(),
+    );
+    let cancel = CancellationToken::new();
+    cancel.cancel();
+    // A file the decoder would fail on shows that it was never decoded.
+    fs::write(shoot.root.join("b.ARW"), b"damaged").unwrap();
+    for variant in [PreviewVariant::Edited, PreviewVariant::Unedited] {
+        let result = host.render(Path::new("b.ARW"), variant, 64, &cancel);
+        assert!(
+            matches!(result, Err(HostError::Cancelled)),
+            "{variant:?}: {result:?}"
+        );
+    }
 }

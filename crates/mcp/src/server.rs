@@ -10,7 +10,7 @@ use base64::Engine as _;
 use rmcp::handler::server::wrapper::{Json, Parameters};
 use rmcp::model::{CallToolResult, ContentBlock};
 use rmcp::{ServerHandler, tool, tool_handler, tool_router};
-use rohditor_core::Histogram;
+use rohditor_core::{CancellationToken, Histogram};
 use schemars::JsonSchema;
 use serde::Deserialize;
 
@@ -103,7 +103,7 @@ impl PhotoServer {
     ) -> Result<Json<PhotoList>, String> {
         let folder = request.folder.map(PathBuf::from);
         let host = Arc::clone(&self.host);
-        let listing = blocking(move || host.list_photos(folder.as_deref())).await?;
+        let listing = blocking(move |_| host.list_photos(folder.as_deref())).await?;
         Ok(Json(PhotoList::new(listing)))
     }
 
@@ -116,7 +116,7 @@ impl PhotoServer {
         Parameters(request): Parameters<PhotoRequest>,
     ) -> Result<Json<PhotoInfo>, String> {
         let host = Arc::clone(&self.host);
-        let record = blocking(move || host.photo(Path::new(&request.path))).await?;
+        let record = blocking(move |_| host.photo(Path::new(&request.path))).await?;
         PhotoInfo::new(&record)
             .map(Json)
             .map_err(|error| error.to_string())
@@ -138,9 +138,15 @@ impl PhotoServer {
         let host = Arc::clone(&self.host);
         let path = request.path.clone();
         let variant = request.variant;
-        let image =
-            blocking(move || host.render(Path::new(&path), variant.preview(), long_edge as usize))
-                .await?;
+        let image = blocking(move |cancel| {
+            host.render(
+                Path::new(&path),
+                variant.preview(),
+                long_edge as usize,
+                cancel,
+            )
+        })
+        .await?;
         let jpeg = encode_jpeg(&image).map_err(|error| error.to_string())?;
         let description = format!(
             "{} preview of {}, {}x{} pixels",
@@ -167,11 +173,12 @@ impl PhotoServer {
         Parameters(request): Parameters<PhotoRequest>,
     ) -> Result<Json<PhotoStats>, String> {
         let host = Arc::clone(&self.host);
-        let image = blocking(move || {
+        let image = blocking(move |cancel| {
             host.render(
                 Path::new(&request.path),
                 PreviewVariant::Edited,
                 STATS_LONG_EDGE,
+                cancel,
             )
         })
         .await?;
@@ -194,11 +201,25 @@ impl PhotoServer {
 impl ServerHandler for PhotoServer {}
 
 /// Run host work on a blocking thread; a host error or a panic becomes the tool's error text.
+///
+/// The work gets a token that is cancelled when the tool call is dropped (the client cancelled
+/// it or went away), so queued renders stop instead of developing for nobody.
 async fn blocking<T: Send + 'static>(
-    work: impl FnOnce() -> Result<T, HostError> + Send + 'static,
+    work: impl FnOnce(&CancellationToken) -> Result<T, HostError> + Send + 'static,
 ) -> Result<T, String> {
-    match tokio::task::spawn_blocking(work).await {
+    let cancel = CancelOnDrop(CancellationToken::new());
+    let token = cancel.0.clone();
+    match tokio::task::spawn_blocking(move || work(&token)).await {
         Ok(result) => result.map_err(|error| error.to_string()),
         Err(error) => Err(format!("the tool failed: {error}")),
+    }
+}
+
+/// Cancels its token when dropped. Dropped after the work finished too, which does no harm.
+struct CancelOnDrop(CancellationToken);
+
+impl Drop for CancelOnDrop {
+    fn drop(&mut self) {
+        self.0.cancel();
     }
 }

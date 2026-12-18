@@ -32,19 +32,21 @@ pub fn fit_long_edge(
     if long_edge <= max_long_edge {
         return Ok(image);
     }
-    let scale = |length: usize| ((length * max_long_edge) as f64 / long_edge as f64).round();
-    let target_width = scale(width).max(1.0) as u32;
-    let target_height = scale(height).max(1.0) as u32;
+    let invalid = |reason: &str| ImageError::InvalidDimensions {
+        width,
+        height,
+        row_stride: image.row_stride(),
+        reason: reason.to_owned(),
+    };
+    let source_width = u32::try_from(width).map_err(|_| invalid("too wide to scale"))?;
+    let source_height = u32::try_from(height).map_err(|_| invalid("too tall to scale"))?;
+    // Below one, so every target is at most its source length and fits in `u32`.
+    let scale = max_long_edge as f64 / long_edge as f64;
+    let target = |length: u32| ((f64::from(length) * scale).round() as u32).max(1);
+    let (target_width, target_height) = (target(source_width), target(source_height));
     let color_space = image.color_space();
-    let packed =
-        RgbImage::from_raw(width as u32, height as u32, packed_rows(&image)).ok_or_else(|| {
-            ImageError::InvalidDimensions {
-                width,
-                height,
-                row_stride: image.row_stride(),
-                reason: "the samples do not fill the image".to_owned(),
-            }
-        })?;
+    let packed = RgbImage::from_raw(source_width, source_height, packed_rows(&image))
+        .ok_or_else(|| invalid("the samples do not fill the image"))?;
     let reduced =
         image::imageops::resize(&packed, target_width, target_height, FilterType::Triangle);
     let (width, height) = (reduced.width() as usize, reduced.height() as usize);

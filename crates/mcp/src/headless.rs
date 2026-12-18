@@ -5,8 +5,8 @@ use std::sync::{Arc, Mutex};
 
 use rohditor_catalog::list_folder;
 use rohditor_core::{
-    CpuPipeline, PreviewOptions, RenderOptions, StartingWhiteBalance, decode_camera_preview,
-    estimate_noise_profile, noise_estimate_options, starting_recipe,
+    CancellationToken, CpuPipeline, PreviewOptions, RenderOptions, StartingWhiteBalance,
+    decode_camera_preview, estimate_noise_profile, noise_estimate_options, starting_recipe,
 };
 use rohditor_edit::EditRecipe;
 use rohditor_engine::persistence::{load_marks, load_recipe};
@@ -68,12 +68,16 @@ impl HeadlessHost {
         path: &Path,
         variant: PreviewVariant,
         max_long_edge: usize,
+        cancel: &CancellationToken,
     ) -> Result<DisplayRgbImage<u8>, HostError> {
         // A panic in another develop leaves nothing behind that this one depends on.
         let _developing = self
             .developing
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
+        // A request given up while it waited for the lock never decodes. The develop itself
+        // runs to its end once started.
+        checkpoint(cancel)?;
         let saved = match variant {
             PreviewVariant::Edited => load_recipe(path)
                 .map_err(|error| HostError::failed("could not read the sidecar of", path, error))?,
@@ -81,6 +85,7 @@ impl HeadlessHost {
         };
         let frame = (self.decoder.decode(path))
             .map_err(|error| HostError::failed("could not decode", path, error))?;
+        checkpoint(cancel)?;
         let recipe = saved.unwrap_or_else(|| self.default_recipe(&frame));
         let options = PreviewOptions {
             render: self.render_options,
@@ -155,16 +160,25 @@ impl PhotoHost for HeadlessHost {
         photo: &Path,
         variant: PreviewVariant,
         max_long_edge: usize,
+        cancel: &CancellationToken,
     ) -> Result<DisplayRgbImage<u8>, HostError> {
         let path = self.photo_path(photo)?;
         let image = match variant {
             PreviewVariant::Camera => self.camera_preview(&path)?,
             PreviewVariant::Edited | PreviewVariant::Unedited => {
-                self.develop(&path, variant, max_long_edge)?
+                self.develop(&path, variant, max_long_edge, cancel)?
             }
         };
         // The develop already fits; the camera JPEG and a render that rounds up may not.
         fit_long_edge(image, max_long_edge)
             .map_err(|error| HostError::failed("could not scale the preview of", &path, error))
+    }
+}
+
+fn checkpoint(cancel: &CancellationToken) -> Result<(), HostError> {
+    if cancel.is_cancelled() {
+        Err(HostError::Cancelled)
+    } else {
+        Ok(())
     }
 }

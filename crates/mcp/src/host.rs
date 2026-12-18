@@ -6,6 +6,7 @@
 
 use std::path::{Path, PathBuf};
 
+use rohditor_core::CancellationToken;
 use rohditor_edit::EditRecipe;
 use rohditor_engine::marks::PhotoMarks;
 use rohditor_image::DisplayRgbImage;
@@ -23,12 +24,14 @@ pub trait PhotoHost: Send + Sync {
     /// One photo's capture metadata, **Rating**, **Color label** and saved recipe.
     fn photo(&self, photo: &Path) -> Result<PhotoRecord, HostError>;
 
-    /// The photo rendered as sRGB, at most `max_long_edge` pixels on its long edge.
+    /// The photo rendered as sRGB, at most `max_long_edge` pixels on its long edge. Stops with
+    /// [`HostError::Cancelled`] once `cancel` is cancelled, at least before the RAW is decoded.
     fn render(
         &self,
         photo: &Path,
         variant: PreviewVariant,
         max_long_edge: usize,
+        cancel: &CancellationToken,
     ) -> Result<DisplayRgbImage<u8>, HostError>;
 }
 
@@ -84,6 +87,9 @@ pub enum HostError {
 
     #[error("{path} has no embedded camera JPEG")]
     NoCameraPreview { path: PathBuf },
+
+    #[error("the request was cancelled")]
+    Cancelled,
 
     #[error("{context} {path}: {reason}")]
     Failed {
