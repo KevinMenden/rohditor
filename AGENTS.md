@@ -72,17 +72,18 @@ work queue; there is no separate tracking issue.
 - `blocked`: waiting on hardware (RX 9070 XT), a private corpus, model weights, or another
   issue. The reason is in a comment.
 - `needs-decision`: Kevin has to decide something first. The question is in a comment.
-- `p1`, `p2`: order among `ready` issues. Take `p1` before `p2`, and the oldest first within a
-  priority.
-- `postponed`: Kevin deferred it on purpose. Never pick it, and never add `ready`, `p1` or `p2` to
-  it, even when its blockers are gone; only Kevin removes `postponed`.
+- `p1`, `p2`, `p3`: order among `ready` issues. Take `p1` before `p2` before `p3`, and the oldest
+  first within a priority.
+- `postponed`: Kevin deferred it on purpose. Never pick it, and never add `ready`, `p1`, `p2` or `p3`
+  to it, even when its blockers are gone; only Kevin removes `postponed`.
 
 The current focus is the [Launch milestone](https://github.com/KevinMenden/rohditor/milestone/1):
-the first public release. Its issues get `p1`; work outside it is at most `p2`.
+the first public release. Its issues get `p1`; work outside it is at most `p2`. Agent support (epic
+#466) is `p2`; the plugin system (epic #364) is `p3`.
 
 Find the next issue with `label:ready -label:in-progress` (for example
 `gh api -X GET repos/kevinmenden/rohditor/issues -f labels=ready -f state=open -f sort=created -f direction=asc`,
-then skip any that also has `in-progress`, and take `p1` before `p2`). Also skip epics and issues with an open PR or an existing branch named for the issue (`<N>-<slug>`, or the older `claude/<N>-<slug>`).
+then skip any that also has `in-progress`, and take `p1` before `p2` before `p3`). Also skip epics and issues with an open PR or an existing branch named for the issue (`<N>-<slug>`, or the older `claude/<N>-<slug>`).
 
 To claim an issue, add `in-progress` and leave a comment saying who is working on it, before you
 start. When the PR merges (or you give up), remove `in-progress`; a PR that closes the issue does
