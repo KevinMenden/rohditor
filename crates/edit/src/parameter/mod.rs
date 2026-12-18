@@ -7,9 +7,20 @@
 //! Everything is relative to the photo's default recipe, passed as `defaults`.
 //! It is what a reset restores, and it is not simply neutral: the as-shot white
 //! balance and the estimated noise reduction differ from photo to photo.
+//!
+//! Agents and command plugins address parameters by stable names (`name.rs`)
+//! with a description and unit (`description.rs`), and set them with a patch
+//! (`patch.rs`).
 
+mod description;
+mod name;
+mod patch;
 #[cfg(test)]
 mod tests;
+
+pub use description::ParameterUnit;
+pub use name::PARAMETER_API_VERSION;
+pub use patch::{PatchRejection, PatchedRecipe, RejectedPatchEntry, apply_parameter_patch};
 
 use crate::{
     BLACKS_RANGE, CAPTURE_AMOUNT_RANGE, CAPTURE_NOISE_RANGE, CAPTURE_RADIUS_RANGE,

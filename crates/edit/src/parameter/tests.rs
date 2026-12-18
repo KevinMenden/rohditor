@@ -201,3 +201,180 @@ fn only_the_threshold_of_the_chosen_method_applies() {
         assert_eq!([clip, detection].map(|p| p.applies(&recipe)), applying);
     }
 }
+
+#[test]
+fn every_parameter_has_a_unique_well_formed_name_that_round_trips() {
+    let mut seen = std::collections::HashSet::new();
+    for parameter in Parameter::all() {
+        let name = parameter.name();
+        assert!(seen.insert(name), "{name} is used twice");
+        assert_eq!(Parameter::from_name(name), Some(parameter), "{name}");
+        let segments: Vec<_> = name.split('.').collect();
+        assert!(segments.len() >= 2, "{name} has no section");
+        for segment in segments {
+            let words_ok = segment
+                .split('-')
+                .all(|word| !word.is_empty() && word.bytes().all(|byte| byte.is_ascii_lowercase()));
+            assert!(words_ok, "{name} is not lowercase kebab-case");
+        }
+        assert!(!parameter.description().is_empty(), "{name}");
+    }
+    assert_eq!(Parameter::from_name("light.exposure-ev"), None);
+}
+
+/// Names are a public API: renaming or removing one is a major bump of
+/// `PARAMETER_API_VERSION`, adding one a minor bump.
+#[test]
+fn parameter_names_are_stable() {
+    let names: Vec<_> = Parameter::all().map(Parameter::name).collect();
+    let expected = [
+        "white-balance.temperature",
+        "white-balance.tint",
+        "light.exposure",
+        "light.contrast",
+        "light.highlights",
+        "light.shadows",
+        "light.whites",
+        "light.blacks",
+        "presence.texture",
+        "presence.clarity",
+        "presence.dehaze",
+        "color.saturation",
+        "color.vibrance",
+        "highlight-reconstruction.clip-threshold",
+        "highlight-reconstruction.detection-threshold",
+        "noise-reduction.chroma",
+        "noise-reduction.luminance",
+        "noise-reduction.luminance-detail",
+        "noise-reduction.neural",
+        "capture-sharpening.amount",
+        "capture-sharpening.radius",
+        "capture-sharpening.noise-protection",
+        "false-color.steps",
+        "defringe.purple.amount",
+        "defringe.purple.hue-start",
+        "defringe.purple.hue-end",
+        "defringe.green.amount",
+        "defringe.green.hue-start",
+        "defringe.green.hue-end",
+        "effects.vignette.amount",
+        "effects.vignette.midpoint",
+        "effects.vignette.roundness",
+        "effects.vignette.feather",
+        "effects.vignette.highlight-protection",
+        "effects.grain.amount",
+        "effects.grain.size",
+        "effects.grain.roughness",
+        "color.hsl.red.hue",
+        "color.hsl.red.saturation",
+        "color.hsl.red.luminance",
+        "color.hsl.orange.hue",
+        "color.hsl.orange.saturation",
+        "color.hsl.orange.luminance",
+        "color.hsl.yellow.hue",
+        "color.hsl.yellow.saturation",
+        "color.hsl.yellow.luminance",
+        "color.hsl.green.hue",
+        "color.hsl.green.saturation",
+        "color.hsl.green.luminance",
+        "color.hsl.aqua.hue",
+        "color.hsl.aqua.saturation",
+        "color.hsl.aqua.luminance",
+        "color.hsl.blue.hue",
+        "color.hsl.blue.saturation",
+        "color.hsl.blue.luminance",
+        "color.hsl.purple.hue",
+        "color.hsl.purple.saturation",
+        "color.hsl.purple.luminance",
+        "color.hsl.magenta.hue",
+        "color.hsl.magenta.saturation",
+        "color.hsl.magenta.luminance",
+        "color.grading.shadows.red",
+        "color.grading.midtones.red",
+        "color.grading.highlights.red",
+        "color.grading.shadows.green",
+        "color.grading.midtones.green",
+        "color.grading.highlights.green",
+        "color.grading.shadows.blue",
+        "color.grading.midtones.blue",
+        "color.grading.highlights.blue",
+    ];
+    assert_eq!(names, expected);
+    assert_eq!(PARAMETER_API_VERSION, (1, 0));
+}
+
+#[test]
+fn a_patch_sets_absolute_values_clamped_to_the_range() {
+    let defaults = photo_defaults();
+    let patched = apply_parameter_patch(
+        &defaults,
+        &defaults,
+        [
+            ("light.exposure", 0.5),
+            ("color.hsl.blue.saturation", 7.0),
+            ("light.exposure", 1.25),
+        ],
+    );
+    assert!(patched.rejected.is_empty());
+    let recipe = patched.recipe;
+    // The later entry wins.
+    assert_eq!(recipe.light.exposure_ev, 1.25);
+    assert_eq!(
+        recipe.color.hsl.channels[5].saturation,
+        HSL_SATURATION_RANGE.maximum
+    );
+    recipe.validate().expect("a patched recipe is valid");
+}
+
+#[test]
+fn a_patch_reports_unknown_names_and_bad_values_and_leaves_them_out() {
+    let defaults = photo_defaults();
+    let unknown = apply_parameter_patch(&defaults, &defaults, [("light.brilliance", 0.5)]);
+    assert_eq!(unknown.recipe, defaults, "the recipe is untouched");
+    assert_eq!(
+        unknown.rejected,
+        [RejectedPatchEntry {
+            name: "light.brilliance".to_owned(),
+            reason: PatchRejection::UnknownName,
+        }]
+    );
+
+    let mixed = apply_parameter_patch(
+        &defaults,
+        &defaults,
+        [
+            ("light.contrast", f32::NAN),
+            ("nope", 1.0),
+            ("light.shadows", 0.3),
+        ],
+    );
+    let reasons: Vec<_> = mixed.rejected.iter().map(|entry| entry.reason).collect();
+    assert_eq!(
+        reasons,
+        [PatchRejection::NotFinite, PatchRejection::UnknownName]
+    );
+    let mut expected = defaults.clone();
+    expected.light.shadows = 0.3;
+    assert_eq!(mixed.recipe, expected, "only the valid entry applies");
+}
+
+#[test]
+fn a_patch_rounds_counts_and_keeps_hue_ranges_valid() {
+    let defaults = EditRecipe::default();
+    let patched = apply_parameter_patch(
+        &defaults,
+        &defaults,
+        [
+            ("false-color.steps", 2.6),
+            // Past the current end, which has to follow.
+            ("defringe.purple.hue-start", 337.0),
+        ],
+    );
+    assert!(patched.rejected.is_empty());
+    let recipe = patched.recipe;
+    assert_eq!(recipe.false_color.steps, 3);
+    let [start, end] = recipe.defringe.purple_hue;
+    assert_eq!(start, 337.0);
+    assert!(end >= start + crate::DEFRINGE_MIN_HUE_SPAN, "{end}");
+    recipe.validate().expect("a pulled hue range is valid");
+}
