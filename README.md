@@ -15,13 +15,19 @@
 <p align="center">
   <a href="#features">Features</a> ·
   <a href="#getting-started">Getting started</a> ·
+  <a href="#supported-cameras">Supported cameras</a> ·
   <a href="#how-it-works">How it works</a> ·
   <a href="#development">Development</a>
 </p>
 
-Rohditor is designed to feel simple without giving up control. Inspired by [Zed](https://zed.dev) and built with its [GPUI](https://www.gpui.rs) framework, it brings the calm, distraction-free craft of a modern code editor to RAW photography: responsive, low-chrome, and focused on your images.
+Rohditor is a RAW photo editor for people who want a calm, fast tool. Inspired by [Zed](https://zed.dev), it brings the low-chrome craft of a modern code editor to RAW photography.
 
-Every RAW file is developed from the sensor up: your original is never touched, and edits are saved as small, versioned recipes next to the photo. A GPU-accelerated preview keeps sliders immediate, and a deterministic CPU pipeline gives the same result everywhere.
+- **Native, not a web view.** The app is Rust and [GPUI](https://www.gpui.rs), with no Electron and no browser engine. The preview runs on the GPU, so sliders stay immediate.
+- **A developed look, not just sliders.** Every RAW is developed from the sensor up: highlight reconstruction, demosaicing, lens corrections and camera color profiles, with the camera's own look as the starting point.
+- **AI masks that run on your machine.** Click to select the sky or a subject. The models download from Settings on first use and run locally; your photos never leave your computer.
+- **HDR export.** Gain-map HDR JPEG (ISO 21496-1 / Ultra HDR), next to JPEG, PNG and TIFF.
+- **Non-destructive.** Your RAW is never touched. Edits are small, versioned recipes saved next to the photo.
+- **A stack of reusable crates.** Decoding, color, the pipeline and a headless CLI are separate from the UI, so you can build on them.
 
 <p align="center"><img src="assets/rohditor_general.png" alt="Rohditor editing a photo of a blue tit, with the folder browser, filmstrip and develop panel" width="900"></p>
 
@@ -32,7 +38,7 @@ Every RAW file is developed from the sensor up: your original is never touched, 
 
 - **Careful RAW development.** Highlight handling, AMaZE, RCD or Malvar-He-Cutler demosaicing (plus optional local neural demosaicing and AI upscaling), Lensfun lens corrections (distortion, vignetting, chromatic aberration) and camera color profiles (DCP).
 - **Editing in a wide-gamut linear working space.** Exposure and tone sliders, parametric tone curve, white balance, HSL mixer, color grading wheels, noise reduction, defringe, capture sharpening, and geometry tools (crop, rotate/flip, straighten and perspective correction).
-- **Local adjustments.** Linear and radial gradients, brush, luminance and color range masks, and click-to-select AI masks (optional local models), each with its own set of adjustments.
+- **Local adjustments.** Linear and radial gradients, brush, luminance and color range masks, and click-to-select Sky and Subject AI masks (models download from Settings and run locally), each with its own set of adjustments.
 - **Non-destructive by design.** Edits are saved as a recipe sidecar, with undo/redo, before/after comparison, copy and paste of settings, and presets.
 - **Built for many photos.** Folder browser, albums, star ratings, color labels, filmstrip and batch export to JPEG, PNG, TIFF (8 or 16 bit), Display P3 and gain-map HDR JPEG (ISO 21496-1 / Ultra HDR).
 - **Responsive.** The RAW is developed once and cached, so slider edits only re-run the adjustment stages on a preview-size image, on the GPU when one is available.
@@ -111,6 +117,20 @@ cargo run --release -p rohditor-cli -- develop photo.ARW out.png
 ```
 
 The CLI can also extract embedded previews, generate quality crops and verify decoding against LibRaw.
+
+## Supported cameras
+
+Rohditor develops files with a 2x2 Bayer sensor, from these makers:
+
+| Maker | Formats | Notes |
+| --- | --- | --- |
+| Sony | ARW | |
+| Canon | CR2, CR3 | sRAW and mRAW are not supported. |
+| Nikon | NEF | High Efficiency (HE, HE\*) and small-RAW files are not supported. |
+| Panasonic | RW2 | 80 MP high-resolution mode files are not supported. |
+| Adobe DNG | DNG | Mosaic and RGB linear DNGs (phones, drones, converters). Monochrome, floating-point and X-Trans DNGs are not supported. |
+
+Not supported yet: Fujifilm RAF (X-Trans), Olympus/OM System ORF, Pentax PEF, Leica RWL, Hasselblad 3FR/FFF, Phase One IIQ and Sigma X3F. Files of these formats are left out of the library, and Rohditor tells you how many it skipped. How each format was checked is in [crates/raw/QUALIFICATION.md](crates/raw/QUALIFICATION.md).
 
 ## How it works
 
