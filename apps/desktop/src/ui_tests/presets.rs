@@ -75,6 +75,74 @@ fn presets_are_saved_applied_and_managed() {
     assert_eq!(harness.exposure(), brighter);
 }
 
+/// A plugin with one preset pack of two presets, and no code.
+fn write_preset_pack(plugins: &Path) {
+    use rohditor_edit::{EditRecipe, RecipeSection};
+    use rohditor_engine::named_files::NamedFile as _;
+    use rohditor_engine::presets::Preset;
+
+    let bundle = plugins.join("looks.pack");
+    std::fs::create_dir_all(bundle.join("presets")).expect("bundle");
+    std::fs::write(
+        bundle.join("rohditor-plugin.toml"),
+        "id = \"looks.pack\"\nname = \"Example looks\"\nversion = \"1.0.0\"\n\
+         api_version = \"0.1\"\n[[presets]]\nid = \"folder\"\npath = \"presets\"\n",
+    )
+    .expect("manifest");
+    for (file, name, exposure_ev) in [("bright", "Bright", 1.0), ("dark", "Dark", -1.0)] {
+        let mut recipe = EditRecipe::default();
+        recipe.light.exposure_ev = exposure_ev;
+        let preset = Preset::new(name, &recipe, &[RecipeSection::Tone]).expect("valid preset");
+        let json = preset.to_json().expect("serialized");
+        std::fs::write(bundle.join(format!("presets/{file}.json")), json).expect("preset");
+    }
+}
+
+#[test]
+#[ignore = "requires a wgpu adapter and ROHDITOR_RAW"]
+fn preset_packs_are_listed_read_only_and_follow_their_plugin() {
+    let Some((photo, _)) = scratch_photos("preset-pack") else {
+        return;
+    };
+    let config = scratch_config();
+    write_preset_pack(&config.join("data/plugins"));
+    let mut harness = Harness::start_in(
+        config,
+        size(px(1440.0), px(1900.0)),
+        device::engine_context,
+        None,
+        None,
+    );
+    harness.open(photo);
+    harness.click("section:Presets");
+    harness.find("preset:plugin:looks.pack:folder:bright");
+    harness.find("preset:plugin:looks.pack:folder:dark");
+    harness.capture("preset-pack");
+
+    // It applies like any preset, and its menu has nothing to rename or delete.
+    harness.click("preset:plugin:looks.pack:folder:bright");
+    assert_eq!(harness.exposure(), 1.0);
+    harness.right_click("preset:plugin:looks.pack:folder:dark");
+    harness.find("menu:Apply");
+    assert_eq!(harness.lookup("menu:Rename…"), None);
+    assert_eq!(harness.lookup("menu:Delete…"), None);
+    harness.keys("escape");
+
+    // Turning the plugin off hides its presets; the photo keeps what it took.
+    harness.with_session(|session, cx| {
+        session.change_settings(
+            |settings| settings.set_plugin_enabled("looks.pack", false),
+            cx,
+        );
+    });
+    harness.draw();
+    assert_eq!(
+        harness.lookup("preset:plugin:looks.pack:folder:bright"),
+        None
+    );
+    assert_eq!(harness.exposure(), 1.0);
+}
+
 #[test]
 #[ignore = "requires a wgpu adapter and ROHDITOR_RAW"]
 fn the_photos_information_is_listed_and_searched() {

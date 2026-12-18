@@ -158,6 +158,14 @@ pub(super) fn plugin_card(
                 .collect();
             contributions.push(format!("Model packs: {}", models.join(", ")));
         }
+        if !manifest.presets.is_empty() {
+            let packs: Vec<_> = manifest
+                .presets
+                .iter()
+                .map(|pack| pack.id.as_str())
+                .collect();
+            contributions.push(format!("Preset packs: {}", packs.join(", ")));
+        }
         card = card.child(
             div()
                 .text_size(SMALL_FONT_SIZE)

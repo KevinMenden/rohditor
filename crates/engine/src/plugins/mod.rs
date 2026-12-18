@@ -3,7 +3,8 @@
 //!
 //! A plugin is a folder `<plugins_dir>/<id>/` holding its **Plugin manifest**
 //! (`rohditor-plugin.toml`) and, for code contributions, its component (`plugin.wasm`);
-//! the folder name must be the manifest's `id`. Data-only model packs need no component.
+//! the folder name must be the manifest's `id`. Data-only model and preset packs need no
+//! component.
 //! The app passes both directories in; this module never chooses them.
 //! Nothing here is fatal: a folder that is not a usable plugin is listed with the reason, and
 //! startup carries on. A recipe's plugin adjustments are checked against the installed plugins
@@ -17,6 +18,7 @@ use tracing::warn;
 
 use crate::models::plugin_packs::{self, RegisteredModels};
 use crate::models::{ModelListing, PluginModels};
+use crate::presets::{self, PackListing};
 use crate::settings::AppSettings;
 
 mod recipe_check;
@@ -55,6 +57,7 @@ pub struct InstalledPlugin {
     enabled: bool,
     loaded: LoadState,
     models: Option<ModelListing>,
+    presets: Option<PackListing>,
 }
 
 impl InstalledPlugin {
@@ -131,6 +134,7 @@ impl PluginRegistry {
                     enabled: false,
                     loaded,
                     models: None,
+                    presets: None,
                 }
             })
             .collect();
@@ -167,6 +171,7 @@ impl PluginRegistry {
             if !plugin.enabled {
                 // Revalidate on the next enable; files may have been replaced while off.
                 plugin.models = None;
+                plugin.presets = None;
             }
             if plugin.enabled && matches!(plugin.loaded, LoadState::NotYet) {
                 plugin.loaded = load(self.host.as_ref(), plugin);
@@ -180,6 +185,13 @@ impl PluginRegistry {
                         .map(|manifest| {
                             plugin_packs::register(manifest, &plugin.dir, self.cache_dir.as_deref())
                         })
+                        .unwrap_or_default()
+                });
+                plugin.presets.get_or_insert_with(|| {
+                    plugin
+                        .manifest
+                        .as_ref()
+                        .map(|manifest| presets::register_pack(manifest, &plugin.dir))
                         .unwrap_or_default()
                 });
                 models.push(RegisteredModels {
@@ -199,6 +211,21 @@ impl PluginRegistry {
     #[must_use]
     pub fn models(&self) -> PluginModels {
         self.models.clone()
+    }
+
+    /// The presets of every enabled plugin's preset packs, read-only, in plugin id order. A
+    /// disabled or faulted plugin contributes none; photos that already took one of its
+    /// presets keep the edits, since applying a preset copies values into the recipe.
+    #[must_use]
+    pub fn preset_packs(&self) -> PackListing {
+        let mut all = PackListing::default();
+        for plugin in &self.plugins {
+            if let (PluginStatus::Enabled, Some(listing)) = (plugin.status(), &plugin.presets) {
+                all.presets.extend(listing.presets.iter().cloned());
+                all.warnings.extend(listing.warnings.iter().cloned());
+            }
+        }
+        all
     }
 
     /// Where plugins are installed; `None` when the app has no data directory.
@@ -283,5 +310,7 @@ fn load_failure(id: &str, error: &LoadError) -> String {
     error.to_string()
 }
 
+#[cfg(test)]
+mod preset_pack_tests;
 #[cfg(test)]
 mod tests;
