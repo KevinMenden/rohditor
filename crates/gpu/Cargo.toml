@@ -23,6 +23,7 @@ rohditor-image = { path = "../image" }
 rohditor-mask = { path = "../mask" }
 rohditor-neural = { path = "../neural", default-features = false }
 rohditor-raw = { path = "../raw" }
+rohditor-retouch = { path = "../retouch" }
 thiserror.workspace = true
 wgpu.workspace = true
 

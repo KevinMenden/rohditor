@@ -39,8 +39,11 @@ pub use capture::{CaptureMetrics, GpuCaptureProcessor, GpuCaptureResult};
 pub use clipping::{ClippingTints, GpuClippingOverlay};
 pub use histogram::GpuHistogramPending;
 mod preview;
+mod retouch;
 mod sensor;
 mod spatial;
+
+pub use retouch::GpuRetouchProcessor;
 
 pub use export::{GpuExportProcessor, GpuExportResult, GpuGainMapResult};
 pub use spatial::{

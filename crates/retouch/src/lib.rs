@@ -34,8 +34,9 @@ mod spot;
 #[cfg(test)]
 mod test_support;
 
-pub use apply::{apply_spots, scratch_bytes};
+pub use apply::{HEAL_LOG_OFFSET, apply_spots, scratch_bytes};
 pub use auto_source::auto_source;
+pub use spot::{PlacedSpot, place_spots};
 
 use rohditor_mask::MaskError;
 use thiserror::Error;
