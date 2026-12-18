@@ -45,8 +45,8 @@ impl Library {
         cx.notify();
     }
 
-    /// Drop and rebuild the SQLite catalog index from all library root folders
-    /// and sidecars.
+    /// Re-probe every file in all library root folders and re-read their sidecars,
+    /// ignoring stored file stamps.
     pub fn rebuild_index(&mut self, cx: &mut Context<Self>) {
         let roots = self.tree.roots().to_vec();
         if let Err(error) = self.index.rebuild(roots) {

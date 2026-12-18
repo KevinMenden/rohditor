@@ -22,7 +22,7 @@ use super::output::write_stdout;
 #[allow(clippy::large_enum_variant)]
 #[derive(Debug, Subcommand)]
 pub(super) enum IndexCommand {
-    /// Drop all rows and rebuild the catalog index from library folders and sidecars.
+    /// Re-probe every RAW file and sidecar in the library folders, ignoring stored file stamps.
     Rebuild {
         /// Path to the SQLite index database (defaults to Rohditor's app data database).
         #[arg(long, value_name = "FILE")]
@@ -179,8 +179,7 @@ pub(super) fn index(command: &IndexCommand) -> Result<()> {
             json,
         } => {
             let db_path = resolve_db_path(db.as_deref(), &directories)?;
-            let catalog = CatalogIndex::open(&db_path)
-                .with_context(|| format!("could not open index {}", db_path.display()))?;
+            let catalog = open_existing(&db_path)?;
             let query = IndexQuery {
                 text: text.clone(),
                 camera: camera.clone(),
@@ -203,8 +202,7 @@ pub(super) fn index(command: &IndexCommand) -> Result<()> {
         }
         IndexCommand::Stats { db, json } => {
             let db_path = resolve_db_path(db.as_deref(), &directories)?;
-            let catalog = CatalogIndex::open(&db_path)
-                .with_context(|| format!("could not open index {}", db_path.display()))?;
+            let catalog = open_existing(&db_path)?;
             let stats = catalog.stats()?;
             write_stdout(&format_stats_output(&db_path, &stats, *json)?)
         }
@@ -219,6 +217,19 @@ fn resolve_db_path(explicit: Option<&Path>, directories: &AppDirs) -> Result<Pat
         return Ok(path);
     }
     bail!("could not determine the Rohditor data directory; pass --db <FILE>")
+}
+
+/// Open an index that must already exist, so read-only commands never create an empty
+/// database (a mistyped `--db` would otherwise report zero photos).
+fn open_existing(db_path: &Path) -> Result<CatalogIndex> {
+    if !db_path.exists() {
+        bail!(
+            "index {} not found; run `rohditor index scan` first",
+            db_path.display()
+        );
+    }
+    CatalogIndex::open(db_path)
+        .with_context(|| format!("could not open index {}", db_path.display()))
 }
 
 /// The folders to index: the explicit ones, else the library roots from the settings.
@@ -368,6 +379,15 @@ mod tests {
             resolve_roots(std::slice::from_ref(&folder), &no_dirs).expect("explicit roots"),
             vec![folder]
         );
+        fs::remove_dir_all(dir).expect("clean up");
+    }
+
+    #[test]
+    fn read_only_commands_do_not_create_a_missing_index() {
+        let dir = scratch_dir();
+        let db = dir.join("missing").join("catalog.sqlite");
+        assert!(open_existing(&db).is_err());
+        assert!(!db.exists() && !db.parent().expect("parent").exists());
         fs::remove_dir_all(dir).expect("clean up");
     }
 

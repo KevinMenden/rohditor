@@ -91,7 +91,7 @@ impl IndexCoordinator {
         self.send(IndexRequest::ScanRoots(roots))
     }
 
-    /// Drop every row and re-index all library root folders from scratch.
+    /// Re-probe every file in all library root folders, ignoring stored file stamps.
     pub fn rebuild(&self, roots: Vec<PathBuf>) -> Result<(), String> {
         self.send(IndexRequest::Rebuild(roots))
     }
