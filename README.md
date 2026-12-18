@@ -24,7 +24,7 @@ Rohditor is a RAW photo editor for people who want a calm, fast tool. Inspired b
 
 - **Native, not a web view.** The app is Rust and [GPUI](https://www.gpui.rs), with no Electron and no browser engine. The preview runs on the GPU, so sliders stay immediate.
 - **A developed look, not just sliders.** Every RAW is developed from the sensor up: highlight reconstruction, demosaicing, lens corrections and camera color profiles, with the camera's own look as the starting point.
-- **AI masks that run on your machine.** Click to select the sky or a subject. The models download from Settings on first use and run locally; your photos never leave your computer.
+- **AI masks that run on your machine.** Click to select the sky or a subject. You download the models once from Settings, and they run locally; your photos never leave your computer.
 - **HDR export.** Gain-map HDR JPEG (ISO 21496-1 / Ultra HDR), next to JPEG, PNG and TIFF.
 - **Non-destructive.** Your RAW is never touched. Edits are small, versioned recipes saved next to the photo.
 - **A stack of reusable crates.** Decoding, color, the pipeline and a headless CLI are separate from the UI, so you can build on them.
