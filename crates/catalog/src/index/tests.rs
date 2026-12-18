@@ -777,11 +777,15 @@ fn unreadable_subfolder_keeps_its_rows() {
 }
 
 #[test]
-fn text_search_matches_non_ascii_names_as_typed() {
+fn text_search_ignores_case_of_non_ascii_names_and_keywords() {
     let dir = TestDir::new();
     let root = dir.path().join("photos");
     let photo = root.join("Åre-trip.arw");
     write_raw(&photo, b"a");
+    write_sidecar(
+        &photo,
+        r#"{"format_version":1,"marks":{},"keywords":["Zürich"]}"#,
+    );
     let decoder = StubDecoder::default();
     decoder.insert(
         photo,
@@ -807,6 +811,8 @@ fn text_search_matches_non_ascii_names_as_typed() {
             .len()
     };
     assert_eq!(search("Åre"), 1);
+    assert_eq!(search("åre"), 1, "non-ASCII case is folded");
+    assert_eq!(search("ZÜRICH"), 1, "keywords fold non-ASCII case too");
     assert_eq!(search("TRIP"), 1, "ASCII stays case-insensitive");
 }
 

@@ -788,14 +788,14 @@ fn upsert_photo_tx(tx: &Transaction<'_>, record: &PhotoRecord) -> rusqlite::Resu
     {
         let mut stmt = tx.prepare_cached(
             "INSERT INTO photos (
-                path, file_name, size_bytes, modified_unix_nanos,
+                path, file_name, search_text, size_bytes, modified_unix_nanos,
                 sidecar_size_bytes, sidecar_modified_unix_nanos,
                 camera_make, camera_model, camera_label,
                 lens_make, lens_model, lens_label,
                 captured_at, iso, aperture, focal_length, exposure_time,
                 rating, color_label, pick_flag
              ) VALUES (
-                ?1, ?2, ?3, ?4,
+                ?1, ?2, ?21, ?3, ?4,
                 ?5, ?6,
                 ?7, ?8, ?9,
                 ?10, ?11, ?12,
@@ -804,6 +804,7 @@ fn upsert_photo_tx(tx: &Transaction<'_>, record: &PhotoRecord) -> rusqlite::Resu
              )
              ON CONFLICT(path) DO UPDATE SET
                 file_name = excluded.file_name,
+                search_text = excluded.search_text,
                 size_bytes = excluded.size_bytes,
                 modified_unix_nanos = excluded.modified_unix_nanos,
                 sidecar_size_bytes = excluded.sidecar_size_bytes,
@@ -844,10 +845,27 @@ fn upsert_photo_tx(tx: &Transaction<'_>, record: &PhotoRecord) -> rusqlite::Resu
             i64::from(record.marks.rating),
             color_label,
             pick_flag,
+            search_text(record, path_str),
         ])?;
     }
 
     replace_keywords_tx(tx, path_str, &record.keywords)
+}
+
+/// Unicode-lowercased text that free-text search matches against: file name, path,
+/// camera and lens, so the query is lowercased the same way in Rust.
+fn search_text(record: &PhotoRecord, path: &str) -> String {
+    [
+        Some(record.file_name.as_str()),
+        Some(path),
+        record.camera_label.as_deref(),
+        record.lens_label.as_deref(),
+    ]
+    .into_iter()
+    .flatten()
+    .collect::<Vec<_>>()
+    .join("\n")
+    .to_lowercase()
 }
 
 fn update_sidecar_tx(

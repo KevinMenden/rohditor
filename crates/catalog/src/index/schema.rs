@@ -7,12 +7,15 @@
 use rusqlite::Connection;
 
 /// Current SQLite schema version stored in `PRAGMA user_version`.
-pub const INDEX_SCHEMA_VERSION: u32 = 1;
+pub const INDEX_SCHEMA_VERSION: u32 = 2;
 
 const SCHEMA_SQL: &str = r"
 CREATE TABLE IF NOT EXISTS photos (
     path TEXT PRIMARY KEY NOT NULL,
     file_name TEXT NOT NULL,
+    -- Unicode-lowercased file name, path, camera and lens, for free-text search
+    -- (SQLite's own LOWER and LIKE fold ASCII only).
+    search_text TEXT NOT NULL DEFAULT '',
     size_bytes INTEGER NOT NULL,
     modified_unix_nanos INTEGER,
     sidecar_size_bytes INTEGER,

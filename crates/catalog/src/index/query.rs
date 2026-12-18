@@ -226,24 +226,18 @@ pub(crate) fn build_query_sql(query: &IndexQuery) -> (String, Vec<Value>) {
     let mut params: Vec<Value> = Vec::new();
 
     if let Some(text) = q.text {
-        // SQLite's `LIKE` folds ASCII case only, so the columns are matched with the text as
-        // typed (non-ASCII letters match in their own case). `keyword_lower` is lowercased by
-        // Rust, Unicode-aware, when written, so its pattern is lowercased the same way.
-        let pattern = format!("%{}%", escape_like(&text));
-        let keyword_pattern = format!("%{}%", escape_like(&text.to_lowercase()));
+        // `search_text` and `keyword_lower` are lowercased by Rust (Unicode-aware) when written,
+        // so the pattern is lowercased the same way; SQLite's own `LOWER` folds ASCII only.
+        let pattern = format!("%{}%", escape_like(&text.to_lowercase()));
         clauses.push(
-            "(p.file_name LIKE ? ESCAPE '\\' \
-             OR p.path LIKE ? ESCAPE '\\' \
-             OR COALESCE(p.camera_label, '') LIKE ? ESCAPE '\\' \
-             OR COALESCE(p.lens_label, '') LIKE ? ESCAPE '\\' \
+            "(p.search_text LIKE ? ESCAPE '\\' \
              OR EXISTS (SELECT 1 FROM photo_keywords pk \
                         WHERE pk.photo_path = p.path \
                         AND pk.keyword_lower LIKE ? ESCAPE '\\'))",
         );
-        for _ in 0..4 {
+        for _ in 0..2 {
             params.push(Value::Text(pattern.clone()));
         }
-        params.push(Value::Text(keyword_pattern));
     }
     if let Some(camera) = q.camera {
         clauses.push("p.camera_label = ? COLLATE NOCASE");
