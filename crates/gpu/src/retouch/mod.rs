@@ -150,10 +150,10 @@ impl GpuRetouchProcessor {
         if placed.is_empty() {
             return Ok(());
         }
-        let scratch = Scratch::new(&self.device, &placed, self.budget)?;
         let scopes = crate::error_scopes::ErrorScopes::push(&self.device);
         let sampled = texture.create_view(&wgpu::TextureViewDescriptor::default());
         let result = (|| {
+            let scratch = Scratch::new(&self.device, &placed, self.budget)?;
             for spot in &placed {
                 check_cancel(cancellation)?;
                 self.apply_spot(&sampled, &scratch, spot, [width, height])?;

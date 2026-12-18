@@ -256,3 +256,18 @@ fn retouch_stops_when_cancelled_and_refuses_other_formats() {
         Err(GpuPreviewError::InvalidInput { .. })
     ));
 }
+
+#[test]
+#[ignore = "requires a GPU adapter; retouch over the budget is a routing answer"]
+fn retouch_over_the_budget_is_left_to_the_cpu() {
+    let _guard = gpu_test_guard();
+    let mut processor = processor();
+    processor.budget = 1024;
+    let input = photo(97, 61);
+    let texture = texture(&processor, &input);
+    let error = processor
+        .apply(&texture, &spots(), &CancellationToken::new())
+        .expect_err("the windows need more than 1 KiB");
+    assert!(error.is_routing(), "{error}");
+    assert_eq!(rgb_of_rgba(&readback(&processor, &texture)), input.data());
+}
