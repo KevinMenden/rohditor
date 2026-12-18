@@ -357,3 +357,24 @@ fn a_patch_reports_unknown_names_and_bad_values_and_leaves_them_out() {
     expected.light.shadows = 0.3;
     assert_eq!(mixed.recipe, expected, "only the valid entry applies");
 }
+
+#[test]
+fn a_patch_rounds_counts_and_keeps_hue_ranges_valid() {
+    let defaults = EditRecipe::default();
+    let patched = apply_parameter_patch(
+        &defaults,
+        &defaults,
+        [
+            ("false-color.steps", 2.6),
+            // Past the current end, which has to follow.
+            ("defringe.purple.hue-start", 337.0),
+        ],
+    );
+    assert!(patched.rejected.is_empty());
+    let recipe = patched.recipe;
+    assert_eq!(recipe.false_color.steps, 3);
+    let [start, end] = recipe.defringe.purple_hue;
+    assert_eq!(start, 337.0);
+    assert!(end >= start + crate::DEFRINGE_MIN_HUE_SPAN, "{end}");
+    recipe.validate().expect("a pulled hue range is valid");
+}
