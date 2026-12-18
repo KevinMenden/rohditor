@@ -35,6 +35,8 @@ A frontend can enter the stack at any level; each level only depends on the ones
    plain pixel buffers, inject their own wgpu device/adapter, and pass configuration directories
    in explicitly. The engine does not wrap or re-export the lower crates, and nothing below it
    may depend on it.
+   `crates/mcp` (`rohditor-mcp`) sits beside the engine: the MCP server for AI agents, its tools
+   written against the `PhotoHost` trait. The MCP SDK and its tokio runtime stay inside it.
 4. **Apps** (`apps/cli`, `apps/desktop`): rendering, widgets, and toolkit glue only. The desktop
    app is built on GPUI from crates.io, pinned exactly (`=0.3.0`); its wgpu renderer
    (`gpui_renderer_wgpu`, same version) is vendored in `apps/desktop/vendor` with local changes
@@ -59,8 +61,9 @@ Placement rules:
 
 `scripts/check.sh` enforces the dependency direction (lower crates never depend on `core`, `gpu`,
 `engine` or an app; `rohditor-engine` never depends on an app and has no `pub use rohditor_*`
-re-exports; no crate under `crates/` depends on `gpui` or another UI toolkit; `rohditor-cli`
-never depends on `rohditor-desktop`).
+re-exports; `rohditor-mcp` depends on no app and no crate below the apps depends on it; no crate
+under `crates/` depends on `gpui` or another UI toolkit; `rohditor-cli` never depends on
+`rohditor-desktop`).
 
 ## Picking up work (issue labels)
 

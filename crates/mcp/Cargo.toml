@@ -1,0 +1,32 @@
+[package]
+name = "rohditor-mcp"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+base64.workspace = true
+image.workspace = true
+# The MCP SDK; tokio is its async runtime and stays inside this crate.
+rmcp = { version = "3.16", default-features = false, features = ["macros", "server", "transport-io"] }
+rohditor-catalog = { path = "../catalog" }
+rohditor-core = { path = "../core" }
+rohditor-edit = { path = "../edit" }
+rohditor-engine = { path = "../engine" }
+rohditor-image = { path = "../image" }
+rohditor-raw = { path = "../raw" }
+schemars = "1"
+serde.workspace = true
+thiserror.workspace = true
+tokio = { version = "1", features = ["rt-multi-thread"] }
+tracing.workspace = true
+
+[dev-dependencies]
+rmcp = { version = "3.16", default-features = false, features = ["client"] }
+serde_json.workspace = true
+tempfile = "3"
+tokio = { version = "1", features = ["io-util", "macros"] }

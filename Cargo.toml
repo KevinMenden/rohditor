@@ -16,6 +16,7 @@ members = [
     "crates/highlight",
     "crates/image",
     "crates/look",
+    "crates/mcp",
     "crates/mask",
     "crates/neural",
     "crates/optics",
