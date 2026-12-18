@@ -87,8 +87,3 @@ pub(crate) fn initialize(conn: &Connection, file_backed: bool) -> rusqlite::Resu
     conn.pragma_update(None, "user_version", INDEX_SCHEMA_VERSION)?;
     Ok(true)
 }
-
-/// Remove all indexed rows while keeping the schema intact.
-pub(crate) fn clear_all(conn: &Connection) -> rusqlite::Result<()> {
-    conn.execute_batch("DELETE FROM photo_keywords; DELETE FROM photos;")
-}

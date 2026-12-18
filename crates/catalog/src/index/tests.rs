@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use rohditor_image::Orientation;
@@ -220,9 +220,12 @@ fn incremental_scan_skips_unchanged_and_updates_sidecars_without_probing() {
 
     let mut progress_events = Vec::new();
     let first = index
-        .scan_roots(std::slice::from_ref(&root), &decoder, &mut |p| {
-            progress_events.push(p)
-        })
+        .scan_roots(
+            std::slice::from_ref(&root),
+            &decoder,
+            &AtomicBool::new(false),
+            &mut |p| progress_events.push(p),
+        )
         .expect("first scan");
     assert_eq!(
         first,
@@ -241,7 +244,12 @@ fn incremental_scan_skips_unchanged_and_updates_sidecars_without_probing() {
     // Second scan with nothing changed: zero probes.
     decoder.reset_probe_count();
     let second = index
-        .scan_roots(std::slice::from_ref(&root), &decoder, &mut |_| {})
+        .scan_roots(
+            std::slice::from_ref(&root),
+            &decoder,
+            &AtomicBool::new(false),
+            &mut |_| {},
+        )
         .expect("second scan");
     assert_eq!(
         second,
@@ -261,7 +269,12 @@ fn incremental_scan_skips_unchanged_and_updates_sidecars_without_probing() {
         r#"{"format_version":1,"marks":{"rating":5,"flag":"picked"},"metadata":{"keywords":["Landscape"]}}"#,
     );
     let third = index
-        .scan_roots(std::slice::from_ref(&root), &decoder, &mut |_| {})
+        .scan_roots(
+            std::slice::from_ref(&root),
+            &decoder,
+            &AtomicBool::new(false),
+            &mut |_| {},
+        )
         .expect("third scan");
     assert_eq!(
         third,
@@ -288,7 +301,12 @@ fn incremental_scan_skips_unchanged_and_updates_sidecars_without_probing() {
     // RAW file change re-probes only that file.
     write_raw(&a, b"raw-a-modified-content");
     let fourth = index
-        .scan_roots(std::slice::from_ref(&root), &decoder, &mut |_| {})
+        .scan_roots(
+            std::slice::from_ref(&root),
+            &decoder,
+            &AtomicBool::new(false),
+            &mut |_| {},
+        )
         .expect("fourth scan");
     assert_eq!(fourth.updated, 1);
     assert_eq!(fourth.unchanged, 1);
@@ -297,7 +315,7 @@ fn incremental_scan_skips_unchanged_and_updates_sidecars_without_probing() {
     // Deleting a file removes it from the index.
     fs::remove_file(&b).expect("remove b");
     let fifth = index
-        .scan_roots(&[root], &decoder, &mut |_| {})
+        .scan_roots(&[root], &decoder, &AtomicBool::new(false), &mut |_| {})
         .expect("fifth scan");
     assert_eq!(fifth.removed, 1);
     assert_eq!(index.stats().expect("stats").photo_count, 1);
@@ -325,21 +343,31 @@ fn offline_roots_keep_rows_while_removed_roots_drop_them() {
 
     let mut index = CatalogIndex::open_in_memory().expect("open");
     index
-        .scan_roots(&[mounted.clone(), removable.clone()], &decoder, &mut |_| {})
+        .scan_roots(
+            &[mounted.clone(), removable.clone()],
+            &decoder,
+            &AtomicBool::new(false),
+            &mut |_| {},
+        )
         .expect("initial scan");
     assert_eq!(index.stats().expect("stats").photo_count, 2);
 
     // Unplug the removable drive: root still configured, but path gone on disk.
     fs::remove_dir_all(&removable).expect("unplug");
     let offline_scan = index
-        .scan_roots(&[mounted.clone(), removable], &decoder, &mut |_| {})
+        .scan_roots(
+            &[mounted.clone(), removable],
+            &decoder,
+            &AtomicBool::new(false),
+            &mut |_| {},
+        )
         .expect("offline scan");
     assert_eq!(offline_scan.removed, 0);
     assert_eq!(index.stats().expect("stats").photo_count, 2);
 
     // User removes the unplugged root from the library: its rows drop.
     let after_removal = index
-        .scan_roots(&[mounted], &decoder, &mut |_| {})
+        .scan_roots(&[mounted], &decoder, &AtomicBool::new(false), &mut |_| {})
         .expect("root removed scan");
     assert_eq!(after_removal.removed, 1);
     assert_eq!(index.stats().expect("stats").photo_count, 1);
@@ -543,7 +571,12 @@ fn schema_mismatch_and_corruption_trigger_clean_rebuild() {
     let mut index = CatalogIndex::open(&db_path).expect("recover corrupt db");
     assert!(index.needs_rebuild());
     index
-        .rebuild(std::slice::from_ref(&root), decoder.as_ref(), &mut |_| {})
+        .rebuild(
+            std::slice::from_ref(&root),
+            decoder.as_ref(),
+            &AtomicBool::new(false),
+            &mut |_| {},
+        )
         .expect("rebuild");
     assert_eq!(index.stats().expect("stats").photo_count, 1);
     drop(index);
@@ -558,7 +591,12 @@ fn schema_mismatch_and_corruption_trigger_clean_rebuild() {
     assert!(reopened.needs_rebuild());
     assert_eq!(reopened.stats().expect("stats").photo_count, 0);
     reopened
-        .scan_roots(&[root], decoder.as_ref(), &mut |_| {})
+        .scan_roots(
+            &[root],
+            decoder.as_ref(),
+            &AtomicBool::new(false),
+            &mut |_| {},
+        )
         .expect("rescan");
     let rows = reopened.query(&IndexQuery::default()).expect("query");
     assert_eq!(rows.len(), 1);
@@ -587,7 +625,12 @@ fn scan_folder_updates_only_direct_children_and_drops_deleted_ones() {
 
     let mut index = CatalogIndex::open_in_memory().expect("open");
     index
-        .scan_roots(std::slice::from_ref(&root), &decoder, &mut |_| {})
+        .scan_roots(
+            std::slice::from_ref(&root),
+            &decoder,
+            &AtomicBool::new(false),
+            &mut |_| {},
+        )
         .expect("scan roots");
     assert_eq!(index.stats().expect("stats").photo_count, 3);
 
@@ -597,4 +640,85 @@ fn scan_folder_updates_only_direct_children_and_drops_deleted_ones() {
     assert_eq!(folder_report.unchanged, 1);
     // Subfolder photo c is untouched.
     assert_eq!(index.stats().expect("stats").photo_count, 2);
+}
+
+#[test]
+fn cancelled_rebuild_keeps_existing_rows() {
+    let dir = TestDir::new();
+    let root = dir.path().join("photos");
+    let photo = root.join("one.arw");
+    write_raw(&photo, b"raw");
+
+    let decoder = StubDecoder::default();
+    decoder.insert(
+        photo,
+        stub_info("Sony", "ILCE-7M4", None, None, Some(100), None, None),
+    );
+
+    let mut index = CatalogIndex::open_in_memory().expect("open");
+    index
+        .scan_roots(
+            std::slice::from_ref(&root),
+            &decoder,
+            &AtomicBool::new(false),
+            &mut |_| {},
+        )
+        .expect("initial scan");
+
+    // A rebuild that is cancelled up front must not wipe the index.
+    let cancelled = AtomicBool::new(true);
+    let result = index.rebuild(
+        std::slice::from_ref(&root),
+        &decoder,
+        &cancelled,
+        &mut |_| {},
+    );
+    assert!(matches!(result, Err(IndexError::Cancelled)));
+    assert_eq!(index.stats().expect("stats").photo_count, 1);
+
+    // An uncancelled rebuild re-probes every file even though nothing changed.
+    decoder.reset_probe_count();
+    let report = index
+        .rebuild(
+            std::slice::from_ref(&root),
+            &decoder,
+            &AtomicBool::new(false),
+            &mut |_| {},
+        )
+        .expect("rebuild");
+    assert_eq!(decoder.probe_count(), 1);
+    assert_eq!((report.added, report.updated, report.unchanged), (0, 1, 0));
+}
+
+#[test]
+fn query_attaches_keywords_only_to_matched_photos() {
+    let dir = TestDir::new();
+    let root = dir.path().join("photos");
+    let decoder = StubDecoder::default();
+    for name in ["a.arw", "b.arw"] {
+        let photo = root.join(name);
+        write_raw(&photo, b"raw");
+        write_sidecar(
+            &photo,
+            &format!(r#"{{"format_version":1,"marks":{{}},"keywords":["kw-{name}"]}}"#),
+        );
+        decoder.insert(
+            photo,
+            stub_info("Sony", "ILCE-7M4", None, None, Some(100), None, None),
+        );
+    }
+    let mut index = CatalogIndex::open_in_memory().expect("open");
+    index
+        .scan_roots(
+            std::slice::from_ref(&root),
+            &decoder,
+            &AtomicBool::new(false),
+            &mut |_| {},
+        )
+        .expect("scan");
+
+    let all = index.query(&IndexQuery::default()).expect("query");
+    assert_eq!(all.len(), 2);
+    assert_eq!(all[0].keywords, vec!["kw-a.arw".to_owned()]);
+    assert_eq!(all[1].keywords, vec!["kw-b.arw".to_owned()]);
 }

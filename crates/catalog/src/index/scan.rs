@@ -2,6 +2,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use tracing::warn;
 
@@ -16,13 +17,23 @@ use crate::scanner::{
 /// hidden directories, and symbolic links are skipped. Subfolders that cannot
 /// be read are logged and skipped so one unreadable directory does not abort
 /// a library scan; `root` itself must exist and be a readable directory.
-pub fn walk_supported_files(root: &Path) -> Result<Vec<CatalogEntry>, ScanError> {
+///
+/// `cancel` is checked once per directory. When it is set the walk stops and
+/// returns the partial listing gathered so far, so callers must check the flag
+/// themselves before using the result.
+pub fn walk_supported_files(
+    root: &Path,
+    cancel: &AtomicBool,
+) -> Result<Vec<CatalogEntry>, ScanError> {
     let first = read_folder(root)?;
     let mut entries = Vec::new();
     let mut pending_dirs = Vec::new();
     collect_dir(first, &mut entries, &mut pending_dirs);
 
     while let Some(dir) = pending_dirs.pop() {
+        if cancel.load(Ordering::Relaxed) {
+            break;
+        }
         match fs::read_dir(&dir) {
             Ok(read_dir) => collect_dir(read_dir, &mut entries, &mut pending_dirs),
             Err(error) => {

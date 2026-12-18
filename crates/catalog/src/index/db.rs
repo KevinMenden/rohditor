@@ -3,9 +3,10 @@
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use rohditor_raw::{RawDecoder, RawFileInfo};
-use rusqlite::{Connection, ErrorCode, OptionalExtension, Transaction, params, params_from_iter};
+use rusqlite::{Connection, ErrorCode, Transaction, params, params_from_iter};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use tracing::warn;
@@ -22,6 +23,9 @@ use crate::scanner::{CatalogEntry, ScanError, scan_folder};
 /// Number of writes grouped into one SQLite transaction during a scan.
 const WRITE_BATCH_SIZE: usize = 256;
 
+/// Number of photo paths bound into one `IN (...)` keyword lookup.
+const KEYWORD_LOOKUP_CHUNK: usize = 500;
+
 /// Errors returned while opening, updating, or querying the catalog index.
 #[derive(Debug, Error)]
 pub enum IndexError {
@@ -37,6 +41,11 @@ pub enum IndexError {
 
     #[error("could not scan library folder: {0}")]
     Scan(#[from] ScanError),
+
+    /// The scan was stopped through its cancellation flag. Rows written so far
+    /// are kept; the next scan picks up where this one left off.
+    #[error("the index scan was cancelled")]
+    Cancelled,
 }
 
 /// Complete record for one photo written to the index.
@@ -275,17 +284,22 @@ impl CatalogIndex {
         self.needs_rebuild
     }
 
-    /// Drop every row and re-index all supported RAW files below `roots`.
+    /// Re-probe and re-index every supported RAW file below `roots`, ignoring
+    /// the stored file stamps.
+    ///
+    /// Rows are replaced in place rather than cleared first, so a cancelled
+    /// rebuild leaves the previous index (partly refreshed) instead of an empty
+    /// one. Rows for files that no longer exist are removed at the end, as in
+    /// [`Self::scan_roots`]. Set `cancel` to stop early with
+    /// [`IndexError::Cancelled`].
     pub fn rebuild(
         &mut self,
         roots: &[PathBuf],
         decoder: &dyn RawDecoder,
+        cancel: &AtomicBool,
         on_progress: &mut dyn FnMut(ScanProgress),
     ) -> Result<ScanReport, IndexError> {
-        schema::clear_all(&self.conn)?;
-        let report = self.scan_roots(roots, decoder, on_progress)?;
-        self.needs_rebuild = false;
-        Ok(report)
+        self.scan_roots_inner(roots, decoder, cancel, true, on_progress)
     }
 
     /// Incrementally index every supported RAW file below `roots`.
@@ -294,11 +308,26 @@ impl CatalogIndex {
     /// without opening the RAW or sidecar. Roots that are currently missing
     /// (for example on an unplugged drive) keep their indexed rows until they
     /// return; rows outside every configured root and missing files inside
-    /// mounted roots are removed.
+    /// mounted roots are removed. Set `cancel` to stop early with
+    /// [`IndexError::Cancelled`]; rows written so far are kept.
     pub fn scan_roots(
         &mut self,
         roots: &[PathBuf],
         decoder: &dyn RawDecoder,
+        cancel: &AtomicBool,
+        on_progress: &mut dyn FnMut(ScanProgress),
+    ) -> Result<ScanReport, IndexError> {
+        self.scan_roots_inner(roots, decoder, cancel, false, on_progress)
+    }
+
+    /// Shared body of [`Self::scan_roots`] and [`Self::rebuild`]. With
+    /// `force_reindex`, every discovered file is re-probed as if it were new.
+    fn scan_roots_inner(
+        &mut self,
+        roots: &[PathBuf],
+        decoder: &dyn RawDecoder,
+        cancel: &AtomicBool,
+        force_reindex: bool,
         on_progress: &mut dyn FnMut(ScanProgress),
     ) -> Result<ScanReport, IndexError> {
         let existing = load_existing_stamps(&self.conn)?;
@@ -307,7 +336,12 @@ impl CatalogIndex {
         let mut seen_paths = HashSet::new();
 
         for root in roots {
-            match walk_supported_files(root) {
+            let walked = walk_supported_files(root, cancel);
+            // A cancelled walk returns a partial listing that must not be used.
+            if cancel.load(Ordering::Relaxed) {
+                return Err(IndexError::Cancelled);
+            }
+            match walked {
                 Ok(entries) => {
                     mounted_roots.push(root.clone());
                     for entry in entries {
@@ -336,7 +370,23 @@ impl CatalogIndex {
             }
         }
 
-        let mut report = self.index_entries(&discovered, &existing, decoder, on_progress)?;
+        let no_stamps = HashMap::new();
+        let stamps = if force_reindex { &no_stamps } else { &existing };
+        let mut report = self.index_entries(&discovered, stamps, decoder, cancel, on_progress)?;
+        // Rebuilt rows count as added/updated depending on whether they existed.
+        if force_reindex {
+            let replaced = discovered
+                .iter()
+                .filter(|entry| {
+                    entry
+                        .path()
+                        .to_str()
+                        .is_some_and(|p| existing.contains_key(p))
+                })
+                .count();
+            report.added = report.added.saturating_sub(replaced);
+            report.updated += replaced;
+        }
 
         let to_remove: Vec<String> = existing
             .keys()
@@ -381,7 +431,14 @@ impl CatalogIndex {
         }
 
         let mut noop = |_| {};
-        let mut report = self.index_entries(&utf8_entries, &existing, decoder, &mut noop)?;
+        let never_cancelled = AtomicBool::new(false);
+        let mut report = self.index_entries(
+            &utf8_entries,
+            &existing,
+            decoder,
+            &never_cancelled,
+            &mut noop,
+        )?;
 
         let to_remove: Vec<String> = existing
             .keys()
@@ -464,15 +521,15 @@ impl CatalogIndex {
             .query_map(params_from_iter(params), row_to_indexed_photo)?
             .collect::<rusqlite::Result<Vec<_>>>()?;
 
-        if !photos.is_empty() {
-            let mut kw_map = load_keywords_by_photo(&self.conn)?;
-            if !kw_map.is_empty() {
-                for photo in &mut photos {
-                    if let Some(path_str) = photo.path.to_str()
-                        && let Some(keywords) = kw_map.remove(path_str)
-                    {
-                        photo.keywords = keywords;
-                    }
+        // Fetch keywords only for the matched photos, not the whole table.
+        let paths: Vec<&str> = photos.iter().filter_map(|p| p.path.to_str()).collect();
+        let mut kw_map = load_keywords_for_paths(&self.conn, &paths)?;
+        if !kw_map.is_empty() {
+            for photo in &mut photos {
+                if let Some(path_str) = photo.path.to_str()
+                    && let Some(keywords) = kw_map.remove(path_str)
+                {
+                    photo.keywords = keywords;
                 }
             }
         }
@@ -551,6 +608,7 @@ impl CatalogIndex {
         entries: &[CatalogEntry],
         existing: &HashMap<String, StoredStamps>,
         decoder: &dyn RawDecoder,
+        cancel: &AtomicBool,
         on_progress: &mut dyn FnMut(ScanProgress),
     ) -> Result<ScanReport, IndexError> {
         let total = entries.len();
@@ -558,6 +616,11 @@ impl CatalogIndex {
         let mut pending: Vec<PendingWrite> = Vec::with_capacity(WRITE_BATCH_SIZE);
 
         for (index, entry) in entries.iter().enumerate() {
+            if cancel.load(Ordering::Relaxed) {
+                // Keep the work done so far; the next scan skips those files.
+                self.flush_writes(&mut pending)?;
+                return Err(IndexError::Cancelled);
+            }
             let Some(path_str) = entry.path().to_str() else {
                 continue;
             };
@@ -876,23 +939,26 @@ fn row_to_indexed_photo(row: &rusqlite::Row<'_>) -> rusqlite::Result<IndexedPhot
     })
 }
 
-fn load_keywords_by_photo(conn: &Connection) -> rusqlite::Result<HashMap<String, Vec<String>>> {
-    let any: Option<i64> = conn
-        .query_row("SELECT 1 FROM photo_keywords LIMIT 1", [], |row| row.get(0))
-        .optional()?;
-    if any.is_none() {
-        return Ok(HashMap::new());
-    }
-    let mut stmt = conn.prepare(
-        "SELECT photo_path, keyword FROM photo_keywords ORDER BY keyword COLLATE NOCASE",
-    )?;
+/// Load the keywords of the given photos (sorted case-insensitively), in
+/// chunks so the number of bound parameters stays small.
+fn load_keywords_for_paths(
+    conn: &Connection,
+    paths: &[&str],
+) -> rusqlite::Result<HashMap<String, Vec<String>>> {
     let mut map: HashMap<String, Vec<String>> = HashMap::new();
-    let rows = stmt.query_map([], |row| {
-        Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-    })?;
-    for row in rows {
-        let (path, keyword) = row?;
-        map.entry(path).or_default().push(keyword);
+    for chunk in paths.chunks(KEYWORD_LOOKUP_CHUNK) {
+        let placeholders = vec!["?"; chunk.len()].join(",");
+        let mut stmt = conn.prepare(&format!(
+            "SELECT photo_path, keyword FROM photo_keywords \
+             WHERE photo_path IN ({placeholders}) ORDER BY keyword COLLATE NOCASE"
+        ))?;
+        let rows = stmt.query_map(params_from_iter(chunk), |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?;
+        for row in rows {
+            let (path, keyword) = row?;
+            map.entry(path).or_default().push(keyword);
+        }
     }
     Ok(map)
 }

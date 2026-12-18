@@ -3,10 +3,11 @@
 use std::any::Any;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 use std::thread::{self, JoinHandle};
 
-use rohditor_catalog::index::{CatalogIndex, IndexQuery};
+use rohditor_catalog::index::{CatalogIndex, IndexError, IndexQuery};
 use rohditor_catalog::marks::PhotoMarks;
 use rohditor_raw::{RawDecoder, RawlerDecoder};
 
@@ -37,6 +38,8 @@ pub struct IndexCoordinator {
     requests: mpsc::Sender<IndexRequest>,
     events: mpsc::Receiver<IndexEvent>,
     worker: Option<JoinHandle<()>>,
+    /// Set on drop so a running scan stops instead of finishing a whole library.
+    cancel: Arc<AtomicBool>,
 }
 
 impl IndexCoordinator {
@@ -55,12 +58,14 @@ impl IndexCoordinator {
         let (event_sender, event_receiver) = mpsc::channel();
         let sink = EventSink::new(event_sender, wake);
         let stopped_sink = sink.clone();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let worker_cancel = Arc::clone(&cancel);
 
         let worker = thread::Builder::new()
             .name("rohditor-index-worker".to_owned())
             .spawn(move || {
                 let result = catch_unwind(AssertUnwindSafe(|| {
-                    index_worker_loop(request_receiver, sink, db_path, decoder);
+                    index_worker_loop(request_receiver, sink, db_path, decoder, &worker_cancel);
                 }));
                 if let Err(payload) = result {
                     stopped_sink.send(IndexEvent::WorkerStopped {
@@ -77,6 +82,7 @@ impl IndexCoordinator {
             requests: request_sender,
             events: event_receiver,
             worker: Some(worker),
+            cancel,
         })
     }
 
@@ -137,6 +143,7 @@ impl IndexCoordinator {
 
 impl Drop for IndexCoordinator {
     fn drop(&mut self) {
+        self.cancel.store(true, Ordering::Relaxed);
         drop(self.requests.send(IndexRequest::Shutdown));
         if self.worker.as_ref().is_some_and(JoinHandle::is_finished)
             && let Some(worker) = self.worker.take()
@@ -151,6 +158,7 @@ fn index_worker_loop(
     sink: EventSink<IndexEvent>,
     db_path: Option<PathBuf>,
     decoder: Arc<dyn RawDecoder>,
+    cancel: &AtomicBool,
 ) {
     let mut index = match db_path {
         Some(path) => match CatalogIndex::open(&path) {
@@ -190,7 +198,7 @@ fn index_worker_loop(
                 let mut emit_progress = |progress| {
                     sink.send(IndexEvent::ScanProgress(progress));
                 };
-                match index.scan_roots(&roots, decoder.as_ref(), &mut emit_progress) {
+                match index.scan_roots(&roots, decoder.as_ref(), cancel, &mut emit_progress) {
                     Ok(report) => {
                         let stats = index.stats().unwrap_or_default();
                         let facets = index.facets().unwrap_or_default();
@@ -200,6 +208,8 @@ fn index_worker_loop(
                             facets,
                         });
                     }
+                    // The coordinator is shutting down; nobody is waiting for a result.
+                    Err(IndexError::Cancelled) => {}
                     Err(error) => sink.send(IndexEvent::Failed {
                         operation: "scan",
                         reason: error.to_string(),
@@ -211,7 +221,7 @@ fn index_worker_loop(
                 let mut emit_progress = |progress| {
                     sink.send(IndexEvent::ScanProgress(progress));
                 };
-                match index.rebuild(&roots, decoder.as_ref(), &mut emit_progress) {
+                match index.rebuild(&roots, decoder.as_ref(), cancel, &mut emit_progress) {
                     Ok(report) => {
                         let stats = index.stats().unwrap_or_default();
                         let facets = index.facets().unwrap_or_default();
@@ -221,6 +231,7 @@ fn index_worker_loop(
                             facets,
                         });
                     }
+                    Err(IndexError::Cancelled) => {}
                     Err(error) => sink.send(IndexEvent::Failed {
                         operation: "rebuild",
                         reason: error.to_string(),

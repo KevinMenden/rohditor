@@ -6,6 +6,7 @@
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 
 use anyhow::{Context, Result, bail};
 use clap::Subcommand;
@@ -143,7 +144,7 @@ pub(super) fn index(command: &IndexCommand) -> Result<()> {
             let mut catalog = CatalogIndex::open(&db_path)
                 .with_context(|| format!("could not open index {}", db_path.display()))?;
             let decoder = RawlerDecoder::default();
-            let report = catalog.rebuild(&roots, &decoder, &mut |_| {})?;
+            let report = catalog.rebuild(&roots, &decoder, &AtomicBool::new(false), &mut |_| {})?;
             let stats = catalog.stats()?;
             write_stdout(&format_scan_output(&db_path, report, &stats, *json)?)
         }
@@ -153,7 +154,8 @@ pub(super) fn index(command: &IndexCommand) -> Result<()> {
             let mut catalog = CatalogIndex::open(&db_path)
                 .with_context(|| format!("could not open index {}", db_path.display()))?;
             let decoder = RawlerDecoder::default();
-            let report = catalog.scan_roots(&roots, &decoder, &mut |_| {})?;
+            let report =
+                catalog.scan_roots(&roots, &decoder, &AtomicBool::new(false), &mut |_| {})?;
             let stats = catalog.stats()?;
             write_stdout(&format_scan_output(&db_path, report, &stats, *json)?)
         }
