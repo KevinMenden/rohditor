@@ -722,3 +722,86 @@ fn query_attaches_keywords_only_to_matched_photos() {
     assert_eq!(all[0].keywords, vec!["kw-a.arw".to_owned()]);
     assert_eq!(all[1].keywords, vec!["kw-b.arw".to_owned()]);
 }
+
+#[cfg(unix)]
+#[test]
+fn unreadable_subfolder_keeps_its_rows() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = TestDir::new();
+    let root = dir.path().join("photos");
+    let locked = root.join("locked");
+    let open = root.join("open.arw");
+    let hidden = locked.join("inside.arw");
+    write_raw(&open, b"a");
+    write_raw(&hidden, b"b");
+
+    let decoder = StubDecoder::default();
+    for p in [&open, &hidden] {
+        decoder.insert(
+            p.clone(),
+            stub_info("Sony", "ILCE-7M4", None, None, Some(100), None, None),
+        );
+    }
+    let mut index = CatalogIndex::open_in_memory().expect("open");
+    index
+        .scan_roots(
+            std::slice::from_ref(&root),
+            &decoder,
+            &AtomicBool::new(false),
+            &mut |_| {},
+        )
+        .expect("first scan");
+    assert_eq!(index.stats().expect("stats").photo_count, 2);
+
+    // Make the subfolder unreadable, as a permission error or flaky share would.
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).expect("chmod");
+    let still_readable = fs::read_dir(&locked).is_ok(); // running as root ignores modes
+    let result = index.scan_roots(
+        std::slice::from_ref(&root),
+        &decoder,
+        &AtomicBool::new(false),
+        &mut |_| {},
+    );
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).expect("restore");
+    let report = result.expect("second scan");
+
+    if !still_readable {
+        assert_eq!(report.removed, 0);
+    }
+    assert_eq!(index.stats().expect("stats").photo_count, 2);
+}
+
+#[test]
+fn text_search_matches_non_ascii_names_as_typed() {
+    let dir = TestDir::new();
+    let root = dir.path().join("photos");
+    let photo = root.join("Åre-trip.arw");
+    write_raw(&photo, b"a");
+    let decoder = StubDecoder::default();
+    decoder.insert(
+        photo,
+        stub_info("Sony", "ILCE-7M4", None, None, Some(100), None, None),
+    );
+    let mut index = CatalogIndex::open_in_memory().expect("open");
+    index
+        .scan_roots(
+            std::slice::from_ref(&root),
+            &decoder,
+            &AtomicBool::new(false),
+            &mut |_| {},
+        )
+        .expect("scan");
+
+    let search = |text: &str| {
+        index
+            .query(&IndexQuery {
+                text: Some(text.to_owned()),
+                ..IndexQuery::default()
+            })
+            .expect("query")
+            .len()
+    };
+    assert_eq!(search("Åre"), 1);
+    assert_eq!(search("TRIP"), 1, "ASCII stays case-insensitive");
+}

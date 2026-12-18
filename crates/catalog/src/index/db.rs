@@ -332,6 +332,8 @@ impl CatalogIndex {
     ) -> Result<ScanReport, IndexError> {
         let existing = load_existing_stamps(&self.conn)?;
         let mut mounted_roots = Vec::new();
+        // Subfolders that could not be read this time: their rows are kept.
+        let mut unreadable_dirs: Vec<PathBuf> = Vec::new();
         let mut discovered = Vec::new();
         let mut seen_paths = HashSet::new();
 
@@ -342,9 +344,10 @@ impl CatalogIndex {
                 return Err(IndexError::Cancelled);
             }
             match walked {
-                Ok(entries) => {
+                Ok(walk) => {
                     mounted_roots.push(root.clone());
-                    for entry in entries {
+                    unreadable_dirs.extend(walk.unreadable_dirs);
+                    for entry in walk.entries {
                         let Some(path_str) = entry.path().to_str() else {
                             warn!(
                                 path = %entry.path().display(),
@@ -395,6 +398,9 @@ impl CatalogIndex {
                     return false;
                 }
                 let path = Path::new(path_str.as_str());
+                if unreadable_dirs.iter().any(|dir| path.starts_with(dir)) {
+                    return false;
+                }
                 let under_mounted = mounted_roots.iter().any(|root| path.starts_with(root));
                 let under_any_root = roots.iter().any(|root| path.starts_with(root));
                 under_mounted || !under_any_root

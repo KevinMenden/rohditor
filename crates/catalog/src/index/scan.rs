@@ -11,22 +11,31 @@ use crate::scanner::{
     source_identity,
 };
 
+/// Result of [`walk_supported_files`].
+#[derive(Debug, Default)]
+pub struct Walk {
+    /// Supported RAW files found, in display order.
+    pub entries: Vec<CatalogEntry>,
+    /// Subfolders that could not be read. Files below them may still exist, so
+    /// callers must not treat their absence from `entries` as deletion.
+    pub unreadable_dirs: Vec<PathBuf>,
+}
+
 /// Recursively discover every supported RAW file below `root`.
 ///
 /// Follows the same visibility rules as [`crate::scan_folder`]: hidden files,
 /// hidden directories, and symbolic links are skipped. Subfolders that cannot
 /// be read are logged and skipped so one unreadable directory does not abort
-/// a library scan; `root` itself must exist and be a readable directory.
+/// a library scan (and are reported in [`Walk::unreadable_dirs`]); `root` itself
+/// must exist and be a readable directory.
 ///
 /// `cancel` is checked once per directory. When it is set the walk stops and
 /// returns the partial listing gathered so far, so callers must check the flag
 /// themselves before using the result.
-pub fn walk_supported_files(
-    root: &Path,
-    cancel: &AtomicBool,
-) -> Result<Vec<CatalogEntry>, ScanError> {
+pub fn walk_supported_files(root: &Path, cancel: &AtomicBool) -> Result<Walk, ScanError> {
     let first = read_folder(root)?;
     let mut entries = Vec::new();
+    let mut unreadable_dirs = Vec::new();
     let mut pending_dirs = Vec::new();
     collect_dir(first, &mut entries, &mut pending_dirs);
 
@@ -38,6 +47,7 @@ pub fn walk_supported_files(
             Ok(read_dir) => collect_dir(read_dir, &mut entries, &mut pending_dirs),
             Err(error) => {
                 warn!(%error, path = %dir.display(), "skipping unreadable subfolder during index scan");
+                unreadable_dirs.push(dir);
             }
         }
     }
@@ -48,7 +58,10 @@ pub fn walk_supported_files(
             (right.file_name(), right.path()),
         )
     });
-    Ok(entries)
+    Ok(Walk {
+        entries,
+        unreadable_dirs,
+    })
 }
 
 fn collect_dir(
