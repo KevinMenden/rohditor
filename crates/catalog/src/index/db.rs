@@ -373,23 +373,14 @@ impl CatalogIndex {
             }
         }
 
-        let no_stamps = HashMap::new();
-        let stamps = if force_reindex { &no_stamps } else { &existing };
-        let mut report = self.index_entries(&discovered, stamps, decoder, cancel, on_progress)?;
-        // Rebuilt rows count as added/updated depending on whether they existed.
-        if force_reindex {
-            let replaced = discovered
-                .iter()
-                .filter(|entry| {
-                    entry
-                        .path()
-                        .to_str()
-                        .is_some_and(|p| existing.contains_key(p))
-                })
-                .count();
-            report.added = report.added.saturating_sub(replaced);
-            report.updated += replaced;
-        }
+        let mut report = self.index_entries(
+            &discovered,
+            &existing,
+            decoder,
+            force_reindex,
+            cancel,
+            on_progress,
+        )?;
 
         let to_remove: Vec<String> = existing
             .keys()
@@ -446,6 +437,7 @@ impl CatalogIndex {
             &utf8_entries,
             &existing,
             decoder,
+            false,
             &never_cancelled,
             &mut noop,
         )?;
@@ -618,6 +610,7 @@ impl CatalogIndex {
         entries: &[CatalogEntry],
         existing: &HashMap<String, StoredStamps>,
         decoder: &dyn RawDecoder,
+        force_reindex: bool,
         cancel: &AtomicBool,
         on_progress: &mut dyn FnMut(ScanProgress),
     ) -> Result<ScanReport, IndexError> {
@@ -637,7 +630,11 @@ impl CatalogIndex {
             let raw_stamp = file_stamp_from_identity(entry.source_identity());
             let sidecar_stamp = stat_sidecar(entry.path());
 
-            match existing.get(path_str) {
+            // `existing` classifies a write as added or updated; with `force_reindex` the
+            // stamps are ignored so that every file is probed again.
+            let stored_row = existing.get(path_str);
+            let skippable = if force_reindex { None } else { stored_row };
+            match skippable {
                 Some(stored) if stored.raw == raw_stamp && stored.sidecar == sidecar_stamp => {
                     report.unchanged += 1;
                 }
@@ -651,7 +648,7 @@ impl CatalogIndex {
                     });
                     report.updated += 1;
                 }
-                existing_row => match decoder.probe(entry.path()) {
+                _ => match decoder.probe(entry.path()) {
                     Ok(info) => {
                         let sidecar = read_sidecar_index_data(entry.path());
                         let record = PhotoRecord::from_probe(
@@ -662,7 +659,7 @@ impl CatalogIndex {
                             sidecar.stamp,
                         );
                         pending.push(PendingWrite::Full(Box::new(record)));
-                        if existing_row.is_some() {
+                        if stored_row.is_some() {
                             report.updated += 1;
                         } else {
                             report.added += 1;

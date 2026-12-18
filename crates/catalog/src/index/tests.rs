@@ -49,6 +49,10 @@ impl StubDecoder {
         self.infos.lock().expect("lock").insert(path, info);
     }
 
+    fn remove(&self, path: &Path) {
+        self.infos.lock().expect("lock").remove(path);
+    }
+
     fn probe_count(&self) -> usize {
         self.probe_calls.load(Ordering::Relaxed)
     }
@@ -837,4 +841,45 @@ fn offline_root_nested_in_a_mounted_root_keeps_its_rows() {
         .expect("scan with inner root offline");
     assert_eq!(report.removed, 0);
     assert_eq!(index.stats().expect("stats").photo_count, 2);
+}
+
+#[test]
+fn rebuild_report_counts_a_new_file_as_added_when_another_probe_fails() {
+    let dir = TestDir::new();
+    let root = dir.path().join("photos");
+    let old = root.join("old.arw");
+    let new = root.join("new.arw");
+    write_raw(&old, b"old");
+
+    let decoder = StubDecoder::default();
+    decoder.insert(
+        old.clone(),
+        stub_info("Sony", "ILCE-7M4", None, None, Some(100), None, None),
+    );
+    let mut index = CatalogIndex::open_in_memory().expect("open");
+    index
+        .scan_roots(
+            std::slice::from_ref(&root),
+            &decoder,
+            &AtomicBool::new(false),
+            &mut |_| {},
+        )
+        .expect("initial scan");
+
+    // The indexed file now fails its header probe, and a new file appears.
+    decoder.remove(&old);
+    write_raw(&new, b"new");
+    decoder.insert(
+        new,
+        stub_info("Sony", "ILCE-7M4", None, None, Some(100), None, None),
+    );
+    let report = index
+        .rebuild(
+            std::slice::from_ref(&root),
+            &decoder,
+            &AtomicBool::new(false),
+            &mut |_| {},
+        )
+        .expect("rebuild");
+    assert_eq!((report.added, report.updated, report.failed), (1, 0, 1));
 }
