@@ -1,41 +1,76 @@
-//! The saved presets: applying and managing them.
+//! The presets: the user's saved ones, which can be managed, and the read-only ones of enabled
+//! **Preset packs**, and applying them.
 
 use std::sync::Arc;
 
 use gpui::{Context, SharedString};
 use rohditor_edit::RecipeSection;
-use rohditor_engine::presets::{Preset, PresetStore};
+use rohditor_engine::presets::{PackListing, Preset, PresetStore};
 
 use super::Session;
 
 /// A preset as it is listed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PresetEntry {
+    /// What identifies it in the list and in [`Session::apply_preset`]: the name of a saved
+    /// preset, or the pack preset's key (two packs may both have a "Warm").
+    pub key: SharedString,
     pub name: SharedString,
     pub sections: Vec<RecipeSection>,
+    /// The plugin whose pack it is from. Such a preset is read-only.
+    pub pack: Option<SharedString>,
 }
 
 pub(super) struct Presets {
     store: PresetStore,
+    /// The presets of the enabled plugins' packs.
+    packs: PackListing,
     entries: Arc<[PresetEntry]>,
+    /// Why files of either kind were skipped.
+    warnings: Vec<String>,
 }
 
 impl Presets {
-    pub fn new(store: PresetStore) -> Self {
+    pub fn new(store: PresetStore, packs: PackListing) -> Self {
         let mut presets = Self {
             store,
+            packs,
             entries: Arc::default(),
+            warnings: Vec::new(),
         };
         presets.list();
         presets
     }
 
+    /// Follow a plugin being turned on or off.
+    pub fn set_packs(&mut self, packs: PackListing) {
+        self.packs = packs;
+        self.list();
+    }
+
     fn list(&mut self) {
-        let entries = self.store.presets().iter().map(|preset| PresetEntry {
+        let saved = self.store.presets().iter().map(|preset| PresetEntry {
+            key: preset.name().to_owned().into(),
             name: preset.name().to_owned().into(),
             sections: preset.sections().to_vec(),
+            pack: None,
         });
-        self.entries = entries.collect();
+        let packed = self.packs.presets.iter().map(|packed| PresetEntry {
+            key: packed.key.clone().into(),
+            name: packed.preset.name().to_owned().into(),
+            sections: packed.preset.sections().to_vec(),
+            pack: Some(packed.plugin_name.clone().into()),
+        });
+        self.entries = saved.chain(packed).collect();
+        self.warnings = [self.store.warnings(), &self.packs.warnings].concat();
+    }
+
+    /// The preset listed under `key`.
+    fn find(&self, key: &str) -> Option<&Preset> {
+        self.store.get(key).or_else(|| {
+            let packed = self.packs.presets.iter().find(|packed| packed.key == key);
+            packed.map(|packed| &packed.preset)
+        })
     }
 }
 
@@ -46,11 +81,12 @@ impl Session {
 
     /// Why preset files could not be loaded.
     pub fn preset_warnings(&self) -> &[String] {
-        self.presets.store.warnings()
+        &self.presets.warnings
     }
 
-    pub fn apply_preset(&mut self, name: &str, cx: &mut Context<Self>) {
-        if let Some(preset) = self.presets.store.get(name)
+    /// Apply the preset listed under `key` ([`PresetEntry::key`]).
+    pub fn apply_preset(&mut self, key: &str, cx: &mut Context<Self>) {
+        if let Some(preset) = self.presets.find(key)
             && let Some(document) = self.document.as_mut()
             && document.apply_preset(preset, 1.0)
         {
@@ -99,6 +135,12 @@ impl Session {
     pub fn delete_preset(&mut self, name: &str, cx: &mut Context<Self>) -> Result<(), String> {
         let result = self.presets.store.delete(name);
         self.presets_changed(result, cx)
+    }
+
+    /// The enabled plugins changed: list the presets of their packs.
+    pub(super) fn plugin_presets_changed(&mut self) {
+        let packs = self.settings_file.plugins.preset_packs();
+        self.presets.set_packs(packs);
     }
 
     fn presets_changed(

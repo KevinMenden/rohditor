@@ -41,6 +41,39 @@ margin = 4
 "#;
 
 #[test]
+fn preset_packs_are_data_only_or_mixed_contributions() {
+    let header = VALID.split("[[adjustment]]").next().unwrap();
+    let pack = "\n[[presets]]\nid = \"looks\"\npath = \"presets\"\n";
+    let manifest = Manifest::parse(&format!("{header}{pack}")).unwrap();
+    assert!(manifest.adjustments.is_empty());
+    assert_eq!(manifest.presets[0].path, "presets");
+    assert_eq!(
+        Manifest::parse(&format!("{VALID}{pack}"))
+            .unwrap()
+            .presets
+            .len(),
+        1
+    );
+    // Ids are shared by every kind of contribution.
+    assert!(Manifest::parse(&format!("{header}{pack}{pack}")).is_err());
+    assert!(Manifest::parse(&format!("{VALID}{}", pack.replace("looks", "sharpen"))).is_err());
+    let model = "\n[[models]]\nid = \"looks\"\npath = \"m.dtmodel\"\n";
+    assert!(Manifest::parse(&format!("{header}{pack}{model}")).is_err());
+    for path in ["", "../outside", "/absolute", "a//b", "C:/presets"] {
+        let error = Manifest::parse(&format!(
+            "{header}{}",
+            pack.replace("path = \"presets\"", &format!("path = \"{path}\""))
+        ))
+        .unwrap_err();
+        assert!(
+            matches!(error, ManifestError::Invalid { ref field, .. } if field == "presets[0].path"),
+            "{path}: {error}"
+        );
+    }
+    assert!(Manifest::parse(&format!("{header}{pack}unknown = true")).is_err());
+}
+
+#[test]
 fn model_packs_are_data_only_or_mixed_contributions() {
     let header = VALID.split("[[adjustment]]").next().unwrap();
     let pack = "\n[[models]]\nid = \"upscale\"\npath = \"models/upscale.dtmodel\"\n";

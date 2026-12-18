@@ -131,7 +131,7 @@ The unit in which a **Recipe** is reset, copied, pasted and blended.
 _Avoid_: group, panel, tab
 
 **Preset**:
-A named partial **Recipe** covering some **Sections**, applied at a strength.
+A named partial **Recipe** covering some **Sections**, applied at a strength. Saved by the user, or read-only from a **Preset pack**.
 
 **Sidecar**:
 The `.rohdit` file beside the RAW that stores its **Recipe**, and its **Rating**, **Color label** and **Pick flag**. Either part may be missing: a photo that was only rated has no recipe yet.
@@ -253,11 +253,14 @@ The identity on every async preview request, used to drop stale results. It name
 ### Plugins
 
 **Plugin**:
-A bundle with a **Plugin manifest** and contributions, without any UI code. Code contributions use a sandboxed WebAssembly component (`wasm32-wasip2`) through versioned WIT contracts in `wit/`; data-only **Model packs** need no component. Its Wasm code on the CPU is the **CPU reference** for what it does; a faster **GPU path** for it must match it. See `docs/decisions/0001-plugin-architecture.md`.
+A bundle with a **Plugin manifest** and contributions, without any UI code. Code contributions use a sandboxed WebAssembly component (`wasm32-wasip2`) through versioned WIT contracts in `wit/`; data-only **Model packs** and **Preset packs** need no component. Its Wasm code on the CPU is the **CPU reference** for what it does; a faster **GPU path** for it must match it. See `docs/decisions/0001-plugin-architecture.md`.
 _Avoid_: extension, add-on, module
 
 **Model pack**:
 A data-only **Plugin contribution** declared with `[[models]]`, an `id` and a bundle-relative `path` to a `.dtmodel` archive or unpacked **Model package**. The host validates and runs it with ONNX Runtime, not Wasm. A plugin containing only model packs needs no `plugin.wasm`. Enabled packs appear in the **Model registry** as read-only choices attributed to their plugin, with ids `plugin:<plugin-id>:<contribution-id>`; disabling or removing the plugin withdraws those choices without changing recipes or already generated masks. Archives are extracted into the plugin cache, not the user model directory.
+
+**Preset pack**:
+A data-only **Plugin contribution** declared with `[[presets]]`, an `id` and a bundle-relative `path` to one **Preset** `.json` file or a folder of them, in the same format as the user's own preset files (read with `Preset::from_json`, so a file that fails the schema or `EditRecipe::validate` is skipped and reported, not fatal). A plugin containing only preset packs needs no `plugin.wasm`. Enabled packs list their presets next to the user's, read-only and attributed to their plugin, with the key `plugin:<plugin-id>:<contribution-id>[:<file name>]`; they are never saved into the user's presets folder. Disabling or removing the plugin hides them, and photos that took one keep its edits, because applying a preset copies values into the **Recipe** (`PluginRegistry::preset_packs` in `rohditor-engine`).
 
 **Plugin manifest**:
 The `rohditor-plugin.toml` of a **Plugin**: its id, version, the API version it targets, its **Capabilities** and its **Plugin contributions** with their declared controls.

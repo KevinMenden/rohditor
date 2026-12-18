@@ -23,13 +23,13 @@ mod plugin;
 mod store;
 mod tiles;
 
-pub use asset::{DEFAULT_MAX_ASSET_BYTES, resolve_bundle_path};
+pub use asset::{DEFAULT_MAX_ASSET_BYTES, read_asset, resolve_bundle_path};
 pub use error::{HostError, LoadError, PluginFault, RunError};
 pub use host::PluginHost;
 pub use manifest::{
     AdjustmentContribution, ApiVersion, Capability, ChoiceSpec, MANIFEST_FILE, MAX_TILE_MARGIN,
-    Manifest, ManifestError, ModelContribution, ParamKind, ParamSpec, PluginStage, SliderSpec,
-    ToggleSpec,
+    Manifest, ManifestError, ModelContribution, ParamKind, ParamSpec, PluginStage,
+    PresetContribution, SliderSpec, ToggleSpec,
 };
 pub use param::{ParamError, ParamValue, resolve_params};
 pub use plugin::{COMPONENT_FILE, Plugin, RunOptions};

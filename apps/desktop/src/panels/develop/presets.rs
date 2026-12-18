@@ -1,4 +1,5 @@
-//! The saved presets: click one to apply it, then set how much of it.
+//! The presets, saved ones and those of preset packs: click one to apply it, then set how much
+//! of it. A pack's presets are read-only, so they have no rename or delete.
 
 use gpui::{
     App, ClickEvent, Context, IntoElement, KeyBinding, MouseButton, MouseDownEvent, Role,
@@ -42,16 +43,17 @@ impl DevelopPanel {
     pub(super) fn list_preset_focus(&mut self, cx: &mut Context<Self>) {
         let presets = &self.model.presets;
         self.preset_focus
-            .retain(|name, _| presets.iter().any(|preset| preset.name == *name));
+            .retain(|key, _| presets.iter().any(|preset| preset.key == *key));
         for preset in presets.iter() {
             self.preset_focus
-                .entry(preset.name.clone())
+                .entry(preset.key.clone())
                 .or_insert_with(|| cx.focus_handle().tab_stop(true));
         }
     }
 
-    fn apply_preset(&mut self, name: &str, cx: &mut Context<Self>) {
-        self.choose(|session, cx| session.apply_preset(name, cx), cx);
+    /// Apply the preset listed under `key` (see [`PresetEntry::key`]).
+    fn apply_preset(&mut self, key: &str, cx: &mut Context<Self>) {
+        self.choose(|session, cx| session.apply_preset(key, cx), cx);
         // Its amount is there.
         self.controls.collapsed.remove(&Control::Presets);
         cx.notify();
@@ -65,13 +67,17 @@ impl DevelopPanel {
         }
         let panel = cx.entity();
         let presets = self.model.presets.iter().map(|preset| {
-            let (panel, name) = (panel.clone(), preset.name.clone());
-            let note = match preset.sections.as_slice() {
+            let (panel, key) = (panel.clone(), preset.key.clone());
+            let sections = match preset.sections.as_slice() {
                 [section] => section.label().to_owned(),
                 sections => format!("{} sections", sections.len()),
             };
+            let note = match &preset.pack {
+                Some(pack) => format!("{sections} · {pack}"),
+                None => sections,
+            };
             SearchEntry::new(preset.name.clone(), Some(note.into()), move |_, cx| {
-                panel.update(cx, |panel, cx| panel.apply_preset(&name, cx));
+                panel.update(cx, |panel, cx| panel.apply_preset(&key, cx));
             })
         });
         let save = SearchEntry::new("Save as Preset…", None, |window, cx| {
@@ -139,6 +145,7 @@ impl DevelopPanel {
     fn preset_menu(
         &self,
         name: &SharedString,
+        read_only: bool,
         event: &MouseDownEvent,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -153,13 +160,13 @@ impl DevelopPanel {
                 })
                 .key(Some(key.into()))
             };
-        let entries = vec![
-            entry("Apply", "Enter", |panel, name, _, cx| {
-                panel.apply_preset(name, cx)
-            }),
-            entry("Rename…", "F2", Self::rename_preset),
-            entry("Delete…", "Delete", Self::delete_preset),
-        ];
+        let mut entries = vec![entry("Apply", "Enter", |panel, name, _, cx| {
+            panel.apply_preset(name, cx)
+        })];
+        if !read_only {
+            entries.push(entry("Rename…", "F2", Self::rename_preset));
+            entries.push(entry("Delete…", "Delete", Self::delete_preset));
+        }
         self.overlays.update(cx, |overlays, cx| {
             overlays.show_menu(event.position, entries, window, cx);
         });
@@ -172,7 +179,13 @@ impl DevelopPanel {
             .model
             .presets
             .iter()
-            .filter(|preset| found(&preset.name))
+            .filter(|preset| {
+                found(&format!(
+                    "{} {}",
+                    preset.name,
+                    preset.pack.as_deref().unwrap_or("")
+                ))
+            })
             .collect();
         if self.edited_only || (listed.is_empty() && !found("")) {
             return None;
@@ -223,23 +236,27 @@ impl DevelopPanel {
 
     fn preset(&self, preset: &PresetEntry, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let theme = theme();
-        let name = preset.name.clone();
+        let (key, name) = (preset.key.clone(), preset.name.clone());
+        let read_only = preset.pack.is_some();
         let sections = preset.sections.iter().map(|section| section.label());
-        let sections = sections.collect::<Vec<_>>().join(", ");
+        let mut sections = sections.collect::<Vec<_>>().join(", ");
+        if let Some(pack) = &preset.pack {
+            sections = format!("{sections} · from {pack}");
+        }
         let applied = self.model.applied_preset.as_ref().map(|applied| &applied.0) == Some(&name);
         // Listed together with its focus.
-        let focus = self.preset_focus.get(&name).cloned();
+        let focus = self.preset_focus.get(&key).cloned();
         let revealer = focus
             .clone()
             .map(|focus| self.focus_revealer(focus, false, cx));
-        let [clicked, opened, renamed, deleted] = std::array::from_fn(|_| name.clone());
+        let [clicked, opened, renamed, deleted] = std::array::from_fn(|_| key.clone());
         div()
-            .id(SharedString::from(format!("preset-{name}")))
+            .id(SharedString::from(format!("preset-{key}")))
             .role(Role::Button)
             .aria_label(format!("Apply preset {name}"))
             .key_context(CONTEXT)
             .when_some(focus, |row, focus| row.track_focus(&focus))
-            .test_id(format!("preset:{name}"))
+            .test_id(format!("preset:{key}"))
             .relative()
             .children(revealer)
             .flex()
@@ -256,6 +273,16 @@ impl DevelopPanel {
             .text_color(if applied { theme.text } else { theme.muted })
             .tooltip(tooltip(sections, None))
             .child(div().min_w_0().truncate().child(name))
+            .children(preset.pack.clone().map(|pack| {
+                // Where a read-only preset is from, after its name.
+                div()
+                    .ml_auto()
+                    .pl_2()
+                    .truncate()
+                    .text_size(SMALL_FONT_SIZE)
+                    .text_color(theme.faint)
+                    .child(pack)
+            }))
             .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 this.apply_preset(&clicked, cx);
@@ -263,15 +290,20 @@ impl DevelopPanel {
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(move |this, event, window, cx| {
-                    this.preset_menu(&opened, event, window, cx);
+                    this.preset_menu(&opened, read_only, event, window, cx);
                 }),
             )
-            .on_action(cx.listener(move |this, _: &RenamePreset, window, cx| {
-                this.rename_preset(&renamed, window, cx);
-            }))
-            .on_action(cx.listener(move |this, _: &DeletePreset, window, cx| {
-                this.delete_preset(&deleted, window, cx);
-            }))
+            // A pack's presets are read-only: there is nothing to rename or delete.
+            .when(!read_only, |row| {
+                row.on_action(cx.listener(move |this, _: &RenamePreset, window, cx| {
+                    this.rename_preset(&renamed, window, cx);
+                }))
+                .on_action(cx.listener(
+                    move |this, _: &DeletePreset, window, cx| {
+                        this.delete_preset(&deleted, window, cx);
+                    },
+                ))
+            })
     }
 
     /// How much of the preset applied last is used.

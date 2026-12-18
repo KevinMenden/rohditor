@@ -174,6 +174,7 @@ impl Session {
         cx: &mut Context<Self>,
     ) -> Self {
         let (settings, processor, settings_file) = SettingsFile::new(settings);
+        let packs = settings_file.plugins.preset_packs();
         let copies = gpu.is_some() && device::shared_context().is_none();
         Self {
             renderer: Renderer::new(workers.coordinator, settings, processor, gpu),
@@ -183,7 +184,7 @@ impl Session {
             display: DisplaySlot::new(copies),
             saves: workers.saves,
             profiles,
-            presets: Presets::new(presets),
+            presets: Presets::new(presets, packs),
             copied: None,
             tool: ActiveTool::default(),
             comparison: ComparisonView::default(),

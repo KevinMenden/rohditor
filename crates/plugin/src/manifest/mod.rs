@@ -1,12 +1,13 @@
 //! The **Plugin manifest** (`rohditor-plugin.toml`): parsing and validation.
 //!
 //! A manifest names the plugin, the WIT API version it targets, the **Capabilities** it asks
-//! for and its **Plugin contributions**: `[[adjustment]]` code and `[[models]]` data packs.
+//! for and its **Plugin contributions**: `[[adjustment]]` code and `[[models]]` and
+//! `[[presets]]` data packs.
 //! Unknown keys and tables are rejected, so a typo never silently drops a control.
 
 mod param;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use serde::Deserialize;
@@ -126,6 +127,15 @@ pub struct ModelContribution {
     pub path: String,
 }
 
+/// A data-only `[[presets]]` contribution (a **Preset pack**). `path` is relative to the plugin
+/// folder, naming one preset `.json` file or a folder of them.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PresetContribution {
+    pub id: String,
+    pub path: String,
+}
+
 /// A validated **Plugin manifest**.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Manifest {
@@ -137,6 +147,7 @@ pub struct Manifest {
     pub capabilities: BTreeSet<Capability>,
     pub adjustments: Vec<AdjustmentContribution>,
     pub models: Vec<ModelContribution>,
+    pub presets: Vec<PresetContribution>,
 }
 
 impl Manifest {
@@ -243,6 +254,8 @@ struct RawManifest {
     adjustment: Vec<RawAdjustment>,
     #[serde(default)]
     models: Vec<ModelContribution>,
+    #[serde(default)]
+    presets: Vec<PresetContribution>,
 }
 
 #[derive(Deserialize)]
@@ -294,7 +307,7 @@ impl RawManifest {
             }
         }
 
-        if self.adjustment.is_empty() && self.models.is_empty() {
+        if self.adjustment.is_empty() && self.models.is_empty() && self.presets.is_empty() {
             return Err(invalid(
                 "adjustment",
                 "a plugin must declare at least one contribution",
@@ -313,16 +326,27 @@ impl RawManifest {
             adjustments.push(adjustment);
         }
 
-        for (index, model) in self.models.iter().enumerate() {
-            check_id(&format!("models[{index}].id"), &model.id)?;
-            if !ids.insert(model.id.clone()) {
+        let data_packs = self
+            .models
+            .iter()
+            .map(|model| ("models", &model.id, &model.path))
+            .chain(
+                self.presets
+                    .iter()
+                    .map(|pack| ("presets", &pack.id, &pack.path)),
+            );
+        let mut indices = BTreeMap::new();
+        for (table, id, path) in data_packs {
+            let index = indices.entry(table).and_modify(|n| *n += 1).or_insert(0);
+            check_id(&format!("{table}[{index}].id"), id)?;
+            if !ids.insert(id.clone()) {
                 return Err(invalid(
-                    format!("models[{index}].id"),
-                    format!("contribution id {:?} is used twice", model.id),
+                    format!("{table}[{index}].id"),
+                    format!("contribution id {id:?} is used twice"),
                 ));
             }
-            crate::asset::check_name(&model.path)
-                .map_err(|reason| invalid(format!("models[{index}].path"), reason))?;
+            crate::asset::check_name(path)
+                .map_err(|reason| invalid(format!("{table}[{index}].path"), reason))?;
         }
 
         Ok(Manifest {
@@ -333,6 +357,7 @@ impl RawManifest {
             capabilities,
             adjustments,
             models: self.models,
+            presets: self.presets,
         })
     }
 }

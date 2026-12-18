@@ -263,6 +263,7 @@ impl Session {
         self.renderer.settings = next;
         // Load a plugin that was turned on before anything renders with it.
         self.settings_file.plugins.apply(&self.renderer.settings);
+        self.plugin_presets_changed();
         if changes_pixels {
             // A pick samples the pixels it was started on.
             self.stop_picking(cx);
