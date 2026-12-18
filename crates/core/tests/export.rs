@@ -692,6 +692,7 @@ fn source_info() -> RawFileInfo {
             lens_model: Some("E 35mm F2.8".to_owned()),
         },
         embedded_preview: None,
+        embedded_lens_correction: None,
     }
 }
 

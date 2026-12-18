@@ -24,7 +24,7 @@ use crate::{
     PhotometricInterpretation, RationalValue, RawDecoder, RawError, RawFileInfo, RawFrame,
     RawSession, SourceIdentity,
 };
-use crate::{dng_encoding, layout, white_level};
+use crate::{EmbeddedLensCorrection, dng_encoding, layout, lens_correction, white_level};
 
 /// `rawler` implementation of Rohditor's private decoder boundary.
 #[derive(Debug, Clone, Copy, Default)]
@@ -149,6 +149,7 @@ impl RawlerSession {
             source_lens.as_ref(),
         );
         (info.black_levels, info.white_levels) = self.levels(&raw_image);
+        info.embedded_lens_correction = embedded_lens_correction(&self.source);
         self.info = Some(info.clone());
         Ok(info)
     }
@@ -728,6 +729,7 @@ fn map_file_info(
             .map_or_else(|| map_orientation(image.orientation), map_orientation),
         capture: map_capture_metadata(metadata, source_lens),
         embedded_preview,
+        embedded_lens_correction: None,
     }
 }
 
@@ -788,6 +790,16 @@ fn source_lens_metadata(source: &RawSource) -> Option<SourceLensMetadata> {
         lens_make,
         lens_model,
     })
+}
+
+/// The lens corrections in a TIFF-based RAW file. Unreadable tags only cost
+/// the correction, never the photo.
+fn embedded_lens_correction(source: &RawSource) -> Option<EmbeddedLensCorrection> {
+    if !(source.buf().starts_with(b"II") || source.buf().starts_with(b"MM")) {
+        return None;
+    }
+    let tiff = GenericTiffReader::new_with_buffer(source.buf(), 0, 0, None).ok()?;
+    lens_correction::read(&tiff)
 }
 
 fn tiff_ascii_tag(tiff: &GenericTiffReader, tag: ExifTag) -> Option<String> {

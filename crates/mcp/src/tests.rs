@@ -145,6 +145,7 @@ fn fixture_info() -> RawFileInfo {
             lens_model: Some("FE 35mm F2.8 ZA".to_owned()),
         },
         embedded_preview: None,
+        embedded_lens_correction: None,
     }
 }
 

@@ -391,6 +391,9 @@ pub(crate) fn optics_provenance_matches(
     }
     match &adjustments.profile {
         LensProfileSelection::Automatic => true,
+        LensProfileSelection::Embedded => {
+            provenance.profile.id == rohditor_core::EMBEDDED_PROFILE_ID
+        }
         LensProfileSelection::Lensfun { profile_id } => provenance.profile.id == *profile_id,
         LensProfileSelection::Off => false,
     }

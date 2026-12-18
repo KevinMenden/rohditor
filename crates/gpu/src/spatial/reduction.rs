@@ -2,7 +2,7 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use rohditor_core::{
-    AreaReductionAxis, CancellationToken, DistortionModel, OpticsExecution,
+    AreaReductionAxis, CancellationToken, DistortionModel, OpticsExecution, RADIAL_TABLE_KNOTS,
     SpatialCompletionDescription, TcaModel, VignettingModel,
 };
 
@@ -578,11 +578,15 @@ pub(crate) fn axis_buffers(
     })
 }
 
+/// Words of the shader's `OpticsParameters`: 32 for the models, then one
+/// `vec4` per knot of the embedded radial table.
+pub(crate) const OPTICS_PARAMETER_WORDS: usize = 32 + 4 * RADIAL_TABLE_KNOTS;
+
 pub(crate) fn pack_optics_parameters(
     layout: &super::resources::ResidentLayout,
     execution: Option<&OpticsExecution>,
-) -> [u32; 32] {
-    let mut words = [0_u32; 32];
+) -> [u32; OPTICS_PARAMETER_WORDS] {
+    let mut words = [0_u32; OPTICS_PARAMETER_WORDS];
     words[0] = layout.width;
     words[1] = layout.height;
     words[2] = layout.tile_width;
@@ -618,6 +622,7 @@ pub(crate) fn pack_optics_parameters(
             words[17] = b.to_bits();
             words[18] = c.to_bits();
         }
+        Some(DistortionModel::Embedded) => words[5] = 4,
     }
     match execution.tca() {
         None => {}
@@ -633,12 +638,23 @@ pub(crate) fn pack_optics_parameters(
                 words[24 + index] = blue[index].to_bits();
             }
         }
+        Some(TcaModel::Embedded) => words[6] = 3,
     }
-    if let Some(VignettingModel::Pa { k1, k2, k3 }) = execution.vignetting() {
-        words[7] = 1;
-        words[28] = k1.to_bits();
-        words[29] = k2.to_bits();
-        words[30] = k3.to_bits();
+    match execution.vignetting() {
+        None => {}
+        Some(VignettingModel::Pa { k1, k2, k3 }) => {
+            words[7] = 1;
+            words[28] = k1.to_bits();
+            words[29] = k2.to_bits();
+            words[30] = k3.to_bits();
+        }
+        Some(VignettingModel::Embedded) => words[7] = 2,
+    }
+    if let Some(table) = execution.radial_table() {
+        let knots = table.knots().iter().flatten();
+        for (word, value) in words[32..].iter_mut().zip(knots) {
+            *word = value.to_bits();
+        }
     }
     words
 }

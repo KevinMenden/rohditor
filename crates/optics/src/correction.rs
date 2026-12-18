@@ -12,7 +12,7 @@ pub trait Cancellation: Sync {
     fn is_cancelled(&self) -> bool;
 }
 
-struct NeverCancelled;
+pub(crate) struct NeverCancelled;
 
 impl Cancellation for NeverCancelled {
     fn is_cancelled(&self) -> bool {
@@ -216,8 +216,12 @@ fn apply_vignetting(
     plan: &crate::OpticsExecution,
     cancellation: &dyn Cancellation,
 ) -> Result<(), OpticsError> {
-    let Some(crate::plan::VignettingModel::Pa { k1, k2, k3 }) = plan.vignetting else {
-        return Ok(());
+    let (k1, k2, k3) = match plan.vignetting {
+        None => return Ok(()),
+        Some(crate::plan::VignettingModel::Pa { k1, k2, k3 }) => (k1, k2, k3),
+        Some(crate::plan::VignettingModel::Embedded) => {
+            return apply_embedded_vignetting(image, plan, cancellation);
+        }
     };
     let ns = plan.norm_scale as f32;
     let radius_step = 2.0 * ns;
@@ -258,6 +262,51 @@ fn apply_vignetting(
             Ok(())
         },
     )
+}
+
+/// Multiply each pixel by the embedded vignetting gain at its radius, with
+/// the same radius arithmetic as the GPU shader.
+fn apply_embedded_vignetting(
+    image: &mut LinearRgbImage<f32>,
+    plan: &crate::OpticsExecution,
+    cancellation: &dyn Cancellation,
+) -> Result<(), OpticsError> {
+    let table = plan
+        .radial_table()
+        .expect("an embedded optics model always carries its radial table");
+    let ns = plan.norm_scale as f32;
+    let center_x = plan.center_x as f32;
+    let center_y = plan.center_y as f32;
+    let row_stride = image.row_stride();
+    image
+        .data_mut()
+        .par_chunks_mut(row_stride)
+        .enumerate()
+        .try_for_each(|(row_index, row)| -> Result<(), OpticsError> {
+            if cancellation.is_cancelled() {
+                return Err(OpticsError::Cancelled);
+            }
+            let y = -center_y + ns * row_index as f32;
+            for (column, pixel) in row
+                .as_chunks_mut::<3>()
+                .0
+                .iter_mut()
+                .take(plan.width)
+                .enumerate()
+            {
+                let x = -center_x + ns * column as f32;
+                let gain = table.sample(x.hypot(y))[3];
+                for value in pixel {
+                    *value *= gain;
+                    if !value.is_finite() {
+                        return Err(OpticsError::Correction {
+                            reason: "vignetting correction produced a non-finite pixel".to_owned(),
+                        });
+                    }
+                }
+            }
+            Ok(())
+        })
 }
 
 /// Cubic sampling core for the radial-LUT branch: identical weights, tap

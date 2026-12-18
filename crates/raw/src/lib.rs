@@ -8,6 +8,7 @@ mod details;
 mod display;
 mod dng_encoding;
 mod layout;
+mod lens_correction;
 mod model;
 mod panasonic;
 mod rawler_adapter;
@@ -18,6 +19,9 @@ pub use decoder::{
     UNSUPPORTED_RAW_EXTENSIONS,
 };
 pub use details::InfoRow;
+pub use lens_correction::{
+    ChromaticCurves, EmbeddedCorrectionSource, EmbeddedLensCorrection, RadialCurve, RadialFrame,
+};
 pub use model::{
     CameraColorMatrix, CameraMatrixOrigin, CaptureMetadata, CfaPattern, EmbeddedPreviewInfo,
     EncodedPreview, EncodedPreviewFormat, ImageRect, LevelPattern, PhotometricInterpretation,

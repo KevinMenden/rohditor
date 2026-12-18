@@ -1009,6 +1009,7 @@ fn synthetic_rggb_frame() -> RawFrame {
             orientation: Orientation::Rotate270,
             capture: CaptureMetadata::default(),
             embedded_preview: None,
+            embedded_lens_correction: None,
         },
         row_stride: width,
         mosaic: Arc::from(samples),

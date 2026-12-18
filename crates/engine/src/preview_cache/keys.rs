@@ -366,6 +366,7 @@ pub(super) struct OpticsKey {
 pub(super) enum OpticsProfileKey {
     Off,
     Automatic,
+    Embedded,
     Lensfun(String),
 }
 
@@ -379,6 +380,7 @@ impl OpticsKey {
         let profile = match &recipe.optics.profile {
             LensProfileSelection::Off => OpticsProfileKey::Off,
             LensProfileSelection::Automatic => OpticsProfileKey::Automatic,
+            LensProfileSelection::Embedded => OpticsProfileKey::Embedded,
             LensProfileSelection::Lensfun { profile_id } => {
                 OpticsProfileKey::Lensfun(profile_id.clone())
             }

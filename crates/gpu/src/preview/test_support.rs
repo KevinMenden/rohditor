@@ -253,6 +253,7 @@ pub(crate) fn synthetic_frame(orientation: Orientation) -> RawFrame {
             orientation,
             capture: CaptureMetadata::default(),
             embedded_preview: None,
+            embedded_lens_correction: None,
         },
         row_stride: width,
         mosaic: Arc::from(mosaic),

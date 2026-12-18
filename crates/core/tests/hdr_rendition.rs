@@ -355,6 +355,7 @@ fn ramp_frame() -> RawFrame {
             orientation: Orientation::Rotate90,
             capture: CaptureMetadata::default(),
             embedded_preview: None,
+            embedded_lens_correction: None,
         },
         row_stride: FRAME_WIDTH,
         mosaic: Arc::from(samples),

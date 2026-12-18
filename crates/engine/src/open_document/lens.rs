@@ -7,10 +7,12 @@ use rohditor_edit::{LensCorrection, LensProfileSelection};
 
 use super::OpenDocument;
 
-/// What the profile database has for the photo.
+/// What the photo and the profile database have for it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct LensProfiles {
-    /// What the photo's metadata matches, once looked up.
+    /// The corrections the camera wrote into the photo, if any.
+    pub embedded: Option<LensProfileSummary>,
+    /// What the photo's metadata matches in the database, once looked up.
     pub matched: Option<ProfileMatch>,
     /// All profiles that can be chosen by hand.
     pub choices: Vec<LensProfileSummary>,
@@ -19,7 +21,7 @@ pub struct LensProfiles {
 }
 
 impl LensProfiles {
-    /// The profile that is used without a choice by hand.
+    /// The Lensfun profile the photo's metadata matches.
     #[must_use]
     pub const fn detected(&self) -> Option<&LensProfileSummary> {
         match &self.matched {
@@ -42,7 +44,8 @@ impl LensProfiles {
     pub fn profile(&self, selection: &LensProfileSelection) -> Option<&LensProfileSummary> {
         match selection {
             LensProfileSelection::Off => None,
-            LensProfileSelection::Automatic => self.detected(),
+            LensProfileSelection::Automatic => self.embedded.as_ref().or(self.detected()),
+            LensProfileSelection::Embedded => self.embedded.as_ref(),
             LensProfileSelection::Lensfun { profile_id } => self
                 .choices
                 .iter()
@@ -66,9 +69,13 @@ impl LensProfiles {
         })
     }
 
-    /// Why no profile was detected.
+    /// Why no profile was detected. Nothing is missing when the photo has
+    /// embedded corrections.
     #[must_use]
     pub fn problem(&self) -> Option<String> {
+        if self.embedded.is_some() {
+            return None;
+        }
         if let Some(error) = &self.error {
             return Some(error.clone());
         }
@@ -93,11 +100,15 @@ impl OpenDocument {
     }
 
     /// Choose the lens profile. Returns whether the recipe changed. Says so if
-    /// no profile was detected for the automatic choice, which could not be
+    /// the automatic or embedded choice has no profile, since it could not be
     /// rendered.
     pub fn select_lens_profile(&mut self, selection: LensProfileSelection) -> bool {
         let profiles = &self.lens_profiles;
-        if selection == LensProfileSelection::Automatic && profiles.detected().is_none() {
+        let found = matches!(
+            selection,
+            LensProfileSelection::Automatic | LensProfileSelection::Embedded
+        );
+        if found && profiles.profile(&selection).is_none() {
             let problem = profiles.problem();
             self.notice = Some(
                 problem.unwrap_or_else(|| "The lens profile is still being looked up".to_owned()),
@@ -163,6 +174,36 @@ mod tests {
             assert_eq!(offers(selection.clone(), vignetting), Some(false));
             assert_eq!(offers(selection, LensCorrection::Distortion), Some(true));
         }
+    }
+
+    #[test]
+    fn embedded_corrections_come_first_and_need_no_match() {
+        let mut embedded = summary(rohditor_core::EMBEDDED_PROFILE_ID);
+        embedded.available.vignetting = true;
+        let profiles = LensProfiles {
+            embedded: Some(embedded.clone()),
+            ..profiles(ProfileMatch::LensNotFound)
+        };
+        assert_eq!(profiles.problem(), None);
+        let automatic = LensProfileSelection::Automatic;
+        assert_eq!(profiles.profile(&automatic), Some(&embedded));
+        assert_eq!(
+            profiles.profile(&LensProfileSelection::Embedded),
+            Some(&embedded)
+        );
+        assert_eq!(
+            profiles.offers(&automatic, LensCorrection::Vignetting),
+            Some(true)
+        );
+
+        let mut document =
+            OpenDocument::opening(1, PathBuf::from("fixture.arw"), default_recipe(None), None);
+        assert!(!document.select_lens_profile(LensProfileSelection::Embedded));
+        assert!(document.notice.take().is_some());
+        document.lens_profiles_ready(profiles);
+        assert!(document.select_lens_profile(LensProfileSelection::Embedded));
+        assert!(document.select_lens_profile(automatic));
+        assert_eq!(document.notice, None);
     }
 
     #[test]

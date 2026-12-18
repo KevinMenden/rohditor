@@ -190,7 +190,8 @@ pub(super) fn develop(file: &Path, output: &Path, arguments: DevelopArguments) -
 
     let decoder = RawlerDecoder::default();
     let pipeline = match recipe.optics.profile {
-        LensProfileSelection::Off => CpuPipeline::default(),
+        // Embedded corrections need no profile database.
+        LensProfileSelection::Off | LensProfileSelection::Embedded => CpuPipeline::default(),
         LensProfileSelection::Automatic | LensProfileSelection::Lensfun { .. } => {
             let service = OpticsService::load_bundled()
                 .context("could not load the bundled Lensfun profile database")?;

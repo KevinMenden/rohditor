@@ -67,7 +67,7 @@ pub use export::{
 };
 pub use geometry::{OutputGeometry, ResolvedCropRect};
 pub use highlight::HighlightDiagnostics;
-pub use optics::optics_query_from_info;
+pub use optics::{embedded_lens_profile, optics_query_from_info};
 pub use output::{paths_refer_to_same_file, write_output_bytes};
 pub use pipeline::{
     CPU_WORKING_SET_LIMIT_BYTES, CapturedCameraSource, CpuPipeline, CpuPreviewWorkspace,
@@ -98,9 +98,10 @@ pub use rohditor_highlight::{
     OPPOSED_ALGORITHM_VERSION, OpposedStats,
 };
 pub use rohditor_optics::{
-    CorrectionComponents, DatabaseProvenance, DistortionModel, LensProfileSummary, MetadataField,
-    OPTICS_ALGORITHM_VERSION, OpticsError, OpticsExecution, OpticsProvenance, OpticsQuery,
-    OpticsService, ProfileMatch, ProfileRequest, TcaModel, VignettingModel,
+    CorrectionComponents, DatabaseProvenance, DistortionModel, EMBEDDED_PROFILE_ID,
+    EmbeddedProfile, LensProfileSummary, MetadataField, OPTICS_ALGORITHM_VERSION, OpticsError,
+    OpticsExecution, OpticsProvenance, OpticsQuery, OpticsService, ProfileMatch, ProfileRequest,
+    RADIAL_TABLE_KNOTS, RadialTable, TcaModel, VignettingModel,
 };
 pub use sharpening::{
     CAPTURE_SHARPENING_ALGORITHM_VERSION, CAPTURE_SHARPENING_FLOOR, CAPTURE_SHARPENING_ITERATIONS,
