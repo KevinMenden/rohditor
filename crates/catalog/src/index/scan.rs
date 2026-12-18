@@ -1,0 +1,78 @@
+//! Recursive directory walker for indexing library root folders.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use tracing::warn;
+
+use crate::scanner::{
+    CatalogEntry, ScanError, display_order, is_hidden, is_supported_file, read_folder,
+    source_identity,
+};
+
+/// Recursively discover every supported RAW file below `root`.
+///
+/// Follows the same visibility rules as [`crate::scan_folder`]: hidden files,
+/// hidden directories, and symbolic links are skipped. Subfolders that cannot
+/// be read are logged and skipped so one unreadable directory does not abort
+/// a library scan; `root` itself must exist and be a readable directory.
+pub fn walk_supported_files(root: &Path) -> Result<Vec<CatalogEntry>, ScanError> {
+    let first = read_folder(root)?;
+    let mut entries = Vec::new();
+    let mut pending_dirs = Vec::new();
+    collect_dir(first, &mut entries, &mut pending_dirs);
+
+    while let Some(dir) = pending_dirs.pop() {
+        match fs::read_dir(&dir) {
+            Ok(read_dir) => collect_dir(read_dir, &mut entries, &mut pending_dirs),
+            Err(error) => {
+                warn!(%error, path = %dir.display(), "skipping unreadable subfolder during index scan");
+            }
+        }
+    }
+
+    entries.sort_by(|left, right| {
+        display_order(
+            (left.file_name(), left.path()),
+            (right.file_name(), right.path()),
+        )
+    });
+    Ok(entries)
+}
+
+fn collect_dir(
+    read_dir: fs::ReadDir,
+    entries: &mut Vec<CatalogEntry>,
+    pending_dirs: &mut Vec<PathBuf>,
+) {
+    for directory_entry in read_dir {
+        let Ok(directory_entry) = directory_entry else {
+            continue;
+        };
+        let file_name = directory_entry.file_name();
+        if is_hidden(&file_name) {
+            continue;
+        }
+        let Ok(file_type) = directory_entry.file_type() else {
+            continue;
+        };
+        if file_type.is_dir() {
+            pending_dirs.push(directory_entry.path());
+            continue;
+        }
+        if !is_supported_file(&directory_entry) {
+            continue;
+        }
+        let Ok(metadata) = directory_entry.metadata() else {
+            continue;
+        };
+        if !metadata.is_file() {
+            continue;
+        }
+        entries.push(CatalogEntry::new(
+            directory_entry.path(),
+            file_name.to_string_lossy().into_owned(),
+            source_identity(&metadata),
+        ));
+    }
+}

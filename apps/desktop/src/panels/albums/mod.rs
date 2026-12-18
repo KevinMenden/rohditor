@@ -21,6 +21,7 @@ use crate::theme::{SMALL_FONT_SIZE, theme};
 use crate::ui::button::button;
 use crate::ui::keys::{Confirm, SelectNext, SelectPrevious};
 use crate::ui::menu::MenuEntry;
+use crate::ui::test_id::TestId as _;
 use crate::ui::tree::{self, Enter, First, Last, Leave};
 
 const CONTEXT: &str = "Albums";
@@ -159,8 +160,121 @@ impl AlbumsPanel {
         });
     }
 
+    fn show_smart_collection_menu(
+        &self,
+        name: &str,
+        at: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let entry = |label, run: fn(&AlbumCommands, String, &mut Window, &mut App)| {
+            let (commands, name) = (self.commands.clone(), name.to_owned());
+            MenuEntry::new(label, move |window, cx| {
+                run(&commands, name.clone(), window, cx);
+            })
+        };
+        let mut entries = Vec::new();
+        let library = self.commands.library.read(cx);
+        if library.shown_smart_collection() == Some(name) {
+            let photos: Vec<PathBuf> = (0..library.len())
+                .filter_map(|pos| library.photo(pos).map(|p| p.path.to_path_buf()))
+                .collect();
+            if !photos.is_empty() {
+                entries.push(MenuEntry::new("Export Photos…", move |window, cx| {
+                    window.dispatch_action(ExportPhotos(photos.clone()).boxed_clone(), cx);
+                }));
+            }
+        }
+        entries.push(entry("Rename…", AlbumCommands::rename_smart_collection));
+        entries.push(entry("Delete…", AlbumCommands::delete_smart_collection));
+        self.commands.overlays.update(cx, |overlays, cx| {
+            overlays.show_menu(at, entries, window, cx);
+        });
+    }
+
+    fn smart_collections_section(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
+        let theme = theme();
+        let library = self.commands.library.read(cx);
+        let collections: Vec<(String, String)> = library
+            .smart_collections()
+            .iter()
+            .map(|c| (c.name().to_owned(), c.query().summary()))
+            .collect();
+        if collections.is_empty() {
+            return None;
+        }
+        let shown = library.shown_smart_collection().map(str::to_owned);
+        let rows: Vec<_> = collections
+            .into_iter()
+            .enumerate()
+            .map(|(index, (name, summary))| {
+                let active = shown.as_deref() == Some(name.as_str());
+                let click_name = name.clone();
+                let menu_name = name.clone();
+                div()
+                    .id(("smart-collection-row", index))
+                    .test_id(format!("smart-collection:{name}"))
+                    .flex()
+                    .items_center()
+                    .gap_1p5()
+                    .h(gpui::px(24.0))
+                    .px_2()
+                    .cursor_pointer()
+                    .text_color(if active { theme.text } else { theme.muted })
+                    .when(active, |row| row.bg(theme.selected))
+                    .when(!active, |row| row.hover(move |s| s.bg(theme.hover)))
+                    .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.commands.library.update(cx, |library, cx| {
+                            library.show_smart_collection(&click_name, cx);
+                        });
+                    }))
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(move |this, event: &gpui::MouseDownEvent, window, cx| {
+                            this.show_smart_collection_menu(&menu_name, event.position, window, cx);
+                        }),
+                    )
+                    .child(crate::ui::button::icon(
+                        crate::assets::Icon::Search,
+                        if active { theme.accent } else { theme.faint },
+                    ))
+                    .child(div().flex_1().min_w_0().truncate().child(name))
+                    .child(
+                        div()
+                            .flex_none()
+                            .max_w(gpui::px(88.0))
+                            .truncate()
+                            .text_size(SMALL_FONT_SIZE)
+                            .text_color(theme.faint)
+                            .child(summary),
+                    )
+            })
+            .collect();
+
+        Some(
+            div()
+                .flex()
+                .flex_col()
+                .flex_none()
+                .py_1()
+                .border_b_1()
+                .border_color(theme.border)
+                .child(
+                    div()
+                        .px_2()
+                        .py_0p5()
+                        .text_size(SMALL_FONT_SIZE)
+                        .text_color(theme.faint)
+                        .child("Smart Collections"),
+                )
+                .children(rows)
+                .into_any_element(),
+        )
+    }
+
     /// Instead of the tree while there are no albums.
-    fn empty(&self) -> impl IntoElement + use<> {
+    fn empty(&self, has_smart_collections: bool) -> impl IntoElement + use<> {
         div()
             .flex()
             .flex_col()
@@ -169,6 +283,13 @@ impl AlbumsPanel {
             .p_3()
             .text_color(theme().faint)
             .child("No albums yet.")
+            .when(!has_smart_collections, |el| {
+                el.child(
+                    div()
+                        .text_size(SMALL_FONT_SIZE)
+                        .child("Save a search in Gallery to create a smart collection."),
+                )
+            })
             .child(button("new-album", "New Album…", |_, window, cx| {
                 window.dispatch_action(Box::new(NewAlbum), cx);
             }))
@@ -235,15 +356,29 @@ impl AlbumsPanel {
 impl Render for AlbumsPanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = theme();
+        let smart = self.smart_collections_section(cx);
+        let has_smart = smart.is_some();
         let library = self.commands.library.read(cx);
         let count = library.album_tree().rows().len();
-        let warnings = library.album_warnings().to_vec();
+        let mut warnings = library.album_warnings().to_vec();
+        warnings.extend(library.smart_collection_warnings().iter().cloned());
         div()
             .flex()
             .flex_col()
             .size_full()
+            .children(smart)
+            .when(has_smart && count > 0, |el| {
+                el.child(
+                    div()
+                        .px_2()
+                        .pt_1p5()
+                        .text_size(SMALL_FONT_SIZE)
+                        .text_color(theme.faint)
+                        .child("Albums"),
+                )
+            })
             .child(if count == 0 {
-                self.empty().into_any_element()
+                self.empty(has_smart).into_any_element()
             } else {
                 self.tree(count, cx).into_any_element()
             })

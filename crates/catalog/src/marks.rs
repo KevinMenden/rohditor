@@ -1,8 +1,8 @@
 //! A photo's **Rating**, **Color label** and **Pick flag**: library metadata, not edits.
 //!
 //! They are stored in the photo's sidecar beside its recipe, so they travel
-//! with the file and need no database (see [`crate::persistence`]). They never
-//! reach the recipe, so they stay out of the render path and the preview cache.
+//! with the file and need no database to remain durable. They never reach the
+//! recipe, so they stay out of the render path and the preview cache.
 
 use serde::{Deserialize, Serialize};
 
@@ -38,6 +38,24 @@ impl ColorLabel {
             Self::Purple => "Purple",
         }
     }
+
+    /// The stable lowercase name stored in sidecars and the catalog index.
+    pub const fn stable_name(self) -> &'static str {
+        match self {
+            Self::Red => "red",
+            Self::Yellow => "yellow",
+            Self::Green => "green",
+            Self::Blue => "blue",
+            Self::Purple => "purple",
+        }
+    }
+
+    /// Parse a color label by its stable name (case-insensitive).
+    pub fn from_stable_name(name: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|label| label.stable_name().eq_ignore_ascii_case(name.trim()))
+    }
 }
 
 /// Whether culling kept a photo, dropped it, or has not decided yet.
@@ -59,6 +77,22 @@ impl PickFlag {
             Self::Picked => "Picked",
             Self::Rejected => "Rejected",
         }
+    }
+
+    /// The stable lowercase name stored in sidecars and the catalog index.
+    pub const fn stable_name(self) -> &'static str {
+        match self {
+            Self::Unflagged => "unflagged",
+            Self::Picked => "picked",
+            Self::Rejected => "rejected",
+        }
+    }
+
+    /// Parse a pick flag by its stable name (case-insensitive).
+    pub fn from_stable_name(name: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|flag| flag.stable_name().eq_ignore_ascii_case(name.trim()))
     }
 }
 
@@ -118,7 +152,8 @@ impl MarksChange {
 }
 
 /// Which photos the library shows. The default shows all of them.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct MarksFilter {
     /// Only photos with at least this many stars.
     pub min_rating: u8,
@@ -280,5 +315,22 @@ mod tests {
         assert_eq!(old.flag, PickFlag::Unflagged);
         let picked: PhotoMarks = serde_json::from_str(r#"{"flag":"picked"}"#).expect("parse");
         assert_eq!(picked, flagged(PickFlag::Picked));
+    }
+
+    #[test]
+    fn stable_names_round_trip_case_insensitively() {
+        for label in ColorLabel::ALL {
+            assert_eq!(
+                ColorLabel::from_stable_name(label.stable_name()),
+                Some(label)
+            );
+            assert_eq!(ColorLabel::from_stable_name(label.label()), Some(label));
+        }
+        assert_eq!(ColorLabel::from_stable_name("orange"), None);
+        for flag in PickFlag::ALL {
+            assert_eq!(PickFlag::from_stable_name(flag.stable_name()), Some(flag));
+            assert_eq!(PickFlag::from_stable_name(flag.label()), Some(flag));
+        }
+        assert_eq!(PickFlag::from_stable_name("maybe"), None);
     }
 }

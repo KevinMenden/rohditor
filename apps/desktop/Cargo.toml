@@ -26,6 +26,7 @@ gpui_renderer_wgpu = { path = "vendor/gpui_renderer_wgpu" }
 image = { version = "0.25", default-features = false, features = ["png"] }
 rohditor-app-dirs = { path = "../../crates/app-dirs" }
 rohditor-camera-profile = { path = "../../crates/camera-profile" }
+rohditor-catalog = { path = "../../crates/catalog" }
 rohditor-core = { path = "../../crates/core" }
 rohditor-demosaic = { path = "../../crates/demosaic" }
 rohditor-edit = { path = "../../crates/edit" }

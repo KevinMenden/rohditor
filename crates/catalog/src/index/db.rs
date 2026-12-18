@@ -1,0 +1,910 @@
+//! SQLite-backed catalog index for fast cross-folder search and smart collections.
+
+use std::collections::{HashMap, HashSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use rohditor_raw::{RawDecoder, RawFileInfo};
+use rusqlite::{Connection, ErrorCode, OptionalExtension, Transaction, params, params_from_iter};
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+use tracing::warn;
+
+use super::query::{IndexQuery, build_query_sql, normalize_date};
+use super::scan::walk_supported_files;
+use super::schema::{self, INDEX_SCHEMA_VERSION};
+use super::sidecar::{
+    FileStamp, file_stamp_from_identity, normalize_keywords, read_sidecar_index_data, stat_sidecar,
+};
+use crate::marks::{ColorLabel, PhotoMarks, PickFlag};
+use crate::scanner::{CatalogEntry, ScanError, scan_folder};
+
+/// Number of writes grouped into one SQLite transaction during a scan.
+const WRITE_BATCH_SIZE: usize = 256;
+
+/// Errors returned while opening, updating, or querying the catalog index.
+#[derive(Debug, Error)]
+pub enum IndexError {
+    #[error("could not prepare index directory {path}: {source}")]
+    CreateDir {
+        path: PathBuf,
+        #[source]
+        source: std::io::Error,
+    },
+
+    #[error("catalog index database error: {0}")]
+    Sqlite(#[from] rusqlite::Error),
+
+    #[error("could not scan library folder: {0}")]
+    Scan(#[from] ScanError),
+}
+
+/// Complete record for one photo written to the index.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PhotoRecord {
+    pub path: PathBuf,
+    pub file_name: String,
+    pub raw_stamp: FileStamp,
+    pub sidecar_stamp: Option<FileStamp>,
+    pub camera_make: Option<String>,
+    pub camera_model: Option<String>,
+    pub camera_label: Option<String>,
+    pub lens_make: Option<String>,
+    pub lens_model: Option<String>,
+    pub lens_label: Option<String>,
+    pub captured_at: Option<String>,
+    pub iso: Option<u32>,
+    pub aperture: Option<f64>,
+    pub focal_length: Option<f64>,
+    pub exposure_time: Option<f64>,
+    pub marks: PhotoMarks,
+    pub keywords: Vec<String>,
+}
+
+impl PhotoRecord {
+    /// Build an index record from a discovered file, its probed RAW header,
+    /// and its sidecar data.
+    #[must_use]
+    pub fn from_probe(
+        entry: &CatalogEntry,
+        info: &RawFileInfo,
+        marks: PhotoMarks,
+        keywords: Vec<String>,
+        sidecar_stamp: Option<FileStamp>,
+    ) -> Self {
+        let camera_label = non_empty(info.camera_label());
+        let camera_make = non_empty(info.clean_make.trim().to_owned())
+            .or_else(|| non_empty(info.make.trim().to_owned()));
+        let camera_model = non_empty(info.clean_model.trim().to_owned())
+            .or_else(|| non_empty(info.model.trim().to_owned()));
+        let lens_make = info
+            .capture
+            .lens_make
+            .as_deref()
+            .and_then(|s| non_empty(s.trim().to_owned()));
+        let lens_model = info
+            .capture
+            .lens_model
+            .as_deref()
+            .and_then(|s| non_empty(s.trim().to_owned()));
+        let lens_label = info
+            .capture
+            .lens_label()
+            .and_then(|s| non_empty(s.trim().to_owned()));
+        let captured_at = info
+            .capture
+            .captured_at_label()
+            .map(|date| normalize_date(&date));
+        let aperture = info
+            .capture
+            .aperture
+            .and_then(|value| value.as_f64())
+            .filter(|value| *value > 0.0 && value.is_finite());
+        let focal_length = info
+            .capture
+            .focal_length
+            .and_then(|value| value.as_f64())
+            .filter(|value| *value > 0.0 && value.is_finite());
+        let exposure_time = info
+            .capture
+            .exposure_time
+            .and_then(|value| value.as_f64())
+            .filter(|value| *value > 0.0 && value.is_finite());
+        let iso = info.capture.iso.filter(|iso| *iso > 0);
+
+        Self {
+            path: entry.path().to_path_buf(),
+            file_name: entry.file_name().to_owned(),
+            raw_stamp: file_stamp_from_identity(entry.source_identity()),
+            sidecar_stamp,
+            camera_make,
+            camera_model,
+            camera_label,
+            lens_make,
+            lens_model,
+            lens_label,
+            captured_at,
+            iso,
+            aperture,
+            focal_length,
+            exposure_time,
+            marks,
+            keywords: normalize_keywords(&keywords),
+        }
+    }
+}
+
+/// One photo returned by a catalog index query.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct IndexedPhoto {
+    pub path: PathBuf,
+    pub file_name: String,
+    pub camera_label: Option<String>,
+    pub lens_label: Option<String>,
+    pub captured_at: Option<String>,
+    pub iso: Option<u32>,
+    pub aperture: Option<f64>,
+    pub focal_length: Option<f64>,
+    pub exposure_time: Option<f64>,
+    pub marks: PhotoMarks,
+    pub keywords: Vec<String>,
+}
+
+/// Distinct filter values present in the index, for populating search controls.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IndexFacets {
+    pub cameras: Vec<String>,
+    pub lenses: Vec<String>,
+    pub keywords: Vec<String>,
+}
+
+/// Summary statistics about the catalog index database.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IndexStats {
+    pub photo_count: usize,
+    pub camera_count: usize,
+    pub lens_count: usize,
+    pub keyword_count: usize,
+    pub schema_version: u32,
+    pub database_bytes: Option<u64>,
+}
+
+/// Progress reported during an index scan or rebuild.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ScanProgress {
+    pub scanned: usize,
+    pub total: usize,
+}
+
+/// Counts of what a scan or rebuild changed in the index.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScanReport {
+    pub added: usize,
+    pub updated: usize,
+    pub unchanged: usize,
+    pub removed: usize,
+    pub failed: usize,
+}
+
+impl ScanReport {
+    /// Whether the scan modified any row in the index.
+    #[must_use]
+    pub const fn changed(&self) -> bool {
+        self.added > 0 || self.updated > 0 || self.removed > 0
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct StoredStamps {
+    raw: FileStamp,
+    sidecar: Option<FileStamp>,
+}
+
+enum PendingWrite {
+    Full(Box<PhotoRecord>),
+    Sidecar {
+        path: String,
+        stamp: Option<FileStamp>,
+        marks: PhotoMarks,
+        keywords: Vec<String>,
+    },
+}
+
+/// SQLite-backed search index for a Rohditor library.
+pub struct CatalogIndex {
+    conn: Connection,
+    db_path: Option<PathBuf>,
+    needs_rebuild: bool,
+}
+
+impl CatalogIndex {
+    /// Open or create the SQLite catalog index at `path`.
+    ///
+    /// If the database file is corrupt or has an incompatible schema version,
+    /// it is recreated cleanly and [`Self::needs_rebuild`] returns `true`.
+    pub fn open(path: impl AsRef<Path>) -> Result<Self, IndexError> {
+        let path = path.as_ref();
+        if let Some(parent) = path.parent()
+            && !parent.as_os_str().is_empty()
+        {
+            fs::create_dir_all(parent).map_err(|source| IndexError::CreateDir {
+                path: parent.to_path_buf(),
+                source,
+            })?;
+        }
+
+        match open_and_initialize(path) {
+            Ok((conn, needs_rebuild)) => Ok(Self {
+                conn,
+                db_path: Some(path.to_path_buf()),
+                needs_rebuild,
+            }),
+            Err(error) if is_corrupt_sqlite_error(&error) => {
+                warn!(
+                    %error,
+                    path = %path.display(),
+                    "catalog index database is corrupt; recreating it from scratch"
+                );
+                remove_database_files(path);
+                let (conn, _) = open_and_initialize(path)?;
+                Ok(Self {
+                    conn,
+                    db_path: Some(path.to_path_buf()),
+                    needs_rebuild: true,
+                })
+            }
+            Err(error) => Err(IndexError::Sqlite(error)),
+        }
+    }
+
+    /// Open a temporary in-memory index (for tests and benchmarks).
+    pub fn open_in_memory() -> Result<Self, IndexError> {
+        let conn = Connection::open_in_memory()?;
+        let needs_rebuild = schema::initialize(&conn, false)?;
+        Ok(Self {
+            conn,
+            db_path: None,
+            needs_rebuild,
+        })
+    }
+
+    /// `true` when the database was just created, recreated after corruption,
+    /// or reset for a schema change and should be filled by a scan.
+    #[must_use]
+    pub const fn needs_rebuild(&self) -> bool {
+        self.needs_rebuild
+    }
+
+    /// Drop every row and re-index all supported RAW files below `roots`.
+    pub fn rebuild(
+        &mut self,
+        roots: &[PathBuf],
+        decoder: &dyn RawDecoder,
+        on_progress: &mut dyn FnMut(ScanProgress),
+    ) -> Result<ScanReport, IndexError> {
+        schema::clear_all(&self.conn)?;
+        let report = self.scan_roots(roots, decoder, on_progress)?;
+        self.needs_rebuild = false;
+        Ok(report)
+    }
+
+    /// Incrementally index every supported RAW file below `roots`.
+    ///
+    /// Unchanged files (same RAW and sidecar size and mtime) are skipped
+    /// without opening the RAW or sidecar. Roots that are currently missing
+    /// (for example on an unplugged drive) keep their indexed rows until they
+    /// return; rows outside every configured root and missing files inside
+    /// mounted roots are removed.
+    pub fn scan_roots(
+        &mut self,
+        roots: &[PathBuf],
+        decoder: &dyn RawDecoder,
+        on_progress: &mut dyn FnMut(ScanProgress),
+    ) -> Result<ScanReport, IndexError> {
+        let existing = load_existing_stamps(&self.conn)?;
+        let mut mounted_roots = Vec::new();
+        let mut discovered = Vec::new();
+        let mut seen_paths = HashSet::new();
+
+        for root in roots {
+            match walk_supported_files(root) {
+                Ok(entries) => {
+                    mounted_roots.push(root.clone());
+                    for entry in entries {
+                        let Some(path_str) = entry.path().to_str() else {
+                            warn!(
+                                path = %entry.path().display(),
+                                "skipping non-UTF-8 path during index scan"
+                            );
+                            continue;
+                        };
+                        if seen_paths.insert(path_str.to_owned()) {
+                            discovered.push(entry);
+                        }
+                    }
+                }
+                Err(ScanError::NotFound { .. }) => {
+                    // Offline/unmounted root: preserve its indexed rows until it returns.
+                }
+                Err(error) => {
+                    warn!(
+                        %error,
+                        root = %root.display(),
+                        "skipping unreadable library root during index scan"
+                    );
+                }
+            }
+        }
+
+        let mut report = self.index_entries(&discovered, &existing, decoder, on_progress)?;
+
+        let to_remove: Vec<String> = existing
+            .keys()
+            .filter(|path_str| {
+                if seen_paths.contains(path_str.as_str()) {
+                    return false;
+                }
+                let path = Path::new(path_str.as_str());
+                let under_mounted = mounted_roots.iter().any(|root| path.starts_with(root));
+                let under_any_root = roots.iter().any(|root| path.starts_with(root));
+                under_mounted || !under_any_root
+            })
+            .cloned()
+            .collect();
+
+        if !to_remove.is_empty() {
+            report.removed = self.delete_paths(&to_remove)?;
+        }
+        self.needs_rebuild = false;
+        Ok(report)
+    }
+
+    /// Incrementally scan the direct supported RAW files of one `folder`.
+    ///
+    /// Adds or updates files in `folder` and removes rows directly inside
+    /// `folder` that no longer exist on disk. Subfolders and other folders are
+    /// untouched.
+    pub fn scan_folder(
+        &mut self,
+        folder: &Path,
+        decoder: &dyn RawDecoder,
+    ) -> Result<ScanReport, IndexError> {
+        let entries = scan_folder(folder)?;
+        let existing = load_existing_stamps(&self.conn)?;
+        let mut seen = HashSet::with_capacity(entries.len());
+        let mut utf8_entries = Vec::with_capacity(entries.len());
+        for entry in entries {
+            if let Some(path_str) = entry.path().to_str() {
+                seen.insert(path_str.to_owned());
+                utf8_entries.push(entry);
+            }
+        }
+
+        let mut noop = |_| {};
+        let mut report = self.index_entries(&utf8_entries, &existing, decoder, &mut noop)?;
+
+        let to_remove: Vec<String> = existing
+            .keys()
+            .filter(|path_str| {
+                !seen.contains(path_str.as_str())
+                    && Path::new(path_str.as_str()).parent() == Some(folder)
+            })
+            .cloned()
+            .collect();
+
+        if !to_remove.is_empty() {
+            report.removed = self.delete_paths(&to_remove)?;
+        }
+        Ok(report)
+    }
+
+    /// Insert or update one photo record.
+    pub fn upsert_photo(&mut self, record: &PhotoRecord) -> Result<(), IndexError> {
+        let tx = self.conn.transaction()?;
+        upsert_photo_tx(&tx, record)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Insert or update a batch of photo records in one SQLite transaction.
+    pub fn upsert_photos_batch(&mut self, records: &[PhotoRecord]) -> Result<(), IndexError> {
+        let tx = self.conn.transaction()?;
+        for record in records {
+            upsert_photo_tx(&tx, record)?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Update the marks, keywords, and sidecar stamp of an already-indexed
+    /// photo after the editor writes its sidecar. Returns `true` if a row was
+    /// updated.
+    pub fn update_photo_sidecar(
+        &mut self,
+        path: &Path,
+        marks: PhotoMarks,
+        keywords: &[String],
+    ) -> Result<bool, IndexError> {
+        let Some(path_str) = path.to_str() else {
+            return Ok(false);
+        };
+        let stamp = stat_sidecar(path);
+        let normalized = normalize_keywords(keywords);
+        let tx = self.conn.transaction()?;
+        let updated = update_sidecar_tx(&tx, path_str, stamp, marks, &normalized)?;
+        tx.commit()?;
+        Ok(updated)
+    }
+
+    /// Re-read the `.rohdit` sidecar on disk for one already-indexed photo and
+    /// update its row. Returns `true` if a row was updated.
+    pub fn refresh_photo_sidecar(&mut self, path: &Path) -> Result<bool, IndexError> {
+        let Some(path_str) = path.to_str() else {
+            return Ok(false);
+        };
+        let sidecar = read_sidecar_index_data(path);
+        let tx = self.conn.transaction()?;
+        let updated = update_sidecar_tx(
+            &tx,
+            path_str,
+            sidecar.stamp,
+            sidecar.marks,
+            &sidecar.keywords,
+        )?;
+        tx.commit()?;
+        Ok(updated)
+    }
+
+    /// Query indexed photos matching `query`, ordered by capture date
+    /// (newest first, undated last) and then filename.
+    pub fn query(&self, query: &IndexQuery) -> Result<Vec<IndexedPhoto>, IndexError> {
+        let (sql, params) = build_query_sql(query);
+        let mut stmt = self.conn.prepare(&sql)?;
+        let mut photos = stmt
+            .query_map(params_from_iter(params), row_to_indexed_photo)?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+
+        if !photos.is_empty() {
+            let mut kw_map = load_keywords_by_photo(&self.conn)?;
+            if !kw_map.is_empty() {
+                for photo in &mut photos {
+                    if let Some(path_str) = photo.path.to_str()
+                        && let Some(keywords) = kw_map.remove(path_str)
+                    {
+                        photo.keywords = keywords;
+                    }
+                }
+            }
+        }
+
+        Ok(photos)
+    }
+
+    /// Return distinct camera labels, lens labels, and keywords present in the
+    /// index for populating filter menus.
+    pub fn facets(&self) -> Result<IndexFacets, IndexError> {
+        let cameras = distinct_strings(
+            &self.conn,
+            "SELECT DISTINCT camera_label FROM photos \
+             WHERE camera_label IS NOT NULL AND camera_label != '' \
+             ORDER BY camera_label COLLATE NOCASE",
+        )?;
+        let lenses = distinct_strings(
+            &self.conn,
+            "SELECT DISTINCT lens_label FROM photos \
+             WHERE lens_label IS NOT NULL AND lens_label != '' \
+             ORDER BY lens_label COLLATE NOCASE",
+        )?;
+        let keywords = distinct_strings(
+            &self.conn,
+            "SELECT MIN(keyword) FROM photo_keywords \
+             GROUP BY keyword_lower \
+             ORDER BY keyword_lower",
+        )?;
+        Ok(IndexFacets {
+            cameras,
+            lenses,
+            keywords,
+        })
+    }
+
+    /// Return summary counts and database file size.
+    pub fn stats(&self) -> Result<IndexStats, IndexError> {
+        let photo_count: i64 = self
+            .conn
+            .query_row("SELECT COUNT(*) FROM photos", [], |row| row.get(0))?;
+        let camera_count: i64 = self.conn.query_row(
+            "SELECT COUNT(DISTINCT LOWER(camera_label)) FROM photos \
+             WHERE camera_label IS NOT NULL AND camera_label != ''",
+            [],
+            |row| row.get(0),
+        )?;
+        let lens_count: i64 = self.conn.query_row(
+            "SELECT COUNT(DISTINCT LOWER(lens_label)) FROM photos \
+             WHERE lens_label IS NOT NULL AND lens_label != ''",
+            [],
+            |row| row.get(0),
+        )?;
+        let keyword_count: i64 = self.conn.query_row(
+            "SELECT COUNT(DISTINCT keyword_lower) FROM photo_keywords",
+            [],
+            |row| row.get(0),
+        )?;
+        let database_bytes = self
+            .db_path
+            .as_deref()
+            .and_then(|path| fs::metadata(path).ok())
+            .map(|meta| meta.len());
+
+        Ok(IndexStats {
+            photo_count: usize::try_from(photo_count).unwrap_or(0),
+            camera_count: usize::try_from(camera_count).unwrap_or(0),
+            lens_count: usize::try_from(lens_count).unwrap_or(0),
+            keyword_count: usize::try_from(keyword_count).unwrap_or(0),
+            schema_version: INDEX_SCHEMA_VERSION,
+            database_bytes,
+        })
+    }
+
+    fn index_entries(
+        &mut self,
+        entries: &[CatalogEntry],
+        existing: &HashMap<String, StoredStamps>,
+        decoder: &dyn RawDecoder,
+        on_progress: &mut dyn FnMut(ScanProgress),
+    ) -> Result<ScanReport, IndexError> {
+        let total = entries.len();
+        let mut report = ScanReport::default();
+        let mut pending: Vec<PendingWrite> = Vec::with_capacity(WRITE_BATCH_SIZE);
+
+        for (index, entry) in entries.iter().enumerate() {
+            let Some(path_str) = entry.path().to_str() else {
+                continue;
+            };
+            let raw_stamp = file_stamp_from_identity(entry.source_identity());
+            let sidecar_stamp = stat_sidecar(entry.path());
+
+            match existing.get(path_str) {
+                Some(stored) if stored.raw == raw_stamp && stored.sidecar == sidecar_stamp => {
+                    report.unchanged += 1;
+                }
+                Some(stored) if stored.raw == raw_stamp => {
+                    let sidecar = read_sidecar_index_data(entry.path());
+                    pending.push(PendingWrite::Sidecar {
+                        path: path_str.to_owned(),
+                        stamp: sidecar.stamp,
+                        marks: sidecar.marks,
+                        keywords: sidecar.keywords,
+                    });
+                    report.updated += 1;
+                }
+                existing_row => match decoder.probe(entry.path()) {
+                    Ok(info) => {
+                        let sidecar = read_sidecar_index_data(entry.path());
+                        let record = PhotoRecord::from_probe(
+                            entry,
+                            &info,
+                            sidecar.marks,
+                            sidecar.keywords,
+                            sidecar.stamp,
+                        );
+                        pending.push(PendingWrite::Full(Box::new(record)));
+                        if existing_row.is_some() {
+                            report.updated += 1;
+                        } else {
+                            report.added += 1;
+                        }
+                    }
+                    Err(error) => {
+                        warn!(
+                            %error,
+                            path = %entry.path().display(),
+                            "skipping RAW file that failed header probe during index scan"
+                        );
+                        report.failed += 1;
+                    }
+                },
+            }
+
+            if pending.len() >= WRITE_BATCH_SIZE {
+                self.flush_writes(&mut pending)?;
+            }
+            if (index + 1) % 64 == 0 || index + 1 == total {
+                on_progress(ScanProgress {
+                    scanned: index + 1,
+                    total,
+                });
+            }
+        }
+
+        if !pending.is_empty() {
+            self.flush_writes(&mut pending)?;
+        }
+        Ok(report)
+    }
+
+    fn flush_writes(&mut self, pending: &mut Vec<PendingWrite>) -> Result<(), IndexError> {
+        let tx = self.conn.transaction()?;
+        for write in pending.drain(..) {
+            match write {
+                PendingWrite::Full(record) => upsert_photo_tx(&tx, &record)?,
+                PendingWrite::Sidecar {
+                    path,
+                    stamp,
+                    marks,
+                    keywords,
+                } => {
+                    update_sidecar_tx(&tx, &path, stamp, marks, &keywords)?;
+                }
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    fn delete_paths(&mut self, paths: &[String]) -> Result<usize, IndexError> {
+        let tx = self.conn.transaction()?;
+        let mut deleted = 0;
+        {
+            let mut stmt = tx.prepare_cached("DELETE FROM photos WHERE path = ?1")?;
+            for path in paths {
+                deleted += stmt.execute(params![path])?;
+            }
+        }
+        tx.commit()?;
+        Ok(deleted)
+    }
+}
+
+fn open_and_initialize(path: &Path) -> rusqlite::Result<(Connection, bool)> {
+    let conn = Connection::open(path)?;
+    let needs_rebuild = schema::initialize(&conn, true)?;
+    Ok((conn, needs_rebuild))
+}
+
+fn is_corrupt_sqlite_error(error: &rusqlite::Error) -> bool {
+    matches!(
+        error.sqlite_error_code(),
+        Some(ErrorCode::NotADatabase | ErrorCode::DatabaseCorrupt)
+    )
+}
+
+fn remove_database_files(path: &Path) {
+    let _ = fs::remove_file(path);
+    let mut wal = path.as_os_str().to_os_string();
+    wal.push("-wal");
+    let _ = fs::remove_file(PathBuf::from(wal));
+    let mut shm = path.as_os_str().to_os_string();
+    shm.push("-shm");
+    let _ = fs::remove_file(PathBuf::from(shm));
+}
+
+fn load_existing_stamps(conn: &Connection) -> rusqlite::Result<HashMap<String, StoredStamps>> {
+    let mut stmt = conn.prepare(
+        "SELECT path, size_bytes, modified_unix_nanos, sidecar_size_bytes, sidecar_modified_unix_nanos \
+         FROM photos",
+    )?;
+    let rows = stmt.query_map([], |row| {
+        let path: String = row.get(0)?;
+        let raw = FileStamp {
+            size_bytes: row.get(1)?,
+            modified_unix_nanos: row.get(2)?,
+        };
+        let sidecar_size: Option<i64> = row.get(3)?;
+        let sidecar_mtime: Option<i64> = row.get(4)?;
+        let sidecar = sidecar_size.map(|size_bytes| FileStamp {
+            size_bytes,
+            modified_unix_nanos: sidecar_mtime,
+        });
+        Ok((path, StoredStamps { raw, sidecar }))
+    })?;
+    let mut map = HashMap::new();
+    for row in rows {
+        let (path, stamps) = row?;
+        map.insert(path, stamps);
+    }
+    Ok(map)
+}
+
+fn upsert_photo_tx(tx: &Transaction<'_>, record: &PhotoRecord) -> rusqlite::Result<()> {
+    let Some(path_str) = record.path.to_str() else {
+        return Ok(());
+    };
+    let color_label = record.marks.label.map(ColorLabel::stable_name);
+    let pick_flag = record.marks.flag.stable_name();
+    let sidecar_size = record.sidecar_stamp.map(|s| s.size_bytes);
+    let sidecar_mtime = record.sidecar_stamp.and_then(|s| s.modified_unix_nanos);
+
+    {
+        let mut stmt = tx.prepare_cached(
+            "INSERT INTO photos (
+                path, file_name, size_bytes, modified_unix_nanos,
+                sidecar_size_bytes, sidecar_modified_unix_nanos,
+                camera_make, camera_model, camera_label,
+                lens_make, lens_model, lens_label,
+                captured_at, iso, aperture, focal_length, exposure_time,
+                rating, color_label, pick_flag
+             ) VALUES (
+                ?1, ?2, ?3, ?4,
+                ?5, ?6,
+                ?7, ?8, ?9,
+                ?10, ?11, ?12,
+                ?13, ?14, ?15, ?16, ?17,
+                ?18, ?19, ?20
+             )
+             ON CONFLICT(path) DO UPDATE SET
+                file_name = excluded.file_name,
+                size_bytes = excluded.size_bytes,
+                modified_unix_nanos = excluded.modified_unix_nanos,
+                sidecar_size_bytes = excluded.sidecar_size_bytes,
+                sidecar_modified_unix_nanos = excluded.sidecar_modified_unix_nanos,
+                camera_make = excluded.camera_make,
+                camera_model = excluded.camera_model,
+                camera_label = excluded.camera_label,
+                lens_make = excluded.lens_make,
+                lens_model = excluded.lens_model,
+                lens_label = excluded.lens_label,
+                captured_at = excluded.captured_at,
+                iso = excluded.iso,
+                aperture = excluded.aperture,
+                focal_length = excluded.focal_length,
+                exposure_time = excluded.exposure_time,
+                rating = excluded.rating,
+                color_label = excluded.color_label,
+                pick_flag = excluded.pick_flag",
+        )?;
+        stmt.execute(params![
+            path_str,
+            record.file_name,
+            record.raw_stamp.size_bytes,
+            record.raw_stamp.modified_unix_nanos,
+            sidecar_size,
+            sidecar_mtime,
+            record.camera_make,
+            record.camera_model,
+            record.camera_label,
+            record.lens_make,
+            record.lens_model,
+            record.lens_label,
+            record.captured_at,
+            record.iso.map(i64::from),
+            record.aperture,
+            record.focal_length,
+            record.exposure_time,
+            i64::from(record.marks.rating),
+            color_label,
+            pick_flag,
+        ])?;
+    }
+
+    replace_keywords_tx(tx, path_str, &record.keywords)
+}
+
+fn update_sidecar_tx(
+    tx: &Transaction<'_>,
+    path_str: &str,
+    stamp: Option<FileStamp>,
+    marks: PhotoMarks,
+    keywords: &[String],
+) -> rusqlite::Result<bool> {
+    let color_label = marks.label.map(ColorLabel::stable_name);
+    let pick_flag = marks.flag.stable_name();
+    let sidecar_size = stamp.map(|s| s.size_bytes);
+    let sidecar_mtime = stamp.and_then(|s| s.modified_unix_nanos);
+
+    let changed = {
+        let mut stmt = tx.prepare_cached(
+            "UPDATE photos
+             SET sidecar_size_bytes = ?2,
+                 sidecar_modified_unix_nanos = ?3,
+                 rating = ?4,
+                 color_label = ?5,
+                 pick_flag = ?6
+             WHERE path = ?1",
+        )?;
+        stmt.execute(params![
+            path_str,
+            sidecar_size,
+            sidecar_mtime,
+            i64::from(marks.rating),
+            color_label,
+            pick_flag,
+        ])?
+    };
+
+    if changed > 0 {
+        replace_keywords_tx(tx, path_str, keywords)?;
+        Ok(true)
+    } else {
+        Ok(false)
+    }
+}
+
+fn replace_keywords_tx(
+    tx: &Transaction<'_>,
+    path_str: &str,
+    keywords: &[String],
+) -> rusqlite::Result<()> {
+    {
+        let mut del = tx.prepare_cached("DELETE FROM photo_keywords WHERE photo_path = ?1")?;
+        del.execute(params![path_str])?;
+    }
+    if !keywords.is_empty() {
+        let mut ins = tx.prepare_cached(
+            "INSERT OR IGNORE INTO photo_keywords (photo_path, keyword, keyword_lower) \
+             VALUES (?1, ?2, ?3)",
+        )?;
+        for keyword in keywords {
+            ins.execute(params![path_str, keyword, keyword.to_lowercase()])?;
+        }
+    }
+    Ok(())
+}
+
+fn row_to_indexed_photo(row: &rusqlite::Row<'_>) -> rusqlite::Result<IndexedPhoto> {
+    let path: String = row.get(0)?;
+    let file_name: String = row.get(1)?;
+    let camera_label: Option<String> = row.get(6)?;
+    let lens_label: Option<String> = row.get(9)?;
+    let captured_at: Option<String> = row.get(10)?;
+    let iso: Option<i64> = row.get(11)?;
+    let aperture: Option<f64> = row.get(12)?;
+    let focal_length: Option<f64> = row.get(13)?;
+    let exposure_time: Option<f64> = row.get(14)?;
+    let rating: i64 = row.get(15)?;
+    let color_label: Option<String> = row.get(16)?;
+    let pick_flag: String = row.get(17)?;
+
+    Ok(IndexedPhoto {
+        path: PathBuf::from(path),
+        file_name,
+        camera_label,
+        lens_label,
+        captured_at,
+        iso: iso.and_then(|v| u32::try_from(v).ok()),
+        aperture,
+        focal_length,
+        exposure_time,
+        marks: PhotoMarks {
+            rating: u8::try_from(rating).unwrap_or(0),
+            label: color_label
+                .as_deref()
+                .and_then(ColorLabel::from_stable_name),
+            flag: PickFlag::from_stable_name(&pick_flag).unwrap_or_default(),
+        },
+        keywords: Vec::new(),
+    })
+}
+
+fn load_keywords_by_photo(conn: &Connection) -> rusqlite::Result<HashMap<String, Vec<String>>> {
+    let any: Option<i64> = conn
+        .query_row("SELECT 1 FROM photo_keywords LIMIT 1", [], |row| row.get(0))
+        .optional()?;
+    if any.is_none() {
+        return Ok(HashMap::new());
+    }
+    let mut stmt = conn.prepare(
+        "SELECT photo_path, keyword FROM photo_keywords ORDER BY keyword COLLATE NOCASE",
+    )?;
+    let mut map: HashMap<String, Vec<String>> = HashMap::new();
+    let rows = stmt.query_map([], |row| {
+        Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+    })?;
+    for row in rows {
+        let (path, keyword) = row?;
+        map.entry(path).or_default().push(keyword);
+    }
+    Ok(map)
+}
+
+fn distinct_strings(conn: &Connection, sql: &str) -> rusqlite::Result<Vec<String>> {
+    let mut stmt = conn.prepare(sql)?;
+    let values = stmt
+        .query_map([], |row| row.get::<_, String>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(values)
+}
+
+fn non_empty(value: String) -> Option<String> {
+    (!value.is_empty()).then_some(value)
+}

@@ -69,6 +69,12 @@ impl AppDirs {
     pub fn plugin_cache(&self) -> Option<PathBuf> {
         self.cache.as_ref().map(|cache| cache.join("plugins"))
     }
+
+    /// Where the catalog search index database lives: `catalog.sqlite` inside the data directory.
+    #[must_use]
+    pub fn catalog_index(&self) -> Option<PathBuf> {
+        self.data.as_ref().map(|data| data.join("catalog.sqlite"))
+    }
 }
 
 #[cfg(all(test, target_os = "linux"))]
@@ -150,6 +156,10 @@ mod tests {
         assert_eq!(
             directories.noise_cache(),
             Some(join(expected[2]).join("noise"))
+        );
+        assert_eq!(
+            directories.catalog_index(),
+            Some(join(expected[1]).join("catalog.sqlite"))
         );
         println!("{CHILD_CHECKED}");
     }

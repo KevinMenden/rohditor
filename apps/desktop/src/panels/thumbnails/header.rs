@@ -2,9 +2,9 @@
 //! selected, and the filters and order; and what to say while there are no thumbnails.
 
 use gpui::{AnyElement, Entity, IntoElement, div, prelude::*};
+use rohditor_catalog::marks::{ColorLabel, MAX_RATING, PickFlag};
 use rohditor_engine::catalog::CatalogSource;
 use rohditor_engine::catalog::library::LibrarySort;
-use rohditor_engine::marks::{ColorLabel, MAX_RATING, PickFlag};
 
 use crate::actions::{FilterByFlag, FilterByLabel, FilterByRating, SortPhotos};
 use crate::library::Library;
@@ -147,6 +147,10 @@ pub fn empty_message(library: &Library) -> String {
         }
         Some(CatalogSource::Folder(_)) => "No RAW files in this folder.",
         Some(CatalogSource::Album { .. }) => "No photos in this album.",
+        Some(CatalogSource::Search { .. }) => "No indexed photos match this search.",
+        Some(CatalogSource::SmartCollection { .. }) => {
+            "No indexed photos match this smart collection."
+        }
     };
     text.to_owned()
 }

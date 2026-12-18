@@ -1,9 +1,13 @@
-//! The folder tree, the folder shown, the selection and the thumbnails.
+//! The folder tree, the folder shown, the selection, the thumbnails, the search
+//! index, and the smart collections.
 //!
-//! Follows the [`Session`]: opening a photo shows its folder and reveals it in the tree, and thumbnails wait while the photo
-//! needs the CPU. The session does not know about the library.
+//! Follows the [`Session`]: opening a photo shows its folder and reveals it in
+//! the tree, saving a sidecar refreshes the photo's row in the search index,
+//! and thumbnails wait while the photo needs the CPU. The session does not know
+//! about the library.
 
 mod albums;
+mod index;
 mod marks;
 mod shown;
 mod tree;
@@ -13,31 +17,41 @@ use std::time::Duration;
 
 use anyhow::{Result, anyhow};
 use gpui::{Context, Entity, Task};
+use rohditor_catalog::index::IndexQuery;
 use rohditor_engine::albums::{AlbumStore, AlbumTree};
 use rohditor_engine::catalog::folder_tree::FolderTree;
 use rohditor_engine::catalog::library::LibraryState;
 use rohditor_engine::catalog::{CatalogCoordinator, CatalogEvent, CatalogSource, CatalogState};
+use rohditor_engine::index::{IndexCoordinator, IndexState};
 use rohditor_engine::library_file::{self, LibraryFile, Shown};
+use rohditor_engine::smart_collections::SmartCollectionStore;
 
 use crate::atlas_image::{AtlasImage, RetiredImages};
-use crate::session::{PhotoOpened, Session};
+use crate::session::{PhotoOpened, Session, SidecarSaved};
 use crate::wake::{self, Woken};
 
+use index::PendingSearchTarget;
 pub use shown::ShownPhoto;
 
-/// The catalog's background worker.
+/// The catalog's and index's background workers.
 pub struct LibraryWorker {
     coordinator: CatalogCoordinator,
     woken: Woken,
+    index: IndexCoordinator,
+    index_woken: Woken,
 }
 
 impl LibraryWorker {
     /// Thumbnails are cached in `thumbnail_cache`, or not at all when it is `None`.
-    pub fn start(thumbnail_cache: Option<PathBuf>) -> Result<Self> {
+    /// The search index lives at `index_db`, or in memory when it is `None`.
+    pub fn start(thumbnail_cache: Option<PathBuf>, index_db: Option<PathBuf>) -> Result<Self> {
         let (wake, woken) = wake::channel();
+        let (index_wake, index_woken) = wake::channel();
         Ok(Self {
             coordinator: CatalogCoordinator::new(wake, thumbnail_cache).map_err(|e| anyhow!(e))?,
             woken,
+            index: IndexCoordinator::new(index_wake, index_db).map_err(|e| anyhow!(e))?,
+            index_woken,
         })
     }
 }
@@ -50,6 +64,14 @@ pub struct Library {
     tree: FolderTree,
     albums: AlbumStore,
     album_tree: AlbumTree,
+    index: IndexCoordinator,
+    index_state: IndexState,
+    smart_collections: SmartCollectionStore,
+    active_query: IndexQuery,
+    active_smart_collection: Option<String>,
+    query_seq: u64,
+    pending_query: Option<(u64, PendingSearchTarget)>,
+    previous_source: Option<Shown>,
     /// What is remembered, and where.
     file: LibraryFile,
     saved: LibraryFile,
@@ -58,6 +80,7 @@ pub struct Library {
     visible: Option<(usize, usize)>,
     error: Option<String>,
     _wake: Task<()>,
+    _index_wake: Task<()>,
     timer: Option<Task<()>>,
 }
 
@@ -70,6 +93,10 @@ impl Library {
     ) -> Self {
         cx.subscribe(session, |library, _, PhotoOpened(path), cx| {
             library.photo_opened(path, cx);
+        })
+        .detach();
+        cx.subscribe(session, |library, _, SidecarSaved(path), _| {
+            library.notify_sidecar_saved(path.clone());
         })
         .detach();
         cx.observe(session, |library, session, cx| {
@@ -86,11 +113,20 @@ impl Library {
         let albums = AlbumStore::load(config.as_deref());
         let mut album_tree = AlbumTree::default();
         album_tree.sync(albums.albums());
+        let smart_collections = SmartCollectionStore::load(config.as_deref());
         Self {
             coordinator: worker.coordinator,
             tree: FolderTree::new(file.roots.iter().cloned()),
             albums,
             album_tree,
+            index: worker.index,
+            index_state: IndexState::default(),
+            smart_collections,
+            active_query: IndexQuery::default(),
+            active_smart_collection: None,
+            query_seq: 0,
+            pending_query: None,
+            previous_source: None,
             saved: file.clone(),
             file,
             visible: None,
@@ -100,6 +136,7 @@ impl Library {
             config,
             error: None,
             _wake: worker.woken.run(cx, Self::tick),
+            _index_wake: worker.index_woken.run(cx, Self::tick_index),
             timer: None,
         }
     }
@@ -124,18 +161,24 @@ impl Library {
         self.catalog.unsupported_raw_note()
     }
 
-    /// Add a folder to the tree and show it.
+    /// Add a folder to the tree, index it, and show it.
     pub fn open_folder(&mut self, folder: PathBuf, cx: &mut Context<Self>) {
         self.change_tree(|tree| tree.add_root(folder.clone()), cx);
         self.show_folder(folder, cx);
+        self.rescan_index(cx);
     }
 
     pub fn show_folder(&mut self, folder: PathBuf, cx: &mut Context<Self>) {
         let source = CatalogSource::Folder(folder.clone());
+        let _ = self.index.scan_folder(folder.clone());
         self.show(source, Shown::Folder(folder), cx);
     }
 
     fn show(&mut self, source: CatalogSource, shown: Shown, cx: &mut Context<Self>) {
+        self.active_query = IndexQuery::default();
+        self.active_smart_collection = None;
+        self.pending_query = None;
+        self.previous_source = None;
         self.error = self.coordinator.show(source).err();
         self.file.shown = Some(shown);
         self.save();
@@ -157,6 +200,9 @@ impl Library {
             Some(Shown::Album(name)) => {
                 self.change_album_tree(|tree, albums| tree.expand(&name, albums), cx);
                 self.show_album(&name, cx);
+            }
+            Some(Shown::SmartCollection(name)) => {
+                self.show_smart_collection(&name, cx);
             }
             None => {}
         }
@@ -181,12 +227,24 @@ impl Library {
     /// Whether what was last asked to be shown holds `photo`. The catalog may
     /// still show what was before.
     fn shows(&self, photo: &Path) -> bool {
+        if let Some(source) = self.catalog.source()
+            && matches!(
+                source,
+                CatalogSource::Search { .. } | CatalogSource::SmartCollection { .. }
+            )
+        {
+            return source.contains(photo);
+        }
         match &self.file.shown {
             Some(Shown::Folder(folder)) => photo.parent() == Some(folder),
             Some(Shown::Album(name)) => self
                 .albums
                 .get(name)
                 .is_some_and(|album| album.photos().iter().any(|path| path == photo)),
+            Some(Shown::SmartCollection(_)) => self
+                .catalog
+                .source()
+                .is_some_and(|source| source.contains(photo)),
             None => false,
         }
     }
@@ -210,6 +268,7 @@ impl Library {
 
     /// Process what arrived since the last call and decode thumbnails that are due.
     pub fn tick(&mut self, cx: &mut Context<Self>) {
+        self.tick_index(cx);
         for event in self.coordinator.try_events() {
             match event {
                 CatalogEvent::FolderListed { folder, result } => {

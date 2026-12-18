@@ -77,6 +77,48 @@ impl AlbumCommands {
         });
     }
 
+    pub fn rename_smart_collection(&self, name: String, window: &mut Window, cx: &mut App) {
+        let library = self.library.clone();
+        let current = name.clone();
+        let rename = move |new: &str, cx: &mut App| {
+            let result = library.update(cx, |library, cx| {
+                library.rename_smart_collection(&name, new, cx)
+            });
+            result.map_err(|error| error.to_string())
+        };
+        self.ask_name(
+            "Rename Smart Collection",
+            "Rename",
+            current,
+            rename,
+            window,
+            cx,
+        );
+    }
+
+    pub fn delete_smart_collection(&self, name: String, window: &mut Window, cx: &mut App) {
+        let this = self.clone();
+        let question = cx.new(|cx| {
+            Confirm::new(
+                format!("Delete the smart collection \"{name}\"?"),
+                "Its photos and their edits stay.",
+                "Delete",
+                move |_, cx| {
+                    let result = this
+                        .library
+                        .update(cx, |library, cx| library.delete_smart_collection(&name, cx));
+                    if let Err(error) = result {
+                        this.toast(ToastKind::Error, error.to_string(), cx);
+                    }
+                },
+                cx,
+            )
+        });
+        self.overlays.update(cx, |overlays, cx| {
+            overlays.show_dialog(question, window, cx);
+        });
+    }
+
     /// Ask for the album to add the selected photos to.
     pub fn add_selected(&self, window: &mut Window, cx: &mut App) {
         let photos = self.library.read(cx).selected_photos();

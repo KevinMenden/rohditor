@@ -15,7 +15,7 @@ use tracing::warn;
 
 use super::grid::{GridStep, grid_step};
 use super::{CatalogSource, CatalogState, PhotoSelection, ThumbnailSlot};
-use crate::marks::MarksFilter;
+use rohditor_catalog::marks::MarksFilter;
 
 /// Longest texture edge; thumbnails decode down to this size.
 pub const TEXTURE_LONG_EDGE: u32 = 256;
@@ -448,7 +448,9 @@ mod tests {
                 .into_iter()
                 .map(ScannedFile::Found)
                 .collect(),
-            CatalogSource::Album { photos, .. } => scan_files(photos),
+            CatalogSource::Album { photos, .. }
+            | CatalogSource::Search { photos, .. }
+            | CatalogSource::SmartCollection { photos, .. } => scan_files(photos),
         };
         catalog.apply_event(CatalogEvent::ScanStarted { generation, source });
         library.sync(catalog);
@@ -606,7 +608,7 @@ mod tests {
 
     #[test]
     fn the_filter_hides_photos_from_the_order_stepping_and_select_all() {
-        use crate::marks::{ColorLabel, PhotoMarks};
+        use rohditor_catalog::marks::{ColorLabel, PhotoMarks};
 
         let directory = TestDirectory::new();
         let [a, b, c] = ["a.arw", "b.arw", "c.arw"].map(|name| directory.create_arw(name));
@@ -656,7 +658,7 @@ mod tests {
 
     #[test]
     fn auto_advance_steps_from_the_open_photo_in_display_order_only() {
-        use crate::marks::{PhotoMarks, PickFlag};
+        use rohditor_catalog::marks::{PhotoMarks, PickFlag};
 
         let directory = TestDirectory::new();
         let [a, b, c, d] =

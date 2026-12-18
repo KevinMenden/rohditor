@@ -3,6 +3,7 @@
 //! there is nothing to apply.
 
 mod entries;
+mod library;
 mod models;
 mod plugins;
 mod sidebar;
@@ -19,6 +20,7 @@ use rohditor_engine::models::ModelRole;
 use rohditor_engine::settings::{AppSettings, ColorTheme};
 
 use crate::assets::Icon;
+use crate::library::Library;
 use crate::session::{ModelInstall, Session};
 use crate::theme::{RADIUS, SMALL_FONT_SIZE, theme};
 use crate::ui::button::{icon, icon_button};
@@ -55,6 +57,7 @@ const BODY_HEIGHT: gpui::Pixels = px(480.0);
 
 pub struct SettingsDialog {
     session: Entity<Session>,
+    library: Entity<Library>,
     search: Entity<TextInput>,
     active_section: SectionId,
     active_subsection: Option<SubsectionId>,
@@ -72,17 +75,19 @@ impl Focusable for SettingsDialog {
 }
 
 impl SettingsDialog {
-    pub fn new(session: Entity<Session>, cx: &mut Context<Self>) -> Self {
+    pub fn new(session: Entity<Session>, library: Entity<Library>, cx: &mut Context<Self>) -> Self {
         let search = cx.new(|cx| TextInput::new("Search settings", "Search…", String::new(), cx));
         cx.subscribe(&search, |this, _, _: &Changed, cx| {
             this.content_scroll.set_offset(point(px(0.0), px(0.0)));
             cx.notify();
         })
         .detach();
-        // Settings change through the session; show them as they are.
+        // Settings change through the session; library folders and index status change through Library.
         cx.observe(&session, |_, _, cx| cx.notify()).detach();
+        cx.observe(&library, |_, _, cx| cx.notify()).detach();
         Self {
             session,
+            library,
             search,
             active_section: SectionId::Appearance,
             active_subsection: None,
@@ -281,11 +286,13 @@ impl SettingsDialog {
             )),
             Setting::NeuralModel => Some(models::summary_note(session)),
             Setting::Plugins => Some(plugins::summary_note(session.plugins())),
+            Setting::SearchIndex => Some(library::index_summary_note(self.library.read(cx))),
             _ => None,
         };
         let extra = match setting {
             Setting::NeuralModel => models::models_list(&self.session, session),
             Setting::Plugins => plugins::plugins_list(&self.session, session),
+            Setting::LibraryFolders => library::folders_list(&self.library, self.library.read(cx)),
             _ => None,
         };
         let text = div()
@@ -384,6 +391,11 @@ impl SettingsDialog {
                 settings.auto_noise_reduction(),
                 AppSettings::set_auto_noise_reduction,
             ),
+            Setting::LibraryFolders => library::add_folder_button(&self.library),
+            Setting::SearchIndex => {
+                let scanning = self.library.read(cx).index_state().scanning;
+                library::index_buttons(&self.library, scanning)
+            }
             Setting::AutoAdvance => self.switch(
                 "auto-advance",
                 setting,

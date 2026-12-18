@@ -4,6 +4,8 @@
 //! to decode a sensor buffer just to make an image browseable.
 
 mod cache;
+pub mod index;
+pub mod marks;
 mod scanner;
 mod thumbnail;
 

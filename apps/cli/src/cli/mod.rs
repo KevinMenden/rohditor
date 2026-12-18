@@ -8,6 +8,7 @@ mod develop;
 mod export;
 mod extract_preview;
 mod highlight_compare;
+mod index;
 mod inspect;
 mod look_report;
 mod model;
@@ -35,6 +36,7 @@ use develop::{DevelopArguments, develop};
 use export::export;
 use extract_preview::extract_preview;
 use highlight_compare::highlight_compare;
+use index::index;
 use inspect::inspect;
 use look_report::look_report;
 use model::model;
@@ -269,6 +271,7 @@ pub(crate) fn run() -> Result<()> {
         } => neural_input_npy(&file, &output, force),
         Command::Model { command } => model(&command),
         Command::Plugin { command } => plugin(&command),
+        Command::Index { command } => index(&command),
     }
 }
 

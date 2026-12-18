@@ -308,22 +308,34 @@ _Avoid_: project, file (say "photo" in user-facing text)
 Folder scanning and thumbnails, which never decode a sensor.
 
 **Rating**:
-Zero to five stars a photo is given in the library, with the keys 0 to 5. Like the **Color label** it is library metadata, not an edit: it is stored in the **Sidecar** beside the **Recipe** but never in it, so it stays out of rendering and the preview cache (`PhotoMarks` in `rohditor-engine`).
+Zero to five stars a photo is given in the library, with the keys 0 to 5. Like the **Color label** it is library metadata, not an edit: it is stored in the **Sidecar** beside the **Recipe** but never in it, so it stays out of rendering and the preview cache (`PhotoMarks` in `rohditor-catalog`).
 _Avoid_: score, stars (in code)
 
 **Color label**:
-One of Red, Yellow, Green, Blue or Purple given to a photo in the library (keys 6 to 9 for the first four; the same key again takes it away). The library can show only the photos with at least some stars and a given label (`MarksFilter` in `rohditor-engine`).
+One of Red, Yellow, Green, Blue or Purple given to a photo in the library (keys 6 to 9 for the first four; the same key again takes it away). The library can show only the photos with at least some stars and a given label (`MarksFilter` in `rohditor-catalog`).
 _Avoid_: color tag, flag
 
 **Pick flag**:
 Whether culling kept a photo (Picked, key P), dropped it (Rejected, key X) or has not decided yet (Unflagged, key U). Library metadata like the **Rating**, stored with it in the **Sidecar** (`PickFlag` in `PhotoMarks`). Rejected photos are faded in the filmstrip, and the marks filter can show only one flag. Nothing is deleted: rejected photos are only marked. With auto-advance on (a setting, on by default), rating, labelling or flagging the open photo by key opens the next photo shown, so a shoot is culled with one key per photo; a multi-selection is marked in place (`LibraryState::after_marking` in `rohditor-engine`).
 _Avoid_: pick, reject flag, keep/discard
 
+**Library folder**:
+A root folder the user added to the library (in Settings or the file tree) whose subfolders are scanned in the background to populate the **Index** (`LibraryFile::roots` in `rohditor-engine`). A folder that is not mounted at the moment (such as an unplugged drive) stays in the list and keeps its indexed rows until it comes back or the user removes the root.
+_Avoid_: watched folder, watched directory
+
+**Index**:
+The rebuildable SQLite cache (`catalog.sqlite` in the app data directory, `AppDirs::catalog_index`) storing file paths, size and modification stamps, capture metadata read from RAW headers (with no sensor decode), and marks and keywords read from **Sidecars** (`CatalogIndex`, `IndexQuery` in `rohditor-catalog`, background worker `IndexCoordinator` in `rohditor-engine`). Sidecars remain the source of truth: deleting the database or changing its schema rebuilds it from the **Library folders** and sidecars with no loss.
+_Avoid_: catalog database (as a separate concept from the sidecars), metadata store
+
 **Album**:
 A named list of photos from any folder that only refers to them. The Albums tab lists each album with its photos below it, as a tree (`AlbumTree` in `rohditor-engine`).
 
+**Smart collection**:
+A named search query (`IndexQuery`) saved in `<config>/smart_collections/` (`SmartCollection`, `SmartCollectionStore` in `rohditor-engine`), listed beside **Albums**. It runs against the **Index** and refreshes automatically whenever the index changes, showing its matching photos in the **Gallery** like a folder or album.
+_Avoid_: saved search, dynamic album, virtual album
+
 **Gallery**:
-The folder or album shown as a grid of thumbnails in the main area, instead of the editor with its viewport and filmstrip; `G` shows it, and `E`, Enter or a double click opens the photo at the cursor in the editor. The selection, filter and order are the library's, shared with the filmstrip. The cursor is the photo last clicked, or else the open one; the arrow keys move it in rows and select the photo it lands on (`GalleryPanel` in the desktop app, `grid_step` and `LibraryState::step_cursor` in `rohditor-engine`).
+The folder, album, search or **Smart collection** shown as a grid of thumbnails in the main area, instead of the editor with its viewport and filmstrip; `G` shows it, and `E`, Enter or a double click opens the photo at the cursor in the editor. The selection, filter and order are the library's, shared with the filmstrip. The cursor is the photo last clicked, or else the open one; the arrow keys move it in rows and select the photo it lands on (`GalleryPanel` in the desktop app, `grid_step` and `LibraryState::step_cursor` in `rohditor-engine`).
 _Avoid_: grid view, library view, contact sheet
 
 ### Desktop app

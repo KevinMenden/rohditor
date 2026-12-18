@@ -3,6 +3,7 @@
 use gpui::{
     Action, App, KeyBinding, Keystroke, Modifiers, NoAction, OperatingSystem, SharedString, actions,
 };
+use rohditor_catalog::marks::{ColorLabel, MAX_RATING, PickFlag};
 use rohditor_core::{HDR_HEADROOM_STOPS_MAX, HDR_HEADROOM_STOPS_MIN};
 use rohditor_demosaic::DemosaicAlgorithm;
 use rohditor_edit::{
@@ -11,7 +12,6 @@ use rohditor_edit::{
 };
 use rohditor_engine::catalog::grid::GridStep;
 use rohditor_engine::catalog::library::LibrarySort;
-use rohditor_engine::marks::{ColorLabel, MAX_RATING, PickFlag};
 use rohditor_engine::open_document::BeforeBaseline;
 use rohditor_engine::settings::ColorTheme;
 use rohditor_engine::tools::CropAspect;
@@ -30,6 +30,9 @@ actions!(
         OpenFile,
         OpenFolder,
         RefreshFolders,
+        SearchLibrary,
+        RescanIndex,
+        RebuildIndex,
         CloseFile,
         NextPhoto,
         PreviousPhoto,
@@ -248,6 +251,13 @@ pub fn commands() -> Vec<Command> {
         command("file: open", Some("secondary-o"), OpenFile),
         command("file: open folder", Some("secondary-k"), OpenFolder),
         command("file: refresh folders", Some("f5"), RefreshFolders),
+        command(
+            "library: search photos",
+            Some("secondary-shift-f"),
+            SearchLibrary,
+        ),
+        command("library: rescan search index", None, RescanIndex),
+        command("library: rebuild search index", None, RebuildIndex),
         command("file: close", Some("secondary-w"), CloseFile),
         command("file: save edits", Some("secondary-s"), Save),
         command("file: export", Some("secondary-e"), Export),
