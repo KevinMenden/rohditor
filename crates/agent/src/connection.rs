@@ -208,12 +208,17 @@ impl AgentConnection {
     /// Sign in with one of [`AgentState::auth_methods`]. Threads that failed with
     /// [`crate::ThreadError::AuthRequired`] stay failed; open a new one afterwards.
     pub fn authenticate(&self, method_id: &str) -> Result<(), RequestError> {
-        self.send_checked(Command::Authenticate {
+        // In progress before the request goes out, so a fast answer is not overwritten.
+        let previous = self
+            .shared
+            .update(|state| std::mem::replace(&mut state.auth, AuthStatus::InProgress));
+        let sent = self.send_checked(Command::Authenticate {
             method_id: method_id.to_owned(),
-        })?;
-        self.shared
-            .update(|state| state.auth = AuthStatus::InProgress);
-        Ok(())
+        });
+        if sent.is_err() {
+            self.shared.update(|state| state.auth = previous);
+        }
+        sent
     }
 
     fn send(&self, command: Command) {
