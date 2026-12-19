@@ -333,3 +333,94 @@ async fn socket_server_serves_mcp_over_unix_socket_with_user_only_permissions() 
         "socket file should be removed on drop"
     );
 }
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn socket_server_drop_does_not_wait_for_blocked_handler() {
+    use std::sync::mpsc;
+    use std::time::{Duration, Instant};
+
+    struct BlockingApp {
+        entered: mpsc::Sender<()>,
+        release: Mutex<mpsc::Receiver<()>>,
+    }
+
+    impl LiveApp for BlockingApp {
+        fn state(&self) -> Result<LiveAppState, HostError> {
+            let _ = self.entered.send(());
+            let _ = self.release.lock().unwrap().recv();
+            Err(HostError::Unsupported("closing"))
+        }
+        fn active_document(&self) -> Result<Option<LiveDocumentSnapshot>, HostError> {
+            Ok(None)
+        }
+        fn apply_recipe(
+            &self,
+            _: &Path,
+            _: u64,
+            _: EditRecipe,
+            _: &str,
+        ) -> Result<LiveApplyOutcome, HostError> {
+            Ok(LiveApplyOutcome::NotOpen)
+        }
+        fn undo(&self, _: Option<&Path>) -> Result<HistoryOutcome, HostError> {
+            Err(HostError::Unsupported("unused"))
+        }
+        fn redo(&self, _: Option<&Path>) -> Result<HistoryOutcome, HostError> {
+            Err(HostError::Unsupported("unused"))
+        }
+        fn presets(&self) -> Result<PresetListing, HostError> {
+            Ok(PresetListing::default())
+        }
+        fn save_preset(&self, _: Preset) -> Result<(), HostError> {
+            Ok(())
+        }
+        fn notify_sidecar_saved(&self, _: &Path) {}
+    }
+
+    let (entered_tx, entered_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel();
+    let app = Arc::new(BlockingApp {
+        entered: entered_tx,
+        release: Mutex::new(release_rx),
+    });
+    let host = Arc::new(LiveHost::new(
+        app,
+        Arc::new(FixtureDecoder),
+        session_pipeline(None),
+    ));
+    let socket_dir = tempfile::tempdir().unwrap();
+    let socket_path = socket_dir.path().join("mcp.sock");
+    let server = SocketServer::start(socket_path.clone(), host).unwrap();
+
+    let stream = tokio::net::UnixStream::connect(&socket_path).await.unwrap();
+    let client = ().serve(stream).await.unwrap();
+    let call_task = tokio::spawn(async move {
+        let _ = call(&client, "list_photos", json!({})).await;
+    });
+
+    // Wait until the handler is blocked inside `state()`, then drop the server without releasing.
+    entered_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+    let start = Instant::now();
+    drop(server);
+    assert!(
+        start.elapsed() < Duration::from_secs(2),
+        "SocketServer::drop blocked on in-flight handler"
+    );
+    assert!(!socket_path.exists());
+
+    // Now unblock the handler so the spawned client task finishes cleanly.
+    let _ = release_tx.send(());
+    let _ = call_task.await;
+}
+
+#[cfg(unix)]
+#[test]
+fn forward_stdio_to_missing_socket_reports_not_running() {
+    let dir = tempfile::tempdir().unwrap();
+    let missing = dir.path().join("does-not-exist.sock");
+    assert_eq!(
+        crate::forward_stdio_to_socket(&missing).unwrap(),
+        crate::ForwardOutcome::NotRunning
+    );
+}

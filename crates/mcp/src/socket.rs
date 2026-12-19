@@ -5,12 +5,16 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::thread::JoinHandle;
+use std::time::Duration;
 
 use rmcp::ServiceExt as _;
 use tokio::sync::watch;
 
 use crate::host::PhotoHost;
 use crate::server::PhotoServer;
+
+/// Brief pause before retrying `accept` after a transient error (e.g. `EMFILE`, `ECONNABORTED`).
+const ACCEPT_RETRY_DELAY: Duration = Duration::from_millis(100);
 
 /// Outcome of forwarding `rohditor-cli mcp`'s stdio to a running desktop app.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -61,6 +65,9 @@ impl SocketServer {
                     serve_windows(&server_path, first_pipe, host, shutdown_rx).await;
                     let _ = &server_path;
                 });
+                // Do not wait for in-flight blocking tool calls: on the desktop app, `Drop` runs
+                // on the main thread, which is the only thread that can reply to those calls.
+                runtime.shutdown_background();
             })?;
 
         Ok(Self {
@@ -90,7 +97,19 @@ pub fn forward_stdio_to_socket(path: &Path) -> io::Result<ForwardOutcome> {
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?;
-    runtime.block_on(forward_async(path))
+    let result = runtime.block_on(forward_async(path));
+    // `tokio::io::stdin()` reads on a blocking thread; dropping the runtime normally would wait
+    // for that read even after the app closed the socket.
+    runtime.shutdown_background();
+    result
+}
+
+/// Wait briefly after a transient accept error, returning `false` if shutdown was signalled.
+async fn retry_delay(shutdown: &mut watch::Receiver<bool>) -> bool {
+    tokio::select! {
+        changed = shutdown.changed() => !(changed.is_err() || *shutdown.borrow()),
+        () = tokio::time::sleep(ACCEPT_RETRY_DELAY) => !*shutdown.borrow(),
+    }
 }
 
 #[cfg(unix)]
@@ -163,8 +182,10 @@ async fn serve_unix(
                         });
                     }
                     Err(error) => {
-                        tracing::warn!(%error, "MCP socket accept failed");
-                        break;
+                        tracing::warn!(%error, "MCP socket accept failed; retrying");
+                        if !retry_delay(&mut shutdown).await {
+                            break;
+                        }
                     }
                 }
             }
@@ -260,8 +281,10 @@ async fn serve_windows(
                         });
                     }
                     Err(error) => {
-                        tracing::warn!(%error, "MCP named pipe connect failed");
-                        break;
+                        tracing::warn!(%error, "MCP named pipe connect failed; retrying");
+                        if !retry_delay(&mut shutdown).await {
+                            break;
+                        }
                     }
                 }
             }

@@ -329,6 +329,7 @@ fn set_parameters_label(changes: &BTreeMap<String, ParameterChange>) -> String {
         })
         .collect();
     match known.as_slice() {
+        [] => "Agent: edit".to_owned(),
         [one] => format!("Agent: set {one}"),
         [first, second] => format!("Agent: set {first}, {second}"),
         many => format!("Agent: set {} parameters", many.len()),
