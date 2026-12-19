@@ -1,7 +1,10 @@
 //! The thread itself: the user's messages, the agent's replies and reasoning, its tool calls,
 //! and notes on how the turn ended.
 
-use gpui::{AnyElement, Context, IntoElement, ObjectFit, SharedString, div, img, prelude::*};
+use gpui::{
+    AnyElement, Context, Entity, Focusable, IntoElement, MouseButton, ObjectFit, SharedString, div,
+    img, prelude::*,
+};
 use rohditor_agent::{
     AgentChunk, AgentMessage, AgentState, AgentThread, ConnectionStatus, Content, StopReason,
     ThreadEntry, ThreadError, ThreadStatus,
@@ -11,7 +14,9 @@ use super::{AgentPanel, closed_message, markdown};
 use crate::assets::Icon;
 use crate::theme::{RADIUS, SMALL_FONT_SIZE, theme};
 use crate::ui::button::{button, icon};
+use crate::ui::selectable::{self, TextSelection, selectable_text};
 use crate::ui::test_id::TestId as _;
+use crate::ui::text_input;
 
 /// The key of a foldable part of a thread (reasoning, a tool call) in
 /// [`AgentPanel::unfolded`].
@@ -32,6 +37,7 @@ pub(super) fn first_user_text(thread: &AgentThread) -> Option<String> {
 
 impl AgentPanel {
     pub(super) fn thread_view(&mut self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        self.selection.update(cx, |state, _| state.begin_frame());
         let state = self
             .connection()
             .map(|connection| connection.read(Clone::clone))
@@ -55,8 +61,12 @@ impl AgentPanel {
         if children.is_empty() {
             children.push(empty_thread(&agent).into_any_element());
         }
+        let selection = self.selection.clone();
+        let focus = self.selection.focus_handle(cx);
         div()
             .id("agent-thread")
+            .key_context(selectable::CONTEXT)
+            .track_focus(&focus)
             .flex()
             .flex_col()
             .flex_1()
@@ -65,6 +75,33 @@ impl AgentPanel {
             .p_3()
             .overflow_y_scroll()
             .track_scroll(&self.scroll)
+            .on_action(cx.listener(|this, _: &text_input::Copy, _, cx| {
+                this.selection.update(cx, TextSelection::copy);
+            }))
+            .on_action(cx.listener(|this, _: &text_input::SelectAll, _, cx| {
+                this.selection.update(cx, TextSelection::select_all);
+            }))
+            .on_mouse_down(MouseButton::Left, move |event, window, cx| {
+                selection.update(cx, |state, cx| state.mouse_down(event, window, cx));
+            })
+            .on_mouse_move(cx.listener(|this, event, _, cx| {
+                this.selection
+                    .update(cx, |state, cx| state.mouse_move(event, cx));
+            }))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, event, _, cx| {
+                    this.selection
+                        .update(cx, |state, cx| state.mouse_up(event, cx));
+                }),
+            )
+            .on_mouse_up_out(
+                MouseButton::Left,
+                cx.listener(|this, event, _, cx| {
+                    this.selection
+                        .update(cx, |state, cx| state.mouse_up(event, cx));
+                }),
+            )
             .on_scroll(cx.listener(|this, event, window, cx| {
                 this.scrolled(event, window, cx);
             }))
@@ -84,6 +121,7 @@ impl AgentPanel {
         match entry {
             ThreadEntry::User(message) => div()
                 .test_id(format!("agent-user:{index}"))
+                .flex_none()
                 .px_2()
                 .py_1p5()
                 .rounded(RADIUS)
@@ -107,10 +145,11 @@ impl AgentPanel {
         let theme = theme();
         let mut children: Vec<AnyElement> = Vec::new();
         let mut text = String::new();
+        let selection = self.selection.clone();
         let flush = |text: &mut String, children: &mut Vec<AnyElement>| {
             if !text.is_empty() {
                 let id = format!("{id}.{}", children.len());
-                children.push(markdown::render(&id, &markdown::parse(text)));
+                children.push(markdown::render(&id, &markdown::parse(text), &selection));
                 text.clear();
             }
         };
@@ -147,6 +186,7 @@ impl AgentPanel {
         let theme = theme();
         let (image, aspect) = self.image(image);
         div()
+            .flex_none()
             .w_full()
             .when_some(aspect, |frame, aspect| frame.aspect_ratio(aspect))
             .rounded(RADIUS)
@@ -191,6 +231,7 @@ impl AgentPanel {
             .test_id(format!("agent-message:{index}"))
             .flex()
             .flex_col()
+            .flex_none()
             .gap_2()
             .children(parts)
             .into_any_element()
@@ -216,6 +257,7 @@ impl AgentPanel {
         div()
             .flex()
             .flex_col()
+            .flex_none()
             .gap_1()
             .child(
                 div()
@@ -308,9 +350,12 @@ impl AgentPanel {
                         .unwrap_or_else(|| format!("{agent} stopped."));
                     self.restart_callout(message, cx).into_any_element()
                 }
-                ThreadError::Agent(message) => {
-                    callout(format!("{agent}: {message}")).into_any_element()
-                }
+                ThreadError::Agent(message) => callout(
+                    format!("{agent}: {message}"),
+                    &self.selection,
+                    "thread-error",
+                )
+                .into_any_element(),
             });
         }
         let note = match thread.stop_reason? {
@@ -330,7 +375,7 @@ impl AgentPanel {
     }
 
     fn restart_callout(&self, message: String, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        callout(message).child(div().flex().child(button(
+        callout(message, &self.selection, "restart-error").child(div().flex().child(button(
             "restart-agent",
             "Restart",
             cx.listener(|this, _, _, cx| this.restart(cx)),
@@ -373,7 +418,7 @@ impl AgentPanel {
             rohditor_agent::AuthStatus::Failed(message) => Some(message.clone()),
             _ => None,
         };
-        callout(text)
+        callout(text, &self.selection, "sign-in-error")
             .child(div().flex().flex_wrap().gap_2().children(methods))
             .children(failed.map(|message| {
                 div()
@@ -399,11 +444,16 @@ fn busy(text: impl Into<SharedString>) -> impl IntoElement {
 }
 
 /// A bordered note about a problem, with room for buttons below its text.
-fn callout(text: impl Into<SharedString>) -> gpui::Div {
+fn callout(
+    text: impl Into<SharedString>,
+    selection: &Entity<TextSelection>,
+    id: &'static str,
+) -> gpui::Div {
     let theme = theme();
     div()
         .flex()
         .flex_col()
+        .flex_none()
         .gap_2()
         .p_2()
         .rounded(RADIUS)
@@ -414,7 +464,11 @@ fn callout(text: impl Into<SharedString>) -> gpui::Div {
                 .flex()
                 .gap_1p5()
                 .child(icon(Icon::Warning, theme.error))
-                .child(div().flex_1().child(text.into())),
+                .child(div().flex_1().min_w_0().child(selectable_text(
+                    selection.clone(),
+                    id,
+                    text.into(),
+                ))),
         )
 }
 

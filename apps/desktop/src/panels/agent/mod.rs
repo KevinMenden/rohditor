@@ -36,6 +36,7 @@ use crate::session::Session;
 use crate::theme::{SMALL_FONT_SIZE, TAB_HEIGHT, theme};
 use crate::ui::button::icon_button;
 use crate::ui::overlays::Overlays;
+use crate::ui::selectable::TextSelection;
 use crate::ui::test_id::TestId as _;
 use crate::ui::text_input::TextInput;
 use crate::wake;
@@ -81,6 +82,7 @@ pub struct AgentPanel {
     active: Option<ThreadId>,
     view: View,
     composer: Entity<TextInput>,
+    selection: Entity<TextSelection>,
     scroll: ScrollHandle,
     /// Whether the thread scrolls along as it grows: until the user scrolls up.
     follow: bool,
@@ -131,6 +133,8 @@ impl AgentPanel {
             .multiline(2, 10)
         });
         cx.observe(&composer, |_, _, cx| cx.notify()).detach();
+        let selection = cx.new(TextSelection::new);
+        cx.observe(&selection, |_, _, cx| cx.notify()).detach();
         let seen_setup = launch::setup(session.read(cx).settings());
         Self {
             session,
@@ -142,6 +146,7 @@ impl AgentPanel {
             active: None,
             view: View::Thread,
             composer,
+            selection,
             scroll: ScrollHandle::new(),
             follow: true,
             unfolded: HashSet::new(),
@@ -180,6 +185,7 @@ impl AgentPanel {
         self.view = View::Thread;
         self.unfolded.clear();
         self.images.clear();
+        self.selection.update(cx, TextSelection::clear);
         let (wake, woken) = wake::channel();
         let settings = launch::session_settings(std::env::current_exe().ok());
         match (self.connect)(&agent, settings, wake) {
@@ -235,6 +241,7 @@ impl AgentPanel {
         self.view = View::Thread;
         self.follow = true;
         self.plan_open = false;
+        self.selection.update(cx, TextSelection::clear);
         cx.notify();
     }
 

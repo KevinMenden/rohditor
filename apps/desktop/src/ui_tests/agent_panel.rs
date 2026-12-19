@@ -140,6 +140,23 @@ fn a_turn_shows_the_plan_and_asks_before_a_tool_runs() {
     harness.click("agent-plan");
     harness.capture("agent-turn-done");
 
+    // Clicking inside the thread text focuses it so Select All + Copy copies the conversation.
+    harness.click("agent-user:0");
+    harness.keys("secondary-a");
+    harness.capture("agent-selected");
+    harness.keys("secondary-c");
+    let copied = harness
+        .cx
+        .update(|cx| cx.read_from_clipboard().and_then(|item| item.text()))
+        .unwrap_or_default();
+    assert!(
+        copied.contains("make this warmer and lift the shadows"),
+        "{copied}"
+    );
+    assert!(copied.contains("I'll warm it up."), "{copied}");
+    assert!(copied.contains("Temperature +400"), "{copied}");
+    assert!(copied.contains("Done."), "{copied}");
+
     // The thread list has it, and a new thread is another entry.
     harness.click("button:new-agent-thread");
     harness.wait_for_agent("the second thread", |state| {

@@ -8,6 +8,7 @@ use rohditor_agent::{AgentThread, ThreadId, ThreadStatus};
 
 use super::{AgentPanel, View, entries};
 use crate::theme::{RADIUS, SMALL_FONT_SIZE, theme};
+use crate::ui::selectable::TextSelection;
 use crate::ui::test_id::TestId as _;
 
 impl AgentPanel {
@@ -106,6 +107,7 @@ impl AgentPanel {
         self.active = Some(thread);
         self.view = View::Thread;
         self.follow = true;
+        self.selection.update(cx, TextSelection::clear);
         self.scroll.scroll_to_bottom();
         cx.notify();
     }

@@ -227,6 +227,11 @@ impl Session {
         Arc::clone(&self.mask_models)
     }
 
+    /// The neural demosaic model loaded for this run, if any.
+    pub fn neural_demosaicer(&self) -> Option<Arc<NeuralDemosaicer>> {
+        self.neural.clone()
+    }
+
     pub fn document(&self) -> Option<&OpenDocument> {
         self.document.as_ref()
     }

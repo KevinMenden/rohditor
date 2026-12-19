@@ -428,8 +428,26 @@ impl AgentThread {
     fn upsert_tool_call(&mut self, call: acp::ToolCall) {
         let call = ToolCall::from_acp(call);
         if let Some(existing) = self.tool_call_mut(&call.id) {
-            let permission = existing.permission.take();
-            *existing = ToolCall { permission, ..call };
+            existing.title = call.title;
+            if call.kind != ToolKind::Other {
+                existing.kind = call.kind;
+            }
+            // Keep a finished or canceled status when a repeated announcement omits one (defaults
+            // to Pending).
+            if existing.status != ToolCallStatus::Canceled
+                && (call.status != ToolCallStatus::Pending || !existing.status.is_finished())
+            {
+                existing.status = call.status;
+            }
+            if !call.content.is_empty() {
+                existing.content = call.content;
+            }
+            if call.raw_input.is_some() {
+                existing.raw_input = call.raw_input;
+            }
+            if call.raw_output.is_some() {
+                existing.raw_output = call.raw_output;
+            }
         } else {
             self.entries.push(ThreadEntry::ToolCall(Box::new(call)));
         }

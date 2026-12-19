@@ -53,7 +53,9 @@ pub struct HeadlessHost {
 pub(crate) struct DiskStore {
     decoder: Arc<dyn RawDecoder>,
     pipeline: CpuPipeline,
-    render_options: RenderOptions,
+    /// Render options of the host, shared with a live frontend so settings changes apply to the
+    /// next tool call.
+    render_options: Arc<Mutex<RenderOptions>>,
     /// Held while a RAW is developed: one develop holds hundreds of megabytes, and an agent
     /// may ask for many previews at once.
     developing: Mutex<()>,
@@ -111,7 +113,7 @@ impl DiskStore {
         Self {
             decoder,
             pipeline,
-            render_options,
+            render_options: Arc::new(Mutex::new(render_options)),
             developing: Mutex::new(()),
             writing: Mutex::new(()),
             defaults: Mutex::new(HashMap::new()),
@@ -125,9 +127,19 @@ impl DiskStore {
         self
     }
 
-    pub(crate) const fn with_render_options(mut self, options: RenderOptions) -> Self {
+    pub(crate) fn with_render_options(self, options: RenderOptions) -> Self {
+        *lock(&self.render_options) = options;
+        self
+    }
+
+    /// Share render options with a live frontend so settings changes apply to subsequent calls.
+    pub(crate) fn with_shared_render_options(mut self, options: Arc<Mutex<RenderOptions>>) -> Self {
         self.render_options = options;
         self
+    }
+
+    pub(crate) fn render_options(&self) -> RenderOptions {
+        *lock(&self.render_options)
     }
 
     /// List one folder, filtering subfolders through `roots`.
@@ -254,7 +266,7 @@ impl DiskStore {
         cancel: &CancellationToken,
     ) -> Result<DisplayRgbImage<u8>, HostError> {
         let options = PreviewOptions {
-            render: self.render_options,
+            render: self.render_options(),
             max_long_edge,
         };
         let develop_failed = pipeline_error("could not develop", path);
@@ -282,10 +294,11 @@ impl DiskStore {
         cancel: &CancellationToken,
     ) -> Result<RasterMask, HostError> {
         let proxy_failed = pipeline_error("could not render the proxy of", path);
+        let render_options = self.render_options();
         let proxy = match (frame, recipe_override) {
             (Some(frame), Some(recipe)) => {
                 checkpoint(cancel)?;
-                mask_proxy(&self.pipeline, frame, &recipe, self.render_options, cancel)
+                mask_proxy(&self.pipeline, frame, &recipe, render_options, cancel)
                     .map_err(proxy_failed)?
             }
             (_, recipe_override) => self.develop_with(
@@ -294,7 +307,7 @@ impl DiskStore {
                 recipe_override,
                 cancel,
                 |frame, recipe| {
-                    mask_proxy(&self.pipeline, frame, recipe, self.render_options, cancel)
+                    mask_proxy(&self.pipeline, frame, recipe, render_options, cancel)
                         .map_err(proxy_failed)
                 },
             )?,
@@ -335,7 +348,7 @@ impl DiskStore {
         if let Some(defaults) = self.cached_defaults(path) {
             return defaults;
         }
-        let options = noise_estimate_options(self.render_options);
+        let options = noise_estimate_options(self.render_options());
         let noise = estimate_noise_profile(&self.pipeline, frame, &EditRecipe::default(), options)
             .unwrap_or_else(|error| {
                 tracing::warn!(%error, "noise estimate failed; noise reduction stays off");
@@ -606,7 +619,7 @@ impl PhotoHost for HeadlessHost {
                 .collect(),
             settings: request.settings,
             naming,
-            render_options: self.disk.render_options,
+            render_options: self.disk.render_options(),
             backend: self.export_backend,
             recipe: RecipeSource::Sidecar,
             noise_cache: None,

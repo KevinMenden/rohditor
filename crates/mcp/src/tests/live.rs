@@ -601,3 +601,92 @@ async fn a_mask_added_to_the_open_photo_is_one_undo_step() {
     .await;
     assert_ne!(tinted.is_error, Some(true), "{tinted:?}");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn neural_demosaic_and_masks_work_with_shared_render_options() {
+    use rohditor_core::RenderOptions;
+    use rohditor_demosaic::DemosaicAlgorithm;
+    use rohditor_neural::{ModelId, NeuralDemosaicer, NeuralError, TileRunner, TileTensor, Tiling};
+
+    struct Flat;
+    impl TileRunner for Flat {
+        fn run_tile(&self, input: &TileTensor) -> Result<TileTensor, NeuralError> {
+            let (h, w) = (2 * input.height(), 2 * input.width());
+            TileTensor::new(3, h, w, vec![0.25; 3 * h * w])
+        }
+    }
+
+    let shoot = Shoot::new();
+    let app = Arc::new(TestLiveApp::new(&shoot));
+    let render_options = Arc::new(Mutex::new(RenderOptions::default()));
+    let model = Arc::new(
+        NeuralDemosaicer::new(
+            Box::new(Flat),
+            ModelId {
+                contract_version: 1,
+                sha256: [3; 32],
+            },
+        )
+        .with_tiling(Tiling::new(16, 16).unwrap()),
+    );
+    let host = LiveHost::new(
+        Arc::clone(&app) as Arc<dyn LiveApp>,
+        Arc::new(FixtureDecoder),
+        session_pipeline(Some(model)),
+    )
+    .with_shared_render_options(Arc::clone(&render_options))
+    .with_mask_models(Arc::new(super::masks::StubMasks::default()));
+    let client = connect(Arc::new(host)).await;
+    let active_path = shoot.root.join("a.ARW");
+
+    // Switch demosaic to neural after the host has already started.
+    render_options.lock().unwrap().demosaic = DemosaicAlgorithm::Neural;
+
+    let preview = call(
+        &client,
+        "render_preview",
+        json!({"path": active_path.display().to_string()}),
+    )
+    .await;
+    assert_ne!(preview.is_error, Some(true), "{preview:?}");
+
+    let added = call(
+        &client,
+        "add_mask",
+        json!({"path": active_path.display().to_string(), "kind": "sky"}),
+    )
+    .await;
+    assert_ne!(added.is_error, Some(true), "{added:?}");
+    let layer = structured(added)["layer"].as_u64().unwrap();
+
+    let tinted = call(
+        &client,
+        "render_preview",
+        json!({"path": active_path.display().to_string(), "mask_layer": layer}),
+    )
+    .await;
+    assert_ne!(tinted.is_error, Some(true), "{tinted:?}");
+
+    // Without the neural model loaded, the same neural render options fail cleanly.
+    let without_neural = LiveHost::new(
+        app as Arc<dyn LiveApp>,
+        Arc::new(FixtureDecoder),
+        session_pipeline(None),
+    )
+    .with_render_options(RenderOptions {
+        demosaic: DemosaicAlgorithm::Neural,
+        ..RenderOptions::default()
+    });
+    let failing = connect(Arc::new(without_neural)).await;
+    let failed = call(
+        &failing,
+        "render_preview",
+        json!({"path": active_path.display().to_string()}),
+    )
+    .await;
+    assert_eq!(failed.is_error, Some(true));
+    assert!(
+        error_text(failed).contains("neural demosaic"),
+        "expected neural unavailable error"
+    );
+}

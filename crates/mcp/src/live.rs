@@ -2,7 +2,7 @@
 //! undoable steps and falling back to **Sidecars** on disk for photos that are not open.
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use rohditor_core::{CancellationToken, CpuPipeline, RenderOptions};
 use rohditor_edit::{AiMaskKind, EditRecipe, RasterMask};
@@ -92,6 +92,14 @@ impl LiveHost {
     #[must_use]
     pub fn with_render_options(mut self, options: RenderOptions) -> Self {
         self.disk = self.disk.with_render_options(options);
+        self
+    }
+
+    /// Share render options with a live frontend so changes to settings (such as demosaic or
+    /// gamut policy) take effect on subsequent tool calls without restarting the socket.
+    #[must_use]
+    pub fn with_shared_render_options(mut self, options: Arc<Mutex<RenderOptions>>) -> Self {
+        self.disk = self.disk.with_shared_render_options(options);
         self
     }
 

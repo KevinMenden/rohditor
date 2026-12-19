@@ -1,10 +1,11 @@
 //! Live MCP bridge: connects the background [`SocketServer`] to GPUI's [`Session`] and [`Library`].
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, mpsc};
+use std::sync::{Arc, Mutex, PoisonError, mpsc};
 use std::time::Duration;
 
 use gpui::{App, Context, Entity, Task};
+use rohditor_core::RenderOptions;
 use rohditor_edit::EditRecipe;
 use rohditor_engine::WakeFn;
 use rohditor_engine::pipeline::session_pipeline;
@@ -142,6 +143,8 @@ pub struct AgentBridge {
     session: Entity<Session>,
     library: Entity<Library>,
     app: Arc<DesktopLiveApp>,
+    /// Shared with [`LiveHost`] so changes to demosaic or gamut settings apply to the next call.
+    render_options: Arc<Mutex<RenderOptions>>,
     requests: mpsc::Receiver<AgentRequest>,
     server: Option<SocketServer>,
     _wake: Task<()>,
@@ -156,11 +159,13 @@ impl AgentBridge {
         let (wake, woken) = wake::channel();
         let (sender, requests) = mpsc::channel();
         let app = Arc::new(DesktopLiveApp { sender, wake });
+        let render_options = Arc::new(Mutex::new(session.read(cx).settings().render_options()));
         let _wake = woken.run(cx, Workspace::process_agent_requests);
         let mut bridge = Self {
             session,
             library,
             app,
+            render_options,
             requests,
             server: None,
             _wake,
@@ -169,18 +174,23 @@ impl AgentBridge {
         bridge
     }
 
-    /// Start or stop the MCP socket server to match `allow_agent_edits`.
+    /// Start or stop the MCP socket server to match `allow_agent_edits`, and keep its render
+    /// options in step with the session's settings.
     pub fn sync(&mut self, cx: &App) {
         let session = self.session.read(cx);
+        *self
+            .render_options
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = session.settings().render_options();
         let enabled = session.settings().allow_agent_edits();
         if enabled && self.server.is_none() {
             if let Some(socket) = session.mcp_socket() {
                 let host = LiveHost::new(
                     Arc::clone(&self.app) as Arc<dyn LiveApp>,
                     Arc::new(RawlerDecoder::default()),
-                    session_pipeline(None),
+                    session_pipeline(session.neural_demosaicer()),
                 )
-                .with_render_options(session.settings().render_options())
+                .with_shared_render_options(Arc::clone(&self.render_options))
                 .with_mask_models(session.mask_models());
                 match SocketServer::start(socket.to_path_buf(), Arc::new(host)) {
                     Ok(server) => self.server = Some(server),

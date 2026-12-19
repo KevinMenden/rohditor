@@ -11,6 +11,7 @@ pub mod menu;
 pub mod name_form;
 pub mod overlays;
 pub mod search_list;
+pub mod selectable;
 pub mod slider;
 pub mod spinner;
 pub mod test_id;

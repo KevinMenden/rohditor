@@ -32,7 +32,7 @@ pub struct Wrapped {
 }
 
 impl Wrapped {
-    fn shape(
+    pub(crate) fn shape(
         text: &SharedString,
         runs: &[TextRun],
         font_size: Pixels,
@@ -61,8 +61,16 @@ impl Wrapped {
         self.lines.iter().map(rows_in).sum()
     }
 
-    fn height(&self) -> Pixels {
+    pub(crate) fn height(&self) -> Pixels {
         self.line_height * self.rows() as f32
+    }
+
+    pub(crate) fn paint(&self, mut origin: Point<Pixels>, window: &mut Window, cx: &mut App) {
+        for line in &self.lines {
+            // Fails only when the glyph atlas cannot grow.
+            let _ = line.paint(origin, self.line_height, TextAlign::Left, None, window, cx);
+            origin.y += self.line_height * rows_in(line) as f32;
+        }
     }
 
     /// The line holding `offset`, and the row that line starts on.
@@ -112,7 +120,7 @@ impl Wrapped {
     }
 
     /// Rectangles covering `selection`, one per row it touches, relative to the first row.
-    fn selection(&self, selection: &Range<usize>) -> Vec<Bounds<Pixels>> {
+    pub(crate) fn selection(&self, selection: &Range<usize>) -> Vec<Bounds<Pixels>> {
         let mut rectangles = Vec::new();
         let mut row = 0;
         for (wrapped, &start) in self.lines.iter().zip(&self.starts) {

@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use gpui::{Action, App, KeyBinding, KeyBindingContextPredicate, NoAction, actions};
 
-use super::{menu, overlays, text_input};
+use super::{menu, overlays, selectable, text_input};
 
 actions!(
     ui,
@@ -59,6 +59,8 @@ pub fn bind(cx: &mut App) {
     let secondary = [
         secondary_key("secondary-a", input::SelectAll, input::CONTEXT, cx),
         secondary_key("secondary-c", input::Copy, input::CONTEXT, cx),
+        secondary_key("secondary-a", input::SelectAll, selectable::CONTEXT, cx),
+        secondary_key("secondary-c", input::Copy, selectable::CONTEXT, cx),
         secondary_key("secondary-x", input::Cut, input::CONTEXT, cx),
         secondary_key("secondary-v", input::Paste, input::CONTEXT, cx),
         // Not the photo's undo while typing.

@@ -7,12 +7,13 @@
 use std::ops::Range;
 
 use gpui::{
-    AnyElement, FontStyle, FontWeight, HighlightStyle, InteractiveText, IntoElement, SharedString,
-    StrikethroughStyle, StyledText, UnderlineStyle, div, prelude::*, px,
+    AnyElement, Entity, FontStyle, FontWeight, HighlightStyle, IntoElement, StrikethroughStyle,
+    UnderlineStyle, div, prelude::*, px,
 };
 use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
 
 use crate::theme::{RADIUS, SMALL_FONT_SIZE, theme};
+use crate::ui::selectable::{TextSelection, selectable_styled, selectable_text};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Block {
@@ -271,8 +272,8 @@ impl Builder {
     }
 }
 
-/// Draw `blocks`. `id` must be unique in the view, for the clickable links.
-pub fn render(id: &str, blocks: &[Block]) -> AnyElement {
+/// Draw `blocks`. `id` must be unique in the view, for selection and clickable links.
+pub fn render(id: &str, blocks: &[Block], selection: &Entity<TextSelection>) -> AnyElement {
     div()
         .flex()
         .flex_col()
@@ -281,18 +282,18 @@ pub fn render(id: &str, blocks: &[Block]) -> AnyElement {
             blocks
                 .iter()
                 .enumerate()
-                .map(|(index, block)| render_block(&format!("{id}.{index}"), block)),
+                .map(|(index, block)| render_block(&format!("{id}.{index}"), block, selection)),
         )
         .into_any_element()
 }
 
-fn render_block(id: &str, block: &Block) -> AnyElement {
+fn render_block(id: &str, block: &Block, selection: &Entity<TextSelection>) -> AnyElement {
     let theme = theme();
     match block {
-        Block::Paragraph(inline) => render_inline(id, inline),
+        Block::Paragraph(inline) => render_inline(id, inline, selection),
         Block::Heading(inline) => div()
             .font_weight(FontWeight::SEMIBOLD)
-            .child(render_inline(id, inline))
+            .child(render_inline(id, inline, selection))
             .into_any_element(),
         Block::List { start, items } => div()
             .flex()
@@ -307,12 +308,11 @@ fn render_block(id: &str, block: &Block) -> AnyElement {
                     .flex()
                     .gap_2()
                     .child(div().flex_none().text_color(theme.muted).child(marker))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .child(render(&format!("{id}.{index}"), item)),
-                    )
+                    .child(div().flex_1().min_w_0().child(render(
+                        &format!("{id}.{index}"),
+                        item,
+                        selection,
+                    )))
             }))
             .into_any_element(),
         Block::Code(code) => div()
@@ -323,21 +323,25 @@ fn render_block(id: &str, block: &Block) -> AnyElement {
             .border_1()
             .border_color(theme.border)
             .text_size(SMALL_FONT_SIZE)
-            .child(SharedString::from(code.clone()))
+            .child(selectable_text(
+                selection.clone(),
+                id.to_owned(),
+                code.clone(),
+            ))
             .into_any_element(),
         Block::Quote(blocks) => div()
             .pl_2()
             .border_l_2()
             .border_color(theme.border)
             .text_color(theme.muted)
-            .child(render(id, blocks))
+            .child(render(id, blocks, selection))
             .into_any_element(),
         Block::Rule => div().h(px(1.0)).my_1().bg(theme.border).into_any_element(),
     }
 }
 
-/// The text with its styles; links open in the browser.
-fn render_inline(id: &str, inline: &Inline) -> AnyElement {
+/// The text with its styles, selection and clickable links.
+fn render_inline(id: &str, inline: &Inline, selection: &Entity<TextSelection>) -> AnyElement {
     let theme = theme();
     let highlights = inline
         .spans
@@ -371,19 +375,18 @@ fn render_inline(id: &str, inline: &Inline) -> AnyElement {
             (span.range.clone(), highlight)
         })
         .collect::<Vec<_>>();
-    let text = StyledText::new(inline.text.clone()).with_highlights(highlights);
     let links: Vec<(Range<usize>, String)> = inline
         .spans
         .iter()
         .filter_map(|span| Some((span.range.clone(), span.style.link.clone()?)))
         .collect();
-    if links.is_empty() {
-        return text.into_any_element();
-    }
-    let ranges = links.iter().map(|(range, _)| range.clone()).collect();
-    InteractiveText::new(SharedString::from(id.to_owned()), text)
-        .on_click(ranges, move |index, _, cx| cx.open_url(&links[index].1))
-        .into_any_element()
+    selectable_styled(
+        selection.clone(),
+        id.to_owned(),
+        inline.text.clone(),
+        highlights,
+        links,
+    )
 }
 
 #[cfg(test)]

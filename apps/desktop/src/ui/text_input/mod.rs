@@ -8,6 +8,7 @@
 mod buffer;
 mod element;
 mod lines;
+pub(crate) use lines::Wrapped;
 
 use std::ops::Range;
 
@@ -20,7 +21,7 @@ use gpui::{
 
 use buffer::Buffer;
 use element::TextElement;
-use lines::{LinesElement, Rows, Wrapped};
+use lines::{LinesElement, Rows};
 
 actions!(
     text_input,

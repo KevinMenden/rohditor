@@ -109,6 +109,38 @@ fn a_repeated_tool_call_keeps_its_permission_request_and_a_canceled_call_stays_c
 }
 
 #[test]
+fn a_repeated_tool_call_preserves_existing_details_and_finished_status() {
+    let mut thread = thread();
+    thread.apply_update(acp::SessionUpdate::ToolCall(
+        acp::ToolCall::new("1", "set_parameters")
+            .kind(acp::ToolKind::Edit)
+            .status(acp::ToolCallStatus::Completed)
+            .raw_input(serde_json::json!({"light.exposure": 1.0}))
+            .raw_output(serde_json::json!({"changed": true}))
+            .content(vec![acp::ToolCallContent::Content(acp::Content::new(
+                acp::ContentBlock::Text(acp::TextContent::new("Done")),
+            ))]),
+    ));
+    // A repeated ToolCall with defaults must not wipe input, output, content, kind or status.
+    thread.apply_update(acp::SessionUpdate::ToolCall(acp::ToolCall::new(
+        "1",
+        "Set exposure",
+    )));
+    let [ThreadEntry::ToolCall(call)] = thread.entries.as_slice() else {
+        panic!("expected one tool call");
+    };
+    assert_eq!(call.title, "Set exposure");
+    assert_eq!(call.kind, ToolKind::Edit);
+    assert_eq!(call.status, ToolCallStatus::Completed);
+    assert_eq!(
+        call.raw_input,
+        Some(serde_json::json!({"light.exposure": 1.0}))
+    );
+    assert_eq!(call.raw_output, Some(serde_json::json!({"changed": true})));
+    assert_eq!(call.content, vec![Content::Text("Done".into())]);
+}
+
+#[test]
 fn a_new_plan_replaces_the_old_one_and_the_title_can_be_cleared() {
     let mut thread = thread();
     let entry = |content: &str| {

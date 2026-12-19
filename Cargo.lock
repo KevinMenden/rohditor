@@ -6107,6 +6107,7 @@ dependencies = [
  "rohditor-camera-profile",
  "rohditor-catalog",
  "rohditor-core",
+ "rohditor-demosaic",
  "rohditor-edit",
  "rohditor-engine",
  "rohditor-gpu",
