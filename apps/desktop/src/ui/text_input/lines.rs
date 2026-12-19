@@ -6,7 +6,7 @@ use std::ops::Range;
 use gpui::{
     App, AvailableSpace, Bounds, ContentMask, Element, ElementId, ElementInputHandler, Entity,
     GlobalElementId, InspectorElementId, LayoutId, PaintQuad, Pixels, Point, SharedString, Style,
-    TextAlign, TextRun, Window, WrappedLine, fill, point, px, relative, size,
+    TextAlign, TextRun, Window, WindowTextSystem, WrappedLine, fill, point, px, relative, size,
 };
 
 use super::element::{CURSOR_WIDTH, shaped_text};
@@ -38,10 +38,9 @@ impl Wrapped {
         font_size: Pixels,
         width: Pixels,
         line_height: Pixels,
-        window: &Window,
+        text_system: &WindowTextSystem,
     ) -> Self {
-        let lines = window
-            .text_system()
+        let lines = text_system
             .shape_text(text.clone(), font_size, runs, Some(width), None)
             .map(|lines| lines.into_vec())
             .unwrap_or_default();
@@ -199,7 +198,14 @@ impl Element for LinesElement {
                 _ => px(0.0),
             });
             let wrap = (width - CURSOR_WIDTH).max(px(1.0));
-            let shaped = Wrapped::shape(&text, &runs, font_size, wrap, line_height, window);
+            let shaped = Wrapped::shape(
+                &text,
+                &runs,
+                font_size,
+                wrap,
+                line_height,
+                window.text_system(),
+            );
             size(
                 width,
                 line_height * shaped.rows().clamp(rows.min, rows.max) as f32,
@@ -222,7 +228,14 @@ impl Element for LinesElement {
         let (text, runs, font_size) = shaped_text(input, window);
         let line_height = window.line_height();
         let wrap = (bounds.size.width - CURSOR_WIDTH).max(px(1.0));
-        let wrapped = Wrapped::shape(&text, &runs, font_size, wrap, line_height, window);
+        let wrapped = Wrapped::shape(
+            &text,
+            &runs,
+            font_size,
+            wrap,
+            line_height,
+            window.text_system(),
+        );
         let buffer = &input.buffer;
         let cursor = if buffer.text().is_empty() {
             Point::default()
@@ -310,5 +323,83 @@ impl Element for LinesElement {
         self.input.update(cx, |input, _| {
             input.layout = Some(Layout::Lines(wrapped, Bounds::new(origin, bounds.size)));
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use gpui::{TextSystem, font};
+    use gpui_renderer_wgpu::CosmicTextSystem;
+
+    use super::*;
+
+    const TEXT: &str = "ab\n\ncd ef";
+    const LINE_HEIGHT: Pixels = px(20.0);
+
+    fn shaped(width: Pixels) -> Wrapped {
+        let fonts = TextSystem::new(Arc::new(CosmicTextSystem::new("Noto Sans")));
+        let text_system = WindowTextSystem::new(Arc::new(fonts));
+        let run = TextRun {
+            len: TEXT.len(),
+            font: font("Noto Sans"),
+            color: gpui::black(),
+            background_color: None,
+            underline: None,
+            strikethrough: None,
+        };
+        let text = SharedString::new_static(TEXT);
+        Wrapped::shape(&text, &[run], px(14.0), width, LINE_HEIGHT, &text_system)
+    }
+
+    /// The text wrapped so that "ef" goes to a row of its own: rows "ab", "", "cd ", "ef".
+    fn wrapped() -> Wrapped {
+        let wide = shaped(px(10_000.0));
+        assert_eq!(wide.rows(), 3);
+        // Room for "cd e" but not "cd ef".
+        let narrow = wide.lines[2].unwrapped_layout.x_for_index(4);
+        assert!(narrow > px(0.0), "no font to shape with");
+        shaped(narrow)
+    }
+
+    #[test]
+    fn positions_and_offsets_round_trip_across_lines_and_wrapped_rows() {
+        let wrapped = wrapped();
+        assert_eq!(wrapped.rows(), 4);
+        assert_eq!(wrapped.height(), LINE_HEIGHT * 4.0);
+        // The empty line, and the "f" on the wrapped row.
+        assert_eq!(wrapped.position(3), point(px(0.0), LINE_HEIGHT));
+        assert_eq!(wrapped.position(9).y, LINE_HEIGHT * 3.0);
+        for offset in [0, 1, 2, 3, 4, 5, 6, 8, 9] {
+            let at = wrapped.position(offset);
+            let middle = point(at.x, at.y + LINE_HEIGHT / 2.0);
+            assert_eq!(
+                wrapped.offset_at(middle),
+                offset,
+                "offset {offset} at {at:?}"
+            );
+        }
+        assert_eq!(wrapped.offset_at(point(px(0.0), px(-5.0))), 0);
+        assert_eq!(
+            wrapped.offset_at(point(px(0.0), LINE_HEIGHT * 9.0)),
+            TEXT.len()
+        );
+    }
+
+    #[test]
+    fn a_selection_covers_each_row_it_touches_and_its_line_breaks() {
+        let wrapped = wrapped();
+        assert_eq!(wrapped.selection(&(0..TEXT.len())).len(), 4);
+        // Only the "b".
+        let b = wrapped.selection(&(1..2));
+        assert_eq!(b.len(), 1);
+        assert!(b[0].origin.x > px(0.0) && b[0].origin.y == px(0.0));
+        // The break after "ab" and the empty line's break: a little room on the first two rows.
+        let breaks = wrapped.selection(&(2..4));
+        assert_eq!(breaks.len(), 2);
+        assert_eq!(breaks[1].origin, point(px(0.0), LINE_HEIGHT));
+        assert_eq!(breaks[1].size.width, px(4.0));
+        assert!(wrapped.selection(&(5..5)).is_empty());
     }
 }
