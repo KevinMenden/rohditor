@@ -9,13 +9,6 @@ use rohditor_engine::open_document::ExportActivity;
 
 use super::Session;
 
-const JPEG_QUALITY: u8 = 92;
-
-/// What the export dialog offers until it is changed.
-pub fn default_options() -> ExportOptions {
-    ExportOptions::with_jpeg_quality(JPEG_QUALITY)
-}
-
 impl Session {
     pub fn export_ready(&self) -> bool {
         self.document

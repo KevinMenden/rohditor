@@ -72,6 +72,16 @@ pub struct ExportOptions {
     pub overwrite: bool,
 }
 
+/// The JPEG quality a new export dialog starts with.
+pub const DEFAULT_JPEG_QUALITY: u8 = 92;
+
+/// What a new export dialog starts with: a full-size sRGB JPEG at [`DEFAULT_JPEG_QUALITY`].
+impl Default for ExportOptions {
+    fn default() -> Self {
+        Self::with_jpeg_quality(DEFAULT_JPEG_QUALITY)
+    }
+}
+
 impl ExportOptions {
     pub const fn with_jpeg_quality(jpeg_quality: u8) -> Self {
         Self {
