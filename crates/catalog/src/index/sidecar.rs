@@ -96,13 +96,25 @@ fn stat_xmp_sidecar(source: &Path) -> Option<FileStamp> {
     Some(file_stamp_from_metadata(&fs::metadata(path).ok()?))
 }
 
-/// One stamp for two files: it changes when either does.
+/// One stamp for two files: it changes when either does. The size field mixes both sizes and
+/// both modification times, so a change to the older file shows even when it keeps the size.
 fn combine_stamps(first: Option<FileStamp>, second: Option<FileStamp>) -> Option<FileStamp> {
     match (first, second) {
-        (Some(first), Some(second)) => Some(FileStamp {
-            size_bytes: first.size_bytes.saturating_add(second.size_bytes),
-            modified_unix_nanos: first.modified_unix_nanos.max(second.modified_unix_nanos),
-        }),
+        (Some(first), Some(second)) => {
+            let mix = |hash: i64, value: i64| hash.wrapping_mul(1_000_003).wrapping_add(value);
+            let size_bytes = [
+                first.size_bytes,
+                first.modified_unix_nanos.unwrap_or(0),
+                second.size_bytes,
+                second.modified_unix_nanos.unwrap_or(0),
+            ]
+            .into_iter()
+            .fold(17, mix);
+            Some(FileStamp {
+                size_bytes,
+                modified_unix_nanos: first.modified_unix_nanos.max(second.modified_unix_nanos),
+            })
+        }
         (stamp, None) | (None, stamp) => stamp,
     }
 }
@@ -331,5 +343,24 @@ mod tests {
         let before = stat_sidecar(&raw);
         fs::write(dir.0.join("a.xmp"), format!("{XMP} ")).expect("rewrite xmp");
         assert_ne!(stat_sidecar(&raw), before);
+    }
+
+    #[test]
+    fn a_change_to_the_older_of_two_files_still_changes_the_stamp() {
+        let stamp = |size_bytes, modified| FileStamp {
+            size_bytes,
+            modified_unix_nanos: Some(modified),
+        };
+        let newer = Some(stamp(10, 900));
+        // The older file keeps its size and its time moves, but stays below the newer one's.
+        assert_ne!(
+            combine_stamps(Some(stamp(5, 100)), newer),
+            combine_stamps(Some(stamp(5, 200)), newer)
+        );
+        // Sizes that trade places do not cancel out either.
+        assert_ne!(
+            combine_stamps(Some(stamp(5, 100)), Some(stamp(7, 900))),
+            combine_stamps(Some(stamp(6, 100)), Some(stamp(6, 900)))
+        );
     }
 }

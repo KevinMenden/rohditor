@@ -86,6 +86,8 @@ fn desired_values(scan: &Scan, update: &XmpUpdate<'_>) -> Vec<(Property, Desired
     };
 
     let rating = existing(Property::Rating);
+    // XMP has one number for both: a rejected photo is -1, which gives up its stars in the
+    // file (Rohditor itself keeps rating and flag apart in its sidecar).
     let wanted_rating: i8 = if marks.flag == PickFlag::Rejected {
         -1
     } else {

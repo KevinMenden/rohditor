@@ -156,6 +156,40 @@ fn a_rejection_is_rating_minus_one_and_darktables_history_survives() {
 }
 
 #[test]
+fn rejecting_a_rated_photo_gives_up_its_stars_in_the_file() {
+    // A photo rated 4 in Lightroom, rejected here: the file says -1, the stars are gone.
+    let rejected = merge(
+        Some(LIGHTROOM),
+        &update(marks(4, Some(ColorLabel::Blue), PickFlag::Rejected)),
+    )
+    .expect("merge");
+    assert_eq!(
+        rejected,
+        LIGHTROOM.replace("xmp:Rating=\"4\"", "xmp:Rating=\"-1\"")
+    );
+    let read = parse(&rejected).expect("parse");
+    assert_eq!(
+        (read.marks.rating, read.marks.flag),
+        (0, PickFlag::Rejected)
+    );
+
+    // Un-rejecting in Rohditor, which still holds the 4 in its own sidecar, restores it.
+    let restored = merge(
+        Some(&rejected),
+        &update(marks(4, Some(ColorLabel::Blue), PickFlag::Unflagged)),
+    )
+    .expect("merge");
+    assert_eq!(restored, LIGHTROOM);
+    // A photo that was only rejected here has nothing to restore: it ends at 0 stars.
+    let bare = merge(
+        Some(&rejected),
+        &update(marks(0, Some(ColorLabel::Blue), PickFlag::Unflagged)),
+    )
+    .expect("merge");
+    assert_eq!(parse(&bare).expect("parse").marks.rating, 0);
+}
+
+#[test]
 fn keywords_are_replaced_added_or_removed_only_when_given() {
     let new = keywords(&["a < b", "Paris"]);
     let merged = merge(
