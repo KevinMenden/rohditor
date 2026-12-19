@@ -4,6 +4,9 @@
 //! The index reads only those fields, skipping recipe deserialization, and
 //! tracks the sidecar's size and modification time so unchanged sidecars are
 //! skipped on incremental scans.
+//!
+//! A photo Rohditor has no marks or keywords for yet shows those of the XMP sidecar
+//! beside it (see [`crate::xmp`]), so the stamp covers that file too.
 
 use std::collections::HashSet;
 use std::ffi::OsString;
@@ -16,6 +19,7 @@ use serde::Deserialize;
 use tracing::warn;
 
 use crate::marks::PhotoMarks;
+use crate::xmp;
 
 const SIDECAR_SUFFIX: &str = ".rohdit";
 const SIDECAR_FORMAT_VERSION: u32 = 1;
@@ -40,6 +44,10 @@ struct SidecarIndexPart {
     format_version: u32,
     #[serde(default)]
     marks: PhotoMarks,
+    /// Set once the marks were taken over from an XMP sidecar: the marks here win from then
+    /// on, even when they are empty.
+    #[serde(default)]
+    xmp_imported: bool,
     /// Top-level keywords, if stored directly on the sidecar object.
     #[serde(default)]
     keywords: Vec<String>,
@@ -68,14 +76,35 @@ pub fn sidecar_path_for(source: &Path) -> Option<PathBuf> {
 }
 
 /// Read the size and modification time of the sidecar beside `source`, without
-/// reading its contents. Returns `None` when the sidecar does not exist.
+/// reading its contents, combined with those of its XMP sidecar. Returns `None` when
+/// neither exists.
 pub fn stat_sidecar(source: &Path) -> Option<FileStamp> {
+    combine_stamps(stat_rohditor_sidecar(source), stat_xmp_sidecar(source))
+}
+
+fn stat_rohditor_sidecar(source: &Path) -> Option<FileStamp> {
     let path = sidecar_path_for(source)?;
     let metadata = fs::metadata(path).ok()?;
     if !metadata.is_file() {
         return None;
     }
     Some(file_stamp_from_metadata(&metadata))
+}
+
+fn stat_xmp_sidecar(source: &Path) -> Option<FileStamp> {
+    let path = xmp::existing_paths(source).into_iter().next()?;
+    Some(file_stamp_from_metadata(&fs::metadata(path).ok()?))
+}
+
+/// One stamp for two files: it changes when either does.
+fn combine_stamps(first: Option<FileStamp>, second: Option<FileStamp>) -> Option<FileStamp> {
+    match (first, second) {
+        (Some(first), Some(second)) => Some(FileStamp {
+            size_bytes: first.size_bytes.saturating_add(second.size_bytes),
+            modified_unix_nanos: first.modified_unix_nanos.max(second.modified_unix_nanos),
+        }),
+        (stamp, None) | (None, stamp) => stamp,
+    }
 }
 
 /// Convert [`fs::Metadata`] into a [`FileStamp`].
@@ -102,23 +131,44 @@ pub(crate) fn file_stamp_from_identity(identity: rohditor_raw::SourceIdentity) -
     }
 }
 
-/// Read marks and keywords from the sidecar beside `source`.
+/// Read marks and keywords from the sidecar beside `source`; what it does not have comes
+/// from the XMP sidecar beside it.
 ///
 /// Missing, unreadable, or corrupt sidecars degrade to default unmarked values
 /// so one bad sidecar never aborts a library scan.
 pub fn read_sidecar_index_data(source: &Path) -> SidecarIndexData {
+    let (mut data, xmp_imported) = read_own_sidecar(source);
+    let needs_marks = data.marks.is_unmarked() && !xmp_imported;
+    let needs_keywords = data.keywords.is_empty();
+    if (needs_marks || needs_keywords)
+        && let Some((_, found)) = xmp::read_beside(source)
+    {
+        if needs_marks {
+            data.marks = found.marks;
+        }
+        if needs_keywords {
+            data.keywords = found.keywords;
+        }
+    }
+    data.stamp = combine_stamps(data.stamp, stat_xmp_sidecar(source));
+    data
+}
+
+/// The marks and keywords of the Rohditor sidecar alone, and whether its marks were taken
+/// over from an XMP sidecar.
+fn read_own_sidecar(source: &Path) -> (SidecarIndexData, bool) {
     let Some(path) = sidecar_path_for(source) else {
-        return SidecarIndexData::default();
+        return Default::default();
     };
     let metadata = match fs::metadata(&path) {
         Ok(metadata) if metadata.is_file() => metadata,
-        Ok(_) => return SidecarIndexData::default(),
+        Ok(_) => return Default::default(),
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            return SidecarIndexData::default();
+            return Default::default();
         }
         Err(error) => {
             warn!(%error, path = %path.display(), "could not inspect sidecar for index");
-            return SidecarIndexData::default();
+            return Default::default();
         }
     };
     let stamp = Some(file_stamp_from_metadata(&metadata));
@@ -126,20 +176,26 @@ pub fn read_sidecar_index_data(source: &Path) -> SidecarIndexData {
         Ok(bytes) => bytes,
         Err(error) => {
             warn!(%error, path = %path.display(), "could not read sidecar for index");
-            return SidecarIndexData {
-                stamp,
-                ..SidecarIndexData::default()
-            };
+            return (
+                SidecarIndexData {
+                    stamp,
+                    ..SidecarIndexData::default()
+                },
+                false,
+            );
         }
     };
     let part = match serde_json::from_slice::<SidecarIndexPart>(&bytes) {
         Ok(part) => part,
         Err(error) => {
             warn!(%error, path = %path.display(), "could not parse sidecar for index");
-            return SidecarIndexData {
-                stamp,
-                ..SidecarIndexData::default()
-            };
+            return (
+                SidecarIndexData {
+                    stamp,
+                    ..SidecarIndexData::default()
+                },
+                false,
+            );
         }
     };
     if part.format_version != SIDECAR_FORMAT_VERSION {
@@ -148,10 +204,13 @@ pub fn read_sidecar_index_data(source: &Path) -> SidecarIndexData {
             path = %path.display(),
             "sidecar uses unsupported format version for index"
         );
-        return SidecarIndexData {
-            stamp,
-            ..SidecarIndexData::default()
-        };
+        return (
+            SidecarIndexData {
+                stamp,
+                ..SidecarIndexData::default()
+            },
+            false,
+        );
     }
     let marks = if part.marks.is_valid() {
         part.marks
@@ -164,11 +223,14 @@ pub fn read_sidecar_index_data(source: &Path) -> SidecarIndexData {
         raw_keywords.extend(meta.keywords);
     }
     let keywords = normalize_keywords(&raw_keywords);
-    SidecarIndexData {
-        marks,
-        keywords,
-        stamp,
-    }
+    (
+        SidecarIndexData {
+            marks,
+            keywords,
+            stamp,
+        },
+        part.xmp_imported,
+    )
 }
 
 /// Trim whitespace, drop blanks, and deduplicate keywords case-insensitively
@@ -187,4 +249,87 @@ pub fn normalize_keywords(keywords: &[String]) -> Vec<String> {
         }
     }
     normalized
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::marks::{ColorLabel, PickFlag};
+
+    const XMP: &str = r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+        <rdf:Description xmlns:xmp="http://ns.adobe.com/xap/1.0/" xmlns:dc="http://purl.org/dc/elements/1.1/"
+          xmp:Rating="4" xmp:Label="Green"><dc:subject><rdf:Bag><rdf:li>heron</rdf:li></rdf:Bag></dc:subject>
+        </rdf:Description></rdf:RDF></x:xmpmeta>"#;
+
+    struct TestDir(PathBuf);
+
+    impl TestDir {
+        fn new(name: &str) -> Self {
+            let path = std::env::temp_dir()
+                .join(format!("rohditor-sidecar-{name}-{}", std::process::id()));
+            fs::create_dir_all(&path).expect("create test directory");
+            Self(path)
+        }
+    }
+
+    impl Drop for TestDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn a_photo_without_marks_shows_those_of_its_xmp_sidecar() {
+        let dir = TestDir::new("xmp-only");
+        let raw = dir.0.join("a.ARW");
+        fs::write(dir.0.join("a.xmp"), XMP).expect("write xmp");
+        let data = read_sidecar_index_data(&raw);
+        assert_eq!(data.marks.rating, 4);
+        assert_eq!(data.marks.label, Some(ColorLabel::Green));
+        assert_eq!(data.keywords, ["heron"]);
+        assert_eq!(data.stamp, stat_sidecar(&raw));
+        assert!(data.stamp.is_some());
+    }
+
+    #[test]
+    fn marks_in_the_rohditor_sidecar_win_over_the_xmp_sidecar() {
+        let dir = TestDir::new("own-wins");
+        let raw = dir.0.join("a.ARW");
+        fs::write(dir.0.join("a.xmp"), XMP).expect("write xmp");
+        fs::write(
+            dir.0.join("a.ARW.rohdit"),
+            r#"{"format_version":1,"marks":{"rating":1,"flag":"picked"}}"#,
+        )
+        .expect("write sidecar");
+        let data = read_sidecar_index_data(&raw);
+        assert_eq!(data.marks.rating, 1);
+        assert_eq!(data.marks.label, None);
+        assert_eq!(data.marks.flag, PickFlag::Picked);
+        // It has no keywords of its own, so the XMP file's still show.
+        assert_eq!(data.keywords, ["heron"]);
+    }
+
+    #[test]
+    fn marks_cleared_after_an_import_stay_cleared() {
+        let dir = TestDir::new("imported");
+        let raw = dir.0.join("a.ARW");
+        fs::write(dir.0.join("a.xmp"), XMP).expect("write xmp");
+        fs::write(
+            dir.0.join("a.ARW.rohdit"),
+            r#"{"format_version":1,"xmp_imported":true}"#,
+        )
+        .expect("write sidecar");
+        assert!(read_sidecar_index_data(&raw).marks.is_unmarked());
+    }
+
+    #[test]
+    fn the_stamp_changes_when_only_the_xmp_sidecar_changes() {
+        let dir = TestDir::new("stamp");
+        let raw = dir.0.join("a.ARW");
+        assert_eq!(stat_sidecar(&raw), None);
+        fs::write(dir.0.join("a.xmp"), XMP).expect("write xmp");
+        let before = stat_sidecar(&raw);
+        fs::write(dir.0.join("a.xmp"), format!("{XMP} ")).expect("rewrite xmp");
+        assert_ne!(stat_sidecar(&raw), before);
+    }
 }

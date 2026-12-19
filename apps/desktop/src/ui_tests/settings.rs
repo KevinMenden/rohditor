@@ -130,6 +130,25 @@ fn auto_advance_is_switched_off_in_the_library_section_and_saved() {
 
 #[test]
 #[ignore = "requires a wgpu adapter"]
+fn writing_xmp_sidecars_is_off_by_default_and_switched_on_in_the_library_section() {
+    let mut harness = Harness::new();
+    let writing = |harness: &mut Harness| {
+        harness.with_session(|session, _| session.settings().write_xmp_sidecars())
+    };
+    assert!(!writing(&mut harness), "off by default");
+    harness.keys("secondary-,");
+    harness.click("settings-section:Library");
+    harness.find("settings-heading:Other editors");
+    // The row is below the dialog's fold in the test window, so search for it.
+    harness.keys("x m p");
+    harness.click("toggle:write-xmp-sidecars");
+    assert!(writing(&mut harness));
+    assert!(saved(&harness).contains("\"write_xmp_sidecars\": true"));
+    harness.capture("settings-xmp-sidecars");
+}
+
+#[test]
+#[ignore = "requires a wgpu adapter"]
 fn the_color_theme_changes_the_palette_and_is_saved() {
     use rohditor_engine::settings::ColorTheme;
 

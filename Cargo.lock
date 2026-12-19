@@ -5845,6 +5845,7 @@ version = "0.14.1"
 dependencies = [
  "criterion 0.5.1",
  "image",
+ "quick-xml",
  "rohditor-image",
  "rohditor-raw",
  "rusqlite",

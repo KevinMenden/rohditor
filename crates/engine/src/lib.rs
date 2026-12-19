@@ -43,5 +43,6 @@ pub mod tabs;
 pub mod tools;
 pub mod view;
 pub mod wake;
+pub mod xmp_sidecar;
 
 pub use wake::WakeFn;

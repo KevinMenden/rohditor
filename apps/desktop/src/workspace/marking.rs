@@ -20,15 +20,24 @@ impl Workspace {
     ) -> Stateful<Div> {
         root.on_action(cx.listener(|this, action: &RatePhotos, _, cx| {
             let rating = action.0;
-            this.mark(|library, cx| library.rate_selection(rating, cx), cx);
+            this.mark(
+                |library, write_xmp, cx| library.rate_selection(rating, write_xmp, cx),
+                cx,
+            );
         }))
         .on_action(cx.listener(|this, action: &LabelPhotos, _, cx| {
             let label = action.0;
-            this.mark(|library, cx| library.label_selection(label, cx), cx);
+            this.mark(
+                |library, write_xmp, cx| library.label_selection(label, write_xmp, cx),
+                cx,
+            );
         }))
         .on_action(cx.listener(|this, action: &FlagPhotos, _, cx| {
             let flag = action.0;
-            this.mark(|library, cx| library.flag_selection(flag, cx), cx);
+            this.mark(
+                |library, write_xmp, cx| library.flag_selection(flag, write_xmp, cx),
+                cx,
+            );
         }))
         .on_action(cx.listener(|this, action: &FilterByRating, _, cx| {
             let min_rating = action.0;
@@ -55,10 +64,11 @@ impl Workspace {
     /// editor opens it, the gallery puts its cursor on it.
     fn mark(
         &mut self,
-        mark: impl FnOnce(&mut Library, &mut Context<Library>) -> Result<(), String>,
+        mark: impl FnOnce(&mut Library, bool, &mut Context<Library>) -> Result<(), String>,
         cx: &mut Context<Self>,
     ) {
-        let advance = self.session.read(cx).settings().auto_advance();
+        let settings = self.session.read(cx).settings();
+        let (advance, write_xmp) = (settings.auto_advance(), settings.write_xmp_sidecars());
         // Before marking: the mark may make the filter hide the marked photo.
         let next = advance
             .then(|| match self.view {
@@ -66,7 +76,9 @@ impl Workspace {
                 MainView::Gallery => self.library.read(cx).after_marking_cursor(),
             })
             .flatten();
-        let result = self.library.update(cx, mark);
+        let result = self
+            .library
+            .update(cx, |library, cx| mark(library, write_xmp, cx));
         if result.is_ok()
             && let Some(next) = next
         {

@@ -5,7 +5,10 @@
 //! only owns the sidecar format and atomic replacement.
 //!
 //! The sidecar also holds the photo's [`PhotoMarks`] (rating, color label and pick flag).
-//! Either part may be absent: a photo that was only rated has no recipe yet.
+//! Either part may be absent: a photo that was only rated has no recipe yet. A photo with no
+//! marks of its own shows those of the XMP sidecar beside it (Lightroom, Capture One,
+//! darktable) until its marks are first changed here; from then on the sidecar's marks win,
+//! even when they are empty (`xmp_imported`).
 //! Each writer replaces only its own part and keeps the other, under one lock,
 //! so the recipe writer thread and a rating on the UI thread never undo each
 //! other.
@@ -44,6 +47,15 @@ struct ProjectFile {
     recipe: Option<EditRecipe>,
     #[serde(default, skip_serializing_if = "PhotoMarks::is_unmarked")]
     marks: PhotoMarks,
+    /// Set when the marks were first taken over from an XMP sidecar, so clearing them here
+    /// does not bring the XMP file's back.
+    #[serde(default, skip_serializing_if = "is_false")]
+    xmp_imported: bool,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)] // the signature serde's skip_serializing_if wants
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 /// Only the marks of a sidecar, which skips building its recipe: the catalog
@@ -53,6 +65,15 @@ struct MarksPart {
     format_version: u32,
     #[serde(default)]
     marks: PhotoMarks,
+    #[serde(default)]
+    xmp_imported: bool,
+}
+
+/// The marks part of a sidecar.
+#[derive(Debug, Clone, Copy, Default)]
+struct StoredMarks {
+    marks: PhotoMarks,
+    xmp_imported: bool,
 }
 
 #[derive(Debug, Error)]
@@ -107,6 +128,9 @@ pub enum PersistenceError {
         #[source]
         source: io::Error,
     },
+
+    #[error("could not update XMP sidecar {path}: {message}")]
+    Xmp { path: PathBuf, message: String },
 }
 
 /// Return the recipe sidecar path for one RAW source.
@@ -158,20 +182,24 @@ pub fn save_recipe(source: &Path, recipe: &EditRecipe) -> Result<PathBuf, Persis
     let _writing = lock_sidecars();
     // The marks are carried over as they are, even ones this version would
     // reject. An unreadable sidecar is replaced, as it always was, and loses them.
-    let marks = match read_marks_part(&path) {
-        Ok(marks) => marks,
+    let stored = match read_marks_part(&path) {
+        Ok(stored) => stored,
         Err(error) => {
             warn!(%error, "replacing a sidecar whose rating could not be read");
-            PhotoMarks::default()
+            StoredMarks::default()
         }
     };
-    write_project(&path, Some(recipe.clone()), marks)?;
+    write_project(&path, Some(recipe.clone()), stored)?;
     Ok(path)
 }
 
-/// The rating and color label of a source; unmarked when it has no sidecar.
+/// The rating, color label and pick flag of a source: those of its sidecar, or, until it has
+/// marks of its own, those of the XMP sidecar beside it. Unmarked when it has neither.
 pub fn load_marks(source: &Path) -> Result<PhotoMarks, PersistenceError> {
-    read_marks(&sidecar_path(source)?)
+    let path = sidecar_path(source)?;
+    let stored = read_marks_part(&path)?;
+    check_marks(&path, stored.marks)?;
+    Ok(effective_marks(source, stored).marks)
 }
 
 /// Change the rating, color label or pick flag of a source and return the new
@@ -183,44 +211,67 @@ pub fn update_marks(
     let path = sidecar_path(source)?;
     let _writing = lock_sidecars();
     // Unlike a recipe save, a rating never replaces a sidecar it cannot read.
-    let (recipe, marks) = read_project(&path)?
-        .map(|project| (project.recipe, project.marks))
+    let (recipe, stored) = read_project(&path)?
+        .map(|project| {
+            (
+                project.recipe,
+                StoredMarks {
+                    marks: project.marks,
+                    xmp_imported: project.xmp_imported,
+                },
+            )
+        })
         .unwrap_or_default();
-    let marks = change(marks);
+    // The change applies to the marks the photo shows, which may be the XMP file's. Keep the
+    // fact that they came from there, so that clearing them here is not undone.
+    let shown = effective_marks(source, stored);
+    let marks = change(shown.marks);
     check_marks(&path, marks)?;
-    if recipe.is_none() && marks.is_unmarked() {
+    if recipe.is_none() && marks.is_unmarked() && !shown.xmp_imported {
         match fs::remove_file(&path) {
             Ok(()) => {}
             Err(source) if source.kind() == io::ErrorKind::NotFound => {}
             Err(source) => return Err(PersistenceError::Write { path, source }),
         }
     } else {
-        write_project(&path, recipe, marks)?;
+        write_project(&path, recipe, StoredMarks { marks, ..shown })?;
     }
     Ok(marks)
 }
 
-fn lock_sidecars() -> std::sync::MutexGuard<'static, ()> {
+/// The marks a sidecar's photo shows: its own, or the XMP sidecar's while it has none. The
+/// result says it is an import when the XMP sidecar supplied marks.
+fn effective_marks(source: &Path, stored: StoredMarks) -> StoredMarks {
+    if stored.xmp_imported || !stored.marks.is_unmarked() {
+        return stored;
+    }
+    match rohditor_catalog::xmp::read_beside(source) {
+        Some((_, found)) if !found.marks.is_unmarked() => StoredMarks {
+            marks: found.marks,
+            xmp_imported: true,
+        },
+        _ => stored,
+    }
+}
+
+pub(crate) fn lock_sidecars() -> std::sync::MutexGuard<'static, ()> {
     // The lock guards no data, so a writer that panicked left nothing broken.
     SIDECAR_WRITES
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-fn read_marks(path: &Path) -> Result<PhotoMarks, PersistenceError> {
-    let marks = read_marks_part(path)?;
-    check_marks(path, marks)?;
-    Ok(marks)
-}
-
 /// The marks of a sidecar as stored, not checked.
-fn read_marks_part(path: &Path) -> Result<PhotoMarks, PersistenceError> {
+fn read_marks_part(path: &Path) -> Result<StoredMarks, PersistenceError> {
     let Some(bytes) = read_sidecar(path)? else {
-        return Ok(PhotoMarks::default());
+        return Ok(StoredMarks::default());
     };
     let part = parse::<MarksPart>(path, &bytes)?;
     check_format(path, part.format_version)?;
-    Ok(part.marks)
+    Ok(StoredMarks {
+        marks: part.marks,
+        xmp_imported: part.xmp_imported,
+    })
 }
 
 /// Read and parse a sidecar-format file; `None` if it does not exist. Neither
@@ -287,12 +338,13 @@ fn validate_recipe(path: &Path, recipe: &EditRecipe) -> Result<(), PersistenceEr
 fn write_project(
     path: &Path,
     recipe: Option<EditRecipe>,
-    marks: PhotoMarks,
+    stored: StoredMarks,
 ) -> Result<(), PersistenceError> {
     let project = ProjectFile {
         format_version: PROJECT_FORMAT_VERSION,
         recipe,
-        marks,
+        marks: stored.marks,
+        xmp_imported: stored.xmp_imported,
     };
     let bytes =
         serde_json::to_vec_pretty(&project).map_err(|source| PersistenceError::Serialize {
