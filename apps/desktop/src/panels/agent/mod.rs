@@ -128,6 +128,7 @@ impl AgentPanel {
                 String::new(),
                 cx,
             )
+            .multiline(2, 10)
         });
         cx.observe(&composer, |_, _, cx| cx.notify()).detach();
         let seen_setup = launch::setup(session.read(cx).settings());

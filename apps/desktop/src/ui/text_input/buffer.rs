@@ -1,4 +1,4 @@
-//! The text and selection of a single-line input. Offsets are UTF-8 bytes on grapheme boundaries;
+//! The text and selection of an input. Offsets are UTF-8 bytes on grapheme boundaries;
 //! the platform's input methods count in UTF-16 instead.
 
 use std::ops::Range;
@@ -13,14 +13,17 @@ pub struct Buffer {
     reversed: bool,
     /// Text an input method is still composing.
     marked: Option<Range<usize>>,
+    /// Line breaks are kept; otherwise they become spaces.
+    multiline: bool,
 }
 
 impl Buffer {
     /// Holds `text`, all of it selected.
-    pub fn new(text: String) -> Self {
+    pub fn new(text: String, multiline: bool) -> Self {
         Self {
             selection: 0..text.len(),
             text,
+            multiline,
             ..Self::default()
         }
     }
@@ -114,8 +117,11 @@ impl Buffer {
         let range = range
             .or_else(|| self.marked.take())
             .unwrap_or_else(|| self.selection.clone());
-        // A single line.
-        let text = text.replace(['\n', '\r'], " ");
+        let text = if self.multiline {
+            text.replace("\r\n", "\n").replace('\r', "\n")
+        } else {
+            text.replace(['\n', '\r'], " ")
+        };
         self.text.replace_range(range.clone(), &text);
         let end = range.start + text.len();
         self.marked = None;
@@ -170,7 +176,7 @@ mod tests {
 
     #[test]
     fn typing_replaces_the_selection() {
-        let mut buffer = Buffer::new("+0.50 EV".to_owned());
+        let mut buffer = Buffer::new("+0.50 EV".to_owned(), false);
         buffer.replace(None, "1");
         buffer.replace(None, ".5\n");
         assert_eq!(buffer.text(), "1.5 ");
@@ -180,7 +186,7 @@ mod tests {
     #[test]
     fn the_cursor_moves_over_whole_graphemes() {
         // An `e` with a combining accent, and an emoji of two UTF-16 units.
-        let mut buffer = Buffer::new("e\u{301}😀".to_owned());
+        let mut buffer = Buffer::new("e\u{301}😀".to_owned(), false);
         assert_eq!((buffer.left(), buffer.right()), (0, 7));
         buffer.move_to(7);
         assert_eq!(buffer.previous(), 3);
@@ -192,7 +198,7 @@ mod tests {
 
     #[test]
     fn a_selection_can_cross_its_anchor() {
-        let mut buffer = Buffer::new("abcd".to_owned());
+        let mut buffer = Buffer::new("abcd".to_owned(), false);
         buffer.move_to(2);
         buffer.select_to(4);
         assert_eq!(buffer.selected_text(), "cd");
@@ -202,7 +208,7 @@ mod tests {
 
     #[test]
     fn ranges_of_an_input_method_are_cut_to_the_text() {
-        let mut buffer = Buffer::new("a😀".to_owned());
+        let mut buffer = Buffer::new("a😀".to_owned(), false);
         // Past the end, and inside the emoji's two UTF-16 units.
         assert_eq!(buffer.range_from_utf16(&(1..9)), 1..5);
         assert_eq!(buffer.range_from_utf16(&(2..2)), 5..5);
@@ -216,11 +222,21 @@ mod tests {
 
     #[test]
     fn composed_text_is_replaced_by_its_result() {
-        let mut buffer = Buffer::new("a".to_owned());
+        let mut buffer = Buffer::new("a".to_owned(), false);
         buffer.move_to(1);
         buffer.compose(None, "´", Some(1..1));
         assert_eq!(buffer.marked(), Some(1..3));
         buffer.replace(None, "é");
         assert_eq!((buffer.text(), buffer.marked()), ("aé", None));
+    }
+
+    #[test]
+    fn only_a_multiline_buffer_keeps_line_breaks() {
+        let mut line = Buffer::new(String::new(), false);
+        line.replace(None, "a\r\nb\nc");
+        assert_eq!(line.text(), "a  b c");
+        let mut lines = Buffer::new(String::new(), true);
+        lines.replace(None, "a\r\nb\rc\nd");
+        assert_eq!(lines.text(), "a\nb\nc\nd");
     }
 }

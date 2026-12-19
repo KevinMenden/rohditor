@@ -186,3 +186,58 @@ fn stop_cancels_the_turn_and_its_open_permission_request() {
         .update(|cx| panel.read(cx).composer().read(cx).text().to_owned());
     assert_eq!(text, "");
 }
+
+#[test]
+#[ignore = "requires a wgpu adapter"]
+fn the_message_box_grows_with_its_lines_and_enter_still_sends() {
+    let mut harness = Harness::with_fake_agent();
+    harness.keys("secondary-?");
+    harness.wait_for_agent("the first thread", |state| {
+        first_status(state) == Some(ThreadStatus::Idle)
+    });
+    let composer_text = |harness: &mut Harness| {
+        let panel = harness.agent_panel();
+        harness
+            .cx
+            .update(|cx| panel.read(cx).composer().read(cx).text().to_owned())
+    };
+    let empty = harness.find("agent-composer").size.height;
+
+    // Shift+Enter starts a line; the arrows move between lines instead of leaving the box.
+    super::presets::type_text(&mut harness, "warmer");
+    harness.keys("shift-enter");
+    super::presets::type_text(&mut harness, "brighter");
+    harness.keys("up end");
+    super::presets::type_text(&mut harness, "!");
+    harness.keys("down end shift-enter");
+    super::presets::type_text(&mut harness, "shadows");
+    assert_eq!(composer_text(&mut harness), "warmer!\nbrighter\nshadows");
+    let three_lines = harness.find("agent-composer").size.height;
+    assert!(three_lines > empty, "{three_lines:?} > {empty:?}");
+    harness.capture("agent-multiline");
+
+    // It stops growing at its last row and scrolls instead.
+    for _ in 0..12 {
+        harness.keys("shift-enter");
+    }
+    super::presets::type_text(&mut harness, "x");
+    let tallest = harness.find("agent-composer").size.height;
+    harness.keys("shift-enter");
+    assert_eq!(harness.find("agent-composer").size.height, tallest);
+
+    harness.keys("enter");
+    harness.wait_for_agent("the sent message", |state| {
+        state
+            .threads
+            .first()
+            .is_some_and(|thread| !thread.entries.is_empty())
+    });
+    assert_eq!(composer_text(&mut harness), "");
+
+    // A long line wraps, and a selection covers each of its rows.
+    harness.type_message(
+        "Make this one warmer, lift the shadows a little and bring the highlights down until \
+         the sky keeps its color.\nThen do the same to the other photos.",
+    );
+    harness.capture("agent-multiline-wrapped");
+}

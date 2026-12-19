@@ -1,22 +1,26 @@
-//! Single-line text input with selection, clipboard and input methods.
+//! Text input with selection, clipboard and input methods: one line, or several wrapped rows
+//! with [`TextInput::multiline`].
 //!
 //! Enter, Escape and the vertical arrows are left to the view around it, as the actions of
-//! [`crate::ui::keys`].
+//! [`crate::ui::keys`]. A multi-line input takes the arrows itself, and Shift+Enter starts a new
+//! line.
 
 mod buffer;
 mod element;
+mod lines;
 
 use std::ops::Range;
 
 use gpui::{
     App, Bounds, ClipboardItem, Context, CursorStyle, EntityInputHandler, EventEmitter,
     FocusHandle, Focusable, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels,
-    Point, Render, Role, ShapedLine, SharedString, UTF16Selection, Window, actions, div, point,
-    prelude::*, px,
+    Point, Render, Role, ScrollEvent, ShapedLine, SharedString, UTF16Selection, Window, actions,
+    div, point, prelude::*, px,
 };
 
 use buffer::Buffer;
 use element::TextElement;
+use lines::{LinesElement, Rows, Wrapped};
 
 actions!(
     text_input,
@@ -35,10 +39,17 @@ actions!(
         Paste,
         Cut,
         Copy,
+        Newline,
+        Up,
+        Down,
+        SelectUp,
+        SelectDown,
     ]
 );
 
 pub const CONTEXT: &str = "TextInput";
+/// The keys of a multi-line input only: new lines and moving between rows.
+pub const MULTILINE_CONTEXT: &str = "TextInput && multiline";
 
 /// The text was edited.
 pub struct Changed;
@@ -48,11 +59,25 @@ pub struct TextInput {
     label: SharedString,
     placeholder: SharedString,
     buffer: Buffer,
-    /// The last painted line and where it was.
-    layout: Option<(ShapedLine, Bounds<Pixels>)>,
+    /// How many rows a multi-line input shows; `None` for one line.
+    rows: Option<Rows>,
+    /// The last painted text and where it was.
+    layout: Option<Layout>,
     /// How far the line is moved left to show the cursor.
     scroll: Pixels,
+    /// How far the rows of a multi-line input are moved up.
+    scroll_y: Pixels,
+    /// A multi-line input scrolls to the cursor at its next paint.
+    reveal_cursor: bool,
+    /// A multi-line input has more rows than it shows.
+    overflows: bool,
     selecting: bool,
+}
+
+/// The last painted text, and where its first line starts and how much room it had.
+enum Layout {
+    Line(Box<ShapedLine>, Bounds<Pixels>),
+    Lines(Wrapped, Bounds<Pixels>),
 }
 
 impl EventEmitter<Changed> for TextInput {}
@@ -75,11 +100,25 @@ impl TextInput {
             focus: cx.focus_handle().tab_stop(true),
             label: label.into(),
             placeholder: placeholder.into(),
-            buffer: Buffer::new(text),
+            buffer: Buffer::new(text, false),
+            rows: None,
             layout: None,
             scroll: px(0.0),
+            scroll_y: px(0.0),
+            reveal_cursor: false,
+            overflows: false,
             selecting: false,
         }
+    }
+
+    /// Wrap the text into rows: it shows `min_rows` and grows up to `max_rows`, then scrolls.
+    pub fn multiline(mut self, min_rows: usize, max_rows: usize) -> Self {
+        self.rows = Some(Rows {
+            min: min_rows,
+            max: max_rows,
+        });
+        self.buffer = Buffer::new(self.text().to_owned(), true);
+        self
     }
 
     pub fn text(&self) -> &str {
@@ -92,25 +131,60 @@ impl TextInput {
 
     /// Replace everything, with `text` selected.
     pub fn set_text(&mut self, text: String, cx: &mut Context<Self>) {
-        self.buffer = Buffer::new(text);
+        self.buffer = Buffer::new(text, self.rows.is_some());
         cx.emit(Changed);
         cx.notify();
     }
 
     fn edit(&mut self, range: Option<Range<usize>>, text: &str, cx: &mut Context<Self>) {
         self.buffer.replace(range, text);
+        self.reveal_cursor = true;
         cx.emit(Changed);
         cx.notify();
     }
 
     fn move_to(&mut self, offset: usize, cx: &mut Context<Self>) {
         self.buffer.move_to(offset);
+        self.reveal_cursor = true;
         cx.notify();
     }
 
     fn select_to(&mut self, offset: usize, cx: &mut Context<Self>) {
         self.buffer.select_to(offset);
+        self.reveal_cursor = true;
         cx.notify();
+    }
+
+    /// Where the cursor's line starts; the whole text is one line in a single-line input.
+    fn line_start(&self) -> usize {
+        let before = &self.text()[..self.buffer.cursor()];
+        before.rfind('\n').map_or(0, |at| at + 1)
+    }
+
+    fn line_end(&self) -> usize {
+        let cursor = self.buffer.cursor();
+        let after = &self.text()[cursor..];
+        after.find('\n').map_or(self.text().len(), |at| cursor + at)
+    }
+
+    /// The offset `rows` rows below the cursor (above when negative), at the same x: the start
+    /// above the first row and the end below the last.
+    fn row_away(&self, rows: f32) -> usize {
+        let cursor = self.buffer.cursor();
+        let Some(Layout::Lines(wrapped, _)) = &self.layout else {
+            return cursor;
+        };
+        let at = wrapped.position(cursor);
+        let y = at.y + wrapped.line_height() * (rows + 0.5);
+        wrapped.offset_at(point(at.x, y))
+    }
+
+    fn scroll_rows(&mut self, event: &ScrollEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if self.overflows {
+            cx.stop_propagation();
+            self.scroll_y -= event.delta.pixel_delta(window.line_height()).y;
+            cx.notify();
+        }
     }
 
     fn backspace(&mut self, _: &Backspace, _: &mut Window, cx: &mut Context<Self>) {
@@ -150,10 +224,12 @@ impl TextInput {
     fn offset_at(&self, position: Point<Pixels>) -> usize {
         match &self.layout {
             // An empty input shows its placeholder.
-            Some((line, bounds)) if !self.text().is_empty() => {
+            _ if self.text().is_empty() => 0,
+            Some(Layout::Line(line, bounds)) => {
                 line.closest_index_for_x(position.x - bounds.left())
             }
-            _ => 0,
+            Some(Layout::Lines(wrapped, bounds)) => wrapped.offset_at(position - bounds.origin),
+            None => 0,
         }
     }
 
@@ -251,13 +327,22 @@ impl EntityInputHandler for TextInput {
         _: &mut Window,
         _: &mut Context<Self>,
     ) -> Option<Bounds<Pixels>> {
-        let (line, bounds) = self.layout.as_ref()?;
         let range = self.buffer.range_from_utf16(&range);
-        let corner = |index, y| point(bounds.left() + line.x_for_index(index), y);
-        Some(Bounds::from_corners(
-            corner(range.start, bounds.top()),
-            corner(range.end, bounds.bottom()),
-        ))
+        match self.layout.as_ref()? {
+            Layout::Line(line, bounds) => {
+                let corner = |index, y| point(bounds.left() + line.x_for_index(index), y);
+                Some(Bounds::from_corners(
+                    corner(range.start, bounds.top()),
+                    corner(range.end, bounds.bottom()),
+                ))
+            }
+            Layout::Lines(wrapped, bounds) => {
+                let start = bounds.origin + wrapped.position(range.start);
+                let end = bounds.origin + wrapped.position(range.end);
+                let bottom = point(end.x, end.y + wrapped.line_height());
+                Some(Bounds::from_corners(start, bottom))
+            }
+        }
     }
 
     fn character_index_for_point(
@@ -272,13 +357,18 @@ impl EntityInputHandler for TextInput {
 
 impl Render for TextInput {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let multiline = self.rows.is_some();
         div()
             .id("text-input")
             .role(Role::TextInput)
             .aria_label(self.label.clone())
             .aria_placeholder(self.placeholder.clone())
             .aria_value(self.text().to_owned())
-            .key_context(CONTEXT)
+            .key_context(if multiline {
+                "TextInput multiline"
+            } else {
+                CONTEXT
+            })
             .track_focus(&self.focus)
             .flex_1()
             .min_w_0()
@@ -291,17 +381,19 @@ impl Render for TextInput {
             .on_action(cx.listener(Self::cut))
             .on_action(cx.listener(|this, _: &Left, _, cx| this.move_to(this.buffer.left(), cx)))
             .on_action(cx.listener(|this, _: &Right, _, cx| this.move_to(this.buffer.right(), cx)))
-            .on_action(cx.listener(|this, _: &Home, _, cx| this.move_to(0, cx)))
-            .on_action(cx.listener(|this, _: &End, _, cx| this.move_to(this.text().len(), cx)))
+            .on_action(cx.listener(|this, _: &Home, _, cx| this.move_to(this.line_start(), cx)))
+            .on_action(cx.listener(|this, _: &End, _, cx| this.move_to(this.line_end(), cx)))
             .on_action(cx.listener(|this, _: &SelectLeft, _, cx| {
                 this.select_to(this.buffer.previous(), cx);
             }))
             .on_action(cx.listener(|this, _: &SelectRight, _, cx| {
                 this.select_to(this.buffer.next(), cx);
             }))
-            .on_action(cx.listener(|this, _: &SelectHome, _, cx| this.select_to(0, cx)))
+            .on_action(cx.listener(|this, _: &SelectHome, _, cx| {
+                this.select_to(this.line_start(), cx);
+            }))
             .on_action(cx.listener(|this, _: &SelectEnd, _, cx| {
-                this.select_to(this.text().len(), cx);
+                this.select_to(this.line_end(), cx);
             }))
             .on_action(cx.listener(|this, _: &SelectAll, _, cx| {
                 this.buffer.select(0..this.text().len());
@@ -317,6 +409,30 @@ impl Render for TextInput {
                 MouseButton::Left,
                 cx.listener(|this, _, _, _| this.mouse_up()),
             )
-            .child(TextElement { input: cx.entity() })
+            .when(multiline, |input| {
+                input
+                    .on_action(cx.listener(|this, _: &Newline, _, cx| this.edit(None, "\n", cx)))
+                    .on_action(
+                        cx.listener(|this, _: &Up, _, cx| this.move_to(this.row_away(-1.0), cx)),
+                    )
+                    .on_action(
+                        cx.listener(|this, _: &Down, _, cx| this.move_to(this.row_away(1.0), cx)),
+                    )
+                    .on_action(cx.listener(|this, _: &SelectUp, _, cx| {
+                        this.select_to(this.row_away(-1.0), cx);
+                    }))
+                    .on_action(cx.listener(|this, _: &SelectDown, _, cx| {
+                        this.select_to(this.row_away(1.0), cx);
+                    }))
+                    .on_scroll(cx.listener(Self::scroll_rows))
+            })
+            .map(|input| {
+                let entity = cx.entity();
+                if multiline {
+                    input.child(LinesElement { input: entity })
+                } else {
+                    input.child(TextElement { input: entity })
+                }
+            })
     }
 }

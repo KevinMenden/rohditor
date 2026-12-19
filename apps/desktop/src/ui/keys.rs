@@ -47,6 +47,15 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("shift-home", input::SelectHome, text),
         KeyBinding::new("shift-end", input::SelectEnd, text),
     ]);
+    // After the arrows above, so that a multi-line input's own take precedence.
+    let lines = Some(input::MULTILINE_CONTEXT);
+    cx.bind_keys([
+        KeyBinding::new("shift-enter", input::Newline, lines),
+        KeyBinding::new("up", input::Up, lines),
+        KeyBinding::new("down", input::Down, lines),
+        KeyBinding::new("shift-up", input::SelectUp, lines),
+        KeyBinding::new("shift-down", input::SelectDown, lines),
+    ]);
     let secondary = [
         secondary_key("secondary-a", input::SelectAll, input::CONTEXT, cx),
         secondary_key("secondary-c", input::Copy, input::CONTEXT, cx),

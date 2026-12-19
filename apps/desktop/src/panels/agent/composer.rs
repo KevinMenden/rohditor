@@ -9,6 +9,7 @@ use crate::ui::button::icon_button;
 use crate::ui::dropdown::dropdown;
 use crate::ui::keys::{Cancel, Confirm};
 use crate::ui::menu::MenuEntry;
+use crate::ui::test_id::TestId as _;
 
 impl AgentPanel {
     pub(super) fn composer_view(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -50,6 +51,7 @@ impl AgentPanel {
             .border_1()
             .border_color(theme.border)
             .bg(theme.editor)
+            .test_id("agent-composer")
             .on_action(cx.listener(|this, _: &Confirm, _, cx| this.send(cx)))
             .on_action(cx.listener(move |this, _: &Cancel, window, cx| {
                 if generating {
