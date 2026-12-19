@@ -36,7 +36,6 @@ rohditor-gpu = { path = "../../crates/gpu" }
 rohditor-mcp = { path = "../../crates/mcp" }
 rohditor-neural = { path = "../../crates/neural" }
 rohditor-raw = { path = "../../crates/raw" }
-same-file.workspace = true
 # The workspace pin. Cargo unifies it with the version gpui_renderer_wgpu uses.
 wgpu.workspace = true
 

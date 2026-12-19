@@ -47,7 +47,9 @@ pub use host::{
     PhotoHost, PhotoListing, PhotoRecord, PresetListing, PreviewVariant,
 };
 pub use info::{Marks, PhotoInfo, PhotoList, PhotoSummary};
-pub use live::{LiveApp, LiveAppState, LiveApplyOutcome, LiveDocumentSnapshot, LiveHost};
+pub use live::{
+    LiveApp, LiveAppState, LiveApplyOutcome, LiveDocumentSnapshot, LiveHost, same_path,
+};
 pub use parameters::{
     PARAMETERS_URI, ParameterCatalogue, ParameterDescription, SectionDescription,
 };

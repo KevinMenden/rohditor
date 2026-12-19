@@ -352,6 +352,12 @@ impl PhotoHost for LiveHost {
     }
 }
 
-pub(crate) fn same_path(a: &Path, b: &Path) -> bool {
-    a == b || same_file::is_same_file(a, b).unwrap_or(false)
+/// Whether two paths name the same file, following symlinks.
+///
+/// Equal paths match without touching the disk, and paths with different file names are
+/// treated as different files, so listing a folder of thousands of photos against the active
+/// document costs no stat calls for the non-matching entries.
+#[must_use]
+pub fn same_path(a: &Path, b: &Path) -> bool {
+    a == b || (a.file_name() == b.file_name() && same_file::is_same_file(a, b).unwrap_or(false))
 }

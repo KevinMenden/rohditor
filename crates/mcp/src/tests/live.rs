@@ -20,6 +20,10 @@ struct TestLiveApp {
     document: Mutex<Option<OpenDocument>>,
     sidecars_notified: Mutex<Vec<PathBuf>>,
     config_dir: PathBuf,
+    /// How many more `apply_recipe` calls report a `RevisionConflict` before one succeeds.
+    conflicts_to_report: Mutex<usize>,
+    /// Makes `apply_recipe` report `NotOpen`, as if the user closed the photo mid-call.
+    report_not_open: Mutex<bool>,
 }
 
 impl TestLiveApp {
@@ -44,6 +48,8 @@ impl TestLiveApp {
             document: Mutex::new(Some(doc)),
             sidecars_notified: Mutex::new(Vec::new()),
             config_dir: shoot.root.join(".config"),
+            conflicts_to_report: Mutex::new(0),
+            report_not_open: Mutex::new(false),
         }
     }
 }
@@ -77,6 +83,16 @@ impl LiveApp for TestLiveApp {
         recipe: EditRecipe,
         label: &str,
     ) -> Result<LiveApplyOutcome, HostError> {
+        if *self.report_not_open.lock().unwrap() {
+            return Ok(LiveApplyOutcome::NotOpen);
+        }
+        {
+            let mut conflicts = self.conflicts_to_report.lock().unwrap();
+            if *conflicts > 0 {
+                *conflicts -= 1;
+                return Ok(LiveApplyOutcome::RevisionConflict);
+            }
+        }
         let mut guard = self.document.lock().unwrap();
         let Some(doc) = guard.as_mut() else {
             return Ok(LiveApplyOutcome::NotOpen);
@@ -423,4 +439,124 @@ fn forward_stdio_to_missing_socket_reports_not_running() {
         crate::forward_stdio_to_socket(&missing).unwrap(),
         crate::ForwardOutcome::NotRunning
     );
+}
+
+/// Sets one parameter on `path` through the server and returns the tool result.
+async fn set_exposure(
+    client: &RunningService<RoleClient, ()>,
+    path: &Path,
+    ev: f64,
+) -> CallToolResult {
+    call(
+        client,
+        "set_parameters",
+        json!({
+            "paths": [path.display().to_string()],
+            "parameters": { "light.exposure": ev }
+        }),
+    )
+    .await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn live_edit_retries_after_revision_conflicts() {
+    let shoot = Shoot::new();
+    let (app, host) = live_host(&shoot);
+    let client = connect(host).await;
+    let active_path = shoot.root.join("a.ARW");
+
+    // Fewer conflicts than the retry limit: the edit still lands as one undo step.
+    *app.conflicts_to_report.lock().unwrap() = 2;
+    let result = set_exposure(&client, &active_path, 0.5).await;
+    assert_ne!(result.is_error, Some(true));
+    let doc = app.document.lock().unwrap();
+    let doc = doc.as_ref().unwrap();
+    assert!((doc.edits.recipe().light.exposure_ev - 0.5).abs() < 1e-4);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn live_edit_fails_cleanly_when_every_retry_conflicts() {
+    let shoot = Shoot::new();
+    let (app, host) = live_host(&shoot);
+    let client = connect(host).await;
+    let active_path = shoot.root.join("a.ARW");
+
+    let before = app
+        .document
+        .lock()
+        .unwrap()
+        .as_ref()
+        .unwrap()
+        .edits
+        .recipe()
+        .clone();
+    *app.conflicts_to_report.lock().unwrap() = usize::MAX;
+    let result = set_exposure(&client, &active_path, 0.5).await;
+    let reply = structured(result);
+    let error = reply["photos"][0]["error"].as_str().unwrap();
+    assert!(error.contains("changed concurrently"), "{error}");
+    let doc = app.document.lock().unwrap();
+    let doc = doc.as_ref().unwrap();
+    assert_eq!(
+        doc.edits.recipe(),
+        &before,
+        "a failed edit must leave the document untouched"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn live_edit_falls_back_to_sidecar_when_photo_closes_mid_call() {
+    let shoot = Shoot::new();
+    let (app, host) = live_host(&shoot);
+    let client = connect(host).await;
+    let active_path = shoot.root.join("a.ARW");
+
+    *app.report_not_open.lock().unwrap() = true;
+    let result = set_exposure(&client, &active_path, 0.75).await;
+    assert_ne!(result.is_error, Some(true));
+    let saved = load_recipe(&active_path).unwrap().unwrap();
+    assert!((saved.light.exposure_ev - 0.75).abs() < 1e-4);
+    assert_eq!(
+        app.sidecars_notified.lock().unwrap().as_slice(),
+        &[active_path]
+    );
+}
+
+/// A one-shot client sends its request and closes stdin; the answer must still arrive.
+#[tokio::test(flavor = "multi_thread")]
+async fn forwarding_delivers_the_response_after_stdin_closes() {
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+
+    let (client_side, mut app_side) = tokio::io::duplex(64);
+    let app = tokio::spawn(async move {
+        // Answer only once the client has half-closed its side, like a request/response server.
+        let mut request = Vec::new();
+        app_side.read_to_end(&mut request).await.unwrap();
+        assert_eq!(request, b"request");
+        app_side.write_all(b"response").await.unwrap();
+    });
+
+    let mut stdout = Vec::new();
+    crate::socket::forward_streams(client_side, &b"request"[..], &mut stdout)
+        .await
+        .unwrap();
+    app.await.unwrap();
+    assert_eq!(stdout, b"response");
+}
+
+/// When the app closes first, forwarding returns even though stdin never ends.
+#[tokio::test(flavor = "multi_thread")]
+async fn forwarding_stops_when_the_app_closes_first() {
+    let (client_side, app_side) = tokio::io::duplex(64);
+    drop(app_side);
+    let (_stdin_writer, stdin) = tokio::io::duplex(64);
+
+    let mut stdout = Vec::new();
+    tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        crate::socket::forward_streams(client_side, stdin, &mut stdout),
+    )
+    .await
+    .expect("forwarding must not wait for stdin")
+    .unwrap();
 }

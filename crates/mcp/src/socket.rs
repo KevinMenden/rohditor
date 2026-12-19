@@ -104,6 +104,43 @@ pub fn forward_stdio_to_socket(path: &Path) -> io::Result<ForwardOutcome> {
     result
 }
 
+/// Copy `input` to `stream` and `stream` to `output` until the app closes the connection.
+///
+/// When `input` ends first (a one-shot client that sends its requests and closes stdin), the
+/// write half of `stream` is shut down but the responses still in flight are copied to `output`
+/// until the app closes its side. When the app closes first, this returns without waiting for
+/// `input`: a stdin read cannot be cancelled and would otherwise keep the process alive.
+pub(crate) async fn forward_streams<S, I, O>(
+    stream: S,
+    mut input: I,
+    mut output: O,
+) -> io::Result<()>
+where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite,
+    I: tokio::io::AsyncRead + Unpin,
+    O: tokio::io::AsyncWrite + Unpin,
+{
+    use tokio::io::AsyncWriteExt as _;
+
+    let (mut reader, mut writer) = tokio::io::split(stream);
+    let to_server = async {
+        tokio::io::copy(&mut input, &mut writer).await?;
+        writer.shutdown().await
+    };
+    let to_client = tokio::io::copy(&mut reader, &mut output);
+    tokio::pin!(to_server, to_client);
+    tokio::select! {
+        sent = &mut to_server => {
+            sent?;
+            to_client.await?;
+        }
+        received = &mut to_client => {
+            received?;
+        }
+    }
+    Ok(())
+}
+
 /// Wait briefly after a transient accept error, returning `false` if shutdown was signalled.
 async fn retry_delay(shutdown: &mut watch::Receiver<bool>) -> bool {
     tokio::select! {
@@ -195,7 +232,7 @@ async fn serve_unix(
 
 #[cfg(unix)]
 async fn forward_async(path: &Path) -> io::Result<ForwardOutcome> {
-    let mut stream = match tokio::net::UnixStream::connect(path).await {
+    let stream = match tokio::net::UnixStream::connect(path).await {
         Ok(stream) => stream,
         Err(error)
             if matches!(
@@ -209,15 +246,7 @@ async fn forward_async(path: &Path) -> io::Result<ForwardOutcome> {
         }
         Err(error) => return Err(error),
     };
-    let (mut reader, mut writer) = stream.split();
-    let mut stdin = tokio::io::stdin();
-    let mut stdout = tokio::io::stdout();
-    let to_server = tokio::io::copy(&mut stdin, &mut writer);
-    let to_client = tokio::io::copy(&mut reader, &mut stdout);
-    tokio::select! {
-        res = to_server => { res?; }
-        res = to_client => { res?; }
-    }
+    forward_streams(stream, tokio::io::stdin(), tokio::io::stdout()).await?;
     Ok(ForwardOutcome::Served)
 }
 
@@ -294,7 +323,7 @@ async fn serve_windows(
 
 #[cfg(windows)]
 async fn forward_async(path: &Path) -> io::Result<ForwardOutcome> {
-    let mut client = match tokio::net::windows::named_pipe::ClientOptions::new().open(path) {
+    let client = match tokio::net::windows::named_pipe::ClientOptions::new().open(path) {
         Ok(client) => client,
         Err(error)
             if matches!(
@@ -308,14 +337,6 @@ async fn forward_async(path: &Path) -> io::Result<ForwardOutcome> {
         }
         Err(error) => return Err(error),
     };
-    let (mut reader, mut writer) = tokio::io::split(client);
-    let mut stdin = tokio::io::stdin();
-    let mut stdout = tokio::io::stdout();
-    let to_server = tokio::io::copy(&mut stdin, &mut writer);
-    let to_client = tokio::io::copy(&mut reader, &mut stdout);
-    tokio::select! {
-        res = to_server => { res?; }
-        res = to_client => { res?; }
-    }
+    forward_streams(client, tokio::io::stdin(), tokio::io::stdout()).await?;
     Ok(ForwardOutcome::Served)
 }

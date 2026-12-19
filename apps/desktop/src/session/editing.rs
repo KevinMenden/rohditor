@@ -248,7 +248,7 @@ impl Session {
         let Some(document) = self.document.as_mut() else {
             return rohditor_mcp::LiveApplyOutcome::NotOpen;
         };
-        if !same_path(&document.path, path) {
+        if !rohditor_mcp::same_path(&document.path, path) {
             return rohditor_mcp::LiveApplyOutcome::NotOpen;
         }
         if document.edits.revision() != expected_revision {
@@ -299,7 +299,7 @@ impl Session {
             ));
         };
         if let Some(requested) = path
-            && !same_path(&document.path, requested)
+            && !rohditor_mcp::same_path(&document.path, requested)
         {
             return Err(rohditor_mcp::HostError::Unsupported(
                 "undo and redo are only available for the active photo",
@@ -331,10 +331,6 @@ impl Session {
             can_redo: document.edits.can_redo() && !self.tool.is_modified(),
         })
     }
-}
-
-fn same_path(a: &std::path::Path, b: &std::path::Path) -> bool {
-    a == b || same_file::is_same_file(a, b).unwrap_or(false)
 }
 
 /// Whether the parameter has a fast draft while it is dragged.
