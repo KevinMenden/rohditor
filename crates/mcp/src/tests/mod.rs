@@ -3,6 +3,8 @@
 
 #![allow(clippy::unwrap_used)]
 
+mod edits;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -232,7 +234,7 @@ fn error_text(result: CallToolResult) -> String {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn the_server_offers_the_read_tools() {
+async fn the_server_offers_the_tools() {
     let shoot = Shoot::new();
     let client = shoot.client().await;
     let tools = client.list_all_tools().await.unwrap();
@@ -240,14 +242,26 @@ async fn the_server_offers_the_read_tools() {
     names.sort();
     assert_eq!(
         names,
-        ["list_photos", "photo_info", "photo_stats", "render_preview"]
+        [
+            "auto_adjust",
+            "describe_parameters",
+            "get_edits",
+            "list_photos",
+            "photo_info",
+            "photo_stats",
+            "render_preview",
+            "reset",
+            "set_parameters",
+        ]
     );
+    let writes = ["auto_adjust", "reset", "set_parameters"];
     for tool in &tools {
         let read_only = tool
             .annotations
             .as_ref()
             .and_then(|hints| hints.read_only_hint);
-        assert_eq!(read_only, Some(true), "{}", tool.name);
+        let writes = writes.contains(&tool.name.as_ref());
+        assert_eq!(read_only.unwrap_or(false), !writes, "{}", tool.name);
         assert!(
             tool.description
                 .as_ref()

@@ -21,12 +21,12 @@ rohditor-image = { path = "../image" }
 rohditor-raw = { path = "../raw" }
 schemars = "1"
 serde.workspace = true
+serde_json.workspace = true
 thiserror.workspace = true
 tokio = { version = "1", features = ["rt-multi-thread"] }
 tracing.workspace = true
 
 [dev-dependencies]
 rmcp = { version = "3.16", default-features = false, features = ["client"] }
-serde_json.workspace = true
 tempfile = "3"
 tokio = { version = "1", features = ["io-util", "macros"] }

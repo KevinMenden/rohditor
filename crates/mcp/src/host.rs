@@ -3,6 +3,10 @@
 //! The tools are written once against [`PhotoHost`]. The headless host
 //! ([`crate::HeadlessHost`]) reads photos and **Sidecars** on disk; a later host
 //! inside the desktop app will serve the photos open there.
+//!
+//! A tool changes a photo only through [`PhotoHost::change_recipe`]: it hands the host a pure
+//! function from the current edits to the next **Recipe**, and the host validates and keeps
+//! the result (a sidecar save for the headless host, an undo step for a live one).
 
 use std::path::{Path, PathBuf};
 
@@ -33,6 +37,46 @@ pub trait PhotoHost: Send + Sync {
         max_long_edge: usize,
         cancel: &CancellationToken,
     ) -> Result<DisplayRgbImage<u8>, HostError>;
+
+    /// The photo's recipe and the default recipe it is edited against.
+    fn edits(&self, photo: &Path) -> Result<PhotoEdits, HostError>;
+
+    /// Replace the photo's recipe with `change(current edits)` as one step, and return the
+    /// edits after it. The host refuses a recipe that does not validate, and a failed step
+    /// leaves the photo's recipe as it was. A change that returns the current recipe keeps
+    /// nothing (a photo that was never edited stays unedited).
+    fn change_recipe(
+        &self,
+        photo: &Path,
+        change: &mut dyn FnMut(&PhotoEdits) -> EditRecipe,
+    ) -> Result<ChangedEdits, HostError>;
+}
+
+/// A photo's recipe, with the defaults that "changed" and a reset are measured against.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PhotoEdits {
+    pub path: PathBuf,
+    /// The saved recipe; `None` for a photo that was never edited.
+    pub saved: Option<EditRecipe>,
+    /// The recipe a newly opened photo starts from: its As Shot white balance and the noise
+    /// reduction its noise estimate calls for.
+    pub defaults: EditRecipe,
+}
+
+impl PhotoEdits {
+    /// The recipe the photo renders with: the saved one, else the defaults.
+    #[must_use]
+    pub fn recipe(&self) -> &EditRecipe {
+        self.saved.as_ref().unwrap_or(&self.defaults)
+    }
+}
+
+/// The edits after [`PhotoHost::change_recipe`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct ChangedEdits {
+    pub edits: PhotoEdits,
+    /// Whether the recipe changed.
+    pub changed: bool,
 }
 
 /// The contents of one folder.
@@ -87,6 +131,9 @@ pub enum HostError {
 
     #[error("{path} has no embedded camera JPEG")]
     NoCameraPreview { path: PathBuf },
+
+    #[error("the edit of {path} was refused: {reason}")]
+    InvalidRecipe { path: PathBuf, reason: String },
 
     #[error("the request was cancelled")]
     Cancelled,

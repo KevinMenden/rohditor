@@ -12,7 +12,7 @@ mod transforms;
 pub use calibration::{
     CameraCalibration, CameraColorTransform, CameraProfileKey, CameraProfileProvenance,
     ProfileLook, ResolvedCameraColor, camera_color_transform, camera_profile_key,
-    resolve_camera_color,
+    resolve_as_shot_camera_color, resolve_camera_color,
 };
 pub use output::{clip_linear_srgb_for_output, convert_rec2020_to_display_srgb};
 pub use rohditor_color::{linear_srgb_to_srgb, oklab_to_linear_srgb, srgb_to_linear_srgb};

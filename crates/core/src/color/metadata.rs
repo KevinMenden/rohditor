@@ -8,7 +8,7 @@ use rohditor_color::{
     compress_linear_srgb_chroma, linear_srgb_to_srgb,
 };
 use rohditor_demosaic::WhiteBalanceGains;
-use rohditor_edit::{CameraProfileSelection, WhiteBalance};
+use rohditor_edit::{CameraProfileSelection, TEMPERATURE_RANGE, TINT_RANGE, WhiteBalance};
 use rohditor_image::{
     DisplayColorSpace, DisplayRgbImage, LinearRgbImage, LinearRgbSpace, allocate_zeroed_f32,
 };
@@ -304,6 +304,28 @@ pub fn camera_profile_key(selection: &CameraProfileSelection) -> CameraProfileKe
 pub fn camera_color_transform(info: &RawFileInfo) -> Result<CameraColorTransform, PipelineError> {
     let calibration = CameraCalibration::from_raw_info(info);
     Ok(automatic_camera_color(&calibration)?.0)
+}
+
+/// The camera color of a photo with its As Shot white balance, for `selection`. A RAW
+/// can omit the As Shot multipliers while still carrying a usable camera matrix; the
+/// color is then resolved for the neutral Temperature/Tint, so that Temperature/Tint
+/// stays usable (rendering As Shot still reports the missing metadata). `None` when
+/// the photo has no usable calibration.
+#[must_use]
+pub fn resolve_as_shot_camera_color(
+    info: &RawFileInfo,
+    selection: &CameraProfileSelection,
+) -> Option<ResolvedCameraColor> {
+    let calibration = CameraCalibration::from_raw_info(info);
+    resolve_camera_color(&calibration, selection, WhiteBalance::AsShot)
+        .or_else(|_| {
+            let neutral = WhiteBalance::TemperatureTint {
+                temperature: TEMPERATURE_RANGE.neutral,
+                tint: TINT_RANGE.neutral,
+            };
+            resolve_camera_color(&calibration, selection, neutral)
+        })
+        .ok()
 }
 
 /// Resolve the selected camera profile and recipe white balance without

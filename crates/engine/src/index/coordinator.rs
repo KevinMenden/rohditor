@@ -394,6 +394,7 @@ mod tests {
                     ..CaptureMetadata::default()
                 },
                 embedded_preview: None,
+                embedded_lens_correction: None,
             })
         }
 
