@@ -1,10 +1,16 @@
 //! Live MCP socket and undo-step tests in the desktop app.
 
+// Used only by the socket test below, which is Unix-only.
+#[cfg(unix)]
 use std::sync::mpsc;
+#[cfg(unix)]
 use std::time::{Duration, Instant};
 
+#[cfg(unix)]
 use rmcp::ServiceExt as _;
+#[cfg(unix)]
 use rmcp::model::CallToolRequestParams;
+#[cfg(unix)]
 use serde_json::json;
 
 use super::*;

@@ -324,12 +324,13 @@ impl Session {
             .ok_or(rohditor_mcp::HostError::Unsupported(
                 "no photo is open in the desktop app",
             ))?;
-        let changed = document.edits.revision() != previous_revision
-            || (tool_was_modified && !self.tool.is_modified());
+        let recipe_step_moved = document.edits.revision() != previous_revision;
+        let changed = recipe_step_moved || (tool_was_modified && !self.tool.is_modified());
         Ok(rohditor_mcp::HistoryOutcome {
             path: document.path.display().to_string(),
             changed,
-            label: changed.then_some(label).flatten(),
+            // The label belongs to a recipe step; reverting only a tool modification has none.
+            label: recipe_step_moved.then_some(label).flatten(),
             can_undo: document.edits.can_undo() || self.tool.is_modified(),
             can_redo: document.edits.can_redo() && !self.tool.is_modified(),
         })
