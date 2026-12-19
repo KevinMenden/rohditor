@@ -8,6 +8,7 @@ pub mod index;
 pub mod marks;
 mod scanner;
 mod thumbnail;
+pub mod xmp;
 
 pub use cache::{CacheError, CachedThumbnail, ThumbnailCache, ThumbnailCacheKey};
 pub use scanner::{

@@ -408,6 +408,12 @@ impl SettingsDialog {
                 settings.auto_advance(),
                 AppSettings::set_auto_advance,
             ),
+            Setting::WriteXmpSidecars => self.switch(
+                "write-xmp-sidecars",
+                setting,
+                settings.write_xmp_sidecars(),
+                AppSettings::set_write_xmp_sidecars,
+            ),
             Setting::CpuOnly => self.switch(
                 "cpu-only",
                 setting,

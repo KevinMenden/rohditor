@@ -20,9 +20,15 @@ impl Library {
         self.tick(cx);
     }
 
-    /// Give the selected photos this many stars; 0 takes them away.
-    pub fn rate_selection(&mut self, rating: u8, cx: &mut Context<Self>) -> Result<(), String> {
-        self.mark_selection(|_, _| MarksChange::Rating(rating), cx)
+    /// Give the selected photos this many stars; 0 takes them away. With `write_xmp`, the new
+    /// marks also go to the photos' XMP sidecars (so for the other marking methods).
+    pub fn rate_selection(
+        &mut self,
+        rating: u8,
+        write_xmp: bool,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        self.mark_selection(|_, _| MarksChange::Rating(rating), write_xmp, cx)
     }
 
     /// Give the selected photos `label`, or take it away when they all have it. `None` takes any
@@ -30,6 +36,7 @@ impl Library {
     pub fn label_selection(
         &mut self,
         label: Option<ColorLabel>,
+        write_xmp: bool,
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
         self.mark_selection(
@@ -37,13 +44,19 @@ impl Library {
                 Some(label) => toggle_label(catalog, photos, label),
                 None => MarksChange::Label(None),
             },
+            write_xmp,
             cx,
         )
     }
 
     /// Give the selected photos `flag`; [`PickFlag::Unflagged`] takes it away.
-    pub fn flag_selection(&mut self, flag: PickFlag, cx: &mut Context<Self>) -> Result<(), String> {
-        self.mark_selection(|_, _| MarksChange::Flag(flag), cx)
+    pub fn flag_selection(
+        &mut self,
+        flag: PickFlag,
+        write_xmp: bool,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        self.mark_selection(|_, _| MarksChange::Flag(flag), write_xmp, cx)
     }
 
     /// The photo to open after the open one was marked on its own, for auto-advance. Asked
@@ -65,6 +78,7 @@ impl Library {
     fn mark_selection(
         &mut self,
         change: impl FnOnce(&CatalogState, &[PathBuf]) -> MarksChange,
+        write_xmp: bool,
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
         let photos = self.selected_photos();
@@ -72,7 +86,7 @@ impl Library {
             return Ok(());
         }
         let change = change(&self.catalog, &photos);
-        let errors = mark_photos(&mut self.catalog, &photos, change);
+        let errors = mark_photos(&mut self.catalog, &photos, change, write_xmp);
         for photo in &photos {
             self.notify_sidecar_saved(photo.clone());
         }

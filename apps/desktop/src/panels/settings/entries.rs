@@ -28,6 +28,7 @@ pub enum SubsectionId {
     LibraryFolders,
     SearchIndex,
     Culling,
+    OtherEditors,
     Hardware,
 }
 
@@ -44,6 +45,7 @@ pub enum Setting {
     LibraryFolders,
     SearchIndex,
     AutoAdvance,
+    WriteXmpSidecars,
     CpuOnly,
 }
 
@@ -142,6 +144,11 @@ pub const SECTIONS: &[SectionDef] = &[
                 id: SubsectionId::Culling,
                 title: "Culling",
                 settings: &[Setting::AutoAdvance],
+            },
+            SubsectionDef {
+                id: SubsectionId::OtherEditors,
+                title: "Other editors",
+                settings: &[Setting::WriteXmpSidecars],
             },
         ],
     },
@@ -259,6 +266,7 @@ impl Setting {
             Self::LibraryFolders => "Library folders",
             Self::SearchIndex => "Search index",
             Self::AutoAdvance => "Auto-advance",
+            Self::WriteXmpSidecars => "Write ratings, labels and keywords to XMP sidecars",
             Self::CpuOnly => "CPU only",
         }
     }
@@ -305,6 +313,12 @@ impl Setting {
                 "Open the next photo after rating, labelling, picking or rejecting the open one \
                  by key, to cull a shoot one key per photo."
             }
+            Self::WriteXmpSidecars => {
+                "Keep each photo's .xmp file beside the RAW up to date, so Lightroom, Capture One \
+                 and darktable show what you rate and label here. Only those properties are \
+                 changed; the rest of the file stays as it is. Marks already in an .xmp file are \
+                 always read."
+            }
             Self::CpuOnly => {
                 "Don't use the GPU for image processing. Takes effect after a restart."
             }
@@ -319,6 +333,7 @@ impl Setting {
             Self::AllowAgentEdits => " mcp claude socket live",
             Self::LibraryFolders => " roots directories watch scan folders",
             Self::SearchIndex => " sqlite database rebuild rescan metadata smart collection",
+            Self::WriteXmpSidecars => " lightroom capture one darktable interoperability metadata",
             _ => "",
         };
         format!(

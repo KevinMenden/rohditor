@@ -32,6 +32,9 @@ pub struct AppSettings {
     /// Open the next photo after the open one is rated, labelled or flagged on its own, for
     /// culling with one key per photo.
     auto_advance: bool,
+    /// Write ratings, labels and keywords to the XMP sidecar beside each photo, so Lightroom,
+    /// Capture One and darktable show them. Off by default: it changes other editors' files.
+    write_xmp_sidecars: bool,
     /// The model chosen for each selectable [`ModelRole`] by its registry id. A role without
     /// one, or whose model is gone, uses the registry's default (`crate::models`).
     active_models: BTreeMap<ModelRole, String>,
@@ -100,6 +103,7 @@ impl Default for AppSettings {
             auto_noise_reduction: true,
             color_theme: ColorTheme::default(),
             auto_advance: true,
+            write_xmp_sidecars: false,
             active_models: BTreeMap::new(),
             disabled_plugins: BTreeSet::new(),
             allow_agent_edits: false,
@@ -157,6 +161,14 @@ impl AppSettings {
 
     pub fn set_auto_advance(&mut self, enabled: bool) {
         self.auto_advance = enabled;
+    }
+
+    pub const fn write_xmp_sidecars(&self) -> bool {
+        self.write_xmp_sidecars
+    }
+
+    pub fn set_write_xmp_sidecars(&mut self, enabled: bool) {
+        self.write_xmp_sidecars = enabled;
     }
 
     /// The registry id of the model chosen for `role`, if any.
@@ -253,6 +265,8 @@ struct StoredSettings {
     color_theme: Option<String>,
     #[serde(default)]
     auto_advance: Option<bool>,
+    #[serde(default)]
+    write_xmp_sidecars: Option<bool>,
     /// Role stable name to model id. Unknown roles are ignored, so that a newer
     /// file still loads.
     #[serde(default)]
@@ -388,6 +402,7 @@ fn decode(bytes: &[u8]) -> Result<AppSettings, String> {
         auto_noise_reduction: stored.auto_noise_reduction.unwrap_or(true),
         color_theme,
         auto_advance: stored.auto_advance.unwrap_or(true),
+        write_xmp_sidecars: stored.write_xmp_sidecars.unwrap_or(false),
         active_models,
         disabled_plugins: stored.disabled_plugins,
         allow_agent_edits: stored.allow_agent_edits.unwrap_or(false),
@@ -417,6 +432,7 @@ fn save_to_path(path: &Path, settings: &AppSettings) -> io::Result<()> {
         auto_noise_reduction: Some(settings.auto_noise_reduction),
         color_theme: Some(settings.color_theme.stable_name().to_owned()),
         auto_advance: Some(settings.auto_advance),
+        write_xmp_sidecars: Some(settings.write_xmp_sidecars),
         active_models: settings
             .active_models
             .iter()
@@ -567,6 +583,21 @@ mod tests {
         save_to_path(&path, &settings).expect("save auto-advance setting");
         let text = fs::read_to_string(&path).expect("read saved settings");
         assert!(text.contains("\"auto_advance\": false"), "{text}");
+        assert_eq!(load_from_path(&path).settings, settings);
+    }
+
+    #[test]
+    fn writing_xmp_sidecars_defaults_to_off_and_round_trips() {
+        let defaults = decode(br#"{"schema_version":1}"#).expect("missing field uses default");
+        assert!(!defaults.write_xmp_sidecars());
+
+        let directory = TestDirectory::new();
+        let path = directory.path().join("settings.json");
+        let mut settings = AppSettings::default();
+        settings.set_write_xmp_sidecars(true);
+        save_to_path(&path, &settings).expect("save XMP setting");
+        let text = fs::read_to_string(&path).expect("read saved settings");
+        assert!(text.contains("\"write_xmp_sidecars\": true"), "{text}");
         assert_eq!(load_from_path(&path).settings, settings);
     }
 
