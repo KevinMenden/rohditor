@@ -52,6 +52,15 @@ enum View {
     Threads,
 }
 
+/// An image of the thread, ready for GPUI.
+struct CachedImage {
+    /// Keeps the key's address in use.
+    _data: Arc<[u8]>,
+    image: Arc<gpui::Image>,
+    /// Width over height, when the image's header could be read.
+    aspect: Option<f32>,
+}
+
 /// A started agent.
 struct Running {
     agent: AgentServer,
@@ -79,8 +88,9 @@ pub struct AgentPanel {
     unfolded: HashSet<String>,
     plan_open: bool,
     /// The images of the thread with their aspect ratio, made once, by the address of their
-    /// data.
-    images: HashMap<usize, (Arc<gpui::Image>, Option<f32>)>,
+    /// data. Each entry holds on to that data, so the address cannot be reused while it is
+    /// cached.
+    images: HashMap<usize, CachedImage>,
     /// The state's revision when the panel last drew it.
     seen_revision: u64,
     /// The setup the panel last drew.
@@ -328,19 +338,15 @@ impl AgentPanel {
             "image/gif" => ImageFormat::Gif,
             _ => ImageFormat::Jpeg,
         };
-        self.images
-            .entry(key)
-            .or_insert_with(|| {
-                let aspect = image::ImageReader::new(std::io::Cursor::new(&image.data[..]))
-                    .with_guessed_format()
-                    .ok()
-                    .and_then(|reader| reader.into_dimensions().ok())
-                    .filter(|&(width, height)| width > 0 && height > 0)
-                    .map(|(width, height)| width as f32 / height as f32);
-                let data = image.data.to_vec();
-                (Arc::new(gpui::Image::from_bytes(format, data)), aspect)
-            })
-            .clone()
+        let cached = self.images.entry(key).or_insert_with(|| {
+            let aspect = aspect_ratio(&image.data);
+            CachedImage {
+                _data: Arc::clone(&image.data),
+                image: Arc::new(gpui::Image::from_bytes(format, image.data.to_vec())),
+                aspect,
+            }
+        });
+        (Arc::clone(&cached.image), cached.aspect)
     }
 
     /// Stop following the thread's end while the user scrolls up, and follow again once they
@@ -487,6 +493,17 @@ impl Render for AgentPanel {
     }
 }
 
+/// An encoded image's width over its height, read from its header.
+fn aspect_ratio(data: &[u8]) -> Option<f32> {
+    image::ImageReader::new(std::io::Cursor::new(data))
+        .with_guessed_format()
+        .ok()?
+        .into_dimensions()
+        .ok()
+        .filter(|&(width, height)| width > 0 && height > 0)
+        .map(|(width, height)| width as f32 / height as f32)
+}
+
 /// Whether the thread is waiting for the user, so the message box takes a message.
 fn accepts_messages(status: ThreadStatus) -> bool {
     status == ThreadStatus::Idle
@@ -498,5 +515,20 @@ fn closed_message(agent: &str, status: &ConnectionStatus) -> Option<String> {
         ConnectionStatus::Closed(Some(message)) => Some(format!("{agent} stopped: {message}")),
         ConnectionStatus::Closed(None) => Some(format!("{agent} stopped.")),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::aspect_ratio;
+
+    #[test]
+    fn the_aspect_ratio_is_width_over_height() {
+        let mut png = Vec::new();
+        image::RgbImage::new(3, 2)
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .expect("a PNG encodes");
+        assert_eq!(aspect_ratio(&png), Some(1.5));
+        assert_eq!(aspect_ratio(b"not an image"), None);
     }
 }
