@@ -384,6 +384,17 @@ pub(crate) const DEFRINGE_WITH_OPTICS: Tolerance = Tolerance {
     ..DEFRINGE
 };
 
+/// Spot heal and clone (`retouch/`) on a working-space image.
+pub(crate) const RETOUCH: Tolerance = Tolerance {
+    name: "RETOUCH",
+    measure: Measure::Relative,
+    max: 1.0e-5,
+    reason: "The port itself in f32, with the GPU's own exp and log in the heal: 1.0e-7 on \
+             lavapipe.",
+    source: "#441",
+    ..Tolerance::BASE
+};
+
 /// Fit-to-view display of lens-corrected photographs in the private spatial qualification.
 pub(crate) const SPATIAL_QUALIFICATION_FIT: Tolerance = Tolerance {
     name: "SPATIAL_QUALIFICATION_FIT",

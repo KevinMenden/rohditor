@@ -2,7 +2,7 @@
 
 use std::ops::Range;
 
-use rohditor_edit::{BrushMask, BrushStroke, MaskShape, RetouchSpot};
+use rohditor_edit::{BrushMask, BrushStroke, MaskShape, RetouchMode, RetouchSpot};
 use rohditor_mask::{MaskArea, MaskFrame, PlaneCoverage};
 
 use crate::RetouchError;
@@ -100,6 +100,49 @@ pub(crate) fn resolve(
     }))
 }
 
+/// One active spot resolved to the pixels of a frame, for a renderer that applies it itself
+/// (the GPU twin of [`apply_spots`](crate::apply_spots)), so that both use the same window,
+/// alpha and whole-pixel source offset.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlacedSpot {
+    pub mode: RetouchMode,
+    pub opacity: f32,
+    /// The target with its ring of surroundings, clipped to the frame.
+    pub columns: Range<usize>,
+    pub rows: Range<usize>,
+    /// The stroke's alpha (before opacity) for each window pixel, row by row; exactly 0 in
+    /// the ring, where a heal's correction is known.
+    pub alpha: Vec<f32>,
+    /// The source offset in whole pixels.
+    pub offset: [isize; 2],
+}
+
+/// The active spots of `spots` that reach a `width` x `height` frame, in order, resolved as
+/// [`apply_spots`](crate::apply_spots) resolves them.
+///
+/// # Errors
+/// [`RetouchError::Mask`] for a stroke that cannot be rasterized at this frame size.
+pub fn place_spots(
+    spots: &[RetouchSpot],
+    width: usize,
+    height: usize,
+) -> Result<Vec<PlacedSpot>, RetouchError> {
+    let mut placed = Vec::new();
+    for spot in spots.iter().filter(|spot| spot.is_active()) {
+        if let Some(resolved) = resolve(spot, width, height)? {
+            placed.push(PlacedSpot {
+                mode: spot.mode,
+                opacity: spot.opacity,
+                columns: resolved.window.columns,
+                rows: resolved.window.rows,
+                alpha: resolved.alpha,
+                offset: resolved.offset,
+            });
+        }
+    }
+    Ok(placed)
+}
+
 fn bounds(values: impl Iterator<Item = f32>) -> (f32, f32) {
     values.fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), v| {
         (lo.min(v), hi.max(v))
@@ -148,7 +191,7 @@ fn rasterize(
 
 #[cfg(test)]
 mod tests {
-    use rohditor_edit::{MaskPoint, RetouchMode};
+    use rohditor_edit::MaskPoint;
 
     use super::*;
 
@@ -190,5 +233,22 @@ mod tests {
         assert_eq!(edge.window.rows, 0..7);
         assert_eq!(edge.alpha.len(), 49);
         assert!(resolve(&circle(-0.5, 0.5, 0.1), 40, 20).unwrap().is_none());
+    }
+
+    #[test]
+    fn placing_keeps_active_spots_in_frame_in_order() {
+        let mut hidden = circle(0.5, 0.5, 0.1);
+        hidden.opacity = 0.0;
+        let outside = circle(-0.5, 0.5, 0.1);
+        let mut second = circle(0.75, 0.5, 0.05);
+        second.mode = RetouchMode::Heal;
+        let placed =
+            place_spots(&[circle(0.25, 0.5, 0.1), hidden, outside, second], 40, 20).unwrap();
+        assert_eq!(placed.len(), 2);
+        let first = resolve(&circle(0.25, 0.5, 0.1), 40, 20).unwrap().unwrap();
+        assert_eq!(placed[0].columns, first.window.columns);
+        assert_eq!(placed[0].alpha, first.alpha);
+        assert_eq!(placed[0].offset, first.offset);
+        assert_eq!(placed[1].mode, RetouchMode::Heal);
     }
 }

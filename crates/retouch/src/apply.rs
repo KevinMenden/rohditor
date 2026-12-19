@@ -138,15 +138,16 @@ fn heal(
     Ok(())
 }
 
-/// Offset that keeps the logarithm of black finite.
-const LOG_OFFSET: f32 = 1e-3;
+/// Offset that keeps the logarithm of black finite: a heal works on `ln(max(v, 0) + offset)`.
+/// Public so that the GPU twin encodes with the same value.
+pub const HEAL_LOG_OFFSET: f32 = 1e-3;
 
 fn encode(value: f32) -> f32 {
-    (value.max(0.0) + LOG_OFFSET).ln()
+    (value.max(0.0) + HEAL_LOG_OFFSET).ln()
 }
 
 fn decode(value: f32) -> f32 {
-    (value.exp() - LOG_OFFSET).max(0.0)
+    (value.exp() - HEAL_LOG_OFFSET).max(0.0)
 }
 
 fn pixel(image: &LinearRgbImage<f32>, x: usize, y: usize) -> [f32; 3] {
