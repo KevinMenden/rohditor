@@ -12,11 +12,12 @@ workspace = true
 base64.workspace = true
 image.workspace = true
 # The MCP SDK; tokio is its async runtime and stays inside this crate.
-rmcp = { version = "3.16", default-features = false, features = ["macros", "server", "transport-io"] }
+rmcp = { version = "3.16", default-features = false, features = ["elicitation", "macros", "server", "transport-io"] }
 rohditor-catalog = { path = "../catalog" }
 rohditor-core = { path = "../core" }
 rohditor-edit = { path = "../edit" }
 rohditor-engine = { path = "../engine" }
+rohditor-gpu = { path = "../gpu" }
 rohditor-image = { path = "../image" }
 rohditor-raw = { path = "../raw" }
 same-file.workspace = true
@@ -29,6 +30,6 @@ tracing.workspace = true
 
 [dev-dependencies]
 rohditor-camera-profile = { path = "../camera-profile" }
-rmcp = { version = "3.16", default-features = false, features = ["client"] }
+rmcp = { version = "3.16", default-features = false, features = ["client", "elicitation"] }
 tempfile = "3"
 tokio = { version = "1", features = ["io-util", "macros"] }

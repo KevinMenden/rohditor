@@ -2,7 +2,8 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, mpsc};
+use std::time::Duration;
 
 use rohditor_catalog::list_folder;
 use rohditor_core::{
@@ -11,14 +12,18 @@ use rohditor_core::{
     resolve_as_shot_camera_color, starting_recipe,
 };
 use rohditor_edit::{CameraProfileSelection, EditRecipe};
+use rohditor_engine::batch_export::{
+    BatchEvent, BatchExport, BatchRequest, BatchSummary, RecipeSource, photo_info,
+};
 use rohditor_engine::persistence::{load_marks, load_recipe, save_recipe};
 use rohditor_engine::presets::{PackListing, Preset, PresetStore};
+use rohditor_gpu::ExportBackend;
 use rohditor_image::DisplayRgbImage;
 use rohditor_raw::{RawDecoder, RawFileInfo, RawFrame};
 
 use crate::host::{
-    ChangedEdits, HostError, ListedPreset, PhotoEdits, PhotoEntry, PhotoHost, PhotoListing,
-    PhotoRecord, PresetListing, PreviewVariant,
+    ChangedEdits, ExportRequest, HostError, ListedPreset, PhotoEdits, PhotoEntry, PhotoHost,
+    PhotoListing, PhotoRecord, PresetListing, PreviewVariant,
 };
 use crate::jpeg::fit_long_edge;
 use crate::roots::Roots;
@@ -36,6 +41,9 @@ pub struct HeadlessHost {
     /// Held from reading the presets folder to saving into it, so two saves of one name
     /// cannot both find it free.
     saving_preset: Mutex<()>,
+    /// Which processor exports render on: the GPU with CPU fallback unless the user turned
+    /// GPU processing off.
+    export_backend: ExportBackend,
 }
 
 /// Disk-backed decoding, rendering, defaults cache, and sidecar persistence shared by
@@ -341,7 +349,15 @@ impl HeadlessHost {
             config_directory: None,
             packs: PackListing::default(),
             saving_preset: Mutex::new(()),
+            export_backend: ExportBackend::PreferGpu,
         }
+    }
+
+    /// Render exports on `backend` instead of the GPU with CPU fallback.
+    #[must_use]
+    pub const fn with_export_backend(mut self, backend: ExportBackend) -> Self {
+        self.export_backend = backend;
+        self
     }
 
     /// Serve the user's presets from `<config_directory>/presets`, where the editor keeps
@@ -445,7 +461,108 @@ impl PhotoHost for HeadlessHost {
             reason: error.to_string(),
         })
     }
+
+    fn check_export(&self, request: &ExportRequest) -> Result<ExportRequest, HostError> {
+        let refused = |reason: String| HostError::Export { reason };
+        if request.photos.is_empty() {
+            return Err(refused("there are no photos to export".to_owned()));
+        }
+        request
+            .settings
+            .validate()
+            .map_err(|error| refused(error.to_string()))?;
+        // No upscaler model is loaded here.
+        if request.settings.upscale.is_some() {
+            return Err(refused("AI upscaling is not available here".to_owned()));
+        }
+        request
+            .naming
+            .naming()
+            .map_err(|error| refused(error.to_string()))?;
+        let photos = (request.photos.iter())
+            .map(|photo| self.photo_path(photo))
+            .collect::<Result<_, _>>()?;
+        let folder = match &request.naming.folder {
+            Some(folder) => {
+                let folder = self.roots.resolve(folder)?;
+                if !folder.is_dir() {
+                    return Err(refused(format!("{} is not a folder", folder.display())));
+                }
+                Some(folder)
+            }
+            None => None,
+        };
+        let mut checked = request.clone();
+        checked.photos = photos;
+        checked.naming.folder = folder;
+        Ok(checked)
+    }
+
+    fn export(
+        &self,
+        request: &ExportRequest,
+        cancel: &CancellationToken,
+    ) -> Result<BatchSummary, HostError> {
+        let request = self.check_export(request)?;
+        // An export develops at full size: one at a time, and not beside a preview.
+        let _developing = lock(&self.disk.developing);
+        checkpoint(cancel)?;
+        let naming = (request.naming.naming()).map_err(|error| HostError::Export {
+            reason: error.to_string(),
+        })?;
+        let batch = BatchRequest {
+            photos: (request.photos.iter())
+                .map(|photo| photo_info(self.disk.decoder.as_ref(), photo))
+                .collect(),
+            settings: request.settings,
+            naming,
+            render_options: self.disk.render_options,
+            backend: self.export_backend,
+            recipe: RecipeSource::Sidecar,
+            noise_cache: None,
+            upscaler: None,
+        };
+        let (woken, wakes) = mpsc::channel();
+        let wake = Arc::new(move || {
+            // Nobody waits any more once the batch has finished.
+            let _ = woken.send(());
+        });
+        let batch = BatchExport::start(
+            batch,
+            self.disk.pipeline.clone(),
+            Arc::clone(&self.disk.decoder),
+            wake,
+        )
+        .map_err(|error| HostError::Export {
+            reason: error.to_string(),
+        })?;
+        let finished = |batch: &BatchExport| {
+            batch.try_events().find_map(|event| match event {
+                BatchEvent::Finished(summary) => Some(summary),
+                _ => None,
+            })
+        };
+        loop {
+            if let Some(summary) = finished(&batch) {
+                return Ok(summary);
+            }
+            if cancel.is_cancelled() {
+                // The batch stops after its current stage and still finishes with a summary.
+                batch.cancel();
+            }
+            // Every event comes with a wake; the timeout notices a cancel between them.
+            if let Err(mpsc::RecvTimeoutError::Disconnected) = wakes.recv_timeout(CANCEL_POLL) {
+                // The batch thread is gone, so every event it sent is queued.
+                return finished(&batch).ok_or_else(|| HostError::Export {
+                    reason: "the export thread stopped without finishing".to_owned(),
+                });
+            }
+        }
+    }
 }
+
+/// How often a running export looks whether its tool call was cancelled.
+const CANCEL_POLL: Duration = Duration::from_millis(100);
 
 /// Lock `mutex`. A panic in another call leaves nothing behind that this one depends on.
 pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {

@@ -9,6 +9,7 @@ use rmcp::model::ReadResourceRequestParams;
 use rohditor_camera_profile::{CalibrationIlluminant, MatrixCalibration, MatrixCameraProfile};
 use rohditor_core::CancellationToken;
 use rohditor_edit::{CameraProfileSelection, EditRecipe, RecipeSection, WhiteBalance};
+use rohditor_engine::batch_export::BatchSummary;
 use rohditor_engine::persistence::{load_recipe, sidecar_path};
 use rohditor_engine::presets::Preset;
 use rohditor_image::DisplayRgbImage;
@@ -16,8 +17,8 @@ use serde_json::{Value, json};
 
 use super::{Shoot, call, connect, error_text, structured};
 use crate::{
-    ChangedEdits, HeadlessHost, HostError, PARAMETERS_URI, PhotoEdits, PhotoHost, PhotoListing,
-    PhotoRecord, PresetListing, PreviewVariant,
+    ChangedEdits, ExportRequest, HeadlessHost, HostError, PARAMETERS_URI, PhotoEdits, PhotoHost,
+    PhotoListing, PhotoRecord, PresetListing, PreviewVariant,
 };
 
 /// The entry for `name` in a `get_edits` report.
@@ -439,6 +440,18 @@ impl PhotoHost for ChangingHost {
 
     fn save_preset(&self, preset: Preset) -> Result<(), HostError> {
         self.0.save_preset(preset)
+    }
+
+    fn check_export(&self, request: &ExportRequest) -> Result<ExportRequest, HostError> {
+        self.0.check_export(request)
+    }
+
+    fn export(
+        &self,
+        request: &ExportRequest,
+        cancel: &CancellationToken,
+    ) -> Result<BatchSummary, HostError> {
+        self.0.export(request, cancel)
     }
 }
 

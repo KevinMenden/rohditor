@@ -4,6 +4,7 @@
 #![allow(clippy::unwrap_used)]
 
 mod edits;
+mod export;
 mod live;
 mod presets;
 
@@ -18,6 +19,7 @@ use rmcp::{RoleClient, ServiceExt as _};
 use rohditor_catalog::marks::{ColorLabel, PhotoMarks};
 use rohditor_core::{CancellationToken, CpuPipeline};
 use rohditor_engine::persistence::{save_recipe, update_marks};
+use rohditor_gpu::ExportBackend;
 use rohditor_image::Orientation;
 use rohditor_raw::{
     CameraColorMatrix, CameraMatrixOrigin, CaptureMetadata, CfaPattern, EncodedPreview,
@@ -199,6 +201,7 @@ impl Shoot {
             Arc::new(FixtureDecoder),
             CpuPipeline::without_optics(),
         )
+        .with_export_backend(ExportBackend::Cpu)
     }
 
     /// The server over this shoot, connected to a client.
@@ -217,8 +220,8 @@ async fn connect(host: Arc<dyn PhotoHost>) -> RunningService<RoleClient, ()> {
     ().serve(client_side).await.unwrap()
 }
 
-async fn call(
-    client: &RunningService<RoleClient, ()>,
+async fn call<C: rmcp::Service<RoleClient>>(
+    client: &RunningService<RoleClient, C>,
     tool: &str,
     arguments: Value,
 ) -> CallToolResult {
@@ -255,6 +258,7 @@ async fn the_server_offers_the_tools() {
             "auto_adjust",
             "copy_settings",
             "describe_parameters",
+            "export",
             "get_edits",
             "list_photos",
             "list_presets",
@@ -270,6 +274,7 @@ async fn the_server_offers_the_tools() {
         "apply_preset",
         "auto_adjust",
         "copy_settings",
+        "export",
         "reset",
         "save_preset",
         "set_parameters",

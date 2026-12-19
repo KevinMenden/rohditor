@@ -128,6 +128,10 @@ sections and runs auto tone; edits are saved to the photos' sidecars and the RAW
 written. It refuses paths outside the folders given with `--root` (repeatable; the current
 folder by default).
 
+It can also export photos to JPEG, PNG or TIFF, but only after you confirm: the agent's app asks
+you (MCP elicitation). If the app cannot ask, exports are refused unless the server was started
+with `--allow-export`. Existing files are skipped or renamed, never replaced.
+
 Build the CLI with `cargo build --release -p rohditor-cli`, then add it to Claude Code:
 
 ```console

@@ -331,6 +331,25 @@ impl PhotoHost for LiveHost {
         let resolved = photo.map(|p| self.resolve_photo(p)).transpose()?;
         self.app.redo(resolved.as_deref())
     }
+
+    fn check_export(
+        &self,
+        _request: &crate::host::ExportRequest,
+    ) -> Result<crate::host::ExportRequest, HostError> {
+        Err(HostError::Unsupported(
+            "export is not yet available through the live desktop host",
+        ))
+    }
+
+    fn export(
+        &self,
+        _request: &crate::host::ExportRequest,
+        _cancel: &CancellationToken,
+    ) -> Result<rohditor_engine::batch_export::BatchSummary, HostError> {
+        Err(HostError::Unsupported(
+            "export is not yet available through the live desktop host",
+        ))
+    }
 }
 
 pub(crate) fn same_path(a: &Path, b: &Path) -> bool {
