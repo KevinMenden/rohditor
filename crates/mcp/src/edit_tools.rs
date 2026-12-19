@@ -241,7 +241,7 @@ impl PhotoServer {
     }
 }
 
-fn check_paths(paths: &[String]) -> Result<(), String> {
+pub(crate) fn check_paths(paths: &[String]) -> Result<(), String> {
     if paths.is_empty() {
         Err("paths is empty: name at least one photo".to_owned())
     } else {
@@ -251,7 +251,7 @@ fn check_paths(paths: &[String]) -> Result<(), String> {
 
 /// Run `work` on each photo in turn. A photo's error is reported with it, and the next photo
 /// still runs; a cancelled call stops.
-fn each_photo<T>(
+pub(crate) fn each_photo<T>(
     paths: &[String],
     cancel: &CancellationToken,
     mut work: impl FnMut(&Path) -> Result<(String, T), HostError>,
@@ -398,6 +398,6 @@ fn auto_tone_photo(
     ))
 }
 
-fn display(edits: &PhotoEdits) -> String {
+pub(crate) fn display(edits: &PhotoEdits) -> String {
     edits.path.display().to_string()
 }

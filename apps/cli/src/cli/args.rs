@@ -537,8 +537,9 @@ pub(super) enum Command {
     },
 
     /// Serve Rohditor's tools to an AI agent over MCP (stdio): list photos, read their
-    /// metadata, render previews and measure them, and read and change their edits. Edits are
-    /// saved to the photos' sidecars; RAW files are never written.
+    /// metadata, render previews and measure them, read and change their edits, copy settings
+    /// between them and apply the user's presets. Edits are saved to the photos' sidecars; RAW
+    /// files are never written.
     Mcp {
         /// A folder the agent may read and edit photos in; repeat for more. Paths outside these
         /// folders are refused. Defaults to the current folder.

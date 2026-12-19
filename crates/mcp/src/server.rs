@@ -1,13 +1,15 @@
 //! The MCP server: the tools an agent calls, written against a [`PhotoHost`].
 //!
 //! The tools that look at photos are here; those that read and change their edits are in
-//! `edit_tools.rs`. Host calls block, so they run on tokio's blocking threads; a failure comes
+//! `edit_tools.rs`, those that copy settings and use presets in `preset_tools.rs`, and the
+//! prompts in `prompts.rs`. Host calls block, so they run on tokio's blocking threads; a failure comes
 //! back to the agent as a tool error with the reason, not as a protocol error.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use base64::Engine as _;
+use rmcp::handler::server::router::prompt::PromptRouter;
 use rmcp::handler::server::router::tool::ToolRouter;
 use rmcp::handler::server::wrapper::{Json, Parameters};
 use rmcp::model::{
@@ -16,7 +18,7 @@ use rmcp::model::{
     Resource, ResourceContents, ServerCapabilities, ServerConfig,
 };
 use rmcp::service::RequestContext;
-use rmcp::{RoleServer, ServerHandler, tool, tool_handler, tool_router};
+use rmcp::{RoleServer, ServerHandler, prompt_handler, tool, tool_handler, tool_router};
 use rohditor_core::{CancellationToken, Histogram};
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -41,14 +43,18 @@ const INSTRUCTIONS: &str = "Rohditor is a RAW photo editor. These tools look at 
     change their Rohditor edits: list_photos finds them, photo_info reads their metadata, \
     render_preview shows them and photo_stats measures their tones. get_edits reads a photo's \
     edits by named parameter (describe_parameters lists the names), and set_parameters, reset \
-    and auto_adjust change them. Edits are saved beside each photo; the RAW files are never \
-    changed. Paths outside the folders the server was started with are refused.";
+    and auto_adjust change them. copy_settings copies a look from one photo to others, and \
+    list_presets, apply_preset and save_preset use the user's presets; the prompt \
+    edit_like_reference describes how to edit photos like a reference. Edits are saved beside \
+    each photo; the RAW files are never changed. Paths outside the folders the server was \
+    started with are refused.";
 
 /// The Rohditor tools over one photo host.
 #[derive(Clone)]
 pub struct PhotoServer {
     pub(crate) host: Arc<dyn PhotoHost>,
     tools: ToolRouter<Self>,
+    prompts: PromptRouter<Self>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -111,7 +117,8 @@ impl PhotoServer {
     pub fn new(host: Arc<dyn PhotoHost>) -> Self {
         Self {
             host,
-            tools: Self::look_tools() + Self::edit_tools(),
+            tools: Self::look_tools() + Self::edit_tools() + Self::preset_tools(),
+            prompts: Self::prompts(),
         }
     }
 
@@ -213,10 +220,12 @@ impl PhotoServer {
 }
 
 #[tool_handler(router = self.tools)]
+#[prompt_handler(router = self.prompts)]
 impl ServerHandler for PhotoServer {
     fn get_info(&self) -> ServerConfig {
         let capabilities = ServerCapabilities::builder()
             .enable_tools()
+            .enable_prompts()
             .enable_resources()
             .build();
         ServerConfig::new(capabilities)

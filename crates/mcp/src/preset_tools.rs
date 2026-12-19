@@ -1,0 +1,291 @@
+//! The tools that move a look between photos: copy settings from one photo to others, and list,
+//! apply and save **Presets**.
+//!
+//! Copying and applying are the engine's own operations ([`CopiedSettings`], [`Preset::apply`]),
+//! handed to [`PhotoHost::change_recipe`] like every other change, so each photo is validated,
+//! saved and answered for on its own.
+
+use std::path::Path;
+use std::sync::Arc;
+
+use rmcp::handler::server::wrapper::{Json, Parameters};
+use rmcp::{tool, tool_router};
+use rohditor_edit::{RecipeSection, changed_sections};
+use rohditor_engine::copy_paste::CopiedSettings;
+use rohditor_engine::presets::{ApplyOptions, Preset};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+use crate::edit_tools::{PhotoResult, check_paths, display, each_photo};
+use crate::host::{HostError, ListedPreset, PresetListing};
+use crate::server::{PhotoServer, blocking};
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct CopySettingsRequest {
+    /// The photo to copy from, as `list_photos` returns it.
+    pub from: String,
+    /// The photos to copy to.
+    pub to: Vec<String>,
+    /// The sections to copy, by the names `describe_parameters` lists. Defaults to every
+    /// section that is not `photo_specific`: the look, without the photo's white balance,
+    /// profile, lens, crop, masks or retouching.
+    #[serde(default)]
+    #[schemars(with = "Option<Vec<String>>")]
+    pub sections: Option<Vec<RecipeSection>>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct ApplyPresetRequest {
+    /// The photos to apply the preset to, as `list_photos` returns them.
+    pub paths: Vec<String>,
+    /// The preset's `id`, as `list_presets` returns it.
+    pub preset: String,
+    /// How much of the preset to apply, 0 to 1 (the default): 0 keeps the photo as it is, 1
+    /// takes the preset's values, 0.5 goes halfway.
+    #[serde(default)]
+    pub amount: Option<f32>,
+    /// Only these of the preset's sections. Defaults to all it covers.
+    #[serde(default)]
+    #[schemars(with = "Option<Vec<String>>")]
+    pub sections: Option<Vec<RecipeSection>>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct SavePresetRequest {
+    /// The photo whose edits to save, as `list_photos` returns it.
+    pub path: String,
+    /// The new preset's name. A preset of the same name (ignoring case and punctuation) must
+    /// not exist.
+    pub name: String,
+    /// The sections to save. Defaults to the sections the photo changed, except the
+    /// `photo_specific` ones.
+    #[serde(default)]
+    #[schemars(with = "Option<Vec<String>>")]
+    pub sections: Option<Vec<RecipeSection>>,
+}
+
+/// The presets, as `list_presets` returns them.
+#[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
+pub struct PresetList {
+    pub presets: Vec<PresetSummary>,
+    /// Preset files that could not be read, and why.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
+pub struct PresetSummary {
+    /// What `apply_preset` takes: the name of a user preset, or the key of a preset from a
+    /// plugin's preset pack.
+    pub id: String,
+    pub name: String,
+    /// The sections the preset sets; it leaves the others alone.
+    #[schemars(with = "Vec<String>")]
+    pub sections: Vec<RecipeSection>,
+    /// The plugin whose preset pack it is from. Such a preset is read-only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub plugin: Option<String>,
+}
+
+impl PresetSummary {
+    fn new(listed: &ListedPreset) -> Self {
+        Self {
+            id: listed.id.clone(),
+            name: listed.preset.name().to_owned(),
+            sections: listed.preset.sections().to_vec(),
+            plugin: listed.plugin.clone(),
+        }
+    }
+}
+
+/// What `copy_settings` or `apply_preset` did.
+#[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
+pub struct SettingsApplied {
+    /// The sections that were copied or applied.
+    #[schemars(with = "Vec<String>")]
+    pub sections: Vec<RecipeSection>,
+    /// Each photo, in the order given.
+    pub photos: Vec<PhotoResult<Applied>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
+pub struct Applied {
+    /// Whether the edits changed and were saved; `false` when the photo already had these
+    /// settings.
+    pub changed: bool,
+}
+
+#[tool_router(router = preset_tools, vis = "pub(crate)")]
+impl PhotoServer {
+    /// Copy chosen sections of one photo's edits to other photos, as the editor's Copy and
+    /// Paste Settings do, and save them. The other sections of each photo are kept. Without
+    /// `sections` it copies the look and leaves what belongs to each photo (white balance,
+    /// profile, lens, crop, masks, retouching); exposure is part of `tone` and is copied too,
+    /// so correct it per photo afterwards.
+    #[tool(annotations(destructive_hint = false, open_world_hint = false))]
+    async fn copy_settings(
+        &self,
+        Parameters(request): Parameters<CopySettingsRequest>,
+    ) -> Result<Json<SettingsApplied>, String> {
+        check_paths(&request.to)?;
+        let sections = request
+            .sections
+            .unwrap_or_else(CopiedSettings::default_sections);
+        check_sections(&sections)?;
+        let host = Arc::clone(&self.host);
+        let applied = blocking(move |cancel| {
+            let source = host.edits(Path::new(&request.from), cancel)?;
+            let copied =
+                CopiedSettings::new(&source.path, source.recipe(), &sections).map_err(|error| {
+                    HostError::failed("could not copy the settings of", &source.path, error)
+                })?;
+            let photos = each_photo(&request.to, cancel, |path| {
+                let options = ApplyOptions::default();
+                let result = host.change_recipe(
+                    path,
+                    &mut |edits| copied.apply(edits.recipe(), &options),
+                    cancel,
+                )?;
+                let changed = result.changed;
+                Ok((display(&result.edits), Applied { changed }))
+            })?;
+            Ok(SettingsApplied {
+                sections: copied.sections().to_vec(),
+                photos: photos.photos,
+            })
+        })
+        .await?;
+        Ok(Json(applied))
+    }
+
+    /// List the user's presets and those of the enabled plugins' preset packs, each with the
+    /// sections it sets. `apply_preset` takes a preset's `id`.
+    #[tool(annotations(read_only_hint = true))]
+    async fn list_presets(&self) -> Result<Json<PresetList>, String> {
+        let host = Arc::clone(&self.host);
+        let listing = blocking(move |_| host.presets()).await?;
+        Ok(Json(PresetList {
+            presets: listing.presets.iter().map(PresetSummary::new).collect(),
+            warnings: listing.warnings,
+        }))
+    }
+
+    /// Apply a preset (see `list_presets`) to one or more photos at an amount from 0 to 1, and
+    /// save the edits. Only the preset's sections change. The amount blends from the photo's
+    /// current values, so applying at 0.5 twice goes three quarters of the way; at 1 a second
+    /// application changes nothing.
+    #[tool(annotations(destructive_hint = false, open_world_hint = false))]
+    async fn apply_preset(
+        &self,
+        Parameters(request): Parameters<ApplyPresetRequest>,
+    ) -> Result<Json<SettingsApplied>, String> {
+        check_paths(&request.paths)?;
+        let amount = request.amount.unwrap_or(1.0);
+        if !(0.0..=1.0).contains(&amount) {
+            return Err(format!("amount must be 0 to 1, not {amount}"));
+        }
+        let (host, lister) = (Arc::clone(&self.host), Arc::clone(&self.host));
+        let listing = blocking(move |_| lister.presets()).await?;
+        let preset = find_preset(&listing, &request.preset)?;
+        let sections = applied_sections(&preset, request.sections.as_deref())?;
+        let applied = blocking(move |cancel| {
+            let options = ApplyOptions {
+                sections: Some(sections.clone()),
+                amount,
+                ..ApplyOptions::default()
+            };
+            let photos = each_photo(&request.paths, cancel, |path| {
+                let result = host.change_recipe(
+                    path,
+                    &mut |edits| preset.apply(edits.recipe(), &options),
+                    cancel,
+                )?;
+                let changed = result.changed;
+                Ok((display(&result.edits), Applied { changed }))
+            })?;
+            Ok(SettingsApplied {
+                sections,
+                photos: photos.photos,
+            })
+        })
+        .await?;
+        Ok(Json(applied))
+    }
+
+    /// Save chosen sections of a photo's edits as a new user preset, which then shows in the
+    /// editor's presets and in `list_presets`. An existing preset is never replaced.
+    #[tool(annotations(destructive_hint = false, open_world_hint = false))]
+    async fn save_preset(
+        &self,
+        Parameters(request): Parameters<SavePresetRequest>,
+    ) -> Result<Json<PresetSummary>, String> {
+        if request.sections.as_ref().is_some_and(Vec::is_empty) {
+            return Err("sections is empty: name the sections to save".to_owned());
+        }
+        let host = Arc::clone(&self.host);
+        let preset = blocking(move |cancel| {
+            let edits = host.edits(Path::new(&request.path), cancel)?;
+            let sections = request.sections.unwrap_or_else(|| {
+                let mut sections = changed_sections(edits.recipe(), &edits.defaults);
+                sections.retain(|section| !section.is_photo_specific());
+                sections
+            });
+            if sections.is_empty() {
+                return Err(HostError::PresetNotSaved {
+                    name: request.name.clone(),
+                    reason: "the photo has no edits outside its photo-specific sections; \
+                        name the sections to save"
+                        .to_owned(),
+                });
+            }
+            let preset =
+                Preset::new(&request.name, edits.recipe(), &sections).map_err(|error| {
+                    HostError::PresetNotSaved {
+                        name: request.name.clone(),
+                        reason: error.to_string(),
+                    }
+                })?;
+            host.save_preset(preset.clone())?;
+            Ok(preset)
+        })
+        .await?;
+        Ok(Json(PresetSummary {
+            id: preset.name().to_owned(),
+            name: preset.name().to_owned(),
+            sections: preset.sections().to_vec(),
+            plugin: None,
+        }))
+    }
+}
+
+fn check_sections(sections: &[RecipeSection]) -> Result<(), String> {
+    if sections.is_empty() {
+        Err("sections is empty: name the sections to copy".to_owned())
+    } else {
+        Ok(())
+    }
+}
+
+fn find_preset(listing: &PresetListing, id: &str) -> Result<Preset, String> {
+    listing
+        .find(id)
+        .map(|listed| listed.preset.clone())
+        .ok_or_else(|| format!("there is no preset \"{id}\"; list_presets lists them"))
+}
+
+/// The sections of `preset` that `requested` asks for, all of them when `None`.
+fn applied_sections(
+    preset: &Preset,
+    requested: Option<&[RecipeSection]>,
+) -> Result<Vec<RecipeSection>, String> {
+    let sections: Vec<_> = (preset.sections().iter().copied())
+        .filter(|section| requested.is_none_or(|requested| requested.contains(section)))
+        .collect();
+    if sections.is_empty() {
+        return Err(format!(
+            "\"{}\" covers none of the sections asked for",
+            preset.name()
+        ));
+    }
+    Ok(sections)
+}

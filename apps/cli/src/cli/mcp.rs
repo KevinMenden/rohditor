@@ -4,7 +4,10 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
+use rohditor_app_dirs::AppDirs;
 use rohditor_engine::pipeline::session_pipeline;
+use rohditor_engine::plugins::PluginRegistry;
+use rohditor_engine::settings;
 use rohditor_mcp::{HeadlessHost, Roots, serve_stdio};
 use rohditor_raw::RawlerDecoder;
 
@@ -15,10 +18,19 @@ pub(super) fn mcp(roots: Vec<PathBuf>) -> Result<()> {
         roots
     };
     let roots = Roots::new(roots).context("invalid --root")?;
+    // The presets are the editor's: the user's own and those of the enabled plugins' packs.
+    let directories = AppDirs::locate();
+    let settings = settings::load(directories.config.as_deref()).settings;
+    let plugins = PluginRegistry::discover(
+        directories.plugins().as_deref(),
+        directories.plugin_cache().as_deref(),
+        &settings,
+    );
     let host = HeadlessHost::new(
         roots,
         Arc::new(RawlerDecoder::default()),
         session_pipeline(None),
-    );
+    )
+    .with_presets(directories.config, plugins.preset_packs());
     serve_stdio(Arc::new(host)).context("the MCP server stopped")
 }

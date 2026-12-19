@@ -4,6 +4,7 @@
 #![allow(clippy::unwrap_used)]
 
 mod edits;
+mod presets;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -249,18 +250,29 @@ async fn the_server_offers_the_tools() {
     assert_eq!(
         names,
         [
+            "apply_preset",
             "auto_adjust",
+            "copy_settings",
             "describe_parameters",
             "get_edits",
             "list_photos",
+            "list_presets",
             "photo_info",
             "photo_stats",
             "render_preview",
             "reset",
+            "save_preset",
             "set_parameters",
         ]
     );
-    let writes = ["auto_adjust", "reset", "set_parameters"];
+    let writes = [
+        "apply_preset",
+        "auto_adjust",
+        "copy_settings",
+        "reset",
+        "save_preset",
+        "set_parameters",
+    ];
     for tool in &tools {
         let read_only = tool
             .annotations

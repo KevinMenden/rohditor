@@ -10,13 +10,14 @@ use rohditor_camera_profile::{CalibrationIlluminant, MatrixCalibration, MatrixCa
 use rohditor_core::CancellationToken;
 use rohditor_edit::{CameraProfileSelection, EditRecipe, RecipeSection, WhiteBalance};
 use rohditor_engine::persistence::{load_recipe, sidecar_path};
+use rohditor_engine::presets::Preset;
 use rohditor_image::DisplayRgbImage;
 use serde_json::{Value, json};
 
 use super::{Shoot, call, connect, error_text, structured};
 use crate::{
     ChangedEdits, HeadlessHost, HostError, PARAMETERS_URI, PhotoEdits, PhotoHost, PhotoListing,
-    PhotoRecord, PreviewVariant,
+    PhotoRecord, PresetListing, PreviewVariant,
 };
 
 /// The entry for `name` in a `get_edits` report.
@@ -413,6 +414,14 @@ impl PhotoHost for ChangingHost {
         cancel: &CancellationToken,
     ) -> Result<ChangedEdits, HostError> {
         self.0.change_recipe(photo, change, cancel)
+    }
+
+    fn presets(&self) -> Result<PresetListing, HostError> {
+        self.0.presets()
+    }
+
+    fn save_preset(&self, preset: Preset) -> Result<(), HostError> {
+        self.0.save_preset(preset)
     }
 }
 
