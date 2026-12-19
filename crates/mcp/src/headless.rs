@@ -32,18 +32,7 @@ use crate::roots::Roots;
 /// RAW files are never written.
 pub struct HeadlessHost {
     roots: Roots,
-    decoder: Arc<dyn RawDecoder>,
-    pipeline: CpuPipeline,
-    render_options: RenderOptions,
-    /// Held while a RAW is developed: one develop holds hundreds of megabytes, and an agent
-    /// may ask for many previews at once.
-    developing: Mutex<()>,
-    /// Held from reading a recipe to saving the changed one, so two changes of one photo
-    /// cannot both start from the same recipe and lose one of them.
-    writing: Mutex<()>,
-    /// What each photo's default recipe is made from, worked out on first use: the noise
-    /// estimate develops the RAW. RAW files never change, so entries never go stale.
-    defaults: Mutex<HashMap<PathBuf, Arc<PhotoDefaults>>>,
+    disk: DiskStore,
     /// The configuration directory whose `presets` folder holds the user's presets; `None`
     /// lists none and saves none.
     config_directory: Option<PathBuf>,
@@ -57,8 +46,25 @@ pub struct HeadlessHost {
     export_backend: ExportBackend,
 }
 
+/// Disk-backed decoding, rendering, defaults cache, and sidecar persistence shared by
+/// [`HeadlessHost`] and [`crate::LiveHost`].
+pub(crate) struct DiskStore {
+    decoder: Arc<dyn RawDecoder>,
+    pipeline: CpuPipeline,
+    render_options: RenderOptions,
+    /// Held while a RAW is developed: one develop holds hundreds of megabytes, and an agent
+    /// may ask for many previews at once.
+    developing: Mutex<()>,
+    /// Held from reading a recipe to saving the changed one, so two changes of one photo
+    /// cannot both start from the same recipe and lose one of them.
+    writing: Mutex<()>,
+    /// What each photo's default recipe is made from, worked out on first use: the noise
+    /// estimate develops the RAW. RAW files never change, so entries never go stale.
+    defaults: Mutex<HashMap<PathBuf, Arc<PhotoDefaults>>>,
+}
+
 /// What a photo's default recipe is made from.
-struct PhotoDefaults {
+pub(crate) struct PhotoDefaults {
     info: RawFileInfo,
     /// The noise estimate; `None` leaves noise reduction off.
     noise: Option<NoiseProfile>,
@@ -68,7 +74,7 @@ impl PhotoDefaults {
     /// The recipe a newly opened photo starts from, as in the editor: the As Shot white balance
     /// as Temperature/Tint and noise reduction from the noise estimate. The coordinates of the
     /// As Shot balance depend on the camera profile, so they are those of `camera_profile`.
-    fn recipe(&self, camera_profile: &CameraProfileSelection) -> EditRecipe {
+    pub(crate) fn recipe(&self, camera_profile: &CameraProfileSelection) -> EditRecipe {
         let coordinates = resolve_as_shot_camera_color(&self.info, camera_profile)
             .and_then(|color| color.as_shot_coordinates);
         starting_recipe(
@@ -79,7 +85,11 @@ impl PhotoDefaults {
 
     /// `next`, made from `base`. A white balance left as shot follows a change of camera
     /// profile, as in the editor, since the As Shot coordinates depend on the profile.
-    fn follow_camera_profile(&self, base: &EditRecipe, mut next: EditRecipe) -> EditRecipe {
+    pub(crate) fn follow_camera_profile(
+        &self,
+        base: &EditRecipe,
+        mut next: EditRecipe,
+    ) -> EditRecipe {
         let (before, after) = (&base.color.camera_profile, &next.color.camera_profile);
         if before != after && next.color.white_balance == self.recipe(before).color.white_balance {
             next.color.white_balance = self.recipe(after).color.white_balance;
@@ -88,59 +98,88 @@ impl PhotoDefaults {
     }
 }
 
-impl HeadlessHost {
-    #[must_use]
-    pub fn new(roots: Roots, decoder: Arc<dyn RawDecoder>, pipeline: CpuPipeline) -> Self {
+impl DiskStore {
+    pub(crate) fn new(
+        decoder: Arc<dyn RawDecoder>,
+        pipeline: CpuPipeline,
+        render_options: RenderOptions,
+    ) -> Self {
         Self {
-            roots,
             decoder,
             pipeline,
-            render_options: RenderOptions::default(),
+            render_options,
             developing: Mutex::new(()),
             writing: Mutex::new(()),
             defaults: Mutex::new(HashMap::new()),
-            config_directory: None,
-            packs: PackListing::default(),
-            saving_preset: Mutex::new(()),
-            export_backend: ExportBackend::PreferGpu,
         }
     }
 
-    /// Render exports on `backend` instead of the GPU with CPU fallback.
-    #[must_use]
-    pub const fn with_export_backend(mut self, backend: ExportBackend) -> Self {
-        self.export_backend = backend;
-        self
+    pub(crate) fn decoder(&self) -> Arc<dyn RawDecoder> {
+        Arc::clone(&self.decoder)
     }
 
-    /// Serve the user's presets from `<config_directory>/presets`, where the editor keeps
-    /// them, and the presets of `packs`.
-    #[must_use]
-    pub fn with_presets(mut self, config_directory: Option<PathBuf>, packs: PackListing) -> Self {
-        self.config_directory = config_directory;
-        self.packs = packs;
-        self
+    pub(crate) fn pipeline(&self) -> &CpuPipeline {
+        &self.pipeline
     }
 
-    /// The user's presets as they are on disk now: the editor may have saved one since the
-    /// last call.
-    fn preset_store(&self) -> PresetStore {
-        PresetStore::load(self.config_directory.as_deref())
+    pub(crate) const fn render_options(&self) -> RenderOptions {
+        self.render_options
     }
 
-    /// The resolved path of a photo, which must be a file inside the roots.
-    fn photo_path(&self, photo: &Path) -> Result<std::path::PathBuf, HostError> {
-        let path = self.roots.resolve(photo)?;
-        if !path.is_file() {
-            return Err(HostError::NotAPhoto { path });
-        }
-        Ok(path)
+    /// List one folder, filtering subfolders through `roots`.
+    pub(crate) fn list_folder_filtered(
+        folder: &Path,
+        roots: &Roots,
+    ) -> Result<PhotoListing, HostError> {
+        let listing = list_folder(folder)
+            .map_err(|error| HostError::failed("could not list", folder, error))?;
+        let photos = listing
+            .files
+            .into_iter()
+            .map(|path| PhotoEntry {
+                // A sidecar that cannot be read shows as unmarked and unedited here; reading
+                // the photo itself reports why.
+                marks: load_marks(&path).unwrap_or_default(),
+                edited: load_recipe(&path).is_ok_and(|recipe| recipe.is_some()),
+                path,
+            })
+            .collect();
+        // A linked subfolder that leads out of the roots is left out.
+        let folders = (listing.folders.into_iter())
+            .filter(|subfolder| roots.resolve(subfolder).is_ok())
+            .collect();
+        Ok(PhotoListing {
+            folder: folder.to_owned(),
+            folders,
+            photos,
+            active: None,
+            selection: Vec::new(),
+        })
+    }
+
+    pub(crate) fn probe(&self, path: &Path) -> Result<RawFileInfo, HostError> {
+        self.decoder
+            .probe(path)
+            .map_err(|error| HostError::failed("could not read", path, error))
+    }
+
+    pub(crate) fn photo_record(&self, path: &Path) -> Result<PhotoRecord, HostError> {
+        let info = self.probe(path)?;
+        let marks = load_marks(path)
+            .map_err(|error| HostError::failed("could not read the sidecar of", path, error))?;
+        let recipe = load_recipe(path)
+            .map_err(|error| HostError::failed("could not read the sidecar of", path, error))?;
+        Ok(PhotoRecord {
+            path: path.to_owned(),
+            info,
+            marks,
+            recipe,
+        })
     }
 
     /// The camera's embedded JPEG, oriented like the photo.
-    fn camera_preview(&self, path: &Path) -> Result<DisplayRgbImage<u8>, HostError> {
-        let info = (self.decoder.probe(path))
-            .map_err(|error| HostError::failed("could not read", path, error))?;
+    pub(crate) fn camera_preview(&self, path: &Path) -> Result<DisplayRgbImage<u8>, HostError> {
+        let info = self.probe(path)?;
         let preview = (self.decoder.embedded_preview(path))
             .map_err(|error| HostError::failed("could not read the camera JPEG of", path, error))?
             .ok_or_else(|| HostError::NoCameraPreview {
@@ -150,11 +189,13 @@ impl HeadlessHost {
             .map_err(|error| HostError::failed("could not decode the camera JPEG of", path, error))
     }
 
-    /// Develop the photo with its saved recipe (`Edited`) or its default recipe.
-    fn develop(
+    /// Develop the photo with `recipe_override` (if provided), its saved recipe (`Edited`),
+    /// or its default recipe.
+    pub(crate) fn develop(
         &self,
         path: &Path,
         variant: PreviewVariant,
+        recipe_override: Option<EditRecipe>,
         max_long_edge: usize,
         cancel: &CancellationToken,
     ) -> Result<DisplayRgbImage<u8>, HostError> {
@@ -163,9 +204,13 @@ impl HeadlessHost {
         // runs to its end once started.
         checkpoint(cancel)?;
         let saved = match variant {
-            PreviewVariant::Edited => load_recipe(path)
-                .map_err(|error| HostError::failed("could not read the sidecar of", path, error))?,
-            PreviewVariant::Unedited | PreviewVariant::Camera => None,
+            PreviewVariant::Edited => match recipe_override {
+                Some(recipe) => Some(recipe),
+                None => load_recipe(path).map_err(|error| {
+                    HostError::failed("could not read the sidecar of", path, error)
+                })?,
+            },
+            PreviewVariant::Unedited | PreviewVariant::Camera => recipe_override,
         };
         let frame = (self.decoder.decode(path))
             .map_err(|error| HostError::failed("could not decode", path, error))?;
@@ -187,7 +232,7 @@ impl HeadlessHost {
 
     /// What the photo's default recipe is made from, developing it the first time.
     /// Stops once `cancel` is cancelled, before decoding and before the noise estimate.
-    fn photo_defaults(
+    pub(crate) fn photo_defaults(
         &self,
         path: &Path,
         cancel: &CancellationToken,
@@ -231,7 +276,10 @@ impl HeadlessHost {
     }
 
     /// The photo's saved recipe with the defaults for its camera profile.
-    fn load_edits(path: &Path, defaults: &PhotoDefaults) -> Result<PhotoEdits, HostError> {
+    pub(crate) fn load_edits(
+        path: &Path,
+        defaults: &PhotoDefaults,
+    ) -> Result<PhotoEdits, HostError> {
         let saved = load_recipe(path)
             .map_err(|error| HostError::failed("could not read the sidecar of", path, error))?;
         let camera_profile = saved
@@ -245,6 +293,96 @@ impl HeadlessHost {
             defaults: defaults.recipe(&camera_profile),
         })
     }
+
+    pub(crate) fn edits(
+        &self,
+        path: &Path,
+        cancel: &CancellationToken,
+    ) -> Result<PhotoEdits, HostError> {
+        let defaults = self.photo_defaults(path, cancel)?;
+        Self::load_edits(path, &defaults)
+    }
+
+    pub(crate) fn change_recipe_on_disk(
+        &self,
+        path: &Path,
+        change: &mut dyn FnMut(&PhotoEdits) -> EditRecipe,
+        cancel: &CancellationToken,
+    ) -> Result<ChangedEdits, HostError> {
+        // Before taking the write lock: the first time, this develops the photo.
+        let defaults = self.photo_defaults(path, cancel)?;
+        checkpoint(cancel)?;
+        let _writing = lock(&self.writing);
+        let current = Self::load_edits(path, &defaults)?;
+        let next = defaults.follow_camera_profile(current.recipe(), change(&current));
+        if next == *current.recipe() {
+            return Ok(ChangedEdits {
+                edits: current,
+                changed: false,
+            });
+        }
+        next.validate().map_err(|error| HostError::InvalidRecipe {
+            path: path.to_owned(),
+            reason: error.to_string(),
+        })?;
+        // The save is transactional: when it fails, the old sidecar stays as it was.
+        save_recipe(path, &next)
+            .map_err(|error| HostError::failed("could not save the sidecar of", path, error))?;
+        let edits = PhotoEdits {
+            defaults: defaults.recipe(&next.color.camera_profile),
+            saved: Some(next),
+            path: path.to_owned(),
+        };
+        Ok(ChangedEdits {
+            edits,
+            changed: true,
+        })
+    }
+}
+
+impl HeadlessHost {
+    #[must_use]
+    pub fn new(roots: Roots, decoder: Arc<dyn RawDecoder>, pipeline: CpuPipeline) -> Self {
+        Self {
+            roots,
+            disk: DiskStore::new(decoder, pipeline, RenderOptions::default()),
+            config_directory: None,
+            packs: PackListing::default(),
+            saving_preset: Mutex::new(()),
+            export_backend: ExportBackend::PreferGpu,
+        }
+    }
+
+    /// Render exports on `backend` instead of the GPU with CPU fallback.
+    #[must_use]
+    pub const fn with_export_backend(mut self, backend: ExportBackend) -> Self {
+        self.export_backend = backend;
+        self
+    }
+
+    /// Serve the user's presets from `<config_directory>/presets`, where the editor keeps
+    /// them, and the presets of `packs`.
+    #[must_use]
+    pub fn with_presets(mut self, config_directory: Option<PathBuf>, packs: PackListing) -> Self {
+        self.config_directory = config_directory;
+        self.packs = packs;
+        self
+    }
+
+    /// The user's presets as they are on disk now: the editor may have saved one since the
+    /// last call.
+    fn preset_store(&self) -> PresetStore {
+        PresetStore::load(self.config_directory.as_deref())
+    }
+
+    /// The resolved path of a photo, which must be a file inside the roots.
+    fn photo_path(&self, photo: &Path) -> Result<PathBuf, HostError> {
+        let path = self.roots.resolve(photo)?;
+        if !path.is_file() {
+            return Err(HostError::NotAPhoto { path });
+        }
+        Ok(path)
+    }
 }
 
 impl PhotoHost for HeadlessHost {
@@ -253,44 +391,12 @@ impl PhotoHost for HeadlessHost {
             Some(folder) => self.roots.resolve(folder)?,
             None => self.roots.first().to_owned(),
         };
-        let listing = list_folder(&folder)
-            .map_err(|error| HostError::failed("could not list", &folder, error))?;
-        let photos = listing
-            .files
-            .into_iter()
-            .map(|path| PhotoEntry {
-                // A sidecar that cannot be read shows as unmarked and unedited here; reading
-                // the photo itself reports why.
-                marks: load_marks(&path).unwrap_or_default(),
-                edited: load_recipe(&path).is_ok_and(|recipe| recipe.is_some()),
-                path,
-            })
-            .collect();
-        // A linked subfolder that leads out of the roots is left out.
-        let folders = (listing.folders.into_iter())
-            .filter(|subfolder| self.roots.resolve(subfolder).is_ok())
-            .collect();
-        Ok(PhotoListing {
-            folder,
-            folders,
-            photos,
-        })
+        DiskStore::list_folder_filtered(&folder, &self.roots)
     }
 
     fn photo(&self, photo: &Path) -> Result<PhotoRecord, HostError> {
         let path = self.photo_path(photo)?;
-        let info = (self.decoder.probe(&path))
-            .map_err(|error| HostError::failed("could not read", &path, error))?;
-        let marks = load_marks(&path)
-            .map_err(|error| HostError::failed("could not read the sidecar of", &path, error))?;
-        let recipe = load_recipe(&path)
-            .map_err(|error| HostError::failed("could not read the sidecar of", &path, error))?;
-        Ok(PhotoRecord {
-            path,
-            info,
-            marks,
-            recipe,
-        })
+        self.disk.photo_record(&path)
     }
 
     fn render(
@@ -302,9 +408,10 @@ impl PhotoHost for HeadlessHost {
     ) -> Result<DisplayRgbImage<u8>, HostError> {
         let path = self.photo_path(photo)?;
         let image = match variant {
-            PreviewVariant::Camera => self.camera_preview(&path)?,
+            PreviewVariant::Camera => self.disk.camera_preview(&path)?,
             PreviewVariant::Edited | PreviewVariant::Unedited => {
-                self.develop(&path, variant, max_long_edge, cancel)?
+                self.disk
+                    .develop(&path, variant, None, max_long_edge, cancel)?
             }
         };
         // The develop already fits; the camera JPEG and a render that rounds up may not.
@@ -314,45 +421,18 @@ impl PhotoHost for HeadlessHost {
 
     fn edits(&self, photo: &Path, cancel: &CancellationToken) -> Result<PhotoEdits, HostError> {
         let path = self.photo_path(photo)?;
-        let defaults = self.photo_defaults(&path, cancel)?;
-        Self::load_edits(&path, &defaults)
+        self.disk.edits(&path, cancel)
     }
 
     fn change_recipe(
         &self,
         photo: &Path,
+        _label: &str,
         change: &mut dyn FnMut(&PhotoEdits) -> EditRecipe,
         cancel: &CancellationToken,
     ) -> Result<ChangedEdits, HostError> {
         let path = self.photo_path(photo)?;
-        // Before taking the write lock: the first time, this develops the photo.
-        let defaults = self.photo_defaults(&path, cancel)?;
-        checkpoint(cancel)?;
-        let _writing = lock(&self.writing);
-        let current = Self::load_edits(&path, &defaults)?;
-        let next = defaults.follow_camera_profile(current.recipe(), change(&current));
-        if next == *current.recipe() {
-            return Ok(ChangedEdits {
-                edits: current,
-                changed: false,
-            });
-        }
-        next.validate().map_err(|error| HostError::InvalidRecipe {
-            path: path.clone(),
-            reason: error.to_string(),
-        })?;
-        // The save is transactional: when it fails, the old sidecar stays as it was.
-        save_recipe(&path, &next)
-            .map_err(|error| HostError::failed("could not save the sidecar of", &path, error))?;
-        let edits = PhotoEdits {
-            defaults: defaults.recipe(&next.color.camera_profile),
-            saved: Some(next),
-            path,
-        };
-        Ok(ChangedEdits {
-            edits,
-            changed: true,
-        })
+        self.disk.change_recipe_on_disk(&path, change, cancel)
     }
 
     fn presets(&self) -> Result<PresetListing, HostError> {
@@ -425,18 +505,18 @@ impl PhotoHost for HeadlessHost {
     ) -> Result<BatchSummary, HostError> {
         let request = self.check_export(request)?;
         // An export develops at full size: one at a time, and not beside a preview.
-        let _developing = lock(&self.developing);
+        let _developing = lock(&self.disk.developing);
         checkpoint(cancel)?;
         let naming = (request.naming.naming()).map_err(|error| HostError::Export {
             reason: error.to_string(),
         })?;
         let batch = BatchRequest {
             photos: (request.photos.iter())
-                .map(|photo| photo_info(self.decoder.as_ref(), photo))
+                .map(|photo| photo_info(self.disk.decoder.as_ref(), photo))
                 .collect(),
             settings: request.settings,
             naming,
-            render_options: self.render_options,
+            render_options: self.disk.render_options,
             backend: self.export_backend,
             recipe: RecipeSource::Sidecar,
             noise_cache: None,
@@ -449,8 +529,8 @@ impl PhotoHost for HeadlessHost {
         });
         let batch = BatchExport::start(
             batch,
-            self.pipeline.clone(),
-            Arc::clone(&self.decoder),
+            self.disk.pipeline.clone(),
+            Arc::clone(&self.disk.decoder),
             wake,
         )
         .map_err(|error| HostError::Export {
@@ -485,11 +565,11 @@ impl PhotoHost for HeadlessHost {
 const CANCEL_POLL: Duration = Duration::from_millis(100);
 
 /// Lock `mutex`. A panic in another call leaves nothing behind that this one depends on.
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-fn checkpoint(cancel: &CancellationToken) -> Result<(), HostError> {
+pub(crate) fn checkpoint(cancel: &CancellationToken) -> Result<(), HostError> {
     if cancel.is_cancelled() {
         Err(HostError::Cancelled)
     } else {

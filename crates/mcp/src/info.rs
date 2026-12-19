@@ -19,6 +19,12 @@ pub struct PhotoList {
     pub folders: Vec<String>,
     /// Its RAW photos in name order.
     pub photos: Vec<PhotoSummary>,
+    /// The photo currently open in the desktop editor, if any.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub active: Option<String>,
+    /// The photos currently selected in the desktop editor, if any.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub selection: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
@@ -103,6 +109,8 @@ impl PhotoList {
                     edited: photo.edited,
                 })
                 .collect(),
+            active: listing.active.as_deref().map(display),
+            selection: listing.selection.iter().map(|path| display(path)).collect(),
         }
     }
 }

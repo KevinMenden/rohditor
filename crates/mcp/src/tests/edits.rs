@@ -241,7 +241,12 @@ fn the_host_refuses_a_recipe_that_does_not_validate() {
         recipe.light.exposure_ev = f32::NAN;
         recipe
     };
-    let result = host.change_recipe(Path::new("a.ARW"), &mut change, &CancellationToken::new());
+    let result = host.change_recipe(
+        Path::new("a.ARW"),
+        "test",
+        &mut change,
+        &CancellationToken::new(),
+    );
     assert!(
         matches!(result, Err(HostError::InvalidRecipe { .. })),
         "{result:?}"
@@ -301,6 +306,7 @@ fn a_cancelled_change_stops_before_decoding() {
     fs::write(shoot.root.join("b.ARW"), b"damaged").unwrap();
     let result = host.change_recipe(
         Path::new("b.ARW"),
+        "test",
         &mut |edits| edits.recipe().clone(),
         &cancel,
     );
@@ -343,7 +349,12 @@ fn a_white_balance_left_as_shot_follows_the_camera_profile() {
     // b.ARW is unedited: its balance is the As Shot one, and moves to the new profile's.
     let before = host.edits(Path::new("b.ARW"), &cancel).unwrap();
     let result = host
-        .change_recipe(Path::new("b.ARW"), &mut set_profile.clone(), &cancel)
+        .change_recipe(
+            Path::new("b.ARW"),
+            "test",
+            &mut set_profile.clone(),
+            &cancel,
+        )
         .unwrap();
     let after = &result.edits;
     assert_eq!(
@@ -366,10 +377,15 @@ fn a_white_balance_left_as_shot_follows_the_camera_profile() {
         recipe.color.white_balance = chosen;
         recipe
     };
-    host.change_recipe(Path::new("a.ARW"), &mut set_balance, &cancel)
+    host.change_recipe(Path::new("a.ARW"), "test", &mut set_balance, &cancel)
         .unwrap();
     let result = host
-        .change_recipe(Path::new("a.ARW"), &mut set_profile.clone(), &cancel)
+        .change_recipe(
+            Path::new("a.ARW"),
+            "test",
+            &mut set_profile.clone(),
+            &cancel,
+        )
         .unwrap();
     assert_eq!(result.edits.recipe().color.white_balance, chosen);
 }
@@ -400,7 +416,7 @@ impl PhotoHost for ChangingHost {
             recipe.light.exposure_ev += 0.5;
             recipe
         };
-        self.0.change_recipe(photo, &mut brighten, cancel)?;
+        self.0.change_recipe(photo, "test", &mut brighten, cancel)?;
         Ok(image)
     }
 
@@ -411,10 +427,11 @@ impl PhotoHost for ChangingHost {
     fn change_recipe(
         &self,
         photo: &Path,
+        label: &str,
         change: &mut dyn FnMut(&PhotoEdits) -> EditRecipe,
         cancel: &CancellationToken,
     ) -> Result<ChangedEdits, HostError> {
-        self.0.change_recipe(photo, change, cancel)
+        self.0.change_recipe(photo, label, change, cancel)
     }
 
     fn presets(&self) -> Result<PresetListing, HostError> {

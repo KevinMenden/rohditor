@@ -391,6 +391,12 @@ impl SettingsDialog {
                 settings.auto_noise_reduction(),
                 AppSettings::set_auto_noise_reduction,
             ),
+            Setting::AllowAgentEdits => self.switch(
+                "allow-agent-edits",
+                setting,
+                settings.allow_agent_edits(),
+                AppSettings::set_allow_agent_edits,
+            ),
             Setting::LibraryFolders => library::add_folder_button(&self.library),
             Setting::SearchIndex => {
                 let scanning = self.library.read(cx).index_state().scanning;

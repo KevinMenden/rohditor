@@ -5,6 +5,7 @@
 //! original. `ROHDITOR_SHOTS=DIR` writes a PNG per scenario. `driver` runs a text script
 //! instead of a compiled scenario.
 
+mod agent;
 mod ai_masks;
 mod albums;
 mod batch_export;
@@ -165,6 +166,7 @@ impl Harness {
                         data: Some(config.join("data")),
                         neural: model_id,
                         plugins,
+                        mcp_socket: Some(config.join("mcp.sock")),
                         warning: None,
                     };
                     let profiles =

@@ -1,0 +1,363 @@
+//! The live **Photo host**: serves photos open in the desktop app, applying edits as
+//! undoable steps and falling back to **Sidecars** on disk for photos that are not open.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use rohditor_core::{CancellationToken, CpuPipeline, PreviewOptions, RenderOptions};
+use rohditor_edit::EditRecipe;
+use rohditor_engine::persistence::load_marks;
+use rohditor_engine::presets::Preset;
+use rohditor_image::DisplayRgbImage;
+use rohditor_raw::{RawDecoder, RawFileInfo, RawFrame};
+
+use crate::headless::{DiskStore, checkpoint};
+use crate::host::{
+    ChangedEdits, HistoryOutcome, HostError, PhotoEdits, PhotoHost, PhotoListing, PhotoRecord,
+    PresetListing, PreviewVariant,
+};
+use crate::jpeg::fit_long_edge;
+use crate::roots::Roots;
+
+const MAX_REVISION_RETRIES: usize = 4;
+
+/// What the desktop app currently has open and selected.
+#[derive(Debug, Clone, Default)]
+pub struct LiveAppState {
+    pub current_folder: Option<PathBuf>,
+    pub library_roots: Vec<PathBuf>,
+    pub open_tabs: Vec<PathBuf>,
+    pub active_photo: Option<PathBuf>,
+    pub selection: Vec<PathBuf>,
+}
+
+/// Snapshot of the document currently active in the desktop app.
+#[derive(Debug, Clone)]
+pub struct LiveDocumentSnapshot {
+    pub path: PathBuf,
+    pub revision: u64,
+    pub recipe: EditRecipe,
+    pub defaults: EditRecipe,
+    pub has_edits: bool,
+    pub info: Option<RawFileInfo>,
+    pub frame: Option<Arc<RawFrame>>,
+}
+
+/// Result of attempting to apply an edit to the active document in the desktop app.
+#[derive(Debug, Clone)]
+pub enum LiveApplyOutcome {
+    Applied {
+        changed: bool,
+        edits: Box<PhotoEdits>,
+    },
+    NotOpen,
+    RevisionConflict,
+}
+
+/// Toolkit-free command interface implemented by a live frontend (such as `apps/desktop`).
+pub trait LiveApp: Send + Sync {
+    fn state(&self) -> Result<LiveAppState, HostError>;
+    fn active_document(&self) -> Result<Option<LiveDocumentSnapshot>, HostError>;
+    fn apply_recipe(
+        &self,
+        path: &Path,
+        expected_revision: u64,
+        recipe: EditRecipe,
+        label: &str,
+    ) -> Result<LiveApplyOutcome, HostError>;
+    fn undo(&self, photo: Option<&Path>) -> Result<HistoryOutcome, HostError>;
+    fn redo(&self, photo: Option<&Path>) -> Result<HistoryOutcome, HostError>;
+    fn presets(&self) -> Result<PresetListing, HostError>;
+    fn save_preset(&self, preset: Preset) -> Result<(), HostError>;
+    fn notify_sidecar_saved(&self, path: &Path);
+}
+
+/// Serves photos from a running desktop app: active-document edits go through [`LiveApp`]
+/// as single undo steps, while non-open photos use [`DiskStore`] and notify the app on write.
+pub struct LiveHost {
+    app: Arc<dyn LiveApp>,
+    disk: DiskStore,
+}
+
+impl LiveHost {
+    #[must_use]
+    pub fn new(app: Arc<dyn LiveApp>, decoder: Arc<dyn RawDecoder>, pipeline: CpuPipeline) -> Self {
+        Self {
+            app,
+            disk: DiskStore::new(decoder, pipeline, RenderOptions::default()),
+        }
+    }
+
+    #[must_use]
+    pub fn with_render_options(mut self, options: RenderOptions) -> Self {
+        self.disk = DiskStore::new(self.disk.decoder(), self.disk.pipeline().clone(), options);
+        self
+    }
+
+    fn roots_from_state(&self, state: &LiveAppState) -> Result<Roots, HostError> {
+        let mut folders = Vec::new();
+        if let Some(folder) = &state.current_folder {
+            folders.push(folder.clone());
+        }
+        folders.extend(state.library_roots.iter().cloned());
+        if let Some(active) = &state.active_photo
+            && let Some(parent) = active.parent()
+        {
+            folders.push(parent.to_path_buf());
+        }
+        for tab in &state.open_tabs {
+            if let Some(parent) = tab.parent() {
+                folders.push(parent.to_path_buf());
+            }
+        }
+        folders.retain(|folder| folder.is_dir());
+        if folders.is_empty() {
+            return Err(HostError::NoFolderOpen);
+        }
+        Roots::new(folders).map_err(|error| HostError::Failed {
+            context: "invalid app folders",
+            path: PathBuf::new(),
+            reason: error.to_string(),
+        })
+    }
+
+    fn resolve_photo(&self, photo: &Path) -> Result<PathBuf, HostError> {
+        let state = self.app.state()?;
+        let roots = self.roots_from_state(&state)?;
+        let path = roots.resolve(photo)?;
+        if !path.is_file() {
+            return Err(HostError::NotAPhoto { path });
+        }
+        Ok(path)
+    }
+
+    fn active_matching(&self, path: &Path) -> Result<Option<LiveDocumentSnapshot>, HostError> {
+        let Some(doc) = self.app.active_document()? else {
+            return Ok(None);
+        };
+        if same_path(&doc.path, path) {
+            Ok(Some(doc))
+        } else {
+            Ok(None)
+        }
+    }
+}
+
+impl PhotoHost for LiveHost {
+    fn list_photos(&self, folder: Option<&Path>) -> Result<PhotoListing, HostError> {
+        let state = self.app.state()?;
+        let roots = self.roots_from_state(&state)?;
+        let target = match folder {
+            Some(folder) => roots.resolve(folder)?,
+            None => state
+                .current_folder
+                .clone()
+                .or_else(|| {
+                    state
+                        .active_photo
+                        .as_deref()
+                        .and_then(Path::parent)
+                        .map(Path::to_path_buf)
+                })
+                .or_else(|| state.library_roots.first().cloned())
+                .ok_or(HostError::NoFolderOpen)?,
+        };
+        let mut listing = DiskStore::list_folder_filtered(&target, &roots)?;
+        if let Some(doc) = self.app.active_document()? {
+            for entry in &mut listing.photos {
+                if same_path(&entry.path, &doc.path) {
+                    entry.edited = doc.has_edits;
+                }
+            }
+        }
+        listing.active = state.active_photo;
+        listing.selection = state.selection;
+        Ok(listing)
+    }
+
+    fn photo(&self, photo: &Path) -> Result<PhotoRecord, HostError> {
+        let path = self.resolve_photo(photo)?;
+        if let Some(doc) = self.active_matching(&path)? {
+            let info = match doc.info {
+                Some(info) => info,
+                None => self.disk.probe(&path)?,
+            };
+            let marks = load_marks(&path).map_err(|error| {
+                HostError::failed("could not read the sidecar of", &path, error)
+            })?;
+            return Ok(PhotoRecord {
+                path: doc.path,
+                info,
+                marks,
+                recipe: doc.has_edits.then_some(doc.recipe),
+            });
+        }
+        self.disk.photo_record(&path)
+    }
+
+    fn render(
+        &self,
+        photo: &Path,
+        variant: PreviewVariant,
+        max_long_edge: usize,
+        cancel: &CancellationToken,
+    ) -> Result<DisplayRgbImage<u8>, HostError> {
+        let path = self.resolve_photo(photo)?;
+        let image = match variant {
+            PreviewVariant::Camera => self.disk.camera_preview(&path)?,
+            PreviewVariant::Edited | PreviewVariant::Unedited => {
+                if let Some(doc) = self.active_matching(&path)? {
+                    let recipe = match variant {
+                        PreviewVariant::Edited => doc.recipe,
+                        PreviewVariant::Unedited => doc.defaults,
+                        PreviewVariant::Camera => unreachable!(),
+                    };
+                    if let Some(frame) = doc.frame {
+                        checkpoint(cancel)?;
+                        let options = PreviewOptions {
+                            render: self.disk.render_options(),
+                            max_long_edge,
+                        };
+                        self.disk
+                            .pipeline()
+                            .render_preview(&frame, &recipe, options)
+                            .map_err(|error| HostError::failed("could not develop", &path, error))?
+                            .image
+                    } else {
+                        self.disk
+                            .develop(&path, variant, Some(recipe), max_long_edge, cancel)?
+                    }
+                } else {
+                    self.disk
+                        .develop(&path, variant, None, max_long_edge, cancel)?
+                }
+            }
+        };
+        fit_long_edge(image, max_long_edge)
+            .map_err(|error| HostError::failed("could not scale the preview of", &path, error))
+    }
+
+    fn edits(&self, photo: &Path, cancel: &CancellationToken) -> Result<PhotoEdits, HostError> {
+        let path = self.resolve_photo(photo)?;
+        if let Some(doc) = self.active_matching(&path)? {
+            return Ok(PhotoEdits {
+                path: doc.path,
+                saved: doc.has_edits.then_some(doc.recipe),
+                defaults: doc.defaults,
+            });
+        }
+        self.disk.edits(&path, cancel)
+    }
+
+    fn change_recipe(
+        &self,
+        photo: &Path,
+        label: &str,
+        change: &mut dyn FnMut(&PhotoEdits) -> EditRecipe,
+        cancel: &CancellationToken,
+    ) -> Result<ChangedEdits, HostError> {
+        let path = self.resolve_photo(photo)?;
+        for _ in 0..MAX_REVISION_RETRIES {
+            checkpoint(cancel)?;
+            let Some(doc) = self.active_matching(&path)? else {
+                // Not open in the app: write sidecar on disk and notify the library.
+                let result = self.disk.change_recipe_on_disk(&path, change, cancel)?;
+                if result.changed {
+                    self.app.notify_sidecar_saved(&path);
+                }
+                return Ok(result);
+            };
+            let current = PhotoEdits {
+                path: doc.path.clone(),
+                saved: doc.has_edits.then_some(doc.recipe),
+                defaults: doc.defaults,
+            };
+            let next = change(&current);
+            if next == *current.recipe() {
+                return Ok(ChangedEdits {
+                    edits: current,
+                    changed: false,
+                });
+            }
+            next.validate().map_err(|error| HostError::InvalidRecipe {
+                path: doc.path.clone(),
+                reason: error.to_string(),
+            })?;
+            match self
+                .app
+                .apply_recipe(&doc.path, doc.revision, next, label)?
+            {
+                LiveApplyOutcome::Applied { changed, edits } => {
+                    return Ok(ChangedEdits {
+                        edits: *edits,
+                        changed,
+                    });
+                }
+                LiveApplyOutcome::RevisionConflict => continue,
+                LiveApplyOutcome::NotOpen => {
+                    let result = self.disk.change_recipe_on_disk(&path, change, cancel)?;
+                    if result.changed {
+                        self.app.notify_sidecar_saved(&path);
+                    }
+                    return Ok(result);
+                }
+            }
+        }
+        Err(HostError::failed(
+            "could not apply edit to",
+            &path,
+            "the document changed concurrently",
+        ))
+    }
+
+    fn presets(&self) -> Result<PresetListing, HostError> {
+        self.app.presets()
+    }
+
+    fn save_preset(&self, preset: Preset) -> Result<(), HostError> {
+        self.app.save_preset(preset)
+    }
+
+    fn supports_history(&self) -> bool {
+        true
+    }
+
+    fn undo(&self, photo: Option<&Path>) -> Result<HistoryOutcome, HostError> {
+        let resolved = photo.map(|p| self.resolve_photo(p)).transpose()?;
+        self.app.undo(resolved.as_deref())
+    }
+
+    fn redo(&self, photo: Option<&Path>) -> Result<HistoryOutcome, HostError> {
+        let resolved = photo.map(|p| self.resolve_photo(p)).transpose()?;
+        self.app.redo(resolved.as_deref())
+    }
+
+    fn check_export(
+        &self,
+        _request: &crate::host::ExportRequest,
+    ) -> Result<crate::host::ExportRequest, HostError> {
+        Err(HostError::Unsupported(
+            "export is not yet available through the live desktop host",
+        ))
+    }
+
+    fn export(
+        &self,
+        _request: &crate::host::ExportRequest,
+        _cancel: &CancellationToken,
+    ) -> Result<rohditor_engine::batch_export::BatchSummary, HostError> {
+        Err(HostError::Unsupported(
+            "export is not yet available through the live desktop host",
+        ))
+    }
+}
+
+/// Whether two paths name the same file, following symlinks.
+///
+/// Equal paths match without touching the disk, and paths with different file names are
+/// treated as different files, so listing a folder of thousands of photos against the active
+/// document costs no stat calls for the non-matching entries.
+#[must_use]
+pub fn same_path(a: &Path, b: &Path) -> bool {
+    a == b || (a.file_name() == b.file_name() && same_file::is_same_file(a, b).unwrap_or(false))
+}

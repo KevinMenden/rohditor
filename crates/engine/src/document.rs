@@ -80,6 +80,12 @@ struct Gesture {
     changed: bool,
 }
 
+#[derive(Debug, Clone)]
+struct HistoryEntry {
+    recipe: EditRecipe,
+    label: Option<String>,
+}
+
 /// Current recipe plus bounded, in-memory undo/redo history.
 #[derive(Debug, Clone, Default)]
 pub struct EditSession {
@@ -90,8 +96,8 @@ pub struct EditSession {
     /// was when the session began.
     opened_recipe: EditRecipe,
     revision: u64,
-    undo: VecDeque<EditRecipe>,
-    redo: VecDeque<EditRecipe>,
+    undo: VecDeque<HistoryEntry>,
+    redo: VecDeque<HistoryEntry>,
     gesture: Option<Gesture>,
 }
 
@@ -179,11 +185,26 @@ impl EditSession {
             return;
         };
         if gesture.changed && gesture.before != self.recipe {
-            push_bounded(&mut self.undo, gesture.before);
+            push_bounded(
+                &mut self.undo,
+                HistoryEntry {
+                    recipe: gesture.before,
+                    label: None,
+                },
+            );
         }
     }
 
     pub fn set_discrete(&mut self, next: EditRecipe) -> bool {
+        self.set_discrete_with_label(next, None)
+    }
+
+    /// Install a discrete recipe change as a single undo step with a human-readable label.
+    pub fn set_discrete_labelled(&mut self, next: EditRecipe, label: impl Into<String>) -> bool {
+        self.set_discrete_with_label(next, Some(label.into()))
+    }
+
+    fn set_discrete_with_label(&mut self, next: EditRecipe, label: Option<String>) -> bool {
         self.finish_gesture();
         if next == self.recipe {
             return false;
@@ -191,7 +212,13 @@ impl EditSession {
         if next.validate().is_err() {
             return false;
         }
-        push_bounded(&mut self.undo, self.recipe.clone());
+        push_bounded(
+            &mut self.undo,
+            HistoryEntry {
+                recipe: self.recipe.clone(),
+                label,
+            },
+        );
         self.redo.clear();
         self.recipe = next;
         self.advance_revision();
@@ -224,7 +251,10 @@ impl EditSession {
     /// As [`Self::apply_derived`], for data that does not depend on the edits: the
     /// recipes to undo and redo to get it too.
     pub fn apply_derived_throughout(&mut self, update: impl Fn(&mut EditRecipe)) -> bool {
-        self.undo.iter_mut().chain(&mut self.redo).for_each(&update);
+        self.undo
+            .iter_mut()
+            .chain(&mut self.redo)
+            .for_each(|entry| update(&mut entry.recipe));
         update(&mut self.opened_recipe);
         self.apply_derived(update)
     }
@@ -262,13 +292,29 @@ impl EditSession {
         !self.redo.is_empty()
     }
 
+    /// Label of the next undo step, if it was recorded with one (e.g. an agent edit).
+    pub fn undo_label(&self) -> Option<&str> {
+        self.undo.back().and_then(|entry| entry.label.as_deref())
+    }
+
+    /// Label of the next redo step, if it was recorded with one.
+    pub fn redo_label(&self) -> Option<&str> {
+        self.redo.back().and_then(|entry| entry.label.as_deref())
+    }
+
     pub fn undo(&mut self) -> bool {
         self.finish_gesture();
         let Some(previous) = self.undo.pop_back() else {
             return false;
         };
-        push_bounded(&mut self.redo, self.recipe.clone());
-        self.recipe = previous;
+        push_bounded(
+            &mut self.redo,
+            HistoryEntry {
+                recipe: self.recipe.clone(),
+                label: previous.label,
+            },
+        );
+        self.recipe = previous.recipe;
         self.advance_revision();
         true
     }
@@ -278,8 +324,14 @@ impl EditSession {
         let Some(next) = self.redo.pop_back() else {
             return false;
         };
-        push_bounded(&mut self.undo, self.recipe.clone());
-        self.recipe = next;
+        push_bounded(
+            &mut self.undo,
+            HistoryEntry {
+                recipe: self.recipe.clone(),
+                label: next.label,
+            },
+        );
+        self.recipe = next.recipe;
         self.advance_revision();
         true
     }
@@ -289,11 +341,11 @@ impl EditSession {
     }
 }
 
-fn push_bounded(stack: &mut VecDeque<EditRecipe>, recipe: EditRecipe) {
+fn push_bounded(stack: &mut VecDeque<HistoryEntry>, entry: HistoryEntry) {
     if stack.len() == HISTORY_LIMIT {
         stack.pop_front();
     }
-    stack.push_back(recipe);
+    stack.push_back(entry);
 }
 
 #[cfg(test)]
@@ -562,5 +614,35 @@ mod tests {
         assert!(!ticket.is_current(7, edited, 4, 11));
         assert!(!ticket.is_current(8, edited, 3, 11));
         assert!(!ticket.is_current(7, PreviewLane::Comparison, 3, 11));
+    }
+
+    #[test]
+    fn labelled_edits_preserve_labels_across_undo_and_redo() {
+        let mut edits = EditSession::default();
+        assert_eq!(edits.undo_label(), None);
+        assert_eq!(edits.redo_label(), None);
+
+        assert!(edits.set_discrete(exposed(0.5)));
+        assert_eq!(edits.undo_label(), None);
+
+        assert!(edits.set_discrete_labelled(exposed(1.2), "Agent: set exposure"));
+        assert_eq!(edits.undo_label(), Some("Agent: set exposure"));
+        assert_eq!(edits.redo_label(), None);
+
+        assert!(edits.undo());
+        assert_eq!(edits.recipe().light.exposure_ev, 0.5);
+        assert_eq!(edits.undo_label(), None);
+        assert_eq!(edits.redo_label(), Some("Agent: set exposure"));
+
+        assert!(edits.redo());
+        assert_eq!(edits.recipe().light.exposure_ev, 1.2);
+        assert_eq!(edits.undo_label(), Some("Agent: set exposure"));
+        assert_eq!(edits.redo_label(), None);
+
+        // A new edit clears the redo label as well.
+        assert!(edits.undo());
+        assert_eq!(edits.redo_label(), Some("Agent: set exposure"));
+        assert!(edits.set_discrete(exposed(-0.5)));
+        assert_eq!(edits.redo_label(), None);
     }
 }

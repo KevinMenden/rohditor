@@ -362,6 +362,7 @@ mod tests {
             config: None,
             data: None,
             cache: None,
+            runtime: None,
         };
         assert!(resolve_roots(&[], &no_dirs).is_err());
 
@@ -371,6 +372,7 @@ mod tests {
             config: Some(dir.clone()),
             data: None,
             cache: None,
+            runtime: None,
         };
         assert!(resolve_roots(&[], &empty_config).is_err());
 

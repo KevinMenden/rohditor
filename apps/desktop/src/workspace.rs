@@ -43,6 +43,7 @@ use crate::actions::{
     ToggleCommandPalette, ToggleComparison, ToggleDevelop, ToggleDiagnostics, ToggleFiles,
     ToggleFilmstrip, ToggleHdrHeadroom, Undo, WORKSPACE_CONTEXT, ZoomToFit,
 };
+use crate::agent::AgentBridge;
 use crate::library::Library;
 use crate::panels::albums::{AlbumCommands, AlbumsPanel};
 use crate::panels::command_palette::command_palette;
@@ -70,6 +71,7 @@ use views::MainView;
 pub struct Workspace {
     session: Entity<Session>,
     library: Entity<Library>,
+    agent: AgentBridge,
     files: Entity<FileTreePanel>,
     albums: Entity<AlbumsPanel>,
     album_commands: AlbumCommands,
@@ -121,6 +123,7 @@ impl Workspace {
         // An open menu or dialog changes which keys work here.
         cx.observe(&overlays, |_, _, cx| cx.notify()).detach();
         cx.observe_in(&session, window, |this, session, window, cx| {
+            this.agent.sync(cx);
             this.announce(cx);
             let title = session.read(cx).document().map_or_else(
                 || "Rohditor".to_owned(),
@@ -159,6 +162,7 @@ impl Workspace {
             });
         }
         Self {
+            agent: AgentBridge::new(session.clone(), library.clone(), cx),
             albums: cx.new(|cx| AlbumsPanel::new(album_commands.clone(), session.clone(), cx)),
             album_commands,
             files: cx.new(|cx| {
@@ -190,6 +194,10 @@ impl Workspace {
             peek: peek::Peek::default(),
             _peek_key: Self::watch_peek_key(window, cx),
         }
+    }
+
+    pub fn process_agent_requests(&mut self, cx: &mut Context<Self>) {
+        self.agent.process(cx);
     }
 
     fn prompt(&mut self, folder: bool, cx: &mut Context<Self>) {

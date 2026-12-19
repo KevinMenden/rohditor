@@ -33,6 +33,7 @@ rohditor-edit = { path = "../../crates/edit" }
 rohditor-image = { path = "../../crates/image" }
 rohditor-engine = { path = "../../crates/engine" }
 rohditor-gpu = { path = "../../crates/gpu" }
+rohditor-mcp = { path = "../../crates/mcp" }
 rohditor-neural = { path = "../../crates/neural" }
 rohditor-raw = { path = "../../crates/raw" }
 # The workspace pin. Cargo unifies it with the version gpui_renderer_wgpu uses.
@@ -46,5 +47,8 @@ winresource = "0.1"
 gpui = { version = "=0.3.0", default-features = false, features = ["test-support"] }
 gpui_platform = { version = "=0.3.0", default-features = false, features = ["test-support"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+rmcp = { version = "3.16", default-features = false, features = ["client"] }
+serde_json.workspace = true
+tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util"] }
 zip.workspace = true
 

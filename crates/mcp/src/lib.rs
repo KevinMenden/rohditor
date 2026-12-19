@@ -16,15 +16,18 @@ mod confirm;
 mod edit_tools;
 mod export_tool;
 mod headless;
+mod history_tools;
 mod host;
 mod info;
 mod jpeg;
+mod live;
 mod parameters;
 mod preset_tools;
 mod prompts;
 mod report;
 mod roots;
 mod server;
+mod socket;
 mod stats;
 #[cfg(test)]
 mod tests;
@@ -40,10 +43,13 @@ pub use edit_tools::{
 pub use export_tool::{ExportPhotosRequest, ExportResults, ExportedPhoto};
 pub use headless::HeadlessHost;
 pub use host::{
-    ChangedEdits, ExportRequest, HostError, ListedPreset, PhotoEdits, PhotoEntry, PhotoHost,
-    PhotoListing, PhotoRecord, PresetListing, PreviewVariant,
+    ChangedEdits, ExportRequest, HistoryOutcome, HostError, ListedPreset, PhotoEdits, PhotoEntry,
+    PhotoHost, PhotoListing, PhotoRecord, PresetListing, PreviewVariant,
 };
 pub use info::{Marks, PhotoInfo, PhotoList, PhotoSummary};
+pub use live::{
+    LiveApp, LiveAppState, LiveApplyOutcome, LiveDocumentSnapshot, LiveHost, same_path,
+};
 pub use parameters::{
     PARAMETERS_URI, ParameterCatalogue, ParameterDescription, SectionDescription,
 };
@@ -54,6 +60,7 @@ pub use report::{
 };
 pub use roots::Roots;
 pub use server::{MAX_PREVIEW_LONG_EDGE, PhotoServer};
+pub use socket::{ForwardOutcome, SocketServer, forward_stdio_to_socket};
 pub use stats::{PhotoStats, STATS_BINS};
 
 /// Serve `server`'s tools over this process's stdin and stdout until the client disconnects.

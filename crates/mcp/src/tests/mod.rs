@@ -5,6 +5,7 @@
 
 mod edits;
 mod export;
+mod live;
 mod presets;
 
 use std::fs;

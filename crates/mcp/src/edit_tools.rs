@@ -204,8 +204,10 @@ impl PhotoServer {
         let results = blocking(move |cancel| {
             each_photo(&request.paths, cancel, |path| {
                 let sections = &request.sections;
+                let label = reset_label(sections);
                 let result = host.change_recipe(
                     path,
+                    &label,
                     &mut |edits| copy_sections(edits.recipe(), &edits.defaults, sections),
                     cancel,
                 )?;
@@ -284,13 +286,14 @@ fn set_on_photo(
     changes: &BTreeMap<String, ParameterChange>,
     cancel: &CancellationToken,
 ) -> Result<(String, SetOutcome), HostError> {
+    let label = set_parameters_label(changes);
     let mut patch = None;
     let mut change = |edits: &PhotoEdits| {
         let (recipe, applied) = apply_changes(edits, changes);
         patch = Some(applied);
         recipe
     };
-    let result = host.change_recipe(path, &mut change, cancel)?;
+    let result = host.change_recipe(path, &label, &mut change, cancel)?;
     let applied = patch.unwrap_or_default();
     let edits = &result.edits;
     let (recipe, defaults) = (edits.recipe(), &edits.defaults);
@@ -314,6 +317,30 @@ fn set_on_photo(
         outcome.values.insert(name, rounded(value));
     }
     Ok((display(edits), outcome))
+}
+
+fn set_parameters_label(changes: &BTreeMap<String, ParameterChange>) -> String {
+    let known: Vec<String> = changes
+        .keys()
+        .filter(|name| Parameter::from_name(name).is_some())
+        .map(|name| {
+            let short = name.split_once('.').map_or(name.as_str(), |(_, rest)| rest);
+            short.replace(['.', '-'], " ")
+        })
+        .collect();
+    match known.as_slice() {
+        [] => "Agent: edit".to_owned(),
+        [one] => format!("Agent: set {one}"),
+        [first, second] => format!("Agent: set {first}, {second}"),
+        many => format!("Agent: set {} parameters", many.len()),
+    }
+}
+
+fn reset_label(sections: &[RecipeSection]) -> String {
+    match sections {
+        [one] => format!("Agent: reset {}", one.label().to_lowercase()),
+        many => format!("Agent: reset {} sections", many.len()),
+    }
 }
 
 /// What a patch asked of one photo.
@@ -380,7 +407,7 @@ fn auto_tone_photo(
             edits.recipe().clone()
         })
     };
-    let result = host.change_recipe(path, &mut change, cancel)?;
+    let result = host.change_recipe(path, "Agent: auto tone", &mut change, cancel)?;
     let edits = &result.edits;
     let values = (AUTO_TONE_PARAMETERS.into_iter())
         .map(|parameter| {

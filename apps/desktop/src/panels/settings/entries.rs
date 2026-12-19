@@ -24,6 +24,7 @@ pub enum SubsectionId {
     InstalledModels,
     InstalledPlugins,
     Defaults,
+    Agents,
     LibraryFolders,
     SearchIndex,
     Culling,
@@ -39,6 +40,7 @@ pub enum Setting {
     Plugins,
     OutputGamut,
     AutoNoiseReduction,
+    AllowAgentEdits,
     LibraryFolders,
     SearchIndex,
     AutoAdvance,
@@ -109,11 +111,18 @@ pub const SECTIONS: &[SectionDef] = &[
     SectionDef {
         id: SectionId::Editing,
         title: "Editing",
-        subsections: &[SubsectionDef {
-            id: SubsectionId::Defaults,
-            title: "Defaults",
-            settings: &[Setting::AutoNoiseReduction],
-        }],
+        subsections: &[
+            SubsectionDef {
+                id: SubsectionId::Defaults,
+                title: "Defaults",
+                settings: &[Setting::AutoNoiseReduction],
+            },
+            SubsectionDef {
+                id: SubsectionId::Agents,
+                title: "Agents",
+                settings: &[Setting::AllowAgentEdits],
+            },
+        ],
     },
     SectionDef {
         id: SectionId::Library,
@@ -246,6 +255,7 @@ impl Setting {
             Self::Plugins => "Plugins",
             Self::OutputGamut => "Output gamut mapping",
             Self::AutoNoiseReduction => "Automatic noise reduction",
+            Self::AllowAgentEdits => "Allow agents to edit open photos",
             Self::LibraryFolders => "Library folders",
             Self::SearchIndex => "Search index",
             Self::AutoAdvance => "Auto-advance",
@@ -279,6 +289,10 @@ impl Setting {
                 "Estimate each new photo's noise and start noisy ones with color noise \
                  reduction; low-ISO photos are left alone. Photos with saved edits keep them."
             }
+            Self::AllowAgentEdits => {
+                "Listen on a local socket so MCP agents (such as Claude Code) can inspect and \
+                 edit photos open in Rohditor."
+            }
             Self::LibraryFolders => {
                 "Root folders Rohditor watches and indexes in the background for cross-folder \
                  search and smart collections."
@@ -302,6 +316,7 @@ impl Setting {
         let extra = match self {
             Self::NeuralModel => " dtmodel onnx demosaic upscale mask license",
             Self::Plugins => " wasm extension adjustment capability enable disable",
+            Self::AllowAgentEdits => " mcp claude socket live",
             Self::LibraryFolders => " roots directories watch scan folders",
             Self::SearchIndex => " sqlite database rebuild rescan metadata smart collection",
             _ => "",

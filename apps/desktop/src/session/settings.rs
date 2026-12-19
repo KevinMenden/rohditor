@@ -30,6 +30,8 @@ pub struct StartupSettings {
     pub neural: Result<ModelId, String>,
     /// The installed plugins, the enabled ones loaded.
     pub plugins: PluginRegistry,
+    /// Where the live MCP socket listens when `allow_agent_edits` is enabled.
+    pub mcp_socket: Option<PathBuf>,
     /// Why the settings in use are not the saved ones.
     pub warning: Option<String>,
 }
@@ -89,6 +91,7 @@ impl StartupSettings {
             data,
             neural,
             plugins,
+            mcp_socket: directories.mcp_socket(),
             warning: neural_warning.or(save_warning).or(loaded.warning),
         };
         (startup, model.ok())
@@ -119,6 +122,7 @@ pub(super) struct SettingsFile {
     pub(super) downloads: BTreeMap<ModelRole, ModelDownloading>,
     /// The installed plugins; they follow the settings' enable/disable choices.
     pub(super) plugins: PluginRegistry,
+    mcp_socket: Option<PathBuf>,
     pub(super) warning: Option<String>,
 }
 
@@ -166,6 +170,7 @@ impl SettingsFile {
             model_install: None,
             downloads: BTreeMap::new(),
             plugins: startup.plugins,
+            mcp_socket: startup.mcp_socket,
             warning: startup.warning,
         };
         (startup.settings, startup.processor, file)
@@ -173,6 +178,10 @@ impl SettingsFile {
 }
 
 impl Session {
+    pub fn mcp_socket(&self) -> Option<&Path> {
+        self.settings_file.mcp_socket.as_deref()
+    }
+
     pub(super) fn refresh_models(&mut self) {
         let listing = self
             .settings_file

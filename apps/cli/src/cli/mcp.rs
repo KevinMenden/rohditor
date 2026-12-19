@@ -9,10 +9,24 @@ use rohditor_engine::pipeline::session_pipeline;
 use rohditor_engine::plugins::PluginRegistry;
 use rohditor_engine::settings;
 use rohditor_gpu::ExportBackend;
-use rohditor_mcp::{HeadlessHost, PhotoServer, Roots, serve_stdio};
+use rohditor_mcp::{
+    ForwardOutcome, HeadlessHost, PhotoServer, Roots, forward_stdio_to_socket, serve_stdio,
+};
 use rohditor_raw::RawlerDecoder;
 
 pub(super) fn mcp(roots: Vec<PathBuf>, allow_export: bool) -> Result<()> {
+    let directories = AppDirs::locate();
+    if let Some(socket) = directories.mcp_socket() {
+        match forward_stdio_to_socket(&socket) {
+            Ok(ForwardOutcome::Served) => return Ok(()),
+            Ok(ForwardOutcome::NotRunning) => {}
+            // The connection was made and stdin/stdout are partly consumed, so the headless
+            // server cannot take over; report the failure instead.
+            Err(error) => {
+                return Err(error).context("lost the connection to the running desktop app");
+            }
+        }
+    }
     let roots = if roots.is_empty() {
         vec![std::env::current_dir().context("could not read the current folder")?]
     } else {
@@ -20,7 +34,6 @@ pub(super) fn mcp(roots: Vec<PathBuf>, allow_export: bool) -> Result<()> {
     };
     let roots = Roots::new(roots).context("invalid --root")?;
     // The presets are the editor's: the user's own and those of the enabled plugins' packs.
-    let directories = AppDirs::locate();
     let settings = settings::load(directories.config.as_deref()).settings;
     let plugins = PluginRegistry::discover(
         directories.plugins().as_deref(),
