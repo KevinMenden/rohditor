@@ -150,6 +150,10 @@ pub const STATUS_BAR_HEIGHT: Pixels = px(28.0);
 pub const FILES_WIDTH: Pixels = px(248.0);
 /// The left dock while it shows the agent panel.
 pub const AGENT_WIDTH: Pixels = px(400.0);
+/// Minimum width the agent panel can be dragged to.
+pub const AGENT_MIN_WIDTH: Pixels = px(280.0);
+/// Maximum width the agent panel can be dragged to.
+pub const AGENT_MAX_WIDTH: Pixels = px(800.0);
 pub const FILMSTRIP_HEIGHT: Pixels = px(126.0);
 pub const DEVELOP_WIDTH: Pixels = px(300.0);
 pub const UI_FONT_SIZE: Pixels = px(13.0);

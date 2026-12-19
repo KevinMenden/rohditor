@@ -318,3 +318,50 @@ fn mode_and_model_pickers_update_the_session() {
     });
     harness.capture("agent-mode-model-picked");
 }
+
+#[test]
+#[ignore = "requires a wgpu adapter"]
+fn the_agent_panel_width_can_be_dragged_and_reset() {
+    use crate::theme::{AGENT_MIN_WIDTH, AGENT_WIDTH};
+
+    let mut harness = Harness::with_fake_agent();
+    harness.click("button:toggle-agent");
+    harness.wait_for_agent("the first thread", |state| {
+        first_status(state) == Some(ThreadStatus::Idle)
+    });
+
+    // The test_id overlay sits inside the dock's 1px right border.
+    let border = px(1.0);
+    let initial = harness.find("agent-dock");
+    assert_eq!(initial.size.width, AGENT_WIDTH - border);
+    let handle = harness.find("agent-resize-handle").center();
+
+    // Widen the panel by dragging the handle right.
+    harness.press(handle, 1);
+    let wider = point(handle.x + px(120.0), handle.y);
+    harness.drag_to(wider);
+    harness.capture("agent-resize-dragging");
+    assert_eq!(
+        harness.find("agent-dock").size.width,
+        AGENT_WIDTH + px(120.0) - border
+    );
+    harness.release(wider);
+    harness.capture("agent-resize-wider");
+
+    // Dragging past the left clamps at the minimum width.
+    let handle = harness.find("agent-resize-handle").center();
+    harness.press(handle, 1);
+    let too_narrow = point(handle.x - px(400.0), handle.y);
+    harness.drag_to(too_narrow);
+    assert_eq!(
+        harness.find("agent-dock").size.width,
+        AGENT_MIN_WIDTH - border
+    );
+    harness.release(too_narrow);
+
+    // Double-clicking the handle restores the default width.
+    let handle = harness.find("agent-resize-handle").center();
+    harness.press(handle, 2);
+    harness.release(handle);
+    assert_eq!(harness.find("agent-dock").size.width, AGENT_WIDTH - border);
+}

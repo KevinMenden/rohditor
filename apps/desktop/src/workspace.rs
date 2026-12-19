@@ -16,8 +16,9 @@ mod views;
 pub use peek::{HOLD as PEEK_HOLD, REPEAT_GAP as PEEK_REPEAT_GAP};
 
 use gpui::{
-    App, Context, Div, Entity, FocusHandle, Focusable, IntoElement, KeyContext, PathPromptOptions,
-    Render, Role, Stateful, StyleRefinement, Subscription, Window, div, prelude::*,
+    App, Context, CursorStyle, Div, Entity, FocusHandle, Focusable, IntoElement, KeyContext,
+    MouseButton, PathPromptOptions, Render, Role, Stateful, StyleRefinement, Subscription, Window,
+    div, prelude::*,
 };
 
 use std::path::PathBuf;
@@ -61,10 +62,13 @@ use crate::panels::gallery::GalleryPanel;
 use crate::panels::masks::MasksPanel;
 use crate::panels::settings::SettingsDialog;
 use crate::session::{BatchEnded, ModelInstall, Session, SettingsPasted};
-use crate::theme::{FILMSTRIP_HEIGHT, UI_FONT_SIZE, theme};
+use crate::theme::{
+    AGENT_MAX_WIDTH, AGENT_MIN_WIDTH, AGENT_WIDTH, FILMSTRIP_HEIGHT, UI_FONT_SIZE, theme,
+};
 use crate::ui::confirm::Confirm;
 use crate::ui::keys::{FocusNext, FocusPrevious};
 use crate::ui::overlays::{Overlays, ToastKind};
+use crate::ui::resize_handle::PanelWidth;
 use crate::ui::search_list::SearchList;
 use crate::viewport::Viewport;
 use left_dock::LeftTab;
@@ -93,6 +97,7 @@ pub struct Workspace {
     files_open: bool,
     /// Whether the agent dock is shown, beside the left dock.
     agent_open: bool,
+    agent_width: PanelWidth,
     left_tab: LeftTab,
     /// Whether the left dock has the diagnostics tab.
     diagnostics_open: bool,
@@ -195,6 +200,7 @@ impl Workspace {
             announced: Announced::default(),
             files_open: true,
             agent_open: false,
+            agent_width: PanelWidth::new(AGENT_WIDTH, AGENT_MIN_WIDTH, AGENT_MAX_WIDTH),
             left_tab: LeftTab::Files,
             diagnostics_open: false,
             filmstrip_open: true,
@@ -709,7 +715,25 @@ impl Render for Workspace {
             .flex_col()
             .bg(theme.editor)
             .text_size(UI_FONT_SIZE)
-            .text_color(theme.text);
+            .text_color(theme.text)
+            .when(self.agent_width.is_dragging(), |root| {
+                root.cursor(CursorStyle::ResizeLeftRight)
+            })
+            .on_mouse_move(cx.listener(|this, event, window, cx| {
+                this.drag_agent_width(event, window, cx);
+            }))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    this.end_agent_resize(cx);
+                }),
+            )
+            .on_mouse_up_out(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    this.end_agent_resize(cx);
+                }),
+            );
         let gallery = self.view == MainView::Gallery;
         let root = self.with_actions(root, cx);
         let root = self.with_marking_actions(root, cx);
@@ -721,7 +745,7 @@ impl Render for Workspace {
                     .flex_1()
                     .min_h_0()
                     .when(self.files_open, |body| body.child(self.left_dock()))
-                    .when(self.agent_open, |body| body.child(self.agent_dock()))
+                    .when(self.agent_open, |body| body.child(self.agent_dock(cx)))
                     .when(gallery, |body| body.child(self.gallery.clone()))
                     .when(!gallery, |body| {
                         body.child(
