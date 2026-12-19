@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use rohditor_catalog::{FolderListing, PlaceholderReason, ScannedFile, Thumbnail, UnsupportedRaw};
 use rohditor_raw::SourceIdentity;
 
-use crate::marks::PhotoMarks;
+use rohditor_catalog::marks::PhotoMarks;
 
 mod coordinator;
 pub mod folder_tree;

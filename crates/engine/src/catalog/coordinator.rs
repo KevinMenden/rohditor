@@ -245,7 +245,7 @@ mod tests {
     fn a_scan_reads_the_marks_of_its_photos() {
         use std::collections::HashMap;
 
-        use crate::marks::{ColorLabel, PhotoMarks};
+        use rohditor_catalog::marks::{ColorLabel, PhotoMarks};
 
         let directory = TestDirectory::new();
         let rated = directory.create_arw("a.arw");

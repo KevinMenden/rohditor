@@ -4,8 +4,8 @@
 use std::path::PathBuf;
 
 use super::CatalogState;
-use crate::marks::{ColorLabel, MarksChange, PhotoMarks};
 use crate::persistence::{self, PersistenceError};
+use rohditor_catalog::marks::{ColorLabel, MarksChange, PhotoMarks};
 
 /// The marks of `photos`: as the catalog shows them, or from the sidecars of
 /// photos it does not show. A sidecar that cannot be read counts as unmarked.

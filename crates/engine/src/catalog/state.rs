@@ -11,7 +11,7 @@ use rohditor_catalog::{PlaceholderReason, ScannedFile, Thumbnail, UnsupportedRaw
 use rohditor_raw::SourceIdentity;
 
 use super::{CatalogEvent, CatalogSource, ThumbnailResult};
-use crate::marks::PhotoMarks;
+use rohditor_catalog::marks::PhotoMarks;
 
 #[derive(Debug, PartialEq)]
 pub enum ThumbnailSlot {

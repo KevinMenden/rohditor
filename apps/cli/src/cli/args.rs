@@ -15,6 +15,7 @@ use rohditor_edit::{
 
 use super::detail_compare::DetailStage;
 use super::export::ExportArguments;
+use super::index::IndexCommand;
 use super::model::{ModelCommand, NeuralArgs};
 use super::plugin::PluginCommand;
 use super::values::{
@@ -526,6 +527,12 @@ pub(super) enum Command {
     Plugin {
         #[command(subcommand)]
         command: PluginCommand,
+    },
+
+    /// Rebuild, scan, query, or inspect the SQLite catalog index.
+    Index {
+        #[command(subcommand)]
+        command: IndexCommand,
     },
 
     /// Serve Rohditor's tools to an AI agent over MCP (stdio): list photos, read their

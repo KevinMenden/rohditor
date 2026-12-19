@@ -26,6 +26,8 @@ pub enum Shown {
     Folder(PathBuf),
     /// By name.
     Album(String),
+    /// By name.
+    SmartCollection(String),
 }
 
 #[derive(Debug, Serialize, Deserialize)]

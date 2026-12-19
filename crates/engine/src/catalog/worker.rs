@@ -13,9 +13,9 @@ use rohditor_raw::{RawDecoder, RawError, RawSession};
 use tracing::{info, warn};
 
 use super::{CatalogEvent, CatalogSource, ThumbnailResult};
-use crate::marks::PhotoMarks;
 use crate::persistence;
 use crate::wake::EventSink;
+use rohditor_catalog::marks::PhotoMarks;
 
 #[derive(Debug)]
 pub(super) enum CatalogRequest {
@@ -110,7 +110,9 @@ impl CatalogWorker {
         });
         let files = match &source {
             CatalogSource::Folder(folder) => self.scan_folder(folder),
-            CatalogSource::Album { photos, .. } => Ok(scan_files(photos)),
+            CatalogSource::Album { photos, .. }
+            | CatalogSource::Search { photos, .. }
+            | CatalogSource::SmartCollection { photos, .. } => Ok(scan_files(photos)),
         };
         match files {
             Ok(files) => {

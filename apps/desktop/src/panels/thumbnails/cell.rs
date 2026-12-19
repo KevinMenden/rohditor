@@ -9,7 +9,7 @@ use gpui::{
     prelude::*, px, size,
 };
 
-use rohditor_engine::marks::{PhotoMarks, PickFlag};
+use rohditor_catalog::marks::{PhotoMarks, PickFlag};
 
 use super::PhotoActivity;
 use crate::assets::Icon;

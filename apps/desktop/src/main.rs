@@ -66,7 +66,7 @@ fn main() -> Result<ExitCode> {
     );
     let workers = Workers {
         session: SessionWorkers::start(neural, mask_models, directories.noise_cache())?,
-        library: LibraryWorker::start(directories.thumbnail_cache())?,
+        library: LibraryWorker::start(directories.thumbnail_cache(), directories.catalog_index())?,
     };
     let startup = Startup {
         // Relative paths would not match the folder tree's.

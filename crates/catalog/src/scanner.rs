@@ -17,6 +17,18 @@ pub struct CatalogEntry {
 }
 
 impl CatalogEntry {
+    pub(crate) const fn new(
+        path: PathBuf,
+        file_name: String,
+        source_identity: SourceIdentity,
+    ) -> Self {
+        Self {
+            path,
+            file_name,
+            source_identity,
+        }
+    }
+
     #[must_use]
     pub fn path(&self) -> &Path {
         &self.path
@@ -235,7 +247,7 @@ pub fn scan_unsupported_raw(path: impl AsRef<Path>) -> Result<Vec<UnsupportedRaw
         .collect())
 }
 
-fn read_folder(path: &Path) -> Result<fs::ReadDir, ScanError> {
+pub(crate) fn read_folder(path: &Path) -> Result<fs::ReadDir, ScanError> {
     let metadata = fs::metadata(path).map_err(|source| scan_inspect_error(path, source))?;
     if !metadata.is_dir() {
         return Err(ScanError::NotDirectory {
@@ -249,7 +261,7 @@ fn read_folder(path: &Path) -> Result<fs::ReadDir, ScanError> {
 }
 
 /// Whether the entry is a visible regular file of a supported type.
-fn is_supported_file(entry: &fs::DirEntry) -> bool {
+pub(crate) fn is_supported_file(entry: &fs::DirEntry) -> bool {
     let file_name = entry.file_name();
     entry.file_type().is_ok_and(|file_type| file_type.is_file())
         && !is_hidden(&file_name)
@@ -257,7 +269,7 @@ fn is_supported_file(entry: &fs::DirEntry) -> bool {
 }
 
 /// Natural order by name. The path decides between files of the same name.
-fn display_order(left: (&str, &Path), right: (&str, &Path)) -> Ordering {
+pub(crate) fn display_order(left: (&str, &Path), right: (&str, &Path)) -> Ordering {
     natural_cmp(left.0, right.0)
         .then_with(|| left.0.cmp(right.0))
         .then_with(|| left.1.cmp(right.1))
@@ -283,7 +295,7 @@ fn scan_inspect_error(path: &Path, source: io::Error) -> ScanError {
     }
 }
 
-fn is_hidden(file_name: &std::ffi::OsStr) -> bool {
+pub(crate) fn is_hidden(file_name: &std::ffi::OsStr) -> bool {
     file_name.to_string_lossy().starts_with('.')
 }
 
@@ -296,7 +308,7 @@ fn has_supported_extension(file_name: &std::ffi::OsStr) -> bool {
     })
 }
 
-fn source_identity(metadata: &fs::Metadata) -> SourceIdentity {
+pub(crate) fn source_identity(metadata: &fs::Metadata) -> SourceIdentity {
     SourceIdentity {
         size_bytes: metadata.len(),
         modified_unix_nanos: metadata

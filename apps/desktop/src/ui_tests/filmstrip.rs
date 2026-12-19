@@ -201,7 +201,7 @@ fn thousands_of_photos_scroll_and_the_open_one_is_followed() {
 #[test]
 #[ignore = "requires a wgpu adapter"]
 fn the_selection_is_rated_and_labelled_by_key_and_filtered_in_the_header() {
-    use rohditor_engine::marks::{ColorLabel, PhotoMarks};
+    use rohditor_catalog::marks::{ColorLabel, PhotoMarks};
 
     let trip = scratch_tree("filmstrip-marks");
     let mut harness = Harness::new();
@@ -267,7 +267,7 @@ fn the_selection_is_rated_and_labelled_by_key_and_filtered_in_the_header() {
 #[test]
 #[ignore = "requires a wgpu adapter"]
 fn culling_flags_by_key_advances_and_fades_the_rejected() {
-    use rohditor_engine::marks::{PhotoMarks, PickFlag};
+    use rohditor_catalog::marks::{PhotoMarks, PickFlag};
 
     let trip = scratch_tree("filmstrip-culling");
     let mut harness = Harness::new();

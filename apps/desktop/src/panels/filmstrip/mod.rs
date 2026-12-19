@@ -6,9 +6,9 @@ use gpui::{
     AnyElement, ClickEvent, Context, Entity, IntoElement, MouseButton, Pixels, Render, Role,
     Window, div, prelude::*, px,
 };
+use rohditor_catalog::marks::MarksFilter;
 use rohditor_engine::catalog::CatalogSource;
 use rohditor_engine::catalog::library::LibrarySort;
-use rohditor_engine::marks::MarksFilter;
 
 use crate::actions::ToggleFilmstrip;
 use crate::assets::Icon;

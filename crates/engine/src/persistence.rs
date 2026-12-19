@@ -25,8 +25,8 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use tracing::warn;
 
-use crate::marks::PhotoMarks;
 use crate::storage;
+use rohditor_catalog::marks::PhotoMarks;
 
 const SIDECAR_SUFFIX: &str = ".rohdit";
 const PROJECT_FORMAT_VERSION: u32 = 1;
@@ -466,7 +466,7 @@ mod tests {
     use std::sync::atomic::{AtomicU64, Ordering};
 
     use super::*;
-    use crate::marks::{ColorLabel, MarksChange, PickFlag};
+    use rohditor_catalog::marks::{ColorLabel, MarksChange, PickFlag};
 
     static NEXT_DIRECTORY: AtomicU64 = AtomicU64::new(0);
 

@@ -45,14 +45,16 @@ impl Library {
     pub fn remove_root(&mut self, root: &Path, cx: &mut Context<Self>) {
         self.change_tree(|tree| tree.remove_root(root), cx);
         self.save();
+        self.rescan_index(cx);
     }
 
-    /// List the open folders and the one shown again.
+    /// List the open folders and the one shown again, and rescan the index.
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
         self.change_tree(FolderTree::refresh, cx);
         if let Some(source) = self.catalog.source().cloned() {
             self.error = self.coordinator.show(source).err();
         }
+        self.rescan_index(cx);
     }
 
     pub fn is_selected(&self, photo: &Path) -> bool {

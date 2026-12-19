@@ -2,7 +2,7 @@
 //! filter by those marks.
 
 use gpui::{Context, Div, Stateful, prelude::*};
-use rohditor_engine::marks::MarksFilter;
+use rohditor_catalog::marks::MarksFilter;
 
 use super::Workspace;
 use super::views::MainView;

@@ -1,17 +1,26 @@
-//! What the library shows: a folder or an album.
+//! What the library shows: a folder, an album, a search, or a smart collection.
 
 use std::path::{Path, PathBuf};
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+use rohditor_catalog::index::IndexQuery;
+
+#[derive(Debug, Clone, PartialEq)]
 pub enum CatalogSource {
     /// The photos directly in a folder.
     Folder(PathBuf),
     /// Photos from any folder.
     Album { name: String, photos: Vec<PathBuf> },
+    /// Photos matching an active catalog index search.
+    Search {
+        query: Box<IndexQuery>,
+        photos: Vec<PathBuf>,
+    },
+    /// Photos matching a saved smart collection.
+    SmartCollection { name: String, photos: Vec<PathBuf> },
 }
 
 impl CatalogSource {
-    /// The folder's or album's name.
+    /// The folder's, album's, search's, or smart collection's title.
     #[must_use]
     pub fn title(&self) -> String {
         match self {
@@ -19,17 +28,29 @@ impl CatalogSource {
                 || folder.display().to_string(),
                 |name| name.to_string_lossy().into_owned(),
             ),
-            Self::Album { name, .. } => name.clone(),
+            Self::Album { name, .. } | Self::SmartCollection { name, .. } => name.clone(),
+            Self::Search { query, .. } => {
+                if query.is_empty() {
+                    "Search".to_owned()
+                } else {
+                    format!("Search: {}", query.summary())
+                }
+            }
         }
     }
 
-    /// Whether both are the same folder or the same album, which may hold
-    /// other photos by now.
+    /// Whether both are the same folder, album, search, or smart collection,
+    /// whose matching photos may have changed since the last scan.
     #[must_use]
     pub fn is_same_place(&self, other: &Self) -> bool {
         match (self, other) {
             (Self::Folder(one), Self::Folder(other)) => one == other,
             (Self::Album { name: one, .. }, Self::Album { name: other, .. }) => one == other,
+            (Self::Search { .. }, Self::Search { .. }) => true,
+            (
+                Self::SmartCollection { name: one, .. },
+                Self::SmartCollection { name: other, .. },
+            ) => one == other,
             _ => false,
         }
     }
@@ -39,7 +60,9 @@ impl CatalogSource {
     pub fn contains(&self, photo: &Path) -> bool {
         match self {
             Self::Folder(folder) => photo.parent() == Some(folder),
-            Self::Album { photos, .. } => photos.iter().any(|path| path == photo),
+            Self::Album { photos, .. }
+            | Self::Search { photos, .. }
+            | Self::SmartCollection { photos, .. } => photos.iter().any(|path| path == photo),
         }
     }
 }

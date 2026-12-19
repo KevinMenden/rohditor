@@ -5,7 +5,7 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use gpui::{Hsla, Pixels, Point, Rgba, hsla, px, rgb, rgba};
-use rohditor_engine::marks::ColorLabel;
+use rohditor_catalog::marks::ColorLabel;
 use rohditor_engine::settings::ColorTheme;
 
 /// The color theme in use, as an index into [`ColorTheme::ALL`]. A process-wide value, because

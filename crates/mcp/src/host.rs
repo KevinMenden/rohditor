@@ -6,9 +6,9 @@
 
 use std::path::{Path, PathBuf};
 
+use rohditor_catalog::marks::PhotoMarks;
 use rohditor_core::CancellationToken;
 use rohditor_edit::EditRecipe;
-use rohditor_engine::marks::PhotoMarks;
 use rohditor_image::DisplayRgbImage;
 use rohditor_raw::RawFileInfo;
 use thiserror::Error;

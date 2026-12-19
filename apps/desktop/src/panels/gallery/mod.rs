@@ -1,16 +1,17 @@
 //! The gallery: the folder or album shown as a grid of thumbnails in the main area, as an
 //! alternative to the editor.
 
+mod search_bar;
 mod size_slider;
 
 use gpui::{
     AnyElement, App, ClickEvent, Context, Entity, IntoElement, KeyBinding, MouseButton, Pixels,
     Render, Role, Window, div, prelude::*, px,
 };
+use rohditor_catalog::marks::MarksFilter;
 use rohditor_engine::catalog::CatalogSource;
 use rohditor_engine::catalog::grid::GridStep;
 use rohditor_engine::catalog::library::LibrarySort;
-use rohditor_engine::marks::MarksFilter;
 
 use crate::actions::{GALLERY_CONTEXT, MoveCursor, ShowEditor};
 use crate::library::Library;
@@ -22,6 +23,7 @@ use crate::theme::{SMALL_FONT_SIZE, theme};
 use crate::ui::overlays::Overlays;
 use crate::ui::test_id::TestId as _;
 use crate::ui::virtual_grid::{GridLayout, VirtualGridScroll, virtual_grid};
+use search_bar::GallerySearchBar;
 
 const HEADER_HEIGHT: Pixels = px(32.0);
 /// The thumbnail sizes to choose from: the height of a cell. The catalog's textures are 256
@@ -48,6 +50,7 @@ pub fn bind_keys(cx: &mut App) {
 pub struct GalleryPanel {
     library: Entity<Library>,
     overlays: Entity<Overlays>,
+    search_bar: Entity<GallerySearchBar>,
     activity: PhotoActivity,
     scroll: VirtualGridScroll,
     /// The height of a cell, as chosen with the slider.
@@ -83,9 +86,11 @@ impl GalleryPanel {
         })
         .detach();
         cx.observe(&library, |_, _, cx| cx.notify()).detach();
+        let search_bar = cx.new(|cx| GallerySearchBar::new(library.clone(), overlays.clone(), cx));
         Self {
             library,
             overlays,
+            search_bar,
             activity: PhotoActivity::default(),
             scroll: VirtualGridScroll::default(),
             cell: DEFAULT_CELL,
@@ -102,6 +107,12 @@ impl GalleryPanel {
         self.reveal = Some(true);
         self.layout = None;
         cx.notify();
+    }
+
+    /// Move focus into the gallery search box.
+    pub fn focus_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.search_bar
+            .update(cx, |bar, cx| bar.focus_search(window, cx));
     }
 
     /// Move the cursor by a key, and keep it in view.
@@ -245,8 +256,6 @@ impl Render for GalleryPanel {
             .id("gallery")
             .role(Role::List)
             .aria_label("Gallery")
-            // A click leaves the keys to the workspace, which moves the cursor.
-            .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
             .flex()
             .flex_col()
             .flex_1()
@@ -254,7 +263,16 @@ impl Render for GalleryPanel {
             .h_full()
             .bg(theme.panel)
             .child(self.header(cx))
-            .child(div().flex_1().min_h_0().p_1().child(content))
+            .child(self.search_bar.clone())
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .p_1()
+                    // A click on the grid leaves arrow keys to the workspace, which moves the cursor.
+                    .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+                    .child(content),
+            )
             .test_id("gallery")
     }
 }

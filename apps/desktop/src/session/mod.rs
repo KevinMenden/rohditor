@@ -162,6 +162,11 @@ pub struct MixerColorPicked(pub usize);
 
 impl EventEmitter<MixerColorPicked> for Session {}
 
+/// A photo's sidecar was saved to disk; the catalog index refreshes its row.
+pub struct SidecarSaved(pub PathBuf);
+
+impl EventEmitter<SidecarSaved> for Session {}
+
 impl Session {
     /// `gpu` is the device previews render on ([`device::engine_context`]): GPUI's, or else
     /// one whose frames are shown as copies. Without one the CPU renders previews.
@@ -377,7 +382,9 @@ impl Session {
         self.process_batch_events(cx);
         self.announce_pick(cx);
         self.grab_sampled_tone(cx);
-        self.saves.process_results(self.document.as_mut());
+        for saved in self.saves.process_results(self.document.as_mut()) {
+            cx.emit(SidecarSaved(saved));
+        }
         self.begin_batch(cx);
         let mut delays = Vec::new();
         if let Some(document) = self.document.as_mut() {

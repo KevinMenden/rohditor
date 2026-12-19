@@ -3,9 +3,9 @@
 use std::path::{Path, PathBuf};
 
 use gpui::Context;
+use rohditor_catalog::marks::{ColorLabel, MarksChange, MarksFilter, PickFlag};
 use rohditor_engine::catalog::CatalogState;
 use rohditor_engine::catalog::marking::{mark_photos, toggle_label};
-use rohditor_engine::marks::{ColorLabel, MarksChange, MarksFilter, PickFlag};
 
 use super::Library;
 
@@ -66,6 +66,9 @@ impl Library {
         }
         let change = change(&self.catalog, &photos);
         let errors = mark_photos(&mut self.catalog, &photos, change);
+        for photo in &photos {
+            self.notify_sidecar_saved(photo.clone());
+        }
         // The filter may hide what was just marked.
         self.tick(cx);
         let Some(first) = errors.first() else {

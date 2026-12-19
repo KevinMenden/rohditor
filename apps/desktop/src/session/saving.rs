@@ -72,7 +72,9 @@ impl Saves {
     }
 
     /// `document` is the open photo, which may not be the one that was saved.
-    pub fn process_results(&mut self, mut document: Option<&mut OpenDocument>) {
+    /// Returns the source paths whose sidecars were written successfully.
+    pub fn process_results(&mut self, mut document: Option<&mut OpenDocument>) -> Vec<PathBuf> {
+        let mut saved = Vec::new();
         for result in self.worker.try_results() {
             let confirmed = self
                 .queued
@@ -80,6 +82,9 @@ impl Saves {
                 .is_some_and(|queued| *queued == (result.revision, result.recipe.clone()));
             if confirmed {
                 self.queued.remove(&result.source);
+            }
+            if result.result.is_ok() {
+                saved.push(result.source.clone());
             }
             let Some(document) = document
                 .as_deref_mut()
@@ -96,6 +101,7 @@ impl Saves {
                 Err(error) => document.error = Some(format!("Could not save edits: {error}")),
             }
         }
+        saved
     }
 
     /// Finish the queued saves.

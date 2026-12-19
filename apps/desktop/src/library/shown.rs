@@ -3,10 +3,10 @@
 use std::path::{Path, PathBuf};
 
 use gpui::{Context, Modifiers};
+use rohditor_catalog::marks::PhotoMarks;
 use rohditor_engine::catalog::grid::GridStep;
 use rohditor_engine::catalog::library::LibrarySort;
 use rohditor_engine::catalog::{CatalogSource, ThumbnailSlot};
-use rohditor_engine::marks::PhotoMarks;
 
 use super::Library;
 use crate::atlas_image::AtlasImage;

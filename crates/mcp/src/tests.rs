@@ -11,8 +11,8 @@ use base64::Engine as _;
 use rmcp::model::{CallToolRequestParams, CallToolResult};
 use rmcp::service::RunningService;
 use rmcp::{RoleClient, ServiceExt as _};
+use rohditor_catalog::marks::{ColorLabel, PhotoMarks};
 use rohditor_core::{CancellationToken, CpuPipeline};
-use rohditor_engine::marks::{ColorLabel, PhotoMarks};
 use rohditor_engine::persistence::{save_recipe, update_marks};
 use rohditor_image::Orientation;
 use rohditor_raw::{

@@ -74,6 +74,18 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let pasted: Vec<PathBuf> = photos
+            .iter()
+            .filter(|entry| matches!(entry.outcome, PasteOutcome::Pasted))
+            .map(|entry| entry.photo.clone())
+            .collect();
+        if !pasted.is_empty() {
+            self.library.update(cx, |library, _| {
+                for photo in pasted {
+                    library.notify_sidecar_saved(photo);
+                }
+            });
+        }
         let open = self.open_photo_path(cx);
         self.overlays.update(cx, |overlays, cx| match photos {
             [one] => match &one.outcome {

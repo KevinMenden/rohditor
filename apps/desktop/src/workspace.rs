@@ -34,14 +34,14 @@ use crate::actions::{
     EditTool, Export, ExportPhotos, ExportSelection, FlipCrop, FlipHorizontal, FlipVertical,
     FocusAdjustments, FocusPhoto, GALLERY_CONTEXT, ImportCameraProfile, KeystoneGuides, LockCrop,
     MoveCursor, NewAlbum, NextPhoto, OpenFile, OpenFolder, OpenSettings, PAINTING_CONTEXT,
-    PHOTO_CONTEXT, PasteSettings, PickMixerColor, PickWhiteBalance, PreviousPhoto, Quit, Redo,
-    RefreshFolders, RemoveFromAlbum, ResetAdjustments, ResetCrop, ResetSection, RotateLeft,
-    RotateRight, Save, SavePreset, SearchAdjustments, SelectAllPhotos, SetColorTheme,
-    SetCropAspect, SetDemosaic, SetHdrHeadroom, SetHighlightMethod, SetLensProfile, SetRendering,
-    SetWhiteBalance, ShowAlbums, ShowEditor, ShowFiles, ShowGallery, SortPhotos, StraightenLine,
-    SyncSettings, TargetTone, TargetToneSliders, ToggleClipping, ToggleCommandPalette,
-    ToggleComparison, ToggleDevelop, ToggleDiagnostics, ToggleFiles, ToggleFilmstrip,
-    ToggleHdrHeadroom, Undo, WORKSPACE_CONTEXT, ZoomToFit,
+    PHOTO_CONTEXT, PasteSettings, PickMixerColor, PickWhiteBalance, PreviousPhoto, Quit,
+    RebuildIndex, Redo, RefreshFolders, RemoveFromAlbum, RescanIndex, ResetAdjustments, ResetCrop,
+    ResetSection, RotateLeft, RotateRight, Save, SavePreset, SearchAdjustments, SearchLibrary,
+    SelectAllPhotos, SetColorTheme, SetCropAspect, SetDemosaic, SetHdrHeadroom, SetHighlightMethod,
+    SetLensProfile, SetRendering, SetWhiteBalance, ShowAlbums, ShowEditor, ShowFiles, ShowGallery,
+    SortPhotos, StraightenLine, SyncSettings, TargetTone, TargetToneSliders, ToggleClipping,
+    ToggleCommandPalette, ToggleComparison, ToggleDevelop, ToggleDiagnostics, ToggleFiles,
+    ToggleFilmstrip, ToggleHdrHeadroom, Undo, WORKSPACE_CONTEXT, ZoomToFit,
 };
 use crate::library::Library;
 use crate::panels::albums::{AlbumCommands, AlbumsPanel};
@@ -379,10 +379,17 @@ impl Workspace {
 
     fn open_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let session = self.session.clone();
+        let library = self.library.clone();
         self.overlays.update(cx, |overlays, cx| {
-            let dialog = cx.new(|cx| SettingsDialog::new(session, cx));
+            let dialog = cx.new(|cx| SettingsDialog::new(session, library, cx));
             overlays.show_dialog(dialog, window, cx);
         });
+    }
+
+    fn search_library(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.show_gallery(cx);
+        self.gallery
+            .update(cx, |gallery, cx| gallery.focus_search(window, cx));
     }
 
     /// Whether nothing would be lost by quitting now. Asks the user otherwise.
@@ -470,6 +477,15 @@ impl Workspace {
             .on_action(cx.listener(|this, _: &OpenFolder, _, cx| this.prompt(true, cx)))
             .on_action(cx.listener(|this, _: &RefreshFolders, _, cx| {
                 this.library.update(cx, Library::refresh);
+            }))
+            .on_action(cx.listener(|this, _: &SearchLibrary, window, cx| {
+                this.search_library(window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &RescanIndex, _, cx| {
+                this.library.update(cx, Library::rescan_index);
+            }))
+            .on_action(cx.listener(|this, _: &RebuildIndex, _, cx| {
+                this.library.update(cx, Library::rebuild_index);
             }))
             .on_action(cx.listener(|this, _: &ZoomToFit, _, cx| {
                 this.viewport.update(cx, Viewport::zoom_to_fit);

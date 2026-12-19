@@ -24,6 +24,8 @@ pub enum SubsectionId {
     InstalledModels,
     InstalledPlugins,
     Defaults,
+    LibraryFolders,
+    SearchIndex,
     Culling,
     Hardware,
 }
@@ -37,6 +39,8 @@ pub enum Setting {
     Plugins,
     OutputGamut,
     AutoNoiseReduction,
+    LibraryFolders,
+    SearchIndex,
     AutoAdvance,
     CpuOnly,
 }
@@ -114,11 +118,23 @@ pub const SECTIONS: &[SectionDef] = &[
     SectionDef {
         id: SectionId::Library,
         title: "Library",
-        subsections: &[SubsectionDef {
-            id: SubsectionId::Culling,
-            title: "Culling",
-            settings: &[Setting::AutoAdvance],
-        }],
+        subsections: &[
+            SubsectionDef {
+                id: SubsectionId::LibraryFolders,
+                title: "Library folders",
+                settings: &[Setting::LibraryFolders],
+            },
+            SubsectionDef {
+                id: SubsectionId::SearchIndex,
+                title: "Search index",
+                settings: &[Setting::SearchIndex],
+            },
+            SubsectionDef {
+                id: SubsectionId::Culling,
+                title: "Culling",
+                settings: &[Setting::AutoAdvance],
+            },
+        ],
     },
     SectionDef {
         id: SectionId::Performance,
@@ -230,6 +246,8 @@ impl Setting {
             Self::Plugins => "Plugins",
             Self::OutputGamut => "Output gamut mapping",
             Self::AutoNoiseReduction => "Automatic noise reduction",
+            Self::LibraryFolders => "Library folders",
+            Self::SearchIndex => "Search index",
             Self::AutoAdvance => "Auto-advance",
             Self::CpuOnly => "CPU only",
         }
@@ -261,6 +279,14 @@ impl Setting {
                 "Estimate each new photo's noise and start noisy ones with color noise \
                  reduction; low-ISO photos are left alone. Photos with saved edits keep them."
             }
+            Self::LibraryFolders => {
+                "Root folders Rohditor watches and indexes in the background for cross-folder \
+                 search and smart collections."
+            }
+            Self::SearchIndex => {
+                "SQLite cache of capture metadata, marks and keywords. Sidecars stay the source \
+                 of truth, so rebuilding loses nothing."
+            }
             Self::AutoAdvance => {
                 "Open the next photo after rating, labelling, picking or rejecting the open one \
                  by key, to cull a shoot one key per photo."
@@ -276,6 +302,8 @@ impl Setting {
         let extra = match self {
             Self::NeuralModel => " dtmodel onnx demosaic upscale mask license",
             Self::Plugins => " wasm extension adjustment capability enable disable",
+            Self::LibraryFolders => " roots directories watch scan folders",
+            Self::SearchIndex => " sqlite database rebuild rescan metadata smart collection",
             _ => "",
         };
         format!(
