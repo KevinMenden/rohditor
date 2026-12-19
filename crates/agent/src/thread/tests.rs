@@ -1,0 +1,163 @@
+//! Unit tests of the thread model, without a connection.
+#![allow(clippy::unwrap_used)]
+
+use super::*;
+
+fn thread() -> AgentThread {
+    AgentThread::new(ThreadId(1), PathBuf::from("/photos"), ThreadStatus::Idle)
+}
+
+fn text(text: &str) -> acp::ContentChunk {
+    acp::ContentChunk::new(acp::ContentBlock::Text(acp::TextContent::new(text)))
+}
+
+#[test]
+fn chunks_join_by_kind_and_a_tool_call_starts_a_new_agent_message() {
+    let mut thread = thread();
+    thread.push_user_message(vec![Content::Text("hi".into())]);
+    thread.apply_update(acp::SessionUpdate::AgentThoughtChunk(text("a")));
+    thread.apply_update(acp::SessionUpdate::AgentThoughtChunk(text("b")));
+    thread.apply_update(acp::SessionUpdate::AgentMessageChunk(text("c")));
+    thread.apply_update(acp::SessionUpdate::AgentMessageChunk(text("d")));
+    thread.apply_update(acp::SessionUpdate::ToolCall(acp::ToolCall::new(
+        "1",
+        "get_edits",
+    )));
+    thread.apply_update(acp::SessionUpdate::AgentMessageChunk(text("e")));
+    let chunks: Vec<_> = thread
+        .entries
+        .iter()
+        .filter_map(|entry| match entry {
+            ThreadEntry::Agent(message) => Some(message.chunks.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        chunks,
+        vec![
+            vec![
+                AgentChunk::Thought(Content::Text("ab".into())),
+                AgentChunk::Message(Content::Text("cd".into())),
+            ],
+            vec![AgentChunk::Message(Content::Text("e".into()))],
+        ]
+    );
+}
+
+#[test]
+fn an_update_for_an_unknown_tool_call_creates_it() {
+    let mut thread = thread();
+    thread.apply_update(acp::SessionUpdate::ToolCallUpdate(
+        acp::ToolCallUpdate::new(
+            "7",
+            acp::ToolCallUpdateFields::new()
+                .title("render_preview")
+                .status(acp::ToolCallStatus::InProgress),
+        ),
+    ));
+    let [ThreadEntry::ToolCall(call)] = thread.entries.as_slice() else {
+        panic!("expected one tool call");
+    };
+    assert_eq!(
+        (call.id.as_str(), call.title.as_str()),
+        ("7", "render_preview")
+    );
+    assert_eq!(call.status, ToolCallStatus::InProgress);
+}
+
+#[test]
+fn a_repeated_tool_call_keeps_its_permission_request_and_a_canceled_call_stays_canceled() {
+    let mut thread = thread();
+    thread.push_user_message(Vec::new());
+    thread.apply_update(acp::SessionUpdate::ToolCall(acp::ToolCall::new(
+        "1", "export",
+    )));
+    let options = vec![acp::PermissionOption::new(
+        "ok",
+        "Allow",
+        acp::PermissionOptionKind::AllowOnce,
+    )];
+    thread.request_permission(
+        PermissionId(9),
+        acp::ToolCallUpdate::new("1", acp::ToolCallUpdateFields::new()),
+        options,
+    );
+    // The agent announces the same call again with a new title.
+    thread.apply_update(acp::SessionUpdate::ToolCall(acp::ToolCall::new(
+        "1",
+        "export 3 photos",
+    )));
+    assert_eq!(thread.pending_permissions().count(), 1);
+
+    assert_eq!(thread.cancel_turn(), vec![PermissionId(9)]);
+    assert!(!thread.answer_permission(PermissionId(9), "ok"));
+    thread.apply_update(acp::SessionUpdate::ToolCallUpdate(
+        acp::ToolCallUpdate::new(
+            "1",
+            acp::ToolCallUpdateFields::new().status(acp::ToolCallStatus::Completed),
+        ),
+    ));
+    let ThreadEntry::ToolCall(call) = &thread.entries[1] else {
+        panic!("expected the tool call");
+    };
+    assert_eq!(call.title, "export 3 photos");
+    assert_eq!(call.status, ToolCallStatus::Canceled);
+    assert_eq!(
+        call.permission.as_ref().unwrap().answer,
+        Some(PermissionAnswer::Cancelled)
+    );
+}
+
+#[test]
+fn a_new_plan_replaces_the_old_one_and_the_title_can_be_cleared() {
+    let mut thread = thread();
+    let entry = |content: &str| {
+        acp::PlanEntry::new(
+            content,
+            acp::PlanEntryPriority::Low,
+            acp::PlanEntryStatus::Pending,
+        )
+    };
+    thread.apply_update(acp::SessionUpdate::Plan(acp::Plan::new(vec![
+        entry("a"),
+        entry("b"),
+    ])));
+    thread.apply_update(acp::SessionUpdate::Plan(acp::Plan::new(vec![entry("c")])));
+    assert_eq!(
+        thread.plan,
+        vec![PlanEntry {
+            content: "c".into(),
+            priority: PlanPriority::Low,
+            status: PlanStatus::Pending
+        }]
+    );
+
+    thread.apply_update(acp::SessionUpdate::SessionInfoUpdate(
+        acp::SessionInfoUpdate::new().title("Sunset"),
+    ));
+    assert_eq!(thread.title.as_deref(), Some("Sunset"));
+    // An update without a title leaves it; an explicit null clears it.
+    thread.apply_update(acp::SessionUpdate::SessionInfoUpdate(
+        acp::SessionInfoUpdate::new(),
+    ));
+    assert_eq!(thread.title.as_deref(), Some("Sunset"));
+    let cleared: acp::SessionInfoUpdate =
+        serde_json::from_value(serde_json::json!({ "title": null })).unwrap();
+    thread.apply_update(acp::SessionUpdate::SessionInfoUpdate(cleared));
+    assert_eq!(thread.title, None);
+}
+
+#[test]
+fn a_failed_turn_keeps_the_error_and_returns_to_idle() {
+    let mut thread = thread();
+    thread.push_user_message(Vec::new());
+    assert_eq!(thread.status, ThreadStatus::Generating);
+    thread.finish_turn(Err(ThreadError::Agent("model overloaded".into())));
+    assert_eq!(thread.status, ThreadStatus::Idle);
+    assert_eq!(
+        thread.error,
+        Some(ThreadError::Agent("model overloaded".into()))
+    );
+    thread.push_user_message(Vec::new());
+    assert_eq!(thread.error, None);
+}
