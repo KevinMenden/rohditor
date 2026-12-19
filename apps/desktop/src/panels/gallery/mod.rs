@@ -122,9 +122,14 @@ impl GalleryPanel {
             .library
             .update(cx, |library, cx| library.step_cursor(step, columns, cx));
         if moved.is_some() {
-            self.reveal = Some(false);
-            cx.notify();
+            self.cursor_moved(cx);
         }
+    }
+
+    /// The cursor was moved by something other than a key here: keep it in view.
+    pub fn cursor_moved(&mut self, cx: &mut Context<Self>) {
+        self.reveal = Some(false);
+        cx.notify();
     }
 
     /// Show the cursor in the middle when another folder or album, order or filter is shown.

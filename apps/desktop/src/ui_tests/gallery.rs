@@ -115,6 +115,62 @@ fn the_gallery_marks_filters_and_selects_like_the_filmstrip() {
 
 #[test]
 #[ignore = "requires a wgpu adapter"]
+fn culling_in_the_gallery_flags_by_key_advances_the_cursor_and_fades_the_rejected() {
+    use rohditor_catalog::marks::PickFlag;
+
+    let trip = scratch_tree("gallery-culling");
+    let mut harness = Harness::new();
+    harness.open_folder(&trip);
+    harness.keys("g");
+    let library = harness.library.clone();
+    let flag = |harness: &mut Harness, name: &str| {
+        let photo = trip.join(name);
+        harness.cx.update(|cx| {
+            let catalog = library.read(cx).catalog();
+            let index = catalog.entry_index_for_path(&photo).expect("shown");
+            catalog.marks(index).expect("shown").flag
+        })
+    };
+
+    // Each key marks the photo at the cursor and moves the cursor to the next one, without
+    // opening anything.
+    harness.click("thumbnail:a.arw");
+    harness.keys("p");
+    assert_eq!(flag(&mut harness, "a.arw"), PickFlag::Picked);
+    assert_eq!(selected(&mut harness), ["b.arw"]);
+    harness.keys("x");
+    assert_eq!(flag(&mut harness, "b.arw"), PickFlag::Rejected);
+    assert_eq!(selected(&mut harness), ["c.arw"]);
+    // The last photo has nothing after it.
+    harness.keys("x");
+    assert_eq!(flag(&mut harness, "c.arw"), PickFlag::Rejected);
+    assert_eq!(selected(&mut harness), ["c.arw"]);
+    assert_eq!(open_photo(&mut harness), None, "nothing was opened");
+    harness.find("rejected:b.arw");
+    harness.find("rejected:c.arw");
+    assert_eq!(harness.lookup("rejected:a.arw"), None);
+    harness.capture("gallery-culling");
+
+    // A multi-selection is flagged in place.
+    harness.click("thumbnail:a.arw");
+    harness.click_with("thumbnail:b.arw", Modifiers::shift());
+    harness.keys("u");
+    assert_eq!(flag(&mut harness, "a.arw"), PickFlag::Unflagged);
+    assert_eq!(flag(&mut harness, "b.arw"), PickFlag::Unflagged);
+    assert_eq!(selected(&mut harness), ["a.arw", "b.arw"]);
+
+    // Without auto-advance the cursor stays.
+    harness.with_session(|session, cx| {
+        session.change_settings(|settings| settings.set_auto_advance(false), cx);
+    });
+    harness.click("thumbnail:a.arw");
+    harness.keys("p");
+    assert_eq!(flag(&mut harness, "a.arw"), PickFlag::Picked);
+    assert_eq!(selected(&mut harness), ["a.arw"]);
+}
+
+#[test]
+#[ignore = "requires a wgpu adapter"]
 fn thousands_of_photos_scroll_and_the_cursor_is_followed() {
     let folder = scratch_many("gallery-many", 3000);
     let mut harness = Harness::new();

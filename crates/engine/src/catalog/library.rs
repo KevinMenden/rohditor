@@ -224,7 +224,28 @@ impl<T> LibraryState<T> {
         if self.selection.len() != 1 || !self.selection.contains(open) {
             return None;
         }
-        let active = catalog.entry_index_for_path(open);
+        self.shown_after(catalog, open)
+    }
+
+    /// The photo to put the gallery's cursor on after marking for auto-advance: the one shown
+    /// after the cursor, when the cursor's photo is the whole selection. `None` at the end, and
+    /// when the cursor's photo is not shown.
+    ///
+    /// Ask before marking: the mark may hide the cursor's photo from the filter.
+    pub fn after_marking_cursor<'a>(&self, catalog: &'a CatalogState) -> Option<&'a Path> {
+        if self.selection.len() != 1 {
+            return None;
+        }
+        let cursor = catalog.entry_path(self.catalog_index(self.cursor_position(catalog)?)?)?;
+        if !self.selection.contains(cursor) {
+            return None;
+        }
+        self.shown_after(catalog, cursor)
+    }
+
+    /// The photo shown after `photo`, skipping missing files.
+    fn shown_after<'a>(&self, catalog: &'a CatalogState, photo: &Path) -> Option<&'a Path> {
+        let active = catalog.entry_index_for_path(photo);
         let position = self.adjacent_position(catalog, active, true)?;
         catalog.entry_path(self.catalog_index(position)?)
     }
@@ -700,6 +721,36 @@ mod tests {
         // And the open photo the filter hides has no place to step from.
         library.selection.set_open(&c);
         assert_eq!(library.after_marking(&catalog), None);
+    }
+
+    #[test]
+    fn gallery_auto_advance_steps_from_the_cursor_over_a_single_selection() {
+        let directory = TestDirectory::new();
+        let [a, b, c] = ["a.arw", "b.arw", "c.arw"].map(|name| directory.create_arw(name));
+        let (mut catalog, mut library) = (CatalogState::default(), LibraryState::default());
+        show(&mut catalog, &mut library, 1, folder(&directory));
+        for path in [&a, &b, &c] {
+            resolve(&mut catalog, 1, path, failed(), None);
+        }
+        library.sync(&catalog);
+
+        assert_eq!(library.after_marking_cursor(&catalog), None, "no cursor");
+        // The cursor is the photo last clicked, not the open one.
+        library.selection.set_open(&c);
+        library.selection.select_only(&a);
+        assert_eq!(library.after_marking_cursor(&catalog), Some(b.as_path()));
+        assert_eq!(
+            library.after_marking(&catalog),
+            None,
+            "the open photo is not selected"
+        );
+        library.selection.select_only(&c);
+        assert_eq!(library.after_marking_cursor(&catalog), None, "the last one");
+
+        // A multi-selection is marked in place.
+        library.selection.select_only(&a);
+        library.selection.toggle(&b);
+        assert_eq!(library.after_marking_cursor(&catalog), None);
     }
 
     #[test]

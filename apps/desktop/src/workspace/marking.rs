@@ -10,6 +10,7 @@ use crate::actions::{
     FilterByFlag, FilterByLabel, FilterByRating, FlagPhotos, LabelPhotos, RatePhotos,
 };
 use crate::library::Library;
+use crate::panels::gallery::GalleryPanel;
 
 impl Workspace {
     pub(super) fn with_marking_actions(
@@ -49,26 +50,36 @@ impl Workspace {
         }))
     }
 
-    /// Mark the selected photos. With auto-advance on, a mark given to the open photo alone
-    /// then opens the next photo shown, so a shoot is culled with one key per photo. The gallery
-    /// marks in place: it has its own cursor, which is not the open photo.
+    /// Mark the selected photos. With auto-advance on, a mark given to one photo alone then
+    /// moves on to the next photo shown, so a shoot is culled with one key per photo: the
+    /// editor opens it, the gallery puts its cursor on it.
     fn mark(
         &mut self,
         mark: impl FnOnce(&mut Library, &mut Context<Library>) -> Result<(), String>,
         cx: &mut Context<Self>,
     ) {
-        let advance =
-            self.view == MainView::Editor && self.session.read(cx).settings().auto_advance();
-        // Before marking: the mark may make the filter hide the open photo.
+        let advance = self.session.read(cx).settings().auto_advance();
+        // Before marking: the mark may make the filter hide the marked photo.
         let next = advance
-            .then(|| self.library.read(cx).after_marking())
+            .then(|| match self.view {
+                MainView::Editor => self.library.read(cx).after_marking(),
+                MainView::Gallery => self.library.read(cx).after_marking_cursor(),
+            })
             .flatten();
         let result = self.library.update(cx, mark);
         if result.is_ok()
             && let Some(next) = next
         {
-            self.session
-                .update(cx, |session, cx| session.open_file(next, cx));
+            match self.view {
+                MainView::Editor => self
+                    .session
+                    .update(cx, |session, cx| session.open_file(next, cx)),
+                MainView::Gallery => {
+                    self.library
+                        .update(cx, |library, cx| library.select_only(&next, cx));
+                    self.gallery.update(cx, GalleryPanel::cursor_moved);
+                }
+            }
         }
         self.toast_failure(result, cx);
     }

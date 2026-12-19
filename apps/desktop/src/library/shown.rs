@@ -147,6 +147,12 @@ impl Library {
         (!photo.missing).then(|| photo.path.to_path_buf())
     }
 
+    /// Put the cursor on `photo`, which becomes the whole selection.
+    pub fn select_only(&mut self, photo: &Path, cx: &mut Context<Self>) {
+        self.state.selection.select_only(photo);
+        cx.notify();
+    }
+
     /// Move the cursor through rows of `columns` photos; the photo it lands on becomes the
     /// selection. Returns its position.
     pub fn step_cursor(
