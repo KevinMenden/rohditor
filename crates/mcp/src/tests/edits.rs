@@ -6,13 +6,18 @@ use std::path::Path;
 use std::sync::Arc;
 
 use rmcp::model::ReadResourceRequestParams;
-use rohditor_core::CpuPipeline;
-use rohditor_edit::{RecipeSection, WhiteBalance};
+use rohditor_camera_profile::{CalibrationIlluminant, MatrixCalibration, MatrixCameraProfile};
+use rohditor_core::CancellationToken;
+use rohditor_edit::{CameraProfileSelection, EditRecipe, RecipeSection, WhiteBalance};
 use rohditor_engine::persistence::{load_recipe, sidecar_path};
+use rohditor_image::DisplayRgbImage;
 use serde_json::{Value, json};
 
-use super::{FixtureDecoder, Shoot, call, error_text, structured};
-use crate::{HeadlessHost, HostError, PARAMETERS_URI, PhotoHost, Roots};
+use super::{Shoot, call, connect, error_text, structured};
+use crate::{
+    ChangedEdits, HeadlessHost, HostError, PARAMETERS_URI, PhotoEdits, PhotoHost, PhotoListing,
+    PhotoRecord, PreviewVariant,
+};
 
 /// The entry for `name` in a `get_edits` report.
 fn parameter<'a>(report: &'a Value, name: &str) -> &'a Value {
@@ -227,18 +232,14 @@ async fn invalid_patches_are_refused_and_change_nothing() {
 #[test]
 fn the_host_refuses_a_recipe_that_does_not_validate() {
     let shoot = Shoot::new();
-    let roots = Roots::new([shoot.root.clone()]).unwrap();
-    let host = HeadlessHost::new(
-        roots,
-        Arc::new(FixtureDecoder),
-        CpuPipeline::without_optics(),
-    );
+    let host = shoot.host();
     let before = sidecar(&shoot, "a.ARW").unwrap();
-    let result = host.change_recipe(Path::new("a.ARW"), &mut |edits| {
+    let mut change = |edits: &PhotoEdits| {
         let mut recipe = edits.recipe().clone();
         recipe.light.exposure_ev = f32::NAN;
         recipe
-    });
+    };
+    let result = host.change_recipe(Path::new("a.ARW"), &mut change, &CancellationToken::new());
     assert!(
         matches!(result, Err(HostError::InvalidRecipe { .. })),
         "{result:?}"
@@ -286,4 +287,149 @@ async fn auto_adjust_sets_tone_once() {
     // Auto tone takes its own result into account, so a second run changes nothing.
     let results = structured(call(&client, "auto_adjust", arguments).await);
     assert_eq!(results["photos"][0]["changed"], false, "{results}");
+}
+
+#[test]
+fn a_cancelled_change_stops_before_decoding() {
+    let shoot = Shoot::new();
+    let host = shoot.host();
+    let cancel = CancellationToken::new();
+    cancel.cancel();
+    // A file the decoder would fail on shows that it was never decoded.
+    fs::write(shoot.root.join("b.ARW"), b"damaged").unwrap();
+    let result = host.change_recipe(
+        Path::new("b.ARW"),
+        &mut |edits| edits.recipe().clone(),
+        &cancel,
+    );
+    assert!(matches!(result, Err(HostError::Cancelled)), "{result:?}");
+    let result = host.edits(Path::new("b.ARW"), &cancel);
+    assert!(matches!(result, Err(HostError::Cancelled)), "{result:?}");
+}
+
+/// A camera profile whose matrix differs from the fixture's, so the As Shot gains have other
+/// Temperature/Tint coordinates under it.
+fn other_profile() -> CameraProfileSelection {
+    CameraProfileSelection::Matrix(MatrixCameraProfile {
+        format_version: 1,
+        source_sha256: "a".repeat(64),
+        name: "Other profile".to_owned(),
+        camera_model: "ILCE-7M3".to_owned(),
+        copyright: None,
+        calibrations: vec![MatrixCalibration {
+            illuminant: CalibrationIlluminant::D65,
+            xyz_to_camera: [[1.4, 0.1, 0.0], [0.0, 1.0, 0.0], [0.0, 0.1, 0.7]],
+            forward_camera_to_xyz_d50: None,
+            hue_sat_map: None,
+        }],
+        look_table: None,
+        tone_curve: None,
+    })
+}
+
+#[test]
+fn a_white_balance_left_as_shot_follows_the_camera_profile() {
+    let shoot = Shoot::new();
+    let host = shoot.host();
+    let cancel = CancellationToken::new();
+    let set_profile = |edits: &PhotoEdits| {
+        let mut recipe = edits.recipe().clone();
+        recipe.color.camera_profile = other_profile();
+        recipe
+    };
+
+    // b.ARW is unedited: its balance is the As Shot one, and moves to the new profile's.
+    let before = host.edits(Path::new("b.ARW"), &cancel).unwrap();
+    let result = host
+        .change_recipe(Path::new("b.ARW"), &mut set_profile.clone(), &cancel)
+        .unwrap();
+    let after = &result.edits;
+    assert_eq!(
+        after.recipe().color.white_balance,
+        after.defaults.color.white_balance
+    );
+    assert_ne!(
+        after.recipe().color.white_balance,
+        before.recipe().color.white_balance,
+        "the profiles should give other As Shot coordinates"
+    );
+
+    // A balance chosen by hand stays as it is.
+    let chosen = WhiteBalance::TemperatureTint {
+        temperature: 4_000.0,
+        tint: 0.1,
+    };
+    let mut set_balance = |edits: &PhotoEdits| {
+        let mut recipe = edits.recipe().clone();
+        recipe.color.white_balance = chosen;
+        recipe
+    };
+    host.change_recipe(Path::new("a.ARW"), &mut set_balance, &cancel)
+        .unwrap();
+    let result = host
+        .change_recipe(Path::new("a.ARW"), &mut set_profile.clone(), &cancel)
+        .unwrap();
+    assert_eq!(result.edits.recipe().color.white_balance, chosen);
+}
+
+/// The headless host, except that the photo's exposure changes while it renders, as when the
+/// editor saves the photo during an auto tone.
+struct ChangingHost(HeadlessHost);
+
+impl PhotoHost for ChangingHost {
+    fn list_photos(&self, folder: Option<&Path>) -> Result<PhotoListing, HostError> {
+        self.0.list_photos(folder)
+    }
+
+    fn photo(&self, photo: &Path) -> Result<PhotoRecord, HostError> {
+        self.0.photo(photo)
+    }
+
+    fn render(
+        &self,
+        photo: &Path,
+        variant: PreviewVariant,
+        max_long_edge: usize,
+        cancel: &CancellationToken,
+    ) -> Result<DisplayRgbImage<u8>, HostError> {
+        let image = self.0.render(photo, variant, max_long_edge, cancel)?;
+        let mut brighten = |edits: &PhotoEdits| {
+            let mut recipe = edits.recipe().clone();
+            recipe.light.exposure_ev += 0.5;
+            recipe
+        };
+        self.0.change_recipe(photo, &mut brighten, cancel)?;
+        Ok(image)
+    }
+
+    fn edits(&self, photo: &Path, cancel: &CancellationToken) -> Result<PhotoEdits, HostError> {
+        self.0.edits(photo, cancel)
+    }
+
+    fn change_recipe(
+        &self,
+        photo: &Path,
+        change: &mut dyn FnMut(&PhotoEdits) -> EditRecipe,
+        cancel: &CancellationToken,
+    ) -> Result<ChangedEdits, HostError> {
+        self.0.change_recipe(photo, change, cancel)
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn auto_adjust_leaves_edits_that_changed_while_it_measured() {
+    let shoot = Shoot::new();
+    let client = connect(Arc::new(ChangingHost(shoot.host()))).await;
+    let results = structured(call(&client, "auto_adjust", json!({"paths": ["b.ARW"]})).await);
+    let photo = &results["photos"][0];
+    assert_eq!(photo["changed"], false, "{photo}");
+    assert!(
+        photo["note"]
+            .as_str()
+            .is_some_and(|note| note.contains("changed")),
+        "{photo}"
+    );
+    // Only the other change is saved.
+    let saved = load_recipe(&shoot.root.join("b.ARW")).unwrap().unwrap();
+    assert_eq!(saved.light.exposure_ev, 0.5);
 }

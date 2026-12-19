@@ -38,17 +38,20 @@ pub trait PhotoHost: Send + Sync {
         cancel: &CancellationToken,
     ) -> Result<DisplayRgbImage<u8>, HostError>;
 
-    /// The photo's recipe and the default recipe it is edited against.
-    fn edits(&self, photo: &Path) -> Result<PhotoEdits, HostError>;
+    /// The photo's recipe and the default recipe it is edited against. Working out the defaults
+    /// may develop the photo; that stops with [`HostError::Cancelled`] once `cancel` is
+    /// cancelled, at least before the RAW is decoded.
+    fn edits(&self, photo: &Path, cancel: &CancellationToken) -> Result<PhotoEdits, HostError>;
 
     /// Replace the photo's recipe with `change(current edits)` as one step, and return the
     /// edits after it. The host refuses a recipe that does not validate, and a failed step
     /// leaves the photo's recipe as it was. A change that returns the current recipe keeps
-    /// nothing (a photo that was never edited stays unedited).
+    /// nothing (a photo that was never edited stays unedited). Cancelled like [`Self::edits`].
     fn change_recipe(
         &self,
         photo: &Path,
         change: &mut dyn FnMut(&PhotoEdits) -> EditRecipe,
+        cancel: &CancellationToken,
     ) -> Result<ChangedEdits, HostError>;
 }
 

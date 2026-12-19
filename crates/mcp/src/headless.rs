@@ -143,7 +143,12 @@ impl HeadlessHost {
     }
 
     /// What the photo's default recipe is made from, developing it the first time.
-    fn photo_defaults(&self, path: &Path) -> Result<Arc<PhotoDefaults>, HostError> {
+    /// Stops once `cancel` is cancelled, before decoding and before the noise estimate.
+    fn photo_defaults(
+        &self,
+        path: &Path,
+        cancel: &CancellationToken,
+    ) -> Result<Arc<PhotoDefaults>, HostError> {
         if let Some(defaults) = self.cached_defaults(path) {
             return Ok(defaults);
         }
@@ -152,8 +157,10 @@ impl HeadlessHost {
         if let Some(defaults) = self.cached_defaults(path) {
             return Ok(defaults);
         }
+        checkpoint(cancel)?;
         let frame = (self.decoder.decode(path))
             .map_err(|error| HostError::failed("could not decode", path, error))?;
+        checkpoint(cancel)?;
         Ok(self.defaults_of_frame(path, &frame))
     }
 
@@ -262,9 +269,9 @@ impl PhotoHost for HeadlessHost {
             .map_err(|error| HostError::failed("could not scale the preview of", &path, error))
     }
 
-    fn edits(&self, photo: &Path) -> Result<PhotoEdits, HostError> {
+    fn edits(&self, photo: &Path, cancel: &CancellationToken) -> Result<PhotoEdits, HostError> {
         let path = self.photo_path(photo)?;
-        let defaults = self.photo_defaults(&path)?;
+        let defaults = self.photo_defaults(&path, cancel)?;
         Self::load_edits(&path, &defaults)
     }
 
@@ -272,10 +279,12 @@ impl PhotoHost for HeadlessHost {
         &self,
         photo: &Path,
         change: &mut dyn FnMut(&PhotoEdits) -> EditRecipe,
+        cancel: &CancellationToken,
     ) -> Result<ChangedEdits, HostError> {
         let path = self.photo_path(photo)?;
         // Before taking the write lock: the first time, this develops the photo.
-        let defaults = self.photo_defaults(&path)?;
+        let defaults = self.photo_defaults(&path, cancel)?;
+        checkpoint(cancel)?;
         let _writing = lock(&self.writing);
         let current = Self::load_edits(&path, &defaults)?;
         let next = defaults.follow_camera_profile(current.recipe(), change(&current));

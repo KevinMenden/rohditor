@@ -32,6 +32,10 @@ const AUTO_TONE_PARAMETERS: [Parameter; 4] = [
     Parameter::Blacks,
 ];
 
+const EDITS_CHANGED_NOTE: &str =
+    "the edits changed while auto tone measured the photo, so it was left as it was; run it again";
+const NO_MIDTONES_NOTE: &str = "the photo has no midtones to measure, so it was left as it was";
+
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct SetParametersRequest {
     /// The photos to change, as `list_photos` returns them.
@@ -123,7 +127,8 @@ pub struct AutoAdjustOutcome {
     pub changed: bool,
     /// Exposure, shadows, highlights and blacks after auto tone.
     pub values: BTreeMap<String, f64>,
-    /// Why nothing changed, when auto tone found nothing to work with.
+    /// Why nothing changed: auto tone found nothing to measure, or the edits changed while it
+    /// measured.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
 }
@@ -149,7 +154,7 @@ impl PhotoServer {
         Parameters(request): Parameters<PhotoRequest>,
     ) -> Result<Json<EditsReport>, String> {
         let host = Arc::clone(&self.host);
-        let edits = blocking(move |_| host.edits(Path::new(&request.path))).await?;
+        let edits = blocking(move |cancel| host.edits(Path::new(&request.path), cancel)).await?;
         Ok(Json(EditsReport::new(&edits)))
     }
 
@@ -177,7 +182,7 @@ impl PhotoServer {
         let host = Arc::clone(&self.host);
         let results = blocking(move |cancel| {
             each_photo(&request.paths, cancel, |path| {
-                set_on_photo(host.as_ref(), path, &request.parameters)
+                set_on_photo(host.as_ref(), path, &request.parameters, cancel)
             })
         })
         .await?;
@@ -199,9 +204,11 @@ impl PhotoServer {
         let results = blocking(move |cancel| {
             each_photo(&request.paths, cancel, |path| {
                 let sections = &request.sections;
-                let result = host.change_recipe(path, &mut |edits| {
-                    copy_sections(edits.recipe(), &edits.defaults, sections)
-                })?;
+                let result = host.change_recipe(
+                    path,
+                    &mut |edits| copy_sections(edits.recipe(), &edits.defaults, sections),
+                    cancel,
+                )?;
                 let edits = &result.edits;
                 let outcome = ResetOutcome {
                     changed: result.changed,
@@ -275,13 +282,15 @@ fn set_on_photo(
     host: &dyn PhotoHost,
     path: &Path,
     changes: &BTreeMap<String, ParameterChange>,
+    cancel: &CancellationToken,
 ) -> Result<(String, SetOutcome), HostError> {
     let mut patch = None;
-    let result = host.change_recipe(path, &mut |edits| {
+    let mut change = |edits: &PhotoEdits| {
         let (recipe, applied) = apply_changes(edits, changes);
         patch = Some(applied);
         recipe
-    })?;
+    };
+    let result = host.change_recipe(path, &mut change, cancel)?;
     let applied = patch.unwrap_or_default();
     let edits = &result.edits;
     let (recipe, defaults) = (edits.recipe(), &edits.defaults);
@@ -354,17 +363,24 @@ fn auto_tone_photo(
     path: &Path,
     cancel: &CancellationToken,
 ) -> Result<(String, AutoAdjustOutcome), HostError> {
-    // Auto tone reads the histogram of the photo as it is now. The render and the change are
-    // two steps, so a change made in between by someone else is not seen by the histogram.
+    // Auto tone is worked out from the histogram of the recipe it is applied to. The render
+    // and the change are separate steps, so a recipe changed in between (by another call, or
+    // by the editor) is left as it is rather than given values for a histogram it no longer has.
+    let measured = host.edits(path, cancel)?;
     let image = host.render(path, PreviewVariant::Edited, STATS_LONG_EDGE, cancel)?;
     let histogram = Histogram::from_display_rgb8(&image);
     let mut note = None;
-    let result = host.change_recipe(path, &mut |edits| {
+    let mut change = |edits: &PhotoEdits| {
+        if edits.recipe() != measured.recipe() {
+            note = Some(EDITS_CHANGED_NOTE.to_owned());
+            return edits.recipe().clone();
+        }
         auto_tone(edits.recipe(), &histogram).unwrap_or_else(|| {
-            note = Some("the photo has no midtones to measure, so it was left as it was".into());
+            note = Some(NO_MIDTONES_NOTE.to_owned());
             edits.recipe().clone()
         })
-    })?;
+    };
+    let result = host.change_recipe(path, &mut change, cancel)?;
     let edits = &result.edits;
     let values = (AUTO_TONE_PARAMETERS.into_iter())
         .map(|parameter| {
