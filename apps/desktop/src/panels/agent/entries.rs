@@ -7,7 +7,7 @@ use gpui::{
 };
 use rohditor_agent::{
     AgentChunk, AgentMessage, AgentState, AgentThread, ConnectionStatus, Content, StopReason,
-    ThreadEntry, ThreadError, ThreadStatus,
+    ThreadEntry, ThreadError, ThreadStatus, ToolCall,
 };
 
 use super::{AgentPanel, closed_message, markdown};
@@ -50,8 +50,21 @@ impl AgentPanel {
         let mut children: Vec<AnyElement> = Vec::new();
         if let Some(thread) = &thread {
             let count = thread.entries.len();
+            let mut calls: Vec<&ToolCall> = Vec::new();
             for (index, entry) in thread.entries.iter().enumerate() {
                 let last = index + 1 == count;
+                // Tool calls in a row gather into one card.
+                if let ThreadEntry::ToolCall(call) = entry {
+                    calls.push(call);
+                    if last {
+                        children.push(self.tool_calls(thread, &calls, true, cx));
+                    }
+                    continue;
+                }
+                if !calls.is_empty() {
+                    children.push(self.tool_calls(thread, &calls, false, cx));
+                    calls.clear();
+                }
                 children.push(self.entry(thread, index, entry, last, cx));
             }
             children.extend(self.thread_status(&agent, &state, thread, cx));
@@ -136,7 +149,7 @@ impl AgentPanel {
                     && matches!(message.chunks.last(), Some(AgentChunk::Thought(_)));
                 self.agent_message(thread, index, message, thinking, cx)
             }
-            ThreadEntry::ToolCall(call) => self.tool_call(thread, call, cx),
+            ThreadEntry::ToolCall(_) => unreachable!("tool calls are drawn in runs"),
         }
     }
 

@@ -228,7 +228,7 @@ impl Workspace {
                     )
                     .child(
                         command_button("toggle-agent", Icon::Agent, ToggleAgentPanel, true)
-                            .when(self.agent_shown(), |button| button.bg(theme.selected)),
+                            .when(self.agent_open, |button| button.bg(theme.selected)),
                     )
                     .when(editor, |bar| {
                         bar.child(

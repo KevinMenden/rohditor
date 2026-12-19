@@ -367,7 +367,7 @@ One open photo in the tab bar above the viewport (`OpenTabs` in `rohditor-engine
 _Avoid_: open file, buffer
 
 **Agent panel**:
-The tab of the left dock where the user chats with an **Agent** about their photos, laid out like Zed's agent panel: the **Agent thread** with its messages, foldable reasoning and tool calls (the previews the agent rendered shown inline), the permission requests to answer, the plan above the message box, the agent to use, and a list of threads to switch to or resume (`AgentPanel` in `rohditor-desktop`). It starts the agent the first time it is shown, with `rohditor-desktop mcp` as the agent's **MCP server**, and so needs "Allow agents to edit open photos" on; it asks for that and for the choice of agent first. A toolbar button and Ctrl+? (⌘? on macOS) show and hide it.
+The dock right of the left dock (files and albums) where the user chats with an **Agent** about their photos, laid out like Zed's agent panel: the **Agent thread** with its messages, foldable reasoning and tool calls (a run of calls in a row shares one card that folds to a summary line once the run is over; the previews the agent rendered stay shown inline), the permission requests to answer, the plan above the message box, the agent to use, and a list of threads to switch to or resume (`AgentPanel` in `rohditor-desktop`). It starts the agent the first time it is shown, with `rohditor-desktop mcp` as the agent's **MCP server**, and so needs "Allow agents to edit open photos" on; it asks for that and for the choice of agent first. A status bar button and Ctrl+? (⌘? on macOS) show and hide it, apart from the left dock.
 _Avoid_: chat panel, assistant, sidebar
 
 **Color theme**:

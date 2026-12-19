@@ -125,6 +125,7 @@ fn a_prompt_streams_a_reply_a_plan_and_a_tool_call_that_asks_for_permission() {
         ThreadEntry::User(user),
         ThreadEntry::Agent(before),
         ThreadEntry::ToolCall(call),
+        ThreadEntry::ToolCall(preview),
         ThreadEntry::Agent(after),
     ] = thread.entries.as_slice()
     else {
@@ -145,6 +146,7 @@ fn a_prompt_streams_a_reply_a_plan_and_a_tool_call_that_asks_for_permission() {
         call.permission.as_ref().unwrap().answer,
         Some(PermissionAnswer::Selected(allow))
     );
+    assert_eq!(preview.status, ToolCallStatus::Completed);
     assert_eq!(
         after.chunks,
         vec![AgentChunk::Message(Content::Text("Done.".into()))]

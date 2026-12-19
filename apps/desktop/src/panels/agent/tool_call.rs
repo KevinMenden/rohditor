@@ -1,6 +1,7 @@
-//! A tool call in the thread: what the agent runs, its status, the images it returned (the
-//! previews it rendered), its arguments and output when unfolded, and the buttons that answer
-//! its permission request.
+//! The tool calls in the thread. A run of calls in a row shares one card, a row per call: what
+//! the agent runs, its status, the images it returned (the previews it rendered), its arguments
+//! and output when unfolded, and the buttons that answer its permission request. Once the run is
+//! over, a card of more than one call folds to a summary line, with the previews kept in view.
 
 use std::time::Duration;
 
@@ -25,29 +26,142 @@ use crate::ui::test_id::TestId as _;
 const MAX_DETAIL_CHARS: usize = 4000;
 
 impl AgentPanel {
-    pub(super) fn tool_call(
+    /// A run of tool calls in a row as one card. `tail` says whether the run ends the thread,
+    /// so more calls may still join it.
+    pub(super) fn tool_calls(
+        &mut self,
+        thread: &AgentThread,
+        calls: &[&ToolCall],
+        tail: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = theme();
+        let generating = thread.status == ThreadStatus::Generating;
+        let waiting = calls.iter().any(|call| waits_for_answer(call));
+        let over = !waiting
+            && !(tail && generating)
+            && (!generating || calls.iter().all(|call| is_finished(call.status)));
+        let mut card = div()
+            .flex()
+            .flex_col()
+            .flex_none()
+            .rounded(RADIUS)
+            .border_1()
+            .border_color(if waiting { theme.warning } else { theme.border })
+            .overflow_hidden();
+        // A single call is its own summary.
+        let summarised = over && calls.len() > 1;
+        if summarised {
+            let key = fold_key(thread, &format!("tools:{}", calls[0].id));
+            let unfolded = self.unfolded.contains(&key);
+            card = card.child(self.summary(calls, key, unfolded, cx));
+            if !unfolded {
+                // Folded, the run still shows the previews it rendered.
+                let images = self.images_of(calls.iter().copied());
+                return card
+                    .when(!images.is_empty(), |card| card.child(image_strip(images)))
+                    .into_any_element();
+            }
+        }
+        for (index, call) in calls.iter().enumerate() {
+            let row = self.tool_call(thread, call, generating, cx);
+            card = card.child(
+                div()
+                    .when(index > 0 || summarised, |row| {
+                        row.border_t_1().border_color(theme.border)
+                    })
+                    .child(row),
+            );
+        }
+        card.into_any_element()
+    }
+
+    /// The line a finished run folds to: how many calls it made and how they ended.
+    fn summary(
+        &self,
+        calls: &[&ToolCall],
+        key: String,
+        unfolded: bool,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let theme = theme();
+        let failed = calls
+            .iter()
+            .filter(|call| call.status == ToolCallStatus::Failed)
+            .count();
+        let outcome = calls
+            .iter()
+            .map(|call| call.status)
+            .max_by_key(|status| match status {
+                ToolCallStatus::Completed => 0,
+                ToolCallStatus::Pending | ToolCallStatus::InProgress => 1,
+                ToolCallStatus::Canceled => 2,
+                ToolCallStatus::Failed => 3,
+            })
+            .unwrap_or(ToolCallStatus::Completed);
+        let first = calls.first().map_or("", |call| call.id.as_str());
+        div()
+            .id(SharedString::from(format!("tools:{first}")))
+            .test_id(format!("agent-tools:{first}"))
+            .flex()
+            .items_center()
+            .gap_1p5()
+            .px_2()
+            .py_1()
+            .cursor_pointer()
+            .hover(move |style| style.bg(theme.hover))
+            .child(icon(Icon::Tool, theme.muted))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .child(format!("{} tool calls", calls.len())),
+            )
+            .when(failed > 0, |line| {
+                line.child(
+                    div()
+                        .text_size(SMALL_FONT_SIZE)
+                        .text_color(theme.error)
+                        .child(format!("{failed} failed")),
+                )
+            })
+            .child(status(first, outcome, false, false))
+            .child(icon(
+                if unfolded {
+                    Icon::ChevronDown
+                } else {
+                    Icon::ChevronRight
+                },
+                theme.faint,
+            ))
+            .on_click(cx.listener(move |this, _, _, cx| this.toggle_fold(key.clone(), cx)))
+    }
+
+    /// The images the calls returned, in order.
+    fn images_of<'a>(&mut self, calls: impl Iterator<Item = &'a ToolCall>) -> Vec<AnyElement> {
+        calls
+            .flat_map(|call| &call.content)
+            .filter_map(|content| match content {
+                Content::Image(image) => Some(self.image_element(image)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// One call's row of its card.
+    fn tool_call(
         &mut self,
         thread: &AgentThread,
         call: &ToolCall,
+        generating: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = theme();
         let key = fold_key(thread, &format!("tool:{}", call.id));
         let unfolded = self.unfolded.contains(&key);
-        let pending = call
-            .permission
-            .as_ref()
-            .filter(|permission| permission.answer.is_none());
-        let images: Vec<AnyElement> = call
-            .content
-            .iter()
-            .filter_map(|content| match content {
-                Content::Image(image) => Some(self.image_element(image)),
-                _ => None,
-            })
-            .collect();
+        let images = self.images_of(std::iter::once(call));
         let toggle = key.clone();
-        let generating = thread.status == ThreadStatus::Generating;
         let header = div()
             .id(SharedString::from(format!("tool:{}", call.id)))
             .test_id(format!("agent-tool:{}", call.id))
@@ -66,7 +180,12 @@ impl AgentPanel {
                     .truncate()
                     .child(tool_title(&call.title)),
             )
-            .child(status(&call.id, call.status, pending.is_some(), generating))
+            .child(status(
+                &call.id,
+                call.status,
+                waits_for_answer(call),
+                generating,
+            ))
             .child(icon(
                 if unfolded {
                     Icon::ChevronDown
@@ -76,25 +195,13 @@ impl AgentPanel {
                 theme.faint,
             ))
             .on_click(cx.listener(move |this, _, _, cx| this.toggle_fold(toggle.clone(), cx)));
-        let border = if pending.is_some() {
-            theme.warning
-        } else {
-            theme.border
-        };
         let selection = self.selection.clone();
         div()
             .flex()
             .flex_col()
-            .flex_none()
-            .rounded(RADIUS)
-            .border_1()
-            .border_color(border)
-            .overflow_hidden()
             .child(header)
-            .when(unfolded, |card| card.child(details(call, &selection)))
-            .when(!images.is_empty(), |card| {
-                card.child(div().flex().flex_col().gap_1().p_1().children(images))
-            })
+            .when(unfolded, |row| row.child(details(call, &selection)))
+            .when(!images.is_empty(), |row| row.child(image_strip(images)))
             .children(
                 call.permission
                     .as_ref()
@@ -150,6 +257,24 @@ impl AgentPanel {
             }
         }
     }
+}
+
+/// Whether the call waits for the user to answer its permission request.
+fn waits_for_answer(call: &ToolCall) -> bool {
+    call.permission
+        .as_ref()
+        .is_some_and(|permission| permission.answer.is_none())
+}
+
+const fn is_finished(status: ToolCallStatus) -> bool {
+    matches!(
+        status,
+        ToolCallStatus::Completed | ToolCallStatus::Failed | ToolCallStatus::Canceled
+    )
+}
+
+fn image_strip(images: Vec<AnyElement>) -> impl IntoElement {
+    div().flex().flex_col().gap_1().p_1().children(images)
 }
 
 fn option_button(option: &PermissionOption) -> gpui::Stateful<gpui::Div> {

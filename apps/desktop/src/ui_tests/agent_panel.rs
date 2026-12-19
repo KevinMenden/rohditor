@@ -74,10 +74,11 @@ fn first_status(state: &AgentState) -> Option<ThreadStatus> {
 #[ignore = "requires a wgpu adapter"]
 fn the_panel_asks_to_allow_agent_edits_and_then_for_an_agent() {
     let mut harness = Harness::new();
-    harness.find("tab:Agent");
-    harness.capture("agent-files-tabs");
+    assert!(harness.lookup("agent-title").is_none());
     harness.click("button:toggle-agent");
-    harness.find("tab:Agent");
+    harness.find("agent-title");
+    // The agent dock opens beside the files, not in their place.
+    harness.find("tab:Files");
     harness.capture("agent-allow-edits");
     harness.click("button:allow-agent-edits");
     assert!(harness.with_session(|session, _| session.settings().allow_agent_edits()));
@@ -97,9 +98,14 @@ fn the_panel_asks_to_allow_agent_edits_and_then_for_an_agent() {
         first_status(state) == Some(ThreadStatus::Idle)
     });
 
-    // The toggle hides the dock again, and the shortcut brings the panel back.
+    // The two toggles are independent: hiding the files keeps the agent, and the other way.
+    harness.click("button:toggle-files");
+    assert!(harness.lookup("tab:Files").is_none());
+    harness.find("agent-title");
+    harness.click("button:toggle-files");
     harness.click("button:toggle-agent");
     assert!(harness.lookup("agent-title").is_none());
+    harness.find("tab:Files");
     harness.keys("secondary-?");
     harness.find("agent-title");
 }
@@ -135,7 +141,12 @@ fn a_turn_shows_the_plan_and_asks_before_a_tool_runs() {
         harness.agent_state(|state| state.threads[0].title.clone()),
         Some(Some("Warmer photo".to_owned()))
     );
-    harness.find("agent-tool:call-1");
+    // The finished run of two calls folds to one line, which unfolds to the calls.
+    harness.find("agent-tools:call-1");
+    assert!(harness.lookup("agent-tool:call-1").is_none());
+    harness.capture("agent-tools-folded");
+    harness.click("agent-tools:call-1");
+    harness.find("agent-tool:call-2");
     harness.click("agent-tool:call-1");
     harness.click("agent-plan");
     harness.capture("agent-turn-done");
