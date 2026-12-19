@@ -1,4 +1,4 @@
-//! Tests for [`LiveHost`] against an in-memory [`OpenDocument`] and over [`SocketServer`].
+//! Tests for [`LiveHost`] against an in-memory [`OpenDocument`] and over [`crate::SocketServer`].
 
 use std::sync::{Arc, Mutex};
 
@@ -12,7 +12,7 @@ use rohditor_raw::RawDecoder as _;
 use super::*;
 use crate::{
     HistoryOutcome, ListedPreset, LiveApp, LiveAppState, LiveApplyOutcome, LiveDocumentSnapshot,
-    LiveHost, PhotoEdits, PresetListing, SocketServer,
+    LiveHost, PhotoEdits, PresetListing,
 };
 
 struct TestLiveApp {
@@ -330,7 +330,7 @@ async fn socket_server_serves_mcp_over_unix_socket_with_user_only_permissions() 
     let socket_dir = tempfile::tempdir().unwrap();
     let socket_path = socket_dir.path().join("mcp.sock");
 
-    let server = SocketServer::start(socket_path.clone(), host).unwrap();
+    let server = crate::SocketServer::start(socket_path.clone(), host).unwrap();
     let mode = fs::metadata(&socket_path).unwrap().permissions().mode() & 0o777;
     assert_eq!(mode, 0o600);
 
@@ -407,7 +407,7 @@ async fn socket_server_drop_does_not_wait_for_blocked_handler() {
     ));
     let socket_dir = tempfile::tempdir().unwrap();
     let socket_path = socket_dir.path().join("mcp.sock");
-    let server = SocketServer::start(socket_path.clone(), host).unwrap();
+    let server = crate::SocketServer::start(socket_path.clone(), host).unwrap();
 
     let stream = tokio::net::UnixStream::connect(&socket_path).await.unwrap();
     let client = ().serve(stream).await.unwrap();
