@@ -113,6 +113,10 @@ impl TextInput {
 
     /// Wrap the text into rows: it shows `min_rows` and grows up to `max_rows`, then scrolls.
     pub fn multiline(mut self, min_rows: usize, max_rows: usize) -> Self {
+        assert!(
+            0 < min_rows && min_rows <= max_rows,
+            "rows from {min_rows} to {max_rows}"
+        );
         self.rows = Some(Rows {
             min: min_rows,
             max: max_rows,
