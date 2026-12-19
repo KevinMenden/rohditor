@@ -53,7 +53,8 @@ pub use live::{
     LiveApp, LiveAppState, LiveApplyOutcome, LiveDocumentSnapshot, LiveHost, same_path,
 };
 pub use mask_tools::{
-    AddMaskRequest, AddedMask, MaskKind, MaskParametersSet, SetMaskParametersRequest,
+    AddMaskRequest, AddedMask, MaskInverted, MaskKind, MaskParametersSet, SetMaskInvertedRequest,
+    SetMaskParametersRequest,
 };
 pub use parameters::{
     MaskParameterDescription, PARAMETERS_URI, ParameterCatalogue, ParameterDescription,

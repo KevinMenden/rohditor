@@ -269,6 +269,7 @@ async fn the_server_offers_the_tools() {
             "render_preview",
             "reset",
             "save_preset",
+            "set_mask_inverted",
             "set_mask_parameters",
             "set_parameters",
         ]
@@ -281,6 +282,7 @@ async fn the_server_offers_the_tools() {
         "export",
         "reset",
         "save_preset",
+        "set_mask_inverted",
         "set_mask_parameters",
         "set_parameters",
     ];

@@ -108,6 +108,11 @@ impl TextSelection {
         cx.notify();
     }
 
+    /// Whether a non-empty selection is currently active.
+    pub fn has_selection(&self) -> bool {
+        self.ordered_range().is_some()
+    }
+
     /// The selected text, joining separate blocks with newlines.
     pub fn selected_text(&self) -> String {
         let Some((start_idx, start_off, end_idx, end_off)) = self.ordered_range() else {

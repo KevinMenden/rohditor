@@ -16,7 +16,7 @@ use rohditor_edit::{
     AiMaskKind, EditRecipe, LocalParameter, MaskLayer, PatchRejection, RasterMask,
     apply_local_parameter_patch,
 };
-use rohditor_engine::tools::{add_ai_mask, ai_mask_room};
+use rohditor_engine::tools::{LayerEdit, add_ai_mask, ai_mask_room};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -54,7 +54,8 @@ impl MaskKind {
 #[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
 pub struct AddedMask {
     pub path: String,
-    /// The new mask layer's id, which `set_mask_parameters` and `render_preview` take.
+    /// The new mask layer's id, which `set_mask_parameters`, `set_mask_inverted` and
+    /// `render_preview` take.
     pub layer: u32,
     /// Its name, as the editor lists it.
     pub name: String,
@@ -83,13 +84,38 @@ pub struct MaskParametersSet {
     pub outcome: SetOutcome,
 }
 
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct SetMaskInvertedRequest {
+    /// The photo, as `list_photos` returns it.
+    pub path: String,
+    /// The mask layer's id, from `add_mask` or `get_edits`.
+    pub layer: u32,
+    /// `true` to select what is outside the mask component, `false` to select what is inside.
+    pub inverted: bool,
+    /// The 0-based component index within the mask layer. May be omitted when the layer has a
+    /// single component (such as an AI mask).
+    #[serde(default)]
+    pub component: Option<usize>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
+pub struct MaskInverted {
+    pub path: String,
+    pub layer: u32,
+    pub component: usize,
+    pub inverted: bool,
+    pub changed: bool,
+}
+
 #[tool_router(router = mask_tools, vis = "pub(crate)")]
 impl PhotoServer {
     /// Add an AI mask to a photo as a new mask layer, with no adjustments yet: `subject` finds
     /// the main subject, `sky` the sky. A segmentation model looks at the photo, which takes a
-    /// few seconds. Returns the layer's id for `set_mask_parameters`, and how much of the photo
-    /// the mask covers; check it with `render_preview` and `mask_layer`. Refused when the
-    /// model finds nothing or is not installed (the user downloads it in Rohditor's Settings).
+    /// few seconds. Returns the layer's id for `set_mask_parameters` and `set_mask_inverted`, and
+    /// how much of the photo the mask covers; check it with `render_preview` and `mask_layer`.
+    /// To mask everything outside it (for example the background around a subject), invert the
+    /// layer with `set_mask_inverted`. Refused when the model finds nothing or is not installed
+    /// (the user downloads it in Rohditor's Settings).
     #[tool(annotations(destructive_hint = false, open_world_hint = false))]
     async fn add_mask(
         &self,
@@ -126,6 +152,20 @@ impl PhotoServer {
         let set =
             blocking(move |cancel| set_layer_parameters(host.as_ref(), &request, cancel)).await?;
         Ok(Json(set))
+    }
+
+    /// Invert or un-invert a mask layer component so it selects what is outside the shape
+    /// instead of inside (for example, inverting a Subject mask selects the background). For a
+    /// single-component layer, `component` may be omitted.
+    #[tool(annotations(destructive_hint = false, open_world_hint = false))]
+    async fn set_mask_inverted(
+        &self,
+        Parameters(request): Parameters<SetMaskInvertedRequest>,
+    ) -> Result<Json<MaskInverted>, String> {
+        let host = Arc::clone(&self.host);
+        let inverted =
+            blocking(move |cancel| invert_layer(host.as_ref(), &request, cancel)).await?;
+        Ok(Json(inverted))
     }
 }
 
@@ -290,6 +330,77 @@ fn patch_layer(
 /// the opacity itself in a transparent one.
 fn has_effect(parameter: LocalParameter, layer: &MaskLayer) -> bool {
     layer.enabled && (layer.opacity > 0.0 || parameter == LocalParameter::Opacity)
+}
+
+fn invert_layer(
+    host: &dyn PhotoHost,
+    request: &SetMaskInvertedRequest,
+    cancel: &CancellationToken,
+) -> Result<MaskInverted, HostError> {
+    let path = Path::new(&request.path);
+    let id = request.layer;
+    let mut target_component = None;
+    let mut failure: Option<HostError> = None;
+    let mut change = |edits: &PhotoEdits| {
+        let recipe = edits.recipe();
+        let Some(layer) = recipe.local.layer(id) else {
+            failure = Some(HostError::NoMaskLayer {
+                path: edits.path.clone(),
+                layer: id,
+            });
+            return recipe.clone();
+        };
+        let component = match request.component {
+            Some(index) if index < layer.components.len() => index,
+            Some(index) => {
+                failure = Some(HostError::InvalidRecipe {
+                    path: edits.path.clone(),
+                    reason: format!(
+                        "mask layer {id} has {} component(s), no component {index}",
+                        layer.components.len()
+                    ),
+                });
+                return recipe.clone();
+            }
+            None if layer.components.len() == 1 => 0,
+            None => {
+                failure = Some(HostError::InvalidRecipe {
+                    path: edits.path.clone(),
+                    reason: format!(
+                        "mask layer {id} has {} components; pass the 0-based component index to invert",
+                        layer.components.len()
+                    ),
+                });
+                return recipe.clone();
+            }
+        };
+        target_component = Some(component);
+        let edit = LayerEdit::ComponentInvert {
+            component,
+            invert: request.inverted,
+        };
+        edit.apply(recipe, id).unwrap_or_else(|| recipe.clone())
+    };
+    let label = if request.inverted {
+        "Agent: invert mask"
+    } else {
+        "Agent: uninvert mask"
+    };
+    let result = host.change_recipe(path, label, &mut change, cancel)?;
+    if let Some(error) = failure {
+        return Err(error);
+    }
+    let component = target_component.ok_or_else(|| HostError::NoMaskLayer {
+        path: result.edits.path.clone(),
+        layer: id,
+    })?;
+    Ok(MaskInverted {
+        path: display(&result.edits),
+        layer: id,
+        component,
+        inverted: request.inverted,
+        changed: result.changed,
+    })
 }
 
 /// The undo label: `Agent: set mask exposure`.

@@ -14,6 +14,7 @@ use super::{AgentPanel, closed_message, markdown};
 use crate::assets::Icon;
 use crate::theme::{RADIUS, SMALL_FONT_SIZE, theme};
 use crate::ui::button::{button, icon};
+use crate::ui::menu::MenuEntry;
 use crate::ui::selectable::{self, TextSelection, selectable_text};
 use crate::ui::test_id::TestId as _;
 use crate::ui::text_input;
@@ -62,6 +63,8 @@ impl AgentPanel {
             children.push(empty_thread(&agent).into_any_element());
         }
         let selection = self.selection.clone();
+        let right_selection = self.selection.clone();
+        let overlays = self.overlays.clone();
         let focus = self.selection.focus_handle(cx);
         div()
             .id("agent-thread")
@@ -83,6 +86,25 @@ impl AgentPanel {
             }))
             .on_mouse_down(MouseButton::Left, move |event, window, cx| {
                 selection.update(cx, |state, cx| state.mouse_down(event, window, cx));
+            })
+            .on_mouse_down(MouseButton::Right, move |event, window, cx| {
+                cx.stop_propagation();
+                let mut entries = Vec::new();
+                if right_selection.read(cx).has_selection() {
+                    let copy_selection = right_selection.clone();
+                    entries.push(MenuEntry::new("Copy", move |_, cx| {
+                        copy_selection.update(cx, TextSelection::copy);
+                    }));
+                }
+                let select_selection = right_selection.clone();
+                let select_focus = right_selection.focus_handle(cx);
+                entries.push(MenuEntry::new("Select All", move |window, cx| {
+                    window.focus(&select_focus, cx);
+                    select_selection.update(cx, TextSelection::select_all);
+                }));
+                overlays.update(cx, |overlays, cx| {
+                    overlays.show_menu(event.position, entries, window, cx);
+                });
             })
             .on_mouse_move(cx.listener(|this, event, _, cx| {
                 this.selection

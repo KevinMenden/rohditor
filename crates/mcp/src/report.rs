@@ -111,8 +111,9 @@ pub struct MaskSummary {
     pub id: u32,
     pub name: String,
     pub enabled: bool,
-    /// What the mask is built from, such as `Linear gradient` or `Sky` (an AI mask).
-    pub components: Vec<&'static str>,
+    /// What the mask is built from, such as `Linear gradient`, `Sky` (an AI mask), or
+    /// `Subject (inverted)`.
+    pub components: Vec<String>,
     /// The mask parameters (see `describe_parameters`) that are not neutral, with their
     /// values: the layer's adjustments, and its opacity when below 1.
     pub parameters: BTreeMap<&'static str, f64>,
@@ -226,7 +227,14 @@ impl MaskSummary {
             name: layer.name.clone(),
             enabled: layer.enabled,
             components: (layer.components.iter())
-                .map(|component| component.shape.label())
+                .map(|component| {
+                    let label = component.shape.label();
+                    if component.invert {
+                        format!("{label} (inverted)")
+                    } else {
+                        label.to_owned()
+                    }
+                })
                 .collect(),
             parameters: (LocalParameter::ALL.into_iter())
                 .filter(|parameter| parameter.is_changed(layer))

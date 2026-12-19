@@ -330,3 +330,85 @@ async fn mask_parameters_are_relative_clamped_and_checked() {
         "{no_layer}"
     );
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn inverting_a_mask_selects_the_other_half() {
+    let shoot = Shoot::new();
+    let client = client_with(&shoot, Arc::default()).await;
+    let path = shoot.path("b.ARW");
+    let before = preview(&client, json!({"path": path})).await;
+
+    structured(call(&client, "add_mask", json!({"path": path, "kind": "sky"})).await);
+    structured(
+        call(
+            &client,
+            "set_mask_parameters",
+            json!({"path": path, "layer": 0, "parameters": {"light.exposure": -1.5}}),
+        )
+        .await,
+    );
+    let inverted = structured(
+        call(
+            &client,
+            "set_mask_inverted",
+            json!({"path": path, "layer": 0, "inverted": true}),
+        )
+        .await,
+    );
+    assert_eq!(inverted["changed"], true);
+    assert_eq!(inverted["component"], 0);
+    assert_eq!(inverted["inverted"], true);
+
+    // Inverting a second time to the same value is a no-op.
+    let again = structured(
+        call(
+            &client,
+            "set_mask_inverted",
+            json!({"path": path, "layer": 0, "inverted": true}),
+        )
+        .await,
+    );
+    assert_eq!(again["changed"], false);
+
+    // Now the bottom half (ground) is darkened and the top half (sky) is untouched.
+    let after = preview(&client, json!({"path": path})).await;
+    assert!(
+        (luminance(after[0]) - luminance(before[0])).abs() < 3.0,
+        "sky {:?} -> {:?}",
+        before[0],
+        after[0]
+    );
+    assert!(
+        luminance(after[1]) < luminance(before[1]) - 15.0,
+        "ground {:?} -> {:?}",
+        before[1],
+        after[1]
+    );
+
+    // get_edits marks the component as inverted.
+    let report = structured(call(&client, "get_edits", json!({"path": path})).await);
+    assert_eq!(
+        report["other"]["masks"][0]["components"],
+        json!(["Sky (inverted)"])
+    );
+
+    // Bad layer and out-of-range component are refused.
+    let missing = error_text(
+        call(
+            &client,
+            "set_mask_inverted",
+            json!({"path": path, "layer": 7, "inverted": true}),
+        )
+        .await,
+    );
+    assert!(missing.contains("no mask layer with the id 7"), "{missing}");
+    let bad_component = error_text(
+        call(
+            &client,
+            "set_mask_inverted",
+            json!({"path": path, "layer": 0, "component": 2, "inverted": false}),
+        )
+        .await,
+    );
+    assert!(bad_component.contains("no component 2"), "{bad_component}");
+}

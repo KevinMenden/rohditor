@@ -157,6 +157,18 @@ fn a_turn_shows_the_plan_and_asks_before_a_tool_runs() {
     assert!(copied.contains("Temperature +400"), "{copied}");
     assert!(copied.contains("Done."), "{copied}");
 
+    // Right-clicking with a selection also offers Copy via the context menu.
+    harness
+        .cx
+        .update(|cx| cx.write_to_clipboard(gpui::ClipboardItem::new_string(String::new())));
+    harness.right_click("agent-user:0");
+    harness.click("menu:Copy");
+    let copied = harness
+        .cx
+        .update(|cx| cx.read_from_clipboard().and_then(|item| item.text()))
+        .unwrap_or_default();
+    assert!(copied.contains("Done."), "{copied}");
+
     // The thread list has it, and a new thread is another entry.
     harness.click("button:new-agent-thread");
     harness.wait_for_agent("the second thread", |state| {
