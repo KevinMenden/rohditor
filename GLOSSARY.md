@@ -348,6 +348,14 @@ _Avoid_: agent API, AI server
 Where the **MCP server**'s tools find photos (`PhotoHost` in `rohditor-mcp`): it lists them, reads their metadata, **Sidecar** marks and **Recipe**, renders them, gives each photo's default recipe, lists the user's **Presets** with those of enabled **Preset packs** and saves new ones (the headless host uses the editor's presets folder), and exports photos (the headless host through the engine's batch export, `check_export` and `export`). A tool changes a photo only by handing the host a pure function from the current recipe to the next one, which the host validates and keeps (`change_recipe`). The headless host (`HeadlessHost`, `Roots`) serves the RAW files below the root folders given on the command line and saves to their **Sidecars**; the live host (`LiveHost`, `LiveApp`) inside the desktop app applies changes to the active **Document** through `EditSession` as labelled undo steps (and writes **Sidecars** for non-open photos through the app so the two never overwrite each other).
 _Avoid_: backend, photo provider
 
+**Agent**:
+An AI agent program that speaks the Agent Client Protocol (ACP) over its stdin and stdout, which Rohditor starts so the user can chat with it about their photos: Claude, Codex or Gemini CLI through their ACP adapters, or a command of the user's own (`known_agents`, `AgentServer` in `rohditor-agent`; the choice is saved in the settings). Rohditor gives it the **MCP server** as its tools and a short system prompt, and no file system or terminal (`AgentConnection`).
+_Avoid_: assistant, bot, AI client
+
+**Agent thread**:
+One conversation with an **Agent** (an ACP session), modelled on Zed's agent threads: the user's messages, the agent's streamed replies and reasoning, its tool calls with their status and the permission requests the user answers, and its plan (`AgentThread` in `rohditor-agent`). A thread can be resumed later when the agent supports it (`session/load`).
+_Avoid_: chat, conversation, session (that is the agent's own record of it)
+
 ### Desktop app
 
 **Photo tab**:

@@ -40,6 +40,22 @@ pub struct AppSettings {
     disabled_plugins: BTreeSet<String>,
     /// Listen on a local socket so MCP agents can inspect and edit open photos in the desktop app.
     allow_agent_edits: bool,
+    /// The id of the **Agent** the agent panel starts: one of `rohditor-agent`'s known agents,
+    /// or `"custom"` for [`Self::custom_agent`]. `None` until the user picks one.
+    agent: Option<String>,
+    /// The user's own command for an **Agent**, kept while another one is picked.
+    custom_agent: Option<CustomAgentCommand>,
+}
+
+/// A command line that starts an ACP **Agent** of the user's choice.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct CustomAgentCommand {
+    pub program: String,
+    #[serde(default)]
+    pub args: Vec<String>,
+    /// Extra environment variables, such as an API key the agent reads.
+    #[serde(default)]
+    pub env: BTreeMap<String, String>,
 }
 
 /// The desktop's palette: the tint of its panels and text, and its accent. The photo surround
@@ -86,6 +102,8 @@ impl Default for AppSettings {
             active_models: BTreeMap::new(),
             disabled_plugins: BTreeSet::new(),
             allow_agent_edits: false,
+            agent: None,
+            custom_agent: None,
         }
     }
 }
@@ -177,6 +195,23 @@ impl AppSettings {
         self.allow_agent_edits = enabled;
     }
 
+    /// The id of the **Agent** the user picked, if any.
+    pub fn agent(&self) -> Option<&str> {
+        self.agent.as_deref()
+    }
+
+    pub fn set_agent(&mut self, id: Option<String>) {
+        self.agent = id;
+    }
+
+    pub const fn custom_agent(&self) -> Option<&CustomAgentCommand> {
+        self.custom_agent.as_ref()
+    }
+
+    pub fn set_custom_agent(&mut self, command: Option<CustomAgentCommand>) {
+        self.custom_agent = command;
+    }
+
     /// Whether going from `self` to `other` changes the developed pixels.
     /// The processor and the models are chosen at startup, so `cpu_only` and the
     /// active models do not count, and automatic noise reduction only applies to
@@ -226,6 +261,10 @@ struct StoredSettings {
     disabled_plugins: BTreeSet<String>,
     #[serde(default)]
     allow_agent_edits: Option<bool>,
+    #[serde(default)]
+    agent: Option<String>,
+    #[serde(default)]
+    custom_agent: Option<CustomAgentCommand>,
 }
 
 /// Load settings from `config_directory`; `None` means the application could
@@ -351,6 +390,8 @@ fn decode(bytes: &[u8]) -> Result<AppSettings, String> {
         active_models,
         disabled_plugins: stored.disabled_plugins,
         allow_agent_edits: stored.allow_agent_edits.unwrap_or(false),
+        agent: stored.agent,
+        custom_agent: stored.custom_agent,
     })
 }
 
@@ -382,6 +423,8 @@ fn save_to_path(path: &Path, settings: &AppSettings) -> io::Result<()> {
             .collect(),
         disabled_plugins: settings.disabled_plugins.clone(),
         allow_agent_edits: Some(settings.allow_agent_edits),
+        agent: settings.agent.clone(),
+        custom_agent: settings.custom_agent.clone(),
     };
     let mut bytes = serde_json::to_vec_pretty(&stored).map_err(io::Error::other)?;
     bytes.push(b'\n');
@@ -678,5 +721,25 @@ mod tests {
         save_to_path(&path, &settings).expect("save settings");
         let loaded = load_from_path(&path);
         assert!(loaded.settings.allow_agent_edits());
+    }
+
+    #[test]
+    fn the_agent_choice_and_custom_command_round_trip() {
+        let directory = TestDirectory::new();
+        let path = directory.path().join("settings.json");
+        let mut settings = AppSettings::default();
+        assert_eq!((settings.agent(), settings.custom_agent()), (None, None));
+
+        let command = CustomAgentCommand {
+            program: "/opt/agent/bin/agent".into(),
+            args: vec!["--acp".into()],
+            env: BTreeMap::from([("AGENT_KEY".into(), "secret".into())]),
+        };
+        settings.set_agent(Some("custom".into()));
+        settings.set_custom_agent(Some(command.clone()));
+        save_to_path(&path, &settings).expect("save settings");
+        let loaded = load_from_path(&path).settings;
+        assert_eq!(loaded.agent(), Some("custom"));
+        assert_eq!(loaded.custom_agent(), Some(&command));
     }
 }

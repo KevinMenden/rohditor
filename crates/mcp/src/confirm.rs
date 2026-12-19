@@ -12,6 +12,10 @@
 //!
 //! A client that cannot ask (it declared no form elicitation) gets the call refused, unless
 //! the server was started to allow it without confirmation.
+//!
+//! In both cases the client, not the model, shows the question and relays the user's answer,
+//! so the `requestState` is a plain digest of the whole request that ties the answer to it, not
+//! a secret the model must be kept from.
 
 use std::collections::BTreeMap;
 use std::hash::{DefaultHasher, Hash as _, Hasher as _};

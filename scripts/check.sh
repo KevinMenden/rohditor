@@ -38,6 +38,12 @@ if grep -rl 'rohditor-mcp' --include=Cargo.toml crates | grep -v '^crates/mcp/';
     echo "a crate below the apps depends on rohditor-mcp" >&2
     exit 1
 fi
+# The ACP client stays apart from the rest: frontends connect it to the MCP server.
+if cargo tree --locked --edges normal --prefix none --package rohditor-agent \
+    | tail -n +2 | grep -Eq '^rohditor-'; then
+    echo "rohditor-agent depends on another workspace crate" >&2
+    exit 1
+fi
 assert_no_dependencies rohditor-cli 'rohditor-desktop'
 # The shared app directories stay a leaf.
 # (`tail` skips the package itself, which `cargo tree` lists first.)
