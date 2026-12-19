@@ -64,13 +64,27 @@ impl Content {
             acp::ToolCallContent::Diff(diff) => {
                 let path = diff.path.display().to_string();
                 Some(Self::Link {
-                    uri: format!("file://{path}"),
+                    uri: file_uri(&path),
                     name: path,
                 })
             }
             _ => None,
         }
     }
+}
+
+/// A `file://` URI for `path`, percent-encoding every byte but the unreserved characters,
+/// `/` and `:` (so spaces, `#` and `?` stay part of the path).
+fn file_uri(path: &str) -> String {
+    let mut uri = String::from("file://");
+    for byte in path.bytes() {
+        if byte.is_ascii_alphanumeric() || b"-._~/:".contains(&byte) {
+            uri.push(char::from(byte));
+        } else {
+            uri.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    uri
 }
 
 #[cfg(test)]
@@ -89,6 +103,18 @@ mod tests {
         );
         let broken = acp::ContentBlock::Image(acp::ImageContent::new("not base64!", "image/png"));
         assert_eq!(Content::from_block(broken), None);
+    }
+
+    #[test]
+    fn diff_links_percent_encode_the_path() {
+        let diff = acp::ToolCallContent::Diff(acp::Diff::new("/photos/my edit #2.xmp", "new"));
+        assert_eq!(
+            Content::from_tool_call_content(diff),
+            Some(Content::Link {
+                uri: "file:///photos/my%20edit%20%232.xmp".into(),
+                name: "/photos/my edit #2.xmp".into(),
+            })
+        );
     }
 
     #[test]

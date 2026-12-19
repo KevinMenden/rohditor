@@ -53,7 +53,8 @@ pub struct CustomAgentCommand {
     pub program: String,
     #[serde(default)]
     pub args: Vec<String>,
-    /// Extra environment variables, such as an API key the agent reads.
+    /// Extra environment variables for the agent. They are saved in plain text in the settings
+    /// file, so a secret such as an API key is better set in the environment Rohditor starts in.
     #[serde(default)]
     pub env: BTreeMap<String, String>,
 }

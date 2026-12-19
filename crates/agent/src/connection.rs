@@ -19,7 +19,7 @@ use crate::WakeFn;
 use crate::content::Content;
 use crate::servers::{AgentCommand, AgentServer};
 use crate::state::{AgentState, AuthStatus};
-use crate::thread::{AgentThread, PermissionId, ThreadId, ThreadStatus};
+use crate::thread::{AgentThread, PermissionId, ThreadError, ThreadId, ThreadStatus};
 use crate::worker::{self, Command};
 
 /// What every session of a connection gets.
@@ -162,11 +162,21 @@ impl AgentConnection {
             thread.push_user_message(content);
             Ok(session_id)
         })?;
-        self.send_checked(Command::Prompt {
+        let sent = self.send_checked(Command::Prompt {
             thread,
             session_id,
             blocks,
-        })
+        });
+        if sent.is_err() {
+            // The agent is gone: the message was never sent, and the thread cannot go on.
+            self.shared.update(|state| {
+                if let Some(thread) = state.thread_mut(thread) {
+                    thread.status = ThreadStatus::Unavailable;
+                    thread.error = Some(ThreadError::Disconnected);
+                }
+            });
+        }
+        sent
     }
 
     /// Stop the thread's current turn: unanswered permission requests are cancelled at once,
