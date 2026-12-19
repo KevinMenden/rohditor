@@ -17,13 +17,13 @@ use crate::ui::test_id::TestId as _;
 
 pub fn dropdown(
     id: impl Into<SharedString>,
-    label: &'static str,
+    label: impl Into<SharedString>,
     value: impl Into<SharedString>,
     overlays: Entity<Overlays>,
     entries: impl Fn(&mut Window, &mut App) -> Vec<MenuEntry> + 'static,
 ) -> Stateful<Div> {
     let theme = theme();
-    let (id, value) = (id.into(), value.into());
+    let (id, label, value) = (id.into(), label.into(), value.into());
     let bounds = Rc::new(Cell::new(Bounds::<Pixels>::default()));
     let measured = Rc::clone(&bounds);
     div()

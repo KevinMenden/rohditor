@@ -336,3 +336,137 @@ fn launching_a_missing_program_closes_the_connection() {
         "{status:?}"
     );
 }
+
+#[test]
+fn modes_and_config_options_can_be_changed_on_new_and_loaded_threads() {
+    let (connection, wakes, log) = connect(settings());
+    let thread = connection.new_thread(cwd());
+    wait_for_status(&connection, &wakes, thread, ThreadStatus::Idle);
+
+    // Unknown thread returns UnknownThread.
+    assert_eq!(
+        connection.set_mode(ThreadId(999), "plan"),
+        Err(RequestError::UnknownThread)
+    );
+    assert_eq!(
+        connection.set_config_option(ThreadId(999), "model", "opus"),
+        Err(RequestError::UnknownThread)
+    );
+    // Unknown config option id returns Unsupported.
+    assert_eq!(
+        connection.set_config_option(thread, "nonexistent", "x"),
+        Err(RequestError::Unsupported)
+    );
+
+    let (modes, options) = connection.read(|state| {
+        let t = state.thread(thread).unwrap();
+        (t.modes.clone(), t.config_options.clone())
+    });
+    assert_eq!(modes.unwrap().current, "ask");
+    assert_eq!(options[0].id, "model");
+    assert_eq!(options[0].current, "sonnet");
+
+    connection.set_mode(thread, "plan").unwrap();
+    wait_for(&connection, &wakes, |state| {
+        (state.thread(thread)?.modes.as_ref()?.current == "plan").then_some(())
+    });
+
+    connection
+        .set_config_option(thread, "model", "opus")
+        .unwrap();
+    wait_for(&connection, &wakes, |state| {
+        (state.thread(thread)?.config_options.first()?.current == "opus").then_some(())
+    });
+
+    let loaded = connection
+        .load_thread("earlier-session".into(), cwd())
+        .unwrap();
+    wait_for_status(&connection, &wakes, loaded, ThreadStatus::Idle);
+    let (loaded_mode, loaded_model) = connection.read(|state| {
+        let t = state.thread(loaded).unwrap();
+        (
+            t.modes.as_ref().map(|m| m.current.clone()),
+            t.config_options.first().map(|o| o.current.clone()),
+        )
+    });
+    assert_eq!(loaded_mode.as_deref(), Some("ask"));
+    assert_eq!(loaded_model.as_deref(), Some("sonnet"));
+
+    let log = log.lock().unwrap();
+    assert_eq!(
+        log.set_modes,
+        [(FAKE_SESSION.to_owned(), "plan".to_owned())]
+    );
+    assert_eq!(
+        log.set_config_options,
+        [(
+            FAKE_SESSION.to_owned(),
+            "model".to_owned(),
+            "opus".to_owned()
+        )]
+    );
+}
+
+#[test]
+fn rejected_mode_and_config_option_requests_set_thread_error() {
+    let (connection, wakes, _log) = connect(settings());
+    let thread = connection.new_thread(cwd());
+    wait_for_status(&connection, &wakes, thread, ThreadStatus::Idle);
+
+    // Rejected mode leaves current mode unchanged and sets thread.error.
+    connection.set_mode(thread, "invalid-mode").unwrap();
+    let error = wait_for(&connection, &wakes, |state| {
+        state.thread(thread)?.error.clone()
+    });
+    assert_eq!(error, ThreadError::Agent("unknown mode".into()));
+    let current_mode = connection.read(|state| {
+        state
+            .thread(thread)
+            .unwrap()
+            .modes
+            .as_ref()
+            .unwrap()
+            .current
+            .clone()
+    });
+    assert_eq!(current_mode, "ask");
+
+    // A successful mode change clears the error.
+    connection.set_mode(thread, "plan").unwrap();
+    wait_for(&connection, &wakes, |state| {
+        let t = state.thread(thread)?;
+        (t.modes.as_ref()?.current == "plan" && t.error.is_none()).then_some(())
+    });
+
+    // Rejected config option value leaves current value unchanged and sets thread.error.
+    connection
+        .set_config_option(thread, "model", "invalid-model")
+        .unwrap();
+    let error = wait_for(&connection, &wakes, |state| {
+        state.thread(thread)?.error.clone()
+    });
+    assert_eq!(
+        error,
+        ThreadError::Agent("unknown config option or value".into())
+    );
+    let current_model = connection.read(|state| {
+        state
+            .thread(thread)
+            .unwrap()
+            .config_options
+            .first()
+            .unwrap()
+            .current
+            .clone()
+    });
+    assert_eq!(current_model, "sonnet");
+
+    // A successful config option change clears the error.
+    connection
+        .set_config_option(thread, "model", "opus")
+        .unwrap();
+    wait_for(&connection, &wakes, |state| {
+        let t = state.thread(thread)?;
+        (t.config_options.first()?.current == "opus" && t.error.is_none()).then_some(())
+    });
+}

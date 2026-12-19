@@ -231,6 +231,57 @@ impl AgentConnection {
         sent
     }
 
+    /// Ask the agent to switch `thread` to `mode_id` (`session/set_mode`).
+    pub fn set_mode(&self, thread: ThreadId, mode_id: &str) -> Result<(), RequestError> {
+        let session_id = self.read(|state| {
+            let thread = state.thread(thread).ok_or(RequestError::UnknownThread)?;
+            if thread.modes.is_none() {
+                return Err(RequestError::Unsupported);
+            }
+            thread
+                .session_id
+                .clone()
+                .filter(|_| thread.status != ThreadStatus::Unavailable)
+                .ok_or(RequestError::ThreadBusy)
+        })?;
+        self.send_checked(Command::SetMode {
+            thread,
+            session_id,
+            mode_id: mode_id.to_owned(),
+        })
+    }
+
+    /// Ask the agent to set a select configuration option (such as the model) on `thread`
+    /// (`session/set_config_option`).
+    pub fn set_config_option(
+        &self,
+        thread: ThreadId,
+        config_id: &str,
+        value: &str,
+    ) -> Result<(), RequestError> {
+        let session_id = self.read(|state| {
+            let thread = state.thread(thread).ok_or(RequestError::UnknownThread)?;
+            if !thread
+                .config_options
+                .iter()
+                .any(|option| option.id == config_id)
+            {
+                return Err(RequestError::Unsupported);
+            }
+            thread
+                .session_id
+                .clone()
+                .filter(|_| thread.status != ThreadStatus::Unavailable)
+                .ok_or(RequestError::ThreadBusy)
+        })?;
+        self.send_checked(Command::SetConfigOption {
+            thread,
+            session_id,
+            config_id: config_id.to_owned(),
+            value: value.to_owned(),
+        })
+    }
+
     fn send(&self, command: Command) {
         if self.send_checked(command).is_err() {
             // The worker has stopped; it already marked the threads unavailable, and marks

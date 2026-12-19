@@ -19,6 +19,7 @@ mod connection;
 mod content;
 #[cfg(any(test, feature = "fake-agent"))]
 pub mod fake;
+mod options;
 mod servers;
 mod state;
 mod thread;
@@ -28,6 +29,7 @@ use std::sync::Arc;
 
 pub use connection::{AgentConnection, McpServerCommand, RequestError, SessionSettings};
 pub use content::{Content, Image};
+pub use options::{ConfigCategory, ConfigChoice, ConfigOption, SessionMode, SessionModes};
 pub use servers::{AgentCommand, AgentServer, CUSTOM_AGENT_ID, find_agent, known_agents};
 pub use state::{
     AgentFeatures, AgentInfo, AgentState, AuthMethod, AuthStatus, ConnectionStatus, SessionSummary,

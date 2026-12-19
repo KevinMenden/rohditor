@@ -241,3 +241,40 @@ fn the_message_box_grows_with_its_lines_and_enter_still_sends() {
     );
     harness.capture("agent-multiline-wrapped");
 }
+
+#[test]
+#[ignore = "requires a wgpu adapter"]
+fn mode_and_model_pickers_update_the_session() {
+    let mut harness = Harness::with_fake_agent();
+    harness.keys("secondary-?");
+    harness.wait_for_agent("the first thread", |state| {
+        first_status(state) == Some(ThreadStatus::Idle)
+    });
+
+    harness.find("dropdown:agent-mode");
+    harness.find("dropdown:agent-option:model");
+
+    harness.click("dropdown:agent-mode");
+    harness.find("menu:Plan");
+    harness.capture("agent-mode-menu");
+    harness.click("menu:Plan");
+    harness.wait_for_agent("mode switched to plan", |state| {
+        state
+            .threads
+            .first()
+            .and_then(|thread| thread.modes.as_ref())
+            .is_some_and(|modes| modes.current == "plan")
+    });
+
+    harness.click("dropdown:agent-option:model");
+    harness.find("menu:Opus");
+    harness.click("menu:Opus");
+    harness.wait_for_agent("model switched to opus", |state| {
+        state
+            .threads
+            .first()
+            .and_then(|thread| thread.config_options.first())
+            .is_some_and(|option| option.current == "opus")
+    });
+    harness.capture("agent-mode-model-picked");
+}

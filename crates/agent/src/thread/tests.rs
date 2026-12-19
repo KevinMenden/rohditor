@@ -161,3 +161,74 @@ fn a_failed_turn_keeps_the_error_and_returns_to_idle() {
     thread.push_user_message(Vec::new());
     assert_eq!(thread.error, None);
 }
+
+#[test]
+fn mode_and_config_option_updates_preserve_and_filter_values() {
+    let mut thread = thread();
+    let modes = acp::SessionModeState::new(
+        "ask",
+        vec![
+            acp::SessionMode::new("ask", "Ask"),
+            acp::SessionMode::new("plan", "Plan"),
+        ],
+    );
+    let grouped = acp::SessionConfigSelectOptions::Grouped(vec![
+        acp::SessionConfigSelectGroup::new(
+            "fast",
+            "Fast",
+            vec![acp::SessionConfigSelectOption::new("haiku", "Haiku")],
+        ),
+        acp::SessionConfigSelectGroup::new(
+            "capable",
+            "Capable",
+            vec![acp::SessionConfigSelectOption::new("opus", "Opus")],
+        ),
+    ]);
+    let options = vec![
+        acp::SessionConfigOption::select("model", "Model", "opus", grouped)
+            .category(acp::SessionConfigOptionCategory::Model),
+        acp::SessionConfigOption::boolean("verbose", "Verbose", true),
+    ];
+
+    thread.set_session_options(Some(modes), Some(options));
+    assert_eq!(thread.modes.as_ref().unwrap().current_name(), "Ask");
+    assert_eq!(thread.config_options.len(), 1);
+    let model = &thread.config_options[0];
+    assert_eq!(model.id, "model");
+    assert_eq!(model.current_name(), "Opus");
+    assert_eq!(model.choices.len(), 2);
+    assert_eq!(model.choices[0].group.as_deref(), Some("Fast"));
+    assert_eq!(model.choices[1].group.as_deref(), Some("Capable"));
+
+    // Omitted fields in a subsequent response keep existing values.
+    thread.set_session_options(None, None);
+    assert_eq!(thread.modes.as_ref().unwrap().current, "ask");
+    assert_eq!(thread.config_options.len(), 1);
+
+    // Server-pushed updates change current mode and replace config options.
+    thread.apply_update(acp::SessionUpdate::CurrentModeUpdate(
+        acp::CurrentModeUpdate::new("plan"),
+    ));
+    assert_eq!(thread.modes.as_ref().unwrap().current_name(), "Plan");
+    thread.apply_update(acp::SessionUpdate::ConfigOptionUpdate(
+        acp::ConfigOptionUpdate::new(vec![
+            acp::SessionConfigOption::boolean("flag", "Flag", false),
+            acp::SessionConfigOption::select(
+                "effort",
+                "Effort",
+                "high",
+                vec![
+                    acp::SessionConfigSelectOption::new("low", "Low"),
+                    acp::SessionConfigSelectOption::new("high", "High"),
+                ],
+            )
+            .category(acp::SessionConfigOptionCategory::ThoughtLevel),
+        ]),
+    ));
+    assert_eq!(thread.config_options.len(), 1);
+    assert_eq!(thread.config_options[0].id, "effort");
+    assert_eq!(
+        thread.config_options[0].category,
+        Some(crate::ConfigCategory::ThoughtLevel)
+    );
+}

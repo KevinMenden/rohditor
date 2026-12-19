@@ -1,6 +1,7 @@
 //! The message box at the bottom: the text, the agent to talk to, and Send or Stop.
 
 use gpui::{Context, IntoElement, div, prelude::*, px};
+use rohditor_agent::{ConfigCategory, ConfigOption, SessionModes};
 
 use super::{AgentPanel, accepts_messages, launch};
 use crate::assets::Icon;
@@ -14,12 +15,39 @@ use crate::ui::test_id::TestId as _;
 impl AgentPanel {
     pub(super) fn composer_view(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let theme = theme();
-        let status = self.connection().and_then(|connection| {
-            connection.read(|state| Some(state.thread(self.active?)?.status))
+        let active = self.connection().and_then(|connection| {
+            connection.read(|state| {
+                let thread = state.thread(self.active?)?;
+                Some((
+                    thread.status,
+                    thread.modes.clone(),
+                    thread.config_options.clone(),
+                ))
+            })
         });
+        let status = active.as_ref().map(|(status, _, _)| *status);
         let generating = status == Some(rohditor_agent::ThreadStatus::Generating);
         let ready = status.is_some_and(accepts_messages);
         let has_text = !self.composer.read(cx).text().trim().is_empty();
+        let has_mode_option = active.as_ref().is_some_and(|(_, _, options)| {
+            options
+                .iter()
+                .any(|option| option.category == Some(ConfigCategory::Mode))
+        });
+        let mode_picker = active.as_ref().and_then(|(_, modes, _)| {
+            let modes = modes.as_ref()?;
+            (!has_mode_option && !modes.available.is_empty()).then(|| self.mode_dropdown(modes, cx))
+        });
+        let option_pickers: Vec<_> = active
+            .as_ref()
+            .map(|(_, _, options)| {
+                options
+                    .iter()
+                    .filter(|option| !option.choices.is_empty())
+                    .map(|option| self.config_option_dropdown(option, cx))
+                    .collect()
+            })
+            .unwrap_or_default();
         let send = if generating {
             icon_button(
                 "agent-stop",
@@ -66,8 +94,20 @@ impl AgentPanel {
                     .flex()
                     .items_center()
                     .justify_between()
+                    .gap_2()
                     .text_size(SMALL_FONT_SIZE)
-                    .child(self.agent_dropdown(cx))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .items_center()
+                            .gap_1()
+                            .flex_1()
+                            .min_w_0()
+                            .child(self.agent_dropdown(cx))
+                            .children(mode_picker)
+                            .children(option_pickers),
+                    )
                     .child(send),
             )
     }
@@ -100,6 +140,73 @@ impl AgentPanel {
                             let _ = panel.update(cx, |panel, cx| panel.choose_agent(id, cx));
                         })
                         .checked(current.as_ref() == Some(&agent.id))
+                    })
+                    .collect()
+            },
+        )
+    }
+
+    /// The session mode reported by the agent (`session/set_mode`).
+    fn mode_dropdown(
+        &self,
+        modes: &SessionModes,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let current = modes.current.clone();
+        let value = modes.current_name().to_owned();
+        let available = modes.available.clone();
+        let panel = cx.entity().downgrade();
+        dropdown(
+            "agent-mode",
+            "Mode",
+            value,
+            self.overlays.clone(),
+            move |_, _| {
+                available
+                    .iter()
+                    .map(|mode| {
+                        let (panel, id) = (panel.clone(), mode.id.clone());
+                        MenuEntry::new(mode.name.clone(), move |_, cx| {
+                            let id = id.clone();
+                            let _ = panel.update(cx, |panel, cx| panel.choose_mode(id, cx));
+                        })
+                        .checked(current == mode.id)
+                    })
+                    .collect()
+            },
+        )
+    }
+
+    /// A select configuration option reported by the agent (`session/set_config_option`), such
+    /// as the model picker.
+    fn config_option_dropdown(
+        &self,
+        option: &ConfigOption,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let config_id = option.id.clone();
+        let current = option.current.clone();
+        let value = option.current_name().to_owned();
+        let choices = option.choices.clone();
+        let panel = cx.entity().downgrade();
+        dropdown(
+            format!("agent-option:{}", option.id),
+            option.name.clone(),
+            value,
+            self.overlays.clone(),
+            move |_, _| {
+                choices
+                    .iter()
+                    .map(|choice| {
+                        let (panel, config_id, value) =
+                            (panel.clone(), config_id.clone(), choice.value.clone());
+                        MenuEntry::new(choice.name.clone(), move |_, cx| {
+                            let (config_id, value) = (config_id.clone(), value.clone());
+                            let _ = panel.update(cx, |panel, cx| {
+                                panel.choose_config_option(config_id, value, cx)
+                            });
+                        })
+                        .checked(current == choice.value)
                     })
                     .collect()
             },

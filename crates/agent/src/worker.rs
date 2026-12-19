@@ -17,6 +17,7 @@ use futures::future::{self, Either};
 use tracing::warn;
 
 use crate::connection::{SessionSettings, Shared};
+use crate::options::ConfigOption;
 use crate::state::{AuthStatus, SessionSummary};
 use crate::thread::{StopReason, ThreadError, ThreadId, ThreadStatus};
 
@@ -46,6 +47,17 @@ pub(crate) enum Command {
     },
     ListSessions {
         cwd: Option<PathBuf>,
+    },
+    SetMode {
+        thread: ThreadId,
+        session_id: String,
+        mode_id: String,
+    },
+    SetConfigOption {
+        thread: ThreadId,
+        session_id: String,
+        config_id: String,
+        value: String,
     },
 }
 
@@ -195,6 +207,7 @@ fn send_command(
                         match result {
                             Ok(response) => {
                                 thread.session_id = Some(response.session_id.to_string());
+                                thread.set_session_options(response.modes, response.config_options);
                                 thread.status = ThreadStatus::Idle;
                             }
                             Err(error) => {
@@ -223,7 +236,10 @@ fn send_command(
                             return;
                         };
                         match result {
-                            Ok(_) => thread.status = ThreadStatus::Idle,
+                            Ok(response) => {
+                                thread.set_session_options(response.modes, response.config_options);
+                                thread.status = ThreadStatus::Idle;
+                            }
                             Err(error) => {
                                 thread.status = ThreadStatus::Unavailable;
                                 thread.error = Some(thread_error(&error));
@@ -290,6 +306,67 @@ fn send_command(
                         }),
                         Err(error) => warn!(%error, "the agent could not list its sessions"),
                     }
+                    future::ready(Ok(()))
+                })
+        }
+        Command::SetMode {
+            thread,
+            session_id,
+            mode_id,
+        } => {
+            let shared = Arc::clone(shared);
+            connection
+                .send_request(acp::SetSessionModeRequest::new(session_id, mode_id.clone()))
+                .on_receiving_result(move |result| {
+                    shared.update(|state| {
+                        let Some(thread) = state.thread_mut(thread) else {
+                            return;
+                        };
+                        match result {
+                            Ok(_) => {
+                                thread.error = None;
+                                if let Some(modes) = &mut thread.modes {
+                                    modes.current = mode_id;
+                                }
+                            }
+                            Err(error) => {
+                                warn!(%error, "the agent could not change session mode");
+                                thread.error = Some(thread_error(&error));
+                            }
+                        }
+                    });
+                    future::ready(Ok(()))
+                })
+        }
+        Command::SetConfigOption {
+            thread,
+            session_id,
+            config_id,
+            value,
+        } => {
+            let shared = Arc::clone(shared);
+            let value = acp::SessionConfigOptionValue::value_id(value);
+            connection
+                .send_request(acp::SetSessionConfigOptionRequest::new(
+                    session_id, config_id, value,
+                ))
+                .on_receiving_result(move |result| {
+                    shared.update(|state| {
+                        let Some(thread) = state.thread_mut(thread) else {
+                            return;
+                        };
+                        match result {
+                            Ok(response) => {
+                                thread.error = None;
+                                thread.config_options =
+                                    ConfigOption::list_from_acp(response.config_options);
+                            }
+                            Err(error) => {
+                                warn!(%error, "the agent could not change a session config option");
+                                thread.error = Some(thread_error(&error));
+                            }
+                        }
+                    });
                     future::ready(Ok(()))
                 })
         }
