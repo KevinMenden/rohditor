@@ -560,3 +560,44 @@ async fn forwarding_stops_when_the_app_closes_first() {
     .expect("forwarding must not wait for stdin")
     .unwrap();
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_mask_added_to_the_open_photo_is_one_undo_step() {
+    let shoot = Shoot::new();
+    let app = Arc::new(TestLiveApp::new(&shoot));
+    let host = LiveHost::new(
+        Arc::clone(&app) as Arc<dyn LiveApp>,
+        Arc::new(FixtureDecoder),
+        session_pipeline(None),
+    )
+    .with_mask_models(Arc::new(super::masks::StubMasks::default()));
+    let client = connect(Arc::new(host)).await;
+    let active_path = shoot.root.join("a.ARW");
+    let sidecar_before = load_recipe(&active_path).unwrap();
+
+    let added = structured(
+        call(
+            &client,
+            "add_mask",
+            json!({"path": active_path.display().to_string(), "kind": "sky"}),
+        )
+        .await,
+    );
+    let layer = added["layer"].as_u64().unwrap();
+    {
+        let doc = app.document.lock().unwrap();
+        let doc = doc.as_ref().unwrap();
+        assert_eq!(doc.edits.recipe().local.layers.len(), 1);
+        assert_eq!(doc.edits.undo_label(), Some("Agent: add sky mask"));
+    }
+    assert_eq!(load_recipe(&active_path).unwrap(), sidecar_before);
+
+    // The overlay renders from the open document's unsaved recipe.
+    let tinted = call(
+        &client,
+        "render_preview",
+        json!({"path": active_path.display().to_string(), "mask_layer": layer}),
+    )
+    .await;
+    assert_ne!(tinted.is_error, Some(true), "{tinted:?}");
+}

@@ -12,7 +12,7 @@ use crate::HSL_CHANNEL_COUNT;
 /// Version of the parameter API (names, units and value meanings), as
 /// `(major, minor)`. Adding a name is a minor bump; renaming or removing one,
 /// or changing what its value means, is a major bump.
-pub const PARAMETER_API_VERSION: (u32, u32) = (1, 0);
+pub const PARAMETER_API_VERSION: (u32, u32) = (1, 1);
 
 /// The color mixer's names, by channel: hue, saturation and luminance.
 const HSL_NAMES: [[&str; 3]; HSL_CHANNEL_COUNT] = [

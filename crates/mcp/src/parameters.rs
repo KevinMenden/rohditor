@@ -1,7 +1,10 @@
 //! The parameter catalogue: every named **Recipe** parameter an agent can read and set, as
-//! `describe_parameters` and the `rohditor://parameters` resource return it.
+//! `describe_parameters` and the `rohditor://parameters` resource return it, with those of a
+//! **Mask layer**.
 
-use rohditor_edit::{PARAMETER_API_VERSION, Parameter, ParameterUnit, RecipeSection};
+use rohditor_edit::{
+    LocalParameter, PARAMETER_API_VERSION, Parameter, ParameterUnit, RecipeSection,
+};
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -16,6 +19,23 @@ pub struct ParameterCatalogue {
     pub parameters: Vec<ParameterDescription>,
     /// The sections, which `reset` takes, in the order the editor lists them.
     pub sections: Vec<SectionDescription>,
+    /// The parameters of one mask layer, which `set_mask_parameters` takes. A slider that also
+    /// exists for the whole photo has the same name, but its description says what the value
+    /// means inside a mask: some are offsets on the photo's value or relative shifts.
+    pub mask_parameters: Vec<MaskParameterDescription>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
+pub struct MaskParameterDescription {
+    /// The stable name, such as `light.exposure` or `mask.opacity`.
+    pub name: &'static str,
+    /// As for the photo's parameters.
+    pub unit: &'static str,
+    pub minimum: f64,
+    pub maximum: f64,
+    /// The value without an effect, which a new mask layer starts from.
+    pub neutral: f64,
+    pub description: &'static str,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
@@ -62,6 +82,19 @@ impl ParameterCatalogue {
                     name: section,
                     label: section.label(),
                     photo_specific: section.is_photo_specific(),
+                })
+                .collect(),
+            mask_parameters: (LocalParameter::ALL.into_iter())
+                .map(|parameter| {
+                    let range = parameter.range();
+                    MaskParameterDescription {
+                        name: parameter.name(),
+                        unit: unit_name(parameter.unit()),
+                        minimum: rounded(range.minimum),
+                        maximum: rounded(range.maximum),
+                        neutral: rounded(range.neutral),
+                        description: parameter.description(),
+                    }
                 })
                 .collect(),
         }

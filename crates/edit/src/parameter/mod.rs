@@ -10,15 +10,17 @@
 //!
 //! Agents and command plugins address parameters by stable names (`name.rs`)
 //! with a description and unit (`description.rs`), and set them with a patch
-//! (`patch.rs`).
+//! (`patch.rs`). The numbers of one mask layer have names too (`local.rs`).
 
 mod description;
+mod local;
 mod name;
 mod patch;
 #[cfg(test)]
 mod tests;
 
 pub use description::ParameterUnit;
+pub use local::{LocalParameter, apply_local_parameter_patch};
 pub use name::PARAMETER_API_VERSION;
 pub use patch::{PatchRejection, PatchedRecipe, RejectedPatchEntry, apply_parameter_patch};
 

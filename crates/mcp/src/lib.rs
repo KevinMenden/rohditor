@@ -1,5 +1,5 @@
 //! Rohditor for AI agents: an MCP server whose tools look at RAW photos, read and change
-//! their edits, copy looks between them with copied settings and **Presets**, and export
+//! their edits, add and adjust **AI masks**, copy looks between them with copied settings and **Presets**, and export
 //! them once the user has confirmed.
 //!
 //! The tools ([`PhotoServer`]) are written against the [`PhotoHost`] trait, so they work the
@@ -21,6 +21,8 @@ mod host;
 mod info;
 mod jpeg;
 mod live;
+mod mask_tools;
+mod masks;
 mod parameters;
 mod preset_tools;
 mod prompts;
@@ -50,8 +52,12 @@ pub use info::{Marks, PhotoInfo, PhotoList, PhotoSummary};
 pub use live::{
     LiveApp, LiveAppState, LiveApplyOutcome, LiveDocumentSnapshot, LiveHost, same_path,
 };
+pub use mask_tools::{
+    AddMaskRequest, AddedMask, MaskKind, MaskParametersSet, SetMaskParametersRequest,
+};
 pub use parameters::{
-    PARAMETERS_URI, ParameterCatalogue, ParameterDescription, SectionDescription,
+    MaskParameterDescription, PARAMETERS_URI, ParameterCatalogue, ParameterDescription,
+    SectionDescription,
 };
 pub use preset_tools::{Applied, PresetList, PresetSummary, SettingsApplied};
 pub use report::{

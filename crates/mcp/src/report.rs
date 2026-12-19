@@ -1,9 +1,12 @@
 //! What `get_edits` returns: every named parameter with its value, and summaries of the
 //! edits that are not single numbers (white balance mode, curves, crop, masks, plugins, ...).
 
+use std::collections::BTreeMap;
+
 use rohditor_edit::{
     CameraProfileSelection, CurveChannel, EditRecipe, HighlightMethod, LensCorrection,
-    LensProfileSelection, Parameter, RecipeSection, ToneCurve, WhiteBalance, changed_sections,
+    LensProfileSelection, LocalParameter, MaskLayer, Parameter, RecipeSection, ToneCurve,
+    WhiteBalance, changed_sections,
 };
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -61,7 +64,7 @@ pub struct OtherEdits {
     pub channel_curves: Vec<&'static str>,
     pub geometry: GeometrySummary,
     pub lens: LensSummary,
-    /// The mask layers, each with its own local adjustments.
+    /// The mask layers, in the order they apply, each with its own local adjustments.
     pub masks: Vec<MaskSummary>,
     /// How many spot heal and clone spots there are.
     pub retouch_spots: usize,
@@ -104,11 +107,15 @@ pub struct LensSummary {
 
 #[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
 pub struct MaskSummary {
+    /// What `set_mask_parameters` and `render_preview` take to name this layer.
+    pub id: u32,
     pub name: String,
     pub enabled: bool,
-    pub opacity: f64,
-    /// What the mask is built from, such as `Linear gradient` or `Sky`.
+    /// What the mask is built from, such as `Linear gradient` or `Sky` (an AI mask).
     pub components: Vec<&'static str>,
+    /// The mask parameters (see `describe_parameters`) that are not neutral, with their
+    /// values: the layer's adjustments, and its opacity when below 1.
+    pub parameters: BTreeMap<&'static str, f64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
@@ -189,16 +196,7 @@ impl OtherEdits {
                 .collect(),
             geometry: GeometrySummary::new(recipe),
             lens: LensSummary::new(recipe),
-            masks: (recipe.local.layers.iter())
-                .map(|layer| MaskSummary {
-                    name: layer.name.clone(),
-                    enabled: layer.enabled,
-                    opacity: rounded(layer.opacity),
-                    components: (layer.components.iter())
-                        .map(|component| component.shape.label())
-                        .collect(),
-                })
-                .collect(),
+            masks: recipe.local.layers.iter().map(MaskSummary::new).collect(),
             retouch_spots: recipe.retouch.spots.len(),
             plugins: (recipe.plugins.iter())
                 .map(|plugin| PluginSummary {
@@ -219,6 +217,23 @@ fn curve_points(curve: &ToneCurve) -> Option<Vec<[f64; 2]>> {
             .map(|&[input, output]| [rounded(input), rounded(output)])
             .collect()
     })
+}
+
+impl MaskSummary {
+    fn new(layer: &MaskLayer) -> Self {
+        Self {
+            id: layer.id,
+            name: layer.name.clone(),
+            enabled: layer.enabled,
+            components: (layer.components.iter())
+                .map(|component| component.shape.label())
+                .collect(),
+            parameters: (LocalParameter::ALL.into_iter())
+                .filter(|parameter| parameter.is_changed(layer))
+                .map(|parameter| (parameter.name(), rounded(parameter.get(layer))))
+                .collect(),
+        }
+    }
 }
 
 impl GeometrySummary {

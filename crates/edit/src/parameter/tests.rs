@@ -300,7 +300,31 @@ fn parameter_names_are_stable() {
         "color.grading.highlights.blue",
     ];
     assert_eq!(names, expected);
-    assert_eq!(PARAMETER_API_VERSION, (1, 0));
+    // The mask layer parameters, added in 1.1.
+    let local: Vec<_> = LocalParameter::ALL.map(LocalParameter::name).to_vec();
+    let expected_local = [
+        "mask.opacity",
+        "light.exposure",
+        "white-balance.temperature",
+        "white-balance.tint",
+        "light.contrast",
+        "light.highlights",
+        "light.shadows",
+        "light.whites",
+        "light.blacks",
+        "color.saturation",
+        "presence.texture",
+        "presence.clarity",
+        "presence.dehaze",
+        "noise-reduction.chroma",
+        "noise-reduction.luminance",
+        "false-color.steps",
+        "capture-sharpening.amount",
+        "mask.refine-radius",
+        "mask.refine-edges",
+    ];
+    assert_eq!(local, expected_local);
+    assert_eq!(PARAMETER_API_VERSION, (1, 1));
 }
 
 #[test]

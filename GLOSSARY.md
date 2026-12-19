@@ -131,7 +131,7 @@ The unit in which a **Recipe** is reset, copied, pasted and blended.
 _Avoid_: group, panel, tab
 
 **Parameter name**:
-The stable name of one number of a **Recipe** that a slider sets, for agents and command plugins: dot-separated, lowercase, kebab-case words, the area first (`light.exposure`, `color.hsl.red.hue`). It does not follow the recipe's JSON layout, so the recipe can change without breaking a tool. Each has a description, a unit and a range; values are recipe values, unscaled. A patch of `(name, value)` pairs sets them, clamped, and reports unknown names instead of failing (`Parameter::name`, `apply_parameter_patch` in `rohditor-edit`). `PARAMETER_API_VERSION` gets a minor bump for a new name and a major bump for a renamed or removed one.
+The stable name of one number of a **Recipe** that a slider sets, for agents and command plugins: dot-separated, lowercase, kebab-case words, the area first (`light.exposure`, `color.hsl.red.hue`). It does not follow the recipe's JSON layout, so the recipe can change without breaking a tool. Each has a description, a unit and a range; values are recipe values, unscaled. A patch of `(name, value)` pairs sets them, clamped, and reports unknown names instead of failing (`Parameter::name`, `apply_parameter_patch` in `rohditor-edit`). `PARAMETER_API_VERSION` gets a minor bump for a new name and a major bump for a renamed or removed one. The numbers of one **Mask layer** have names too: a slider that also exists for the whole photo keeps the global name (`light.exposure`), with its meaning inside a mask in its description, and those only a mask has are `mask.*` (`LocalParameter`, `apply_local_parameter_patch`).
 _Avoid_: parameter id, path
 
 **Preset**:

@@ -180,7 +180,8 @@ impl AgentBridge {
                     Arc::new(RawlerDecoder::default()),
                     session_pipeline(None),
                 )
-                .with_render_options(session.settings().render_options());
+                .with_render_options(session.settings().render_options())
+                .with_mask_models(session.mask_models());
                 match SocketServer::start(socket.to_path_buf(), Arc::new(host)) {
                     Ok(server) => self.server = Some(server),
                     Err(error) => log::warn!(

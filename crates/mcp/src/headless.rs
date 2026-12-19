@@ -7,14 +7,15 @@ use std::time::Duration;
 
 use rohditor_catalog::list_folder;
 use rohditor_core::{
-    CancellationToken, CpuPipeline, NoiseProfile, PreviewOptions, RenderOptions,
+    CancellationToken, CpuPipeline, NoiseProfile, PipelineError, PreviewOptions, RenderOptions,
     StartingWhiteBalance, decode_camera_preview, estimate_noise_profile, noise_estimate_options,
     resolve_as_shot_camera_color, starting_recipe,
 };
-use rohditor_edit::{CameraProfileSelection, EditRecipe};
+use rohditor_edit::{AiMaskKind, CameraProfileSelection, EditRecipe, RasterMask};
 use rohditor_engine::batch_export::{
     BatchEvent, BatchExport, BatchRequest, BatchSummary, RecipeSource, photo_info,
 };
+use rohditor_engine::mask_inference::MaskModelProvider;
 use rohditor_engine::persistence::{load_marks, load_recipe, save_recipe};
 use rohditor_engine::presets::{PackListing, Preset, PresetStore};
 use rohditor_gpu::ExportBackend;
@@ -26,6 +27,7 @@ use crate::host::{
     PhotoListing, PhotoRecord, PresetListing, PreviewVariant,
 };
 use crate::jpeg::fit_long_edge;
+use crate::masks::{MaskModels, mask_proxy, render_with_mask, segment};
 use crate::roots::Roots;
 
 /// Serves the RAW files below its root folders. Edits are saved to the photos' sidecars; the
@@ -61,6 +63,8 @@ pub(crate) struct DiskStore {
     /// What each photo's default recipe is made from, worked out on first use: the noise
     /// estimate develops the RAW. RAW files never change, so entries never go stale.
     defaults: Mutex<HashMap<PathBuf, Arc<PhotoDefaults>>>,
+    /// The segmentation models of the AI masks.
+    masks: MaskModels,
 }
 
 /// What a photo's default recipe is made from.
@@ -111,19 +115,19 @@ impl DiskStore {
             developing: Mutex::new(()),
             writing: Mutex::new(()),
             defaults: Mutex::new(HashMap::new()),
+            masks: None,
         }
     }
 
-    pub(crate) fn decoder(&self) -> Arc<dyn RawDecoder> {
-        Arc::clone(&self.decoder)
+    /// Make AI masks with the models of `provider`.
+    pub(crate) fn with_mask_models(mut self, provider: Arc<dyn MaskModelProvider>) -> Self {
+        self.masks = Some(provider);
+        self
     }
 
-    pub(crate) fn pipeline(&self) -> &CpuPipeline {
-        &self.pipeline
-    }
-
-    pub(crate) const fn render_options(&self) -> RenderOptions {
-        self.render_options
+    pub(crate) const fn with_render_options(mut self, options: RenderOptions) -> Self {
+        self.render_options = options;
+        self
     }
 
     /// List one folder, filtering subfolders through `roots`.
@@ -189,8 +193,8 @@ impl DiskStore {
             .map_err(|error| HostError::failed("could not decode the camera JPEG of", path, error))
     }
 
-    /// Develop the photo with `recipe_override` (if provided), its saved recipe (`Edited`),
-    /// or its default recipe.
+    /// Develop the photo with `recipe_override` (if provided), its saved recipe (`Edited` and
+    /// `Mask`), or its default recipe.
     pub(crate) fn develop(
         &self,
         path: &Path,
@@ -199,12 +203,27 @@ impl DiskStore {
         max_long_edge: usize,
         cancel: &CancellationToken,
     ) -> Result<DisplayRgbImage<u8>, HostError> {
+        self.develop_with(path, variant, recipe_override, cancel, |frame, recipe| {
+            self.render_frame(path, frame, recipe, variant, max_long_edge, cancel)
+        })
+    }
+
+    /// Decode the photo and hand it to `work` with the recipe [`Self::develop`] would render.
+    /// Holds the develop lock throughout.
+    fn develop_with<T>(
+        &self,
+        path: &Path,
+        variant: PreviewVariant,
+        recipe_override: Option<EditRecipe>,
+        cancel: &CancellationToken,
+        work: impl FnOnce(&RawFrame, &EditRecipe) -> Result<T, HostError>,
+    ) -> Result<T, HostError> {
         let _developing = lock(&self.developing);
         // A request given up while it waited for the lock never decodes. The develop itself
         // runs to its end once started.
         checkpoint(cancel)?;
         let saved = match variant {
-            PreviewVariant::Edited => match recipe_override {
+            PreviewVariant::Edited | PreviewVariant::Mask { .. } => match recipe_override {
                 Some(recipe) => Some(recipe),
                 None => load_recipe(path).map_err(|error| {
                     HostError::failed("could not read the sidecar of", path, error)
@@ -221,13 +240,68 @@ impl DiskStore {
                 .defaults_of_frame(path, &frame)
                 .recipe(&CameraProfileSelection::Automatic),
         };
+        work(&frame, &recipe)
+    }
+
+    /// Render a decoded photo with `recipe`, with the mask overlay that `variant` asks for.
+    pub(crate) fn render_frame(
+        &self,
+        path: &Path,
+        frame: &RawFrame,
+        recipe: &EditRecipe,
+        variant: PreviewVariant,
+        max_long_edge: usize,
+        cancel: &CancellationToken,
+    ) -> Result<DisplayRgbImage<u8>, HostError> {
         let options = PreviewOptions {
             render: self.render_options,
             max_long_edge,
         };
-        let rendered = (self.pipeline.render_preview(&frame, &recipe, options))
-            .map_err(|error| HostError::failed("could not develop", path, error))?;
-        Ok(rendered.image)
+        let develop_failed = pipeline_error("could not develop", path);
+        let PreviewVariant::Mask { layer } = variant else {
+            let rendered =
+                (self.pipeline.render_preview(frame, recipe, options)).map_err(develop_failed)?;
+            return Ok(rendered.image);
+        };
+        render_with_mask(&self.pipeline, frame, recipe, options, layer, cancel)
+            .map_err(develop_failed)?
+            .ok_or_else(|| HostError::NoMaskLayer {
+                path: path.to_owned(),
+                layer,
+            })
+    }
+
+    /// An AI mask of `kind` on the photo, decoded from disk unless `frame` is given, with its
+    /// white balance from `recipe_override` or else the saved recipe.
+    pub(crate) fn find_ai_mask(
+        &self,
+        path: &Path,
+        frame: Option<&RawFrame>,
+        recipe_override: Option<EditRecipe>,
+        kind: AiMaskKind,
+        cancel: &CancellationToken,
+    ) -> Result<RasterMask, HostError> {
+        let proxy_failed = pipeline_error("could not render the proxy of", path);
+        let proxy = match (frame, recipe_override) {
+            (Some(frame), Some(recipe)) => {
+                checkpoint(cancel)?;
+                mask_proxy(&self.pipeline, frame, &recipe, self.render_options, cancel)
+                    .map_err(proxy_failed)?
+            }
+            (_, recipe_override) => self.develop_with(
+                path,
+                PreviewVariant::Edited,
+                recipe_override,
+                cancel,
+                |frame, recipe| {
+                    mask_proxy(&self.pipeline, frame, recipe, self.render_options, cancel)
+                        .map_err(proxy_failed)
+                },
+            )?,
+        };
+        // The model runs outside the develop lock: previews need not wait for it.
+        checkpoint(cancel)?;
+        segment(&self.masks, &proxy, kind, cancel)
     }
 
     /// What the photo's default recipe is made from, developing it the first time.
@@ -353,6 +427,13 @@ impl HeadlessHost {
         }
     }
 
+    /// Make AI masks with the models of `provider`; without it `add_mask` is refused.
+    #[must_use]
+    pub fn with_mask_models(mut self, provider: Arc<dyn MaskModelProvider>) -> Self {
+        self.disk = self.disk.with_mask_models(provider);
+        self
+    }
+
     /// Render exports on `backend` instead of the GPU with CPU fallback.
     #[must_use]
     pub const fn with_export_backend(mut self, backend: ExportBackend) -> Self {
@@ -409,10 +490,9 @@ impl PhotoHost for HeadlessHost {
         let path = self.photo_path(photo)?;
         let image = match variant {
             PreviewVariant::Camera => self.disk.camera_preview(&path)?,
-            PreviewVariant::Edited | PreviewVariant::Unedited => {
-                self.disk
-                    .develop(&path, variant, None, max_long_edge, cancel)?
-            }
+            PreviewVariant::Edited | PreviewVariant::Unedited | PreviewVariant::Mask { .. } => self
+                .disk
+                .develop(&path, variant, None, max_long_edge, cancel)?,
         };
         // The develop already fits; the camera JPEG and a render that rounds up may not.
         fit_long_edge(image, max_long_edge)
@@ -433,6 +513,16 @@ impl PhotoHost for HeadlessHost {
     ) -> Result<ChangedEdits, HostError> {
         let path = self.photo_path(photo)?;
         self.disk.change_recipe_on_disk(&path, change, cancel)
+    }
+
+    fn find_ai_mask(
+        &self,
+        photo: &Path,
+        kind: AiMaskKind,
+        cancel: &CancellationToken,
+    ) -> Result<RasterMask, HostError> {
+        let path = self.photo_path(photo)?;
+        self.disk.find_ai_mask(&path, None, None, kind, cancel)
     }
 
     fn presets(&self) -> Result<PresetListing, HostError> {
@@ -567,6 +657,17 @@ const CANCEL_POLL: Duration = Duration::from_millis(100);
 /// Lock `mutex`. A panic in another call leaves nothing behind that this one depends on.
 pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Maps a pipeline failure on `path` to the host's error: a cancel stays a cancel.
+pub(crate) fn pipeline_error<'a>(
+    context: &'static str,
+    path: &'a Path,
+) -> impl Fn(PipelineError) -> HostError + 'a {
+    move |error| match error {
+        PipelineError::Cancelled => HostError::Cancelled,
+        other => HostError::failed(context, path, other),
+    }
 }
 
 pub(crate) fn checkpoint(cancel: &CancellationToken) -> Result<(), HostError> {

@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use rohditor_app_dirs::AppDirs;
+use rohditor_engine::mask_inference::installed_mask_models_with_plugins;
 use rohditor_engine::pipeline::session_pipeline;
 use rohditor_engine::plugins::PluginRegistry;
 use rohditor_engine::settings;
@@ -46,6 +47,12 @@ pub(super) fn mcp(roots: Vec<PathBuf>, allow_export: bool) -> Result<()> {
         session_pipeline(None),
     )
     .with_presets(directories.config, plugins.preset_packs())
+    // The editor's Subject and Sky models, as installed in Settings.
+    .with_mask_models(installed_mask_models_with_plugins(
+        directories.data.as_deref(),
+        settings.cpu_only(),
+        plugins.models(),
+    ))
     // Exports respect the editor's setting that turns GPU processing off.
     .with_export_backend(if settings.cpu_only() {
         ExportBackend::Cpu

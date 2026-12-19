@@ -82,6 +82,8 @@ pub struct SessionWorkers {
     neural: Option<Arc<NeuralDemosaicer>>,
     /// Runs the segmentation models of the AI masks (subject, sky).
     masks: MaskService,
+    /// Where those models come from, for the agents' mask tools too.
+    mask_models: Arc<dyn MaskModelProvider>,
 }
 
 impl SessionWorkers {
@@ -101,7 +103,12 @@ impl SessionWorkers {
         }
         Ok(Self {
             coordinator,
-            masks: MaskService::start(mask_models, MaskServiceLimits::default(), wake.clone())?,
+            masks: MaskService::start(
+                Arc::clone(&mask_models),
+                MaskServiceLimits::default(),
+                wake.clone(),
+            )?,
+            mask_models,
             saves: Saves::start()?,
             woken,
             wake,
@@ -148,6 +155,8 @@ pub struct Session {
     neural: Option<Arc<NeuralDemosaicer>>,
     /// Makes the AI masks of the open document.
     masks: MaskService,
+    /// Where the mask models come from.
+    mask_models: Arc<dyn MaskModelProvider>,
     _wake: Task<()>,
     timer: Option<Task<()>>,
 }
@@ -207,9 +216,15 @@ impl Session {
             wake: workers.wake,
             neural: workers.neural,
             masks: workers.masks,
+            mask_models: workers.mask_models,
             _wake: workers.woken.run(cx, Self::tick),
             timer: None,
         }
+    }
+
+    /// Where the segmentation models of the AI masks come from.
+    pub fn mask_models(&self) -> Arc<dyn MaskModelProvider> {
+        Arc::clone(&self.mask_models)
     }
 
     pub fn document(&self) -> Option<&OpenDocument> {
