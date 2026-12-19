@@ -217,8 +217,10 @@ impl PhotoServer {
         let export = blocking(move |_| host.check_export(&export)).await?;
         let retry = Retry { state, responses };
         let message = describe(&export);
+        // Every photo and setting, also those the message leaves out.
+        let key = format!("{export:?}");
         if let Confirmation::Ask(question) =
-            confirm(&context, &retry, message, self.allow_export).await?
+            confirm(&context, &retry, message, &key, self.allow_export).await?
         {
             return Ok(question.into());
         }

@@ -306,6 +306,20 @@ async fn an_answer_holds_only_for_the_export_the_user_was_asked_about() {
     assert!(matches!(response, CallToolResponse::InputRequired(_)));
     assert!(!shoot.root.join("b-edited.jpg").exists());
 
+    // Nor to a change the question does not show: it lists only the first ten photos.
+    let many = |last: &str| json!([vec![shoot.path("a.ARW"); 11], vec![shoot.path(last)]].concat());
+    let CallToolResponse::InputRequired(asked_many) =
+        client.call_tool_once(request(many("a.ARW"))).await.unwrap()
+    else {
+        panic!("a first call must ask");
+    };
+    let swapped = request(many("b.ARW"))
+        .with_request_state(asked_many.request_state.unwrap())
+        .with_input_responses(accepted.clone());
+    let response = client.call_tool_once(swapped).await.unwrap();
+    assert!(matches!(response, CallToolResponse::InputRequired(_)));
+    assert!(!shoot.root.join("b-edited.jpg").exists());
+
     // A repeat that claims to answer but carries no answer is refused.
     let unanswered = request(a.clone()).with_request_state(state.clone());
     let CallToolResponse::Complete(result) = client.call_tool_once(unanswered).await.unwrap()

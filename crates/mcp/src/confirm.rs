@@ -61,12 +61,15 @@ pub(crate) enum Confirmation {
     Ask(InputRequiredResult),
 }
 
-/// Ask the user to confirm `message`. An `Err` is the refusal to give the agent: the user
-/// declined, or the client cannot ask and `allow_unasked` is false.
+/// Ask the user to confirm `message`. `key` stands for everything the user confirms, also
+/// what the message leaves out: an answer is used again only for a call with the same key.
+/// An `Err` is the refusal to give the agent: the user declined, or the client cannot ask and
+/// `allow_unasked` is false.
 pub(crate) async fn confirm(
     context: &RequestContext<RoleServer>,
     retry: &Retry,
     message: String,
+    key: &str,
     allow_unasked: bool,
 ) -> Result<Confirmation, String> {
     let can_ask = (context.client_capabilities())
@@ -92,9 +95,9 @@ pub(crate) async fn confirm(
     let stateless = (context.protocol_version())
         .is_some_and(|version| version >= ProtocolVersion::V_2026_07_28);
     let answer = if stateless {
-        // The answer holds for this question only: a repeat whose arguments make another
-        // question (other photos, another folder) is asked again.
-        let state = question_state(&question);
+        // The answer holds for what it confirmed only: a repeat with other photos or other
+        // settings is asked again.
+        let state = answer_state(key);
         match retry.answer(&state) {
             Some(answer) => answer?,
             None => return Ok(Confirmation::Ask(ask(question, state))),
@@ -117,13 +120,11 @@ fn ask(question: ElicitRequestParams, state: String) -> InputRequiredResult {
     InputRequiredResult::new(Some(requests), Some(state))
 }
 
-/// The `requestState` that ties an answer to `question`: [`CONFIRM_STATE`] and a digest of the
-/// question's message. `DefaultHasher::new` has fixed keys, so the digest is the same for the
-/// same message for as long as this server runs.
-fn question_state(question: &ElicitRequestParams) -> String {
+/// The `requestState` that ties an answer to `key`: [`CONFIRM_STATE`] and a digest of the key.
+/// `DefaultHasher::new` has fixed keys, so the digest is the same for the same key for as long
+/// as this server runs.
+fn answer_state(key: &str) -> String {
     let mut hasher = DefaultHasher::new();
-    if let ElicitRequestParams::FormElicitationParams { message, .. } = question {
-        message.hash(&mut hasher);
-    }
+    key.hash(&mut hasher);
     format!("{CONFIRM_STATE}:{:016x}", hasher.finish())
 }
