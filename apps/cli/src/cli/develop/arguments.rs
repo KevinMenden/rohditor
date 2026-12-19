@@ -68,6 +68,9 @@ fn parse_lens_profile(value: &str) -> Result<LensProfileSelection> {
     if value.eq_ignore_ascii_case("auto") || value.eq_ignore_ascii_case("automatic") {
         return Ok(LensProfileSelection::Automatic);
     }
+    if value.eq_ignore_ascii_case("embedded") {
+        return Ok(LensProfileSelection::Embedded);
+    }
     Ok(LensProfileSelection::Lensfun {
         profile_id: value.to_owned(),
     })
@@ -334,6 +337,10 @@ mod tests {
         assert!(matches!(
             parse_lens_profile("AUTO").expect("auto should parse"),
             rohditor_edit::LensProfileSelection::Automatic
+        ));
+        assert!(matches!(
+            parse_lens_profile("embedded").expect("embedded should parse"),
+            rohditor_edit::LensProfileSelection::Embedded
         ));
         let explicit =
             parse_lens_profile("lensfun:sony:profile").expect("opaque profile IDs should parse");

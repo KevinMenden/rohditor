@@ -66,6 +66,7 @@ pub fn raw_info(width: usize, height: usize) -> RawFileInfo {
         orientation: Orientation::Normal,
         capture: CaptureMetadata::default(),
         embedded_preview: None,
+        embedded_lens_correction: None,
     }
 }
 

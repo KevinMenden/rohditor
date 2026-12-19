@@ -82,8 +82,8 @@ Optional deconvolution on **Camera-native RGB**, distinct from output sharpening
 The estimated noise of one image plane, `sigma^2 = a * x + b` over the signal level `x` (`NoiseProfile` in `rohditor-detail`), measured on the flattest tiles of the finest detail band. It is **confident** when most of those tiles look like noise rather than texture; a photo of dense texture (foliage, gravel) has no flat tiles, its estimate measures texture, and the default recipe leaves noise reduction off for it.
 
 **Optics**:
-Lens-profile correction of distortion, vignetting and chromatic aberration.
-_Avoid_: lens correction (user-facing label only)
+Lens-profile correction of distortion, vignetting and chromatic aberration. A profile has one of two sources: the corrections the camera wrote into the RAW file (**embedded**: Sony ARW correction tags, the DNG `WarpRectilinear` and `FixVignetteRadial` opcodes), which are radial curves over the distance from the optical centre (`EmbeddedLensCorrection` in `rohditor-raw`, `EmbeddedProfile` and its `RadialTable` in `rohditor-optics`), or a **Lensfun** profile matched from the camera and lens metadata. The Automatic choice takes the embedded corrections when the file has them, and the matching Lensfun profile otherwise.
+_Avoid_: lens correction (user-facing label only), lens profile for the embedded data alone
 
 **Defringe**:
 Removal of purple and green fringes (axial chromatic aberration) next to strong luminance edges, on **Camera-native RGB** after **Optics**. Green is corrected only where it is thin: the green coverage (the share of a 15×15 window that is green) tells a fringe of 1–3 pixels from a green object such as a leaf.

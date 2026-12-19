@@ -18,6 +18,7 @@ pub(super) fn format_optics_report(
         provenance.profile.id,
         match adjustments.profile {
             LensProfileSelection::Automatic => "automatic",
+            LensProfileSelection::Embedded => "embedded",
             LensProfileSelection::Lensfun { .. } => "explicit",
             LensProfileSelection::Off => "off",
         },

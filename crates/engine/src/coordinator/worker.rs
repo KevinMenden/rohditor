@@ -12,7 +12,8 @@ use image::RgbImage;
 use rohditor_core::{
     CancellationToken, CpuPipeline, ExportReport, ExportSettings, HighlightDiagnostics, Histogram,
     MemoryEstimate, OpticsProvenance, OpticsService, PipelineError, PreviewOptions, RenderOptions,
-    StageTimings, export_gain_map_image, export_image, optics_query_from_info,
+    StageTimings, embedded_lens_profile, export_gain_map_image, export_image,
+    optics_query_from_info,
 };
 use rohditor_demosaic::DemosaicAlgorithm;
 use rohditor_edit::EditRecipe;
@@ -1113,10 +1114,12 @@ fn process_open(
         document_id,
         info: Box::new(info.clone()),
     });
+    let embedded = embedded_lens_profile(&info).map(|profile| profile.summary());
     let profiles = match optics {
         Some(optics) => {
             let query = optics_query_from_info(&info);
             LensProfiles {
+                embedded,
                 matched: Some(optics.profile_match(&query)),
                 choices: optics.manual_candidates(&query),
                 database: Some(optics.database_provenance().clone()),
@@ -1124,6 +1127,7 @@ fn process_open(
             }
         }
         None => LensProfiles {
+            embedded,
             error: Some("The bundled Lensfun database is unavailable".to_owned()),
             ..LensProfiles::default()
         },

@@ -4,6 +4,8 @@ use std::sync::Arc;
 use rohditor_image::Orientation;
 use serde::{Deserialize, Serialize};
 
+use crate::EmbeddedLensCorrection;
+
 /// A rectangle in unrotated sensor coordinates.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ImageRect {
@@ -174,6 +176,10 @@ pub struct RawFileInfo {
     pub orientation: Orientation,
     pub capture: CaptureMetadata,
     pub embedded_preview: Option<EmbeddedPreviewInfo>,
+    /// The lens corrections the camera wrote into the file, when it has any
+    /// that Rohditor reads.
+    #[serde(default)]
+    pub embedded_lens_correction: Option<EmbeddedLensCorrection>,
 }
 
 /// Stable-enough identity facts captured when a source is opened.

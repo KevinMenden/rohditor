@@ -84,6 +84,7 @@ fn striped_frame() -> RawFrame {
             orientation: Orientation::Normal,
             capture: CaptureMetadata::default(),
             embedded_preview: None,
+            embedded_lens_correction: None,
         },
         row_stride: WIDTH,
         mosaic: Arc::from(samples),

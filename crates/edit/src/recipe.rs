@@ -28,7 +28,8 @@ const SCHEMA_RELATIVE_WB: u32 = 9;
 /// curves are dropped to the identity; up to 20 mask layers had no texture,
 /// clarity or dehaze; up to 21 there were no effects; up to 22 there was no
 /// straighten angle; up to 23 there was no keystone correction; up to 24 there
-/// were no plugin adjustments; up to 25 there were no retouch spots.
+/// were no plugin adjustments; up to 25 there were no retouch spots; up to 26
+/// the lens profile could not be the embedded one.
 const SCHEMA_CURRENT_LAYOUT: u32 = 10;
 
 /// Serializable, non-destructive global edits.

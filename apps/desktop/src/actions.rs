@@ -319,6 +319,11 @@ pub fn commands() -> Vec<Command> {
             SetLensProfile(LensProfileSelection::Automatic),
         ),
         command(
+            "develop: lens profile embedded",
+            None,
+            SetLensProfile(LensProfileSelection::Embedded),
+        ),
+        command(
             "develop: lens profile off",
             None,
             SetLensProfile(LensProfileSelection::Off),

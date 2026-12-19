@@ -1,3 +1,6 @@
+// Knots of the embedded radial table (`RADIAL_TABLE_KNOTS` in rohditor-optics).
+const EMBEDDED_KNOTS: u32 = 65u;
+
 struct OpticsParameters {
     source_width: u32,
     source_height: u32,
@@ -19,6 +22,9 @@ struct OpticsParameters {
     tca_red: vec4<f32>,
     tca_blue: vec4<f32>,
     vignetting: vec4<f32>,
+    // Embedded lens corrections from radius 0 to 1: distortion multiplier,
+    // red and blue ratio, vignetting gain.
+    embedded: array<vec4<f32>, EMBEDDED_KNOTS>,
 };
 
 struct BandParameters {
@@ -61,12 +67,25 @@ fn camera_plane_value(coordinate: vec2<u32>, channel: u32) -> f32 {
     }
 }
 
+// The embedded curves at a radius, as `RadialTable::sample` reads them.
+fn embedded_curves(radius: f32) -> vec4<f32> {
+    let last = f32(EMBEDDED_KNOTS - 1u);
+    let position = clamp(radius * last, 0.0, last);
+    let index = min(u32(position), EMBEDDED_KNOTS - 2u);
+    let blend = position - f32(index);
+    let low = optics.embedded[index];
+    return low + (optics.embedded[index + 1u] - low) * blend;
+}
+
 fn vignetting_multiplier(coordinate: vec2<u32>) -> f32 {
     if optics.vignetting_model == 0u {
         return 1.0;
     }
     let x = -optics.center_x + optics.norm_scale * f32(coordinate.x);
     let y = -optics.center_y + optics.norm_scale * f32(coordinate.y);
+    if optics.vignetting_model == 2u {
+        return embedded_curves(length(vec2<f32>(x, y))).w;
+    }
     let radius2 = x * x + y * y;
     let radius4 = radius2 * radius2;
     let radius6 = radius4 * radius2;
@@ -152,6 +171,7 @@ fn apply_distortion(point: vec2<f32>) -> vec2<f32> {
         case 1u: { return inverse_poly3(point, optics.distortion.x); }
         case 2u: { return inverse_poly5(point, optics.distortion.x, optics.distortion.y); }
         case 3u: { return inverse_ptlens(point, optics.distortion.xyz); }
+        case 4u: { return point * embedded_curves(length(point)).x; }
         default: { return point; }
     }
 }
@@ -177,8 +197,13 @@ fn inverse_tca_poly3(point: vec2<f32>, coefficients: vec3<f32>) -> vec2<f32> {
     return point * (ru / rd);
 }
 
-fn channel_normalized(point: vec2<f32>, channel: u32) -> vec2<f32> {
-    if optics.tca_model == 1u {
+// `radius` is the output radius, at which the embedded curves are read.
+fn channel_normalized(point: vec2<f32>, radius: f32, channel: u32) -> vec2<f32> {
+    if optics.tca_model == 3u {
+        let curves = embedded_curves(radius);
+        if channel == 0u { return point * curves.y; }
+        if channel == 2u { return point * curves.z; }
+    } else if optics.tca_model == 1u {
         if channel == 0u { return point * optics.tca_red.x; }
         if channel == 2u { return point * optics.tca_blue.x; }
     } else if optics.tca_model == 2u {
@@ -193,7 +218,7 @@ fn mapped_coordinate(output: vec2<u32>, channel: u32) -> vec2<f32> {
     let mapped = center_pixel + (vec2<f32>(output) - center_pixel) / optics.automatic_scale;
     let normalized = mapped * optics.norm_scale - vec2<f32>(optics.center_x, optics.center_y);
     let geometry = apply_distortion(normalized);
-    let channel_point = channel_normalized(geometry, channel);
+    let channel_point = channel_normalized(geometry, length(normalized), channel);
     return (channel_point + vec2<f32>(optics.center_x, optics.center_y)) * optics.norm_unscale;
 }
 

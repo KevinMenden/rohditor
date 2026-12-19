@@ -78,6 +78,7 @@
 use lensfun::mod_coord::{undist_poly3, undist_poly5, undist_ptlens};
 use lensfun::mod_subpix::tca_poly3_reverse;
 
+use crate::embedded::RadialTable;
 use crate::plan::{DistortionModel, OpticsExecution, TcaModel};
 
 /// Uniform knot count (12 KB table, L1-resident; accuracy verified
@@ -269,20 +270,30 @@ fn corner_input_radius(execution: &OpticsExecution) -> Option<f32> {
     (radius.is_finite() && radius > 0.0).then_some(radius)
 }
 
-fn distortion_kernel(model: Option<DistortionModel>, x: f32, y: f32) -> (f32, f32) {
-    match model {
+fn distortion_kernel(execution: &OpticsExecution, x: f32, y: f32) -> (f32, f32) {
+    match execution.distortion() {
         None => (x, y),
+        Some(DistortionModel::Embedded) => {
+            let multiplier = embedded_table(execution).sample(x.hypot(y))[0];
+            (x * multiplier, y * multiplier)
+        }
         Some(DistortionModel::Poly3 { k1 }) => undist_poly3(x, y, k1),
         Some(DistortionModel::Poly5 { k1, k2 }) => undist_poly5(x, y, k1, k2),
         Some(DistortionModel::Ptlens { a, b, c }) => undist_ptlens(x, y, a, b, c),
     }
 }
 
+fn embedded_table(execution: &OpticsExecution) -> &RadialTable {
+    execution
+        .radial_table()
+        .expect("an embedded optics model always carries its radial table")
+}
+
 /// Exact per-channel multiplier at one input coordinate, reproduced from the
 /// same kernels `plan.rs` runs: `m_red = s * t_red`, `m_green = s`,
 /// `m_blue = s * t_blue` (multiply, never overwrite).
 pub(crate) fn knot_multipliers(execution: &OpticsExecution, x: f32, y: f32) -> [f32; 3] {
-    let (geometry_x, geometry_y) = distortion_kernel(execution.distortion(), x, y);
+    let (geometry_x, geometry_y) = distortion_kernel(execution, x, y);
     let input_squared = x * x + y * y;
     let scale_factor = if input_squared > 0.0 {
         (geometry_x * x + geometry_y * y) / input_squared
@@ -295,6 +306,11 @@ pub(crate) fn knot_multipliers(execution: &OpticsExecution, x: f32, y: f32) -> [
         Some(TcaModel::Linear { kr, kb }) => {
             multipliers[0] = scale_factor * kr;
             multipliers[2] = scale_factor * kb;
+        }
+        Some(TcaModel::Embedded) => {
+            let [_, red, blue, _] = embedded_table(execution).sample(x.hypot(y));
+            multipliers[0] = scale_factor * red;
+            multipliers[2] = scale_factor * blue;
         }
         Some(TcaModel::Poly3 { red, blue }) => {
             let (red_x, red_y, blue_x, blue_y) =
@@ -320,7 +336,8 @@ fn step0_break_distortion(model: Option<DistortionModel>, x: f32, y: f32) -> boo
         return true;
     }
     let residual = match model {
-        None => return false,
+        // The embedded curves are read, not solved: there is no Newton step.
+        None | Some(DistortionModel::Embedded) => return false,
         Some(DistortionModel::Poly3 { k1 }) => {
             let inv_k1 = (1.0_f32 / k1) as f64;
             let rd_div_k1 = (rd * inv_k1) as f32 as f64;
@@ -359,7 +376,7 @@ fn break_predicate(execution: &OpticsExecution, kernel: BreakKernel) -> impl Fn(
         match kernel {
             BreakKernel::Distortion => step0_break_distortion(execution.distortion(), x, y),
             BreakKernel::TcaRed | BreakKernel::TcaBlue => {
-                let (geometry_x, geometry_y) = distortion_kernel(execution.distortion(), x, y);
+                let (geometry_x, geometry_y) = distortion_kernel(execution, x, y);
                 match execution.tca() {
                     Some(TcaModel::Poly3 { red, blue }) => step0_break_tca(
                         if kernel == BreakKernel::TcaRed {
@@ -412,7 +429,10 @@ fn assess(
     }
 
     let mut kernels = Vec::new();
-    if execution.distortion().is_some() {
+    if execution
+        .distortion()
+        .is_some_and(|model| model != DistortionModel::Embedded)
+    {
         kernels.push(BreakKernel::Distortion);
     }
     if let Some(TcaModel::Poly3 { .. }) = execution.tca() {
@@ -545,15 +565,16 @@ fn freeze_ambiguity_band(
                         .abs(),
                     0.0,
                 ),
-                // The predicate never flips for a `None` kernel, so this
-                // arm is unreachable; zero slope refuses if it ever runs.
-                None => (0.0, 0.0),
+                // The predicate never flips for a `None` or embedded
+                // kernel, so this arm is unreachable; zero slope refuses if
+                // it ever runs.
+                None | Some(DistortionModel::Embedded) => (0.0, 0.0),
             };
             radius_band_to_f32(radius_band(radius, slope, truncation))
         }
         BreakKernel::TcaRed | BreakKernel::TcaBlue => {
             let x = break_radius * direction;
-            let (geometry_x, geometry_y) = distortion_kernel(execution.distortion(), x, x);
+            let (geometry_x, geometry_y) = distortion_kernel(execution, x, x);
             let geometry_radius =
                 ((geometry_x * geometry_x + geometry_y * geometry_y) as f64).sqrt();
             let Some(TcaModel::Poly3 { red, blue }) = execution.tca() else {
@@ -576,8 +597,8 @@ fn freeze_ambiguity_band(
             let h = f64::from(break_radius) * 1e-4;
             let high = (f64::from(break_radius) + h) as f32 * direction;
             let low = (f64::from(break_radius) - h) as f32 * direction;
-            let (high_x, high_y) = distortion_kernel(execution.distortion(), high, high);
-            let (low_x, low_y) = distortion_kernel(execution.distortion(), low, low);
+            let (high_x, high_y) = distortion_kernel(execution, high, high);
+            let (low_x, low_y) = distortion_kernel(execution, low, low);
             let high_radius = ((high_x * high_x + high_y * high_y) as f64).sqrt();
             let low_radius = ((low_x * low_x + low_y * low_y) as f64).sqrt();
             let scale = ((high_radius - low_radius) / (2.0 * h)).abs();

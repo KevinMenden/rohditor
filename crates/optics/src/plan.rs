@@ -3,7 +3,10 @@ use lensfun::{
     TcaModel as LensfunTca, VignettingModel as LensfunVignetting,
 };
 
+use std::sync::Arc;
+
 use crate::catalog::{OpticsService, hash_f32, hash_text};
+use crate::embedded::RadialTable;
 use crate::matching::resolve_record;
 use crate::{
     CorrectionComponents, LensCorrectionPlan, OPTICS_ALGORITHM_VERSION, OpticsError, OpticsQuery,
@@ -12,20 +15,48 @@ use crate::{
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum DistortionModel {
-    Poly3 { k1: f32 },
-    Poly5 { k1: f32, k2: f32 },
-    Ptlens { a: f32, b: f32, c: f32 },
+    Poly3 {
+        k1: f32,
+    },
+    Poly5 {
+        k1: f32,
+        k2: f32,
+    },
+    Ptlens {
+        a: f32,
+        b: f32,
+        c: f32,
+    },
+    /// Column 0 of the execution's [`RadialTable`]: the source radius as a
+    /// multiple of the output radius.
+    Embedded,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum TcaModel {
-    Linear { kr: f32, kb: f32 },
-    Poly3 { red: [f32; 3], blue: [f32; 3] },
+    Linear {
+        kr: f32,
+        kb: f32,
+    },
+    Poly3 {
+        red: [f32; 3],
+        blue: [f32; 3],
+    },
+    /// Columns 1 and 2 of the execution's [`RadialTable`]: the red and blue
+    /// source radius as a multiple of the green one, at the output radius.
+    Embedded,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum VignettingModel {
-    Pa { k1: f32, k2: f32, k3: f32 },
+    Pa {
+        k1: f32,
+        k2: f32,
+        k3: f32,
+    },
+    /// Column 3 of the execution's [`RadialTable`]: the gain a source pixel
+    /// is multiplied by.
+    Embedded,
 }
 
 /// Complete immutable mathematical input to one optics execution.
@@ -44,6 +75,9 @@ pub struct OpticsExecution {
     pub(crate) distortion: Option<DistortionModel>,
     pub(crate) tca: Option<TcaModel>,
     pub(crate) vignetting: Option<VignettingModel>,
+    /// The curves of the `Embedded` models, present exactly when one of them
+    /// is used.
+    pub(crate) radial_table: Option<Arc<RadialTable>>,
     pub(crate) provenance: crate::OpticsProvenance,
 }
 
@@ -81,6 +115,12 @@ impl OpticsExecution {
     #[must_use]
     pub const fn vignetting(&self) -> Option<VignettingModel> {
         self.vignetting
+    }
+
+    /// The curves of the `Embedded` models, for backends that upload them.
+    #[must_use]
+    pub fn radial_table(&self) -> Option<&RadialTable> {
+        self.radial_table.as_deref()
     }
 
     #[must_use]
@@ -142,32 +182,34 @@ impl OpticsExecution {
 }
 
 #[derive(Debug, Clone, Copy)]
-struct MappingContext {
-    norm_scale: f64,
-    norm_unscale: f64,
-    center_x: f64,
-    center_y: f64,
-    scale: f32,
-    distortion: Option<DistortionModel>,
-    tca: Option<TcaModel>,
+pub(crate) struct MappingContext<'a> {
+    pub(crate) norm_scale: f64,
+    pub(crate) norm_unscale: f64,
+    pub(crate) center_x: f64,
+    pub(crate) center_y: f64,
+    pub(crate) scale: f32,
+    pub(crate) distortion: Option<DistortionModel>,
+    pub(crate) tca: Option<TcaModel>,
+    pub(crate) table: Option<&'a RadialTable>,
 }
 
 #[derive(Debug, Clone, Copy)]
-struct FingerprintInput<'a> {
-    profile_id: &'a str,
-    database_fingerprint: u64,
-    requested: CorrectionComponents,
-    applied: CorrectionComponents,
-    width: usize,
-    height: usize,
-    scale: f32,
-    norm_scale: f64,
-    center_x: f64,
-    center_y: f64,
-    distortion: Option<DistortionModel>,
-    tca: Option<TcaModel>,
-    vignetting: Option<VignettingModel>,
-    fallback: bool,
+pub(crate) struct FingerprintInput<'a> {
+    pub(crate) profile_id: &'a str,
+    pub(crate) database_fingerprint: u64,
+    pub(crate) requested: CorrectionComponents,
+    pub(crate) applied: CorrectionComponents,
+    pub(crate) width: usize,
+    pub(crate) height: usize,
+    pub(crate) scale: f32,
+    pub(crate) norm_scale: f64,
+    pub(crate) center_x: f64,
+    pub(crate) center_y: f64,
+    pub(crate) distortion: Option<DistortionModel>,
+    pub(crate) tca: Option<TcaModel>,
+    pub(crate) vignetting: Option<VignettingModel>,
+    pub(crate) table: Option<&'a RadialTable>,
+    pub(crate) fallback: bool,
 }
 
 pub(crate) fn build_plan(
@@ -283,6 +325,7 @@ pub(crate) fn build_plan(
                 scale: 1.0,
                 distortion,
                 tca,
+                table: None,
             },
         )?
     } else {
@@ -302,6 +345,7 @@ pub(crate) fn build_plan(
         distortion,
         tca,
         vignetting,
+        table: None,
         fallback: used_infinity_distance_fallback,
     });
 
@@ -322,10 +366,11 @@ pub(crate) fn build_plan(
         distortion,
         tca,
         vignetting,
+        radial_table: None,
     })
 }
 
-fn validate_dimensions(width: usize, height: usize) -> Result<(), OpticsError> {
+pub(crate) fn validate_dimensions(width: usize, height: usize) -> Result<(), OpticsError> {
     if width < 4 || height < 4 {
         return Err(OpticsError::InvalidDimensions {
             width,
@@ -456,6 +501,7 @@ pub(crate) fn map_coordinates_execution(
             scale: execution.scale,
             distortion: execution.distortion,
             tca: execution.tca,
+            table: execution.radial_table(),
         },
         x,
         y,
@@ -463,7 +509,7 @@ pub(crate) fn map_coordinates_execution(
 }
 
 fn map_coordinates_values(
-    mapping: &MappingContext,
+    mapping: &MappingContext<'_>,
     x: usize,
     y: usize,
 ) -> Result<[(f32, f32); 3], OpticsError> {
@@ -473,14 +519,14 @@ fn map_coordinates_values(
     let mapped_y = center_px_y + (y as f64 - center_px_y) / f64::from(mapping.scale);
     let input_x = mapped_x * mapping.norm_scale - mapping.center_x;
     let input_y = mapped_y * mapping.norm_scale - mapping.center_y;
-    let (geometry_x, geometry_y) =
-        apply_distortion(mapping.distortion, input_x as f32, input_y as f32);
+    let (input_x, input_y) = (input_x as f32, input_y as f32);
+    let (geometry_x, geometry_y) = apply_distortion(mapping, input_x, input_y);
     if !geometry_x.is_finite() || !geometry_y.is_finite() {
         return Err(OpticsError::Correction {
             reason: "Lensfun distortion inversion did not converge".to_owned(),
         });
     }
-    let normalized = apply_tca(mapping.tca, geometry_x, geometry_y);
+    let normalized = apply_tca(mapping, input_x.hypot(input_y), geometry_x, geometry_y);
     let mut result = [(0.0, 0.0); 3];
     for (index, (nx, ny)) in normalized.into_iter().enumerate() {
         let px = (f64::from(nx) + mapping.center_x) * mapping.norm_unscale;
@@ -495,9 +541,21 @@ fn map_coordinates_values(
     Ok(result)
 }
 
-fn apply_distortion(model: Option<DistortionModel>, x: f32, y: f32) -> (f32, f32) {
-    match model {
+/// The curves of an `Embedded` model, which only an embedded plan builds and
+/// always with its table.
+fn embedded_table<'a>(mapping: &MappingContext<'a>) -> &'a RadialTable {
+    mapping
+        .table
+        .expect("an embedded optics model always carries its radial table")
+}
+
+fn apply_distortion(mapping: &MappingContext<'_>, x: f32, y: f32) -> (f32, f32) {
+    match mapping.distortion {
         None => (x, y),
+        Some(DistortionModel::Embedded) => {
+            let multiplier = embedded_table(mapping).sample(x.hypot(y))[0];
+            (x * multiplier, y * multiplier)
+        }
         Some(DistortionModel::Poly3 { k1 }) => lensfun::mod_coord::undist_poly3(x, y, k1),
         Some(DistortionModel::Poly5 { k1, k2 }) => lensfun::mod_coord::undist_poly5(x, y, k1, k2),
         Some(DistortionModel::Ptlens { a, b, c }) => {
@@ -506,9 +564,14 @@ fn apply_distortion(model: Option<DistortionModel>, x: f32, y: f32) -> (f32, f32
     }
 }
 
-fn apply_tca(model: Option<TcaModel>, x: f32, y: f32) -> [(f32, f32); 3] {
-    match model {
+/// `radius` is the output radius, at which the `Embedded` curves are read.
+fn apply_tca(mapping: &MappingContext<'_>, radius: f32, x: f32, y: f32) -> [(f32, f32); 3] {
+    match mapping.tca {
         None => [(x, y); 3],
+        Some(TcaModel::Embedded) => {
+            let [_, red, blue, _] = embedded_table(mapping).sample(radius);
+            [(x * red, y * red), (x, y), (x * blue, y * blue)]
+        }
         Some(TcaModel::Linear { kr, kb }) => [(x * kr, y * kr), (x, y), (x * kb, y * kb)],
         Some(TcaModel::Poly3 { red, blue }) => {
             let (red_x, red_y, blue_x, blue_y) =
@@ -518,10 +581,10 @@ fn apply_tca(model: Option<TcaModel>, x: f32, y: f32) -> [(f32, f32); 3] {
     }
 }
 
-fn find_scale(
+pub(crate) fn find_scale(
     width: usize,
     height: usize,
-    mut mapping: MappingContext,
+    mut mapping: MappingContext<'_>,
 ) -> Result<f32, OpticsError> {
     let mut scale = 1.0_f32;
     for _ in 0..160 {
@@ -534,7 +597,7 @@ fn find_scale(
     Err(OpticsError::InvalidFootprint)
 }
 
-fn perimeter_is_safe(width: usize, height: usize, mapping: &MappingContext) -> bool {
+fn perimeter_is_safe(width: usize, height: usize, mapping: &MappingContext<'_>) -> bool {
     let mut points = Vec::with_capacity(260);
     let max_x = width - 1;
     let max_y = height - 1;
@@ -558,7 +621,7 @@ fn perimeter_is_safe(width: usize, height: usize, mapping: &MappingContext) -> b
     })
 }
 
-fn plan_fingerprint(input: FingerprintInput<'_>) -> u64 {
+pub(crate) fn plan_fingerprint(input: FingerprintInput<'_>) -> u64 {
     let mut hash = 0xcbf29ce484222325_u64;
     hash_text(&mut hash, input.profile_id);
     hash_text(&mut hash, &input.database_fingerprint.to_string());
@@ -581,6 +644,11 @@ fn plan_fingerprint(input: FingerprintInput<'_>) -> u64 {
             input.distortion, input.tca, input.vignetting
         ),
     );
+    for knot in input.table.iter().flat_map(|table| table.knots()) {
+        for value in knot {
+            hash_f32(&mut hash, *value);
+        }
+    }
     hash
 }
 
@@ -665,6 +733,7 @@ mod tests {
             scale: 1.0,
             distortion: plan.distortion,
             tca: None,
+            table: None,
         };
 
         for y in 2..HEIGHT - 2 {
@@ -715,6 +784,7 @@ mod tests {
             scale: 1.0,
             distortion: None,
             tca: plan.tca,
+            table: None,
         };
 
         for y in 2..HEIGHT - 2 {

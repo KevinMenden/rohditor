@@ -52,7 +52,11 @@ impl OpticsAdjustments {
 pub enum LensProfileSelection {
     #[default]
     Off,
+    /// The corrections embedded in the photo when it has them, else the
+    /// matching Lensfun profile.
     Automatic,
+    /// The corrections the camera wrote into the photo.
+    Embedded,
     Lensfun {
         profile_id: String,
     },

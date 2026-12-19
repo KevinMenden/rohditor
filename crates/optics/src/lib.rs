@@ -6,6 +6,7 @@
 
 mod catalog;
 mod correction;
+mod embedded;
 mod matching;
 mod plan;
 mod radial;
@@ -13,13 +14,17 @@ mod resample;
 
 pub use catalog::OpticsService;
 pub use correction::{Cancellation, CorrectionResult};
+pub use embedded::{
+    EMBEDDED_PROFILE_ID, EmbeddedProfile, RADIAL_TABLE_KNOTS, RadialKnots, RadialTable,
+};
 pub use plan::{DistortionModel, OpticsExecution, TcaModel, VignettingModel};
 
 /// Version of Rohditor's optics plan and sampling contract.
 ///
 /// v2: coordinates from radial multiplier LUT with freeze-boundary handling;
 /// fallback is authority-identical — issue #55.
-pub const OPTICS_ALGORITHM_VERSION: u32 = 2;
+/// v3: lens corrections embedded in the RAW file (`Embedded` models) — issue #442.
+pub const OPTICS_ALGORITHM_VERSION: u32 = 3;
 
 /// Components a profile can request or actually provide for one shot.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -152,6 +157,7 @@ pub struct LensCorrectionPlan {
     pub(crate) distortion: Option<plan::DistortionModel>,
     pub(crate) tca: Option<plan::TcaModel>,
     pub(crate) vignetting: Option<plan::VignettingModel>,
+    pub(crate) radial_table: Option<std::sync::Arc<RadialTable>>,
 }
 
 impl LensCorrectionPlan {
@@ -172,6 +178,7 @@ impl LensCorrectionPlan {
             distortion: self.distortion,
             tca: self.tca,
             vignetting: self.vignetting,
+            radial_table: self.radial_table.clone(),
             provenance: self.provenance(),
         }
     }

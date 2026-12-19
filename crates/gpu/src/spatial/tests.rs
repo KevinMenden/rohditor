@@ -233,6 +233,98 @@ fn capture_residency_and_exact_reduction_match_cpu_without_camera_readback() {
     ));
 }
 
+/// Sony-like embedded curves: knots off radius 0, pincushion distortion,
+/// opposite red and blue ratios, and vignetting brightening the corners.
+fn embedded_correction() -> rohditor_raw::EmbeddedLensCorrection {
+    let curve = |value: fn(f32) -> f32| rohditor_raw::RadialCurve {
+        knots: (0..16)
+            .map(|index| {
+                let radius = (index as f32 + 0.5) / 15.0;
+                [radius, value(radius)]
+            })
+            .collect(),
+    };
+    rohditor_raw::EmbeddedLensCorrection {
+        source: rohditor_raw::EmbeddedCorrectionSource::SonyArw,
+        frame: rohditor_raw::RadialFrame::FrameCenter,
+        distortion: Some(curve(|radius| 1.0 + 0.02 * radius * radius)),
+        chromatic_aberration: Some(rohditor_raw::ChromaticCurves {
+            red: curve(|radius| 1.0 + 0.001 * radius),
+            blue: curve(|radius| 1.0 - 0.001 * radius),
+        }),
+        vignetting: Some(curve(|radius| 1.0 + 0.3 * radius * radius)),
+    }
+}
+
+#[test]
+#[ignore = "requires a GPU adapter; software validates optics model structure only"]
+fn embedded_lens_corrections_match_the_cpu_reference() {
+    let _guard = crate::preview::test_support::gpu_test_guard();
+    let (mut processor, _) = processors();
+    processor.force_maximum_tile_edge(11);
+    let mut frame = crate::preview::test_support::synthetic_frame(Orientation::Normal);
+    frame.info.width = 57;
+    frame.info.height = 43;
+    frame.row_stride = 57;
+    frame.mosaic = (0..57 * 43)
+        .map(|index| ((index * 977 + (index / 57) * 131) % 65536) as u16)
+        .collect::<Vec<_>>()
+        .into();
+    frame.info.embedded_lens_correction = Some(embedded_correction());
+    let token = CancellationToken::new();
+    let mut recipe = EditRecipe::default();
+    recipe.optics.profile = rohditor_edit::LensProfileSelection::Embedded;
+    let options = PreviewOptions {
+        max_long_edge: 23,
+        ..Default::default()
+    };
+    // Embedded corrections need no Lensfun database.
+    let cpu = CpuPipeline::default();
+    let base_source = cpu
+        .prepare_camera_source(&frame, &recipe, options, &token)
+        .expect("embedded camera source");
+    let (resident, _) = processor
+        .upload_captured_source(&cpu, &base_source, &token)
+        .expect("embedded resident source");
+    for mask in 1_u8..8 {
+        let mut component_recipe = recipe.clone();
+        component_recipe.optics.distortion = mask & 1 != 0;
+        component_recipe.optics.vignetting = mask & 2 != 0;
+        component_recipe.optics.chromatic_aberration = mask & 4 != 0;
+        let source = base_source
+            .clone()
+            .with_recipe(&component_recipe, options)
+            .expect("optics-only recipe change");
+        let reference = cpu
+            .complete_camera_source(
+                source.clone().capture_cpu(&token).expect("capture bypass"),
+                &token,
+            )
+            .expect("CPU embedded reference");
+        let description = cpu
+            .describe_spatial_completion(&source, &token)
+            .expect("embedded description");
+        let execution = description
+            .optics()
+            .execution()
+            .expect("enabled embedded execution");
+        assert_eq!(
+            execution.provenance().profile.id,
+            rohditor_core::EMBEDDED_PROFILE_ID
+        );
+        if mask & 5 != 0 {
+            qualify_coordinates(&processor, &resident, execution, &OPTICS_COORDINATES);
+        }
+        let (preview, _) = processor
+            .reduce_preview(&resident, description, &token)
+            .expect("embedded GPU completion");
+        let actual = rgb_of_rgba(&readback(&processor, &preview));
+        Comparison::new(&actual, reference.image().data(), OPTICS.measure)
+            .located(reference.image().width(), 3)
+            .assert_within(format!("embedded optics mask={mask}"), &OPTICS);
+    }
+}
+
 #[test]
 #[ignore = "requires a GPU adapter; software validates optics model structure only"]
 fn every_optics_model_matches_the_cpu_reference_with_fractional_reduction() {
@@ -382,6 +474,25 @@ fn every_optics_model_matches_the_cpu_reference_with_fractional_reduction() {
 #[test]
 #[ignore = "requires private Sony RAW and a GPU adapter; software is not hardware qualification"]
 fn private_full_resolution_optics_and_fractional_preview_parity() {
+    private_optics_parity(rohditor_edit::LensProfileSelection::Automatic);
+}
+
+#[test]
+#[ignore = "requires a GPU adapter and the private Sony ARW corpus"]
+fn private_embedded_lens_corrections_and_fractional_preview_parity() {
+    let execution = private_optics_parity(rohditor_edit::LensProfileSelection::Embedded);
+    assert_eq!(
+        execution.provenance().profile.id,
+        rohditor_core::EMBEDDED_PROFILE_ID
+    );
+    assert!(execution.provenance().applied.distortion);
+}
+
+/// Correct the private Sony ARW with `selection`, and compare the GPU preview
+/// and its coordinates with the CPU reference.
+fn private_optics_parity(
+    selection: rohditor_edit::LensProfileSelection,
+) -> rohditor_core::OpticsExecution {
     use rohditor_raw::{RawDecoder, RawlerDecoder};
 
     let _guard = crate::preview::test_support::gpu_test_guard();
@@ -393,7 +504,7 @@ fn private_full_resolution_optics_and_fractional_preview_parity() {
         rohditor_core::OpticsService::load_bundled().expect("bundled optics"),
     ));
     let mut recipe = EditRecipe::default();
-    recipe.optics.profile = rohditor_edit::LensProfileSelection::Automatic;
+    recipe.optics.profile = selection;
     let options = PreviewOptions {
         max_long_edge: 1001,
         ..Default::default()
@@ -408,7 +519,8 @@ fn private_full_resolution_optics_and_fractional_preview_parity() {
     let execution = description
         .optics()
         .execution()
-        .expect("private lens correction");
+        .expect("private lens correction")
+        .clone();
     assert!(execution.provenance().applied.any());
     eprintln!(
         "Private spatial source {:?}: {:?}",
@@ -425,7 +537,7 @@ fn private_full_resolution_optics_and_fractional_preview_parity() {
         .upload_captured_source(&cpu, &source, &token)
         .expect("private resident source");
     assert_eq!(upload.capture.readback_bytes, 0);
-    qualify_coordinates(&processor, &resident, execution, &OPTICS_COORDINATES_PHOTO);
+    qualify_coordinates(&processor, &resident, &execution, &OPTICS_COORDINATES_PHOTO);
     let (preview, metrics) = processor
         .reduce_preview(&resident, description, &token)
         .expect("private GPU reduction");
@@ -440,6 +552,7 @@ fn private_full_resolution_optics_and_fractional_preview_parity() {
         metrics.readback_bytes
     );
     comparison.assert_within("private spatial preview", &OPTICS_PHOTO);
+    execution
 }
 
 fn qualify_coordinates(

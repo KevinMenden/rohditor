@@ -36,6 +36,8 @@ impl DevelopPanel {
         match (selection, profile) {
             (LensProfileSelection::Off, _) => "Off".into(),
             (LensProfileSelection::Automatic, _) => "Automatic".into(),
+            (LensProfileSelection::Embedded, Some(profile)) => profile.lens.clone().into(),
+            (LensProfileSelection::Embedded, None) => "Camera (embedded)".into(),
             (LensProfileSelection::Lensfun { .. }, Some(profile)) => profile.lens.clone().into(),
             (LensProfileSelection::Lensfun { .. }, None) => "Unknown lens".into(),
         }
@@ -50,9 +52,17 @@ impl DevelopPanel {
         let profiles = self.model.lens_profiles.clone();
         let selected = &recipe.optics.profile;
         let mut listed = vec![(LensProfileSelection::Off, SharedString::from("Off"))];
-        if let Some(detected) = profiles.detected() {
-            let label = format!("Automatic ({})", detected.lens);
+        let automatic = profiles.profile(&LensProfileSelection::Automatic);
+        if let Some(profile) = automatic {
+            let label = format!("Automatic ({})", profile.lens);
             listed.push((LensProfileSelection::Automatic, label.into()));
+        }
+        // With embedded corrections, Automatic uses them: offer both sources.
+        if let Some(embedded) = &profiles.embedded {
+            listed.push((LensProfileSelection::Embedded, embedded.lens.clone().into()));
+            if let Some(detected) = profiles.detected() {
+                listed.push((by_hand(&detected.id), detected.lens.clone().into()));
+            }
         }
         let candidates = profiles.ambiguous().iter();
         listed
@@ -182,7 +192,11 @@ impl DevelopPanel {
         let profile = profiles.profile(&recipe.optics.profile);
         let lens = match (&recipe.optics.profile, profile, &self.model.lens) {
             // By name of the profile that was found, which can differ from the captured one.
-            (LensProfileSelection::Automatic, Some(profile), _) => Some(profile.lens.clone()),
+            (
+                LensProfileSelection::Automatic | LensProfileSelection::Embedded,
+                Some(profile),
+                _,
+            ) => Some(profile.lens.clone()),
             (_, _, Some(captured)) => Some(format!("Taken with {captured}")),
             _ => None,
         };

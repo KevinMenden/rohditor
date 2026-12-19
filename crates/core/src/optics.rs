@@ -1,12 +1,12 @@
 use rohditor_edit::{LensProfileSelection, OpticsAdjustments};
 use rohditor_image::LinearRgbImage;
 use rohditor_optics::{
-    Cancellation, CorrectionComponents, OpticsError, OpticsExecution, OpticsProvenance,
-    OpticsQuery, OpticsService, ProfileRequest,
+    Cancellation, CorrectionComponents, EMBEDDED_PROFILE_ID, EmbeddedProfile, LensCorrectionPlan,
+    OpticsError, OpticsExecution, OpticsProvenance, OpticsQuery, OpticsService, ProfileRequest,
 };
-use rohditor_raw::RawFileInfo;
+use rohditor_raw::{EmbeddedLensCorrection, RadialFrame, RawFileInfo};
 
-use crate::{CancellationToken, PipelineError};
+use crate::{CancellationToken, PipelineError, RawCropPolicy};
 
 pub(crate) struct OpticsApplication {
     pub(crate) image: LinearRgbImage<f32>,
@@ -49,6 +49,116 @@ pub fn optics_query_from_info(info: &RawFileInfo) -> OpticsQuery {
     }
 }
 
+/// The lens corrections the camera wrote into the photo, for the frame that
+/// optics corrects (the recommended RAW crop, which optics requires).
+#[must_use]
+pub fn embedded_lens_profile(info: &RawFileInfo) -> Option<EmbeddedProfile> {
+    let correction = info.embedded_lens_correction.as_ref()?;
+    let (center, radius) = embedded_frame(info, correction)?;
+    Some(EmbeddedProfile {
+        source: correction.source.label().to_owned(),
+        camera: format!("{} {}", info.clean_make, info.clean_model),
+        center,
+        radius,
+        distortion: correction
+            .distortion
+            .as_ref()
+            .map(|curve| curve.knots.clone()),
+        chromatic_aberration: correction
+            .chromatic_aberration
+            .as_ref()
+            .map(|curves| [curves.red.knots.clone(), curves.blue.knots.clone()]),
+        vignetting: correction
+            .vignetting
+            .as_ref()
+            .map(|curve| curve.knots.clone()),
+    })
+}
+
+/// The optical centre as fractions of the cropped frame, and the radius the
+/// curves call 1 in half-diagonals of that frame.
+fn embedded_frame(
+    info: &RawFileInfo,
+    correction: &EmbeddedLensCorrection,
+) -> Option<([f64; 2], f64)> {
+    let RadialFrame::ActiveArea { center_x, center_y } = correction.frame else {
+        return Some(([0.5, 0.5], 1.0));
+    };
+    let sensor = crate::pipeline::sensor::crop_region;
+    let active = sensor(info, RawCropPolicy::ActiveArea).ok()?;
+    let crop = sensor(info, RawCropPolicy::Recommended).ok()?;
+    let (left, top) = (active.x as f64, active.y as f64);
+    let (width, height) = (active.width as f64, active.height as f64);
+    let (axis_x, axis_y) = (left + center_x * width, top + center_y * height);
+    // DNG normalizes by the farthest corner of the (active-area) image.
+    let corners = [
+        (left, top),
+        (left + width, top),
+        (left, top + height),
+        (left + width, top + height),
+    ];
+    let reach = corners
+        .into_iter()
+        .map(|(x, y)| (x - axis_x).hypot(y - axis_y))
+        .fold(0.0, f64::max);
+    let (crop_width, crop_height) = (crop.width as f64, crop.height as f64);
+    let center = [
+        (axis_x - crop.x as f64) / crop_width,
+        (axis_y - crop.y as f64) / crop_height,
+    ];
+    Some((center, reach / (crop_width / 2.0).hypot(crop_height / 2.0)))
+}
+
+/// The plan for the recipe's profile choice. `Automatic` takes the
+/// embedded corrections when the photo has them, and Lensfun otherwise.
+fn resolve_plan(
+    service: Option<&OpticsService>,
+    info: &RawFileInfo,
+    adjustments: &OpticsAdjustments,
+    width: usize,
+    height: usize,
+) -> Result<Option<LensCorrectionPlan>, PipelineError> {
+    let requested = requested_components(adjustments);
+    let embedded = || embedded_lens_profile(info);
+    let request = match &adjustments.profile {
+        LensProfileSelection::Off => return Ok(None),
+        LensProfileSelection::Embedded => {
+            let profile = embedded().ok_or_else(|| PipelineError::Optics {
+                reason: "the photo has no embedded lens corrections".to_owned(),
+            })?;
+            return profile
+                .plan(requested, width, height)
+                .map(Some)
+                .map_err(map_error);
+        }
+        LensProfileSelection::Automatic => {
+            if let Some(profile) = embedded() {
+                return profile
+                    .plan(requested, width, height)
+                    .map(Some)
+                    .map_err(map_error);
+            }
+            ProfileRequest::Automatic
+        }
+        LensProfileSelection::Lensfun { profile_id } => ProfileRequest::Explicit {
+            profile_id: profile_id.clone(),
+        },
+    };
+    let service = service.ok_or_else(|| PipelineError::Optics {
+        reason: "the Lensfun database is unavailable; optics must be disabled".to_owned(),
+    })?;
+    service
+        .resolve_plan(
+            &optics_query_from_info(info),
+            request,
+            requested,
+            width,
+            height,
+        )
+        .map(Some)
+        .map_err(map_error)
+}
+
 pub(crate) fn requested_components(adjustments: &OpticsAdjustments) -> CorrectionComponents {
     CorrectionComponents {
         distortion: adjustments.distortion,
@@ -66,25 +176,11 @@ pub(crate) fn cache_provenance(
     if matches!(recipe.optics.profile, LensProfileSelection::Off) {
         return None;
     }
-    let service = service?;
     let (width, height) =
         crate::cpu::raw_crop_dimensions(&frame.info, options.raw_crop_policy).ok()?;
-    let request = match &recipe.optics.profile {
-        LensProfileSelection::Automatic => ProfileRequest::Automatic,
-        LensProfileSelection::Lensfun { profile_id } => ProfileRequest::Explicit {
-            profile_id: profile_id.clone(),
-        },
-        LensProfileSelection::Off => return None,
-    };
-    service
-        .resolve_plan(
-            &optics_query_from_info(&frame.info),
-            request,
-            requested_components(&recipe.optics),
-            width,
-            height,
-        )
+    resolve_plan(service, &frame.info, &recipe.optics, width, height)
         .ok()
+        .flatten()
         .map(|plan| plan.provenance())
 }
 
@@ -106,29 +202,7 @@ pub(crate) fn resolve_execution(
     width: usize,
     height: usize,
 ) -> Result<Option<OpticsExecution>, PipelineError> {
-    if matches!(adjustments.profile, LensProfileSelection::Off) {
-        return Ok(None);
-    }
-    let service = service.ok_or_else(|| PipelineError::Optics {
-        reason: "the Lensfun database is unavailable; optics must be disabled".to_owned(),
-    })?;
-    let request = match &adjustments.profile {
-        LensProfileSelection::Automatic => ProfileRequest::Automatic,
-        LensProfileSelection::Lensfun { profile_id } => ProfileRequest::Explicit {
-            profile_id: profile_id.clone(),
-        },
-        LensProfileSelection::Off => unreachable!("handled above"),
-    };
-    service
-        .resolve_plan(
-            &optics_query_from_info(info),
-            request,
-            requested_components(adjustments),
-            width,
-            height,
-        )
-        .map(|plan| Some(plan.execution()))
-        .map_err(map_error)
+    Ok(resolve_plan(service, info, adjustments, width, height)?.map(|plan| plan.execution()))
 }
 
 pub(crate) fn apply_execution_cancellable(
@@ -175,6 +249,10 @@ pub(crate) fn matches_recipe(
         (LensProfileSelection::Automatic, Some(provenance)) => {
             provenance.requested == requested_components(adjustments)
         }
+        (LensProfileSelection::Embedded, Some(provenance)) => {
+            provenance.profile.id == EMBEDDED_PROFILE_ID
+                && provenance.requested == requested_components(adjustments)
+        }
         (LensProfileSelection::Lensfun { profile_id }, Some(provenance)) => {
             provenance.profile.id == *profile_id
                 && provenance.requested == requested_components(adjustments)
@@ -185,3 +263,7 @@ pub(crate) fn matches_recipe(
 pub(crate) fn optics_enabled(adjustments: &OpticsAdjustments) -> bool {
     !matches!(adjustments.profile, LensProfileSelection::Off)
 }
+
+#[cfg(test)]
+#[path = "optics_tests.rs"]
+mod tests;

@@ -572,7 +572,7 @@ fn development_geometry(
 
 /// The region of the sensor `policy` develops: the active area, or the
 /// file's recommended crop inside it.
-pub(super) fn crop_region(
+pub(crate) fn crop_region(
     info: &RawFileInfo,
     policy: RawCropPolicy,
 ) -> Result<ImageRegion, PipelineError> {
@@ -809,6 +809,7 @@ pub(super) mod tests {
             orientation: Orientation::Rotate90,
             capture: CaptureMetadata::default(),
             embedded_preview: None,
+            embedded_lens_correction: None,
         }
     }
 

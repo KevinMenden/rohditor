@@ -230,7 +230,8 @@ pub(super) enum Command {
         #[command(flatten)]
         neural: NeuralArgs,
 
-        /// Lensfun profile selection: off, auto, or a stable profile ID.
+        /// Lens profile selection: off, auto (the corrections embedded in the
+        /// file, else Lensfun), embedded, or a stable Lensfun profile ID.
         #[arg(long, default_value = "off")]
         lens_profile: String,
 

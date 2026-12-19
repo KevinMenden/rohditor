@@ -59,7 +59,8 @@ fn a_detected_lens_is_corrected_automatically() {
     };
     let detected = harness.with_session(|session, _| {
         let document = session.document().expect("a photo is open");
-        document.lens_profiles.detected().is_some()
+        let profiles = &document.lens_profiles;
+        profiles.profile(&LensProfileSelection::Automatic).is_some()
     });
     harness.keys("secondary-shift-p");
     harness.keys("p r o f i l e a u t o enter");
