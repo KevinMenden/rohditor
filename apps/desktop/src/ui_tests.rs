@@ -6,6 +6,7 @@
 //! instead of a compiled scenario.
 
 mod agent;
+mod agent_panel;
 mod ai_masks;
 mod albums;
 mod batch_export;

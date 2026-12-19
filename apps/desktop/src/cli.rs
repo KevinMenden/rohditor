@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use clap::builder::{PossibleValuesParser, TypedValueParser};
-use clap::{Parser, ValueEnum};
+use clap::{Parser, Subcommand, ValueEnum};
 use rohditor_demosaic::DemosaicAlgorithm;
 use rohditor_engine::preview::ProcessorPreference;
 use rohditor_engine::settings::{SAVED_DEMOSAICS, saved_demosaic};
@@ -12,8 +12,15 @@ use rohditor_engine::settings::{SAVED_DEMOSAICS, saved_demosaic};
 use crate::session::StartupChoices;
 
 #[derive(Debug, Parser)]
-#[command(version, about = "Linux-first Sony RAW photo editor")]
+#[command(
+    version,
+    about = "Linux-first Sony RAW photo editor",
+    args_conflicts_with_subcommands = true
+)]
 pub struct Arguments {
+    #[command(subcommand)]
+    pub mode: Option<Mode>,
+
     /// A RAW file to open, or a folder to show in the library.
     pub open: Option<PathBuf>,
 
@@ -42,6 +49,16 @@ pub struct Arguments {
         requires = "screenshot"
     )]
     screenshot_delay: f32,
+}
+
+/// What the binary does instead of opening the window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Subcommand)]
+pub enum Mode {
+    /// Serve the running app's MCP tools on stdin and stdout, for an AI agent.
+    ///
+    /// Forwards to the app, which needs "Allow agents to edit open photos" on, and opens no
+    /// window. The agent panel starts its agent with this as its MCP server.
+    Mcp,
 }
 
 /// A `--screenshot` request.
@@ -151,6 +168,15 @@ mod tests {
         }
         // Bilinear cannot be saved, so it cannot be chosen here.
         assert!(parse(&["--demosaic", "bilinear"]).is_err());
+    }
+
+    #[test]
+    fn mcp_is_a_mode_and_not_a_file_to_open() {
+        let arguments = parse(&["mcp"]).expect("the mcp mode parses");
+        assert_eq!((arguments.mode, arguments.open), (Some(Mode::Mcp), None));
+        assert_eq!(parse(&["photo.ARW"]).expect("a file parses").mode, None);
+        // The window's options do not go with it.
+        assert!(parse(&["mcp", "--diagnostics"]).is_err());
     }
 
     #[test]

@@ -33,18 +33,20 @@ use crate::actions::{
     CROPPING_CONTEXT, CancelTool, ChooseLens, CloseFile, CompareWith, CopySettings, CropTool,
     EditTool, Export, ExportPhotos, ExportSelection, FlipCrop, FlipHorizontal, FlipVertical,
     FocusAdjustments, FocusPhoto, GALLERY_CONTEXT, ImportCameraProfile, KeystoneGuides, LockCrop,
-    MoveCursor, NewAlbum, NextPhoto, OpenFile, OpenFolder, OpenSettings, PAINTING_CONTEXT,
-    PHOTO_CONTEXT, PasteSettings, PickMixerColor, PickWhiteBalance, PreviousPhoto, Quit,
-    RebuildIndex, Redo, RefreshFolders, RemoveFromAlbum, RescanIndex, ResetAdjustments, ResetCrop,
-    ResetSection, RotateLeft, RotateRight, Save, SavePreset, SearchAdjustments, SearchLibrary,
-    SelectAllPhotos, SetColorTheme, SetCropAspect, SetDemosaic, SetHdrHeadroom, SetHighlightMethod,
-    SetLensProfile, SetRendering, SetWhiteBalance, ShowAlbums, ShowEditor, ShowFiles, ShowGallery,
-    SortPhotos, StraightenLine, SyncSettings, TargetTone, TargetToneSliders, ToggleClipping,
-    ToggleCommandPalette, ToggleComparison, ToggleDevelop, ToggleDiagnostics, ToggleFiles,
-    ToggleFilmstrip, ToggleHdrHeadroom, Undo, WORKSPACE_CONTEXT, ZoomToFit,
+    MoveCursor, NewAgentThread, NewAlbum, NextPhoto, OpenFile, OpenFolder, OpenSettings,
+    PAINTING_CONTEXT, PHOTO_CONTEXT, PasteSettings, PickMixerColor, PickWhiteBalance,
+    PreviousPhoto, Quit, RebuildIndex, Redo, RefreshFolders, RemoveFromAlbum, RescanIndex,
+    ResetAdjustments, ResetCrop, ResetSection, RotateLeft, RotateRight, Save, SavePreset,
+    SearchAdjustments, SearchLibrary, SelectAllPhotos, SetColorTheme, SetCropAspect, SetDemosaic,
+    SetHdrHeadroom, SetHighlightMethod, SetLensProfile, SetRendering, SetWhiteBalance, ShowAlbums,
+    ShowEditor, ShowFiles, ShowGallery, SortPhotos, StraightenLine, SyncSettings, TargetTone,
+    TargetToneSliders, ToggleAgentPanel, ToggleClipping, ToggleCommandPalette, ToggleComparison,
+    ToggleDevelop, ToggleDiagnostics, ToggleFiles, ToggleFilmstrip, ToggleHdrHeadroom, Undo,
+    WORKSPACE_CONTEXT, ZoomToFit,
 };
 use crate::agent::AgentBridge;
 use crate::library::Library;
+use crate::panels::agent::AgentPanel;
 use crate::panels::albums::{AlbumCommands, AlbumsPanel};
 use crate::panels::command_palette::command_palette;
 use crate::panels::controls::FocusControls as _;
@@ -75,6 +77,7 @@ pub struct Workspace {
     files: Entity<FileTreePanel>,
     albums: Entity<AlbumsPanel>,
     album_commands: AlbumCommands,
+    agent_panel: Entity<AgentPanel>,
     filmstrip: Entity<FilmstripPanel>,
     gallery: Entity<GalleryPanel>,
     /// Whether the main area shows the editor or the gallery.
@@ -165,6 +168,8 @@ impl Workspace {
             agent: AgentBridge::new(session.clone(), library.clone(), cx),
             albums: cx.new(|cx| AlbumsPanel::new(album_commands.clone(), session.clone(), cx)),
             album_commands,
+            agent_panel: cx
+                .new(|cx| AgentPanel::new(session.clone(), library.clone(), overlays.clone(), cx)),
             files: cx.new(|cx| {
                 FileTreePanel::new(session.clone(), library.clone(), overlays.clone(), cx)
             }),
@@ -522,6 +527,12 @@ impl Workspace {
             }))
             .on_action(cx.listener(|this, _: &ToggleFilmstrip, _, cx| this.toggle_filmstrip(cx)))
             .on_action(cx.listener(|this, _: &ShowFiles, _, cx| this.show_left(LeftTab::Files, cx)))
+            .on_action(cx.listener(|this, _: &ToggleAgentPanel, window, cx| {
+                this.toggle_agent(window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &NewAgentThread, window, cx| {
+                this.new_agent_thread(window, cx);
+            }))
             .on_action(
                 cx.listener(|this, _: &ShowAlbums, _, cx| this.show_left(LeftTab::Albums, cx)),
             )
@@ -742,6 +753,10 @@ impl Render for Workspace {
 impl Workspace {
     pub fn viewport(&self) -> &Entity<Viewport> {
         &self.viewport
+    }
+
+    pub fn agent_panel(&self) -> &Entity<AgentPanel> {
+        &self.agent_panel
     }
 
     pub fn panel_renders(&self, cx: &App) -> (usize, usize) {

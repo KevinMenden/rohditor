@@ -54,6 +54,15 @@ pub enum Icon {
     Detail,
     Effects,
     Lens,
+    Agent,
+    History,
+    ArrowUp,
+    Stop,
+    Check,
+    Loader,
+    Warning,
+    Thought,
+    Tool,
 }
 
 impl Icon {
@@ -106,6 +115,15 @@ impl Icon {
             Self::Detail => "detail.svg",
             Self::Effects => "effects.svg",
             Self::Lens => "lens.svg",
+            Self::Agent => "agent.svg",
+            Self::History => "history.svg",
+            Self::ArrowUp => "arrow-up.svg",
+            Self::Stop => "stop.svg",
+            Self::Check => "check.svg",
+            Self::Loader => "loader.svg",
+            Self::Warning => "warning.svg",
+            Self::Thought => "thought.svg",
+            Self::Tool => "tool.svg",
         }
     }
 }
@@ -170,6 +188,15 @@ impl AssetSource for Assets {
             "detail.svg",
             "effects.svg",
             "lens.svg",
+            "agent.svg",
+            "history.svg",
+            "arrow-up.svg",
+            "stop.svg",
+            "check.svg",
+            "loader.svg",
+            "warning.svg",
+            "thought.svg",
+            "tool.svg",
         ];
         Ok(bytes.map(Cow::Borrowed))
     }

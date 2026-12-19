@@ -341,7 +341,7 @@ _Avoid_: grid view, library view, contact sheet
 ### Agents
 
 **MCP server**:
-Rohditor's tools for AI agents over the Model Context Protocol (`crates/mcp`, `rohditor-mcp`), started with `rohditor-cli mcp`: list photos (including the desktop's active photo and selection), read their metadata, render previews and measure them, read and change their edits by named parameter, copy **Sections** from one photo to others, list, apply and save **Presets**, step `undo`/`redo` on a live host, and **Export** photos once the user has confirmed (MCP elicitation; a client that cannot ask is refused unless the server was started with `--allow-export`). Existing files are skipped or renamed, never replaced. Its prompt `edit_like_reference` tells an agent how to edit photos like a reference photo with these tools. Its tools are written against a **Photo host**. When the desktop app has "Allow agents to edit open photos" turned on, it listens on a per-user local socket (`AppDirs::mcp_socket`, `SocketServer`) and `rohditor-cli mcp` forwards to it instead of starting a separate headless host.
+Rohditor's tools for AI agents over the Model Context Protocol (`crates/mcp`, `rohditor-mcp`), started with `rohditor-cli mcp`, or `rohditor-desktop mcp` for the running app: list photos (including the desktop's active photo and selection), read their metadata, render previews and measure them, read and change their edits by named parameter, copy **Sections** from one photo to others, list, apply and save **Presets**, step `undo`/`redo` on a live host, and **Export** photos once the user has confirmed (MCP elicitation; a client that cannot ask is refused unless the server was started with `--allow-export`). Existing files are skipped or renamed, never replaced. Its prompt `edit_like_reference` tells an agent how to edit photos like a reference photo with these tools. Its tools are written against a **Photo host**. When the desktop app has "Allow agents to edit open photos" turned on, it listens on a per-user local socket (`AppDirs::mcp_socket`, `SocketServer`) and `rohditor-cli mcp` forwards to it instead of starting a separate headless host. `rohditor-desktop mcp` opens no window and only forwards, so it fails when the app is not listening.
 _Avoid_: agent API, AI server
 
 **Photo host**:
@@ -361,6 +361,10 @@ _Avoid_: chat, conversation, session (that is the agent's own record of it)
 **Photo tab**:
 One open photo in the tab bar above the viewport (`OpenTabs` in `rohditor-engine`). Only the active tab's photo is loaded as the **Document**; activating another tab saves the current edits and reloads that photo, so inactive tabs cost no memory.
 _Avoid_: open file, buffer
+
+**Agent panel**:
+The tab of the left dock where the user chats with an **Agent** about their photos, laid out like Zed's agent panel: the **Agent thread** with its messages, foldable reasoning and tool calls (the previews the agent rendered shown inline), the permission requests to answer, the plan above the message box, the agent to use, and a list of threads to switch to or resume (`AgentPanel` in `rohditor-desktop`). It starts the agent the first time it is shown, with `rohditor-desktop mcp` as the agent's **MCP server**, and so needs "Allow agents to edit open photos" on; it asks for that and for the choice of agent first. A toolbar button and Ctrl+? (⌘? on macOS) show and hide it.
+_Avoid_: chat panel, assistant, sidebar
 
 **Color theme**:
 The desktop's palette: the hue its panels and text lean toward, its accent color, and the app icon shown in the title bar (the installed desktop icon is always Violet). Violet (the default), Ocean, Citrus or Ember. It never tints the photo's neutral surround (`ColorTheme` in `rohditor-engine`'s settings).

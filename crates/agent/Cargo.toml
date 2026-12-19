@@ -8,6 +8,10 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+# `fake::` and `AgentConnection::connect_fake`: an in-process agent for frontends' tests.
+fake-agent = []
+
 [dependencies]
 # The ACP SDK, as a client. `process` launches the agent as a subprocess. Its futures run on
 # this crate's own connection thread; no async runtime leaks out of it.

@@ -1,4 +1,5 @@
 //! Rohditor on GPUI: `rohditor-desktop [FILE|FOLDER]`; `--help` lists the options.
+//! `rohditor-desktop mcp` serves the MCP tools of the running app on stdio, without a window.
 
 // Release builds on Windows are GUI-subsystem programs, so double-clicking the .exe opens no
 // console window. The price: a terminal shows none of the program's output, neither `--help` nor
@@ -14,6 +15,7 @@ mod atlas_image;
 mod cli;
 mod device;
 mod library;
+mod mcp_mode;
 mod panels;
 mod screenshot;
 mod session;
@@ -54,6 +56,9 @@ const RESTORED_SIZE: Size<Pixels> = size(px(2560.0), px(1440.0));
 fn main() -> Result<ExitCode> {
     env_logger::init();
     let arguments = cli::Arguments::parse();
+    if let Some(cli::Mode::Mcp) = arguments.mode {
+        return Ok(mcp_mode::run());
+    }
     // Before the workers: the render worker takes the neural model.
     let directories = AppDirs::locate();
     if directories.cache.is_none() {

@@ -148,6 +148,8 @@ pub const TRAFFIC_LIGHTS_WIDTH: Pixels = px(80.0);
 pub const TAB_HEIGHT: Pixels = px(34.0);
 pub const STATUS_BAR_HEIGHT: Pixels = px(28.0);
 pub const FILES_WIDTH: Pixels = px(248.0);
+/// The left dock while it shows the agent panel.
+pub const AGENT_WIDTH: Pixels = px(400.0);
 pub const FILMSTRIP_HEIGHT: Pixels = px(126.0);
 pub const DEVELOP_WIDTH: Pixels = px(300.0);
 pub const UI_FONT_SIZE: Pixels = px(13.0);

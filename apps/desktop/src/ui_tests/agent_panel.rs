@@ -1,0 +1,188 @@
+//! The agent panel against the in-process fake agent of `rohditor-agent`: setup, a turn with a
+//! permission request, the plan, stopping, and the thread list. No photo is needed.
+
+use rohditor_agent::{AgentState, ThreadStatus};
+
+use super::*;
+use crate::panels::agent::AgentPanel;
+
+impl Harness {
+    pub(super) fn agent_panel(&mut self) -> Entity<AgentPanel> {
+        let window = self.window;
+        self.cx
+            .update(|cx| {
+                window
+                    .read(cx)
+                    .map(|workspace| workspace.agent_panel().clone())
+            })
+            .expect("window is open")
+    }
+
+    pub(super) fn agent_state<R>(&mut self, read: impl FnOnce(&AgentState) -> R) -> Option<R> {
+        let panel = self.agent_panel();
+        self.cx.update(|cx| panel.read(cx).read_state(read))
+    }
+
+    /// Let the fake agent answer until `done` holds for the panel's state.
+    pub(super) fn wait_for_agent(&mut self, what: &str, done: impl Fn(&AgentState) -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            self.cx.run_until_parked();
+            if self.agent_state(&done) == Some(true) {
+                self.draw();
+                return;
+            }
+            assert!(Instant::now() < deadline, "timed out waiting for {what}");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    pub(super) fn type_message(&mut self, text: &str) {
+        let panel = self.agent_panel();
+        self.cx.update(|cx| {
+            let composer = panel.read(cx).composer().clone();
+            composer.update(cx, |input, cx| input.set_text(text.to_owned(), cx));
+        });
+        self.draw();
+    }
+
+    /// The agent panel with the fake agent, picked and allowed, but not opened yet.
+    fn with_fake_agent() -> Self {
+        let mut harness = Self::new();
+        let panel = harness.agent_panel();
+        harness
+            .cx
+            .update(|cx| panel.update(cx, |panel, _| panel.use_fake_agent()));
+        harness.with_session(|session, cx| {
+            session.change_settings(
+                |settings| {
+                    settings.set_allow_agent_edits(true);
+                    settings.set_agent(Some("claude".into()));
+                },
+                cx,
+            );
+        });
+        harness
+    }
+}
+
+fn first_status(state: &AgentState) -> Option<ThreadStatus> {
+    state.threads.first().map(|thread| thread.status)
+}
+
+#[test]
+#[ignore = "requires a wgpu adapter"]
+fn the_panel_asks_to_allow_agent_edits_and_then_for_an_agent() {
+    let mut harness = Harness::new();
+    harness.find("tab:Agent");
+    harness.capture("agent-files-tabs");
+    harness.click("button:toggle-agent");
+    harness.find("tab:Agent");
+    harness.capture("agent-allow-edits");
+    harness.click("button:allow-agent-edits");
+    assert!(harness.with_session(|session, _| session.settings().allow_agent_edits()));
+
+    harness.find("agent-choice:claude");
+    harness.capture("agent-choose");
+    let panel = harness.agent_panel();
+    harness
+        .cx
+        .update(|cx| panel.update(cx, |panel, _| panel.use_fake_agent()));
+    harness.click("agent-choice:codex");
+    assert_eq!(
+        harness.with_session(|session, _| session.settings().agent().map(str::to_owned)),
+        Some("codex".to_owned())
+    );
+    harness.wait_for_agent("the first thread", |state| {
+        first_status(state) == Some(ThreadStatus::Idle)
+    });
+
+    // The toggle hides the dock again, and the shortcut brings the panel back.
+    harness.click("button:toggle-agent");
+    assert!(harness.lookup("agent-title").is_none());
+    harness.keys("secondary-?");
+    harness.find("agent-title");
+}
+
+#[test]
+#[ignore = "requires a wgpu adapter"]
+fn a_turn_shows_the_plan_and_asks_before_a_tool_runs() {
+    let mut harness = Harness::with_fake_agent();
+    harness.keys("secondary-?");
+    harness.wait_for_agent("the first thread", |state| {
+        first_status(state) == Some(ThreadStatus::Idle)
+    });
+    harness.capture("agent-new-thread");
+
+    harness.type_message("make this warmer and lift the shadows");
+    harness.keys("enter");
+    harness.wait_for_agent("the permission request", |state| {
+        state
+            .threads
+            .first()
+            .is_some_and(|thread| thread.pending_permissions().next().is_some())
+    });
+    harness.find("agent-user:0");
+    harness.find("agent-plan");
+    harness.find("button:agent-stop");
+    harness.capture("agent-permission");
+
+    harness.click("button:permission:allow");
+    harness.wait_for_agent("the end of the turn", |state| {
+        first_status(state) == Some(ThreadStatus::Idle)
+    });
+    assert_eq!(
+        harness.agent_state(|state| state.threads[0].title.clone()),
+        Some(Some("Warmer photo".to_owned()))
+    );
+    harness.find("agent-tool:call-1");
+    harness.click("agent-tool:call-1");
+    harness.click("agent-plan");
+    harness.capture("agent-turn-done");
+
+    // The thread list has it, and a new thread is another entry.
+    harness.click("button:new-agent-thread");
+    harness.wait_for_agent("the second thread", |state| {
+        state.threads.len() == 2 && state.threads[1].status == ThreadStatus::Idle
+    });
+    harness.click("button:agent-threads");
+    harness.capture("agent-threads");
+    let rows = harness
+        .visible()
+        .into_iter()
+        .filter(|(name, _)| name.starts_with("agent-thread:"))
+        .count();
+    assert_eq!(rows, 2);
+}
+
+#[test]
+#[ignore = "requires a wgpu adapter"]
+fn stop_cancels_the_turn_and_its_open_permission_request() {
+    let mut harness = Harness::with_fake_agent();
+    harness.keys("secondary-?");
+    harness.wait_for_agent("the first thread", |state| {
+        first_status(state) == Some(ThreadStatus::Idle)
+    });
+    harness.type_message("make it warmer");
+    harness.click("button:agent-send");
+    harness.wait_for_agent("the permission request", |state| {
+        state
+            .threads
+            .first()
+            .is_some_and(|thread| thread.pending_permissions().next().is_some())
+    });
+    harness.click("button:agent-stop");
+    harness.wait_for_agent("the stopped turn", |state| {
+        first_status(state) == Some(ThreadStatus::Idle)
+    });
+    assert_eq!(
+        harness.agent_state(|state| state.threads[0].stop_reason),
+        Some(Some(rohditor_agent::StopReason::Cancelled))
+    );
+    // The message box is empty and takes the next message.
+    let panel = harness.agent_panel();
+    let text = harness
+        .cx
+        .update(|cx| panel.read(cx).composer().read(cx).text().to_owned());
+    assert_eq!(text, "");
+}
