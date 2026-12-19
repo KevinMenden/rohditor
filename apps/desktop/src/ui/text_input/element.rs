@@ -1,15 +1,15 @@
-//! Lays out and paints a [`TextInput`]'s line, selection and cursor.
+//! Lays out and paints a single-line [`TextInput`]: its line, selection and cursor.
 
 use gpui::{
     App, Bounds, Element, ElementId, ElementInputHandler, Entity, GlobalElementId,
-    InspectorElementId, LayoutId, PaintQuad, Pixels, ShapedLine, Style, TextAlign, TextRun,
-    UnderlineStyle, Window, fill, point, px, relative, size,
+    InspectorElementId, LayoutId, PaintQuad, Pixels, ShapedLine, SharedString, Style, TextAlign,
+    TextRun, UnderlineStyle, Window, fill, point, px, relative, size,
 };
 
-use super::TextInput;
+use super::{Layout, TextInput};
 use crate::theme::theme;
 
-const CURSOR_WIDTH: Pixels = px(1.5);
+pub(super) const CURSOR_WIDTH: Pixels = px(1.5);
 
 pub struct TextElement {
     pub input: Entity<TextInput>,
@@ -44,6 +44,35 @@ fn runs(run: TextRun, marked: Option<std::ops::Range<usize>>) -> Vec<TextRun> {
     .into_iter()
     .filter(|run| run.len > 0)
     .collect()
+}
+
+/// The text to shape, or the placeholder while it is empty, with its runs and font size.
+pub(super) fn shaped_text(
+    input: &TextInput,
+    window: &Window,
+) -> (SharedString, Vec<TextRun>, Pixels) {
+    let buffer = &input.buffer;
+    let style = window.text_style();
+    let empty = buffer.text().is_empty();
+    let (text, color) = if empty {
+        (input.placeholder.clone(), theme().faint)
+    } else {
+        (buffer.text().to_owned().into(), style.color)
+    };
+    let run = TextRun {
+        len: text.len(),
+        font: style.font(),
+        color,
+        background_color: None,
+        underline: None,
+        strikethrough: None,
+    };
+    let font_size = style.font_size.to_pixels(window.rem_size());
+    (
+        text,
+        runs(run, buffer.marked().filter(|_| !empty)),
+        font_size,
+    )
 }
 
 impl Element for TextElement {
@@ -83,28 +112,10 @@ impl Element for TextElement {
         let theme = theme();
         let input = self.input.read(cx);
         let buffer = &input.buffer;
-        let style = window.text_style();
-        let empty = buffer.text().is_empty();
-        let (text, color) = if empty {
-            (input.placeholder.clone(), theme.faint)
-        } else {
-            (buffer.text().to_owned().into(), style.color)
-        };
-        let run = TextRun {
-            len: text.len(),
-            font: style.font(),
-            color,
-            background_color: None,
-            underline: None,
-            strikethrough: None,
-        };
-        let font_size = style.font_size.to_pixels(window.rem_size());
-        let line = window.text_system().shape_line(
-            text,
-            font_size,
-            &runs(run, buffer.marked().filter(|_| !empty)),
-            None,
-        );
+        let (text, runs, font_size) = shaped_text(input, window);
+        let line = window
+            .text_system()
+            .shape_line(text, font_size, &runs, None);
         // Scroll just far enough to show the cursor.
         let cursor = line.x_for_index(buffer.cursor());
         let room = bounds.size.width - CURSOR_WIDTH;
@@ -166,7 +177,10 @@ impl Element for TextElement {
         let line = prepared.line.clone();
         let origin = prepared.origin;
         self.input.update(cx, |input, _| {
-            input.layout = Some((line, Bounds::new(origin, bounds.size)));
+            input.layout = Some(Layout::Line(
+                Box::new(line),
+                Bounds::new(origin, bounds.size),
+            ));
         });
     }
 }
