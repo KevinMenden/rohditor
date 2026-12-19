@@ -11,6 +11,9 @@
 //! The host also keeps the user's **Presets**: it lists them with those of the enabled
 //! **Preset packs**, and saves new ones where the editor finds them.
 //!
+//! It finds **AI masks** with [`PhotoHost::find_ai_mask`], which a tool then adds to the recipe
+//! as a new **Mask layer** through [`PhotoHost::change_recipe`].
+//!
 //! Finally it exports photos: [`PhotoHost::check_export`] resolves an [`ExportRequest`]
 //! without writing anything, so the tool can ask the user to confirm it, and
 //! [`PhotoHost::export`] writes the files.
@@ -19,7 +22,7 @@ use std::path::{Path, PathBuf};
 
 use rohditor_catalog::marks::PhotoMarks;
 use rohditor_core::{CancellationToken, ExportSettings};
-use rohditor_edit::EditRecipe;
+use rohditor_edit::{AiMaskKind, EditRecipe, RasterMask};
 use rohditor_engine::batch_export::{BatchNaming, BatchSummary};
 use rohditor_engine::presets::Preset;
 use rohditor_image::DisplayRgbImage;
@@ -66,6 +69,20 @@ pub trait PhotoHost: Send + Sync {
         change: &mut dyn FnMut(&PhotoEdits) -> EditRecipe,
         cancel: &CancellationToken,
     ) -> Result<ChangedEdits, HostError>;
+
+    /// An AI mask of `kind` on the photo, as the segmentation model finds it on a neutral render
+    /// (the editor's **Proxy**) with the photo's current white balance. Changes nothing: add it
+    /// to the recipe with [`Self::change_recipe`]. Fails with [`HostError::ModelMissing`] when
+    /// the model is not installed. Cancelled like [`Self::render`], and also before the model
+    /// runs.
+    fn find_ai_mask(
+        &self,
+        _photo: &Path,
+        _kind: AiMaskKind,
+        _cancel: &CancellationToken,
+    ) -> Result<RasterMask, HostError> {
+        Err(HostError::Unsupported("this host makes no AI masks"))
+    }
 
     /// The user's presets, then those of the enabled preset packs.
     fn presets(&self) -> Result<PresetListing, HostError>;
@@ -224,6 +241,9 @@ pub enum PreviewVariant {
     Unedited,
     /// The camera's embedded JPEG.
     Camera,
+    /// Like [`Self::Edited`], with mask layer `layer` drawn over it as the editor's red tint, at
+    /// full strength.
+    Mask { layer: u32 },
 }
 
 /// Why a host could not answer.
@@ -243,6 +263,17 @@ pub enum HostError {
 
     #[error("{path} has no embedded camera JPEG")]
     NoCameraPreview { path: PathBuf },
+
+    #[error("{path} has no mask layer with the id {layer}; get_edits lists its mask layers")]
+    NoMaskLayer { path: PathBuf, layer: u32 },
+
+    #[error(
+        "the {kind} mask model is not installed (expected at {path}); the user can download it in Rohditor's Settings, under Models"
+    )]
+    ModelMissing { kind: &'static str, path: String },
+
+    #[error("could not make the mask: {reason}")]
+    Mask { reason: String },
 
     #[error("the edit of {path} was refused: {reason}")]
     InvalidRecipe { path: PathBuf, reason: String },

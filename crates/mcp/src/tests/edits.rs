@@ -47,7 +47,11 @@ async fn the_parameter_catalogue_is_a_tool_and_a_resource() {
     let shoot = Shoot::new();
     let client = shoot.client().await;
     let catalogue = structured(call(&client, "describe_parameters", json!({})).await);
-    assert_eq!(catalogue["api_version"], "1.0");
+    assert_eq!(catalogue["api_version"], "1.1");
+    let opacity = (catalogue["mask_parameters"].as_array().unwrap().iter())
+        .find(|entry| entry["name"] == "mask.opacity")
+        .unwrap();
+    assert_eq!(opacity["neutral"], 1.0);
     let exposure = (catalogue["parameters"].as_array().unwrap().iter())
         .find(|entry| entry["name"] == "light.exposure")
         .unwrap();

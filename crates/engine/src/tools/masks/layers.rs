@@ -6,11 +6,7 @@
 //! Like the gestures, every recipe returned passes `EditRecipe::validate`.
 
 use rohditor_edit::{
-    BLACKS_RANGE, CONTRAST_RANGE, EXPOSURE_EV_RANGE, EditRecipe, HIGHLIGHTS_RANGE,
-    LOCAL_FALSE_COLOR_RANGE, LOCAL_NOISE_REDUCTION_RANGE, LOCAL_SATURATION_RANGE,
-    LOCAL_SHARPENING_RANGE, LOCAL_TEMPERATURE_RANGE, LOCAL_TINT_RANGE, MASK_OPACITY_RANGE,
-    MAX_MASK_NAME_BYTES, MaskLayer, MaskMode, PRESENCE_RANGE, ParameterRange, REFINE_RADIUS_RANGE,
-    REFINE_STRENGTH_RANGE, SHADOWS_RANGE, WHITES_RANGE,
+    EditRecipe, LocalParameter, MAX_MASK_NAME_BYTES, MaskLayer, MaskMode, ParameterRange,
 };
 
 use super::range::RangeSlider;
@@ -100,76 +96,41 @@ impl LocalSlider {
         )
     }
 
-    pub const fn range(self) -> ParameterRange {
+    /// The named parameter this slider sets.
+    pub const fn parameter(self) -> LocalParameter {
         match self {
-            Self::Opacity => MASK_OPACITY_RANGE,
-            Self::Exposure => EXPOSURE_EV_RANGE,
-            Self::Temperature => LOCAL_TEMPERATURE_RANGE,
-            Self::Tint => LOCAL_TINT_RANGE,
-            Self::Contrast => CONTRAST_RANGE,
-            Self::Highlights => HIGHLIGHTS_RANGE,
-            Self::Shadows => SHADOWS_RANGE,
-            Self::Whites => WHITES_RANGE,
-            Self::Blacks => BLACKS_RANGE,
-            Self::Saturation => LOCAL_SATURATION_RANGE,
-            Self::Texture | Self::Clarity | Self::Dehaze => PRESENCE_RANGE,
-            Self::ChromaNoise | Self::LuminanceNoise => LOCAL_NOISE_REDUCTION_RANGE,
-            Self::FalseColor => LOCAL_FALSE_COLOR_RANGE,
-            Self::Sharpening => LOCAL_SHARPENING_RANGE,
-            Self::EdgeRadius => REFINE_RADIUS_RANGE,
-            Self::EdgeStrength => REFINE_STRENGTH_RANGE,
+            Self::Opacity => LocalParameter::Opacity,
+            Self::Exposure => LocalParameter::Exposure,
+            Self::Temperature => LocalParameter::Temperature,
+            Self::Tint => LocalParameter::Tint,
+            Self::Contrast => LocalParameter::Contrast,
+            Self::Highlights => LocalParameter::Highlights,
+            Self::Shadows => LocalParameter::Shadows,
+            Self::Whites => LocalParameter::Whites,
+            Self::Blacks => LocalParameter::Blacks,
+            Self::Saturation => LocalParameter::Saturation,
+            Self::Texture => LocalParameter::Texture,
+            Self::Clarity => LocalParameter::Clarity,
+            Self::Dehaze => LocalParameter::Dehaze,
+            Self::ChromaNoise => LocalParameter::ChromaNoise,
+            Self::LuminanceNoise => LocalParameter::LuminanceNoise,
+            Self::FalseColor => LocalParameter::FalseColor,
+            Self::Sharpening => LocalParameter::Sharpening,
+            Self::EdgeRadius => LocalParameter::EdgeRadius,
+            Self::EdgeStrength => LocalParameter::EdgeStrength,
         }
+    }
+
+    pub const fn range(self) -> ParameterRange {
+        self.parameter().range()
     }
 
     pub const fn get(self, layer: &MaskLayer) -> f32 {
-        let settings = &layer.settings;
-        match self {
-            Self::Opacity => layer.opacity,
-            Self::Exposure => settings.exposure_ev,
-            Self::Temperature => settings.temperature,
-            Self::Tint => settings.tint,
-            Self::Contrast => settings.contrast,
-            Self::Highlights => settings.highlights,
-            Self::Shadows => settings.shadows,
-            Self::Whites => settings.whites,
-            Self::Blacks => settings.blacks,
-            Self::Saturation => settings.saturation,
-            Self::Texture => settings.presence.texture,
-            Self::Clarity => settings.presence.clarity,
-            Self::Dehaze => settings.presence.dehaze,
-            Self::ChromaNoise => settings.detail.chroma_noise,
-            Self::LuminanceNoise => settings.detail.luminance_noise,
-            Self::FalseColor => settings.detail.false_color_steps as f32,
-            Self::Sharpening => settings.detail.sharpening,
-            Self::EdgeRadius => layer.refine.radius,
-            Self::EdgeStrength => layer.refine.strength,
-        }
+        self.parameter().get(layer)
     }
 
     fn set(self, layer: &mut MaskLayer, value: f32) {
-        let settings = &mut layer.settings;
-        match self {
-            Self::Opacity => layer.opacity = value,
-            Self::Exposure => settings.exposure_ev = value,
-            Self::Temperature => settings.temperature = value,
-            Self::Tint => settings.tint = value,
-            Self::Contrast => settings.contrast = value,
-            Self::Highlights => settings.highlights = value,
-            Self::Shadows => settings.shadows = value,
-            Self::Whites => settings.whites = value,
-            Self::Blacks => settings.blacks = value,
-            Self::Saturation => settings.saturation = value,
-            Self::Texture => settings.presence.texture = value,
-            Self::Clarity => settings.presence.clarity = value,
-            Self::Dehaze => settings.presence.dehaze = value,
-            Self::ChromaNoise => settings.detail.chroma_noise = value,
-            Self::LuminanceNoise => settings.detail.luminance_noise = value,
-            // Whole passes; `range` has checked that this fits.
-            Self::FalseColor => settings.detail.false_color_steps = value.round() as i8,
-            Self::Sharpening => settings.detail.sharpening = value,
-            Self::EdgeRadius => layer.refine.radius = value,
-            Self::EdgeStrength => layer.refine.strength = value,
-        }
+        self.parameter().set(layer, value);
     }
 }
 

@@ -4,8 +4,9 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use rohditor_core::{CancellationToken, CpuPipeline, PreviewOptions, RenderOptions};
-use rohditor_edit::EditRecipe;
+use rohditor_core::{CancellationToken, CpuPipeline, RenderOptions};
+use rohditor_edit::{AiMaskKind, EditRecipe, RasterMask};
+use rohditor_engine::mask_inference::MaskModelProvider;
 use rohditor_engine::persistence::load_marks;
 use rohditor_engine::presets::Preset;
 use rohditor_image::DisplayRgbImage;
@@ -90,7 +91,14 @@ impl LiveHost {
 
     #[must_use]
     pub fn with_render_options(mut self, options: RenderOptions) -> Self {
-        self.disk = DiskStore::new(self.disk.decoder(), self.disk.pipeline().clone(), options);
+        self.disk = self.disk.with_render_options(options);
+        self
+    }
+
+    /// Make AI masks with the models of `provider`; without it `add_mask` is refused.
+    #[must_use]
+    pub fn with_mask_models(mut self, provider: Arc<dyn MaskModelProvider>) -> Self {
+        self.disk = self.disk.with_mask_models(provider);
         self
     }
 
@@ -205,24 +213,22 @@ impl PhotoHost for LiveHost {
         let path = self.resolve_photo(photo)?;
         let image = match variant {
             PreviewVariant::Camera => self.disk.camera_preview(&path)?,
-            PreviewVariant::Edited | PreviewVariant::Unedited => {
+            PreviewVariant::Edited | PreviewVariant::Unedited | PreviewVariant::Mask { .. } => {
                 if let Some(doc) = self.active_matching(&path)? {
                     let recipe = match variant {
-                        PreviewVariant::Edited => doc.recipe,
                         PreviewVariant::Unedited => doc.defaults,
-                        PreviewVariant::Camera => unreachable!(),
+                        _ => doc.recipe,
                     };
                     if let Some(frame) = doc.frame {
                         checkpoint(cancel)?;
-                        let options = PreviewOptions {
-                            render: self.disk.render_options(),
+                        self.disk.render_frame(
+                            &path,
+                            &frame,
+                            &recipe,
+                            variant,
                             max_long_edge,
-                        };
-                        self.disk
-                            .pipeline()
-                            .render_preview(&frame, &recipe, options)
-                            .map_err(|error| HostError::failed("could not develop", &path, error))?
-                            .image
+                            cancel,
+                        )?
                     } else {
                         self.disk
                             .develop(&path, variant, Some(recipe), max_long_edge, cancel)?
@@ -308,6 +314,22 @@ impl PhotoHost for LiveHost {
             &path,
             "the document changed concurrently",
         ))
+    }
+
+    fn find_ai_mask(
+        &self,
+        photo: &Path,
+        kind: AiMaskKind,
+        cancel: &CancellationToken,
+    ) -> Result<RasterMask, HostError> {
+        let path = self.resolve_photo(photo)?;
+        // The open photo is masked as the editor shows it: with its unsaved white balance.
+        let Some(doc) = self.active_matching(&path)? else {
+            return self.disk.find_ai_mask(&path, None, None, kind, cancel);
+        };
+        let frame = doc.frame.as_deref();
+        self.disk
+            .find_ai_mask(&path, frame, Some(doc.recipe), kind, cancel)
     }
 
     fn presets(&self) -> Result<PresetListing, HostError> {

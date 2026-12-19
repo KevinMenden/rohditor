@@ -6110,6 +6110,7 @@ dependencies = [
  "rohditor-engine",
  "rohditor-gpu",
  "rohditor-image",
+ "rohditor-neural",
  "rohditor-raw",
  "same-file",
  "schemars 1.2.3",

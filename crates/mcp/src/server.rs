@@ -1,8 +1,9 @@
 //! The MCP server: the tools an agent calls, written against a [`PhotoHost`].
 //!
 //! The tools that look at photos are here; those that read and change their edits are in
-//! `edit_tools.rs`, those that copy settings and use presets in `preset_tools.rs`, the export
-//! in `export_tool.rs`, and the prompts in `prompts.rs`. Host calls block, so they run on
+//! `edit_tools.rs`, those that make and change masks in `mask_tools.rs`, those that copy
+//! settings and use presets in `preset_tools.rs`, the export in `export_tool.rs`, and the
+//! prompts in `prompts.rs`. Host calls block, so they run on
 //! tokio's blocking threads; a failure comes back to the agent as a tool error with the
 //! reason, not as a protocol error.
 
@@ -44,7 +45,9 @@ const INSTRUCTIONS: &str = "Rohditor is a RAW photo editor. These tools look at 
     change their Rohditor edits: list_photos finds them, photo_info reads their metadata, \
     render_preview shows them and photo_stats measures their tones. get_edits reads a photo's \
     edits by named parameter (describe_parameters lists the names), and set_parameters, reset \
-    and auto_adjust change them. copy_settings copies a look from one photo to others, and \
+    and auto_adjust change them. add_mask adds a Subject or Sky AI mask as a mask layer, \
+    set_mask_parameters adjusts the photo where that mask covers it, and render_preview with \
+    mask_layer shows what it covers. copy_settings copies a look from one photo to others, and \
     list_presets, apply_preset and save_preset use the user's presets; the prompt \
     edit_like_reference describes how to edit photos like a reference. export writes image \
     files once the user has confirmed. Edits are saved beside each photo; the RAW files are \
@@ -85,6 +88,10 @@ pub struct RenderPreviewRequest {
     /// Size in pixels of the preview's long edge, 64 to 1024 (the default).
     #[serde(default)]
     pub max_long_edge: Option<u32>,
+    /// Draw this mask layer (its `id` from `get_edits`) as a red tint over the edited preview,
+    /// at full strength, to check what it covers. Only with the `edited` variant.
+    #[serde(default)]
+    pub mask_layer: Option<u32>,
 }
 
 #[derive(Debug, Default, Clone, Copy, Deserialize, JsonSchema)]
@@ -118,8 +125,11 @@ impl Variant {
 impl PhotoServer {
     #[must_use]
     pub fn new(host: Arc<dyn PhotoHost>) -> Self {
-        let mut tools =
-            Self::look_tools() + Self::edit_tools() + Self::preset_tools() + Self::export_tools();
+        let mut tools = Self::look_tools()
+            + Self::edit_tools()
+            + Self::mask_tools()
+            + Self::preset_tools()
+            + Self::export_tools();
         if host.supports_history() {
             tools += Self::history_tools();
         }
@@ -167,8 +177,8 @@ impl PhotoServer {
             .map_err(|error| error.to_string())
     }
 
-    /// Look at a photo: a JPEG preview of at most 1024 pixels on the long edge. Rendering a
-    /// RAW takes a few seconds.
+    /// Look at a photo: a JPEG preview of at most 1024 pixels on the long edge, optionally with
+    /// a mask layer tinted red over it. Rendering a RAW takes a few seconds.
     #[tool(annotations(read_only_hint = true))]
     async fn render_preview(
         &self,
@@ -180,22 +190,27 @@ impl PhotoServer {
                 "max_long_edge must be {MIN_PREVIEW_LONG_EDGE} to {MAX_PREVIEW_LONG_EDGE}, not {long_edge}"
             ));
         }
+        let variant = request.variant;
+        let preview = match (variant, request.mask_layer) {
+            (_, None) => variant.preview(),
+            (Variant::Edited, Some(layer)) => PreviewVariant::Mask { layer },
+            (_, Some(_)) => {
+                return Err("mask_layer only goes with the edited variant".to_owned());
+            }
+        };
         let host = Arc::clone(&self.host);
         let path = request.path.clone();
-        let variant = request.variant;
         let image = blocking(move |cancel| {
-            host.render(
-                Path::new(&path),
-                variant.preview(),
-                long_edge as usize,
-                cancel,
-            )
+            host.render(Path::new(&path), preview, long_edge as usize, cancel)
         })
         .await?;
         let jpeg = encode_jpeg(&image).map_err(|error| error.to_string())?;
+        let shown = match request.mask_layer {
+            Some(layer) => format!("{} preview with mask layer {layer} in red", variant.name()),
+            None => format!("{} preview", variant.name()),
+        };
         let description = format!(
-            "{} preview of {}, {}x{} pixels",
-            variant.name(),
+            "{shown} of {}, {}x{} pixels",
             request.path,
             image.width(),
             image.height()

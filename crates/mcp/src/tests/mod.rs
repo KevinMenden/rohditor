@@ -6,6 +6,7 @@
 mod edits;
 mod export;
 mod live;
+mod masks;
 mod presets;
 
 use std::fs;
@@ -254,6 +255,7 @@ async fn the_server_offers_the_tools() {
     assert_eq!(
         names,
         [
+            "add_mask",
             "apply_preset",
             "auto_adjust",
             "copy_settings",
@@ -267,16 +269,19 @@ async fn the_server_offers_the_tools() {
             "render_preview",
             "reset",
             "save_preset",
+            "set_mask_parameters",
             "set_parameters",
         ]
     );
     let writes = [
+        "add_mask",
         "apply_preset",
         "auto_adjust",
         "copy_settings",
         "export",
         "reset",
         "save_preset",
+        "set_mask_parameters",
         "set_parameters",
     ];
     for tool in &tools {
