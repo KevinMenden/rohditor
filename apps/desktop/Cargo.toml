@@ -51,7 +51,6 @@ winresource = "0.1"
 [dev-dependencies]
 gpui = { version = "=0.3.0", default-features = false, features = ["test-support"] }
 gpui_platform = { version = "=0.3.0", default-features = false, features = ["test-support"] }
-image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 rmcp = { version = "3.16", default-features = false, features = ["client"] }
 rohditor-agent = { path = "../../crates/agent", features = ["fake-agent"] }
 tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util"] }
