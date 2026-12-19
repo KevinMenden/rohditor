@@ -152,4 +152,46 @@ impl Session {
         cx.notify();
         result.map_err(|error| error.to_string())
     }
+
+    pub fn agent_presets(&self) -> rohditor_mcp::PresetListing {
+        let saved = self
+            .presets
+            .store
+            .presets()
+            .iter()
+            .map(|preset| rohditor_mcp::ListedPreset {
+                id: preset.name().to_owned(),
+                preset: preset.clone(),
+                plugin: None,
+            });
+        let packed = self
+            .presets
+            .packs
+            .presets
+            .iter()
+            .map(|packed| rohditor_mcp::ListedPreset {
+                id: packed.key.clone(),
+                preset: packed.preset.clone(),
+                plugin: Some(packed.plugin_name.clone()),
+            });
+        rohditor_mcp::PresetListing {
+            presets: saved.chain(packed).collect(),
+            warnings: self.presets.warnings.clone(),
+        }
+    }
+
+    pub fn save_agent_preset(
+        &mut self,
+        preset: Preset,
+        cx: &mut Context<Self>,
+    ) -> Result<(), rohditor_mcp::HostError> {
+        let name = preset.name().to_owned();
+        let result = self.presets.store.save(preset);
+        self.presets.list();
+        cx.notify();
+        result.map_err(|error| rohditor_mcp::HostError::PresetNotSaved {
+            name,
+            reason: error.to_string(),
+        })
+    }
 }

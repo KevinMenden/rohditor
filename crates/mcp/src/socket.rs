@@ -1,0 +1,298 @@
+//! Local socket transport for the live MCP server: Unix domain sockets on Unix and
+//! named pipes on Windows, plus stdio forwarding for `rohditor-cli mcp`.
+
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::thread::JoinHandle;
+
+use rmcp::ServiceExt as _;
+use tokio::sync::watch;
+
+use crate::host::PhotoHost;
+use crate::server::PhotoServer;
+
+/// Outcome of forwarding `rohditor-cli mcp`'s stdio to a running desktop app.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ForwardOutcome {
+    /// Connected to the running app and forwarded until EOF.
+    Served,
+    /// No running app is listening at the socket path.
+    NotRunning,
+}
+
+/// Runs [`PhotoServer`] on a local per-user socket until dropped.
+pub struct SocketServer {
+    #[cfg(unix)]
+    path: PathBuf,
+    shutdown: watch::Sender<bool>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl SocketServer {
+    /// Start listening on `path` in a background thread, serving each client with `host`.
+    pub fn start(path: PathBuf, host: Arc<dyn PhotoHost>) -> io::Result<Self> {
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .thread_name("rohditor-mcp-socket")
+            .build()?;
+        let (shutdown_tx, shutdown_rx) = watch::channel(false);
+
+        #[cfg(unix)]
+        let listener = {
+            let _guard = runtime.enter();
+            bind_unix_listener(&path)?
+        };
+
+        #[cfg(windows)]
+        let first_pipe = {
+            let _guard = runtime.enter();
+            bind_windows_pipe(&path, true)?
+        };
+
+        let server_path = path.clone();
+        let thread = std::thread::Builder::new()
+            .name("rohditor-mcp-socket-accept".to_owned())
+            .spawn(move || {
+                runtime.block_on(async move {
+                    #[cfg(unix)]
+                    serve_unix(listener, host, shutdown_rx).await;
+                    #[cfg(windows)]
+                    serve_windows(&server_path, first_pipe, host, shutdown_rx).await;
+                    let _ = &server_path;
+                });
+            })?;
+
+        Ok(Self {
+            #[cfg(unix)]
+            path,
+            shutdown: shutdown_tx,
+            thread: Some(thread),
+        })
+    }
+}
+
+impl Drop for SocketServer {
+    fn drop(&mut self) {
+        let _ = self.shutdown.send(true);
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+        #[cfg(unix)]
+        {
+            let _ = std::fs::remove_file(&self.path);
+        }
+    }
+}
+
+/// Forward this process's stdin/stdout to a running [`SocketServer`] at `path`.
+pub fn forward_stdio_to_socket(path: &Path) -> io::Result<ForwardOutcome> {
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()?;
+    runtime.block_on(forward_async(path))
+}
+
+#[cfg(unix)]
+fn bind_unix_listener(path: &Path) -> io::Result<tokio::net::UnixListener> {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+        std::fs::set_permissions(parent, std::fs::Permissions::from_mode(0o700))?;
+    }
+    if path.exists() {
+        // Only remove a stale socket file; never clobber a live instance.
+        match std::os::unix::net::UnixStream::connect(path) {
+            Ok(_) => {
+                return Err(io::Error::new(
+                    io::ErrorKind::AddrInUse,
+                    format!(
+                        "{} is already served by another Rohditor instance",
+                        path.display()
+                    ),
+                ));
+            }
+            Err(_) => {
+                let _ = std::fs::remove_file(path);
+            }
+        }
+    }
+    let listener = tokio::net::UnixListener::bind(path)?;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
+    Ok(listener)
+}
+
+#[cfg(unix)]
+async fn serve_unix(
+    listener: tokio::net::UnixListener,
+    host: Arc<dyn PhotoHost>,
+    mut shutdown: watch::Receiver<bool>,
+) {
+    loop {
+        tokio::select! {
+            changed = shutdown.changed() => {
+                if changed.is_err() || *shutdown.borrow() {
+                    break;
+                }
+            }
+            accepted = listener.accept() => {
+                match accepted {
+                    Ok((stream, _)) => {
+                        let host = Arc::clone(&host);
+                        let mut client_shutdown = shutdown.clone();
+                        tokio::spawn(async move {
+                            match PhotoServer::new(host).serve(stream).await {
+                                Ok(service) => {
+                                    let cancel = service.cancellation_token();
+                                    tokio::select! {
+                                        result = service.waiting() => {
+                                            if let Err(error) = result {
+                                                tracing::debug!(%error, "MCP socket client ended");
+                                            }
+                                        }
+                                        _ = client_shutdown.changed() => {
+                                            cancel.cancel();
+                                        }
+                                    }
+                                }
+                                Err(error) => {
+                                    tracing::debug!(%error, "MCP socket handshake failed");
+                                }
+                            }
+                        });
+                    }
+                    Err(error) => {
+                        tracing::warn!(%error, "MCP socket accept failed");
+                        break;
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[cfg(unix)]
+async fn forward_async(path: &Path) -> io::Result<ForwardOutcome> {
+    let mut stream = match tokio::net::UnixStream::connect(path).await {
+        Ok(stream) => stream,
+        Err(error)
+            if matches!(
+                error.kind(),
+                io::ErrorKind::NotFound
+                    | io::ErrorKind::ConnectionRefused
+                    | io::ErrorKind::NotConnected
+            ) =>
+        {
+            return Ok(ForwardOutcome::NotRunning);
+        }
+        Err(error) => return Err(error),
+    };
+    let (mut reader, mut writer) = stream.split();
+    let mut stdin = tokio::io::stdin();
+    let mut stdout = tokio::io::stdout();
+    let to_server = tokio::io::copy(&mut stdin, &mut writer);
+    let to_client = tokio::io::copy(&mut reader, &mut stdout);
+    tokio::select! {
+        res = to_server => { res?; }
+        res = to_client => { res?; }
+    }
+    Ok(ForwardOutcome::Served)
+}
+
+#[cfg(windows)]
+fn bind_windows_pipe(
+    path: &Path,
+    first: bool,
+) -> io::Result<tokio::net::windows::named_pipe::NamedPipeServer> {
+    tokio::net::windows::named_pipe::ServerOptions::new()
+        .first_pipe_instance(first)
+        .reject_remote_clients(true)
+        .create(path)
+}
+
+#[cfg(windows)]
+async fn serve_windows(
+    path: &Path,
+    mut pipe: tokio::net::windows::named_pipe::NamedPipeServer,
+    host: Arc<dyn PhotoHost>,
+    mut shutdown: watch::Receiver<bool>,
+) {
+    loop {
+        tokio::select! {
+            changed = shutdown.changed() => {
+                if changed.is_err() || *shutdown.borrow() {
+                    break;
+                }
+            }
+            connected = pipe.connect() => {
+                match connected {
+                    Ok(()) => {
+                        let connected_pipe = pipe;
+                        pipe = match bind_windows_pipe(path, false) {
+                            Ok(next) => next,
+                            Err(error) => {
+                                tracing::warn!(%error, "MCP named pipe rebind failed");
+                                break;
+                            }
+                        };
+                        let host = Arc::clone(&host);
+                        let mut client_shutdown = shutdown.clone();
+                        tokio::spawn(async move {
+                            match PhotoServer::new(host).serve(connected_pipe).await {
+                                Ok(service) => {
+                                    let cancel = service.cancellation_token();
+                                    tokio::select! {
+                                        result = service.waiting() => {
+                                            if let Err(error) = result {
+                                                tracing::debug!(%error, "MCP named pipe client ended");
+                                            }
+                                        }
+                                        _ = client_shutdown.changed() => {
+                                            cancel.cancel();
+                                        }
+                                    }
+                                }
+                                Err(error) => {
+                                    tracing::debug!(%error, "MCP named pipe handshake failed");
+                                }
+                            }
+                        });
+                    }
+                    Err(error) => {
+                        tracing::warn!(%error, "MCP named pipe connect failed");
+                        break;
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[cfg(windows)]
+async fn forward_async(path: &Path) -> io::Result<ForwardOutcome> {
+    let mut client = match tokio::net::windows::named_pipe::ClientOptions::new().open(path) {
+        Ok(client) => client,
+        Err(error)
+            if matches!(
+                error.kind(),
+                io::ErrorKind::NotFound
+                    | io::ErrorKind::ConnectionRefused
+                    | io::ErrorKind::NotConnected
+            ) =>
+        {
+            return Ok(ForwardOutcome::NotRunning);
+        }
+        Err(error) => return Err(error),
+    };
+    let (mut reader, mut writer) = tokio::io::split(client);
+    let mut stdin = tokio::io::stdin();
+    let mut stdout = tokio::io::stdout();
+    let to_server = tokio::io::copy(&mut stdin, &mut writer);
+    let to_client = tokio::io::copy(&mut reader, &mut stdout);
+    tokio::select! {
+        res = to_server => { res?; }
+        res = to_client => { res?; }
+    }
+    Ok(ForwardOutcome::Served)
+}

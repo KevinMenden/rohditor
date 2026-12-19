@@ -26,6 +26,9 @@ pub struct AppDirs {
     pub data: Option<PathBuf>,
     /// Regenerable files such as thumbnails and compiled plugins.
     pub cache: Option<PathBuf>,
+    /// Per-user runtime directory for ephemeral sockets; falls back to `cache` on platforms
+    /// without a separate runtime directory.
+    pub runtime: Option<PathBuf>,
 }
 
 impl AppDirs {
@@ -37,12 +40,18 @@ impl AppDirs {
                 config: None,
                 data: None,
                 cache: None,
+                runtime: None,
             };
         };
+        let runtime = directories
+            .runtime_dir()
+            .map(std::path::Path::to_path_buf)
+            .or_else(|| Some(directories.cache_dir().to_path_buf()));
         Self {
             config: Some(directories.config_dir().to_path_buf()),
             data: Some(directories.data_dir().to_path_buf()),
             cache: Some(directories.cache_dir().to_path_buf()),
+            runtime,
         }
     }
 
@@ -74,6 +83,28 @@ impl AppDirs {
     #[must_use]
     pub fn catalog_index(&self) -> Option<PathBuf> {
         self.data.as_ref().map(|data| data.join("catalog.sqlite"))
+    }
+
+    /// The local socket (Unix domain socket or Windows named pipe) where a running desktop
+    /// instance listens for MCP clients.
+    #[must_use]
+    pub fn mcp_socket(&self) -> Option<PathBuf> {
+        #[cfg(unix)]
+        {
+            self.runtime.as_ref().map(|dir| dir.join("mcp.sock"))
+        }
+        #[cfg(windows)]
+        {
+            self.runtime.as_ref().map(|dir| {
+                // FNV-1a 64-bit hash of the per-user runtime path so named pipes stay scoped per user.
+                let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+                for byte in dir.to_string_lossy().as_bytes() {
+                    hash ^= u64::from(*byte);
+                    hash = hash.wrapping_mul(0x0100_0000_01b3);
+                }
+                PathBuf::from(format!(r"\\.\pipe\rohditor-mcp-{hash:016x}"))
+            })
+        }
     }
 }
 
@@ -117,14 +148,20 @@ mod tests {
                 ("XDG_CONFIG_HOME", "/xdg/config"),
                 ("XDG_DATA_HOME", "/xdg/data"),
                 ("XDG_CACHE_HOME", "/xdg/cache"),
+                ("XDG_RUNTIME_DIR", "/xdg/runtime"),
                 ("HOME", "/home/me"),
             ],
             &[],
         );
-        // Without the XDG variables the home directory decides.
+        // Without the XDG variables the home directory decides, and runtime falls back to cache.
         run(
             &[("HOME", "/home/me"), ("CHILD_FALLBACK", "1")],
-            &["XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME"],
+            &[
+                "XDG_CONFIG_HOME",
+                "XDG_DATA_HOME",
+                "XDG_CACHE_HOME",
+                "XDG_RUNTIME_DIR",
+            ],
         );
     }
 
@@ -141,14 +178,16 @@ mod tests {
                 "/home/me/.config",
                 "/home/me/.local/share",
                 "/home/me/.cache",
+                "/home/me/.cache",
             ]
         } else {
-            ["/xdg/config", "/xdg/data", "/xdg/cache"]
+            ["/xdg/config", "/xdg/data", "/xdg/cache", "/xdg/runtime"]
         };
         let join = |base: &str| Path::new(base).join("rohditor");
         assert_eq!(directories.config, Some(join(expected[0])));
         assert_eq!(directories.data, Some(join(expected[1])));
         assert_eq!(directories.cache, Some(join(expected[2])));
+        assert_eq!(directories.runtime, Some(join(expected[3])));
         assert_eq!(
             directories.thumbnail_cache(),
             Some(join(expected[2]).join("thumbnails"))
@@ -160,6 +199,10 @@ mod tests {
         assert_eq!(
             directories.catalog_index(),
             Some(join(expected[1]).join("catalog.sqlite"))
+        );
+        assert_eq!(
+            directories.mcp_socket(),
+            Some(join(expected[3]).join("mcp.sock"))
         );
         println!("{CHILD_CHECKED}");
     }

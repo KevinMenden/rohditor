@@ -115,9 +115,13 @@ impl Variant {
 impl PhotoServer {
     #[must_use]
     pub fn new(host: Arc<dyn PhotoHost>) -> Self {
+        let mut tools = Self::look_tools() + Self::edit_tools() + Self::preset_tools();
+        if host.supports_history() {
+            tools += Self::history_tools();
+        }
         Self {
             host,
-            tools: Self::look_tools() + Self::edit_tools() + Self::preset_tools(),
+            tools,
             prompts: Self::prompts(),
         }
     }

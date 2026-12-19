@@ -38,6 +38,8 @@ pub struct AppSettings {
     /// Ids of the installed **Plugins** the user turned off. A plugin is enabled unless it is
     /// listed here, so a newly installed one is on.
     disabled_plugins: BTreeSet<String>,
+    /// Listen on a local socket so MCP agents can inspect and edit open photos in the desktop app.
+    allow_agent_edits: bool,
 }
 
 /// The desktop's palette: the tint of its panels and text, and its accent. The photo surround
@@ -83,6 +85,7 @@ impl Default for AppSettings {
             auto_advance: true,
             active_models: BTreeMap::new(),
             disabled_plugins: BTreeSet::new(),
+            allow_agent_edits: false,
         }
     }
 }
@@ -166,6 +169,14 @@ impl AppSettings {
         }
     }
 
+    pub const fn allow_agent_edits(&self) -> bool {
+        self.allow_agent_edits
+    }
+
+    pub fn set_allow_agent_edits(&mut self, enabled: bool) {
+        self.allow_agent_edits = enabled;
+    }
+
     /// Whether going from `self` to `other` changes the developed pixels.
     /// The processor and the models are chosen at startup, so `cpu_only` and the
     /// active models do not count, and automatic noise reduction only applies to
@@ -213,6 +224,8 @@ struct StoredSettings {
     /// Plugin ids, sorted.
     #[serde(default)]
     disabled_plugins: BTreeSet<String>,
+    #[serde(default)]
+    allow_agent_edits: Option<bool>,
 }
 
 /// Load settings from `config_directory`; `None` means the application could
@@ -337,6 +350,7 @@ fn decode(bytes: &[u8]) -> Result<AppSettings, String> {
         auto_advance: stored.auto_advance.unwrap_or(true),
         active_models,
         disabled_plugins: stored.disabled_plugins,
+        allow_agent_edits: stored.allow_agent_edits.unwrap_or(false),
     })
 }
 
@@ -367,6 +381,7 @@ fn save_to_path(path: &Path, settings: &AppSettings) -> io::Result<()> {
             .map(|(role, id)| (role.stable_name().to_owned(), id.clone()))
             .collect(),
         disabled_plugins: settings.disabled_plugins.clone(),
+        allow_agent_edits: Some(settings.allow_agent_edits),
     };
     let mut bytes = serde_json::to_vec_pretty(&stored).map_err(io::Error::other)?;
     bytes.push(b'\n');
@@ -645,5 +660,23 @@ mod tests {
 
         let classic = AppSettings::default();
         assert_eq!(without_neural(&classic, "no model"), (classic, None));
+    }
+
+    #[test]
+    fn allow_agent_edits_defaults_to_false_and_round_trips() {
+        let directory = TestDirectory::new();
+        let path = directory.path().join("settings.json");
+        let mut settings = AppSettings::default();
+        assert!(!settings.allow_agent_edits());
+        assert!(!settings.changes_pixels(&{
+            let mut other = settings.clone();
+            other.set_allow_agent_edits(true);
+            other
+        }));
+
+        settings.set_allow_agent_edits(true);
+        save_to_path(&path, &settings).expect("save settings");
+        let loaded = load_from_path(&path);
+        assert!(loaded.settings.allow_agent_edits());
     }
 }

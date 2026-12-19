@@ -19,6 +19,8 @@ use rohditor_edit::EditRecipe;
 use rohditor_engine::presets::Preset;
 use rohditor_image::DisplayRgbImage;
 use rohditor_raw::RawFileInfo;
+use schemars::JsonSchema;
+use serde::Serialize;
 use thiserror::Error;
 
 /// Photos and serves their metadata, **Recipes** and renders to the tools.
@@ -48,12 +50,14 @@ pub trait PhotoHost: Send + Sync {
     fn edits(&self, photo: &Path, cancel: &CancellationToken) -> Result<PhotoEdits, HostError>;
 
     /// Replace the photo's recipe with `change(current edits)` as one step, and return the
-    /// edits after it. The host refuses a recipe that does not validate, and a failed step
-    /// leaves the photo's recipe as it was. A change that returns the current recipe keeps
-    /// nothing (a photo that was never edited stays unedited). Cancelled like [`Self::edits`].
+    /// edits after it. `label` describes the edit for undo history (e.g. `"Agent: set
+    /// exposure"`). The host refuses a recipe that does not validate, and a failed step leaves
+    /// the photo's recipe as it was. A change that returns the current recipe keeps nothing (a
+    /// photo that was never edited stays unedited). Cancelled like [`Self::edits`].
     fn change_recipe(
         &self,
         photo: &Path,
+        label: &str,
         change: &mut dyn FnMut(&PhotoEdits) -> EditRecipe,
         cancel: &CancellationToken,
     ) -> Result<ChangedEdits, HostError>;
@@ -64,6 +68,38 @@ pub trait PhotoHost: Send + Sync {
     /// Save a new user preset. Refused when a preset of the same name exists: a save never
     /// replaces one.
     fn save_preset(&self, preset: Preset) -> Result<(), HostError>;
+
+    /// Whether this host tracks an interactive undo/redo history and exposes the `undo` and
+    /// `redo` tools.
+    fn supports_history(&self) -> bool {
+        false
+    }
+
+    /// Undo the latest edit on `photo`, or on the active photo when `None`.
+    fn undo(&self, _photo: Option<&Path>) -> Result<HistoryOutcome, HostError> {
+        Err(HostError::Unsupported("this host has no undo history"))
+    }
+
+    /// Redo the latest undone edit on `photo`, or on the active photo when `None`.
+    fn redo(&self, _photo: Option<&Path>) -> Result<HistoryOutcome, HostError> {
+        Err(HostError::Unsupported("this host has no redo history"))
+    }
+}
+
+/// The result of `undo` or `redo` on a live host.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+pub struct HistoryOutcome {
+    /// The photo whose history was stepped.
+    pub path: String,
+    /// Whether an undo or redo step was applied.
+    pub changed: bool,
+    /// The label of the step that was undone or redone, if it had one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    /// Whether another undo step remains.
+    pub can_undo: bool,
+    /// Whether another redo step remains.
+    pub can_redo: bool,
 }
 
 /// The presets a host knows, with why preset files were skipped.
@@ -126,6 +162,10 @@ pub struct PhotoListing {
     pub folder: PathBuf,
     pub folders: Vec<PathBuf>,
     pub photos: Vec<PhotoEntry>,
+    /// The photo currently open in the editor, if any.
+    pub active: Option<PathBuf>,
+    /// The photos currently selected in the editor, if any.
+    pub selection: Vec<PathBuf>,
 }
 
 /// One photo of a listing.
@@ -164,6 +204,9 @@ pub enum HostError {
     #[error("{path} is outside the folders this server may read ({roots})")]
     OutsideRoots { path: PathBuf, roots: String },
 
+    #[error("no folder is open in the desktop app")]
+    NoFolderOpen,
+
     #[error("{path} does not exist")]
     NotFound { path: PathBuf },
 
@@ -178,6 +221,9 @@ pub enum HostError {
 
     #[error("the preset \"{name}\" was not saved: {reason}")]
     PresetNotSaved { name: String, reason: String },
+
+    #[error("{0}")]
+    Unsupported(&'static str),
 
     #[error("the request was cancelled")]
     Cancelled,

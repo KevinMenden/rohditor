@@ -235,6 +235,106 @@ impl Session {
         }
         self.tick(cx);
     }
+
+    /// Apply a recipe change from an external MCP agent as a single labelled undo step.
+    pub fn apply_agent_recipe(
+        &mut self,
+        path: &std::path::Path,
+        expected_revision: u64,
+        recipe: EditRecipe,
+        label: &str,
+        cx: &mut Context<Self>,
+    ) -> rohditor_mcp::LiveApplyOutcome {
+        let Some(document) = self.document.as_mut() else {
+            return rohditor_mcp::LiveApplyOutcome::NotOpen;
+        };
+        if !same_path(&document.path, path) {
+            return rohditor_mcp::LiveApplyOutcome::NotOpen;
+        }
+        if document.edits.revision() != expected_revision {
+            return rohditor_mcp::LiveApplyOutcome::RevisionConflict;
+        }
+        let changed = document.edits.set_discrete_labelled(recipe, label);
+        let defaults = document.default_recipe();
+        let has_edits = document.is_dirty() || document.edits.recipe() != &defaults;
+        let edits = Box::new(rohditor_mcp::PhotoEdits {
+            path: document.path.clone(),
+            saved: has_edits.then(|| document.edits.recipe().clone()),
+            defaults,
+        });
+        if changed {
+            self.queue_preview();
+            self.tick(cx);
+        }
+        rohditor_mcp::LiveApplyOutcome::Applied { changed, edits }
+    }
+
+    /// Undo the latest edit on the active photo from an MCP agent.
+    pub fn agent_undo(
+        &mut self,
+        path: Option<&std::path::Path>,
+        cx: &mut Context<Self>,
+    ) -> Result<rohditor_mcp::HistoryOutcome, rohditor_mcp::HostError> {
+        self.agent_history_step(path, true, cx)
+    }
+
+    /// Redo the latest undone edit on the active photo from an MCP agent.
+    pub fn agent_redo(
+        &mut self,
+        path: Option<&std::path::Path>,
+        cx: &mut Context<Self>,
+    ) -> Result<rohditor_mcp::HistoryOutcome, rohditor_mcp::HostError> {
+        self.agent_history_step(path, false, cx)
+    }
+
+    fn agent_history_step(
+        &mut self,
+        path: Option<&std::path::Path>,
+        is_undo: bool,
+        cx: &mut Context<Self>,
+    ) -> Result<rohditor_mcp::HistoryOutcome, rohditor_mcp::HostError> {
+        let Some(document) = self.document.as_ref() else {
+            return Err(rohditor_mcp::HostError::Unsupported(
+                "no photo is open in the desktop app",
+            ));
+        };
+        if let Some(requested) = path
+            && !same_path(&document.path, requested)
+        {
+            return Err(rohditor_mcp::HostError::Unsupported(
+                "undo and redo are only available for the active photo",
+            ));
+        }
+        let label = if is_undo {
+            document.edits.undo_label().map(str::to_owned)
+        } else {
+            document.edits.redo_label().map(str::to_owned)
+        };
+        let previous_revision = document.edits.revision();
+        if is_undo {
+            self.undo(cx);
+        } else {
+            self.redo(cx);
+        }
+        let document = self
+            .document
+            .as_ref()
+            .ok_or(rohditor_mcp::HostError::Unsupported(
+                "no photo is open in the desktop app",
+            ))?;
+        let changed = document.edits.revision() != previous_revision;
+        Ok(rohditor_mcp::HistoryOutcome {
+            path: document.path.display().to_string(),
+            changed,
+            label: changed.then_some(label).flatten(),
+            can_undo: document.edits.can_undo() || self.tool.is_modified(),
+            can_redo: document.edits.can_redo() && !self.tool.is_modified(),
+        })
+    }
+}
+
+fn same_path(a: &std::path::Path, b: &std::path::Path) -> bool {
+    a == b || same_file::is_same_file(a, b).unwrap_or(false)
 }
 
 /// Whether the parameter has a fast draft while it is dragged.

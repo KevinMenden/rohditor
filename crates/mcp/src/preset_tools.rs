@@ -143,6 +143,7 @@ impl PhotoServer {
                 let options = ApplyOptions::default();
                 let result = host.change_recipe(
                     path,
+                    "Agent: copy settings",
                     &mut |edits| copied.apply(edits.recipe(), &options),
                     cancel,
                 )?;
@@ -194,9 +195,11 @@ impl PhotoServer {
                 amount,
                 ..ApplyOptions::default()
             };
+            let label = format!("Agent: apply preset {}", preset.name());
             let photos = each_photo(&request.paths, cancel, |path| {
                 let result = host.change_recipe(
                     path,
+                    &label,
                     &mut |edits| preset.apply(edits.recipe(), &options),
                     cancel,
                 )?;

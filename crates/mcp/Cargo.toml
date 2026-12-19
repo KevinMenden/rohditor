@@ -19,11 +19,12 @@ rohditor-edit = { path = "../edit" }
 rohditor-engine = { path = "../engine" }
 rohditor-image = { path = "../image" }
 rohditor-raw = { path = "../raw" }
+same-file.workspace = true
 schemars = "1"
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
-tokio = { version = "1", features = ["rt-multi-thread"] }
+tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "sync"] }
 tracing.workspace = true
 
 [dev-dependencies]
