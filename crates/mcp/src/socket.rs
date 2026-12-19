@@ -21,7 +21,7 @@ const ACCEPT_RETRY_DELAY: Duration = Duration::from_millis(100);
 pub enum ForwardOutcome {
     /// Connected to the running app and forwarded until EOF.
     Served,
-    /// No running app is listening at the socket path.
+    /// No running app could be connected to at the socket path.
     NotRunning,
 }
 
@@ -232,19 +232,10 @@ async fn serve_unix(
 
 #[cfg(unix)]
 async fn forward_async(path: &Path) -> io::Result<ForwardOutcome> {
-    let stream = match tokio::net::UnixStream::connect(path).await {
-        Ok(stream) => stream,
-        Err(error)
-            if matches!(
-                error.kind(),
-                io::ErrorKind::NotFound
-                    | io::ErrorKind::ConnectionRefused
-                    | io::ErrorKind::NotConnected
-            ) =>
-        {
-            return Ok(ForwardOutcome::NotRunning);
-        }
-        Err(error) => return Err(error),
+    // Any connect failure means no usable app: nothing has touched stdin yet, so the caller can
+    // still fall back to the headless host. Errors after this point are returned as errors.
+    let Ok(stream) = tokio::net::UnixStream::connect(path).await else {
+        return Ok(ForwardOutcome::NotRunning);
     };
     forward_streams(stream, tokio::io::stdin(), tokio::io::stdout()).await?;
     Ok(ForwardOutcome::Served)
@@ -323,19 +314,10 @@ async fn serve_windows(
 
 #[cfg(windows)]
 async fn forward_async(path: &Path) -> io::Result<ForwardOutcome> {
-    let client = match tokio::net::windows::named_pipe::ClientOptions::new().open(path) {
-        Ok(client) => client,
-        Err(error)
-            if matches!(
-                error.kind(),
-                io::ErrorKind::NotFound
-                    | io::ErrorKind::ConnectionRefused
-                    | io::ErrorKind::NotConnected
-            ) =>
-        {
-            return Ok(ForwardOutcome::NotRunning);
-        }
-        Err(error) => return Err(error),
+    // Any connect failure means no usable app: nothing has touched stdin yet, so the caller can
+    // still fall back to the headless host. Errors after this point are returned as errors.
+    let Ok(client) = tokio::net::windows::named_pipe::ClientOptions::new().open(path) else {
+        return Ok(ForwardOutcome::NotRunning);
     };
     forward_streams(client, tokio::io::stdin(), tokio::io::stdout()).await?;
     Ok(ForwardOutcome::Served)

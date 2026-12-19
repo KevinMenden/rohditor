@@ -20,12 +20,10 @@ pub(super) fn mcp(roots: Vec<PathBuf>, allow_export: bool) -> Result<()> {
         match forward_stdio_to_socket(&socket) {
             Ok(ForwardOutcome::Served) => return Ok(()),
             Ok(ForwardOutcome::NotRunning) => {}
+            // The connection was made and stdin/stdout are partly consumed, so the headless
+            // server cannot take over; report the failure instead.
             Err(error) => {
-                tracing::warn!(
-                    path = %socket.display(),
-                    %error,
-                    "could not reach the running desktop app; falling back to headless mode"
-                );
+                return Err(error).context("lost the connection to the running desktop app");
             }
         }
     }

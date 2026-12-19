@@ -311,6 +311,8 @@ impl Session {
             document.edits.redo_label().map(str::to_owned)
         };
         let previous_revision = document.edits.revision();
+        // The step may revert an unfinished tool modification instead of a recipe change.
+        let tool_was_modified = self.tool.is_modified();
         if is_undo {
             self.undo(cx);
         } else {
@@ -322,7 +324,8 @@ impl Session {
             .ok_or(rohditor_mcp::HostError::Unsupported(
                 "no photo is open in the desktop app",
             ))?;
-        let changed = document.edits.revision() != previous_revision;
+        let changed = document.edits.revision() != previous_revision
+            || (tool_was_modified && !self.tool.is_modified());
         Ok(rohditor_mcp::HistoryOutcome {
             path: document.path.display().to_string(),
             changed,
