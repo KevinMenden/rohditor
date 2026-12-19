@@ -341,11 +341,11 @@ _Avoid_: grid view, library view, contact sheet
 ### Agents
 
 **MCP server**:
-Rohditor's tools for AI agents over the Model Context Protocol (`crates/mcp`, `rohditor-mcp`), started with `rohditor-cli mcp`: list photos, read their metadata, render previews and measure them, and read and change their edits by named parameter. Its tools are written against a **Photo host**.
+Rohditor's tools for AI agents over the Model Context Protocol (`crates/mcp`, `rohditor-mcp`), started with `rohditor-cli mcp`: list photos, read their metadata, render previews and measure them, read and change their edits by named parameter, copy **Sections** from one photo to others, and list, apply and save **Presets**. Its prompt `edit_like_reference` tells an agent how to edit photos like a reference photo with these tools. Its tools are written against a **Photo host**.
 _Avoid_: agent API, AI server
 
 **Photo host**:
-Where the **MCP server**'s tools find photos (`PhotoHost` in `rohditor-mcp`): it lists them, reads their metadata, **Sidecar** marks and **Recipe**, renders them, and gives each photo's default recipe. A tool changes a photo only by handing the host a pure function from the current recipe to the next one, which the host validates and keeps (`change_recipe`; the headless host saves it to the **Sidecar**). The headless host serves the RAW files below the root folders given on the command line and refuses every other path (`HeadlessHost`, `Roots`).
+Where the **MCP server**'s tools find photos (`PhotoHost` in `rohditor-mcp`): it lists them, reads their metadata, **Sidecar** marks and **Recipe**, renders them, gives each photo's default recipe, and lists the user's **Presets** with those of enabled **Preset packs** and saves new ones (the headless host uses the editor's presets folder). A tool changes a photo only by handing the host a pure function from the current recipe to the next one, which the host validates and keeps (`change_recipe`; the headless host saves it to the **Sidecar**). The headless host serves the RAW files below the root folders given on the command line and refuses every other path (`HeadlessHost`, `Roots`).
 _Avoid_: backend, photo provider
 
 ### Desktop app

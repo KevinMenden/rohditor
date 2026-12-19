@@ -12,12 +12,13 @@ use rohditor_core::{
 };
 use rohditor_edit::{CameraProfileSelection, EditRecipe};
 use rohditor_engine::persistence::{load_marks, load_recipe, save_recipe};
+use rohditor_engine::presets::{PackListing, Preset, PresetStore};
 use rohditor_image::DisplayRgbImage;
 use rohditor_raw::{RawDecoder, RawFileInfo, RawFrame};
 
 use crate::host::{
-    ChangedEdits, HostError, PhotoEdits, PhotoEntry, PhotoHost, PhotoListing, PhotoRecord,
-    PreviewVariant,
+    ChangedEdits, HostError, ListedPreset, PhotoEdits, PhotoEntry, PhotoHost, PhotoListing,
+    PhotoRecord, PresetListing, PreviewVariant,
 };
 use crate::jpeg::fit_long_edge;
 use crate::roots::Roots;
@@ -38,6 +39,14 @@ pub struct HeadlessHost {
     /// What each photo's default recipe is made from, worked out on first use: the noise
     /// estimate develops the RAW. RAW files never change, so entries never go stale.
     defaults: Mutex<HashMap<PathBuf, Arc<PhotoDefaults>>>,
+    /// The configuration directory whose `presets` folder holds the user's presets; `None`
+    /// lists none and saves none.
+    config_directory: Option<PathBuf>,
+    /// The presets of the enabled plugins' preset packs.
+    packs: PackListing,
+    /// Held from reading the presets folder to saving into it, so two saves of one name
+    /// cannot both find it free.
+    saving_preset: Mutex<()>,
 }
 
 /// What a photo's default recipe is made from.
@@ -82,7 +91,25 @@ impl HeadlessHost {
             developing: Mutex::new(()),
             writing: Mutex::new(()),
             defaults: Mutex::new(HashMap::new()),
+            config_directory: None,
+            packs: PackListing::default(),
+            saving_preset: Mutex::new(()),
         }
+    }
+
+    /// Serve the user's presets from `<config_directory>/presets`, where the editor keeps
+    /// them, and the presets of `packs`.
+    #[must_use]
+    pub fn with_presets(mut self, config_directory: Option<PathBuf>, packs: PackListing) -> Self {
+        self.config_directory = config_directory;
+        self.packs = packs;
+        self
+    }
+
+    /// The user's presets as they are on disk now: the editor may have saved one since the
+    /// last call.
+    fn preset_store(&self) -> PresetStore {
+        PresetStore::load(self.config_directory.as_deref())
     }
 
     /// The resolved path of a photo, which must be a file inside the roots.
@@ -309,6 +336,33 @@ impl PhotoHost for HeadlessHost {
         Ok(ChangedEdits {
             edits,
             changed: true,
+        })
+    }
+
+    fn presets(&self) -> Result<PresetListing, HostError> {
+        let store = self.preset_store();
+        let saved = store.presets().iter().map(|preset| ListedPreset {
+            id: preset.name().to_owned(),
+            preset: preset.clone(),
+            plugin: None,
+        });
+        let packed = self.packs.presets.iter().map(|packed| ListedPreset {
+            id: packed.key.clone(),
+            preset: packed.preset.clone(),
+            plugin: Some(packed.plugin_name.clone()),
+        });
+        Ok(PresetListing {
+            presets: saved.chain(packed).collect(),
+            warnings: [store.warnings(), &self.packs.warnings].concat(),
+        })
+    }
+
+    fn save_preset(&self, preset: Preset) -> Result<(), HostError> {
+        let _saving = lock(&self.saving_preset);
+        let name = preset.name().to_owned();
+        (self.preset_store().save(preset)).map_err(|error| HostError::PresetNotSaved {
+            name,
+            reason: error.to_string(),
         })
     }
 }

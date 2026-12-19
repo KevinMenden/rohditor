@@ -7,12 +7,16 @@
 //! A tool changes a photo only through [`PhotoHost::change_recipe`]: it hands the host a pure
 //! function from the current edits to the next **Recipe**, and the host validates and keeps
 //! the result (a sidecar save for the headless host, an undo step for a live one).
+//!
+//! The host also keeps the user's **Presets**: it lists them with those of the enabled
+//! **Preset packs**, and saves new ones where the editor finds them.
 
 use std::path::{Path, PathBuf};
 
 use rohditor_catalog::marks::PhotoMarks;
 use rohditor_core::CancellationToken;
 use rohditor_edit::EditRecipe;
+use rohditor_engine::presets::Preset;
 use rohditor_image::DisplayRgbImage;
 use rohditor_raw::RawFileInfo;
 use thiserror::Error;
@@ -53,6 +57,40 @@ pub trait PhotoHost: Send + Sync {
         change: &mut dyn FnMut(&PhotoEdits) -> EditRecipe,
         cancel: &CancellationToken,
     ) -> Result<ChangedEdits, HostError>;
+
+    /// The user's presets, then those of the enabled preset packs.
+    fn presets(&self) -> Result<PresetListing, HostError>;
+
+    /// Save a new user preset. Refused when a preset of the same name exists: a save never
+    /// replaces one.
+    fn save_preset(&self, preset: Preset) -> Result<(), HostError>;
+}
+
+/// The presets a host knows, with why preset files were skipped.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct PresetListing {
+    pub presets: Vec<ListedPreset>,
+    /// One line per preset file or pack that could not be read.
+    pub warnings: Vec<String>,
+}
+
+impl PresetListing {
+    /// The preset listed under `id` ([`ListedPreset::id`]).
+    #[must_use]
+    pub fn find(&self, id: &str) -> Option<&ListedPreset> {
+        self.presets.iter().find(|listed| listed.id == id)
+    }
+}
+
+/// One preset of a [`PresetListing`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct ListedPreset {
+    /// What names it in the tools: a user preset's name, or a pack preset's key
+    /// (`plugin:<plugin id>:...`), since two packs may both have a "Warm".
+    pub id: String,
+    pub preset: Preset,
+    /// The plugin whose pack it comes from; such a preset is read-only.
+    pub plugin: Option<String>,
 }
 
 /// A photo's recipe, with the defaults that "changed" and a reset are measured against.
@@ -137,6 +175,9 @@ pub enum HostError {
 
     #[error("the edit of {path} was refused: {reason}")]
     InvalidRecipe { path: PathBuf, reason: String },
+
+    #[error("the preset \"{name}\" was not saved: {reason}")]
+    PresetNotSaved { name: String, reason: String },
 
     #[error("the request was cancelled")]
     Cancelled,

@@ -69,7 +69,8 @@ impl CopiedSettings {
 
     /// `base` with the copied settings, restricted as `options` says. Pure: the
     /// caller owns undo and revisions.
-    pub(crate) fn apply(&self, base: &EditRecipe, options: &ApplyOptions) -> EditRecipe {
+    #[must_use]
+    pub fn apply(&self, base: &EditRecipe, options: &ApplyOptions) -> EditRecipe {
         self.preset.apply(base, options)
     }
 }

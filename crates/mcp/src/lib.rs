@@ -1,5 +1,5 @@
-//! Rohditor for AI agents: an MCP server whose tools look at RAW photos and read and change
-//! their edits.
+//! Rohditor for AI agents: an MCP server whose tools look at RAW photos, read and change
+//! their edits, and copy looks between them with copied settings and **Presets**.
 //!
 //! The tools ([`PhotoServer`]) are written against the [`PhotoHost`] trait, so they work the
 //! same wherever the photos live. [`HeadlessHost`] serves photos and saves edits to their
@@ -17,6 +17,8 @@ mod host;
 mod info;
 mod jpeg;
 mod parameters;
+mod preset_tools;
+mod prompts;
 mod report;
 mod roots;
 mod server;
@@ -35,13 +37,14 @@ pub use edit_tools::{
 };
 pub use headless::HeadlessHost;
 pub use host::{
-    ChangedEdits, HostError, PhotoEdits, PhotoEntry, PhotoHost, PhotoListing, PhotoRecord,
-    PreviewVariant,
+    ChangedEdits, HostError, ListedPreset, PhotoEdits, PhotoEntry, PhotoHost, PhotoListing,
+    PhotoRecord, PresetListing, PreviewVariant,
 };
 pub use info::{Marks, PhotoInfo, PhotoList, PhotoSummary};
 pub use parameters::{
     PARAMETERS_URI, ParameterCatalogue, ParameterDescription, SectionDescription,
 };
+pub use preset_tools::{Applied, PresetList, PresetSummary, SettingsApplied};
 pub use report::{
     CropSummary, EditsReport, GeometrySummary, LensSummary, MaskSummary, OtherEdits,
     ParameterValue, PluginSummary,
