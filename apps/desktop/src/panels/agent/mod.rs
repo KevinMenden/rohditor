@@ -316,6 +316,20 @@ impl AgentPanel {
         cx.notify();
     }
 
+    fn choose_mode(&mut self, mode_id: String, cx: &mut Context<Self>) {
+        if let (Some(connection), Some(thread)) = (self.connection(), self.active) {
+            let _ = connection.set_mode(thread, &mode_id);
+        }
+        cx.notify();
+    }
+
+    fn choose_config_option(&mut self, config_id: String, value: String, cx: &mut Context<Self>) {
+        if let (Some(connection), Some(thread)) = (self.connection(), self.active) {
+            let _ = connection.set_config_option(thread, &config_id, &value);
+        }
+        cx.notify();
+    }
+
     fn allow_agent_edits(&mut self, cx: &mut Context<Self>) {
         self.session.update(cx, |session, cx| {
             session.change_settings(|settings| settings.set_allow_agent_edits(true), cx);

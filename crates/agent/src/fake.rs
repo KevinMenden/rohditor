@@ -28,6 +28,8 @@ pub(crate) struct Received {
     pub new_sessions: Vec<acp::NewSessionRequest>,
     pub prompts: Vec<String>,
     pub cancels: Vec<String>,
+    pub set_modes: Vec<(String, String)>,
+    pub set_config_options: Vec<(String, String, String)>,
 }
 
 pub(crate) type Log = Arc<Mutex<Received>>;
@@ -80,7 +82,67 @@ pub(crate) async fn run_fake_agent(
                         return responder
                             .respond_with_error(agent_client_protocol::Error::auth_required());
                     }
-                    responder.respond(acp::NewSessionResponse::new(FAKE_SESSION))
+                    responder.respond(
+                        acp::NewSessionResponse::new(FAKE_SESSION)
+                            .modes(fake_modes("ask"))
+                            .config_options(fake_config_options("sonnet")),
+                    )
+                }
+            },
+            agent_client_protocol::on_receive_request!(),
+        )
+        .on_receive_request(
+            {
+                let log = Arc::clone(&log);
+                async move |request: acp::SetSessionModeRequest,
+                            responder,
+                            connection: ConnectionTo<Client>| {
+                    let mode_id = request.mode_id.to_string();
+                    log.lock()
+                        .unwrap()
+                        .set_modes
+                        .push((request.session_id.to_string(), mode_id.clone()));
+                    if !matches!(mode_id.as_str(), "ask" | "plan") {
+                        return responder.respond_with_error(agent_client_protocol::Error::new(
+                            agent_client_protocol::ErrorCode::INVALID_PARAMS,
+                            "unknown mode",
+                        ));
+                    }
+                    connection.send_notification(acp::SessionNotification::new(
+                        request.session_id,
+                        acp::SessionUpdate::CurrentModeUpdate(acp::CurrentModeUpdate::new(
+                            request.mode_id,
+                        )),
+                    ))?;
+                    responder.respond(acp::SetSessionModeResponse::new())
+                }
+            },
+            agent_client_protocol::on_receive_request!(),
+        )
+        .on_receive_request(
+            {
+                let log = Arc::clone(&log);
+                async move |request: acp::SetSessionConfigOptionRequest, responder, _connection| {
+                    let config_id = request.config_id.to_string();
+                    let value = request
+                        .value
+                        .as_value_id()
+                        .map(ToString::to_string)
+                        .unwrap_or_default();
+                    log.lock().unwrap().set_config_options.push((
+                        request.session_id.to_string(),
+                        config_id.clone(),
+                        value.clone(),
+                    ));
+                    if config_id != "model" || !matches!(value.as_str(), "sonnet" | "opus") {
+                        return responder.respond_with_error(agent_client_protocol::Error::new(
+                            agent_client_protocol::ErrorCode::INVALID_PARAMS,
+                            "unknown config option or value",
+                        ));
+                    }
+                    responder.respond(acp::SetSessionConfigOptionResponse::new(
+                        fake_config_options(&value),
+                    ))
                 }
             },
             agent_client_protocol::on_receive_request!(),
@@ -122,7 +184,11 @@ pub(crate) async fn run_fake_agent(
                     session,
                     acp::SessionUpdate::AgentMessageChunk(acp::ContentChunk::new(agent)),
                 ))?;
-                responder.respond(acp::LoadSessionResponse::new())
+                responder.respond(
+                    acp::LoadSessionResponse::new()
+                        .modes(fake_modes("ask"))
+                        .config_options(fake_config_options("sonnet")),
+                )
             },
             agent_client_protocol::on_receive_request!(),
         )
@@ -187,6 +253,31 @@ fn initialize_response() -> acp::InitializeResponse {
             "Log in",
         ))])
         .agent_info(acp::Implementation::new("fake-agent", "1.0"))
+}
+
+fn fake_modes(current: &str) -> acp::SessionModeState {
+    acp::SessionModeState::new(
+        current.to_owned(),
+        vec![
+            acp::SessionMode::new("ask", "Ask"),
+            acp::SessionMode::new("plan", "Plan"),
+        ],
+    )
+}
+
+fn fake_config_options(current_model: &str) -> Vec<acp::SessionConfigOption> {
+    vec![
+        acp::SessionConfigOption::select(
+            "model",
+            "Model",
+            current_model.to_owned(),
+            vec![
+                acp::SessionConfigSelectOption::new("sonnet", "Sonnet"),
+                acp::SessionConfigSelectOption::new("opus", "Opus"),
+            ],
+        )
+        .category(acp::SessionConfigOptionCategory::Model),
+    ]
 }
 
 /// One scripted turn: think, plan, reply, call a tool after asking for permission, reply.

@@ -13,6 +13,7 @@ use agent_client_protocol::v1::schema as acp;
 use tracing::debug;
 
 use crate::content::Content;
+use crate::options::{ConfigOption, SessionModes};
 
 /// A thread's handle in this process. It exists before the agent has given the thread a
 /// session id, so a frontend can show a thread that is still starting.
@@ -35,6 +36,12 @@ pub struct AgentThread {
     pub entries: Vec<ThreadEntry>,
     /// The agent's current plan; each plan the agent sends replaces the one before.
     pub plan: Vec<PlanEntry>,
+    /// Legacy session modes reported by the agent (`session/new`, `session/load`,
+    /// `current_mode_update`).
+    pub modes: Option<SessionModes>,
+    /// Single-value selector configuration options (such as the model picker) reported by the
+    /// agent.
+    pub config_options: Vec<ConfigOption>,
     pub status: ThreadStatus,
     /// Why the last request failed, until the next one succeeds.
     pub error: Option<ThreadError>,
@@ -209,9 +216,27 @@ impl AgentThread {
             title: None,
             entries: Vec::new(),
             plan: Vec::new(),
+            modes: None,
+            config_options: Vec::new(),
             status,
             error: None,
             stop_reason: None,
+        }
+    }
+
+    /// Store modes and configuration options returned by `session/new` or `session/load`.
+    /// Omitted (`None`) fields leave existing state untouched so replayed updates received
+    /// before `LoadSessionResponse` are not wiped.
+    pub(crate) fn set_session_options(
+        &mut self,
+        modes: Option<acp::SessionModeState>,
+        config_options: Option<Vec<acp::SessionConfigOption>>,
+    ) {
+        if let Some(modes) = modes {
+            self.modes = Some(SessionModes::from_acp(modes));
+        }
+        if let Some(options) = config_options {
+            self.config_options = ConfigOption::list_from_acp(options);
         }
     }
 
@@ -249,7 +274,7 @@ impl AgentThread {
     }
 
     /// Apply one of the agent's session updates. Updates the thread does not show (available
-    /// commands, modes, usage and the like) are ignored.
+    /// commands, usage and the like) are ignored.
     pub(crate) fn apply_update(&mut self, update: acp::SessionUpdate) {
         match update {
             acp::SessionUpdate::UserMessageChunk(chunk) => {
@@ -271,6 +296,14 @@ impl AgentThread {
             acp::SessionUpdate::ToolCallUpdate(update) => self.update_tool_call(update),
             acp::SessionUpdate::Plan(plan) => {
                 self.plan = plan.entries.into_iter().map(PlanEntry::from_acp).collect();
+            }
+            acp::SessionUpdate::CurrentModeUpdate(update) => {
+                if let Some(modes) = &mut self.modes {
+                    modes.current = update.current_mode_id.to_string();
+                }
+            }
+            acp::SessionUpdate::ConfigOptionUpdate(update) => {
+                self.config_options = ConfigOption::list_from_acp(update.config_options);
             }
             acp::SessionUpdate::SessionInfoUpdate(info) => {
                 if let MaybeUndefined::Value(title) = info.title {

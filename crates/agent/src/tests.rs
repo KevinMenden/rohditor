@@ -336,3 +336,73 @@ fn launching_a_missing_program_closes_the_connection() {
         "{status:?}"
     );
 }
+
+#[test]
+fn modes_and_config_options_can_be_changed_on_new_and_loaded_threads() {
+    let (connection, wakes, log) = connect(settings());
+    let thread = connection.new_thread(cwd());
+    wait_for_status(&connection, &wakes, thread, ThreadStatus::Idle);
+
+    // Unknown thread returns UnknownThread.
+    assert_eq!(
+        connection.set_mode(ThreadId(999), "plan"),
+        Err(RequestError::UnknownThread)
+    );
+    assert_eq!(
+        connection.set_config_option(ThreadId(999), "model", "opus"),
+        Err(RequestError::UnknownThread)
+    );
+    // Unknown config option id returns Unsupported.
+    assert_eq!(
+        connection.set_config_option(thread, "nonexistent", "x"),
+        Err(RequestError::Unsupported)
+    );
+
+    let (modes, options) = connection.read(|state| {
+        let t = state.thread(thread).unwrap();
+        (t.modes.clone(), t.config_options.clone())
+    });
+    assert_eq!(modes.unwrap().current, "ask");
+    assert_eq!(options[0].id, "model");
+    assert_eq!(options[0].current, "sonnet");
+
+    connection.set_mode(thread, "plan").unwrap();
+    wait_for(&connection, &wakes, |state| {
+        (state.thread(thread)?.modes.as_ref()?.current == "plan").then_some(())
+    });
+
+    connection
+        .set_config_option(thread, "model", "opus")
+        .unwrap();
+    wait_for(&connection, &wakes, |state| {
+        (state.thread(thread)?.config_options.first()?.current == "opus").then_some(())
+    });
+
+    let loaded = connection
+        .load_thread("earlier-session".into(), cwd())
+        .unwrap();
+    wait_for_status(&connection, &wakes, loaded, ThreadStatus::Idle);
+    let (loaded_mode, loaded_model) = connection.read(|state| {
+        let t = state.thread(loaded).unwrap();
+        (
+            t.modes.as_ref().map(|m| m.current.clone()),
+            t.config_options.first().map(|o| o.current.clone()),
+        )
+    });
+    assert_eq!(loaded_mode.as_deref(), Some("ask"));
+    assert_eq!(loaded_model.as_deref(), Some("sonnet"));
+
+    let log = log.lock().unwrap();
+    assert_eq!(
+        log.set_modes,
+        [(FAKE_SESSION.to_owned(), "plan".to_owned())]
+    );
+    assert_eq!(
+        log.set_config_options,
+        [(
+            FAKE_SESSION.to_owned(),
+            "model".to_owned(),
+            "opus".to_owned()
+        )]
+    );
+}
