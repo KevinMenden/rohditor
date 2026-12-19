@@ -121,10 +121,12 @@ The CLI can also extract embedded previews, generate quality crops and verify de
 ### AI agents (MCP)
 
 `rohditor-cli mcp` is an [MCP](https://modelcontextprotocol.io) server over stdio. An agent can
-list the photos in a folder, read their metadata and Rohditor edits, look at rendered previews
-(edited, unedited or the camera's JPEG) and measure them (histograms, clipping). It changes
-nothing on disk, and refuses paths outside the folders given with `--root` (repeatable; the
-current folder by default).
+list the photos in a folder, read their metadata, look at rendered previews (edited, unedited or
+the camera's JPEG) and measure them (histograms, clipping). It reads and changes their Rohditor
+edits by named parameter (such as `light.exposure` or `white-balance.temperature`), resets
+sections and runs auto tone; edits are saved to the photos' sidecars and the RAW files are never
+written. It refuses paths outside the folders given with `--root` (repeatable; the current
+folder by default).
 
 Build the CLI with `cargo build --release -p rohditor-cli`, then add it to Claude Code:
 

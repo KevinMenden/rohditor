@@ -26,12 +26,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use rohditor_core::{
-    CameraCalibration, OutputGeometry, RawCropPolicy, ResolvedCameraColor, StartingWhiteBalance,
-    WhiteBalanceCoordinates, resolve_camera_color, starting_recipe,
+    OutputGeometry, RawCropPolicy, ResolvedCameraColor, StartingWhiteBalance,
+    WhiteBalanceCoordinates, resolve_as_shot_camera_color, starting_recipe,
 };
-use rohditor_edit::{
-    CameraProfileSelection, EditRecipe, Keystone, TEMPERATURE_RANGE, TINT_RANGE, WhiteBalance,
-};
+use rohditor_edit::{CameraProfileSelection, EditRecipe, Keystone};
 use rohditor_image::Orientation;
 use rohditor_raw::{RawFileInfo, RawFrame};
 
@@ -181,23 +179,7 @@ impl OpenDocument {
             .as_ref()
             .map(|frame| &frame.info)
             .or(self.info.as_ref())?;
-        let calibration = CameraCalibration::from_raw_info(info);
-        resolve_camera_color(&calibration, camera_profile, WhiteBalance::AsShot)
-            .or_else(|_| {
-                // A RAW can omit As Shot multipliers while still carrying a usable
-                // camera matrix. Keep custom Temperature/Tint usable in that case; the
-                // As Shot mode itself will continue to report the authoritative
-                // metadata error when it is rendered.
-                resolve_camera_color(
-                    &calibration,
-                    camera_profile,
-                    WhiteBalance::TemperatureTint {
-                        temperature: TEMPERATURE_RANGE.neutral,
-                        tint: TINT_RANGE.neutral,
-                    },
-                )
-            })
-            .ok()
+        resolve_as_shot_camera_color(info, camera_profile)
     }
 
     /// The camera-specific coordinates of the decoder-provided As Shot gains.

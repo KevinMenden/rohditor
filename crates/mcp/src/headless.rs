@@ -1,23 +1,29 @@
 //! The headless **Photo host**: photos and **Sidecars** on disk, rendered with the CPU pipeline.
 
-use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use rohditor_catalog::list_folder;
 use rohditor_core::{
-    CancellationToken, CpuPipeline, PreviewOptions, RenderOptions, StartingWhiteBalance,
-    decode_camera_preview, estimate_noise_profile, noise_estimate_options, starting_recipe,
+    CancellationToken, CpuPipeline, NoiseProfile, PreviewOptions, RenderOptions,
+    StartingWhiteBalance, decode_camera_preview, estimate_noise_profile, noise_estimate_options,
+    resolve_as_shot_camera_color, starting_recipe,
 };
-use rohditor_edit::EditRecipe;
-use rohditor_engine::persistence::{load_marks, load_recipe};
+use rohditor_edit::{CameraProfileSelection, EditRecipe};
+use rohditor_engine::persistence::{load_marks, load_recipe, save_recipe};
 use rohditor_image::DisplayRgbImage;
-use rohditor_raw::{RawDecoder, RawFrame};
+use rohditor_raw::{RawDecoder, RawFileInfo, RawFrame};
 
-use crate::host::{HostError, PhotoEntry, PhotoHost, PhotoListing, PhotoRecord, PreviewVariant};
+use crate::host::{
+    ChangedEdits, HostError, PhotoEdits, PhotoEntry, PhotoHost, PhotoListing, PhotoRecord,
+    PreviewVariant,
+};
 use crate::jpeg::fit_long_edge;
 use crate::roots::Roots;
 
-/// Serves the RAW files below its root folders. It reads sidecars but never writes them.
+/// Serves the RAW files below its root folders. Edits are saved to the photos' sidecars; the
+/// RAW files are never written.
 pub struct HeadlessHost {
     roots: Roots,
     decoder: Arc<dyn RawDecoder>,
@@ -26,6 +32,43 @@ pub struct HeadlessHost {
     /// Held while a RAW is developed: one develop holds hundreds of megabytes, and an agent
     /// may ask for many previews at once.
     developing: Mutex<()>,
+    /// Held from reading a recipe to saving the changed one, so two changes of one photo
+    /// cannot both start from the same recipe and lose one of them.
+    writing: Mutex<()>,
+    /// What each photo's default recipe is made from, worked out on first use: the noise
+    /// estimate develops the RAW. RAW files never change, so entries never go stale.
+    defaults: Mutex<HashMap<PathBuf, Arc<PhotoDefaults>>>,
+}
+
+/// What a photo's default recipe is made from.
+struct PhotoDefaults {
+    info: RawFileInfo,
+    /// The noise estimate; `None` leaves noise reduction off.
+    noise: Option<NoiseProfile>,
+}
+
+impl PhotoDefaults {
+    /// The recipe a newly opened photo starts from, as in the editor: the As Shot white balance
+    /// as Temperature/Tint and noise reduction from the noise estimate. The coordinates of the
+    /// As Shot balance depend on the camera profile, so they are those of `camera_profile`.
+    fn recipe(&self, camera_profile: &CameraProfileSelection) -> EditRecipe {
+        let coordinates = resolve_as_shot_camera_color(&self.info, camera_profile)
+            .and_then(|color| color.as_shot_coordinates);
+        starting_recipe(
+            StartingWhiteBalance::Coordinates(coordinates),
+            self.noise.as_ref(),
+        )
+    }
+
+    /// `next`, made from `base`. A white balance left as shot follows a change of camera
+    /// profile, as in the editor, since the As Shot coordinates depend on the profile.
+    fn follow_camera_profile(&self, base: &EditRecipe, mut next: EditRecipe) -> EditRecipe {
+        let (before, after) = (&base.color.camera_profile, &next.color.camera_profile);
+        if before != after && next.color.white_balance == self.recipe(before).color.white_balance {
+            next.color.white_balance = self.recipe(after).color.white_balance;
+        }
+        next
+    }
 }
 
 impl HeadlessHost {
@@ -37,6 +80,8 @@ impl HeadlessHost {
             pipeline,
             render_options: RenderOptions::default(),
             developing: Mutex::new(()),
+            writing: Mutex::new(()),
+            defaults: Mutex::new(HashMap::new()),
         }
     }
 
@@ -70,11 +115,7 @@ impl HeadlessHost {
         max_long_edge: usize,
         cancel: &CancellationToken,
     ) -> Result<DisplayRgbImage<u8>, HostError> {
-        // A panic in another develop leaves nothing behind that this one depends on.
-        let _developing = self
-            .developing
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let _developing = lock(&self.developing);
         // A request given up while it waited for the lock never decodes. The develop itself
         // runs to its end once started.
         checkpoint(cancel)?;
@@ -86,7 +127,12 @@ impl HeadlessHost {
         let frame = (self.decoder.decode(path))
             .map_err(|error| HostError::failed("could not decode", path, error))?;
         checkpoint(cancel)?;
-        let recipe = saved.unwrap_or_else(|| self.default_recipe(&frame));
+        let recipe = match saved {
+            Some(recipe) => recipe,
+            None => self
+                .defaults_of_frame(path, &frame)
+                .recipe(&CameraProfileSelection::Automatic),
+        };
         let options = PreviewOptions {
             render: self.render_options,
             max_long_edge,
@@ -96,16 +142,65 @@ impl HeadlessHost {
         Ok(rendered.image)
     }
 
-    /// The recipe a newly opened photo without a sidecar starts from, as in the editor and the
-    /// batch export: As Shot white balance and noise reduction from the photo's noise estimate.
-    fn default_recipe(&self, frame: &RawFrame) -> EditRecipe {
+    /// What the photo's default recipe is made from, developing it the first time.
+    /// Stops once `cancel` is cancelled, before decoding and before the noise estimate.
+    fn photo_defaults(
+        &self,
+        path: &Path,
+        cancel: &CancellationToken,
+    ) -> Result<Arc<PhotoDefaults>, HostError> {
+        if let Some(defaults) = self.cached_defaults(path) {
+            return Ok(defaults);
+        }
+        let _developing = lock(&self.developing);
+        // Another call may have worked them out while this one waited.
+        if let Some(defaults) = self.cached_defaults(path) {
+            return Ok(defaults);
+        }
+        checkpoint(cancel)?;
+        let frame = (self.decoder.decode(path))
+            .map_err(|error| HostError::failed("could not decode", path, error))?;
+        checkpoint(cancel)?;
+        Ok(self.defaults_of_frame(path, &frame))
+    }
+
+    fn cached_defaults(&self, path: &Path) -> Option<Arc<PhotoDefaults>> {
+        lock(&self.defaults).get(path).cloned()
+    }
+
+    /// The defaults of a decoded photo, from the cache or estimated now and cached.
+    fn defaults_of_frame(&self, path: &Path, frame: &RawFrame) -> Arc<PhotoDefaults> {
+        if let Some(defaults) = self.cached_defaults(path) {
+            return defaults;
+        }
         let options = noise_estimate_options(self.render_options);
         let noise = estimate_noise_profile(&self.pipeline, frame, &EditRecipe::default(), options)
             .unwrap_or_else(|error| {
                 tracing::warn!(%error, "noise estimate failed; noise reduction stays off");
                 None
             });
-        starting_recipe(StartingWhiteBalance::AsShot, noise.as_ref())
+        let defaults = Arc::new(PhotoDefaults {
+            info: frame.info.clone(),
+            noise,
+        });
+        lock(&self.defaults).insert(path.to_owned(), Arc::clone(&defaults));
+        defaults
+    }
+
+    /// The photo's saved recipe with the defaults for its camera profile.
+    fn load_edits(path: &Path, defaults: &PhotoDefaults) -> Result<PhotoEdits, HostError> {
+        let saved = load_recipe(path)
+            .map_err(|error| HostError::failed("could not read the sidecar of", path, error))?;
+        let camera_profile = saved
+            .as_ref()
+            .map_or(CameraProfileSelection::Automatic, |recipe| {
+                recipe.color.camera_profile.clone()
+            });
+        Ok(PhotoEdits {
+            path: path.to_owned(),
+            saved,
+            defaults: defaults.recipe(&camera_profile),
+        })
     }
 }
 
@@ -173,6 +268,54 @@ impl PhotoHost for HeadlessHost {
         fit_long_edge(image, max_long_edge)
             .map_err(|error| HostError::failed("could not scale the preview of", &path, error))
     }
+
+    fn edits(&self, photo: &Path, cancel: &CancellationToken) -> Result<PhotoEdits, HostError> {
+        let path = self.photo_path(photo)?;
+        let defaults = self.photo_defaults(&path, cancel)?;
+        Self::load_edits(&path, &defaults)
+    }
+
+    fn change_recipe(
+        &self,
+        photo: &Path,
+        change: &mut dyn FnMut(&PhotoEdits) -> EditRecipe,
+        cancel: &CancellationToken,
+    ) -> Result<ChangedEdits, HostError> {
+        let path = self.photo_path(photo)?;
+        // Before taking the write lock: the first time, this develops the photo.
+        let defaults = self.photo_defaults(&path, cancel)?;
+        checkpoint(cancel)?;
+        let _writing = lock(&self.writing);
+        let current = Self::load_edits(&path, &defaults)?;
+        let next = defaults.follow_camera_profile(current.recipe(), change(&current));
+        if next == *current.recipe() {
+            return Ok(ChangedEdits {
+                edits: current,
+                changed: false,
+            });
+        }
+        next.validate().map_err(|error| HostError::InvalidRecipe {
+            path: path.clone(),
+            reason: error.to_string(),
+        })?;
+        // The save is transactional: when it fails, the old sidecar stays as it was.
+        save_recipe(&path, &next)
+            .map_err(|error| HostError::failed("could not save the sidecar of", &path, error))?;
+        let edits = PhotoEdits {
+            defaults: defaults.recipe(&next.color.camera_profile),
+            saved: Some(next),
+            path,
+        };
+        Ok(ChangedEdits {
+            edits,
+            changed: true,
+        })
+    }
+}
+
+/// Lock `mutex`. A panic in another call leaves nothing behind that this one depends on.
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 fn checkpoint(cancel: &CancellationToken) -> Result<(), HostError> {

@@ -37,7 +37,8 @@ pub use color::{
     LINEAR_REC2020_TO_XYZ_D65, Matrix3, ProfileLook, ResolvedCameraColor,
     XYZ_D65_TO_LINEAR_REC2020, XYZ_D65_TO_LINEAR_SRGB, adapt_xyz_to_d65, camera_color_transform,
     camera_profile_key, clip_linear_srgb_for_output, convert_rec2020_to_display_srgb,
-    linear_srgb_to_srgb, oklab_to_linear_srgb, resolve_camera_color, srgb_to_linear_srgb,
+    linear_srgb_to_srgb, oklab_to_linear_srgb, resolve_as_shot_camera_color, resolve_camera_color,
+    srgb_to_linear_srgb,
 };
 pub use cpu::{
     DisplayOutput, HSL_CHANNEL_CENTERS, HSL_HUE_SHIFT_PER_FULL_VALUE, MaskAlphaImage, OutputSample,

@@ -1,7 +1,9 @@
-//! Rohditor for AI agents: an MCP server whose tools look at RAW photos and their edits.
+//! Rohditor for AI agents: an MCP server whose tools look at RAW photos and read and change
+//! their edits.
 //!
 //! The tools ([`PhotoServer`]) are written against the [`PhotoHost`] trait, so they work the
-//! same wherever the photos live. [`HeadlessHost`] serves photos and **Sidecars** on disk,
+//! same wherever the photos live. [`HeadlessHost`] serves photos and saves edits to their
+//! **Sidecars** on disk,
 //! below a set of root folders ([`Roots`]); `rohditor-cli mcp` runs it over stdio with
 //! [`serve_stdio`].
 //!
@@ -9,10 +11,13 @@
 //! runtime stay inside it: nothing below depends on this crate, and it depends on no app or
 //! UI toolkit.
 
+mod edit_tools;
 mod headless;
 mod host;
 mod info;
 mod jpeg;
+mod parameters;
+mod report;
 mod roots;
 mod server;
 mod stats;
@@ -24,9 +29,23 @@ use std::sync::Arc;
 
 use rmcp::ServiceExt as _;
 
+pub use edit_tools::{
+    AutoAdjustOutcome, IgnoredEntry, ParameterChange, PhotoResult, PhotoResults, ResetOutcome,
+    SetOutcome,
+};
 pub use headless::HeadlessHost;
-pub use host::{HostError, PhotoEntry, PhotoHost, PhotoListing, PhotoRecord, PreviewVariant};
+pub use host::{
+    ChangedEdits, HostError, PhotoEdits, PhotoEntry, PhotoHost, PhotoListing, PhotoRecord,
+    PreviewVariant,
+};
 pub use info::{Marks, PhotoInfo, PhotoList, PhotoSummary};
+pub use parameters::{
+    PARAMETERS_URI, ParameterCatalogue, ParameterDescription, SectionDescription,
+};
+pub use report::{
+    CropSummary, EditsReport, GeometrySummary, LensSummary, MaskSummary, OtherEdits,
+    ParameterValue, PluginSummary,
+};
 pub use roots::Roots;
 pub use server::{MAX_PREVIEW_LONG_EDGE, PhotoServer};
 pub use stats::{PhotoStats, STATS_BINS};

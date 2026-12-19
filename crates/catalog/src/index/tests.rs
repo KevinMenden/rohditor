@@ -158,6 +158,7 @@ fn stub_info(
             lens_model: lens.map(str::to_owned),
         },
         embedded_preview: None,
+        embedded_lens_correction: None,
     }
 }
 

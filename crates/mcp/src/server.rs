@@ -1,15 +1,22 @@
 //! The MCP server: the tools an agent calls, written against a [`PhotoHost`].
 //!
-//! Every tool is read-only. Host calls block, so they run on tokio's blocking threads; a
-//! failure comes back to the agent as a tool error with the reason, not as a protocol error.
+//! The tools that look at photos are here; those that read and change their edits are in
+//! `edit_tools.rs`. Host calls block, so they run on tokio's blocking threads; a failure comes
+//! back to the agent as a tool error with the reason, not as a protocol error.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use base64::Engine as _;
+use rmcp::handler::server::router::tool::ToolRouter;
 use rmcp::handler::server::wrapper::{Json, Parameters};
-use rmcp::model::{CallToolResult, ContentBlock};
-use rmcp::{ServerHandler, tool, tool_handler, tool_router};
+use rmcp::model::{
+    CallToolResult, ContentBlock, ErrorData, Implementation, ListResourcesResult,
+    PaginatedRequestParams, ReadResourceRequestParams, ReadResourceResponse, ReadResourceResult,
+    Resource, ResourceContents, ServerCapabilities, ServerConfig,
+};
+use rmcp::service::RequestContext;
+use rmcp::{RoleServer, ServerHandler, tool, tool_handler, tool_router};
 use rohditor_core::{CancellationToken, Histogram};
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -17,6 +24,7 @@ use serde::Deserialize;
 use crate::host::{HostError, PhotoHost, PreviewVariant};
 use crate::info::{PhotoInfo, PhotoList};
 use crate::jpeg::encode_jpeg;
+use crate::parameters::{PARAMETERS_URI, ParameterCatalogue};
 use crate::stats::PhotoStats;
 
 /// The largest preview, in pixels on the long edge: enough to judge an edit, small enough for
@@ -24,13 +32,23 @@ use crate::stats::PhotoStats;
 pub const MAX_PREVIEW_LONG_EDGE: u32 = 1024;
 /// The smallest preview an agent may ask for.
 const MIN_PREVIEW_LONG_EDGE: u32 = 64;
-/// The size of the render statistics are taken from. Coarse statistics hardly change with size.
-const STATS_LONG_EDGE: usize = 1024;
+/// The size of the render statistics and auto tone are taken from. Coarse statistics hardly
+/// change with size.
+pub(crate) const STATS_LONG_EDGE: usize = 1024;
+
+/// What the server tells an agent about itself when it connects.
+const INSTRUCTIONS: &str = "Rohditor is a RAW photo editor. These tools look at RAW photos and \
+    change their Rohditor edits: list_photos finds them, photo_info reads their metadata, \
+    render_preview shows them and photo_stats measures their tones. get_edits reads a photo's \
+    edits by named parameter (describe_parameters lists the names), and set_parameters, reset \
+    and auto_adjust change them. Edits are saved beside each photo; the RAW files are never \
+    changed. Paths outside the folders the server was started with are refused.";
 
 /// The Rohditor tools over one photo host.
 #[derive(Clone)]
 pub struct PhotoServer {
-    host: Arc<dyn PhotoHost>,
+    pub(crate) host: Arc<dyn PhotoHost>,
+    tools: ToolRouter<Self>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -87,11 +105,14 @@ impl Variant {
     }
 }
 
-#[tool_router]
+#[tool_router(router = look_tools, vis = "pub(crate)")]
 impl PhotoServer {
     #[must_use]
     pub fn new(host: Arc<dyn PhotoHost>) -> Self {
-        Self { host }
+        Self {
+            host,
+            tools: Self::look_tools() + Self::edit_tools(),
+        }
     }
 
     /// List the RAW photos and subfolders of a folder. Each photo comes with its path, star
@@ -191,20 +212,54 @@ impl PhotoServer {
     }
 }
 
-#[tool_handler(
-    name = "rohditor",
-    instructions = "Rohditor is a RAW photo editor. These tools look at RAW photos and their \
-        Rohditor edits: list_photos finds them, photo_info reads their metadata, render_preview \
-        shows them and photo_stats measures their tones. Paths outside the folders the server \
-        was started with are refused. Nothing is changed on disk."
-)]
-impl ServerHandler for PhotoServer {}
+#[tool_handler(router = self.tools)]
+impl ServerHandler for PhotoServer {
+    fn get_info(&self) -> ServerConfig {
+        let capabilities = ServerCapabilities::builder()
+            .enable_tools()
+            .enable_resources()
+            .build();
+        ServerConfig::new(capabilities)
+            .with_server_info(Implementation::new("rohditor", env!("CARGO_PKG_VERSION")))
+            .with_instructions(INSTRUCTIONS)
+    }
+
+    async fn list_resources(
+        &self,
+        _request: Option<PaginatedRequestParams>,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<ListResourcesResult, ErrorData> {
+        let catalogue = Resource::new(PARAMETERS_URI, "parameters")
+            .with_title("Rohditor edit parameters")
+            .with_description(
+                "Every named edit parameter and section, as describe_parameters returns them.",
+            )
+            .with_mime_type("application/json");
+        Ok(ListResourcesResult::with_all_items(vec![catalogue]))
+    }
+
+    async fn read_resource(
+        &self,
+        request: ReadResourceRequestParams,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<ReadResourceResponse, ErrorData> {
+        if request.uri != PARAMETERS_URI {
+            let message = format!("no resource {}", request.uri);
+            return Err(ErrorData::resource_not_found(message, None));
+        }
+        let json = serde_json::to_string(&ParameterCatalogue::new())
+            .map_err(|error| ErrorData::internal_error(error.to_string(), None))?;
+        let contents =
+            ResourceContents::text(json, PARAMETERS_URI).with_mime_type("application/json");
+        Ok(ReadResourceResult::new(vec![contents]).into())
+    }
+}
 
 /// Run host work on a blocking thread; a host error or a panic becomes the tool's error text.
 ///
 /// The work gets a token that is cancelled when the tool call is dropped (the client cancelled
 /// it or went away), so queued renders stop instead of developing for nobody.
-async fn blocking<T: Send + 'static>(
+pub(crate) async fn blocking<T: Send + 'static>(
     work: impl FnOnce(&CancellationToken) -> Result<T, HostError> + Send + 'static,
 ) -> Result<T, String> {
     let cancel = CancelOnDrop(CancellationToken::new());

@@ -3,6 +3,8 @@
 
 #![allow(clippy::unwrap_used)]
 
+mod edits;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -187,24 +189,30 @@ impl Shoot {
         self.root.join(name).display().to_string()
     }
 
-    /// The server over this shoot, connected to a client.
-    async fn client(&self) -> RunningService<RoleClient, ()> {
+    /// The headless host over this shoot.
+    fn host(&self) -> HeadlessHost {
         let roots = Roots::new([self.root.clone()]).unwrap();
-        let host = HeadlessHost::new(
+        HeadlessHost::new(
             roots,
             Arc::new(FixtureDecoder),
             CpuPipeline::without_optics(),
-        );
-        let (server_side, client_side) = tokio::io::duplex(1 << 20);
-        tokio::spawn(async move {
-            let server = PhotoServer::new(Arc::new(host))
-                .serve(server_side)
-                .await
-                .unwrap();
-            server.waiting().await.unwrap();
-        });
-        ().serve(client_side).await.unwrap()
+        )
     }
+
+    /// The server over this shoot, connected to a client.
+    async fn client(&self) -> RunningService<RoleClient, ()> {
+        connect(Arc::new(self.host())).await
+    }
+}
+
+/// A client connected to the server over `host`.
+async fn connect(host: Arc<dyn PhotoHost>) -> RunningService<RoleClient, ()> {
+    let (server_side, client_side) = tokio::io::duplex(1 << 20);
+    tokio::spawn(async move {
+        let server = PhotoServer::new(host).serve(server_side).await.unwrap();
+        server.waiting().await.unwrap();
+    });
+    ().serve(client_side).await.unwrap()
 }
 
 async fn call(
@@ -232,7 +240,7 @@ fn error_text(result: CallToolResult) -> String {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn the_server_offers_the_read_tools() {
+async fn the_server_offers_the_tools() {
     let shoot = Shoot::new();
     let client = shoot.client().await;
     let tools = client.list_all_tools().await.unwrap();
@@ -240,14 +248,26 @@ async fn the_server_offers_the_read_tools() {
     names.sort();
     assert_eq!(
         names,
-        ["list_photos", "photo_info", "photo_stats", "render_preview"]
+        [
+            "auto_adjust",
+            "describe_parameters",
+            "get_edits",
+            "list_photos",
+            "photo_info",
+            "photo_stats",
+            "render_preview",
+            "reset",
+            "set_parameters",
+        ]
     );
+    let writes = ["auto_adjust", "reset", "set_parameters"];
     for tool in &tools {
         let read_only = tool
             .annotations
             .as_ref()
             .and_then(|hints| hints.read_only_hint);
-        assert_eq!(read_only, Some(true), "{}", tool.name);
+        let writes = writes.contains(&tool.name.as_ref());
+        assert_eq!(read_only.unwrap_or(false), !writes, "{}", tool.name);
         assert!(
             tool.description
                 .as_ref()
@@ -428,12 +448,7 @@ async fn bad_requests_come_back_as_tool_errors() {
 #[test]
 fn a_cancelled_render_stops_before_decoding() {
     let shoot = Shoot::new();
-    let roots = Roots::new([shoot.root.clone()]).unwrap();
-    let host = HeadlessHost::new(
-        roots,
-        Arc::new(FixtureDecoder),
-        CpuPipeline::without_optics(),
-    );
+    let host = shoot.host();
     let cancel = CancellationToken::new();
     cancel.cancel();
     // A file the decoder would fail on shows that it was never decoded.

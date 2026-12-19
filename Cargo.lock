@@ -5978,6 +5978,7 @@ dependencies = [
  "base64 0.22.1",
  "image",
  "rmcp",
+ "rohditor-camera-profile",
  "rohditor-catalog",
  "rohditor-core",
  "rohditor-edit",
