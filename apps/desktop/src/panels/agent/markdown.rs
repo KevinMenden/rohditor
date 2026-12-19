@@ -66,6 +66,14 @@ pub fn parse(text: &str) -> Vec<Block> {
     builder.finish()
 }
 
+/// Whether a link may be opened with a click: `http`, `https` and `mailto` only.
+fn opens_safely(url: &str) -> bool {
+    let scheme = url.split_once(':').map_or("", |(scheme, _)| scheme);
+    ["http", "https", "mailto"]
+        .iter()
+        .any(|allowed| scheme.eq_ignore_ascii_case(allowed))
+}
+
 /// A block that holds other blocks, while it is being parsed.
 enum Container {
     Quote(Vec<Block>),
@@ -147,8 +155,10 @@ impl Builder {
                 strikethrough: true,
                 ..self.style()
             }),
+            // The text stays, but only web and mail links open: the reply is model output, and
+            // a click must not open a local file or another app's URL handler.
             Tag::Link { dest_url, .. } => self.styles.push(InlineStyle {
-                link: Some(dest_url.into_string()),
+                link: opens_safely(&dest_url).then(|| dest_url.into_string()),
                 ..self.style()
             }),
             _ => {}
@@ -455,6 +465,25 @@ mod tests {
                 paragraph("1   2"),
             ]
         );
+    }
+
+    #[test]
+    fn only_web_and_mail_links_open() {
+        for url in [
+            "file:///home/user/.ssh/id_rsa",
+            "vscode://open",
+            "relative/path",
+        ] {
+            let blocks = parse(&format!("[here]({url})"));
+            assert_eq!(blocks, vec![paragraph("here")], "{url}");
+        }
+        for url in ["HTTPS://example.com", "mailto:a@example.com"] {
+            let blocks = parse(&format!("[here]({url})"));
+            let [Block::Paragraph(inline)] = blocks.as_slice() else {
+                panic!("{blocks:#?}");
+            };
+            assert_eq!(inline.spans[0].style.link.as_deref(), Some(url));
+        }
     }
 
     #[test]
