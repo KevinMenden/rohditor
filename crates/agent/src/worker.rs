@@ -318,16 +318,23 @@ fn send_command(
             connection
                 .send_request(acp::SetSessionModeRequest::new(session_id, mode_id.clone()))
                 .on_receiving_result(move |result| {
-                    match result {
-                        Ok(_) => shared.update(|state| {
-                            if let Some(modes) =
-                                state.thread_mut(thread).and_then(|t| t.modes.as_mut())
-                            {
-                                modes.current = mode_id;
+                    shared.update(|state| {
+                        let Some(thread) = state.thread_mut(thread) else {
+                            return;
+                        };
+                        match result {
+                            Ok(_) => {
+                                thread.error = None;
+                                if let Some(modes) = &mut thread.modes {
+                                    modes.current = mode_id;
+                                }
                             }
-                        }),
-                        Err(error) => warn!(%error, "the agent could not change session mode"),
-                    }
+                            Err(error) => {
+                                warn!(%error, "the agent could not change session mode");
+                                thread.error = Some(thread_error(&error));
+                            }
+                        }
+                    });
                     future::ready(Ok(()))
                 })
         }
@@ -344,17 +351,22 @@ fn send_command(
                     session_id, config_id, value,
                 ))
                 .on_receiving_result(move |result| {
-                    match result {
-                        Ok(response) => shared.update(|state| {
-                            if let Some(thread) = state.thread_mut(thread) {
+                    shared.update(|state| {
+                        let Some(thread) = state.thread_mut(thread) else {
+                            return;
+                        };
+                        match result {
+                            Ok(response) => {
+                                thread.error = None;
                                 thread.config_options =
                                     ConfigOption::list_from_acp(response.config_options);
                             }
-                        }),
-                        Err(error) => {
-                            warn!(%error, "the agent could not change a session config option")
+                            Err(error) => {
+                                warn!(%error, "the agent could not change a session config option");
+                                thread.error = Some(thread_error(&error));
+                            }
                         }
-                    }
+                    });
                     future::ready(Ok(()))
                 })
         }

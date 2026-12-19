@@ -406,3 +406,67 @@ fn modes_and_config_options_can_be_changed_on_new_and_loaded_threads() {
         )]
     );
 }
+
+#[test]
+fn rejected_mode_and_config_option_requests_set_thread_error() {
+    let (connection, wakes, _log) = connect(settings());
+    let thread = connection.new_thread(cwd());
+    wait_for_status(&connection, &wakes, thread, ThreadStatus::Idle);
+
+    // Rejected mode leaves current mode unchanged and sets thread.error.
+    connection.set_mode(thread, "invalid-mode").unwrap();
+    let error = wait_for(&connection, &wakes, |state| {
+        state.thread(thread)?.error.clone()
+    });
+    assert_eq!(error, ThreadError::Agent("unknown mode".into()));
+    let current_mode = connection.read(|state| {
+        state
+            .thread(thread)
+            .unwrap()
+            .modes
+            .as_ref()
+            .unwrap()
+            .current
+            .clone()
+    });
+    assert_eq!(current_mode, "ask");
+
+    // A successful mode change clears the error.
+    connection.set_mode(thread, "plan").unwrap();
+    wait_for(&connection, &wakes, |state| {
+        let t = state.thread(thread)?;
+        (t.modes.as_ref()?.current == "plan" && t.error.is_none()).then_some(())
+    });
+
+    // Rejected config option value leaves current value unchanged and sets thread.error.
+    connection
+        .set_config_option(thread, "model", "invalid-model")
+        .unwrap();
+    let error = wait_for(&connection, &wakes, |state| {
+        state.thread(thread)?.error.clone()
+    });
+    assert_eq!(
+        error,
+        ThreadError::Agent("unknown config option or value".into())
+    );
+    let current_model = connection.read(|state| {
+        state
+            .thread(thread)
+            .unwrap()
+            .config_options
+            .first()
+            .unwrap()
+            .current
+            .clone()
+    });
+    assert_eq!(current_model, "sonnet");
+
+    // A successful config option change clears the error.
+    connection
+        .set_config_option(thread, "model", "opus")
+        .unwrap();
+    wait_for(&connection, &wakes, |state| {
+        let t = state.thread(thread)?;
+        (t.config_options.first()?.current == "opus" && t.error.is_none()).then_some(())
+    });
+}
