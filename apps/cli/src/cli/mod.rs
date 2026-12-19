@@ -274,7 +274,10 @@ pub(crate) fn run() -> Result<()> {
         Command::Model { command } => model(&command),
         Command::Plugin { command } => plugin(&command),
         Command::Index { command } => index(&command),
-        Command::Mcp { roots } => mcp(roots),
+        Command::Mcp {
+            roots,
+            allow_export,
+        } => mcp(roots, allow_export),
     }
 }
 

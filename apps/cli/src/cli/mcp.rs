@@ -8,10 +8,11 @@ use rohditor_app_dirs::AppDirs;
 use rohditor_engine::pipeline::session_pipeline;
 use rohditor_engine::plugins::PluginRegistry;
 use rohditor_engine::settings;
-use rohditor_mcp::{HeadlessHost, Roots, serve_stdio};
+use rohditor_gpu::ExportBackend;
+use rohditor_mcp::{HeadlessHost, PhotoServer, Roots, serve_stdio};
 use rohditor_raw::RawlerDecoder;
 
-pub(super) fn mcp(roots: Vec<PathBuf>) -> Result<()> {
+pub(super) fn mcp(roots: Vec<PathBuf>, allow_export: bool) -> Result<()> {
     let roots = if roots.is_empty() {
         vec![std::env::current_dir().context("could not read the current folder")?]
     } else {
@@ -31,6 +32,13 @@ pub(super) fn mcp(roots: Vec<PathBuf>) -> Result<()> {
         Arc::new(RawlerDecoder::default()),
         session_pipeline(None),
     )
-    .with_presets(directories.config, plugins.preset_packs());
-    serve_stdio(Arc::new(host)).context("the MCP server stopped")
+    .with_presets(directories.config, plugins.preset_packs())
+    // Exports respect the editor's setting that turns GPU processing off.
+    .with_export_backend(if settings.cpu_only() {
+        ExportBackend::Cpu
+    } else {
+        ExportBackend::PreferGpu
+    });
+    let server = PhotoServer::new(Arc::new(host)).allow_export(allow_export);
+    serve_stdio(server).context("the MCP server stopped")
 }

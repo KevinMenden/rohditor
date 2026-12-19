@@ -10,12 +10,17 @@
 //!
 //! The host also keeps the user's **Presets**: it lists them with those of the enabled
 //! **Preset packs**, and saves new ones where the editor finds them.
+//!
+//! Finally it exports photos: [`PhotoHost::check_export`] resolves an [`ExportRequest`]
+//! without writing anything, so the tool can ask the user to confirm it, and
+//! [`PhotoHost::export`] writes the files.
 
 use std::path::{Path, PathBuf};
 
 use rohditor_catalog::marks::PhotoMarks;
-use rohditor_core::CancellationToken;
+use rohditor_core::{CancellationToken, ExportSettings};
 use rohditor_edit::EditRecipe;
+use rohditor_engine::batch_export::{BatchNaming, BatchSummary};
 use rohditor_engine::presets::Preset;
 use rohditor_image::DisplayRgbImage;
 use rohditor_raw::RawFileInfo;
@@ -64,6 +69,29 @@ pub trait PhotoHost: Send + Sync {
     /// Save a new user preset. Refused when a preset of the same name exists: a save never
     /// replaces one.
     fn save_preset(&self, preset: Preset) -> Result<(), HostError>;
+
+    /// `request` with its photos and folder resolved, once every photo, the folder, the
+    /// settings and the file name template have been checked. Writes nothing.
+    fn check_export(&self, request: &ExportRequest) -> Result<ExportRequest, HostError>;
+
+    /// Export the photos, each with its saved recipe (or the defaults of a new photo), in
+    /// order. A photo that fails is reported and the next one still runs. An existing file is
+    /// replaced only when the request's collision policy says so. Stops before the next stage
+    /// once `cancel` is cancelled, leaving no partial file.
+    fn export(
+        &self,
+        request: &ExportRequest,
+        cancel: &CancellationToken,
+    ) -> Result<BatchSummary, HostError>;
+}
+
+/// Photos to export, and how.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ExportRequest {
+    pub photos: Vec<PathBuf>,
+    pub settings: ExportSettings,
+    /// File names, folder (next to each photo when `None`) and collision policy.
+    pub naming: BatchNaming,
 }
 
 /// The presets a host knows, with why preset files were skipped.
@@ -175,6 +203,9 @@ pub enum HostError {
 
     #[error("the edit of {path} was refused: {reason}")]
     InvalidRecipe { path: PathBuf, reason: String },
+
+    #[error("could not export: {reason}")]
+    Export { reason: String },
 
     #[error("the preset \"{name}\" was not saved: {reason}")]
     PresetNotSaved { name: String, reason: String },

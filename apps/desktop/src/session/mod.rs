@@ -201,7 +201,7 @@ impl Session {
             headroom: headroom::Headroom::default(),
             next_document_id: 1,
             next_export_id: 1,
-            export_options: export::default_options(),
+            export_options: ExportOptions::default(),
             batch_naming: BatchNaming::default(),
             batch: None,
             wake: workers.wake,

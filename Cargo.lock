@@ -5688,6 +5688,7 @@ dependencies = [
  "tracing",
  "unicode-general-category",
  "unicode-normalization",
+ "url",
  "uuid",
 ]
 
@@ -5983,6 +5984,7 @@ dependencies = [
  "rohditor-core",
  "rohditor-edit",
  "rohditor-engine",
+ "rohditor-gpu",
  "rohditor-image",
  "rohditor-raw",
  "schemars",

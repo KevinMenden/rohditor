@@ -538,13 +538,17 @@ pub(super) enum Command {
 
     /// Serve Rohditor's tools to an AI agent over MCP (stdio): list photos, read their
     /// metadata, render previews and measure them, read and change their edits, copy settings
-    /// between them and apply the user's presets. Edits are saved to the photos' sidecars; RAW
-    /// files are never written.
+    /// between them, apply the user's presets and export them. Edits are saved to the photos'
+    /// sidecars; RAW files are never written.
     Mcp {
-        /// A folder the agent may read and edit photos in; repeat for more. Paths outside these
-        /// folders are refused. Defaults to the current folder.
+        /// A folder the agent may read, edit and export photos in; repeat for more. Paths
+        /// outside these folders are refused. Defaults to the current folder.
         #[arg(long = "root", value_name = "FOLDER")]
         roots: Vec<PathBuf>,
+        /// Let the agent export when its client cannot ask you to confirm (it does not support
+        /// MCP elicitation). A client that can ask still asks.
+        #[arg(long)]
+        allow_export: bool,
     },
 }
 

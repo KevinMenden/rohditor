@@ -1,9 +1,10 @@
 //! The MCP server: the tools an agent calls, written against a [`PhotoHost`].
 //!
 //! The tools that look at photos are here; those that read and change their edits are in
-//! `edit_tools.rs`, those that copy settings and use presets in `preset_tools.rs`, and the
-//! prompts in `prompts.rs`. Host calls block, so they run on tokio's blocking threads; a failure comes
-//! back to the agent as a tool error with the reason, not as a protocol error.
+//! `edit_tools.rs`, those that copy settings and use presets in `preset_tools.rs`, the export
+//! in `export_tool.rs`, and the prompts in `prompts.rs`. Host calls block, so they run on
+//! tokio's blocking threads; a failure comes back to the agent as a tool error with the
+//! reason, not as a protocol error.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -45,14 +46,16 @@ const INSTRUCTIONS: &str = "Rohditor is a RAW photo editor. These tools look at 
     edits by named parameter (describe_parameters lists the names), and set_parameters, reset \
     and auto_adjust change them. copy_settings copies a look from one photo to others, and \
     list_presets, apply_preset and save_preset use the user's presets; the prompt \
-    edit_like_reference describes how to edit photos like a reference. Edits are saved beside \
-    each photo; the RAW files are never changed. Paths outside the folders the server was \
-    started with are refused.";
+    edit_like_reference describes how to edit photos like a reference. export writes image \
+    files once the user has confirmed. Edits are saved beside each photo; the RAW files are \
+    never changed. Paths outside the folders the server was started with are refused.";
 
 /// The Rohditor tools over one photo host.
 #[derive(Clone)]
 pub struct PhotoServer {
     pub(crate) host: Arc<dyn PhotoHost>,
+    /// Whether `export` runs when the client cannot ask the user to confirm it.
+    pub(crate) allow_export: bool,
     tools: ToolRouter<Self>,
     prompts: PromptRouter<Self>,
 }
@@ -117,9 +120,21 @@ impl PhotoServer {
     pub fn new(host: Arc<dyn PhotoHost>) -> Self {
         Self {
             host,
-            tools: Self::look_tools() + Self::edit_tools() + Self::preset_tools(),
+            allow_export: false,
+            tools: Self::look_tools()
+                + Self::edit_tools()
+                + Self::preset_tools()
+                + Self::export_tools(),
             prompts: Self::prompts(),
         }
+    }
+
+    /// Let `export` run without confirmation when the client cannot ask the user (it does not
+    /// support MCP elicitation). A client that can ask still asks.
+    #[must_use]
+    pub const fn allow_export(mut self, allow: bool) -> Self {
+        self.allow_export = allow;
+        self
     }
 
     /// List the RAW photos and subfolders of a folder. Each photo comes with its path, star
