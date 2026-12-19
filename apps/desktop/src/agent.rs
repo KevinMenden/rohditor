@@ -2,6 +2,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
+use std::time::Duration;
 
 use gpui::{App, Context, Entity, Task};
 use rohditor_edit::EditRecipe;
@@ -18,6 +19,11 @@ use crate::library::Library;
 use crate::session::Session;
 use crate::wake;
 use crate::workspace::Workspace;
+
+/// How long a tool call waits for the main thread before failing, so a stalled UI (a modal, long
+/// synchronous work) cannot park the call's thread forever. A request that is answered after
+/// the timeout is still carried out by the app; only its reply is dropped.
+const REPLY_TIMEOUT: Duration = Duration::from_secs(30);
 
 enum AgentRequest {
     State(mpsc::SyncSender<LiveAppState>),
@@ -61,8 +67,15 @@ impl DesktopLiveApp {
             .map_err(|_| HostError::Unsupported("the desktop app is closing"))?;
         (self.wake)();
         reply_rx
-            .recv()
-            .map_err(|_| HostError::Unsupported("the desktop app is closing"))
+            .recv_timeout(REPLY_TIMEOUT)
+            .map_err(|error| match error {
+                mpsc::RecvTimeoutError::Timeout => {
+                    HostError::Unsupported("the desktop app did not answer in time")
+                }
+                mpsc::RecvTimeoutError::Disconnected => {
+                    HostError::Unsupported("the desktop app is closing")
+                }
+            })
     }
 }
 

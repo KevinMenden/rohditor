@@ -169,9 +169,12 @@ fn bind_unix_listener(path: &Path) -> io::Result<tokio::net::UnixListener> {
                     ),
                 ));
             }
-            Err(_) => {
+            // A socket file nobody listens on is stale. Any other error (a full backlog,
+            // permissions) may still be a live instance, so it is not ours to remove.
+            Err(error) if error.kind() == io::ErrorKind::ConnectionRefused => {
                 let _ = std::fs::remove_file(path);
             }
+            Err(error) => return Err(error),
         }
     }
     let listener = tokio::net::UnixListener::bind(path)?;
