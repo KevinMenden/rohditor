@@ -22,8 +22,11 @@ unicode-segmentation = "1"
 gpui = { version = "=0.3.0", default-features = false, features = ["font-kit", "wayland", "x11"] }
 gpui_platform = { version = "=0.3.0", default-features = false, features = ["font-kit", "wayland", "x11"] }
 gpui_renderer_wgpu = { path = "vendor/gpui_renderer_wgpu" }
-# PNG for `--screenshot`.
-image = { version = "0.25", default-features = false, features = ["png"] }
+# The agent panel's Markdown.
+pulldown-cmark = { version = "0.13", default-features = false }
+# PNG for `--screenshot`; the sizes of the agent's JPEG and PNG previews.
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+rohditor-agent = { path = "../../crates/agent" }
 rohditor-app-dirs = { path = "../../crates/app-dirs" }
 rohditor-camera-profile = { path = "../../crates/camera-profile" }
 rohditor-catalog = { path = "../../crates/catalog" }
@@ -36,6 +39,8 @@ rohditor-gpu = { path = "../../crates/gpu" }
 rohditor-mcp = { path = "../../crates/mcp" }
 rohditor-neural = { path = "../../crates/neural" }
 rohditor-raw = { path = "../../crates/raw" }
+# Tool call arguments in the agent panel.
+serde_json.workspace = true
 # The workspace pin. Cargo unifies it with the version gpui_renderer_wgpu uses.
 wgpu.workspace = true
 
@@ -48,7 +53,7 @@ gpui = { version = "=0.3.0", default-features = false, features = ["test-support
 gpui_platform = { version = "=0.3.0", default-features = false, features = ["test-support"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 rmcp = { version = "3.16", default-features = false, features = ["client"] }
-serde_json.workspace = true
+rohditor-agent = { path = "../../crates/agent", features = ["fake-agent"] }
 tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util"] }
 zip.workspace = true
 

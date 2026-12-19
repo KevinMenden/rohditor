@@ -17,6 +17,8 @@
 
 mod connection;
 mod content;
+#[cfg(any(test, feature = "fake-agent"))]
+pub mod fake;
 mod servers;
 mod state;
 mod thread;

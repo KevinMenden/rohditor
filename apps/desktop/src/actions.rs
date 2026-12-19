@@ -95,6 +95,8 @@ actions!(
         ToggleFiles,
         ShowFiles,
         ShowAlbums,
+        ToggleAgentPanel,
+        NewAgentThread,
         ToggleFilmstrip,
         ToggleDevelop,
         ShowGallery,
@@ -412,6 +414,12 @@ pub fn commands() -> Vec<Command> {
         command("view: toggle files panel", Some("secondary-b"), ToggleFiles),
         command("view: files", None, ShowFiles),
         command("view: albums", None, ShowAlbums),
+        command(
+            "view: toggle agent panel",
+            Some("secondary-?"),
+            ToggleAgentPanel,
+        ),
+        command("agent: new thread", None, NewAgentThread),
         command(
             "view: toggle filmstrip",
             Some("secondary-j"),

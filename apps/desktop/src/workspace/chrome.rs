@@ -14,9 +14,9 @@ use rohditor_engine::view::{ComparisonMode, ViewState};
 use super::Workspace;
 use super::views::MainView;
 use crate::actions::{
-    ActualPixels, CompareWith, Export, OpenSettings, Quit, Redo, SetHdrHeadroom, ToggleClipping,
-    ToggleCommandPalette, ToggleComparison, ToggleDevelop, ToggleFiles, ToggleFilmstrip,
-    ToggleHdrHeadroom, Undo, ZoomToFit,
+    ActualPixels, CompareWith, Export, OpenSettings, Quit, Redo, SetHdrHeadroom, ToggleAgentPanel,
+    ToggleClipping, ToggleCommandPalette, ToggleComparison, ToggleDevelop, ToggleFiles,
+    ToggleFilmstrip, ToggleHdrHeadroom, Undo, ZoomToFit,
 };
 use crate::assets::Icon;
 use crate::theme::{
@@ -225,6 +225,10 @@ impl Workspace {
                     .child(
                         command_button("toggle-files", Icon::Files, ToggleFiles, true)
                             .when(self.files_open, |button| button.bg(theme.selected)),
+                    )
+                    .child(
+                        command_button("toggle-agent", Icon::Agent, ToggleAgentPanel, true)
+                            .when(self.agent_shown(), |button| button.bg(theme.selected)),
                     )
                     .when(editor, |bar| {
                         bar.child(
