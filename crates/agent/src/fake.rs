@@ -280,7 +280,8 @@ fn fake_config_options(current_model: &str) -> Vec<acp::SessionConfigOption> {
     ]
 }
 
-/// One scripted turn: think, plan, reply, call a tool after asking for permission, reply.
+/// One scripted turn: think, plan, reply, call a tool after asking for permission, call another,
+/// reply.
 async fn play_turn(
     connection: &ConnectionTo<Client>,
     session: acp::SessionId,
@@ -347,6 +348,11 @@ async fn play_turn(
                 .status(status)
                 .content(vec![result]),
         ),
+    ))?;
+    send(acp::SessionUpdate::ToolCall(
+        acp::ToolCall::new("call-2", "render_preview")
+            .kind(acp::ToolKind::Read)
+            .status(acp::ToolCallStatus::Completed),
     ))?;
     send(acp::SessionUpdate::AgentMessageChunk(text("Done.")))?;
     Ok(acp::StopReason::EndTurn)

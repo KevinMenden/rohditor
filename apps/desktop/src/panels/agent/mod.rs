@@ -1,4 +1,4 @@
-//! Left dock: the agent panel, where the user chats with an **Agent** about their photos and
+//! The agent dock's panel, where the user chats with an **Agent** about their photos and
 //! watches it edit them. It follows Zed's agent panel: a thread of messages, tool calls with
 //! their status and permission requests, the agent's plan above the message box, and a list of
 //! threads to switch between.
@@ -30,11 +30,12 @@ use rohditor_agent::{
     ThreadError, ThreadId, ThreadStatus, WakeFn,
 };
 
+use crate::actions::NewAgentThread;
 use crate::assets::Icon;
 use crate::library::Library;
 use crate::session::Session;
 use crate::theme::{SMALL_FONT_SIZE, TAB_HEIGHT, theme};
-use crate::ui::button::icon_button;
+use crate::ui::button::{command_button, icon_button};
 use crate::ui::overlays::Overlays;
 use crate::ui::selectable::TextSelection;
 use crate::ui::test_id::TestId as _;
@@ -439,6 +440,12 @@ impl AgentPanel {
                 )
                 .when(threads, |button| button.bg(theme.selected)),
             )
+            .child(command_button(
+                "new-agent-thread",
+                Icon::Plus,
+                NewAgentThread,
+                has_agent,
+            ))
     }
 
     fn toggle_threads(&mut self, cx: &mut Context<Self>) {

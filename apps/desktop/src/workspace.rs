@@ -1,5 +1,6 @@
 //! The window: title bar, docks, tab, viewport and status bar.
 
+mod agent_dock;
 mod batch_status;
 mod chrome;
 mod copy_paste;
@@ -90,6 +91,8 @@ pub struct Workspace {
     overlays: Entity<Overlays>,
     announced: Announced,
     files_open: bool,
+    /// Whether the agent dock is shown, beside the left dock.
+    agent_open: bool,
     left_tab: LeftTab,
     /// Whether the left dock has the diagnostics tab.
     diagnostics_open: bool,
@@ -191,6 +194,7 @@ impl Workspace {
             overlays,
             announced: Announced::default(),
             files_open: true,
+            agent_open: false,
             left_tab: LeftTab::Files,
             diagnostics_open: false,
             filmstrip_open: true,
@@ -717,6 +721,7 @@ impl Render for Workspace {
                     .flex_1()
                     .min_h_0()
                     .when(self.files_open, |body| body.child(self.left_dock()))
+                    .when(self.agent_open, |body| body.child(self.agent_dock()))
                     .when(gallery, |body| body.child(self.gallery.clone()))
                     .when(!gallery, |body| {
                         body.child(
