@@ -5,6 +5,7 @@
 //! confirmation over the older protocol (a request to the client) or over `2026-07-28` (the
 //! tool call is repeated with the answer).
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::sync::{Arc, Mutex};
 
@@ -275,26 +276,52 @@ async fn a_photo_that_fails_is_reported_and_the_others_still_export() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_repeated_call_without_the_users_answer_is_refused() {
+async fn an_answer_holds_only_for_the_export_the_user_was_asked_about() {
     let shoot = Shoot::new();
     let user = User::new(true, ProtocolVersion::V_2026_07_28);
     let client = shoot.client_of(user).await;
-    let Value::Object(arguments) = json!({"paths": [shoot.path("a.ARW")]}) else {
-        unreachable!()
+    let request = |paths: Value| {
+        let Value::Object(arguments) = json!({ "paths": paths }) else {
+            unreachable!()
+        };
+        CallToolRequestParams::new("export").with_arguments(arguments)
     };
-    let request = CallToolRequestParams::new("export")
-        .with_arguments(arguments.clone())
-        .with_request_state("rohditor-confirm");
-    let CallToolResponse::Complete(result) = client.call_tool_once(request).await.unwrap() else {
-        panic!("a repeated call must not ask again");
+    let a = json!([shoot.path("a.ARW")]);
+
+    // A first call asks, and nothing is written until the answer comes back.
+    let CallToolResponse::InputRequired(asked) =
+        client.call_tool_once(request(a.clone())).await.unwrap()
+    else {
+        panic!("a first call must ask");
+    };
+    assert!(!shoot.root.join("a-edited.jpg").exists());
+    let state = asked.request_state.unwrap();
+    let accepted = BTreeMap::from([("confirm".to_owned(), json!({ "action": "accept" }))]);
+
+    // The answer does not carry over to other photos: they are asked about again.
+    let other = request(json!([shoot.path("b.ARW")]))
+        .with_request_state(state.clone())
+        .with_input_responses(accepted.clone());
+    let response = client.call_tool_once(other).await.unwrap();
+    assert!(matches!(response, CallToolResponse::InputRequired(_)));
+    assert!(!shoot.root.join("b-edited.jpg").exists());
+
+    // A repeat that claims to answer but carries no answer is refused.
+    let unanswered = request(a.clone()).with_request_state(state.clone());
+    let CallToolResponse::Complete(result) = client.call_tool_once(unanswered).await.unwrap()
+    else {
+        panic!("a repeat must not ask again");
     };
     assert!(error_text(result).contains("without the user's confirmation"));
 
-    // A first call asks, and nothing is written until the answer comes back.
-    let request = CallToolRequestParams::new("export").with_arguments(arguments);
-    let response = client.call_tool_once(request).await.unwrap();
-    assert!(matches!(response, CallToolResponse::InputRequired(_)));
-    assert!(!shoot.root.join("a-edited.jpg").exists());
+    // The same export with the answer runs.
+    let confirmed = request(a)
+        .with_request_state(state)
+        .with_input_responses(accepted);
+    let CallToolResponse::Complete(result) = client.call_tool_once(confirmed).await.unwrap() else {
+        panic!("a confirmed repeat must export");
+    };
+    assert_eq!(structured(result)["exported"], 1);
 }
 
 #[test]

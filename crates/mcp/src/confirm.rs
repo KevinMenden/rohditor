@@ -14,6 +14,7 @@
 //! the server was started to allow it without confirmation.
 
 use std::collections::BTreeMap;
+use std::hash::{DefaultHasher, Hash as _, Hasher as _};
 
 use rmcp::RoleServer;
 use rmcp::model::{
@@ -22,8 +23,8 @@ use rmcp::model::{
 };
 use rmcp::service::RequestContext;
 
-/// The `requestState` of a tool call that asked for confirmation. The client echoes it back,
-/// unread, when it calls again with the answer.
+/// What the `requestState` of a tool call that asked for confirmation starts with. The client
+/// echoes the state back, unread, when it calls again with the answer.
 const CONFIRM_STATE: &str = "rohditor-confirm";
 /// The key of the confirmation among the input requests and their responses.
 const CONFIRM_KEY: &str = "confirm";
@@ -36,9 +37,10 @@ pub(crate) struct Retry {
 }
 
 impl Retry {
-    /// The user's answer, when this call repeats one that asked; `None` on a first call.
-    fn answer(&self) -> Option<Result<ElicitResult, String>> {
-        if self.state.as_deref() != Some(CONFIRM_STATE) {
+    /// The user's answer, when this call repeats the one that asked `state`; `None` on a first
+    /// call, and on a repeat whose arguments no longer give the question the user answered.
+    fn answer(&self, state: &str) -> Option<Result<ElicitResult, String>> {
+        if self.state.as_deref() != Some(state) {
             return None;
         }
         let response = (self.responses.as_ref()).and_then(|responses| responses.get(CONFIRM_KEY));
@@ -90,9 +92,12 @@ pub(crate) async fn confirm(
     let stateless = (context.protocol_version())
         .is_some_and(|version| version >= ProtocolVersion::V_2026_07_28);
     let answer = if stateless {
-        match retry.answer() {
+        // The answer holds for this question only: a repeat whose arguments make another
+        // question (other photos, another folder) is asked again.
+        let state = question_state(&question);
+        match retry.answer(&state) {
             Some(answer) => answer?,
-            None => return Ok(Confirmation::Ask(ask(question))),
+            None => return Ok(Confirmation::Ask(ask(question, state))),
         }
     } else {
         (context.peer.create_elicitation(question).await)
@@ -105,9 +110,20 @@ pub(crate) async fn confirm(
     }
 }
 
-/// The answer that makes the client ask `question` and call again.
-fn ask(question: ElicitRequestParams) -> InputRequiredResult {
+/// The answer that makes the client ask `question` and call again with `state`.
+fn ask(question: ElicitRequestParams, state: String) -> InputRequiredResult {
     let request = InputRequest::Elicitation(ElicitRequest::new(question));
     let requests = BTreeMap::from([(CONFIRM_KEY.to_owned(), request)]);
-    InputRequiredResult::new(Some(requests), Some(CONFIRM_STATE.to_owned()))
+    InputRequiredResult::new(Some(requests), Some(state))
+}
+
+/// The `requestState` that ties an answer to `question`: [`CONFIRM_STATE`] and a digest of the
+/// question's message. `DefaultHasher::new` has fixed keys, so the digest is the same for the
+/// same message for as long as this server runs.
+fn question_state(question: &ElicitRequestParams) -> String {
+    let mut hasher = DefaultHasher::new();
+    if let ElicitRequestParams::FormElicitationParams { message, .. } = question {
+        message.hash(&mut hasher);
+    }
+    format!("{CONFIRM_STATE}:{:016x}", hasher.finish())
 }
