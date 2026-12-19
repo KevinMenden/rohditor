@@ -316,7 +316,7 @@ One of Red, Yellow, Green, Blue or Purple given to a photo in the library (keys 
 _Avoid_: color tag, flag
 
 **Pick flag**:
-Whether culling kept a photo (Picked, key P), dropped it (Rejected, key X) or has not decided yet (Unflagged, key U). Library metadata like the **Rating**, stored with it in the **Sidecar** (`PickFlag` in `PhotoMarks`). Rejected photos are faded in the filmstrip, and the marks filter can show only one flag. Nothing is deleted: rejected photos are only marked. With auto-advance on (a setting, on by default), rating, labelling or flagging the open photo by key opens the next photo shown, so a shoot is culled with one key per photo; a multi-selection is marked in place (`LibraryState::after_marking` in `rohditor-engine`).
+Whether culling kept a photo (Picked, key P), dropped it (Rejected, key X) or has not decided yet (Unflagged, key U). Library metadata like the **Rating**, stored with it in the **Sidecar** (`PickFlag` in `PhotoMarks`). Rejected photos are faded in the filmstrip, and the marks filter can show only one flag. Nothing is deleted: rejected photos are only marked. Rejected photos are faded in the gallery too. With auto-advance on (a setting, on by default), rating, labelling or flagging a single photo by key moves on to the next photo shown, so a shoot is culled with one key per photo: the editor opens it, the gallery puts its cursor on it; a multi-selection is marked in place (`LibraryState::after_marking` and `after_marking_cursor` in `rohditor-engine`).
 _Avoid_: pick, reject flag, keep/discard
 
 **Library folder**:

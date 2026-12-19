@@ -53,6 +53,13 @@ impl Library {
         next.map(Path::to_path_buf)
     }
 
+    /// The photo to put the gallery's cursor on after the cursor's photo was marked on its own,
+    /// for auto-advance. Asked before marking, like [`Self::after_marking`].
+    pub fn after_marking_cursor(&self) -> Option<PathBuf> {
+        let next = self.state.after_marking_cursor(&self.catalog);
+        next.map(Path::to_path_buf)
+    }
+
     /// Write a change to the selected photos' sidecars. Says how many could not be changed, and
     /// why the first could not.
     fn mark_selection(
