@@ -149,7 +149,10 @@ pub(crate) fn file_stamp_from_identity(identity: rohditor_raw::SourceIdentity) -
 /// Missing, unreadable, or corrupt sidecars degrade to default unmarked values
 /// so one bad sidecar never aborts a library scan.
 pub fn read_sidecar_index_data(source: &Path) -> SidecarIndexData {
-    let (mut data, xmp_imported) = read_own_sidecar(source);
+    let OwnSidecar {
+        mut data,
+        xmp_imported,
+    } = read_own_sidecar(source);
     let needs_marks = data.marks.is_unmarked() && !xmp_imported;
     let needs_keywords = data.keywords.is_empty();
     if (needs_marks || needs_keywords)
@@ -166,64 +169,92 @@ pub fn read_sidecar_index_data(source: &Path) -> SidecarIndexData {
     data
 }
 
-/// The marks and keywords of the Rohditor sidecar alone, and whether its marks were taken
-/// over from an XMP sidecar.
-fn read_own_sidecar(source: &Path) -> (SidecarIndexData, bool) {
+/// What the Rohditor sidecar alone holds for the index.
+#[derive(Debug, Default)]
+struct OwnSidecar {
+    data: SidecarIndexData,
+    /// Whether its marks were taken over from an XMP sidecar, so they win from then on, even
+    /// when they are empty.
+    xmp_imported: bool,
+}
+
+/// Why a sidecar that exists gives the index nothing but its stamp.
+#[derive(Debug)]
+enum SidecarProblem {
+    Unreadable(io::Error),
+    Unparsable(serde_json::Error),
+    UnsupportedVersion(u32),
+}
+
+impl SidecarProblem {
+    fn warn(&self, path: &Path) {
+        let path = path.display();
+        match self {
+            Self::Unreadable(error) => warn!(%error, %path, "could not read sidecar for index"),
+            Self::Unparsable(error) => warn!(%error, %path, "could not parse sidecar for index"),
+            Self::UnsupportedVersion(version) => warn!(
+                version,
+                %path,
+                "sidecar uses unsupported format version for index"
+            ),
+        }
+    }
+}
+
+/// The Rohditor sidecar of `source`. One that cannot be used keeps its stamp, so the index
+/// does not read it again until it changes, and shows no marks or keywords.
+fn read_own_sidecar(source: &Path) -> OwnSidecar {
     let Some(path) = sidecar_path_for(source) else {
-        return Default::default();
+        return OwnSidecar::default();
     };
-    let metadata = match fs::metadata(&path) {
-        Ok(metadata) if metadata.is_file() => metadata,
-        Ok(_) => return Default::default(),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            return Default::default();
-        }
-        Err(error) => {
-            warn!(%error, path = %path.display(), "could not inspect sidecar for index");
-            return Default::default();
-        }
+    let Some(metadata) = inspect_own_sidecar(&path) else {
+        return OwnSidecar::default();
     };
     let stamp = Some(file_stamp_from_metadata(&metadata));
-    let bytes = match fs::read(&path) {
-        Ok(bytes) => bytes,
-        Err(error) => {
-            warn!(%error, path = %path.display(), "could not read sidecar for index");
-            return (
-                SidecarIndexData {
+    match parse_own_sidecar(&path) {
+        Ok(part) => own_sidecar_from_part(part, stamp, &path),
+        Err(problem) => {
+            problem.warn(&path);
+            OwnSidecar {
+                data: SidecarIndexData {
                     stamp,
                     ..SidecarIndexData::default()
                 },
-                false,
-            );
+                xmp_imported: false,
+            }
         }
-    };
-    let part = match serde_json::from_slice::<SidecarIndexPart>(&bytes) {
-        Ok(part) => part,
-        Err(error) => {
-            warn!(%error, path = %path.display(), "could not parse sidecar for index");
-            return (
-                SidecarIndexData {
-                    stamp,
-                    ..SidecarIndexData::default()
-                },
-                false,
-            );
-        }
-    };
-    if part.format_version != SIDECAR_FORMAT_VERSION {
-        warn!(
-            version = part.format_version,
-            path = %path.display(),
-            "sidecar uses unsupported format version for index"
-        );
-        return (
-            SidecarIndexData {
-                stamp,
-                ..SidecarIndexData::default()
-            },
-            false,
-        );
     }
+}
+
+/// The metadata of the sidecar file at `path`; `None` when there is no such file.
+fn inspect_own_sidecar(path: &Path) -> Option<fs::Metadata> {
+    match fs::metadata(path) {
+        Ok(metadata) if metadata.is_file() => Some(metadata),
+        Ok(_) => None,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+        Err(error) => {
+            warn!(%error, path = %path.display(), "could not inspect sidecar for index");
+            None
+        }
+    }
+}
+
+fn parse_own_sidecar(path: &Path) -> Result<SidecarIndexPart, SidecarProblem> {
+    let bytes = fs::read(path).map_err(SidecarProblem::Unreadable)?;
+    let part =
+        serde_json::from_slice::<SidecarIndexPart>(&bytes).map_err(SidecarProblem::Unparsable)?;
+    if part.format_version != SIDECAR_FORMAT_VERSION {
+        return Err(SidecarProblem::UnsupportedVersion(part.format_version));
+    }
+    Ok(part)
+}
+
+/// The marks and normalized keywords of a parsed sidecar; an invalid rating drops its marks.
+fn own_sidecar_from_part(
+    part: SidecarIndexPart,
+    stamp: Option<FileStamp>,
+    path: &Path,
+) -> OwnSidecar {
     let marks = if part.marks.is_valid() {
         part.marks
     } else {
@@ -234,15 +265,14 @@ fn read_own_sidecar(source: &Path) -> (SidecarIndexData, bool) {
     if let Some(meta) = part.metadata {
         raw_keywords.extend(meta.keywords);
     }
-    let keywords = normalize_keywords(&raw_keywords);
-    (
-        SidecarIndexData {
+    OwnSidecar {
+        data: SidecarIndexData {
             marks,
-            keywords,
+            keywords: normalize_keywords(&raw_keywords),
             stamp,
         },
-        part.xmp_imported,
-    )
+        xmp_imported: part.xmp_imported,
+    }
 }
 
 /// Trim whitespace, drop blanks, and deduplicate keywords case-insensitively
@@ -343,6 +373,45 @@ mod tests {
         let before = stat_sidecar(&raw);
         fs::write(dir.0.join("a.xmp"), format!("{XMP} ")).expect("rewrite xmp");
         assert_ne!(stat_sidecar(&raw), before);
+    }
+
+    /// A sidecar the index cannot use keeps its stamp (so it is not read again until it
+    /// changes) and gives no marks or keywords.
+    fn assert_stamp_only(name: &str, contents: &str) {
+        let dir = TestDir::new(name);
+        let raw = dir.0.join("a.ARW");
+        let sidecar = dir.0.join("a.ARW.rohdit");
+        fs::write(&sidecar, contents).expect("write sidecar");
+        let own = read_own_sidecar(&raw);
+        assert_eq!(own.data.marks, PhotoMarks::default());
+        assert!(own.data.keywords.is_empty());
+        assert!(!own.xmp_imported);
+        let stamp = file_stamp_from_metadata(&fs::metadata(&sidecar).expect("stat sidecar"));
+        assert_eq!(own.data.stamp, Some(stamp));
+    }
+
+    #[test]
+    fn an_unparsable_sidecar_keeps_only_its_stamp() {
+        assert_stamp_only("unparsable", "{ not json");
+    }
+
+    #[test]
+    fn a_sidecar_of_another_format_version_keeps_only_its_stamp() {
+        assert_stamp_only(
+            "version",
+            r#"{"format_version":99,"marks":{"rating":3},"keywords":["heron"]}"#,
+        );
+    }
+
+    /// Reading fails on a directory although it can be inspected; `inspect_own_sidecar` skips
+    /// directories, so `parse_own_sidecar` is checked on its own.
+    #[test]
+    fn an_unreadable_sidecar_is_a_read_problem() {
+        let dir = TestDir::new("unreadable");
+        assert!(matches!(
+            parse_own_sidecar(&dir.0),
+            Err(SidecarProblem::Unreadable(_))
+        ));
     }
 
     #[test]
