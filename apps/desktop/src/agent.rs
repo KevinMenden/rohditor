@@ -191,6 +191,7 @@ impl AgentBridge {
                     session_pipeline(session.neural_demosaicer()),
                 )
                 .with_shared_render_options(Arc::clone(&self.render_options))
+                .with_config_directory(session.config_directory().map(Path::to_path_buf))
                 .with_mask_models(session.mask_models());
                 match SocketServer::start(socket.to_path_buf(), Arc::new(host)) {
                     Ok(server) => self.server = Some(server),

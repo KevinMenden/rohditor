@@ -25,6 +25,7 @@ use rohditor_core::{CancellationToken, ExportSettings};
 use rohditor_edit::{AiMaskKind, EditRecipe, RasterMask, WhiteBalance};
 use rohditor_engine::batch_export::{BatchNaming, BatchSummary};
 use rohditor_engine::presets::Preset;
+use rohditor_engine::style_skills::StyleSkills;
 use rohditor_image::DisplayRgbImage;
 use rohditor_raw::RawFileInfo;
 use schemars::JsonSchema;
@@ -104,6 +105,12 @@ pub trait PhotoHost: Send + Sync {
     /// Save a new user preset. Refused when a preset of the same name exists: a save never
     /// replaces one.
     fn save_preset(&self, preset: Preset) -> Result<(), HostError>;
+
+    /// The user's **Style skills**, read from disk as they are now. A host without a
+    /// configuration directory has none.
+    fn style_skills(&self) -> StyleSkills {
+        StyleSkills::default()
+    }
 
     /// Whether this host tracks an interactive undo/redo history and exposes the `undo` and
     /// `redo` tools.

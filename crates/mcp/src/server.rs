@@ -11,16 +11,18 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use base64::Engine as _;
+use rmcp::handler::server::prompt::PromptContext;
 use rmcp::handler::server::router::prompt::PromptRouter;
 use rmcp::handler::server::router::tool::ToolRouter;
 use rmcp::handler::server::wrapper::{Json, Parameters};
 use rmcp::model::{
-    CallToolResult, ContentBlock, ErrorData, Implementation, ListResourcesResult,
-    PaginatedRequestParams, ReadResourceRequestParams, ReadResourceResponse, ReadResourceResult,
-    Resource, ResourceContents, ServerCapabilities, ServerConfig,
+    CallToolResult, ContentBlock, ErrorData, GetPromptRequestParams, GetPromptResponse,
+    Implementation, ListPromptsResult, ListResourcesResult, PaginatedRequestParams,
+    ReadResourceRequestParams, ReadResourceResponse, ReadResourceResult, Resource,
+    ResourceContents, ServerCapabilities, ServerConfig,
 };
 use rmcp::service::RequestContext;
-use rmcp::{RoleServer, ServerHandler, prompt_handler, tool, tool_handler, tool_router};
+use rmcp::{RoleServer, ServerHandler, tool, tool_handler, tool_router};
 use rohditor_core::{CancellationToken, Histogram};
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -30,6 +32,7 @@ use crate::info::{PhotoInfo, PhotoList};
 use crate::jpeg::encode_jpeg;
 use crate::parameters::{PARAMETERS_URI, ParameterCatalogue};
 use crate::stats::PhotoStats;
+use crate::style_skills;
 
 /// The largest preview, in pixels on the long edge: enough to judge an edit, small enough for
 /// an agent's context.
@@ -51,7 +54,9 @@ const INSTRUCTIONS: &str = "Rohditor is a RAW photo editor. These tools look at 
     it, and render_preview with \
     mask_layer shows what it covers. copy_settings copies a look from one photo to others, and \
     list_presets, apply_preset and save_preset use the user's presets; the prompt \
-    edit_like_reference describes how to edit photos like a reference. export writes image \
+    edit_like_reference describes how to edit photos like a reference. list_style_skills, \
+    get_style_skill and apply_style give photos one of the user's named looks (style skills; \
+    each is also a prompt and its files are resources). export writes image \
     files once the user has confirmed. Edits are saved beside each photo; the RAW files are \
     never changed. Paths outside the folders the server was started with are refused.";
 
@@ -131,6 +136,7 @@ impl PhotoServer {
             + Self::edit_tools()
             + Self::mask_tools()
             + Self::preset_tools()
+            + Self::style_tools()
             + Self::export_tools();
         if host.supports_history() {
             tools += Self::history_tools();
@@ -254,7 +260,6 @@ impl PhotoServer {
 }
 
 #[tool_handler(router = self.tools)]
-#[prompt_handler(router = self.prompts)]
 impl ServerHandler for PhotoServer {
     fn get_info(&self) -> ServerConfig {
         let capabilities = ServerCapabilities::builder()
@@ -265,6 +270,41 @@ impl ServerHandler for PhotoServer {
         ServerConfig::new(capabilities)
             .with_server_info(Implementation::new("rohditor", env!("CARGO_PKG_VERSION")))
             .with_instructions(INSTRUCTIONS)
+    }
+
+    /// The built-in prompts and one per style skill.
+    async fn list_prompts(
+        &self,
+        _request: Option<PaginatedRequestParams>,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<ListPromptsResult, ErrorData> {
+        let mut prompts = self.prompts.list_all();
+        prompts.extend(style_skills::prompts(
+            &self.style_skills().await.map_err(internal)?,
+        ));
+        Ok(ListPromptsResult::with_all_items(prompts))
+    }
+
+    async fn get_prompt(
+        &self,
+        request: GetPromptRequestParams,
+        context: RequestContext<RoleServer>,
+    ) -> Result<GetPromptResponse, ErrorData> {
+        if !self.prompts.has_route(&request.name) {
+            let skills = self.style_skills().await.map_err(internal)?;
+            // The arguments of a prompt are strings; the photos are all a style prompt takes.
+            let photos = request
+                .arguments
+                .as_ref()
+                .and_then(|arguments| arguments.get("photos"))
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or_default();
+            if let Some(prompt) = style_skills::get_prompt(&skills, &request.name, photos) {
+                return Ok(prompt.into());
+            }
+        }
+        let context = PromptContext::new(self, request.name, request.arguments, context);
+        self.prompts.get_prompt(context).await
     }
 
     async fn list_resources(
@@ -278,7 +318,11 @@ impl ServerHandler for PhotoServer {
                 "Every named edit parameter and section, as describe_parameters returns them.",
             )
             .with_mime_type("application/json");
-        Ok(ListResourcesResult::with_all_items(vec![catalogue]))
+        let mut resources = vec![catalogue];
+        resources.extend(style_skills::resources(
+            &self.style_skills().await.map_err(internal)?,
+        ));
+        Ok(ListResourcesResult::with_all_items(resources))
     }
 
     async fn read_resource(
@@ -287,8 +331,14 @@ impl ServerHandler for PhotoServer {
         _context: RequestContext<RoleServer>,
     ) -> Result<ReadResourceResponse, ErrorData> {
         if request.uri != PARAMETERS_URI {
-            let message = format!("no resource {}", request.uri);
-            return Err(ErrorData::resource_not_found(message, None));
+            let skills = self.style_skills().await.map_err(internal)?;
+            return match style_skills::read_resource(&skills, &request.uri) {
+                Some(read) => read.map(Into::into),
+                None => {
+                    let message = format!("no resource {}", request.uri);
+                    Err(ErrorData::resource_not_found(message, None))
+                }
+            };
         }
         let json = serde_json::to_string(&ParameterCatalogue::new())
             .map_err(|error| ErrorData::internal_error(error.to_string(), None))?;
@@ -296,6 +346,11 @@ impl ServerHandler for PhotoServer {
             ResourceContents::text(json, PARAMETERS_URI).with_mime_type("application/json");
         Ok(ReadResourceResult::new(vec![contents]).into())
     }
+}
+
+/// A failure to read the style skills, as a protocol error.
+fn internal(message: String) -> ErrorData {
+    ErrorData::internal_error(message, None)
 }
 
 /// Run host work on a blocking thread; a host error or a panic becomes the tool's error text.

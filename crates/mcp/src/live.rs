@@ -9,6 +9,7 @@ use rohditor_edit::{AiMaskKind, EditRecipe, RasterMask, WhiteBalance};
 use rohditor_engine::mask_inference::MaskModelProvider;
 use rohditor_engine::persistence::load_marks;
 use rohditor_engine::presets::Preset;
+use rohditor_engine::style_skills::StyleSkills;
 use rohditor_image::DisplayRgbImage;
 use rohditor_raw::{RawDecoder, RawFileInfo, RawFrame};
 
@@ -78,6 +79,8 @@ pub trait LiveApp: Send + Sync {
 pub struct LiveHost {
     app: Arc<dyn LiveApp>,
     disk: DiskStore,
+    /// Where the user's style skills are; they are files, so the app need not be asked.
+    config_directory: Option<PathBuf>,
 }
 
 impl LiveHost {
@@ -86,7 +89,16 @@ impl LiveHost {
         Self {
             app,
             disk: DiskStore::new(decoder, pipeline, RenderOptions::default()),
+            config_directory: None,
         }
+    }
+
+    /// Serve the style skills in `<config_directory>/style-skills`, where the editor's
+    /// configuration lives.
+    #[must_use]
+    pub fn with_config_directory(mut self, config_directory: Option<PathBuf>) -> Self {
+        self.config_directory = config_directory;
+        self
     }
 
     #[must_use]
@@ -361,6 +373,10 @@ impl PhotoHost for LiveHost {
 
     fn save_preset(&self, preset: Preset) -> Result<(), HostError> {
         self.app.save_preset(preset)
+    }
+
+    fn style_skills(&self) -> StyleSkills {
+        StyleSkills::load(self.config_directory.as_deref())
     }
 
     fn supports_history(&self) -> bool {

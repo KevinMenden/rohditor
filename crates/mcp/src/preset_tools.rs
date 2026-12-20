@@ -17,7 +17,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::edit_tools::{PhotoResult, check_paths, display, each_photo};
-use crate::host::{HostError, ListedPreset, PresetListing};
+use crate::host::{HostError, ListedPreset, PhotoHost, PresetListing};
 use crate::server::{PhotoServer, blocking};
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -181,36 +181,19 @@ impl PhotoServer {
         Parameters(request): Parameters<ApplyPresetRequest>,
     ) -> Result<Json<SettingsApplied>, String> {
         check_paths(&request.paths)?;
-        let amount = request.amount.unwrap_or(1.0);
-        if !(0.0..=1.0).contains(&amount) {
-            return Err(format!("amount must be 0 to 1, not {amount}"));
-        }
-        let (host, lister) = (Arc::clone(&self.host), Arc::clone(&self.host));
+        check_amount(request.amount)?;
+        let lister = Arc::clone(&self.host);
         let listing = blocking(move |_| lister.presets()).await?;
         let preset = find_preset(&listing, &request.preset)?;
-        let sections = applied_sections(&preset, request.sections.as_deref())?;
-        let applied = blocking(move |cancel| {
-            let options = ApplyOptions {
-                sections: Some(sections.clone()),
-                amount,
-                ..ApplyOptions::default()
-            };
-            let label = format!("Agent: apply preset {}", preset.name());
-            let photos = each_photo(&request.paths, cancel, |path| {
-                let result = host.change_recipe(
-                    path,
-                    &label,
-                    &mut |edits| preset.apply(edits.recipe(), &options),
-                    cancel,
-                )?;
-                let changed = result.changed;
-                Ok((display(&result.edits), Applied { changed }))
-            })?;
-            Ok(SettingsApplied {
-                sections,
-                photos: photos.photos,
-            })
-        })
+        let label = format!("Agent: apply preset {}", preset.name());
+        let applied = apply_to_photos(
+            &self.host,
+            preset,
+            label,
+            request.paths,
+            request.amount,
+            request.sections,
+        )
         .await?;
         Ok(Json(applied))
     }
@@ -259,6 +242,54 @@ impl PhotoServer {
             plugin: None,
         }))
     }
+}
+
+/// `amount` as an apply amount: 0 to 1, and 1 when not given.
+pub(crate) fn check_amount(amount: Option<f32>) -> Result<f32, String> {
+    let amount = amount.unwrap_or(1.0);
+    if (0.0..=1.0).contains(&amount) {
+        Ok(amount)
+    } else {
+        Err(format!("amount must be 0 to 1, not {amount}"))
+    }
+}
+
+/// Apply `preset` to the photos at `paths` at `amount`, limited to `sections` when given, and
+/// save each photo's edits (one undo step each on a live host, named `label`).
+pub(crate) async fn apply_to_photos(
+    host: &Arc<dyn PhotoHost>,
+    preset: Preset,
+    label: String,
+    paths: Vec<String>,
+    amount: Option<f32>,
+    sections: Option<Vec<RecipeSection>>,
+) -> Result<SettingsApplied, String> {
+    check_paths(&paths)?;
+    let amount = check_amount(amount)?;
+    let sections = applied_sections(&preset, sections.as_deref())?;
+    let host = Arc::clone(host);
+    blocking(move |cancel| {
+        let options = ApplyOptions {
+            sections: Some(sections.clone()),
+            amount,
+            ..ApplyOptions::default()
+        };
+        let photos = each_photo(&paths, cancel, |path| {
+            let result = host.change_recipe(
+                path,
+                &label,
+                &mut |edits| preset.apply(edits.recipe(), &options),
+                cancel,
+            )?;
+            let changed = result.changed;
+            Ok((display(&result.edits), Applied { changed }))
+        })?;
+        Ok(SettingsApplied {
+            sections,
+            photos: photos.photos,
+        })
+    })
+    .await
 }
 
 fn check_sections(sections: &[RecipeSection]) -> Result<(), String> {

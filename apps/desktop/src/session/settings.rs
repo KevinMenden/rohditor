@@ -178,6 +178,12 @@ impl SettingsFile {
 }
 
 impl Session {
+    /// Where the settings, presets and style skills are kept; `None` when there is no
+    /// configuration directory.
+    pub fn config_directory(&self) -> Option<&Path> {
+        self.settings_file.config.as_deref()
+    }
+
     pub fn mcp_socket(&self) -> Option<&Path> {
         self.settings_file.mcp_socket.as_deref()
     }

@@ -31,6 +31,7 @@ mod roots;
 mod server;
 mod socket;
 mod stats;
+mod style_skills;
 #[cfg(test)]
 mod tests;
 
@@ -69,6 +70,9 @@ pub use roots::Roots;
 pub use server::{MAX_PREVIEW_LONG_EDGE, PhotoServer};
 pub use socket::{ForwardOutcome, SocketServer, forward_stdio_to_socket};
 pub use stats::{PhotoStats, STATS_BINS};
+pub use style_skills::{
+    ApplyStyleRequest, StyleSkillDetails, StyleSkillList, StyleSkillRequest, StyleSkillSummary,
+};
 
 /// Serve `server`'s tools over this process's stdin and stdout until the client disconnects.
 ///
