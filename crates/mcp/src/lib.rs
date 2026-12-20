@@ -13,6 +13,7 @@
 //! UI toolkit.
 
 mod confirm;
+mod disk;
 mod edit_tools;
 mod export_tool;
 mod headless;
