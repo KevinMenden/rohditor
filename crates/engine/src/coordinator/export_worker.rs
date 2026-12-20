@@ -1,7 +1,7 @@
 //! Serial export execution, independent of preview/source preparation requests.
 use super::*;
 use crate::gain_map_export::{gain_map_headroom, render_gain_map};
-use rohditor_gpu::{ExportBackend, ExportRender, FallbackExporter};
+use rohditor_gpu::{ExportBackend, ExportRender, ExportRequest, FallbackExporter};
 
 pub(super) fn start(
     pipeline: CpuPipeline,
@@ -112,18 +112,8 @@ fn process_export(
         Some(job.export_id),
         "Developing full-resolution export",
     );
-    let backend = export_backend(&job);
     let rendered = exporter.render_with_upscale(
-        backend,
-        pipeline,
-        &job.frame,
-        &job.recipe,
-        job.render_options,
-        job.settings.format.bit_depth(),
-        job.settings.dithering,
-        job.settings.size,
-        job.settings.sharpening,
-        job.settings.color_space,
+        export_request(&job, pipeline),
         upscaler.as_deref(),
         &|| false,
         |error| {
@@ -218,12 +208,19 @@ fn process_export(
     }
 }
 
-/// The GPU-with-CPU-fallback route, unless the job asks for the CPU.
-fn export_backend(job: &ExportJob) -> ExportBackend {
-    if job.prefer_gpu {
-        ExportBackend::PreferGpu
-    } else {
-        ExportBackend::Cpu
+/// The render of `job`: on the GPU-with-CPU-fallback route, unless the job asks for the CPU.
+fn export_request<'a>(job: &'a ExportJob, pipeline: &'a CpuPipeline) -> ExportRequest<'a> {
+    ExportRequest {
+        backend: if job.prefer_gpu {
+            ExportBackend::PreferGpu
+        } else {
+            ExportBackend::Cpu
+        },
+        pipeline,
+        frame: &job.frame,
+        recipe: &job.recipe,
+        options: job.render_options,
+        settings: job.settings,
     }
 }
 
@@ -258,12 +255,7 @@ fn process_gain_map_export(
     progress("Developing full-resolution HDR export");
     let (image, processor) = match render_gain_map(
         exporter,
-        export_backend(&job),
-        pipeline,
-        &job.frame,
-        &job.recipe,
-        job.render_options,
-        &job.settings,
+        export_request(&job, pipeline),
         headroom_stops,
         |error| {
             tracing::warn!(%error, "GPU HDR export failed; using CPU reference");

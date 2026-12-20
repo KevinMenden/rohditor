@@ -19,7 +19,7 @@ use rohditor_edit::{
     CameraProfileSelection, EditRecipe, HIGHLIGHT_THRESHOLD_RANGE, HighlightMethod,
     LensProfileSelection, RenderingProfileSelection, ToneCurve, WhiteBalance,
 };
-use rohditor_gpu::{ExportRender, FallbackExporter};
+use rohditor_gpu::{ExportRender, ExportRequest, FallbackExporter};
 use rohditor_raw::{RawDecoder, RawlerDecoder};
 
 use super::look_report::fit_recipe_camera_tone;
@@ -227,30 +227,26 @@ pub(super) fn develop(file: &Path, output: &Path, arguments: DevelopArguments) -
         output_policy: arguments.output_gamut.into(),
     };
     if let ExportFormat::GainMapJpeg { headroom_stops, .. } = export_settings.format {
-        return gain_map::develop_gain_map(
-            arguments.processor.into(),
-            &pipeline,
-            &frame,
-            &recipe,
-            render_options,
-            export_settings,
-            headroom_stops,
-            output,
-            decode_time,
-        );
+        let request = ExportRequest {
+            backend: arguments.processor.into(),
+            pipeline: &pipeline,
+            frame: &frame,
+            recipe: &recipe,
+            options: render_options,
+            settings: export_settings,
+        };
+        return gain_map::develop_gain_map(request, headroom_stops, output, decode_time);
     }
     let rendered = FallbackExporter::default()
         .render(
-            arguments.processor.into(),
-            &pipeline,
-            &frame,
-            &recipe,
-            render_options,
-            export_settings.format.bit_depth(),
-            export_settings.dithering,
-            export_settings.size,
-            export_settings.sharpening,
-            export_settings.color_space,
+            ExportRequest {
+                backend: arguments.processor.into(),
+                pipeline: &pipeline,
+                frame: &frame,
+                recipe: &recipe,
+                options: render_options,
+                settings: export_settings,
+            },
             |error| eprintln!("GPU export unavailable; using CPU: {error}"),
         )
         .with_context(|| format!("could not develop {}", file.display()))?;

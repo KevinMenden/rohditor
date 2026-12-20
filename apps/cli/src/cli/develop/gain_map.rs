@@ -4,39 +4,25 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
-use rohditor_core::{CpuPipeline, ExportSettings, RenderOptions, export_gain_map_image};
-use rohditor_edit::EditRecipe;
-use rohditor_gpu::{ExportBackend, FallbackExporter, GainMapRender};
-use rohditor_raw::RawFrame;
+use rohditor_core::export_gain_map_image;
+use rohditor_gpu::{ExportRequest, FallbackExporter, GainMapRender};
 
 use super::report::{bytes_to_mib, format_quality, format_stage_timings};
 use crate::cli::output::write_stdout;
 
-#[allow(clippy::too_many_arguments)]
 pub(super) fn develop_gain_map(
-    backend: ExportBackend,
-    pipeline: &CpuPipeline,
-    frame: &RawFrame,
-    recipe: &EditRecipe,
-    options: RenderOptions,
-    settings: ExportSettings,
+    request: ExportRequest<'_>,
     headroom_stops: u8,
     output: &Path,
     decode_time: Duration,
 ) -> Result<()> {
+    let ExportRequest {
+        frame, settings, ..
+    } = request;
     let rendered = FallbackExporter::default()
-        .render_gain_map(
-            backend,
-            pipeline,
-            frame,
-            recipe,
-            options,
-            settings.dithering,
-            settings.size,
-            settings.color_space,
-            f32::from(headroom_stops),
-            |error| eprintln!("GPU export unavailable; using CPU: {error}"),
-        )
+        .render_gain_map(request, f32::from(headroom_stops), |error| {
+            eprintln!("GPU export unavailable; using CPU: {error}")
+        })
         .context("could not render the gain-map export")?;
     let encode_started = Instant::now();
     let image = match &rendered {

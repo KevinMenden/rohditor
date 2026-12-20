@@ -13,7 +13,7 @@ use rohditor_core::{
     paths_refer_to_same_file, starting_recipe,
 };
 use rohditor_edit::EditRecipe;
-use rohditor_gpu::{ExportBackend, ExportRenderError, FallbackExporter};
+use rohditor_gpu::{ExportBackend, ExportRenderError, ExportRequest, FallbackExporter};
 use rohditor_neural::Upscaler;
 use rohditor_raw::RawDecoder;
 
@@ -198,15 +198,18 @@ impl BatchRunner {
         running()?;
 
         progress(BatchStage::Developing);
+        let request = ExportRequest {
+            backend: self.backend,
+            pipeline: &self.pipeline,
+            frame: &frame,
+            recipe: &recipe,
+            options: self.render_options,
+            settings: self.settings,
+        };
         if let Some(headroom_stops) = gain_map_headroom(&self.settings) {
             let (image, processor) = render_gain_map(
                 &mut self.exporter,
-                self.backend,
-                &self.pipeline,
-                &frame,
-                &recipe,
-                self.render_options,
-                &self.settings,
+                request,
                 headroom_stops,
                 |error| tracing::warn!(%error, "GPU HDR export failed; using CPU reference"),
             )
@@ -224,16 +227,7 @@ impl BatchRunner {
         let rendered = self
             .exporter
             .render_with_upscale(
-                self.backend,
-                &self.pipeline,
-                &frame,
-                &recipe,
-                self.render_options,
-                self.settings.format.bit_depth(),
-                self.settings.dithering,
-                self.settings.size,
-                self.settings.sharpening,
-                self.settings.color_space,
+                request,
                 self.upscaler.as_deref(),
                 &|| cancel.load(Ordering::Relaxed),
                 |error| tracing::warn!(%error, "GPU export failed; using CPU reference"),
