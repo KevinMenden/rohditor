@@ -5,7 +5,7 @@
 
 use rohditor_core::{
     CancellationToken, CpuPipeline, DitherMode, ExportColorSpace, ExportRenderResult,
-    GainMapExportImage, GainMapRenderResult, OutputBitDepth, OutputSharpening, OutputSize,
+    ExportSettings, GainMapExportImage, GainMapRenderResult, OutputBitDepth, OutputSharpening,
     PipelineError, RenderOptions, upscale_export_image,
 };
 use rohditor_edit::EditRecipe;
@@ -75,6 +75,48 @@ impl GainMapRender {
     }
 }
 
+/// One export for [`FallbackExporter`]: what to render, where, and the user's export settings.
+#[derive(Clone, Copy)]
+pub struct ExportRequest<'a> {
+    pub backend: ExportBackend,
+    pub pipeline: &'a CpuPipeline,
+    pub frame: &'a RawFrame,
+    pub recipe: &'a EditRecipe,
+    pub options: RenderOptions,
+    /// Size, dithering, output sharpening, color space and (through the format) bit depth.
+    pub settings: ExportSettings,
+}
+
+/// How a render is quantized and encoded: the export settings, or the clean intermediate an
+/// upscale starts from.
+#[derive(Clone, Copy)]
+struct OutputEncoding {
+    bit_depth: OutputBitDepth,
+    dithering: DitherMode,
+    sharpening: Option<OutputSharpening>,
+    color_space: ExportColorSpace,
+}
+
+impl OutputEncoding {
+    /// The base of an upscaled export: 16-bit sRGB, not dithered or sharpened, so the upscaler
+    /// sees clean pixels and the export settings apply once, after it.
+    const UPSCALE_SOURCE: Self = Self {
+        bit_depth: OutputBitDepth::Sixteen,
+        dithering: DitherMode::None,
+        sharpening: None,
+        color_space: ExportColorSpace::Srgb,
+    };
+
+    fn of(settings: &ExportSettings) -> Self {
+        Self {
+            bit_depth: settings.format.bit_depth(),
+            dithering: settings.dithering,
+            sharpening: settings.sharpening,
+            color_space: settings.color_space,
+        }
+    }
+}
+
 /// The outcome of offering a render to the GPU.
 enum Attempt<T> {
     Gpu(T, GpuCapabilities),
@@ -106,58 +148,23 @@ impl FallbackExporter {
         self.gpu = None;
     }
 
-    /// Render under `backend`. `on_fallback` runs with the GPU failure reason
-    /// just before the CPU path starts, so callers can report progress.
-    #[allow(clippy::too_many_arguments)]
+    /// Render `request`. `on_fallback` runs with the GPU failure reason just before the CPU
+    /// path starts, so callers can report progress.
     pub fn render(
         &mut self,
-        backend: ExportBackend,
-        pipeline: &CpuPipeline,
-        frame: &RawFrame,
-        recipe: &EditRecipe,
-        options: RenderOptions,
-        bit_depth: OutputBitDepth,
-        dithering: DitherMode,
-        size: OutputSize,
-        sharpening: Option<OutputSharpening>,
-        color_space: ExportColorSpace,
+        request: ExportRequest<'_>,
         on_fallback: impl FnOnce(&str),
     ) -> Result<ExportRender, ExportRenderError> {
-        self.render_with_upscale(
-            backend,
-            pipeline,
-            frame,
-            recipe,
-            options,
-            bit_depth,
-            dithering,
-            size,
-            sharpening,
-            color_space,
-            None,
-            &|| false,
-            on_fallback,
-            || {},
-        )
+        self.render_with_upscale(request, None, &|| false, on_fallback, || {})
     }
 
-    /// Render under `backend` and optionally run post-render AI upscaling
-    /// (`upscaler`). When upscaling is active, the base render produces a clean
-    /// 16-bit sRGB image without dithering or output sharpening, and color-space
-    /// conversion, sharpening, and final quantization happen after upscaling.
-    #[allow(clippy::too_many_arguments)]
+    /// Render `request` and optionally run post-render AI upscaling (`upscaler`). When
+    /// upscaling is active, the base render produces a clean 16-bit sRGB image without
+    /// dithering or output sharpening, and color-space conversion, sharpening, and final
+    /// quantization happen after upscaling.
     pub fn render_with_upscale(
         &mut self,
-        backend: ExportBackend,
-        pipeline: &CpuPipeline,
-        frame: &RawFrame,
-        recipe: &EditRecipe,
-        options: RenderOptions,
-        bit_depth: OutputBitDepth,
-        dithering: DitherMode,
-        size: OutputSize,
-        sharpening: Option<OutputSharpening>,
-        color_space: ExportColorSpace,
+        request: ExportRequest<'_>,
         upscaler: Option<&Upscaler>,
         cancelled: &(dyn Fn() -> bool + Sync),
         on_fallback: impl FnOnce(&str),
@@ -167,31 +174,13 @@ impl FallbackExporter {
             return Err(ExportRenderError::Cpu(PipelineError::Cancelled));
         }
 
-        let (render_depth, render_dithering, render_sharpening, render_color_space) =
-            if upscaler.is_some() {
-                (
-                    OutputBitDepth::Sixteen,
-                    DitherMode::None,
-                    None,
-                    ExportColorSpace::Srgb,
-                )
-            } else {
-                (bit_depth, dithering, sharpening, color_space)
-            };
-
-        let rendered = self.render_base(
-            backend,
-            pipeline,
-            frame,
-            recipe,
-            options,
-            render_depth,
-            render_dithering,
-            size,
-            render_sharpening,
-            render_color_space,
-            on_fallback,
-        )?;
+        let output = OutputEncoding::of(&request.settings);
+        let base_output = if upscaler.is_some() {
+            OutputEncoding::UPSCALE_SOURCE
+        } else {
+            output
+        };
+        let rendered = self.render_base(request, base_output, on_fallback)?;
 
         let Some(upscaler) = upscaler else {
             return Ok(rendered);
@@ -201,20 +190,23 @@ impl FallbackExporter {
         }
         on_upscale();
 
+        let upscale = |image| {
+            upscale_export_image(
+                image,
+                upscaler,
+                output.color_space,
+                output.sharpening,
+                output.bit_depth,
+                output.dithering,
+                cancelled,
+            )
+        };
         Ok(match rendered {
             ExportRender::Gpu {
                 mut result,
                 capabilities,
             } => {
-                result.image = upscale_export_image(
-                    result.image,
-                    upscaler,
-                    color_space,
-                    sharpening,
-                    bit_depth,
-                    dithering,
-                    cancelled,
-                )?;
+                result.image = upscale(result.image)?;
                 ExportRender::Gpu {
                     result,
                     capabilities,
@@ -224,46 +216,39 @@ impl FallbackExporter {
                 mut result,
                 gpu_error,
             } => {
-                result.image = upscale_export_image(
-                    result.image,
-                    upscaler,
-                    color_space,
-                    sharpening,
-                    bit_depth,
-                    dithering,
-                    cancelled,
-                )?;
+                result.image = upscale(result.image)?;
                 ExportRender::Cpu { result, gpu_error }
             }
         })
     }
 
-    #[allow(clippy::too_many_arguments)]
+    /// Render `request` encoded as `output` (which differs from the request's settings when an
+    /// upscale follows), on the GPU when the backend allows it, else on the CPU.
     fn render_base(
         &mut self,
-        backend: ExportBackend,
-        pipeline: &CpuPipeline,
-        frame: &RawFrame,
-        recipe: &EditRecipe,
-        options: RenderOptions,
-        bit_depth: OutputBitDepth,
-        dithering: DitherMode,
-        size: OutputSize,
-        sharpening: Option<OutputSharpening>,
-        color_space: ExportColorSpace,
+        request: ExportRequest<'_>,
+        output: OutputEncoding,
         on_fallback: impl FnOnce(&str),
     ) -> Result<ExportRender, ExportRenderError> {
+        let ExportRequest {
+            backend,
+            pipeline,
+            frame,
+            recipe,
+            options,
+            settings,
+        } = request;
         let attempt = self.try_gpu(backend, recipe, on_fallback, |gpu| {
             gpu.render(
                 pipeline,
                 frame,
                 recipe,
                 options,
-                bit_depth,
-                dithering,
-                size,
-                sharpening,
-                color_space,
+                output.bit_depth,
+                output.dithering,
+                settings.size,
+                output.sharpening,
+                output.color_space,
                 &CancellationToken::new(),
             )
         })?;
@@ -280,41 +265,42 @@ impl FallbackExporter {
             frame,
             recipe,
             options,
-            bit_depth,
-            dithering,
-            size,
-            sharpening,
-            color_space,
+            output.bit_depth,
+            output.dithering,
+            settings.size,
+            output.sharpening,
+            output.color_space,
         )?;
         Ok(ExportRender::Cpu { result, gpu_error })
     }
 
-    /// Render the gain-map (HDR) export of `recipe` under `backend`, `headroom_log2` stops
-    /// above diffuse white; see [`CpuPipeline::render_gain_map_export`]. `on_fallback` runs
-    /// like in [`Self::render`].
-    #[allow(clippy::too_many_arguments)]
+    /// Render the gain-map (HDR) export of `request`, `headroom_log2` stops above diffuse
+    /// white; see [`CpuPipeline::render_gain_map_export`]. The settings' bit depth and output
+    /// sharpening do not apply (the base is an 8-bit JPEG). `on_fallback` runs like in
+    /// [`Self::render`].
     pub fn render_gain_map(
         &mut self,
-        backend: ExportBackend,
-        pipeline: &CpuPipeline,
-        frame: &RawFrame,
-        recipe: &EditRecipe,
-        options: RenderOptions,
-        dithering: DitherMode,
-        size: OutputSize,
-        color_space: ExportColorSpace,
+        request: ExportRequest<'_>,
         headroom_log2: f32,
         on_fallback: impl FnOnce(&str),
     ) -> Result<GainMapRender, ExportRenderError> {
+        let ExportRequest {
+            backend,
+            pipeline,
+            frame,
+            recipe,
+            options,
+            settings,
+        } = request;
         let attempt = self.try_gpu(backend, recipe, on_fallback, |gpu| {
             gpu.render_gain_map(
                 pipeline,
                 frame,
                 recipe,
                 options,
-                dithering,
-                size,
-                color_space,
+                settings.dithering,
+                settings.size,
+                settings.color_space,
                 headroom_log2,
                 &CancellationToken::new(),
             )
@@ -332,9 +318,9 @@ impl FallbackExporter {
             frame,
             recipe,
             options,
-            dithering,
-            size,
-            color_space,
+            settings.dithering,
+            settings.size,
+            settings.color_space,
             headroom_log2,
         )?;
         Ok(GainMapRender::Cpu { result, gpu_error })
@@ -399,8 +385,28 @@ impl FallbackExporter {
 mod tests {
     use rohditor_image::Orientation;
 
+    use rohditor_core::OutputSize;
+
     use super::*;
     use crate::preview::test_support::synthetic_frame;
+
+    /// An export of `recipe` from `frame` with the default pipeline and render options.
+    fn request<'a>(
+        backend: ExportBackend,
+        pipeline: &'a CpuPipeline,
+        frame: &'a RawFrame,
+        recipe: &'a EditRecipe,
+        settings: ExportSettings,
+    ) -> ExportRequest<'a> {
+        ExportRequest {
+            backend,
+            pipeline,
+            frame,
+            recipe,
+            options: RenderOptions::default(),
+            settings,
+        }
+    }
 
     /// A CPU-only stage (here presence) must route to the CPU without touching a GPU device,
     /// and must fail a GPU-required export instead of silently rendering it on the CPU.
@@ -428,19 +434,17 @@ mod tests {
 
     fn assert_cpu_only_routing(recipe: &EditRecipe, reason_word: &str) {
         let frame = synthetic_frame(Orientation::Normal);
+        let pipeline = CpuPipeline::default();
         let render = |backend| {
             let mut fallback = None;
             let result = FallbackExporter::default().render(
-                backend,
-                &CpuPipeline::default(),
-                &frame,
-                recipe,
-                RenderOptions::default(),
-                OutputBitDepth::Eight,
-                DitherMode::None,
-                OutputSize::Original,
-                None,
-                ExportColorSpace::Srgb,
+                request(
+                    backend,
+                    &pipeline,
+                    &frame,
+                    recipe,
+                    ExportSettings::default(),
+                ),
                 |reason| fallback = Some(reason.to_owned()),
             );
             (result, fallback)
@@ -467,17 +471,15 @@ mod tests {
         let frame = synthetic_frame(Orientation::Normal);
         let mut recipe = EditRecipe::default();
         recipe.presence.clarity = 0.5;
+        let pipeline = CpuPipeline::default();
+        let settings = ExportSettings {
+            color_space: ExportColorSpace::DisplayP3,
+            ..ExportSettings::default()
+        };
         let render = |backend| {
             let mut fallback = None;
             let result = FallbackExporter::default().render_gain_map(
-                backend,
-                &CpuPipeline::default(),
-                &frame,
-                &recipe,
-                RenderOptions::default(),
-                DitherMode::None,
-                OutputSize::Original,
-                ExportColorSpace::DisplayP3,
+                request(backend, &pipeline, &frame, &recipe, settings),
                 2.0,
                 |reason| fallback = Some(reason.to_owned()),
             );
@@ -513,18 +515,20 @@ mod tests {
         recipe.noise_reduction.chroma = 0.5;
         recipe.capture_sharpening.enabled = true;
         let mut exporter = FallbackExporter::default();
+        let pipeline = CpuPipeline::default();
+        let settings = ExportSettings {
+            size: OutputSize::LongEdge { pixels: 512 },
+            ..ExportSettings::default()
+        };
         let result = exporter
             .render(
-                ExportBackend::PreferGpu,
-                &CpuPipeline::default(),
-                &frame,
-                &recipe,
-                RenderOptions::default(),
-                OutputBitDepth::Eight,
-                DitherMode::None,
-                OutputSize::LongEdge { pixels: 512 },
-                None,
-                ExportColorSpace::Srgb,
+                request(
+                    ExportBackend::PreferGpu,
+                    &pipeline,
+                    &frame,
+                    &recipe,
+                    settings,
+                ),
                 |_| {},
             )
             .expect("CPU fallback export");
@@ -587,19 +591,16 @@ mod tests {
         .expect("upscaler");
         let frame = synthetic_frame(Orientation::Normal);
         let (expected_w, expected_h) = (frame.info.width * 2, frame.info.height * 2);
+        let pipeline = CpuPipeline::default();
+        let recipe = EditRecipe::default();
+        let display_p3 = ExportSettings {
+            color_space: ExportColorSpace::DisplayP3,
+            ..ExportSettings::default()
+        };
         let mut upscaled_callback = false;
         let rendered = FallbackExporter::default()
             .render_with_upscale(
-                ExportBackend::Cpu,
-                &CpuPipeline::default(),
-                &frame,
-                &EditRecipe::default(),
-                RenderOptions::default(),
-                OutputBitDepth::Eight,
-                DitherMode::None,
-                OutputSize::Original,
-                None,
-                ExportColorSpace::DisplayP3,
+                request(ExportBackend::Cpu, &pipeline, &frame, &recipe, display_p3),
                 Some(&upscaler),
                 &|| false,
                 |_| {},
@@ -616,16 +617,13 @@ mod tests {
 
         let cancel = AtomicBool::new(true);
         let err = FallbackExporter::default().render_with_upscale(
-            ExportBackend::Cpu,
-            &CpuPipeline::default(),
-            &frame,
-            &EditRecipe::default(),
-            RenderOptions::default(),
-            OutputBitDepth::Eight,
-            DitherMode::None,
-            OutputSize::Original,
-            None,
-            ExportColorSpace::Srgb,
+            request(
+                ExportBackend::Cpu,
+                &pipeline,
+                &frame,
+                &recipe,
+                ExportSettings::default(),
+            ),
             Some(&upscaler),
             &|| cancel.load(Ordering::Relaxed),
             |_| {},

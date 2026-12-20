@@ -19,7 +19,7 @@ use tracing::warn;
 use crate::connection::{SessionSettings, Shared};
 use crate::options::ConfigOption;
 use crate::state::{AuthStatus, SessionSummary};
-use crate::thread::{StopReason, ThreadError, ThreadId, ThreadStatus};
+use crate::thread::{AgentThread, StopReason, ThreadError, ThreadId, ThreadStatus};
 
 pub(crate) type PermissionResponder = Responder<acp::RequestPermissionResponse>;
 
@@ -185,192 +185,230 @@ fn mcp_server(server: &crate::McpServerCommand) -> acp::McpServer {
     )
 }
 
+/// Send one queued command. Each request records the agent's answer in the shared state when
+/// it arrives.
 fn send_command(
     connection: &ConnectionTo<Agent>,
     shared: &Arc<Shared>,
     session: &SessionRequests,
     command: Command,
 ) -> agent_client_protocol::Result<()> {
+    let shared = Arc::clone(shared);
     match command {
-        Command::NewThread { thread, cwd } => {
-            let request = acp::NewSessionRequest::new(cwd)
-                .mcp_servers(session.mcp_servers.clone())
-                .system_prompt(session.system_prompt());
-            let shared = Arc::clone(shared);
-            connection
-                .send_request(request)
-                .on_receiving_result(move |result| {
-                    shared.update(|state| {
-                        let Some(thread) = state.thread_mut(thread) else {
-                            return;
-                        };
-                        match result {
-                            Ok(response) => {
-                                thread.session_id = Some(response.session_id.to_string());
-                                thread.set_session_options(response.modes, response.config_options);
-                                thread.status = ThreadStatus::Idle;
-                            }
-                            Err(error) => {
-                                thread.status = ThreadStatus::Unavailable;
-                                thread.error = Some(thread_error(&error));
-                            }
-                        }
-                    });
-                    future::ready(Ok(()))
-                })
-        }
+        Command::NewThread { thread, cwd } => new_thread(connection, shared, session, thread, cwd),
         Command::LoadThread {
             thread,
             session_id,
             cwd,
-        } => {
-            let request = acp::LoadSessionRequest::new(session_id, cwd)
-                .mcp_servers(session.mcp_servers.clone())
-                .system_prompt(session.system_prompt());
-            let shared = Arc::clone(shared);
-            connection
-                .send_request(request)
-                .on_receiving_result(move |result| {
-                    shared.update(|state| {
-                        let Some(thread) = state.thread_mut(thread) else {
-                            return;
-                        };
-                        match result {
-                            Ok(response) => {
-                                thread.set_session_options(response.modes, response.config_options);
-                                thread.status = ThreadStatus::Idle;
-                            }
-                            Err(error) => {
-                                thread.status = ThreadStatus::Unavailable;
-                                thread.error = Some(thread_error(&error));
-                            }
-                        }
-                    });
-                    future::ready(Ok(()))
-                })
-        }
+        } => load_thread(connection, shared, session, thread, session_id, cwd),
         Command::Prompt {
             thread,
             session_id,
             blocks,
-        } => {
-            let shared = Arc::clone(shared);
-            connection
-                .send_request(acp::PromptRequest::new(session_id, blocks))
-                .on_receiving_result(move |result| {
-                    let result = result
-                        .map(|response| StopReason::from_acp(response.stop_reason))
-                        .map_err(|error| thread_error(&error));
-                    shared.update(|state| {
-                        if let Some(thread) = state.thread_mut(thread) {
-                            thread.finish_turn(result);
-                        }
-                    });
-                    future::ready(Ok(()))
-                })
-        }
+        } => prompt(connection, shared, thread, session_id, blocks),
         Command::Cancel { session_id } => {
             connection.send_notification(acp::CancelNotification::new(session_id))
         }
-        Command::Authenticate { method_id } => {
-            let shared = Arc::clone(shared);
-            connection
-                .send_request(acp::AuthenticateRequest::new(method_id))
-                .on_receiving_result(move |result| {
-                    shared.update(|state| {
-                        state.auth = match result {
-                            Ok(_) => AuthStatus::SignedIn,
-                            Err(error) => AuthStatus::Failed(error.message),
-                        };
-                    });
-                    future::ready(Ok(()))
-                })
-        }
-        Command::ListSessions { cwd } => {
-            let shared = Arc::clone(shared);
-            connection
-                .send_request(acp::ListSessionsRequest::new().cwd(cwd))
-                .on_receiving_result(move |result| {
-                    match result {
-                        Ok(response) => shared.update(|state| {
-                            state.sessions = response
-                                .sessions
-                                .into_iter()
-                                .map(|session| SessionSummary {
-                                    session_id: session.session_id.to_string(),
-                                    cwd: session.cwd,
-                                    title: session.title,
-                                    updated_at: session.updated_at,
-                                })
-                                .collect();
-                        }),
-                        Err(error) => warn!(%error, "the agent could not list its sessions"),
-                    }
-                    future::ready(Ok(()))
-                })
-        }
+        Command::Authenticate { method_id } => authenticate(connection, shared, method_id),
+        Command::ListSessions { cwd } => list_sessions(connection, shared, cwd),
         Command::SetMode {
             thread,
             session_id,
             mode_id,
-        } => {
-            let shared = Arc::clone(shared);
-            connection
-                .send_request(acp::SetSessionModeRequest::new(session_id, mode_id.clone()))
-                .on_receiving_result(move |result| {
-                    shared.update(|state| {
-                        let Some(thread) = state.thread_mut(thread) else {
-                            return;
-                        };
-                        match result {
-                            Ok(_) => {
-                                thread.error = None;
-                                if let Some(modes) = &mut thread.modes {
-                                    modes.current = mode_id;
-                                }
-                            }
-                            Err(error) => {
-                                warn!(%error, "the agent could not change session mode");
-                                thread.error = Some(thread_error(&error));
-                            }
-                        }
-                    });
-                    future::ready(Ok(()))
-                })
-        }
+        } => set_mode(connection, shared, thread, session_id, mode_id),
         Command::SetConfigOption {
             thread,
             session_id,
             config_id,
             value,
-        } => {
-            let shared = Arc::clone(shared);
-            let value = acp::SessionConfigOptionValue::value_id(value);
-            connection
-                .send_request(acp::SetSessionConfigOptionRequest::new(
-                    session_id, config_id, value,
-                ))
-                .on_receiving_result(move |result| {
-                    shared.update(|state| {
-                        let Some(thread) = state.thread_mut(thread) else {
-                            return;
-                        };
-                        match result {
-                            Ok(response) => {
-                                thread.error = None;
-                                thread.config_options =
-                                    ConfigOption::list_from_acp(response.config_options);
-                            }
-                            Err(error) => {
-                                warn!(%error, "the agent could not change a session config option");
-                                thread.error = Some(thread_error(&error));
-                            }
-                        }
-                    });
-                    future::ready(Ok(()))
-                })
-        }
+        } => set_config_option(connection, shared, thread, session_id, config_id, value),
     }
+}
+
+/// Start a session for `thread`; the thread is idle once the agent has created it.
+fn new_thread(
+    connection: &ConnectionTo<Agent>,
+    shared: Arc<Shared>,
+    session: &SessionRequests,
+    thread: ThreadId,
+    cwd: PathBuf,
+) -> agent_client_protocol::Result<()> {
+    let request = acp::NewSessionRequest::new(cwd)
+        .mcp_servers(session.mcp_servers.clone())
+        .system_prompt(session.system_prompt());
+    connection
+        .send_request(request)
+        .on_receiving_result(move |result| {
+            update_thread(&shared, thread, |thread| match result {
+                Ok(response) => {
+                    thread.session_id = Some(response.session_id.to_string());
+                    thread.set_session_options(response.modes, response.config_options);
+                    thread.status = ThreadStatus::Idle;
+                }
+                Err(error) => fail_session(thread, &error),
+            });
+            future::ready(Ok(()))
+        })
+}
+
+/// Resume the agent's session `session_id` in `thread`; its history arrives as updates.
+fn load_thread(
+    connection: &ConnectionTo<Agent>,
+    shared: Arc<Shared>,
+    session: &SessionRequests,
+    thread: ThreadId,
+    session_id: String,
+    cwd: PathBuf,
+) -> agent_client_protocol::Result<()> {
+    let request = acp::LoadSessionRequest::new(session_id, cwd)
+        .mcp_servers(session.mcp_servers.clone())
+        .system_prompt(session.system_prompt());
+    connection
+        .send_request(request)
+        .on_receiving_result(move |result| {
+            update_thread(&shared, thread, |thread| match result {
+                Ok(response) => {
+                    thread.set_session_options(response.modes, response.config_options);
+                    thread.status = ThreadStatus::Idle;
+                }
+                Err(error) => fail_session(thread, &error),
+            });
+            future::ready(Ok(()))
+        })
+}
+
+/// Send the user's message; the turn ends when the agent answers the request.
+fn prompt(
+    connection: &ConnectionTo<Agent>,
+    shared: Arc<Shared>,
+    thread: ThreadId,
+    session_id: String,
+    blocks: Vec<acp::ContentBlock>,
+) -> agent_client_protocol::Result<()> {
+    connection
+        .send_request(acp::PromptRequest::new(session_id, blocks))
+        .on_receiving_result(move |result| {
+            let result = result
+                .map(|response| StopReason::from_acp(response.stop_reason))
+                .map_err(|error| thread_error(&error));
+            update_thread(&shared, thread, |thread| thread.finish_turn(result));
+            future::ready(Ok(()))
+        })
+}
+
+fn authenticate(
+    connection: &ConnectionTo<Agent>,
+    shared: Arc<Shared>,
+    method_id: String,
+) -> agent_client_protocol::Result<()> {
+    connection
+        .send_request(acp::AuthenticateRequest::new(method_id))
+        .on_receiving_result(move |result| {
+            shared.update(|state| {
+                state.auth = match result {
+                    Ok(_) => AuthStatus::SignedIn,
+                    Err(error) => AuthStatus::Failed(error.message),
+                };
+            });
+            future::ready(Ok(()))
+        })
+}
+
+/// Ask for the agent's earlier sessions, in `cwd` when given.
+fn list_sessions(
+    connection: &ConnectionTo<Agent>,
+    shared: Arc<Shared>,
+    cwd: Option<PathBuf>,
+) -> agent_client_protocol::Result<()> {
+    connection
+        .send_request(acp::ListSessionsRequest::new().cwd(cwd))
+        .on_receiving_result(move |result| {
+            match result {
+                Ok(response) => shared.update(|state| {
+                    state.sessions = response
+                        .sessions
+                        .into_iter()
+                        .map(|session| SessionSummary {
+                            session_id: session.session_id.to_string(),
+                            cwd: session.cwd,
+                            title: session.title,
+                            updated_at: session.updated_at,
+                        })
+                        .collect();
+                }),
+                Err(error) => warn!(%error, "the agent could not list its sessions"),
+            }
+            future::ready(Ok(()))
+        })
+}
+
+fn set_mode(
+    connection: &ConnectionTo<Agent>,
+    shared: Arc<Shared>,
+    thread: ThreadId,
+    session_id: String,
+    mode_id: String,
+) -> agent_client_protocol::Result<()> {
+    connection
+        .send_request(acp::SetSessionModeRequest::new(session_id, mode_id.clone()))
+        .on_receiving_result(move |result| {
+            update_thread(&shared, thread, |thread| match result {
+                Ok(_) => {
+                    thread.error = None;
+                    if let Some(modes) = &mut thread.modes {
+                        modes.current = mode_id;
+                    }
+                }
+                Err(error) => fail_setting(thread, &error, "session mode"),
+            });
+            future::ready(Ok(()))
+        })
+}
+
+fn set_config_option(
+    connection: &ConnectionTo<Agent>,
+    shared: Arc<Shared>,
+    thread: ThreadId,
+    session_id: String,
+    config_id: String,
+    value: String,
+) -> agent_client_protocol::Result<()> {
+    let value = acp::SessionConfigOptionValue::value_id(value);
+    connection
+        .send_request(acp::SetSessionConfigOptionRequest::new(
+            session_id, config_id, value,
+        ))
+        .on_receiving_result(move |result| {
+            update_thread(&shared, thread, |thread| match result {
+                Ok(response) => {
+                    thread.error = None;
+                    thread.config_options = ConfigOption::list_from_acp(response.config_options);
+                }
+                Err(error) => fail_setting(thread, &error, "a session config option"),
+            });
+            future::ready(Ok(()))
+        })
+}
+
+/// Apply `change` to `thread`, unless it was closed while its request was out.
+fn update_thread(shared: &Shared, thread: ThreadId, change: impl FnOnce(&mut AgentThread)) {
+    shared.update(|state| {
+        if let Some(thread) = state.thread_mut(thread) {
+            change(thread);
+        }
+    });
+}
+
+/// A session could not be created or loaded: the thread cannot take prompts.
+fn fail_session(thread: &mut AgentThread, error: &agent_client_protocol::Error) {
+    thread.status = ThreadStatus::Unavailable;
+    thread.error = Some(thread_error(error));
+}
+
+/// The agent refused to change `setting`: the thread keeps working and shows why.
+fn fail_setting(thread: &mut AgentThread, error: &agent_client_protocol::Error, setting: &str) {
+    warn!(%error, "the agent could not change {setting}");
+    thread.error = Some(thread_error(error));
 }
 
 fn apply_notification(shared: &Shared, notification: acp::SessionNotification) {

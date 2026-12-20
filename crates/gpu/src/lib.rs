@@ -27,7 +27,7 @@ mod error_scopes;
 mod export;
 mod export_fallback;
 pub use export_fallback::{
-    ExportBackend, ExportRender, ExportRenderError, FallbackExporter, GainMapRender,
+    ExportBackend, ExportRender, ExportRenderError, ExportRequest, FallbackExporter, GainMapRender,
 };
 mod memory;
 pub use memory::{GpuMemoryReservations, gpu_memory_reservations};

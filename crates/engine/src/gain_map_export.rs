@@ -2,10 +2,8 @@
 //! the same GPU-with-CPU-fallback route as every other export, with no upscaling, and the
 //! render cannot be cancelled part way, so callers check their cancel flag before and after it.
 
-use rohditor_core::{CpuPipeline, ExportFormat, ExportSettings, GainMapExportImage, RenderOptions};
-use rohditor_edit::EditRecipe;
-use rohditor_gpu::{ExportBackend, ExportRenderError, FallbackExporter};
-use rohditor_raw::RawFrame;
+use rohditor_core::{ExportFormat, ExportSettings, GainMapExportImage};
+use rohditor_gpu::{ExportRenderError, ExportRequest, FallbackExporter};
 
 use crate::export_processor::Processor;
 
@@ -17,33 +15,16 @@ pub(crate) fn gain_map_headroom(settings: &ExportSettings) -> Option<u8> {
     }
 }
 
-/// Render the SDR base and the gain map of `recipe` under `backend`, ready for
-/// `export_gain_map_image`, with the processor that rendered them. `on_fallback` hears why
-/// the GPU was not used when it was asked for.
-#[allow(clippy::too_many_arguments)]
+/// Render the SDR base and the gain map of `request`, ready for `export_gain_map_image`, with
+/// the processor that rendered them. `on_fallback` hears why the GPU was not used when it was
+/// asked for.
 pub(crate) fn render_gain_map(
     exporter: &mut FallbackExporter,
-    backend: ExportBackend,
-    pipeline: &CpuPipeline,
-    frame: &RawFrame,
-    recipe: &EditRecipe,
-    render_options: RenderOptions,
-    settings: &ExportSettings,
+    request: ExportRequest<'_>,
     headroom_stops: u8,
     on_fallback: impl FnOnce(&str),
 ) -> Result<(GainMapExportImage, Processor), ExportRenderError> {
-    let rendered = exporter.render_gain_map(
-        backend,
-        pipeline,
-        frame,
-        recipe,
-        render_options,
-        settings.dithering,
-        settings.size,
-        settings.color_space,
-        f32::from(headroom_stops),
-        on_fallback,
-    )?;
+    let rendered = exporter.render_gain_map(request, f32::from(headroom_stops), on_fallback)?;
     let processor = Processor::from(&rendered);
     Ok((rendered.into_image(), processor))
 }

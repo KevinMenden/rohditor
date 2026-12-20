@@ -12,7 +12,7 @@ use rohditor_engine::presets::Preset;
 use rohditor_image::DisplayRgbImage;
 use rohditor_raw::{RawDecoder, RawFileInfo, RawFrame};
 
-use crate::headless::{DiskStore, checkpoint};
+use crate::disk::{DiskStore, checkpoint};
 use crate::host::{
     ChangedEdits, HistoryOutcome, HostError, PhotoEdits, PhotoHost, PhotoListing, PhotoRecord,
     PresetListing, PreviewVariant,
@@ -22,13 +22,19 @@ use crate::roots::Roots;
 
 const MAX_REVISION_RETRIES: usize = 4;
 
-/// What the desktop app currently has open and selected.
+/// What the desktop app currently has open and selected. The live host serves the photos below
+/// these folders (and the folders of open photos) and refuses every other path.
 #[derive(Debug, Clone, Default)]
 pub struct LiveAppState {
+    /// The folder the library shows, if any; `list_photos` lists it when no folder is named.
     pub current_folder: Option<PathBuf>,
+    /// The folders the user added to the library.
     pub library_roots: Vec<PathBuf>,
+    /// The photos open in tabs.
     pub open_tabs: Vec<PathBuf>,
+    /// The photo of the active tab, whose edits the agent changes live.
     pub active_photo: Option<PathBuf>,
+    /// The photos selected in the library, in selection order.
     pub selection: Vec<PathBuf>,
 }
 
@@ -36,29 +42,64 @@ pub struct LiveAppState {
 #[derive(Debug, Clone)]
 pub struct LiveDocumentSnapshot {
     pub path: PathBuf,
+    /// The document's edit revision: it changes with every edit, undo and redo, so
+    /// [`LiveApp::apply_recipe`] can tell whether `recipe` is still current.
     pub revision: u64,
+    /// The recipe the editor shows, unsaved changes included.
     pub recipe: EditRecipe,
+    /// The recipe the photo starts from without edits.
     pub defaults: EditRecipe,
+    /// Whether `recipe` differs from `defaults` or has unsaved changes.
     pub has_edits: bool,
+    /// The RAW file's metadata, once the document has read it.
     pub info: Option<RawFileInfo>,
+    /// The decoded RAW, once the document has decoded it; renders reuse it instead of
+    /// decoding the file again.
     pub frame: Option<Arc<RawFrame>>,
+}
+
+impl LiveDocumentSnapshot {
+    /// The edits of the document as a tool sees them: no saved recipe while it is unedited.
+    fn edits(&self) -> PhotoEdits {
+        PhotoEdits {
+            path: self.path.clone(),
+            saved: self.has_edits.then(|| self.recipe.clone()),
+            defaults: self.defaults.clone(),
+        }
+    }
 }
 
 /// Result of attempting to apply an edit to the active document in the desktop app.
 #[derive(Debug, Clone)]
 pub enum LiveApplyOutcome {
+    /// The recipe is the document's now, as one undo step if it `changed` anything.
     Applied {
         changed: bool,
         edits: Box<PhotoEdits>,
     },
+    /// The photo is no longer the active document; the host saves the change to its sidecar
+    /// instead.
     NotOpen,
+    /// The document was edited since the snapshot the change was made from; the host takes a
+    /// new snapshot and makes the change again.
     RevisionConflict,
 }
 
 /// Toolkit-free command interface implemented by a live frontend (such as `apps/desktop`).
+///
+/// The host calls it from the MCP server's threads, never from the frontend's UI thread. A
+/// method may block until the frontend has answered, and should fail with a [`HostError`]
+/// rather than wait forever when the frontend cannot answer (closing, stalled).
 pub trait LiveApp: Send + Sync {
+    /// What the app has open and selected now.
     fn state(&self) -> Result<LiveAppState, HostError>;
+    /// A snapshot of the active document, or `None` when no photo is open.
     fn active_document(&self) -> Result<Option<LiveDocumentSnapshot>, HostError>;
+    /// Make `recipe` the recipe of the document at `path` as one undo step labelled `label`,
+    /// if that document is still active and still at `expected_revision`. Answers
+    /// [`LiveApplyOutcome::NotOpen`] when it is not the active document and
+    /// [`LiveApplyOutcome::RevisionConflict`] when it was edited since; neither changes it.
+    /// The recipe is already validated.
     fn apply_recipe(
         &self,
         path: &Path,
@@ -66,10 +107,17 @@ pub trait LiveApp: Send + Sync {
         recipe: EditRecipe,
         label: &str,
     ) -> Result<LiveApplyOutcome, HostError>;
+    /// Undo the latest edit of the active document. `photo`, when given, must be the active
+    /// document; any other photo is refused.
     fn undo(&self, photo: Option<&Path>) -> Result<HistoryOutcome, HostError>;
+    /// Redo the last undone edit, like [`Self::undo`].
     fn redo(&self, photo: Option<&Path>) -> Result<HistoryOutcome, HostError>;
+    /// The presets the app offers: the user's and those of enabled preset packs.
     fn presets(&self) -> Result<PresetListing, HostError>;
+    /// Save `preset` to the user's presets, refused when a preset of that name exists.
     fn save_preset(&self, preset: Preset) -> Result<(), HostError>;
+    /// The host wrote the sidecar of `path`, a photo not open in the app, so the library can
+    /// show its new edits and marks. Must not block.
     fn notify_sidecar_saved(&self, path: &Path);
 }
 
@@ -254,11 +302,7 @@ impl PhotoHost for LiveHost {
     fn edits(&self, photo: &Path, cancel: &CancellationToken) -> Result<PhotoEdits, HostError> {
         let path = self.resolve_photo(photo)?;
         if let Some(doc) = self.active_matching(&path)? {
-            return Ok(PhotoEdits {
-                path: doc.path,
-                saved: doc.has_edits.then_some(doc.recipe),
-                defaults: doc.defaults,
-            });
+            return Ok(doc.edits());
         }
         self.disk.edits(&path, cancel)
     }
@@ -281,11 +325,7 @@ impl PhotoHost for LiveHost {
                 }
                 return Ok(result);
             };
-            let current = PhotoEdits {
-                path: doc.path.clone(),
-                saved: doc.has_edits.then_some(doc.recipe),
-                defaults: doc.defaults,
-            };
+            let current = doc.edits();
             let next = change(&current);
             if next == *current.recipe() {
                 return Ok(ChangedEdits {
