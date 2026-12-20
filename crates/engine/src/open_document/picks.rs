@@ -35,6 +35,18 @@ impl OpenDocument {
         });
     }
 
+    /// Estimate the white balance from the whole photo (auto white balance). It arrives as the
+    /// sample of the white balance picker does, see [`Self::white_balance_picked`].
+    pub fn pick_auto_white_balance(
+        &mut self,
+        coordinator: &RenderCoordinator,
+        options: PreviewOptions,
+    ) {
+        self.send_pick(|ticket, frame, recipe| {
+            coordinator.estimate_white_balance(ticket, frame, recipe, options)
+        });
+    }
+
     /// As [`Self::pick`], for the color range of a mask.
     pub fn pick_color_range(
         &mut self,

@@ -170,6 +170,9 @@ _Avoid_: matched look, JPEG look
 **White balance**:
 Temperature and tint, or manual multipliers, relative to As Shot.
 
+**Auto white balance**:
+The white balance estimated from the whole photo (`auto_white_balance` in `rohditor-core`): the average of the camera-native pixels that are not clipped, not near black and not strongly colored, taken as neutral, and corrected only up to a bounded cast so a scene of one color does not swing it. It is the **Auto** link of the White balance section and the `white_balance` option of the agent's `auto_adjust`; the estimate is turned into a **White balance** like a picked sample.
+
 ### Masks
 
 **Mask layer**:

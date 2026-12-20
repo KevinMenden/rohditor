@@ -403,7 +403,9 @@ pub struct WhiteBalanceSampleJob {
     ticket: PreviewTicket,
     frame: Arc<RawFrame>,
     recipe: EditRecipe,
-    coordinate: (f64, f64),
+    /// Where the photo is sampled, `0..1` over the image as shown; `None` estimates the
+    /// scene's neutral from the whole photo (auto white balance).
+    coordinate: Option<(f64, f64)>,
     options: PreviewOptions,
 }
 
@@ -633,7 +635,27 @@ impl RenderCoordinator {
                 ticket,
                 frame,
                 recipe,
-                coordinate,
+                coordinate: Some(coordinate),
+                options,
+            },
+        )))
+    }
+
+    /// Estimate the neutral of the whole photo (auto white balance). The result arrives like
+    /// that of [`Self::sample_white_balance`].
+    pub fn estimate_white_balance(
+        &self,
+        ticket: PreviewTicket,
+        frame: Arc<RawFrame>,
+        recipe: EditRecipe,
+        options: PreviewOptions,
+    ) -> Result<(), String> {
+        self.send(WorkerRequest::SampleWhiteBalance(Box::new(
+            WhiteBalanceSampleJob {
+                ticket,
+                frame,
+                recipe,
+                coordinate: None,
                 options,
             },
         )))
@@ -1765,7 +1787,19 @@ fn sample_white_balance_patch(
         "The reconstructed preview was unavailable for white-balance sampling".to_owned()
     })?;
 
-    sample_camera_native_patch(reconstructed, &job.recipe.geometry, job.coordinate)
+    match job.coordinate {
+        Some(coordinate) => {
+            sample_camera_native_patch(reconstructed, &job.recipe.geometry, coordinate)
+        }
+        None => rohditor_core::auto_white_balance_sample(
+            reconstructed.image(),
+            reconstructed.as_shot_white_balance(),
+        )
+        .ok_or_else(|| {
+            "Could not find a neutral in this photo: too little of it is unclipped, not black and not strongly colored"
+                .to_owned()
+        }),
+    }
 }
 
 /// The median camera color around a position `0..1` over the image as shown. Lens

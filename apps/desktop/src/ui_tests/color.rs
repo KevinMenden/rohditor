@@ -241,6 +241,38 @@ fn the_white_balance_is_picked_from_the_photo() {
 
 #[test]
 #[ignore = "requires a wgpu adapter and ROHDITOR_RAW"]
+fn the_white_balance_is_set_automatically() {
+    let Some(mut harness) = opened_tall("auto-balance") else {
+        return;
+    };
+    let original = recipe(&mut harness);
+    harness.click("button:auto-white-balance");
+    // The estimate comes from the worker; a photo with nothing to measure keeps its balance.
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while recipe(&mut harness) == original
+        && harness.with_session(|session, _| {
+            session
+                .document()
+                .is_some_and(|document| document.is_picking())
+        })
+    {
+        assert!(Instant::now() < deadline, "no estimate arrived");
+        harness.with_session(|session, cx| session.tick(cx));
+        harness.cx.run_until_parked();
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let estimated = recipe(&mut harness);
+    assert_eq!(estimated.light, original.light);
+    if estimated != original {
+        harness.wait_until("the estimated balance", settled);
+        harness.capture("auto-balance");
+        harness.keys("secondary-z");
+        assert_eq!(recipe(&mut harness), original, "Auto is one undo step");
+    }
+}
+
+#[test]
+#[ignore = "requires a wgpu adapter and ROHDITOR_RAW"]
 fn a_mixer_color_is_picked_from_the_photo() {
     let Some(mut harness) = opened_tall("pick-color") else {
         return;

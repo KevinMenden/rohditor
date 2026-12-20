@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use rohditor_core::{CancellationToken, CpuPipeline, RenderOptions};
-use rohditor_edit::{AiMaskKind, EditRecipe, RasterMask};
+use rohditor_edit::{AiMaskKind, EditRecipe, RasterMask, WhiteBalance};
 use rohditor_engine::mask_inference::MaskModelProvider;
 use rohditor_engine::persistence::load_marks;
 use rohditor_engine::presets::Preset;
@@ -338,6 +338,21 @@ impl PhotoHost for LiveHost {
         let frame = doc.frame.as_deref();
         self.disk
             .find_ai_mask(&path, frame, Some(doc.recipe), kind, cancel)
+    }
+
+    fn auto_white_balance(
+        &self,
+        photo: &Path,
+        cancel: &CancellationToken,
+    ) -> Result<Option<WhiteBalance>, HostError> {
+        let path = self.resolve_photo(photo)?;
+        // The open photo is judged as the editor shows it: with its unsaved raw settings.
+        let Some(doc) = self.active_matching(&path)? else {
+            return self.disk.auto_white_balance(&path, None, None, cancel);
+        };
+        let frame = doc.frame.as_deref();
+        self.disk
+            .auto_white_balance(&path, frame, Some(doc.recipe), cancel)
     }
 
     fn presets(&self) -> Result<PresetListing, HostError> {

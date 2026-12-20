@@ -8,10 +8,10 @@ use std::time::Duration;
 use rohditor_catalog::list_folder;
 use rohditor_core::{
     CancellationToken, CpuPipeline, NoiseProfile, PipelineError, PreviewOptions, RenderOptions,
-    StartingWhiteBalance, decode_camera_preview, estimate_noise_profile, noise_estimate_options,
-    resolve_as_shot_camera_color, starting_recipe,
+    StartingWhiteBalance, auto_white_balance, decode_camera_preview, estimate_noise_profile,
+    noise_estimate_options, resolve_as_shot_camera_color, starting_recipe,
 };
-use rohditor_edit::{AiMaskKind, CameraProfileSelection, EditRecipe, RasterMask};
+use rohditor_edit::{AiMaskKind, CameraProfileSelection, EditRecipe, RasterMask, WhiteBalance};
 use rohditor_engine::batch_export::{
     BatchEvent, BatchExport, BatchRequest, BatchSummary, RecipeSource, photo_info,
 };
@@ -317,6 +317,44 @@ impl DiskStore {
         segment(&self.masks, &proxy, kind, cancel)
     }
 
+    /// The white balance that makes the photo neutral (see [`PhotoHost::auto_white_balance`]),
+    /// decoded from disk unless `frame` is given, with the raw settings of `recipe_override`
+    /// or else the saved recipe.
+    pub(crate) fn auto_white_balance(
+        &self,
+        path: &Path,
+        frame: Option<&RawFrame>,
+        recipe_override: Option<EditRecipe>,
+        cancel: &CancellationToken,
+    ) -> Result<Option<WhiteBalance>, HostError> {
+        let options = PreviewOptions {
+            render: self.render_options(),
+            ..PreviewOptions::default()
+        };
+        let estimate = |frame: &RawFrame, recipe: &EditRecipe| {
+            let reconstructed = (self.pipeline)
+                .prepare_preview_reconstruction(frame, recipe, options, cancel)
+                .map_err(pipeline_error("could not develop", path))?;
+            Ok(auto_white_balance(
+                &reconstructed,
+                &recipe.color.camera_profile,
+            ))
+        };
+        match (frame, recipe_override) {
+            (Some(frame), Some(recipe)) => {
+                checkpoint(cancel)?;
+                estimate(frame, &recipe)
+            }
+            (_, recipe_override) => self.develop_with(
+                path,
+                PreviewVariant::Edited,
+                recipe_override,
+                cancel,
+                estimate,
+            ),
+        }
+    }
+
     /// What the photo's default recipe is made from, developing it the first time.
     /// Stops once `cancel` is cancelled, before decoding and before the noise estimate.
     pub(crate) fn photo_defaults(
@@ -536,6 +574,15 @@ impl PhotoHost for HeadlessHost {
     ) -> Result<RasterMask, HostError> {
         let path = self.photo_path(photo)?;
         self.disk.find_ai_mask(&path, None, None, kind, cancel)
+    }
+
+    fn auto_white_balance(
+        &self,
+        photo: &Path,
+        cancel: &CancellationToken,
+    ) -> Result<Option<WhiteBalance>, HostError> {
+        let path = self.photo_path(photo)?;
+        self.disk.auto_white_balance(&path, None, None, cancel)
     }
 
     fn presets(&self) -> Result<PresetListing, HostError> {

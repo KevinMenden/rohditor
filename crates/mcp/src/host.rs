@@ -22,7 +22,7 @@ use std::path::{Path, PathBuf};
 
 use rohditor_catalog::marks::PhotoMarks;
 use rohditor_core::{CancellationToken, ExportSettings};
-use rohditor_edit::{AiMaskKind, EditRecipe, RasterMask};
+use rohditor_edit::{AiMaskKind, EditRecipe, RasterMask, WhiteBalance};
 use rohditor_engine::batch_export::{BatchNaming, BatchSummary};
 use rohditor_engine::presets::Preset;
 use rohditor_image::DisplayRgbImage;
@@ -82,6 +82,20 @@ pub trait PhotoHost: Send + Sync {
         _cancel: &CancellationToken,
     ) -> Result<RasterMask, HostError> {
         Err(HostError::Unsupported("this host makes no AI masks"))
+    }
+
+    /// The white balance that makes the photo's scene neutral, as the editor's **Auto** link
+    /// works it out from the photo as the editor shows it (its raw settings and camera
+    /// profile). `None` when the scene has no neutral to find. Changes nothing: set it with
+    /// [`Self::change_recipe`]. Cancelled like [`Self::render`].
+    fn auto_white_balance(
+        &self,
+        _photo: &Path,
+        _cancel: &CancellationToken,
+    ) -> Result<Option<WhiteBalance>, HostError> {
+        Err(HostError::Unsupported(
+            "this host makes no automatic white balance",
+        ))
     }
 
     /// The user's presets, then those of the enabled preset packs.

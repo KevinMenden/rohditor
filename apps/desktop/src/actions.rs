@@ -51,6 +51,7 @@ actions!(
         ResetAdjustments,
         AutoTone,
         AutoNoiseReduction,
+        AutoWhiteBalance,
         ImportCameraProfile,
         ChooseLens,
         ApplyPreset,
@@ -302,6 +303,7 @@ pub fn commands() -> Vec<Command> {
         ),
         command("develop: auto tone", Some("secondary-u"), AutoTone),
         command("develop: auto noise reduction", None, AutoNoiseReduction),
+        command("develop: auto white balance", None, AutoWhiteBalance),
         command(
             "develop: reset adjustments",
             Some("secondary-shift-r"),

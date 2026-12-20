@@ -34,7 +34,9 @@ const AUTO_TONE_PARAMETERS: [Parameter; 4] = [
 
 const EDITS_CHANGED_NOTE: &str =
     "the edits changed while auto tone measured the photo, so it was left as it was; run it again";
+const WHITE_BALANCE_EDITS_CHANGED_NOTE: &str = "the edits changed while auto white balance measured the photo, so its white balance was left as it was; run it again";
 const NO_MIDTONES_NOTE: &str = "the photo has no midtones to measure, so it was left as it was";
+const NO_NEUTRAL_NOTE: &str = "the photo has no neutral to measure a white balance from (too little of it is unclipped, not black and not strongly colored), so its white balance was left as it was";
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct SetParametersRequest {
@@ -67,9 +69,22 @@ pub struct ResetRequest {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
-pub struct PhotosRequest {
+pub struct AutoAdjustRequest {
     /// The photos, as `list_photos` returns them.
     pub paths: Vec<String>,
+    /// Set the white balance from the photo's scene, as the editor's Auto link in the White
+    /// balance section does. Default false: it leaves the photo's balance alone.
+    #[serde(default)]
+    pub white_balance: bool,
+    /// Set exposure, shadows, highlights and blacks from the photo's histogram, as the
+    /// editor's Auto button does. Default true. Runs after the white balance, so that it
+    /// measures the photo with it.
+    #[serde(default = "enabled")]
+    pub tone: bool,
+}
+
+const fn enabled() -> bool {
+    true
 }
 
 /// What a tool did to each photo, in the order they were given.
@@ -125,12 +140,26 @@ pub struct ResetOutcome {
 pub struct AutoAdjustOutcome {
     /// Whether the edits changed and were saved.
     pub changed: bool,
-    /// Exposure, shadows, highlights and blacks after auto tone.
+    /// What auto tone sets (exposure, shadows, highlights and blacks) and what auto white
+    /// balance sets (`white-balance.temperature` and `white-balance.tint`), after the change.
     pub values: BTreeMap<String, f64>,
-    /// Why nothing changed: auto tone found nothing to measure, or the edits changed while it
-    /// measured.
+    /// Why something stayed as it was: the photo had nothing to measure, or the edits changed
+    /// while it was measured.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+}
+
+impl AutoAdjustOutcome {
+    /// Add what the next step of an auto adjust did.
+    fn then(mut self, next: Self) -> Self {
+        self.changed |= next.changed;
+        self.values.extend(next.values);
+        self.note = match (self.note, next.note) {
+            (Some(first), Some(second)) => Some(format!("{first}; {second}")),
+            (first, second) => first.or(second),
+        };
+        self
+    }
 }
 
 #[tool_router(router = edit_tools, vis = "pub(crate)")]
@@ -223,19 +252,25 @@ impl PhotoServer {
         Ok(Json(results))
     }
 
-    /// Auto tone one or more photos, as the editor's Auto button does: sets exposure,
-    /// shadows, highlights and blacks from the photo's histogram, taking its other edits into
-    /// account, and saves the edits. Each photo is developed, a few seconds each.
+    /// Adjust one or more photos automatically, as the editor's Auto buttons do. Auto tone
+    /// (the default) sets exposure, shadows, highlights and blacks from the photo's
+    /// histogram, taking its other edits into account. With `white_balance` it first sets
+    /// the white balance from the photo's scene (a gray-world estimate that leaves out
+    /// clipped, black and strongly colored pixels, and corrects a scene that is mostly one
+    /// color only a little). Saves the edits. Each photo is developed, a few seconds each.
     #[tool(annotations(destructive_hint = false, open_world_hint = false))]
     async fn auto_adjust(
         &self,
-        Parameters(request): Parameters<PhotosRequest>,
+        Parameters(request): Parameters<AutoAdjustRequest>,
     ) -> Result<Json<PhotoResults<AutoAdjustOutcome>>, String> {
         check_paths(&request.paths)?;
+        if !request.white_balance && !request.tone {
+            return Err("nothing to adjust: set white_balance or tone".to_owned());
+        }
         let host = Arc::clone(&self.host);
         let results = blocking(move |cancel| {
             each_photo(&request.paths, cancel, |path| {
-                auto_tone_photo(host.as_ref(), path, cancel)
+                auto_adjust_photo(host.as_ref(), path, &request, cancel)
             })
         })
         .await?;
@@ -383,6 +418,74 @@ fn apply_changes(
         })
         .collect();
     (patched.recipe, AppliedChanges { targets, ignored })
+}
+
+/// The steps `request` asks for, white balance first: the tone is measured on the render
+/// with it.
+fn auto_adjust_photo(
+    host: &dyn PhotoHost,
+    path: &Path,
+    request: &AutoAdjustRequest,
+    cancel: &CancellationToken,
+) -> Result<(String, AutoAdjustOutcome), HostError> {
+    let mut outcome = AutoAdjustOutcome {
+        changed: false,
+        values: BTreeMap::new(),
+        note: None,
+    };
+    let mut shown = None;
+    if request.white_balance {
+        let (path, step) = auto_white_balance_photo(host, path, cancel)?;
+        shown = Some(path);
+        outcome = outcome.then(step);
+    }
+    if request.tone {
+        let (path, step) = auto_tone_photo(host, path, cancel)?;
+        shown = Some(path);
+        outcome = outcome.then(step);
+    }
+    let shown = shown.unwrap_or_else(|| path.display().to_string());
+    Ok((shown, outcome))
+}
+
+fn auto_white_balance_photo(
+    host: &dyn PhotoHost,
+    path: &Path,
+    cancel: &CancellationToken,
+) -> Result<(String, AutoAdjustOutcome), HostError> {
+    // As for auto tone, the estimate belongs to the recipe it was made for.
+    let measured = host.edits(path, cancel)?;
+    let balance = host.auto_white_balance(path, cancel)?;
+    let mut note = balance.is_none().then(|| NO_NEUTRAL_NOTE.to_owned());
+    let mut change = |edits: &PhotoEdits| {
+        let Some(balance) = balance else {
+            return edits.recipe().clone();
+        };
+        if edits.recipe() != measured.recipe() {
+            note = Some(WHITE_BALANCE_EDITS_CHANGED_NOTE.to_owned());
+            return edits.recipe().clone();
+        }
+        let mut next = edits.recipe().clone();
+        next.color.white_balance = balance;
+        next
+    };
+    let result = host.change_recipe(path, "Agent: auto white balance", &mut change, cancel)?;
+    let edits = &result.edits;
+    let values = [Parameter::Temperature, Parameter::Tint]
+        .into_iter()
+        .map(|parameter| {
+            let value = parameter.get(edits.recipe(), &edits.defaults);
+            (parameter.name().to_owned(), rounded(value))
+        })
+        .collect();
+    Ok((
+        display(edits),
+        AutoAdjustOutcome {
+            changed: result.changed,
+            values,
+            note,
+        },
+    ))
 }
 
 fn auto_tone_photo(
