@@ -8,6 +8,7 @@ mod export;
 mod live;
 mod masks;
 mod presets;
+mod style;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -257,13 +258,16 @@ async fn the_server_offers_the_tools() {
         [
             "add_mask",
             "apply_preset",
+            "apply_style",
             "auto_adjust",
             "copy_settings",
             "describe_parameters",
             "export",
             "get_edits",
+            "get_style_skill",
             "list_photos",
             "list_presets",
+            "list_style_skills",
             "photo_info",
             "photo_stats",
             "render_preview",
@@ -277,6 +281,7 @@ async fn the_server_offers_the_tools() {
     let writes = [
         "add_mask",
         "apply_preset",
+        "apply_style",
         "auto_adjust",
         "copy_settings",
         "export",

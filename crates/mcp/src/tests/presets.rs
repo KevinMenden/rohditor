@@ -16,13 +16,13 @@ use crate::HeadlessHost;
 
 impl Shoot {
     /// The configuration directory the presets are kept in.
-    fn config(&self) -> PathBuf {
+    pub(super) fn config(&self) -> PathBuf {
         self.root.parent().unwrap().join("config")
     }
 
     /// The headless host with the presets in [`Self::config`] and one pack preset, "Warm"
     /// (+0.4 vibrance) of the plugin "Film looks".
-    fn host_with_presets(&self) -> HeadlessHost {
+    pub(super) fn host_with_presets(&self) -> HeadlessHost {
         let mut recipe = EditRecipe::default();
         recipe.color.vibrance = 0.4;
         let warm = Preset::new("Warm", &recipe, &[RecipeSection::Saturation]).unwrap();
@@ -48,7 +48,7 @@ impl Shoot {
             .unwrap();
     }
 
-    fn saved(&self, name: &str) -> EditRecipe {
+    pub(super) fn saved(&self, name: &str) -> EditRecipe {
         load_recipe(&self.root.join(name)).unwrap().unwrap()
     }
 }

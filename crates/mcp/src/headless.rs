@@ -11,6 +11,7 @@ use rohditor_engine::batch_export::{
 };
 use rohditor_engine::mask_inference::MaskModelProvider;
 use rohditor_engine::presets::{PackListing, Preset, PresetStore};
+use rohditor_engine::style_skills::StyleSkills;
 use rohditor_gpu::ExportBackend;
 use rohditor_image::DisplayRgbImage;
 use rohditor_raw::RawDecoder;
@@ -177,6 +178,10 @@ impl PhotoHost for HeadlessHost {
             presets: saved.chain(packed).collect(),
             warnings: [store.warnings(), &self.packs.warnings].concat(),
         })
+    }
+
+    fn style_skills(&self) -> StyleSkills {
+        StyleSkills::load(self.config_directory.as_deref())
     }
 
     fn save_preset(&self, preset: Preset) -> Result<(), HostError> {
