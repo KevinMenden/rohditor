@@ -476,3 +476,46 @@ async fn auto_adjust_leaves_edits_that_changed_while_it_measured() {
     let saved = load_recipe(&shoot.root.join("b.ARW")).unwrap().unwrap();
     assert_eq!(saved.light.exposure_ev, 0.5);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn auto_adjust_sets_the_white_balance_only_when_asked() {
+    let shoot = Shoot::new();
+    let client = shoot.client().await;
+    let path = shoot.root.join("b.ARW");
+
+    // Auto tone alone leaves the white balance as it is.
+    let tone = structured(call(&client, "auto_adjust", json!({"paths": ["b.ARW"]})).await);
+    let started = load_recipe(&path).unwrap().unwrap().color.white_balance;
+    assert!(tone["photos"][0]["values"]["white-balance.temperature"].is_null());
+
+    let arguments = json!({"paths": ["b.ARW"], "white_balance": true, "tone": false});
+    let results = structured(call(&client, "auto_adjust", arguments.clone()).await);
+    let photo = &results["photos"][0];
+    assert_eq!(photo["changed"], true, "{photo}");
+    let saved = load_recipe(&path).unwrap().unwrap();
+    assert_ne!(saved.color.white_balance, started);
+    let WhiteBalance::TemperatureTint { temperature, tint } = saved.color.white_balance else {
+        panic!("{:?}", saved.color.white_balance);
+    };
+    let reported = &photo["values"];
+    assert!(
+        (reported["white-balance.temperature"].as_f64().unwrap() - f64::from(temperature)).abs()
+            < 1.0
+    );
+    assert!((reported["white-balance.tint"].as_f64().unwrap() - f64::from(tint)).abs() < 1.0e-3);
+    // Tone was not asked for, so none is reported.
+    assert!(reported["light.exposure"].is_null(), "{photo}");
+
+    // The estimate does not depend on the balance it replaces, so a second run changes nothing.
+    let results = structured(call(&client, "auto_adjust", arguments).await);
+    assert_eq!(results["photos"][0]["changed"], false, "{results}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn auto_adjust_with_nothing_to_adjust_is_refused() {
+    let shoot = Shoot::new();
+    let client = shoot.client().await;
+    let arguments = json!({"paths": ["b.ARW"], "white_balance": false, "tone": false});
+    let result = call(&client, "auto_adjust", arguments).await;
+    assert_eq!(result.is_error, Some(true), "{result:?}");
+}

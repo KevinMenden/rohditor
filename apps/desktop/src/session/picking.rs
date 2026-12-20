@@ -40,6 +40,16 @@ impl Session {
         self.tick(cx);
     }
 
+    /// Set the white balance from the whole photo (the **Auto** link of the White balance
+    /// section). The estimate arrives like a picked sample, and is one undo step.
+    pub fn auto_white_balance(&mut self, cx: &mut Context<Self>) {
+        if let Some(document) = self.document.as_mut() {
+            let options = self.renderer.preview_options();
+            document.pick_auto_white_balance(&self.renderer.coordinator, options);
+        }
+        self.tick(cx);
+    }
+
     /// Announce a picked color that arrived from the worker.
     pub(super) fn announce_pick(&mut self, cx: &mut Context<Self>) {
         if let Some(channel) = self.picked_channel.take() {

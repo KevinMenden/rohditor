@@ -519,6 +519,36 @@ fn white_balance_picker_samples_camera_native_patch_and_rejects_clipping() {
 }
 
 #[test]
+fn auto_white_balance_estimates_the_neutral_of_the_whole_photo() {
+    let mut frame = fake_frame();
+    let width = frame.info.width;
+    // A mild cast: red a tenth below and blue a tenth above green.
+    let tinted = frame
+        .mosaic
+        .iter()
+        .enumerate()
+        .map(|(index, _)| match (index / width % 2, index % width % 2) {
+            (0, 0) => 27_000,
+            (1, 1) => 33_000,
+            _ => 30_000,
+        })
+        .collect::<Vec<u16>>();
+    frame.mosaic = tinted.into();
+    let job = WhiteBalanceSampleJob {
+        ticket: PreviewTicket::edited(1, 1, 1),
+        frame: Arc::new(frame),
+        recipe: EditRecipe::default(),
+        coordinate: None,
+        options: PreviewOptions::default(),
+    };
+    let sample =
+        sample_white_balance_patch(&job, &CpuPipeline::default(), &mut PreviewCache::default())
+            .expect("a mild cast has an estimate");
+    // The scene's average is the neutral, so the sample keeps the cast: less red, more blue.
+    assert!(sample[0] < sample[1] && sample[1] < sample[2], "{sample:?}");
+}
+
+#[test]
 fn white_balance_picker_follows_the_crop() {
     let mut frame = fake_frame();
     let width = frame.info.width;

@@ -4,6 +4,7 @@
 //! caller owns undo/revision handling.
 
 mod auto_tone;
+mod auto_white_balance;
 mod comparison;
 mod mask_proxy;
 mod mixer_sampling;
@@ -14,6 +15,7 @@ mod tone_sampling;
 mod white_balance;
 
 pub use auto_tone::auto_tone;
+pub use auto_white_balance::{auto_white_balance, auto_white_balance_sample};
 pub use comparison::before_recipe;
 pub use mask_proxy::{MaskProxy, is_effectively_empty, render_mask_proxy};
 pub use mixer_sampling::sample_mixer_channel;

@@ -1,6 +1,6 @@
 //! A section of the panel: its header and its rows.
 
-use gpui::{Context, IntoElement, Role, SharedString, Window, div, prelude::*, px};
+use gpui::{Context, Div, IntoElement, Role, SharedString, Stateful, Window, div, prelude::*, px};
 use rohditor_edit::{EditRecipe, LensCorrection, RecipeSection};
 use rohditor_engine::open_document::NoiseSuggestion;
 use rohditor_engine::tools::{Picker, ToneTarget};
@@ -9,7 +9,8 @@ use super::DevelopPanel;
 use super::choices::Choice;
 use super::control::Control;
 use crate::actions::{
-    AutoNoiseReduction, PickMixerColor, PickWhiteBalance, TargetTone, TargetToneSliders,
+    AutoNoiseReduction, AutoWhiteBalance, PickMixerColor, PickWhiteBalance, TargetTone,
+    TargetToneSliders,
 };
 use crate::assets::Icon;
 use crate::panels::adjustments::{Adjustment, Group, Section, section_hint};
@@ -256,11 +257,19 @@ impl DevelopPanel {
         Some(button.when(active, |button| button.bg(theme().selected)))
     }
 
-    /// Sets the color noise reduction from the photo's noise.
-    fn auto_button(&self, section: RecipeSection) -> Option<impl IntoElement + use<>> {
-        if section != RecipeSection::NoiseReduction {
-            return None;
+    /// Sets the section's values from the photo itself, if it has an **Auto** link: the white
+    /// balance from the scene's neutral, the color noise reduction from the photo's noise.
+    fn auto_button(&self, section: RecipeSection) -> Option<Stateful<Div>> {
+        match section {
+            RecipeSection::WhiteBalance => {
+                Some(link("auto-white-balance", "Auto", AutoWhiteBalance, true))
+            }
+            RecipeSection::NoiseReduction => self.auto_noise_button(),
+            _ => None,
         }
+    }
+
+    fn auto_noise_button(&self) -> Option<Stateful<Div>> {
         let suggestion = self.model.noise?;
         let label = match suggestion {
             NoiseSuggestion::Estimating => "Estimating…",
