@@ -1,7 +1,24 @@
 //! Serial export execution, independent of preview/source preparation requests.
-use super::*;
+
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::{Arc, mpsc};
+use std::thread;
+use std::time::Instant;
+
+use rohditor_core::{
+    CpuPipeline, ExportError, ExportImage, ExportReport, GainMapExportImage, export_gain_map_image,
+    export_image,
+};
+use rohditor_gpu::{
+    ExportBackend, ExportRender, ExportRequest, FallbackExporter, GpuCapabilities, GpuExportResult,
+};
+use rohditor_neural::Upscaler;
+use tracing::{info, info_span};
+
+use super::{ExportJob, JobKind, UpscalerSource, WorkerEvent, display_file_name, panic_message};
+use crate::export_processor::Processor;
 use crate::gain_map_export::{gain_map_headroom, render_gain_map};
-use rohditor_gpu::{ExportBackend, ExportRender, ExportRequest, FallbackExporter};
+use crate::wake::EventSink;
 
 pub(super) fn start(
     pipeline: CpuPipeline,
@@ -14,19 +31,16 @@ pub(super) fn start(
         .spawn(move || {
             let mut exporter = FallbackExporter::default();
             while let Ok(job) = receiver.recv() {
-                let identity = (job.document_id, job.export_id, job.recipe_revision);
+                let reporter = ExportReporter::new(&sink, &job);
                 let result = catch_unwind(AssertUnwindSafe(|| {
-                    process_export(*job, &sink, &pipeline, &mut exporter);
+                    process_export(*job, &reporter, &pipeline, &mut exporter);
                 }));
                 if let Err(payload) = result {
                     exporter.reset();
-                    sink.failure(
-                        identity.0,
-                        JobKind::Export,
-                        Some(identity.2),
-                        Some(identity.1),
-                        format!("Export failed: {}", panic_message(payload.as_ref())),
-                    );
+                    reporter.failure(format!(
+                        "Export failed: {}",
+                        panic_message(payload.as_ref())
+                    ));
                 }
             }
         });
@@ -53,19 +67,76 @@ pub(super) fn submit(
         None => Some(job),
     };
     if let Some(job) = rejected {
-        sink.failure(
-            job.document_id,
+        ExportReporter::new(sink, &job)
+            .failure("Export worker is unavailable or its queue is full".to_owned());
+    }
+}
+
+/// Reports the progress and failure of one export job, tagged with its document, export id
+/// and recipe revision.
+struct ExportReporter<'a> {
+    sink: &'a EventSink<WorkerEvent>,
+    document_id: u64,
+    export_id: u64,
+    recipe_revision: u64,
+}
+
+impl<'a> ExportReporter<'a> {
+    fn new(sink: &'a EventSink<WorkerEvent>, job: &ExportJob) -> Self {
+        Self {
+            sink,
+            document_id: job.document_id,
+            export_id: job.export_id,
+            recipe_revision: job.recipe_revision,
+        }
+    }
+
+    fn progress(&self, message: &str) {
+        self.sink.progress(
+            self.document_id,
             JobKind::Export,
-            Some(job.recipe_revision),
-            Some(job.export_id),
-            "Export worker is unavailable or its queue is full".to_owned(),
+            Some(self.recipe_revision),
+            Some(self.export_id),
+            message,
+        );
+    }
+
+    fn failure(&self, message: String) {
+        self.sink.failure(
+            self.document_id,
+            JobKind::Export,
+            Some(self.recipe_revision),
+            Some(self.export_id),
+            message,
         );
     }
 }
 
+/// A developed export, ready to encode: a normal image, or an HDR gain-map JPEG's two
+/// renditions.
+enum DevelopedExport {
+    Standard(ExportImage),
+    GainMap(GainMapExportImage),
+}
+
+impl DevelopedExport {
+    /// Encode and commit the file `job` asks for.
+    fn write(&self, job: &ExportJob) -> Result<ExportReport, ExportError> {
+        match self {
+            Self::Standard(image) => {
+                export_image(&job.destination, image, &job.frame.info, job.settings)
+            }
+            Self::GainMap(image) => {
+                export_gain_map_image(&job.destination, image, &job.frame.info, job.settings)
+            }
+        }
+    }
+}
+
+/// Develop, encode and commit `job`, reporting every step through `reporter`.
 fn process_export(
     job: ExportJob,
-    sink: &EventSink<WorkerEvent>,
+    reporter: &ExportReporter<'_>,
     pipeline: &CpuPipeline,
     exporter: &mut FallbackExporter,
 ) {
@@ -79,133 +150,121 @@ fn process_export(
     );
     let _guard = span.enter();
     let started = Instant::now();
-    if let Some(headroom_stops) = gain_map_headroom(&job.settings) {
-        process_gain_map_export(
-            job,
-            headroom_stops,
-            sink,
-            pipeline,
-            exporter,
-            &file_name,
-            started,
-        );
-        return;
-    }
-    let upscaler = match resolve_upscaler(&job, sink) {
-        Ok(upscaler) => upscaler,
-        Err(message) => {
-            sink.failure(
-                job.document_id,
-                JobKind::Export,
-                Some(job.recipe_revision),
-                Some(job.export_id),
-                message,
-            );
-            return;
+    let developed = match gain_map_headroom(&job.settings) {
+        Some(headroom_stops) => {
+            develop_gain_map_export(&job, headroom_stops, reporter, pipeline, exporter)
         }
+        None => develop_export(&job, reporter, pipeline, exporter),
     };
+    let (image, processor) = match developed {
+        Ok(developed) => developed,
+        Err(message) => return reporter.failure(message),
+    };
+    reporter.progress("Encoding and committing output");
+    match image.write(&job) {
+        Ok(report) => commit_export(job, reporter.sink, report, processor, started),
+        Err(error) => reporter.failure(format!("Could not write {file_name}: {error}")),
+    }
+}
 
-    sink.progress(
-        job.document_id,
-        JobKind::Export,
-        Some(job.recipe_revision),
-        Some(job.export_id),
-        "Developing full-resolution export",
-    );
-    let rendered = exporter.render_with_upscale(
-        export_request(&job, pipeline),
-        upscaler.as_deref(),
-        &|| false,
+/// Render `job` at full resolution, upscaled when its settings ask for it.
+fn develop_export(
+    job: &ExportJob,
+    reporter: &ExportReporter<'_>,
+    pipeline: &CpuPipeline,
+    exporter: &mut FallbackExporter,
+) -> Result<(DevelopedExport, Processor), String> {
+    let upscaler = resolve_upscaler(job, reporter)?;
+    reporter.progress("Developing full-resolution export");
+    let rendered = exporter
+        .render_with_upscale(
+            export_request(job, pipeline),
+            upscaler.as_deref(),
+            &|| false,
+            |error| {
+                tracing::warn!(%error, "GPU export failed; using CPU reference");
+                reporter.progress(&format!("GPU unavailable; exporting on CPU: {error}"));
+            },
+            || {
+                if let Some(factor) = job.settings.upscale {
+                    reporter.progress(&format!("Upscaling export ({})", factor.label()));
+                }
+            },
+        )
+        .map_err(|error| format!("Full-resolution CPU development failed: {error}"))?;
+    let processor = Processor::from(&rendered);
+    if let ExportRender::Gpu {
+        result,
+        capabilities,
+    } = &rendered
+    {
+        log_gpu_export(result, capabilities);
+    }
+    Ok((DevelopedExport::Standard(rendered.into_image()), processor))
+}
+
+/// Render `job` as an HDR gain-map JPEG, `headroom_stops` above diffuse white, with no
+/// upscaling (see `gain_map_export`).
+fn develop_gain_map_export(
+    job: &ExportJob,
+    headroom_stops: u8,
+    reporter: &ExportReporter<'_>,
+    pipeline: &CpuPipeline,
+    exporter: &mut FallbackExporter,
+) -> Result<(DevelopedExport, Processor), String> {
+    reporter.progress("Developing full-resolution HDR export");
+    let (image, processor) = render_gain_map(
+        exporter,
+        export_request(job, pipeline),
+        headroom_stops,
         |error| {
-            tracing::warn!(%error, "GPU export failed; using CPU reference");
-            sink.progress(
-                job.document_id,
-                JobKind::Export,
-                Some(job.recipe_revision),
-                Some(job.export_id),
-                &format!("GPU unavailable; exporting on CPU: {error}"),
-            );
+            tracing::warn!(%error, "GPU HDR export failed; using CPU reference");
+            reporter.progress(&format!("GPU unavailable; exporting on CPU: {error}"));
         },
-        || {
-            if let Some(factor) = job.settings.upscale {
-                sink.progress(
-                    job.document_id,
-                    JobKind::Export,
-                    Some(job.recipe_revision),
-                    Some(job.export_id),
-                    &format!("Upscaling export ({})", factor.label()),
-                );
-            }
-        },
-    );
-    let (image, processor) = match rendered {
-        Ok(rendered) => {
-            let processor = Processor::from(&rendered);
-            if let ExportRender::Gpu {
-                result,
-                capabilities,
-            } = &rendered
-            {
-                info!(adapter = %capabilities.adapter_name, driver = %capabilities.driver_info, "GPU export device");
-                info!(
-                    sensor_backend = if result.sensor_gpu { "GPU" } else { "CPU" },
-                    upload_ms = result.upload_time.as_millis(),
-                    color_readback_ms = result.color_and_readback_time.as_millis(),
-                    gpu_bytes = result.estimated_gpu_bytes,
-                    combined_gpu_reserved_bytes = result.combined_gpu_reservations.current_bytes,
-                    combined_gpu_peak_reserved_bytes = result.combined_gpu_reservations.peak_bytes,
-                    bands = result.submissions,
-                    "GPU export color processing complete"
-                );
-            }
-            (rendered.into_image(), processor)
-        }
-        Err(error) => {
-            sink.failure(
-                job.document_id,
-                JobKind::Export,
-                Some(job.recipe_revision),
-                Some(job.export_id),
-                format!("Full-resolution CPU development failed: {error}"),
-            );
-            return;
-        }
-    };
+    )
+    .map_err(|error| format!("Full-resolution CPU development failed: {error}"))?;
+    Ok((DevelopedExport::GainMap(image), processor))
+}
 
-    sink.progress(
-        job.document_id,
-        JobKind::Export,
-        Some(job.recipe_revision),
-        Some(job.export_id),
-        "Encoding and committing output",
+fn log_gpu_export(result: &GpuExportResult, capabilities: &GpuCapabilities) {
+    info!(adapter = %capabilities.adapter_name, driver = %capabilities.driver_info, "GPU export device");
+    info!(
+        sensor_backend = if result.sensor_gpu { "GPU" } else { "CPU" },
+        upload_ms = result.upload_time.as_millis(),
+        color_readback_ms = result.color_and_readback_time.as_millis(),
+        gpu_bytes = result.estimated_gpu_bytes,
+        combined_gpu_reserved_bytes = result.combined_gpu_reservations.current_bytes,
+        combined_gpu_peak_reserved_bytes = result.combined_gpu_reservations.peak_bytes,
+        bands = result.submissions,
+        "GPU export color processing complete"
     );
-    match export_image(&job.destination, &image, &job.frame.info, job.settings) {
-        Ok(report) => {
-            let elapsed = started.elapsed();
-            info!(
-                elapsed_ms = elapsed.as_millis(),
-                bytes = report.bytes_written,
-                processor = %processor,
-                "export complete"
-            );
-            sink.send(WorkerEvent::ExportReady {
-                document_id: job.document_id,
-                export_id: job.export_id,
-                recipe_revision: job.recipe_revision,
-                destination: job.destination,
-                report,
-                processor,
-                elapsed,
-            });
-        }
-        Err(error) => sink.failure(
-            job.document_id,
-            JobKind::Export,
-            Some(job.recipe_revision),
-            Some(job.export_id),
-            format!("Could not write {file_name}: {error}"),
-        ),
-    }
+}
+
+/// Report the written file of `job`.
+fn commit_export(
+    job: ExportJob,
+    sink: &EventSink<WorkerEvent>,
+    report: ExportReport,
+    processor: Processor,
+    started: Instant,
+) {
+    let elapsed = started.elapsed();
+    info!(
+        elapsed_ms = elapsed.as_millis(),
+        bytes = report.bytes_written,
+        hdr_headroom_stops = ?gain_map_headroom(&job.settings),
+        processor = %processor,
+        "export complete"
+    );
+    sink.send(WorkerEvent::ExportReady {
+        document_id: job.document_id,
+        export_id: job.export_id,
+        recipe_revision: job.recipe_revision,
+        destination: job.destination,
+        report,
+        processor,
+        elapsed,
+    });
 }
 
 /// The render of `job`: on the GPU-with-CPU-fallback route, unless the job asks for the CPU.
@@ -224,75 +283,10 @@ fn export_request<'a>(job: &'a ExportJob, pipeline: &'a CpuPipeline) -> ExportRe
     }
 }
 
-/// An HDR gain-map JPEG, with no upscaling (see `gain_map_export`).
-fn process_gain_map_export(
-    job: ExportJob,
-    headroom_stops: u8,
-    sink: &EventSink<WorkerEvent>,
-    pipeline: &CpuPipeline,
-    exporter: &mut FallbackExporter,
-    file_name: &str,
-    started: Instant,
-) {
-    let progress = |message: &str| {
-        sink.progress(
-            job.document_id,
-            JobKind::Export,
-            Some(job.recipe_revision),
-            Some(job.export_id),
-            message,
-        );
-    };
-    let fail = |message: String| {
-        sink.failure(
-            job.document_id,
-            JobKind::Export,
-            Some(job.recipe_revision),
-            Some(job.export_id),
-            message,
-        );
-    };
-    progress("Developing full-resolution HDR export");
-    let (image, processor) = match render_gain_map(
-        exporter,
-        export_request(&job, pipeline),
-        headroom_stops,
-        |error| {
-            tracing::warn!(%error, "GPU HDR export failed; using CPU reference");
-            progress(&format!("GPU unavailable; exporting on CPU: {error}"));
-        },
-    ) {
-        Ok(rendered) => rendered,
-        Err(error) => return fail(format!("Full-resolution CPU development failed: {error}")),
-    };
-    progress("Encoding and committing output");
-    match export_gain_map_image(&job.destination, &image, &job.frame.info, job.settings) {
-        Ok(report) => {
-            let elapsed = started.elapsed();
-            info!(
-                elapsed_ms = elapsed.as_millis(),
-                bytes = report.bytes_written,
-                headroom_stops,
-                processor = %processor,
-                "HDR export complete"
-            );
-            sink.send(WorkerEvent::ExportReady {
-                document_id: job.document_id,
-                export_id: job.export_id,
-                recipe_revision: job.recipe_revision,
-                destination: job.destination,
-                report,
-                processor,
-                elapsed,
-            });
-        }
-        Err(error) => fail(format!("Could not write {file_name}: {error}")),
-    }
-}
-
+/// The upscaler `job` asks for: the loaded one, or its package loaded now.
 fn resolve_upscaler(
     job: &ExportJob,
-    sink: &EventSink<WorkerEvent>,
+    reporter: &ExportReporter<'_>,
 ) -> Result<Option<Arc<Upscaler>>, String> {
     match (job.settings.upscale, &job.upscaler) {
         (None, None) => Ok(None),
@@ -325,13 +319,7 @@ fn resolve_upscaler(
                     factor, requested
                 ));
             }
-            sink.progress(
-                job.document_id,
-                JobKind::Export,
-                Some(job.recipe_revision),
-                Some(job.export_id),
-                &format!("Loading {} upscale model", factor.label()),
-            );
+            reporter.progress(&format!("Loading {} upscale model", factor.label()));
             Upscaler::load_package(dir, *factor, *backend)
                 .map(Arc::new)
                 .map(Some)
