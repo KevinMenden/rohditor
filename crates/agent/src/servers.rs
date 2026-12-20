@@ -114,7 +114,11 @@ pub fn known_agents() -> Vec<AgentServer> {
             "Gemini CLI",
             AgentCommand::new("gemini", &["--acp"]),
         ),
-        known("opencode", "OpenCode", AgentCommand::new("opencode", &["acp"])),
+        known(
+            "opencode",
+            "OpenCode",
+            AgentCommand::new("opencode", &["acp"]),
+        ),
         known("hermes", "Hermes", AgentCommand::new("hermes", &["acp"])),
     ]
 }
