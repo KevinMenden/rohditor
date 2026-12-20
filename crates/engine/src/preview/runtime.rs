@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use rohditor_core::{PreviewOptions, StageTimings, cpu_only_stage_reason};
 use rohditor_edit::EditRecipe;
-use rohditor_gpu::GpuDisplayReadback;
+use rohditor_gpu::{GpuDisplayReadback, GpuPreviewFrame};
 use rohditor_raw::RawFrame;
 use tracing::{info, warn};
 
@@ -398,6 +398,8 @@ impl PreviewRuntime {
         )
     }
 
+    /// Re-render the resident GPU base of `preview` with `request`'s recipe, without the
+    /// worker. Returns whether the GPU served the request.
     fn render_resident(
         &mut self,
         coordinator: &RenderCoordinator,
@@ -408,22 +410,13 @@ impl PreviewRuntime {
         let Some(resident) = preview.gpu.take() else {
             return (false, PreviewOutcome::default());
         };
-        let GpuDocumentPreview {
-            algorithm,
-            resolution,
-            source,
-            frame,
-            ..
-        } = resident;
         // A histogram readback in flight goes on: it shows a recent frame, and
         // dropping it would mean no update until the drag pauses.
         preview.histogram_due = None;
         preview.histogram_revision = None;
-        let revision = request.revision;
-        let current_ticket = preview.ticket(revision);
         let previous_worker = preview.diagnostics.map(|diagnostics| diagnostics.worker);
         preview.status = Some((
-            revision,
+            request.revision,
             match render {
                 ResidentRender::Exact => "Applying edits to resident GPU preview",
                 ResidentRender::WhiteBalanceDraft => {
@@ -433,113 +426,97 @@ impl PreviewRuntime {
             .to_owned(),
         ));
 
-        let output_policy = request.options.render.output_policy;
-        let result = self
-            .gpu
-            .as_ref()
-            .ok_or_else(|| "the GPU processor is no longer active while applying edits".to_owned())
-            .and_then(|runtime| {
-                let processor = runtime.processor();
-                match (&source, render) {
-                    (GpuDocumentSource::Reduced(source), ResidentRender::Exact) => {
-                        processor.render(source, &request.recipe, output_policy, Some(frame))
-                    }
-                    (GpuDocumentSource::Reduced(source), ResidentRender::WhiteBalanceDraft) => {
-                        processor.render_white_balance_draft(
-                            source,
-                            &request.recipe,
-                            output_policy,
-                            Some(frame),
-                        )
-                    }
-                    (GpuDocumentSource::Full(_), ResidentRender::Exact) => {
-                        return Err(
-                            "full-resolution GPU inspection must be rebuilt by the worker"
-                                .to_owned(),
-                        );
-                    }
-                    (GpuDocumentSource::Full(_), ResidentRender::WhiteBalanceDraft) => {
-                        return Err(
-                            "full-resolution GPU inspection requires an exact white-balance rebuild"
-                                .to_owned(),
-                        );
-                    }
-                }
-                .map_err(|error| error.to_string())
-            });
-
-        match result {
-            Ok(frame) => {
-                let submission = frame.submission_time();
-                let mut worker = previous_worker.unwrap_or_else(|| draft_worker(algorithm));
-                worker.backend = PreviewBackend::GpuBase;
-                worker.cache_hits = PreviewCacheHits {
-                    decoded: true,
-                    reconstructed: true,
-                    demosaiced: false,
-                    adjusted: false,
-                };
-                worker.timings = StageTimings {
-                    adjustments: submission,
-                    total: submission,
-                    ..StageTimings::default()
-                };
-                worker.workspace_reused = false;
-                let diagnostics = DocumentPreviewDiagnostics {
-                    worker,
-                    gpu_upload_preparation: None,
-                    gpu_submission: Some(submission),
-                    gpu_queue_completion: frame.queue_completion_time(),
-                    gpu_histogram_readback: None,
-                    gpu_display_copy: None,
-                    gpu_textures_reused: Some(frame.textures_reused()),
-                    gpu_resident_bytes: source
-                        .estimated_bytes()
-                        .saturating_add(frame.estimated_bytes()),
-                };
-                info!(
-                    document_id = preview.document_id(),
-                    revision,
-                    width = frame.output_dimensions().0,
-                    height = frame.output_dimensions().1,
-                    submission_us = submission.as_micros(),
-                    white_balance_draft = render == ResidentRender::WhiteBalanceDraft,
-                    "GPU preview adjustment complete"
-                );
-                let mut outcome = PreviewOutcome {
-                    repaint: true,
-                    ..PreviewOutcome::default()
-                };
-                if preview_intent_matches_resolution(preview.intent(), resolution) {
-                    preview.install_gpu(
-                        GpuDocumentPreview {
-                            ticket: current_ticket,
-                            algorithm,
-                            resolution,
-                            source,
-                            frame,
-                        },
-                        request.histogram_always,
-                    );
-                    preview.last_time = Some(submission);
-                    preview.diagnostics = Some(diagnostics);
-                    outcome.error = MessageUpdate::Clear;
-                } else {
-                    // The viewport moved on to another presentation while the
-                    // resident frame rendered; its frame is no longer wanted.
-                    preview.release_gpu();
-                }
-                (true, outcome)
-            }
+        let GpuDocumentPreview {
+            algorithm,
+            resolution,
+            source,
+            frame,
+            ..
+        } = resident;
+        let frame = match self.run_resident_render(&source, frame, request, render) {
+            Ok(frame) => frame,
             Err(error) => {
                 // The old frame was consumed by the failed render.
-                preview.release_gpu();
-                (
-                    false,
-                    self.handle_gpu_failure(coordinator, preview, request, error),
-                )
+                let outcome = self.fail_gpu_frame(coordinator, preview, request, error);
+                return (false, outcome);
             }
+        };
+        let submission = frame.submission_time();
+        info!(
+            document_id = preview.document_id(),
+            revision = request.revision,
+            width = frame.output_dimensions().0,
+            height = frame.output_dimensions().1,
+            submission_us = submission.as_micros(),
+            white_balance_draft = render == ResidentRender::WhiteBalanceDraft,
+            "GPU preview adjustment complete"
+        );
+        let worker = resident_worker_diagnostics(previous_worker, algorithm, submission);
+        let diagnostics = DocumentPreviewDiagnostics::gpu(worker, None, &source, &frame);
+        let resident = GpuDocumentPreview {
+            ticket: preview.ticket(request.revision),
+            algorithm,
+            resolution,
+            source,
+            frame,
+        };
+        let outcome = install_resident_frame(preview, request, resident, diagnostics);
+        (true, outcome)
+    }
+
+    /// Render `frame` again from the resident `source` with `request`'s recipe. A
+    /// full-resolution source cannot be re-rendered here; the worker rebuilds it.
+    fn run_resident_render(
+        &self,
+        source: &GpuDocumentSource,
+        frame: GpuPreviewFrame,
+        request: &PreviewRequest,
+        render: ResidentRender,
+    ) -> Result<GpuPreviewFrame, String> {
+        let runtime = self.gpu.as_ref().ok_or_else(|| {
+            "the GPU processor is no longer active while applying edits".to_owned()
+        })?;
+        let processor = runtime.processor();
+        let output_policy = request.options.render.output_policy;
+        let source = match source {
+            GpuDocumentSource::Reduced(source) => source,
+            GpuDocumentSource::Full(_) => {
+                return Err(match render {
+                    ResidentRender::Exact => {
+                        "full-resolution GPU inspection must be rebuilt by the worker"
+                    }
+                    ResidentRender::WhiteBalanceDraft => {
+                        "full-resolution GPU inspection requires an exact white-balance rebuild"
+                    }
+                }
+                .to_owned());
+            }
+        };
+        match render {
+            ResidentRender::Exact => {
+                processor.render(source, &request.recipe, output_policy, Some(frame))
+            }
+            ResidentRender::WhiteBalanceDraft => processor.render_white_balance_draft(
+                source,
+                &request.recipe,
+                output_policy,
+                Some(frame),
+            ),
         }
+        .map_err(|error| error.to_string())
+    }
+
+    /// A GPU render failed after taking the resident frame: drop what is left of it and
+    /// fall back (see [`Self::handle_gpu_failure`]).
+    fn fail_gpu_frame(
+        &mut self,
+        coordinator: &RenderCoordinator,
+        preview: &mut DocumentPreview,
+        request: &PreviewRequest,
+        error: String,
+    ) -> PreviewOutcome {
+        preview.release_gpu();
+        self.handle_gpu_failure(coordinator, preview, request, error)
     }
 
     /// Adopt a GPU base the worker prepared and render it.
@@ -594,18 +571,12 @@ impl PreviewRuntime {
             Ok((source, frame)) => {
                 let elapsed =
                     diagnostics.timings.total + upload_preparation + frame.submission_time();
-                let preview_diagnostics = DocumentPreviewDiagnostics {
-                    worker: diagnostics,
-                    gpu_upload_preparation: Some(upload_preparation),
-                    gpu_submission: Some(frame.submission_time()),
-                    gpu_queue_completion: frame.queue_completion_time(),
-                    gpu_histogram_readback: None,
-                    gpu_display_copy: None,
-                    gpu_textures_reused: Some(frame.textures_reused()),
-                    gpu_resident_bytes: source
-                        .estimated_bytes()
-                        .saturating_add(frame.estimated_bytes()),
-                };
+                let preview_diagnostics = DocumentPreviewDiagnostics::gpu(
+                    diagnostics,
+                    Some(upload_preparation),
+                    &source,
+                    &frame,
+                );
                 info!(
                     document_id = ticket.document_id,
                     revision = ticket.revision,
@@ -638,11 +609,8 @@ impl PreviewRuntime {
                     repaint: true,
                 }
             }
-            Err(error) => {
-                // The previous frame was handed to the failed render.
-                preview.release_gpu();
-                self.handle_gpu_failure(coordinator, preview, request, error)
-            }
+            // The previous frame was handed to the failed render.
+            Err(error) => self.fail_gpu_frame(coordinator, preview, request, error),
         }
     }
 
@@ -710,6 +678,55 @@ impl PreviewRuntime {
 }
 
 /// Diagnostics for a resident re-render that has no earlier worker result.
+/// The worker diagnostics of a frame the resident GPU base rendered in `submission`: those of
+/// the frame before (or a fit-size draft's), marked as served from the decoded and
+/// reconstructed base.
+fn resident_worker_diagnostics(
+    previous: Option<WorkerPreviewDiagnostics>,
+    algorithm: rohditor_demosaic::DemosaicAlgorithm,
+    submission: Duration,
+) -> WorkerPreviewDiagnostics {
+    let mut worker = previous.unwrap_or_else(|| draft_worker(algorithm));
+    worker.backend = PreviewBackend::GpuBase;
+    worker.cache_hits = PreviewCacheHits {
+        decoded: true,
+        reconstructed: true,
+        demosaiced: false,
+        adjusted: false,
+    };
+    worker.timings = StageTimings {
+        adjustments: submission,
+        total: submission,
+        ..StageTimings::default()
+    };
+    worker.workspace_reused = false;
+    worker
+}
+
+/// Show the re-rendered `resident` frame, unless the viewport moved on to another
+/// presentation while it rendered.
+fn install_resident_frame(
+    preview: &mut DocumentPreview,
+    request: &PreviewRequest,
+    resident: GpuDocumentPreview,
+    diagnostics: DocumentPreviewDiagnostics,
+) -> PreviewOutcome {
+    let mut outcome = PreviewOutcome {
+        repaint: true,
+        ..PreviewOutcome::default()
+    };
+    if preview_intent_matches_resolution(preview.intent(), resident.resolution) {
+        preview.install_gpu(resident, request.histogram_always);
+        preview.last_time = diagnostics.gpu_submission;
+        preview.diagnostics = Some(diagnostics);
+        outcome.error = MessageUpdate::Clear;
+    } else {
+        // Its frame is no longer wanted.
+        preview.release_gpu();
+    }
+    outcome
+}
+
 fn draft_worker(algorithm: rohditor_demosaic::DemosaicAlgorithm) -> WorkerPreviewDiagnostics {
     WorkerPreviewDiagnostics::new(
         PreviewBackend::GpuBase,
