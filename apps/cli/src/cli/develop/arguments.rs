@@ -188,67 +188,34 @@ mod tests {
 
     use super::*;
     use crate::cli::args::{Cli, Command};
-    use crate::cli::model::NeuralArgs;
-    use crate::cli::values::{
-        CliColorSpace, CliCropPolicy, CliDemosaic, CliHighlightMethod, CliMetadata, CliOutputGamut,
-        CliRenderingProfile, CliTiffCompression, ExportProcessor, RgbMultipliers,
-    };
+    use crate::cli::values::{CliHighlightMethod, CliTiffCompression, RgbMultipliers};
+
+    /// `develop input.arw output.jpg` with `flags`.
+    fn parse_develop(flags: &[&str]) -> DevelopArguments {
+        let arguments = ["rohditor-cli", "develop", "input.arw", "output.jpg"]
+            .iter()
+            .chain(flags);
+        let Command::Develop(arguments) = Cli::try_parse_from(arguments)
+            .expect("develop arguments should parse")
+            .command
+        else {
+            panic!("expected develop command");
+        };
+        arguments
+    }
 
     #[test]
     fn develop_selects_export_format_and_parses_three_relative_wb_values() {
-        let base = DevelopArguments {
-            processor: ExportProcessor::Cpu,
-            exposure: 0.0,
-            contrast: 0.0,
-            highlights: 0.0,
-            shadows: 0.0,
-            whites: 0.0,
-            blacks: 0.0,
-            tone_points: Vec::new(),
-            saturation: 1.0,
-            vibrance: 0.0,
-            highlight_reconstruction: CliHighlightMethod::Off,
-            highlight_clip_threshold: None,
-            highlight_detection_threshold: None,
-            white_balance: None,
-            camera_profile: None,
-            rendering_profile: CliRenderingProfile::Standard,
-            false_color_steps: 0,
-            defringe_purple: 0.0,
-            defringe_purple_hue: [270.0, 330.0],
-            defringe_green: 0.0,
-            defringe_green_hue: [75.0, 150.0],
-            chroma_nr: 0.0,
-            luma_nr: 0.0,
-            luma_nr_detail: 0.5,
-            neural_denoise: 1.0,
-            capture_sharpening: false,
-            capture_amount: 0.5,
-            capture_radius: 0.6,
-            capture_noise_protection: 0.5,
-            output_gamut: CliOutputGamut::Clip,
-            color_space: CliColorSpace::Srgb,
-            temperature: None,
-            tint: 0.0,
-            crop: CliCropPolicy::Recommended,
-            demosaic: CliDemosaic::Bilinear,
-            neural: NeuralArgs::default(),
-            lens_profile: "off".to_owned(),
-            no_lens_distortion: false,
-            no_lens_vignetting: false,
-            no_lens_tca: false,
-            orientation: None,
-            jpeg_quality: None,
-            hdr_headroom: None,
-            bit_depth: None,
-            tiff_compression: None,
-            long_edge: None,
-            fit: None,
-            output_sharpen: None,
-            dither: false,
-            metadata: CliMetadata::Safe,
-            force: false,
-        };
+        let base = parse_develop(&[
+            "--processor",
+            "cpu",
+            "--highlight-reconstruction",
+            "off",
+            "--rendering-profile",
+            "standard",
+            "--demosaic",
+            "bilinear",
+        ]);
         assert!(develop_export_settings(Path::new("developed.PNG"), &base).is_ok());
         assert!(develop_export_settings(Path::new("developed.jpg"), &base).is_ok());
         assert!(develop_export_settings(Path::new("developed.bmp"), &base).is_err());
@@ -362,13 +329,13 @@ mod tests {
             "--no-lens-tca",
         ])
         .expect("lens profile flags should parse");
-        let Command::Develop {
+        let Command::Develop(DevelopArguments {
             lens_profile,
             no_lens_distortion,
             no_lens_vignetting,
             no_lens_tca,
             ..
-        } = parsed.command
+        }) = parsed.command
         else {
             panic!("expected develop command");
         };
@@ -391,12 +358,12 @@ mod tests {
             "1.25",
         ])
         .expect("clip threshold options should parse");
-        let Command::Develop {
+        let Command::Develop(DevelopArguments {
             highlight_reconstruction,
             highlight_clip_threshold,
             highlight_detection_threshold,
             ..
-        } = parsed.command
+        }) = parsed.command
         else {
             panic!("expected develop command");
         };
@@ -439,11 +406,11 @@ mod tests {
             "0.8",
         ])
         .expect("Opposed threshold options should parse");
-        let Command::Develop {
+        let Command::Develop(DevelopArguments {
             highlight_reconstruction,
             highlight_detection_threshold,
             ..
-        } = opposed.command
+        }) = opposed.command
         else {
             panic!("expected develop command");
         };

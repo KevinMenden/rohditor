@@ -4,25 +4,16 @@ use std::path::PathBuf;
 
 use anyhow::Result;
 use clap::{Parser, Subcommand};
-use rohditor_core::{
-    HDR_HEADROOM_STOPS_MAX, HDR_HEADROOM_STOPS_MIN, JPEG_QUALITY_MAX, JPEG_QUALITY_MIN,
-    OutputMedium, OutputSharpening, OutputSharpeningStrength,
-};
-use rohditor_edit::{
-    BLACKS_RANGE, CONTRAST_RANGE, EXPOSURE_EV_RANGE, HIGHLIGHTS_RANGE, NoiseReduction,
-    SATURATION_RANGE, SHADOWS_RANGE, TINT_RANGE, VIBRANCE_RANGE, WHITES_RANGE,
-};
+use rohditor_core::{OutputMedium, OutputSharpening, OutputSharpeningStrength};
+use rohditor_edit::NoiseReduction;
 
 use super::detail_compare::DetailStage;
+use super::develop::DevelopArguments;
 use super::export::ExportArguments;
 use super::index::IndexCommand;
 use super::model::{ModelCommand, NeuralArgs};
 use super::plugin::PluginCommand;
-use super::values::{
-    CliBitDepth, CliColorSpace, CliCropPolicy, CliDemosaic, CliHighlightMethod, CliMetadata,
-    CliOrientation, CliOutputGamut, CliRenderingProfile, CliTiffCompression, ExportProcessor,
-    RgbMultipliers,
-};
+use super::values::CliDemosaic;
 
 #[derive(Debug, Parser)]
 #[command(
@@ -70,237 +61,7 @@ pub(super) enum Command {
     },
 
     /// Develop the RAW mosaic and transactionally export an sRGB JPEG or PNG.
-    Develop {
-        /// RAW file to develop. Detection uses file contents, not this extension.
-        #[arg(value_name = "FILE")]
-        file: PathBuf,
-
-        /// sRGB destination (`.jpg`, `.jpeg`, or `.png`).
-        #[arg(value_name = "OUTPUT")]
-        output: PathBuf,
-
-        /// Exposure compensation in stops (-5 to +5).
-        #[arg(long, default_value_t = EXPOSURE_EV_RANGE.neutral, allow_hyphen_values = true)]
-        exposure: f32,
-
-        /// Contrast in stops of slope around 18% gray (-1 to +1).
-        #[arg(long, default_value_t = CONTRAST_RANGE.neutral, allow_hyphen_values = true)]
-        contrast: f32,
-
-        /// Recover or increase highlight luminance (-1 to +1).
-        #[arg(long, default_value_t = HIGHLIGHTS_RANGE.neutral, allow_hyphen_values = true)]
-        highlights: f32,
-
-        /// Recover or increase shadow luminance (-1 to +1).
-        #[arg(long, default_value_t = SHADOWS_RANGE.neutral, allow_hyphen_values = true)]
-        shadows: f32,
-
-        /// Adjust the brightest white tones (-1 to +1).
-        #[arg(long, default_value_t = WHITES_RANGE.neutral, allow_hyphen_values = true)]
-        whites: f32,
-
-        /// Adjust the darkest black tones (-1 to +1).
-        #[arg(long, default_value_t = BLACKS_RANGE.neutral, allow_hyphen_values = true)]
-        blacks: f32,
-
-        /// A tone curve point as sRGB-encoded `INPUT,OUTPUT` (0 to 1), between the
-        /// fixed ends (0,0) and (1,1). Repeat for more points, in input order.
-        #[arg(long = "tone-point", value_name = "INPUT,OUTPUT", value_parser = parse_tone_point)]
-        tone_points: Vec<[f32; 2]>,
-
-        /// Rec.2020 luminance-relative saturation (0 to 2; 1 is neutral).
-        #[arg(long, default_value_t = SATURATION_RANGE.neutral)]
-        saturation: f32,
-
-        /// Increase or reduce saturation preferentially in less-saturated colors (-1 to +1).
-        #[arg(long, default_value_t = VIBRANCE_RANGE.neutral, allow_hyphen_values = true)]
-        vibrance: f32,
-
-        /// RAW-stage highlight handling.
-        #[arg(long, value_enum, default_value_t = CliHighlightMethod::Clip)]
-        highlight_reconstruction: CliHighlightMethod,
-
-        /// Effective normalized white threshold for highlight clipping (0.5 to 1.5);
-        /// levels resolve at threshold x 0.987 safety margin below nominal white.
-        #[arg(
-            long = "highlight-clip-threshold",
-            alias = "highlight-threshold",
-            allow_hyphen_values = true
-        )]
-        highlight_clip_threshold: Option<f32>,
-
-        /// Camera-native detection threshold for Opposed (0.5 to 1.5);
-        /// detection resolves at threshold x 0.987 safety margin below nominal white.
-        #[arg(long, allow_hyphen_values = true)]
-        highlight_detection_threshold: Option<f32>,
-
-        /// R,G,B multipliers relative to the as-shot white balance.
-        #[arg(long, value_name = "RED,GREEN,BLUE")]
-        white_balance: Option<RgbMultipliers>,
-
-        /// DNG Camera Profile (DCP) to embed in the recipe: its matrices, hue/saturation map, and look table.
-        #[arg(long, value_name = "PROFILE.dcp")]
-        camera_profile: Option<PathBuf>,
-
-        /// Moiré / false-color suppression: median passes over the color
-        /// differences (0 to 5; 0 is off). Runs on the CPU.
-        #[arg(long, default_value_t = 0, value_parser = clap::value_parser!(u8).range(0..=5))]
-        false_color_steps: u8,
-
-        /// Purple defringe strength (0 to 1; 0 is off). Runs on the CPU.
-        #[arg(long, default_value_t = 0.0)]
-        defringe_purple: f32,
-
-        /// Hue range of purple fringes in degrees, `START,END` (10 to 90 wide).
-        #[arg(long, value_name = "START,END", default_value = "270,330", value_parser = parse_hue_range)]
-        defringe_purple_hue: [f32; 2],
-
-        /// Green defringe strength (0 to 1; 0 is off). Runs on the CPU.
-        #[arg(long, default_value_t = 0.0)]
-        defringe_green: f32,
-
-        /// Hue range of green fringes in degrees, `START,END` (10 to 90 wide).
-        #[arg(long, value_name = "START,END", default_value = "75,150", value_parser = parse_hue_range)]
-        defringe_green_hue: [f32; 2],
-
-        /// Chroma noise reduction strength (0 to 1; 0 is off). Runs on the CPU.
-        #[arg(long, default_value_t = 0.0)]
-        chroma_nr: f32,
-
-        /// Luminance noise reduction strength (0 to 1; 0 is off). Runs on the CPU.
-        #[arg(long, default_value_t = 0.0)]
-        luma_nr: f32,
-        /// Fine texture the luminance noise reduction keeps (0 to 1; higher keeps more).
-        #[arg(long, default_value_t = 0.5)]
-        luma_nr_detail: f32,
-        /// Neural demosaic denoise strength (0 to 1; 1 is fully denoised, lower
-        /// puts part of the removed noise back as grain). Only with `--demosaic neural`.
-        #[arg(long, default_value_t = 1.0)]
-        neural_denoise: f32,
-
-        /// Enable source-resolution capture sharpening (eight RL iterations).
-        #[arg(long)]
-        capture_sharpening: bool,
-        /// Capture sharpening blend (0 to 1).
-        #[arg(long, default_value_t = 0.5)]
-        capture_amount: f32,
-        /// Capture Gaussian sigma in source pixels (0.3 to 1.2).
-        #[arg(long, default_value_t = 0.6)]
-        capture_radius: f32,
-        /// Suppress sharpening in low-contrast/noisy areas (0 to 1).
-        #[arg(long, default_value_t = 0.5)]
-        capture_noise_protection: f32,
-
-        /// Base rendering: Matched (tone and color fitted to the camera JPEG),
-        /// Standard tone rendering, or Neutral identity rendering.
-        #[arg(long, value_enum, default_value_t = CliRenderingProfile::Matched)]
-        rendering_profile: CliRenderingProfile,
-
-        /// Gamut handling into the output color space after rendering and
-        /// creative edits.
-        #[arg(long, value_enum, default_value_t = CliOutputGamut::Clip)]
-        output_gamut: CliOutputGamut,
-
-        /// Color space of the developed file; its ICC profile is embedded.
-        #[arg(long, value_enum, default_value_t = CliColorSpace::Srgb)]
-        color_space: CliColorSpace,
-
-        /// Color execution backend for full-resolution export.
-        #[arg(long, value_enum, default_value_t = ExportProcessor::Auto)]
-        processor: ExportProcessor,
-
-        /// Absolute camera-calibrated white-balance temperature in Kelvin
-        /// (2000 to 25000). If omitted, the source's As Shot estimate is used.
-        #[arg(long, allow_hyphen_values = true)]
-        temperature: Option<f32>,
-
-        /// Green/magenta tint offset from As Shot (-1 to +1); implies
-        /// Temperature/Tint white balance.
-        #[arg(long, default_value_t = TINT_RANGE.neutral, allow_hyphen_values = true)]
-        tint: f32,
-
-        /// RAW sensor crop policy, applied before normalization.
-        #[arg(long, value_enum, default_value_t = CliCropPolicy::Recommended)]
-        crop: CliCropPolicy,
-
-        /// CPU demosaic algorithm.
-        #[arg(long, value_enum, default_value_t = CliDemosaic::Amaze)]
-        demosaic: CliDemosaic,
-
-        #[command(flatten)]
-        neural: NeuralArgs,
-
-        /// Lens profile selection: off, auto (the corrections embedded in the
-        /// file, else Lensfun), embedded, or a stable Lensfun profile ID.
-        #[arg(long, default_value = "off")]
-        lens_profile: String,
-
-        /// Do not apply the selected profile's distortion correction.
-        #[arg(long)]
-        no_lens_distortion: bool,
-
-        /// Do not apply the selected profile's vignetting correction.
-        #[arg(long)]
-        no_lens_vignetting: bool,
-
-        /// Do not apply the selected profile's chromatic-aberration correction.
-        #[arg(long)]
-        no_lens_tca: bool,
-
-        /// Replace the RAW orientation metadata with an explicit transform.
-        #[arg(long, value_enum)]
-        orientation: Option<CliOrientation>,
-
-        /// JPEG quality from 1 (smallest) to 100 (highest); JPEG only.
-        #[arg(
-            long,
-            value_name = "1-100",
-            value_parser = clap::value_parser!(u8).range(i64::from(JPEG_QUALITY_MIN)..=i64::from(JPEG_QUALITY_MAX))
-        )]
-        jpeg_quality: Option<u8>,
-
-        /// Write an HDR gain-map JPEG whose highlights reach this many stops above diffuse
-        /// white on an HDR display; JPEG only. Pair it with `--color-space display-p3`.
-        #[arg(
-            long,
-            value_name = "STOPS",
-            value_parser = clap::value_parser!(u8).range(i64::from(HDR_HEADROOM_STOPS_MIN)..=i64::from(HDR_HEADROOM_STOPS_MAX))
-        )]
-        hdr_headroom: Option<u8>,
-
-        /// Integer sample depth; PNG and TIFF only (default: 8).
-        #[arg(long, value_enum, value_name = "8|16")]
-        bit_depth: Option<CliBitDepth>,
-
-        /// TIFF strip compression; TIFF only (default: deflate).
-        #[arg(long, value_enum)]
-        tiff_compression: Option<CliTiffCompression>,
-
-        /// Resize so the longer edge has this many pixels (never upscales).
-        #[arg(long, value_name = "PIXELS", conflicts_with = "fit", value_parser = clap::value_parser!(u32).range(1..))]
-        long_edge: Option<u32>,
-
-        /// Resize to fit inside a WxH bounding box (never upscales).
-        #[arg(long, value_name = "WxH", value_parser = parse_fit_box)]
-        fit: Option<(u32, u32)>,
-
-        /// Sharpen after resizing: MEDIUM[:STRENGTH] with medium screen, matte
-        /// or glossy and strength low, standard (default) or high.
-        #[arg(long, value_name = "MEDIUM[:STRENGTH]", value_parser = parse_output_sharpening)]
-        output_sharpen: Option<OutputSharpening>,
-
-        /// Apply deterministic ordered dithering before integer quantization.
-        #[arg(long)]
-        dither: bool,
-
-        /// Preserve selected safe capture EXIF fields or omit source metadata.
-        #[arg(long, value_enum, default_value_t = CliMetadata::Safe)]
-        metadata: CliMetadata,
-
-        /// Replace an existing output file.
-        #[arg(long)]
-        force: bool,
-    },
+    Develop(DevelopArguments),
 
     /// Develop and export many RAW files at once with their saved recipes.
     Export(ExportArguments),
@@ -552,26 +313,6 @@ pub(super) enum Command {
     },
 }
 
-/// Parse `START,END` degrees. Range checks are left to recipe validation.
-fn parse_hue_range(value: &str) -> Result<[f32; 2], String> {
-    parse_pair(value, "expected START,END in degrees")
-}
-
-fn parse_tone_point(value: &str) -> Result<[f32; 2], String> {
-    parse_pair(value, "expected INPUT,OUTPUT from 0 to 1")
-}
-
-/// Two comma-separated numbers.
-fn parse_pair(value: &str, expected: &str) -> Result<[f32; 2], String> {
-    let (start, end) = value.split_once(',').ok_or_else(|| expected.to_owned())?;
-    let parse = |text: &str| {
-        text.trim()
-            .parse::<f32>()
-            .map_err(|error| error.to_string())
-    };
-    Ok([parse(start)?, parse(end)?])
-}
-
 /// Parse `WxH` (e.g. `2048x1365`) with both sides at least one pixel.
 pub(super) fn parse_fit_box(value: &str) -> Result<(u32, u32), String> {
     let (width, height) = value
@@ -614,6 +355,7 @@ mod tests {
     use rohditor_demosaic::DemosaicAlgorithm;
 
     use super::*;
+    use crate::cli::values::{CliHighlightMethod, CliOutputGamut, CliRenderingProfile};
 
     #[test]
     fn develop_accepts_the_stable_mhc_cli_value() {
@@ -626,7 +368,7 @@ mod tests {
             "mhc",
         ])
         .expect("mhc is a supported development algorithm");
-        let Command::Develop { demosaic, .. } = parsed.command else {
+        let Command::Develop(DevelopArguments { demosaic, .. }) = parsed.command else {
             panic!("expected develop command");
         };
         assert!(matches!(demosaic, CliDemosaic::MalvarHeCutler));
@@ -640,7 +382,7 @@ mod tests {
             "rcd",
         ])
         .expect("rcd is a supported development algorithm");
-        let Command::Develop { demosaic, .. } = rcd.command else {
+        let Command::Develop(DevelopArguments { demosaic, .. }) = rcd.command else {
             panic!("expected develop command");
         };
         assert!(matches!(demosaic, CliDemosaic::Rcd));
@@ -655,7 +397,7 @@ mod tests {
             "amaze",
         ])
         .expect("amaze is a supported development algorithm");
-        let Command::Develop { demosaic, .. } = amaze.command else {
+        let Command::Develop(DevelopArguments { demosaic, .. }) = amaze.command else {
             panic!("expected develop command");
         };
         assert!(matches!(demosaic, CliDemosaic::Amaze));
@@ -663,11 +405,11 @@ mod tests {
 
         let defaulted = Cli::try_parse_from(["rohditor-cli", "develop", "input.arw", "output.jpg"])
             .expect("development defaults parse");
-        let Command::Develop {
+        let Command::Develop(DevelopArguments {
             demosaic,
             highlight_reconstruction,
             ..
-        } = defaulted.command
+        }) = defaulted.command
         else {
             panic!("expected develop command");
         };
@@ -686,7 +428,7 @@ mod tests {
             "studio.dcp",
         ])
         .expect("camera profile option should parse");
-        let Command::Develop { camera_profile, .. } = parsed.command else {
+        let Command::Develop(DevelopArguments { camera_profile, .. }) = parsed.command else {
             panic!("expected develop command");
         };
         assert_eq!(camera_profile, Some(PathBuf::from("studio.dcp")));
@@ -696,9 +438,9 @@ mod tests {
     fn develop_parses_capture_controls_and_defaults_off() {
         let defaults = Cli::try_parse_from(["rohditor-cli", "develop", "photo.ARW", "out.png"])
             .expect("default CLI");
-        let Command::Develop {
+        let Command::Develop(DevelopArguments {
             capture_sharpening, ..
-        } = defaults.command
+        }) = defaults.command
         else {
             panic!("develop command");
         };
@@ -717,13 +459,13 @@ mod tests {
             "0.3",
         ])
         .expect("capture CLI");
-        let Command::Develop {
+        let Command::Develop(DevelopArguments {
             capture_sharpening,
             capture_amount,
             capture_radius,
             capture_noise_protection,
             ..
-        } = parsed.command
+        }) = parsed.command
         else {
             panic!("develop command");
         };
@@ -738,9 +480,9 @@ mod tests {
     fn develop_parses_rendering_profile_and_defaults_to_matched() {
         let defaulted = Cli::try_parse_from(["rohditor-cli", "develop", "input.arw", "output.jpg"])
             .expect("default rendering should parse");
-        let Command::Develop {
+        let Command::Develop(DevelopArguments {
             rendering_profile, ..
-        } = defaulted.command
+        }) = defaulted.command
         else {
             panic!("expected develop command");
         };
@@ -755,9 +497,9 @@ mod tests {
             "neutral",
         ])
         .expect("neutral rendering should parse");
-        let Command::Develop {
+        let Command::Develop(DevelopArguments {
             rendering_profile, ..
-        } = neutral.command
+        }) = neutral.command
         else {
             panic!("expected develop command");
         };
@@ -768,7 +510,7 @@ mod tests {
     fn develop_parses_output_gamut_and_defaults_to_clip() {
         let defaulted = Cli::try_parse_from(["rohditor-cli", "develop", "input.arw", "output.jpg"])
             .expect("default output gamut should parse");
-        let Command::Develop { output_gamut, .. } = defaulted.command else {
+        let Command::Develop(DevelopArguments { output_gamut, .. }) = defaulted.command else {
             panic!("expected develop command");
         };
         assert!(matches!(output_gamut, CliOutputGamut::Clip));
@@ -782,7 +524,7 @@ mod tests {
             "chroma-compress",
         ])
         .expect("chroma compression should parse");
-        let Command::Develop { output_gamut, .. } = compressed.command else {
+        let Command::Develop(DevelopArguments { output_gamut, .. }) = compressed.command else {
             panic!("expected develop command");
         };
         assert!(matches!(output_gamut, CliOutputGamut::ChromaCompress));

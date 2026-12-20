@@ -1,10 +1,10 @@
 //! The `develop` subcommand: build a recipe from the arguments, render and export.
 
+mod args;
 mod arguments;
 mod gain_map;
 mod report;
 
-use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -12,8 +12,7 @@ use anyhow::{Context, Result, bail};
 use rohditor_camera_profile::parse_dcp_file;
 use rohditor_core::{
     CameraCalibration, CpuPipeline, ExportFormat, HighlightDiagnostics, OpticsService,
-    OutputPolicy, OutputSharpening, RenderOptions, export_image, paths_refer_to_same_file,
-    resolve_camera_color,
+    OutputPolicy, RenderOptions, export_image, paths_refer_to_same_file, resolve_camera_color,
 };
 use rohditor_edit::{
     CameraProfileSelection, EditRecipe, HIGHLIGHT_THRESHOLD_RANGE, HighlightMethod,
@@ -23,82 +22,23 @@ use rohditor_gpu::{ExportRender, ExportRequest, FallbackExporter};
 use rohditor_raw::{RawDecoder, RawlerDecoder};
 
 use super::look_report::fit_recipe_camera_tone;
-use super::model::NeuralArgs;
 use super::output::write_stdout;
-use super::values::{
-    CliBitDepth, CliColorSpace, CliCropPolicy, CliDemosaic, CliHighlightMethod, CliMetadata,
-    CliOrientation, CliOutputGamut, CliRenderingProfile, CliTiffCompression, ExportProcessor,
-    RgbMultipliers,
-};
+use super::values::CliDemosaic;
+pub(super) use args::DevelopArguments;
 use arguments::{
     develop_export_settings, optics_adjustments, validate_highlight_options,
     white_balance_from_arguments,
 };
 use report::{bytes_to_mib, format_optics_report, format_quality, format_stage_timings};
 
-#[derive(Debug, Clone)]
-pub(super) struct DevelopArguments {
-    pub(super) processor: ExportProcessor,
-    pub(super) exposure: f32,
-    pub(super) contrast: f32,
-    pub(super) highlights: f32,
-    pub(super) shadows: f32,
-    pub(super) whites: f32,
-    pub(super) blacks: f32,
-    pub(super) tone_points: Vec<[f32; 2]>,
-    pub(super) saturation: f32,
-    pub(super) vibrance: f32,
-    pub(super) highlight_reconstruction: CliHighlightMethod,
-    pub(super) highlight_clip_threshold: Option<f32>,
-    pub(super) highlight_detection_threshold: Option<f32>,
-    pub(super) white_balance: Option<RgbMultipliers>,
-    pub(super) camera_profile: Option<PathBuf>,
-    pub(super) rendering_profile: CliRenderingProfile,
-    pub(super) false_color_steps: u8,
-    pub(super) defringe_purple: f32,
-    pub(super) defringe_purple_hue: [f32; 2],
-    pub(super) defringe_green: f32,
-    pub(super) defringe_green_hue: [f32; 2],
-    pub(super) chroma_nr: f32,
-    pub(super) luma_nr: f32,
-    pub(super) luma_nr_detail: f32,
-    pub(super) neural_denoise: f32,
-    pub(super) capture_sharpening: bool,
-    pub(super) capture_amount: f32,
-    pub(super) capture_radius: f32,
-    pub(super) capture_noise_protection: f32,
-    pub(super) output_gamut: CliOutputGamut,
-    pub(super) color_space: CliColorSpace,
-    pub(super) temperature: Option<f32>,
-    pub(super) tint: f32,
-    pub(super) crop: CliCropPolicy,
-    pub(super) demosaic: CliDemosaic,
-    pub(super) neural: NeuralArgs,
-    pub(super) lens_profile: String,
-    pub(super) no_lens_distortion: bool,
-    pub(super) no_lens_vignetting: bool,
-    pub(super) no_lens_tca: bool,
-    pub(super) orientation: Option<CliOrientation>,
-    pub(super) jpeg_quality: Option<u8>,
-    /// Stops of HDR headroom; selects a gain-map JPEG.
-    pub(super) hdr_headroom: Option<u8>,
-    pub(super) bit_depth: Option<CliBitDepth>,
-    pub(super) tiff_compression: Option<CliTiffCompression>,
-    pub(super) long_edge: Option<u32>,
-    pub(super) fit: Option<(u32, u32)>,
-    pub(super) output_sharpen: Option<OutputSharpening>,
-    pub(super) dither: bool,
-    pub(super) metadata: CliMetadata,
-    pub(super) force: bool,
-}
-
-pub(super) fn develop(file: &Path, output: &Path, arguments: DevelopArguments) -> Result<()> {
+pub(super) fn develop(arguments: &DevelopArguments) -> Result<()> {
+    let (file, output) = (arguments.file.as_path(), arguments.output.as_path());
     validate_highlight_options(
         arguments.highlight_reconstruction,
         arguments.highlight_clip_threshold,
         arguments.highlight_detection_threshold,
     )?;
-    let export_settings = develop_export_settings(output, &arguments)?;
+    let export_settings = develop_export_settings(output, arguments)?;
     if paths_refer_to_same_file(file, output).with_context(|| {
         format!(
             "could not compare RAW source {} with output {}",
@@ -124,7 +64,7 @@ pub(super) fn develop(file: &Path, output: &Path, arguments: DevelopArguments) -
         bail!("--white-balance cannot be combined with --temperature or --tint");
     }
     let mut recipe = EditRecipe {
-        optics: optics_adjustments(&arguments)?,
+        optics: optics_adjustments(arguments)?,
         ..EditRecipe::default()
     };
     let camera_profile = arguments
@@ -183,7 +123,7 @@ pub(super) fn develop(file: &Path, output: &Path, arguments: DevelopArguments) -
     recipe.geometry.orientation_override = arguments.orientation.map(Into::into);
     // Validate explicitly supplied values before decoding so malformed CLI
     // input reports a recipe error even when the source itself is unreadable.
-    recipe.color.white_balance = white_balance_from_arguments(&arguments, None);
+    recipe.color.white_balance = white_balance_from_arguments(arguments, None);
     recipe
         .validate()
         .context("could not validate the development recipe")?;
@@ -214,7 +154,7 @@ pub(super) fn develop(file: &Path, output: &Path, arguments: DevelopArguments) -
     )
     .ok()
     .and_then(|resolved| resolved.as_shot_coordinates);
-    recipe.color.white_balance = white_balance_from_arguments(&arguments, as_shot_coordinates);
+    recipe.color.white_balance = white_balance_from_arguments(arguments, as_shot_coordinates);
     recipe
         .validate()
         .context("could not validate the development recipe")?;
