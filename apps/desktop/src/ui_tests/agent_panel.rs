@@ -84,6 +84,8 @@ fn the_panel_asks_to_allow_agent_edits_and_then_for_an_agent() {
     assert!(harness.with_session(|session, _| session.settings().allow_agent_edits()));
 
     harness.find("agent-choice:claude");
+    harness.find("agent-choice:opencode");
+    harness.find("agent-choice:hermes");
     harness.capture("agent-choose");
     let panel = harness.agent_panel();
     harness

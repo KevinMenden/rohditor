@@ -74,8 +74,8 @@ impl AgentServer {
 
 /// The agents Rohditor knows how to start, in the order the picker lists them.
 ///
-/// Claude and Codex run through the ACP adapters that `npx` fetches; Gemini CLI speaks ACP
-/// itself.
+/// Claude and Codex run through the ACP adapters that `npx` fetches; Gemini CLI, OpenCode and
+/// Hermes speak ACP themselves.
 pub fn known_agents() -> Vec<AgentServer> {
     let known = |id: &str, name: &str, command: AgentCommand| AgentServer {
         id: id.to_owned(),
@@ -114,6 +114,8 @@ pub fn known_agents() -> Vec<AgentServer> {
             "Gemini CLI",
             AgentCommand::new("gemini", &["--acp"]),
         ),
+        known("opencode", "OpenCode", AgentCommand::new("opencode", &["acp"])),
+        known("hermes", "Hermes", AgentCommand::new("hermes", &["acp"])),
     ]
 }
 
@@ -144,6 +146,14 @@ mod tests {
         assert_eq!(
             find_agent("gemini", None).map(|agent| agent.name),
             Some("Gemini CLI".into())
+        );
+        assert_eq!(
+            find_agent("opencode", None).map(|agent| agent.command),
+            Some(AgentCommand::new("opencode", &["acp"]))
+        );
+        assert_eq!(
+            find_agent("hermes", None).map(|agent| agent.command),
+            Some(AgentCommand::new("hermes", &["acp"]))
         );
         assert_eq!(find_agent("nobody", None), None);
         assert_eq!(find_agent(CUSTOM_AGENT_ID, None), None);

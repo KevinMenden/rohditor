@@ -61,6 +61,10 @@ pub fn install_hint(agent: &AgentServer) -> Option<&'static str> {
         "Needs Node.js (npx) from nodejs.org."
     } else if agent.id == "gemini" {
         "Needs Gemini CLI: npm install -g @google/gemini-cli"
+    } else if agent.id == "opencode" {
+        "Needs OpenCode: npm install -g opencode-ai"
+    } else if agent.id == "hermes" {
+        "Needs Hermes with ACP (hermes-agent[acp]) from hermesagent.com."
     } else if agent.id == CUSTOM_AGENT_ID {
         "Its program was not found."
     } else {
@@ -138,5 +142,22 @@ mod tests {
         );
         assert_eq!(settings.system_prompt.as_deref(), Some(SYSTEM_PROMPT));
         assert!(session_settings(None).mcp_servers.is_empty());
+    }
+
+    #[test]
+    fn install_hints_name_each_missing_agent() {
+        let missing = |id: &str| AgentServer {
+            id: id.to_owned(),
+            name: id.to_owned(),
+            command: AgentCommand::new("/definitely/not/here/agent", &[]),
+        };
+        assert_eq!(
+            install_hint(&missing("opencode")),
+            Some("Needs OpenCode: npm install -g opencode-ai")
+        );
+        assert_eq!(
+            install_hint(&missing("hermes")),
+            Some("Needs Hermes with ACP (hermes-agent[acp]) from hermesagent.com.")
+        );
     }
 }
