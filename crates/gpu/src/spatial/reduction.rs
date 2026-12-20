@@ -11,6 +11,36 @@ use crate::{GpuPreviewError, memory::Reservation};
 
 const BAND_ROWS: usize = 16;
 
+/// The memory of one exact area reduction, in bytes: its output texture, its horizontal
+/// scratch, and everything it allocates together.
+#[derive(Debug, Clone, Copy)]
+struct ReductionSizing {
+    output_bytes: u64,
+    scratch_bytes: u64,
+    estimated_bytes: u64,
+}
+
+/// The output texture and GPU bindings of one banded reduction. The buffers the bind groups
+/// refer to are kept with them.
+struct ReductionResources {
+    output: wgpu::Texture,
+    output_view: wgpu::TextureView,
+    /// The band's first and count of source and target rows, rewritten for each band.
+    band_parameters: wgpu::Buffer,
+    failure: wgpu::Buffer,
+    failure_staging: wgpu::Buffer,
+    horizontal_empty: wgpu::BindGroup,
+    vertical_empty: wgpu::BindGroup,
+    source_bind_group: wgpu::BindGroup,
+    vertical_source_bind_group: wgpu::BindGroup,
+    horizontal_bind_group: wgpu::BindGroup,
+    vertical_bind_group: wgpu::BindGroup,
+    _scratch: wgpu::Buffer,
+    _horizontal: AxisBuffers,
+    _vertical: AxisBuffers,
+    _optics_parameters: wgpu::Buffer,
+}
+
 impl super::GpuSpatialProcessor {
     pub fn reduce_preview(
         &self,
@@ -53,25 +83,55 @@ impl super::GpuSpatialProcessor {
                         .into(),
                 });
             }
-            let transient =
-                Reservation::try_new(estimated_bytes.saturating_sub(output_bytes), self.budget)?;
-            let scopes = crate::error_scopes::ErrorScopes::push(&self.device);
-            let result = self.materialize_preview_inner(
-                source,
-                description,
-                cancellation,
-                output_bytes,
-                estimated_bytes,
-            );
-            let gpu_error = scopes.finish();
-            drop(transient);
-            if let Some(error) = gpu_error {
-                return Err(invalid(&error.to_string()));
-            }
-            let (preview, mut metrics) = result?;
+            let (preview, mut metrics) =
+                self.scoped(estimated_bytes.saturating_sub(output_bytes), || {
+                    self.materialize_preview_inner(
+                        source,
+                        description,
+                        cancellation,
+                        output_bytes,
+                        estimated_bytes,
+                    )
+                })?;
             metrics.spatial = started.elapsed();
             return Ok((preview, metrics));
         }
+        let sizing = self.reduction_sizing(source, &description, output_bytes)?;
+        let (preview, mut metrics) = self.scoped(
+            sizing.estimated_bytes.saturating_sub(sizing.output_bytes),
+            || self.reduce_preview_inner(source, description, cancellation, sizing),
+        )?;
+        metrics.spatial = started.elapsed();
+        Ok((preview, metrics))
+    }
+
+    /// Run `render` in a GPU error scope while holding a reservation of `transient_bytes`, the
+    /// allocations it frees again before returning. A validation error fails the render.
+    fn scoped<T>(
+        &self,
+        transient_bytes: u64,
+        render: impl FnOnce() -> Result<T, GpuPreviewError>,
+    ) -> Result<T, GpuPreviewError> {
+        let transient = Reservation::try_new(transient_bytes, self.budget)?;
+        let scopes = crate::error_scopes::ErrorScopes::push(&self.device);
+        let result = render();
+        let gpu_error = scopes.finish();
+        drop(transient);
+        if let Some(error) = gpu_error {
+            return Err(invalid(&error.to_string()));
+        }
+        result
+    }
+
+    /// The memory an exact area reduction of `source` to `description`'s target needs, once
+    /// it fits the GPU budget and the device's buffer and dispatch limits.
+    fn reduction_sizing(
+        &self,
+        source: &GpuCapturedSource,
+        description: &SpatialCompletionDescription,
+        output_bytes: u64,
+    ) -> Result<ReductionSizing, GpuPreviewError> {
+        let (target_width, target_height) = description.target_dimensions();
         let maximum_source_rows =
             maximum_band_source_rows(description.area_reduction().vertical(), target_height)?;
         let scratch_bytes = (target_width as u64)
@@ -102,7 +162,7 @@ impl super::GpuSpatialProcessor {
         let limits = self.device.limits();
         if scratch_bytes > limits.max_buffer_size
             || scratch_bytes > limits.max_storage_buffer_binding_size
-            || target_width_u32.div_ceil(16) > limits.max_compute_workgroups_per_dimension
+            || (target_width as u32).div_ceil(16) > limits.max_compute_workgroups_per_dimension
             || (maximum_source_rows as u32).div_ceil(8)
                 > limits.max_compute_workgroups_per_dimension
         {
@@ -110,26 +170,11 @@ impl super::GpuSpatialProcessor {
                 reason: "area reduction exceeds a storage-buffer or dispatch limit".into(),
             });
         }
-
-        let transient =
-            Reservation::try_new(estimated_bytes.saturating_sub(output_bytes), self.budget)?;
-        let scopes = crate::error_scopes::ErrorScopes::push(&self.device);
-        let result = self.reduce_preview_inner(
-            source,
-            description,
-            cancellation,
+        Ok(ReductionSizing {
             output_bytes,
             scratch_bytes,
             estimated_bytes,
-        );
-        let gpu_error = scopes.finish();
-        drop(transient);
-        if let Some(error) = gpu_error {
-            return Err(invalid(&error.to_string()));
-        }
-        let (preview, mut metrics) = result?;
-        metrics.spatial = started.elapsed();
-        Ok((preview, metrics))
+        })
     }
 
     fn materialize_preview_inner(
@@ -256,18 +301,49 @@ impl super::GpuSpatialProcessor {
         ))
     }
 
-    #[allow(clippy::too_many_arguments)]
+    /// Reduce `source` to `description`'s target in bands of [`BAND_ROWS`] output rows, so
+    /// the horizontal scratch stays bounded.
     fn reduce_preview_inner(
         &self,
         source: &GpuCapturedSource,
         description: SpatialCompletionDescription,
         cancellation: &CancellationToken,
-        output_bytes: u64,
-        scratch_bytes: u64,
-        estimated_bytes: u64,
+        sizing: ReductionSizing,
     ) -> Result<(GpuSpatialPreview, super::SpatialMetrics), GpuPreviewError> {
+        let memory = Reservation::try_new(sizing.output_bytes, self.budget)?;
+        let resources =
+            self.create_reduction_resources(source, &description, sizing.scratch_bytes)?;
+        let submissions = self.dispatch_bands(&resources, &description, cancellation)?;
+        check_cancel(cancellation)?;
+        self.check_failure_flag(&resources, cancellation)?;
+        check_cancel(cancellation)?;
+
+        let metrics = super::SpatialMetrics {
+            estimated_gpu_bytes: source.estimated_bytes() + sizing.estimated_bytes,
+            uploaded_bytes: source.uploaded_bytes(),
+            readback_bytes: 4,
+            submissions,
+            ..Default::default()
+        };
+        Ok((
+            GpuSpatialPreview {
+                _memory: memory,
+                texture: resources.output,
+                view: resources.output_view,
+                description,
+            },
+            metrics,
+        ))
+    }
+
+    /// The output texture, the buffers and the bind groups of one banded reduction.
+    fn create_reduction_resources(
+        &self,
+        source: &GpuCapturedSource,
+        description: &SpatialCompletionDescription,
+        scratch_bytes: u64,
+    ) -> Result<ReductionResources, GpuPreviewError> {
         let (target_width, target_height) = description.target_dimensions();
-        let memory = Reservation::try_new(output_bytes, self.budget)?;
         let output = self.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("spatially reduced camera source"),
             size: wgpu::Extent3d {
@@ -422,6 +498,34 @@ impl super::GpuSpatialProcessor {
             ],
         });
 
+        Ok(ReductionResources {
+            output,
+            output_view,
+            band_parameters,
+            failure,
+            failure_staging,
+            horizontal_empty,
+            vertical_empty,
+            source_bind_group,
+            vertical_source_bind_group,
+            horizontal_bind_group,
+            vertical_bind_group,
+            _scratch: scratch,
+            _horizontal: horizontal,
+            _vertical: vertical,
+            _optics_parameters: optics_parameters,
+        })
+    }
+
+    /// Run the horizontal then the vertical pass for each band of output rows, one submission
+    /// per band. Returns the number of submissions.
+    fn dispatch_bands(
+        &self,
+        resources: &ReductionResources,
+        description: &SpatialCompletionDescription,
+        cancellation: &CancellationToken,
+    ) -> Result<u32, GpuPreviewError> {
+        let (target_width, target_height) = description.target_dimensions();
         let mut submissions = 0_u32;
         for target_first in (0..target_height).step_by(BAND_ROWS) {
             check_cancel(cancellation)?;
@@ -438,7 +542,7 @@ impl super::GpuSpatialProcessor {
                 target_count as u32,
             ];
             self.queue
-                .write_buffer(&band_parameters, 0, bytemuck::cast_slice(&words));
+                .write_buffer(&resources.band_parameters, 0, bytemuck::cast_slice(&words));
             let mut encoder = self
                 .device
                 .create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -450,9 +554,9 @@ impl super::GpuSpatialProcessor {
                     timestamp_writes: None,
                 });
                 pass.set_pipeline(&self.horizontal_pipeline);
-                pass.set_bind_group(0, &horizontal_empty, &[]);
-                pass.set_bind_group(2, &source_bind_group, &[]);
-                pass.set_bind_group(1, &horizontal_bind_group, &[]);
+                pass.set_bind_group(0, &resources.horizontal_empty, &[]);
+                pass.set_bind_group(2, &resources.source_bind_group, &[]);
+                pass.set_bind_group(1, &resources.horizontal_bind_group, &[]);
                 pass.dispatch_workgroups(
                     (target_width as u32).div_ceil(16),
                     (source_count as u32).div_ceil(8),
@@ -465,9 +569,9 @@ impl super::GpuSpatialProcessor {
                     timestamp_writes: None,
                 });
                 pass.set_pipeline(&self.vertical_pipeline);
-                pass.set_bind_group(0, &vertical_empty, &[]);
-                pass.set_bind_group(2, &vertical_source_bind_group, &[]);
-                pass.set_bind_group(1, &vertical_bind_group, &[]);
+                pass.set_bind_group(0, &resources.vertical_empty, &[]);
+                pass.set_bind_group(2, &resources.vertical_source_bind_group, &[]);
+                pass.set_bind_group(1, &resources.vertical_bind_group, &[]);
                 pass.dispatch_workgroups(
                     (target_width as u32).div_ceil(16),
                     (target_count as u32).div_ceil(8),
@@ -478,34 +582,24 @@ impl super::GpuSpatialProcessor {
             self.wait(cancellation)?;
             submissions += 1;
         }
-        check_cancel(cancellation)?;
+        Ok(submissions)
+    }
+
+    /// Read back the failure flag the shaders raise on an invalid sample, and fail if it is set.
+    fn check_failure_flag(
+        &self,
+        resources: &ReductionResources,
+        cancellation: &CancellationToken,
+    ) -> Result<(), GpuPreviewError> {
         let mut encoder = self
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("spatial validation readback"),
             });
-        encoder.copy_buffer_to_buffer(&failure, 0, &failure_staging, 0, 4);
+        encoder.copy_buffer_to_buffer(&resources.failure, 0, &resources.failure_staging, 0, 4);
         self.queue.submit([encoder.finish()]);
         self.wait(cancellation)?;
-        read_failure(&self.device, &failure_staging, cancellation)?;
-        check_cancel(cancellation)?;
-
-        let metrics = super::SpatialMetrics {
-            estimated_gpu_bytes: source.estimated_bytes() + estimated_bytes,
-            uploaded_bytes: source.uploaded_bytes(),
-            readback_bytes: 4,
-            submissions,
-            ..Default::default()
-        };
-        Ok((
-            GpuSpatialPreview {
-                _memory: memory,
-                texture: output,
-                view: output_view,
-                description,
-            },
-            metrics,
-        ))
+        read_failure(&self.device, &resources.failure_staging, cancellation)
     }
 
     pub(super) fn wait(&self, cancellation: &CancellationToken) -> Result<(), GpuPreviewError> {
