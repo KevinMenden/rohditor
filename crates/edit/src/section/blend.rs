@@ -273,10 +273,6 @@ fn blend_section(
         RecipeSection::CameraLook => {
             blended.rendering.camera_tone =
                 mix.pick(&base.rendering.camera_tone, &preset.rendering.camera_tone);
-            blended.rendering.camera_chroma = mix.pick(
-                &base.rendering.camera_chroma,
-                &preset.rendering.camera_chroma,
-            );
         }
         RecipeSection::HighlightReconstruction => {
             let (b, p) = (base.raw.highlights, preset.raw.highlights);

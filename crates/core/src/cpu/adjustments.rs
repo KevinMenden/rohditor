@@ -1,10 +1,10 @@
 //! Scene-linear exposure, rendering-profile, Light, HSL, and grading stages.
 
 use rayon::prelude::*;
-use rohditor_color::{linear_srgb_to_srgb, local_white_balance_gains};
+use rohditor_color::local_white_balance_gains;
 use rohditor_edit::{
-    CAMERA_CHROMA_FADE_IN, CameraChroma, ChannelCurveLuts, ColorGradingAdjustments, EditRecipe,
-    HSL_CHANNEL_COUNT, HslAdjustments, LightToneLut, ToneCurveLut,
+    ChannelCurveLuts, ColorGradingAdjustments, EditRecipe, HSL_CHANNEL_COUNT, HslAdjustments,
+    LightToneLut, ToneCurveLut,
 };
 use rohditor_image::{LinearRgbImage, LinearRgbSpace};
 
@@ -348,7 +348,7 @@ impl<'a> PixelChain<'a> {
 }
 
 /// The part of the adjustment chain that range masks measure: the global exposure and the
-/// base rendering (tone and camera colorfulness), before Light, Color and every local term.
+/// base rendering, before Light, Color and every local term.
 ///
 /// The base-rendering half is one function, [`BaseRendering::apply`], that the render loop
 /// and the reference both call, so a stage added there reaches both. Only the exposure is
@@ -383,10 +383,9 @@ impl ReferenceChain {
     }
 }
 
-/// The base rendering of the recipe's profile: the tone curve, then the camera chroma.
+/// The base rendering of the recipe's profile: its tone curve, or nothing for Neutral.
 struct BaseRendering {
     lut: Option<std::borrow::Cow<'static, crate::BaseRenderingLut>>,
-    camera_chroma: Option<CameraChroma>,
 }
 
 impl BaseRendering {
@@ -394,7 +393,6 @@ impl BaseRendering {
     fn new(recipe: &EditRecipe) -> Self {
         Self {
             lut: base_rendering_lut(&recipe.rendering),
-            camera_chroma: recipe.rendering.matched_look().and_then(|look| look.chroma),
         }
     }
 
@@ -406,46 +404,48 @@ impl BaseRendering {
             .as_ref()
             .map(|lut| lut.with_headroom(headroom).map(std::borrow::Cow::Owned))
             .transpose()?;
-        Ok(Self {
-            lut,
-            camera_chroma: self.camera_chroma,
-        })
+        Ok(Self { lut })
     }
 
     fn apply(&self, pixel: &mut [f32]) {
         if let Some(base_rendering_lut) = &self.lut {
             apply_base_rendering(pixel, base_rendering_lut);
         }
-        if let Some(camera_chroma) = &self.camera_chroma {
-            apply_camera_chroma(pixel, camera_chroma);
-        }
     }
 }
 
-fn apply_base_rendering(pixel: &mut [f32], lut: &crate::BaseRenderingLut) {
-    let current = luminance(pixel);
-    let target = lut.sample(current);
-    if !target.is_finite() || (target - current).abs() <= f32::EPSILON {
-        return;
-    }
-    apply_luminance_delta(pixel, current, target);
-}
+/// How much of the hue the base tone curve keeps: 1 keeps the middle channel's relative
+/// position between the other two, 0 curves each channel on its own. Fully kept, a blue sky
+/// that bleaches toward white turns violet; curved per channel, it turns cyan. Halfway, blues
+/// had the hue of the camera JPEGs on 17 test photos. `preview.wgsl` has the same value.
+pub const BASE_RENDERING_HUE_PRESERVATION: f32 = 0.5;
 
-/// Camera colorfulness as a saturation gain that depends on the pixel's
-/// brightness after the base tone. Works like the global Saturation
-/// control: channels move away from (or toward) the pixel's luminance.
-pub(super) fn apply_camera_chroma(pixel: &mut [f32], chroma: &CameraChroma) {
-    let current = luminance(pixel);
-    if !current.is_finite() || current <= 0.0 {
+/// Apply the base tone curve to RGB.
+///
+/// The curve maps the largest and the smallest channel. The middle one is a mix of the value
+/// that keeps the hue (as the DNG SDK's `RefBaselineRGBTone` and RawTherapee's film-like mode
+/// do) and its own curve value, see [`BASE_RENDERING_HUE_PRESERVATION`]. Contrast therefore
+/// adds saturation in the midtones and highlights bleach toward white, as in a camera JPEG.
+/// A channel that is not negative never becomes negative, so the curve cannot push a color out
+/// of the working gamut.
+pub(super) fn apply_base_rendering(pixel: &mut [f32], lut: &crate::BaseRenderingLut) {
+    if pixel.iter().any(|value| !value.is_finite()) {
         return;
     }
-    let weight = (current / CAMERA_CHROMA_FADE_IN).clamp(0.0, 1.0);
-    let gain = 1.0 + (chroma.evaluate(linear_srgb_to_srgb(current.min(1.0))) - 1.0) * weight;
-    if (gain - 1.0).abs() <= f32::EPSILON {
+    let maximum = pixel[0].max(pixel[1]).max(pixel[2]);
+    let minimum = pixel[0].min(pixel[1]).min(pixel[2]);
+    let toned_maximum = lut.sample(maximum);
+    let toned_minimum = lut.sample(minimum);
+    let range = maximum - minimum;
+    if range <= 0.0 {
+        pixel.fill(toned_maximum);
         return;
     }
+    let toned_range = toned_maximum - toned_minimum;
     for value in pixel.iter_mut() {
-        *value = current + gain * (*value - current);
+        let hue_kept = toned_minimum + toned_range * ((*value - minimum) / range);
+        let curved = lut.sample(*value);
+        *value = curved + BASE_RENDERING_HUE_PRESERVATION * (hue_kept - curved);
     }
 }
 

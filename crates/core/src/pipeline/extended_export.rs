@@ -41,9 +41,10 @@ impl CpuPipeline {
     /// Render the extended-range rendition of `recipe` at full resolution, in linear `primaries`
     /// up to `headroom`.
     ///
-    /// Values below [`crate::HDR_SHOULDER_KNEE`] after the base rendering match the SDR
-    /// [`Self::render_export`] of the same recipe; highlights above it rise toward `headroom`
-    /// instead of 1.0. Output sharpening is not applied: it works on SDR-encoded values.
+    /// Pixels whose channels are all below [`crate::HDR_SHOULDER_KNEE`] after the base rendering
+    /// match the SDR [`Self::render_export`] of the same recipe; highlights above it rise toward
+    /// `headroom` instead of 1.0. Output sharpening is not applied: it works on SDR-encoded
+    /// values.
     ///
     /// # Errors
     ///

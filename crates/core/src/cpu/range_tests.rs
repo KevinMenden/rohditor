@@ -6,8 +6,8 @@
 
 use rohditor_color::rec2020_to_oklab;
 use rohditor_edit::{
-    CameraChroma, CameraTone, ColorRange, ColorSample, EditRecipe, LuminanceRange, MaskComponent,
-    MaskLayer, MaskMode, MaskShape, RenderingProfileSelection,
+    CameraTone, ColorRange, ColorSample, EditRecipe, LuminanceRange, MaskComponent, MaskLayer,
+    MaskMode, MaskShape, RenderingProfileSelection,
 };
 use rohditor_image::{LinearRgbImage, Orientation};
 
@@ -205,8 +205,8 @@ fn a_color_range_selects_a_hue_and_leaves_the_others() {
     assert_eq!(columns, (0..WIDTH / 2).collect());
 }
 
-/// Dark to far above white, and colorful, so the tone curve, its highlight roll-off and the
-/// camera chroma all have something to do.
+/// Dark to far above white, and colorful, so the tone curve and its highlight roll-off
+/// both have something to do.
 fn wide_range_image() -> LinearRgbImage<f32> {
     image_of(|x, y| {
         let level = 0.01 * 1.5f32.powi(((x * 7 + y * 13) % 17) as i32);
@@ -214,21 +214,18 @@ fn wide_range_image() -> LinearRgbImage<f32> {
     })
 }
 
-/// One recipe per kind of base rendering: none, the standard curve, and a matched camera look
-/// with its own tone and chroma.
+/// One recipe per kind of base rendering: none, the standard curve, and a fitted
+/// camera tone.
 fn recipes_of_every_rendering_profile() -> Vec<(&'static str, EditRecipe)> {
     let mut matched = EditRecipe::default();
     matched.rendering.profile = RenderingProfileSelection::MATCHED;
     matched.rendering.camera_tone = Some(CameraTone {
         knots: vec![[0.0, 0.0], [0.2, 0.3], [0.6, 0.75], [1.0, 1.0]],
     });
-    matched.rendering.camera_chroma = Some(CameraChroma {
-        gains: [2.0, 1.8, 1.6, 1.4, 1.2, 1.0, 0.8, 0.6, 0.5],
-    });
     vec![
         ("neutral", neutral_recipe()),
         ("standard", EditRecipe::default()),
-        ("matched with chroma", matched),
+        ("matched", matched),
     ]
 }
 

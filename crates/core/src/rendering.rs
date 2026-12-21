@@ -215,8 +215,8 @@ pub fn base_rendering_lut(
             Some(Cow::Borrowed(standard_base_rendering_lut()))
         }
         RenderingProfileSelection::RohditorMatched { .. } => rendering
-            .matched_look()
-            .map(|look| Cow::Owned(BaseRenderingLut::from_camera_tone(&look.tone))),
+            .matched_tone()
+            .map(|tone| Cow::Owned(BaseRenderingLut::from_camera_tone(&tone))),
     }
 }
 

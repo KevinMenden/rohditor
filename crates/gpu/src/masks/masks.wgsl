@@ -74,9 +74,7 @@ fn measure_mask_reference(look: vec3<f32>) -> MaskReference {
         return measured;
     }
     // Always the SDR rendering, so a mask selects the same pixels in both renditions.
-    let reference = apply_camera_chroma(
-        apply_base_rendering_table(look * parameters.exposure_gain, 0u),
-    );
+    let reference = apply_base_rendering_table(look * parameters.exposure_gain, 0u);
     measured.valid = finite_rgb(reference);
     if !measured.valid {
         return measured;
@@ -265,6 +263,6 @@ fn develop_masked(look: vec3<f32>, source: vec2<u32>) -> vec3<f32> {
         alphas[layer] = mask_layer_alpha(layer, source, reference)
             * mask_word(MASK_LAYERS_OFFSET + layer * MASK_LAYER_WORDS);
     }
-    let rendered = apply_camera_chroma(apply_base_rendering(apply_mask_exposure(look, &alphas)));
+    let rendered = apply_base_rendering(apply_mask_exposure(look, &alphas));
     return apply_mask_display(apply_tone_curves(apply_light_tone(rendered)), &alphas);
 }

@@ -41,11 +41,12 @@ pub use color::{
     srgb_to_linear_srgb,
 };
 pub use cpu::{
-    DisplayOutput, HSL_CHANNEL_CENTERS, HSL_HUE_SHIFT_PER_FULL_VALUE, MaskAlphaImage, OutputSample,
-    apply_adjustments, apply_adjustments_extended, apply_effects, hsl_channel_weights,
-    normalize_raw, normalize_raw_preview, raw_crop_dimensions, render_display,
-    render_display_srgb8, render_extended_linear_with_geometry, render_mask_overlay_preview,
-    white_balance_gains, white_balance_gains_from_calibration,
+    BASE_RENDERING_HUE_PRESERVATION, DisplayOutput, HSL_CHANNEL_CENTERS,
+    HSL_HUE_SHIFT_PER_FULL_VALUE, MaskAlphaImage, OutputSample, apply_adjustments,
+    apply_adjustments_extended, apply_effects, hsl_channel_weights, normalize_raw,
+    normalize_raw_preview, raw_crop_dimensions, render_display, render_display_srgb8,
+    render_extended_linear_with_geometry, render_mask_overlay_preview, white_balance_gains,
+    white_balance_gains_from_calibration,
 };
 pub use cpu_only::cpu_only_stage_reason;
 pub use editing::{

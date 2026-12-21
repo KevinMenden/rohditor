@@ -467,14 +467,8 @@ fn fitted_camera_look_invalidates_adjusted_pixels_only_for_the_matched_profile()
     assert_eq!(unfitted.demosaiced, fitted_keys.demosaiced);
     assert_ne!(unfitted.adjusted, fitted_keys.adjusted);
 
-    let mut colored = fitted.clone();
-    colored.rendering.camera_chroma = Some(rohditor_edit::CameraChroma {
-        gains: [1.2; rohditor_edit::CAMERA_CHROMA_KNOTS],
-    });
-    assert_ne!(fitted_keys.adjusted, keys(&colored).adjusted);
-
     // Standard ignores a stored look, so it must keep sharing its entry.
-    let mut standard = colored.clone();
+    let mut standard = fitted.clone();
     standard.rendering.profile = RenderingProfileSelection::STANDARD;
     assert_eq!(
         keys(&standard).adjusted,

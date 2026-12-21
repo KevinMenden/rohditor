@@ -119,7 +119,6 @@ fn same_edits(one: &EditRecipe, other: &EditRecipe) -> bool {
     let chosen = |recipe: &EditRecipe| {
         let mut recipe = recipe.clone();
         recipe.rendering.camera_tone = None;
-        recipe.rendering.camera_chroma = None;
         recipe
     };
     chosen(one) == chosen(other)

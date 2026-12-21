@@ -38,9 +38,7 @@ struct PreviewParameters {
     grading_highlights: vec4<f32>,
     // HSL active, grading active, shared hue shift, f32 epsilon.
     color_options: vec4<f32>,
-    // Camera chroma gains at nine evenly spaced encoded luminances (slots
-    // 0..9); slot 11 is 1.0 when the Matched profile carries a fitted curve.
-    camera_chroma: array<vec4<f32>, 3>,
+    unused_color: array<vec4<f32>, 3>,
     // DCP tables as [hue divisions, saturation divisions, value divisions,
     // sRGB-encoded flag]; zero hue divisions means the table is absent.
     profile_hue_sat_map: vec4<u32>,
@@ -323,34 +321,6 @@ fn apply_luminance_delta(pixel: vec3<f32>, current: f32, desired: f32) -> vec3<f
     return mix(additive, scaled, ratio_weight);
 }
 
-fn camera_chroma_gain(encoded_luminance: f32) -> f32 {
-    let position = clamp(encoded_luminance, 0.0, 1.0) * 8.0;
-    let lower = min(u32(floor(position)), 7u);
-    let upper = lower + 1u;
-    let fraction = position - f32(lower);
-    let low = parameters.camera_chroma[lower / 4u][lower % 4u];
-    let high = parameters.camera_chroma[upper / 4u][upper % 4u];
-    return mix(low, high, fraction);
-}
-
-// Linear luminance over which the camera chroma gain fades in from 1, so an FMA-sized
-// luminance near zero cannot switch the full shadow gain on. The value is
-// rohditor_edit::CAMERA_CHROMA_FADE_IN; a test in processor_tests.rs keeps the two equal.
-const CAMERA_CHROMA_FADE_IN: f32 = 0.0001;
-
-fn apply_camera_chroma(pixel: vec3<f32>) -> vec3<f32> {
-    if parameters.camera_chroma[2].w == 0.0 {
-        return pixel;
-    }
-    let current = dot(pixel, vec3<f32>(0.2627, 0.6780, 0.0593));
-    if !(current > 0.0) {
-        return pixel;
-    }
-    let weight = clamp(current / CAMERA_CHROMA_FADE_IN, 0.0, 1.0);
-    let gain = 1.0 + (camera_chroma_gain(linear_srgb_to_srgb(min(current, 1.0))) - 1.0) * weight;
-    return vec3<f32>(current) + gain * (pixel - vec3<f32>(current));
-}
-
 fn apply_light_tone(pixel: vec3<f32>) -> vec3<f32> {
     return apply_light_tone_table(pixel, 0u);
 }
@@ -391,28 +361,49 @@ fn apply_base_rendering(pixel: vec3<f32>) -> vec3<f32> {
     return apply_base_rendering_table(pixel, select(0u, 4096u, extended_rendition()));
 }
 
-// `table` is the first entry of a table in base_rendering_lut: 0 for the SDR one.
-fn apply_base_rendering_table(pixel: vec3<f32>, table: u32) -> vec3<f32> {
-    if parameters.rendering_profile == 0u {
-        return pixel;
+// rohditor_core::BaseRenderingLut::sample: zero and below pass through. `table` is the first
+// entry of a table in base_rendering_lut: 0 for the SDR one.
+fn base_rendering_value(table: u32, input: f32) -> f32 {
+    if input <= 0.0 {
+        return input;
     }
-    let current = dot(pixel, vec3<f32>(0.2627, 0.6780, 0.0593));
-    if current <= 0.0 {
-        return pixel;
-    }
-    let coordinate = current / (1.0 + current);
-    let position = coordinate * 4095.0;
+    let position = input / (1.0 + input) * 4095.0;
     let lower = min(u32(floor(position)), 4095u);
     let upper = min(lower + 1u, 4095u);
-    let desired = mix(
+    return mix(
         base_rendering_lut[table + lower],
         base_rendering_lut[table + upper],
         position - f32(lower),
     );
-    if desired == current {
+}
+
+// rohditor_core::BASE_RENDERING_HUE_PRESERVATION; a test in processor_tests.rs keeps the two
+// equal.
+const BASE_RENDERING_HUE_PRESERVATION: f32 = 0.5;
+
+// The base tone curve on RGB: the curve maps the largest and the smallest channel, and the
+// middle one is a mix of the value that keeps the hue and its own curve value
+// (apply_base_rendering in rohditor-core's cpu/adjustments.rs).
+fn apply_base_rendering_table(pixel: vec3<f32>, table: u32) -> vec3<f32> {
+    if parameters.rendering_profile == 0u || !finite_rgb(pixel) {
         return pixel;
     }
-    return apply_luminance_delta(pixel, current, desired);
+    let maximum = max(pixel.r, max(pixel.g, pixel.b));
+    let minimum = min(pixel.r, min(pixel.g, pixel.b));
+    let toned_maximum = base_rendering_value(table, maximum);
+    let range = maximum - minimum;
+    if range <= 0.0 {
+        return vec3<f32>(toned_maximum);
+    }
+    let toned_minimum = base_rendering_value(table, minimum);
+    let hue_kept = vec3<f32>(toned_minimum)
+        + (toned_maximum - toned_minimum) * ((pixel - vec3<f32>(minimum)) / range);
+    let curved = vec3<f32>(
+        base_rendering_value(table, pixel.r),
+        base_rendering_value(table, pixel.g),
+        base_rendering_value(table, pixel.b),
+    );
+    return mix(curved, hue_kept, BASE_RENDERING_HUE_PRESERVATION);
 }
 
 // First word of the tone curve LUT in adjustment_tables (masks/tables.rs).
@@ -645,7 +636,7 @@ fn develop_camera_color(camera_native: vec3<f32>, source: vec2<u32>) -> vec3<f32
     );
     let look = apply_profile_look(base);
     if parameters.mask_layer_count == 0u {
-        let rendered = apply_camera_chroma(apply_base_rendering(look * parameters.exposure_gain));
+        let rendered = apply_base_rendering(look * parameters.exposure_gain);
         return apply_color_controls(apply_tone_curves(apply_light_tone(rendered)));
     }
     return apply_color_controls(develop_masked(look, source));

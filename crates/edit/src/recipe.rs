@@ -29,8 +29,11 @@ const SCHEMA_RELATIVE_WB: u32 = 9;
 /// clarity or dehaze; up to 21 there were no effects; up to 22 there was no
 /// straighten angle; up to 23 there was no keystone correction; up to 24 there
 /// were no plugin adjustments; up to 25 there were no retouch spots; up to 26
-/// the lens profile could not be the embedded one.
+/// the lens profile could not be the embedded one; up to 27
+/// Matched had a chroma fit, which is ignored.
 const SCHEMA_CURRENT_LAYOUT: u32 = 10;
+/// First schema version whose Standard and Matched curves work on RGB (their process version 2).
+const SCHEMA_RGB_TONE: u32 = 28;
 
 /// Serializable, non-destructive global edits.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -229,6 +232,9 @@ fn migrate(recipe: &mut EditRecipe, from: u32, legacy: LegacyFields) -> Result<(
         recipe.effects = EffectsAdjustments::default();
         recipe.local = LocalAdjustments::default();
     }
+    if from < SCHEMA_RGB_TONE {
+        recipe.rendering.profile = recipe.rendering.profile.with_current_process_version();
+    }
     Ok(())
 }
 
@@ -373,9 +379,6 @@ mod tests {
         recipe.rendering.camera_tone = Some(crate::CameraTone {
             knots: vec![[0.0, 0.0], [0.3, 0.45], [1.0, 1.0]],
         });
-        recipe.rendering.camera_chroma = Some(crate::CameraChroma {
-            gains: [1.1; crate::CAMERA_CHROMA_KNOTS],
-        });
         let json = serde_json::to_string(&recipe).expect("serialize camera tone");
         let round_trip = serde_json::from_str::<EditRecipe>(&json).expect("deserialize");
         assert_eq!(round_trip.rendering, recipe.rendering);
@@ -389,6 +392,31 @@ mod tests {
         });
         let error = recipe.validate().expect_err("unordered knots are invalid");
         assert_eq!(error.field, "rendering.camera_tone.knots");
+    }
+
+    #[test]
+    fn schema_27_rendering_profiles_move_to_the_current_process_version() {
+        for (profile, expected) in [
+            ("rohditor_standard", RenderingProfileSelection::STANDARD),
+            ("rohditor_matched", RenderingProfileSelection::MATCHED),
+        ] {
+            // A stored chroma fit from then is ignored.
+            let json = format!(
+                r#"{{
+                    "schema_version": 27,
+                    "rendering": {{
+                        "profile": {{"profile": "{profile}", "process_version": 1}},
+                        "camera_chroma": {{"gains": [1, 1, 1, 1, 1, 1, 1, 1, 1]}}
+                    }},
+                    "light": {{}},
+                    "color": {{}},
+                    "geometry": {{}}
+                }}"#
+            );
+            let recipe = serde_json::from_str::<EditRecipe>(&json).expect("schema 27 loads");
+            assert_eq!(recipe.schema_version, EDIT_RECIPE_SCHEMA_VERSION);
+            assert_eq!(recipe.rendering.profile, expected);
+        }
     }
 
     #[test]

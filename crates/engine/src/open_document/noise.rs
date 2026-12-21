@@ -262,7 +262,6 @@ mod tests {
     fn has_user_adjustments(document: &OpenDocument) -> bool {
         let mut current = document.edits.recipe().clone();
         current.rendering.camera_tone = None;
-        current.rendering.camera_chroma = None;
         current != document.default_recipe()
     }
 
