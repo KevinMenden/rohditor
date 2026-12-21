@@ -472,3 +472,67 @@ fn rejected_mode_and_config_option_requests_set_thread_error() {
         (t.config_options.first()?.current == "opus" && t.error.is_none()).then_some(())
     });
 }
+
+#[test]
+fn prompt_with_mentions_sends_resource_links() {
+    let (connection, wakes, log) = connect(settings());
+    let thread = connection.new_thread(cwd());
+    wait_for_status(&connection, &wakes, thread, ThreadStatus::Idle);
+
+    let mentions = [
+        crate::Mention {
+            name: "A.ARW".into(),
+            path: PathBuf::from("/photos/A.ARW"),
+        },
+        crate::Mention {
+            name: "my B #2.ARW".into(),
+            path: PathBuf::from("/photos/my B #2.ARW"),
+        },
+    ];
+    connection
+        .prompt_with_mentions(thread, "Edit @A.ARW like @my B #2.ARW", &mentions)
+        .unwrap();
+
+    // Wait until the fake agent receives the prompt and records its links.
+    wait_for(&connection, &wakes, |state| {
+        state
+            .thread(thread)?
+            .pending_permissions()
+            .next()
+            .map(|_| ())
+    });
+
+    {
+        let received = log.lock().unwrap();
+        assert_eq!(received.prompts, vec!["Edit @A.ARW like @my B #2.ARW"]);
+        assert_eq!(
+            received.prompt_links,
+            vec![vec![
+                ("A.ARW".into(), "file:///photos/A.ARW".into()),
+                (
+                    "my B #2.ARW".into(),
+                    "file:///photos/my%20B%20%232.ARW".into(),
+                ),
+            ]]
+        );
+    }
+
+    let entries = connection.read(|state| state.thread(thread).unwrap().entries.clone());
+    let ThreadEntry::User(user) = &entries[0] else {
+        panic!("expected user message");
+    };
+    assert_eq!(
+        user.content,
+        vec![
+            Content::Link {
+                uri: "file:///photos/A.ARW".into(),
+                name: "A.ARW".into(),
+            },
+            Content::Link {
+                uri: "file:///photos/my%20B%20%232.ARW".into(),
+                name: "my B #2.ARW".into(),
+            },
+            Content::Text("Edit @A.ARW like @my B #2.ARW".into()),
+        ]
+    );
+}

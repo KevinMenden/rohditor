@@ -130,6 +130,10 @@ impl TextInput {
         self.buffer.text()
     }
 
+    pub const fn cursor(&self) -> usize {
+        self.buffer.cursor()
+    }
+
     pub fn clear(&mut self, cx: &mut Context<Self>) {
         self.set_text(String::new(), cx);
     }
@@ -139,6 +143,16 @@ impl TextInput {
         self.buffer = Buffer::new(text, self.rows.is_some());
         cx.emit(Changed);
         cx.notify();
+    }
+
+    /// Replace a UTF-8 byte `range` with `text` and place the cursor after the replacement.
+    pub fn replace_range(&mut self, range: Range<usize>, text: &str, cx: &mut Context<Self>) {
+        self.edit(Some(range), text, cx);
+    }
+
+    /// Insert `text` at the cursor (replacing the selection, if any).
+    pub fn insert(&mut self, text: &str, cx: &mut Context<Self>) {
+        self.edit(None, text, cx);
     }
 
     fn edit(&mut self, range: Option<Range<usize>>, text: &str, cx: &mut Context<Self>) {

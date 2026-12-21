@@ -28,7 +28,7 @@ mod worker;
 use std::sync::Arc;
 
 pub use connection::{AgentConnection, McpServerCommand, RequestError, SessionSettings};
-pub use content::{Content, Image};
+pub use content::{Content, Image, Mention};
 pub use options::{ConfigCategory, ConfigChoice, ConfigOption, SessionMode, SessionModes};
 pub use servers::{AgentCommand, AgentServer, CUSTOM_AGENT_ID, find_agent, known_agents};
 pub use state::{

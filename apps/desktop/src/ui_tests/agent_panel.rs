@@ -367,3 +367,141 @@ fn the_agent_panel_width_can_be_dragged_and_reset() {
     harness.release(handle);
     assert_eq!(harness.find("agent-dock").size.width, AGENT_WIDTH - border);
 }
+
+fn scratch_photos(name: &str, files: &[&str]) -> PathBuf {
+    let folder = std::env::temp_dir().join(format!("rohditor-desktop-agent-{name}"));
+    drop(std::fs::remove_dir_all(&folder));
+    std::fs::create_dir_all(&folder).expect("scratch folder");
+    for file in files {
+        std::fs::write(folder.join(file), b"not a photo").expect("stub raw file");
+    }
+    folder
+}
+
+fn type_with_spaces(harness: &mut Harness, text: &str) {
+    let panel = harness.agent_panel();
+    harness.cx.update(|cx| {
+        let composer = panel.read(cx).composer().clone();
+        composer.update(cx, |input, cx| input.insert(text, cx));
+    });
+    harness.draw();
+}
+
+#[test]
+#[ignore = "requires a wgpu adapter"]
+fn at_mentions_filter_insert_chips_and_send_resource_links() {
+    use rohditor_agent::{Content, ThreadEntry};
+
+    let folder = scratch_photos("mentions", &["A.ARW", "B.ARW", "Sunset.ARW"]);
+    let mut harness = Harness::with_fake_agent();
+    harness.open_folder(&folder);
+    harness.keys("secondary-?");
+    harness.wait_for_agent("the first thread", |state| {
+        first_status(state) == Some(ThreadStatus::Idle)
+    });
+
+    // Typing `@` opens the picker with all photos in the folder.
+    type_with_spaces(&mut harness, "Edit @");
+    harness.find("mention-picker");
+    harness.find("mention-option:A.ARW");
+    harness.find("mention-option:B.ARW");
+    harness.find("mention-option:Sunset.ARW");
+    harness.capture("agent-mention-picker");
+
+    // Typing filters the list; Enter picks the selected photo and inserts a chip.
+    type_with_spaces(&mut harness, "a.");
+    harness.find("mention-option:A.ARW");
+    assert!(harness.lookup("mention-option:B.ARW").is_none());
+    harness.keys("enter");
+    assert!(harness.lookup("mention-picker").is_none());
+    harness.find("mention-chip:A.ARW");
+    let panel = harness.agent_panel();
+    let text = harness
+        .cx
+        .update(|cx| panel.read(cx).composer().read(cx).text().to_owned());
+    assert_eq!(text, "Edit @A.ARW ");
+
+    // Escape dismisses the picker without clearing the draft or leaving the box.
+    type_with_spaces(&mut harness, "like @");
+    harness.find("mention-picker");
+    harness.keys("escape");
+    assert!(harness.lookup("mention-picker").is_none());
+
+    // Start another mention after a space and pick with Down + Enter.
+    type_with_spaces(&mut harness, " @");
+    harness.find("mention-picker");
+    harness.keys("down");
+    harness.keys("enter");
+    harness.find("mention-chip:B.ARW");
+    harness.capture("agent-mention-chips");
+
+    // Removing a chip removes it; re-adding works.
+    harness.click("remove-mention:B.ARW");
+    assert!(harness.lookup("mention-chip:B.ARW").is_none());
+    type_with_spaces(&mut harness, "@b");
+    harness.keys("enter");
+    harness.find("mention-chip:B.ARW");
+
+    // Sending delivers ResourceLinks (Content::Link with file:// URIs) and clears the chips.
+    harness.keys("enter");
+    harness.wait_for_agent("the sent message", |state| {
+        state
+            .threads
+            .first()
+            .is_some_and(|thread| !thread.entries.is_empty())
+    });
+    assert!(harness.lookup("mention-chip:A.ARW").is_none());
+    assert!(harness.lookup("mention-chip:B.ARW").is_none());
+    let content = harness.agent_state(|state| match &state.threads[0].entries[0] {
+        ThreadEntry::User(user) => user.content.clone(),
+        other => panic!("expected user message, got {other:?}"),
+    });
+    let content = content.expect("user message content");
+    assert!(content.iter().any(|item| matches!(
+        item,
+        Content::Link { uri, name }
+            if name == "A.ARW" && uri.starts_with("file://") && uri.ends_with("/A.ARW")
+    )));
+    assert!(content.iter().any(|item| matches!(
+        item,
+        Content::Link { uri, name }
+            if name == "B.ARW" && uri.starts_with("file://") && uri.ends_with("/B.ARW")
+    )));
+    assert!(content.iter().any(|item| matches!(item, Content::Text(_))));
+    harness.capture("agent-mention-sent");
+}
+
+#[test]
+#[ignore = "requires a wgpu adapter"]
+fn dragging_thumbnails_from_filmstrip_and_gallery_adds_mention_chips() {
+    let folder = scratch_photos("drag-mentions", &["A.ARW", "B.ARW"]);
+    let mut harness = Harness::with_fake_agent();
+    harness.open_folder(&folder);
+    harness.keys("secondary-?");
+    harness.wait_for_agent("the first thread", |state| {
+        first_status(state) == Some(ThreadStatus::Idle)
+    });
+
+    // Drag A.ARW from the filmstrip into the composer.
+    let from = harness.find("thumbnail:A.ARW").center();
+    let to = harness.find("agent-composer").center();
+    harness.press(from, 1);
+    harness.drag_to(point(from.x + px(10.0), from.y - px(10.0)));
+    harness.drag_to(to);
+    harness.capture("agent-mention-drag-over");
+    harness.release(to);
+    harness.find("mention-chip:A.ARW");
+
+    // Switch to the gallery and drag B.ARW into the composer.
+    harness.keys("escape g");
+    harness.find("gallery");
+    let from = harness.find("thumbnail:B.ARW").center();
+    let to = harness.find("agent-composer").center();
+    harness.press(from, 1);
+    harness.drag_to(point(from.x - px(10.0), from.y + px(10.0)));
+    harness.drag_to(to);
+    harness.release(to);
+    harness.find("mention-chip:A.ARW");
+    harness.find("mention-chip:B.ARW");
+    harness.capture("agent-mention-dragged");
+}

@@ -1,10 +1,26 @@
 //! What a thread's messages and tool calls hold, independent of the ACP SDK's types, so that a
 //! frontend renders threads without depending on the protocol crate.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use agent_client_protocol::v1::schema as acp;
 use base64::Engine as _;
+
+/// A photo or other file the user mentions in a message, sent to the agent as an ACP resource
+/// link with a `file://` URI so its MCP tools can use the path directly.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Mention {
+    pub name: String,
+    pub path: PathBuf,
+}
+
+impl Mention {
+    /// The `file://` URI for this mention's path.
+    pub fn uri(&self) -> String {
+        file_uri(&self.path.to_string_lossy())
+    }
+}
 
 /// One piece of a message or of a tool call's output.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -127,5 +143,14 @@ mod tests {
                 name: "Photo A".into()
             })
         );
+    }
+
+    #[test]
+    fn mention_uri_percent_encodes_the_path() {
+        let mention = Mention {
+            name: "my photo #1.ARW".into(),
+            path: PathBuf::from("/photos/my photo #1.ARW"),
+        };
+        assert_eq!(mention.uri(), "file:///photos/my%20photo%20%231.ARW");
     }
 }

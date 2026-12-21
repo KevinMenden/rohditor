@@ -6,7 +6,7 @@ mod header;
 
 use std::path::{Path, PathBuf};
 
-pub use cell::thumbnail_cell;
+pub use cell::{DraggedPhoto, thumbnail_cell};
 pub use header::{empty_message, filters_and_sort, summary};
 
 use crate::session::Session;
