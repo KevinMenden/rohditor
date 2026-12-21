@@ -16,7 +16,7 @@ use agent_client_protocol::{AcpAgent, AcpAgentConfig, Client, ConnectTo};
 use futures::channel::mpsc;
 
 use crate::WakeFn;
-use crate::content::Content;
+use crate::content::{Content, Mention};
 use crate::servers::{AgentCommand, AgentServer};
 use crate::state::{AgentState, AuthStatus};
 use crate::thread::{AgentThread, PermissionId, ThreadError, ThreadId, ThreadStatus};
@@ -148,8 +148,34 @@ impl AgentConnection {
 
     /// Send the user's message to an idle thread.
     pub fn prompt(&self, thread: ThreadId, text: &str) -> Result<(), RequestError> {
-        let blocks = vec![acp::ContentBlock::Text(acp::TextContent::new(text))];
-        let content = vec![Content::Text(text.to_owned())];
+        self.prompt_with_mentions(thread, text, &[])
+    }
+
+    /// Send the user's message and any mentioned photos to an idle thread. Each mention is sent
+    /// as an ACP resource link (`file://` URI) so the agent's MCP tools can use its path directly.
+    pub fn prompt_with_mentions(
+        &self,
+        thread: ThreadId,
+        text: &str,
+        mentions: &[Mention],
+    ) -> Result<(), RequestError> {
+        let mut blocks = Vec::with_capacity(mentions.len() + usize::from(!text.is_empty()));
+        let mut content = Vec::with_capacity(mentions.len() + usize::from(!text.is_empty()));
+        for mention in mentions {
+            let uri = mention.uri();
+            blocks.push(acp::ContentBlock::ResourceLink(acp::ResourceLink::new(
+                mention.name.clone(),
+                uri.clone(),
+            )));
+            content.push(Content::Link {
+                uri,
+                name: mention.name.clone(),
+            });
+        }
+        if !text.is_empty() {
+            blocks.push(acp::ContentBlock::Text(acp::TextContent::new(text)));
+            content.push(Content::Text(text.to_owned()));
+        }
         let session_id = self.shared.update(|state| {
             let thread = state
                 .thread_mut(thread)

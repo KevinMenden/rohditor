@@ -1,12 +1,12 @@
 //! One thumbnail: the picture, its stars and label, and a spinner while the photo is worked on.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gpui::{
-    App, Bounds, ClickEvent, Corners, Div, ElementId, Entity, IntoElement, MouseButton,
-    MouseDownEvent, Pixels, Point, RenderImage, Role, SharedString, Stateful, Window, canvas, div,
-    prelude::*, px, size,
+    App, Bounds, ClickEvent, Context, Corners, Div, ElementId, Entity, IntoElement, MouseButton,
+    MouseDownEvent, Pixels, Point, Render, RenderImage, Role, SharedString, Stateful, Window,
+    canvas, div, prelude::*, px, size,
 };
 
 use rohditor_catalog::marks::{PhotoMarks, PickFlag};
@@ -27,6 +27,38 @@ use crate::ui::tooltip::tooltip;
 const MISSING_OPACITY: f32 = 0.4;
 /// How much of a rejected photo's thumbnail shows through.
 const REJECTED_OPACITY: f32 = 0.35;
+
+/// A photo dragged from the filmstrip or gallery (for example into the agent message box).
+#[derive(Debug, Clone)]
+pub struct DraggedPhoto {
+    pub path: PathBuf,
+    pub name: String,
+}
+
+struct DraggedPhotoView {
+    name: SharedString,
+}
+
+impl Render for DraggedPhotoView {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let theme = theme();
+        div()
+            .flex()
+            .items_center()
+            .gap_1p5()
+            .px_2()
+            .py_1()
+            .rounded(RADIUS)
+            .border_1()
+            .border_color(theme.accent)
+            .bg(theme.elevated)
+            .shadow_md()
+            .text_size(SMALL_FONT_SIZE)
+            .text_color(theme.text)
+            .child(icon(Icon::Image, theme.accent))
+            .child(self.name.clone())
+    }
+}
 
 /// The cell of `photo`, as large as its parent. A right click shows the menu of the selection;
 /// what a left click does is up to `on_click`.
@@ -63,6 +95,8 @@ pub fn thumbnail_cell(
     };
     let (library, overlays) = (library.clone(), overlays.clone());
     let menu_path = photo.path.to_path_buf();
+    let drag_path = photo.path.to_path_buf();
+    let drag_name = photo.name.to_owned();
     let cell = div()
         .id(id)
         .role(Role::ListItem)
@@ -87,6 +121,19 @@ pub fn thumbnail_cell(
         })
         .test_id(format!("thumbnail:{name}"))
         .tooltip(tooltip(hint, None))
+        .when(!missing, |cell| {
+            cell.on_drag(
+                DraggedPhoto {
+                    path: drag_path,
+                    name: drag_name,
+                },
+                |dragged, _, _, cx| {
+                    cx.new(|_| DraggedPhotoView {
+                        name: dragged.name.clone().into(),
+                    })
+                },
+            )
+        })
         .on_mouse_down(
             MouseButton::Right,
             move |event: &MouseDownEvent, window, cx| {

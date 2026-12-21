@@ -5,12 +5,14 @@ use rohditor_agent::{ConfigCategory, ConfigOption, SessionModes};
 
 use super::{AgentPanel, accepts_messages, launch};
 use crate::assets::Icon;
+use crate::panels::thumbnails::DraggedPhoto;
 use crate::theme::{RADIUS, SMALL_FONT_SIZE, theme};
 use crate::ui::button::icon_button;
 use crate::ui::dropdown::dropdown;
 use crate::ui::keys::{Cancel, Confirm};
 use crate::ui::menu::MenuEntry;
 use crate::ui::test_id::TestId as _;
+use crate::ui::text_input;
 
 impl AgentPanel {
     pub(super) fn composer_view(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -28,7 +30,8 @@ impl AgentPanel {
         let status = active.as_ref().map(|(status, _, _)| *status);
         let generating = status == Some(rohditor_agent::ThreadStatus::Generating);
         let ready = status.is_some_and(accepts_messages);
-        let has_text = !self.composer.read(cx).text().trim().is_empty();
+        let has_content =
+            !self.composer.read(cx).text().trim().is_empty() || !self.mentions.is_empty();
         let has_mode_option = active.as_ref().is_some_and(|(_, _, options)| {
             options
                 .iter()
@@ -48,6 +51,17 @@ impl AgentPanel {
                     .collect()
             })
             .unwrap_or_default();
+        let chips: Vec<_> = self
+            .mentions
+            .iter()
+            .map(|mention| {
+                let path = mention.path.clone();
+                super::mentions::composer_mention_chip(
+                    &mention.name,
+                    cx.listener(move |this, _, window, cx| this.remove_mention(&path, window, cx)),
+                )
+            })
+            .collect();
         let send = if generating {
             icon_button(
                 "agent-stop",
@@ -62,11 +76,12 @@ impl AgentPanel {
                 "agent-send",
                 Icon::ArrowUp,
                 "Send",
-                ready && has_text,
+                ready && has_content,
                 cx.listener(|this, _, _, cx| this.send(cx)),
             )
-            .when(ready && has_text, |button| button.bg(theme.selected))
+            .when(ready && has_content, |button| button.bg(theme.selected))
         };
+        let accent = theme.accent;
         div()
             .id("agent-composer")
             .flex()
@@ -80,14 +95,38 @@ impl AgentPanel {
             .border_color(theme.border)
             .bg(theme.editor)
             .test_id("agent-composer")
-            .on_action(cx.listener(|this, _: &Confirm, _, cx| this.send(cx)))
+            .drag_over::<DraggedPhoto>(move |style, _, _, _| style.border_color(accent))
+            .on_drop(cx.listener(|this, dragged: &DraggedPhoto, window, cx| {
+                this.drop_photo(dragged, window, cx);
+            }))
+            .capture_action(cx.listener(|this, _: &text_input::Up, _, cx| {
+                if this.step_mention(-1, cx) {
+                    cx.stop_propagation();
+                }
+            }))
+            .capture_action(cx.listener(|this, _: &text_input::Down, _, cx| {
+                if this.step_mention(1, cx) {
+                    cx.stop_propagation();
+                }
+            }))
+            .on_action(cx.listener(|this, _: &Confirm, window, cx| {
+                if !this.confirm_mention(window, cx) {
+                    this.send(cx);
+                }
+            }))
             .on_action(cx.listener(move |this, _: &Cancel, window, cx| {
+                if this.dismiss_mention(cx) {
+                    return;
+                }
                 if generating {
                     this.stop(cx);
                 } else {
                     window.dispatch_action(Box::new(crate::actions::FocusPhoto), cx);
                 }
             }))
+            .when(!chips.is_empty(), |composer| {
+                composer.child(div().flex().flex_wrap().gap_1().children(chips))
+            })
             .child(div().min_h(px(20.0)).child(self.composer.clone()))
             .child(
                 div()

@@ -62,6 +62,16 @@ impl Library {
         })
     }
 
+    /// All non-missing photos currently shown, as `(name, path)` in display order.
+    pub fn mentionable_photos(&self) -> Vec<(String, PathBuf)> {
+        (0..self.len())
+            .filter_map(|position| {
+                let photo = self.photo(position)?;
+                (!photo.missing).then(|| (photo.name.to_owned(), photo.path.to_path_buf()))
+            })
+            .collect()
+    }
+
     pub fn position(&self, photo: &Path) -> Option<usize> {
         let index = self.catalog.entry_index_for_path(photo)?;
         self.state.position(index)

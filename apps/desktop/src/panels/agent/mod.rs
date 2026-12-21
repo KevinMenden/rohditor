@@ -11,6 +11,7 @@ mod composer;
 mod entries;
 mod launch;
 mod markdown;
+mod mentions;
 mod plan;
 mod setup;
 mod threads;
@@ -18,7 +19,7 @@ mod tool_call;
 
 use std::collections::{HashMap, HashSet};
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gpui::{
@@ -26,13 +27,14 @@ use gpui::{
     ScrollEvent, ScrollHandle, Task, Window, div, prelude::*, px,
 };
 use rohditor_agent::{
-    AgentConnection, AgentServer, ConnectionStatus, Image, PermissionId, SessionSettings,
+    AgentConnection, AgentServer, ConnectionStatus, Image, Mention, PermissionId, SessionSettings,
     ThreadError, ThreadId, ThreadStatus, WakeFn,
 };
 
 use crate::actions::NewAgentThread;
 use crate::assets::Icon;
 use crate::library::Library;
+use crate::panels::thumbnails::DraggedPhoto;
 use crate::session::Session;
 use crate::theme::{SMALL_FONT_SIZE, TAB_HEIGHT, theme};
 use crate::ui::button::{command_button, icon_button};
@@ -42,6 +44,7 @@ use crate::ui::test_id::TestId as _;
 use crate::ui::text_input::TextInput;
 use crate::wake;
 use launch::Setup;
+use mentions::MentionPicker;
 
 /// Starts an agent; a test swaps in the fake one.
 type Connect = fn(&AgentServer, SessionSettings, WakeFn) -> io::Result<AgentConnection>;
@@ -83,6 +86,9 @@ pub struct AgentPanel {
     active: Option<ThreadId>,
     view: View,
     composer: Entity<TextInput>,
+    /// Photos mentioned in the draft message (sent as ACP resource links).
+    mentions: Vec<Mention>,
+    mention_picker: MentionPicker,
     selection: Entity<TextSelection>,
     scroll: ScrollHandle,
     /// Whether the thread scrolls along as it grows: until the user scrolls up.
@@ -124,6 +130,12 @@ impl AgentPanel {
             }
         })
         .detach();
+        cx.observe(&library, |this: &mut Self, _, cx| {
+            if this.open_mention(cx).is_some() {
+                cx.notify();
+            }
+        })
+        .detach();
         let composer = cx.new(|cx| {
             TextInput::new(
                 "Message",
@@ -133,7 +145,11 @@ impl AgentPanel {
             )
             .multiline(2, 10)
         });
-        cx.observe(&composer, |_, _, cx| cx.notify()).detach();
+        cx.observe(&composer, |this: &mut Self, _, cx| {
+            this.sync_mention_picker(cx);
+            cx.notify();
+        })
+        .detach();
         let selection = cx.new(TextSelection::new);
         cx.observe(&selection, |_, _, cx| cx.notify()).detach();
         let seen_setup = launch::setup(session.read(cx).settings());
@@ -147,6 +163,8 @@ impl AgentPanel {
             active: None,
             view: View::Thread,
             composer,
+            mentions: Vec::new(),
+            mention_picker: MentionPicker::default(),
             selection,
             scroll: ScrollHandle::new(),
             follow: true,
@@ -186,6 +204,8 @@ impl AgentPanel {
         self.view = View::Thread;
         self.unfolded.clear();
         self.images.clear();
+        self.mentions.clear();
+        self.mention_picker.reset();
         self.selection.update(cx, TextSelection::clear);
         let (wake, woken) = wake::channel();
         let settings = launch::session_settings(std::env::current_exe().ok());
@@ -289,15 +309,108 @@ impl AgentPanel {
         cx.notify();
     }
 
+    fn add_mention(&mut self, mention: Mention) {
+        if !self
+            .mentions
+            .iter()
+            .any(|existing| existing.path == mention.path)
+        {
+            self.mentions.push(mention);
+        }
+    }
+
+    fn remove_mention(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
+        self.mentions.retain(|mention| mention.path != path);
+        self.composer.focus_handle(cx).focus(window, cx);
+        cx.notify();
+    }
+
+    fn pick_mention(&mut self, mention: Mention, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(active) = self.open_mention(cx) else {
+            return;
+        };
+        let replacement = format!("@{} ", mention.name);
+        self.composer.update(cx, |input, cx| {
+            input.replace_range(active.start..active.end, &replacement, cx);
+        });
+        self.add_mention(mention);
+        self.mention_picker.reset();
+        self.composer.focus_handle(cx).focus(window, cx);
+        cx.notify();
+    }
+
+    fn drop_photo(&mut self, dragged: &DraggedPhoto, window: &mut Window, cx: &mut Context<Self>) {
+        let insertion = {
+            let input = self.composer.read(cx);
+            let cursor = input.cursor().min(input.text().len());
+            mentions::drop_insertion(&input.text()[..cursor], &dragged.name)
+        };
+        self.composer.update(cx, |input, cx| {
+            input.insert(&insertion, cx);
+        });
+        self.add_mention(Mention {
+            name: dragged.name.clone(),
+            path: dragged.path.clone(),
+        });
+        self.mention_picker.reset();
+        self.composer.focus_handle(cx).focus(window, cx);
+        cx.notify();
+    }
+
+    fn step_mention(&mut self, delta: isize, cx: &mut Context<Self>) -> bool {
+        let Some((_, matches)) = self.mention_matches(cx) else {
+            return false;
+        };
+        if matches.is_empty() {
+            return false;
+        }
+        self.mention_picker.step(delta, matches.len());
+        cx.notify();
+        true
+    }
+
+    fn confirm_mention(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some((_, matches)) = self.mention_matches(cx) else {
+            return false;
+        };
+        let Some(mention) = matches
+            .get(
+                self.mention_picker
+                    .selected
+                    .min(matches.len().saturating_sub(1)),
+            )
+            .cloned()
+        else {
+            return false;
+        };
+        self.pick_mention(mention, window, cx);
+        true
+    }
+
+    fn dismiss_mention(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(active) = self.open_mention(cx) else {
+            return false;
+        };
+        self.mention_picker.dismiss(active.start);
+        cx.notify();
+        true
+    }
+
     fn send(&mut self, cx: &mut Context<Self>) {
         let text = self.composer.read(cx).text().trim().to_owned();
         let (Some(connection), Some(thread)) = (self.connection(), self.active) else {
             return;
         };
-        if text.is_empty() || connection.prompt(thread, &text).is_err() {
+        if (text.is_empty() && self.mentions.is_empty())
+            || connection
+                .prompt_with_mentions(thread, &text, &self.mentions)
+                .is_err()
+        {
             return;
         }
         self.composer.update(cx, TextInput::clear);
+        self.mentions.clear();
+        self.mention_picker.reset();
         self.follow = true;
         self.scroll.scroll_to_bottom();
         cx.notify();
@@ -495,6 +608,7 @@ impl Render for AgentPanel {
         let warning = self.edits_warning(cx);
         let plan = self.plan(cx);
         let composer = self.running.is_some() && self.view == View::Thread;
+        let mention_picker = composer.then(|| self.mention_picker_view(cx)).flatten();
         div()
             .id("agent-panel")
             .role(Role::Region)
@@ -516,7 +630,10 @@ impl Render for AgentPanel {
             )
             .children(warning)
             .when(composer, |panel| {
-                panel.children(plan).child(self.composer_view(cx))
+                panel
+                    .children(plan)
+                    .children(mention_picker)
+                    .child(self.composer_view(cx))
             })
             .text_size(SMALL_FONT_SIZE.max(px(12.5)))
     }

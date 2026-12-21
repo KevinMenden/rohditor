@@ -27,6 +27,7 @@ pub(crate) struct Received {
     pub initialize: Option<acp::InitializeRequest>,
     pub new_sessions: Vec<acp::NewSessionRequest>,
     pub prompts: Vec<String>,
+    pub prompt_links: Vec<Vec<(String, String)>>,
     pub cancels: Vec<String>,
     pub set_modes: Vec<(String, String)>,
     pub set_config_options: Vec<(String, String, String)>,
@@ -198,15 +199,21 @@ pub(crate) async fn run_fake_agent(
                 async move |request: acp::PromptRequest,
                             responder,
                             connection: ConnectionTo<Client>| {
-                    let text = request
-                        .prompt
-                        .iter()
-                        .filter_map(|block| match block {
-                            acp::ContentBlock::Text(text) => Some(text.text.clone()),
-                            _ => None,
-                        })
-                        .collect::<String>();
-                    log.lock().unwrap().prompts.push(text);
+                    let mut text = String::new();
+                    let mut links = Vec::new();
+                    for block in &request.prompt {
+                        match block {
+                            acp::ContentBlock::Text(chunk) => text.push_str(&chunk.text),
+                            acp::ContentBlock::ResourceLink(link) => {
+                                links.push((link.name.clone(), link.uri.clone()));
+                            }
+                            _ => {}
+                        }
+                    }
+                    let mut received = log.lock().unwrap();
+                    received.prompts.push(text);
+                    received.prompt_links.push(links);
+                    drop(received);
                     // The turn waits for the client's permission answer, so it runs outside
                     // the dispatch loop.
                     connection.spawn({

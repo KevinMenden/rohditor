@@ -25,13 +25,22 @@ pub(super) fn fold_key(thread: &AgentThread, part: &str) -> String {
     format!("{:?}/{part}", thread.id)
 }
 
-/// The text of the thread's first user message, for a title.
+/// The text of the thread's first user message (or first link name), for a title.
 pub(super) fn first_user_text(thread: &AgentThread) -> Option<String> {
     thread.entries.iter().find_map(|entry| match entry {
-        ThreadEntry::User(message) => message.content.iter().find_map(|content| match content {
-            Content::Text(text) if !text.trim().is_empty() => Some(text.trim().to_owned()),
-            _ => None,
-        }),
+        ThreadEntry::User(message) => message
+            .content
+            .iter()
+            .find_map(|content| match content {
+                Content::Text(text) if !text.trim().is_empty() => Some(text.trim().to_owned()),
+                _ => None,
+            })
+            .or_else(|| {
+                message.content.iter().find_map(|content| match content {
+                    Content::Link { name, .. } => Some(name.clone()),
+                    _ => None,
+                })
+            }),
         _ => None,
     })
 }
@@ -177,36 +186,48 @@ impl AgentPanel {
 
     /// Messages, images and links in the order they came.
     fn contents(&mut self, id: &str, contents: &[Content]) -> AnyElement {
-        let theme = theme();
         let mut children: Vec<AnyElement> = Vec::new();
         let mut text = String::new();
+        let mut links: Vec<AnyElement> = Vec::new();
         let selection = self.selection.clone();
-        let flush = |text: &mut String, children: &mut Vec<AnyElement>| {
+        let flush_text = |text: &mut String, children: &mut Vec<AnyElement>| {
             if !text.is_empty() {
                 let id = format!("{id}.{}", children.len());
                 children.push(markdown::render(&id, &markdown::parse(text), &selection));
                 text.clear();
             }
         };
+        let flush_links = |links: &mut Vec<AnyElement>, children: &mut Vec<AnyElement>| {
+            if !links.is_empty() {
+                children.push(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap_1()
+                        .children(std::mem::take(links))
+                        .into_any_element(),
+                );
+            }
+        };
         for content in contents {
             match content {
-                Content::Text(chunk) => text.push_str(chunk),
+                Content::Text(chunk) => {
+                    flush_links(&mut links, &mut children);
+                    text.push_str(chunk);
+                }
                 Content::Link { name, .. } => {
-                    flush(&mut text, &mut children);
-                    children.push(
-                        div()
-                            .text_color(theme.accent)
-                            .child(name.clone())
-                            .into_any_element(),
-                    );
+                    flush_text(&mut text, &mut children);
+                    links.push(super::mentions::message_mention_chip(name).into_any_element());
                 }
                 Content::Image(image) => {
-                    flush(&mut text, &mut children);
+                    flush_text(&mut text, &mut children);
+                    flush_links(&mut links, &mut children);
                     children.push(self.image_element(image));
                 }
             }
         }
-        flush(&mut text, &mut children);
+        flush_text(&mut text, &mut children);
+        flush_links(&mut links, &mut children);
         div()
             .flex()
             .flex_col()
