@@ -8,12 +8,15 @@ use rohditor_core::{
     PhotoNameInfo,
 };
 use rohditor_raw::RawDecoder;
+use serde::{Deserialize, Serialize};
 
 /// The name template a batch starts with: what the single-photo export suggests.
 pub const DEFAULT_TEMPLATE: &str = "{name}-edited";
 
-/// The naming choices of a batch export.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// The naming choices of a batch export. Stored with the export settings the user chose, so a
+/// field a stored file lacks takes the default.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct BatchNaming {
     /// File name without extension, with tokens such as `{name}` and `{seq:4}`. Kept as typed so
     /// a dialog can show it again.

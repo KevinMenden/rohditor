@@ -9,8 +9,10 @@ use rohditor_core::{
     ExportSettings, FileNameTemplate, OutputBitDepth, OutputSharpening, OutputSize, PhotoNameInfo,
     PngBitDepth, TiffCompression, UpscaleFactor,
 };
+use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ExportKind {
     #[default]
     Jpeg,
@@ -31,7 +33,8 @@ impl ExportKind {
 pub const DEFAULT_HDR_HEADROOM_STOPS: u8 = 2;
 
 /// Integer sample depth of the formats that offer a choice (PNG and TIFF).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum BitDepth {
     #[default]
     Eight,
@@ -39,7 +42,8 @@ pub enum BitDepth {
 }
 
 /// Which size control the dialog shows.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum SizeMode {
     #[default]
     Original,
@@ -47,8 +51,10 @@ pub enum SizeMode {
     Fit,
 }
 
-/// The export dialog's editable state.
-#[derive(Debug, Clone)]
+/// The export dialog's editable state. It is stored as the user's last choices and in export
+/// presets ([`crate::export_choices`]); a field a stored file lacks takes the default.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct ExportOptions {
     pub kind: ExportKind,
     /// Quality of a JPEG, and of both JPEGs of a gain-map JPEG.

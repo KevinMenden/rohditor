@@ -16,9 +16,11 @@ use rmcp::model::{
 };
 use rmcp::service::{RequestContext, RunningService, serve_directly};
 use rmcp::{ClientHandler, RoleClient, RoleServer, ServiceExt as _};
-use rohditor_core::CancellationToken;
+use rohditor_core::{CancellationToken, CollisionPolicy, ExportColorSpace, UpscaleFactor};
 use rohditor_engine::batch_export::BatchNaming;
-use rohditor_engine::export_options::ExportOptions;
+use rohditor_engine::export_choices::{ExportChoices, save_last};
+use rohditor_engine::export_options::{ExportKind, ExportOptions, SizeMode};
+use rohditor_engine::export_presets::{ExportPreset, ExportPresetStore};
 use serde_json::{Value, json};
 
 use super::{Shoot, call, error_text, structured};
@@ -354,4 +356,108 @@ fn a_cancelled_export_stops_before_decoding() {
         Err(HostError::Cancelled)
     ));
     assert!(!shoot.root.join("a-edited.jpg").exists());
+}
+
+/// The server over `shoot`'s host with the editor's configuration folder, which may allow
+/// exports without asking.
+async fn client_with_config(shoot: &Shoot) -> RunningService<RoleClient, ()> {
+    let server = PhotoServer::new(Arc::new(shoot.host_with_presets())).allow_export(true);
+    let (server_side, client_side) = tokio::io::duplex(1 << 20);
+    tokio::spawn(async move { server.serve(server_side).await.unwrap().waiting().await });
+    ().serve(client_side).await.unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_export_starts_from_the_users_last_settings_and_what_the_agent_passes_wins() {
+    let shoot = Shoot::new();
+    let mut last = ExportChoices::default();
+    last.options.kind = ExportKind::Png;
+    last.options.size_mode = SizeMode::LongEdge;
+    last.options.long_edge = 40;
+    // Neither of these may reach an agent: it never replaces files or upscales.
+    last.options.upscale = Some(UpscaleFactor::X2);
+    last.options.overwrite = true;
+    last.naming.template = "{name}-web".to_owned();
+    last.naming.collision = CollisionPolicy::Overwrite;
+    save_last(Some(&shoot.config()), &last).unwrap();
+    let client = client_with_config(&shoot).await;
+
+    let results =
+        structured(call(&client, "export", json!({"paths": [shoot.path("a.ARW")]})).await);
+    assert_eq!(
+        outcomes(&results),
+        [("exported", shoot.path("a-web.png").as_str())]
+    );
+    let png = image::open(shoot.root.join("a-web.png")).unwrap();
+    assert_eq!(png.height(), 40);
+
+    // Its own choices win over the user's; the file is not replaced.
+    let arguments =
+        json!({"paths": [shoot.path("a.ARW")], "long_edge": 20, "file_name": "{name}-small"});
+    let results = structured(call(&client, "export", arguments).await);
+    assert_eq!(
+        outcomes(&results),
+        [("exported", shoot.path("a-small.png").as_str())]
+    );
+    assert_eq!(
+        image::open(shoot.root.join("a-small.png"))
+            .unwrap()
+            .height(),
+        20
+    );
+    let results =
+        structured(call(&client, "export", json!({"paths": [shoot.path("a.ARW")]})).await);
+    assert_eq!(results["skipped"], 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_named_preset_decides_what_the_agent_leaves_out() {
+    let shoot = Shoot::new();
+    let mut choices = ExportChoices::default();
+    choices.options.jpeg_quality = 60;
+    choices.options.color_space = ExportColorSpace::DisplayP3;
+    choices.naming.template = "{name}-social".to_owned();
+    choices.naming.collision = CollisionPolicy::AutoRename;
+    ExportPresetStore::load(Some(&shoot.config()))
+        .save(ExportPreset::new("Social", choices).unwrap())
+        .unwrap();
+    let client = client_with_config(&shoot).await;
+
+    let arguments = json!({"paths": [shoot.path("a.ARW")], "preset": "social"});
+    let results = structured(call(&client, "export", arguments.clone()).await);
+    assert_eq!(
+        outcomes(&results),
+        [("exported", shoot.path("a-social.jpg").as_str())]
+    );
+    // The preset renames rather than skips.
+    let results = structured(call(&client, "export", arguments).await);
+    assert_eq!(
+        outcomes(&results),
+        [("exported", shoot.path("a-social-1.jpg").as_str())]
+    );
+
+    // A preset that does not exist is refused, naming the ones that do.
+    let error = error_text(
+        call(
+            &client,
+            "export",
+            json!({"paths": [shoot.path("a.ARW")], "preset": "Print"}),
+        )
+        .await,
+    );
+    assert!(
+        error.contains("Print") && error.contains("Social"),
+        "{error}"
+    );
+
+    // Options the format does not have are still refused, whatever the preset holds.
+    let error = error_text(
+        call(
+            &client,
+            "export",
+            json!({"paths": [shoot.path("a.ARW")], "format": "png", "quality": 80}),
+        )
+        .await,
+    );
+    assert!(error.contains("quality is for JPEG only"), "{error}");
 }

@@ -4,6 +4,7 @@ use std::path::PathBuf;
 
 use gpui::Context;
 use rohditor_core::paths_refer_to_same_file;
+use rohditor_engine::export_choices::{self, ExportChoices};
 use rohditor_engine::export_options::ExportOptions;
 use rohditor_engine::open_document::ExportActivity;
 
@@ -21,9 +22,22 @@ impl Session {
         &self.export_options
     }
 
-    /// Export with `options`, which the next export dialog then starts from.
+    /// Keep the export choices for the next run, so the dialogs start from them again.
+    pub(super) fn remember_export_choices(&self) {
+        let choices = ExportChoices {
+            options: self.export_options.clone(),
+            naming: self.batch_naming.clone(),
+        };
+        if let Err(error) = export_choices::save_last(self.config_directory(), &choices) {
+            log::warn!("the export settings could not be saved: {error}");
+        }
+    }
+
+    /// Export with `options`, which the next export dialog then starts from, also after a
+    /// restart.
     pub fn export_with(&mut self, options: ExportOptions, cx: &mut Context<Self>) {
         self.export_options = options;
+        self.remember_export_choices();
         self.refresh_headroom_overlay();
         self.prompt_export(cx);
     }
