@@ -102,6 +102,10 @@ impl ExportPhotosRequest {
             mut naming,
         } = start.without_overwriting();
         options.upscale = None;
+        // The tool offers no HDR export, so a gain-map start becomes the plain JPEG it is based on.
+        if options.kind == ExportKind::GainMapJpeg {
+            options.kind = ExportKind::Jpeg;
+        }
         if let Some(format) = self.format {
             options.kind = match format {
                 Format::Jpeg => ExportKind::Jpeg,
@@ -110,13 +114,13 @@ impl ExportPhotosRequest {
             };
         }
         if let Some(quality) = self.quality {
-            if !options.kind.has_jpeg_quality() {
+            if options.kind != ExportKind::Jpeg {
                 return Err("quality is for JPEG only".to_owned());
             }
             options.jpeg_quality = quality;
         }
         if let Some(bits) = self.bit_depth {
-            if options.kind.has_jpeg_quality() {
+            if options.kind == ExportKind::Jpeg {
                 return Err("a JPEG has 8 bits; bit_depth is for PNG and TIFF".to_owned());
             }
             options.bit_depth = match bits {

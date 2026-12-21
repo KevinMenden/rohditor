@@ -374,6 +374,7 @@ async fn an_export_starts_from_the_users_last_settings_and_what_the_agent_passes
     last.options.kind = ExportKind::Png;
     last.options.size_mode = SizeMode::LongEdge;
     last.options.long_edge = 40;
+    last.options.kind = ExportKind::Png;
     // Neither of these may reach an agent: it never replaces files or upscales.
     last.options.upscale = Some(UpscaleFactor::X2);
     last.options.overwrite = true;
@@ -460,4 +461,37 @@ async fn a_named_preset_decides_what_the_agent_leaves_out() {
         .await,
     );
     assert!(error.contains("quality is for JPEG only"), "{error}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_gain_map_last_export_becomes_a_plain_jpeg_for_the_agent() {
+    let shoot = Shoot::new();
+    let mut last = ExportChoices::default();
+    last.options.kind = ExportKind::GainMapJpeg;
+    save_last(Some(&shoot.config()), &last).unwrap();
+    let client = client_with_config(&shoot).await;
+
+    let arguments = json!({"paths": [shoot.path("a.ARW")], "quality": 80});
+    let results = structured(call(&client, "export", arguments).await);
+    assert_eq!(results["exported"], 1);
+    let bytes = fs::read(shoot.root.join("a-edited.jpg")).unwrap();
+    assert!(is_jpeg(&bytes));
+    // A plain JPEG carries a single image, no appended gain map.
+    assert_eq!(
+        bytes
+            .windows(2)
+            .filter(|pair| pair == &[0xFF, 0xD8])
+            .count(),
+        1
+    );
+    // And it has no bit depth to choose.
+    let error = error_text(
+        call(
+            &client,
+            "export",
+            json!({"paths": [shoot.path("b.ARW")], "bit_depth": 16}),
+        )
+        .await,
+    );
+    assert!(error.contains("a JPEG has 8 bits"), "{error}");
 }
