@@ -44,6 +44,7 @@ use rohditor_engine::catalog::CatalogState;
 use rohditor_engine::coordinator::RenderCoordinator;
 use rohditor_engine::copy_paste::CopiedSettings;
 use rohditor_engine::diagnostics::{Diagnostics, DiagnosticsSources};
+use rohditor_engine::export_choices;
 use rohditor_engine::export_options::ExportOptions;
 use rohditor_engine::mask_inference::{MaskModelProvider, MaskService, MaskServiceLimits};
 use rohditor_engine::noise_cache::NoiseCache;
@@ -187,7 +188,10 @@ impl Session {
         gpu: Option<WgpuContext>,
         cx: &mut Context<Self>,
     ) -> Self {
-        let (settings, processor, settings_file) = SettingsFile::new(settings);
+        // The export dialogs start from what the user chose last, also in an earlier run.
+        let last_export = export_choices::load_last(settings.config.as_deref());
+        let (settings, processor, mut settings_file) = SettingsFile::new(settings);
+        settings_file.warning = settings_file.warning.or(last_export.warning);
         let packs = settings_file.plugins.preset_packs();
         let copies = gpu.is_some() && device::shared_context().is_none();
         Self {
@@ -210,8 +214,8 @@ impl Session {
             headroom: headroom::Headroom::default(),
             next_document_id: 1,
             next_export_id: 1,
-            export_options: ExportOptions::default(),
-            batch_naming: BatchNaming::default(),
+            export_options: last_export.choices.options,
+            batch_naming: last_export.choices.naming,
             batch: None,
             wake: workers.wake,
             neural: workers.neural,

@@ -14,7 +14,8 @@
 //! It finds **AI masks** with [`PhotoHost::find_ai_mask`], which a tool then adds to the recipe
 //! as a new **Mask layer** through [`PhotoHost::change_recipe`].
 //!
-//! Finally it exports photos: [`PhotoHost::check_export`] resolves an [`ExportRequest`]
+//! Finally it exports photos, starting from the user's export presets or last settings
+//! ([`PhotoHost::export_choices`]): [`PhotoHost::check_export`] resolves an [`ExportRequest`]
 //! without writing anything, so the tool can ask the user to confirm it, and
 //! [`PhotoHost::export`] writes the files.
 
@@ -24,6 +25,7 @@ use rohditor_catalog::marks::PhotoMarks;
 use rohditor_core::{CancellationToken, ExportSettings};
 use rohditor_edit::{AiMaskKind, EditRecipe, RasterMask, WhiteBalance};
 use rohditor_engine::batch_export::{BatchNaming, BatchSummary};
+use rohditor_engine::export_choices::ExportChoices;
 use rohditor_engine::presets::Preset;
 use rohditor_engine::style_skills::StyleSkills;
 use rohditor_image::DisplayRgbImage;
@@ -126,6 +128,15 @@ pub trait PhotoHost: Send + Sync {
     /// Redo the latest undone edit on `photo`, or on the active photo when `None`.
     fn redo(&self, _photo: Option<&Path>) -> Result<HistoryOutcome, HostError> {
         Err(HostError::Unsupported("this host has no redo history"))
+    }
+
+    /// What an export starts from: the user's export preset called `preset`, or without one
+    /// the settings of their last export. A host that keeps neither starts from the defaults.
+    fn export_choices(&self, preset: Option<&str>) -> Result<ExportChoices, HostError> {
+        match preset {
+            None => Ok(ExportChoices::default()),
+            Some(_) => Err(HostError::Unsupported("this host has no export presets")),
+        }
     }
 
     /// `request` with its photos and folder resolved, once every photo, the folder, the

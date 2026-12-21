@@ -1,6 +1,6 @@
 //! The `export` options and how they map to the engine's batch request.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use clap::{Args, ValueEnum};
@@ -10,6 +10,7 @@ use rohditor_core::{
     OutputSharpening, OutputSize, PhotoNameInfo, RenderOptions, TiffCompression,
 };
 use rohditor_engine::batch_export::{BatchRequest, RecipeSource};
+use rohditor_engine::export_choices::ExportChoices;
 use rohditor_engine::persistence::load_recipe_file;
 
 use crate::cli::args::{parse_fit_box, parse_output_sharpening};
@@ -73,6 +74,21 @@ pub(in crate::cli) struct ExportArguments {
     /// `.rohdit` sidecar can serve as one.
     #[arg(long, value_name = "FILE.rohdit")]
     recipe: Option<PathBuf>,
+
+    /// Export with a saved export preset (from the editor's configuration folder) instead of
+    /// the options below, which cannot be combined with it. `--destination` still applies.
+    /// Without a preset, the options below start from their defaults, not from the editor's
+    /// last export.
+    #[arg(
+        long,
+        value_name = "NAME",
+        conflicts_with_all = [
+            "format", "name_template", "on_collision", "jpeg_quality", "bit_depth",
+            "tiff_compression", "long_edge", "fit", "output_sharpen", "dither", "metadata",
+            "color_space", "upscale",
+        ]
+    )]
+    preset: Option<String>,
 
     /// Output format.
     #[arg(long, value_enum, default_value_t = CliFormat::Jpeg)]
@@ -165,11 +181,17 @@ pub(in crate::cli) struct ExportArguments {
 
 impl ExportArguments {
     /// Everything but the photos: format and size, naming, recipe and render
-    /// choices. Rejects inconsistent options before any file is touched.
-    pub(super) fn request(&self, photos: Vec<PhotoNameInfo>) -> Result<BatchRequest> {
-        let settings = self.export_settings()?;
-        let template =
-            FileNameTemplate::parse(&self.name_template).context("invalid --name-template")?;
+    /// choices. Rejects inconsistent options before any file is touched. `config_directory`
+    /// is where the desktop app keeps its export presets.
+    pub(super) fn request(
+        &self,
+        photos: Vec<PhotoNameInfo>,
+        config_directory: Option<&Path>,
+    ) -> Result<BatchRequest> {
+        let (settings, naming) = match &self.preset {
+            Some(name) => self.preset_settings(name, config_directory)?,
+            None => (self.export_settings()?, self.export_naming()?),
+        };
         let recipe = match &self.recipe {
             Some(path) => RecipeSource::Fixed(Box::new(
                 load_recipe_file(path).context("could not load --recipe")?,
@@ -187,18 +209,7 @@ impl ExportArguments {
         Ok(BatchRequest {
             photos,
             settings,
-            naming: ExportNaming {
-                template,
-                destination: ExportDestination {
-                    folder: self
-                        .destination
-                        .clone()
-                        .map_or(ExportFolder::NextToSource, ExportFolder::Fixed),
-                    subfolder: None,
-                },
-                collision: self.on_collision.into(),
-                ..ExportNaming::default()
-            },
+            naming,
             render_options: RenderOptions {
                 raw_crop_policy: self.crop.into(),
                 demosaic: self.demosaic.into(),
@@ -209,6 +220,42 @@ impl ExportArguments {
             // The command line does not keep estimates between runs.
             noise_cache: None,
             upscaler,
+        })
+    }
+
+    /// The settings and naming of the saved export preset `name`; `--destination` replaces its
+    /// folder.
+    fn preset_settings(
+        &self,
+        name: &str,
+        config_directory: Option<&Path>,
+    ) -> Result<(ExportSettings, ExportNaming)> {
+        let choices = ExportChoices::starting_point(config_directory, Some(name))
+            .map_err(anyhow::Error::msg)?;
+        let mut naming = choices
+            .naming
+            .naming()
+            .context("the preset's file name template is invalid")?;
+        if let Some(folder) = &self.destination {
+            naming.destination.folder = ExportFolder::Fixed(folder.clone());
+        }
+        Ok((choices.options.core(), naming))
+    }
+
+    fn export_naming(&self) -> Result<ExportNaming> {
+        let template =
+            FileNameTemplate::parse(&self.name_template).context("invalid --name-template")?;
+        Ok(ExportNaming {
+            template,
+            destination: ExportDestination {
+                folder: self
+                    .destination
+                    .clone()
+                    .map_or(ExportFolder::NextToSource, ExportFolder::Fixed),
+                subfolder: None,
+            },
+            collision: self.on_collision.into(),
+            ..ExportNaming::default()
         })
     }
 

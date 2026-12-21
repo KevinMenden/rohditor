@@ -18,6 +18,10 @@ use rohditor_raw::{
     RawSession,
 };
 
+use rohditor_engine::export_choices::ExportChoices;
+use rohditor_engine::export_options::ExportKind;
+use rohditor_engine::export_presets::{ExportPreset, ExportPresetStore};
+
 use super::{ExportArguments, run};
 use crate::cli::args::{Cli, Command};
 
@@ -171,11 +175,17 @@ fn parse(arguments: &[&str]) -> ExportArguments {
 
 /// Export with the fake decoder; the log is returned as text.
 fn export(arguments: &[&str]) -> (anyhow::Result<()>, String) {
+    export_with_presets(None, arguments)
+}
+
+/// Like [`export`], with the export presets of the configuration folder `config`.
+fn export_with_presets(config: Option<&Path>, arguments: &[&str]) -> (anyhow::Result<()>, String) {
     let mut log = Vec::new();
     let result = run(
         &parse(arguments),
         CpuPipeline::default(),
         Arc::new(FakeDecoder),
+        config,
         &mut log,
     );
     (result, String::from_utf8(log).unwrap())
@@ -224,6 +234,76 @@ fn format_destination_and_template_decide_the_output() {
         .collect();
     written.sort();
     assert_eq!(written, ["shot-001-a.png", "shot-002-b.png"]);
+}
+
+/// A configuration folder with the export preset "Contact sheet": a PNG named `sheet-{name}`.
+fn config_with_preset() -> tempfile::TempDir {
+    let config = tempfile::tempdir().unwrap();
+    let mut choices = ExportChoices::default();
+    choices.options.kind = ExportKind::Png;
+    choices.naming.template = "sheet-{name}".to_owned();
+    ExportPresetStore::load(Some(config.path()))
+        .save(ExportPreset::new("Contact sheet", choices).unwrap())
+        .unwrap();
+    config
+}
+
+#[test]
+fn a_preset_decides_the_format_and_naming_and_the_destination_still_applies() {
+    let config = config_with_preset();
+    let shoot = Shoot::new(&["a.arw"]);
+    let input = path_text(&shoot.path("a.arw")).to_owned();
+
+    let (result, _) =
+        export_with_presets(Some(config.path()), &[&input, "--preset", "contact SHEET"]);
+    result.unwrap();
+    assert_eq!(shoot.files("png"), ["sheet-a.png"]);
+
+    let out = shoot.path("out");
+    fs::create_dir(&out).unwrap();
+    let (result, _) = export_with_presets(
+        Some(config.path()),
+        &[
+            &input,
+            "--preset",
+            "Contact sheet",
+            "--destination",
+            path_text(&out),
+        ],
+    );
+    result.unwrap();
+    assert!(out.join("sheet-a.png").is_file());
+}
+
+#[test]
+fn an_unknown_preset_is_rejected_before_anything_is_exported() {
+    let config = config_with_preset();
+    let shoot = Shoot::new(&["a.arw"]);
+    let input = path_text(&shoot.path("a.arw")).to_owned();
+
+    let (result, _) = export_with_presets(Some(config.path()), &[&input, "--preset", "Web"]);
+    let error = format!("{:#}", result.unwrap_err());
+    assert!(
+        error.contains("Web") && error.contains("Contact sheet"),
+        "{error}"
+    );
+    assert!(shoot.files("jpg").is_empty() && shoot.files("png").is_empty());
+}
+
+#[test]
+fn a_preset_cannot_be_combined_with_the_options_it_replaces() {
+    for option in [
+        ["--format", "png"],
+        ["--jpeg-quality", "80"],
+        ["--name-template", "x"],
+    ] {
+        let parsed = Cli::try_parse_from(
+            ["rohditor-cli", "export", "a.arw", "--preset", "Web"]
+                .into_iter()
+                .chain(option),
+        );
+        assert!(parsed.is_err(), "{option:?}");
+    }
 }
 
 #[test]

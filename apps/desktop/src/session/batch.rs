@@ -106,6 +106,7 @@ impl Session {
         self.export_options = options.clone();
         self.refresh_headroom_overlay();
         self.batch_naming = naming.clone();
+        self.remember_export_choices();
         self.batch = Some(ActiveBatch {
             progress: BatchProgress {
                 total: photos.len(),

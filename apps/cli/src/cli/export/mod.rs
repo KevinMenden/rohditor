@@ -8,9 +8,11 @@ mod report;
 mod tests;
 
 use std::io::{self, Write};
+use std::path::Path;
 use std::sync::{Arc, mpsc};
 
 use anyhow::{Context, Result, bail};
+use rohditor_app_dirs::AppDirs;
 use rohditor_core::{CpuPipeline, OpticsService};
 use rohditor_engine::WakeFn;
 use rohditor_engine::batch_export::{
@@ -30,6 +32,7 @@ pub(super) fn export(arguments: &ExportArguments) -> Result<()> {
         arguments,
         pipeline,
         Arc::new(RawlerDecoder::default()),
+        AppDirs::locate().config.as_deref(),
         &mut io::stderr().lock(),
     )
 }
@@ -50,11 +53,12 @@ fn pipeline(arguments: &ExportArguments) -> Result<CpuPipeline> {
 }
 
 /// Export the inputs, logging progress to `log` and the written files to
-/// stdout. Fails when any photo failed.
+/// stdout. Fails when any photo failed. `config_directory` holds the export presets.
 fn run(
     arguments: &ExportArguments,
     pipeline: CpuPipeline,
     decoder: Arc<dyn RawDecoder>,
+    config_directory: Option<&Path>,
     log: &mut dyn Write,
 ) -> Result<()> {
     let files = resolve_inputs(&arguments.inputs, arguments.recursive)?;
@@ -62,7 +66,7 @@ fn run(
         .iter()
         .map(|file| photo_info(decoder.as_ref(), file))
         .collect();
-    let request = arguments.request(photos)?;
+    let request = arguments.request(photos, config_directory)?;
     let summary = run_batch(request, pipeline, decoder, log)?;
     write_summary(log, &summary).context("could not write the summary")?;
     if summary.failed() > 0 {

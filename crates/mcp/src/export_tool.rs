@@ -1,7 +1,8 @@
 //! The tool that exports photos to image files, after the user has confirmed.
 //!
-//! The agent passes the export settings; what it leaves out is what a new export dialog
-//! starts with. The photos, folder and settings are checked before the user is asked
+//! The agent passes the export settings; what it leaves out comes from the user's export preset
+//! it names, or else from their last export ([`PhotoHost::export_choices`]), except that AI
+//! upscaling is never used and files are never replaced. The photos, folder and settings are checked before the user is asked
 //! ([`crate::confirm`]), and the export runs through the engine's batch export. Existing files
 //! are never replaced: a photo whose file exists is skipped, or written under the next free
 //! name.
@@ -16,8 +17,9 @@ use rmcp::model::{CallToolResponse, CallToolResult};
 use rmcp::service::RequestContext;
 use rmcp::{RoleServer, tool, tool_router};
 use rohditor_core::{CollisionPolicy, ExportColorSpace, ExportFormat, OutputSize};
-use rohditor_engine::batch_export::{BatchNaming, BatchSummary, DEFAULT_TEMPLATE, FileOutcome};
-use rohditor_engine::export_options::{BitDepth, ExportKind, ExportOptions, SizeMode};
+use rohditor_engine::batch_export::{BatchSummary, FileOutcome};
+use rohditor_engine::export_choices::ExportChoices;
+use rohditor_engine::export_options::{BitDepth, ExportKind, SizeMode};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -32,85 +34,98 @@ const LISTED_PHOTOS: usize = 10;
 pub struct ExportPhotosRequest {
     /// The photos to export, as `list_photos` returns them. Each is exported with its edits.
     pub paths: Vec<String>,
-    /// `jpeg` (the default), `png` or `tiff`.
+    /// The name of one of the user's export presets, which sets everything the fields below
+    /// leave out. Without one, what the user chose in their last export is used. Photos are
+    /// never upscaled with AI, whatever the preset says.
     #[serde(default)]
-    pub format: Format,
-    /// JPEG quality, 1 to 100. Defaults to 92.
+    pub preset: Option<String>,
+    /// `jpeg`, `png` or `tiff`.
+    #[serde(default)]
+    pub format: Option<Format>,
+    /// JPEG quality, 1 to 100.
     #[serde(default)]
     pub quality: Option<u8>,
-    /// Bits per channel of a PNG or TIFF: 8 (the default) or 16.
+    /// Bits per channel of a PNG or TIFF: 8 or 16.
     #[serde(default)]
     pub bit_depth: Option<u8>,
-    /// Size in pixels of the long edge. Full size when left out.
+    /// Size in pixels of the long edge. Replaces the size of the preset or last export.
     #[serde(default)]
     pub long_edge: Option<u32>,
-    /// `srgb` (the default) or `display_p3`.
+    /// `srgb` or `display_p3`.
     #[serde(default)]
-    pub color_space: ColorSpace,
-    /// The folder to write to, inside the server's folders; it must exist. Defaults to each
-    /// photo's own folder.
+    pub color_space: Option<ColorSpace>,
+    /// The folder to write to, inside the server's folders; it must exist. Defaults to the
+    /// preset's folder, or else each photo's own folder.
     #[serde(default)]
     pub folder: Option<String>,
     /// The file name without extension. Tokens: `{name}` the photo's file name, `{seq}` or
     /// `{seq:4}` its position, `{date}` its capture date, `{camera}` the camera model.
-    /// Defaults to `{name}-edited`.
+    /// Defaults to the preset's, or else `{name}-edited`.
     #[serde(default)]
     pub file_name: Option<String>,
-    /// Where the file already exists: `skip` (the default) leaves it and exports nothing for
-    /// that photo; `rename` writes `name-1`, `name-2`, and so on. Files are never replaced.
+    /// Where the file already exists: `skip` leaves it and exports nothing for that photo;
+    /// `rename` writes `name-1`, `name-2`, and so on. Files are never replaced. Defaults to
+    /// the preset's choice, or else `skip`.
     #[serde(default)]
-    pub if_exists: IfExists,
+    pub if_exists: Option<IfExists>,
 }
 
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Format {
-    #[default]
     Jpeg,
     Png,
     Tiff,
 }
 
-#[derive(Debug, Default, Clone, Copy, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Copy, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ColorSpace {
-    #[default]
     Srgb,
     DisplayP3,
 }
 
-#[derive(Debug, Default, Clone, Copy, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Copy, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum IfExists {
-    #[default]
     Skip,
     Rename,
 }
 
 impl ExportPhotosRequest {
-    /// The export the host is asked for. Fails on a choice the format does not have.
-    fn export_request(&self) -> Result<ExportRequest, String> {
-        let mut options = ExportOptions {
-            kind: match self.format {
+    /// The export the host is asked for: what the request names, on top of `start`. Fails on
+    /// a choice the format does not have.
+    fn export_request(&self, start: ExportChoices) -> Result<ExportRequest, String> {
+        // An agent never replaces a file, and the host loads no upscale model for it.
+        let ExportChoices {
+            mut options,
+            mut naming,
+        } = start.without_overwriting();
+        options.upscale = None;
+        // The tool offers no HDR export, so a gain-map start becomes the plain JPEG it is based on.
+        if options.kind == ExportKind::GainMapJpeg {
+            options.kind = ExportKind::Jpeg;
+        }
+        if let Some(format) = self.format {
+            options.kind = match format {
                 Format::Jpeg => ExportKind::Jpeg,
                 Format::Png => ExportKind::Png,
                 Format::Tiff => ExportKind::Tiff,
-            },
-            ..ExportOptions::default()
-        };
+            };
+        }
         if let Some(quality) = self.quality {
-            if self.format != Format::Jpeg {
+            if options.kind != ExportKind::Jpeg {
                 return Err("quality is for JPEG only".to_owned());
             }
             options.jpeg_quality = quality;
         }
         if let Some(bits) = self.bit_depth {
-            options.bit_depth = match (self.format, bits) {
-                (Format::Jpeg, _) => {
-                    return Err("a JPEG has 8 bits; bit_depth is for PNG and TIFF".to_owned());
-                }
-                (_, 8) => BitDepth::Eight,
-                (_, 16) => BitDepth::Sixteen,
+            if options.kind == ExportKind::Jpeg {
+                return Err("a JPEG has 8 bits; bit_depth is for PNG and TIFF".to_owned());
+            }
+            options.bit_depth = match bits {
+                8 => BitDepth::Eight,
+                16 => BitDepth::Sixteen,
                 _ => return Err(format!("bit_depth must be 8 or 16, not {bits}")),
             };
         }
@@ -118,18 +133,24 @@ impl ExportPhotosRequest {
             options.size_mode = SizeMode::LongEdge;
             options.long_edge = pixels;
         }
-        options.color_space = match self.color_space {
-            ColorSpace::Srgb => ExportColorSpace::Srgb,
-            ColorSpace::DisplayP3 => ExportColorSpace::DisplayP3,
-        };
-        let naming = BatchNaming {
-            template: (self.file_name.clone()).unwrap_or_else(|| DEFAULT_TEMPLATE.to_owned()),
-            folder: self.folder.as_ref().map(PathBuf::from),
-            collision: match self.if_exists {
+        if let Some(color_space) = self.color_space {
+            options.color_space = match color_space {
+                ColorSpace::Srgb => ExportColorSpace::Srgb,
+                ColorSpace::DisplayP3 => ExportColorSpace::DisplayP3,
+            };
+        }
+        if let Some(template) = &self.file_name {
+            naming.template.clone_from(template);
+        }
+        if let Some(folder) = &self.folder {
+            naming.folder = Some(PathBuf::from(folder));
+        }
+        if let Some(if_exists) = self.if_exists {
+            naming.collision = match if_exists {
                 IfExists::Skip => CollisionPolicy::Skip,
                 IfExists::Rename => CollisionPolicy::AutoRename,
-            },
-        };
+            };
+        }
         Ok(ExportRequest {
             photos: self.paths.iter().map(PathBuf::from).collect(),
             settings: options.core(),
@@ -198,8 +219,9 @@ impl ExportResults {
 #[tool_router(router = export_tools, vis = "pub(crate)")]
 impl PhotoServer {
     /// Export photos with their edits to JPEG, PNG or TIFF files. The user is asked to confirm
-    /// first; nothing is written when they decline. Existing files are never replaced. A
-    /// full-size export takes a few seconds per photo.
+    /// first; nothing is written when they decline. Existing files are never replaced. What
+    /// you leave out is taken from the user's export preset `preset`, or else from their last
+    /// export. A full-size export takes a few seconds per photo.
     #[tool(
         annotations(destructive_hint = true, idempotent_hint = false, open_world_hint = false),
         output_schema = schema_for_output::<ExportResults>()
@@ -211,7 +233,10 @@ impl PhotoServer {
         RequestState(state): RequestState,
         InputResponses(responses): InputResponses,
     ) -> Result<CallToolResponse, String> {
-        let export = request.export_request()?;
+        let host = Arc::clone(&self.host);
+        let preset = request.preset.clone();
+        let start = blocking(move |_| host.export_choices(preset.as_deref())).await?;
+        let export = request.export_request(start)?;
         // Checked before the user is asked, so they never confirm an export that cannot run.
         let host = Arc::clone(&self.host);
         let export = blocking(move |_| host.check_export(&export)).await?;

@@ -9,6 +9,7 @@ use rohditor_edit::{AiMaskKind, EditRecipe, RasterMask, WhiteBalance};
 use rohditor_engine::batch_export::{
     BatchEvent, BatchExport, BatchRequest, BatchSummary, RecipeSource, photo_info,
 };
+use rohditor_engine::export_choices::ExportChoices;
 use rohditor_engine::mask_inference::MaskModelProvider;
 use rohditor_engine::presets::{PackListing, Preset, PresetStore};
 use rohditor_engine::style_skills::StyleSkills;
@@ -191,6 +192,11 @@ impl PhotoHost for HeadlessHost {
             name,
             reason: error.to_string(),
         })
+    }
+
+    fn export_choices(&self, preset: Option<&str>) -> Result<ExportChoices, HostError> {
+        ExportChoices::starting_point(self.config_directory.as_deref(), preset)
+            .map_err(|reason| HostError::Export { reason })
     }
 
     fn check_export(&self, request: &ExportRequest) -> Result<ExportRequest, HostError> {
