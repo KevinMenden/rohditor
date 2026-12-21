@@ -104,8 +104,7 @@ fn shadows_and_midtones_are_identical_to_the_sdr_rendition() {
         let gain = recipe.light.exposure_ev.exp2();
         // The base rendering is where the renditions part; Neutral is the identity there.
         let base = base_rendering_lut(&recipe.rendering);
-        let base_luminance =
-            |scene: f32| base.as_ref().map_or(scene, |lut| lut.sample(scene * gain));
+        let base_value = |scene: f32| base.as_ref().map_or(scene, |lut| lut.sample(scene * gain));
         let (sdr, hdr) = both_renditions(&pixels, &recipe);
         let mut compared = 0;
         let mut brighter = 0;
@@ -114,7 +113,8 @@ fn shadows_and_midtones_are_identical_to_the_sdr_rendition() {
             .zip(sdr.as_chunks::<3>().0.iter())
             .zip(hdr.as_chunks::<3>().0.iter())
         {
-            let rendered = base_luminance(luminance(pixel));
+            // The curve maps each channel, so the largest one decides.
+            let rendered = base_value(pixel.iter().copied().fold(f32::MIN, f32::max));
             if rendered < HDR_SHOULDER_KNEE - 0.01 {
                 assert_eq!(sdr, hdr, "{profile:?}: {pixel:?} differs below the knee");
                 compared += 1;

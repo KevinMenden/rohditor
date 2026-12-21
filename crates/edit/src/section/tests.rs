@@ -135,10 +135,6 @@ fn color_profile_choice_and_fitted_look_are_separate_sections() {
         RenderingProfileSelection::MATCHED
     );
     assert_eq!(profile.rendering.camera_tone, recipe.rendering.camera_tone);
-    assert_eq!(
-        profile.rendering.camera_chroma,
-        recipe.rendering.camera_chroma
-    );
     assert_eq!(profile.color.camera_profile, source.color.camera_profile);
 
     // ... and the look only moves when asked for.

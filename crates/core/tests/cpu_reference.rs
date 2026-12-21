@@ -197,8 +197,10 @@ fn export_resize_is_exact_after_crop_and_rotation_and_never_upscales() -> Result
 fn output_sharpening_changes_pixels_but_not_size_and_is_off_by_default()
 -> Result<(), Box<dyn Error>> {
     let frame = synthetic_rggb_frame();
-    // Strong contrast so the tiny frame has edges above the noise threshold.
+    // Strong contrast so the tiny frame has edges above the noise threshold, and darker so
+    // they do not clip.
     let mut recipe = EditRecipe::default();
+    recipe.light.exposure_ev = -1.0;
     recipe.light.contrast = 1.0;
     let render = |sharpening| {
         CpuPipeline::default().render_export(

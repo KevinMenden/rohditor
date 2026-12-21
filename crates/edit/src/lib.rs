@@ -1,6 +1,5 @@
 //! Versioned, validated non-destructive edit recipes.
 
-mod camera_chroma;
 mod camera_tone;
 mod channel_curves;
 mod color;
@@ -35,7 +34,6 @@ mod tone_curve;
 mod validation;
 mod white_balance_preset;
 
-pub use camera_chroma::*;
 pub use camera_tone::*;
 pub use channel_curves::*;
 pub use color::*;
@@ -66,8 +64,8 @@ pub use profile::*;
 pub use raw::*;
 pub use recipe::EditRecipe;
 pub use rendering::{
-    MatchedLook, ROHDITOR_MATCHED_PROCESS_VERSION, ROHDITOR_STANDARD_PROCESS_VERSION,
-    RenderingAdjustments, RenderingProfileSelection,
+    ROHDITOR_MATCHED_PROCESS_VERSION, ROHDITOR_STANDARD_PROCESS_VERSION, RenderingAdjustments,
+    RenderingProfileSelection,
 };
 pub use retouch::*;
 pub use section::{RecipeSection, blend_sections, changed_sections, copy_sections};

@@ -429,10 +429,10 @@ fn gpu_profile_tables_match_cpu_reference_and_do_not_leak_between_renders() {
 }
 
 #[test]
-fn shader_camera_chroma_fade_in_matches_the_cpu_stage() {
+fn shader_base_rendering_hue_preservation_matches_the_cpu_stage() {
     let constant = format!(
-        "CAMERA_CHROMA_FADE_IN: f32 = {}",
-        rohditor_edit::CAMERA_CHROMA_FADE_IN
+        "BASE_RENDERING_HUE_PRESERVATION: f32 = {};",
+        rohditor_core::BASE_RENDERING_HUE_PRESERVATION
     );
     assert!(
         include_str!("../preview.wgsl").contains(&constant),

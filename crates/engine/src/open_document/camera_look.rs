@@ -4,8 +4,8 @@
 //! background the engine fits the photo's own look to its embedded JPEG; when
 //! that arrives it is stored in the recipe (so it persists in the sidecar) and
 //! the preview refreshes. The fit is derived data: it never enters undo
-//! history. It is redone when the camera profile changes under it, since color
-//! is fitted against the active profile, and once each time the photo is
+//! history. It is redone when the camera profile changes under it, since the
+//! fit renders with the active profile, and once each time the photo is
 //! opened, so a fit stored by an older version of the fitting is replaced.
 //! The fit is deterministic, so an up-to-date stored fit stays as it is.
 
@@ -60,7 +60,7 @@ impl OpenDocument {
         }
         let profile = recipe.color.camera_profile.clone();
 
-        // A fit made against another camera profile no longer matches its color.
+        // A fit made against another camera profile no longer matches its render.
         if self
             .camera_look
             .profile()
@@ -69,7 +69,6 @@ impl OpenDocument {
             self.camera_look = CameraLookState::Idle;
             return self.edits.apply_derived(|recipe| {
                 recipe.rendering.camera_tone = None;
-                recipe.rendering.camera_chroma = None;
             });
         }
         // A stored fit renders at once; it is still refitted once after opening.
@@ -124,12 +123,7 @@ impl OpenDocument {
         }
         let profile = fitted_for.clone();
         self.camera_look = match result {
-            Ok(look) => {
-                if let Err(error) = &look.chroma {
-                    tracing::info!(%error, "camera chroma not matched; keeping the tone-only look");
-                }
-                CameraLookState::Ready(look, profile)
-            }
+            Ok(look) => CameraLookState::Ready(look, profile),
             Err(message) => {
                 self.warning = Some(format!(
                     "Matched look: {message}. Using the typical camera look."
@@ -146,8 +140,8 @@ mod tests {
     use std::path::PathBuf;
 
     use rohditor_core::default_recipe;
-    use rohditor_edit::{CAMERA_CHROMA_KNOTS, CameraChroma, CameraTone};
-    use rohditor_look::{ChromaFitError, ToneFit};
+    use rohditor_edit::CameraTone;
+    use rohditor_look::ToneFit;
 
     use super::*;
 
@@ -179,9 +173,6 @@ mod tests {
         };
         let mut recipe = default_recipe(None);
         recipe.rendering.camera_tone = Some(stored);
-        recipe.rendering.camera_chroma = Some(CameraChroma {
-            gains: [0.5; CAMERA_CHROMA_KNOTS],
-        });
         let mut document = OpenDocument::opening(1, PathBuf::from("fixture.arw"), recipe, None);
         let coordinator = RenderCoordinator::new(crate::wake::noop()).expect("worker starts");
 
@@ -196,11 +187,8 @@ mod tests {
                 tone: fresh.clone(),
                 distribution_error: 0.01,
             },
-            chroma: Err(ChromaFitError::NoMeasurableColor),
         };
         assert!(document.camera_look_ready(&coordinator, &profile, Ok(Box::new(look))));
-        let rendering = &document.edits.recipe().rendering;
-        assert_eq!(rendering.camera_tone, Some(fresh));
-        assert_eq!(rendering.camera_chroma, None);
+        assert_eq!(document.edits.recipe().rendering.camera_tone, Some(fresh));
     }
 }

@@ -160,11 +160,11 @@ How **Camera-native RGB** becomes **Working space**: the decoder's matrix or an 
 _Avoid_: color profile, input profile, ICC profile
 
 **Rendering profile**:
-The base tone and color rendering applied after camera color: Neutral, Standard, or Matched.
+The base tone rendering applied after camera color: Neutral, Standard, or Matched. The tone curve works on RGB, not on luminance, so contrast adds saturation.
 _Avoid_: base curve, film profile
 
 **Camera look**:
-The per-photo tone and chroma fitted to the camera's own JPEG for the Matched rendering.
+The per-photo tone fitted to the camera's own JPEG for the Matched rendering. Color is not taken from the JPEG.
 _Avoid_: matched look, JPEG look
 
 **White balance**:

@@ -497,7 +497,9 @@ mod tests {
         // Once the user edits, the next derived change travels with the edit.
         assert!(edits.set_discrete(exposed(0.5)));
         assert!(edits.apply_derived(|recipe| {
-            recipe.rendering.camera_chroma = Some(rohditor_edit::CameraChroma::STATIC_FALLBACK);
+            recipe.rendering.camera_tone = Some(rohditor_edit::CameraTone {
+                knots: vec![[0.0, 0.0], [0.5, 0.6], [1.0, 1.0]],
+            });
         }));
         assert!(edits.is_dirty());
     }
@@ -530,7 +532,9 @@ mod tests {
         // Back at the opened recipe, derived data is the photo's again.
         assert!(edits.reset_to(edits.opened_recipe().clone()));
         assert!(edits.apply_derived(|recipe| {
-            recipe.rendering.camera_chroma = Some(rohditor_edit::CameraChroma::STATIC_FALLBACK);
+            recipe.rendering.camera_tone = Some(rohditor_edit::CameraTone {
+                knots: vec![[0.0, 0.0], [0.5, 0.6], [1.0, 1.0]],
+            });
         }));
         assert_eq!(edits.opened_recipe(), edits.recipe());
     }

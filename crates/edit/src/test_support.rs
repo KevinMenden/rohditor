@@ -7,10 +7,9 @@ use rohditor_image::Orientation;
 use serde_json::Value;
 
 use crate::{
-    CameraChroma, CameraProfileSelection, CameraTone, EditRecipe, HighlightMethod,
-    HslChannelAdjustments, LensProfileSelection, LocalSettings, MaskLayer, MaskPoint,
-    NormalizedCropRect, PluginEdit, PluginParamValue, RenderingProfileSelection, RetouchMode,
-    RetouchSpot, ToneCurve, WhiteBalance,
+    CameraProfileSelection, CameraTone, EditRecipe, HighlightMethod, HslChannelAdjustments,
+    LensProfileSelection, LocalSettings, MaskLayer, MaskPoint, NormalizedCropRect, PluginEdit,
+    PluginParamValue, RenderingProfileSelection, RetouchMode, RetouchSpot, ToneCurve, WhiteBalance,
 };
 
 /// A valid recipe whose every serialized value differs from the defaults, with
@@ -63,7 +62,6 @@ pub(crate) fn fully_edited() -> EditRecipe {
 
     recipe.rendering.profile = RenderingProfileSelection::MATCHED;
     recipe.rendering.camera_tone = Some(CameraTone::static_fallback());
-    recipe.rendering.camera_chroma = Some(CameraChroma::STATIC_FALLBACK);
 
     recipe.raw.highlights.method = HighlightMethod::Opposed;
     recipe.raw.highlights.clip.threshold = 0.91;

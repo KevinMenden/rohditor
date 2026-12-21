@@ -38,7 +38,6 @@ pub fn before_recipe(current: &EditRecipe, baseline: EditRecipe) -> EditRecipe {
         && before.color.camera_profile == current.color.camera_profile
     {
         before.rendering.camera_tone = current.rendering.camera_tone.clone();
-        before.rendering.camera_chroma = current.rendering.camera_chroma;
     }
     before
 }
