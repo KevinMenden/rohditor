@@ -1,5 +1,7 @@
 //! Bottom dock: the thumbnails of the folder or album shown.
 
+mod scrollbar;
+
 use std::path::PathBuf;
 
 use gpui::{
@@ -33,6 +35,7 @@ pub struct FilmstripPanel {
     overlays: Entity<Overlays>,
     activity: PhotoActivity,
     scroll: VirtualRowScroll,
+    scrollbar: scrollbar::Scrollbar,
     /// What the row was last scrolled for.
     revealed: Option<Revealed>,
 }
@@ -65,6 +68,7 @@ impl FilmstripPanel {
             overlays,
             activity: PhotoActivity::default(),
             scroll: VirtualRowScroll::default(),
+            scrollbar: scrollbar::Scrollbar::default(),
             revealed: None,
         }
     }
@@ -174,7 +178,14 @@ impl FilmstripPanel {
         let cells: Vec<_> = visible
             .filter_map(|position| Some((position, self.thumbnail(position, cx)?)))
             .collect();
-        virtual_row("thumbnails", &self.scroll, count, CELL_WIDTH, cells)
+        virtual_row(
+            "thumbnails",
+            &self.scroll,
+            count,
+            CELL_WIDTH,
+            cells,
+            cx.entity_id(),
+        )
     }
 }
 
@@ -183,6 +194,11 @@ impl Render for FilmstripPanel {
         let theme = theme();
         let count = self.library.read(cx).len();
         self.follow(cx);
+        let geometry = scrollbar::current(self, self.scroll.viewport_width(), cx);
+        if geometry.is_none() {
+            self.scrollbar.cancel();
+        }
+        let scrollbar = scrollbar::view(cx.entity(), geometry, self.scrollbar.is_dragging());
         div()
             .id("filmstrip")
             .role(Role::List)
@@ -198,16 +214,24 @@ impl Render for FilmstripPanel {
             .border_t_1()
             .border_color(theme.border)
             .child(self.header(cx))
-            .child(div().flex_1().min_h_0().child(if count == 0 {
+            .child(
                 div()
-                    .px_3()
-                    .py_1()
-                    .text_color(theme.faint)
-                    .child(empty_message(self.library.read(cx)))
-                    .into_any_element()
-            } else {
-                self.strip(count, window, cx).into_any_element()
-            }))
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_h_0()
+                    .child(div().flex_1().min_h_0().child(if count == 0 {
+                        div()
+                            .px_3()
+                            .py_1()
+                            .text_color(theme.faint)
+                            .child(empty_message(self.library.read(cx)))
+                            .into_any_element()
+                    } else {
+                        self.strip(count, window, cx).into_any_element()
+                    }))
+                    .when(count > 0, |body| body.child(scrollbar)),
+            )
             .test_id("filmstrip")
     }
 }

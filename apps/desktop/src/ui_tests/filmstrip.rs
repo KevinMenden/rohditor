@@ -200,6 +200,98 @@ fn thousands_of_photos_scroll_and_the_open_one_is_followed() {
 
 #[test]
 #[ignore = "requires a wgpu adapter"]
+fn the_horizontal_scrollbar_drags_and_stays_in_sync_with_other_scrolling() {
+    let folder = scratch_many("filmstrip-scrollbar", 100);
+    let mut harness = Harness::new();
+    harness.open_folder(&folder);
+    harness.wait_for_library("the folder", |library| library.len() == 100);
+    harness.draw();
+    assert!(in_view(&mut harness, "thumbnail:0.arw"));
+
+    let track = harness.find("filmstrip-scrollbar");
+    let initial = harness.find("filmstrip-scrollbar-thumb");
+    assert!(initial.size.width < track.size.width);
+    assert!((initial.left() - track.left()).abs() < px(1.0));
+    let selection = selected(&mut harness);
+    let at = |fraction: f32| point(track.left() + track.size.width * fraction, track.center().y);
+
+    // Dragging preserves the grab offset and does not select or open a photo.
+    let middle = at(0.5);
+    harness.press(initial.center(), 1);
+    harness.drag_to(middle);
+    harness.capture("filmstrip-scrollbar-drag");
+    harness.release(middle);
+    harness.draw();
+    assert!(in_view(&mut harness, "thumbnail:50.arw"));
+    assert_eq!(open_photo(&mut harness), None);
+    assert_eq!(selected(&mut harness), selection);
+    let dragged = harness.find("filmstrip-scrollbar-thumb");
+    assert!((dragged.center().x - middle.x).abs() < px(1.0));
+
+    // Dragging beyond the track clamps at the last photo.
+    let beyond = point(track.right() + px(200.0), track.center().y);
+    harness.press(dragged.center(), 1);
+    harness.drag_to(beyond);
+    harness.release(beyond);
+    harness.draw();
+    assert!(in_view(&mut harness, "thumbnail:99.arw"));
+    let end = harness.find("filmstrip-scrollbar-thumb");
+    assert!((end.right() - track.right()).abs() < px(1.0));
+
+    // A track click centres the thumb at the pointer.
+    let quarter = at(0.25);
+    harness.press(quarter, 1);
+    harness.release(quarter);
+    harness.draw();
+    assert!(in_view(&mut harness, "thumbnail:25.arw"));
+
+    // Wheel scrolling moves the same thumb back to the start.
+    let before = harness.find("filmstrip-scrollbar-thumb").left();
+    let strip = harness.find("filmstrip").center();
+    harness.scroll(strip, point(px(0.0), px(9_000_000.0)));
+    harness.draw();
+    assert!(in_view(&mut harness, "thumbnail:0.arw"));
+    let start = harness.find("filmstrip-scrollbar-thumb");
+    assert!(start.left() < before);
+    assert!((start.left() - track.left()).abs() < px(1.0));
+
+    // Opening a photo elsewhere in the library reveals it and moves the thumb too.
+    harness.with_session(|session, cx| session.open_file(folder.join("90.arw"), cx));
+    harness.cx.run_until_parked();
+    harness.draw();
+    assert!(in_view(&mut harness, "thumbnail:90.arw"));
+    assert!(harness.find("filmstrip-scrollbar-thumb").left() > start.left());
+    harness.capture("filmstrip-scrollbar");
+
+    // Dock resizing lays out the track and thumb at the new width.
+    harness.keys("secondary-b");
+    harness.draw();
+    let wider = harness.find("filmstrip-scrollbar");
+    assert!(wider.size.width > track.size.width);
+    let thumb = harness.find("filmstrip-scrollbar-thumb");
+    assert!(thumb.left() >= wider.left() && thumb.right() <= wider.right());
+    harness.keys("secondary-b");
+    harness.draw();
+    assert!((harness.find("filmstrip-scrollbar").size.width - track.size.width).abs() < px(1.0));
+
+    // A source with no overflow hides the scrollbar again.
+    let photos = vec![folder.join("0.arw")];
+    let library = harness.library.clone();
+    harness.cx.update(|cx| {
+        library.update(cx, |library, cx| {
+            library
+                .create_album("One", &photos, cx)
+                .expect("a new album");
+            library.show_album("One", cx);
+        })
+    });
+    harness.wait_for_library("the one-photo album", |library| library.len() == 1);
+    harness.draw();
+    assert_eq!(harness.lookup("filmstrip-scrollbar"), None);
+}
+
+#[test]
+#[ignore = "requires a wgpu adapter"]
 fn the_selection_is_rated_and_labelled_by_key_and_filtered_in_the_header() {
     use rohditor_catalog::marks::{ColorLabel, PhotoMarks};
 

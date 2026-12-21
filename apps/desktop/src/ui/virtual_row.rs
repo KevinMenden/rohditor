@@ -5,8 +5,8 @@
 use std::ops::Range;
 
 use gpui::{
-    AnyElement, Bounds, Div, ElementId, Pixels, ScrollHandle, Stateful, Window, div, point,
-    prelude::*, px,
+    AnyElement, App, Bounds, Div, ElementId, EntityId, Pixels, ScrollHandle, Stateful, Window,
+    canvas, div, point, prelude::*, px,
 };
 
 /// Where the row is scrolled to. Kept by the view that shows the row.
@@ -31,7 +31,18 @@ impl VirtualRowScroll {
         self.scroll_to(px(0.0));
     }
 
-    fn scroll_to(&self, scrolled: Pixels) {
+    /// How far the row is scrolled from its start.
+    pub fn scrolled(&self) -> Pixels {
+        -self.0.offset().x
+    }
+
+    /// The laid-out width of the row's viewport, or zero before the first layout.
+    pub fn viewport_width(&self) -> Pixels {
+        self.0.bounds().size.width
+    }
+
+    /// Scroll to a horizontal offset. GPUI clamps it to the content during layout.
+    pub fn scroll_to(&self, scrolled: Pixels) {
         self.0.set_offset(point(-scrolled, px(0.0)));
     }
 
@@ -45,12 +56,15 @@ impl VirtualRowScroll {
 }
 
 /// The row, as high as its parent, with the cells that [`VirtualRowScroll::visible`] asked for.
+/// Once the row is laid out at a new size, the view that owns it is asked to render again so
+/// helpers such as scrollbars can read the new viewport geometry.
 pub fn virtual_row(
     id: impl Into<ElementId>,
     scroll: &VirtualRowScroll,
     count: usize,
     cell: Pixels,
     cells: impl IntoIterator<Item = (usize, AnyElement)>,
+    owner: EntityId,
 ) -> Stateful<Div> {
     let place = |(index, content): (usize, AnyElement)| {
         div()
@@ -61,11 +75,25 @@ pub fn virtual_row(
             .h_full()
             .child(content)
     };
+    let handle = scroll.0.clone();
+    let measure = canvas(
+        move |bounds, _, cx: &mut App| {
+            if bounds.size != handle.bounds().size {
+                cx.defer(move |cx| cx.notify(owner));
+            }
+        },
+        |_, (), _, _| {},
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full();
     div()
         .id(id)
         .size_full()
         .overflow_x_scroll()
         .track_scroll(&scroll.0)
+        .child(measure)
         .child(
             div()
                 .relative()
