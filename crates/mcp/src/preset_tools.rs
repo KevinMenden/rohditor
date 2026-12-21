@@ -17,7 +17,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::edit_tools::{PhotoResult, check_paths, display, each_photo};
-use crate::host::{HostError, ListedPreset, PhotoHost, PresetListing};
+use crate::host::{AGENT_LABEL_PREFIX, HostError, ListedPreset, PhotoHost, PresetListing};
 use crate::server::{PhotoServer, blocking};
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -143,7 +143,7 @@ impl PhotoServer {
                 let options = ApplyOptions::default();
                 let result = host.change_recipe(
                     path,
-                    "Agent: copy settings",
+                    &format!("{AGENT_LABEL_PREFIX}copy settings"),
                     &mut |edits| copied.apply(edits.recipe(), &options),
                     cancel,
                 )?;
@@ -185,7 +185,7 @@ impl PhotoServer {
         let lister = Arc::clone(&self.host);
         let listing = blocking(move |_| lister.presets()).await?;
         let preset = find_preset(&listing, &request.preset)?;
-        let label = format!("Agent: apply preset {}", preset.name());
+        let label = format!("{AGENT_LABEL_PREFIX}apply preset {}", preset.name());
         let applied = apply_to_photos(
             &self.host,
             preset,

@@ -41,7 +41,8 @@ pub struct AppSettings {
     /// Ids of the installed **Plugins** the user turned off. A plugin is enabled unless it is
     /// listed here, so a newly installed one is on.
     disabled_plugins: BTreeSet<String>,
-    /// Listen on a local socket so MCP agents can inspect and edit open photos in the desktop app.
+    /// Listen on a local socket so MCP agents can inspect and edit photos in the current folder,
+    /// library folders and folders of open tabs.
     allow_agent_edits: bool,
     /// The id of the **Agent** the agent panel starts: one of `rohditor-agent`'s known agents,
     /// or `"custom"` for [`Self::custom_agent`]. `None` until the user picks one.

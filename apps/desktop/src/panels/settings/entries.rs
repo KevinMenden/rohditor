@@ -262,7 +262,7 @@ impl Setting {
             Self::Plugins => "Plugins",
             Self::OutputGamut => "Output gamut mapping",
             Self::AutoNoiseReduction => "Automatic noise reduction",
-            Self::AllowAgentEdits => "Allow agents to edit open photos",
+            Self::AllowAgentEdits => "Allow agents to edit photos",
             Self::LibraryFolders => "Library folders",
             Self::SearchIndex => "Search index",
             Self::AutoAdvance => "Auto-advance",
@@ -298,8 +298,9 @@ impl Setting {
                  reduction; low-ISO photos are left alone. Photos with saved edits keep them."
             }
             Self::AllowAgentEdits => {
-                "Listen on a local socket so MCP agents (such as Claude Code) can inspect and \
-                 edit photos open in Rohditor."
+                "Listen on a local socket so MCP agents (such as Claude Code) can read and edit \
+                 photos in the current folder, all library folders and folders of open tabs. \
+                 Edits to photos that are not open are saved to their sidecars."
             }
             Self::LibraryFolders => {
                 "Root folders Rohditor watches and indexes in the background for cross-folder \

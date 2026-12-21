@@ -269,7 +269,7 @@ impl Session {
         rohditor_mcp::LiveApplyOutcome::Applied { changed, edits }
     }
 
-    /// Undo the latest edit on the active photo from an MCP agent.
+    /// Undo the latest agent edit on the active photo, leaving the user's own steps untouched.
     pub fn agent_undo(
         &mut self,
         path: Option<&std::path::Path>,
@@ -278,7 +278,7 @@ impl Session {
         self.agent_history_step(path, true, cx)
     }
 
-    /// Redo the latest undone edit on the active photo from an MCP agent.
+    /// Redo the latest undone agent edit on the active photo, like [`Self::agent_undo`].
     pub fn agent_redo(
         &mut self,
         path: Option<&std::path::Path>,
@@ -305,14 +305,26 @@ impl Session {
                 "undo and redo are only available for the active photo",
             ));
         }
+        if self.tool.is_modified() {
+            return Err(rohditor_mcp::HostError::Unsupported(
+                "finish or cancel the tool modification in Rohditor first",
+            ));
+        }
         let label = if is_undo {
             document.edits.undo_label().map(str::to_owned)
         } else {
             document.edits.redo_label().map(str::to_owned)
         };
+        if !rohditor_mcp::is_agent_step(label.as_deref()) {
+            return Ok(rohditor_mcp::HistoryOutcome {
+                path: document.path.display().to_string(),
+                changed: false,
+                label: None,
+                can_undo: document.edits.can_undo() || self.tool.is_modified(),
+                can_redo: document.edits.can_redo() && !self.tool.is_modified(),
+            });
+        }
         let previous_revision = document.edits.revision();
-        // The step may revert an unfinished tool modification instead of a recipe change.
-        let tool_was_modified = self.tool.is_modified();
         if is_undo {
             self.undo(cx);
         } else {
@@ -325,11 +337,9 @@ impl Session {
                 "no photo is open in the desktop app",
             ))?;
         let recipe_step_moved = document.edits.revision() != previous_revision;
-        let changed = recipe_step_moved || (tool_was_modified && !self.tool.is_modified());
         Ok(rohditor_mcp::HistoryOutcome {
             path: document.path.display().to_string(),
-            changed,
-            // The label belongs to a recipe step; reverting only a tool modification has none.
+            changed: recipe_step_moved,
             label: recipe_step_moved.then_some(label).flatten(),
             can_undo: document.edits.can_undo() || self.tool.is_modified(),
             can_redo: document.edits.can_redo() && !self.tool.is_modified(),

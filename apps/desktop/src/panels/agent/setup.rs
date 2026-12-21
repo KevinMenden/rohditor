@@ -16,7 +16,7 @@ impl AgentPanel {
             Setup::AllowEdits => card(
                 "Let agents edit your photos",
                 "The agent sees and edits photos through Rohditor's tools. They need \
-                 \"Allow agents to edit open photos\", which you can turn off again in the \
+                 \"Allow agents to edit photos\", which you can turn off again in the \
                  settings. Every edit is an undo step.",
             )
             .child(div().flex().child(button(

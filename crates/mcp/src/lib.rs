@@ -47,8 +47,9 @@ pub use edit_tools::{
 pub use export_tool::{ExportPhotosRequest, ExportResults, ExportedPhoto};
 pub use headless::HeadlessHost;
 pub use host::{
-    ChangedEdits, ExportRequest, HistoryOutcome, HostError, ListedPreset, PhotoEdits, PhotoEntry,
-    PhotoHost, PhotoListing, PhotoRecord, PresetListing, PreviewVariant,
+    AGENT_LABEL_PREFIX, ChangedEdits, ExportRequest, HistoryOutcome, HostError, ListedPreset,
+    PhotoEdits, PhotoEntry, PhotoHost, PhotoListing, PhotoRecord, PresetListing, PreviewVariant,
+    is_agent_step,
 };
 pub use info::{Marks, PhotoInfo, PhotoList, PhotoSummary};
 pub use live::{

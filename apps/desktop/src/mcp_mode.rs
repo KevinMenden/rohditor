@@ -2,7 +2,8 @@
 //!
 //! The agent panel gives its agent this binary with `mcp` as its MCP server, so no separate
 //! `rohditor-cli` has to be installed. This mode opens no window: it forwards stdin and stdout
-//! to the app's live socket, where the tools act on the open photos.
+//! to the app's live socket, where the tools act on photos in its current and library folders
+//! and the folders of open tabs.
 
 use std::process::ExitCode;
 
@@ -20,7 +21,7 @@ pub fn run() -> ExitCode {
         Ok(ForwardOutcome::Served) => ExitCode::SUCCESS,
         Ok(ForwardOutcome::NotRunning) => {
             eprintln!(
-                "rohditor mcp: Rohditor is not running, or \"Allow agents to edit open photos\" \
+                "rohditor mcp: Rohditor is not running, or \"Allow agents to edit photos\" \
                  is off in its settings"
             );
             ExitCode::FAILURE
