@@ -252,7 +252,9 @@ impl TextInput {
         }
     }
 
-    fn mouse_down(&mut self, event: &MouseDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+    fn mouse_down(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        // Stopping the event also stops GPUI's own focus-on-click, which runs after this.
+        window.focus(&self.focus, cx);
         cx.stop_propagation();
         let offset = self.offset_at(event.position);
         if event.click_count > 1 {

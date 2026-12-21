@@ -1,6 +1,7 @@
 //! The agent panel against the in-process fake agent of `rohditor-agent`: setup, a turn with a
 //! permission request, the plan, stopping, and the thread list. No photo is needed.
 
+use gpui::Focusable as _;
 use rohditor_agent::{AgentState, ThreadStatus};
 
 use super::*;
@@ -44,6 +45,17 @@ impl Harness {
             composer.update(cx, |input, cx| input.set_text(text.to_owned(), cx));
         });
         self.draw();
+    }
+
+    /// Whether the keys go to the message box.
+    fn message_box_focused(&mut self) -> bool {
+        let panel = self.agent_panel();
+        self.cx
+            .update_window(self.window.into(), |_, window, cx| {
+                let composer = panel.read(cx).composer().read(cx);
+                composer.focus_handle(cx).is_focused(window)
+            })
+            .expect("window is open")
     }
 
     /// The agent panel with the fake agent, picked and allowed, but not opened yet.
@@ -504,4 +516,30 @@ fn dragging_thumbnails_from_filmstrip_and_gallery_adds_mention_chips() {
     harness.find("mention-chip:A.ARW");
     harness.find("mention-chip:B.ARW");
     harness.capture("agent-mention-dragged");
+}
+
+#[test]
+#[ignore = "requires a wgpu adapter"]
+fn clicking_the_message_box_takes_the_focus_back() {
+    let mut harness = Harness::with_fake_agent();
+    harness.keys("secondary-?");
+    harness.wait_for_agent("the first thread", |state| {
+        first_status(state) == Some(ThreadStatus::Idle)
+    });
+    assert!(
+        harness.message_box_focused(),
+        "opening the panel focuses it"
+    );
+    // Escape gives the keys to the photo, as Tab would to a develop section.
+    harness.keys("escape");
+    assert!(!harness.message_box_focused());
+
+    harness.click("agent-message");
+    assert!(harness.message_box_focused());
+    harness.keys("h i");
+    let panel = harness.agent_panel();
+    let text = harness
+        .cx
+        .update(|cx| panel.read(cx).composer().read(cx).text().to_owned());
+    assert_eq!(text, "hi");
 }
