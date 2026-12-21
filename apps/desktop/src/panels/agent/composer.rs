@@ -127,7 +127,12 @@ impl AgentPanel {
             .when(!chips.is_empty(), |composer| {
                 composer.child(div().flex().flex_wrap().gap_1().children(chips))
             })
-            .child(div().min_h(px(20.0)).child(self.composer.clone()))
+            .child(
+                div()
+                    .test_id("agent-message")
+                    .min_h(px(20.0))
+                    .child(self.composer.clone()),
+            )
             .child(
                 div()
                     .flex()
