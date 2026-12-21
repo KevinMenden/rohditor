@@ -4,8 +4,10 @@
 //! background the engine fits the photo's own look to its embedded JPEG; when
 //! that arrives it is stored in the recipe (so it persists in the sidecar) and
 //! the preview refreshes. The fit is derived data: it never enters undo
-//! history, and it is redone only when the camera profile changes under it,
-//! since color is fitted against the active profile.
+//! history. It is redone when the camera profile changes under it, since color
+//! is fitted against the active profile, and once each time the photo is
+//! opened, so a fit stored by an older version of the fitting is replaced.
+//! The fit is deterministic, so an up-to-date stored fit stays as it is.
 
 use rohditor_core::CameraLook;
 use rohditor_edit::{CameraProfileSelection, RenderingProfileSelection};
@@ -70,7 +72,14 @@ impl OpenDocument {
                 recipe.rendering.camera_chroma = None;
             });
         }
-        if self.edits.recipe().rendering.camera_tone.is_some() {
+        // A stored fit renders at once; it is still refitted once after opening.
+        let stored = self.edits.recipe().rendering.camera_tone.as_ref();
+        let settled = match &self.camera_look {
+            CameraLookState::Idle => false,
+            CameraLookState::Ready(look, _) => stored == Some(&look.tone.tone),
+            CameraLookState::Pending(_) | CameraLookState::Unavailable(_) => true,
+        };
+        if stored.is_some() && settled {
             return false;
         }
 
@@ -137,6 +146,8 @@ mod tests {
     use std::path::PathBuf;
 
     use rohditor_core::default_recipe;
+    use rohditor_edit::{CAMERA_CHROMA_KNOTS, CameraChroma, CameraTone};
+    use rohditor_look::{ChromaFitError, ToneFit};
 
     use super::*;
 
@@ -156,5 +167,40 @@ mod tests {
         assert!(document.is_settled());
         document.preview.status = Some((2, "Rendering".to_owned()));
         assert!(!document.is_settled(), "a preview is rendering");
+    }
+
+    #[test]
+    fn a_fresh_fit_replaces_the_one_stored_in_the_sidecar() {
+        let stored = CameraTone {
+            knots: vec![[0.0, 0.0], [0.5, 0.4], [1.0, 1.0]],
+        };
+        let fresh = CameraTone {
+            knots: vec![[0.0, 0.0], [0.5, 0.6], [1.0, 1.0]],
+        };
+        let mut recipe = default_recipe(None);
+        recipe.rendering.camera_tone = Some(stored);
+        recipe.rendering.camera_chroma = Some(CameraChroma {
+            gains: [0.5; CAMERA_CHROMA_KNOTS],
+        });
+        let mut document = OpenDocument::opening(1, PathBuf::from("fixture.arw"), recipe, None);
+        let coordinator = RenderCoordinator::new(crate::wake::noop()).expect("worker starts");
+
+        // Without a decoded frame there is nothing to fit yet; the stored fit renders.
+        assert!(!document.sync_camera_look(&coordinator));
+        assert!(matches!(document.camera_look, CameraLookState::Idle));
+
+        let profile = document.edits.recipe().color.camera_profile.clone();
+        document.camera_look = CameraLookState::Pending(profile.clone());
+        let look = CameraLook {
+            tone: ToneFit {
+                tone: fresh.clone(),
+                distribution_error: 0.01,
+            },
+            chroma: Err(ChromaFitError::NoMeasurableColor),
+        };
+        assert!(document.camera_look_ready(&coordinator, &profile, Ok(Box::new(look))));
+        let rendering = &document.edits.recipe().rendering;
+        assert_eq!(rendering.camera_tone, Some(fresh));
+        assert_eq!(rendering.camera_chroma, None);
     }
 }

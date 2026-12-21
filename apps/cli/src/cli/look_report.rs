@@ -17,6 +17,7 @@ use rohditor_core::{
 };
 use rohditor_edit::{
     CameraProfileSelection, EditRecipe, RenderingAdjustments, RenderingProfileSelection,
+    WhiteBalance,
 };
 use rohditor_look::{Proxy, ProxyDifference, compare_proxies};
 use rohditor_raw::{RawDecoder, RawFrame, RawlerDecoder};
@@ -165,8 +166,10 @@ fn measure_source(
     };
     let camera = decode_camera_preview(&preview, frame.info.orientation)?;
 
+    // As Shot, like the fit itself: the camera rendered its JPEG with that balance.
     let mut recipe = EditRecipe::default();
     recipe.rendering.profile = RenderingProfileSelection::NEUTRAL;
+    recipe.color.white_balance = WhiteBalance::AsShot;
     recipe.color.camera_profile = camera_profile.clone();
     let base = pipeline.prepare_preview_base(
         &frame,

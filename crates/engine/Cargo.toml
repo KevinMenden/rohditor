@@ -31,5 +31,6 @@ wgpu.workspace = true
 zip.workspace = true
 
 [dev-dependencies]
+rohditor-look = { path = "../look" }
 pollster.workspace = true
 tempfile = "3"
