@@ -239,7 +239,7 @@ fn range_masks_select_the_same_pixels_in_both_renditions() {
             },
         ],
         settings: LocalSettings {
-            exposure_ev: -2.0,
+            exposure_ev: -3.0,
             ..LocalSettings::default()
         },
     });
@@ -381,7 +381,7 @@ fn compare_with_sdr_export(
 ) -> Result<(), Box<dyn Error>> {
     let frame = ramp_frame();
     let mut recipe = EditRecipe::default();
-    recipe.light.exposure_ev = 1.5;
+    recipe.light.exposure_ev = 0.5;
     let options = RenderOptions::default();
     let pipeline = CpuPipeline::default();
     let sdr = pipeline.render_export(

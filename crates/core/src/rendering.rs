@@ -9,20 +9,17 @@ use crate::PipelineError;
 /// Number of samples in the shared Rohditor Standard transfer function.
 pub const BASE_RENDERING_LUT_SIZE: usize = 4_096;
 
-/// Middle-gray anchor shared by the curve contract and its tests.
-pub const ROHDITOR_STANDARD_MIDDLE_GRAY: f32 = 0.18;
-
-// The midpoint of the range proposed for v1. Changing this changes pixels and
-// therefore requires a new serialized Standard process version.
-const ROHDITOR_STANDARD_V1_EXPONENT: f32 = 1.45;
+/// Exponent of the shoulder of Standard and of the HDR rendition. Changing it changes
+/// pixels and therefore requires a new serialized Standard process version.
+const SHOULDER_EXPONENT: f32 = 1.45;
 
 /// Display-linear SDR output where the extended-range (HDR) base rendering
 /// leaves the SDR curve. Below it the two renditions are identical, so shadows
 /// and midtones agree and the gain map is exactly 1× there. Above it the HDR
 /// shoulder rises toward the headroom instead of toward 1.0.
 ///
-/// 0.5 is about 1.5 stops above middle gray in Standard (sRGB code 188). It is
-/// low enough that highlights a RAW actually contains (rarely more than a few
+/// 0.5 is sRGB code 188, which Standard gives a scene value a little above middle
+/// gray. It is low enough that highlights a RAW actually contains (rarely more than a few
 /// stops above diffuse white) spread over the headroom, instead of only
 /// reaching it far beyond anything the sensor recorded.
 pub const HDR_SHOULDER_KNEE: f32 = 0.5;
@@ -34,19 +31,25 @@ pub struct BaseRenderingLut {
 }
 
 impl BaseRenderingLut {
-    fn standard_v1() -> Self {
-        let mut values = [0.0; BASE_RENDERING_LUT_SIZE];
-        let denominator = (BASE_RENDERING_LUT_SIZE - 1) as f32;
-        for (index, value) in values.iter_mut().enumerate() {
-            if index == BASE_RENDERING_LUT_SIZE - 1 {
-                *value = 1.0;
-                continue;
-            }
-            let coordinate = index as f32 / denominator;
-            let input = coordinate / (1.0 - coordinate);
-            *value = evaluate_standard_v1(input);
+    /// Rohditor Standard: the typical camera tone up to [`HDR_SHOULDER_KNEE`], then a
+    /// shoulder that approaches 1.0 without reaching it.
+    ///
+    /// The camera tone gives the brightness people know from the camera's JPEG. Unlike that
+    /// JPEG the shoulder does not clip at linear 1.0, so the Highlights and Whites controls,
+    /// which run after the base rendering, can still recover reconstructed highlights.
+    fn standard() -> Self {
+        let mut lut = Self::from_camera_tone(&CameraTone::static_fallback());
+        let (first, shoulder) = lut.shoulder(1.0);
+        for (index, value) in lut
+            .values
+            .iter_mut()
+            .enumerate()
+            .take(BASE_RENDERING_LUT_SIZE - 1)
+            .skip(first)
+        {
+            *value = shoulder.evaluate(table_input(index)) as f32;
         }
-        Self { values }
+        lut
     }
 
     /// Sample a fitted camera tone into the same companded table as Standard.
@@ -99,16 +102,15 @@ impl BaseRenderingLut {
     /// ends at `headroom` instead of at 1.0.
     ///
     /// Up to [`HDR_SHOULDER_KNEE`] the table is copied unchanged. Above it,
-    /// with `X = x^p` (`p` the Standard exponent), the shoulder is
+    /// with `X = x^p` (`p` = 1.45), the shoulder is
     ///
     /// ```text
     /// H(x) = h - (h - k) * Q / (Q + X - X_k),   Q = (h - k) / (dB/dX at the knee)
     /// ```
     ///
-    /// which is the Standard family `X / (X + a)` rescaled to end at `h`. Its
-    /// slope matches the SDR curve at the knee, so there is no kink. For
-    /// Standard and `h = 1` it reproduces Standard exactly, and it never lies
-    /// below Standard for `h > 1`.
+    /// whose slope matches the SDR curve at the knee, so there is no kink.
+    /// Standard has the same shoulder with `h = 1`, so it never lies above this
+    /// one.
     ///
     /// The shoulder is also the synthetic extension of camera-fitted tones,
     /// which end at linear 1.0 because the camera JPEG clips there. Taking the
@@ -120,6 +122,21 @@ impl BaseRenderingLut {
     /// Fails when `headroom` is not finite or below 1.0.
     pub fn with_headroom(&self, headroom: f32) -> Result<Self, PipelineError> {
         validate_headroom(headroom)?;
+        let (knee_index, shoulder) = self.shoulder(headroom);
+        let mut values = self.values;
+        for (index, value) in values.iter_mut().enumerate().skip(knee_index) {
+            if index == BASE_RENDERING_LUT_SIZE - 1 {
+                *value = headroom;
+                continue;
+            }
+            *value = value.max(shoulder.evaluate(table_input(index)) as f32);
+        }
+        Ok(Self { values })
+    }
+
+    /// The shoulder that leaves this table at [`HDR_SHOULDER_KNEE`] and ends at `headroom`,
+    /// with the first table entry it applies to.
+    fn shoulder(&self, headroom: f32) -> (usize, Shoulder) {
         // Every table runs from 0.0 to 1.0, so the knee lies inside it.
         let knee_index = self
             .values
@@ -128,22 +145,17 @@ impl BaseRenderingLut {
             .unwrap_or(BASE_RENDERING_LUT_SIZE - 1)
             .max(1);
         let shoulder = Shoulder::at_knee(&self.values, knee_index, f64::from(headroom));
-        let mut values = self.values;
-        let denominator = (BASE_RENDERING_LUT_SIZE - 1) as f64;
-        for (index, value) in values.iter_mut().enumerate().skip(knee_index) {
-            if index == BASE_RENDERING_LUT_SIZE - 1 {
-                *value = headroom;
-                continue;
-            }
-            let coordinate = index as f64 / denominator;
-            let input = coordinate / (1.0 - coordinate);
-            *value = value.max(shoulder.evaluate(input) as f32);
-        }
-        Ok(Self { values })
+        (knee_index, shoulder)
     }
 }
 
-/// The HDR shoulder fitted to one SDR table at [`HDR_SHOULDER_KNEE`].
+/// Scene-linear input of a table entry other than the last, which stands for infinity.
+fn table_input(index: usize) -> f64 {
+    let coordinate = index as f64 / (BASE_RENDERING_LUT_SIZE - 1) as f64;
+    coordinate / (1.0 - coordinate)
+}
+
+/// The shoulder fitted to one SDR table at [`HDR_SHOULDER_KNEE`].
 struct Shoulder {
     headroom: f64,
     /// `X` at the knee.
@@ -165,7 +177,7 @@ impl Shoulder {
         let slope_per_coordinate = (upper - lower) / step;
         let coordinate = (knee_index - 1) as f64 * step + (knee - lower) / slope_per_coordinate;
         let input = coordinate / (1.0 - coordinate);
-        let exponent = f64::from(ROHDITOR_STANDARD_V1_EXPONENT);
+        let exponent = f64::from(SHOULDER_EXPONENT);
         // dB/dX = dB/dc * dc/dx / (dX/dx), with dc/dx = 1 / (1 + x)^2.
         let slope_per_power =
             slope_per_coordinate / ((1.0 + input).powi(2) * exponent * input.powf(exponent - 1.0));
@@ -177,7 +189,7 @@ impl Shoulder {
     }
 
     fn evaluate(&self, input: f64) -> f64 {
-        let power = input.powf(f64::from(ROHDITOR_STANDARD_V1_EXPONENT));
+        let power = input.powf(f64::from(SHOULDER_EXPONENT));
         let knee = f64::from(HDR_SHOULDER_KNEE);
         self.headroom - (self.headroom - knee) * self.scale / (self.scale + power - self.knee_power)
     }
@@ -193,11 +205,11 @@ pub(crate) fn validate_headroom(headroom: f32) -> Result<(), PipelineError> {
     }
 }
 
-/// Process-wide Standard v1 table, constructed once and shared by CPU/GPU.
+/// Process-wide Standard table, constructed once and shared by CPU/GPU.
 #[must_use]
 pub fn standard_base_rendering_lut() -> &'static BaseRenderingLut {
     static LUT: OnceLock<BaseRenderingLut> = OnceLock::new();
-    LUT.get_or_init(BaseRenderingLut::standard_v1)
+    LUT.get_or_init(BaseRenderingLut::standard)
 }
 
 /// Base-rendering table selected by a recipe, or `None` for the identity
@@ -220,41 +232,36 @@ pub fn base_rendering_lut(
     }
 }
 
-fn evaluate_standard_v1(input: f32) -> f32 {
-    if input == 0.0 {
-        return 0.0;
-    }
-    if !input.is_finite() || input < 0.0 {
-        return input;
-    }
-    let numerator = input.powf(ROHDITOR_STANDARD_V1_EXPONENT);
-    let anchor = ROHDITOR_STANDARD_MIDDLE_GRAY.powf(ROHDITOR_STANDARD_V1_EXPONENT - 1.0)
-        * (1.0 - ROHDITOR_STANDARD_MIDDLE_GRAY);
-    numerator / (numerator + anchor)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    const MIDDLE_GRAY: f32 = 0.18;
+
     #[test]
-    fn standard_v1_has_exact_endpoints_and_middle_gray_anchor() {
+    fn standard_has_the_brightness_of_a_typical_camera_up_to_the_knee() {
         let lut = standard_base_rendering_lut();
         assert_eq!(lut.values()[0], 0.0);
         assert_eq!(lut.values()[BASE_RENDERING_LUT_SIZE - 1], 1.0);
-        assert!(
-            (lut.sample(ROHDITOR_STANDARD_MIDDLE_GRAY) - ROHDITOR_STANDARD_MIDDLE_GRAY).abs()
-                < 2.0e-6
-        );
+        let camera = BaseRenderingLut::from_camera_tone(&CameraTone::static_fallback());
+        for input in [0.001, 0.01, 0.05, 0.1, MIDDLE_GRAY] {
+            assert_eq!(lut.sample(input), camera.sample(input));
+        }
+        // Brighter than the plain transfer in the midtones, darker in deep shadows.
+        assert!(lut.sample(MIDDLE_GRAY) > 1.5 * MIDDLE_GRAY);
+        assert!(lut.sample(0.005) < 0.005);
+        // Where the RAW clips it is nearly, but not quite, white.
+        let clip = linear_srgb_to_srgb(lut.sample(1.0));
+        assert!((0.94..0.98).contains(&clip), "{clip}");
     }
 
     #[test]
-    fn standard_v1_is_bounded_finite_and_monotonic_over_positive_values() {
+    fn standard_is_bounded_finite_and_monotonic_over_positive_values() {
         let lut = standard_base_rendering_lut();
         let mut previous = 0.0;
         for index in 0..=100_000 {
             let stops = -16.0 + index as f32 * 32.0 / 100_000.0;
-            let input = ROHDITOR_STANDARD_MIDDLE_GRAY * stops.exp2();
+            let input = MIDDLE_GRAY * stops.exp2();
             let output = lut.sample(input);
             assert!(output.is_finite());
             assert!((0.0..=1.0).contains(&output));
@@ -263,26 +270,6 @@ mod tests {
                 "{input} mapped below the previous sample"
             );
             previous = output;
-        }
-    }
-
-    #[test]
-    fn interpolation_tracks_the_frozen_curve_at_tonal_anchors() {
-        let lut = standard_base_rendering_lut();
-        for input in [
-            1.0e-6,
-            0.01,
-            ROHDITOR_STANDARD_MIDDLE_GRAY,
-            1.0,
-            2.0,
-            4.0,
-            16.0,
-        ] {
-            let expected = evaluate_standard_v1(input);
-            assert!(
-                (lut.sample(input) - expected).abs() < 2.0e-5,
-                "interpolation error at {input}"
-            );
         }
     }
 
@@ -351,8 +338,7 @@ mod tests {
 
     /// Scene-linear luminances from 12 stops below to 10 stops above middle gray.
     fn scene_sweep() -> impl Iterator<Item = f32> {
-        (0..=2_200)
-            .map(|index| ROHDITOR_STANDARD_MIDDLE_GRAY * (index as f32 / 100.0 - 12.0).exp2())
+        (0..=2_200).map(|index| MIDDLE_GRAY * (index as f32 / 100.0 - 12.0).exp2())
     }
 
     fn camera_tones() -> [CameraTone; 2] {

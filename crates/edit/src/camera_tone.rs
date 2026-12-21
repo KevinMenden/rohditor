@@ -21,7 +21,8 @@ pub struct CameraTone {
 
 /// Median of the curves fitted to the private Sony ILCE-6400 corpus (six
 /// scenes, spread within about 0.02 per knot), rounded to three decimals.
-/// Only that body and picture style have been measured.
+/// Only that body and picture style have been measured. Rohditor Standard is built
+/// on this curve, so changing it needs a new Standard process version.
 const STATIC_FALLBACK_KNOTS: [[f32; 2]; 19] = [
     [0.0, 0.0],
     [0.02, 0.010],
