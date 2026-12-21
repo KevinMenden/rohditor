@@ -106,6 +106,14 @@ fn save(config: Option<&Path>, settings: &AppSettings) -> Option<String> {
     })
 }
 
+/// Both warnings, when two files were unusable at startup, one after the other.
+pub(super) fn join_warnings(first: Option<String>, second: Option<String>) -> Option<String> {
+    match (first, second) {
+        (Some(first), Some(second)) => Some(format!("{first} {second}")),
+        (first, second) => first.or(second),
+    }
+}
+
 /// What the session keeps besides the settings in use.
 pub(super) struct SettingsFile {
     config: Option<PathBuf>,
@@ -289,5 +297,22 @@ impl Session {
             &self.renderer.settings,
         );
         cx.notify();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::join_warnings;
+
+    #[test]
+    fn two_startup_warnings_are_both_kept() {
+        let warning = |text: &str| Some(text.to_owned());
+        assert_eq!(join_warnings(None, None), None);
+        assert_eq!(join_warnings(warning("a."), None), warning("a."));
+        assert_eq!(join_warnings(None, warning("b.")), warning("b."));
+        assert_eq!(
+            join_warnings(warning("a."), warning("b.")),
+            warning("a. b.")
+        );
     }
 }

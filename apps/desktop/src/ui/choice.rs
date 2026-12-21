@@ -11,10 +11,10 @@ use crate::theme::{RADIUS, SMALL_FONT_SIZE, theme};
 use crate::ui::test_id::TestId as _;
 
 /// A row of buttons of which `current` is pressed. `id` names the group and its options.
-pub fn choice<T: Copy + PartialEq + 'static>(
+pub fn choice<T: Copy + PartialEq + 'static, N: AsRef<str>>(
     id: &'static str,
     label: &'static str,
-    options: &[(T, &'static str)],
+    options: &[(T, N)],
     current: T,
     on_select: impl Fn(T, &mut Window, &mut App) + 'static,
 ) -> Stateful<Div> {
@@ -22,22 +22,23 @@ pub fn choice<T: Copy + PartialEq + 'static>(
 }
 
 /// As [`choice`], with the options in `unavailable` shown but not selectable.
-pub fn choice_except<T: Copy + PartialEq + 'static>(
+pub fn choice_except<T: Copy + PartialEq + 'static, N: AsRef<str>>(
     id: &'static str,
     label: &'static str,
-    options: &[(T, &'static str)],
+    options: &[(T, N)],
     unavailable: &[T],
     current: T,
     on_select: impl Fn(T, &mut Window, &mut App) + 'static,
 ) -> Stateful<Div> {
     let theme = theme();
     let on_select = Rc::new(on_select);
-    let segments = options.iter().map(|&(value, name)| {
+    let segments = options.iter().map(|(value, name)| {
+        let (value, name) = (*value, name.as_ref().to_owned());
         let selected = value == current;
         let segment = div()
             .id(SharedString::from(format!("{id}:{name}")))
             .role(Role::RadioButton)
-            .aria_label(name)
+            .aria_label(name.clone())
             .aria_selected(selected)
             .test_id(format!("choice:{id}:{name}"))
             .px_2()

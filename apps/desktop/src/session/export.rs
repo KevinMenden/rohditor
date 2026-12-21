@@ -33,11 +33,11 @@ impl Session {
         }
     }
 
-    /// Export with `options`, which the next export dialog then starts from, also after a
-    /// restart.
+    /// Export with `options`, which the next export dialog then starts from. They are kept for
+    /// the next run once a destination is chosen, not when the dialog closes, so a cancelled
+    /// file chooser leaves the saved choices as they were.
     pub fn export_with(&mut self, options: ExportOptions, cx: &mut Context<Self>) {
         self.export_options = options;
-        self.remember_export_choices();
         self.refresh_headroom_overlay();
         self.prompt_export(cx);
     }
@@ -64,7 +64,10 @@ impl Session {
             // Gone only while the application quits.
             let _ = this.update(cx, |session, cx| {
                 match chosen {
-                    Ok(Ok(Some(path))) => session.export_to(id, path),
+                    Ok(Ok(Some(path))) => {
+                        session.export_to(id, path);
+                        session.remember_export_choices();
+                    }
                     Ok(Err(error)) => session.fail_export(format!("{error:#}")),
                     Ok(Ok(None)) | Err(_) => {}
                 }

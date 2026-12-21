@@ -196,3 +196,67 @@ fn upscale_options_reflect_installed_packages() {
     harness.keys("escape");
     harness.draw();
 }
+
+#[test]
+#[ignore = "requires a wgpu adapter"]
+fn export_presets_are_saved_chosen_and_managed_in_the_dialog() {
+    use super::presets::type_text;
+
+    let trip = super::files::scratch_tree("export-presets");
+    let mut harness = Harness::new();
+    harness.open_folder(&trip);
+    harness.click_secondary("file:a.arw");
+    harness.keys("secondary-shift-e");
+    harness.find("export-dialog");
+    harness.find("export-presets-none");
+
+    // Save what the dialog shows. Enter in the name field saves, it does not export.
+    harness.click("choice:format:PNG");
+    harness.click("choice:depth:16-bit");
+    harness.click("choice:color-space:Display P3");
+    // The name field is the first stop of the dialog.
+    harness.keys("tab");
+    type_text(&mut harness, "archive");
+    harness.keys("enter");
+    harness.draw();
+    harness.find("export-dialog");
+    harness.find("choice:export-preset:archive");
+    assert_eq!(harness.lookup("export-presets-none"), None);
+    let saved = harness.with_session(|session, _| {
+        session
+            .export_presets()
+            .iter()
+            .map(|preset| (preset.name().to_owned(), preset.choices().options.kind))
+            .collect::<Vec<_>>()
+    });
+    assert_eq!(saved, [("archive".to_owned(), ExportKind::Png)]);
+
+    // Choosing it fills the dialog again: JPEG has no bit depth, PNG has.
+    harness.click("choice:format:JPEG");
+    assert_eq!(harness.lookup("choice:depth:16-bit"), None);
+    harness.click("choice:export-preset:archive");
+    harness.find("choice:depth:16-bit");
+    harness.capture("export-presets");
+
+    // Saving under the same name replaces the preset; a typed name renames the chosen one.
+    harness.click("choice:format:TIFF");
+    harness.click("button:preset-save");
+    let replaced = harness.with_session(|session, _| {
+        let presets = session.export_presets();
+        (presets.len(), presets[0].choices().options.kind)
+    });
+    assert_eq!(replaced, (1, ExportKind::Tiff));
+    // The Save button was pressed; the name field is the stop before it.
+    harness.keys("shift-tab secondary-a");
+    type_text(&mut harness, "print");
+    harness.click("button:preset-rename");
+    harness.find("choice:export-preset:print");
+    assert_eq!(harness.lookup("choice:export-preset:archive"), None);
+
+    // Deleting asks once more.
+    harness.click("button:preset-delete");
+    harness.find("choice:export-preset:print");
+    harness.click("button:preset-delete-confirm");
+    harness.find("export-presets-none");
+    assert!(harness.with_session(|session, _| session.export_presets().is_empty()));
+}

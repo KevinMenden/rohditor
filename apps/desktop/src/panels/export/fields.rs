@@ -2,7 +2,7 @@
 
 use std::ops::RangeInclusive;
 
-use gpui::{App, AppContext as _, Context, Entity};
+use gpui::{App, AppContext, Context, Entity};
 use rohditor_engine::export_options::{ExportOptions, SizeMode};
 
 use crate::ui::text_input::{Changed, TextInput};
@@ -47,6 +47,17 @@ impl Fields {
             fit_width: field("Width", options.fit_width),
             fit_height: field("Height", options.fit_height),
         }
+    }
+
+    /// Show the numbers of `options`, as when the dialog opens with them.
+    pub fn show(&self, options: &ExportOptions, cx: &mut impl AppContext) {
+        let mut set = |input: &Entity<TextInput>, value: u32| {
+            input.update(cx, |input, cx| input.set_text(value.to_string(), cx));
+        };
+        set(&self.quality, u32::from(options.jpeg_quality));
+        set(&self.long_edge, options.long_edge);
+        set(&self.fit_width, options.fit_width);
+        set(&self.fit_height, options.fit_height);
     }
 
     /// Copy the numbers that matter for the chosen format and size into `options`.
