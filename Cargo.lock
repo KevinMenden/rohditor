@@ -6010,6 +6010,7 @@ dependencies = [
  "rohditor-edit",
  "rohditor-gpu",
  "rohditor-image",
+ "rohditor-look",
  "rohditor-neural",
  "rohditor-plugin",
  "rohditor-raw",

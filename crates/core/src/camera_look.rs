@@ -4,6 +4,7 @@ use crate::{CancellationToken, CpuPreviewWorkspace};
 use image::ImageFormat;
 use rohditor_edit::{
     CameraProfileSelection, EditRecipe, RenderingAdjustments, RenderingProfileSelection,
+    WhiteBalance,
 };
 use rohditor_image::{DisplayColorSpace, DisplayRgbImage, ImageError, Orientation, OrientationMap};
 use rohditor_look::{
@@ -99,9 +100,15 @@ fn orient_rgb8(
 /// Recipe used for the reference render: all controls neutral and the
 /// identity base rendering, so the only tone left is the camera's. The camera
 /// profile is the photo's own, since color fitting must see its look.
+///
+/// The white balance is As Shot, the balance the camera rendered its JPEG
+/// with. The schema default (a fixed daylight Temperature/Tint) would leave a
+/// strong cast under warm light, which the chroma fit would then read as extra
+/// colorfulness and remove from every photo shot under that light.
 fn neutral_reference_recipe(camera_profile: &CameraProfileSelection) -> EditRecipe {
     let mut recipe = EditRecipe::default();
     recipe.rendering.profile = RenderingProfileSelection::NEUTRAL;
+    recipe.color.white_balance = WhiteBalance::AsShot;
     recipe.color.camera_profile = camera_profile.clone();
     recipe
 }
@@ -228,6 +235,15 @@ fn gate_chroma(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reference_render_uses_the_cameras_own_white_balance() {
+        // A fixed daylight balance leaves a cast under warm light that the
+        // chroma fit would read as extra colorfulness and halve.
+        let recipe = neutral_reference_recipe(&CameraProfileSelection::Automatic);
+        assert_eq!(recipe.color.white_balance, WhiteBalance::AsShot);
+        assert_eq!(recipe.rendering.profile, RenderingProfileSelection::NEUTRAL);
+    }
 
     #[test]
     fn orienting_a_preview_moves_pixels_like_the_pipeline_does() {
