@@ -318,7 +318,7 @@ _Avoid_: project, file (say "photo" in user-facing text)
 Folder scanning and thumbnails, which never decode a sensor.
 
 **Rating**:
-Zero to five stars a photo is given in the library, with the keys 0 to 5. Like the **Color label** it is library metadata, not an edit: it is stored in the **Sidecar** beside the **Recipe** but never in it, so it stays out of rendering and the preview cache (`PhotoMarks` in `rohditor-catalog`).
+Zero to five stars a photo is given in the library, with the keys 0 to 5 or by clicking its stars. Like the **Color label** it is library metadata, not an edit: it is stored in the **Sidecar** beside the **Recipe** but never in it, so it stays out of rendering and the preview cache (`PhotoMarks` in `rohditor-catalog`).
 _Avoid_: score, stars (in code)
 
 **Color label**:

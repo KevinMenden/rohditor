@@ -1,6 +1,7 @@
 //! What the panels that show the library's photos as thumbnails share: the filmstrip and the
 //! gallery.
 
+mod badge;
 mod cell;
 mod header;
 

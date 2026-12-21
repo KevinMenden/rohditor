@@ -1,4 +1,4 @@
-//! One thumbnail: the picture, its stars and label, and a spinner while the photo is worked on.
+//! One thumbnail: the picture, its marks (`badge`), and a spinner while the photo is worked on.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -12,12 +12,13 @@ use gpui::{
 use rohditor_catalog::marks::{PhotoMarks, PickFlag};
 
 use super::PhotoActivity;
+use super::badge::with_badges;
 use crate::assets::Icon;
 use crate::library::{Library, ShownPhoto};
 use crate::panels::photo_menu::{
     add_to_album, export_selection, paste_settings, path_entries, remove_from_album, sync_settings,
 };
-use crate::theme::{RADIUS, SMALL_FONT_SIZE, label_color, theme};
+use crate::theme::{RADIUS, SMALL_FONT_SIZE, theme};
 use crate::ui::button::icon;
 use crate::ui::overlays::Overlays;
 use crate::ui::spinner::logo_spinner;
@@ -116,9 +117,7 @@ pub fn thumbnail_cell(
         .when(missing, |cell| cell.opacity(MISSING_OPACITY))
         .child(content)
         .when(working, |cell| cell.child(working_overlay(&name)))
-        .when(!marks.is_unmarked(), |cell| {
-            cell.child(badge(marks).test_id(format!("marks:{name}")))
-        })
+        .map(|cell| with_badges(cell, photo))
         .test_id(format!("thumbnail:{name}"))
         .tooltip(tooltip(hint, None))
         .when(!missing, |cell| {
@@ -188,47 +187,6 @@ fn describe(marks: PhotoMarks) -> String {
         .chain(flag)
         .collect::<Vec<_>>()
         .join(", ")
-}
-
-/// The pick flag, the stars and the label's swatch along the bottom of the thumbnail.
-fn badge(marks: PhotoMarks) -> gpui::Div {
-    let theme = theme();
-    let glyph = |icon: Icon| gpui::svg().path(icon.path()).size(px(9.0)).flex_none();
-    let flag = match marks.flag {
-        PickFlag::Unflagged => None,
-        PickFlag::Picked => Some(glyph(Icon::Flag).text_color(theme.text)),
-        PickFlag::Rejected => Some(glyph(Icon::Close).text_color(theme.text)),
-    };
-    let stars = (0..marks.rating).map(|_| glyph(Icon::Star).text_color(theme.accent));
-    let swatch = marks.label.map(|label| {
-        div()
-            .size(px(9.0))
-            .flex_none()
-            .rounded_full()
-            .border_1()
-            .border_color(theme.panel)
-            .bg(label_color(label))
-    });
-    div()
-        .absolute()
-        .left(px(6.0))
-        .bottom(px(6.0))
-        .flex()
-        .items_center()
-        .gap(px(1.0))
-        .px_1()
-        .py(px(2.0))
-        .rounded(RADIUS)
-        .bg(theme.panel.opacity(0.8))
-        .when_some(flag, |row, flag| {
-            let more = marks.rating > 0 || marks.label.is_some();
-            row.child(flag)
-                .when(more, |row| row.child(div().w(px(2.0))))
-        })
-        .children(stars)
-        .when_some(swatch, |row, swatch| {
-            row.child(div().w(px(2.0))).child(swatch)
-        })
 }
 
 /// The image as large as fits.
