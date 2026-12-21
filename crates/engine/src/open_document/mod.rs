@@ -65,8 +65,10 @@ pub struct OpenDocument {
     pub edits: EditSession,
     /// Preview tickets, resident GPU frame, histogram, view and diagnostics.
     pub preview: DocumentPreview,
-    /// The before of a before/after comparison, while one is shown.
+    /// The other side of a comparison, while one is shown.
     comparison: Option<ComparisonPreview>,
+    /// The photo the comparison shows instead of the before, if any.
+    candidate: Option<Box<OpenDocument>>,
     before_baseline: BeforeBaseline,
     /// The revision the next comparison's requests start at, so that results of
     /// an ended comparison are never taken for the new one's.
@@ -105,6 +107,7 @@ impl OpenDocument {
             edits: EditSession::from_saved(recipe),
             preview: DocumentPreview::new(id),
             comparison: None,
+            candidate: None,
             before_baseline: BeforeBaseline::default(),
             comparison_revision: 0,
             open_status: Some("Opening RAW file".to_owned()),
@@ -143,17 +146,14 @@ impl OpenDocument {
 
     /// Whether the shown picture is final for now: the photo is open, the preview and its
     /// histogram match the current edits, no camera look fit is about to change them, and a
-    /// comparison's before is rendered.
+    /// comparison's other side is rendered (or its candidate could not be opened).
     pub fn is_settled(&self) -> bool {
         self.open_status.is_none()
             && self.preview.status.is_none()
             && self.preview.histogram_revision == Some(self.edits.revision())
             && self.is_headroom_overlay_settled()
             && !self.camera_look_pending()
-            && self
-                .comparison
-                .as_ref()
-                .is_none_or(ComparisonPreview::is_settled)
+            && self.is_comparison_settled()
     }
 
     pub fn ticket(&self) -> PreviewTicket {

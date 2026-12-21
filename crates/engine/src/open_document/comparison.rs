@@ -1,18 +1,22 @@
-//! The before/after comparison of an open document.
+//! The comparison of an open document with another picture.
 //!
-//! The before is a second preview lane ([`ComparisonPreview`]) rendered by the
-//! worker behind the edit's own previews. It follows the edit: every time the
+//! The other side is a second preview lane ([`ComparisonPreview`]) rendered by
+//! the worker behind the edit's own previews. It shows the before of the edit,
+//! or a candidate photo (see [`OpenDocument::set_candidate`]). Every time the
 //! frontend queues the edit's preview it also calls
-//! [`OpenDocument::follow_comparison`], which does nothing unless the before
-//! itself changed. The before is the recipe of a [`BeforeBaseline`] developed
-//! with the edit's framing and detail settings (see [`before_recipe`]).
+//! [`OpenDocument::follow_comparison`], which does nothing unless the other side
+//! itself changed. The before follows the edit: it is the recipe of a
+//! [`BeforeBaseline`] developed with the edit's framing and detail settings (see
+//! [`before_recipe`]).
 //!
 //! The frontend only starts and stops the comparison, forwards worker events
 //! through [`OpenDocument::comparison_worker_event`] and shows the frames.
-//! Failures of the before are warnings: the edit stays usable.
+//! Failures of the other side are warnings: the edit stays usable.
 
 use rohditor_core::{PreviewOptions, before_recipe};
 use rohditor_edit::EditRecipe;
+
+mod candidate;
 
 use super::OpenDocument;
 use crate::coordinator::{RenderCoordinator, WorkerEvent, WorkerImage};
@@ -35,8 +39,8 @@ pub enum BeforeBaseline {
 pub enum ComparisonEvent {
     /// Not about the comparison: the frontend handles it as usual.
     Other(Box<WorkerEvent>),
-    /// About the comparison and consumed. `image` is a new before frame for
-    /// the frontend to show, when the event delivered one.
+    /// About the comparison and consumed. `image` is a new frame of the other
+    /// side for the frontend to show, when the event delivered one.
     Handled { image: Option<WorkerImage> },
 }
 
@@ -45,7 +49,7 @@ impl OpenDocument {
         self.comparison.is_some()
     }
 
-    /// The comparison's before frame state, while comparing.
+    /// The state of the comparison's other frame, while comparing.
     pub const fn comparison(&self) -> Option<&ComparisonPreview> {
         self.comparison.as_ref()
     }
@@ -55,7 +59,8 @@ impl OpenDocument {
     }
 
     /// Start comparing the edit with the before of `baseline`. The caller then
-    /// renders it with [`Self::follow_comparison`].
+    /// renders it with [`Self::follow_comparison`]. While a candidate is shown
+    /// the baseline is only remembered.
     pub fn start_comparison(&mut self, baseline: BeforeBaseline) {
         self.before_baseline = baseline;
         if self.comparison.is_none() {
@@ -69,9 +74,12 @@ impl OpenDocument {
         self.before_baseline = baseline;
     }
 
-    /// Stop comparing: the before frame, its pending work and the levels the
-    /// worker cached for it go away. The edit's own are untouched.
+    /// Stop comparing: the other frame, its pending work, the levels the worker
+    /// cached for it and a candidate go away. The edit's own are untouched.
     pub fn stop_comparison(&mut self, coordinator: &RenderCoordinator) {
+        if let Some(candidate) = self.candidate.take() {
+            coordinator.abandon(candidate.id);
+        }
         if let Some(comparison) = self.comparison.take() {
             // A late result of this comparison must not answer the next one.
             self.comparison_revision = comparison.next_revision();
@@ -79,9 +87,10 @@ impl OpenDocument {
         }
     }
 
-    /// Bring the before in line with the current edit, rendering it when it
-    /// changed. Cheap while it is unchanged, so call it after every preview
-    /// operation of the edit. Returns whether a render was queued.
+    /// Bring the other side up to date, rendering it when it changed: the before
+    /// with the current edit, or the candidate once it is decoded. Cheap while it
+    /// is unchanged, so call it after every preview operation of the edit.
+    /// Returns whether a render was queued.
     ///
     /// While the edit is being dragged the before keeps its frame: a drag that
     /// changes it (the crop, say) makes it follow once the drag ends and the
@@ -95,6 +104,9 @@ impl OpenDocument {
         if self.comparison.is_none() {
             return false;
         }
+        if self.candidate.is_some() {
+            return self.follow_candidate(coordinator, options);
+        }
         let before = before_recipe(self.edits.recipe(), self.baseline_recipe());
         let frame = self.frame.clone();
         let Some(comparison) = self.comparison.as_mut() else {
@@ -104,15 +116,40 @@ impl OpenDocument {
             comparison.hold_back(&self.preview, frame.as_ref(), &before, options);
             return false;
         }
-        if !comparison.update(&self.preview, frame, before, options) {
+        comparison.update(&self.preview, frame, before, options)
+            && self.queue_comparison(coordinator)
+    }
+
+    /// Send the comparison's new request to the worker. Returns whether it was queued.
+    fn queue_comparison(&mut self, coordinator: &RenderCoordinator) -> bool {
+        let Some(comparison) = self.comparison.as_mut() else {
             return false;
-        }
+        };
         match comparison.queue(coordinator) {
             Ok(()) => true,
             Err(error) => {
-                self.warning = Some(format!("The comparison could not be rendered: {error}"));
+                self.warn_about_comparison(&error);
                 false
             }
+        }
+    }
+
+    pub(super) fn warn_about_comparison(&mut self, reason: &str) {
+        self.warning = Some(format!("The comparison could not be rendered: {reason}"));
+    }
+
+    /// Whether nothing is left to happen on the comparison's side, if there is one.
+    pub(super) fn is_comparison_settled(&self) -> bool {
+        let rendered = self
+            .comparison
+            .as_ref()
+            .is_none_or(ComparisonPreview::is_settled);
+        match &self.candidate {
+            // A candidate that cannot be opened never renders.
+            Some(candidate) => {
+                candidate.error.is_some() || (rendered && !candidate.camera_look_pending())
+            }
+            None => rendered,
         }
     }
 
@@ -121,7 +158,13 @@ impl OpenDocument {
     /// [`WorkerEvent::Progress`] and [`WorkerEvent::Failed`] of
     /// [`JobKind::Comparison`](crate::coordinator::JobKind::Comparison) and
     /// belong to [`Self::job_progress`] and [`Self::job_failed`].
+    ///
+    /// A candidate's decode, noise and look results carry its own document id,
+    /// so the frontend passes those events here too.
     pub fn comparison_worker_event(&mut self, event: WorkerEvent) -> ComparisonEvent {
+        let Some(event) = self.candidate_worker_event(event) else {
+            return ComparisonEvent::Handled { image: None };
+        };
         match event {
             WorkerEvent::PreviewReady {
                 ticket,
@@ -137,7 +180,7 @@ impl OpenDocument {
                     image: shown.then_some(image),
                 }
             }
-            // The before is never prepared for the GPU while it renders on the CPU.
+            // The comparison is never prepared for the GPU while it renders on the CPU.
             WorkerEvent::GpuUploadReady { ticket, .. }
             | WorkerEvent::GpuSpatialFailed { ticket, .. }
                 if ticket.lane == PreviewLane::Comparison =>

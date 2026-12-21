@@ -363,6 +363,9 @@ pub enum WorkerEvent {
 #[derive(Debug, Clone)]
 pub struct PreviewJob {
     pub ticket: PreviewTicket,
+    /// The photo the job develops: the ticket's document, or the candidate a comparison shows
+    /// next to it.
+    pub(super) photo_id: u64,
     pub(super) frame: Arc<RawFrame>,
     pub(super) recipe: EditRecipe,
     pub(super) options: PreviewOptions,
@@ -505,7 +508,7 @@ impl RenderCoordinator {
         Self::new_with_decoder(wake, Arc::new(RawlerDecoder::default()), neural)
     }
 
-    fn new_with_decoder(
+    pub(crate) fn new_with_decoder(
         wake: WakeFn,
         decoder: Arc<dyn RawDecoder>,
         neural: Option<Arc<rohditor_neural::NeuralDemosaicer>>,
@@ -562,9 +565,35 @@ impl RenderCoordinator {
         recipe: EditRecipe,
         options: PreviewOptions,
     ) -> Result<(), String> {
+        self.cpu_fit_preview(ticket, ticket.document_id, frame, recipe, options)
+    }
+
+    /// A preview in the comparison lane of the ticket's document, developing the photo
+    /// `photo_id`: the document itself, or the candidate it is compared with.
+    pub fn comparison_preview(
+        &self,
+        ticket: PreviewTicket,
+        photo_id: u64,
+        frame: Arc<RawFrame>,
+        recipe: EditRecipe,
+        options: PreviewOptions,
+    ) -> Result<(), String> {
+        debug_assert_eq!(ticket.lane, PreviewLane::Comparison);
+        self.cpu_fit_preview(ticket, photo_id, frame, recipe, options)
+    }
+
+    fn cpu_fit_preview(
+        &self,
+        ticket: PreviewTicket,
+        photo_id: u64,
+        frame: Arc<RawFrame>,
+        recipe: EditRecipe,
+        options: PreviewOptions,
+    ) -> Result<(), String> {
         self.previews.queue(
             PreviewJob {
                 ticket,
+                photo_id,
                 frame,
                 recipe,
                 options,
@@ -587,6 +616,7 @@ impl RenderCoordinator {
         self.previews.queue(
             PreviewJob {
                 ticket,
+                photo_id: ticket.document_id,
                 frame,
                 recipe,
                 options,
@@ -611,6 +641,7 @@ impl RenderCoordinator {
         self.previews.queue(
             PreviewJob {
                 ticket,
+                photo_id: ticket.document_id,
                 frame,
                 recipe,
                 options,
@@ -926,6 +957,10 @@ fn worker_loop(
     // while the document closed, are dropped before the match below.
     let mut abandoned = HashSet::new();
     let mut preview_cache = PreviewCache::default();
+    // A cache holds one decoded photo, so rendering a comparison's candidate through the
+    // edit's cache would evict everything of the edit on every switch. It has no capture
+    // device: the comparison renders on the CPU.
+    let mut candidate_cache = PreviewCache::default();
     let pipeline = crate::pipeline::session_pipeline(neural_model);
     let requests_to_self = requests.clone();
     let mut neural = neural_worker::NeuralStage::start(&pipeline, requests);
@@ -964,13 +999,19 @@ fn worker_loop(
                     drop(requests_to_self.send(WorkerRequest::PreviewAvailable));
                 }
                 let ticket = scheduled.job.ticket;
+                let photo_id = scheduled.job.photo_id;
+                let candidate = photo_id != ticket.document_id;
                 let completion = run_scheduled_preview(
                     scheduled,
-                    abandoned.contains(&ticket.document_id),
+                    abandoned.contains(&ticket.document_id) || abandoned.contains(&photo_id),
                     &mut neural,
                     &sink,
                     &pipeline,
-                    &mut preview_cache,
+                    if candidate {
+                        &mut candidate_cache
+                    } else {
+                        &mut preview_cache
+                    },
                 );
                 if previews.finish(ticket, completion) {
                     // A preempted comparison waits to run again.
@@ -1017,9 +1058,11 @@ fn worker_loop(
                 neural.abandon(document_id);
                 abandoned.insert(document_id);
                 preview_cache.clear_document(document_id);
+                candidate_cache = PreviewCache::default();
             }
             WorkerRequest::ReleaseComparison(_) => {
                 preview_cache.release_lane(PreviewLane::Comparison);
+                candidate_cache = PreviewCache::default();
             }
             WorkerRequest::Shutdown => break,
         };
@@ -1027,9 +1070,10 @@ fn worker_loop(
 }
 
 /// Develop one preview taken from the mailbox. A preview of an abandoned
-/// document (its request carries no document id, so the loop cannot drop it
+/// document or photo (its request carries no id, so the loop cannot drop it
 /// early) is cancelled without work. Previews, unlike samples, may start the
-/// background neural pass.
+/// background neural pass, except a candidate's: there is one pass at a time and
+/// it belongs to the edit, so a candidate is shown with the classic stand-in.
 fn run_scheduled_preview(
     scheduled: ScheduledPreview,
     abandoned: bool,
@@ -1042,7 +1086,8 @@ fn run_scheduled_preview(
         mut job,
         cancellation,
     } = scheduled;
-    neural.route_job(&mut job, preview_cache, !abandoned);
+    let candidate = job.photo_id != job.ticket.document_id;
+    neural.route_job(&mut job, preview_cache, !abandoned && !candidate);
     if job.backend == PreviewBackend::Cpu {
         preview_cache.select_cpu();
     }
@@ -1240,7 +1285,7 @@ fn process_preview(
     );
     let _guard = span.enter();
     let keys = PreviewCacheKeys::new_for_pipeline(
-        job.ticket.document_id,
+        job.photo_id,
         &job.frame,
         &job.recipe,
         options,
@@ -1324,7 +1369,7 @@ fn process_source_scale_preview(
     );
     let _guard = span.enter();
     if job.backend != PreviewBackend::GpuBase {
-        preview_cache.clear_document(job.ticket.document_id);
+        preview_cache.clear_document(job.photo_id);
     }
     sink.preview_progress(job.ticket, "Developing full-resolution 1:1 inspection");
     let result =
@@ -1399,7 +1444,7 @@ fn render_gpu_capture_source_scale(
         ..job.options
     };
     let keys = PreviewCacheKeys::new_for_pipeline(
-        job.ticket.document_id,
+        job.photo_id,
         &job.frame,
         &job.recipe,
         options,
@@ -1456,7 +1501,7 @@ fn process_gpu_base(
     );
     let _guard = span.enter();
     let keys = PreviewCacheKeys::new_for_pipeline(
-        job.ticket.document_id,
+        job.photo_id,
         &job.frame,
         &job.recipe,
         options,
@@ -1765,6 +1810,7 @@ fn sample_white_balance_patch(
     let cache_hits = preview_cache.prepare(&keys, &job.frame);
     let preview_job = PreviewJob {
         ticket: job.ticket,
+        photo_id: job.ticket.document_id,
         frame: Arc::clone(&job.frame),
         recipe: job.recipe.clone(),
         options: job.options,

@@ -116,6 +116,16 @@ impl OpenDocument {
         fitted_for: &CameraProfileSelection,
         result: Result<Box<CameraLook>, String>,
     ) -> bool {
+        self.record_camera_look(fitted_for, result) && self.sync_camera_look(coordinator)
+    }
+
+    /// Record a finished (or failed) fit without bringing the recipe in line with it (see
+    /// [`Self::sync_camera_look`]). Returns whether it was the awaited one.
+    pub(super) fn record_camera_look(
+        &mut self,
+        fitted_for: &CameraProfileSelection,
+        result: Result<Box<CameraLook>, String>,
+    ) -> bool {
         // Only the result of the fit currently awaited is kept: after a camera
         // profile change a newer request replaces it and this one is stale.
         if !matches!(&self.camera_look, CameraLookState::Pending(profile) if profile == fitted_for)
@@ -137,7 +147,7 @@ impl OpenDocument {
                 CameraLookState::Unavailable(profile)
             }
         };
-        self.sync_camera_look(coordinator)
+        true
     }
 }
 

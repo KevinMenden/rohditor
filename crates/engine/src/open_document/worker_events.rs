@@ -154,7 +154,7 @@ impl OpenDocument {
                     .as_mut()
                     .is_some_and(|comparison| comparison.job_report(revision, None))
                 {
-                    self.warning = Some(format!("The comparison could not be rendered: {message}"));
+                    self.warn_about_comparison(&message);
                 }
                 return;
             }
@@ -178,6 +178,9 @@ impl OpenDocument {
         self.headroom_overlay.clear_in_flight();
         if let Some(comparison) = self.comparison.as_mut() {
             comparison.worker_stopped();
+        }
+        if let Some(candidate) = self.candidate.as_mut() {
+            candidate.worker_stopped(message.clone());
         }
         self.export_status = None;
         self.error = Some(message);

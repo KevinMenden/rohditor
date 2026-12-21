@@ -179,6 +179,7 @@ fn render_from_cache(
     let cache_hits = preview_cache.prepare(&keys, &job.frame);
     let preview_job = PreviewJob {
         ticket: job.ticket,
+        photo_id: job.ticket.document_id,
         frame: Arc::clone(&job.frame),
         recipe: job.recipe.clone(),
         options: job.options,
