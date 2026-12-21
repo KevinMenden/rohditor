@@ -56,7 +56,7 @@ pub struct Arguments {
 pub enum Mode {
     /// Serve the running app's MCP tools on stdin and stdout, for an AI agent.
     ///
-    /// Forwards to the app, which needs "Allow agents to edit open photos" on, and opens no
+    /// Forwards to the app, which needs "Allow agents to edit photos" on, and opens no
     /// window. The agent panel starts its agent with this as its MCP server.
     Mcp,
 }

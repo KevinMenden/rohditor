@@ -19,7 +19,7 @@ use rohditor_edit::{
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::host::{HostError, PhotoEdits, PhotoHost, PreviewVariant};
+use crate::host::{AGENT_LABEL_PREFIX, HostError, PhotoEdits, PhotoHost, PreviewVariant};
 use crate::parameters::{ParameterCatalogue, rounded};
 use crate::report::{EditsReport, in_effect};
 use crate::server::{PhotoRequest, PhotoServer, STATS_LONG_EDGE, blocking};
@@ -364,17 +364,17 @@ fn set_parameters_label(changes: &BTreeMap<String, ParameterChange>) -> String {
         })
         .collect();
     match known.as_slice() {
-        [] => "Agent: edit".to_owned(),
-        [one] => format!("Agent: set {one}"),
-        [first, second] => format!("Agent: set {first}, {second}"),
-        many => format!("Agent: set {} parameters", many.len()),
+        [] => format!("{AGENT_LABEL_PREFIX}edit"),
+        [one] => format!("{AGENT_LABEL_PREFIX}set {one}"),
+        [first, second] => format!("{AGENT_LABEL_PREFIX}set {first}, {second}"),
+        many => format!("{AGENT_LABEL_PREFIX}set {} parameters", many.len()),
     }
 }
 
 fn reset_label(sections: &[RecipeSection]) -> String {
     match sections {
-        [one] => format!("Agent: reset {}", one.label().to_lowercase()),
-        many => format!("Agent: reset {} sections", many.len()),
+        [one] => format!("{AGENT_LABEL_PREFIX}reset {}", one.label().to_lowercase()),
+        many => format!("{AGENT_LABEL_PREFIX}reset {} sections", many.len()),
     }
 }
 
@@ -469,7 +469,8 @@ fn auto_white_balance_photo(
         next.color.white_balance = balance;
         next
     };
-    let result = host.change_recipe(path, "Agent: auto white balance", &mut change, cancel)?;
+    let label = format!("{AGENT_LABEL_PREFIX}auto white balance");
+    let result = host.change_recipe(path, &label, &mut change, cancel)?;
     let edits = &result.edits;
     let values = [Parameter::Temperature, Parameter::Tint]
         .into_iter()
@@ -510,7 +511,8 @@ fn auto_tone_photo(
             edits.recipe().clone()
         })
     };
-    let result = host.change_recipe(path, "Agent: auto tone", &mut change, cancel)?;
+    let label = format!("{AGENT_LABEL_PREFIX}auto tone");
+    let result = host.change_recipe(path, &label, &mut change, cancel)?;
     let edits = &result.edits;
     let values = (AUTO_TONE_PARAMETERS.into_iter())
         .map(|parameter| {

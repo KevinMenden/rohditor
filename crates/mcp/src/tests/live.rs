@@ -12,7 +12,7 @@ use rohditor_raw::RawDecoder as _;
 use super::*;
 use crate::{
     HistoryOutcome, ListedPreset, LiveApp, LiveAppState, LiveApplyOutcome, LiveDocumentSnapshot,
-    LiveHost, PhotoEdits, PresetListing,
+    LiveHost, PhotoEdits, PresetListing, is_agent_step,
 };
 
 struct TestLiveApp {
@@ -125,6 +125,15 @@ impl LiveApp for TestLiveApp {
             return Err(HostError::Unsupported("not the active photo"));
         }
         let label = doc.edits.undo_label().map(str::to_owned);
+        if !is_agent_step(label.as_deref()) {
+            return Ok(HistoryOutcome {
+                path: doc.path.display().to_string(),
+                changed: false,
+                label: None,
+                can_undo: doc.edits.can_undo(),
+                can_redo: doc.edits.can_redo(),
+            });
+        }
         let changed = doc.edits.undo();
         Ok(HistoryOutcome {
             path: doc.path.display().to_string(),
@@ -146,6 +155,15 @@ impl LiveApp for TestLiveApp {
             return Err(HostError::Unsupported("not the active photo"));
         }
         let label = doc.edits.redo_label().map(str::to_owned);
+        if !is_agent_step(label.as_deref()) {
+            return Ok(HistoryOutcome {
+                path: doc.path.display().to_string(),
+                changed: false,
+                label: None,
+                can_undo: doc.edits.can_undo(),
+                can_redo: doc.edits.can_redo(),
+            });
+        }
         let changed = doc.edits.redo();
         Ok(HistoryOutcome {
             path: doc.path.display().to_string(),
@@ -318,6 +336,69 @@ async fn live_edits_update_open_document_with_undo_labels_without_writing_sideca
         app.sidecars_notified.lock().unwrap().as_slice(),
         &[other_path]
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn live_history_leaves_non_agent_steps_untouched() {
+    let shoot = Shoot::new();
+    let (app, host) = live_host(&shoot);
+    let client = connect(host).await;
+
+    {
+        let mut guard = app.document.lock().unwrap();
+        let doc = guard.as_mut().unwrap();
+        let mut recipe = doc.edits.recipe().clone();
+        recipe.light.exposure_ev += 0.5;
+        assert!(doc.edits.set_discrete_labelled(recipe, "Exposure"));
+    }
+    let revision = app
+        .document
+        .lock()
+        .unwrap()
+        .as_ref()
+        .unwrap()
+        .edits
+        .revision();
+
+    let undone = structured(call(&client, "undo", json!({})).await);
+    assert_eq!(undone["changed"], false);
+    assert!(undone["label"].is_null(), "{undone}");
+    assert_eq!(undone["can_undo"], true);
+    assert_eq!(undone["can_redo"], false);
+    {
+        let guard = app.document.lock().unwrap();
+        let doc = guard.as_ref().unwrap();
+        assert_eq!(doc.edits.revision(), revision);
+        assert_eq!(doc.edits.undo_label(), Some("Exposure"));
+        assert!((doc.edits.recipe().light.exposure_ev - 1.5).abs() < 1e-4);
+    }
+
+    // Put the non-agent step on the redo stack directly; the redo tool must leave it there too.
+    {
+        let mut guard = app.document.lock().unwrap();
+        let doc = guard.as_mut().unwrap();
+        assert!(doc.edits.undo());
+        assert_eq!(doc.edits.redo_label(), Some("Exposure"));
+    }
+    let revision = app
+        .document
+        .lock()
+        .unwrap()
+        .as_ref()
+        .unwrap()
+        .edits
+        .revision();
+
+    let redone = structured(call(&client, "redo", json!({})).await);
+    assert_eq!(redone["changed"], false);
+    assert!(redone["label"].is_null(), "{redone}");
+    assert_eq!(redone["can_undo"], false);
+    assert_eq!(redone["can_redo"], true);
+    let guard = app.document.lock().unwrap();
+    let doc = guard.as_ref().unwrap();
+    assert_eq!(doc.edits.revision(), revision);
+    assert_eq!(doc.edits.redo_label(), Some("Exposure"));
+    assert!((doc.edits.recipe().light.exposure_ev - 1.0).abs() < 1e-4);
 }
 
 #[cfg(unix)]

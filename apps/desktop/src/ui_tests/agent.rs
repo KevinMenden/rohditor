@@ -13,6 +13,8 @@ use rmcp::model::CallToolRequestParams;
 #[cfg(unix)]
 use serde_json::json;
 
+use rohditor_engine::tools::{CropAspect, ToolKind};
+
 use super::*;
 
 #[test]
@@ -26,7 +28,7 @@ fn allow_agent_edits_toggle_starts_and_stops_the_mcp_socket() {
 
     harness.keys("secondary-,");
     harness.click("settings-section:Editing");
-    harness.find("setting:Allow agents to edit open photos");
+    harness.find("setting:Allow agents to edit photos");
 
     harness.click("toggle:allow-agent-edits");
     assert!(harness.with_session(|session, _| session.settings().allow_agent_edits()));
@@ -115,4 +117,55 @@ fn agent_edit_over_socket_updates_preview_and_undoes_in_one_step() {
         (harness.exposure() - initial_exposure).abs() < 1e-4,
         "Ctrl+Z should undo the agent edit in one step"
     );
+}
+
+#[test]
+#[ignore = "requires a wgpu adapter and ROHDITOR_RAW"]
+fn agent_history_refuses_an_unfinished_tool_modification() {
+    let Some((mut harness, ..)) = opened("agent-history-tool") else {
+        return;
+    };
+    harness.with_session(|session, cx| {
+        session.select_tool(ToolKind::Crop, cx);
+        session.edit_crop(|crop| crop.set_aspect(CropAspect::Square), cx);
+    });
+    assert!(harness.with_session(|session, _| session.tool().is_modified()));
+    let before = harness.with_session(|session, _| {
+        let document = session.document().expect("a photo is open");
+        (
+            document.edits.revision(),
+            document.edits.recipe().clone(),
+            document.edits.can_undo(),
+            document.edits.can_redo(),
+        )
+    });
+
+    let error = harness
+        .with_session(|session, cx| session.agent_undo(None, cx))
+        .expect_err("agent history should refuse the tool modification");
+    assert_eq!(
+        error.to_string(),
+        "finish or cancel the tool modification in Rohditor first"
+    );
+    assert!(harness.with_session(|session, _| session.tool().is_modified()));
+
+    let error = harness
+        .with_session(|session, cx| session.agent_redo(None, cx))
+        .expect_err("agent history should refuse the tool modification");
+    assert_eq!(
+        error.to_string(),
+        "finish or cancel the tool modification in Rohditor first"
+    );
+    assert!(harness.with_session(|session, _| session.tool().is_modified()));
+
+    let after = harness.with_session(|session, _| {
+        let document = session.document().expect("a photo is open");
+        (
+            document.edits.revision(),
+            document.edits.recipe().clone(),
+            document.edits.can_undo(),
+            document.edits.can_redo(),
+        )
+    });
+    assert_eq!(after, before, "agent history changed the user's work");
 }

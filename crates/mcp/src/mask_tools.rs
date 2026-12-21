@@ -21,7 +21,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::edit_tools::{IgnoredEntry, ParameterChange, SetOutcome, display};
-use crate::host::{HostError, PhotoEdits, PhotoHost};
+use crate::host::{AGENT_LABEL_PREFIX, HostError, PhotoEdits, PhotoHost};
 use crate::parameters::rounded;
 use crate::server::{PhotoServer, blocking};
 
@@ -204,7 +204,10 @@ fn add_mask_to(
             edits.recipe().clone()
         }
     };
-    let label = format!("Agent: add {} mask", kind.label().to_lowercase());
+    let label = format!(
+        "{AGENT_LABEL_PREFIX}add {} mask",
+        kind.label().to_lowercase()
+    );
     let result = host.change_recipe(path, &label, &mut change, cancel)?;
     if let Some(limit) = limit {
         return Err(refused(limit.to_string()));
@@ -382,11 +385,11 @@ fn invert_layer(
         edit.apply(recipe, id).unwrap_or_else(|| recipe.clone())
     };
     let label = if request.inverted {
-        "Agent: invert mask"
+        format!("{AGENT_LABEL_PREFIX}invert mask")
     } else {
-        "Agent: uninvert mask"
+        format!("{AGENT_LABEL_PREFIX}uninvert mask")
     };
-    let result = host.change_recipe(path, label, &mut change, cancel)?;
+    let result = host.change_recipe(path, &label, &mut change, cancel)?;
     if let Some(error) = failure {
         return Err(error);
     }
@@ -413,8 +416,8 @@ fn label(changes: &BTreeMap<String, ParameterChange>) -> String {
         })
         .collect();
     match known.as_slice() {
-        [one] => format!("Agent: set mask {one}"),
-        [first, second] => format!("Agent: set mask {first}, {second}"),
-        many => format!("Agent: set {} mask parameters", many.len()),
+        [one] => format!("{AGENT_LABEL_PREFIX}set mask {one}"),
+        [first, second] => format!("{AGENT_LABEL_PREFIX}set mask {first}, {second}"),
+        many => format!("{AGENT_LABEL_PREFIX}set {} mask parameters", many.len()),
     }
 }

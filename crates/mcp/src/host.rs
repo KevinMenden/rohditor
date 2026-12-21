@@ -34,6 +34,15 @@ use schemars::JsonSchema;
 use serde::Serialize;
 use thiserror::Error;
 
+/// The prefix of an undo label for a step made by an MCP agent.
+pub const AGENT_LABEL_PREFIX: &str = "Agent: ";
+
+/// Whether a history step belongs to an MCP agent rather than the user.
+#[must_use]
+pub fn is_agent_step(label: Option<&str>) -> bool {
+    label.is_some_and(|label| label.starts_with(AGENT_LABEL_PREFIX))
+}
+
 /// Photos and serves their metadata, **Recipes** and renders to the tools.
 ///
 /// Every method blocks (decoding and rendering take a while), so the server
@@ -120,12 +129,12 @@ pub trait PhotoHost: Send + Sync {
         false
     }
 
-    /// Undo the latest edit on `photo`, or on the active photo when `None`.
+    /// Undo the latest agent edit on `photo`, or on the active photo when `None`.
     fn undo(&self, _photo: Option<&Path>) -> Result<HistoryOutcome, HostError> {
         Err(HostError::Unsupported("this host has no undo history"))
     }
 
-    /// Redo the latest undone edit on `photo`, or on the active photo when `None`.
+    /// Redo the latest undone agent edit on `photo`, or on the active photo when `None`.
     fn redo(&self, _photo: Option<&Path>) -> Result<HistoryOutcome, HostError> {
         Err(HostError::Unsupported("this host has no redo history"))
     }
@@ -342,5 +351,18 @@ impl HostError {
             path: path.to_owned(),
             reason: reason.to_string(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_agent_step;
+
+    #[test]
+    fn agent_steps_are_identified_by_their_label_prefix() {
+        assert!(!is_agent_step(None));
+        assert!(!is_agent_step(Some("Exposure")));
+        assert!(!is_agent_step(Some("agent: set exposure")));
+        assert!(is_agent_step(Some("Agent: set exposure")));
     }
 }

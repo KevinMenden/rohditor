@@ -21,8 +21,9 @@ pub struct HistoryRequest {
 
 #[tool_router(router = history_tools, vis = "pub(crate)")]
 impl PhotoServer {
-    /// Undo the latest edit on the active photo (or on `path`), as Ctrl+Z does in the
-    /// desktop app.
+    /// Undo the latest agent edit on the active photo (or on `path`). Returns `changed: false`
+    /// without moving history when the next step is the user's own edit. Refuses while a tool
+    /// modification is unfinished.
     #[tool(annotations(destructive_hint = false, open_world_hint = false))]
     async fn undo(
         &self,
@@ -34,8 +35,9 @@ impl PhotoServer {
         Ok(Json(outcome))
     }
 
-    /// Redo the latest undone edit on the active photo (or on `path`), as Ctrl+Shift+Z does
-    /// in the desktop app.
+    /// Redo the latest undone agent edit on the active photo (or on `path`). Returns
+    /// `changed: false` without moving history when the next step is the user's own edit.
+    /// Refuses while a tool modification is unfinished.
     #[tool(annotations(destructive_hint = false, open_world_hint = false))]
     async fn redo(
         &self,

@@ -108,10 +108,11 @@ pub trait LiveApp: Send + Sync {
         recipe: EditRecipe,
         label: &str,
     ) -> Result<LiveApplyOutcome, HostError>;
-    /// Undo the latest edit of the active document. `photo`, when given, must be the active
-    /// document; any other photo is refused.
+    /// Undo the latest agent edit of the active document, leaving the user's own steps and an
+    /// unfinished tool modification untouched. `photo`, when given, must be the active document;
+    /// any other photo is refused.
     fn undo(&self, photo: Option<&Path>) -> Result<HistoryOutcome, HostError>;
-    /// Redo the last undone edit, like [`Self::undo`].
+    /// Redo the last undone agent edit, like [`Self::undo`].
     fn redo(&self, photo: Option<&Path>) -> Result<HistoryOutcome, HostError>;
     /// The presets the app offers: the user's and those of enabled preset packs.
     fn presets(&self) -> Result<PresetListing, HostError>;

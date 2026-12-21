@@ -29,6 +29,7 @@ use rohditor_engine::style_skills::{
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::host::AGENT_LABEL_PREFIX;
 use crate::preset_tools::{SettingsApplied, apply_to_photos};
 use crate::server::{PhotoServer, blocking};
 
@@ -143,7 +144,7 @@ impl PhotoServer {
     ) -> Result<Json<SettingsApplied>, String> {
         let skills = self.style_skills().await?;
         let skill = find_skill(&skills, &request.style)?;
-        let label = format!("Agent: apply style {}", skill.name);
+        let label = format!("{AGENT_LABEL_PREFIX}apply style {}", skill.name);
         let applied = apply_to_photos(
             &self.host,
             skill.preset.clone(),

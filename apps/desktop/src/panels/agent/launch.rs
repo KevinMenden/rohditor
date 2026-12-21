@@ -13,7 +13,7 @@ use rohditor_engine::settings::{AppSettings, CustomAgentCommand};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Setup {
     /// The agent edits photos through the app's live MCP socket, which only listens with
-    /// "Allow agents to edit open photos" on.
+    /// "Allow agents to edit photos" on.
     AllowEdits,
     /// No agent was picked yet, or the custom one has no command.
     ChooseAgent,
