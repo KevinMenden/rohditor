@@ -5966,6 +5966,7 @@ dependencies = [
  "rohditor-neural",
  "rohditor-raw",
  "serde_json",
+ "tempfile",
  "tokio",
  "unicode-segmentation",
  "wgpu",

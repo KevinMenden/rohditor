@@ -3,9 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use gpui::{
-    App, AppContext as _, Context, Entity, IntoElement, PathPromptOptions, div, prelude::*, px,
-};
+use gpui::{App, AppContext, Context, Entity, IntoElement, PathPromptOptions, div, prelude::*, px};
 use rohditor_core::{CollisionPolicy, PhotoNameInfo};
 use rohditor_engine::batch_export::{BatchNaming, photo_info};
 use rohditor_engine::export_options::ExportOptions;
@@ -49,12 +47,8 @@ impl BatchPane {
                 .detach();
             input
         };
-        let folder = naming
-            .folder
-            .as_deref()
-            .map(|folder| folder.display().to_string());
         let template = field("File name", "File name", naming.template.clone());
-        let folder = field("Folder", "Next to each photo", folder.unwrap_or_default());
+        let folder = field("Folder", "Next to each photo", folder_text(naming));
         // Bare until `ExportDialog::for_batch` has read the date and camera from the file.
         let first = photos
             .first()
@@ -69,14 +63,32 @@ impl BatchPane {
         }
     }
 
+    /// Show `naming` in the fields, as when the dialog opens with it.
+    pub(super) fn show(&mut self, naming: &BatchNaming, cx: &mut impl AppContext) {
+        self.template
+            .update(cx, |input, cx| input.set_text(naming.template.clone(), cx));
+        self.folder
+            .update(cx, |input, cx| input.set_text(folder_text(naming), cx));
+        self.collision = naming.collision;
+    }
+
     /// The naming that was typed, or what is wrong with it.
-    fn read(&self, cx: &App) -> Result<BatchNaming, String> {
+    pub(super) fn read(&self, cx: &App) -> Result<BatchNaming, String> {
         naming_from(
             self.template.read(cx).text(),
             self.folder.read(cx).text(),
             self.collision,
         )
     }
+}
+
+/// What the folder field shows: empty means next to each photo.
+fn folder_text(naming: &BatchNaming) -> String {
+    naming
+        .folder
+        .as_deref()
+        .map(|folder| folder.display().to_string())
+        .unwrap_or_default()
 }
 
 /// The naming for what was typed into the fields. An empty folder means next to each photo.

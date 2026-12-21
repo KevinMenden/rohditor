@@ -12,6 +12,7 @@ mod display;
 mod editing;
 mod events;
 mod export;
+mod export_presets;
 mod headroom;
 mod mask_tint;
 mod masks;
@@ -46,6 +47,7 @@ use rohditor_engine::copy_paste::CopiedSettings;
 use rohditor_engine::diagnostics::{Diagnostics, DiagnosticsSources};
 use rohditor_engine::export_choices;
 use rohditor_engine::export_options::ExportOptions;
+use rohditor_engine::export_presets::ExportPresetStore;
 use rohditor_engine::mask_inference::{MaskModelProvider, MaskService, MaskServiceLimits};
 use rohditor_engine::noise_cache::NoiseCache;
 use rohditor_engine::open_document::{BeforeBaseline, OpenDocument};
@@ -150,6 +152,8 @@ pub struct Session {
     export_options: ExportOptions,
     /// What the batch export dialog chose last, besides the options above.
     batch_naming: BatchNaming,
+    /// The user's saved export presets.
+    export_presets: ExportPresetStore,
     /// The batch export that is running.
     batch: Option<batch::ActiveBatch>,
     wake: WakeFn,
@@ -190,8 +194,10 @@ impl Session {
     ) -> Self {
         // The export dialogs start from what the user chose last, also in an earlier run.
         let last_export = export_choices::load_last(settings.config.as_deref());
+        let export_presets = ExportPresetStore::load(settings.config.as_deref());
         let (settings, processor, mut settings_file) = SettingsFile::new(settings);
-        settings_file.warning = settings_file.warning.or(last_export.warning);
+        // Both files can be unusable at once; the user should hear of each.
+        settings_file.warning = settings::join_warnings(settings_file.warning, last_export.warning);
         let packs = settings_file.plugins.preset_packs();
         let copies = gpu.is_some() && device::shared_context().is_none();
         Self {
@@ -216,6 +222,7 @@ impl Session {
             next_export_id: 1,
             export_options: last_export.choices.options,
             batch_naming: last_export.choices.naming,
+            export_presets,
             batch: None,
             wake: workers.wake,
             neural: workers.neural,

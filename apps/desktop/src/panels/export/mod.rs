@@ -3,6 +3,7 @@
 
 mod batch;
 mod fields;
+mod presets;
 mod summary;
 
 use gpui::{
@@ -26,6 +27,7 @@ use crate::ui::text_input::TextInput;
 use crate::ui::toggle::toggle;
 use batch::BatchPane;
 use fields::Fields;
+use presets::PresetPane;
 pub use summary::BatchSummaryDialog;
 
 const KINDS: [(ExportKind, &str); 4] = [
@@ -79,6 +81,7 @@ pub struct ExportDialog {
     fields: Fields,
     /// Set when the dialog exports several photos.
     batch: Option<BatchPane>,
+    presets: PresetPane,
     error: Option<String>,
 }
 
@@ -97,17 +100,7 @@ impl ExportDialog {
         mut options: ExportOptions,
         cx: &mut Context<Self>,
     ) -> Self {
-        let supported = session
-            .read(cx)
-            .active_upscale_model()
-            .map(InstalledModel::upscale_factors)
-            .unwrap_or_default();
-        if options
-            .upscale
-            .is_some_and(|factor| !supported.contains(&factor))
-        {
-            options.upscale = None;
-        }
+        Self::without_unsupported_upscale(&session, &mut options, cx);
         let fields = Fields::new(
             &options,
             |this: &mut Self, cx| {
@@ -122,7 +115,34 @@ impl ExportDialog {
             options,
             fields,
             batch: None,
+            presets: PresetPane::new(
+                |this: &mut Self, cx| {
+                    this.presets.name_edited();
+                    this.error = None;
+                    cx.notify();
+                },
+                cx,
+            ),
             error: None,
+        }
+    }
+
+    /// No upscaling that the active upscale model cannot do.
+    fn without_unsupported_upscale(
+        session: &Entity<Session>,
+        options: &mut ExportOptions,
+        cx: &App,
+    ) {
+        let supported = session
+            .read(cx)
+            .active_upscale_model()
+            .map(InstalledModel::upscale_factors)
+            .unwrap_or_default();
+        if options
+            .upscale
+            .is_some_and(|factor| !supported.contains(&factor))
+        {
+            options.upscale = None;
         }
     }
 
@@ -462,6 +482,7 @@ impl Render for ExportDialog {
             .bg(theme.elevated)
             .shadow_lg()
             .child(title)
+            .child(self.preset_section(cx))
             .child(self.format(cx))
             .child(self.size(cx))
             // A gain-map JPEG cannot be upscaled or sharpened.
