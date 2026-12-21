@@ -154,7 +154,9 @@ pub const AGENT_WIDTH: Pixels = px(400.0);
 pub const AGENT_MIN_WIDTH: Pixels = px(280.0);
 /// Maximum width the agent panel can be dragged to.
 pub const AGENT_MAX_WIDTH: Pixels = px(800.0);
-pub const FILMSTRIP_HEIGHT: Pixels = px(126.0);
+/// The original 126 px of filmstrip content, plus the horizontal scrollbar lane.
+pub const FILMSTRIP_HEIGHT: Pixels = px(138.0);
+pub const FILMSTRIP_SCROLLBAR_HEIGHT: Pixels = px(12.0);
 pub const DEVELOP_WIDTH: Pixels = px(300.0);
 pub const UI_FONT_SIZE: Pixels = px(13.0);
 pub const SMALL_FONT_SIZE: Pixels = px(11.5);
