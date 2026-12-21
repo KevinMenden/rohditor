@@ -1,4 +1,4 @@
-//! Fitting the Matched rendering (tone and color) to a photo's embedded camera JPEG.
+//! Fitting the Matched rendering to a photo's embedded camera JPEG.
 
 use crate::{CancellationToken, CpuPreviewWorkspace};
 use image::ImageFormat;
@@ -8,15 +8,12 @@ use rohditor_edit::{
 };
 use rohditor_image::{DisplayColorSpace, DisplayRgbImage, ImageError, Orientation, OrientationMap};
 use rohditor_look::{
-    ChromaFit, ChromaFitError, Proxy, ToneFit, ToneFitError, check_chroma_improvement,
-    common_aspect_crops, compare_proxies, fit_camera_chroma, fit_camera_tone, luminance_histogram,
+    ToneFit, ToneFitError, common_aspect_crops, fit_camera_tone, luminance_histogram,
 };
 use rohditor_raw::{EncodedPreview, RawFrame};
 use thiserror::Error;
 
-use crate::{
-    CpuPipeline, DemosaicedBase, OutputPolicy, PipelineError, PreviewOptions, RenderOptions,
-};
+use crate::{CpuPipeline, OutputPolicy, PipelineError, PreviewOptions, RenderOptions};
 
 /// Long edge of the neutral render the fit compares against the JPEG. Matching
 /// distributions needs far fewer pixels than a viewing preview.
@@ -99,12 +96,11 @@ fn orient_rgb8(
 
 /// Recipe used for the reference render: all controls neutral and the
 /// identity base rendering, so the only tone left is the camera's. The camera
-/// profile is the photo's own, since color fitting must see its look.
+/// profile is the photo's own, since its tables may change brightness.
 ///
 /// The white balance is As Shot, the balance the camera rendered its JPEG
 /// with. The schema default (a fixed daylight Temperature/Tint) would leave a
-/// strong cast under warm light, which the chroma fit would then read as extra
-/// colorfulness and remove from every photo shot under that light.
+/// strong cast under warm light, which shifts the luminance the fit compares.
 fn neutral_reference_recipe(camera_profile: &CameraProfileSelection) -> EditRecipe {
     let mut recipe = EditRecipe::default();
     recipe.rendering.profile = RenderingProfileSelection::NEUTRAL;
@@ -116,28 +112,23 @@ fn neutral_reference_recipe(camera_profile: &CameraProfileSelection) -> EditReci
 /// A photo's fitted camera look.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CameraLook {
+    /// Only the tone is matched. The base rendering applies it to RGB,
+    /// which gives colors about the saturation of a camera JPEG.
     pub tone: ToneFit,
-    /// Color is fitted after the tone and may be refused (for example for a
-    /// black-and-white picture style) while the tone is still good.
-    pub chroma: Result<ChromaFit, ChromaFitError>,
 }
 
 impl CameraLook {
-    /// Store the fit in a recipe's rendering group. A refused chroma fit
-    /// clears any previous one, leaving the tone-only look.
+    /// Store the fit in a recipe's rendering group.
     pub fn store_in(&self, rendering: &mut RenderingAdjustments) {
         rendering.camera_tone = Some(self.tone.tone.clone());
-        rendering.camera_chroma = self.chroma.as_ref().ok().map(|fit| fit.chroma);
     }
 }
 
 /// Fit the camera look for one photo.
 ///
 /// Renders the RAW with the neutral base, decodes the embedded JPEG, crops
-/// both to a common framing, and matches their luminance distributions. A
-/// second render with the fitted tone is then compared with the JPEG to fit the
-/// colorfulness per brightness. The result is meant to be stored in the recipe
-/// (see [`CameraLook::store_in`]) so the fit runs once per photo.
+/// both to a common framing, and matches their luminance distributions. The
+/// result is meant to be stored in the recipe (see [`CameraLook::store_in`]) so the fit runs once per photo.
 pub fn match_camera_look(
     pipeline: &CpuPipeline,
     frame: &RawFrame,
@@ -159,7 +150,7 @@ pub fn match_camera_look(
         render: RenderOptions::default(),
         max_long_edge: FIT_RENDER_LONG_EDGE,
     };
-    let mut recipe = neutral_reference_recipe(camera_profile);
+    let recipe = neutral_reference_recipe(camera_profile);
     let base = pipeline.prepare_preview_base(frame, &recipe, options, &CancellationToken::new())?;
     let neutral = pipeline.render_preview_from_base(
         &base,
@@ -178,58 +169,7 @@ pub fn match_camera_look(
         &luminance_histogram(&neutral.image, neutral_crop),
         &luminance_histogram(&camera, camera_crop),
     )?;
-
-    // Color is judged on a render that already has the camera's tone, so
-    // equal brightness bins hold comparable pixels.
-    recipe.rendering.profile = RenderingProfileSelection::MATCHED;
-    recipe.rendering.camera_tone = Some(tone.tone.clone());
-    let toned = pipeline.render_preview_from_base(
-        &base,
-        &recipe,
-        OutputPolicy::ClipToSrgb,
-        &mut CpuPreviewWorkspace::default(),
-        &CancellationToken::new(),
-    )?;
-    let chroma = fit_camera_chroma(&toned.image, neutral_crop, &camera, camera_crop);
-    let chroma = match chroma {
-        Ok(fit) => gate_chroma(pipeline, &base, &recipe, &toned.image, &camera, fit),
-        Err(error) => Err(error),
-    };
-    Ok(CameraLook { tone, chroma })
-}
-
-/// Keep a fitted chroma curve only if rendering with it is measurably closer
-/// to the camera preview than the tone-only rendering, judged on binned pixels.
-fn gate_chroma(
-    pipeline: &CpuPipeline,
-    base: &DemosaicedBase,
-    toned_recipe: &EditRecipe,
-    toned: &DisplayRgbImage<u8>,
-    camera: &DisplayRgbImage<u8>,
-    fit: ChromaFit,
-) -> Result<ChromaFit, ChromaFitError> {
-    let mean_error = |image: &DisplayRgbImage<u8>| {
-        let (proxy, camera_proxy) = Proxy::pair(image, camera).ok()?;
-        compare_proxies(&proxy, &camera_proxy).map(|difference| difference.mean_color_error)
-    };
-    let mut recipe = toned_recipe.clone();
-    recipe.rendering.camera_chroma = Some(fit.chroma);
-    let colored = pipeline
-        .render_preview_from_base(
-            base,
-            &recipe,
-            OutputPolicy::ClipToSrgb,
-            &mut CpuPreviewWorkspace::default(),
-            &CancellationToken::new(),
-        )
-        .ok();
-    let (Some(before), Some(after)) = (
-        mean_error(toned),
-        colored.and_then(|rendered| mean_error(&rendered.image)),
-    ) else {
-        return Err(ChromaFitError::NoMeasurableColor);
-    };
-    check_chroma_improvement(before, after).map(|()| fit)
+    Ok(CameraLook { tone })
 }
 
 #[cfg(test)]
@@ -238,8 +178,6 @@ mod tests {
 
     #[test]
     fn reference_render_uses_the_cameras_own_white_balance() {
-        // A fixed daylight balance leaves a cast under warm light that the
-        // chroma fit would read as extra colorfulness and halve.
         let recipe = neutral_reference_recipe(&CameraProfileSelection::Automatic);
         assert_eq!(recipe.color.white_balance, WhiteBalance::AsShot);
         assert_eq!(recipe.rendering.profile, RenderingProfileSelection::NEUTRAL);

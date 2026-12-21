@@ -129,22 +129,16 @@ impl PreviewCacheKeys {
                 version: rohditor_retouch::RETOUCH_ALGORITHM_VERSION,
             },
         };
-        let matched_look = recipe.rendering.matched_look();
         let adjusted = AdjustedPreviewKey {
             demosaiced: demosaiced.clone(),
             rendering_profile: RenderingProfileKey::from(recipe.rendering.profile),
-            camera_tone_bits: matched_look.as_ref().map(|look| {
-                look.tone
-                    .knots
+            camera_tone_bits: recipe.rendering.matched_tone().map(|tone| {
+                tone.knots
                     .iter()
                     .flatten()
                     .map(|value| value.to_bits())
                     .collect()
             }),
-            camera_chroma_bits: matched_look
-                .as_ref()
-                .and_then(|look| look.chroma)
-                .map(|chroma| chroma.gains.iter().map(|gain| gain.to_bits()).collect()),
             exposure_bits: recipe.light.exposure_ev.to_bits(),
             contrast_bits: recipe.light.contrast.to_bits(),
             highlights_bits: recipe.light.highlights.to_bits(),
@@ -532,7 +526,6 @@ pub(super) struct AdjustedPreviewKey {
     pub(super) rendering_profile: RenderingProfileKey,
     /// Fitted look, present only when the Matched profile will consume it.
     pub(super) camera_tone_bits: Option<Vec<u32>>,
-    pub(super) camera_chroma_bits: Option<Vec<u32>>,
     pub(super) exposure_bits: u32,
     pub(super) contrast_bits: u32,
     pub(super) highlights_bits: u32,

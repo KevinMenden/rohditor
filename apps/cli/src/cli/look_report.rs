@@ -56,10 +56,6 @@ pub(super) fn fit_recipe_camera_tone(
                 "Camera tone fitted (distribution error {:.3})",
                 look.tone.distribution_error
             );
-            match &look.chroma {
-                Ok(fit) => eprintln!("Camera chroma fitted (gains {:.2?})", fit.chroma.gains),
-                Err(error) => eprintln!("{error}"),
-            }
             look.store_in(&mut recipe.rendering);
         }
         Err(error) => eprintln!("{error}; Matched uses its static look"),
@@ -83,9 +79,6 @@ struct SourceLook {
     /// Fitted tone knots (`[encoded input, encoded output]`), for plotting the
     /// camera's curve or deriving static defaults.
     tone_knots: Option<Vec<[f32; 2]>>,
-    /// Chroma fit outcome: `accepted`, the refusal reason, or `not attempted`.
-    chroma_fit: String,
-    chroma_gains: Option<[f32; 9]>,
     renderings: Vec<RenderingLook>,
 }
 
@@ -139,7 +132,7 @@ pub(super) fn look_report(
         sources.push(source);
     }
     let report = LookReport {
-        schema_version: 1,
+        schema_version: 2,
         sources,
     };
     if json {
@@ -181,20 +174,11 @@ fn measure_source(
         &CancellationToken::new(),
     )?;
 
-    let mut chroma_fit = "not attempted".to_owned();
-    let mut chroma_gains = None;
     let mut tone_knots = None;
     let (fit_outcome, distribution_error, look) =
         match match_camera_look(pipeline, &frame, &preview, &recipe.color.camera_profile) {
             Ok(look) => {
                 tone_knots = Some(look.tone.tone.knots.clone());
-                match &look.chroma {
-                    Ok(fit) => {
-                        "accepted".clone_into(&mut chroma_fit);
-                        chroma_gains = Some(fit.chroma.gains);
-                    }
-                    Err(error) => chroma_fit = error.to_string(),
-                }
                 (
                     "accepted".to_owned(),
                     Some(look.tone.distribution_error),
@@ -217,19 +201,9 @@ fn measure_source(
         ),
     ];
     if let Some(look) = look {
-        // Tone only, then tone plus chroma, to show what each stage buys.
-        let tone_only = RenderingAdjustments {
-            camera_tone: Some(look.tone.tone.clone()),
-            ..RenderingAdjustments::default()
-        };
-        variants.push((
-            "matched_tone",
-            RenderingProfileSelection::MATCHED,
-            tone_only,
-        ));
-        let mut full = RenderingAdjustments::default();
-        look.store_in(&mut full);
-        variants.push(("matched", RenderingProfileSelection::MATCHED, full));
+        let mut matched = RenderingAdjustments::default();
+        look.store_in(&mut matched);
+        variants.push(("matched", RenderingProfileSelection::MATCHED, matched));
     }
     // The static look Matched uses when no fit exists, whether or not this
     // photo's fit succeeded; it shows how much a fit buys over the defaults.
@@ -267,8 +241,6 @@ fn measure_source(
         fit: fit_outcome,
         distribution_error,
         tone_knots,
-        chroma_fit,
-        chroma_gains,
         renderings,
     })
 }
@@ -281,10 +253,6 @@ fn format_report(report: &LookReport) -> String {
     for source in &report.sources {
         lines.push(format!("\n{} ({})", source.file, source.camera));
         lines.push(format!("  tone fit: {}", source.fit));
-        lines.push(match source.chroma_gains {
-            Some(gains) => format!("  chroma fit: accepted, gains {gains:.2?}"),
-            None => format!("  chroma fit: {}", source.chroma_fit),
-        });
         lines.push(
             "  rendering     luma RMS   luma bias   mean error   p95 error   R/G/B RMS".to_owned(),
         );

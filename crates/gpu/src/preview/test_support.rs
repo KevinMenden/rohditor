@@ -82,16 +82,8 @@ pub(crate) fn gpu_control_matrix() -> Vec<(&'static str, EditRecipe)> {
     controls.push(("standard_after_matched", standard_dynamic_recipe()));
     let mut recipe = standard_dynamic_recipe();
     recipe.rendering.profile = RenderingProfileSelection::MATCHED;
-    recipe.rendering.camera_tone = Some(rohditor_edit::CameraTone::static_fallback());
-    recipe.rendering.camera_chroma = Some(rohditor_edit::CameraChroma {
-        gains: [1.7, 1.5, 1.3, 1.2, 1.0, 0.9, 0.7, 0.6, 0.5],
-    });
-    controls.push(("matched_chroma", recipe));
-    // No fitted look at all: the static fallback pair.
-    let mut recipe = standard_dynamic_recipe();
-    recipe.rendering.profile = RenderingProfileSelection::MATCHED;
+    // No fitted tone: the static fallback.
     controls.push(("matched_fallback", recipe));
-    controls.push(("standard_after_chroma", standard_dynamic_recipe()));
 
     let mut recipe = neutral_recipe();
     recipe.light.exposure_ev = 0.8;

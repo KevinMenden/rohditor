@@ -35,8 +35,8 @@ mod white_balance;
 mod white_balance_tests;
 
 pub use adjustments::{
-    HSL_CHANNEL_CENTERS, HSL_HUE_SHIFT_PER_FULL_VALUE, apply_adjustments,
-    apply_adjustments_extended, hsl_channel_weights,
+    BASE_RENDERING_HUE_PRESERVATION, HSL_CHANNEL_CENTERS, HSL_HUE_SHIFT_PER_FULL_VALUE,
+    apply_adjustments, apply_adjustments_extended, hsl_channel_weights,
 };
 pub use display::{DisplayOutput, OutputSample, render_display, render_display_srgb8};
 pub use effects::apply_effects;

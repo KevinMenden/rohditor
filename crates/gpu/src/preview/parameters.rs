@@ -17,8 +17,8 @@ use crate::masks::tables::{self};
 // geometry became a matrix). Output policy/version occupy words 20 and 21. Words 22 and 23 carry the
 // shared chroma-compression search contract; vec4 values begin at word 24.
 // Words 52..84 hold eight HSL vec4s (controls + shared hue center), 84..96
-// hold grading vec4s, 96..100 hold flags and shared numerical constants, and
-// 100..112 hold the camera chroma gains (nine) and their active flag, and
+// hold grading vec4s, 96..100 hold flags and shared numerical constants,
+// 100..112 are unused (they held the camera chroma gains), and
 // 112..144 hold the DCP table headers and the ProPhoto matrices. Words 144..149
 // are the mask words (masks/tables.rs), 149..157 the effects words, word 157 is
 // the output gamut, padded to word 160, 160..172 hold the rows of the
@@ -136,12 +136,6 @@ pub(crate) fn build_parameters(
     .to_bits();
     words[98] = rohditor_core::HSL_HUE_SHIFT_PER_FULL_VALUE.to_bits();
     words[99] = f32::EPSILON.to_bits();
-    if let Some(chroma) = recipe.rendering.matched_look().and_then(|look| look.chroma) {
-        for (index, gain) in chroma.gains.iter().enumerate() {
-            words[100 + index] = gain.to_bits();
-        }
-        words[111] = 1.0_f32.to_bits();
-    }
     if let Some(look) = profile_look {
         for (slot, table) in [(112, &look.hue_sat_map), (116, &look.look_table)] {
             if let Some(table) = table {

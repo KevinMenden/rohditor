@@ -1,6 +1,5 @@
 //! Tests for the global per-pixel adjustment stage.
 
-use rohditor_color::linear_srgb_to_srgb;
 use rohditor_edit::{
     CameraTone, EditRecipe, HslAdjustments, LightToneLut, RenderingProfileSelection, ToneCurve,
     ToneCurveLut,
@@ -8,7 +7,7 @@ use rohditor_edit::{
 use rohditor_image::{LinearRgbImage, LinearRgbSpace, Orientation};
 
 use super::adjustments::{
-    HSL_CHANNEL_CENTERS, apply_adjustments, apply_camera_chroma, apply_hsl_adjustments,
+    HSL_CHANNEL_CENTERS, apply_adjustments, apply_base_rendering, apply_hsl_adjustments,
     apply_luminance_delta, hsl_channel_weights, hsl_channel_weights_from_working, hsl_to_rgb,
     rgb_to_hsl,
 };
@@ -87,127 +86,69 @@ fn matched_replaces_the_base_rendering_instead_of_stacking_on_standard() {
         );
     }
 
-    // Without a fitted look Matched uses the static fallback tone and
-    // color as a pair, and differs from Standard.
+    // Without a fitted look Matched uses the static fallback tone,
+    // and differs from Standard.
     matched.rendering.camera_tone = None;
-    matched.rendering.camera_chroma = None;
     assert_ne!(
         render(&matched).data(),
         render(&EditRecipe::default()).data()
     );
-    let mut fallback_pair = matched.clone();
-    fallback_pair.rendering.camera_tone = Some(CameraTone::static_fallback());
-    fallback_pair.rendering.camera_chroma = Some(rohditor_edit::CameraChroma::STATIC_FALLBACK);
-    assert_eq!(render(&matched).data(), render(&fallback_pair).data());
+    let mut fallback = matched.clone();
+    fallback.rendering.camera_tone = Some(CameraTone::static_fallback());
+    assert_eq!(render(&matched).data(), render(&fallback).data());
 }
 
 #[test]
-fn camera_chroma_scales_color_by_brightness_without_moving_luminance_or_grey() {
-    let mut recipe = EditRecipe::default();
-    recipe.rendering.profile = RenderingProfileSelection::MATCHED;
-    // Identity tone isolates the chroma stage; gains fall from 2.0 in the
-    // shadows to 0.5 in the highlights.
-    recipe.rendering.camera_tone = Some(CameraTone {
-        knots: vec![[0.0, 0.0], [0.5, 0.5], [1.0, 1.0]],
-    });
-    recipe.rendering.camera_chroma = Some(rohditor_edit::CameraChroma {
-        gains: [2.0, 1.8, 1.6, 1.4, 1.2, 1.0, 0.8, 0.6, 0.5],
-    });
-    let source = vec![0.30, 0.10, 0.05, 0.18, 0.18, 0.18, 0.55, 0.45, 0.40];
-    let render = |recipe: &EditRecipe| {
-        let mut image = LinearRgbImage::new(3, 1, 9, LinearRgbSpace::Rec2020D65, source.clone())
-            .expect("valid image");
-        apply_adjustments(&mut image, recipe).expect("render");
-        image
-    };
-    let output = render(&recipe);
-    let (colored, grey, bright) = (
-        output.pixel(0, 0).expect("pixel"),
-        output.pixel(1, 0).expect("pixel"),
-        output.pixel(2, 0).expect("pixel"),
-    );
-    // Grey stays grey and keeps its (identity-toned) value.
-    assert!(grey.iter().all(|value| (value - 0.18).abs() < 1.0e-3));
-    // Luminance is preserved while the colorful pixel's channels spread out.
-    let before = luminance(&source[0..3]);
-    assert!((luminance(colored) - before).abs() < 1.0e-3);
-    assert!(colored[0] - colored[2] > source[0] - source[2]);
-    // The same relative color at higher brightness gets a smaller gain, so
-    // it ends up with less relative chroma than the shadow pixel's gain.
-    let relative =
-        |pixel: &[f32], reference: &[f32]| (pixel[0] - pixel[2]) / (reference[0] - reference[2]);
-    assert!(relative(colored, &source[0..3]) > 1.0);
-    assert!(relative(bright, &source[6..9]) < 1.0);
-
-    // Other profiles ignore a stored chroma curve.
-    recipe.rendering.profile = RenderingProfileSelection::STANDARD;
-    let mut plain = recipe.clone();
-    plain.rendering.camera_chroma = None;
-    assert_eq!(render(&recipe).data(), render(&plain).data());
-}
-
-#[test]
-fn camera_chroma_gain_is_continuous_across_zero_luminance() {
-    // A strong shadow gain, so a jump at zero luminance would be large. The fixture is the
-    // out-of-gamut pixel from the Metal parity failure (#303): opposite-signed channels whose
-    // Rec.2020 luminance is zero, so rounding decides which side of zero it lands on.
-    let chroma = rohditor_edit::CameraChroma {
-        gains: [1.7, 1.6, 1.5, 1.4, 1.3, 1.2, 1.1, 1.0, 1.0],
-    };
-    let base = [-0.678_f32, 0.2627, 0.0];
-    // The Rec.2020 weights sum to one, so adding `offset` to every channel moves the
-    // luminance by `offset`.
-    let render = |offset: f32| {
-        let mut pixel = base.map(|value| value + offset);
-        apply_camera_chroma(&mut pixel, &chroma);
+fn the_base_curve_keeps_grey_and_channel_order_and_adds_saturation_where_it_is_steep() {
+    let lut = standard_base_rendering_lut();
+    let render = |source: [f32; 3]| {
+        let mut pixel = source;
+        apply_base_rendering(&mut pixel, lut);
         pixel
     };
-    let max_difference = |a: [f32; 3], b: [f32; 3]| {
-        a.iter()
-            .zip(b)
-            .map(|(a, b)| (a - b).abs())
-            .fold(0.0_f32, f32::max)
-    };
 
-    // A rounding-sized luminance (what an FMA leaves instead of zero) barely moves the
-    // pixel, and it lands next to the result just below zero, where no gain applies.
-    let below = render(-1.0e-8);
-    let above = render(1.0e-8);
-    assert!(
-        max_difference(below, base.map(|value| value - 1.0e-8)) < 1.0e-6,
-        "{below:?}"
-    );
-    assert!(
-        max_difference(above, below) < 1.0e-4,
-        "{below:?} vs {above:?}"
-    );
+    // Grey takes the curve itself.
+    assert_eq!(render([0.4; 3]), [lut.sample(0.4); 3]);
 
-    // Small luminance perturbations give small output changes all along the ramp.
-    for step in 0..40 {
-        let level = step as f32 * 5.0e-6;
-        let difference = max_difference(render(level + 1.0e-8), render(level));
-        assert!(difference < 1.0e-3, "jump of {difference} at {level}");
-    }
+    // The largest and smallest channel take the curve; the middle one lands halfway between
+    // its own curve value and the one that keeps the hue, whichever channel each one is.
+    let orange = [0.17, 0.04, 0.01];
+    let [red, green, blue] = render(orange);
+    assert!((red - lut.sample(0.17)).abs() < 1.0e-6);
+    assert!((blue - lut.sample(0.01)).abs() < 1.0e-6);
+    let hue_kept = blue + (red - blue) * (0.04 - 0.01) / (0.17 - 0.01);
+    let expected = 0.5 * (hue_kept + lut.sample(0.04));
+    assert!((green - expected).abs() < 1.0e-6);
+    assert!((hue_kept - lut.sample(0.04)).abs() > 1.0e-3);
+    assert_eq!(render([0.01, 0.17, 0.04]), [blue, red, green]);
 
-    // Above the ramp the full fitted gain applies.
-    let offset = 1.0e-3;
-    let lifted = render(offset);
-    let gain = chroma.evaluate(linear_srgb_to_srgb(offset));
-    for (value, source) in lifted.iter().zip(base) {
-        let expected = offset + gain * source;
-        assert!((value - expected).abs() < 1.0e-5, "{lifted:?}");
-    }
+    // The midtones are steeper than a straight line, so the color gets more saturated;
+    // the shoulder pulls highlights toward white.
+    let saturation = |[high, _, low]: [f32; 3]| (high - low) / high;
+    assert!(saturation(render(orange)) > saturation(orange));
+    let bright = [4.0, 2.0, 1.0];
+    assert!(saturation(render(bright)) < saturation(bright));
 }
 
 #[test]
-fn standard_tonal_scaling_preserves_positive_rgb_chromaticity() {
-    let source = [0.8, 0.4, 0.2];
-    let mut image = LinearRgbImage::new(1, 1, 3, LinearRgbSpace::Rec2020D65, source.to_vec())
-        .expect("valid image");
-    apply_adjustments(&mut image, &EditRecipe::default()).expect("Standard rendering");
-    let output = image.pixel(0, 0).expect("rendered pixel");
-    assert!((output[0] / output[1] - source[0] / source[1]).abs() < 1.0e-6);
-    assert!((output[1] / output[2] - source[1] / source[2]).abs() < 1.0e-6);
+fn the_base_curve_never_pushes_a_color_out_of_the_working_gamut() {
+    // A vivid orange that Matched used to boost until its blue went negative, which gamut
+    // compression then turned yellow.
+    let tone = CameraTone {
+        knots: vec![[0.0, 0.0], [0.2, 0.15], [0.4, 0.6], [1.0, 1.0]],
+    };
+    let lut = crate::BaseRenderingLut::from_camera_tone(&tone);
+    let mut pixel = [0.12, 0.05, 0.004];
+    apply_base_rendering(&mut pixel, &lut);
+    assert!(pixel.iter().all(|value| *value >= 0.0), "{pixel:?}");
+
+    // Values that are already outside stay finite, and invalid ones are left alone.
+    let mut outside = [0.3, 0.1, -0.02];
+    apply_base_rendering(&mut outside, &lut);
+    assert!((outside[2] + 0.02).abs() < 1.0e-6);
+    let mut invalid = [0.3, f32::NAN, 0.1];
+    apply_base_rendering(&mut invalid, &lut);
+    assert_eq!((invalid[0], invalid[2]), (0.3, 0.1));
 }
 
 #[test]
