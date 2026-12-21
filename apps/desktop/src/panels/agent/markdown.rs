@@ -12,8 +12,8 @@ use gpui::{
 };
 use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
 
-use crate::theme::{RADIUS, SMALL_FONT_SIZE, theme};
-use crate::ui::selectable::{TextSelection, selectable_styled, selectable_text};
+use crate::theme::{RADIUS, SMALL_FONT_SIZE, mono_font_family, theme};
+use crate::ui::selectable::{TextHighlight, TextSelection, selectable_styled, selectable_text};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Block {
@@ -323,6 +323,7 @@ fn render_block(id: &str, block: &Block, selection: &Entity<TextSelection>) -> A
             .border_1()
             .border_color(theme.border)
             .text_size(SMALL_FONT_SIZE)
+            .font_family(mono_font_family())
             .child(selectable_text(
                 selection.clone(),
                 id.to_owned(),
@@ -372,7 +373,14 @@ fn render_inline(id: &str, inline: &Inline, selection: &Entity<TextSelection>) -
                     wavy: false,
                 });
             }
-            (span.range.clone(), highlight)
+            let font_family = style.code.then(|| mono_font_family().into());
+            (
+                span.range.clone(),
+                TextHighlight {
+                    style: highlight,
+                    font_family,
+                },
+            )
         })
         .collect::<Vec<_>>();
     let links: Vec<(Range<usize>, String)> = inline
