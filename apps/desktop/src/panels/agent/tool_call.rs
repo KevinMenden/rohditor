@@ -17,7 +17,7 @@ use rohditor_agent::{
 use super::AgentPanel;
 use super::entries::fold_key;
 use crate::assets::Icon;
-use crate::theme::{RADIUS, SMALL_FONT_SIZE, theme};
+use crate::theme::{RADIUS, SMALL_FONT_SIZE, mono_font_family, theme};
 use crate::ui::button::icon;
 use crate::ui::selectable::{TextSelection, selectable_text};
 use crate::ui::test_id::TestId as _;
@@ -332,6 +332,7 @@ fn details(call: &ToolCall, selection: &Entity<TextSelection>) -> impl IntoEleme
                     .py_1()
                     .rounded(RADIUS)
                     .bg(theme.editor)
+                    .font_family(mono_font_family())
                     .child(selectable_text(
                         selection.clone(),
                         format!("tool:{}:{id_suffix}", call.id),

@@ -160,6 +160,18 @@ pub const UI_FONT_SIZE: Pixels = px(13.0);
 pub const SMALL_FONT_SIZE: Pixels = px(11.5);
 pub const RADIUS: Pixels = px(4.0);
 
+/// The platform's monospace family for code and tool details. GPUI has no portable generic
+/// monospace family; if the name is unavailable, its normal font fallback applies.
+pub fn mono_font_family() -> &'static str {
+    if cfg!(target_os = "macos") {
+        "Menlo"
+    } else if cfg!(target_os = "windows") {
+        "Consolas"
+    } else {
+        "DejaVu Sans Mono"
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -353,6 +353,22 @@ fn vertical_distance(y: Pixels, bounds: Bounds<Pixels>) -> f32 {
     }
 }
 
+/// A highlight range with an optional font family override, for inline code and similar.
+#[derive(Clone, Debug)]
+pub struct TextHighlight {
+    pub style: HighlightStyle,
+    pub font_family: Option<SharedString>,
+}
+
+impl From<HighlightStyle> for TextHighlight {
+    fn from(style: HighlightStyle) -> Self {
+        Self {
+            style,
+            font_family: None,
+        }
+    }
+}
+
 /// Build a selectable, wrapped text element that inherits font and color from its parent.
 pub fn selectable_text(
     selection: Entity<TextSelection>,
@@ -367,7 +383,7 @@ pub fn selectable_styled(
     selection: Entity<TextSelection>,
     id: impl Into<SharedString>,
     text: impl Into<SharedString>,
-    highlights: Vec<(Range<usize>, HighlightStyle)>,
+    highlights: Vec<(Range<usize>, TextHighlight)>,
     links: Vec<(Range<usize>, String)>,
 ) -> AnyElement {
     SelectableElement {
@@ -384,7 +400,7 @@ struct SelectableElement {
     selection: Entity<TextSelection>,
     id: SharedString,
     text: SharedString,
-    highlights: Vec<(Range<usize>, HighlightStyle)>,
+    highlights: Vec<(Range<usize>, TextHighlight)>,
     links: Vec<(Range<usize>, String)>,
 }
 
@@ -537,11 +553,11 @@ impl Element for SelectableElement {
     }
 }
 
-/// Split `0..len` into non-overlapping [`TextRun`]s applying every `HighlightStyle` in order.
+/// Split `0..len` into non-overlapping [`TextRun`]s applying every highlight in order.
 fn build_runs(
     len: usize,
     base: TextRun,
-    highlights: &[(Range<usize>, HighlightStyle)],
+    highlights: &[(Range<usize>, TextHighlight)],
 ) -> Vec<TextRun> {
     if len == 0 {
         return Vec::new();
@@ -566,13 +582,17 @@ fn build_runs(
         }
         let mut run = base.clone();
         run.len = end - start;
-        for (range, style) in highlights {
+        for (range, highlight) in highlights {
             if range.start <= start && end <= range.end {
+                let style = &highlight.style;
                 if let Some(weight) = style.font_weight {
                     run.font.weight = weight;
                 }
                 if let Some(font_style) = style.font_style {
                     run.font.style = font_style;
+                }
+                if let Some(family) = &highlight.font_family {
+                    run.font.family = family.clone();
                 }
                 if let Some(color) = style.color {
                     run.color = color;
@@ -641,17 +661,17 @@ mod tests {
         let highlights = vec![
             (
                 2..8,
-                HighlightStyle {
+                TextHighlight::from(HighlightStyle {
                     font_weight: Some(FontWeight::BOLD),
                     ..Default::default()
-                },
+                }),
             ),
             (
                 5..10,
-                HighlightStyle {
+                TextHighlight::from(HighlightStyle {
                     color: Some(rgb(0xff0000).into()),
                     ..Default::default()
-                },
+                }),
             ),
         ];
         let runs = build_runs(12, base(12), &highlights);
@@ -666,6 +686,25 @@ mod tests {
         assert_eq!(runs[3].font.weight, FontWeight::NORMAL);
         assert_eq!(runs[3].color, rgb(0xff0000).into());
         assert_eq!(runs[4].font.weight, FontWeight::NORMAL);
+    }
+
+    #[test]
+    fn build_runs_applies_font_family_only_to_its_range() {
+        let highlights = vec![(
+            2..5,
+            TextHighlight {
+                style: HighlightStyle::default(),
+                font_family: Some("DejaVu Sans Mono".into()),
+            },
+        )];
+        let runs = build_runs(8, base(8), &highlights);
+        assert_eq!(
+            runs.iter().map(|run| run.len).collect::<Vec<_>>(),
+            [2, 3, 3]
+        );
+        assert_eq!(runs[0].font.family, "Noto Sans");
+        assert_eq!(runs[1].font.family, "DejaVu Sans Mono");
+        assert_eq!(runs[2].font.family, "Noto Sans");
     }
 
     #[test]
