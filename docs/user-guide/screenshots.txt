@@ -1,6 +1,7 @@
 # The screenshots of the user guide, as a script for the UI driver
 # (apps/desktop/src/ui_tests/driver.rs). To take them again, put these files in a folder of
-# their own; all are public domain (CC0) from https://raw.pixls.us, renamed as below:
+# their own; all are public domain (CC0) from https://raw.pixls.us, renamed as below (add
+# /nice/ and the name to the address, such as /getfile.php/964/nice/River.ARW):
 #
 #   River.ARW          Sony SLT-A55             /getfile.php/964
 #   Autumn-stream.ARW  Sony ILCE-6000           /getfile.php/1971
@@ -17,6 +18,8 @@
 #   for shot in /tmp/shots/*.png; do
 #     convert "$shot" -resize 1600x png:- | pngquant --quality 70-95 --output "${shot##*/}" --force -
 #   done
+#
+# The agent in agent-panel is the scripted one of the UI tests, which needs no account.
 #
 # Add the steps for a new page's screenshot at the end, and keep the window and the photo.
 
@@ -43,3 +46,12 @@ shot local-adjustments
 click button:tool-edit
 click button:export
 shot export
+
+keys escape
+agent Make this photo warmer
+shot agent-panel
+
+keys secondary-?
+keys secondary-,
+click settings-section:Editing
+shot mcp-server
