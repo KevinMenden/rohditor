@@ -289,9 +289,10 @@ impl Driver {
             .harness
             .with_session(|session, _| session.document().is_some());
         if photo_open {
-            // The preview, and what it is compared with.
             self.harness.wait_until("the edited preview", |session| {
-                settled(session) && session.preview_settled()
+                (settled(session) || crop_settled(session))
+                    && before_shown(session)
+                    && (session.candidate().is_none() || session.preview_settled())
             });
         }
         self.wait_for_thumbnails();
@@ -315,6 +316,20 @@ impl Driver {
         std::fs::write(self.output.join(format!("{name}.txt")), list).expect("list is written");
         eprintln!("shot {}", png.display());
     }
+}
+
+/// [`settled`] for the Crop tool, which shows the whole photo: that has no histogram to wait for.
+fn crop_settled(session: &Session) -> bool {
+    session.crop_draft().is_some()
+        && gpu_frame_shown(session)
+        && session
+            .document()
+            .is_some_and(|document| document.preview.status.is_none())
+}
+
+/// The before is on screen, if the photo is being compared.
+fn before_shown(session: &Session) -> bool {
+    session.before_baseline().is_none() || session.before_display().is_some()
 }
 
 /// A scratch folder called "Photos" with a copy of every file in `photos`.
