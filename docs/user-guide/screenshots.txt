@@ -84,3 +84,43 @@ select thumbnail:Daisy.CR2
 keys c
 click button:toggle-develop
 shot compare-photos
+
+keys c
+click button:toggle-files
+drag thumbnail-size 60 0
+click thumbnail:Butterfly.RW2
+shot folders-and-gallery
+
+click thumbnail:Autumn-stream.ARW
+keys 5
+click thumbnail:Autumn-stream.ARW
+keys p
+click thumbnail:Butterfly.RW2
+keys 3
+click thumbnail:Butterfly.RW2
+keys 7
+click thumbnail:Daisy.CR2
+keys x
+click thumbnail:River.ARW
+keys 4
+click thumbnail:River.ARW
+keys 8
+click thumbnail:River.ARW
+keys p
+shot ratings-labels-flags
+
+click thumbnail:Autumn-stream.ARW
+select thumbnail:River.ARW
+keys secondary-shift-e
+shot batch-export
+
+keys escape
+keys secondary-shift-p a l b u m space a d d enter enter
+keys w a t e r enter
+click tab:Albums
+keys secondary-shift-f
+keys s o n y
+click button:gallery-save-smart-collection
+keys s o n y space p h o t o s enter
+click gallery-filters-toggle
+shot search-and-albums

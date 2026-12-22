@@ -11,8 +11,7 @@ Export writes the finished photo, with all your edits, to a new image file you c
 3. Choose the **Size**: **Original**, or **Long edge** or **Fit in box** for a smaller file.
 4. Click **Export…** and choose where to save the file.
 
-To export several photos at once, select them in the filmstrip with <kbd>Ctrl</kbd>-click and press
-<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd>.
+To export several photos at once, see [Batch export](batch-export.md).
 
 ## Which format to choose
 
