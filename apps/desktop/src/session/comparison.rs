@@ -82,7 +82,7 @@ impl Session {
 
     /// Show the photo (or **Virtual copy**) `photo` next to the open one. When it takes the place
     /// of another candidate, the active side and an unlinked view stay.
-    pub fn compare_photo(&mut self, photo: rohditor_catalog::PhotoId, cx: &mut Context<Self>) {
+    pub fn compare_photo(&mut self, photo: rohditor_sidecar::PhotoId, cx: &mut Context<Self>) {
         let candidate = self.new_document(photo);
         let Some(document) = self.document.as_mut() else {
             return;

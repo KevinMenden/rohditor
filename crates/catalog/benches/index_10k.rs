@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use criterion::{Criterion, black_box, criterion_group, criterion_main};
 use rohditor_catalog::index::{CatalogIndex, FileStamp, IndexQuery, PhotoRecord};
-use rohditor_catalog::marks::{ColorLabel, PhotoMarks, PickFlag};
+use rohditor_sidecar::marks::{ColorLabel, PhotoMarks, PickFlag};
 
 const LIBRARY_SIZE: usize = 10_000;
 

@@ -145,7 +145,7 @@ impl Workspace {
     /// The tab of `photo`: pressing it opens the photo, its button closes the tab.
     fn photo_tab(
         &self,
-        photo: &rohditor_catalog::PhotoId,
+        photo: &rohditor_sidecar::PhotoId,
         selected: bool,
         dirty: bool,
     ) -> impl IntoElement + use<> {

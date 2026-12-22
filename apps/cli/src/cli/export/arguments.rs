@@ -11,8 +11,8 @@ use rohditor_core::{
 };
 use rohditor_engine::batch_export::{BatchRequest, RecipeSource};
 use rohditor_engine::export_choices::ExportChoices;
-use rohditor_engine::persistence::load_recipe_file;
 use rohditor_engine::settings;
+use rohditor_sidecar::load_recipe_file;
 
 use crate::cli::args::{parse_fit_box, parse_output_sharpening};
 use crate::cli::model::{NeuralArgs, load_upscaler};

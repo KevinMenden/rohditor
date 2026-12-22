@@ -9,7 +9,7 @@
 use std::collections::HashSet;
 use std::path::Path;
 
-use rohditor_catalog::PhotoId;
+use rohditor_sidecar::PhotoId;
 
 use super::Album;
 use crate::catalog::folder_tree::TreeNavigation;

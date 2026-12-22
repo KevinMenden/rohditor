@@ -12,12 +12,11 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use rohditor_catalog::{
-    FolderListing, PhotoId, PlaceholderReason, ScannedFile, Thumbnail, UnsupportedRaw,
-};
+use rohditor_catalog::{FolderListing, PlaceholderReason, ScannedFile, Thumbnail, UnsupportedRaw};
 use rohditor_raw::SourceIdentity;
+use rohditor_sidecar::PhotoId;
 
-use rohditor_catalog::marks::PhotoMarks;
+use rohditor_sidecar::marks::PhotoMarks;
 
 mod coordinator;
 pub mod describing;

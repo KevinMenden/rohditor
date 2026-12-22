@@ -7,11 +7,12 @@
 use std::collections::HashMap;
 use std::path::Path;
 
-use rohditor_catalog::{PhotoId, PlaceholderReason, ScannedFile, Thumbnail, UnsupportedRaw};
+use rohditor_catalog::{PlaceholderReason, ScannedFile, Thumbnail, UnsupportedRaw};
 use rohditor_raw::SourceIdentity;
+use rohditor_sidecar::PhotoId;
 
 use super::{CatalogEvent, CatalogSource, ThumbnailResult};
-use rohditor_catalog::marks::PhotoMarks;
+use rohditor_sidecar::marks::PhotoMarks;
 
 #[derive(Debug, PartialEq)]
 pub enum ThumbnailSlot {

@@ -1,12 +1,10 @@
 //! The words an export writes about a photo: its own **Photo metadata**, and the user's
 //! default creator and copyright where the photo has none.
 
-use rohditor_catalog::PhotoId;
-use rohditor_catalog::photo_metadata::PhotoMetadata;
 use rohditor_core::{DescriptiveMetadata, ExportSettings};
+use rohditor_sidecar::photo_metadata::PhotoMetadata;
+use rohditor_sidecar::{PhotoId, SidecarError, load_photo_metadata};
 use serde::{Deserialize, Serialize};
-
-use crate::persistence::{PersistenceError, load_photo_metadata};
 
 /// Who made the photos and who may use them, written into the exports of photos that do not
 /// say it themselves. An empty text writes nothing.
@@ -30,7 +28,7 @@ pub(crate) fn descriptive_metadata(
     photo: &PhotoId,
     credits: &ExportCredits,
     settings: &ExportSettings,
-) -> Result<Option<DescriptiveMetadata>, PersistenceError> {
+) -> Result<Option<DescriptiveMetadata>, SidecarError> {
     if !settings.descriptive_metadata {
         return Ok(None);
     }

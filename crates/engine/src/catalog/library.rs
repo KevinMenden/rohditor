@@ -9,13 +9,13 @@
 use std::cmp::Ordering;
 use std::collections::HashMap;
 
-use rohditor_catalog::PhotoId;
+use rohditor_sidecar::PhotoId;
 use tracing::warn;
 
 use super::grid::{GridStep, grid_step};
 use super::state::ThumbnailVersion;
 use super::{CatalogSource, CatalogState, PhotoSelection, ThumbnailSlot};
-use rohditor_catalog::marks::MarksFilter;
+use rohditor_sidecar::marks::MarksFilter;
 
 /// Longest texture edge; thumbnails decode down to this size.
 pub const TEXTURE_LONG_EDGE: u32 = 256;
@@ -635,7 +635,7 @@ mod tests {
 
     #[test]
     fn the_filter_hides_photos_from_the_order_stepping_and_select_all() {
-        use rohditor_catalog::marks::{ColorLabel, PhotoMarks};
+        use rohditor_sidecar::marks::{ColorLabel, PhotoMarks};
 
         let directory = TestDirectory::new();
         let [a, b, c] = ["a.arw", "b.arw", "c.arw"].map(|name| create(&directory, name));
@@ -685,7 +685,7 @@ mod tests {
 
     #[test]
     fn auto_advance_steps_from_the_open_photo_in_display_order_only() {
-        use rohditor_catalog::marks::{PhotoMarks, PickFlag};
+        use rohditor_sidecar::marks::{PhotoMarks, PickFlag};
 
         let directory = TestDirectory::new();
         let [a, b, c, d] =

@@ -10,7 +10,7 @@ use super::{
 };
 use crate::named_files::NamedFile as _;
 use crate::presets::Preset;
-use crate::storage::write_transactionally;
+use rohditor_sidecar::write_transactionally;
 
 static NEXT_STAGING: AtomicU64 = AtomicU64::new(0);
 

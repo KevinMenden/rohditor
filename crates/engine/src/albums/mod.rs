@@ -7,7 +7,7 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
 
-use rohditor_catalog::{MIN_COPY_NUMBER, PhotoId};
+use rohditor_sidecar::{MIN_COPY_NUMBER, PhotoId};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 

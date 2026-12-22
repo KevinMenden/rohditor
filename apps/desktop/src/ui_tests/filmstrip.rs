@@ -109,8 +109,8 @@ fn missing_photos_are_shown_but_not_opened() {
     let trip = scratch_tree("filmstrip-missing");
     let mut harness = Harness::new();
     let photos = vec![
-        rohditor_catalog::PhotoId::original(trip.join("gone.arw")),
-        rohditor_catalog::PhotoId::original(trip.join("a.arw")),
+        rohditor_sidecar::PhotoId::original(trip.join("gone.arw")),
+        rohditor_sidecar::PhotoId::original(trip.join("a.arw")),
     ];
     let library = harness.library.clone();
     harness.cx.update(|cx| {
@@ -278,7 +278,7 @@ fn the_horizontal_scrollbar_drags_and_stays_in_sync_with_other_scrolling() {
     assert!((harness.find("filmstrip-scrollbar").size.width - track.size.width).abs() < px(1.0));
 
     // A source with no overflow hides the scrollbar again.
-    let photos = vec![rohditor_catalog::PhotoId::original(folder.join("0.arw"))];
+    let photos = vec![rohditor_sidecar::PhotoId::original(folder.join("0.arw"))];
     let library = harness.library.clone();
     harness.cx.update(|cx| {
         library.update(cx, |library, cx| {
@@ -296,7 +296,7 @@ fn the_horizontal_scrollbar_drags_and_stays_in_sync_with_other_scrolling() {
 #[test]
 #[ignore = "requires a wgpu adapter"]
 fn the_selection_is_rated_and_labelled_by_key_and_filtered_in_the_header() {
-    use rohditor_catalog::marks::{ColorLabel, PhotoMarks};
+    use rohditor_sidecar::marks::{ColorLabel, PhotoMarks};
 
     let trip = scratch_tree("filmstrip-marks");
     let mut harness = Harness::new();
@@ -362,7 +362,7 @@ fn the_selection_is_rated_and_labelled_by_key_and_filtered_in_the_header() {
 #[test]
 #[ignore = "requires a wgpu adapter"]
 fn culling_flags_by_key_advances_and_fades_the_rejected() {
-    use rohditor_catalog::marks::{PhotoMarks, PickFlag};
+    use rohditor_sidecar::marks::{PhotoMarks, PickFlag};
 
     let trip = scratch_tree("filmstrip-culling");
     let mut harness = Harness::new();

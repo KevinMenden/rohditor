@@ -2,7 +2,7 @@
 
 use gpui::{Context, SharedString};
 use rohditor_engine::open_document::OpenDocument;
-use rohditor_engine::persistence::SnapshotError;
+use rohditor_sidecar::SnapshotError;
 
 use super::{Session, SidecarSaved};
 

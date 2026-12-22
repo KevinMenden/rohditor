@@ -23,6 +23,7 @@ rohditor-look = { path = "../../crates/look" }
 rohditor-mcp = { path = "../../crates/mcp" }
 rohditor-neural = { path = "../../crates/neural" }
 rohditor-raw = { path = "../../crates/raw" }
+rohditor-sidecar = { path = "../../crates/sidecar" }
 rohditor-reference = { path = "../../crates/reference" }
 serde.workspace = true
 serde_json.workspace = true

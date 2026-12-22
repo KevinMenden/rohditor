@@ -7,9 +7,9 @@ publish.workspace = true
 
 [dependencies]
 image.workspace = true
-quick-xml = "0.41"
 rohditor-image = { path = "../image" }
 rohditor-raw = { path = "../raw" }
+rohditor-sidecar = { path = "../sidecar" }
 rusqlite.workspace = true
 serde.workspace = true
 serde_json.workspace = true

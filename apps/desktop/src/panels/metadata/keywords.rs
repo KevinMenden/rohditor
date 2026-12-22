@@ -5,7 +5,7 @@ use std::ops::Range;
 use gpui::{
     Context, Focusable as _, IntoElement, MouseButton, SharedString, Window, div, prelude::*,
 };
-use rohditor_catalog::photo_metadata::has_keyword;
+use rohditor_sidecar::photo_metadata::has_keyword;
 
 use super::{LABEL_GAP, LABEL_WIDTH, MetadataPanel};
 use crate::theme::{RADIUS, theme};

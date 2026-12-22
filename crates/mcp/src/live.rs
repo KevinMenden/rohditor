@@ -7,11 +7,11 @@ use std::sync::{Arc, Mutex};
 use rohditor_core::{CancellationToken, CpuPipeline, RenderOptions};
 use rohditor_edit::{AiMaskKind, EditRecipe, RasterMask, WhiteBalance};
 use rohditor_engine::mask_inference::MaskModelProvider;
-use rohditor_engine::persistence::load_marks;
 use rohditor_engine::presets::Preset;
 use rohditor_engine::style_skills::{self, NewStyleSkill, StyleSkill, StyleSkills};
 use rohditor_image::DisplayRgbImage;
 use rohditor_raw::{RawDecoder, RawFileInfo, RawFrame};
+use rohditor_sidecar::load_marks;
 
 use crate::disk::{DiskStore, checkpoint};
 use crate::host::{
@@ -262,7 +262,7 @@ impl PhotoHost for LiveHost {
                 None => self.disk.probe(&path)?,
             };
             let marks =
-                load_marks(&rohditor_catalog::PhotoId::original(&path)).map_err(|error| {
+                load_marks(&rohditor_sidecar::PhotoId::original(&path)).map_err(|error| {
                     HostError::failed("could not read the sidecar of", &path, error)
                 })?;
             return Ok(PhotoRecord {

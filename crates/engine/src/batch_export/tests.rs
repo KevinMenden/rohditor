@@ -7,7 +7,6 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use rohditor_catalog::photo_metadata::PhotoMetadata;
 use rohditor_core::{
     CollisionPolicy, CpuPipeline, ExportFolder, ExportFormat, ExportNaming, ExportSettings,
     FileNameTemplate, PhotoNameInfo, RenderOptions,
@@ -20,11 +19,11 @@ use rohditor_raw::{
     LevelPattern, PhotometricInterpretation, RawDecoder, RawError, RawFileInfo, RawFrame,
     RawSession,
 };
+use rohditor_sidecar::photo_metadata::PhotoMetadata;
 
 use super::runner::BatchRunner;
 use super::*;
 use crate::export_metadata::ExportCredits;
-use crate::persistence;
 
 static NEXT_DIRECTORY: AtomicU64 = AtomicU64::new(0);
 
@@ -319,14 +318,15 @@ fn photos_are_exported_in_order_with_ordered_events() {
 fn exports_carry_the_sidecars_words_and_the_default_credits() {
     let directory = TestDirectory::new();
     let [described, bare] = ["a.arw", "b.arw"].map(|name| directory.photo(name));
-    persistence::update_photo_metadata(&rohditor_catalog::PhotoId::original(&described), |_| {
-        PhotoMetadata {
+    rohditor_sidecar::update_photo_metadata(
+        &rohditor_sidecar::PhotoId::original(&described),
+        |_| PhotoMetadata {
             title: "Dawn".to_owned(),
             keywords: Some(vec!["heron".to_owned()]),
             copyright: "CC BY 4.0".to_owned(),
             ..PhotoMetadata::default()
-        }
-    })
+        },
+    )
     .unwrap();
     let export = |settings: ExportSettings| {
         let request = BatchRequest {
@@ -472,7 +472,7 @@ fn a_damaged_sidecar_fails_its_photo_instead_of_exporting_defaults() {
     let directory = TestDirectory::new();
     let photos = ["bad.arw", "good.arw"].map(|name| directory.photo(name));
     fs::write(
-        persistence::sidecar_path(&rohditor_catalog::PhotoId::original(&photos[0])).unwrap(),
+        rohditor_sidecar::sidecar_path(&rohditor_sidecar::PhotoId::original(&photos[0])).unwrap(),
         b"not json",
     )
     .unwrap();
@@ -497,7 +497,7 @@ fn a_missing_sidecar_uses_the_default_recipe_and_says_so() {
     let plain = directory.photo("plain.arw");
     let mut recipe = EditRecipe::default();
     recipe.light.exposure_ev = 1.0;
-    persistence::save_recipe(&rohditor_catalog::PhotoId::original(&edited), &recipe).unwrap();
+    rohditor_sidecar::save_recipe(&rohditor_sidecar::PhotoId::original(&edited), &recipe).unwrap();
     let decoder = Arc::new(FakeDecoder::default());
 
     let (_, summary) = run(&decoder, naming(CollisionPolicy::Skip), &[edited, plain]);
@@ -832,13 +832,14 @@ fn a_fixed_recipe_replaces_every_sidecar() {
     let photos = ["a.arw", "b.arw"].map(|name| directory.photo(name));
     // Neither the damaged sidecar nor the saved one may matter.
     fs::write(
-        persistence::sidecar_path(&rohditor_catalog::PhotoId::original(&photos[0])).unwrap(),
+        rohditor_sidecar::sidecar_path(&rohditor_sidecar::PhotoId::original(&photos[0])).unwrap(),
         b"not json",
     )
     .unwrap();
     let mut saved = EditRecipe::default();
     saved.light.exposure_ev = -2.0;
-    persistence::save_recipe(&rohditor_catalog::PhotoId::original(&photos[1]), &saved).unwrap();
+    rohditor_sidecar::save_recipe(&rohditor_sidecar::PhotoId::original(&photos[1]), &saved)
+        .unwrap();
     let mut fixed = EditRecipe::default();
     fixed.light.exposure_ev = 1.0;
 
@@ -1154,16 +1155,16 @@ fn batch_upscaling_scales_outputs_validates_settings_and_cancels() {
 fn virtual_copies_export_distinct_names_and_recipes() {
     let directory = TestDirectory::new();
     let photo = directory.photo("shot.arw");
-    let original = rohditor_catalog::PhotoId::original(&photo);
-    let copy2 = rohditor_catalog::PhotoId::virtual_copy(&photo, 2);
+    let original = rohditor_sidecar::PhotoId::original(&photo);
+    let copy2 = rohditor_sidecar::PhotoId::virtual_copy(&photo, 2);
 
     let mut orig_recipe = EditRecipe::default();
     orig_recipe.light.exposure_ev = -1.0;
-    persistence::save_recipe(&original, &orig_recipe).unwrap();
+    rohditor_sidecar::save_recipe(&original, &orig_recipe).unwrap();
 
     let mut copy_recipe = EditRecipe::default();
     copy_recipe.light.exposure_ev = 2.0;
-    persistence::save_recipe(&copy2, &copy_recipe).unwrap();
+    rohditor_sidecar::save_recipe(&copy2, &copy_recipe).unwrap();
 
     let decoder = Arc::new(FakeDecoder::default());
     let request = BatchRequest {

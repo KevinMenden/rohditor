@@ -8,7 +8,7 @@ use std::time::UNIX_EPOCH;
 use rohditor_raw::{SUPPORTED_EXTENSIONS, SourceIdentity, UNSUPPORTED_RAW_EXTENSIONS};
 use thiserror::Error;
 
-use crate::photo_id::{PhotoId, parse_copy_sidecar_name};
+use rohditor_sidecar::{PhotoId, parse_copy_sidecar_name};
 
 /// A supported image (or one of its **Virtual copies**) discovered in a catalog folder.
 #[derive(Debug, Clone, PartialEq, Eq)]

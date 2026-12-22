@@ -3,12 +3,12 @@
 use std::path::{Path, PathBuf};
 
 use gpui::Context;
-use rohditor_catalog::PhotoId;
 use rohditor_catalog::index::IndexQuery;
 use rohditor_engine::catalog::CatalogSource;
 use rohditor_engine::index::{IndexEvent, IndexState, result_photo_ids};
 use rohditor_engine::library_file::Shown;
 use rohditor_engine::smart_collections::{SmartCollection, SmartCollectionError};
+use rohditor_sidecar::PhotoId;
 
 use super::Library;
 

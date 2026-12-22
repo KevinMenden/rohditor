@@ -19,7 +19,7 @@ use rohditor_raw::{
 
 use super::test_directory::TestDirectory;
 use super::{CatalogCoordinator, CatalogEvent, CatalogSource, ThumbnailResult};
-use crate::persistence::save_recipe;
+use rohditor_sidecar::save_recipe;
 
 const WIDTH: usize = 64;
 const HEIGHT: usize = 32;
@@ -168,7 +168,7 @@ impl Fixture {
 
     /// Save an edit as the editor does.
     fn edit(&self, photo: &Path, recipe: &EditRecipe) {
-        let id = rohditor_catalog::PhotoId::original(photo);
+        let id = rohditor_sidecar::PhotoId::original(photo);
         save_recipe(&id, recipe).expect("save the edit");
         (self.catalog.sidecar_saved(id)).expect("announce the edit");
     }
@@ -235,7 +235,7 @@ fn edited_photos_show_the_edit_and_others_never_decode_the_sensor() {
     let fixture = Fixture::new();
     let edited = fixture.directory.create_arw("edited.arw");
     fixture.directory.create_arw("plain.arw");
-    save_recipe(&rohditor_catalog::PhotoId::original(&edited), &left_half())
+    save_recipe(&rohditor_sidecar::PhotoId::original(&edited), &left_half())
         .expect("save the edit");
     fixture.show();
     // Both camera pictures first, then the edit.
@@ -280,7 +280,7 @@ fn a_batch_renders_the_photos_on_screen_first() {
     }
     fixture
         .catalog
-        .set_visible(HashSet::from([rohditor_catalog::PhotoId::original(
+        .set_visible(HashSet::from([rohditor_sidecar::PhotoId::original(
             &photos[2],
         )]));
     fixture.catalog.set_paused(false);

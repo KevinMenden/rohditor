@@ -3,7 +3,7 @@
 use rusqlite::types::Value;
 use serde::{Deserialize, Serialize};
 
-use crate::marks::{ColorLabel, MAX_RATING, MarksFilter, PickFlag};
+use rohditor_sidecar::marks::{ColorLabel, MAX_RATING, MarksFilter, PickFlag};
 
 /// Tolerance applied to floating-point range filters (`aperture`,
 /// `focal_length`) so EXIF rationals such as `28/10` always match `2.8`.

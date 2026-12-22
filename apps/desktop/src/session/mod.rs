@@ -53,7 +53,6 @@ use rohditor_engine::export_presets::ExportPresetStore;
 use rohditor_engine::mask_inference::{MaskModelProvider, MaskService, MaskServiceLimits};
 use rohditor_engine::noise_cache::NoiseCache;
 use rohditor_engine::open_document::{BeforeBaseline, OpenDocument};
-use rohditor_engine::persistence;
 use rohditor_engine::presets::PresetStore;
 use rohditor_engine::preview::WgpuContext;
 use rohditor_engine::tabs::OpenTabs;
@@ -171,7 +170,7 @@ pub struct Session {
 }
 
 /// A photo (or **Virtual copy**) was opened.
-pub struct PhotoOpened(pub rohditor_catalog::PhotoId);
+pub struct PhotoOpened(pub rohditor_sidecar::PhotoId);
 
 impl EventEmitter<PhotoOpened> for Session {}
 
@@ -181,7 +180,7 @@ pub struct MixerColorPicked(pub usize);
 impl EventEmitter<MixerColorPicked> for Session {}
 
 /// A photo's sidecar was saved to disk; the catalog index refreshes its row.
-pub struct SidecarSaved(pub rohditor_catalog::PhotoId);
+pub struct SidecarSaved(pub rohditor_sidecar::PhotoId);
 
 impl EventEmitter<SidecarSaved> for Session {}
 
@@ -307,10 +306,10 @@ impl Session {
     }
 
     pub fn open_file(&mut self, path: PathBuf, cx: &mut Context<Self>) {
-        self.open_photo(rohditor_catalog::PhotoId::original(path), cx);
+        self.open_photo(rohditor_sidecar::PhotoId::original(path), cx);
     }
 
-    pub fn open_photo(&mut self, id: rohditor_catalog::PhotoId, cx: &mut Context<Self>) {
+    pub fn open_photo(&mut self, id: rohditor_sidecar::PhotoId, cx: &mut Context<Self>) {
         if self
             .document
             .as_ref()
@@ -340,7 +339,7 @@ impl Session {
     }
 
     /// A document of `photo` with its saved edits, under an id of its own. Nothing is decoded yet.
-    fn new_document(&mut self, photo: rohditor_catalog::PhotoId) -> OpenDocument {
+    fn new_document(&mut self, photo: rohditor_sidecar::PhotoId) -> OpenDocument {
         let (recipe, warning, new_photo) = self.stored_recipe(&photo);
         let id = self.next_document_id;
         self.next_document_id += 1;
@@ -355,13 +354,13 @@ impl Session {
     /// The recipe to open `photo` with, a warning, and whether it has no saved edits.
     fn stored_recipe(
         &self,
-        photo: &rohditor_catalog::PhotoId,
+        photo: &rohditor_sidecar::PhotoId,
     ) -> (EditRecipe, Option<String>, bool) {
         // Edits still on their way to disk are newer than the sidecar.
         if let Some(recipe) = self.saves.queued_recipe(photo) {
             return (recipe.clone(), None, false);
         }
-        match persistence::load_recipe(photo) {
+        match rohditor_sidecar::load_recipe(photo) {
             Ok(Some(recipe)) => (recipe, None, false),
             Ok(None) => (default_recipe(None), None, true),
             Err(error) => (
@@ -382,7 +381,7 @@ impl Session {
     }
 
     /// Close the tab of `id`. Closing the active tab opens its neighbor.
-    pub fn close_tab(&mut self, id: &rohditor_catalog::PhotoId, cx: &mut Context<Self>) {
+    pub fn close_tab(&mut self, id: &rohditor_sidecar::PhotoId, cx: &mut Context<Self>) {
         let was_active = self.tabs.active() == Some(id);
         let next = self.tabs.close(id);
         if !was_active {

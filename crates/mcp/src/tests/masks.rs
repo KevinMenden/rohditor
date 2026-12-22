@@ -6,11 +6,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use rohditor_edit::{AiMaskKind, MaskShape};
 use rohditor_engine::mask_inference::MaskModelProvider;
-use rohditor_engine::persistence::load_recipe;
 use rohditor_neural::{
     InteractiveSegmenter, MaskOutput, ModelId, NeuralError, SegmentationSpec, Segmenter,
     TileRunner, TileTensor,
 };
+use rohditor_sidecar::load_recipe;
 
 use super::live::live_host;
 use super::*;
@@ -149,7 +149,7 @@ async fn an_agent_adds_a_sky_mask_and_darkens_the_sky() {
     assert_eq!(set["values"]["light.exposure"], -1.5);
 
     // Saved as a raster component made by the sky model, with the layer's exposure.
-    let recipe = load_recipe(&rohditor_catalog::PhotoId::original(
+    let recipe = load_recipe(&rohditor_sidecar::PhotoId::original(
         shoot.root.join("b.ARW"),
     ))
     .unwrap()
@@ -248,7 +248,7 @@ async fn a_mask_that_cannot_be_made_changes_nothing() {
     assert!(text.contains("found no sky"), "{text}");
 
     assert_eq!(
-        load_recipe(&rohditor_catalog::PhotoId::original(
+        load_recipe(&rohditor_sidecar::PhotoId::original(
             shoot.root.join("b.ARW")
         ))
         .unwrap(),
@@ -440,7 +440,7 @@ async fn removing_a_mask_keeps_the_other_layers_unchanged() {
         )
         .await,
     );
-    let before = load_recipe(&rohditor_catalog::PhotoId::original(
+    let before = load_recipe(&rohditor_sidecar::PhotoId::original(
         shoot.root.join("b.ARW"),
     ))
     .unwrap()
@@ -452,7 +452,7 @@ async fn removing_a_mask_keeps_the_other_layers_unchanged() {
     assert_eq!(removed["name"], "Sky");
     assert_eq!(removed["remaining"], 1);
 
-    let after = load_recipe(&rohditor_catalog::PhotoId::original(
+    let after = load_recipe(&rohditor_sidecar::PhotoId::original(
         shoot.root.join("b.ARW"),
     ))
     .unwrap()
@@ -471,7 +471,7 @@ async fn removing_an_unknown_mask_changes_nothing() {
     let client = client_with(&shoot, Arc::default()).await;
     let path = shoot.path("b.ARW");
     structured(call(&client, "add_mask", json!({"path": path, "kind": "sky"})).await);
-    let before = load_recipe(&rohditor_catalog::PhotoId::original(
+    let before = load_recipe(&rohditor_sidecar::PhotoId::original(
         shoot.root.join("b.ARW"),
     ))
     .unwrap()
@@ -480,7 +480,7 @@ async fn removing_an_unknown_mask_changes_nothing() {
     let missing = error_text(call(&client, "remove_mask", json!({"path": path, "layer": 9})).await);
     assert!(missing.contains("no mask layer with the id 9"), "{missing}");
     assert_eq!(
-        load_recipe(&rohditor_catalog::PhotoId::original(
+        load_recipe(&rohditor_sidecar::PhotoId::original(
             shoot.root.join("b.ARW")
         ))
         .unwrap()

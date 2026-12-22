@@ -294,7 +294,7 @@ impl AgentBridge {
                 }
                 AgentRequest::SidecarSaved(path) => {
                     self.library.update(cx, |library, _| {
-                        library.notify_sidecar_saved(rohditor_catalog::PhotoId::original(path))
+                        library.notify_sidecar_saved(rohditor_sidecar::PhotoId::original(path))
                     });
                 }
             }

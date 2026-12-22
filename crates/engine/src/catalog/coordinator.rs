@@ -7,8 +7,9 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError, mpsc};
 use std::thread::{self, JoinHandle};
 
-use rohditor_catalog::{PhotoId, ThumbnailCache};
+use rohditor_catalog::ThumbnailCache;
 use rohditor_raw::{RawDecoder, RawlerDecoder};
+use rohditor_sidecar::PhotoId;
 
 use super::interrupt::Interrupt;
 use super::worker::{CatalogRequest, catalog_worker_loop};
@@ -274,7 +275,7 @@ mod tests {
     fn a_scan_reads_the_marks_of_its_photos() {
         use std::collections::HashMap;
 
-        use rohditor_catalog::marks::{ColorLabel, PhotoMarks};
+        use rohditor_sidecar::marks::{ColorLabel, PhotoMarks};
 
         let directory = TestDirectory::new();
         let rated = directory.create_arw("a.arw");
@@ -284,7 +285,7 @@ mod tests {
             label: Some(ColorLabel::Blue),
             ..PhotoMarks::default()
         };
-        crate::persistence::update_marks(&rohditor_catalog::PhotoId::original(&rated), |_| marks)
+        rohditor_sidecar::update_marks(&rohditor_sidecar::PhotoId::original(&rated), |_| marks)
             .expect("rate a photo");
 
         let catalog = coordinator(None);

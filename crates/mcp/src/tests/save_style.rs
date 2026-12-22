@@ -11,10 +11,10 @@ use rmcp::model::GetPromptRequestParams;
 use rmcp::service::RunningService;
 use rohditor_core::CpuPipeline;
 use rohditor_edit::RecipeSection;
-use rohditor_engine::persistence::save_recipe;
 use rohditor_engine::presets::PackListing;
 use rohditor_engine::style_skills::{DIRECTORY, StyleSkills};
 use rohditor_raw::{RawDecoder, RawError, RawSession};
+use rohditor_sidecar::save_recipe;
 use serde_json::{Value, json};
 
 use super::{FixtureDecoder, Shoot, call, connect, error_text, structured};
@@ -38,7 +38,7 @@ impl Shoot {
         let mut a = self.saved("a.ARW");
         a.color.vibrance = 0.2;
         save_recipe(
-            &rohditor_catalog::PhotoId::original(self.root.join("a.ARW")),
+            &rohditor_sidecar::PhotoId::original(self.root.join("a.ARW")),
             &a,
         )
         .unwrap();
@@ -47,7 +47,7 @@ impl Shoot {
         b.color.vibrance = 0.4;
         b.presence.clarity = 0.3;
         save_recipe(
-            &rohditor_catalog::PhotoId::original(self.root.join("b.ARW")),
+            &rohditor_sidecar::PhotoId::original(self.root.join("b.ARW")),
             &b,
         )
         .unwrap();

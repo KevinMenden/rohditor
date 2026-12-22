@@ -9,7 +9,6 @@ use serde::Serialize;
 
 use super::{CatalogDiagnostics, Diagnostics, DiagnosticsMessages, PreviewDiagnostics};
 use crate::coordinator::PreviewQueueStats;
-use crate::storage;
 
 pub const REPORT_FORMAT_VERSION: u8 = 5;
 
@@ -61,7 +60,7 @@ pub fn report_json(diagnostics: &Diagnostics) -> Result<Vec<u8>, String> {
 /// Write the report to `destination`, replacing it whole or not at all.
 pub fn save_report(diagnostics: &Diagnostics, destination: &Path) -> Result<(), String> {
     let bytes = report_json(diagnostics)?;
-    storage::write_transactionally(destination, &bytes).map_err(|error| {
+    rohditor_sidecar::write_transactionally(destination, &bytes).map_err(|error| {
         format!(
             "Could not save the diagnostics report {}: {error}",
             destination.display()

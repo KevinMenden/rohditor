@@ -7,7 +7,7 @@ mod header;
 
 use std::path::PathBuf;
 
-use rohditor_catalog::PhotoId;
+use rohditor_sidecar::PhotoId;
 
 pub use badge::marks_row;
 pub use cell::{DraggedPhoto, thumbnail_cell};

@@ -9,8 +9,8 @@ use gpui::{
     canvas, div, prelude::*, px, size,
 };
 
-use rohditor_catalog::PhotoId;
-use rohditor_catalog::marks::{PhotoMarks, PickFlag};
+use rohditor_sidecar::PhotoId;
+use rohditor_sidecar::marks::{PhotoMarks, PickFlag};
 
 use super::PhotoActivity;
 use super::badge::with_badges;

@@ -12,7 +12,6 @@ use tracing::warn;
 
 use crate::export_metadata::ExportCredits;
 use crate::models::ModelRole;
-use crate::storage;
 
 const SCHEMA_VERSION: u32 = 1;
 const SETTINGS_FILE_NAME: &str = "settings.json";
@@ -462,7 +461,7 @@ fn save_to_path(path: &Path, settings: &AppSettings) -> io::Result<()> {
     };
     let mut bytes = serde_json::to_vec_pretty(&stored).map_err(io::Error::other)?;
     bytes.push(b'\n');
-    storage::write_transactionally(path, &bytes)
+    rohditor_sidecar::write_transactionally(path, &bytes)
 }
 
 #[cfg(test)]

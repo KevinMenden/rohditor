@@ -1,8 +1,8 @@
 //! Copying settings from the open photo, pasting them onto the selection and syncing.
 
 use gpui::{AppContext as _, Context, Window};
-use rohditor_catalog::PhotoId;
 use rohditor_engine::copy_paste::{PasteOutcome, PhotoPaste};
+use rohditor_sidecar::PhotoId;
 
 use super::Workspace;
 use crate::panels::copy_paste::{CopyForm, PasteSummaryDialog, Purpose};

@@ -33,6 +33,9 @@ assert_no_dependencies rohditor-raw 'rohditor-(core|demosaic|edit|gpu|engine|cli
 assert_no_dependencies rohditor-color 'rohditor-(core|gpu|engine|cli|desktop)'
 # The plugin host is a building block: apps pass its directories in (no app-dirs).
 assert_no_dependencies rohditor-plugin 'rohditor-(core|gpu|engine|app-dirs|cli|desktop)'
+# The phone app reads and writes sidecars, so their format knows only the recipe types.
+assert_no_dependencies rohditor-sidecar \
+    'rohditor-(core|gpu|engine|app-dirs|cli|desktop|mobile|raw|demosaic|highlight|optics|catalog|detail)'
 assert_no_dependencies rohditor-catalog 'rohditor-(core|gpu|engine|app-dirs|cli|desktop)'
 assert_no_dependencies rohditor-core 'rohditor-(gpu|engine|cli|desktop)'
 assert_no_dependencies rohditor-gpu 'rohditor-(engine|cli|desktop)'

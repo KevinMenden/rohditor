@@ -60,10 +60,10 @@ impl Library {
     pub fn is_selected(&self, photo: &Path) -> bool {
         self.state
             .selection
-            .contains(&rohditor_catalog::PhotoId::original(photo))
+            .contains(&rohditor_sidecar::PhotoId::original(photo))
     }
 
-    pub fn is_selected_id(&self, photo: &rohditor_catalog::PhotoId) -> bool {
+    pub fn is_selected_id(&self, photo: &rohditor_sidecar::PhotoId) -> bool {
         self.state.selection.contains(photo)
     }
 
@@ -75,14 +75,14 @@ impl Library {
         cx: &mut Context<Self>,
     ) -> bool {
         let selection = &mut self.state.selection;
-        let id = rohditor_catalog::PhotoId::original(photo);
+        let id = rohditor_sidecar::PhotoId::original(photo);
         self.tree.set_cursor(photo);
         cx.notify();
         if modifiers.shift {
             let photos: Vec<_> = self
                 .tree
                 .photos()
-                .map(rohditor_catalog::PhotoId::original)
+                .map(rohditor_sidecar::PhotoId::original)
                 .collect();
             selection.select_range(&id, photos.iter());
         } else if modifiers.secondary(cx) {
@@ -101,7 +101,7 @@ impl Library {
         let photos: Vec<_> = self
             .tree
             .photos()
-            .map(rohditor_catalog::PhotoId::original)
+            .map(rohditor_sidecar::PhotoId::original)
             .collect();
         self.state
             .selection
@@ -113,6 +113,6 @@ impl Library {
 
     pub fn thumbnail(&self, photo: &Path) -> Option<&crate::atlas_image::AtlasImage> {
         self.state
-            .texture(&rohditor_catalog::PhotoId::original(photo))
+            .texture(&rohditor_sidecar::PhotoId::original(photo))
     }
 }

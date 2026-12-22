@@ -4,11 +4,11 @@ use std::sync::{Arc, Mutex};
 
 use rohditor_edit::EditRecipe;
 use rohditor_engine::open_document::OpenDocument;
-use rohditor_engine::persistence::load_recipe;
 use rohditor_engine::pipeline::session_pipeline;
 use rohditor_engine::presets::{PackListing, Preset, PresetStore};
 use rohditor_engine::style_skills::{StyleSkill, StyleSkills};
 use rohditor_raw::RawDecoder as _;
+use rohditor_sidecar::load_recipe;
 
 use super::*;
 use crate::{
@@ -33,7 +33,7 @@ impl TestLiveApp {
         let active = shoot.root.join("a.ARW");
         let decoder = FixtureDecoder;
         let frame = Arc::new(decoder.decode(&active).unwrap());
-        let saved = load_recipe(&rohditor_catalog::PhotoId::original(&active))
+        let saved = load_recipe(&rohditor_sidecar::PhotoId::original(&active))
             .unwrap()
             .unwrap_or_default();
         let mut doc = OpenDocument::opening(1, active.clone(), saved, None);
@@ -256,7 +256,7 @@ async fn live_edits_update_open_document_with_undo_labels_without_writing_sideca
     let (app, host) = live_host(&shoot);
     let client = connect(host).await;
     let active_path = shoot.root.join("a.ARW");
-    let sidecar_before = load_recipe(&rohditor_catalog::PhotoId::original(&active_path)).unwrap();
+    let sidecar_before = load_recipe(&rohditor_sidecar::PhotoId::original(&active_path)).unwrap();
 
     // Edit the open photo: updates in-memory document, sets undo label, does NOT write sidecar.
     let res = structured(
@@ -272,7 +272,7 @@ async fn live_edits_update_open_document_with_undo_labels_without_writing_sideca
     );
     assert_eq!(res["photos"][0]["changed"], true);
     assert_eq!(
-        load_recipe(&rohditor_catalog::PhotoId::original(&active_path)).unwrap(),
+        load_recipe(&rohditor_sidecar::PhotoId::original(&active_path)).unwrap(),
         sidecar_before,
         "live edit must not bypass the app to write the sidecar"
     );
@@ -339,7 +339,7 @@ async fn live_edits_update_open_document_with_undo_labels_without_writing_sideca
     );
     assert_eq!(res["photos"][0]["changed"], true);
     assert_eq!(res["photos"][0]["values"]["light.contrast"], 0.25);
-    let saved_other = load_recipe(&rohditor_catalog::PhotoId::original(&other_path))
+    let saved_other = load_recipe(&rohditor_sidecar::PhotoId::original(&other_path))
         .unwrap()
         .unwrap();
     assert!((saved_other.light.contrast - 0.25).abs() < 1e-3);
@@ -609,7 +609,7 @@ async fn live_edit_falls_back_to_sidecar_when_photo_closes_mid_call() {
     *app.report_not_open.lock().unwrap() = true;
     let result = set_exposure(&client, &active_path, 0.75).await;
     assert_ne!(result.is_error, Some(true));
-    let saved = load_recipe(&rohditor_catalog::PhotoId::original(&active_path))
+    let saved = load_recipe(&rohditor_sidecar::PhotoId::original(&active_path))
         .unwrap()
         .unwrap();
     assert!((saved.light.exposure_ev - 0.75).abs() < 1e-4);
@@ -670,7 +670,7 @@ async fn a_mask_added_to_the_open_photo_is_one_undo_step() {
     .with_mask_models(Arc::new(super::masks::StubMasks::default()));
     let client = connect(Arc::new(host)).await;
     let active_path = shoot.root.join("a.ARW");
-    let sidecar_before = load_recipe(&rohditor_catalog::PhotoId::original(&active_path)).unwrap();
+    let sidecar_before = load_recipe(&rohditor_sidecar::PhotoId::original(&active_path)).unwrap();
 
     let added = structured(
         call(
@@ -688,7 +688,7 @@ async fn a_mask_added_to_the_open_photo_is_one_undo_step() {
         assert_eq!(doc.edits.undo_label(), Some("Agent: add sky mask"));
     }
     assert_eq!(
-        load_recipe(&rohditor_catalog::PhotoId::original(&active_path)).unwrap(),
+        load_recipe(&rohditor_sidecar::PhotoId::original(&active_path)).unwrap(),
         sidecar_before
     );
 

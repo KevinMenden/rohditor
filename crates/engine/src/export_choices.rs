@@ -16,7 +16,6 @@ use tracing::warn;
 use crate::batch_export::BatchNaming;
 use crate::export_options::ExportOptions;
 use crate::export_presets::ExportPresetStore;
-use crate::storage;
 
 const FORMAT_VERSION: u32 = 1;
 const LAST_CHOICES_FILE_NAME: &str = "export.json";
@@ -137,7 +136,7 @@ pub fn save_last(config_directory: Option<&Path>, choices: &ExportChoices) -> io
     })
     .map_err(io::Error::other)?;
     json.push(b'\n');
-    storage::write_transactionally(&path, &json)
+    rohditor_sidecar::write_transactionally(&path, &json)
 }
 
 fn last_choices_path(config_directory: Option<&Path>) -> Option<PathBuf> {

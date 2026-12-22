@@ -8,8 +8,8 @@ use std::sync::{Arc, mpsc};
 use std::thread::{self, JoinHandle};
 
 use rohditor_catalog::index::{CatalogIndex, IndexError, IndexQuery};
-use rohditor_catalog::marks::PhotoMarks;
 use rohditor_raw::{RawDecoder, RawlerDecoder};
+use rohditor_sidecar::marks::PhotoMarks;
 
 use super::IndexEvent;
 use crate::wake::{EventSink, WakeFn};
@@ -24,7 +24,7 @@ enum IndexRequest {
         marks: PhotoMarks,
         keywords: Vec<String>,
     },
-    RefreshPhotoSidecar(rohditor_catalog::PhotoId),
+    RefreshPhotoSidecar(rohditor_sidecar::PhotoId),
     Query {
         request_id: u64,
         query: IndexQuery,
@@ -116,7 +116,7 @@ impl IndexCoordinator {
     }
 
     /// Re-read a photo's or virtual copy's `.rohdit` sidecar on disk and update its index row.
-    pub fn refresh_photo_sidecar(&self, id: rohditor_catalog::PhotoId) -> Result<(), String> {
+    pub fn refresh_photo_sidecar(&self, id: rohditor_sidecar::PhotoId) -> Result<(), String> {
         self.send(IndexRequest::RefreshPhotoSidecar(id))
     }
 
@@ -319,12 +319,12 @@ mod tests {
     use std::sync::atomic::{AtomicU64, Ordering};
     use std::time::{Duration, Instant};
 
-    use rohditor_catalog::marks::{ColorLabel, PickFlag};
     use rohditor_image::Orientation;
     use rohditor_raw::{
         CaptureMetadata, CfaPattern, EncodedPreview, LevelPattern, PhotometricInterpretation,
         RawError, RawFileInfo, RawFrame, RawSession,
     };
+    use rohditor_sidecar::marks::{ColorLabel, PickFlag};
 
     use super::*;
     use crate::index::IndexState;
