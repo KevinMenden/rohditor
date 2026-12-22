@@ -4,7 +4,7 @@ use super::files::{open_photo, scratch_tree, selected};
 use super::*;
 
 /// The stars of `a.arw`, `b.arw` and `c.arw`.
-fn ratings(harness: &mut Harness, folder: &Path) -> [u8; 3] {
+pub(super) fn ratings(harness: &mut Harness, folder: &Path) -> [u8; 3] {
     let library = harness.library.clone();
     ["a.arw", "b.arw", "c.arw"].map(|name| {
         let photo = folder.join(name);

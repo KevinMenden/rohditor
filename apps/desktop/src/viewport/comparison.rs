@@ -1,11 +1,15 @@
 //! The marks of a before/after comparison over the photo: the split divider, the line between
 //! side-by-side images and the labels that say which side is which. Two photos that are compared
-//! are labelled with their names.
+//! are labelled with their names and library marks, and the active one is outlined.
+
+use std::path::Path;
 
 use gpui::{Div, IntoElement, ParentElement, Styled, div, px, relative};
+use rohditor_catalog::marks::PhotoMarks;
 use rohditor_engine::open_document::{BeforeBaseline, OpenDocument};
-use rohditor_engine::view::{ComparisonMode, ComparisonView};
+use rohditor_engine::view::{ComparisonMode, ComparisonView, PhotoSide};
 
+use crate::panels::thumbnails::marks_row;
 use crate::theme::{SMALL_FONT_SIZE, theme};
 use crate::ui::test_id::TestId as _;
 
@@ -56,10 +60,24 @@ pub fn marks(comparison: ComparisonView, baseline: Option<BeforeBaseline>) -> Op
 }
 
 /// The names of the two photos compared, laid over the whole viewport: the candidate's, which is
-/// shown once it is `ready`, and the open photo's.
-pub fn photo_marks(candidate: &OpenDocument, ready: bool, open: &OpenDocument) -> Div {
+/// shown once it is `ready`, and the open photo's, each with its rating, label and flag. The
+/// `active` side is outlined.
+pub fn photo_marks(
+    candidate: &OpenDocument,
+    ready: bool,
+    open: &OpenDocument,
+    active: PhotoSide,
+    marks_of: impl Fn(&Path) -> PhotoMarks,
+) -> Div {
+    let named = |text: String, photo: &OpenDocument, side: &'static str| {
+        label(text, side)
+            .flex()
+            .items_center()
+            .gap_2()
+            .children(marks_row(marks_of(&photo.path)))
+    };
     let name = candidate.file_name();
-    let candidate = if candidate.error.is_some() {
+    let text = if candidate.error.is_some() {
         format!("{name} · could not be opened")
     } else if ready {
         name
@@ -72,12 +90,30 @@ pub fn photo_marks(candidate: &OpenDocument, ready: bool, open: &OpenDocument) -
         .left_0()
         .size_full()
         .child(separator())
-        .child(label(candidate, "Candidate").left(px(LABEL_INSET)))
+        .child(active_outline(active))
+        .child(named(text, candidate, "Candidate").left(px(LABEL_INSET)))
         .child(
-            label(open.file_name(), "Open")
+            named(open.file_name(), open, "Open")
                 .left(relative(0.5))
                 .ml(px(LABEL_INSET)),
         )
+}
+
+/// The outline of the active one of two photos, around its half of the viewport.
+fn active_outline(active: PhotoSide) -> impl IntoElement {
+    let (side, left) = match active {
+        PhotoSide::Candidate => ("Candidate", 0.0),
+        PhotoSide::Open => ("Open", 0.5),
+    };
+    div()
+        .absolute()
+        .top_0()
+        .left(relative(left))
+        .w(relative(0.5))
+        .h_full()
+        .border_1()
+        .border_color(theme().accent)
+        .test_id(format!("comparison-active:{side}"))
 }
 
 /// "Before", and what the before is while that is known.

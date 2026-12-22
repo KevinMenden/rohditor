@@ -50,6 +50,25 @@ impl ComparisonMode {
     }
 }
 
+/// One of two photos that are compared.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum PhotoSide {
+    /// The other photo, shown on the left.
+    Candidate,
+    /// The photo that is open for editing, shown on the right.
+    #[default]
+    Open,
+}
+
+impl PhotoSide {
+    pub const fn other(self) -> Self {
+        match self {
+            Self::Candidate => Self::Open,
+            Self::Open => Self::Candidate,
+        }
+    }
+}
+
 /// An axis-aligned rectangle in logical pixels.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ViewRect {
@@ -161,6 +180,8 @@ pub struct ComparisonView {
     split: f32,
     /// The candidate's own view while it is unlinked from the edit's.
     own_view: Option<ViewState>,
+    /// The photo that ratings and other marks go to, when two are compared.
+    active_side: PhotoSide,
 }
 
 impl Default for ComparisonView {
@@ -169,6 +190,7 @@ impl Default for ComparisonView {
             mode: None,
             split: 0.5,
             own_view: None,
+            active_side: PhotoSide::default(),
         }
     }
 }
@@ -191,6 +213,16 @@ impl ComparisonView {
     pub fn stop(&mut self) {
         self.mode = None;
         self.link();
+        self.active_side = PhotoSide::default();
+    }
+
+    /// Which of two compared photos ratings and other marks go to.
+    pub const fn active_side(&self) -> PhotoSide {
+        self.active_side
+    }
+
+    pub const fn activate(&mut self, side: PhotoSide) {
+        self.active_side = side;
     }
 
     /// Whether the candidate is shown with the edit's zoom and pan.
@@ -222,6 +254,11 @@ impl ComparisonView {
     /// Show the candidate with the edit's zoom and pan again.
     pub fn link(&mut self) {
         self.own_view = None;
+    }
+
+    /// The candidate's own view while it is unlinked.
+    pub const fn unlinked_view(&self) -> Option<ViewState> {
+        self.own_view
     }
 
     /// The view that zoom and pan over the candidate change while it is unlinked. While linked
@@ -568,6 +605,16 @@ mod tests {
             end(&mut compare);
             assert!(compare.is_linked());
         }
+    }
+
+    #[test]
+    fn the_active_side_stays_until_the_comparison_stops() {
+        let mut compare = view(ComparisonMode::SideBySide);
+        assert_eq!(compare.active_side(), PhotoSide::Open);
+        compare.activate(compare.active_side().other());
+        assert_eq!(compare.active_side(), PhotoSide::Candidate);
+        compare.stop();
+        assert_eq!(compare.active_side(), PhotoSide::Open);
     }
 
     #[test]
