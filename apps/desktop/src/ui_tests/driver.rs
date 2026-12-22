@@ -13,7 +13,8 @@
 //! open A.ARW              # A.ARW or B.ARW: copies of ROHDITOR_RAW in a scratch folder,
 //!                         # or a file of ROHDITOR_PHOTOS by its name
 //! folder                  # add the scratch folder to the file tree
-//! click SEL               # also: rightclick
+//! click SEL [DX DY]       # at the center of SEL, or (DX, DY) from it
+//! rightclick SEL
 //! select SEL              # click with the secondary key, to add a photo to the selection
 //! hover SEL               # moves the pointer to the center of SEL
 //! drag SEL DX DY          # press at the center of SEL, move by (DX, DY), release
@@ -46,7 +47,7 @@ enum Step {
     Window(Size<Pixels>),
     Open(String),
     Folder,
-    Click(String),
+    Click(String, Point<Pixels>),
     RightClick(String),
     Select(String),
     Hover(String),
@@ -106,7 +107,11 @@ fn parse_line(line: &str, first: bool) -> Result<Step, String> {
         "open" => Step::Open(selector(&words)?),
         "folder" if words.is_empty() => Step::Folder,
         "folder" => return Err("folder takes nothing".into()),
-        "click" => Step::Click(selector(&words)?),
+        "click" if words.len() > 1 => {
+            let (name, by) = with_offset(&words)?;
+            Step::Click(name, by)
+        }
+        "click" => Step::Click(selector(&words)?, Point::default()),
         "rightclick" => Step::RightClick(selector(&words)?),
         "select" => Step::Select(selector(&words)?),
         "hover" => Step::Hover(selector(&words)?),
@@ -224,8 +229,8 @@ impl Driver {
                 let folder = self.folder()?;
                 self.harness.open_folder(&folder);
             }
-            Step::Click(name) => {
-                let position = self.target(name)?;
+            Step::Click(name, by) => {
+                let position = self.target(name)? + *by;
                 self.move_pointer(position);
                 self.harness.press(position, 1);
                 self.harness.release(position);
@@ -302,6 +307,7 @@ impl Driver {
             self.harness.wait_until("the edited preview", |session| {
                 (settled(session) || crop_settled(session))
                     && before_shown(session)
+                    && spots_placed(session)
                     && (session.candidate().is_none() || session.preview_settled())
             });
         }
@@ -335,6 +341,13 @@ fn crop_settled(session: &Session) -> bool {
         && session
             .document()
             .is_some_and(|document| document.preview.status.is_none())
+}
+
+/// No retouch spot is still waiting for its source.
+fn spots_placed(session: &Session) -> bool {
+    session
+        .document()
+        .is_none_or(|document| document.spots_being_placed().next().is_none())
 }
 
 /// The before is on screen, if the photo is being compared.

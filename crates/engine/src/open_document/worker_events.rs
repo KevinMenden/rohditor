@@ -176,6 +176,7 @@ impl OpenDocument {
         self.open_status = None;
         self.preview.status = None;
         self.headroom_overlay.clear_in_flight();
+        self.placed_spots = Default::default();
         if let Some(comparison) = self.comparison.as_mut() {
             comparison.worker_stopped();
         }

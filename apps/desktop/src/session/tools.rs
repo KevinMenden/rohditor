@@ -1,6 +1,7 @@
 //! The active tool: changing it, and applying or discarding what it drafted.
 
 use gpui::Context;
+use rohditor_core::OutputGeometry;
 use rohditor_edit::Keystone;
 use rohditor_engine::open_document::OpenDocument;
 use rohditor_engine::tools::{ActiveTool, CropToolSession, LineTool, ToolKind};
@@ -29,6 +30,21 @@ impl Session {
     /// Return to Edit, discarding what the tool drafted.
     pub fn cancel_tool(&mut self, cx: &mut Context<Self>) {
         self.change_tool(|tool, document| tool.cancel(document), cx);
+    }
+
+    /// How the photo is shown to the tools that work on it, Masks and Retouch; `None` in the
+    /// others, and while it is not shown that way.
+    pub fn tool_geometry(&self) -> Option<OutputGeometry> {
+        let document = self.document.as_ref()?;
+        // Coming from the Crop tool, the photo is shown without its crop for a moment.
+        if !matches!(self.tool.kind(), ToolKind::Masks | ToolKind::Retouch)
+            || document.preview.full_frame_shown()
+        {
+            return None;
+        }
+        let policy = self.renderer.settings.render_options().raw_crop_policy;
+        let info = &document.frame.as_ref()?.info;
+        OutputGeometry::of_photo(info, policy, &document.edits.recipe().geometry).ok()
     }
 
     /// Whether the active tool drafts something to apply or cancel.

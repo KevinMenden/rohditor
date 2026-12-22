@@ -10,6 +10,7 @@
 
 - [Develop panel](editing/develop-panel.md)
 - [Crop and geometry](editing/crop-and-geometry.md)
+- [Retouch](editing/retouch.md)
 - [Local adjustments](editing/local-adjustments.md)
 - [Presets and copy/paste](editing/presets-and-copy-paste.md)
 - [Undo and compare](editing/undo-and-compare.md)
@@ -19,6 +20,7 @@
 - [Folders and gallery](library/folders-and-gallery.md)
 - [Search and albums](library/search-and-albums.md)
 - [Ratings, labels and flags](library/ratings-labels-flags.md)
+- [Titles, captions and keywords](library/photo-metadata.md)
 - [Compare two photos](library/compare-photos.md)
 - [Export](library/export.md)
 - [Batch export](library/batch-export.md)

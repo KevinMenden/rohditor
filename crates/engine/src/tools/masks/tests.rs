@@ -12,11 +12,11 @@ use rohditor_edit::{
 use rohditor_image::Orientation;
 
 use super::edit;
-use super::{MaskEditMode, MaskHandle, MaskLimit, MaskToolSession, MaskView};
+use super::{MaskEditMode, MaskHandle, MaskLimit, MaskToolSession, ToolView};
 use crate::document::EditSession;
 
-fn view(orientation: Orientation, crop: Option<NormalizedCropRect>) -> MaskView {
-    MaskView {
+fn view(orientation: Orientation, crop: Option<NormalizedCropRect>) -> ToolView {
+    ToolView {
         geometry: OutputGeometry::new(600, 400, orientation, crop).expect("valid geometry"),
         screen_scale: 1.0,
     }
@@ -26,7 +26,7 @@ fn view(orientation: Orientation, crop: Option<NormalizedCropRect>) -> MaskView 
 struct Harness {
     edits: EditSession,
     session: MaskToolSession,
-    view: MaskView,
+    view: ToolView,
 }
 
 impl Harness {
@@ -34,7 +34,7 @@ impl Harness {
         Self::with_view(recipe, view(Orientation::Normal, None))
     }
 
-    fn with_view(recipe: EditRecipe, view: MaskView) -> Self {
+    fn with_view(recipe: EditRecipe, view: ToolView) -> Self {
         Self {
             edits: EditSession::from_saved(recipe),
             session: MaskToolSession::default(),

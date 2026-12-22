@@ -32,5 +32,5 @@ Mark the photos worth keeping with one key each, then show only those.
 ## With Lightroom, Capture One or darktable
 
 Rohditor reads the stars, color labels and keywords in the `.xmp` files of other editors, until you
-mark the photo in Rohditor. To send your stars and labels back to them, turn on
+change them in Rohditor. To send your stars, labels and keywords back to them, turn on
 **Settings → Library → Write ratings, labels and keywords to XMP sidecars**.

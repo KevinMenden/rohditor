@@ -1,12 +1,9 @@
 //! The Masks tool: what the panel and the pointer on the photo change.
 
 use gpui::Context;
-use rohditor_core::OutputGeometry;
 use rohditor_edit::ColorSample;
 use rohditor_engine::document::{EditSession, PreviewTicket};
-use rohditor_engine::tools::{
-    ColorPick, MaskAction, MaskPointerEvents, MaskToolSession, MaskView, ToolKind,
-};
+use rohditor_engine::tools::{ColorPick, MaskAction, MaskPointerEvents, MaskToolSession, ToolView};
 
 use super::Session;
 
@@ -29,7 +26,7 @@ impl Session {
     pub fn drive_masks(
         &mut self,
         events: &MaskPointerEvents,
-        view: &MaskView,
+        view: &ToolView,
         cx: &mut Context<Self>,
     ) {
         self.change_masks(|masks, edits| masks.drive_pointer(edits, events, view), cx);
@@ -101,18 +98,6 @@ impl Session {
             cx.notify();
         }
         cancelled
-    }
-
-    /// How the photo is shown to the Masks tool; `None` while it is not shown that way.
-    pub fn mask_geometry(&self) -> Option<OutputGeometry> {
-        let document = self.document.as_ref()?;
-        // Coming from the Crop tool, the photo is shown without its crop for a moment.
-        if self.tool.kind() != ToolKind::Masks || document.preview.full_frame_shown() {
-            return None;
-        }
-        let policy = self.renderer.settings.render_options().raw_crop_policy;
-        let info = &document.frame.as_ref()?.info;
-        OutputGeometry::of_photo(info, policy, &document.edits.recipe().geometry).ok()
     }
 
     fn change_masks(

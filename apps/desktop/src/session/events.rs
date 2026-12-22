@@ -276,6 +276,15 @@ impl Session {
                 // What the pick was for does not matter any more.
                 self.mask_color_picked(ticket, ColorPick::Replace, Err(message));
             }
+            WorkerEvent::RetouchSourceFound {
+                document_id,
+                id,
+                source,
+            } => {
+                if let Some(document) = self.current(document_id) {
+                    document.spot_source_found(id, source);
+                }
+            }
             WorkerEvent::MaskOverlayReady {
                 ticket,
                 layer,

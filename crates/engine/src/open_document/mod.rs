@@ -19,6 +19,7 @@ mod object_selection;
 mod paste;
 mod picks;
 mod presets;
+mod retouch;
 mod sections;
 mod worker_events;
 
@@ -87,6 +88,8 @@ pub struct OpenDocument {
     noise: NoiseState,
     /// A picker's sample on its way from the worker.
     pending_pick: Option<PreviewTicket>,
+    /// New retouch spots on their way into the recipe.
+    placed_spots: retouch::PlacedSpots,
     mask_tint: mask_tint::MaskTint,
     headroom_overlay: headroom_overlay::HeadroomOverlayState,
     /// The subject or sky mask being made, or why it failed.
@@ -121,6 +124,7 @@ impl OpenDocument {
             camera_look: CameraLookState::default(),
             noise: NoiseState::default(),
             pending_pick: None,
+            placed_spots: retouch::PlacedSpots::default(),
             mask_tint: mask_tint::MaskTint::default(),
             headroom_overlay: headroom_overlay::HeadroomOverlayState::default(),
             ai_mask: ai_masks::AiMaskState::default(),
@@ -145,12 +149,13 @@ impl OpenDocument {
     }
 
     /// Whether the shown picture is final for now: the photo is open, the preview and its
-    /// histogram match the current edits, no camera look fit is about to change them, and a
-    /// comparison's other side is rendered (or its candidate could not be opened).
+    /// histogram match the current edits, no camera look fit or new retouch spot is about to change
+    /// them, and a comparison's other side is rendered (or its candidate could not be opened).
     pub fn is_settled(&self) -> bool {
         self.open_status.is_none()
             && self.preview.status.is_none()
             && self.preview.histogram_revision == Some(self.edits.revision())
+            && self.spots_being_placed().next().is_none()
             && self.is_headroom_overlay_settled()
             && !self.camera_look_pending()
             && self.is_comparison_settled()

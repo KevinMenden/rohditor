@@ -18,6 +18,7 @@ use rohditor_raw::SourceIdentity;
 use rohditor_catalog::marks::PhotoMarks;
 
 mod coordinator;
+pub mod describing;
 mod edited;
 #[cfg(test)]
 mod edited_tests;

@@ -70,6 +70,30 @@ pub trait Overlay {
     }
 }
 
+/// What one notch of a wheel reports.
+const LINES_PER_STEP: f32 = 3.0;
+
+/// Turns of the wheel as whole steps, for overlays that change something by steps.
+#[derive(Debug, Default)]
+pub struct WheelSteps {
+    /// Lines the wheel was turned that are no step yet.
+    turned: f32,
+}
+
+impl WheelSteps {
+    /// The steps that are complete with these lines.
+    pub fn turn(&mut self, lines: f32) -> i32 {
+        self.turned += lines;
+        let steps = (self.turned / LINES_PER_STEP).trunc();
+        self.turned -= steps * LINES_PER_STEP;
+        steps as i32
+    }
+
+    pub fn reset(&mut self) {
+        self.turned = 0.0;
+    }
+}
+
 /// A position as the engine's view math takes it.
 pub fn pair(position: Point<Pixels>) -> [f32; 2] {
     [position.x.as_f32(), position.y.as_f32()]

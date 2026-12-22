@@ -54,6 +54,8 @@ mod neural_worker;
 mod noise_worker;
 #[path = "range_jobs.rs"]
 mod range_jobs;
+#[path = "retouch_source.rs"]
+mod retouch_source;
 #[path = "tone_sample.rs"]
 mod tone_sample;
 
@@ -65,6 +67,7 @@ pub use mixer_sample::MixerSampleJob;
 pub use neural_worker::NeuralResult;
 pub use noise_worker::NoiseProfileJob;
 pub use range_jobs::{ColorSampleJob, MaskOverlayJob};
+pub use retouch_source::RetouchSourceJob;
 pub use tone_sample::ToneSampleJob;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -284,6 +287,12 @@ pub enum WorkerEvent {
         ticket: PreviewTicket,
         message: String,
     },
+    /// Where the new retouch spot `id` of the document takes its pixels from.
+    RetouchSourceFound {
+        document_id: u64,
+        id: u64,
+        source: Result<rohditor_edit::MaskPoint, String>,
+    },
     /// The overlay of a mask layer measured on the developed image (layers with range
     /// components).
     MaskOverlayReady {
@@ -434,6 +443,7 @@ pub enum WorkerRequest {
     SampleColorMixer(Box<MixerSampleJob>),
     SampleTone(Box<ToneSampleJob>),
     SampleColorRange(Box<ColorSampleJob>),
+    FindRetouchSource(Box<RetouchSourceJob>),
     RenderMaskOverlay(Box<MaskOverlayJob>),
     RenderHeadroomOverlay(Box<HeadroomOverlayJob>),
     RenderMaskProxy(Box<MaskProxyJob>),
@@ -759,6 +769,31 @@ impl RenderCoordinator {
         })))
     }
 
+    /// Look for the source of a new retouch spot on the developed image. `recipe` does not have
+    /// the spot yet. The result arrives as [`WorkerEvent::RetouchSourceFound`] with `id` echoed
+    /// back.
+    pub fn find_retouch_source(
+        &self,
+        ticket: PreviewTicket,
+        frame: Arc<RawFrame>,
+        recipe: EditRecipe,
+        id: u64,
+        spot: rohditor_edit::RetouchSpot,
+        options: PreviewOptions,
+    ) -> Result<(), String> {
+        self.send(WorkerRequest::FindRetouchSource(Box::new(
+            RetouchSourceJob {
+                ticket,
+                frame,
+                recipe,
+                id,
+                spot,
+                options,
+                liveness: self.range_jobs.sample(ticket.document_id),
+            },
+        )))
+    }
+
     /// Render the overlay of mask layer `layer` on the developed image, which layers with
     /// luminance or color ranges need. The result arrives as
     /// [`WorkerEvent::MaskOverlayReady`].
@@ -1044,6 +1079,10 @@ fn worker_loop(
                 neural.route_job(&mut *job, &preview_cache, false);
                 range_jobs::process_color_sample(*job, &sink, &pipeline, &mut preview_cache);
             }
+            WorkerRequest::FindRetouchSource(mut job) => {
+                neural.route_job(&mut *job, &preview_cache, false);
+                retouch_source::process_retouch_source(&job, &sink, &pipeline, &mut preview_cache);
+            }
             WorkerRequest::RenderMaskOverlay(mut job) => {
                 neural.route_job(&mut *job, &preview_cache, false);
                 range_jobs::process_mask_overlay(*job, &sink, &pipeline, &mut preview_cache);
@@ -1134,6 +1173,7 @@ impl WorkerRequest {
             Self::SampleColorMixer(job) => Some(job.ticket.document_id),
             Self::SampleTone(job) => Some(job.ticket.document_id),
             Self::SampleColorRange(job) => Some(job.ticket.document_id),
+            Self::FindRetouchSource(job) => Some(job.ticket.document_id),
             Self::RenderMaskOverlay(job) => Some(job.ticket.document_id),
             Self::RenderHeadroomOverlay(job) => Some(job.ticket.document_id),
             Self::RenderMaskProxy(job) => Some(job.ticket.document_id),

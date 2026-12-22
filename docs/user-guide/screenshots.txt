@@ -42,6 +42,12 @@ drag adjustment:local-Exposure -20 0
 drag adjustment:local-Highlights -40 0
 shot local-adjustments
 
+click button:tool-retouch
+keys ] ]
+click viewport 177 79
+shot retouch
+keys secondary-z
+
 click button:tool-edit
 click button:export
 shot export
@@ -54,6 +60,13 @@ keys secondary-?
 keys secondary-,
 click settings-section:Editing
 shot mcp-server
+
+click settings-subsection:Agents
+click custom-agent:Program
+keys n p x
+click custom-agent:Arguments
+keys m y - a g e n t space - - a c p
+shot custom-agent
 
 keys escape
 click button:tool-crop
@@ -137,11 +150,17 @@ keys secondary-shift-p
 keys v i e w
 shot keyboard-shortcuts
 
-keys escape escape
-keys secondary-,
-click settings-subsection:Agents
-click custom-agent:Program
-keys n p x
-click custom-agent:Arguments
-keys m y - a g e n t space - - a c p
-shot custom-agent
+keys escape
+click tab:Files
+click search
+keys m e t a d a t a
+click metadata:Keywords
+keys r i v e r , f o r e s t , w a t e r enter
+open Autumn-stream.ARW
+click metadata:Title
+keys a u t u m n space s t r e a m
+click metadata:Creator
+keys k i m space l e e tab
+click metadata:Keywords
+keys a u t u m n , w
+shot photo-metadata

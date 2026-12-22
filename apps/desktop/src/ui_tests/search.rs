@@ -7,7 +7,8 @@ use super::files::scratch_tree;
 use super::presets::type_text;
 use super::*;
 
-fn populate_index(config: &Path, folder: &Path) {
+/// An index in `config` that has the photos of a `scratch_tree`, which cannot be read themselves.
+pub(super) fn populate_index(config: &Path, folder: &Path) {
     let db = config.join("data/catalog.sqlite");
     let mut index = CatalogIndex::open(&db).expect("open test index");
     let make_record = |name: &str,

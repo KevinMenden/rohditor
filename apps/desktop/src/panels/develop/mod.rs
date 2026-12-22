@@ -8,6 +8,7 @@ mod choices;
 mod control;
 mod filter;
 mod info;
+mod metadata;
 mod mixer;
 mod optics;
 mod preset_form;
@@ -35,7 +36,9 @@ use info::PhotoInfo;
 
 use super::adjustments::GROUPS;
 use super::controls::{Controls, FocusControls as _, drag_tracker};
+use super::metadata::MetadataPanel;
 use crate::actions::{ApplyPreset, AutoTone, ResetAdjustments};
+use crate::library::Library;
 use crate::session::{MixerColorPicked, PresetEntry, Session};
 use crate::theme::{DEVELOP_WIDTH, RADIUS, TAB_HEIGHT, theme};
 use crate::ui::button::link;
@@ -47,6 +50,7 @@ use crate::ui::text_input::{Changed, TextInput};
 /// its own content.
 #[derive(Clone, Default, PartialEq)]
 struct Model {
+    photo_open: bool,
     /// The recipe of the open photo and its defaults, once it can be edited.
     recipes: Option<(EditRecipe, EditRecipe)>,
     histogram: Option<Histogram>,
@@ -74,12 +78,16 @@ impl Model {
             .document()
             .filter(|document| document.frame.is_some())
         else {
-            return Self::default();
+            return Self {
+                photo_open: session.document().is_some(),
+                ..Self::default()
+            };
         };
         let linear = document.info.as_ref().is_some_and(|info| {
             info.photometric_interpretation == PhotometricInterpretation::LinearRaw
         });
         Self {
+            photo_open: true,
             recipes: Some((document.edits.recipe().clone(), document.default_recipe())),
             histogram: document.preview.histogram,
             picker: session.picker(),
@@ -119,6 +127,7 @@ pub struct DevelopPanel {
     pub renders: usize,
     controls: Controls<Control>,
     search: Entity<TextInput>,
+    metadata: Entity<MetadataPanel>,
     /// Hide what is at its default.
     edited_only: bool,
     /// The color whose mixer sliders are listed.
@@ -135,6 +144,7 @@ pub struct DevelopPanel {
 impl DevelopPanel {
     pub fn new(
         session: Entity<Session>,
+        library: Entity<Library>,
         overlays: Entity<Overlays>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -172,8 +182,11 @@ impl DevelopPanel {
             Control::Section(RecipeSection::Defringe),
             Control::Section(RecipeSection::Effects),
             Control::Presets,
+            Control::Metadata,
             Control::Info,
         ]);
+        let metadata =
+            cx.new(|cx| MetadataPanel::new(session.clone(), library, overlays.clone(), window, cx));
         Self {
             session,
             overlays,
@@ -182,6 +195,7 @@ impl DevelopPanel {
             renders: 0,
             controls,
             search,
+            metadata,
             edited_only: false,
             mixer_channel: 0,
             curve_channel: None,
@@ -232,6 +246,7 @@ impl Render for DevelopPanel {
             ..
         } = self.model.clone();
         let graph = histogram(bins.as_ref());
+        let metadata = self.metadata(cx);
         let body = match &recipes {
             Some((recipe, defaults)) => {
                 let groups: Vec<_> = GROUPS
@@ -240,7 +255,8 @@ impl Render for DevelopPanel {
                     .collect();
                 let presets = self.presets(cx);
                 let info = self.info(cx);
-                let empty = groups.is_empty() && presets.is_none() && info.is_none();
+                let empty =
+                    groups.is_empty() && presets.is_none() && metadata.is_none() && info.is_none();
                 let nothing = if self.searching(cx) {
                     "Nothing found."
                 } else {
@@ -250,10 +266,13 @@ impl Render for DevelopPanel {
                     .pt_1()
                     .children(groups)
                     .children(presets)
+                    .children(metadata)
                     .children(info)
                     .when(empty, |body| body.child(hint(nothing)))
             }
-            None => hint("Open a photo to adjust it."),
+            None => div()
+                .child(hint("Open a photo to adjust it."))
+                .children(metadata),
         };
         div()
             .flex()

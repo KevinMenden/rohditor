@@ -189,8 +189,8 @@ fn bracket_keys_resize_and_shifted_brackets_change_the_feather() {
     assert_ne!(session.brush.feather, before.feather);
 }
 
-fn view() -> MaskView {
-    MaskView {
+fn view() -> ToolView {
+    ToolView {
         geometry: OutputGeometry::new(600, 400, Orientation::Normal, None).expect("valid geometry"),
         screen_scale: 1.0,
     }
