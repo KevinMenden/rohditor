@@ -200,7 +200,7 @@ fn output_sharpening_changes_pixels_but_not_size_and_is_off_by_default()
     // Strong contrast so the tiny frame has edges above the noise threshold, and darker so
     // they do not clip.
     let mut recipe = EditRecipe::default();
-    recipe.light.exposure_ev = -1.0;
+    recipe.light.exposure_ev = -2.0;
     recipe.light.contrast = 1.0;
     let render = |sharpening| {
         CpuPipeline::default().render_export(

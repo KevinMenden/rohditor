@@ -5,6 +5,7 @@
 
 mod calibration;
 mod display_output;
+mod illuminant_blend;
 mod metadata;
 mod output;
 mod transforms;

@@ -261,6 +261,14 @@ fn coordinates_from_xyz(xyz: [f32; 3]) -> Result<WhiteBalanceCoordinates, Pipeli
     Ok(coordinates)
 }
 
+/// Correlated color temperature of a white, in kelvin, within the
+/// Temperature range; `None` for a white that is not a positive XYZ value.
+pub(crate) fn correlated_temperature(white: [f32; 3]) -> Option<f32> {
+    projected_coordinates_from_xyz(white)
+        .ok()
+        .map(|coordinates| coordinates.temperature)
+}
+
 fn projected_coordinates_from_xyz(xyz: [f32; 3]) -> Result<WhiteBalanceCoordinates, PipelineError> {
     if xyz.iter().any(|value| !value.is_finite() || *value <= 0.0) {
         return Err(PipelineError::InvalidMetadata {

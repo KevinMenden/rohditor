@@ -23,7 +23,7 @@ pub const DCP_MAX_FILE_BYTES: usize = 16 * 1024 * 1024;
 /// Current serialized profile payload version.
 pub const CAMERA_PROFILE_FORMAT_VERSION: u8 = 1;
 /// Version of the matrix evaluator used in cache identities.
-pub const CAMERA_PROFILE_EVALUATOR_VERSION: u8 = 2;
+pub const CAMERA_PROFILE_EVALUATOR_VERSION: u8 = 3;
 /// Maximum number of illuminant-specific matrix pairs supported by the MVP.
 pub const MAX_MATRIX_CALIBRATIONS: usize = 2;
 

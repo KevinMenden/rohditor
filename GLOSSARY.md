@@ -157,6 +157,7 @@ _Avoid_: TAT
 
 **Camera profile**:
 How **Camera-native RGB** becomes **Working space**: the decoder's matrix or an installed DCP.
+Its calibrations (usually tungsten and daylight) are blended for the photo's white balance.
 _Avoid_: color profile, input profile, ICC profile
 
 **Rendering profile**:
