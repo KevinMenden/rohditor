@@ -446,10 +446,7 @@ pub struct SaveJob {
 
 impl SaveJob {
     pub fn photo_id(&self) -> PhotoId {
-        match self.copy {
-            Some(copy) => PhotoId::virtual_copy(self.source.clone(), copy),
-            None => PhotoId::original(self.source.clone()),
-        }
+        PhotoId::from_copy(self.source.clone(), self.copy)
     }
 }
 
@@ -465,10 +462,7 @@ pub struct SaveResult {
 
 impl SaveResult {
     pub fn photo_id(&self) -> PhotoId {
-        match self.copy {
-            Some(copy) => PhotoId::virtual_copy(self.source.clone(), copy),
-            None => PhotoId::original(self.source.clone()),
-        }
+        PhotoId::from_copy(self.source.clone(), self.copy)
     }
 }
 

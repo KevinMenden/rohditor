@@ -308,6 +308,24 @@ mod tests {
     }
 
     #[test]
+    fn virtual_copy_colliding_with_real_file_name_is_deduplicated() {
+        let mut copy = photo("/a/IMG.ARW");
+        copy.copy = Some(2);
+        let real = photo("/a/IMG-copy-2.ARW");
+
+        for policy in [CollisionPolicy::AutoRename, CollisionPolicy::Overwrite] {
+            let mut planner = BatchPlanner::new(naming("{name}", policy), PNG).expect("planner");
+            assert_eq!(
+                [
+                    planner.plan(&copy).expect("copy"),
+                    planner.plan(&real).expect("real"),
+                ],
+                [write("/out/IMG-copy-2.png"), write("/out/IMG-copy-2-1.png")]
+            );
+        }
+    }
+
+    #[test]
     fn skip_drops_a_later_duplicate_but_keeps_counting() {
         let mut planner =
             BatchPlanner::new(naming("{name}", CollisionPolicy::Skip), PNG).expect("planner");

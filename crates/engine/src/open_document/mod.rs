@@ -148,10 +148,7 @@ impl OpenDocument {
 
     /// The catalog identity of this open photo or virtual copy.
     pub fn photo_id(&self) -> rohditor_catalog::PhotoId {
-        match self.copy {
-            Some(copy) => rohditor_catalog::PhotoId::virtual_copy(self.path.clone(), copy),
-            None => rohditor_catalog::PhotoId::original(self.path.clone()),
-        }
+        rohditor_catalog::PhotoId::from_copy(self.path.clone(), self.copy)
     }
 
     /// Mark a photo that has no saved edits: its default recipe follows the

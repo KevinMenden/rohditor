@@ -755,4 +755,38 @@ mod tests {
             ]
         );
     }
+
+    #[test]
+    fn scan_photo_ids_checks_copy_sidecars_and_sorts_entries() {
+        let directory = TestDirectory::new();
+        directory.create_file("a.ARW");
+        directory.create_file("b.ARW");
+        directory.create_file("a.ARW.copy-2.rohdit");
+        let a = directory.path().join("a.ARW");
+        let b = directory.path().join("b.ARW");
+        let missing_raw = directory.path().join("missing.ARW");
+
+        let ids = [
+            PhotoId::virtual_copy(&a, 2),
+            PhotoId::original(&b),
+            PhotoId::virtual_copy(&a, 3), // no sidecar
+            PhotoId::original(&a),
+            PhotoId::virtual_copy(&missing_raw, 2), // no RAW
+        ];
+        let scanned = scan_photo_ids(&ids);
+        let summary: Vec<_> = scanned
+            .iter()
+            .map(|file| (file.file_name(), file.copy(), file.entry().is_some()))
+            .collect();
+        assert_eq!(
+            summary,
+            [
+                ("a.ARW", None, true),
+                ("a.ARW", Some(2), true),
+                ("a.ARW", Some(3), false),
+                ("b.ARW", None, true),
+                ("missing.ARW", Some(2), false),
+            ]
+        );
+    }
 }

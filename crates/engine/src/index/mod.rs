@@ -185,9 +185,6 @@ pub fn result_paths(photos: &[IndexedPhoto]) -> Vec<PathBuf> {
 pub fn result_photo_ids(photos: &[IndexedPhoto]) -> Vec<rohditor_catalog::PhotoId> {
     photos
         .iter()
-        .map(|photo| match photo.copy {
-            Some(copy) => rohditor_catalog::PhotoId::virtual_copy(photo.path.clone(), copy),
-            None => rohditor_catalog::PhotoId::original(photo.path.clone()),
-        })
+        .map(|photo| rohditor_catalog::PhotoId::from_copy(photo.path.clone(), photo.copy))
         .collect()
 }

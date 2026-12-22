@@ -131,6 +131,8 @@ mod tests {
         assert_eq!(
             names,
             [
+                "Create virtual copy",
+                "Delete virtual copy",
                 "No stars",
                 "Rate 1 star",
                 "Rate 2 stars",
