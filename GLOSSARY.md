@@ -138,8 +138,12 @@ _Avoid_: parameter id, path
 **Preset**:
 A named partial **Recipe** covering some **Sections**, applied at a strength. Saved by the user, or read-only from a **Preset pack**.
 
+**Snapshot**:
+A named version of one photo's edit to go back to: a complete **Recipe**, crop and masks included, stored in the photo's **Sidecar** beside its current recipe and never in it. Unlike the undo history it stays when the photo is closed. Applying one is an undo step; copying, presets and exports ignore them. A photo has at most 20 (`Snapshot`, `MAX_SNAPSHOTS` in `rohditor-engine`).
+_Avoid_: version, virtual copy (that is a second photo in the library), preset, history state
+
 **Sidecar**:
-The `.rohdit` file beside the RAW that stores its **Recipe**, its **Rating**, **Color label** and **Pick flag**, and its **Photo metadata**. Each part may be missing: a photo that was only rated has no recipe yet.
+The `.rohdit` file beside the RAW that stores its **Recipe**, its **Rating**, **Color label** and **Pick flag**, its **Photo metadata** and its **Snapshots**. Each part may be missing: a photo that was only rated has no recipe yet.
 _Avoid_: project file, XMP
 
 **XMP sidecar**:

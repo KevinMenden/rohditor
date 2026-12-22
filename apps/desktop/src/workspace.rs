@@ -38,16 +38,16 @@ use crate::actions::{
     ComparePhotos, CompareWith, CopySettings, CropTool, EditTool, Export, ExportPhotos,
     ExportSelection, FlipCrop, FlipHorizontal, FlipVertical, FocusAdjustments, FocusPhoto,
     GALLERY_CONTEXT, ImportCameraProfile, KeystoneGuides, LockCrop, MoveCursor, NewAgentThread,
-    NewAlbum, NextPhoto, OpenFile, OpenFolder, OpenSettings, PAINTING_CONTEXT, PHOTO_CONTEXT,
-    PasteSettings, PickMixerColor, PickWhiteBalance, PreviousPhoto, Quit, RETOUCHING_CONTEXT,
-    RebuildIndex, Redo, RefreshFolders, RemoveFromAlbum, RescanIndex, ResetAdjustments, ResetCrop,
-    ResetSection, RotateLeft, RotateRight, Save, SavePreset, SearchAdjustments, SearchLibrary,
-    SelectAllPhotos, SetColorTheme, SetCropAspect, SetDemosaic, SetHdrHeadroom, SetHighlightMethod,
-    SetLensProfile, SetRendering, SetWhiteBalance, ShowAlbums, ShowEditor, ShowFiles, ShowGallery,
-    SortPhotos, StraightenLine, SwitchComparedPhoto, SyncSettings, TargetTone, TargetToneSliders,
-    ToggleAgentPanel, ToggleClipping, ToggleCommandPalette, ToggleComparison, ToggleDevelop,
-    ToggleDiagnostics, ToggleFiles, ToggleFilmstrip, ToggleHdrHeadroom, ToggleLinkedZoom, Undo,
-    WORKSPACE_CONTEXT, ZoomToFit,
+    NewAlbum, NewSnapshot, NextPhoto, OpenFile, OpenFolder, OpenSettings, PAINTING_CONTEXT,
+    PHOTO_CONTEXT, PasteSettings, PickMixerColor, PickWhiteBalance, PreviousPhoto, Quit,
+    RETOUCHING_CONTEXT, RebuildIndex, Redo, RefreshFolders, RemoveFromAlbum, RescanIndex,
+    ResetAdjustments, ResetCrop, ResetSection, RotateLeft, RotateRight, Save, SavePreset,
+    SearchAdjustments, SearchLibrary, SelectAllPhotos, SetColorTheme, SetCropAspect, SetDemosaic,
+    SetHdrHeadroom, SetHighlightMethod, SetLensProfile, SetRendering, SetWhiteBalance, ShowAlbums,
+    ShowEditor, ShowFiles, ShowGallery, SortPhotos, StraightenLine, SwitchComparedPhoto,
+    SyncSettings, TargetTone, TargetToneSliders, ToggleAgentPanel, ToggleClipping,
+    ToggleCommandPalette, ToggleComparison, ToggleDevelop, ToggleDiagnostics, ToggleFiles,
+    ToggleFilmstrip, ToggleHdrHeadroom, ToggleLinkedZoom, Undo, WORKSPACE_CONTEXT, ZoomToFit,
 };
 use crate::agent::AgentBridge;
 use crate::library::Library;
@@ -650,6 +650,10 @@ impl Workspace {
             .on_action(cx.listener(|this, _: &SavePreset, window, cx| {
                 this.develop
                     .update(cx, |panel, cx| panel.save_preset(window, cx));
+            }))
+            .on_action(cx.listener(|this, _: &NewSnapshot, window, cx| {
+                this.develop
+                    .update(cx, |panel, cx| panel.new_snapshot(window, cx));
             }))
             .on_action(cx.listener(|this, _: &ChooseLens, window, cx| {
                 this.develop

@@ -33,6 +33,7 @@ pub enum Control {
     Correction(LensCorrection),
     /// The headers below the sections.
     Presets,
+    Snapshots,
     Metadata,
     Info,
     PresetAmount,
@@ -59,6 +60,7 @@ impl Control {
                 Self::CurveOutput,
                 Self::MixerChannels,
                 Self::Presets,
+                Self::Snapshots,
                 Self::Metadata,
                 Self::Info,
                 Self::PresetAmount,

@@ -32,6 +32,7 @@ mod rating;
 mod retouch;
 mod search;
 mod settings;
+mod snapshots;
 mod viewport;
 
 use std::path::{Path, PathBuf};

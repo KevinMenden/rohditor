@@ -26,6 +26,7 @@ mod renderer;
 mod retouch;
 mod saving;
 mod settings;
+mod snapshots;
 mod tone_target;
 mod tools;
 mod upload;
@@ -71,6 +72,7 @@ use renderer::Renderer;
 use saving::Saves;
 use settings::SettingsFile;
 pub use settings::{ModelInstall, StartupChoices, StartupSettings};
+pub use snapshots::SnapshotEntry;
 
 use crate::device;
 use crate::wake::{self, Woken};
@@ -313,6 +315,7 @@ impl Session {
         self.close_document(cx);
         self.tabs.activate(&path);
         let mut document = self.new_document(path.clone());
+        document.load_snapshots();
         if let Err(error) = self.renderer.coordinator.open(document.id, path.clone()) {
             document.open_status = None;
             document.error = Some(error);
