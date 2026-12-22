@@ -10,6 +10,7 @@
 
 - [Develop panel](editing/develop-panel.md)
 - [Crop and geometry](editing/crop-and-geometry.md)
+- [Retouch](editing/retouch.md)
 - [Local adjustments](editing/local-adjustments.md)
 - [Presets and copy/paste](editing/presets-and-copy-paste.md)
 - [Undo and compare](editing/undo-and-compare.md)

@@ -74,7 +74,7 @@ impl Session {
     /// The tint to draw over the photo.
     pub fn mask_tint(&self) -> Option<&Arc<RenderImage>> {
         // Not while the photo is shown without its crop, which the tint has.
-        self.mask_geometry()?;
+        self.tool_geometry()?;
         let shown = self.document()?.shows_mask_tint(self.masks()?);
         let picture = self.mask_tint.picture.as_ref().filter(|_| shown)?;
         Some(picture.image())

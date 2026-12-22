@@ -184,6 +184,14 @@ impl Session {
     }
 
     pub fn undo(&mut self, cx: &mut Context<Self>) {
+        // A retouch spot that still waits for its source is the latest change.
+        if self
+            .document
+            .as_mut()
+            .is_some_and(OpenDocument::cancel_placed_spot)
+        {
+            return self.tick(cx);
+        }
         self.change_history(ActiveTool::undo, cx);
     }
 

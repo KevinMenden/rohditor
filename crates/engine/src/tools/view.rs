@@ -1,4 +1,4 @@
-//! Coordinates of the Masks tool.
+//! Coordinates of the tools that work on the photo itself (Masks and Retouch).
 //!
 //! Three spaces meet here:
 //!
@@ -9,7 +9,7 @@
 //!   the same scale. Distances, angles and radii are true here, so all handle maths runs in it.
 //!   One unit is one long-edge unit of the recipe's lengths.
 //!
-//! [`MaskView`] converts between display and long-edge space; [`Space`] between developed and
+//! [`ToolView`] converts between display and long-edge space; [`Space`] between developed and
 //! long-edge space.
 
 use rohditor_core::OutputGeometry;
@@ -101,9 +101,9 @@ impl Space {
     }
 }
 
-/// How the image is shown, which the tool needs to turn pointer positions into mask edits.
+/// How the image is shown, which the tool needs to turn pointer positions into edits.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct MaskView {
+pub struct ToolView {
     /// Developed-frame size, orientation and crop of the displayed image. Any resolution of
     /// the developed frame works (a fit preview or the full frame); only its aspect matters,
     /// plus `screen_scale` below.
@@ -113,7 +113,7 @@ pub struct MaskView {
     pub screen_scale: f64,
 }
 
-impl MaskView {
+impl ToolView {
     /// The image shown `width` screen pixels wide.
     #[must_use]
     pub fn new(geometry: OutputGeometry, width: f64) -> Self {
@@ -195,7 +195,7 @@ mod tests {
     #[test]
     fn a_screen_distance_shrinks_with_zoom_and_image_size() {
         let geometry = OutputGeometry::new(6000, 4000, Orientation::Normal, None).expect("valid");
-        let at = |screen_scale| MaskView {
+        let at = |screen_scale| ToolView {
             geometry,
             screen_scale,
         };
@@ -212,7 +212,7 @@ mod tests {
         // Rotate90 turns a 600x400 developed frame into a 400x600 display: the display's
         // top-left corner shows the developed frame's bottom-left corner.
         let geometry = OutputGeometry::new(600, 400, Orientation::Rotate90, None).expect("valid");
-        let view = MaskView {
+        let view = ToolView {
             geometry,
             screen_scale: 1.0,
         };

@@ -7,11 +7,11 @@
 
 use rohditor_edit::{BrushMask, EditRecipe, MAX_BRUSH_STROKES, MaskShape};
 
-use super::brush::{self, POINT_SPACING_PER_RADIUS, SIMPLIFY_TOLERANCE_PER_RADIUS};
 use super::edit::{self, GradientKind, Placement};
 use super::handles;
 use super::view::{Space, Vec2, distance};
-use super::{HandleMarker, MaskEditMode, MaskHandle, MaskLimit, MaskToolSession, MaskView};
+use super::{HandleMarker, MaskEditMode, MaskHandle, MaskLimit, MaskToolSession, ToolView};
+use crate::tools::stroke::{POINT_SPACING_PER_RADIUS, SIMPLIFY_TOLERANCE_PER_RADIUS, simplify};
 
 /// How close, in screen pixels, a press must be to a handle to grab it.
 const GRAB_RADIUS_PX: f64 = 12.0;
@@ -73,7 +73,7 @@ pub(super) struct StrokeDrag {
 impl MaskToolSession {
     /// The point handles of the selected component, at display positions, for drawing. Empty
     /// unless the mode is `Select`, the only mode in which they can be grabbed.
-    pub fn handle_markers(&self, recipe: &EditRecipe, view: &MaskView) -> Vec<HandleMarker> {
+    pub fn handle_markers(&self, recipe: &EditRecipe, view: &ToolView) -> Vec<HandleMarker> {
         if self.mode != MaskEditMode::Select {
             return Vec::new();
         }
@@ -93,7 +93,7 @@ impl MaskToolSession {
     pub fn hit_test(
         &self,
         recipe: &EditRecipe,
-        view: &MaskView,
+        view: &ToolView,
         position: (f64, f64),
     ) -> Option<MaskHandle> {
         if self.mode != MaskEditMode::Select {
@@ -114,7 +114,7 @@ impl MaskToolSession {
     pub fn press(
         &mut self,
         recipe: &EditRecipe,
-        view: &MaskView,
+        view: &ToolView,
         position: (f64, f64),
     ) -> Option<EditRecipe> {
         self.drag = None;
@@ -139,7 +139,7 @@ impl MaskToolSession {
     pub fn drag_to(
         &mut self,
         recipe: &EditRecipe,
-        view: &MaskView,
+        view: &ToolView,
         position: (f64, f64),
     ) -> Option<EditRecipe> {
         let mut drag = self.drag.take()?;
@@ -200,7 +200,7 @@ impl MaskToolSession {
     fn press_select(
         &mut self,
         recipe: &EditRecipe,
-        view: &MaskView,
+        view: &ToolView,
         position: (f64, f64),
         at: Vec2,
     ) {
@@ -232,7 +232,7 @@ impl MaskToolSession {
         &mut self,
         create: &mut CreateDrag,
         recipe: &EditRecipe,
-        view: &MaskView,
+        view: &ToolView,
         at: Vec2,
     ) -> Option<EditRecipe> {
         let space = view.space();
@@ -387,7 +387,7 @@ impl StrokeDrag {
             .iter()
             .map(|point| self.space.point_to_space(*point))
             .collect();
-        let kept = brush::simplify(&points, self.tolerance);
+        let kept = simplify(&points, self.tolerance);
         if kept.len() == points.len() {
             return None;
         }

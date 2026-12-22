@@ -406,7 +406,7 @@ fn masks_are_used_by_keyboard_and_follow_a_crop() {
     harness.keys("m");
     harness.wait_until("the cropped preview", settled);
     harness.wait_until("the photo with its crop", |session| {
-        session.mask_geometry().is_some()
+        session.tool_geometry().is_some()
     });
     harness.capture("masks-cropped");
     // (0.5, 0.5) of the photo is a sixth into the crop.

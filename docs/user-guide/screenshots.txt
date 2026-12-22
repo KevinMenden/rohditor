@@ -42,6 +42,12 @@ drag adjustment:local-Exposure -20 0
 drag adjustment:local-Highlights -40 0
 shot local-adjustments
 
+click button:tool-retouch
+keys ] ]
+click viewport 177 79
+shot retouch
+keys secondary-z
+
 click button:tool-edit
 click button:export
 shot export

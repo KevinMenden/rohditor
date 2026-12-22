@@ -1,13 +1,13 @@
 //! The commands of the Masks tool.
 
 use gpui::{Context, Div, ModifiersChangedEvent, Stateful, Window, prelude::*};
-use rohditor_engine::tools::{Bracket, BrushKeySteps, LayerEdit, MaskAction, ToolKind};
+use rohditor_engine::tools::{LayerEdit, MaskAction, ToolKind};
 
 use super::Workspace;
 use crate::actions::{
-    AddToMask, CancelAiMask, DeleteMask, GrowBrush, HardenBrush, MasksTool, MoveMaskDown,
-    MoveMaskUp, NewAiMask, NewMask, PaintMask, PickMaskColors, RenameMask, SelectObject,
-    ShrinkBrush, SoftenBrush, ToggleErase, ToggleMask, ToggleMaskOverlay,
+    AddToMask, CancelAiMask, DeleteMask, MasksTool, MoveMaskDown, MoveMaskUp, NewAiMask, NewMask,
+    PaintMask, PickMaskColors, RenameMask, SelectObject, ToggleErase, ToggleMask,
+    ToggleMaskOverlay,
 };
 
 impl Workspace {
@@ -66,30 +66,12 @@ impl Workspace {
         .on_action(cx.listener(|this, _: &ToggleErase, _, cx| {
             this.act_on_masks(MaskAction::ToggleErase, cx);
         }))
-        .on_action(cx.listener(|this, _: &GrowBrush, _, cx| {
-            this.step_brush(Bracket::Close, false, cx);
-        }))
-        .on_action(cx.listener(|this, _: &ShrinkBrush, _, cx| {
-            this.step_brush(Bracket::Open, false, cx);
-        }))
-        .on_action(cx.listener(|this, _: &SoftenBrush, _, cx| {
-            this.step_brush(Bracket::Close, true, cx);
-        }))
-        .on_action(cx.listener(|this, _: &HardenBrush, _, cx| {
-            this.step_brush(Bracket::Open, true, cx);
-        }))
         // Alt erases instead of painting, and the other way round.
         .on_modifiers_changed(cx.listener(|this, event: &ModifiersChangedEvent, _, cx| {
             let held = event.modifiers.alt;
             this.session
                 .update(cx, |session, cx| session.hold_erase(held, cx));
         }))
-    }
-
-    fn step_brush(&mut self, bracket: Bracket, shifted: bool, cx: &mut Context<Self>) {
-        let mut steps = BrushKeySteps::default();
-        steps.press(bracket, shifted);
-        self.act_on_masks(MaskAction::BrushKeys(steps), cx);
     }
 
     /// Do what goes on with the pointer on the photo, which gets the focus.
@@ -99,7 +81,7 @@ impl Workspace {
         self.focus.focus(window, cx);
     }
 
-    fn act_on_masks(&mut self, action: MaskAction, cx: &mut Context<Self>) {
+    pub(super) fn act_on_masks(&mut self, action: MaskAction, cx: &mut Context<Self>) {
         self.masks.update(cx, |panel, cx| panel.act(action, cx));
     }
 

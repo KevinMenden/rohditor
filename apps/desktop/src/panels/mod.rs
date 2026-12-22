@@ -15,6 +15,7 @@ pub mod filmstrip;
 pub mod gallery;
 pub mod masks;
 mod photo_menu;
+pub mod retouch;
 mod section_toggles;
 pub mod settings;
 pub mod thumbnails;
