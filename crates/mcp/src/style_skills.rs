@@ -9,9 +9,10 @@
 //! Each skill appears as
 //! - the prompt `style-<name>`, which tells the agent how to apply it to some photos;
 //! - the resources `rohditor://style-skills/<name>/SKILL.md`, `.../preset.json` and
-//!   `.../examples/<image>`.
+//!   `.../examples/<image>`;
+//! - a skill of MCP's Skills extension made of those resources (`skills.rs`).
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use base64::Engine as _;
@@ -266,6 +267,21 @@ fn style_text(skill: &StyleSkill, photos: &str) -> String {
 }
 
 // --- Resources ---
+
+/// The URI of the skill's `SKILL.md`.
+pub(crate) fn skill_uri(skill: &StyleSkill) -> String {
+    uri(skill, SKILL_FILE)
+}
+
+/// Every file of the skill that is served, with its URI.
+pub(crate) fn files(skill: &StyleSkill) -> Vec<(String, PathBuf)> {
+    let examples = (skill.examples().iter()).map(|name| format!("{EXAMPLES_DIRECTORY}/{name}"));
+    [SKILL_FILE.to_owned(), PRESET_FILE.to_owned()]
+        .into_iter()
+        .chain(examples)
+        .filter_map(|relative| Some((uri(skill, &relative), skill.file(&relative)?)))
+        .collect()
+}
 
 /// The resources of every style skill: its `SKILL.md`, preset and example images.
 pub(crate) fn resources(skills: &StyleSkills) -> Vec<Resource> {

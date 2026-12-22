@@ -3,7 +3,8 @@
 //! The tools that look at photos are here; those that read and change their edits are in
 //! `edit_tools.rs`, those that make and change masks in `mask_tools.rs`, the tone match in
 //! `match_tool.rs`, those that copy settings and use presets in `preset_tools.rs`, the export
-//! in `export_tool.rs`, and the prompts in `prompts.rs`. Host calls block, so they run on
+//! in `export_tool.rs`, the prompts in `prompts.rs`, and the skills with the editing guide in
+//! `skills.rs`. Host calls block, so they run on
 //! tokio's blocking threads; a failure comes back to the agent as a tool error with the
 //! reason, not as a protocol error.
 
@@ -17,9 +18,9 @@ use rmcp::handler::server::router::tool::ToolRouter;
 use rmcp::handler::server::wrapper::{Json, Parameters};
 use rmcp::model::{
     CallToolResult, ContentBlock, ErrorData, GetPromptRequestParams, GetPromptResponse,
-    Implementation, ListPromptsResult, ListResourcesResult, PaginatedRequestParams,
-    ReadResourceRequestParams, ReadResourceResponse, ReadResourceResult, Resource,
-    ResourceContents, ServerCapabilities, ServerConfig,
+    GetSkillRequestParams, GetSkillResult, Implementation, ListPromptsResult, ListResourcesResult,
+    ListSkillsResult, PaginatedRequestParams, ReadResourceRequestParams, ReadResourceResponse,
+    ReadResourceResult, Resource, ResourceContents, ServerCapabilities, ServerConfig,
 };
 use rmcp::service::RequestContext;
 use rmcp::{RoleServer, ServerHandler, tool, tool_handler, tool_router};
@@ -32,7 +33,7 @@ use crate::info::{PhotoInfo, PhotoList};
 use crate::jpeg::encode_jpeg;
 use crate::parameters::{PARAMETERS_URI, ParameterCatalogue};
 use crate::stats::PhotoStats;
-use crate::style_skills;
+use crate::{skills, style_skills};
 
 /// The largest preview, in pixels on the long edge: enough to judge an edit, small enough for
 /// an agent's context.
@@ -45,7 +46,9 @@ pub(crate) const STATS_LONG_EDGE: usize = 1024;
 
 /// What the server tells an agent about itself when it connects.
 const INSTRUCTIONS: &str = "Rohditor is a RAW photo editor. These tools look at RAW photos and \
-    change their Rohditor edits: list_photos finds them, photo_info reads their metadata, \
+    change their Rohditor edits. Before your first edit, call get_editing_guide, unless you have \
+    loaded this server's skill edit-photos (the same text): it explains how to approach an \
+    edit. list_photos finds them, photo_info reads their metadata, \
     render_preview shows them and photo_stats measures their tones. get_edits reads a photo's \
     edits by named parameter (describe_parameters lists the names), and set_parameters, reset \
     and auto_adjust change them. add_mask adds a Subject or Sky AI mask as a mask layer, \
@@ -135,6 +138,7 @@ impl PhotoServer {
     #[must_use]
     pub fn new(host: Arc<dyn PhotoHost>) -> Self {
         let mut tools = Self::look_tools()
+            + Self::guide_tools()
             + Self::edit_tools()
             + Self::mask_tools()
             + Self::match_tools()
@@ -270,6 +274,7 @@ impl ServerHandler for PhotoServer {
             .enable_tools()
             .enable_prompts()
             .enable_resources()
+            .enable_skills()
             .build();
         ServerConfig::new(capabilities)
             .with_server_info(Implementation::new("rohditor", env!("CARGO_PKG_VERSION")))
@@ -322,7 +327,7 @@ impl ServerHandler for PhotoServer {
                 "Every named edit parameter and section, as describe_parameters returns them.",
             )
             .with_mime_type("application/json");
-        let mut resources = vec![catalogue];
+        let mut resources = vec![catalogue, skills::resource().map_err(internal)?];
         resources.extend(style_skills::resources(
             &self.style_skills().await.map_err(internal)?,
         ));
@@ -334,6 +339,9 @@ impl ServerHandler for PhotoServer {
         request: ReadResourceRequestParams,
         _context: RequestContext<RoleServer>,
     ) -> Result<ReadResourceResponse, ErrorData> {
+        if let Some(read) = skills::read_resource(&request.uri) {
+            return Ok(read.into());
+        }
         if request.uri != PARAMETERS_URI {
             let skills = self.style_skills().await.map_err(internal)?;
             return match style_skills::read_resource(&skills, &request.uri) {
@@ -349,6 +357,33 @@ impl ServerHandler for PhotoServer {
         let contents =
             ResourceContents::text(json, PARAMETERS_URI).with_mime_type("application/json");
         Ok(ReadResourceResult::new(vec![contents]).into())
+    }
+
+    /// The skill `edit-photos` and the style skills, each with its files' digests.
+    async fn list_skills(
+        &self,
+        _request: Option<PaginatedRequestParams>,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<ListSkillsResult, ErrorData> {
+        let host = Arc::clone(&self.host);
+        let skills = blocking(move |_| Ok(skills::list(&host.style_skills())))
+            .await
+            .flatten()
+            .map_err(internal)?;
+        Ok(ListSkillsResult::with_all_items(skills))
+    }
+
+    async fn get_skill(
+        &self,
+        request: GetSkillRequestParams,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<GetSkillResult, ErrorData> {
+        let host = Arc::clone(&self.host);
+        let skill = blocking(move |_| Ok(skills::get(&host.style_skills(), &request.uri)))
+            .await
+            .map_err(internal)?
+            .map_err(|reason| ErrorData::invalid_params(reason, None))?;
+        Ok(GetSkillResult::new(skill))
     }
 }
 

@@ -10,6 +10,7 @@ mod masks;
 mod match_tone;
 mod presets;
 mod save_style;
+mod skills;
 mod style;
 
 use std::fs;
@@ -274,6 +275,7 @@ async fn the_server_offers_the_tools() {
             "copy_settings",
             "describe_parameters",
             "export",
+            "get_editing_guide",
             "get_edits",
             "get_style_skill",
             "list_photos",

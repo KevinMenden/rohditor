@@ -19,7 +19,7 @@ const EXAMPLE_BYTES: &[u8] = b"\x89PNG-example";
 
 impl Shoot {
     /// Write the style skill "warm-film": +0.7 EV and +0.3 vibrance, with one example image.
-    fn write_warm_film(&self) {
+    pub(super) fn write_warm_film(&self) {
         let mut recipe = EditRecipe::default();
         recipe.light.exposure_ev = 0.7;
         recipe.color.vibrance = 0.3;
@@ -218,6 +218,7 @@ async fn the_skills_files_are_resources() {
         uris,
         [
             "rohditor://parameters",
+            "rohditor://skills/edit-photos/SKILL.md",
             "rohditor://style-skills/warm-film/SKILL.md",
             "rohditor://style-skills/warm-film/examples/before-after.png",
             "rohditor://style-skills/warm-film/preset.json",
