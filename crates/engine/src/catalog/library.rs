@@ -10,10 +10,10 @@ use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use rohditor_raw::SourceIdentity;
 use tracing::warn;
 
 use super::grid::{GridStep, grid_step};
+use super::state::ThumbnailVersion;
 use super::{CatalogSource, CatalogState, PhotoSelection, ThumbnailSlot};
 use rohditor_catalog::marks::MarksFilter;
 
@@ -67,9 +67,9 @@ pub struct LibraryState<T> {
     /// Which photos are shown, by rating, color label and pick flag.
     pub filter: MarksFilter,
     textures: HashMap<PathBuf, Texture<T>>,
-    /// Versions of photos whose thumbnail bytes could not be decoded, so
+    /// Thumbnails whose bytes could not be decoded, so
     /// failures are not retried every frame.
-    failures: HashMap<PathBuf, SourceIdentity>,
+    failures: HashMap<PathBuf, ThumbnailVersion>,
     /// Positions that intersected the viewport last frame.
     pub visible: (usize, usize),
     frame: u64,
@@ -78,8 +78,8 @@ pub struct LibraryState<T> {
 
 struct Texture<T> {
     texture: T,
-    /// The version of the photo it shows.
-    identity: SourceIdentity,
+    /// The thumbnail it shows.
+    version: ThumbnailVersion,
     last_used: u64,
 }
 
@@ -326,15 +326,15 @@ impl<T> LibraryState<T> {
             let Some(catalog_index) = self.order.get(position).copied() else {
                 continue;
             };
-            let (Some(path), Some(identity), Some(ThumbnailSlot::Ready(thumbnail))) = (
+            let (Some(path), Some(version), Some(ThumbnailSlot::Ready(thumbnail))) = (
                 catalog.entry_path(catalog_index),
-                catalog.identity(catalog_index),
+                catalog.thumbnail_version(catalog_index),
                 catalog.slot(catalog_index),
             ) else {
                 continue;
             };
             if let Some(entry) = self.textures.get_mut(path)
-                && entry.identity == identity
+                && entry.version == version
             {
                 entry.last_used = self.frame;
                 continue;
@@ -343,14 +343,14 @@ impl<T> LibraryState<T> {
                 self.decode_pending = true;
                 continue;
             }
-            if self.failures.get(path) == Some(&identity) {
+            if self.failures.get(path) == Some(&version) {
                 continue;
             }
             match decode_thumbnail(thumbnail.bytes()) {
                 Ok(decoded) => {
                     let entry = Texture {
                         texture: upload(path, decoded),
-                        identity,
+                        version,
                         last_used: self.frame,
                     };
                     self.textures.insert(path.to_path_buf(), entry);
@@ -364,7 +364,7 @@ impl<T> LibraryState<T> {
                         path = %path.display(),
                         "library thumbnail decoding failed"
                     );
-                    self.failures.insert(path.to_path_buf(), identity);
+                    self.failures.insert(path.to_path_buf(), version);
                 }
             }
         }
@@ -444,6 +444,7 @@ fn evict_least_recently_used<T>(textures: &mut HashMap<PathBuf, Texture<T>>, cap
 mod tests {
     use image::{Rgb, RgbImage};
     use rohditor_catalog::{ScannedFile, Thumbnail, scan_files, scan_folder};
+    use rohditor_raw::SourceIdentity;
 
     use super::*;
     use crate::catalog::test_directory::TestDirectory;
@@ -786,6 +787,33 @@ mod tests {
     }
 
     #[test]
+    fn a_new_thumbnail_of_an_unchanged_photo_gets_a_new_texture() {
+        let directory = TestDirectory::new();
+        let photo = directory.create_arw("a.arw");
+        let (mut catalog, mut library) = (CatalogState::default(), LibraryState::<u32>::default());
+        show(&mut catalog, &mut library, 1, folder(&directory));
+        let mut uploads = 0;
+        let mut fill = |catalog: &CatalogState| {
+            library.fill_textures(catalog, (0, 1), |_, _| {
+                uploads += 1;
+                uploads
+            });
+            library.texture(&photo).copied()
+        };
+        let thumbnail = |shade| {
+            let image = RgbImage::from_pixel(3, 2, Rgb([shade; 3]));
+            let options = rohditor_catalog::ThumbnailOptions::default();
+            ThumbnailResult::Ready(Thumbnail::encode(&image, options).expect("encode"))
+        };
+        resolve(&mut catalog, 1, &photo, thumbnail(10), None);
+        assert_eq!(fill(&catalog), Some(1));
+        resolve(&mut catalog, 1, &photo, thumbnail(10), None);
+        assert_eq!(fill(&catalog), Some(1), "the same picture again");
+        resolve(&mut catalog, 1, &photo, thumbnail(200), None);
+        assert_eq!(fill(&catalog), Some(2), "the photo was edited");
+    }
+
+    #[test]
     fn a_range_wider_than_the_cap_keeps_all_of_its_textures() {
         let directory = TestDirectory::new();
         let count = TEXTURE_CAP + 40;
@@ -896,7 +924,7 @@ mod tests {
         for (last_used, path) in [(1_u64, "a"), (2, "b"), (3, "c")] {
             let entry = Texture {
                 texture: (),
-                identity: IDENTITY,
+                version: (IDENTITY, 0),
                 last_used,
             };
             textures.insert(PathBuf::from(path), entry);

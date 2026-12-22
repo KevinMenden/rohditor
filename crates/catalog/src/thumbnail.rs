@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -86,6 +87,26 @@ impl Thumbnail {
             height,
             bytes: Arc::from(bytes),
         }
+    }
+
+    /// Encode `image`, reduced to the longest edge of `options`.
+    pub fn encode(image: &RgbImage, options: ThumbnailOptions) -> Result<Self, image::ImageError> {
+        let (width, height) =
+            thumbnail_dimensions(image.width(), image.height(), options.max_long_edge());
+        let resized = if (width, height) == image.dimensions() {
+            Cow::Borrowed(image)
+        } else {
+            Cow::Owned(image::imageops::resize(
+                image,
+                width,
+                height,
+                FilterType::Triangle,
+            ))
+        };
+        let mut bytes = Vec::new();
+        JpegEncoder::new_with_quality(&mut bytes, options.jpeg_quality())
+            .encode_image(resized.as_ref())?;
+        Ok(Self::new(width, height, bytes))
     }
 
     #[must_use]
@@ -225,30 +246,14 @@ where
             })?
             .to_rgb8();
         let oriented = orient_rgb8(&decoded, info.orientation, path)?;
-        let (width, height) = thumbnail_dimensions(
-            oriented.width(),
-            oriented.height(),
-            self.options.max_long_edge(),
-        );
-        let resized = if (width, height) == oriented.dimensions() {
-            oriented
-        } else {
-            image::imageops::resize(&oriented, width, height, FilterType::Triangle)
-        };
-
-        let mut bytes = Vec::new();
-        JpegEncoder::new_with_quality(&mut bytes, self.options.jpeg_quality())
-            .encode_image(&resized)
-            .map_err(|source| ThumbnailError::Encode {
+        let thumbnail = Thumbnail::encode(&oriented, self.options).map_err(|source| {
+            ThumbnailError::Encode {
                 path: path.to_path_buf(),
                 source,
-            })?;
+            }
+        })?;
         Ok(GeneratedThumbnail {
-            outcome: ThumbnailOutcome::Ready(Thumbnail::new(
-                resized.width(),
-                resized.height(),
-                bytes,
-            )),
+            outcome: ThumbnailOutcome::Ready(thumbnail),
             captured_at,
         })
     }

@@ -81,7 +81,7 @@ pub use pipeline::{
     SensorCameraMetadata, SensorCrop, SensorDevelopmentDescription, SensorLayout,
     SpatialCompletionDescription, SpatialOptics, StageTimings, detail_is_active,
     gain_map_export_image, linear_headroom, local_detail_variants, neural_denoise_matches,
-    render_mask_overlay_from_base,
+    render_mask_overlay_from_base, thumbnail_recipe,
 };
 pub use plugin_stage::PluginSet;
 pub use rendering::{

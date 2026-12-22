@@ -1,13 +1,12 @@
 # The screenshots of the user guide, as a script for the UI driver
 # (apps/desktop/src/ui_tests/driver.rs). To take them again, put these files in a folder of
-# their own; all are public domain (CC0) from https://raw.pixls.us, renamed as below (add
-# /nice/ and the name to the address, such as /getfile.php/964/nice/River.ARW):
+# their own; all are public domain (CC0) from https://raw.pixls.us, renamed as below:
 #
-#   River.ARW          Sony SLT-A55             /getfile.php/964
-#   Autumn-stream.ARW  Sony ILCE-6000           /getfile.php/1971
-#   Daisy.CR2          Canon EOS 760D           /getfile.php/2094
-#   Sunset.CR2         Canon EOS Rebel T5       /getfile.php/1411
-#   Butterfly.RW2      Panasonic DMC-TZ101      /getfile.php/1698
+#   River.ARW          Sony SLT-A55             /getfile.php/964/nice/
+#   Autumn-stream.ARW  Sony ILCE-6000           /getfile.php/1971/nice/
+#   Daisy.CR2          Canon EOS 760D           /getfile.php/2094/nice/
+#   Sunset.CR2         Canon EOS Rebel T5       /getfile.php/1411/nice/
+#   Butterfly.RW2      Panasonic DMC-TZ101      /getfile.php/1698/nice/
 #
 # Then, with the Noto Sans fonts installed, from the root of the repository:
 #
@@ -55,3 +54,25 @@ keys secondary-?
 keys secondary-,
 click settings-section:Editing
 shot mcp-server
+
+keys escape
+click button:tool-crop
+click dropdown:crop-aspect
+click menu:16:9
+shot crop-and-geometry
+
+keys escape
+keys shift-p s a v e enter
+keys s o f t space s h a d o w s enter
+scroll adjustment:Contrast 0 -500
+drag adjustment:Saturation -200 0
+keys escape shift-p s a v e enter
+keys b l a c k space a n d space w h i t e enter
+keys secondary-z
+keys escape shift-p b l a c k enter
+scroll adjustment:Saturation 0 -5000
+shot presets
+
+scroll section:Presets 0 5000
+keys escape y
+shot undo-and-compare

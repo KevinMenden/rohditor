@@ -2,8 +2,8 @@
 //! index, and the smart collections.
 //!
 //! Follows the [`Session`]: opening a photo shows its folder and reveals it in
-//! the tree, saving a sidecar refreshes the photo's row in the search index,
-//! and thumbnails wait while the photo needs the CPU. The session does not know
+//! the tree, saving a sidecar refreshes the photo's row in the search index and
+//! its thumbnail, and thumbnails wait while the photo needs the CPU. The session does not know
 //! about the library.
 
 mod albums;
@@ -12,6 +12,7 @@ mod marks;
 mod shown;
 mod tree;
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -101,7 +102,10 @@ impl Library {
         .detach();
         cx.observe(session, |library, session, cx| {
             let session = session.read(cx);
-            library.coordinator.set_paused(session.busy());
+            let editing = session
+                .document()
+                .is_some_and(|document| document.edits.gesture_active());
+            library.coordinator.set_paused(session.busy() || editing);
             if session.document().is_none() && library.state.selection.open().is_some() {
                 library.state.selection.clear_open();
                 cx.notify();
@@ -266,6 +270,16 @@ impl Library {
         }
     }
 
+    /// The photos on screen.
+    fn visible_photos(&self) -> HashSet<PathBuf> {
+        let (start, end) = self.visible.unwrap_or_default();
+        let shown = self.state.paths(&self.catalog).skip(start);
+        shown
+            .take(end.saturating_sub(start))
+            .map(Path::to_path_buf)
+            .collect()
+    }
+
     /// Process what arrived since the last call and decode thumbnails that are due.
     pub fn tick(&mut self, cx: &mut Context<Self>) {
         self.tick_index(cx);
@@ -279,6 +293,7 @@ impl Library {
         }
         self.state.begin_frame();
         self.state.sync(&self.catalog);
+        self.coordinator.set_visible(self.visible_photos());
         if let Some(visible) = self.visible {
             let retired = &self.retired;
             self.state

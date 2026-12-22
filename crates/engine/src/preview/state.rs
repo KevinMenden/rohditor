@@ -451,6 +451,15 @@ mod tests {
         edited.color.saturation = 0.4;
         assert_eq!(preview.gpu_refusal_reason(&edited), Some("too big"));
 
+        let mut cropped = edited.clone();
+        cropped.geometry.crop = Some(rohditor_edit::NormalizedCropRect {
+            left: 0.2,
+            top: 0.2,
+            right: 0.8,
+            bottom: 0.8,
+        });
+        assert_eq!(preview.gpu_refusal_reason(&cropped), None);
+
         let mut smaller = edited.clone();
         smaller.retouch.spots[0].radius = 0.05;
         assert_eq!(preview.gpu_refusal_reason(&smaller), None);

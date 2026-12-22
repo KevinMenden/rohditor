@@ -1,17 +1,22 @@
 //! The catalog thread: scans, folder listings and thumbnails.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
 
 use rohditor_catalog::{
-    CachedThumbnail, CatalogEntry, GeneratedThumbnail, ScanError, ScannedFile, ThumbnailCache,
-    ThumbnailGenerator, ThumbnailOptions, ThumbnailOutcome, list_folder, scan_files, scan_folder,
-    scan_unsupported_raw,
+    CachedThumbnail, CatalogEntry, EditFingerprint, GeneratedThumbnail, ScanError, ScannedFile,
+    Thumbnail, ThumbnailCache, ThumbnailGenerator, ThumbnailOptions, ThumbnailOutcome, list_folder,
+    scan_files, scan_folder, scan_unsupported_raw,
 };
+use rohditor_core::CancellationToken;
+use rohditor_edit::EditRecipe;
 use rohditor_raw::{RawDecoder, RawError, RawSession};
 use tracing::{info, warn};
 
+use super::edited::{EditedThumbnailError, EditedThumbnails, fingerprint};
+use super::interrupt::Interrupt;
+use super::queue::{Shown, Step, ThumbnailQueue};
 use super::{CatalogEvent, CatalogSource, ThumbnailResult};
 use crate::persistence;
 use crate::wake::EventSink;
@@ -21,13 +26,16 @@ use rohditor_catalog::marks::PhotoMarks;
 pub(super) enum CatalogRequest {
     Show(CatalogSource),
     ListFolder(PathBuf),
+    /// The photos on screen, whose thumbnails come first.
+    SetVisible(HashSet<PathBuf>),
+    SidecarSaved(PathBuf),
     SetPaused(bool),
     Shutdown,
 }
 
 /// `ThumbnailGenerator` owns its decoder, so the shared worker decoder is
 /// wrapped in a sized newtype that forwards to the trait object.
-pub(super) struct SharedDecoder(pub(super) Arc<dyn RawDecoder>);
+struct SharedDecoder(Arc<dyn RawDecoder>);
 
 impl RawDecoder for SharedDecoder {
     fn open(&self, path: &Path) -> Result<Box<dyn RawSession>, RawError> {
@@ -38,42 +46,55 @@ impl RawDecoder for SharedDecoder {
 struct CatalogWorker {
     sink: EventSink<CatalogEvent>,
     generator: ThumbnailGenerator<SharedDecoder>,
+    edited: EditedThumbnails,
     cache: Option<ThumbnailCache>,
     options: ThumbnailOptions,
     generation: u64,
-    entries: Vec<CatalogEntry>,
-    /// Next index to fill; entries are visited once per folder scan.
-    cursor: usize,
+    queue: ThumbnailQueue,
     paused: bool,
 }
 
 pub(super) fn catalog_worker_loop(
     requests: mpsc::Receiver<CatalogRequest>,
     sink: EventSink<CatalogEvent>,
-    generator: ThumbnailGenerator<SharedDecoder>,
+    decoder: Arc<dyn RawDecoder>,
     cache: Option<ThumbnailCache>,
+    interrupt: Interrupt,
 ) {
+    let options = ThumbnailOptions::default();
     let mut worker = CatalogWorker {
         sink,
-        generator,
+        generator: ThumbnailGenerator::new(SharedDecoder(Arc::clone(&decoder)), options),
+        edited: EditedThumbnails::new(decoder),
         cache,
-        options: ThumbnailOptions::default(),
+        options,
         generation: 0,
-        entries: Vec::new(),
-        cursor: 0,
+        queue: ThumbnailQueue::default(),
         paused: false,
     };
-    while let Ok(request) = requests.recv() {
-        if !worker.handle_request(request) {
-            break;
-        }
+    // One thumbnail at a time, so that requests take effect between photos.
+    loop {
+        let cancellation = interrupt.arm();
         while let Ok(request) = requests.try_recv() {
             if !worker.handle_request(request) {
                 return;
             }
         }
-        if !worker.fill(&requests) {
-            return;
+        let next = if worker.paused {
+            None
+        } else {
+            worker.queue.next()
+        };
+        match next {
+            Some((index, step)) => worker.work_on(index, step, &cancellation),
+            None => {
+                let handled = requests
+                    .recv()
+                    .map(|request| worker.handle_request(request));
+                if handled != Ok(true) {
+                    return;
+                }
+            }
         }
     }
 }
@@ -91,6 +112,14 @@ impl CatalogWorker {
                 self.send(CatalogEvent::FolderListed { folder, result });
                 true
             }
+            CatalogRequest::SetVisible(photos) => {
+                self.queue.set_visible(photos);
+                true
+            }
+            CatalogRequest::SidecarSaved(photo) => {
+                self.queue.refresh(&photo);
+                true
+            }
             CatalogRequest::SetPaused(paused) => {
                 self.paused = paused;
                 true
@@ -101,8 +130,7 @@ impl CatalogWorker {
 
     fn start_scan(&mut self, source: CatalogSource) {
         self.generation += 1;
-        self.entries.clear();
-        self.cursor = 0;
+        self.queue.replace([]);
         let generation = self.generation;
         self.send(CatalogEvent::ScanStarted {
             generation,
@@ -116,12 +144,13 @@ impl CatalogWorker {
         };
         match files {
             Ok(files) => {
-                self.entries = files
+                let entries: Vec<_> = files
                     .iter()
                     .filter_map(ScannedFile::entry)
                     .cloned()
                     .collect();
-                let marks = read_marks(&self.entries);
+                let marks = read_marks(&entries);
+                self.queue.replace(entries);
                 // Before the entries, which end the scan: an empty folder must never show
                 // "no RAW files" for a moment before it learns about the unsupported ones.
                 if let CatalogSource::Folder(folder) = &source {
@@ -166,36 +195,84 @@ impl CatalogWorker {
         self.sink.send(event);
     }
 
-    /// Generate thumbnails one at a time while unpaused, interleaving request
-    /// handling so scans and pause changes take effect between files.
-    fn fill(&mut self, requests: &mpsc::Receiver<CatalogRequest>) -> bool {
-        while !self.paused {
-            let Some(index) = self.next_pending() else {
-                return true;
-            };
-            self.emit_thumbnail(index);
-            while let Ok(request) = requests.try_recv() {
-                if !self.handle_request(request) {
-                    return false;
-                }
+    fn work_on(&mut self, index: usize, step: Step, cancellation: &CancellationToken) {
+        let photo = self.queue.photo(index);
+        let Some((recipe, edit)) = read_edit(photo.entry.path()) else {
+            if photo.shown != Shown::Unedited {
+                self.show_unedited(index);
             }
+            return;
+        };
+        if photo.shown == Shown::Edited(edit.clone()) {
+            return;
         }
-        true
+        if let Some(cached) = self.load_cached(&photo.entry, Some(&edit)) {
+            self.show_edited(index, edit, cached.thumbnail, cached.captured_at);
+            return;
+        }
+        match step {
+            Step::Load => {
+                // Something to look at until the render is done. An earlier edit is closer to
+                // it than the camera's picture.
+                if photo.shown == Shown::Nothing {
+                    self.show_unedited(index);
+                }
+                self.queue.push(index, Step::Render);
+            }
+            Step::Render => self.render(index, &recipe, edit, cancellation),
+        }
     }
 
-    fn next_pending(&mut self) -> Option<usize> {
-        if self.cursor < self.entries.len() {
-            let index = self.cursor;
-            self.cursor += 1;
-            Some(index)
-        } else {
-            None
+    fn render(
+        &mut self,
+        index: usize,
+        recipe: &EditRecipe,
+        edit: EditFingerprint,
+        cancellation: &CancellationToken,
+    ) {
+        let entry = &self.queue.photo(index).entry;
+        let rendered = self
+            .edited
+            .render(entry.path(), recipe, self.options, cancellation);
+        match rendered {
+            Ok((thumbnail, captured_at)) => {
+                self.store(entry, Some(&edit), &thumbnail, captured_at.as_deref());
+                self.show_edited(index, edit, thumbnail, captured_at);
+            }
+            Err(EditedThumbnailError::Cancelled) => self.queue.push(index, Step::Render),
+            Err(error) => warn!(
+                %error,
+                path = %entry.path().display(),
+                "could not render the thumbnail of an edited photo"
+            ),
         }
     }
 
-    fn emit_thumbnail(&self, index: usize) {
-        let entry = &self.entries[index];
-        let (outcome, captured_at) = self.generate(entry);
+    fn show_unedited(&mut self, index: usize) {
+        let (outcome, captured_at) = self.generate(&self.queue.photo(index).entry);
+        self.show(index, Shown::Unedited, outcome, captured_at);
+    }
+
+    fn show_edited(
+        &mut self,
+        index: usize,
+        edit: EditFingerprint,
+        thumbnail: Thumbnail,
+        captured_at: Option<String>,
+    ) {
+        let outcome = ThumbnailResult::Ready(thumbnail);
+        self.show(index, Shown::Edited(edit), outcome, captured_at);
+    }
+
+    fn show(
+        &mut self,
+        index: usize,
+        shown: Shown,
+        outcome: ThumbnailResult,
+        captured_at: Option<String>,
+    ) {
+        self.queue.set_shown(index, shown);
+        let entry = &self.queue.photo(index).entry;
         self.send(CatalogEvent::ThumbnailReady {
             generation: self.generation,
             path: entry.path().to_path_buf(),
@@ -205,41 +282,54 @@ impl CatalogWorker {
         });
     }
 
-    /// Cache-first thumbnail generation; cache failures degrade to direct
-    /// generation instead of blocking the catalog. Capture dates travel with
+    /// A cached thumbnail. A cache that cannot be read only costs making it again.
+    fn load_cached(
+        &self,
+        entry: &CatalogEntry,
+        edit: Option<&EditFingerprint>,
+    ) -> Option<CachedThumbnail> {
+        let cached = self.cache.as_ref()?.load(entry, self.options, edit);
+        cached.unwrap_or_else(|error| {
+            warn!(
+                %error,
+                path = %entry.path().display(),
+                "catalog thumbnail cache read failed"
+            );
+            None
+        })
+    }
+
+    fn store(
+        &self,
+        entry: &CatalogEntry,
+        edit: Option<&EditFingerprint>,
+        thumbnail: &Thumbnail,
+        captured_at: Option<&str>,
+    ) {
+        if let Some(cache) = &self.cache
+            && let Err(error) = cache.store(entry, self.options, edit, thumbnail, captured_at)
+        {
+            warn!(
+                %error,
+                path = %entry.path().display(),
+                "catalog thumbnail cache write failed"
+            );
+        }
+    }
+
+    /// Cache-first thumbnail of the embedded preview; cache failures degrade
+    /// to direct generation instead of blocking the catalog. Capture dates travel with
     /// the thumbnail, from either the cache or the fresh probe.
     fn generate(&self, entry: &CatalogEntry) -> (ThumbnailResult, Option<String>) {
-        if let Some(cache) = &self.cache {
-            match cache.load(entry, self.options) {
-                Ok(Some(CachedThumbnail {
-                    thumbnail,
-                    captured_at,
-                })) => return (ThumbnailResult::Ready(thumbnail), captured_at),
-                Ok(None) => {}
-                Err(error) => {
-                    warn!(
-                        %error,
-                        path = %entry.path().display(),
-                        "catalog thumbnail cache read failed"
-                    );
-                }
-            }
+        if let Some(cached) = self.load_cached(entry, None) {
+            return (ThumbnailResult::Ready(cached.thumbnail), cached.captured_at);
         }
         match self.generator.generate(entry.path()) {
             Ok(GeneratedThumbnail {
                 outcome: ThumbnailOutcome::Ready(thumbnail),
                 captured_at,
             }) => {
-                if let Some(cache) = &self.cache
-                    && let Err(error) =
-                        cache.store(entry, self.options, &thumbnail, captured_at.as_deref())
-                {
-                    warn!(
-                        %error,
-                        path = %entry.path().display(),
-                        "catalog thumbnail cache write failed"
-                    );
-                }
+                self.store(entry, None, &thumbnail, captured_at.as_deref());
                 (ThumbnailResult::Ready(thumbnail), captured_at)
             }
             Ok(GeneratedThumbnail {
@@ -247,6 +337,21 @@ impl CatalogWorker {
                 captured_at,
             }) => (ThumbnailResult::Placeholder(reason), captured_at),
             Err(error) => (ThumbnailResult::Failed(error.to_string()), None),
+        }
+    }
+}
+
+/// The saved edit of a photo. One that cannot be read shows the photo unedited.
+fn read_edit(photo: &Path) -> Option<(EditRecipe, EditFingerprint)> {
+    let recipe = persistence::load_recipe(photo).unwrap_or_else(|error| {
+        warn!(%error, "could not read the edit of a photo for its thumbnail");
+        None
+    })?;
+    match fingerprint(&recipe) {
+        Ok(edit) => Some((recipe, edit)),
+        Err(error) => {
+            warn!(%error, "could not identify the edit of a photo for its thumbnail");
+            None
         }
     }
 }

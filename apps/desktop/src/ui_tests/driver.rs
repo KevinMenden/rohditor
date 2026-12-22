@@ -21,8 +21,9 @@
 //! release
 //! scroll SEL DX DY        # wheel over SEL; positive DY scrolls up
 //! keys secondary-f m o i r e   # keystrokes, as in the compiled tests
-//! agent MESSAGE           # show the agent panel with the fake agent of `rohditor-agent`, send
-//!                         # it MESSAGE and wait until it asks for permission
+//! agent MESSAGE           # open the closed agent panel with the fake agent of
+//!                         # `rohditor-agent`, send it MESSAGE and wait until it asks for
+//!                         # permission
 //! shot NAME               # NAME.png and NAME.txt, after the preview and the thumbnails
 //!                         # have settled
 //! ```
@@ -291,7 +292,9 @@ impl Driver {
             .harness
             .with_session(|session, _| session.document().is_some());
         if photo_open {
-            self.harness.wait_until("the edited preview", settled);
+            self.harness.wait_until("the edited preview", |session| {
+                (settled(session) || crop_settled(session)) && before_shown(session)
+            });
         }
         self.wait_for_thumbnails();
         let image = self.harness.screenshot();
@@ -314,6 +317,20 @@ impl Driver {
         std::fs::write(self.output.join(format!("{name}.txt")), list).expect("list is written");
         eprintln!("shot {}", png.display());
     }
+}
+
+/// [`settled`] for the Crop tool, which shows the whole photo: that has no histogram to wait for.
+fn crop_settled(session: &Session) -> bool {
+    session.crop_draft().is_some()
+        && gpu_frame_shown(session)
+        && session
+            .document()
+            .is_some_and(|document| document.preview.status.is_none())
+}
+
+/// The before is on screen, if the photo is being compared.
+fn before_shown(session: &Session) -> bool {
+    session.before_baseline().is_none() || session.before_display().is_some()
 }
 
 /// A scratch folder called "Photos" with a copy of every file in `photos`.

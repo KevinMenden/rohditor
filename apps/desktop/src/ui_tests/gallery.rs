@@ -289,3 +289,67 @@ fn the_gallery_shows_the_thumbnails_of_photos() {
     harness.keys("right enter");
     assert_eq!(open_photo(&mut harness), Some(second));
 }
+
+/// The mean brightness of the middle of a thumbnail.
+fn thumbnail_brightness(harness: &mut Harness, name: &str) -> f64 {
+    let bounds = harness.find(name);
+    let shot = harness.screenshot();
+    let scale = shot.width() as f32 / WINDOW.width.as_f32();
+    let center = bounds.center();
+    let start = |middle: Pixels| (middle.as_f32() * scale) as u32 - 10;
+    let middle = image::imageops::crop_imm(&shot, start(center.x), start(center.y), 20, 20);
+    let sum: u32 = (middle.to_image().pixels())
+        .map(|pixel| {
+            pixel.0[..3]
+                .iter()
+                .map(|&value| u32::from(value))
+                .sum::<u32>()
+        })
+        .sum();
+    f64::from(sum) / (20.0 * 20.0 * 3.0)
+}
+
+#[test]
+#[ignore = "requires a wgpu adapter and ROHDITOR_RAW"]
+fn thumbnails_follow_the_edits() {
+    let Some((mut harness, first, _)) = opened("gallery-edits") else {
+        return;
+    };
+    let ready = |library: &Library| {
+        (0..library.len()).all(|position| {
+            library
+                .photo(position)
+                .is_some_and(|photo| photo.thumbnail.is_some())
+        })
+    };
+    harness.keys("g");
+    harness.wait_for_library("the camera's thumbnails", ready);
+    let before = thumbnail_brightness(&mut harness, "thumbnail:A.ARW");
+    let untouched = thumbnail_brightness(&mut harness, "thumbnail:B.ARW");
+
+    harness.keys("e");
+    let slider = harness.find(EXPOSURE).center();
+    harness.press(slider, 1);
+    harness.drag_to(slider - point(px(60.0), px(0.0)));
+    harness.release(slider - point(px(60.0), px(0.0)));
+    harness.wait_until("the autosave", |session| {
+        session
+            .document()
+            .is_some_and(|document| !document.is_dirty())
+    });
+    assert!(
+        persistence::load_recipe(&first)
+            .expect("sidecar is readable")
+            .is_some()
+    );
+    harness.keys("g");
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while thumbnail_brightness(&mut harness, "thumbnail:A.ARW") > before * 0.7 {
+        assert!(Instant::now() < deadline, "the thumbnail shows no edit");
+        harness.wait_for_library("thumbnails", ready);
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let other = thumbnail_brightness(&mut harness, "thumbnail:B.ARW");
+    assert!((other - untouched).abs() < 1.0, "B was not edited");
+    harness.capture("gallery-edited");
+}

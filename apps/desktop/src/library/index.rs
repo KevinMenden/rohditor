@@ -55,9 +55,10 @@ impl Library {
         cx.notify();
     }
 
-    /// Notify the index that `path`'s sidecar was written on disk so its row
-    /// updates immediately.
+    /// `path`'s sidecar was written on disk: its row in the index and its
+    /// thumbnail follow.
     pub fn notify_sidecar_saved(&mut self, path: PathBuf) {
+        let _ = self.coordinator.sidecar_saved(path.clone());
         let _ = self.index.refresh_photo_sidecar(path);
     }
 
