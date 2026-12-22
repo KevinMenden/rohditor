@@ -7,11 +7,14 @@ use rohditor_color::{
     A_WHITE, D50_WHITE, D55_WHITE, D65_WHITE, D75_WHITE, GamutMapResult, clip_linear_srgb,
     compress_linear_srgb_chroma, linear_srgb_to_srgb,
 };
-use rohditor_edit::{CameraProfileSelection, TEMPERATURE_RANGE, TINT_RANGE, WhiteBalance};
+use rohditor_edit::{CameraProfileSelection, WhiteBalance};
+#[cfg(feature = "raw")]
+use rohditor_edit::{TEMPERATURE_RANGE, TINT_RANGE};
 use rohditor_image::{
     CameraCalibration, CameraColorMatrix, CameraMatrixOrigin, DisplayColorSpace, DisplayRgbImage,
     LinearRgbImage, LinearRgbSpace, WhiteBalanceGains, allocate_zeroed_f32,
 };
+#[cfg(feature = "raw")]
 use rohditor_raw::RawFileInfo;
 
 use super::illuminant_blend::{Calibration, blend_calibrations};
@@ -280,6 +283,7 @@ pub fn camera_profile_key(selection: &CameraProfileSelection) -> CameraProfileKe
 ///
 /// A D65 matrix is preferred for the Phase 2 baseline. D50 and Standard Light A
 /// matrices are supported with Bradford adaptation when no D65 matrix exists.
+#[cfg(feature = "raw")]
 pub fn camera_color_transform(info: &RawFileInfo) -> Result<CameraColorTransform, PipelineError> {
     let calibration = info.camera_calibration();
     Ok(automatic_camera_color(&calibration)?.0)
@@ -290,6 +294,7 @@ pub fn camera_color_transform(info: &RawFileInfo) -> Result<CameraColorTransform
 /// color is then resolved for the neutral Temperature/Tint, so that Temperature/Tint
 /// stays usable (rendering As Shot still reports the missing metadata). `None` when
 /// the photo has no usable calibration.
+#[cfg(feature = "raw")]
 #[must_use]
 pub fn resolve_as_shot_camera_color(
     info: &RawFileInfo,
@@ -804,13 +809,13 @@ mod tests {
         CalibrationIlluminant, MatrixCalibration, MatrixCameraProfile, ProfileTable,
     };
     use rohditor_edit::{CameraProfileSelection, WhiteBalance};
-    use rohditor_image::{CameraColorMatrix, CameraMatrixOrigin};
+    use rohditor_image::{CameraCalibration, CameraColorMatrix, CameraMatrixOrigin};
 
     use super::{
         D50_WHITE, adapt_xyz_to_d65, camera_profile_key, clip_linear_srgb_for_output,
         convert_rec2020_to_display_srgb, resolve_camera_color,
     };
-    use rohditor_image::CameraCalibration;
+
     use rohditor_image::{DisplayColorSpace, LinearRgbImage, LinearRgbSpace};
 
     fn assert_close(actual: f32, expected: f32, tolerance: f32) {

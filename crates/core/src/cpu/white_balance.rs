@@ -3,15 +3,19 @@
 use rayon::prelude::*;
 use rohditor_edit::{TEMPERATURE_RANGE, TINT_RANGE, WHITE_BALANCE_MULTIPLIER_RANGE, WhiteBalance};
 use rohditor_image::{LinearRgbImage, LinearRgbSpace, WhiteBalanceGains};
+#[cfg(feature = "raw")]
 use rohditor_raw::RawFileInfo;
 
 use super::common::require_space;
-use crate::color::{CameraColorTransform, camera_color_transform};
+use crate::color::CameraColorTransform;
+#[cfg(feature = "raw")]
+use crate::color::camera_color_transform;
 use crate::white_balance::camera_gains_from_as_shot_coordinates;
 use crate::{CancellationToken, PipelineError};
 
 /// Resolve As Shot, relative Manual multipliers, or absolute camera-calibrated
 /// Temperature/Tint coordinates into effective camera gains.
+#[cfg(feature = "raw")]
 pub fn white_balance_gains(
     info: &RawFileInfo,
     selection: WhiteBalance,

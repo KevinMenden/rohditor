@@ -3,23 +3,41 @@
 //! Sensor mosaics, scene-linear RGB, and display-encoded RGB deliberately use
 //! distinct public types. The CPU implementation in this crate is the behavior
 //! that later preview and GPU implementations must match.
+//!
+//! The `raw` feature (on by default) holds everything that starts from a RAW, and exports. Without
+//! it the crate still renders edits from a smart preview ([`render_from_smart_preview`]) and
+//! depends on none of `rohditor-raw`, `rohditor-demosaic`, `rohditor-highlight` and
+//! `rohditor-optics`, whose code derived from RawTherapee and darktable must stay out of the
+//! phone app.
+
+// Helpers of the render stages that only the RAW side calls.
+#![cfg_attr(not(feature = "raw"), allow(dead_code, unused_imports))]
 
 mod analysis;
+mod base_render;
+#[cfg(feature = "raw")]
 mod camera_look;
 mod cancel;
 mod color;
 mod cpu;
 mod cpu_only;
+#[cfg(feature = "raw")]
 mod demosaic;
+#[cfg(feature = "raw")]
 pub use demosaic::NEURAL_FALLBACK_DEMOSAIC;
 mod editing;
 mod error;
+#[cfg(feature = "raw")]
 mod export;
 mod export_resize;
 mod geometry;
+#[cfg(feature = "raw")]
 mod highlight;
+#[cfg(feature = "raw")]
 mod optics;
+#[cfg(feature = "raw")]
 mod output;
+#[cfg(feature = "raw")]
 mod pipeline;
 mod plugin_stage;
 mod rendering;
@@ -31,57 +49,72 @@ mod white_balance;
 pub use rohditor_camera_profile::{CAMERA_PROFILE_EVALUATOR_VERSION, MAX_TABLE_ENTRIES};
 
 pub use analysis::{ClipFlags, ClippingMask, HEADROOM_STOP_SCALE, HeadroomMap, Histogram};
+pub use base_render::{
+    CPU_WORKING_SET_LIMIT_BYTES, DetailProvenance, FALSE_COLOR_ALGORITHM_VERSION, LocalDetailImage,
+    NOISE_REDUCTION_ALGORITHM_VERSION, detail_is_active, local_detail_variants,
+    render_from_smart_preview,
+};
+#[cfg(feature = "raw")]
 pub use camera_look::{CameraLook, CameraLookError, decode_camera_preview, match_camera_look};
 pub use cancel::CancellationToken;
 pub use color::{
     CameraColorTransform, CameraProfileKey, CameraProfileProvenance, LINEAR_REC2020_TO_XYZ_D65,
-    Matrix3, ProfileLook, ResolvedCameraColor, XYZ_D65_TO_LINEAR_REC2020, XYZ_D65_TO_LINEAR_SRGB,
-    adapt_xyz_to_d65, camera_color_transform, camera_profile_key, clip_linear_srgb_for_output,
+    Matrix3, OutputPolicy, ProfileLook, ResolvedCameraColor, XYZ_D65_TO_LINEAR_REC2020,
+    XYZ_D65_TO_LINEAR_SRGB, adapt_xyz_to_d65, camera_profile_key, clip_linear_srgb_for_output,
     convert_rec2020_to_display_srgb, linear_srgb_to_srgb, oklab_to_linear_srgb,
-    resolve_as_shot_camera_color, resolve_camera_color, srgb_to_linear_srgb,
+    resolve_camera_color, srgb_to_linear_srgb,
 };
+#[cfg(feature = "raw")]
+pub use color::{camera_color_transform, resolve_as_shot_camera_color};
 pub use cpu::{
-    BASE_RENDERING_HUE_PRESERVATION, DisplayOutput, HSL_CHANNEL_CENTERS,
+    BASE_RENDERING_HUE_PRESERVATION, DisplayOutput, DitherMode, HSL_CHANNEL_CENTERS,
     HSL_HUE_SHIFT_PER_FULL_VALUE, MaskAlphaImage, OutputSample, apply_adjustments,
-    apply_adjustments_extended, apply_effects, hsl_channel_weights, normalize_raw,
-    normalize_raw_preview, raw_crop_dimensions, render_display, render_display_srgb8,
-    render_extended_linear_with_geometry, render_mask_overlay_preview, white_balance_gains,
+    apply_adjustments_extended, apply_effects, hsl_channel_weights, render_display,
+    render_display_srgb8, render_extended_linear_with_geometry, render_mask_overlay_preview,
     white_balance_gains_from_calibration,
 };
+#[cfg(feature = "raw")]
+pub use cpu::{normalize_raw, normalize_raw_preview, raw_crop_dimensions, white_balance_gains};
 pub use cpu_only::cpu_only_stage_reason;
 pub use editing::{
-    MaskProxy, NOISE_ESTIMATOR_VERSION, StartingWhiteBalance, WhiteBalanceMode,
-    WhiteBalanceModeMemory, auto_tone, auto_white_balance, auto_white_balance_sample,
-    before_recipe, color_sample_srgb, default_recipe, developed_patch, estimate_noise_profile,
-    is_effectively_empty, noise_estimate_options, render_mask_proxy, sample_color_range,
-    sample_curve_input, sample_light_input, sample_mixer_channel, starting_recipe,
-    white_balance_from_camera_sample, with_default_noise_reduction,
+    MaskProxy, WhiteBalanceMode, WhiteBalanceModeMemory, auto_tone, before_recipe,
+    color_sample_srgb, default_recipe, developed_patch, is_effectively_empty, render_mask_proxy,
+    sample_color_range, sample_curve_input, sample_light_input, sample_mixer_channel,
+    white_balance_from_camera_sample,
+};
+#[cfg(feature = "raw")]
+pub use editing::{
+    NOISE_ESTIMATOR_VERSION, StartingWhiteBalance, auto_white_balance, auto_white_balance_sample,
+    estimate_noise_profile, noise_estimate_options, starting_recipe, with_default_noise_reduction,
 };
 pub use error::PipelineError;
+#[cfg(feature = "raw")]
 pub use export::{
-    BatchPlanner, CollisionPolicy, DescriptiveMetadata, DitherMode, ExportColorSpace,
-    ExportDestination, ExportError, ExportFolder, ExportFormat, ExportImage, ExportMetadataPolicy,
-    ExportNaming, ExportReport, ExportSettings, ExportSource, FileNameTemplate, GainMapExportImage,
+    BatchPlanner, CollisionPolicy, DescriptiveMetadata, ExportColorSpace, ExportDestination,
+    ExportError, ExportFolder, ExportFormat, ExportImage, ExportMetadataPolicy, ExportNaming,
+    ExportReport, ExportSettings, ExportSource, FileNameTemplate, GainMapExportImage,
     HDR_HEADROOM_STOPS_MAX, HDR_HEADROOM_STOPS_MIN, JPEG_QUALITY_DEFAULT, JPEG_QUALITY_MAX,
     JPEG_QUALITY_MIN, NamingError, OutputBitDepth, OutputMedium, OutputSharpening,
     OutputSharpeningStrength, OutputSize, PhotoNameInfo, PlannedExport, PngBitDepth,
     TiffCompression, UpscaleFactor, export_gain_map_image, export_image, upscale_export_image,
 };
 pub use geometry::{OutputGeometry, ResolvedCropRect};
+#[cfg(feature = "raw")]
 pub use highlight::HighlightDiagnostics;
+#[cfg(feature = "raw")]
 pub use optics::{embedded_lens_profile, optics_query_from_info};
+#[cfg(feature = "raw")]
 pub use output::{paths_refer_to_same_file, write_output_bytes};
+#[cfg(feature = "raw")]
 pub use pipeline::{
-    CPU_WORKING_SET_LIMIT_BYTES, CapturedCameraSource, CpuPipeline, CpuPreviewWorkspace,
-    DEFAULT_PREVIEW_LONG_EDGE, DEFRINGE_ALGORITHM_VERSION, DefringeContract, DefringeProvenance,
-    DemosaicedBase, DemosaicedCameraSource, DetailContract, DetailProvenance, ExportRenderResult,
-    ExtendedRenderResult, FALSE_COLOR_ALGORITHM_VERSION, GainMapRenderResult, LinearNormalization,
-    LocalDetailImage, MemoryEstimate, NOISE_REDUCTION_ALGORITHM_VERSION, NormalizationContract,
-    OutputPolicy, PreviewOptions, RawCropPolicy, ReconstructedPreview, RenderOptions, RenderResult,
+    CapturedCameraSource, CpuPipeline, CpuPreviewWorkspace, DEFAULT_PREVIEW_LONG_EDGE,
+    DEFRINGE_ALGORITHM_VERSION, DefringeContract, DefringeProvenance, DemosaicedBase,
+    DemosaicedCameraSource, DetailContract, ExportRenderResult, ExtendedRenderResult,
+    GainMapRenderResult, LinearNormalization, MemoryEstimate, NormalizationContract,
+    PreviewOptions, RawCropPolicy, ReconstructedPreview, RenderOptions, RenderResult,
     SensorCameraMetadata, SensorCrop, SensorDevelopmentDescription, SensorLayout,
-    SpatialCompletionDescription, SpatialOptics, StageTimings, detail_is_active,
-    gain_map_export_image, linear_headroom, local_detail_variants, neural_denoise_matches,
-    render_mask_overlay_from_base, thumbnail_recipe,
+    SpatialCompletionDescription, SpatialOptics, StageTimings, gain_map_export_image,
+    linear_headroom, neural_denoise_matches, render_mask_overlay_from_base, thumbnail_recipe,
 };
 pub use plugin_stage::PluginSet;
 pub use rendering::{
@@ -95,10 +128,12 @@ pub use rohditor_color::{
     CHROMA_COMPRESS_ALGORITHM_VERSION, GamutMapStatus, GamutMappingDiagnostics,
 };
 pub use rohditor_detail::NoiseProfile;
+#[cfg(feature = "raw")]
 pub use rohditor_highlight::{
     CLIP_ALGORITHM_VERSION, ChannelClipLevels, ClipStats, HighlightExecution,
     OPPOSED_ALGORITHM_VERSION, OpposedStats,
 };
+#[cfg(feature = "raw")]
 pub use rohditor_optics::{
     CorrectionComponents, DatabaseProvenance, DistortionModel, EMBEDDED_PROFILE_ID,
     EmbeddedProfile, LensProfileSummary, MetadataField, OPTICS_ALGORITHM_VERSION, OpticsError,

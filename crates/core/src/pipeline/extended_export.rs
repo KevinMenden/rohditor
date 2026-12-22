@@ -4,12 +4,12 @@
 //! geometry and resize, with the adjustment stage developing [`Rendition::Extended`]. The result
 //! stays linear and unquantized, relative to diffuse white (1.0) and at most `headroom`.
 
-use super::local_work::LocalWork;
 use super::memory::{MemoryEstimate, memory_estimate};
 use super::prepare::prepare_base;
-use super::render::{CpuPipeline, output_geometry};
+use super::render::CpuPipeline;
 use super::timings::StageTimings;
 use super::types::RenderOptions;
+use crate::base_render::output_geometry;
 use crate::cpu::{
     Rendition, apply_adjustments_with_local, apply_effects, render_extended_linear_with_geometry,
 };
@@ -66,7 +66,7 @@ impl CpuPipeline {
         let mut geometry = output_geometry(&base.image, base.source_orientation, recipe)?;
         let (output_width, output_height) = geometry.output_dimensions();
         let target = size.resolve(output_width, output_height);
-        let local = LocalWork::prepare(&base, recipe, &self.plugins, &cancellation)?;
+        let local = base.local_work(recipe, &self.plugins, &cancellation)?;
         let memory = memory_estimate(
             &base,
             size_of::<f32>(),

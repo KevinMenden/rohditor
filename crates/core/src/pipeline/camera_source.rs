@@ -1,8 +1,7 @@
 //! Typed full-resolution camera-native preparation, capture, and CPU completion.
 
-use super::memory::{
-    DevelopmentBuffers, dimension_overflow, validate_preview_working_set, validate_working_set,
-};
+use super::memory::DevelopmentBuffers;
+use super::memory::validate_preview_working_set;
 use super::neural_frame::NeuralFrame;
 use super::prepare::{
     DemosaicedBase, ReconstructedPreview, highlight_adjustments_match,
@@ -15,6 +14,7 @@ use super::types::{
     CameraSourceIdentity, PreviewOptions, RenderOptions, SpatialCompletionDescription,
     SpatialOptics,
 };
+use crate::base_render::{dimension_overflow, validate_working_set};
 use crate::color::{camera_profile_key, resolve_camera_color};
 use crate::cpu::preview_dimensions;
 use crate::demosaic::Demosaiced;
@@ -152,7 +152,7 @@ impl DemosaicedCameraSource {
         mut self,
         cancellation: &CancellationToken,
     ) -> Result<CapturedCameraSource, PipelineError> {
-        if super::detail::detail_is_active(&self.recipe) {
+        if crate::detail_is_active(&self.recipe) {
             let bytes = self
                 .decoded_raw_bytes
                 .checked_add(
@@ -176,7 +176,7 @@ impl DemosaicedCameraSource {
                 .ok_or_else(|| dimension_overflow(self.image.width(), self.image.height()))?;
             validate_working_set(bytes)?;
         }
-        let stage = if super::detail::detail_is_active(&self.recipe) {
+        let stage = if crate::detail_is_active(&self.recipe) {
             super::detail::apply(
                 Arc::make_mut(&mut self.image),
                 &self.recipe,

@@ -48,7 +48,8 @@ A frontend can enter the stack at any level; each level only depends on the ones
    `apps/mobile` is the **Phone app**: Flutter (Dart) for the UI, and the Rust crate
    `rohditor-mobile` in `apps/mobile/rust`, which Dart calls through `flutter_rust_bridge`. It
    uses only crates without RawTherapee or darktable derived code, so never `raw`, `demosaic`,
-   `highlight`, `optics`, `gpu` or `engine`.
+   `highlight`, `optics`, `gpu` or `engine`. It uses `rohditor-core` without its
+   default `raw` feature, which leaves those crates out.
 
 Placement rules:
 - Algorithms and editing math go in the lower crates, expressed as pure functions over

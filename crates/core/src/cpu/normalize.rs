@@ -3,7 +3,7 @@
 use rohditor_image::MosaicImage;
 use rohditor_raw::{RawFileInfo, RawFrame};
 
-use super::common::invalid_dimensions;
+use super::common::preview_dimensions;
 use crate::{CancellationToken, PipelineError, RawCropPolicy};
 
 /// Validated sensor-development dimensions before user crop and orientation.
@@ -73,42 +73,4 @@ fn normalize_raw_impl(
     let _guard = span.enter();
 
     contract.normalize_preview(frame, (output_width, output_height), cancellation)
-}
-
-pub(crate) fn preview_dimensions(
-    width: usize,
-    height: usize,
-    max_long_edge: usize,
-) -> Result<(usize, usize), PipelineError> {
-    if width < 2 || height < 2 {
-        return Err(invalid_dimensions(
-            width,
-            height,
-            width,
-            "preview development requires a crop of at least 2x2 pixels",
-        ));
-    }
-    if max_long_edge < 2 {
-        return Err(invalid_dimensions(
-            width,
-            height,
-            width,
-            "preview long edge must be at least 2 pixels",
-        ));
-    }
-    let long_edge = width.max(height);
-    if long_edge <= max_long_edge {
-        return Ok((width, height));
-    }
-
-    let scale = |dimension: usize| -> Result<usize, PipelineError> {
-        let numerator = dimension
-            .checked_mul(max_long_edge)
-            .and_then(|value| value.checked_add(long_edge / 2))
-            .ok_or_else(|| {
-                invalid_dimensions(width, height, width, "preview scale calculation overflowed")
-            })?;
-        Ok((numerator / long_edge).clamp(2, dimension))
-    };
-    Ok((scale(width)?, scale(height)?))
 }

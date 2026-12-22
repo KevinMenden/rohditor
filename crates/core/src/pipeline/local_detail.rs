@@ -9,97 +9,24 @@
 //! edit of a mask's shape only repeats the blend.
 
 use std::mem::size_of;
-use std::sync::Arc;
 use std::time::Instant;
 
-use rohditor_edit::{DetailSettings, EditRecipe, MaskLayer};
-use rohditor_image::LinearRgbImage;
-
+use rohditor_edit::{DetailSettings, EditRecipe};
 use rohditor_raw::RawFrame;
 
 use super::camera_source::{complete_camera_source, prepare_camera_source};
-use super::memory::{dimension_overflow, validate_working_set};
 use super::prepare::{DemosaicedBase, prepare_demosaiced_preview_owned};
 use super::types::PreviewOptions;
+use crate::base_render::{LocalDetailImage, dimension_overflow, validate_working_set};
 use crate::cpu::preview_dimensions;
-use crate::{CancellationToken, CpuPipeline, DetailProvenance, PipelineError};
-
-/// One copy of the image developed with other detail settings, at the size and in the color
-/// space of the [`DemosaicedBase`] it belongs to.
-#[derive(Debug, Clone)]
-pub struct LocalDetailImage {
-    provenance: Option<DetailProvenance>,
-    image: Arc<LinearRgbImage<f32>>,
-}
+use crate::{CancellationToken, CpuPipeline, PipelineError};
 
 impl LocalDetailImage {
     /// Wraps a base developed for `recipe.with_detail_settings(settings)`.
     #[must_use]
     pub fn new(base: DemosaicedBase) -> Self {
-        Self {
-            provenance: base.detail,
-            image: Arc::new(base.image),
-        }
+        Self::from_parts(base.detail, base.image)
     }
-
-    pub(super) fn bytes(&self) -> usize {
-        self.image.data().len().saturating_mul(size_of::<f32>())
-    }
-}
-
-/// The detail settings `recipe` needs a developed copy for: those of its active layers, without
-/// duplicates and without settings that do the same as the global ones.
-#[must_use]
-pub fn local_detail_variants(recipe: &EditRecipe) -> Vec<DetailSettings> {
-    let global = recipe.detail_settings();
-    let global_work = DetailProvenance::for_settings(global);
-    let mut variants = Vec::new();
-    let mut seen = Vec::new();
-    for layer in recipe.local.layers.iter().filter(|layer| layer.is_active()) {
-        if layer.settings.detail.is_neutral() {
-            continue;
-        }
-        let settings = global.with_local(layer.settings.detail);
-        let work = DetailProvenance::for_settings(settings);
-        if work != global_work && !seen.contains(&work) {
-            seen.push(work);
-            variants.push(settings);
-        }
-    }
-    variants
-}
-
-/// The copy `layer` blends in, if it has any.
-pub(super) fn image_for_layer(
-    images: &[LocalDetailImage],
-    recipe: &EditRecipe,
-    layer: &MaskLayer,
-) -> Option<Arc<LinearRgbImage<f32>>> {
-    if layer.settings.detail.is_neutral() {
-        return None;
-    }
-    let work =
-        DetailProvenance::for_settings(recipe.detail_settings().with_local(layer.settings.detail));
-    images
-        .iter()
-        .find(|image| image.provenance == work)
-        .map(|image| Arc::clone(&image.image))
-}
-
-/// Whether `images` are exactly the copies `recipe` needs.
-pub(super) fn matches_recipe(images: &[LocalDetailImage], recipe: &EditRecipe) -> bool {
-    let variants = local_detail_variants(recipe);
-    variants.len() == images.len()
-        && variants.into_iter().all(|settings| {
-            let work = DetailProvenance::for_settings(settings);
-            images.iter().any(|image| image.provenance == work)
-        })
-}
-
-pub(super) fn images_bytes(images: &[LocalDetailImage]) -> usize {
-    images
-        .iter()
-        .fold(0, |bytes, image| bytes.saturating_add(image.bytes()))
 }
 
 /// Develops the base of `recipe` together with one copy per entry of `variants`, sharing one

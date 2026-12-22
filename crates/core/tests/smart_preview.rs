@@ -4,12 +4,17 @@
 use std::sync::Arc;
 
 use rohditor_core::{
-    CAMERA_PROFILE_EVALUATOR_VERSION, CancellationToken, CpuPipeline, PipelineError,
-    PreviewOptions, upstream_hash,
+    CAMERA_PROFILE_EVALUATOR_VERSION, CancellationToken, CpuPipeline, OutputPolicy, PipelineError,
+    PreviewOptions, render_from_smart_preview, upstream_hash,
 };
 use rohditor_demosaic::DemosaicAlgorithm;
-use rohditor_edit::{EditRecipe, HighlightMethod, WhiteBalance};
-use rohditor_image::{CameraColorMatrix, CameraMatrixOrigin, LinearRgbSpace, Orientation};
+use rohditor_edit::{
+    EditRecipe, HighlightMethod, LinearGradient, LocalSettings, MaskComponent, MaskLayer, MaskMode,
+    MaskPoint, MaskShape, NormalizedCropRect, RetouchMode, RetouchSpot, WhiteBalance,
+};
+use rohditor_image::{
+    CameraColorMatrix, CameraMatrixOrigin, DisplayRgbImage, LinearRgbSpace, Orientation,
+};
 use rohditor_raw::{
     CaptureMetadata, CfaPattern, ImageRect, LevelPattern, PhotometricInterpretation, RawFileInfo,
     RawFrame,
@@ -205,4 +210,141 @@ fn a_cancelled_development_stops() {
         &cancelled,
     );
     assert!(matches!(result, Err(PipelineError::Cancelled)));
+}
+
+/// A photo with a gentle color gradient. It stays below every channel's clipping level, which
+/// depends on the white balance: above it a smart preview cannot match (see `upstream_hash`).
+fn gradient(width: usize, height: usize) -> RawFrame {
+    let sample = |x: usize, y: usize| {
+        let (u, v) = (x as f32 / width as f32, y as f32 / height as f32);
+        let color = [0.04 + 0.1 * u, 0.1 + 0.15 * v, 0.15 - 0.09 * u * v];
+        (color[x % 2 + y % 2] * 1000.0) as u16
+    };
+    let mut frame = photo(width, height);
+    frame.mosaic = (0..width * height)
+        .map(|index| sample(index % width, index / width))
+        .collect();
+    frame
+}
+
+/// An edit of every kind the phone can show: tone, white balance, crop, a retouch spot and a
+/// mask layer.
+fn edits() -> [(&'static str, EditRecipe); 4] {
+    let mut exposure = EditRecipe::default();
+    exposure.light.exposure_ev = 0.8;
+    let mut white_balance = EditRecipe::default();
+    white_balance.color.white_balance = WhiteBalance::TemperatureTint {
+        temperature: 5200.0,
+        tint: 0.1,
+    };
+    let mut combined = white_balance.clone();
+    combined.light.contrast = 0.4;
+    combined.presence.clarity = 0.5;
+    combined.effects.vignette.amount = -0.5;
+    combined.geometry.crop = Some(NormalizedCropRect {
+        left: 0.1,
+        top: 0.2,
+        right: 0.7,
+        bottom: 0.9,
+    });
+    combined.retouch.spots.push(RetouchSpot {
+        mode: RetouchMode::Clone,
+        points: vec![MaskPoint { x: 0.3, y: 0.4 }],
+        radius: 0.05,
+        feather: 0.3,
+        opacity: 1.0,
+        source_offset: MaskPoint { x: 0.3, y: 0.1 },
+    });
+    combined.local.layers.push(MaskLayer {
+        refine: Default::default(),
+        id: 1,
+        name: "Corner".to_owned(),
+        enabled: true,
+        opacity: 1.0,
+        components: vec![MaskComponent {
+            mode: MaskMode::Add,
+            invert: false,
+            shape: MaskShape::Linear(LinearGradient {
+                start: MaskPoint { x: 0.2, y: 0.3 },
+                end: MaskPoint { x: 0.7, y: 0.6 },
+            }),
+        }],
+        settings: LocalSettings {
+            exposure_ev: -1.0,
+            ..LocalSettings::default()
+        },
+    });
+    [
+        ("no edit", EditRecipe::default()),
+        ("exposure", exposure),
+        ("white balance", white_balance),
+        ("combined", combined),
+    ]
+}
+
+fn render(preview: &SmartPreview, recipe: &EditRecipe, long_edge: usize) -> DisplayRgbImage<u8> {
+    render_from_smart_preview(
+        preview,
+        recipe,
+        long_edge,
+        OutputPolicy::default(),
+        &CancellationToken::new(),
+    )
+    .expect("render smart preview")
+}
+
+/// In memory both run the same stages on the same numbers, so the renders are identical. A file
+/// holds half floats, rounded by up to 0.05 %. That can tip a value over to the next of 255 levels,
+/// and to the second next in the dark channel of a saturated color: it is a small difference of
+/// large values, where the sRGB curve is steepest.
+#[test]
+fn a_render_from_the_smart_preview_matches_the_one_from_the_raw() {
+    let frame = gradient(300, 200);
+    let developed = develop(&frame, &EditRecipe::default());
+    let bytes = encode_smart_preview(&developed).expect("encode");
+    let stored = decode_smart_preview(&bytes).expect("decode");
+    let mut options = PreviewOptions::default();
+    options.render.demosaic = DemosaicAlgorithm::Bilinear;
+    for (name, recipe) in edits() {
+        let expected = CpuPipeline::default()
+            .render_preview(&frame, &recipe, options)
+            .expect("render from RAW")
+            .image;
+        assert_eq!(render(&developed, &recipe, 300), expected, "{name}");
+        let from_file = render(&stored, &recipe, 300);
+        let largest = (from_file.data().iter())
+            .zip(expected.data())
+            .map(|(left, right)| left.abs_diff(*right))
+            .max();
+        assert!(largest <= Some(2), "{name}: {largest:?}");
+    }
+}
+
+#[test]
+fn a_smaller_render_has_the_requested_size() {
+    let developed = develop(&gradient(300, 200), &EditRecipe::default());
+    let size = |recipe: &EditRecipe, long_edge| {
+        let image = render(&developed, recipe, long_edge);
+        (image.width(), image.height())
+    };
+    let mut recipe = EditRecipe::default();
+    // The photo is turned upright.
+    assert_eq!(size(&recipe, 150), (100, 150));
+    assert_eq!(size(&recipe, 1000), (200, 300), "never enlarged");
+    recipe.geometry.crop = Some(NormalizedCropRect {
+        left: 0.0,
+        top: 0.0,
+        right: 0.5,
+        bottom: 0.5,
+    });
+    assert_eq!(size(&recipe, 75), (50, 75));
+}
+
+#[test]
+fn a_mask_layer_that_only_sharpens_changes_nothing() {
+    let [_, _, _, (_, mut recipe)] = edits();
+    let developed = develop(&gradient(300, 200), &EditRecipe::default());
+    let expected = render(&developed, &recipe, 300);
+    recipe.local.layers[0].settings.detail.sharpening = 0.5;
+    assert_eq!(render(&developed, &recipe, 300), expected);
 }

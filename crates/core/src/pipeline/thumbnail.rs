@@ -15,6 +15,7 @@ use super::camera_source::prepare_camera_source;
 use super::prepare::{CpuPreviewWorkspace, prepare_demosaiced_preview_owned};
 use super::render::CpuPipeline;
 use super::types::{PreviewOptions, RenderOptions};
+use crate::base_render::developed_long_edge;
 use crate::cpu::raw_crop_dimensions;
 use crate::{CancellationToken, OutputGeometry, PipelineError};
 
@@ -54,7 +55,7 @@ impl CpuPipeline {
                 demosaic: DemosaicAlgorithm::Bilinear,
                 ..RenderOptions::default()
             },
-            max_long_edge: developed_long_edge(frame, &recipe, max_long_edge)?,
+            max_long_edge: frame_long_edge(frame, &recipe, max_long_edge)?,
         };
         // Optics is the most expensive stage at the sensor's size, so the frame is shrunk first.
         let source = prepare_camera_source(self, frame, &recipe, options, false, cancellation)?
@@ -73,22 +74,14 @@ impl CpuPipeline {
     }
 }
 
-/// The long edge of the whole developed frame at which its crop is `max_long_edge` long, so that
-/// a tight crop does not become a tiny picture.
-fn developed_long_edge(
+/// The long edge the whole frame is developed at for a crop of `max_long_edge`.
+fn frame_long_edge(
     frame: &RawFrame,
     recipe: &EditRecipe,
     max_long_edge: usize,
 ) -> Result<usize, PipelineError> {
-    let (width, height) =
-        raw_crop_dimensions(&frame.info, RenderOptions::default().raw_crop_policy)?;
-    let geometry =
-        OutputGeometry::adjusted((width, height), frame.info.orientation, &recipe.geometry)?;
-    let (output_width, output_height) = geometry.output_dimensions();
-    let (developed, output) = (width.max(height), output_width.max(output_height));
-    if output <= max_long_edge {
-        return Ok(developed);
-    }
-    let scale = max_long_edge as f64 / output as f64;
-    Ok(((developed as f64 * scale) as usize).max(2))
+    let policy = RenderOptions::default().raw_crop_policy;
+    let size = raw_crop_dimensions(&frame.info, policy)?;
+    let geometry = OutputGeometry::adjusted(size, frame.info.orientation, &recipe.geometry)?;
+    Ok(developed_long_edge(size, geometry, max_long_edge))
 }

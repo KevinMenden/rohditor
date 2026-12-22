@@ -2,9 +2,12 @@ use rohditor_edit::{
     CROP_TOLERANCE_PIXELS, GeometryAdjustments, Keystone, NormalizedCropRect, TransformedCanvas,
 };
 use rohditor_image::{Homography, Orientation, OrientationMap, WholePixelMap, resample};
+#[cfg(feature = "raw")]
 use rohditor_raw::RawFileInfo;
 
-use crate::{PipelineError, RawCropPolicy, raw_crop_dimensions};
+use crate::PipelineError;
+#[cfg(feature = "raw")]
+use crate::{RawCropPolicy, raw_crop_dimensions};
 
 /// Integer crop edges in the fully oriented developed canvas.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -162,6 +165,7 @@ impl OutputGeometry {
     ///
     /// The developed frame is not the RAW's full sensor size: masked borders are cut off, which
     /// changes the aspect and with it every long-edge length.
+    #[cfg(feature = "raw")]
     pub fn of_photo(
         info: &RawFileInfo,
         policy: RawCropPolicy,

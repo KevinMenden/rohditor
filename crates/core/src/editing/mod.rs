@@ -4,10 +4,12 @@
 //! caller owns undo/revision handling.
 
 mod auto_tone;
+#[cfg(feature = "raw")]
 mod auto_white_balance;
 mod comparison;
 mod mask_proxy;
 mod mixer_sampling;
+#[cfg(feature = "raw")]
 mod noise_reduction;
 mod patch;
 mod range_sampling;
@@ -15,10 +17,12 @@ mod tone_sampling;
 mod white_balance;
 
 pub use auto_tone::auto_tone;
+#[cfg(feature = "raw")]
 pub use auto_white_balance::{auto_white_balance, auto_white_balance_sample};
 pub use comparison::before_recipe;
 pub use mask_proxy::{MaskProxy, is_effectively_empty, render_mask_proxy};
 pub use mixer_sampling::sample_mixer_channel;
+#[cfg(feature = "raw")]
 pub use noise_reduction::{
     NOISE_ESTIMATOR_VERSION, estimate_noise_profile, noise_estimate_options,
     with_default_noise_reduction,
@@ -55,6 +59,7 @@ pub fn default_recipe(as_shot: Option<WhiteBalanceCoordinates>) -> EditRecipe {
     recipe
 }
 
+#[cfg(feature = "raw")]
 /// How the white balance of a [`starting_recipe`] is expressed.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum StartingWhiteBalance {
@@ -73,6 +78,7 @@ pub enum StartingWhiteBalance {
 ///
 /// Every place that builds this recipe goes through here, so an opened photo,
 /// a batch export and a paste onto a sidecar-less photo cannot drift apart.
+#[cfg(feature = "raw")]
 #[must_use]
 pub fn starting_recipe(
     white_balance: StartingWhiteBalance,

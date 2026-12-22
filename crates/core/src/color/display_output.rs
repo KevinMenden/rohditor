@@ -7,7 +7,7 @@ use rohditor_color::{
 };
 use rohditor_image::RgbPrimaries;
 
-use crate::pipeline::OutputPolicy;
+use super::output::OutputPolicy;
 
 /// Rec.2020 → display-primaries matrix plus the matching gamut mapper.
 ///

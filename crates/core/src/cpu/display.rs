@@ -6,12 +6,22 @@ use rohditor_image::{
     allocate_zeroed_f32, allocate_zeroed_u8, allocate_zeroed_u16,
 };
 
+use serde::{Deserialize, Serialize};
+
 use super::common::{invalid_dimensions, require_space};
 use crate::color::DisplayOutputTransform;
 use crate::{
-    CancellationToken, DitherMode, GamutMappingDiagnostics, OutputGeometry, OutputPolicy,
-    PipelineError,
+    CancellationToken, GamutMappingDiagnostics, OutputGeometry, OutputPolicy, PipelineError,
 };
+
+/// Quantization dithering applied after the output transfer function.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DitherMode {
+    #[default]
+    None,
+    Ordered8x8,
+}
 
 mod sealed {
     pub trait Sealed {}

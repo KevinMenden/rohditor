@@ -1,7 +1,9 @@
 use thiserror::Error;
 
+#[cfg(feature = "raw")]
 use rohditor_demosaic::DemosaicError;
 use rohditor_edit::EditError;
+#[cfg(feature = "raw")]
 use rohditor_highlight::HighlightError;
 use rohditor_image::{ImageError, InvalidGains};
 use rohditor_neural::NeuralError;
@@ -76,6 +78,7 @@ pub enum PipelineError {
     GainMap { reason: String },
 }
 
+#[cfg(feature = "raw")]
 impl From<rohditor_gainmap::GainMapError> for PipelineError {
     fn from(error: rohditor_gainmap::GainMapError) -> Self {
         match error {
@@ -150,6 +153,7 @@ impl From<rohditor_color::ColorMathError> for PipelineError {
     }
 }
 
+#[cfg(feature = "raw")]
 impl From<DemosaicError> for PipelineError {
     fn from(error: DemosaicError) -> Self {
         match error {
@@ -194,6 +198,7 @@ impl From<NeuralError> for PipelineError {
     }
 }
 
+#[cfg(feature = "raw")]
 impl From<HighlightError> for PipelineError {
     fn from(error: HighlightError) -> Self {
         match error {

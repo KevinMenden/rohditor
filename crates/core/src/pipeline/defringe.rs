@@ -48,7 +48,7 @@ pub(crate) fn scratch_bytes(
         return Ok(0);
     }
     defringe_scratch_bytes(width, height)
-        .ok_or_else(|| super::memory::dimension_overflow(width, height))
+        .ok_or_else(|| crate::base_render::dimension_overflow(width, height))
 }
 
 /// Everything an independent executor (the GPU) needs to run defringe

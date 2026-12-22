@@ -5,33 +5,50 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
+[features]
+default = ["raw"]
+# Everything that starts from a RAW, and exports. Without it, the crate only renders from smart
+# previews and depends on none of these four crates (see src/lib.rs).
+raw = [
+    "dep:bytemuck",
+    "dep:crc32fast",
+    "dep:image",
+    "dep:tiff",
+    "dep:rohditor-gainmap",
+    "dep:rohditor-look",
+    "dep:rohditor-demosaic",
+    "dep:rohditor-highlight",
+    "dep:rohditor-optics",
+    "dep:rohditor-raw",
+]
+
 [dependencies]
-bytemuck.workspace = true
-crc32fast.workspace = true
-image.workspace = true
+bytemuck = { workspace = true, optional = true }
+crc32fast = { workspace = true, optional = true }
+image = { workspace = true, optional = true }
 rayon.workspace = true
 rohditor-camera-profile = { path = "../camera-profile" }
 rohditor-color = { path = "../color" }
-rohditor-demosaic = { path = "../demosaic" }
+rohditor-demosaic = { path = "../demosaic", optional = true }
 rohditor-detail = { path = "../detail" }
 rohditor-edit = { path = "../edit" }
-rohditor-gainmap = { path = "../gainmap" }
-rohditor-highlight = { path = "../highlight" }
+rohditor-gainmap = { path = "../gainmap", optional = true }
+rohditor-highlight = { path = "../highlight", optional = true }
 rohditor-image = { path = "../image" }
-rohditor-look = { path = "../look" }
+rohditor-look = { path = "../look", optional = true }
 rohditor-mask = { path = "../mask" }
 # Only the executor types: frontends that load models enable `onnx-runtime`.
 rohditor-neural = { path = "../neural", default-features = false }
-rohditor-optics = { path = "../optics" }
+rohditor-optics = { path = "../optics", optional = true }
 rohditor-plugin = { path = "../plugin" }
-rohditor-raw = { path = "../raw" }
+rohditor-raw = { path = "../raw", optional = true }
 rohditor-retouch = { path = "../retouch" }
 rohditor-smartpreview = { path = "../smartpreview" }
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 thiserror.workspace = true
-tiff.workspace = true
+tiff = { workspace = true, optional = true }
 tracing.workspace = true
 
 # Without inode numbers, hard links are recognised by the file IDs Windows keeps.
@@ -46,18 +63,22 @@ tempfile = "3"
 [[bench]]
 name = "pipeline_stages"
 harness = false
+required-features = ["raw"]
 
 [[bench]]
 name = "full_preview"
 harness = false
+required-features = ["raw"]
 
 [[bench]]
 name = "thumbnail"
 harness = false
+required-features = ["raw"]
 
 [[bench]]
 name = "smart_preview"
 harness = false
+required-features = ["raw"]
 
 [lints]
 workspace = true

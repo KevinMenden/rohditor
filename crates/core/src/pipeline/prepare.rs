@@ -2,18 +2,22 @@
 //! preview, the demosaiced base, and the reusable adjustment workspace.
 
 use super::local_detail;
-use super::local_detail::{LocalDetailImage, local_detail_variants};
-use super::memory::{DevelopmentBuffers, dimension_overflow, validate_base_working_set};
+use super::memory::{DevelopmentBuffers, validate_base_working_set};
 use super::neural_frame::neural_denoise_matches;
 use super::render::CpuPipeline;
 use super::sensor::SensorDevelopmentDescription;
 use super::timings::StageTimings;
 use super::types::{PreviewOptions, RawCropPolicy, RenderOptions};
+use crate::base_render::{
+    LocalDetailImage, LocalWork, apply_retouch, dimension_overflow, images_bytes,
+    local_detail_variants, matches_recipe,
+};
 use crate::color::{CameraProfileKey, camera_profile_key, resolve_camera_color};
 use crate::cpu::{
     RefinedMaskCache, apply_camera_color_transform_cancellable, apply_white_balance_cancellable,
 };
 use crate::highlight::HighlightDiagnostics;
+use crate::plugin_stage::PluginSet;
 use crate::{CancellationToken, DetailProvenance, PipelineError};
 use rohditor_demosaic::DemosaicAlgorithm;
 use rohditor_edit::{
@@ -372,8 +376,25 @@ impl DemosaicedBase {
             .data()
             .len()
             .saturating_mul(size_of::<f32>())
-            .saturating_add(local_detail::images_bytes(&self.local_detail))
+            .saturating_add(images_bytes(&self.local_detail))
             .saturating_add(self.refined_masks.bytes())
+    }
+
+    /// The mask layers and scratch of one render of this base.
+    pub(super) fn local_work(
+        &self,
+        recipe: &EditRecipe,
+        plugins: &PluginSet,
+        cancellation: &CancellationToken,
+    ) -> Result<LocalWork, PipelineError> {
+        LocalWork::prepare(
+            &self.image,
+            &self.local_detail,
+            &self.refined_masks,
+            recipe,
+            plugins,
+            cancellation,
+        )
     }
 
     /// This base with the developed copies its recipe's mask layers blend in.
@@ -491,7 +512,7 @@ pub(super) fn prepare_demosaiced_preview_owned(
         cancellation,
     )?;
     let color_conversion = color_started.elapsed();
-    let retouch = super::retouch::apply(
+    let retouch = apply_retouch(
         &mut image,
         recipe,
         reconstructed.decoded_raw_bytes,
@@ -555,7 +576,7 @@ pub(super) fn prepare_base(
         );
     }
     // Defringe sits in the spatial stage of the camera-source path.
-    if super::detail::detail_is_active(recipe) || recipe.defringe.is_active() {
+    if crate::detail_is_active(recipe) || recipe.defringe.is_active() {
         return super::camera_source::prepare_full_capture_base(
             pipeline,
             frame,
@@ -597,7 +618,7 @@ pub(super) fn prepare_base(
         buffers,
         timings,
     } = developed;
-    let retouch = super::retouch::apply(&mut image, recipe, buffers.decoded_raw, cancellation)?;
+    let retouch = apply_retouch(&mut image, recipe, buffers.decoded_raw, cancellation)?;
     let mut timings = StageTimings {
         metadata,
         retouch,
@@ -748,7 +769,7 @@ pub(super) fn validate_base_recipe(
         });
     }
     recipe.validate()?;
-    if !local_detail::matches_recipe(&base.local_detail, recipe) {
+    if !matches_recipe(&base.local_detail, recipe) {
         return Err(PipelineError::InvalidRecipe {
             field: "local.layers.settings.detail",
             reason: "local detail settings do not match the prepared base".to_owned(),
