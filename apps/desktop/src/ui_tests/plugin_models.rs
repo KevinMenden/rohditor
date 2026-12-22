@@ -72,38 +72,51 @@ fn plugin_model_packs_are_read_only_selectable_and_toggle_live() {
         harness.lookup("button:remove-model:plugin:example.models:broken"),
         None
     );
-    harness.with_session(|session, _| {
-        assert_eq!(session.models().models.len(), 2);
-        assert_eq!(session.models().broken.len(), 1);
-        assert!(session.models().broken[0].reason.contains("example.models"));
-        assert!(matches!(
-            session.models().models[0].source,
-            ModelSource::Plugin(_)
-        ));
-    });
+    let models = harness.with_session(|session, _| session.models().clone());
+    assert_eq!(models.models.len(), 2);
+    assert_eq!(models.broken.len(), 1);
+    assert!(models.broken[0].reason.contains("example.models"));
+    assert!(matches!(models.models[0].source, ModelSource::Plugin(_)));
+    let scroll_at = harness.find("settings-dialog").center();
+    let select = harness
+        .find("button:select-model:plugin:example.models:second")
+        .center();
+    // Bring the second card's button into the fixed-height Settings viewport before clicking it.
+    harness.scroll(scroll_at, point(px(0.0), scroll_at.y - select.y));
     harness.click("button:select-model:plugin:example.models:second");
-    harness.with_session(|session, _| {
-        assert_eq!(
-            session.settings().active_model(ModelRole::Upscale),
-            Some("plugin:example.models:second")
-        );
-        // Export uses this exact model, including its materialized archive path.
-        assert_eq!(
-            session.active_upscale_model().expect("export choice").id,
-            "plugin:example.models:second"
-        );
+    let (selected, export_model) = harness.with_session(|session, _| {
+        (
+            session
+                .settings()
+                .active_model(ModelRole::Upscale)
+                .map(str::to_owned),
+            session.active_upscale_model().cloned(),
+        )
     });
+    assert_eq!(selected.as_deref(), Some("plugin:example.models:second"));
+    // Export uses this exact model, including its materialized archive path.
+    assert_eq!(
+        export_model.map(|model| model.id).as_deref(),
+        Some("plugin:example.models:second")
+    );
     harness.capture("plugin-model-packs-enabled");
+    // The plugin owner switch is at the top of the list.
+    harness.scroll(scroll_at, point(px(0.0), px(1_000.0)));
     harness.click("toggle:plugin-enabled:example.models");
-    harness.with_session(|session, _| {
-        assert!(session.models().models.is_empty());
-        assert!(session.models().broken.is_empty());
-        assert!(session.active_upscale_model().is_none());
-        assert_eq!(
-            session.settings().active_model(ModelRole::Upscale),
-            Some("plugin:example.models:second")
-        );
+    let (models, has_export_model, selected) = harness.with_session(|session, _| {
+        (
+            session.models().clone(),
+            session.active_upscale_model().is_some(),
+            session
+                .settings()
+                .active_model(ModelRole::Upscale)
+                .map(str::to_owned),
+        )
     });
+    assert!(models.models.is_empty());
+    assert!(models.broken.is_empty());
+    assert!(!has_export_model);
+    assert_eq!(selected.as_deref(), Some("plugin:example.models:second"));
     assert_eq!(
         harness.lookup("model-card:plugin:example.models:first"),
         None
@@ -112,10 +125,9 @@ fn plugin_model_packs_are_read_only_selectable_and_toggle_live() {
     harness.capture("plugin-model-packs-disabled");
     harness.click("toggle:plugin-enabled:example.models");
     harness.find("model-card:plugin:example.models:second");
-    harness.with_session(|session, _| {
-        assert_eq!(
-            session.active_upscale_model().expect("restored").id,
-            "plugin:example.models:second"
-        )
-    });
+    let restored = harness.with_session(|session, _| session.active_upscale_model().cloned());
+    assert_eq!(
+        restored.map(|model| model.id).as_deref(),
+        Some("plugin:example.models:second")
+    );
 }

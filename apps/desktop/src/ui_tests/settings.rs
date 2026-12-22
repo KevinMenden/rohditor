@@ -238,13 +238,17 @@ fn a_neural_model_is_installed_for_the_next_start() {
     harness.click("settings-section:Neural Models");
     harness.find("setting:Neural models");
     harness.find("button:install-neural-model");
-    // Rohditor's own Sky model can be downloaded; nothing is fetched until the button is pressed.
+    let scroll_at = harness.find("settings-dialog").center();
+    // The download cards share a fixed-height scroll area. Visit its bottom for Subject and Sky.
+    harness.scroll(scroll_at, point(px(0.0), px(-1_000.0)));
+    // Nothing is fetched until a download button is pressed.
+    harness.find("model-download:subject_mask");
     harness.find("model-download-note:sky_mask");
     harness.find("button:download-model:sky_mask");
-    // So can the default upscale model.
+    // Return to the top for the default upscale model.
+    harness.scroll(scroll_at, point(px(0.0), px(1_000.0)));
     harness.find("model-download-note:upscale");
     harness.find("button:download-model:upscale");
-    assert_eq!(harness.lookup("model-download:subject_mask"), None);
     assert!(
         harness.with_session(|session, _| session.model_download(ModelRole::SkyMask).is_none())
     );
