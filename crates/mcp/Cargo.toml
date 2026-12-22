@@ -19,6 +19,7 @@ rohditor-edit = { path = "../edit" }
 rohditor-engine = { path = "../engine" }
 rohditor-gpu = { path = "../gpu" }
 rohditor-image = { path = "../image" }
+rohditor-look = { path = "../look" }
 rohditor-neural = { path = "../neural" }
 rohditor-raw = { path = "../raw" }
 same-file.workspace = true

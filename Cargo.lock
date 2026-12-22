@@ -6115,6 +6115,7 @@ dependencies = [
  "rohditor-engine",
  "rohditor-gpu",
  "rohditor-image",
+ "rohditor-look",
  "rohditor-neural",
  "rohditor-raw",
  "same-file",

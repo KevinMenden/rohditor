@@ -1,9 +1,9 @@
 //! The MCP server: the tools an agent calls, written against a [`PhotoHost`].
 //!
 //! The tools that look at photos are here; those that read and change their edits are in
-//! `edit_tools.rs`, those that make and change masks in `mask_tools.rs`, those that copy
-//! settings and use presets in `preset_tools.rs`, the export in `export_tool.rs`, and the
-//! prompts in `prompts.rs`. Host calls block, so they run on
+//! `edit_tools.rs`, those that make and change masks in `mask_tools.rs`, the tone match in
+//! `match_tool.rs`, those that copy settings and use presets in `preset_tools.rs`, the export
+//! in `export_tool.rs`, and the prompts in `prompts.rs`. Host calls block, so they run on
 //! tokio's blocking threads; a failure comes back to the agent as a tool error with the
 //! reason, not as a protocol error.
 
@@ -52,7 +52,8 @@ const INSTRUCTIONS: &str = "Rohditor is a RAW photo editor. These tools look at 
     set_mask_inverted inverts or un-inverts a mask layer component (for example to select the \
     background around a subject), set_mask_parameters adjusts the photo where that mask covers \
     it, and render_preview with \
-    mask_layer shows what it covers. copy_settings copies a look from one photo to others, and \
+    mask_layer shows what it covers. copy_settings copies a look from one photo to others, \
+    match_tone fits their tone curves to a reference photo's tones, and \
     list_presets, apply_preset and save_preset use the user's presets; the prompt \
     edit_like_reference describes how to edit photos like a reference. list_style_skills, \
     get_style_skill and apply_style give photos one of the user's named looks (style skills; \
@@ -135,6 +136,7 @@ impl PhotoServer {
         let mut tools = Self::look_tools()
             + Self::edit_tools()
             + Self::mask_tools()
+            + Self::match_tools()
             + Self::preset_tools()
             + Self::style_tools()
             + Self::export_tools();
