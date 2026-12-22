@@ -149,6 +149,9 @@ impl ThumbnailCache {
         if decoded.dimensions() != (metadata.width, metadata.height) {
             return Ok(None);
         }
+        if edit.is_some() {
+            mark_used(&metadata_path);
+        }
         Ok(Some(CachedThumbnail {
             thumbnail: Thumbnail::new(metadata.width, metadata.height, bytes),
             captured_at: metadata.captured_at,
@@ -220,7 +223,8 @@ impl ThumbnailCache {
     }
 
     /// Remove cache entries whose source lived in `folder` but has since been
-    /// deleted or modified, and all but the newest few edits of each photo.
+    /// deleted or modified, and all but the most recently used edits of each
+    /// photo.
     ///
     /// The cache is keyed by content fingerprints, so modified files leave
     /// orphaned pairs behind. This pass walks the cache directory, inspects
@@ -234,7 +238,7 @@ impl ThumbnailCache {
             return 0;
         };
         let mut removed = 0;
-        // When each edited thumbnail of a photo was stored, with its sidecar.
+        // When each edited thumbnail of a photo was last used, with its sidecar.
         let mut edits: HashMap<PathBuf, Vec<(SystemTime, PathBuf)>> = HashMap::new();
         for directory_entry in directory.flatten() {
             let sidecar_path = directory_entry.path();
@@ -259,24 +263,35 @@ impl ThumbnailCache {
                 .is_some_and(|entry| entry.source_identity() == metadata.source_identity);
             if still_current {
                 if metadata.edit.is_some() {
-                    let stored = directory_entry.metadata().and_then(|file| file.modified());
+                    let used = directory_entry.metadata().and_then(|file| file.modified());
                     edits
                         .entry(metadata.source_path)
                         .or_default()
-                        .push((stored.unwrap_or(SystemTime::UNIX_EPOCH), sidecar_path));
+                        .push((used.unwrap_or(SystemTime::UNIX_EPOCH), sidecar_path));
                 }
                 continue;
             }
             removed += usize::from(remove_pair(&sidecar_path));
         }
-        for mut stored in edits.into_values() {
-            stored.sort_unstable_by(|left, right| right.cmp(left));
-            for (_, sidecar_path) in stored.iter().skip(EDITS_KEPT_PER_PHOTO) {
+        for mut used in edits.into_values() {
+            used.sort_unstable_by(|left, right| right.cmp(left));
+            for (_, sidecar_path) in used.iter().skip(EDITS_KEPT_PER_PHOTO) {
                 removed += usize::from(remove_pair(sidecar_path));
             }
         }
         removed
     }
+}
+
+/// Date a sidecar to now, so that cleanup keeps an edit the user went back to. Best-effort, like
+/// the cleanup itself.
+fn mark_used(sidecar_path: &Path) {
+    drop(
+        OpenOptions::new()
+            .write(true)
+            .open(sidecar_path)
+            .and_then(|file| file.set_modified(SystemTime::now())),
+    );
 }
 
 /// Remove a cached thumbnail by its sidecar. Returns whether the sidecar is gone.
@@ -535,7 +550,7 @@ mod tests {
     }
 
     #[test]
-    fn cleanup_keeps_the_newest_edits_and_the_unedited_thumbnail() {
+    fn cleanup_keeps_the_last_used_edits_and_the_unedited_thumbnail() {
         let directory = TestDirectory::new();
         let cache = ThumbnailCache::new(directory.path().join("thumbs"));
         let entry = directory.entry(10);
@@ -558,6 +573,11 @@ mod tests {
                 .and_then(|file| file.set_modified(stored))
                 .expect("age the cache entry");
         }
+        // Undoing back to the oldest edit makes it the last used one.
+        cache
+            .load(&entry, options, Some(&edits[0]))
+            .expect("load the oldest edit")
+            .expect("the oldest edit is cached");
 
         assert_eq!(
             cache.cleanup_folder(directory.path(), std::slice::from_ref(&entry)),
@@ -571,7 +591,7 @@ mod tests {
         };
         assert!(kept(None));
         let kept: Vec<_> = edits.iter().map(|edit| kept(Some(edit))).collect();
-        assert_eq!(kept, [false, false, true, true, true, true]);
+        assert_eq!(kept, [true, false, false, true, true, true]);
     }
 
     #[test]
