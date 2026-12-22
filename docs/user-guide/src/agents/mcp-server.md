@@ -40,6 +40,10 @@ of this.
   [style skills](style-skills.md)
 - Export, but only after you confirm. Existing files are never replaced.
 
+Rohditor also brings a skill, `edit-photos`, that teaches the agent how to approach an edit. You do
+not need to set it up. Agents that support skills from MCP servers list it with your
+[style skills](style-skills.md), and others read it through a tool.
+
 ## Without the app
 
 `rohditor-cli mcp` works on folders while the app is closed. You need to

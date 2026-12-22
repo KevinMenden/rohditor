@@ -17,4 +17,5 @@ The guide writes shortcuts as they are on Linux and Windows. On macOS, press <kb
 says <kbd>Ctrl</kbd>.
 
 You don't have to remember them: <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> opens the command
-palette, which finds every command by name and shows its shortcut.
+palette, which finds every command by name and shows its shortcut. All of them are also listed in
+[Keyboard shortcuts](reference/keyboard-shortcuts.md).

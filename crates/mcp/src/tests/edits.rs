@@ -73,8 +73,11 @@ async fn the_parameter_catalogue_is_a_tool_and_a_resource() {
     assert!(section_names.contains(&"white_balance"));
 
     let resources = client.list_all_resources().await.unwrap();
-    assert_eq!(resources.len(), 1);
-    assert_eq!(resources[0].uri, PARAMETERS_URI);
+    assert!(
+        resources
+            .iter()
+            .any(|resource| resource.uri == PARAMETERS_URI)
+    );
     let read = client
         .read_resource(ReadResourceRequestParams::new(PARAMETERS_URI))
         .await

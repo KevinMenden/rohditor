@@ -16,7 +16,7 @@ use crate::{
     LiveHost, PhotoEdits, PresetListing, is_agent_step,
 };
 
-struct TestLiveApp {
+pub(super) struct TestLiveApp {
     state: Mutex<LiveAppState>,
     document: Mutex<Option<OpenDocument>>,
     sidecars_notified: Mutex<Vec<PathBuf>>,
@@ -213,7 +213,7 @@ impl LiveApp for TestLiveApp {
     }
 }
 
-fn live_host(shoot: &Shoot) -> (Arc<TestLiveApp>, Arc<LiveHost>) {
+pub(super) fn live_host(shoot: &Shoot) -> (Arc<TestLiveApp>, Arc<LiveHost>) {
     let app = Arc::new(TestLiveApp::new(shoot));
     let host = Arc::new(LiveHost::new(
         Arc::clone(&app) as Arc<dyn LiveApp>,

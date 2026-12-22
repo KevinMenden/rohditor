@@ -131,3 +131,14 @@ click button:gallery-save-smart-collection
 keys s o n y space p h o t o s enter
 click gallery-filters-toggle
 shot search-and-albums
+
+keys escape escape e
+open River.ARW
+keys secondary-,
+click settings-section:Processing
+shot settings
+
+keys escape
+keys secondary-shift-p
+keys v i e w
+shot keyboard-shortcuts
