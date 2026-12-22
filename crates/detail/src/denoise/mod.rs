@@ -68,6 +68,20 @@ pub fn estimate_noise_profiles(
     estimate_noise_profiles_sampled(&sampled, balance, cancellation)
 }
 
+/// Peak heap bytes of [`estimate_noise_profiles`] on top of the image itself.
+#[must_use]
+pub fn noise_profiles_scratch_bytes(width: usize, height: usize) -> Option<usize> {
+    // Luma and two color differences, then the two smoothings of one plane and the scratch of
+    // the second.
+    const PLANES: usize = 6;
+    let rows: usize = noise_sample_rows(height).iter().map(Range::len).sum();
+    // Gathering rows copies their three channels; a small image is read in place.
+    let gathered = if rows == height { 0 } else { 3 };
+    width
+        .checked_mul(rows)?
+        .checked_mul((PLANES + gathered) * size_of::<f32>())
+}
+
 /// [`estimate_noise_profiles`] for rows already gathered with
 /// [`noise_sample_rows`] (stacked in order). Executors whose image lives
 /// elsewhere read back just those rows.

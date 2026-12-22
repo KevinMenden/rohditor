@@ -31,6 +31,13 @@ pub struct FalseColor {
     pub ceilings: [f32; 3],
 }
 
+/// Source pixels a pass of `steps` reads beyond an output pixel (per side): each 3x3 median
+/// reaches one further.
+#[must_use]
+pub const fn false_color_halo(steps: u8) -> usize {
+    steps as usize
+}
+
 /// Heap bytes the filter allocates on top of the image itself.
 #[must_use]
 pub fn false_color_scratch_bytes(width: usize, height: usize) -> Option<usize> {

@@ -6,7 +6,7 @@
 //! profiles are estimated from the stage input by [`rohditor_detail::estimate_noise_profiles`] and
 //! handed over separately, since they depend on pixels.
 use rohditor_demosaic::WhiteBalanceGains;
-use rohditor_detail::{CHROMA_HALO, LUMA_HALO};
+use rohditor_detail::{CHROMA_HALO, LUMA_HALO, false_color_halo};
 use rohditor_edit::{EditRecipe, FalseColorSuppression, NoiseReduction};
 
 use crate::{CaptureSharpeningContract, PipelineError};
@@ -97,8 +97,7 @@ impl DetailContract {
     pub fn halo(&self) -> usize {
         let mut halo = 0;
         if self.false_color.is_active() {
-            // One 3x3 median per step.
-            halo += usize::from(self.false_color.steps);
+            halo += false_color_halo(self.false_color.steps);
         }
         if self.noise_reduction.chroma_active() {
             halo += CHROMA_HALO;

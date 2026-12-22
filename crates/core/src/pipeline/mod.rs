@@ -21,6 +21,7 @@ mod retouch;
 pub(crate) mod sensor;
 mod sensor_rgb;
 mod sensor_source;
+mod strips;
 mod thumbnail;
 mod timings;
 mod types;
