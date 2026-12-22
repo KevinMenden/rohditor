@@ -6,7 +6,9 @@
 
 mod comparison;
 
-pub use comparison::{ComparisonLayout, ComparisonMode, ComparisonView, Divider, Pane, ViewRect};
+pub use comparison::{
+    ComparisonLayout, ComparisonMode, ComparisonView, Divider, Pane, PhotoSide, ViewRect,
+};
 
 use crate::preview::PreviewSource;
 

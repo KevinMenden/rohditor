@@ -1,9 +1,11 @@
 //! Two photos chosen in the library, side by side.
 
+use rohditor_catalog::marks::{ColorLabel, PickFlag};
 use rohditor_engine::tools::ToolKind;
-use rohditor_engine::view::ComparisonMode;
+use rohditor_engine::view::{ComparisonMode, PhotoSide, ViewState};
 
 use super::files::{open_photo, scratch_tree, selected};
+use super::rating::ratings;
 use super::*;
 
 fn candidate(harness: &mut Harness) -> Option<PathBuf> {
@@ -12,6 +14,22 @@ fn candidate(harness: &mut Harness) -> Option<PathBuf> {
 
 fn mode(harness: &mut Harness) -> Option<ComparisonMode> {
     harness.with_session(|session, _| session.comparison().mode())
+}
+
+fn active_side(harness: &mut Harness) -> Option<PhotoSide> {
+    harness.with_session(|session, _| session.active_side())
+}
+
+/// Compare the photos of these names, chosen in the gallery.
+fn compare(harness: &mut Harness, folder: &Path, names: &[&str]) {
+    harness.open_folder(folder);
+    harness.keys("g");
+    harness.click(&format!("thumbnail:{}", names[0]));
+    for name in &names[1..] {
+        harness.click_secondary(&format!("thumbnail:{name}"));
+    }
+    harness.keys("c");
+    harness.draw();
 }
 
 /// Both photos are developed and shown, and nothing is rendering any more.
@@ -163,4 +181,165 @@ fn two_photos_are_shown_with_their_edits_and_linked_zoom_and_pan() {
         harness.with_session(|session, _| session.tool().kind()),
         ToolKind::Crop
     );
+}
+
+#[test]
+#[ignore = "requires a wgpu adapter"]
+fn marks_go_to_the_active_photo_and_a_marked_candidate_makes_way_for_the_next() {
+    let trip = scratch_tree("pair-marks");
+    let mut harness = Harness::new();
+    compare(&mut harness, &trip, &["a.arw", "c.arw"]);
+    let photo = |name: &str| Some(trip.join(name));
+
+    // The open photo is active first, and stays when it is marked.
+    assert_eq!(active_side(&mut harness), Some(PhotoSide::Open));
+    harness.find("comparison-active:Open");
+    harness.keys("3");
+    assert_eq!(ratings(&mut harness, &trip), [0, 0, 3]);
+    assert_eq!(candidate(&mut harness), photo("a.arw"));
+
+    // A marked candidate makes way for the next photo, passing over the open one.
+    harness.keys("s");
+    harness.draw();
+    harness.find("comparison-active:Candidate");
+    harness.keys("4");
+    assert_eq!(ratings(&mut harness, &trip), [4, 0, 3]);
+    assert_eq!(candidate(&mut harness), photo("b.arw"));
+    assert_eq!(active_side(&mut harness), Some(PhotoSide::Candidate));
+    harness.keys("p 6");
+    let library = harness.library.clone();
+    let marks = harness
+        .cx
+        .update(|cx| library.read(cx).marks_of(&trip.join("b.arw")))
+        .expect("shown");
+    assert_eq!(marks.flag, PickFlag::Picked);
+    assert_eq!(marks.label, Some(ColorLabel::Red));
+    assert_eq!(candidate(&mut harness), photo("b.arw"), "it is the last");
+
+    // The status bar's stars are the active photo's.
+    harness.draw();
+    harness.click("star:editor:2");
+    assert_eq!(ratings(&mut harness, &trip), [4, 2, 3]);
+    harness.draw();
+    harness.capture("photo-pair-marks");
+
+    // A click on a photo makes it the active one.
+    let [left, right] = in_both(&mut harness, Point::default());
+    for (position, side) in [(right, PhotoSide::Open), (left, PhotoSide::Candidate)] {
+        harness.press(position, 1);
+        harness.release(position);
+        assert_eq!(active_side(&mut harness), Some(side));
+    }
+    assert_eq!(open_photo(&mut harness), photo("c.arw"));
+    harness.keys("c");
+    assert_eq!(selected(&mut harness), ["b.arw", "c.arw"]);
+}
+
+#[test]
+#[ignore = "requires a wgpu adapter"]
+fn arrow_keys_step_the_candidate_through_the_folder_or_the_selection() {
+    let trip = scratch_tree("pair-steps");
+    for name in ["d.arw", "e.arw"] {
+        std::fs::write(trip.join(name), b"not a photo").expect("scratch file");
+    }
+    let mut harness = Harness::new();
+    let steps = |harness: &mut Harness, steps: &[(&str, &str)]| {
+        for (key, expected) in steps {
+            harness.keys(key);
+            assert_eq!(candidate(harness), Some(trip.join(expected)), "after {key}");
+            assert_eq!(open_photo(harness), Some(trip.join("b.arw")));
+        }
+    };
+
+    // Two photos: through the folder, passing over the open one and stopping at the ends.
+    compare(&mut harness, &trip, &["a.arw", "b.arw"]);
+    steps(
+        &mut harness,
+        &[
+            ("right", "c.arw"),
+            ("right", "d.arw"),
+            ("right", "e.arw"),
+            ("right", "e.arw"),
+            ("left", "d.arw"),
+            ("left", "c.arw"),
+            ("left", "a.arw"),
+            ("left", "a.arw"),
+        ],
+    );
+    harness.keys("c");
+
+    // More than two: only through those, which are selected again afterwards.
+    compare(&mut harness, &trip, &["a.arw", "b.arw", "e.arw"]);
+    steps(
+        &mut harness,
+        &[
+            ("right", "e.arw"),
+            ("right", "e.arw"),
+            ("left", "a.arw"),
+            ("left", "a.arw"),
+        ],
+    );
+    harness.keys("c");
+    assert_eq!(selected(&mut harness), ["a.arw", "b.arw", "e.arw"]);
+}
+
+#[test]
+#[ignore = "requires a wgpu adapter and ROHDITOR_RAW"]
+fn unlinked_photos_zoom_and_pan_on_their_own() {
+    let Some((first, _)) = scratch_photos("pair-unlinked") else {
+        return;
+    };
+    let folder = first.parent().expect("a folder");
+    std::fs::copy(&first, folder.join("C.ARW")).expect("photo is copied");
+    let mut harness = Harness::new();
+    compare(&mut harness, folder, &["A.ARW", "B.ARW"]);
+    harness.wait_until("both photos", pair_shown);
+    harness.draw();
+    let edit = |harness: &mut Harness| {
+        harness.with_session(|session, _| session.document().expect("open").preview.view)
+    };
+    let own = |harness: &mut Harness| -> Option<ViewState> {
+        harness.with_session(|session, _| session.comparison().unlinked_view())
+    };
+    let [over_candidate, over_edit] = in_both(&mut harness, point(px(60.0), px(40.0)));
+    let zoom_in = point(px(0.0), px(300.0));
+
+    harness.keys("l");
+    assert!(own(&mut harness).expect("unlinked").is_fit());
+    harness.scroll(over_candidate, zoom_in);
+    let zoomed = own(&mut harness).expect("unlinked");
+    assert!(!zoomed.is_fit());
+    assert!(edit(&mut harness).is_fit());
+    let grab = over_candidate;
+    harness.press(grab, 1);
+    harness.drag_to(grab + point(px(50.0), px(30.0)));
+    harness.release(grab + point(px(50.0), px(30.0)));
+    let panned = own(&mut harness).expect("unlinked");
+    assert_eq!(
+        [0, 1].map(|axis| (panned.pan()[axis] - zoomed.pan()[axis]).round()),
+        [50.0, 30.0],
+        "it follows the pointer"
+    );
+    assert!(edit(&mut harness).is_fit());
+    harness.draw();
+    harness.capture("photo-pair-unlinked");
+
+    // The next candidate is shown at the same place, still unlinked.
+    harness.keys("right");
+    harness.wait_until("the next candidate", pair_shown);
+    harness.draw();
+    assert_eq!(candidate(&mut harness), Some(folder.join("C.ARW")));
+    assert_eq!(own(&mut harness), Some(panned));
+
+    // Fit is about the active photo, which the press made the candidate.
+    harness.scroll(over_edit, zoom_in);
+    assert_eq!(own(&mut harness), Some(panned));
+    harness.keys("secondary-0");
+    assert!(own(&mut harness).expect("unlinked").is_fit());
+    assert!(!edit(&mut harness).is_fit());
+
+    harness.keys("l");
+    assert_eq!(own(&mut harness), None);
+    harness.keys("secondary-0");
+    assert!(edit(&mut harness).is_fit());
 }

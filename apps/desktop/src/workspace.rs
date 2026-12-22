@@ -43,9 +43,10 @@ use crate::actions::{
     RotateLeft, RotateRight, Save, SavePreset, SearchAdjustments, SearchLibrary, SelectAllPhotos,
     SetColorTheme, SetCropAspect, SetDemosaic, SetHdrHeadroom, SetHighlightMethod, SetLensProfile,
     SetRendering, SetWhiteBalance, ShowAlbums, ShowEditor, ShowFiles, ShowGallery, SortPhotos,
-    StraightenLine, SyncSettings, TargetTone, TargetToneSliders, ToggleAgentPanel, ToggleClipping,
-    ToggleCommandPalette, ToggleComparison, ToggleDevelop, ToggleDiagnostics, ToggleFiles,
-    ToggleFilmstrip, ToggleHdrHeadroom, Undo, WORKSPACE_CONTEXT, ZoomToFit,
+    StraightenLine, SwitchComparedPhoto, SyncSettings, TargetTone, TargetToneSliders,
+    ToggleAgentPanel, ToggleClipping, ToggleCommandPalette, ToggleComparison, ToggleDevelop,
+    ToggleDiagnostics, ToggleFiles, ToggleFilmstrip, ToggleHdrHeadroom, ToggleLinkedZoom, Undo,
+    WORKSPACE_CONTEXT, ZoomToFit,
 };
 use crate::agent::AgentBridge;
 use crate::library::Library;
@@ -90,6 +91,8 @@ pub struct Workspace {
     view: MainView,
     /// Where the comparison of two photos was started, which leaving it returns to.
     compared_from: MainView,
+    /// The photos selected when that comparison was started, in the order shown.
+    compared: Vec<PathBuf>,
     diagnostics: Entity<DiagnosticsPanel>,
     develop: Entity<DevelopPanel>,
     crop: Entity<CropPanel>,
@@ -191,13 +194,14 @@ impl Workspace {
                 .new(|cx| GalleryPanel::new(&session, library.clone(), overlays.clone(), cx)),
             view: MainView::default(),
             compared_from: MainView::default(),
+            compared: Vec::new(),
             diagnostics: cx.new(|cx| {
                 DiagnosticsPanel::new(session.clone(), library.clone(), overlays.clone(), cx)
             }),
             develop: cx.new(|cx| DevelopPanel::new(session.clone(), overlays.clone(), window, cx)),
             crop: cx.new(|cx| CropPanel::new(session.clone(), overlays.clone(), cx)),
             masks: cx.new(|cx| MasksPanel::new(session.clone(), overlays.clone(), cx)),
-            viewport: cx.new(|cx| Viewport::new(session.clone(), cx)),
+            viewport: cx.new(|cx| Viewport::new(session.clone(), library.clone(), cx)),
             session,
             library,
             overlays,
@@ -247,8 +251,12 @@ impl Workspace {
         .detach();
     }
 
-    /// Open the photo after or before the current one in the folder.
+    /// Open the photo after or before the current one in the folder, or show the one after or
+    /// before the candidate while two photos are compared.
     fn open_adjacent(&mut self, forward: bool, cx: &mut Context<Self>) {
+        if self.session.read(cx).candidate().is_some() {
+            return self.step_candidate(forward, cx);
+        }
         let current = self.session.read(cx).document().map(|d| d.path.as_path());
         if let Some(path) = self.library.read(cx).adjacent(current, forward) {
             self.session
@@ -537,6 +545,14 @@ impl Workspace {
                     .update(cx, |session, cx| session.compare_with(baseline, cx));
             }))
             .on_action(cx.listener(|this, _: &ComparePhotos, _, cx| this.toggle_photo_pair(cx)))
+            .on_action(cx.listener(|this, _: &SwitchComparedPhoto, _, cx| {
+                this.switch_active_side(cx);
+            }))
+            .on_action(cx.listener(|this, _: &ToggleLinkedZoom, window, cx| {
+                this.viewport.update(cx, |viewport, cx| {
+                    viewport.toggle_linked_zoom(window, cx);
+                });
+            }))
             .on_action(cx.listener(|this, _: &ToggleFiles, _, cx| {
                 this.files_open = !this.files_open;
                 cx.notify();

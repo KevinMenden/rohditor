@@ -9,14 +9,15 @@ use gpui::{
 use rohditor_core::{HDR_HEADROOM_STOPS_MAX, HDR_HEADROOM_STOPS_MIN};
 use rohditor_engine::catalog::CatalogSource;
 use rohditor_engine::open_document::{BeforeBaseline, OpenDocument, file_name};
-use rohditor_engine::view::{ComparisonMode, ViewState};
+use rohditor_engine::view::ComparisonMode;
 
 use super::Workspace;
 use super::views::MainView;
 use crate::actions::{
     ActualPixels, ComparePhotos, CompareWith, Export, OpenSettings, Quit, Redo, SetHdrHeadroom,
-    ToggleAgentPanel, ToggleClipping, ToggleCommandPalette, ToggleComparison, ToggleDevelop,
-    ToggleFiles, ToggleFilmstrip, ToggleHdrHeadroom, Undo, ZoomToFit,
+    SwitchComparedPhoto, ToggleAgentPanel, ToggleClipping, ToggleCommandPalette, ToggleComparison,
+    ToggleDevelop, ToggleFiles, ToggleFilmstrip, ToggleHdrHeadroom, ToggleLinkedZoom, Undo,
+    ZoomToFit,
 };
 use crate::assets::Icon;
 use crate::session::Session;
@@ -294,13 +295,16 @@ impl Workspace {
     }
 
     /// Before/after: the mode shown, and every mode to choose; the shown one turns it off. Then
-    /// what the before shows, and the comparison of two photos.
+    /// what the before shows, and the comparison of two photos with its own commands.
     fn comparison_dropdown(&self, session: &Session) -> impl IntoElement + use<> {
         let photos = session.candidate().is_some();
         let mode = session.comparison().mode().filter(|_| !photos);
         let baseline = session.compared_with();
-        let value = if photos {
+        let linked = session.comparison().is_linked();
+        let value = if photos && linked {
             "Two photos"
+        } else if photos {
+            "Two photos, unlinked"
         } else {
             mode.map_or("Compare", ComparisonMode::label)
         };
@@ -317,7 +321,17 @@ impl Workspace {
                     .into_iter()
                     .map(|one| MenuEntry::command(CompareWith(one)).checked(baseline == one));
                 let pair = MenuEntry::command(ComparePhotos).checked(photos);
-                modes.chain(baselines).chain([pair]).collect()
+                let pair_only = photos.then(|| {
+                    [
+                        MenuEntry::command(SwitchComparedPhoto),
+                        MenuEntry::command(ToggleLinkedZoom).checked(linked),
+                    ]
+                });
+                modes
+                    .chain(baselines)
+                    .chain([pair])
+                    .chain(pair_only.into_iter().flatten())
+                    .collect()
             },
         )
     }
@@ -346,9 +360,9 @@ impl Workspace {
         dropdown("zoom", "Zoom", zoom, self.overlays.clone(), move |_, cx| {
             let view = viewport.read(cx).view(cx);
             vec![
-                MenuEntry::command(ZoomToFit).checked(view.is_some_and(ViewState::is_fit)),
+                MenuEntry::command(ZoomToFit).checked(view.is_some_and(|view| view.is_fit())),
                 MenuEntry::command(ActualPixels)
-                    .checked(view.is_some_and(ViewState::is_actual_size)),
+                    .checked(view.is_some_and(|view| view.is_actual_size())),
             ]
         })
     }

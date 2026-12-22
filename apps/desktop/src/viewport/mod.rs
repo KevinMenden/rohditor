@@ -2,7 +2,8 @@
 //! zooms at the pointer, and a double click returns to fit.
 //!
 //! While comparing, the viewport is divided into the panes of the engine's comparison layout.
-//! Both images share one zoom and pan; overlays work on the edit's image only.
+//! Both images share one zoom and pan, unless two photos are compared and unlinked. Overlays work
+//! on the edit's image only. A press on one of two photos makes it the active one.
 
 mod candidate;
 mod clipping;
@@ -15,6 +16,7 @@ mod picker;
 mod tone_target;
 mod welcome;
 
+use std::path::Path;
 use std::sync::Arc;
 
 use gpui::{
@@ -23,9 +25,11 @@ use gpui::{
     Role, ScrollEvent, Window, canvas, div, point, prelude::*, px, size,
 };
 use rohditor_engine::view::{
-    ComparisonLayout, ComparisonMode, ImagePlacement, Pane, ViewRect, ViewState, fit_scale,
+    ComparisonLayout, ComparisonMode, ImagePlacement, Pane, PhotoSide, ViewRect, ViewState,
+    fit_scale,
 };
 
+use crate::library::Library;
 use crate::session::{Display, Session};
 use crate::theme::theme;
 use crate::ui::test_id::TestId as _;
@@ -47,6 +51,8 @@ const DIVIDER_GRAB: f32 = 6.0;
 
 pub struct Viewport {
     session: Entity<Session>,
+    /// Has the marks of two photos that are compared.
+    library: Entity<Library>,
     bounds: Bounds<Pixels>,
     /// Bottom to top.
     overlays: Vec<Box<dyn Overlay>>,
@@ -58,6 +64,8 @@ enum Drag {
     Pan {
         /// The pointer was last seen here.
         from: Point<Pixels>,
+        /// The photo that was pressed.
+        side: PhotoSide,
         /// See [`Viewport::edit_per_pixel`].
         edit_per_pixel: [f32; 2],
     },
@@ -86,7 +94,7 @@ impl Geometry {
 }
 
 impl Viewport {
-    pub fn new(session: Entity<Session>, cx: &mut Context<Self>) -> Self {
+    pub fn new(session: Entity<Session>, library: Entity<Library>, cx: &mut Context<Self>) -> Self {
         cx.observe(&session, |_, _, cx| cx.notify()).detach();
         Self {
             overlays: vec![
@@ -98,6 +106,7 @@ impl Viewport {
                 Box::new(ToneTargetOverlay(session.clone())),
             ],
             session,
+            library,
             bounds: Bounds::default(),
             drag: None,
             cursor: None,
@@ -123,12 +132,22 @@ impl Viewport {
         Some((pane, geometry(display, pane, window)))
     }
 
+    /// Change the view that `side` is shown with, which is the edit's for a linked candidate.
     fn change_view(
         &mut self,
+        side: PhotoSide,
         window: &Window,
         cx: &mut Context<Self>,
         change: impl FnOnce(&mut ViewState, Geometry),
     ) {
+        if side == PhotoSide::Candidate && !self.session.read(cx).comparison().is_linked() {
+            if let Some((_, geometry)) = self.unlinked_candidate(window, cx) {
+                self.session.update(cx, |session, cx| {
+                    session.change_candidate_view(|view| change(view, geometry), cx);
+                });
+            }
+            return;
+        }
         let Some((_, geometry)) = self.primary(window, cx) else {
             return;
         };
@@ -141,10 +160,15 @@ impl Viewport {
     }
 
     pub fn zoom_to_fit(&mut self, cx: &mut Context<Self>) {
-        self.session.update(cx, Session::show_fit);
+        match self.zoomed_side(cx) {
+            PhotoSide::Open => self.session.update(cx, Session::show_fit),
+            PhotoSide::Candidate => self.session.update(cx, |session, cx| {
+                session.change_candidate_view(ViewState::fit, cx);
+            }),
+        }
     }
 
-    /// Source resolution: the photo is rendered again at its full size.
+    /// Source resolution: the open photo is rendered again at its full size.
     pub fn actual_pixels(&mut self, cx: &mut Context<Self>) {
         self.session.update(cx, Session::show_actual_size);
     }
@@ -187,6 +211,9 @@ impl Viewport {
 
     fn mouse_down(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         self.end_drag(window, cx);
+        let side = self.side_at(pair(event.position), cx);
+        self.session
+            .update(cx, |session, cx| session.activate_side(side, cx));
         if self.placement(window, cx).is_none() {
             return;
         }
@@ -210,6 +237,7 @@ impl Viewport {
         }
         self.drag = Some(Drag::Pan {
             from: event.position,
+            side,
             edit_per_pixel: self.edit_per_pixel(pair(event.position), window, cx),
         });
         if event.click_count == 2 {
@@ -227,12 +255,14 @@ impl Viewport {
         match &mut self.drag {
             Some(Drag::Pan {
                 from,
+                side,
                 edit_per_pixel,
             }) => {
+                let side = *side;
                 let moved = pair(event.position - *from);
                 let delta = [0, 1].map(|axis| moved[axis] * edit_per_pixel[axis]);
                 *from = event.position;
-                self.change_view(window, cx, |view, geometry| {
+                self.change_view(side, window, cx, |view, geometry| {
                     view.pan_by(geometry.fit(), geometry.viewport, geometry.image, delta);
                 });
             }
@@ -316,7 +346,8 @@ impl Viewport {
         let edit_per_pixel = self.edit_per_pixel(position, window, cx);
         let pointer = [0, 1].map(|axis| (position[axis] - center[axis]) * edit_per_pixel[axis]);
         let amount = delta.as_f32();
-        self.change_view(window, cx, |view, geometry| {
+        let side = self.side_at(position, cx);
+        self.change_view(side, window, cx, |view, geometry| {
             view.zoom_by(
                 geometry.fit(),
                 geometry.viewport,
@@ -359,15 +390,22 @@ impl Viewport {
         });
     }
 
-    /// How the open photo is shown.
-    pub fn view<'a>(&self, cx: &'a App) -> Option<&'a ViewState> {
-        Some(&self.session.read(cx).document()?.preview.view)
+    /// The view that the zoom commands change.
+    pub fn view(&self, cx: &App) -> Option<ViewState> {
+        let session = self.session.read(cx);
+        match self.zoomed_side(cx) {
+            PhotoSide::Open => Some(session.document()?.preview.view),
+            PhotoSide::Candidate => session.comparison().unlinked_view(),
+        }
     }
 
-    /// The zoom as a share of the displayed image's pixels.
+    /// The zoom of [`Self::view`] as a share of the displayed image's pixels.
     pub fn zoom_label(&self, window: &Window, cx: &App) -> Option<String> {
-        let (_, geometry) = self.primary(window, cx)?;
-        let view = &self.session.read(cx).document()?.preview.view;
+        let geometry = match self.zoomed_side(cx) {
+            PhotoSide::Open => self.primary(window, cx)?.1,
+            PhotoSide::Candidate => self.unlinked_candidate(window, cx)?.1,
+        };
+        let view = self.view(cx)?;
         Some(if view.is_fit() {
             format!("Fit {:.0}%", geometry.fit() * 100.0)
         } else {
@@ -441,8 +479,15 @@ impl Render for Viewport {
         let opening = session.display().is_none() && !empty;
         let marks = match session.document().zip(session.candidate()) {
             Some((open, candidate)) => {
-                let ready = session.before_display().is_some();
-                Some(comparison::photo_marks(candidate, ready, open))
+                let library = self.library.read(cx);
+                let marks_of = |photo: &Path| library.marks_of(photo).unwrap_or_default();
+                Some(comparison::photo_marks(
+                    candidate,
+                    session.before_display().is_some(),
+                    open,
+                    session.comparison().active_side(),
+                    marks_of,
+                ))
             }
             None => comparison::marks(session.comparison(), session.before_baseline())
                 .filter(|_| !empty),

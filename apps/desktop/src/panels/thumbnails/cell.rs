@@ -164,7 +164,7 @@ fn show_menu(
         paste_settings(),
         sync_settings(),
     ];
-    if library.read(cx).selected_count() == 2 {
+    if library.read(cx).selected_count() >= 2 {
         entries.push(compare_photos());
     }
     if library.read(cx).shown_album().is_some() {

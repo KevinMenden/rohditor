@@ -82,6 +82,7 @@ keys g
 click thumbnail:Autumn-stream.ARW
 select thumbnail:Daisy.CR2
 keys c
+keys 4
 click button:toggle-develop
 shot compare-photos
 
