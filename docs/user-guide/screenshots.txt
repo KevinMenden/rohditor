@@ -126,8 +126,19 @@ keys s o n y space p h o t o s enter
 click gallery-filters-toggle
 shot search-and-albums
 
+keys escape escape e
+open River.ARW
+keys secondary-,
+click settings-section:Processing
+shot settings
+
+keys escape
+keys secondary-shift-p
+keys v i e w
+shot keyboard-shortcuts
+
+keys escape
 click tab:Files
-click button:show-editor
 click button:toggle-develop
 click search
 keys m e t a d a t a
