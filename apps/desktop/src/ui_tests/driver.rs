@@ -10,7 +10,8 @@
 //!
 //! ```text
 //! window 1440 1800        # first line only; the default is 1440 900
-//! open A.ARW              # A.ARW or B.ARW: copies of ROHDITOR_RAW in a scratch folder
+//! open A.ARW              # A.ARW or B.ARW: copies of ROHDITOR_RAW in a scratch folder,
+//!                         # or a file of ROHDITOR_PHOTOS by its name
 //! folder                  # add the scratch folder to the file tree
 //! click SEL               # also: rightclick
 //! hover SEL               # moves the pointer to the center of SEL
@@ -20,8 +21,12 @@
 //! release
 //! scroll SEL DX DY        # wheel over SEL; positive DY scrolls up
 //! keys secondary-f m o i r e   # keystrokes, as in the compiled tests
-//! shot NAME               # NAME.png and NAME.txt, after the preview has settled
+//! shot NAME               # NAME.png and NAME.txt, after the preview and the thumbnails
+//!                         # have settled
 //! ```
+//!
+//! `ROHDITOR_PHOTOS=DIR` replaces `ROHDITOR_RAW`: the scratch folder gets a copy of every file in
+//! DIR under its own name, so that screenshots show a real folder.
 //!
 //! With `ROHDITOR_NEURAL_MODEL` set to a `model.onnx`, the neural demosaic is selected.
 //!
@@ -131,7 +136,8 @@ struct Driver {
     /// The pointer, and whether the left button is held.
     pointer: Point<Pixels>,
     pressed: bool,
-    photos: Option<(PathBuf, PathBuf)>,
+    /// The scratch folder with the photos, once a step needed it.
+    folder: Option<PathBuf>,
 }
 
 impl Driver {
@@ -150,7 +156,7 @@ impl Driver {
             output,
             pointer: point(px(0.0), px(0.0)),
             pressed: false,
-            photos: None,
+            folder: None,
         }
     }
 
@@ -177,20 +183,25 @@ impl Driver {
         self.pressed = false;
     }
 
-    fn photos(&mut self) -> Result<(PathBuf, PathBuf), String> {
-        if self.photos.is_none() {
-            self.photos = Some(scratch_photos("script").ok_or("ROHDITOR_RAW is not set")?);
+    fn folder(&mut self) -> Result<PathBuf, String> {
+        if self.folder.is_none() {
+            let folder = if let Some(photos) = std::env::var_os("ROHDITOR_PHOTOS") {
+                scratch_copy(Path::new(&photos))
+            } else {
+                let (photo, _) = scratch_photos("script")
+                    .ok_or("neither ROHDITOR_RAW nor ROHDITOR_PHOTOS is set")?;
+                photo.parent().expect("the scratch folder").to_owned()
+            };
+            self.folder = Some(folder);
         }
-        Ok(self.photos.clone().expect("copied above"))
+        Ok(self.folder.clone().expect("made above"))
     }
 
     fn open(&mut self, name: &str) -> Result<(), String> {
-        let (first, second) = self.photos()?;
-        let path = match name {
-            "A.ARW" => first,
-            "B.ARW" => second,
-            other => return Err(format!("open takes A.ARW or B.ARW, not `{other}`")),
-        };
+        let path = self.folder()?.join(name);
+        if !path.is_file() {
+            return Err(format!("there is no photo `{name}`"));
+        }
         self.harness.open(path);
         Ok(())
     }
@@ -201,9 +212,8 @@ impl Driver {
             Step::Window(_) => {}
             Step::Open(name) => self.open(name)?,
             Step::Folder => {
-                let (photo, _) = self.photos()?;
-                let folder = photo.parent().expect("the scratch folder");
-                self.harness.open_folder(folder);
+                let folder = self.folder()?;
+                self.harness.open_folder(&folder);
             }
             Step::Click(name) => {
                 let position = self.target(name)?;
@@ -251,6 +261,21 @@ impl Driver {
         Ok(())
     }
 
+    /// Wait until no photo in view shows a spinner instead of its thumbnail. A shot is still taken
+    /// when one takes too long.
+    fn wait_for_thumbnails(&mut self) {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        let working = |(name, _): &(String, _)| name.starts_with("working:");
+        while Instant::now() < deadline && self.harness.visible().iter().any(working) {
+            let library = self.harness.library.clone();
+            self.harness
+                .cx
+                .update(|cx| library.update(cx, Library::tick));
+            self.harness.cx.run_until_parked();
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
     /// A screenshot and the list of what is on it, once the preview has caught up.
     fn shot(&mut self, name: &str) {
         let photo_open = self
@@ -259,6 +284,7 @@ impl Driver {
         if photo_open {
             self.harness.wait_until("the edited preview", settled);
         }
+        self.wait_for_thumbnails();
         let image = self.harness.screenshot();
         let png = self.output.join(format!("{name}.png"));
         image.save(&png).expect("screenshot is written");
@@ -279,6 +305,20 @@ impl Driver {
         std::fs::write(self.output.join(format!("{name}.txt")), list).expect("list is written");
         eprintln!("shot {}", png.display());
     }
+}
+
+/// A scratch folder called "Photos" with a copy of every file in `photos`.
+fn scratch_copy(photos: &Path) -> PathBuf {
+    let folder = std::env::temp_dir().join("rohditor-desktop-script/Photos");
+    drop(std::fs::remove_dir_all(&folder));
+    std::fs::create_dir_all(&folder).expect("scratch folder");
+    for entry in std::fs::read_dir(photos).expect("ROHDITOR_PHOTOS is a folder") {
+        let entry = entry.expect("a readable folder");
+        if entry.path().is_file() {
+            std::fs::copy(entry.path(), folder.join(entry.file_name())).expect("photo is copied");
+        }
+    }
+    folder
 }
 
 #[test]

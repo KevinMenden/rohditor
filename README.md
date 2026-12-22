@@ -15,6 +15,7 @@
 <p align="center">
   <a href="#features">Features</a> ·
   <a href="#getting-started">Getting started</a> ·
+  <a href="https://kevinmenden.github.io/rohditor/">User guide</a> ·
   <a href="#supported-cameras">Supported cameras</a> ·
   <a href="#how-it-works">How it works</a> ·
   <a href="#development">Development</a>
@@ -63,7 +64,7 @@ https://github.com/user-attachments/assets/ee6f9e99-6461-4976-b5ea-7e50fc18d6bc
 
 ## Getting started
 
-Download the latest build for your platform from [GitHub Releases](https://github.com/KevinMenden/rohditor/releases), or [build from source](#build-from-source) below.
+Download the latest build for your platform from [GitHub Releases](https://github.com/KevinMenden/rohditor/releases), or [build from source](#build-from-source) below. The [user guide](https://kevinmenden.github.io/rohditor/) shows how to use the app.
 
 Every release lists the SHA-256 of each package in `SHA256SUMS`, and the packages carry a build
 attestation from CI. To check a download, run `grep <file> SHA256SUMS | sha256sum -c` (on macOS, `shasum -a 256 -c`) and

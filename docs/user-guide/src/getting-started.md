@@ -1,0 +1,34 @@
+# Getting started
+
+Install Rohditor, open a folder of RAW photos, make a first edit and export it.
+
+![Rohditor with a photo open: the files on the left, the filmstrip below and the Develop panel on the right](images/getting-started.png)
+
+## Install
+
+Download the package for Linux, macOS or Windows from
+[GitHub Releases](https://github.com/KevinMenden/rohditor/releases). The
+[README](https://github.com/KevinMenden/rohditor#getting-started) has the steps for each system,
+including how to get past the first-launch warning on macOS and Windows.
+
+## Edit your first photo
+
+1. Click **Open Folder** (<kbd>Ctrl</kbd>+<kbd>K</kbd>) and choose a folder with RAW photos. It
+   appears under **Files** on the left.
+2. Click a photo in the file list or in the filmstrip. <kbd>←</kbd> and <kbd>→</kbd> go to the
+   previous and next one.
+3. In the [Develop panel](editing/develop-panel.md) on the right, click **Auto** for a starting
+   point, then drag sliders such as **Exposure** until you like the photo.
+4. Press <kbd>\\</kbd> to see the photo without your edits, and again to return.
+5. Click the export button at the top right (<kbd>Ctrl</kbd>+<kbd>E</kbd>) to
+   [save a JPEG](library/export.md).
+
+## Tips
+
+- Rohditor never changes your RAW files. Your edits are saved automatically in a small `.rohdit`
+  file, the sidecar, next to each photo. Move it along with the photo.
+- <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes a step, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> redoes
+  it.
+- Scroll over the photo to zoom and drag to move it. Double-click to fit it to the window again.
+- Is a photo missing? Its format may not be supported yet: see the
+  [supported cameras](https://github.com/KevinMenden/rohditor#supported-cameras).
