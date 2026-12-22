@@ -138,6 +138,16 @@ Click a slider first, or go to it with <kbd>Tab</kbd>.
 | <kbd>R</kbd>, <kbd>Shift</kbd>+<kbd>R</kbd> | Rotate right or left |
 | <kbd>Shift</kbd>+<kbd>H</kbd>, <kbd>Shift</kbd>+<kbd>V</kbd> | Flip horizontally or vertically |
 
+## Retouch
+
+| Key | Does |
+| --- | --- |
+| <kbd>Q</kbd> | [Retouch tool](../editing/retouch.md) |
+| <kbd>]</kbd>, <kbd>[</kbd> | Larger or smaller next spot; <kbd>+</kbd>, <kbd>-</kbd> and <kbd>Ctrl</kbd>+wheel do the same |
+| <kbd>}</kbd>, <kbd>{</kbd> | Softer or harder next spot |
+| <kbd>Delete</kbd> | Delete the selected spot |
+| <kbd>Esc</kbd> | Select no spot |
+
 ## Masks
 
 | Key | Does |

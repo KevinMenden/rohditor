@@ -78,7 +78,7 @@ fn a_click_heals_a_spot_that_can_be_moved_changed_and_deleted() {
     harness.keys("secondary-z");
     assert_eq!(spots(&mut harness), []);
     harness.keys("secondary-shift-z");
-    assert_eq!(spots(&mut harness), [placed.clone()]);
+    assert_eq!(spots(&mut harness), std::slice::from_ref(&placed));
 
     // The target moves, and the source stays.
     click_photo(&mut harness, 0.4, 0.4);
@@ -121,7 +121,7 @@ fn a_drag_paints_a_stroke_and_the_keys_are_for_the_next_spot() {
 
     // The keys leave the spot alone, and the sliders change the selected one.
     harness.keys("[");
-    assert_eq!(spots(&mut harness), [stroke.clone()]);
+    assert_eq!(spots(&mut harness), std::slice::from_ref(&stroke));
     assert_eq!(selected(&mut harness), None);
     click_photo(&mut harness, 0.4, 0.35);
     assert_eq!(selected(&mut harness), Some(0), "grabbed along the stroke");
