@@ -1,5 +1,5 @@
-//! The tools that make local edits: add an **AI mask** as a new **Mask layer**, and set the
-//! named parameters of a mask layer.
+//! The tools that make local edits: add an **AI mask** as a new **Mask layer**, set its named
+//! parameters, and remove a layer.
 //!
 //! Like the other edit tools, every change goes through [`PhotoHost::change_recipe`] as one step
 //! (one undo step in the desktop app). `get_edits` lists the mask layers, and `render_preview`
@@ -54,8 +54,8 @@ impl MaskKind {
 #[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
 pub struct AddedMask {
     pub path: String,
-    /// The new mask layer's id, which `set_mask_parameters`, `set_mask_inverted` and
-    /// `render_preview` take.
+    /// The new mask layer's id, which `set_mask_parameters`, `set_mask_inverted`, `remove_mask`
+    /// and `render_preview` take.
     pub layer: u32,
     /// Its name, as the editor lists it.
     pub name: String,
@@ -105,6 +105,25 @@ pub struct MaskInverted {
     pub component: usize,
     pub inverted: bool,
     pub changed: bool,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct RemoveMaskRequest {
+    /// The photo, as `list_photos` returns it.
+    pub path: String,
+    /// The mask layer's id, from `add_mask` or `get_edits`.
+    pub layer: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
+pub struct RemovedMask {
+    pub path: String,
+    /// The removed mask layer's id.
+    pub layer: u32,
+    /// The removed mask layer's name, as the editor listed it.
+    pub name: String,
+    /// The number of mask layers left on the photo.
+    pub remaining: usize,
 }
 
 #[tool_router(router = mask_tools, vis = "pub(crate)")]
@@ -166,6 +185,19 @@ impl PhotoServer {
         let inverted =
             blocking(move |cancel| invert_layer(host.as_ref(), &request, cancel)).await?;
         Ok(Json(inverted))
+    }
+
+    /// Remove a whole mask layer and its adjustments from a photo. Only remove a mask you added
+    /// yourself or that the user explicitly asked you to remove. Returns the removed layer's id
+    /// and name and how many mask layers remain.
+    #[tool(annotations(destructive_hint = true, open_world_hint = false))]
+    async fn remove_mask(
+        &self,
+        Parameters(request): Parameters<RemoveMaskRequest>,
+    ) -> Result<Json<RemovedMask>, String> {
+        let host = Arc::clone(&self.host);
+        let removed = blocking(move |cancel| remove_layer(host.as_ref(), &request, cancel)).await?;
+        Ok(Json(removed))
     }
 }
 
@@ -403,6 +435,41 @@ fn invert_layer(
         component,
         inverted: request.inverted,
         changed: result.changed,
+    })
+}
+
+fn remove_layer(
+    host: &dyn PhotoHost,
+    request: &RemoveMaskRequest,
+    cancel: &CancellationToken,
+) -> Result<RemovedMask, HostError> {
+    let path = Path::new(&request.path);
+    let id = request.layer;
+    let mut removed = None;
+    let mut change = |edits: &PhotoEdits| {
+        // A live host can retry after a concurrent edit; do not keep a layer from an earlier try.
+        removed = None;
+        let recipe = edits.recipe();
+        let mut next = recipe.clone();
+        removed = next.local.remove_layer(id);
+        if removed.is_some() {
+            next
+        } else {
+            recipe.clone()
+        }
+    };
+    let label = format!("{AGENT_LABEL_PREFIX}remove mask");
+    let result = host.change_recipe(path, &label, &mut change, cancel)?;
+    let no_layer = || HostError::NoMaskLayer {
+        path: result.edits.path.clone(),
+        layer: id,
+    };
+    let layer = removed.ok_or_else(no_layer)?;
+    Ok(RemovedMask {
+        path: display(&result.edits),
+        layer: id,
+        name: layer.name,
+        remaining: result.edits.recipe().local.layers.len(),
     })
 }
 

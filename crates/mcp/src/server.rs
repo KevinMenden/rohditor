@@ -54,8 +54,9 @@ const INSTRUCTIONS: &str = "Rohditor is a RAW photo editor. These tools look at 
     and auto_adjust change them. add_mask adds a Subject or Sky AI mask as a mask layer, \
     set_mask_inverted inverts or un-inverts a mask layer component (for example to select the \
     background around a subject), set_mask_parameters adjusts the photo where that mask covers \
-    it, and render_preview with \
-    mask_layer shows what it covers. copy_settings copies a look from one photo to others, \
+    it, remove_mask removes a whole layer the agent added or the user asked to remove, and \
+    render_preview with mask_layer shows what it covers. copy_settings copies a look from one \
+    photo to others, \
     match_tone fits their tone curves to a reference photo's tones, and \
     list_presets, apply_preset and save_preset use the user's presets; the prompt \
     edit_like_reference describes how to edit photos like a reference. list_style_skills, \

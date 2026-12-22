@@ -1,6 +1,6 @@
 //! Rohditor for AI agents: an MCP server whose tools look at RAW photos, read and change
-//! their edits, add and adjust **AI masks**, copy looks between them with copied settings and **Presets**, and export
-//! them once the user has confirmed.
+//! their edits, add, adjust and remove **Mask layers**, copy looks between them with copied
+//! settings and **Presets**, and export them once the user has confirmed.
 //!
 //! The server also teaches agents how to edit: the skill `edit-photos` comes through MCP's
 //! Skills extension and the tool `get_editing_guide` (`skills.rs`).
@@ -62,8 +62,8 @@ pub use live::{
     LiveApp, LiveAppState, LiveApplyOutcome, LiveDocumentSnapshot, LiveHost, same_path,
 };
 pub use mask_tools::{
-    AddMaskRequest, AddedMask, MaskInverted, MaskKind, MaskParametersSet, SetMaskInvertedRequest,
-    SetMaskParametersRequest,
+    AddMaskRequest, AddedMask, MaskInverted, MaskKind, MaskParametersSet, RemoveMaskRequest,
+    RemovedMask, SetMaskInvertedRequest, SetMaskParametersRequest,
 };
 pub use match_tool::{MatchToneOutcome, MatchToneRequest};
 pub use parameters::{
