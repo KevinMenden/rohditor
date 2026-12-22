@@ -12,6 +12,7 @@ use rohditor_core::{
 use rohditor_engine::batch_export::{BatchRequest, RecipeSource};
 use rohditor_engine::export_choices::ExportChoices;
 use rohditor_engine::persistence::load_recipe_file;
+use rohditor_engine::settings;
 
 use crate::cli::args::{parse_fit_box, parse_output_sharpening};
 use crate::cli::model::{NeuralArgs, load_upscaler};
@@ -85,7 +86,7 @@ pub(in crate::cli) struct ExportArguments {
         conflicts_with_all = [
             "format", "name_template", "on_collision", "jpeg_quality", "bit_depth",
             "tiff_compression", "long_edge", "fit", "output_sharpen", "dither", "metadata",
-            "color_space", "upscale",
+            "no_description", "color_space", "upscale",
         ]
     )]
     preset: Option<String>,
@@ -140,9 +141,16 @@ pub(in crate::cli) struct ExportArguments {
     #[arg(long)]
     dither: bool,
 
-    /// Preserve selected safe capture EXIF fields or omit source metadata.
+    /// Write selected safe capture EXIF fields and the photo's title, caption, keywords,
+    /// creator and copyright, or no metadata at all.
     #[arg(long, value_enum, default_value_t = CliMetadata::Safe)]
     metadata: CliMetadata,
+
+    /// Leave out the title, caption, keywords, creator and copyright, and write only the
+    /// capture fields. The creator and copyright set in the editor's settings are used for
+    /// photos without their own.
+    #[arg(long)]
+    no_description: bool,
 
     /// Color execution backend. `auto` uses the GPU and falls back to the CPU.
     #[arg(long, value_enum, default_value_t = ExportProcessor::Auto)]
@@ -182,7 +190,7 @@ pub(in crate::cli) struct ExportArguments {
 impl ExportArguments {
     /// Everything but the photos: format and size, naming, recipe and render
     /// choices. Rejects inconsistent options before any file is touched. `config_directory`
-    /// is where the desktop app keeps its export presets.
+    /// is where the desktop app keeps its settings and export presets.
     pub(super) fn request(
         &self,
         photos: Vec<PhotoNameInfo>,
@@ -220,6 +228,10 @@ impl ExportArguments {
             // The command line does not keep estimates between runs.
             noise_cache: None,
             upscaler,
+            credits: settings::load(config_directory)
+                .settings
+                .export_credits()
+                .clone(),
         })
     }
 
@@ -295,6 +307,8 @@ impl ExportArguments {
                 DitherMode::None
             },
             metadata: self.metadata.into(),
+            descriptive_metadata: !self.no_description
+                && !matches!(self.metadata, CliMetadata::None),
             // The request's naming carries the real policy.
             collision: CollisionPolicy::default(),
             size: match (self.long_edge, self.fit) {

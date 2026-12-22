@@ -152,6 +152,8 @@ impl Session {
             self.renderer.settings.render_options(),
             self.renderer.gpu_allowed(),
             upscaler,
+            document.path.clone(),
+            self.renderer.settings.export_credits().clone(),
         ) {
             document.export_status = None;
             document.error = Some(error);

@@ -29,6 +29,7 @@ pub enum SubsectionId {
     SearchIndex,
     Culling,
     OtherEditors,
+    Exports,
     Hardware,
 }
 
@@ -46,6 +47,8 @@ pub enum Setting {
     SearchIndex,
     AutoAdvance,
     WriteXmpSidecars,
+    DefaultCreator,
+    DefaultCopyright,
     CpuOnly,
 }
 
@@ -149,6 +152,11 @@ pub const SECTIONS: &[SectionDef] = &[
                 id: SubsectionId::OtherEditors,
                 title: "Other editors",
                 settings: &[Setting::WriteXmpSidecars],
+            },
+            SubsectionDef {
+                id: SubsectionId::Exports,
+                title: "Exports",
+                settings: &[Setting::DefaultCreator, Setting::DefaultCopyright],
             },
         ],
     },
@@ -267,6 +275,8 @@ impl Setting {
             Self::SearchIndex => "Search index",
             Self::AutoAdvance => "Auto-advance",
             Self::WriteXmpSidecars => "Write ratings, labels and keywords to XMP sidecars",
+            Self::DefaultCreator => "Default creator",
+            Self::DefaultCopyright => "Default copyright",
             Self::CpuOnly => "CPU only",
         }
     }
@@ -320,6 +330,14 @@ impl Setting {
                  changed; the rest of the file stays as it is. Marks already in an .xmp file are \
                  always read."
             }
+            Self::DefaultCreator => {
+                "Written into exported files as who took the photo, unless the photo names \
+                 someone itself."
+            }
+            Self::DefaultCopyright => {
+                "Written into exported files as the copyright notice, unless the photo has its \
+                 own."
+            }
             Self::CpuOnly => {
                 "Don't use the GPU for image processing. Takes effect after a restart."
             }
@@ -335,6 +353,9 @@ impl Setting {
             Self::LibraryFolders => " roots directories watch scan folders",
             Self::SearchIndex => " sqlite database rebuild rescan metadata smart collection",
             Self::WriteXmpSidecars => " lightroom capture one darktable interoperability metadata",
+            Self::DefaultCreator | Self::DefaultCopyright => {
+                " artist author photographer rights metadata credits"
+            }
             _ => "",
         };
         format!(

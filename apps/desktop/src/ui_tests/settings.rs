@@ -149,6 +149,24 @@ fn writing_xmp_sidecars_is_off_by_default_and_switched_on_in_the_library_section
 
 #[test]
 #[ignore = "requires a wgpu adapter"]
+fn the_default_creator_and_copyright_are_typed_and_saved() {
+    let mut harness = Harness::new();
+    harness.keys("secondary-,");
+    harness.click("settings-section:Library");
+    // The rows are below the dialog's fold in the test window, so search for them.
+    harness.keys("c r e d i t s");
+    harness.click("default-creator");
+    harness.keys("z o e");
+    harness.click("default-copyright");
+    harness.keys("m i n e");
+    let credits = harness.with_session(|session, _| session.settings().export_credits().clone());
+    assert_eq!((&*credits.creator, &*credits.copyright), ("zoe", "mine"));
+    assert!(saved(&harness).contains("\"creator\": \"zoe\""));
+    harness.capture("settings-export-credits");
+}
+
+#[test]
+#[ignore = "requires a wgpu adapter"]
 fn the_color_theme_changes_the_palette_and_is_saved() {
     use rohditor_engine::settings::ColorTheme;
 

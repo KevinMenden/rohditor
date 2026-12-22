@@ -59,13 +59,13 @@ pub use editing::{
 };
 pub use error::PipelineError;
 pub use export::{
-    BatchPlanner, CollisionPolicy, DitherMode, ExportColorSpace, ExportDestination, ExportError,
-    ExportFolder, ExportFormat, ExportImage, ExportMetadataPolicy, ExportNaming, ExportReport,
-    ExportSettings, FileNameTemplate, GainMapExportImage, HDR_HEADROOM_STOPS_MAX,
-    HDR_HEADROOM_STOPS_MIN, JPEG_QUALITY_DEFAULT, JPEG_QUALITY_MAX, JPEG_QUALITY_MIN, NamingError,
-    OutputBitDepth, OutputMedium, OutputSharpening, OutputSharpeningStrength, OutputSize,
-    PhotoNameInfo, PlannedExport, PngBitDepth, TiffCompression, UpscaleFactor,
-    export_gain_map_image, export_image, upscale_export_image,
+    BatchPlanner, CollisionPolicy, DescriptiveMetadata, DitherMode, ExportColorSpace,
+    ExportDestination, ExportError, ExportFolder, ExportFormat, ExportImage, ExportMetadataPolicy,
+    ExportNaming, ExportReport, ExportSettings, ExportSource, FileNameTemplate, GainMapExportImage,
+    HDR_HEADROOM_STOPS_MAX, HDR_HEADROOM_STOPS_MIN, JPEG_QUALITY_DEFAULT, JPEG_QUALITY_MAX,
+    JPEG_QUALITY_MIN, NamingError, OutputBitDepth, OutputMedium, OutputSharpening,
+    OutputSharpeningStrength, OutputSize, PhotoNameInfo, PlannedExport, PngBitDepth,
+    TiffCompression, UpscaleFactor, export_gain_map_image, export_image, upscale_export_image,
 };
 pub use geometry::{OutputGeometry, ResolvedCropRect};
 pub use highlight::HighlightDiagnostics;

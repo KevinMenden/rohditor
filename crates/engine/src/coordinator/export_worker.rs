@@ -6,8 +6,8 @@ use std::thread;
 use std::time::Instant;
 
 use rohditor_core::{
-    CpuPipeline, ExportError, ExportImage, ExportReport, GainMapExportImage, export_gain_map_image,
-    export_image,
+    CpuPipeline, DescriptiveMetadata, ExportError, ExportImage, ExportReport, ExportSource,
+    GainMapExportImage, export_gain_map_image, export_image,
 };
 use rohditor_gpu::{
     ExportBackend, ExportRender, ExportRequest, FallbackExporter, GpuCapabilities, GpuExportResult,
@@ -16,6 +16,7 @@ use rohditor_neural::Upscaler;
 use tracing::{info, info_span};
 
 use super::{ExportJob, JobKind, UpscalerSource, WorkerEvent, display_file_name, panic_message};
+use crate::export_metadata::descriptive_metadata;
 use crate::export_processor::Processor;
 use crate::gain_map_export::{gain_map_headroom, render_gain_map};
 use crate::wake::EventSink;
@@ -121,13 +122,19 @@ enum DevelopedExport {
 
 impl DevelopedExport {
     /// Encode and commit the file `job` asks for.
-    fn write(&self, job: &ExportJob) -> Result<ExportReport, ExportError> {
+    fn write(
+        &self,
+        job: &ExportJob,
+        descriptive: Option<&DescriptiveMetadata>,
+    ) -> Result<ExportReport, ExportError> {
+        let source = ExportSource {
+            info: &job.frame.info,
+            descriptive,
+        };
         match self {
-            Self::Standard(image) => {
-                export_image(&job.destination, image, &job.frame.info, job.settings)
-            }
+            Self::Standard(image) => export_image(&job.destination, image, source, job.settings),
             Self::GainMap(image) => {
-                export_gain_map_image(&job.destination, image, &job.frame.info, job.settings)
+                export_gain_map_image(&job.destination, image, source, job.settings)
             }
         }
     }
@@ -150,6 +157,13 @@ fn process_export(
     );
     let _guard = span.enter();
     let started = Instant::now();
+    // Read before the slow part, so a sidecar that cannot be used fails at once.
+    let descriptive = match descriptive_metadata(&job.photo, &job.credits, &job.settings) {
+        Ok(descriptive) => descriptive,
+        Err(error) => {
+            return reporter.failure(format!("Could not load the title and keywords: {error}"));
+        }
+    };
     let developed = match gain_map_headroom(&job.settings) {
         Some(headroom_stops) => {
             develop_gain_map_export(&job, headroom_stops, reporter, pipeline, exporter)
@@ -161,7 +175,7 @@ fn process_export(
         Err(message) => return reporter.failure(message),
     };
     reporter.progress("Encoding and committing output");
-    match image.write(&job) {
+    match image.write(&job, descriptive.as_ref()) {
         Ok(report) => commit_export(job, reporter.sink, report, processor, started),
         Err(error) => reporter.failure(format!("Could not write {file_name}: {error}")),
     }

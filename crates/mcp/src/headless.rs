@@ -12,6 +12,7 @@ use rohditor_engine::batch_export::{
 use rohditor_engine::export_choices::ExportChoices;
 use rohditor_engine::mask_inference::MaskModelProvider;
 use rohditor_engine::presets::{PackListing, Preset, PresetStore};
+use rohditor_engine::settings;
 use rohditor_engine::style_skills::{self, NewStyleSkill, StyleSkill, StyleSkills};
 use rohditor_gpu::ExportBackend;
 use rohditor_image::DisplayRgbImage;
@@ -263,6 +264,10 @@ impl PhotoHost for HeadlessHost {
             recipe: RecipeSource::Sidecar,
             noise_cache: None,
             upscaler: None,
+            credits: settings::load(self.config_directory.as_deref())
+                .settings
+                .export_credits()
+                .clone(),
         };
         let (woken, wakes) = mpsc::channel();
         let wake = Arc::new(move || {

@@ -2,6 +2,7 @@
 //! searchable pane of rows (title, description and control). A change is used and saved at once;
 //! there is nothing to apply.
 
+mod credits;
 mod entries;
 mod library;
 mod models;
@@ -29,6 +30,7 @@ use crate::ui::keys::Cancel;
 use crate::ui::test_id::TestId as _;
 use crate::ui::text_input::{Changed, TextInput};
 use crate::ui::toggle::switch;
+use credits::{CreditInputs, text_field};
 #[cfg(test)]
 pub(crate) use entries::SHOW_PLUGINS_SECTION;
 use entries::{SectionId, Setting, SubsectionId};
@@ -63,6 +65,7 @@ pub struct SettingsDialog {
     active_subsection: Option<SubsectionId>,
     collapsed: HashSet<SectionId>,
     content_scroll: ScrollHandle,
+    credits: CreditInputs,
 }
 
 impl EventEmitter<DismissEvent> for SettingsDialog {}
@@ -85,6 +88,7 @@ impl SettingsDialog {
         // Settings change through the session; library folders and index status change through Library.
         cx.observe(&session, |_, _, cx| cx.notify()).detach();
         cx.observe(&library, |_, _, cx| cx.notify()).detach();
+        let credits = CreditInputs::new(&session, cx);
         Self {
             session,
             library,
@@ -93,6 +97,7 @@ impl SettingsDialog {
             active_subsection: None,
             collapsed: HashSet::new(),
             content_scroll: ScrollHandle::new(),
+            credits,
         }
     }
 
@@ -414,6 +419,8 @@ impl SettingsDialog {
                 settings.write_xmp_sidecars(),
                 AppSettings::set_write_xmp_sidecars,
             ),
+            Setting::DefaultCreator => text_field(&self.credits.creator, "default-creator"),
+            Setting::DefaultCopyright => text_field(&self.credits.copyright, "default-copyright"),
             Setting::CpuOnly => self.switch(
                 "cpu-only",
                 setting,

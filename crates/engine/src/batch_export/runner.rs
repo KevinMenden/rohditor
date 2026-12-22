@@ -8,9 +8,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 use rohditor_core::{
-    CpuPipeline, ExportSettings, PipelineError, PlannedExport, RenderOptions, StartingWhiteBalance,
-    estimate_noise_profile, export_gain_map_image, export_image, noise_estimate_options,
-    paths_refer_to_same_file, starting_recipe,
+    CpuPipeline, DescriptiveMetadata, ExportSettings, ExportSource, PipelineError, PlannedExport,
+    RenderOptions, StartingWhiteBalance, estimate_noise_profile, export_gain_map_image,
+    export_image, noise_estimate_options, paths_refer_to_same_file, starting_recipe,
 };
 use rohditor_edit::EditRecipe;
 use rohditor_gpu::{ExportBackend, ExportRenderError, ExportRequest, FallbackExporter};
@@ -21,6 +21,7 @@ use super::{
     BatchEvent, BatchStage, BatchSummary, FileOutcome, FileReport, Processor, RecipeOrigin,
     RecipeSource,
 };
+use crate::export_metadata::{ExportCredits, descriptive_metadata};
 use crate::gain_map_export::{gain_map_headroom, render_gain_map};
 use crate::noise_cache::{NoiseCache, NoiseCacheEntry};
 use crate::persistence;
@@ -48,6 +49,7 @@ pub(super) struct BatchRunner {
     backend: ExportBackend,
     noise_cache: Option<NoiseCache>,
     upscaler: Option<Arc<Upscaler>>,
+    credits: ExportCredits,
 }
 
 impl BatchRunner {
@@ -61,6 +63,7 @@ impl BatchRunner {
         backend: ExportBackend,
         noise_cache: Option<NoiseCache>,
         upscaler: Option<Arc<Upscaler>>,
+        credits: ExportCredits,
     ) -> Self {
         Self {
             decoder,
@@ -72,6 +75,7 @@ impl BatchRunner {
             backend,
             noise_cache,
             upscaler,
+            credits,
         }
     }
 
@@ -195,6 +199,12 @@ impl BatchRunner {
                 }
             },
         };
+        // Read before the slow part, so a sidecar that cannot be used fails at once.
+        let descriptive = self.descriptive_metadata(source)?;
+        let export_source = ExportSource {
+            info: &frame.info,
+            descriptive: descriptive.as_ref(),
+        };
         running()?;
 
         progress(BatchStage::Developing);
@@ -220,7 +230,7 @@ impl BatchRunner {
             // The HDR render cannot be cancelled part way; stop before touching the destination.
             running()?;
             progress(BatchStage::Encoding);
-            let report = export_gain_map_image(destination, &image, &frame.info, self.settings)
+            let report = export_gain_map_image(destination, &image, export_source, self.settings)
                 .map_err(|error| Stop::failed("could not write the file", error))?;
             return Ok((report, origin, processor));
         }
@@ -243,9 +253,23 @@ impl BatchRunner {
         running()?;
 
         progress(BatchStage::Encoding);
-        let report = export_image(destination, &image, &frame.info, self.settings)
+        let report = export_image(destination, &image, export_source, self.settings)
             .map_err(|error| Stop::failed("could not write the file", error))?;
         Ok((report, origin, processor))
+    }
+
+    /// What the file will say about the photo. A fixed recipe is for exporting whatever the
+    /// sidecars hold, so there a broken one only costs the photo its own words.
+    fn descriptive_metadata(&self, source: &Path) -> Result<Option<DescriptiveMetadata>, Stop> {
+        match descriptive_metadata(source, &self.credits, &self.settings) {
+            Err(error) if matches!(self.recipe, RecipeSource::Fixed(_)) => {
+                tracing::warn!(%error, "exporting without the photo's title and keywords");
+                Ok(Some(self.credits.to_descriptive()))
+            }
+            result => {
+                result.map_err(|error| Stop::failed("could not load the title and keywords", error))
+            }
+        }
     }
 
     /// The recipe a newly opened photo without a sidecar starts from, so that

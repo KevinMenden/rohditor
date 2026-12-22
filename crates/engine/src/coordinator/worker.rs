@@ -23,6 +23,7 @@ use rohditor_raw::{RawDecoder, RawFileInfo, RawFrame, RawSession, RawlerDecoder}
 use tracing::{info, info_span};
 
 use crate::document::{PreviewLane, PreviewTicket};
+use crate::export_metadata::ExportCredits;
 use crate::export_processor::Processor;
 use crate::noise_cache::NoiseCache;
 use crate::open_document::LensProfiles;
@@ -400,6 +401,9 @@ pub struct ExportJob {
     render_options: RenderOptions,
     prefer_gpu: bool,
     upscaler: Option<UpscalerSource>,
+    /// The RAW file, whose sidecar holds what the export writes about the photo.
+    photo: PathBuf,
+    credits: ExportCredits,
 }
 
 #[derive(Debug)]
@@ -875,6 +879,8 @@ impl RenderCoordinator {
         render_options: RenderOptions,
         prefer_gpu: bool,
         upscaler: Option<UpscalerSource>,
+        photo: PathBuf,
+        credits: ExportCredits,
     ) -> Result<(), String> {
         self.send(WorkerRequest::Export(Box::new(ExportJob {
             document_id,
@@ -887,6 +893,8 @@ impl RenderCoordinator {
             render_options,
             prefer_gpu,
             upscaler,
+            photo,
+            credits,
         })))
     }
 

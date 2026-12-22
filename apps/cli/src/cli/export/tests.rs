@@ -307,6 +307,44 @@ fn a_preset_cannot_be_combined_with_the_options_it_replaces() {
 }
 
 #[test]
+fn the_photos_words_and_the_editors_credits_are_written_unless_left_out() {
+    use rohditor_catalog::photo_metadata::PhotoMetadata;
+    use rohditor_engine::export_metadata::ExportCredits;
+    use rohditor_engine::{persistence, settings};
+
+    let shoot = Shoot::new(&["a.ARW"]);
+    let config = tempfile::tempdir().unwrap();
+    let mut saved = settings::AppSettings::default();
+    saved.set_export_credits(ExportCredits {
+        creator: "Zoë".to_owned(),
+        copyright: String::new(),
+    });
+    settings::save(Some(config.path()), &saved).unwrap();
+    persistence::update_photo_metadata(&shoot.path("a.ARW"), |_| PhotoMetadata {
+        title: "Dawn".to_owned(),
+        ..PhotoMetadata::default()
+    })
+    .unwrap();
+
+    let written = |options: &[&str]| {
+        let photo = shoot.path("a.ARW");
+        let arguments = [&[path_text(&photo), "--on-collision", "overwrite"], options].concat();
+        export_with_presets(Some(config.path()), &arguments)
+            .0
+            .unwrap();
+        let bytes = fs::read(shoot.path("a-edited.jpg")).unwrap();
+        ["Dawn", "Zoë", "CLI fixture"].map(|text| {
+            bytes
+                .windows(text.len())
+                .any(|window| window == text.as_bytes())
+        })
+    };
+    assert_eq!(written(&[]), [true, true, true]);
+    assert_eq!(written(&["--no-description"]), [false, false, true]);
+    assert_eq!(written(&["--metadata", "none"]), [false, false, false]);
+}
+
+#[test]
 fn a_failed_photo_is_reported_and_fails_the_command_but_not_the_others() {
     let shoot = Shoot::new(&["a.arw", "bad.arw", "c.arw"]);
 

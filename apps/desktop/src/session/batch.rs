@@ -209,6 +209,7 @@ impl Session {
                 recipe: RecipeSource::Sidecar,
                 noise_cache: self.renderer.coordinator.noise_cache().cloned(),
                 upscaler,
+                credits: self.renderer.settings.export_credits().clone(),
             });
         let wake = self.wake.clone();
         let started = request.and_then(|request| {

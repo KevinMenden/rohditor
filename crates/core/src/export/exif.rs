@@ -1,6 +1,13 @@
-//! Capture metadata (a "safe" EXIF subset) written with exported files.
+//! The metadata written with exported files: a "safe" EXIF subset of the capture fields, and
+//! the photographer's own words as EXIF tags (their XMP form is in `descriptive.rs`).
 
 use rohditor_raw::{RationalValue, RawFileInfo};
+
+use super::{DescriptiveMetadata, ExportMetadataPolicy, ExportSettings, ExportSource};
+
+/// The longest text an EXIF tag gets, in characters. EXIF in a JPEG has 64 KB for everything;
+/// XMP holds the whole text.
+const MAX_EXIF_TEXT: usize = 2000;
 
 pub(super) fn align_to_four(data: &mut Vec<u8>) {
     while !data.len().is_multiple_of(4) {
@@ -8,62 +15,56 @@ pub(super) fn align_to_four(data: &mut Vec<u8>) {
     }
 }
 
-/// The capture fields written with an export, independent of how they are
-/// serialized: a standalone EXIF blob for JPEG and PNG, or entries of the main
-/// and Exif directories for TIFF.
+/// The metadata fields of an export, independent of how they are serialized: a standalone EXIF
+/// blob for JPEG and PNG, or entries of the main and Exif directories for TIFF.
 #[derive(Debug)]
-pub(super) struct SafeMetadata {
+pub(super) struct EmbeddedMetadata<'a> {
     /// Tags of the main (image) directory, without the Exif directory pointer.
     pub(super) ifd0: Vec<TiffField>,
     /// Tags of the Exif sub-directory.
     pub(super) exif: Vec<TiffField>,
+    /// What the photographer wrote, to embed as XMP too. `None` when there is nothing.
+    pub(super) descriptive: Option<&'a DescriptiveMetadata>,
 }
 
-impl SafeMetadata {
-    pub(super) fn new(source: &RawFileInfo, width: u32, height: u32) -> Self {
-        let software = format!("Rohditor {}", env!("CARGO_PKG_VERSION"));
+impl<'a> EmbeddedMetadata<'a> {
+    /// What `settings` let into the file, or `None` when that is nothing.
+    pub(super) fn new(
+        source: ExportSource<'a>,
+        settings: &ExportSettings,
+        width: u32,
+        height: u32,
+    ) -> Option<Self> {
+        let capture = match settings.metadata {
+            ExportMetadataPolicy::None => None,
+            ExportMetadataPolicy::Safe => Some(source.info),
+        };
+        let descriptive = source
+            .descriptive
+            .filter(|descriptive| settings.descriptive_metadata && !descriptive.is_empty());
+        if capture.is_none() && descriptive.is_none() {
+            return None;
+        }
         let mut ifd0 = Vec::new();
-        push_ascii(&mut ifd0, 0x010f, &source.make);
-        push_ascii(&mut ifd0, 0x0110, &source.model);
-        ifd0.push(TiffField::inline_short(0x0112, 1));
-        push_ascii(&mut ifd0, 0x0131, &software);
-
-        let mut exif = Vec::new();
-        if let Some(value) = source.capture.exposure_time.filter(valid_rational) {
-            exif.push(TiffField::rational(0x829a, value));
+        let mut exif = vec![
+            TiffField::undefined(0x9000, b"0232"),
+            TiffField::inline_short(0xa001, 1),
+            TiffField::inline_long(0xa002, width),
+            TiffField::inline_long(0xa003, height),
+        ];
+        if let Some(info) = capture {
+            push_capture_fields(&mut ifd0, &mut exif, info);
         }
-        if let Some(value) = source.capture.aperture.filter(valid_rational) {
-            exif.push(TiffField::rational(0x829d, value));
+        if let Some(descriptive) = descriptive {
+            push_text(&mut ifd0, 0x010e, &descriptive.caption);
+            push_text(&mut ifd0, 0x013b, &descriptive.creator);
+            push_text(&mut ifd0, 0x8298, &descriptive.copyright);
         }
-        if let Some(value) = source
-            .capture
-            .iso
-            .and_then(|value| u16::try_from(value).ok())
-        {
-            exif.push(TiffField::inline_short(0x8827, value));
-        }
-        if let Some(value) = source
-            .capture
-            .captured_at
-            .as_deref()
-            .and_then(exif_datetime)
-        {
-            push_ascii(&mut exif, 0x9003, &value);
-        }
-        exif.push(TiffField::undefined(0x9000, b"0232"));
-        if let Some(value) = source.capture.focal_length.filter(valid_rational) {
-            exif.push(TiffField::rational(0x920a, value));
-        }
-        exif.push(TiffField::inline_short(0xa001, 1));
-        exif.push(TiffField::inline_long(0xa002, width));
-        exif.push(TiffField::inline_long(0xa003, height));
-        if let Some(value) = source.capture.lens_make.as_deref() {
-            push_ascii(&mut exif, 0xa433, value);
-        }
-        if let Some(value) = source.capture.lens_model.as_deref() {
-            push_ascii(&mut exif, 0xa434, value);
-        }
-        Self { ifd0, exif }
+        Some(Self {
+            ifd0,
+            exif,
+            descriptive,
+        })
     }
 
     /// A little-endian TIFF structure holding the fields, the form JPEG and PNG
@@ -102,6 +103,39 @@ impl SafeMetadata {
     }
 }
 
+/// What the camera recorded: make, model, exposure, date and lens, but no serial numbers or
+/// location.
+fn push_capture_fields(ifd0: &mut Vec<TiffField>, exif: &mut Vec<TiffField>, info: &RawFileInfo) {
+    let software = format!("Rohditor {}", env!("CARGO_PKG_VERSION"));
+    push_ascii(ifd0, 0x010f, &info.make);
+    push_ascii(ifd0, 0x0110, &info.model);
+    ifd0.push(TiffField::inline_short(0x0112, 1));
+    push_ascii(ifd0, 0x0131, &software);
+
+    let capture = &info.capture;
+    if let Some(value) = capture.exposure_time.filter(valid_rational) {
+        exif.push(TiffField::rational(0x829a, value));
+    }
+    if let Some(value) = capture.aperture.filter(valid_rational) {
+        exif.push(TiffField::rational(0x829d, value));
+    }
+    if let Some(value) = capture.iso.and_then(|value| u16::try_from(value).ok()) {
+        exif.push(TiffField::inline_short(0x8827, value));
+    }
+    if let Some(value) = capture.captured_at.as_deref().and_then(exif_datetime) {
+        push_ascii(exif, 0x9003, &value);
+    }
+    if let Some(value) = capture.focal_length.filter(valid_rational) {
+        exif.push(TiffField::rational(0x920a, value));
+    }
+    if let Some(value) = capture.lens_make.as_deref() {
+        push_ascii(exif, 0xa433, value);
+    }
+    if let Some(value) = capture.lens_model.as_deref() {
+        push_ascii(exif, 0xa434, value);
+    }
+}
+
 fn valid_rational(value: &RationalValue) -> bool {
     value.denominator != 0
 }
@@ -136,14 +170,29 @@ fn push_ascii(fields: &mut Vec<TiffField>, tag: u16, value: &str) {
         })
         .take(255)
         .collect::<Vec<_>>();
-    if !sanitized.is_empty() {
-        let mut terminated = sanitized;
-        terminated.push(0);
+    push_terminated(fields, tag, sanitized);
+}
+
+/// A text of the user's as UTF-8, which is what other programs write into EXIF's ASCII tags
+/// and what the Metadata Working Group recommends.
+fn push_text(fields: &mut Vec<TiffField>, tag: u16, value: &str) {
+    let text: String = value
+        .chars()
+        .filter(|&character| character == '\n' || !character.is_control())
+        .take(MAX_EXIF_TEXT)
+        .collect();
+    push_terminated(fields, tag, text.into_bytes());
+}
+
+/// An ASCII tag of `text` and its closing zero; none for an empty text.
+fn push_terminated(fields: &mut Vec<TiffField>, tag: u16, mut text: Vec<u8>) {
+    if !text.is_empty() {
+        text.push(0);
         fields.push(TiffField {
             tag,
             field_type: 2,
-            count: terminated.len() as u32,
-            bytes: terminated,
+            count: text.len() as u32,
+            bytes: text,
         });
     }
 }
