@@ -18,13 +18,14 @@
 
 - [Folders and albums]()
 - [Ratings, labels and flags]()
+- [Compare two photos](library/compare-photos.md)
 - [Export](library/export.md)
 - [Batch export]()
 
 # AI agents
 
-- [Agent panel]()
-- [MCP server]()
+- [Agent panel](agents/agent-panel.md)
+- [MCP server](agents/mcp-server.md)
 - [Style skills](agents/style-skills.md)
 
 # Plugins

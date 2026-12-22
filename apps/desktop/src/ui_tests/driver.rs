@@ -14,6 +14,7 @@
 //!                         # or a file of ROHDITOR_PHOTOS by its name
 //! folder                  # add the scratch folder to the file tree
 //! click SEL               # also: rightclick
+//! select SEL              # click with the secondary key, to add a photo to the selection
 //! hover SEL               # moves the pointer to the center of SEL
 //! drag SEL DX DY          # press at the center of SEL, move by (DX, DY), release
 //! press SEL               # press without releasing, for shots in the middle of a drag
@@ -21,6 +22,9 @@
 //! release
 //! scroll SEL DX DY        # wheel over SEL; positive DY scrolls up
 //! keys secondary-f m o i r e   # keystrokes, as in the compiled tests
+//! agent MESSAGE           # open the closed agent panel with the fake agent of
+//!                         # `rohditor-agent`, send it MESSAGE and wait until it asks for
+//!                         # permission
 //! shot NAME               # NAME.png and NAME.txt, after the preview and the thumbnails
 //!                         # have settled
 //! ```
@@ -44,6 +48,7 @@ enum Step {
     Folder,
     Click(String),
     RightClick(String),
+    Select(String),
     Hover(String),
     Drag(String, Point<Pixels>),
     Press(String),
@@ -51,6 +56,7 @@ enum Step {
     Release,
     Scroll(String, Point<Pixels>),
     Keys(String),
+    Agent(String),
     Shot(String),
 }
 
@@ -102,6 +108,7 @@ fn parse_line(line: &str, first: bool) -> Result<Step, String> {
         "folder" => return Err("folder takes nothing".into()),
         "click" => Step::Click(selector(&words)?),
         "rightclick" => Step::RightClick(selector(&words)?),
+        "select" => Step::Select(selector(&words)?),
         "hover" => Step::Hover(selector(&words)?),
         "press" => Step::Press(selector(&words)?),
         "move" => Step::Move(offset(&words)?),
@@ -117,6 +124,8 @@ fn parse_line(line: &str, first: bool) -> Result<Step, String> {
         }
         "keys" if !words.is_empty() => Step::Keys(words.join(" ")),
         "keys" => return Err("keys takes keystrokes".into()),
+        "agent" if !words.is_empty() => Step::Agent(words.join(" ")),
+        "agent" => return Err("agent takes a message".into()),
         "shot" => {
             let name = selector(&words)?;
             let plain = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
@@ -226,6 +235,10 @@ impl Driver {
                 self.move_pointer(position);
                 self.harness.right_click(name);
             }
+            Step::Select(name) => {
+                self.target(name)?;
+                self.harness.click_secondary(name);
+            }
             Step::Hover(name) => {
                 let position = self.target(name)?;
                 self.move_pointer(position);
@@ -255,6 +268,10 @@ impl Driver {
                 self.harness.scroll(position, *by);
             }
             Step::Keys(keys) => self.harness.keys(keys),
+            Step::Agent(message) => {
+                self.harness.use_fake_agent();
+                self.harness.ask_fake_agent(message);
+            }
             Step::Shot(name) => self.shot(name),
         }
         self.harness.draw();
@@ -283,7 +300,9 @@ impl Driver {
             .with_session(|session, _| session.document().is_some());
         if photo_open {
             self.harness.wait_until("the edited preview", |session| {
-                (settled(session) || crop_settled(session)) && before_shown(session)
+                (settled(session) || crop_settled(session))
+                    && before_shown(session)
+                    && (session.candidate().is_none() || session.preview_settled())
             });
         }
         self.wait_for_thumbnails();

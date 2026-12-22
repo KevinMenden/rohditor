@@ -1,8 +1,9 @@
 //! The marks of a before/after comparison over the photo: the split divider, the line between
-//! side-by-side images and the labels that say which side is which.
+//! side-by-side images and the labels that say which side is which. Two photos that are compared
+//! are labelled with their names.
 
 use gpui::{Div, IntoElement, ParentElement, Styled, div, px, relative};
-use rohditor_engine::open_document::BeforeBaseline;
+use rohditor_engine::open_document::{BeforeBaseline, OpenDocument};
 use rohditor_engine::view::{ComparisonMode, ComparisonView};
 
 use crate::theme::{SMALL_FONT_SIZE, theme};
@@ -52,6 +53,31 @@ pub fn marks(comparison: ComparisonView, baseline: Option<BeforeBaseline>) -> Op
             ),
     };
     Some(marks)
+}
+
+/// The names of the two photos compared, laid over the whole viewport: the candidate's, which is
+/// shown once it is `ready`, and the open photo's.
+pub fn photo_marks(candidate: &OpenDocument, ready: bool, open: &OpenDocument) -> Div {
+    let name = candidate.file_name();
+    let candidate = if candidate.error.is_some() {
+        format!("{name} · could not be opened")
+    } else if ready {
+        name
+    } else {
+        format!("{name} · opening…")
+    };
+    div()
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+        .child(separator())
+        .child(label(candidate, "Candidate").left(px(LABEL_INSET)))
+        .child(
+            label(open.file_name(), "Open")
+                .left(relative(0.5))
+                .ml(px(LABEL_INSET)),
+        )
 }
 
 /// "Before", and what the before is while that is known.

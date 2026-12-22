@@ -224,7 +224,7 @@ The recipe a **Comparison** renders as the other side. It takes the development 
 _Avoid_: original, reference (**CPU reference** is a different thing)
 
 **Candidate**:
-Another photo shown as the other side of a **Comparison**, instead of the Before. It is a **Document** of its own, held by the open one, with its own recipe, so it looks as it does when opened; edits of the open photo never change it (`OpenDocument::set_candidate` in `rohditor-engine`). While linked, its view shows the same zoom relative to fit and the same relative place as the edit's, also for a photo of another size or shape.
+Another photo shown as the other side of a **Comparison**, instead of the Before. It is a **Document** of its own, held by the open one, with its own recipe, so it looks as it does when opened; edits of the open photo never change it (`OpenDocument::set_candidate` in `rohditor-engine`). The desktop compares the two photos selected in the library this way, always **Side by side**, with the Candidate on the left. While linked, its view shows the same zoom relative to fit and the same relative place as the edit's, also for a photo of another size or shape.
 _Avoid_: reference photo, second photo
 
 **Preview lane**:

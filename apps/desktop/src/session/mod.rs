@@ -134,7 +134,8 @@ pub struct Session {
     /// The settings that a paste applies.
     copied: Option<CopiedSettings>,
     tool: ActiveTool,
-    /// Whether and how the viewport compares the edit with its before.
+    /// Whether and how the viewport compares the edit with its before, or with a candidate: then
+    /// it is side by side.
     comparison: ComparisonView,
     /// What the before shows. Like the mode it stays while photos are switched.
     compared_with: BeforeBaseline,
@@ -285,6 +286,9 @@ impl Session {
                 || document
                     .comparison()
                     .is_some_and(|c| c.preview().status.is_some())
+                || document
+                    .candidate()
+                    .is_some_and(|candidate| candidate.open_status.is_some())
                 || document.export_status.is_some()
                 || document
                     .ai_mask_status()
@@ -307,14 +311,8 @@ impl Session {
         // tab is activated again.
         self.close_document(cx);
         self.tabs.activate(&path);
-        let (recipe, warning, new_photo) = self.stored_recipe(&path);
-        let id = self.next_document_id;
-        self.next_document_id += 1;
-        let mut document = OpenDocument::opening(id, path.clone(), recipe, warning);
-        if new_photo {
-            document.mark_new_photo(self.renderer.settings.auto_noise_reduction());
-        }
-        if let Err(error) = self.renderer.coordinator.open(id, path.clone()) {
+        let mut document = self.new_document(path.clone());
+        if let Err(error) = self.renderer.coordinator.open(document.id, path.clone()) {
             document.open_status = None;
             document.error = Some(error);
         }
@@ -323,6 +321,18 @@ impl Session {
         self.start_comparison();
         cx.emit(PhotoOpened(path));
         cx.notify();
+    }
+
+    /// A document of `path` with its saved edits, under an id of its own. Nothing is decoded yet.
+    fn new_document(&mut self, path: PathBuf) -> OpenDocument {
+        let (recipe, warning, new_photo) = self.stored_recipe(&path);
+        let id = self.next_document_id;
+        self.next_document_id += 1;
+        let mut document = OpenDocument::opening(id, path, recipe, warning);
+        if new_photo {
+            document.mark_new_photo(self.renderer.settings.auto_noise_reduction());
+        }
+        document
     }
 
     /// The recipe to open `path` with, a warning, and whether it has no saved edits.
@@ -366,6 +376,7 @@ impl Session {
 
     /// Unload the open photo, saving its edits. Its tab stays.
     pub fn close_document(&mut self, cx: &mut Context<Self>) {
+        self.end_photo_comparison(cx);
         if let Some(document) = self.document.as_mut() {
             // Nothing is shown any more, so nothing has to be rendered.
             let _ = self.tool.apply(document);
