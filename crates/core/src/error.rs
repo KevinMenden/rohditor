@@ -69,6 +69,9 @@ pub enum PipelineError {
     #[error("neural processing failed: {reason}")]
     Neural { reason: String },
 
+    #[error("could not build the smart preview: {reason}")]
+    SmartPreview { reason: String },
+
     #[error("gain-map computation failed: {reason}")]
     GainMap { reason: String },
 }
@@ -80,6 +83,14 @@ impl From<rohditor_gainmap::GainMapError> for PipelineError {
             error => Self::GainMap {
                 reason: error.to_string(),
             },
+        }
+    }
+}
+
+impl From<rohditor_smartpreview::SmartPreviewError> for PipelineError {
+    fn from(error: rohditor_smartpreview::SmartPreviewError) -> Self {
+        Self::SmartPreview {
+            reason: error.to_string(),
         }
     }
 }

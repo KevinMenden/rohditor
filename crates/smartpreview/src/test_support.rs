@@ -29,6 +29,7 @@ pub(crate) fn metadata() -> SmartPreviewMetadata {
         source_width: 6000,
         source_height: 4000,
         camera_profile_key: "automatic/v2".to_owned(),
+        demosaic: "amaze".to_owned(),
         upstream_hash: std::array::from_fn(|index| index as u8 * 7),
     }
 }

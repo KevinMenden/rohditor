@@ -26,7 +26,10 @@ rohditor-optics = { path = "../optics" }
 rohditor-plugin = { path = "../plugin" }
 rohditor-raw = { path = "../raw" }
 rohditor-retouch = { path = "../retouch" }
+rohditor-smartpreview = { path = "../smartpreview" }
 serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
 thiserror.workspace = true
 tiff.workspace = true
 tracing.workspace = true
@@ -38,7 +41,6 @@ same-file.workspace = true
 [dev-dependencies]
 criterion.workspace = true
 rohditor-neural = { path = "../neural" }
-serde_json.workspace = true
 tempfile = "3"
 
 [[bench]]
@@ -51,6 +53,10 @@ harness = false
 
 [[bench]]
 name = "thumbnail"
+harness = false
+
+[[bench]]
+name = "smart_preview"
 harness = false
 
 [lints]
