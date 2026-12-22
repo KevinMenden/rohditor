@@ -5905,6 +5905,7 @@ name = "rohditor-core"
 version = "0.15.0"
 dependencies = [
  "bytemuck",
+ "crc32fast",
  "criterion 0.5.1",
  "image",
  "rayon",
