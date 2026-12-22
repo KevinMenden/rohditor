@@ -45,7 +45,7 @@ pub(super) fn prepare(
 }
 
 #[test]
-#[ignore = "requires a GPU adapter; exercises editor sensor cache and CPU recovery"]
+#[ignore = "requires a GPU adapter; exercises the editor sensor cache"]
 fn editor_sensor_cache_reuses_camera_pixels_and_invalidates_upstream_dependencies() {
     let (mut cache, mut frame) = setup();
     let mut recipe = EditRecipe::default();
@@ -172,18 +172,9 @@ fn editor_sensor_cache_reuses_camera_pixels_and_invalidates_upstream_dependencie
     let amaze = prepare(&mut cache, &frame, &recipe, options);
     assert!(amaze.sensor_gpu);
     assert_eq!(amaze.uploaded_bytes, 9 * 7 * 2);
-    // Highlight reconstruction that has no GPU implementation falls back to the
-    // CPU and records why.
     let method = recipe.raw.highlights.method;
     recipe.raw.highlights.method = rohditor_edit::HighlightMethod::Opposed;
-    assert!(!prepare(&mut cache, &frame, &recipe, options).sensor_gpu);
-    assert!(
-        cache
-            .recovery
-            .as_ref()
-            .is_some_and(|reason| reason.contains("opposed"))
-    );
-    assert!(cache.sensor_source.is_none());
+    assert!(prepare(&mut cache, &frame, &recipe, options).sensor_gpu);
     recipe.raw.highlights.method = method;
     options.render.demosaic = DemosaicAlgorithm::MalvarHeCutler;
     assert!(prepare(&mut cache, &frame, &recipe, options).sensor_gpu);

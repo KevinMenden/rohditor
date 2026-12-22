@@ -461,12 +461,11 @@ impl Harness {
     /// Open a photo and wait for its first complete preview.
     fn open(&mut self, path: PathBuf) {
         self.with_session(|session, cx| session.open_file(path, cx));
-        // The camera look is fitted in the background and changes the picture once it is ready.
+        // The camera look is fitted in the background, or rejected in favor of the typical look.
         self.wait_until("the developed preview with its camera look", |session| {
-            settled(session)
-                && session
-                    .document()
-                    .is_some_and(|document| document.edits.recipe().rendering.camera_tone.is_some())
+            session.display().is_some_and(Display::is_developed)
+                && frame_shown(session)
+                && session.preview_settled()
         });
     }
 
