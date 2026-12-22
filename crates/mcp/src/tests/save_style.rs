@@ -2,22 +2,39 @@
 //! and turned upright, `b.ARW` and `day2/c.ARW` have no sidecar.
 
 use std::fs;
+use std::path::Path;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use rmcp::RoleClient;
 use rmcp::model::GetPromptRequestParams;
 use rmcp::service::RunningService;
+use rohditor_core::CpuPipeline;
 use rohditor_edit::RecipeSection;
 use rohditor_engine::persistence::save_recipe;
+use rohditor_engine::presets::PackListing;
 use rohditor_engine::style_skills::{DIRECTORY, StyleSkills};
+use rohditor_raw::{RawDecoder, RawError, RawSession};
 use serde_json::{Value, json};
 
-use super::{Shoot, call, connect, error_text, structured};
+use super::{FixtureDecoder, Shoot, call, connect, error_text, structured};
+use crate::{HeadlessHost, Roots};
+
+struct CountingDecoder {
+    opens: Arc<AtomicUsize>,
+}
+
+impl RawDecoder for CountingDecoder {
+    fn open(&self, path: &Path) -> Result<Box<dyn RawSession>, RawError> {
+        self.opens.fetch_add(1, Ordering::Relaxed);
+        FixtureDecoder.open(path)
+    }
+}
 
 impl Shoot {
-    /// A client over photos edited alike: `a.ARW` at +1 EV and +0.2 vibrance, `b.ARW` at
-    /// +0.5 EV and +0.4 vibrance; `b.ARW` alone has clarity.
-    async fn alike_client(&self) -> RunningService<RoleClient, ()> {
+    /// Save photos edited alike: `a.ARW` at +1 EV and +0.2 vibrance, `b.ARW` at +0.5 EV and
+    /// +0.4 vibrance; `b.ARW` alone has clarity.
+    fn save_alike(&self) {
         let mut a = self.saved("a.ARW");
         a.color.vibrance = 0.2;
         save_recipe(&self.root.join("a.ARW"), &a).unwrap();
@@ -26,6 +43,11 @@ impl Shoot {
         b.color.vibrance = 0.4;
         b.presence.clarity = 0.3;
         save_recipe(&self.root.join("b.ARW"), &b).unwrap();
+    }
+
+    /// A client over photos edited alike.
+    async fn alike_client(&self) -> RunningService<RoleClient, ()> {
+        self.save_alike();
         connect(Arc::new(self.host_with_presets())).await
     }
 }
@@ -121,6 +143,53 @@ async fn refused_styles_write_nothing() {
     structured(call(&client, "save_style_skill", request(&["a.ARW"])).await);
     let message = error_text(call(&client, "save_style_skill", request(&["b.ARW"])).await);
     assert!(message.contains("exists"), "{message}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn text_limits_are_checked_before_any_photo_is_opened() {
+    let shoot = Shoot::new();
+    shoot.save_alike();
+    let opens = Arc::new(AtomicUsize::new(0));
+    let host = HeadlessHost::new(
+        Roots::new([shoot.root.clone()]).unwrap(),
+        Arc::new(CountingDecoder {
+            opens: Arc::clone(&opens),
+        }),
+        CpuPipeline::without_optics(),
+    )
+    .with_presets(Some(shoot.config()), PackListing::default());
+    let client = connect(Arc::new(host)).await;
+
+    for (field, value, expected_field, limit) in [
+        (
+            "description",
+            json!("a".repeat(1025)),
+            "description",
+            "1024",
+        ),
+        (
+            "instructions",
+            json!("a".repeat(64 * 1024 + 1)),
+            "SKILL.md",
+            "65536",
+        ),
+    ] {
+        let mut arguments = request(&["a.ARW"]);
+        arguments[field] = value;
+        let message = error_text(call(&client, "save_style_skill", arguments).await);
+        assert!(message.contains(expected_field), "{message}");
+        assert!(message.contains(limit), "{message}");
+        assert_eq!(opens.load(Ordering::Relaxed), 0, "{message}");
+    }
+    assert!(!shoot.config().join(DIRECTORY).exists());
+
+    // The description limit counts characters, not their UTF-8 bytes.
+    let description = "é".repeat(1024);
+    let mut arguments = request(&["a.ARW"]);
+    arguments["description"] = json!(description.clone());
+    let saved = structured(call(&client, "save_style_skill", arguments).await);
+    assert_eq!(saved["description"], json!(description));
+    assert!(opens.load(Ordering::Relaxed) > 0);
 }
 
 #[tokio::test(flavor = "multi_thread")]

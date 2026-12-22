@@ -11,7 +11,7 @@ use rmcp::{tool, tool_router};
 use rohditor_core::CancellationToken;
 use rohditor_edit::{RecipeSection, average_sections, changed_sections};
 use rohditor_engine::presets::Preset;
-use rohditor_engine::style_skills::{MAX_EXAMPLES, NewStyleSkill, check_name};
+use rohditor_engine::style_skills::{MAX_EXAMPLES, NewStyleSkill, check_new};
 use schemars::JsonSchema;
 use serde::Deserialize;
 
@@ -77,7 +77,7 @@ impl PhotoServer {
 
 /// Refuse what can be refused before any photo is rendered.
 fn check(host: &dyn PhotoHost, request: &SaveStyleSkillRequest) -> Result<(), String> {
-    check_name(&request.name)?;
+    check_new(&request.name, &request.description, &request.instructions)?;
     if host.style_skills().find(&request.name).is_some() {
         return Err("a style skill of this name exists".to_owned());
     }
