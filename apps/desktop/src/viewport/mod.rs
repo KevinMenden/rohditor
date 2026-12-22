@@ -9,10 +9,12 @@ mod candidate;
 mod clipping;
 mod comparison;
 mod crop;
+mod draw;
 mod headroom;
 mod masks;
 pub mod overlay;
 mod picker;
+mod retouch;
 mod tone_target;
 mod welcome;
 
@@ -39,6 +41,7 @@ use headroom::HeadroomOverlay;
 use masks::MaskOverlay;
 use overlay::{Overlay, pair};
 use picker::PickerOverlay;
+use retouch::RetouchOverlay;
 use tone_target::ToneTargetOverlay;
 use welcome::welcome;
 
@@ -101,6 +104,7 @@ impl Viewport {
                 Box::new(ClippingOverlay(session.clone())),
                 Box::new(HeadroomOverlay(session.clone())),
                 Box::new(CropOverlay(session.clone())),
+                Box::new(RetouchOverlay::new(session.clone())),
                 Box::new(MaskOverlay::new(session.clone())),
                 Box::new(PickerOverlay(session.clone())),
                 Box::new(ToneTargetOverlay(session.clone())),

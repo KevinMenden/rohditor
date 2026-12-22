@@ -28,6 +28,7 @@ mod photo_pair;
 mod plugin_models;
 mod presets;
 mod rating;
+mod retouch;
 mod search;
 mod settings;
 mod viewport;

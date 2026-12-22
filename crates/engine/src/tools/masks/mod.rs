@@ -1,6 +1,6 @@
 //! The Masks tool: selection, handle dragging, gradient creation and brush painting.
 //!
-//! A frontend only draws and forwards pointer input. It builds a [`MaskView`] from how the
+//! A frontend only draws and forwards pointer input. It builds a [`ToolView`] from how the
 //! image is shown, and for one pointer gesture does:
 //!
 //! ```text
@@ -35,7 +35,6 @@ mod interaction;
 mod layers;
 mod range;
 mod tint;
-mod view;
 
 #[cfg(test)]
 mod tests;
@@ -51,7 +50,6 @@ pub use layers::{LayerEdit, LocalSection, LocalSlider};
 pub use range::{ColorPick, RangeSlider};
 pub use tint::tint_pixels;
 pub(crate) use tint::{TintPlan, TintSource, plan_tint};
-pub use view::MaskView;
 
 use rohditor_edit::{
     MAX_BRUSH_POINTS, MAX_BRUSH_STROKES, MAX_COLOR_SAMPLES, MAX_MASK_COMPONENTS, MAX_MASK_LAYERS,
@@ -59,6 +57,7 @@ use rohditor_edit::{
 };
 use thiserror::Error;
 
+use super::view::{self, ToolView};
 use gesture::MaskDrag;
 
 /// What a pointer press does.

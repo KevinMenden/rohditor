@@ -10,6 +10,7 @@ mod marking;
 mod masks;
 mod notifications;
 mod peek;
+mod retouch;
 mod tools;
 mod views;
 
@@ -38,12 +39,12 @@ use crate::actions::{
     ExportSelection, FlipCrop, FlipHorizontal, FlipVertical, FocusAdjustments, FocusPhoto,
     GALLERY_CONTEXT, ImportCameraProfile, KeystoneGuides, LockCrop, MoveCursor, NewAgentThread,
     NewAlbum, NextPhoto, OpenFile, OpenFolder, OpenSettings, PAINTING_CONTEXT, PHOTO_CONTEXT,
-    PasteSettings, PickMixerColor, PickWhiteBalance, PreviousPhoto, Quit, RebuildIndex, Redo,
-    RefreshFolders, RemoveFromAlbum, RescanIndex, ResetAdjustments, ResetCrop, ResetSection,
-    RotateLeft, RotateRight, Save, SavePreset, SearchAdjustments, SearchLibrary, SelectAllPhotos,
-    SetColorTheme, SetCropAspect, SetDemosaic, SetHdrHeadroom, SetHighlightMethod, SetLensProfile,
-    SetRendering, SetWhiteBalance, ShowAlbums, ShowEditor, ShowFiles, ShowGallery, SortPhotos,
-    StraightenLine, SwitchComparedPhoto, SyncSettings, TargetTone, TargetToneSliders,
+    PasteSettings, PickMixerColor, PickWhiteBalance, PreviousPhoto, Quit, RETOUCHING_CONTEXT,
+    RebuildIndex, Redo, RefreshFolders, RemoveFromAlbum, RescanIndex, ResetAdjustments, ResetCrop,
+    ResetSection, RotateLeft, RotateRight, Save, SavePreset, SearchAdjustments, SearchLibrary,
+    SelectAllPhotos, SetColorTheme, SetCropAspect, SetDemosaic, SetHdrHeadroom, SetHighlightMethod,
+    SetLensProfile, SetRendering, SetWhiteBalance, ShowAlbums, ShowEditor, ShowFiles, ShowGallery,
+    SortPhotos, StraightenLine, SwitchComparedPhoto, SyncSettings, TargetTone, TargetToneSliders,
     ToggleAgentPanel, ToggleClipping, ToggleCommandPalette, ToggleComparison, ToggleDevelop,
     ToggleDiagnostics, ToggleFiles, ToggleFilmstrip, ToggleHdrHeadroom, ToggleLinkedZoom, Undo,
     WORKSPACE_CONTEXT, ZoomToFit,
@@ -62,6 +63,7 @@ use crate::panels::file_tree::FileTreePanel;
 use crate::panels::filmstrip::FilmstripPanel;
 use crate::panels::gallery::GalleryPanel;
 use crate::panels::masks::MasksPanel;
+use crate::panels::retouch::RetouchPanel;
 use crate::panels::settings::SettingsDialog;
 use crate::session::{BatchEnded, ModelInstall, Session, SettingsPasted};
 use crate::theme::{
@@ -97,6 +99,7 @@ pub struct Workspace {
     develop: Entity<DevelopPanel>,
     crop: Entity<CropPanel>,
     masks: Entity<MasksPanel>,
+    retouch: Entity<RetouchPanel>,
     viewport: Entity<Viewport>,
     overlays: Entity<Overlays>,
     announced: Announced,
@@ -201,6 +204,7 @@ impl Workspace {
             develop: cx.new(|cx| DevelopPanel::new(session.clone(), overlays.clone(), window, cx)),
             crop: cx.new(|cx| CropPanel::new(session.clone(), overlays.clone(), cx)),
             masks: cx.new(|cx| MasksPanel::new(session.clone(), overlays.clone(), cx)),
+            retouch: cx.new(|cx| RetouchPanel::new(session.clone(), overlays.clone(), cx)),
             viewport: cx.new(|cx| Viewport::new(session.clone(), library.clone(), cx)),
             session,
             library,
@@ -659,6 +663,12 @@ impl Workspace {
                         .update(cx, |panel, cx| panel.focus_first(window, cx));
                     return;
                 }
+                if this.session.read(cx).retouch().is_some() {
+                    this.show_tool(ToolKind::Retouch, cx);
+                    this.retouch
+                        .update(cx, |panel, cx| panel.focus_first(window, cx));
+                    return;
+                }
                 this.show_tool(ToolKind::Edit, cx);
                 this.develop
                     .update(cx, |panel, cx| panel.focus_first(window, cx));
@@ -678,8 +688,10 @@ impl Workspace {
                 cx.listener(|this, _: &CropTool, _, cx| this.toggle_tool(ToolKind::Crop, cx)),
             )
             .on_action(cx.listener(|this, _: &CancelTool, _, cx| {
-                let drawing = this.session.update(cx, Session::cancel_mask_creation);
-                if drawing {
+                let ended = this.session.update(cx, |session, cx| {
+                    session.cancel_mask_creation(cx) || session.deselect_spot(cx)
+                });
+                if ended {
                     return;
                 }
                 if this.session.read(cx).drafting() {
@@ -724,8 +736,10 @@ impl Render for Workspace {
                 if masks.is_some_and(MaskToolSession::is_painting) {
                     context.add(PAINTING_CONTEXT);
                 }
-                if self.session.read(cx).tool().kind() == ToolKind::Crop {
-                    context.add(CROPPING_CONTEXT);
+                match self.session.read(cx).tool().kind() {
+                    ToolKind::Crop => context.add(CROPPING_CONTEXT),
+                    ToolKind::Retouch => context.add(RETOUCHING_CONTEXT),
+                    ToolKind::Edit | ToolKind::Masks => {}
                 }
                 if self.view == MainView::Gallery || self.session.read(cx).candidate().is_some() {
                     context.add(COMPARE_CONTEXT);
@@ -762,6 +776,7 @@ impl Render for Workspace {
         let gallery = self.view == MainView::Gallery;
         let root = self.with_actions(root, cx);
         let root = self.with_marking_actions(root, cx);
+        let root = self.with_retouch_actions(root, cx);
         self.with_mask_actions(root, cx)
             .child(self.title_bar(window, cx))
             .child(

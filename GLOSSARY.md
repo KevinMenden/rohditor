@@ -117,7 +117,8 @@ _Avoid_: post-crop vignetting (user-facing label only), film effects
 
 **Retouch spot**:
 One spot of the spot heal and clone tool, stored in the **Recipe**: a target, the source offset it takes its pixels from, feather, opacity and a mode, **Heal** or **Clone**. The target is a circle (a click) or a painted stroke (a drag) in the representation of the brush mask, in **Developed frame** coordinates like mask **Components**, so it stays on its content when the crop, straighten or keystone changes. The spots are applied in order to the **Base**, in the **Working space** before every adjustment, so every slider still applies on top. A spot placed without a source gets the nearby patch whose surroundings and texture match the target's surroundings best (`RetouchSpot` in `rohditor-edit`, `apply_spots` and `auto_source` in `rohditor-retouch`). The GPU twin (`GpuRetouchProcessor` in `rohditor-gpu`) applies the same placed spots in preview and export: a recipe with a visible spot converts its camera-native source to the **Working space** first and renders from that, so a change of white balance or camera profile converts it again (`WorkingBase`).
-_Avoid_: spot removal (user-facing label only), healing brush, patch
+The **Retouch** tool places and moves the spots on the photo (`RetouchToolSession` in `rohditor-engine`); a new one joins the recipe once the worker has found its source (`OpenDocument::place_spot`).
+_Avoid_: spot removal, healing brush, patch
 
 **Heal**:
 The **Retouch spot** mode that copies the source's texture and matches its color and brightness to the target's surroundings: the ratio of target to source, known around the spot, is filled in smoothly across it (a membrane on its logarithm) and applied to the source.

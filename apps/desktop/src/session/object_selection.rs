@@ -47,7 +47,7 @@ impl Session {
     /// A click on the photo at `position`, 0 to 1 over the photo as shown. `exclude` leaves what
     /// is there out of the selection instead of adding it.
     pub fn click_object(&mut self, position: (f64, f64), exclude: bool, cx: &mut Context<Self>) {
-        let Some(geometry) = self.mask_geometry() else {
+        let Some(geometry) = self.tool_geometry() else {
             return;
         };
         if let Some(document) = self.document.as_mut() {

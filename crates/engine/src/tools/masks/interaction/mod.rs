@@ -10,11 +10,11 @@ use crate::document::EditSession;
 use rohditor_edit::{EditRecipe, MaskMode};
 
 use super::{
-    BrushSettings, LayerEdit, LocalSlider, MaskEditMode, MaskToolSession, MaskView, RangeSlider,
+    BrushSettings, LayerEdit, LocalSlider, MaskEditMode, MaskToolSession, RangeSlider, ToolView,
 };
 
 /// One frame of viewport pointer input for the Masks tool, in display positions (`0..1` over
-/// the image on screen), for the [`MaskView`] the frame was shown with.
+/// the image on screen), for the [`ToolView`] the frame was shown with.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct MaskPointerEvents {
     /// The pointer pressed on something the tool grabs.
@@ -159,7 +159,7 @@ impl MaskToolSession {
         &mut self,
         edits: &mut EditSession,
         events: &MaskPointerEvents,
-        view: &MaskView,
+        view: &ToolView,
     ) -> bool {
         if let Some(layer) = events.select_layer {
             self.select_layer(edits.recipe(), layer);

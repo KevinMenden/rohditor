@@ -23,6 +23,7 @@ mod picking;
 mod presets;
 mod profiles;
 mod renderer;
+mod retouch;
 mod saving;
 mod settings;
 mod tone_target;
@@ -438,6 +439,9 @@ impl Session {
             if document.sync_ai_mask(self.tool.masks_mut()) {
                 self.renderer.queue_preview(document, &mut self.display);
             }
+        }
+        if self.sync_placed_spots() {
+            self.queue_preview();
         }
         if self.sync_object_selection() {
             self.queue_preview();

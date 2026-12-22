@@ -4,30 +4,27 @@
 use std::sync::Arc;
 
 use gpui::{
-    App, BorderStyle, Bounds, Context, Corners, CursorStyle, Entity, Hsla, Modifiers,
-    MouseDownEvent, MouseMoveEvent, PathBuilder, Pixels, Point, Window, black, point, px, quad,
-    size, transparent_black, white,
+    App, Context, Corners, CursorStyle, Entity, Modifiers, MouseDownEvent, MouseMoveEvent, Pixels,
+    Point, Window, black, point, white,
 };
 use rohditor_engine::tools::{
     BrushKeySteps, ColorPick, MaskAction, MaskEditMode, MaskHandle, MaskOutline, MaskPointerEvents,
-    MaskToolSession, MaskView,
+    MaskToolSession, ToolView,
 };
 use rohditor_engine::view::ImagePlacement;
 use rohditor_neural::PromptLabel;
 
-use super::overlay::{Overlay, pair};
+use super::draw::{HANDLE_RADIUS, dot, halo, handle, ring, screen};
+use super::overlay::{Overlay, WheelSteps, pair};
 use super::{Viewport, bounds_of};
 use crate::session::Session;
 use crate::theme::theme;
 
-const HANDLE_RADIUS: f32 = 5.0;
 const PIN_RADIUS: f32 = 4.5;
 /// The dot where object selection was clicked.
 const CLICK_RADIUS: f32 = 4.0;
 /// How far the pointer may move in a click.
 const CLICK_SLOP: f32 = 3.0;
-/// What one notch of a wheel reports.
-const LINES_PER_STEP: f32 = 3.0;
 /// Enough that an ellipse looks smooth at any zoom.
 const ELLIPSE_SEGMENTS: u8 = 96;
 
@@ -35,8 +32,8 @@ pub struct MaskOverlay {
     session: Entity<Session>,
     /// The press on a pin, which selects its mask if it becomes a click.
     pressed_pin: Option<(u32, Point<Pixels>)>,
-    /// Lines the wheel was turned that are no step of the brush size yet.
-    turned: f32,
+    /// Changes the brush size.
+    wheel: WheelSteps,
 }
 
 impl MaskOverlay {
@@ -44,7 +41,7 @@ impl MaskOverlay {
         Self {
             session,
             pressed_pin: None,
-            turned: 0.0,
+            wheel: WheelSteps::default(),
         }
     }
 
@@ -53,7 +50,7 @@ impl MaskOverlay {
         &self,
         photo: ImagePlacement,
         cx: &App,
-        question: impl FnOnce(&MaskToolSession, &rohditor_edit::EditRecipe, &MaskView) -> R,
+        question: impl FnOnce(&MaskToolSession, &rohditor_edit::EditRecipe, &ToolView) -> R,
     ) -> Option<R> {
         let session = self.session.read(cx);
         let view = view(session, photo)?;
@@ -124,9 +121,9 @@ impl MaskOverlay {
     }
 }
 
-fn view(session: &Session, photo: ImagePlacement) -> Option<MaskView> {
-    let geometry = session.mask_geometry()?;
-    Some(MaskView::new(geometry, f64::from(photo.size[0])))
+fn view(session: &Session, photo: ImagePlacement) -> Option<ToolView> {
+    let geometry = session.tool_geometry()?;
+    Some(ToolView::new(geometry, f64::from(photo.size[0])))
 }
 
 impl Overlay for MaskOverlay {
@@ -271,14 +268,11 @@ impl Overlay for MaskOverlay {
     ) -> bool {
         let painting = self.ask(photo, cx, |masks, _, _| masks.is_painting());
         if !modifiers.secondary(cx) || painting != Some(true) {
-            self.turned = 0.0;
+            self.wheel.reset();
             return false;
         }
-        self.turned += lines;
-        let steps = (self.turned / LINES_PER_STEP).trunc();
-        self.turned -= steps * LINES_PER_STEP;
         let steps = BrushKeySteps {
-            size: steps as i32,
+            size: self.wheel.turn(lines),
             feather: 0,
         };
         if !steps.is_empty() {
@@ -338,11 +332,6 @@ const fn cursor_for(handle: MaskHandle) -> CursorStyle {
     }
 }
 
-fn screen(photo: ImagePlacement, position: (f64, f64)) -> Point<Pixels> {
-    let [x, y] = photo.to_screen(position).map(px);
-    point(x, y)
-}
-
 /// Lines across the photo at the start, center and end, and the axis between them with a ring on
 /// it that stands for turning.
 fn linear(start: Point<Pixels>, center: Point<Pixels>, end: Point<Pixels>, window: &mut Window) {
@@ -391,49 +380,4 @@ fn radial(
         handle(marker, HANDLE_RADIUS - 1.0, window);
     }
     handle(center, HANDLE_RADIUS, window);
-}
-
-/// A line that shows on any photo.
-fn halo(points: &[Point<Pixels>], width: f32, window: &mut Window) {
-    for (width, color) in [(width + 2.0, black().opacity(0.6)), (width, white())] {
-        let mut path = PathBuilder::stroke(px(width));
-        path.move_to(points[0]);
-        for point in &points[1..] {
-            path.line_to(*point);
-        }
-        if let Ok(path) = path.build() {
-            window.paint_path(path, color);
-        }
-    }
-}
-
-fn handle(center: Point<Pixels>, radius: f32, window: &mut Window) {
-    dot(center, radius, theme().accent, black(), 1.0, window);
-}
-
-/// A circle that shows on any photo.
-fn ring(center: Point<Pixels>, radius: f32, color: Hsla, width: f32, window: &mut Window) {
-    let clear = transparent_black();
-    let dark = black().opacity(0.6);
-    dot(center, radius + 1.0, clear, dark, width + 2.0, window);
-    dot(center, radius, clear, color, width, window);
-}
-
-fn dot(
-    center: Point<Pixels>,
-    radius: f32,
-    fill: Hsla,
-    edge: Hsla,
-    edge_width: f32,
-    window: &mut Window,
-) {
-    let diameter = px(radius * 2.0);
-    window.paint_quad(quad(
-        Bounds::centered_at(center, size(diameter, diameter)),
-        px(radius),
-        fill,
-        px(edge_width),
-        edge,
-        BorderStyle::Solid,
-    ));
 }

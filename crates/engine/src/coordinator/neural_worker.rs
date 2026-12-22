@@ -72,6 +72,7 @@ routed_jobs!(
     MaskOverlayJob,
     MaskProxyJob,
     HeadroomOverlayJob,
+    RetouchSourceJob,
 );
 
 struct Active {

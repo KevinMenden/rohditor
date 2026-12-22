@@ -6,21 +6,28 @@
 
 mod crop;
 mod masks;
+mod retouch;
+mod stroke;
 mod switching;
 mod tone_target;
+mod view;
 
 pub use crop::{CropAspect, CropHandle, CropToolSession, LineTool, StraightenLine};
 pub use masks::{
     Bracket, BrushKeySteps, BrushSettings, BrushSlider, ColorPick, HandleMarker, LayerEdit,
     LocalSection, LocalSlider, MaskAction, MaskEditMode, MaskHandle, MaskLimit, MaskOutline,
-    MaskPin, MaskPointerEvents, MaskToolSession, MaskView, RangeKind, RangeSlider, SliderPhase,
-    add_ai_mask, ai_mask_room, replace_ai_mask, tint_pixels,
+    MaskPin, MaskPointerEvents, MaskToolSession, RangeKind, RangeSlider, SliderPhase, add_ai_mask,
+    ai_mask_room, replace_ai_mask, tint_pixels,
 };
 pub(crate) use masks::{TintPlan, TintSource, plan_tint};
+pub use retouch::{
+    RetouchHandle, RetouchLimit, RetouchSettings, RetouchSlider, RetouchToolSession, SpotOutline,
+};
 pub use tone_target::{
     TONE_TARGET_OUTPUT_PER_PIXEL, TONE_TARGET_SLIDER_PER_PIXEL, ToneTarget, ToneTargetDrag,
     ToneTargetEdit,
 };
+pub use view::ToolView;
 
 use rohditor_edit::EditRecipe;
 
@@ -29,6 +36,7 @@ use rohditor_edit::EditRecipe;
 pub enum ToolKind {
     Edit,
     Crop,
+    Retouch,
     Masks,
 }
 
@@ -49,6 +57,7 @@ pub enum Picker {
 pub enum ActiveTool {
     Edit { picker: Option<Picker> },
     Crop(CropToolSession),
+    Retouch(RetouchToolSession),
     Masks(MaskToolSession),
 }
 
@@ -63,6 +72,7 @@ impl ActiveTool {
         match self {
             Self::Edit { .. } => ToolKind::Edit,
             Self::Crop(_) => ToolKind::Crop,
+            Self::Retouch(_) => ToolKind::Retouch,
             Self::Masks(_) => ToolKind::Masks,
         }
     }
@@ -70,7 +80,7 @@ impl ActiveTool {
     pub const fn picker(&self) -> Option<Picker> {
         match self {
             Self::Edit { picker } => *picker,
-            Self::Crop(_) | Self::Masks(_) => None,
+            Self::Crop(_) | Self::Retouch(_) | Self::Masks(_) => None,
         }
     }
 
@@ -85,28 +95,42 @@ impl ActiveTool {
     pub const fn crop(&self) -> Option<&CropToolSession> {
         match self {
             Self::Crop(session) => Some(session),
-            Self::Edit { .. } | Self::Masks(_) => None,
+            Self::Edit { .. } | Self::Retouch(_) | Self::Masks(_) => None,
         }
     }
 
     pub fn crop_mut(&mut self) -> Option<&mut CropToolSession> {
         match self {
             Self::Crop(session) => Some(session),
-            Self::Edit { .. } | Self::Masks(_) => None,
+            Self::Edit { .. } | Self::Retouch(_) | Self::Masks(_) => None,
+        }
+    }
+
+    pub const fn retouch(&self) -> Option<&RetouchToolSession> {
+        match self {
+            Self::Retouch(session) => Some(session),
+            Self::Edit { .. } | Self::Crop(_) | Self::Masks(_) => None,
+        }
+    }
+
+    pub fn retouch_mut(&mut self) -> Option<&mut RetouchToolSession> {
+        match self {
+            Self::Retouch(session) => Some(session),
+            Self::Edit { .. } | Self::Crop(_) | Self::Masks(_) => None,
         }
     }
 
     pub const fn masks(&self) -> Option<&MaskToolSession> {
         match self {
             Self::Masks(session) => Some(session),
-            Self::Edit { .. } | Self::Crop(_) => None,
+            Self::Edit { .. } | Self::Crop(_) | Self::Retouch(_) => None,
         }
     }
 
     pub fn masks_mut(&mut self) -> Option<&mut MaskToolSession> {
         match self {
             Self::Masks(session) => Some(session),
-            Self::Edit { .. } | Self::Crop(_) => None,
+            Self::Edit { .. } | Self::Crop(_) | Self::Retouch(_) => None,
         }
     }
 
@@ -118,6 +142,11 @@ impl ActiveTool {
     /// Switches to the Masks tool; an active picker is dropped.
     pub(crate) fn enter_masks(&mut self, session: MaskToolSession) {
         *self = Self::Masks(session);
+    }
+
+    /// Switches to the Retouch tool; an active picker is dropped.
+    pub(crate) fn enter_retouch(&mut self, session: RetouchToolSession) {
+        *self = Self::Retouch(session);
     }
 
     /// Rail click on `requested`: the active tool's own button returns to Edit.
@@ -132,8 +161,8 @@ impl ActiveTool {
     /// Leaves the current tool; returns the recipe to commit, if any.
     ///
     /// Pure over `EditRecipe`: the caller owns undo and revisions. A crop is
-    /// only committed when the draft differs from the recipe's crop. Masks have nothing to commit:
-    /// every mask edit already went into the recipe as it happened.
+    /// only committed when the draft differs from the recipe's crop. Masks and spots have
+    /// nothing to commit: every edit of them already went into the recipe as it happened.
     #[must_use]
     pub(crate) fn leave(self, recipe: &EditRecipe, commit: bool) -> Option<EditRecipe> {
         match self {
@@ -142,7 +171,7 @@ impl ActiveTool {
                 next.geometry.crop = session.committed_crop();
                 Some(next)
             }
-            Self::Crop(_) | Self::Masks(_) | Self::Edit { .. } => None,
+            Self::Crop(_) | Self::Retouch(_) | Self::Masks(_) | Self::Edit { .. } => None,
         }
     }
 }

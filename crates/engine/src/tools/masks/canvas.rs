@@ -5,7 +5,7 @@
 
 use rohditor_edit::{EditRecipe, MaskLayer, MaskPoint, MaskShape};
 
-use super::{HandleMarker, MaskEditMode, MaskHandle, MaskToolSession, MaskView};
+use super::{HandleMarker, MaskEditMode, MaskHandle, MaskToolSession, ToolView};
 
 /// How close, in screen pixels, a click must be to a mask's pin to select it.
 const PIN_HIT_RADIUS_PX: f64 = 10.0;
@@ -42,7 +42,7 @@ pub enum MaskOutline {
 impl MaskToolSession {
     /// The outline of the selected component; `None` without one, and unless the mode is
     /// `Select`, as for [`Self::handle_markers`].
-    pub fn outline(&self, recipe: &EditRecipe, view: &MaskView) -> Option<MaskOutline> {
+    pub fn outline(&self, recipe: &EditRecipe, view: &ToolView) -> Option<MaskOutline> {
         let markers = self.handle_markers(recipe, view);
         let at = |wanted: MaskHandle| {
             markers
@@ -71,7 +71,7 @@ impl MaskToolSession {
     }
 
     /// The pins of the masks that are not selected.
-    pub fn pins(&self, recipe: &EditRecipe, view: &MaskView) -> Vec<MaskPin> {
+    pub fn pins(&self, recipe: &EditRecipe, view: &ToolView) -> Vec<MaskPin> {
         recipe
             .local
             .layers
@@ -93,7 +93,7 @@ impl MaskToolSession {
     pub fn pin_at(
         &self,
         recipe: &EditRecipe,
-        view: &MaskView,
+        view: &ToolView,
         position: (f64, f64),
     ) -> Option<u32> {
         if self.is_painting() || self.is_picking_color() {
@@ -108,7 +108,7 @@ impl MaskToolSession {
     /// Whether a press at `position` would start a gesture, so that the image must not pan with
     /// it. Drawing a gradient and painting take any press, otherwise only a handle of the
     /// selection does. Picking a color is a click, not a drag: the image still pans.
-    pub fn grabs(&self, recipe: &EditRecipe, view: &MaskView, position: (f64, f64)) -> bool {
+    pub fn grabs(&self, recipe: &EditRecipe, view: &ToolView, position: (f64, f64)) -> bool {
         match self.mode {
             MaskEditMode::Select => self.hit_test(recipe, view, position).is_some(),
             MaskEditMode::CreateLinear
@@ -146,9 +146,9 @@ mod tests {
     use super::*;
 
     /// A 600x400 photo turned by 90 degrees, shown at half size.
-    fn view() -> MaskView {
+    fn view() -> ToolView {
         let geometry = OutputGeometry::new(600, 400, Orientation::Rotate90, None).expect("valid");
-        MaskView::new(geometry, 200.0)
+        ToolView::new(geometry, 200.0)
     }
 
     fn point(x: f32, y: f32) -> MaskPoint {

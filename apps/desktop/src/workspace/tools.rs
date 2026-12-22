@@ -4,7 +4,7 @@ use gpui::{Context, IntoElement, Role, StyleRefinement, div, prelude::*};
 use rohditor_engine::tools::ToolKind;
 
 use super::Workspace;
-use crate::actions::{CropTool, EditTool, MasksTool};
+use crate::actions::{CropTool, EditTool, MasksTool, RetouchTool};
 use crate::assets::Icon;
 use crate::theme::{DEVELOP_WIDTH, TAB_HEIGHT, theme};
 use crate::ui::button::command_button;
@@ -31,6 +31,7 @@ impl Workspace {
         let fill = StyleRefinement::default().flex_1().min_h_0().w_full();
         let panel = match active {
             ToolKind::Crop => self.crop.clone().cached(fill).into_any_element(),
+            ToolKind::Retouch => self.retouch.clone().cached(fill).into_any_element(),
             ToolKind::Masks => self.masks.clone().cached(fill).into_any_element(),
             ToolKind::Edit => self.develop.clone().cached(fill).into_any_element(),
         };
@@ -64,6 +65,12 @@ impl Workspace {
                     .child(
                         command_button("tool-crop", Icon::Crop, CropTool, ready)
                             .when(selected(ToolKind::Crop), |button| button.bg(theme.selected)),
+                    )
+                    .child(
+                        command_button("tool-retouch", Icon::Retouch, RetouchTool, ready)
+                            .when(selected(ToolKind::Retouch), |button| {
+                                button.bg(theme.selected)
+                            }),
                     )
                     .child(
                         command_button("tool-masks", Icon::Mask, MasksTool, ready)

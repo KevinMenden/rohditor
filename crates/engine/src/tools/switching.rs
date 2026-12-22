@@ -6,7 +6,7 @@
 use rohditor_core::{OutputGeometry, RawCropPolicy};
 use rohditor_edit::EditRecipe;
 
-use super::{ActiveTool, CropToolSession, MaskToolSession, ToolKind};
+use super::{ActiveTool, CropToolSession, MaskToolSession, RetouchToolSession, ToolKind};
 use crate::document::EditSession;
 use crate::open_document::OpenDocument;
 
@@ -73,6 +73,7 @@ impl ActiveTool {
                         ),
                 );
             }
+            ToolKind::Retouch => tool.enter_retouch(RetouchToolSession::default()),
             ToolKind::Masks => {
                 let mut session = MaskToolSession::default();
                 // So that there is something to show.
@@ -138,6 +139,9 @@ impl ActiveTool {
     pub fn sync(&mut self, recipe: &EditRecipe) {
         if let Some(session) = self.crop_mut() {
             session.sync(&recipe.geometry);
+        }
+        if let Some(session) = self.retouch_mut() {
+            session.sync(recipe);
         }
     }
 

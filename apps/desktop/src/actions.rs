@@ -71,6 +71,8 @@ actions!(
         RotateRight,
         FlipHorizontal,
         FlipVertical,
+        RetouchTool,
+        DeleteSpot,
         MasksTool,
         DeleteMask,
         RenameMask,
@@ -369,6 +371,7 @@ pub fn commands() -> Vec<Command> {
         command("photo: rotate right", Some("r"), RotateRight),
         command("photo: flip horizontal", Some("shift-h"), FlipHorizontal),
         command("photo: flip vertical", Some("shift-v"), FlipVertical),
+        command("tool: retouch", Some("q"), RetouchTool),
         command("tool: masks", Some("m"), MasksTool),
         command("masks: delete selected shape", Some("delete"), DeleteMask),
         command("masks: rename mask", Some("f2"), RenameMask),
@@ -380,10 +383,12 @@ pub fn commands() -> Vec<Command> {
         command("masks: pick colors", None, PickMaskColors),
         // After the tool with the same key, so that it comes first while painting.
         command("masks: erase or paint", Some("e"), ToggleErase),
-        command("masks: larger brush", Some("]"), GrowBrush),
-        command("masks: smaller brush", Some("["), ShrinkBrush),
-        command("masks: softer brush", Some("}"), SoftenBrush),
-        command("masks: harder brush", Some("{"), HardenBrush),
+        // After the mask with the same key, so that it comes first while retouching.
+        command("retouch: delete selected spot", Some("delete"), DeleteSpot),
+        command("tool: larger brush", Some("]"), GrowBrush),
+        command("tool: smaller brush", Some("["), ShrinkBrush),
+        command("tool: softer brush", Some("}"), SoftenBrush),
+        command("tool: harder brush", Some("{"), HardenBrush),
         command("tool: apply", Some("enter"), ApplyTool),
         command("view: zoom to fit", Some("secondary-0"), ZoomToFit),
         command(
@@ -696,8 +701,12 @@ pub fn bind_keys(cx: &mut App) {
         } else if command.action.partial_eq(&ApplyTool) {
             // Enter also presses the focused control.
             Some(context(PHOTO_CONTEXT))
-        } else if is_for_painting(command.action.as_ref()) {
+        } else if command.action.partial_eq(&ToggleErase) {
             Some(context(PAINTING_CONTEXT))
+        } else if is_for_brushes(command.action.as_ref()) {
+            Some(brush_context())
+        } else if command.action.partial_eq(&DeleteSpot) {
+            Some(context(RETOUCHING_CONTEXT))
         } else if command.action.partial_eq(&FlipCrop) {
             // Its X rejects the photo outside the crop tool.
             Some(context(CROPPING_CONTEXT))
@@ -711,12 +720,13 @@ pub fn bind_keys(cx: &mut App) {
     });
     let bindings: Vec<_> = bindings.collect();
     cx.bind_keys(bindings);
-    let painting = Some(PAINTING_CONTEXT);
     let [larger, smaller] = BRUSH_SIZE_KEYS;
-    cx.bind_keys([
-        KeyBinding::new(larger, GrowBrush, painting),
-        KeyBinding::new(smaller, ShrinkBrush, painting),
-    ]);
+    for context in [PAINTING_CONTEXT, RETOUCHING_CONTEXT] {
+        cx.bind_keys([
+            KeyBinding::new(larger, GrowBrush, Some(context)),
+            KeyBinding::new(smaller, ShrinkBrush, Some(context)),
+        ]);
+    }
     cx.bind_keys(letters_to_type());
     ui::keys::bind(cx);
     panels::controls::bind_keys(cx);
@@ -739,15 +749,9 @@ fn letters_to_type() -> Vec<KeyBinding> {
 /// Larger and smaller, besides the brackets, which many keyboard layouts only have with AltGr.
 const BRUSH_SIZE_KEYS: [&str; 2] = ["+", "-"];
 
-/// Whether the action's key means it only while painting a mask.
-fn is_for_painting(action: &dyn Action) -> bool {
-    let brush: [&dyn Action; 5] = [
-        &ToggleErase,
-        &GrowBrush,
-        &ShrinkBrush,
-        &SoftenBrush,
-        &HardenBrush,
-    ];
+/// Whether the action's key means it only where a brush is used: painting a mask or retouching.
+fn is_for_brushes(action: &dyn Action) -> bool {
+    let brush: [&dyn Action; 4] = [&GrowBrush, &ShrinkBrush, &SoftenBrush, &HardenBrush];
     brush.iter().any(|one| one.partial_eq(action))
 }
 
@@ -764,6 +768,8 @@ pub const PHOTO_CONTEXT: &str = "Photo";
 pub const GALLERY_CONTEXT: &str = "Gallery";
 /// Added while painting a mask.
 pub const PAINTING_CONTEXT: &str = "Painting";
+/// Added while the retouch tool is active.
+pub const RETOUCHING_CONTEXT: &str = "Retouching";
 /// Added while the crop tool is active.
 pub const CROPPING_CONTEXT: &str = "Cropping";
 /// Added in the gallery, where two photos are chosen to compare, and while they are compared.
@@ -771,6 +777,17 @@ pub const COMPARE_CONTEXT: &str = "Compare";
 
 fn context(name: &'static str) -> std::rc::Rc<gpui::KeyBindingContextPredicate> {
     std::rc::Rc::new(gpui::KeyBindingContextPredicate::Identifier(name.into()))
+}
+
+fn brush_context() -> std::rc::Rc<gpui::KeyBindingContextPredicate> {
+    std::rc::Rc::new(gpui::KeyBindingContextPredicate::Or(
+        Box::new(gpui::KeyBindingContextPredicate::Identifier(
+            PAINTING_CONTEXT.into(),
+        )),
+        Box::new(gpui::KeyBindingContextPredicate::Identifier(
+            RETOUCHING_CONTEXT.into(),
+        )),
+    ))
 }
 
 #[cfg(test)]
