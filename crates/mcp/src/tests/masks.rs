@@ -12,6 +12,7 @@ use rohditor_neural::{
     TileRunner, TileTensor,
 };
 
+use super::live::live_host;
 use super::*;
 
 /// What the stub model finds.
@@ -411,4 +412,105 @@ async fn inverting_a_mask_selects_the_other_half() {
         .await,
     );
     assert!(bad_component.contains("no component 2"), "{bad_component}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn removing_a_mask_keeps_the_other_layers_unchanged() {
+    let shoot = Shoot::new();
+    let client = client_with(&shoot, Arc::default()).await;
+    let path = shoot.path("b.ARW");
+    for kind in ["sky", "subject"] {
+        structured(call(&client, "add_mask", json!({"path": path, "kind": kind})).await);
+    }
+    structured(
+        call(
+            &client,
+            "set_mask_parameters",
+            json!({"path": path, "layer": 1, "parameters": {"light.exposure": -0.75}}),
+        )
+        .await,
+    );
+    let before = load_recipe(&shoot.root.join("b.ARW")).unwrap().unwrap();
+
+    let removed = structured(call(&client, "remove_mask", json!({"path": path, "layer": 0})).await);
+    assert_eq!(removed["path"], shoot.path("b.ARW"));
+    assert_eq!(removed["layer"], 0);
+    assert_eq!(removed["name"], "Sky");
+    assert_eq!(removed["remaining"], 1);
+
+    let after = load_recipe(&shoot.root.join("b.ARW")).unwrap().unwrap();
+    let mut expected = before;
+    expected.local.remove_layer(0).unwrap();
+    assert_eq!(after, expected);
+    assert_eq!(after.local.layers.len(), 1);
+    assert_eq!(after.local.layers[0].id, 1);
+    assert_eq!(after.local.layers[0].settings.exposure_ev, -0.75);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn removing_an_unknown_mask_changes_nothing() {
+    let shoot = Shoot::new();
+    let client = client_with(&shoot, Arc::default()).await;
+    let path = shoot.path("b.ARW");
+    structured(call(&client, "add_mask", json!({"path": path, "kind": "sky"})).await);
+    let before = load_recipe(&shoot.root.join("b.ARW")).unwrap().unwrap();
+
+    let missing = error_text(call(&client, "remove_mask", json!({"path": path, "layer": 9})).await);
+    assert!(missing.contains("no mask layer with the id 9"), "{missing}");
+    assert_eq!(
+        load_recipe(&shoot.root.join("b.ARW")).unwrap().unwrap(),
+        before
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn removing_a_live_mask_is_one_undo_step() {
+    let shoot = Shoot::new();
+    let (_app, live) = live_host(&shoot);
+    let live = Arc::into_inner(live).unwrap();
+    let host = Arc::new(live.with_mask_models(Arc::new(StubMasks::default())));
+    let client = connect(host).await;
+    let path = shoot.path("a.ARW");
+    structured(call(&client, "add_mask", json!({"path": path, "kind": "sky"})).await);
+    // A later edit must survive undoing the removal, rather than being undone with it.
+    structured(
+        call(
+            &client,
+            "set_parameters",
+            json!({"paths": [path], "parameters": {"light.exposure": 0.4}}),
+        )
+        .await,
+    );
+
+    let removed = structured(call(&client, "remove_mask", json!({"path": path, "layer": 0})).await);
+    assert_eq!(removed["remaining"], 0);
+    let report = structured(call(&client, "get_edits", json!({"path": path})).await);
+    assert_eq!(report["other"]["masks"], json!([]));
+
+    let undone = structured(call(&client, "undo", json!({"path": path})).await);
+    assert_eq!(undone["changed"], true);
+    assert_eq!(undone["label"], "Agent: remove mask");
+    let report = structured(call(&client, "get_edits", json!({"path": path})).await);
+    assert_eq!(report["other"]["masks"].as_array().unwrap().len(), 1);
+    assert_eq!(report["other"]["masks"][0]["id"], 0);
+    let exposure = report["parameters"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|parameter| parameter["name"] == "light.exposure")
+        .unwrap();
+    assert_eq!(exposure["value"], 0.4);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn remove_mask_is_marked_destructive() {
+    let shoot = Shoot::new();
+    let client = shoot.client().await;
+    let tools = client.list_all_tools().await.unwrap();
+    let remove = tools
+        .iter()
+        .find(|tool| tool.name == "remove_mask")
+        .unwrap();
+    let hints = remove.annotations.as_ref().unwrap();
+    assert_eq!(hints.destructive_hint, Some(true));
 }

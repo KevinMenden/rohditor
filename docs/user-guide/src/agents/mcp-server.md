@@ -36,7 +36,7 @@ of this.
 ## What an agent can do
 
 - See photos, their metadata and their histograms
-- Change adjustments, add subject and sky masks, copy edits, and use presets and
+- Change adjustments, add, adjust and remove mask layers, copy edits, and use presets and
   [style skills](style-skills.md)
 - Export, but only after you confirm. Existing files are never replaced.
 

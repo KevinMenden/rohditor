@@ -45,7 +45,9 @@ Later steps depend on earlier ones, so correct the base first.
    color grading. Check skin and sky after each.
 5. **Masks**, when one part needs something else than the rest: `add_mask` finds the subject or the
    sky, `set_mask_inverted` turns that into its surroundings, and `set_mask_parameters` adjusts it.
-   Check what a mask covers with `render_preview` and its `mask_layer` before you adjust it.
+   Check what a mask covers with `render_preview` and its `mask_layer` before you adjust it. If a
+   mask you added does not help, `remove_mask` removes the whole layer; remove only your own masks
+   or ones the user asked you to remove.
 6. **Detail and effects** last: `presence.texture`, `presence.clarity`, `presence.dehaze`, noise
    reduction, sharpening, vignette and grain. The photo starts with noise reduction that fits its
    noise, so change it only for a reason. Previews are at most 1024 pixels, too small to judge noise

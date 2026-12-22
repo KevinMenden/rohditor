@@ -107,7 +107,8 @@ pub struct LensSummary {
 
 #[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
 pub struct MaskSummary {
-    /// What `set_mask_parameters` and `render_preview` take to name this layer.
+    /// What `set_mask_parameters`, `set_mask_inverted`, `remove_mask` and `render_preview` take
+    /// to name this layer.
     pub id: u32,
     pub name: String,
     pub enabled: bool,
