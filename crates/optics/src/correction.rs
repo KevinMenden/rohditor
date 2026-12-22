@@ -4,7 +4,7 @@ use rohditor_image::{LinearRgbImage, LinearRgbSpace, allocate_zeroed_f32};
 
 use crate::plan::map_coordinates_execution;
 use crate::radial::RadialMultipliers;
-use crate::resample::cubic_sample;
+use crate::resample::{cubic_sample, cubic_sample_extended};
 use crate::{CorrectionComponents, LensCorrectionPlan, OpticsError, OpticsProvenance};
 
 /// Minimal cancellation contract implemented by core's cancellation token.
@@ -113,6 +113,8 @@ impl crate::OpticsExecution {
             // (or forced-invalid) table keeps the authority loop byte-for-byte.
             let built;
             let radial = match forced_radial {
+                // Its sampler cannot reach past the edge, and a small frame needs no table.
+                _ if self.extends_edges => None,
                 Some(table) if table.guard.is_none() => Some(table),
                 Some(_) => None,
                 None => {
@@ -156,6 +158,11 @@ impl crate::OpticsExecution {
                         Ok(())
                     })?;
             } else {
+                let sample = if self.extends_edges {
+                    cubic_sample_extended
+                } else {
+                    cubic_sample
+                };
                 output
                     .data_mut()
                     .par_chunks_mut(output_row_stride)
@@ -167,7 +174,7 @@ impl crate::OpticsExecution {
                         for x in 0..self.width {
                             let coordinates = map_coordinates_execution(self, x, y)?;
                             for channel in 0..3 {
-                                row[x * 3 + channel] = cubic_sample(
+                                row[x * 3 + channel] = sample(
                                     input,
                                     image.row_stride(),
                                     self.width,

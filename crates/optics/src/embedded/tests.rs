@@ -235,3 +235,56 @@ fn the_cpu_radial_lut_accepts_embedded_curves() {
         .expect("applied");
     assert!(applied.image.data().iter().all(|value| value.is_finite()));
 }
+
+/// Every pixel centre of a frame shrunk threefold is the centre of a pixel of the full one, so
+/// the two can be compared exactly.
+#[test]
+fn a_reduced_correction_reads_the_same_points_of_the_photo() {
+    let profile = EmbeddedProfile {
+        center: [0.4, 0.55],
+        radius: 1.2,
+        distortion: Some(sony_like()),
+        chromatic_aberration: Some([constant(1.01), constant(0.98)]),
+        ..profile()
+    };
+    let full = profile.plan(ALL, 120, 90).expect("plan").execution();
+    let reduced = full.reduced(40, 30).expect("reduced");
+    assert_eq!(reduced.dimensions(), (40, 30));
+    assert_eq!(reduced.scale(), full.scale());
+    for (x, y) in [(0, 0), (39, 0), (11, 7), (3, 29), (39, 29)] {
+        let small = reduced.map_coordinates(x, y).expect("mapped");
+        let large = full.map_coordinates(3 * x + 1, 3 * y + 1).expect("mapped");
+        for ((small_x, small_y), (large_x, large_y)) in small.into_iter().zip(large) {
+            assert!((3.0 * small_x + 1.0 - large_x).abs() < 1e-3, "{x},{y}");
+            assert!((3.0 * small_y + 1.0 - large_y).abs() < 1e-3, "{x},{y}");
+        }
+    }
+}
+
+#[test]
+fn a_reduced_correction_continues_the_border_pixels() {
+    // The full frame keeps a margin of one of its own pixels, far less than a pixel here.
+    let profile = EmbeddedProfile {
+        distortion: Some(constant(1.0)),
+        ..profile()
+    };
+    let full = profile.plan(ALL, 900, 600).expect("plan").execution();
+    let reduced = full.reduced(9, 6).expect("reduced");
+    let flat = LinearRgbImage::new(
+        9,
+        6,
+        27,
+        LinearRgbSpace::CameraNative,
+        [0.2, 0.4, 0.8].repeat(54),
+    )
+    .expect("image");
+    let corrected = reduced
+        .apply_cancellable(flat, &crate::correction::NeverCancelled)
+        .expect("corrected")
+        .image;
+    for pixel in corrected.data().as_chunks::<3>().0 {
+        for (actual, expected) in pixel.iter().zip([0.2, 0.4, 0.8]) {
+            assert!((actual - expected).abs() < 1e-5);
+        }
+    }
+}

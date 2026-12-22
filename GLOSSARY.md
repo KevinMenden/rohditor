@@ -328,7 +328,7 @@ _Avoid_: project, file (say "photo" in user-facing text)
 Folder scanning and thumbnails. The thumbnail of an unedited photo is its **Embedded preview**, so browsing never decodes a sensor; only an **Edited thumbnail** does.
 
 **Edited thumbnail**:
-The thumbnail of a photo whose **Sidecar** holds a **Recipe**: a small CPU **Render** of it, without the detail settings that cannot be seen at that size (`CpuPipeline::render_thumbnail` in `rohditor-core`). The catalog worker makes it in the background, photos on screen first, and shows the **Embedded preview** until then. It is cached by a fingerprint of the recipe, so undoing an edit finds the earlier thumbnail again (`EditFingerprint` in `rohditor-catalog`).
+The thumbnail of a photo whose **Sidecar** holds a **Recipe**: a small CPU **Render** of it, without the detail settings that cannot be seen at that size, and with **Optics** applied after the reduction instead of before it (`CpuPipeline::render_thumbnail` in `rohditor-core`). The catalog worker makes it in the background, photos on screen first, and shows the **Embedded preview** until then. It is cached by a fingerprint of the recipe, so undoing an edit finds the earlier thumbnail again (`EditFingerprint` in `rohditor-catalog`).
 
 **Rating**:
 Zero to five stars a photo is given in the library, with the keys 0 to 5 or by clicking its stars. Like the **Color label** it is library metadata, not an edit: it is stored in the **Sidecar** beside the **Recipe** but never in it, so it stays out of rendering and the preview cache (`PhotoMarks` in `rohditor-catalog`).
