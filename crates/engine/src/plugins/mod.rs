@@ -213,7 +213,7 @@ impl PluginRegistry {
         self.models.clone()
     }
 
-    /// The presets of every enabled plugin's preset packs, read-only, in plugin id order. A
+    /// The presets and style skills of every enabled plugin's preset packs, read-only, in plugin id order. A
     /// disabled or faulted plugin contributes none; photos that already took one of its
     /// presets keep the edits, since applying a preset copies values into the recipe.
     #[must_use]
@@ -222,6 +222,7 @@ impl PluginRegistry {
         for plugin in &self.plugins {
             if let (PluginStatus::Enabled, Some(listing)) = (plugin.status(), &plugin.presets) {
                 all.presets.extend(listing.presets.iter().cloned());
+                all.styles.extend(listing.styles.iter().cloned());
                 all.warnings.extend(listing.warnings.iter().cloned());
             }
         }

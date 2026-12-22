@@ -29,6 +29,7 @@ mod preset_tools;
 mod prompts;
 mod report;
 mod roots;
+mod save_style;
 mod server;
 mod socket;
 mod stats;
@@ -69,6 +70,7 @@ pub use report::{
     ParameterValue, PluginSummary,
 };
 pub use roots::Roots;
+pub use save_style::SaveStyleSkillRequest;
 pub use server::{MAX_PREVIEW_LONG_EDGE, PhotoServer};
 pub use socket::{ForwardOutcome, SocketServer, forward_stdio_to_socket};
 pub use stats::{PhotoStats, STATS_BINS};

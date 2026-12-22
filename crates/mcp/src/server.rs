@@ -56,7 +56,8 @@ const INSTRUCTIONS: &str = "Rohditor is a RAW photo editor. These tools look at 
     list_presets, apply_preset and save_preset use the user's presets; the prompt \
     edit_like_reference describes how to edit photos like a reference. list_style_skills, \
     get_style_skill and apply_style give photos one of the user's named looks (style skills; \
-    each is also a prompt and its files are resources). export writes image \
+    each is also a prompt and its files are resources), and save_style_skill makes a new one \
+    from edited photos, as the prompt create_style_skill describes. export writes image \
     files once the user has confirmed. Edits are saved beside each photo; the RAW files are \
     never changed. Paths outside the folders the server was started with are refused.";
 
@@ -137,6 +138,7 @@ impl PhotoServer {
             + Self::mask_tools()
             + Self::preset_tools()
             + Self::style_tools()
+            + Self::save_style_tools()
             + Self::export_tools();
         if host.supports_history() {
             tools += Self::history_tools();

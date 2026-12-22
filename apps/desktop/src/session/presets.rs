@@ -6,6 +6,7 @@ use std::sync::Arc;
 use gpui::{Context, SharedString};
 use rohditor_edit::RecipeSection;
 use rohditor_engine::presets::{PackListing, Preset, PresetStore};
+use rohditor_engine::style_skills::StyleSkill;
 
 use super::Session;
 
@@ -178,6 +179,11 @@ impl Session {
             presets: saved.chain(packed).collect(),
             warnings: self.presets.warnings.clone(),
         }
+    }
+
+    /// The style skills of the enabled plugins' packs, for the agent.
+    pub fn packed_style_skills(&self) -> &[StyleSkill] {
+        &self.presets.packs.styles
     }
 
     pub fn save_agent_preset(
