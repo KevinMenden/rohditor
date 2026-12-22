@@ -6,7 +6,7 @@
 //!
 //! The sidecar also holds the photo's [`PhotoMarks`] (rating, color label and pick flag) and
 //! its [`PhotoMetadata`] (title, caption, keywords, creator and copyright, in
-//! `photo_metadata`).
+//! `photo_metadata`) and its [`Snapshot`]s (named versions of the edit, in `snapshots`).
 //! Each part may be absent: a photo that was only rated has no recipe yet. A photo with no
 //! marks of its own shows those of the XMP sidecar beside it (Lightroom, Capture One,
 //! darktable) until its marks are first changed here; from then on the sidecar's marks win,
@@ -16,6 +16,7 @@
 //! other.
 
 mod photo_metadata;
+mod snapshots;
 
 use std::collections::HashMap;
 use std::ffi::OsString;
@@ -29,6 +30,7 @@ use std::time::{Duration, Instant};
 
 use rohditor_edit::{EditError, EditRecipe};
 use serde::{Deserialize, Serialize};
+use serde_json::value::RawValue;
 use thiserror::Error;
 use tracing::warn;
 
@@ -36,6 +38,10 @@ use crate::storage;
 pub use photo_metadata::{load_photo_metadata, update_photo_metadata};
 use rohditor_catalog::marks::PhotoMarks;
 use rohditor_catalog::photo_metadata::PhotoMetadata;
+pub use snapshots::{
+    MAX_SNAPSHOTS, Snapshot, SnapshotError, SnapshotList, add_snapshot, delete_snapshot,
+    load_snapshots, rename_snapshot, replace_snapshot,
+};
 
 const SIDECAR_SUFFIX: &str = ".rohdit";
 const PROJECT_FORMAT_VERSION: u32 = 1;
@@ -59,6 +65,10 @@ struct ProjectFile {
     xmp_imported: bool,
     #[serde(default, skip_serializing_if = "PhotoMetadata::is_empty")]
     metadata: PhotoMetadata,
+    /// Kept as the JSON that was read, so every write carries over also those that this
+    /// version cannot load, and only `snapshots` builds their recipes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    snapshots: Vec<Box<RawValue>>,
 }
 
 #[allow(clippy::trivially_copy_pass_by_ref)] // the signature serde's skip_serializing_if wants
@@ -66,8 +76,8 @@ fn is_false(value: &bool) -> bool {
     !*value
 }
 
-/// Only the library data of a sidecar, which skips building its recipe: the catalog
-/// reads the marks of every photo of a folder.
+/// Only the library data of a sidecar, which skips building its recipe and its snapshots: the
+/// catalog reads the marks of every photo of a folder.
 #[derive(Debug, Deserialize)]
 struct LibraryPart {
     format_version: u32,
@@ -79,7 +89,7 @@ struct LibraryPart {
     metadata: PhotoMetadata,
 }
 
-/// Everything in a sidecar but its recipe.
+/// What the library shows of a photo and lets the user change there.
 #[derive(Debug, Clone, Default)]
 struct LibraryData {
     marks: PhotoMarks,
@@ -88,9 +98,23 @@ struct LibraryData {
 }
 
 impl LibraryData {
-    /// Whether a sidecar without a recipe can go.
     fn is_empty(&self) -> bool {
         self.marks.is_unmarked() && !self.xmp_imported && self.metadata.is_empty()
+    }
+}
+
+/// A sidecar taken apart, to change one part and write them all back.
+#[derive(Debug, Default)]
+struct SidecarParts {
+    recipe: Option<EditRecipe>,
+    library: LibraryData,
+    snapshots: Vec<Box<RawValue>>,
+}
+
+impl SidecarParts {
+    /// Whether there is nothing to keep a sidecar for.
+    fn is_empty(&self) -> bool {
+        self.recipe.is_none() && self.library.is_empty() && self.snapshots.is_empty()
     }
 }
 
@@ -193,21 +217,27 @@ pub fn load_recipe_file(path: &Path) -> Result<EditRecipe, PersistenceError> {
 }
 
 /// Persist the current recipe without touching the source RAW file or the
-/// photo's marks and metadata.
+/// photo's marks, metadata and snapshots.
 pub fn save_recipe(source: &Path, recipe: &EditRecipe) -> Result<PathBuf, PersistenceError> {
     let path = sidecar_path(source)?;
     validate_recipe(&path, recipe)?;
     let _writing = lock_sidecars();
-    // The library data is carried over as it is, even marks this version would
-    // reject. An unreadable sidecar is replaced, as it always was, and loses it.
-    let stored = match read_library_data(&path) {
-        Ok(stored) => stored,
-        Err(error) => {
-            warn!(%error, "replacing a sidecar whose rating and metadata could not be read");
-            LibraryData::default()
-        }
+    // The other parts are carried over as they are, even marks this version would
+    // reject. An unreadable sidecar is replaced, as it always was, and loses them.
+    let library = read_library_data(&path).unwrap_or_else(|error| {
+        warn!(%error, "replacing a sidecar whose rating and metadata could not be read");
+        LibraryData::default()
+    });
+    let snapshots = snapshots::read_entries(&path).unwrap_or_else(|error| {
+        warn!(%error, "replacing a sidecar whose snapshots could not be read");
+        Vec::new()
+    });
+    let parts = SidecarParts {
+        recipe: Some(recipe.clone()),
+        library,
+        snapshots,
     };
-    write_project(&path, Some(recipe.clone()), stored)?;
+    write_project(&path, parts)?;
     Ok(path)
 }
 
@@ -228,44 +258,41 @@ pub fn update_marks(
 ) -> Result<PhotoMarks, PersistenceError> {
     let path = sidecar_path(source)?;
     let _writing = lock_sidecars();
-    let (recipe, stored) = read_parts(&path)?;
+    let parts = read_parts(&path)?;
     // The change applies to the marks the photo shows, which may be the XMP file's. Keep the
     // fact that they came from there, so that clearing them here is not undone.
-    let shown = effective_marks(source, &stored);
+    let shown = effective_marks(source, &parts.library);
     let marks = change(shown.marks);
     check_marks(&path, marks)?;
     let library = LibraryData {
         marks,
         xmp_imported: shown.xmp_imported,
-        ..stored
+        ..parts.library
     };
-    write_or_remove(&path, recipe, library)?;
+    write_or_remove(&path, SidecarParts { library, ..parts })?;
     Ok(marks)
 }
 
-/// The recipe and the library data of a sidecar, to change one of them and write both back.
-/// Unlike a recipe save, a change to the library data never replaces a sidecar it cannot read.
-fn read_parts(path: &Path) -> Result<(Option<EditRecipe>, LibraryData), PersistenceError> {
+/// The parts of a sidecar, to change one of them and write all back. Unlike a recipe save, a
+/// change to another part never replaces a sidecar it cannot read.
+fn read_parts(path: &Path) -> Result<SidecarParts, PersistenceError> {
     Ok(read_project(path)?
-        .map(|project| {
-            let library = LibraryData {
+        .map(|project| SidecarParts {
+            recipe: project.recipe,
+            library: LibraryData {
                 marks: project.marks,
                 xmp_imported: project.xmp_imported,
                 metadata: project.metadata,
-            };
-            (project.recipe, library)
+            },
+            snapshots: project.snapshots,
         })
         .unwrap_or_default())
 }
 
 /// Write a sidecar, or remove it when there is nothing to keep in it.
-fn write_or_remove(
-    path: &Path,
-    recipe: Option<EditRecipe>,
-    library: LibraryData,
-) -> Result<(), PersistenceError> {
-    if recipe.is_some() || !library.is_empty() {
-        return write_project(path, recipe, library);
+fn write_or_remove(path: &Path, parts: SidecarParts) -> Result<(), PersistenceError> {
+    if !parts.is_empty() {
+        return write_project(path, parts);
     }
     match fs::remove_file(path) {
         Err(source) if source.kind() != io::ErrorKind::NotFound => Err(PersistenceError::Write {
@@ -325,7 +352,7 @@ fn read_library_data(path: &Path) -> Result<LibraryData, PersistenceError> {
 }
 
 /// Read and parse a sidecar-format file; `None` if it does not exist. Neither
-/// the recipe nor the marks are validated here.
+/// the recipe, the marks nor the snapshots are validated here.
 fn read_project(path: &Path) -> Result<Option<ProjectFile>, PersistenceError> {
     let Some(bytes) = read_sidecar(path)? else {
         return Ok(None);
@@ -385,17 +412,14 @@ fn validate_recipe(path: &Path, recipe: &EditRecipe) -> Result<(), PersistenceEr
         })
 }
 
-fn write_project(
-    path: &Path,
-    recipe: Option<EditRecipe>,
-    library: LibraryData,
-) -> Result<(), PersistenceError> {
+fn write_project(path: &Path, parts: SidecarParts) -> Result<(), PersistenceError> {
     let project = ProjectFile {
         format_version: PROJECT_FORMAT_VERSION,
-        recipe,
-        marks: library.marks,
-        xmp_imported: library.xmp_imported,
-        metadata: library.metadata,
+        recipe: parts.recipe,
+        marks: parts.library.marks,
+        xmp_imported: parts.library.xmp_imported,
+        metadata: parts.library.metadata,
+        snapshots: parts.snapshots,
     };
     let bytes =
         serde_json::to_vec_pretty(&project).map_err(|source| PersistenceError::Serialize {
