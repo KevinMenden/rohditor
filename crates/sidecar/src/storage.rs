@@ -1,6 +1,7 @@
 //! Transactional file replacement for configuration and sidecar files.
 //!
-//! Callers choose the paths; this crate never resolves a config directory.
+//! Callers choose the paths; this crate never resolves a config directory. The app runtime uses it
+//! for its own files too.
 
 use std::ffi::OsStr;
 use std::fs::{self, OpenOptions};

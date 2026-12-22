@@ -5,22 +5,22 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
 
 use rohditor_catalog::{
-    CachedThumbnail, CatalogEntry, EditFingerprint, GeneratedThumbnail, PhotoId, ScanError,
-    ScannedFile, Thumbnail, ThumbnailCache, ThumbnailGenerator, ThumbnailOptions, ThumbnailOutcome,
-    list_folder, scan_folder, scan_photo_ids, scan_unsupported_raw,
+    CachedThumbnail, CatalogEntry, EditFingerprint, GeneratedThumbnail, ScanError, ScannedFile,
+    Thumbnail, ThumbnailCache, ThumbnailGenerator, ThumbnailOptions, ThumbnailOutcome, list_folder,
+    scan_folder, scan_photo_ids, scan_unsupported_raw,
 };
 use rohditor_core::CancellationToken;
 use rohditor_edit::EditRecipe;
 use rohditor_raw::{RawDecoder, RawError, RawSession};
+use rohditor_sidecar::PhotoId;
 use tracing::{info, warn};
 
 use super::edited::{EditedThumbnailError, EditedThumbnails, fingerprint};
 use super::interrupt::Interrupt;
 use super::queue::{Shown, Step, ThumbnailQueue};
 use super::{CatalogEvent, CatalogSource, ThumbnailResult};
-use crate::persistence;
 use crate::wake::EventSink;
-use rohditor_catalog::marks::PhotoMarks;
+use rohditor_sidecar::marks::PhotoMarks;
 
 #[derive(Debug)]
 pub(super) enum CatalogRequest {
@@ -342,8 +342,8 @@ impl CatalogWorker {
 }
 
 /// The saved edit of a photo or virtual copy. One that cannot be read shows it unedited.
-fn read_edit(id: &rohditor_catalog::PhotoId) -> Option<(EditRecipe, EditFingerprint)> {
-    let recipe = persistence::load_recipe(id).unwrap_or_else(|error| {
+fn read_edit(id: &rohditor_sidecar::PhotoId) -> Option<(EditRecipe, EditFingerprint)> {
+    let recipe = rohditor_sidecar::load_recipe(id).unwrap_or_else(|error| {
         warn!(%error, "could not read the edit of a photo for its thumbnail");
         None
     })?;
@@ -362,7 +362,7 @@ fn read_marks(entries: &[CatalogEntry]) -> HashMap<PhotoId, PhotoMarks> {
     let mut marks = HashMap::new();
     for entry in entries {
         let id = entry.id();
-        match persistence::load_marks(&id) {
+        match rohditor_sidecar::load_marks(&id) {
             Ok(found) if !found.is_unmarked() => {
                 marks.insert(id, found);
             }

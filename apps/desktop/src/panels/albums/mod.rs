@@ -8,9 +8,9 @@ use gpui::{
     Pixels, Point, Render, Role, ScrollStrategy, UniformListScrollHandle, Window, actions, div,
     prelude::*, uniform_list,
 };
-use rohditor_catalog::PhotoId;
 use rohditor_engine::albums::AlbumTreeRow;
 use rohditor_engine::catalog::folder_tree::TreeNavigation;
+use rohditor_sidecar::PhotoId;
 
 pub use commands::AlbumCommands;
 

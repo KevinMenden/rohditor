@@ -21,7 +21,7 @@ use rohditor_core::{
 use rohditor_raw::{RawFileInfo, SourceIdentity};
 use serde::{Deserialize, Serialize};
 
-use crate::storage::write_transactionally;
+use rohditor_sidecar::write_transactionally;
 
 /// The folder of stored noise estimates.
 #[derive(Debug, Clone, PartialEq, Eq)]

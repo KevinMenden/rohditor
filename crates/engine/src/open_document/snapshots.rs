@@ -1,10 +1,10 @@
 //! The snapshots of the open photo: named versions of its edit to go back to.
 //!
-//! They are kept in the photo's sidecar (see `persistence`), which every change writes at once.
+//! They are kept in the photo's sidecar (see `rohditor_sidecar`), which every change writes at once.
 
 use super::OpenDocument;
-use crate::persistence::{self, Snapshot, SnapshotError, SnapshotList};
 use crate::tools::ActiveTool;
+use rohditor_sidecar::{Snapshot, SnapshotError, SnapshotList};
 
 impl OpenDocument {
     /// Oldest first.
@@ -21,10 +21,11 @@ impl OpenDocument {
     /// unless it has one about the whole sidecar.
     pub fn load_snapshots(&mut self) {
         let id = self.photo_id();
-        self.snapshots = persistence::load_snapshots(&id).unwrap_or_else(|error| SnapshotList {
-            warnings: vec![error.to_string()],
-            ..SnapshotList::default()
-        });
+        self.snapshots =
+            rohditor_sidecar::load_snapshots(&id).unwrap_or_else(|error| SnapshotList {
+                warnings: vec![error.to_string()],
+                ..SnapshotList::default()
+            });
         if self.warning.is_none() && !self.snapshots.warnings.is_empty() {
             self.warning = Some(format!("Snapshots: {}", self.snapshots.warnings.join("; ")));
         }
@@ -33,26 +34,26 @@ impl OpenDocument {
     /// Save the current edit as a new snapshot.
     pub fn create_snapshot(&mut self, name: &str) -> Result<(), SnapshotError> {
         let id = self.photo_id();
-        self.snapshots = persistence::add_snapshot(&id, name, self.edits.recipe())?;
+        self.snapshots = rohditor_sidecar::add_snapshot(&id, name, self.edits.recipe())?;
         Ok(())
     }
 
     pub fn rename_snapshot(&mut self, id: u64, name: &str) -> Result<(), SnapshotError> {
         let photo = self.photo_id();
-        self.snapshots = persistence::rename_snapshot(&photo, id, name)?;
+        self.snapshots = rohditor_sidecar::rename_snapshot(&photo, id, name)?;
         Ok(())
     }
 
     /// Store the current edit in the snapshot, in place of the one it holds.
     pub fn update_snapshot(&mut self, id: u64) -> Result<(), SnapshotError> {
         let photo = self.photo_id();
-        self.snapshots = persistence::replace_snapshot(&photo, id, self.edits.recipe())?;
+        self.snapshots = rohditor_sidecar::replace_snapshot(&photo, id, self.edits.recipe())?;
         Ok(())
     }
 
     pub fn delete_snapshot(&mut self, id: u64) -> Result<(), SnapshotError> {
         let photo = self.photo_id();
-        self.snapshots = persistence::delete_snapshot(&photo, id)?;
+        self.snapshots = rohditor_sidecar::delete_snapshot(&photo, id)?;
         Ok(())
     }
 
@@ -166,7 +167,7 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("a.arw");
         let sidecar =
-            persistence::sidecar_path(&rohditor_catalog::PhotoId::original(&path)).unwrap();
+            rohditor_sidecar::sidecar_path(&rohditor_sidecar::PhotoId::original(&path)).unwrap();
         std::fs::write(
             sidecar,
             br#"{"format_version":1,"snapshots":[{"id":1,"name":"Odd"}]}"#,

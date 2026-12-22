@@ -21,9 +21,7 @@ use base64::Engine as _;
 use rmcp::model::{CallToolRequestParams, CallToolResult};
 use rmcp::service::RunningService;
 use rmcp::{RoleClient, ServiceExt as _};
-use rohditor_catalog::marks::{ColorLabel, PhotoMarks};
 use rohditor_core::{CancellationToken, CpuPipeline};
-use rohditor_engine::persistence::{save_recipe, update_marks};
 use rohditor_gpu::ExportBackend;
 use rohditor_image::{CameraColorMatrix, CameraMatrixOrigin, Orientation};
 use rohditor_raw::{
@@ -31,6 +29,8 @@ use rohditor_raw::{
     PhotometricInterpretation, RationalValue, RawDecoder, RawError, RawFileInfo, RawFrame,
     RawSession,
 };
+use rohditor_sidecar::marks::{ColorLabel, PhotoMarks};
+use rohditor_sidecar::{save_recipe, update_marks};
 use serde_json::{Value, json};
 
 use crate::jpeg::{encode_jpeg, test_image};
@@ -191,12 +191,12 @@ impl Shoot {
         recipe.light.exposure_ev = 1.0;
         recipe.geometry.orientation_override = Some(Orientation::Rotate90);
         save_recipe(
-            &rohditor_catalog::PhotoId::original(root.join("a.ARW")),
+            &rohditor_sidecar::PhotoId::original(root.join("a.ARW")),
             &recipe,
         )
         .unwrap();
         update_marks(
-            &rohditor_catalog::PhotoId::original(root.join("a.ARW")),
+            &rohditor_sidecar::PhotoId::original(root.join("a.ARW")),
             |_| PhotoMarks {
                 rating: 3,
                 label: Some(ColorLabel::Red),

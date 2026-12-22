@@ -15,12 +15,12 @@ use super::query::{IndexQuery, build_query_sql, normalize_date};
 use super::scan::walk_supported_files;
 use super::schema::{self, INDEX_SCHEMA_VERSION};
 use super::sidecar::{
-    FileStamp, file_stamp_from_identity, normalize_keywords, read_sidecar_index_data_for,
-    stat_sidecar_for,
+    FileStamp, file_stamp_from_identity, read_sidecar_index_data_for, stat_sidecar_for,
 };
-use crate::marks::{ColorLabel, PhotoMarks, PickFlag};
-use crate::photo_id::{MIN_COPY_NUMBER, PhotoId};
 use crate::scanner::{CatalogEntry, ScanError, scan_folder};
+use rohditor_sidecar::marks::{ColorLabel, PhotoMarks, PickFlag};
+use rohditor_sidecar::photo_metadata::normalize_keywords;
+use rohditor_sidecar::{MIN_COPY_NUMBER, PhotoId};
 
 /// Number of writes grouped into one SQLite transaction during a scan.
 const WRITE_BATCH_SIZE: usize = 256;

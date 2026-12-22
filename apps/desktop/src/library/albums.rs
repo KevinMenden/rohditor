@@ -3,9 +3,9 @@
 use std::path::Path;
 
 use gpui::{Context, Modifiers};
-use rohditor_catalog::PhotoId;
 use rohditor_engine::albums::{Album, AlbumError, AlbumTree, AlbumTreePlace};
 use rohditor_engine::library_file::Shown;
+use rohditor_sidecar::PhotoId;
 
 use super::Library;
 

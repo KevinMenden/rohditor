@@ -1,7 +1,7 @@
 //! The Metadata section of the develop panel. It needs no real photos.
 
-use rohditor_catalog::photo_metadata::PhotoMetadata;
-use rohditor_catalog::xmp;
+use rohditor_sidecar::photo_metadata::PhotoMetadata;
+use rohditor_sidecar::xmp;
 
 use super::files::{open_photo, scratch_tree};
 use super::search::populate_index;
@@ -25,7 +25,7 @@ fn unfold(harness: &mut Harness, folder: &Path) {
 }
 
 fn saved(photo: &Path) -> PhotoMetadata {
-    persistence::load_photo_metadata(&rohditor_catalog::PhotoId::original(photo))
+    rohditor_sidecar::load_photo_metadata(&rohditor_sidecar::PhotoId::original(photo))
         .expect("readable metadata")
 }
 
@@ -34,7 +34,7 @@ fn keywords(photo: &Path) -> Vec<String> {
 }
 
 fn has_sidecar(photo: &Path) -> bool {
-    persistence::sidecar_path(&rohditor_catalog::PhotoId::original(photo))
+    rohditor_sidecar::sidecar_path(&rohditor_sidecar::PhotoId::original(photo))
         .expect("sidecar path")
         .exists()
 }
@@ -83,13 +83,14 @@ fn a_change_goes_to_all_selected_photos_and_keeps_what_differs() {
     let trip = scratch_tree("metadata-several");
     let [a, b, c] = ["a.arw", "b.arw", "c.arw"].map(|name| trip.join(name));
     for (photo, title, keyword) in [(&a, "Dawn", "heron"), (&b, "Dusk", "gull")] {
-        persistence::update_photo_metadata(&rohditor_catalog::PhotoId::original(photo), |_| {
-            PhotoMetadata {
+        rohditor_sidecar::update_photo_metadata(
+            &rohditor_sidecar::PhotoId::original(photo),
+            |_| PhotoMetadata {
                 title: title.to_owned(),
                 keywords: Some(vec!["sea".to_owned(), keyword.to_owned()]),
                 ..PhotoMetadata::default()
-            }
-        })
+            },
+        )
         .expect("describe");
     }
     let mut harness = Harness::new();
@@ -170,7 +171,7 @@ fn keywords_are_completed_and_written_to_the_xmp_sidecar_when_asked() {
 fn metadata_that_cannot_be_read_is_not_offered_for_editing() {
     let trip = scratch_tree("metadata-broken");
     let photo = trip.join("a.arw");
-    let sidecar = persistence::sidecar_path(&rohditor_catalog::PhotoId::original(&photo))
+    let sidecar = rohditor_sidecar::sidecar_path(&rohditor_sidecar::PhotoId::original(&photo))
         .expect("sidecar path");
     std::fs::write(&sidecar, b"not json").expect("break the sidecar");
     let mut harness = Harness::new();

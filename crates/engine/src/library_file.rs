@@ -8,8 +8,6 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use tracing::warn;
 
-use crate::storage;
-
 const FILE_NAME: &str = "library.json";
 const FORMAT_VERSION: u32 = 1;
 
@@ -73,7 +71,7 @@ pub fn store(config_directory: &Path, library: &LibraryFile) -> io::Result<()> {
         roots: library.roots.clone(),
         shown: library.shown.clone(),
     })?;
-    storage::write_transactionally(&config_directory.join(FILE_NAME), &json)
+    rohditor_sidecar::write_transactionally(&config_directory.join(FILE_NAME), &json)
 }
 
 #[cfg(test)]

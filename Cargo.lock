@@ -5992,9 +5992,9 @@ version = "0.15.0"
 dependencies = [
  "criterion 0.5.1",
  "image",
- "quick-xml",
  "rohditor-image",
  "rohditor-raw",
+ "rohditor-sidecar",
  "rusqlite",
  "serde",
  "serde_json",
@@ -6025,6 +6025,7 @@ dependencies = [
  "rohditor-neural",
  "rohditor-raw",
  "rohditor-reference",
+ "rohditor-sidecar",
  "serde",
  "serde_json",
  "tempfile",
@@ -6115,6 +6116,7 @@ dependencies = [
  "rohditor-mcp",
  "rohditor-neural",
  "rohditor-raw",
+ "rohditor-sidecar",
  "serde_json",
  "tempfile",
  "tokio",
@@ -6165,6 +6167,7 @@ dependencies = [
  "rohditor-plugin",
  "rohditor-raw",
  "rohditor-retouch",
+ "rohditor-sidecar",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -6268,6 +6271,7 @@ dependencies = [
  "rohditor-look",
  "rohditor-neural",
  "rohditor-raw",
+ "rohditor-sidecar",
  "same-file",
  "schemars 1.2.3",
  "serde",
@@ -6369,6 +6373,19 @@ dependencies = [
  "rohditor-image",
  "rohditor-mask",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "rohditor-sidecar"
+version = "0.15.0"
+dependencies = [
+ "quick-xml",
+ "rohditor-edit",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tracing",
 ]
 
 [[package]]

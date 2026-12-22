@@ -130,7 +130,7 @@ mod tests {
 
     fn paste(name: &str, outcome: PasteOutcome) -> PhotoPaste {
         PhotoPaste {
-            photo: rohditor_catalog::PhotoId::original(PathBuf::from("/photos").join(name)),
+            photo: rohditor_sidecar::PhotoId::original(PathBuf::from("/photos").join(name)),
             outcome,
         }
     }

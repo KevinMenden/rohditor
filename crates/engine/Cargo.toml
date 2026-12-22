@@ -20,10 +20,10 @@ rohditor-image = { path = "../image" }
 rohditor-neural = { path = "../neural" }
 rohditor-plugin = { path = "../plugin" }
 rohditor-raw = { path = "../raw" }
+rohditor-sidecar = { path = "../sidecar" }
 rohditor-retouch = { path = "../retouch" }
 serde.workspace = true
-# `raw_value` carries the snapshots of a sidecar over without building their recipes.
-serde_json = { workspace = true, features = ["raw_value"] }
+serde_json.workspace = true
 sha2.workspace = true
 thiserror.workspace = true
 tracing.workspace = true

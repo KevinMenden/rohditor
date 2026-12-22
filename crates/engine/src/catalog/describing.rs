@@ -1,18 +1,17 @@
 //! Editing the **Photo metadata** of one or more photos: their sidecars hold it.
 
-use rohditor_catalog::PhotoId;
-use rohditor_catalog::photo_metadata::{MetadataChange, SharedMetadata};
-use rohditor_catalog::xmp::XmpUpdate;
+use rohditor_sidecar::photo_metadata::{MetadataChange, SharedMetadata};
+use rohditor_sidecar::xmp::XmpUpdate;
+use rohditor_sidecar::{PhotoId, SidecarError};
 
-use crate::persistence::{self, PersistenceError};
-use crate::xmp_sidecar::write_xmp_sidecar;
+use rohditor_sidecar::xmp::write_xmp_sidecar;
 
 /// What the metadata of `photos` has in common. Fails if one of them cannot be read, since a
 /// form would show its texts as missing.
-pub fn load_shared_metadata(photos: &[PhotoId]) -> Result<SharedMetadata, PersistenceError> {
+pub fn load_shared_metadata(photos: &[PhotoId]) -> Result<SharedMetadata, SidecarError> {
     let metadata: Vec<_> = photos
         .iter()
-        .map(persistence::load_photo_metadata)
+        .map(rohditor_sidecar::load_photo_metadata)
         .collect::<Result<_, _>>()?;
     Ok(SharedMetadata::of(&metadata))
 }
@@ -24,12 +23,12 @@ pub fn describe_photos(
     photos: &[PhotoId],
     change: &MetadataChange,
     write_xmp: bool,
-) -> Vec<PersistenceError> {
+) -> Vec<SidecarError> {
     let describe = |photo: &PhotoId| {
-        let metadata = persistence::update_photo_metadata(photo, |old| change.apply(old))?;
+        let metadata = rohditor_sidecar::update_photo_metadata(photo, |old| change.apply(old))?;
         if write_xmp && photo.is_original() && change.changes_keywords() {
             let update = XmpUpdate {
-                marks: persistence::load_marks(photo)?,
+                marks: rohditor_sidecar::load_marks(photo)?,
                 keywords: Some(metadata.keywords.as_deref().unwrap_or_default()),
             };
             write_xmp_sidecar(photo.path(), &update)?;
@@ -44,8 +43,8 @@ pub fn describe_photos(
 
 #[cfg(test)]
 mod tests {
-    use rohditor_catalog::marks::MarksChange;
-    use rohditor_catalog::xmp;
+    use rohditor_sidecar::marks::MarksChange;
+    use rohditor_sidecar::xmp;
 
     use super::*;
     use crate::catalog::test_directory::TestDirectory;
@@ -66,7 +65,7 @@ mod tests {
         let directory = TestDirectory::new();
         let [a, b, broken] =
             ["a.arw", "b.arw", "broken.arw"].map(|n| PhotoId::original(directory.create_arw(n)));
-        let sidecar = persistence::sidecar_path(&broken).expect("sidecar path");
+        let sidecar = rohditor_sidecar::sidecar_path(&broken).expect("sidecar path");
         std::fs::write(sidecar, b"not json").expect("break the sidecar");
         assert!(describe_photos(std::slice::from_ref(&a), &add(&["heron"]), false).is_empty());
 
@@ -76,7 +75,7 @@ mod tests {
         };
         let photos = [a.clone(), broken, b.clone()];
         let errors = describe_photos(&photos, &change, false);
-        assert!(matches!(errors[..], [PersistenceError::Parse { .. }]));
+        assert!(matches!(errors[..], [SidecarError::Parse { .. }]));
         assert!(load_shared_metadata(&photos).is_err());
 
         let shared = load_shared_metadata(&[a.clone(), b]).expect("load");
@@ -92,7 +91,8 @@ mod tests {
         let photo = directory.create_arw("a.arw");
         let id = PhotoId::original(&photo);
         let photos = std::slice::from_ref(&id);
-        persistence::update_marks(&id, |marks| marks.with(MarksChange::Rating(4))).expect("rate");
+        rohditor_sidecar::update_marks(&id, |marks| marks.with(MarksChange::Rating(4)))
+            .expect("rate");
 
         // The XMP file holds no other field, so none is written for one.
         let title = MetadataChange {

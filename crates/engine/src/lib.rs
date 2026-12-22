@@ -41,12 +41,10 @@ pub mod preview;
 pub mod preview_cache;
 pub mod settings;
 pub mod smart_collections;
-pub mod storage;
 pub mod style_skills;
 pub mod tabs;
 pub mod tools;
 pub mod view;
 pub mod wake;
-pub mod xmp_sidecar;
 
 pub use wake::WakeFn;

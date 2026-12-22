@@ -2,7 +2,7 @@
 //! Elsewhere there is no menu bar: the title bar's buttons and the command palette do this.
 
 use gpui::{Action, App, Menu, MenuItem, OsAction};
-use rohditor_catalog::marks::{ColorLabel, MAX_RATING, PickFlag};
+use rohditor_sidecar::marks::{ColorLabel, MAX_RATING, PickFlag};
 
 use crate::actions::{
     ActualPixels, CloseFile, Command, CopySettings, CreateVirtualCopy, DeleteVirtualCopy, Export,

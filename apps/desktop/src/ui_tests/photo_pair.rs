@@ -1,8 +1,8 @@
 //! Two photos chosen in the library, side by side.
 
-use rohditor_catalog::marks::{ColorLabel, PickFlag};
 use rohditor_engine::tools::ToolKind;
 use rohditor_engine::view::{ComparisonMode, PhotoSide, ViewState};
+use rohditor_sidecar::marks::{ColorLabel, PickFlag};
 
 use super::files::{open_photo, scratch_tree, selected};
 use super::rating::ratings;
@@ -113,7 +113,7 @@ fn two_photos_are_shown_with_their_edits_and_linked_zoom_and_pan() {
     // The candidate has edits of its own.
     let mut recipe = rohditor_core::default_recipe(None);
     recipe.light.exposure_ev = 2.0;
-    persistence::save_recipe(&rohditor_catalog::PhotoId::original(&first), &recipe)
+    rohditor_sidecar::save_recipe(&rohditor_sidecar::PhotoId::original(&first), &recipe)
         .expect("the sidecar is written");
 
     let mut harness = Harness::new();
@@ -214,7 +214,7 @@ fn marks_go_to_the_active_photo_and_a_marked_candidate_makes_way_for_the_next() 
         .update(|cx| {
             library
                 .read(cx)
-                .marks_of(&rohditor_catalog::PhotoId::original(trip.join("b.arw")))
+                .marks_of(&rohditor_sidecar::PhotoId::original(trip.join("b.arw")))
         })
         .expect("shown");
     assert_eq!(marks.flag, PickFlag::Picked);

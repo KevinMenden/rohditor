@@ -9,8 +9,6 @@ use rohditor_edit::CameraProfileSelection;
 use rohditor_raw::RawFileInfo;
 use tracing::warn;
 
-use crate::storage;
-
 const PROFILE_DIRECTORY: &str = "camera-profiles";
 const MAX_INSTALLED_PROFILES: usize = 256;
 const MAX_SCAN_WARNINGS: usize = 4;
@@ -180,7 +178,7 @@ impl CameraProfileRegistry {
                 match self.directory.as_deref() {
                     Some(directory) => {
                         let destination = directory.join(format!("{}.dcp", profile.source_sha256));
-                        if let Err(error) = storage::write_transactionally(&destination, &bytes) {
+                        if let Err(error) = rohditor_sidecar::write_transactionally(&destination, &bytes) {
                             self.add_warning(format!(
                                 "{} was imported for this document but could not be installed: {error}",
                                 profile.name

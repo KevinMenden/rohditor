@@ -120,7 +120,7 @@ impl FileTreePanel {
         let mut entries = Vec::new();
         if matches!(kind, TreeRowKind::Photo) {
             self.library.update(cx, |library, cx| {
-                library.select_for_menu(&rohditor_catalog::PhotoId::original(path), cx)
+                library.select_for_menu(&rohditor_sidecar::PhotoId::original(path), cx)
             });
             entries.push(crate::panels::photo_menu::create_virtual_copy());
             entries.push(add_to_album());

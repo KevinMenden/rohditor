@@ -4,8 +4,8 @@ use gpui::{
     AnyElement, ClickEvent, Context, MouseButton, MouseDownEvent, Pixels, Point, Role,
     SharedString, Stateful, Window, div, prelude::*,
 };
-use rohditor_catalog::PhotoId;
 use rohditor_engine::albums::AlbumTreeRow;
+use rohditor_sidecar::PhotoId;
 
 use super::AlbumsPanel;
 use crate::assets::Icon;

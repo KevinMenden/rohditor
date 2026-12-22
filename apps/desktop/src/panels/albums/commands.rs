@@ -1,7 +1,7 @@
 //! What can be done with albums. The dialogs ask for what is missing.
 
 use gpui::{App, Context, Entity, Window, prelude::*};
-use rohditor_catalog::PhotoId;
+use rohditor_sidecar::PhotoId;
 
 use crate::library::Library;
 use crate::ui::confirm::Confirm;

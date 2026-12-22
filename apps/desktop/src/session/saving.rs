@@ -4,10 +4,10 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
-use rohditor_catalog::PhotoId;
 use rohditor_edit::EditRecipe;
 use rohditor_engine::open_document::OpenDocument;
 use rohditor_engine::persistence::{SaveJob, SaveWorker};
+use rohditor_sidecar::PhotoId;
 
 pub struct Saves {
     worker: SaveWorker,

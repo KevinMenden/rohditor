@@ -1,9 +1,9 @@
 //! Rating, labelling and flagging photos, and showing only some of them.
 
 use gpui::Context;
-use rohditor_catalog::PhotoId;
-use rohditor_catalog::marks::{ColorLabel, MarksChange, MarksFilter, PhotoMarks, PickFlag};
 use rohditor_engine::catalog::marking::{mark_photos, toggle_label};
+use rohditor_sidecar::PhotoId;
+use rohditor_sidecar::marks::{ColorLabel, MarksChange, MarksFilter, PhotoMarks, PickFlag};
 
 use super::Library;
 

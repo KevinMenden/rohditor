@@ -65,12 +65,12 @@ impl BatchNaming {
 /// What the `{date}` and `{camera}` name tokens need. A file that cannot be read is left bare;
 /// the export reports why it failed.
 pub fn photo_info(decoder: &dyn RawDecoder, file: &Path) -> PhotoNameInfo {
-    photo_info_for(decoder, &rohditor_catalog::PhotoId::original(file))
+    photo_info_for(decoder, &rohditor_sidecar::PhotoId::original(file))
 }
 
 /// Like [`photo_info`], preserving the virtual copy number so exported copies
 /// receive distinct file names.
-pub fn photo_info_for(decoder: &dyn RawDecoder, id: &rohditor_catalog::PhotoId) -> PhotoNameInfo {
+pub fn photo_info_for(decoder: &dyn RawDecoder, id: &rohditor_sidecar::PhotoId) -> PhotoNameInfo {
     let mut photo = PhotoNameInfo::from_path(id.path());
     photo.copy = id.copy();
     if let Ok(info) = decoder.probe(id.path()) {

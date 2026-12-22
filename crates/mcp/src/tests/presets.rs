@@ -6,9 +6,9 @@ use std::sync::Arc;
 
 use rmcp::model::GetPromptRequestParams;
 use rohditor_edit::{EditRecipe, RecipeSection};
-use rohditor_engine::persistence::{load_recipe, save_recipe};
 use rohditor_engine::presets::{PackListing, PackPreset, Preset, PresetStore};
 use rohditor_image::Orientation;
+use rohditor_sidecar::{load_recipe, save_recipe};
 use serde_json::{Value, json};
 
 use super::{Shoot, call, connect, error_text, structured};
@@ -49,7 +49,7 @@ impl Shoot {
     }
 
     pub(super) fn saved(&self, name: &str) -> EditRecipe {
-        load_recipe(&rohditor_catalog::PhotoId::original(self.root.join(name)))
+        load_recipe(&rohditor_sidecar::PhotoId::original(self.root.join(name)))
             .unwrap()
             .unwrap()
     }
@@ -67,7 +67,7 @@ async fn copy_settings_copies_the_look_and_keeps_each_photos_own_sections() {
     let mut reference = shoot.saved("a.ARW");
     reference.presence.clarity = 0.3;
     save_recipe(
-        &rohditor_catalog::PhotoId::original(shoot.root.join("a.ARW")),
+        &rohditor_sidecar::PhotoId::original(shoot.root.join("a.ARW")),
         &reference,
     )
     .unwrap();
@@ -215,7 +215,7 @@ async fn apply_preset_refuses_bad_requests() {
         assert!(message.contains(expected), "{message}");
     }
     assert_eq!(
-        load_recipe(&rohditor_catalog::PhotoId::original(
+        load_recipe(&rohditor_sidecar::PhotoId::original(
             shoot.root.join("b.ARW")
         ))
         .unwrap(),

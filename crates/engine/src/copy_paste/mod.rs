@@ -19,7 +19,6 @@ use std::path::{Path, PathBuf};
 use rohditor_core::{StartingWhiteBalance, starting_recipe};
 use rohditor_edit::{EditRecipe, RecipeSection};
 
-use crate::persistence;
 use crate::presets::{ApplyOptions, Preset, PresetError};
 
 /// The name the settings carry internally; it is never shown or stored.
@@ -89,7 +88,7 @@ pub enum PasteOutcome {
 /// One photo (or **Virtual copy**) of a paste and what happened to it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PhotoPaste {
-    pub photo: rohditor_catalog::PhotoId,
+    pub photo: rohditor_sidecar::PhotoId,
     pub outcome: PasteOutcome,
 }
 
@@ -104,7 +103,7 @@ pub struct PhotoPaste {
 /// and left to the renderer, which reports them when the photo is opened.
 pub fn paste_to_sidecars(
     copied: &CopiedSettings,
-    photos: &[rohditor_catalog::PhotoId],
+    photos: &[rohditor_sidecar::PhotoId],
     sections: Option<&[RecipeSection]>,
 ) -> Vec<PhotoPaste> {
     photos
@@ -118,7 +117,7 @@ pub fn paste_to_sidecars(
 
 fn paste_to_sidecar(
     copied: &CopiedSettings,
-    photo: &rohditor_catalog::PhotoId,
+    photo: &rohditor_sidecar::PhotoId,
     sections: Option<&[RecipeSection]>,
 ) -> PasteOutcome {
     if !photo.path().is_file() {
@@ -129,7 +128,7 @@ fn paste_to_sidecar(
     }
     // A sidecar that cannot be read is not replaced: that would lose the edits
     // in it.
-    let base = match persistence::load_recipe(photo) {
+    let base = match rohditor_sidecar::load_recipe(photo) {
         Ok(Some(saved)) => saved,
         Ok(None) => unsaved_photo_recipe(),
         Err(error) => return PasteOutcome::Failed(error.to_string()),
@@ -142,7 +141,7 @@ fn paste_to_sidecar(
     if next == base {
         return PasteOutcome::Unchanged;
     }
-    match persistence::save_recipe(photo, &next) {
+    match rohditor_sidecar::save_recipe(photo, &next) {
         Ok(_) => PasteOutcome::Pasted,
         Err(error) => PasteOutcome::Failed(error.to_string()),
     }

@@ -7,13 +7,11 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use rohditor_sidecar::{InvalidName, checked_label};
 use thiserror::Error;
 use tracing::warn;
 
-use crate::storage;
-
 const EXTENSION: &str = "json";
-const MAX_NAME_CHARS: usize = 64;
 /// The slug becomes a file name (plus `.json`); file systems allow 255 bytes,
 /// and non-ASCII letters take up to 4 bytes each.
 const MAX_SLUG_BYTES: usize = 128;
@@ -256,7 +254,7 @@ impl<T: NamedFile> NamedFiles<T> {
         let path = self.path_for(item.name())?;
         let mut json = item.to_json()?;
         json.push(b'\n');
-        storage::write_transactionally(&path, &json)
+        rohditor_sidecar::write_transactionally(&path, &json)
             .map_err(|source| NamedFileError::Write { path, source })
     }
 
@@ -306,29 +304,10 @@ fn slug(name: &str) -> String {
     slug
 }
 
-/// The trimmed name, if it can be shown in a list. An item stored under its name needs
-/// [`checked_name`].
-pub(crate) fn checked_label(name: &str) -> Result<&str, NamedFileError> {
-    let name = name.trim();
-    if name.is_empty() {
-        return Err(NamedFileError::InvalidName("it is empty"));
-    }
-    if name.chars().count() > MAX_NAME_CHARS {
-        return Err(NamedFileError::InvalidName(
-            "it is longer than 64 characters",
-        ));
-    }
-    if name.chars().any(char::is_control) {
-        return Err(NamedFileError::InvalidName(
-            "it contains a control character",
-        ));
-    }
-    Ok(name)
-}
-
 /// The trimmed name, if it can be stored under.
 pub(crate) fn checked_name(name: &str) -> Result<String, NamedFileError> {
-    let name = checked_label(name)?;
+    let name =
+        checked_label(name).map_err(|InvalidName(reason)| NamedFileError::InvalidName(reason))?;
     let slug = slug(name);
     if slug.is_empty() {
         return Err(NamedFileError::InvalidName("it has no letters or digits"));

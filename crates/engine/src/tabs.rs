@@ -4,7 +4,7 @@
 //! their tab is activated. This type holds no photo state, just which tabs exist and which is
 //! active.
 
-use rohditor_catalog::PhotoId;
+use rohditor_sidecar::PhotoId;
 
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct OpenTabs {

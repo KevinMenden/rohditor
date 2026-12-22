@@ -5,7 +5,7 @@ use gpui::{
     Window, div, prelude::*, px,
 };
 use rohditor_catalog::index::IndexQuery;
-use rohditor_catalog::marks::{ColorLabel, MAX_RATING, PickFlag};
+use rohditor_sidecar::marks::{ColorLabel, MAX_RATING, PickFlag};
 
 use crate::assets::Icon;
 use crate::library::Library;

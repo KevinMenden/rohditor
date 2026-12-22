@@ -7,12 +7,12 @@ use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::path::Path;
 
-use rohditor_catalog::{PhotoId, list_copy_numbers, next_copy_number};
+use crate::{PhotoId, list_copy_numbers, next_copy_number};
 
 use super::photo_metadata::with_xmp_keywords;
 use super::{
-    LibraryData, PROJECT_FORMAT_VERSION, PersistenceError, ProjectFile, SidecarParts,
-    effective_marks, lock_sidecars, read_parts, sidecar_path,
+    LibraryData, PROJECT_FORMAT_VERSION, ProjectFile, SidecarError, SidecarParts, effective_marks,
+    lock_sidecars, read_parts, sidecar_path,
 };
 
 /// List every **Virtual copy** of `source` that has a sidecar on disk, in
@@ -31,7 +31,7 @@ pub fn list_copies(source: &Path) -> Vec<PhotoId> {
 /// The new copy's `.copy-<n>.rohdit` file is always written (even when empty),
 /// because the sidecar file's existence is what defines the copy.
 /// Virtual copies never read or write XMP sidecars.
-pub fn create_copy(source: &PhotoId) -> Result<PhotoId, PersistenceError> {
+pub fn create_copy(source: &PhotoId) -> Result<PhotoId, SidecarError> {
     let source_path = sidecar_path(source)?;
     let _writing = lock_sidecars();
     let parts = read_parts(&source_path)?;
@@ -58,7 +58,7 @@ pub fn create_copy(source: &PhotoId) -> Result<PhotoId, PersistenceError> {
         match write_new_project(&path, &copy_parts) {
             Ok(()) => return Ok(copy_id),
             // Another process created this copy number between listing and open.
-            Err(PersistenceError::Write { source, .. })
+            Err(SidecarError::Write { source, .. })
                 if source.kind() == io::ErrorKind::AlreadyExists =>
             {
                 next = next.saturating_add(1);
@@ -72,20 +72,20 @@ pub fn create_copy(source: &PhotoId) -> Result<PhotoId, PersistenceError> {
 ///
 /// Refuses to delete an original photo (`id.is_original()`). Never touches the
 /// RAW file or the original photo's sidecar.
-pub fn delete_copy(id: &PhotoId) -> Result<(), PersistenceError> {
+pub fn delete_copy(id: &PhotoId) -> Result<(), SidecarError> {
     if id.is_original() {
-        return Err(PersistenceError::NotAVirtualCopy { id: id.clone() });
+        return Err(SidecarError::NotAVirtualCopy { id: id.clone() });
     }
     let path = sidecar_path(id)?;
     let _writing = lock_sidecars();
     match fs::remove_file(&path) {
         Ok(()) => Ok(()),
         Err(source) if source.kind() == io::ErrorKind::NotFound => Ok(()),
-        Err(source) => Err(PersistenceError::Write { path, source }),
+        Err(source) => Err(SidecarError::Write { path, source }),
     }
 }
 
-fn write_new_project(path: &Path, parts: &SidecarParts) -> Result<(), PersistenceError> {
+fn write_new_project(path: &Path, parts: &SidecarParts) -> Result<(), SidecarError> {
     let project = ProjectFile {
         format_version: PROJECT_FORMAT_VERSION,
         recipe: parts.recipe.clone(),
@@ -94,23 +94,22 @@ fn write_new_project(path: &Path, parts: &SidecarParts) -> Result<(), Persistenc
         metadata: parts.library.metadata.clone(),
         snapshots: parts.snapshots.clone(),
     };
-    let bytes =
-        serde_json::to_vec_pretty(&project).map_err(|source| PersistenceError::Serialize {
-            path: path.to_owned(),
-            source,
-        })?;
+    let bytes = serde_json::to_vec_pretty(&project).map_err(|source| SidecarError::Serialize {
+        path: path.to_owned(),
+        source,
+    })?;
     let mut file = OpenOptions::new()
         .write(true)
         .create_new(true)
         .open(path)
-        .map_err(|source| PersistenceError::Write {
+        .map_err(|source| SidecarError::Write {
             path: path.to_owned(),
             source,
         })?;
     if let Err(source) = file.write_all(&bytes).and_then(|()| file.sync_all()) {
         drop(file);
         let _ = fs::remove_file(path);
-        return Err(PersistenceError::Write {
+        return Err(SidecarError::Write {
             path: path.to_owned(),
             source,
         });
@@ -122,8 +121,8 @@ fn write_new_project(path: &Path, parts: &SidecarParts) -> Result<(), Persistenc
 mod tests {
     use std::fs;
 
-    use rohditor_catalog::marks::{ColorLabel, MarksChange, PickFlag};
-    use rohditor_catalog::photo_metadata::PhotoMetadata;
+    use crate::marks::{ColorLabel, MarksChange, PickFlag};
+    use crate::photo_metadata::PhotoMetadata;
     use rohditor_edit::EditRecipe;
 
     use super::super::{
@@ -271,7 +270,7 @@ mod tests {
 
         assert!(matches!(
             delete_copy(&original),
-            Err(PersistenceError::NotAVirtualCopy { .. })
+            Err(SidecarError::NotAVirtualCopy { .. })
         ));
         assert!(sidecar.exists());
     }

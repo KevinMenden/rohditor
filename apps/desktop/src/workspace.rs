@@ -93,7 +93,7 @@ pub struct Workspace {
     /// Where the comparison of two photos was started, which leaving it returns to.
     compared_from: MainView,
     /// The photos selected when that comparison was started, in the order shown.
-    compared: Vec<rohditor_catalog::PhotoId>,
+    compared: Vec<rohditor_sidecar::PhotoId>,
     diagnostics: Entity<DiagnosticsPanel>,
     develop: Entity<DevelopPanel>,
     crop: Entity<CropPanel>,
@@ -287,7 +287,7 @@ impl Workspace {
         let Some(source) = source else {
             return self.toast_failure(Err("Select or open a photo first.".to_owned()), cx);
         };
-        let copy = match rohditor_engine::persistence::create_copy(&source) {
+        let copy = match rohditor_sidecar::create_copy(&source) {
             Ok(copy) => copy,
             Err(error) => return self.toast_failure(Err(error.to_string()), cx),
         };
@@ -297,7 +297,7 @@ impl Workspace {
             .document()
             .filter(|d| d.photo_id() == source && d.is_dirty())
             .map(|d| d.edits.recipe().clone())
-            && let Err(error) = rohditor_engine::persistence::save_recipe(&copy, &recipe)
+            && let Err(error) = rohditor_sidecar::save_recipe(&copy, &recipe)
         {
             return self.toast_failure(Err(error.to_string()), cx);
         }
@@ -322,13 +322,13 @@ impl Workspace {
             .read(cx)
             .selected_photos()
             .into_iter()
-            .find(rohditor_catalog::PhotoId::is_copy)
+            .find(rohditor_sidecar::PhotoId::is_copy)
             .or_else(|| {
                 self.session
                     .read(cx)
                     .document()
                     .map(|d| d.photo_id())
-                    .filter(rohditor_catalog::PhotoId::is_copy)
+                    .filter(rohditor_sidecar::PhotoId::is_copy)
             });
         let Some(target) = target else {
             return self.toast_failure(
@@ -350,7 +350,7 @@ impl Workspace {
                 "The virtual copy and its edits are removed. The RAW file stays.",
                 "Delete",
                 move |_, cx| {
-                    if let Err(error) = rohditor_engine::persistence::delete_copy(&target) {
+                    if let Err(error) = rohditor_sidecar::delete_copy(&target) {
                         overlays.update(cx, |overlays, cx| {
                             overlays.toast(ToastKind::Error, error.to_string(), cx);
                         });
@@ -471,7 +471,7 @@ impl Workspace {
     /// Ask how to export `photos`, and then export them in the background.
     fn open_batch_export(
         &mut self,
-        photos: Vec<rohditor_catalog::PhotoId>,
+        photos: Vec<rohditor_sidecar::PhotoId>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {

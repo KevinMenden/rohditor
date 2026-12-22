@@ -13,7 +13,7 @@ fn photos_of(harness: &mut Harness, album: &str) -> Vec<String> {
     library(harness, |library| {
         let albums = library.albums();
         let album = albums.iter().find(|one| one.name() == album);
-        let name = |photo: &rohditor_catalog::PhotoId| {
+        let name = |photo: &rohditor_sidecar::PhotoId| {
             photo
                 .path()
                 .file_name()
@@ -152,7 +152,7 @@ fn the_shown_album_is_remembered() {
     let config = scratch_config();
     let mut harness = with_config(&config);
     let entity = harness.library.clone();
-    let photos = [rohditor_catalog::PhotoId::original(trip.join("b.arw"))];
+    let photos = [rohditor_sidecar::PhotoId::original(trip.join("b.arw"))];
     harness.cx.update(|cx| {
         entity.update(cx, |library, cx| {
             library
@@ -183,13 +183,13 @@ fn the_albums_list_their_photos() {
     harness.cx.update(|cx| {
         entity.update(cx, |library, cx| {
             let best = [
-                rohditor_catalog::PhotoId::original(trip.join("c.arw")),
-                rohditor_catalog::PhotoId::original(trip.join("a.arw")),
+                rohditor_sidecar::PhotoId::original(trip.join("c.arw")),
+                rohditor_sidecar::PhotoId::original(trip.join("a.arw")),
             ];
             library
                 .create_album("best", &best, cx)
                 .expect("a new album");
-            let rest = [rohditor_catalog::PhotoId::original(trip.join("a.arw"))];
+            let rest = [rohditor_sidecar::PhotoId::original(trip.join("a.arw"))];
             library
                 .create_album("rest", &rest, cx)
                 .expect("a new album");
