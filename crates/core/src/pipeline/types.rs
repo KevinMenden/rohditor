@@ -229,11 +229,11 @@ impl SpatialCompletionDescription {
             && neural_denoise_matches(self.neural_denoise, recipe)
     }
 
-    /// This description for pixels that went through optics and defringe
+    /// This description for pixels that went through optics and any defringe
     /// already (see [`SpatialOptics::Applied`]), as an executor that bakes
-    /// both into its source produces them.
+    /// them into its source produces them.
     #[must_use]
-    pub fn with_defringe_baked(mut self) -> Self {
+    pub fn with_optics_baked(mut self) -> Self {
         if let SpatialOptics::Enabled(execution) = &self.optics {
             self.optics = SpatialOptics::Applied(Box::new(execution.provenance().clone()));
         }

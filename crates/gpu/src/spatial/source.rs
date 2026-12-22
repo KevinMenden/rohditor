@@ -5,6 +5,8 @@ use rohditor_core::{
 };
 
 use super::resources::ResidentLayout;
+use super::working_base::WorkingBase;
+use crate::preview::parameters::RenderColor;
 use crate::{GpuPreviewError, memory::Reservation};
 
 pub(crate) struct ResidentCameraPlanes {
@@ -95,6 +97,7 @@ impl ResidentCameraPlanes {
         ]
     }
 
+    /// The red, green and blue views, for storage bindings (or sampled ones outside binding 0).
     pub fn storage_views(&self) -> [&wgpu::TextureView; 3] {
         [&self.views[0], &self.views[1], &self.views[2]]
     }
@@ -219,20 +222,26 @@ impl GpuCapturedSource {
     }
 }
 
-/// Reduced camera-native RGBA32Float source for the existing color processor.
+/// Reduced RGBA32Float source for the existing color processor: camera-native, or the working
+/// base of a recipe with retouch spots.
 pub struct GpuSpatialPreview {
     pub(crate) _memory: Reservation,
     pub(crate) texture: wgpu::Texture,
     pub(crate) view: wgpu::TextureView,
     pub(crate) description: SpatialCompletionDescription,
+    /// Set when the spots are applied and the pixels are in the working space.
+    pub(crate) working: Option<WorkingBase>,
 }
 
-/// Full-resolution resident camera source evaluated directly into a display
-/// or export output without a full RGBA working texture.
+/// Full-resolution resident source evaluated directly into a display
+/// or export output without a full RGBA working texture: camera-native, or
+/// the working base of a recipe with retouch spots.
 #[derive(Clone)]
 pub struct GpuSpatialFullSource {
     pub(crate) planes: Arc<ResidentCameraPlanes>,
     pub(crate) description: SpatialCompletionDescription,
+    /// Set when the spots are applied and the pixels are in the working space.
+    pub(crate) working: Option<WorkingBase>,
 }
 
 impl GpuSpatialFullSource {
@@ -261,8 +270,25 @@ impl GpuSpatialFullSource {
         crate::preview::upload::optics_provenance_matches(self.optics_provenance(), adjustments)
     }
 
+    /// The camera color a render of `recipe` still has to apply to the pixels.
+    pub(crate) fn render_color(
+        &self,
+        recipe: &rohditor_edit::EditRecipe,
+    ) -> Result<RenderColor, GpuPreviewError> {
+        if self.working.is_some() {
+            return Ok(RenderColor::working_space());
+        }
+        rohditor_core::resolve_camera_color(
+            self.description.calibration(),
+            &recipe.color.camera_profile,
+            recipe.color.white_balance,
+        )
+        .map(RenderColor::from)
+        .map_err(|error| invalid(&error.to_string()))
+    }
+
     /// Whether the source was developed with `recipe`'s capture, defringe,
-    /// highlight, optics and camera-profile settings, so that only the
+    /// highlight, optics, camera-profile and retouch settings, so that only the
     /// downstream stages remain. A clipped source also pins the white
     /// balance its channel ceilings were derived with.
     pub(crate) fn matches_recipe(&self, recipe: &rohditor_edit::EditRecipe) -> bool {
@@ -278,6 +304,7 @@ impl GpuSpatialFullSource {
                 == &rohditor_core::camera_profile_key(&recipe.color.camera_profile)
             && (description.highlight_adjustments().method != rohditor_edit::HighlightMethod::Clip
                 || description.highlight_white_balance() == recipe.color.white_balance)
+            && WorkingBase::matches_recipe(self.working.as_ref(), recipe)
     }
 }
 

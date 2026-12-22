@@ -324,3 +324,79 @@ fn editor_sensor_budget_failure_recovers_on_cpu_and_reports_mixed_backend() {
         .render_preview(&frame, &recipe, options)
         .expect("CPU recovery from immutable RAW");
 }
+
+#[test]
+#[ignore = "requires a GPU adapter; Source 1:1 edits reuse the retouched source"]
+fn source_one_to_one_retouches_once_and_reuses_it_until_the_base_changes() {
+    let (mut cache, frame) = setup();
+    let mut recipe = EditRecipe::default();
+    let spot = |x: f32| rohditor_edit::RetouchSpot {
+        mode: rohditor_edit::RetouchMode::Heal,
+        points: vec![rohditor_edit::MaskPoint { x, y: 0.5 }],
+        radius: 0.1,
+        feather: 0.5,
+        opacity: 1.0,
+        source_offset: rohditor_edit::MaskPoint { x: 0.3, y: 0.0 },
+    };
+    recipe.retouch.spots.push(spot(0.3));
+    let options = PreviewOptions {
+        max_long_edge: 13,
+        ..Default::default()
+    };
+    let full = |cache: &mut SpatialCache, recipe: &EditRecipe| {
+        let keys = PreviewCacheKeys::new(1, &frame, recipe, options);
+        let token = CancellationToken::new();
+        let (source, metrics) = cache
+            .prepare_gpu_full(
+                &CpuPipeline::default(),
+                &frame,
+                recipe,
+                options,
+                &keys,
+                &token,
+            )
+            .expect("retouched Source 1:1");
+        cache
+            .render_gpu_full(&source, recipe, options.render.output_policy, &token)
+            .expect("retouched Source 1:1 frame");
+        assert!(metrics.sensor_gpu);
+        metrics
+    };
+
+    let fit = prepare(&mut cache, &frame, &recipe, options);
+    assert!(fit.sensor_gpu && !fit.retouch.is_zero());
+    assert!(cache.sensor_source.is_some());
+
+    // The fit preview's camera pixels serve the first 1:1 frame, then make room.
+    let first = full(&mut cache, &recipe);
+    assert_eq!(first.uploaded_bytes, 0);
+    assert!(!first.retouch.is_zero());
+    assert!(cache.sensor_source.is_none() && cache.retouched.is_some());
+
+    recipe.light.exposure_ev = 0.5;
+    recipe.color.hsl.channels[0].hue = 0.25;
+    let edited = full(&mut cache, &recipe);
+    assert!(edited.retouch.is_zero(), "a slider does not retouch again");
+    assert_eq!(edited.uploaded_bytes, 0);
+
+    recipe.retouch.spots.push(spot(0.6));
+    let moved = full(&mut cache, &recipe);
+    assert!(!moved.retouch.is_zero());
+    assert_eq!(moved.uploaded_bytes, 117 * 2);
+
+    // Without spots the camera pixels are what is kept.
+    recipe.retouch.spots.clear();
+    assert!(full(&mut cache, &recipe).retouch.is_zero());
+    assert!(cache.sensor_source.is_some() && cache.retouched.is_none());
+
+    recipe.retouch.spots.push(spot(0.3));
+    full(&mut cache, &recipe);
+    prepare(&mut cache, &frame, &recipe, options);
+    assert!(
+        cache.retouched.is_none(),
+        "the fit preview has no use for it"
+    );
+    full(&mut cache, &recipe);
+    cache.release_gpu_images();
+    assert!(cache.retouched.is_none());
+}

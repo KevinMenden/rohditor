@@ -252,6 +252,8 @@ pub enum WorkerEvent {
     GpuSpatialFailed {
         ticket: PreviewTicket,
         message: String,
+        /// The GPU works but cannot take this recipe ([`GpuPreviewError::is_routing`]).
+        routing: bool,
     },
     WhiteBalanceSampleReady {
         ticket: PreviewTicket,
@@ -1560,6 +1562,7 @@ fn process_gpu_base(
             sink.send(WorkerEvent::GpuSpatialFailed {
                 ticket: job.ticket,
                 message: error.to_string(),
+                routing: error.is_routing(),
             });
             return PreviewCompletion::Failed;
         }
@@ -1570,7 +1573,8 @@ fn process_gpu_base(
     let mut timings = description.preparation_timings();
     timings.capture_sharpening = metrics.capture.total;
     timings.resampling = metrics.spatial;
-    timings.total += metrics.capture.total + metrics.spatial;
+    timings.retouch = metrics.retouch;
+    timings.total += metrics.capture.total + metrics.spatial + metrics.retouch;
     if !metrics.sensor_gpu {
         timings.total += metrics.upload;
     }

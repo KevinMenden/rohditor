@@ -261,9 +261,81 @@ pub(crate) fn standard_dynamic_recipe() -> EditRecipe {
 
 /// Identity white balance and camera matrix, without DCP look tables.
 pub(crate) fn identity_color() -> crate::preview::parameters::RenderColor {
-    crate::preview::parameters::RenderColor {
-        white_balance_gains: rohditor_demosaic::WhiteBalanceGains::identity(),
-        camera_to_linear_rec2020: rohditor_core::Matrix3::identity(),
-        profile_look: None,
+    crate::preview::parameters::RenderColor::working_space()
+}
+
+/// A matrix profile for the synthetic fixture camera carrying a hue/sat map
+/// and a look table with deliberately uneven, asymmetric deltas.
+pub(crate) fn profile_with_tables(
+    hue_sat_encoding: bool,
+    look_value_divisions: u32,
+) -> rohditor_camera_profile::MatrixCameraProfile {
+    use rohditor_camera_profile::{
+        CalibrationIlluminant, MatrixCalibration, MatrixCameraProfile, ProfileTable,
+    };
+    let table = |hue: u32, sat: u32, val: u32, srgb_encoded: bool, seed: f32| ProfileTable {
+        hue_divisions: hue,
+        sat_divisions: sat,
+        val_divisions: val,
+        srgb_encoded,
+        deltas: (0..hue * sat * val)
+            .map(|index| {
+                let phase = index as f32 * 0.7 + seed;
+                [
+                    18.0 * phase.sin(),
+                    1.0 + 0.35 * (phase * 1.3).cos(),
+                    1.0 + 0.2 * (phase * 0.9).sin(),
+                ]
+            })
+            .collect(),
+    };
+    MatrixCameraProfile {
+        format_version: 1,
+        source_sha256: "b".repeat(64),
+        name: "GPU table fixture".to_owned(),
+        camera_model: "GPU fixture".to_owned(),
+        copyright: None,
+        calibrations: vec![MatrixCalibration {
+            illuminant: CalibrationIlluminant::D65,
+            xyz_to_camera: [
+                [3.2406, -1.5372, -0.4986],
+                [-0.9689, 1.8758, 0.0415],
+                [0.0557, -0.2040, 1.0570],
+            ],
+            forward_camera_to_xyz_d50: None,
+            hue_sat_map: Some(table(12, 4, 1, hue_sat_encoding, 0.3)),
+        }],
+        look_table: Some(table(6, 3, look_value_divisions, false, 1.1)),
+        tone_curve: None,
     }
+}
+
+/// Retouch spots that heal and clone, overlap each other and reach past the frame's edge.
+pub(crate) fn retouch_spots() -> Vec<rohditor_edit::RetouchSpot> {
+    use rohditor_edit::{MaskPoint, RetouchMode, RetouchSpot};
+    let spot = |mode, points: &[[f32; 2]], radius, offset: [f32; 2]| RetouchSpot {
+        mode,
+        points: points.iter().map(|&[x, y]| MaskPoint { x, y }).collect(),
+        radius,
+        feather: 0.4,
+        opacity: 1.0,
+        source_offset: MaskPoint {
+            x: offset[0],
+            y: offset[1],
+        },
+    };
+    let mut faint = spot(RetouchMode::Clone, &[[0.72, 0.35]], 0.06, [-0.3, 0.3]);
+    faint.opacity = 0.6;
+    vec![
+        spot(RetouchMode::Heal, &[[0.3, 0.4]], 0.07, [0.25, 0.1]),
+        spot(
+            RetouchMode::Heal,
+            &[[0.45, 0.8], [0.52, 0.7], [0.6, 0.85]],
+            0.03,
+            [-0.2, -0.3],
+        ),
+        faint,
+        // Takes its source from where the first spot painted.
+        spot(RetouchMode::Clone, &[[0.97, 0.6]], 0.05, [-0.67, -0.2]),
+    ]
 }
