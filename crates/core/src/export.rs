@@ -22,6 +22,7 @@ mod gain_map_jpeg;
 mod icc;
 mod jpeg_segments;
 mod naming;
+mod png_chunks;
 mod sharpening;
 mod tiff_output;
 mod types;
@@ -86,8 +87,7 @@ pub enum ExportError {
 /// Encode an already quantized display image, embedding the ICC profile of its color space, and commit it transactionally.
 ///
 /// `source` is the photo's RAW information, or an [`ExportSource`] that adds what the
-/// photographer wrote about it. PNG files hold only the part of that which EXIF has fields for:
-/// the caption, creator and copyright.
+/// photographer wrote about it, embedded as XMP and the EXIF fields each format supports.
 ///
 /// Pixels are first written to a uniquely created sibling file. The destination
 /// is changed only after encoding, flushing, and file synchronization succeed.
@@ -218,38 +218,33 @@ fn encode(
                 bit_depth: PngBitDepth::Eight,
             },
             ExportImage::Rgb8(image),
-        ) => {
-            let mut encoder = PngEncoder::new(writer);
-            configure_metadata(&mut encoder, "PNG", icc_profile, exif)?;
-            encoder
-                .write_image(image.data(), width, height, ExtendedColorType::Rgb8)
-                .map_err(|source| ExportError::Encoding {
-                    format: "PNG",
-                    path: destination.to_owned(),
-                    source,
-                })
-        }
+        ) => encode_png(
+            writer,
+            destination,
+            image.data(),
+            width,
+            height,
+            ExtendedColorType::Rgb8,
+            icc_profile,
+            exif,
+            metadata,
+        ),
         (
             ExportFormat::Png {
                 bit_depth: PngBitDepth::Sixteen,
             },
             ExportImage::Rgb16(image),
-        ) => {
-            let mut encoder = PngEncoder::new(writer);
-            configure_metadata(&mut encoder, "PNG", icc_profile, exif)?;
-            encoder
-                .write_image(
-                    bytemuck::cast_slice(image.data()),
-                    width,
-                    height,
-                    ExtendedColorType::Rgb16,
-                )
-                .map_err(|source| ExportError::Encoding {
-                    format: "PNG",
-                    path: destination.to_owned(),
-                    source,
-                })
-        }
+        ) => encode_png(
+            writer,
+            destination,
+            bytemuck::cast_slice(image.data()),
+            width,
+            height,
+            ExtendedColorType::Rgb16,
+            icc_profile,
+            exif,
+            metadata,
+        ),
         (ExportFormat::Tiff { compression, .. }, image) => tiff_output::encode_tiff(
             writer,
             image,
@@ -268,6 +263,41 @@ fn encode(
             actual: image.bit_depth().bits(),
         }),
     }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn encode_png(
+    writer: &mut dyn WriteSeek,
+    destination: &Path,
+    data: &[u8],
+    width: u32,
+    height: u32,
+    color_type: ExtendedColorType,
+    icc_profile: Vec<u8>,
+    exif: Option<Vec<u8>>,
+    metadata: Option<&EmbeddedMetadata<'_>>,
+) -> Result<(), ExportError> {
+    // In memory first: the encoder cannot write XMP, so it is spliced in.
+    let mut png = Vec::new();
+    let mut encoder = PngEncoder::new(&mut png);
+    configure_metadata(&mut encoder, "PNG", icc_profile, exif)?;
+    encoder
+        .write_image(data, width, height, color_type)
+        .map_err(|source| ExportError::Encoding {
+            format: "PNG",
+            path: destination.to_owned(),
+            source,
+        })?;
+    if let Some(descriptive) = metadata.and_then(|metadata| metadata.descriptive) {
+        png = png_chunks::insert_xmp(&png, &descriptive.xmp_packet())?;
+    }
+    writer
+        .write_all(&png)
+        .map_err(|source| ExportError::DestinationIo {
+            operation: "write",
+            path: destination.to_owned(),
+            source,
+        })
 }
 
 fn configure_metadata<E: ImageEncoder>(

@@ -28,7 +28,7 @@ click. What you type goes to all of them.
   section stays.
 - [Search](search-and-albums.md) finds photos by their keywords.
 - [Export](export.md) writes these fields into the file, unless you turn off **Include title,
-  caption, keywords, creator and copyright**. PNG files get no title or keywords.
+  caption, keywords, creator and copyright**.
 - Set a default creator and copyright for all exports under **Settings → Library → Exports**.
 - <kbd>Shift</kbd>+<kbd>Enter</kbd> starts a new line in the caption.
 - Undo does not cover these fields.

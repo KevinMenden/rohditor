@@ -73,7 +73,7 @@ fn png8_and_jpeg_embed_srgb_and_orientation_safe_exif() -> Result<(), Box<dyn Er
 /// What a photographer may write, with non-ASCII text, markup characters and a line break.
 fn descriptive() -> DescriptiveMetadata {
     DescriptiveMetadata {
-        title: "Tide & <heron>".to_owned(),
+        title: "Tide & <heron> — Zürich".to_owned(),
         caption: "Low tide.\nZürich, not Zurich.".to_owned(),
         keywords: vec!["bird".to_owned(), "Zürich".to_owned()],
         creator: "Zoë".to_owned(),
@@ -121,7 +121,7 @@ fn descriptive_metadata_is_written_as_xmp_and_exif() -> Result<(), Box<dyn Error
     for (name, format, has_xmp) in [
         ("words.jpg", ExportFormat::Jpeg { quality: 90 }, true),
         ("words.tif", tiff, true),
-        ("words.png", png, false),
+        ("words.png", png, true),
     ] {
         let path = outputs.path().join(name);
         let settings = ExportSettings {
@@ -134,7 +134,7 @@ fn descriptive_metadata_is_written_as_xmp_and_exif() -> Result<(), Box<dyn Error
         assert_eq!(xmp.is_some(), has_xmp, "{name}");
         if let Some(xmp) = xmp {
             for element in [
-                "<dc:title><rdf:Alt><rdf:li xml:lang=\"x-default\">Tide &amp; &lt;heron&gt;</rdf:li>",
+                "<dc:title><rdf:Alt><rdf:li xml:lang=\"x-default\">Tide &amp; &lt;heron&gt; — Zürich</rdf:li>",
                 "<dc:description><rdf:Alt><rdf:li xml:lang=\"x-default\">Low tide.\nZürich, ",
                 "<dc:subject><rdf:Bag><rdf:li>bird</rdf:li><rdf:li>Zürich</rdf:li></rdf:Bag>",
                 "<dc:creator><rdf:Seq><rdf:li>Zoë</rdf:li></rdf:Seq>",
@@ -171,6 +171,105 @@ fn descriptive_metadata_is_written_as_xmp_and_exif() -> Result<(), Box<dyn Error
         };
         assert!(!export_image(&path, &image, source, neither)?.metadata_embedded);
         assert!(!contains_bytes(&fs::read(&path)?, "Zoë".as_bytes()));
+    }
+    Ok(())
+}
+
+#[test]
+fn png_xmp_round_trips_both_bit_depths_without_changing_existing_data() -> Result<(), Box<dyn Error>>
+{
+    let outputs = TempDirectory::new("png-xmp")?;
+    let info = source_info();
+    let words = descriptive();
+    let source = ExportSource {
+        info: &info,
+        descriptive: Some(&words),
+    };
+    let (width, height) = (37, 11);
+    let samples16 = pattern_samples(width, height);
+    let samples8 = samples16
+        .iter()
+        .map(|&value| (value >> 8) as u8)
+        .collect::<Vec<_>>();
+
+    for bit_depth in [PngBitDepth::Eight, PngBitDepth::Sixteen] {
+        let image = match bit_depth {
+            PngBitDepth::Eight => ExportImage::Rgb8(DisplayRgbImage::new(
+                width,
+                height,
+                width * 3,
+                DisplayColorSpace::SRGB,
+                samples8.clone(),
+            )?),
+            PngBitDepth::Sixteen => ExportImage::Rgb16(DisplayRgbImage::new(
+                width,
+                height,
+                width * 3,
+                DisplayColorSpace::SRGB,
+                samples16.clone(),
+            )?),
+        };
+        let path = outputs.path().join(format!("words-{bit_depth:?}.png"));
+        let settings = ExportSettings {
+            format: ExportFormat::Png { bit_depth },
+            ..ExportSettings::default()
+        };
+        export_image(&path, &image, source, settings)?;
+
+        let (xmp, exif) = embedded_metadata(&path)?;
+        let xmp = xmp.ok_or("missing PNG XMP")?;
+        for element in [
+            "<dc:title><rdf:Alt><rdf:li xml:lang=\"x-default\">Tide &amp; &lt;heron&gt; — Zürich</rdf:li>",
+            "<dc:subject><rdf:Bag><rdf:li>bird</rdf:li><rdf:li>Zürich</rdf:li></rdf:Bag></dc:subject>",
+        ] {
+            assert!(xmp.contains(element), "{bit_depth:?} lacks {element}");
+        }
+        for text in [
+            words.caption.as_str(),
+            words.creator.as_str(),
+            words.copyright.as_str(),
+            "ILCE-6400",
+        ] {
+            assert!(
+                contains_bytes(&exif, text.as_bytes()),
+                "{bit_depth:?} lacks EXIF text {text:?}"
+            );
+        }
+
+        let mut decoder = ImageReader::open(&path)?
+            .with_guessed_format()?
+            .into_decoder()?;
+        assert_eq!(decoder.dimensions(), (width as u32, height as u32));
+        let profile = decoder
+            .icc_profile()?
+            .ok_or("missing embedded ICC profile")?;
+        assert_valid_srgb_profile(&profile);
+        let decoded = image::open(&path)?;
+        match bit_depth {
+            PngBitDepth::Eight => {
+                assert_eq!(decoded.color(), ColorType::Rgb8);
+                assert_eq!(decoded.into_rgb8().into_raw(), samples8);
+            }
+            PngBitDepth::Sixteen => {
+                assert_eq!(decoded.color(), ColorType::Rgb16);
+                assert_eq!(decoded.into_rgb16().into_raw(), samples16);
+            }
+        }
+
+        // With descriptive metadata off, source words cannot change even one output byte.
+        let plain = outputs.path().join(format!("plain-{bit_depth:?}.png"));
+        let disabled = outputs.path().join(format!("disabled-{bit_depth:?}.png"));
+        export_image(&plain, &image, &info, settings)?;
+        export_image(
+            &disabled,
+            &image,
+            source,
+            ExportSettings {
+                descriptive_metadata: false,
+                ..settings
+            },
+        )?;
+        assert_eq!(fs::read(plain)?, fs::read(disabled)?);
     }
     Ok(())
 }
