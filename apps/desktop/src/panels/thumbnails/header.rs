@@ -2,9 +2,9 @@
 //! selected, and the filters and order; and what to say while there are no thumbnails.
 
 use gpui::{AnyElement, Entity, IntoElement, div, prelude::*};
-use rohditor_catalog::marks::{ColorLabel, MAX_RATING, PickFlag};
 use rohditor_engine::catalog::CatalogSource;
 use rohditor_engine::catalog::library::LibrarySort;
+use rohditor_sidecar::marks::{ColorLabel, MAX_RATING, PickFlag};
 
 use crate::actions::{FilterByFlag, FilterByLabel, FilterByRating, SortPhotos};
 use crate::library::Library;

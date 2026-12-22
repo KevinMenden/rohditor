@@ -246,7 +246,8 @@ impl ThumbnailCache {
         };
         let mut removed = 0;
         // When each edited thumbnail of a photo or virtual copy was last used, with its sidecar.
-        let mut edits: HashMap<crate::PhotoId, Vec<(SystemTime, PathBuf)>> = HashMap::new();
+        let mut edits: HashMap<rohditor_sidecar::PhotoId, Vec<(SystemTime, PathBuf)>> =
+            HashMap::new();
         for directory_entry in directory.flatten() {
             let sidecar_path = directory_entry.path();
             if sidecar_path
@@ -272,7 +273,7 @@ impl ThumbnailCache {
                 if metadata.edit.is_some() {
                     let used = directory_entry.metadata().and_then(|file| file.modified());
                     edits
-                        .entry(crate::PhotoId {
+                        .entry(rohditor_sidecar::PhotoId {
                             path: metadata.source_path,
                             copy: metadata.copy,
                         })

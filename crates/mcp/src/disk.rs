@@ -14,9 +14,9 @@ use rohditor_core::{
 };
 use rohditor_edit::{AiMaskKind, CameraProfileSelection, EditRecipe, RasterMask, WhiteBalance};
 use rohditor_engine::mask_inference::MaskModelProvider;
-use rohditor_engine::persistence::{load_marks, load_recipe, save_recipe};
 use rohditor_image::DisplayRgbImage;
 use rohditor_raw::{RawDecoder, RawFileInfo, RawFrame};
+use rohditor_sidecar::{load_marks, load_recipe, save_recipe};
 
 use crate::host::{
     ChangedEdits, HostError, PhotoEdits, PhotoEntry, PhotoListing, PhotoRecord, PreviewVariant,
@@ -143,7 +143,7 @@ impl DiskStore {
             .files
             .into_iter()
             .map(|path| {
-                let id = rohditor_catalog::PhotoId::original(&path);
+                let id = rohditor_sidecar::PhotoId::original(&path);
                 PhotoEntry {
                     // A sidecar that cannot be read shows as unmarked and unedited here; reading
                     // the photo itself reports why.
@@ -174,7 +174,7 @@ impl DiskStore {
 
     pub(crate) fn photo_record(&self, path: &Path) -> Result<PhotoRecord, HostError> {
         let info = self.probe(path)?;
-        let id = rohditor_catalog::PhotoId::original(path);
+        let id = rohditor_sidecar::PhotoId::original(path);
         let marks = load_marks(&id)
             .map_err(|error| HostError::failed("could not read the sidecar of", path, error))?;
         let recipe = load_recipe(&id)
@@ -232,7 +232,7 @@ impl DiskStore {
             match variant {
                 PreviewVariant::Edited | PreviewVariant::Mask { .. } => match recipe_override {
                     Some(recipe) => Some(recipe),
-                    None => load_recipe(&rohditor_catalog::PhotoId::original(path)).map_err(
+                    None => load_recipe(&rohditor_sidecar::PhotoId::original(path)).map_err(
                         |error| HostError::failed("could not read the sidecar of", path, error),
                     )?,
                 },
@@ -396,7 +396,7 @@ impl DiskStore {
         path: &Path,
         defaults: &PhotoDefaults,
     ) -> Result<PhotoEdits, HostError> {
-        let saved = load_recipe(&rohditor_catalog::PhotoId::original(path))
+        let saved = load_recipe(&rohditor_sidecar::PhotoId::original(path))
             .map_err(|error| HostError::failed("could not read the sidecar of", path, error))?;
         let camera_profile = saved
             .as_ref()
@@ -442,7 +442,7 @@ impl DiskStore {
             reason: error.to_string(),
         })?;
         // The save is transactional: when it fails, the old sidecar stays as it was.
-        save_recipe(&rohditor_catalog::PhotoId::original(path), &next)
+        save_recipe(&rohditor_sidecar::PhotoId::original(path), &next)
             .map_err(|error| HostError::failed("could not save the sidecar of", path, error))?;
         let edits = PhotoEdits {
             defaults: defaults.recipe(&next.color.camera_profile),

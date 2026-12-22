@@ -849,7 +849,7 @@ mod tests {
         );
     }
 
-    /// Exact mirror of `engine/persistence.rs::ProjectFile` (the sidecar
+    /// Exact mirror of `sidecar/src/file.rs::ProjectFile` (the sidecar
     /// wrapper). The wrapper itself never bumps `format_version` for recipe
     /// schema changes; migration lives inside `EditRecipe::deserialize`.
     #[derive(Debug, serde::Serialize, serde::Deserialize)]

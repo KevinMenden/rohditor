@@ -2,10 +2,10 @@
 
 use std::path::Path;
 
-use rohditor_catalog::marks::{PhotoMarks, PickFlag};
 use rohditor_core::{OutputGeometry, PipelineError, RawCropPolicy, default_recipe};
 use rohditor_edit::CameraProfileSelection;
 use rohditor_raw::RationalValue;
+use rohditor_sidecar::marks::{PhotoMarks, PickFlag};
 use schemars::JsonSchema;
 use serde::Serialize;
 

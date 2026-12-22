@@ -307,9 +307,9 @@ fn a_preset_cannot_be_combined_with_the_options_it_replaces() {
 
 #[test]
 fn the_photos_words_and_the_editors_credits_are_written_unless_left_out() {
-    use rohditor_catalog::photo_metadata::PhotoMetadata;
     use rohditor_engine::export_metadata::ExportCredits;
-    use rohditor_engine::{persistence, settings};
+    use rohditor_engine::settings;
+    use rohditor_sidecar::photo_metadata::PhotoMetadata;
 
     let shoot = Shoot::new(&["a.ARW"]);
     let config = tempfile::tempdir().unwrap();
@@ -319,8 +319,8 @@ fn the_photos_words_and_the_editors_credits_are_written_unless_left_out() {
         copyright: String::new(),
     });
     settings::save(Some(config.path()), &saved).unwrap();
-    persistence::update_photo_metadata(
-        &rohditor_catalog::PhotoId::original(shoot.path("a.ARW")),
+    rohditor_sidecar::update_photo_metadata(
+        &rohditor_sidecar::PhotoId::original(shoot.path("a.ARW")),
         |_| PhotoMetadata {
             title: "Dawn".to_owned(),
             ..PhotoMetadata::default()
@@ -388,8 +388,8 @@ fn a_fixed_recipe_is_used_in_place_of_the_sidecars() {
     // A damaged sidecar would fail the photo if it were read.
     fs::write(shoot.path("a.arw.rohdit"), b"not json").unwrap();
     let recipe = shoot.path("look.rohdit");
-    rohditor_engine::persistence::save_recipe(
-        &rohditor_catalog::PhotoId::original(shoot.path("other.arw")),
+    rohditor_sidecar::save_recipe(
+        &rohditor_sidecar::PhotoId::original(shoot.path("other.arw")),
         &Default::default(),
     )
     .unwrap();

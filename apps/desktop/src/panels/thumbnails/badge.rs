@@ -2,7 +2,7 @@
 //! stars can be clicked. Two photos that are compared show the same marks next to their names.
 
 use gpui::{AnyElement, Div, SharedString, Stateful, div, prelude::*, px, svg};
-use rohditor_catalog::marks::{PhotoMarks, PickFlag};
+use rohditor_sidecar::marks::{PhotoMarks, PickFlag};
 
 use crate::assets::Icon;
 use crate::library::ShownPhoto;

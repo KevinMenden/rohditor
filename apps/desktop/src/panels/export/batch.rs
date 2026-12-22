@@ -25,7 +25,7 @@ const COLLISIONS: [(CollisionPolicy, &str); 3] = [
 
 /// The photos (or **Virtual copies**) of a batch and the typed naming choices.
 pub struct BatchPane {
-    photos: Vec<rohditor_catalog::PhotoId>,
+    photos: Vec<rohditor_sidecar::PhotoId>,
     /// The first photo, which the example name is made from.
     first: PhotoNameInfo,
     template: Entity<TextInput>,
@@ -36,7 +36,7 @@ pub struct BatchPane {
 impl BatchPane {
     /// `on_change` runs after every edit of the fields.
     fn new<V: 'static>(
-        photos: Vec<rohditor_catalog::PhotoId>,
+        photos: Vec<rohditor_sidecar::PhotoId>,
         naming: &BatchNaming,
         on_change: fn(&mut V, &mut Context<V>),
         cx: &mut Context<V>,
@@ -126,7 +126,7 @@ impl ExportDialog {
         session: Entity<Session>,
         options: ExportOptions,
         naming: &BatchNaming,
-        photos: Vec<rohditor_catalog::PhotoId>,
+        photos: Vec<rohditor_sidecar::PhotoId>,
         cx: &mut Context<Self>,
     ) -> Self {
         let mut dialog = Self::new(session, options, cx);
@@ -148,7 +148,7 @@ impl ExportDialog {
 
     /// The date and camera of the first photo are only known from the file, which can be slow to
     /// read (a network drive), so the example name is bare until the probe returns.
-    fn probe_first_photo(&mut self, photo: rohditor_catalog::PhotoId, cx: &mut Context<Self>) {
+    fn probe_first_photo(&mut self, photo: rohditor_sidecar::PhotoId, cx: &mut Context<Self>) {
         let probed = cx.background_spawn(async move {
             rohditor_engine::batch_export::photo_info_for(&RawlerDecoder::default(), &photo)
         });

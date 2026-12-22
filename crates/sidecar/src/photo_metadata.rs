@@ -6,9 +6,9 @@
 
 mod shared;
 
-use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 
-use crate::index::normalize_keywords;
+use serde::{Deserialize, Serialize};
 
 pub use shared::{MetadataChange, SharedMetadata, has_keyword};
 
@@ -50,6 +50,24 @@ impl PhotoMetadata {
             copyright: trim(self.copyright),
         }
     }
+}
+
+/// Trim whitespace, drop blanks, and deduplicate keywords case-insensitively
+/// while preserving the first occurrence's casing.
+pub fn normalize_keywords(keywords: &[String]) -> Vec<String> {
+    let mut seen = HashSet::new();
+    let mut normalized = Vec::new();
+    for keyword in keywords {
+        let trimmed = keyword.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let lower = trimmed.to_lowercase();
+        if seen.insert(lower) {
+            normalized.push(trimmed.to_owned());
+        }
+    }
+    normalized
 }
 
 #[cfg(test)]

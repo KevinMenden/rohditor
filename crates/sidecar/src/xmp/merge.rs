@@ -7,9 +7,9 @@ use quick_xml::escape::escape;
 use super::edit::{Edits, back_over_whitespace, indentation_at, widen_to_line};
 use super::scan::{DC_NS, Description, Form, Prefix, Property, Scan, Value, XMP_NS, scan};
 use super::{XmpError, parse_rating};
-use crate::index::normalize_keywords;
 use crate::marks::{ColorLabel, PhotoMarks, PickFlag};
 use crate::photo_metadata::has_keyword;
+use crate::photo_metadata::normalize_keywords;
 
 /// What to write into an XMP file.
 #[derive(Debug, Clone, Copy)]

@@ -7,7 +7,6 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use gpui::{AppContext as _, Context, EventEmitter};
-use rohditor_catalog::PhotoId;
 use rohditor_core::{CpuPipeline, PhotoNameInfo};
 use rohditor_engine::batch_export::{
     BatchEvent, BatchExport, BatchNaming, BatchRequest, BatchSummary, RecipeSource, photo_info_for,
@@ -16,6 +15,7 @@ use rohditor_engine::export_options::ExportOptions;
 use rohditor_engine::pipeline::session_pipeline;
 use rohditor_gpu::ExportBackend;
 use rohditor_raw::{RawDecoder, RawlerDecoder};
+use rohditor_sidecar::PhotoId;
 
 use super::Session;
 

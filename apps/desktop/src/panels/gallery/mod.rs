@@ -8,10 +8,10 @@ use gpui::{
     AnyElement, App, ClickEvent, Context, Entity, IntoElement, KeyBinding, MouseButton, Pixels,
     Render, Role, Window, div, prelude::*, px,
 };
-use rohditor_catalog::marks::MarksFilter;
 use rohditor_engine::catalog::CatalogSource;
 use rohditor_engine::catalog::grid::GridStep;
 use rohditor_engine::catalog::library::LibrarySort;
+use rohditor_sidecar::marks::MarksFilter;
 
 use crate::actions::{GALLERY_CONTEXT, MoveCursor, ShowEditor};
 use crate::library::Library;

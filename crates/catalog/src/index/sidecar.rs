@@ -6,9 +6,8 @@
 //! skipped on incremental scans.
 //!
 //! A photo Rohditor has no marks or keywords for yet shows those of the XMP sidecar
-//! beside it (see [`crate::xmp`]), so the stamp covers that file too.
+//! beside it (see [`rohditor_sidecar::xmp`]), so the stamp covers that file too.
 
-use std::collections::HashSet;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -17,9 +16,9 @@ use std::time::UNIX_EPOCH;
 use serde::Deserialize;
 use tracing::warn;
 
-use crate::marks::PhotoMarks;
-use crate::photo_id::PhotoId;
-use crate::xmp;
+use rohditor_sidecar::marks::PhotoMarks;
+use rohditor_sidecar::photo_metadata::normalize_keywords;
+use rohditor_sidecar::{PhotoId, xmp};
 
 const SIDECAR_FORMAT_VERSION: u32 = 1;
 
@@ -51,8 +50,7 @@ struct SidecarIndexPart {
     metadata: SidecarMetadataPart,
 }
 
-/// The part of the sidecar's [`PhotoMetadata`](crate::photo_metadata::PhotoMetadata) that is
-/// indexed.
+/// The part of the sidecar's photo metadata that is indexed.
 #[derive(Debug, Default, Deserialize)]
 struct SidecarMetadataPart {
     /// `None` until keywords are set in Rohditor; the XMP sidecar's show until then.
@@ -290,28 +288,10 @@ fn own_sidecar_from_part(
     }
 }
 
-/// Trim whitespace, drop blanks, and deduplicate keywords case-insensitively
-/// while preserving the first occurrence's casing.
-pub fn normalize_keywords(keywords: &[String]) -> Vec<String> {
-    let mut seen = HashSet::new();
-    let mut normalized = Vec::new();
-    for keyword in keywords {
-        let trimmed = keyword.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-        let lower = trimmed.to_lowercase();
-        if seen.insert(lower) {
-            normalized.push(trimmed.to_owned());
-        }
-    }
-    normalized
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::marks::{ColorLabel, PickFlag};
+    use rohditor_sidecar::marks::{ColorLabel, PickFlag};
 
     const XMP: &str = r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
         <rdf:Description xmlns:xmp="http://ns.adobe.com/xap/1.0/" xmlns:dc="http://purl.org/dc/elements/1.1/"

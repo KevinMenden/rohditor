@@ -61,7 +61,7 @@ fn copied() -> CopiedSettings {
 }
 
 fn saved(photo: &Path) -> EditRecipe {
-    persistence::load_recipe(&rohditor_catalog::PhotoId::original(photo))
+    rohditor_sidecar::load_recipe(&rohditor_sidecar::PhotoId::original(photo))
         .unwrap()
         .unwrap()
 }
@@ -114,8 +114,8 @@ fn plugin_adjustments_are_copied_and_pasted_in_their_order() {
         plugins: vec![edit("own", 0.5)],
         ..EditRecipe::default()
     };
-    persistence::save_recipe(&rohditor_catalog::PhotoId::original(&photo), &own).unwrap();
-    let id = rohditor_catalog::PhotoId::original(&photo);
+    rohditor_sidecar::save_recipe(&rohditor_sidecar::PhotoId::original(&photo), &own).unwrap();
+    let id = rohditor_sidecar::PhotoId::original(&photo);
     paste_to_sidecars(&copied, std::slice::from_ref(&id), None);
     assert_eq!(saved(&photo).plugins, source.plugins);
 }
@@ -126,16 +126,16 @@ fn pasting_onto_five_photos_writes_only_the_copied_sections() {
     let photos: Vec<PathBuf> = (0..5)
         .map(|index| directory.photo(&format!("photo{index}.arw")))
         .collect();
-    let ids: Vec<rohditor_catalog::PhotoId> = photos
+    let ids: Vec<rohditor_sidecar::PhotoId> = photos
         .iter()
-        .map(rohditor_catalog::PhotoId::original)
+        .map(rohditor_sidecar::PhotoId::original)
         .collect();
     // The first photo has edits of its own, in and outside the copied sections.
     let mut own = EditRecipe::default();
     own.light.exposure_ev = -0.5;
     own.light.highlights = -0.3;
     own.color.saturation = 1.5;
-    persistence::save_recipe(&ids[0], &own).unwrap();
+    rohditor_sidecar::save_recipe(&ids[0], &own).unwrap();
 
     let results = paste_to_sidecars(&copied(), &ids, None);
 
@@ -172,8 +172,8 @@ fn pasting_onto_five_photos_writes_only_the_copied_sections() {
 fn a_photo_without_a_sidecar_keeps_the_cameras_white_balance() {
     let directory = TestDirectory::new();
     let photo = directory.photo("new.arw");
-    let id = rohditor_catalog::PhotoId::original(&photo);
-    assert!(persistence::load_recipe(&id).unwrap().is_none());
+    let id = rohditor_sidecar::PhotoId::original(&photo);
+    assert!(rohditor_sidecar::load_recipe(&id).unwrap().is_none());
 
     let results = paste_to_sidecars(&copied(), std::slice::from_ref(&id), None);
 
@@ -185,7 +185,7 @@ fn a_photo_without_a_sidecar_keeps_the_cameras_white_balance() {
 fn a_chosen_subset_of_the_copied_sections_is_pasted() {
     let directory = TestDirectory::new();
     let photo = directory.photo("subset.arw");
-    let id = rohditor_catalog::PhotoId::original(&photo);
+    let id = rohditor_sidecar::PhotoId::original(&photo);
 
     paste_to_sidecars(
         &copied(),
@@ -201,16 +201,16 @@ fn a_chosen_subset_of_the_copied_sections_is_pasted() {
 #[test]
 fn one_failing_photo_does_not_stop_the_others() {
     let directory = TestDirectory::new();
-    let missing = rohditor_catalog::PhotoId::original(directory.0.join("missing.arw"));
+    let missing = rohditor_sidecar::PhotoId::original(directory.0.join("missing.arw"));
     let broken = directory.photo("broken.arw");
-    let broken_id = rohditor_catalog::PhotoId::original(&broken);
-    let broken_sidecar = persistence::sidecar_path(&broken_id).unwrap();
+    let broken_id = rohditor_sidecar::PhotoId::original(&broken);
+    let broken_sidecar = rohditor_sidecar::sidecar_path(&broken_id).unwrap();
     fs::write(&broken_sidecar, b"not a sidecar").unwrap();
     let fine = directory.photo("fine.arw");
     let photos = [
         missing,
         broken_id,
-        rohditor_catalog::PhotoId::original(&fine),
+        rohditor_sidecar::PhotoId::original(&fine),
     ];
 
     let results = paste_to_sidecars(&copied(), &photos, None);
@@ -230,9 +230,9 @@ fn one_failing_photo_does_not_stop_the_others() {
 fn pasting_what_a_photo_already_has_writes_nothing() {
     let directory = TestDirectory::new();
     let photo = directory.photo("same.arw");
-    let id = rohditor_catalog::PhotoId::original(&photo);
+    let id = rohditor_sidecar::PhotoId::original(&photo);
     paste_to_sidecars(&copied(), std::slice::from_ref(&id), None);
-    let sidecar = persistence::sidecar_path(&id).unwrap();
+    let sidecar = rohditor_sidecar::sidecar_path(&id).unwrap();
     let written = fs::metadata(&sidecar).unwrap().modified().unwrap();
 
     let results = paste_to_sidecars(&copied(), std::slice::from_ref(&id), None);

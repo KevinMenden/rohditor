@@ -21,7 +21,6 @@
 
 use std::path::{Path, PathBuf};
 
-use rohditor_catalog::marks::PhotoMarks;
 use rohditor_core::{CancellationToken, ExportSettings};
 use rohditor_edit::{AiMaskKind, EditRecipe, RasterMask, WhiteBalance};
 use rohditor_engine::batch_export::{BatchNaming, BatchSummary};
@@ -30,6 +29,7 @@ use rohditor_engine::presets::Preset;
 use rohditor_engine::style_skills::{NewStyleSkill, StyleSkill, StyleSkills};
 use rohditor_image::DisplayRgbImage;
 use rohditor_raw::RawFileInfo;
+use rohditor_sidecar::marks::PhotoMarks;
 use schemars::JsonSchema;
 use serde::Serialize;
 use thiserror::Error;

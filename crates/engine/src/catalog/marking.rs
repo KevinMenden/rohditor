@@ -2,11 +2,10 @@
 //! shows them.
 
 use super::CatalogState;
-use crate::persistence::{self, PersistenceError};
-use crate::xmp_sidecar::write_xmp_sidecar;
-use rohditor_catalog::PhotoId;
-use rohditor_catalog::marks::{ColorLabel, MarksChange, PhotoMarks};
-use rohditor_catalog::xmp::XmpUpdate;
+use rohditor_sidecar::marks::{ColorLabel, MarksChange, PhotoMarks};
+use rohditor_sidecar::xmp::XmpUpdate;
+use rohditor_sidecar::xmp::write_xmp_sidecar;
+use rohditor_sidecar::{PhotoId, SidecarError};
 
 /// The marks of `photos`: as the catalog shows them, or from the sidecars of
 /// photos it does not show. A sidecar that cannot be read counts as unmarked.
@@ -17,7 +16,7 @@ pub fn current_marks(catalog: &CatalogState, photos: &[PhotoId]) -> Vec<PhotoMar
             let shown = catalog.entry_index_for_id(photo);
             shown
                 .and_then(|index| catalog.marks(index))
-                .unwrap_or_else(|| persistence::load_marks(photo).unwrap_or_default())
+                .unwrap_or_else(|| rohditor_sidecar::load_marks(photo).unwrap_or_default())
         })
         .collect()
 }
@@ -36,10 +35,10 @@ pub fn mark_photos(
     photos: &[PhotoId],
     change: MarksChange,
     write_xmp: bool,
-) -> Vec<PersistenceError> {
+) -> Vec<SidecarError> {
     let mut errors = Vec::new();
     for photo in photos {
-        match persistence::update_marks(photo, |marks| marks.with(change)) {
+        match rohditor_sidecar::update_marks(photo, |marks| marks.with(change)) {
             Ok(marks) => {
                 catalog.set_marks(photo, marks);
                 if write_xmp && photo.is_original() {
@@ -60,8 +59,8 @@ pub fn mark_photos(
 mod tests {
     use std::collections::HashMap;
 
-    use rohditor_catalog::marks::PickFlag;
     use rohditor_catalog::scan_photo_ids;
+    use rohditor_sidecar::marks::PickFlag;
 
     use super::*;
     use crate::catalog::test_directory::TestDirectory;
@@ -81,7 +80,7 @@ mod tests {
             .map(|photo| {
                 (
                     photo.clone(),
-                    persistence::load_marks(photo).expect("read marks"),
+                    rohditor_sidecar::load_marks(photo).expect("read marks"),
                 )
             })
             .collect::<HashMap<_, _>>();
@@ -108,14 +107,20 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         assert_eq!(ratings(&catalog), [4, 0, 4]);
-        assert_eq!(persistence::load_marks(&c).expect("read marks").rating, 4);
-        assert_eq!(persistence::load_marks(&b).expect("read marks").rating, 0);
+        assert_eq!(
+            rohditor_sidecar::load_marks(&c).expect("read marks").rating,
+            4
+        );
+        assert_eq!(
+            rohditor_sidecar::load_marks(&b).expect("read marks").rating,
+            0
+        );
 
         // Cleared again, and the sidecars that held only the rating are gone.
         assert!(mark_photos(&mut catalog, &selection, MarksChange::Rating(0), false).is_empty());
         assert_eq!(ratings(&catalog), [0, 0, 0]);
         assert!(
-            !persistence::sidecar_path(&a)
+            !rohditor_sidecar::sidecar_path(&a)
                 .expect("sidecar path")
                 .exists()
         );
@@ -163,7 +168,7 @@ mod tests {
         let directory = TestDirectory::new();
         let elsewhere = PhotoId::original(directory.create_arw("elsewhere.arw"));
         let broken = PhotoId::original(directory.create_arw("broken.arw"));
-        let sidecar = persistence::sidecar_path(&broken).expect("sidecar path");
+        let sidecar = rohditor_sidecar::sidecar_path(&broken).expect("sidecar path");
         std::fs::write(sidecar, b"not json").expect("break the sidecar");
         let mut catalog = CatalogState::default();
 
@@ -174,7 +179,7 @@ mod tests {
             false,
         );
         assert_eq!(errors.len(), 1);
-        assert!(matches!(errors[0], PersistenceError::Parse { .. }));
+        assert!(matches!(errors[0], SidecarError::Parse { .. }));
         assert_eq!(current_marks(&catalog, &[elsewhere])[0].rating, 2);
     }
 
@@ -192,10 +197,10 @@ mod tests {
         let photo = directory.create_arw("a.arw");
         let id = PhotoId::original(&photo);
         std::fs::write(photo.with_extension("xmp"), LIGHTROOM_XMP).expect("write xmp");
-        let marks = persistence::load_marks(&id).expect("read marks");
+        let marks = rohditor_sidecar::load_marks(&id).expect("read marks");
         assert_eq!((marks.rating, marks.label), (3, Some(ColorLabel::Blue)));
         // Reading imports nothing: no sidecar of ours appears.
-        assert!(!persistence::sidecar_path(&id).expect("path").exists());
+        assert!(!rohditor_sidecar::sidecar_path(&id).expect("path").exists());
 
         let mut catalog = CatalogState::default();
         assert!(
@@ -207,7 +212,7 @@ mod tests {
             )
             .is_empty()
         );
-        let marks = persistence::load_marks(&id).expect("read marks");
+        let marks = rohditor_sidecar::load_marks(&id).expect("read marks");
         assert_eq!((marks.rating, marks.label), (5, Some(ColorLabel::Blue)));
 
         // Taking everything away does not bring the XMP file's marks back.
@@ -224,7 +229,7 @@ mod tests {
             false,
         );
         assert!(
-            persistence::load_marks(&id)
+            rohditor_sidecar::load_marks(&id)
                 .expect("read marks")
                 .is_unmarked()
         );

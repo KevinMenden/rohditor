@@ -6,9 +6,9 @@ use std::path::Path;
 
 use rohditor_core::CancellationToken;
 use rohditor_edit::{EditRecipe, ToneCurve};
-use rohditor_engine::persistence::{load_recipe, save_recipe};
 use rohditor_image::DisplayRgbImage;
 use rohditor_look::{Proxy, ProxyDifference, compare_proxies};
+use rohditor_sidecar::{load_recipe, save_recipe};
 use serde_json::json;
 
 use super::{Shoot, call, error_text, structured};
@@ -22,7 +22,7 @@ impl Shoot {
         let mut recipe = rohditor_core::default_recipe(None);
         look(&mut recipe);
         save_recipe(
-            &rohditor_catalog::PhotoId::original(shoot.root.join("a.ARW")),
+            &rohditor_sidecar::PhotoId::original(shoot.root.join("a.ARW")),
             &recipe,
         )
         .unwrap();
@@ -114,7 +114,7 @@ async fn a_photo_that_cannot_be_matched_stays_as_it_was() {
         "{error}"
     );
     assert_eq!(
-        load_recipe(&rohditor_catalog::PhotoId::original(
+        load_recipe(&rohditor_sidecar::PhotoId::original(
             shoot.root.join("b.ARW")
         ))
         .unwrap(),

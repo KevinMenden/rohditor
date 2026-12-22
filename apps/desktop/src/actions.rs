@@ -3,7 +3,6 @@
 use gpui::{
     Action, App, KeyBinding, Keystroke, Modifiers, NoAction, OperatingSystem, SharedString, actions,
 };
-use rohditor_catalog::marks::{ColorLabel, MAX_RATING, PickFlag};
 use rohditor_core::{HDR_HEADROOM_STOPS_MAX, HDR_HEADROOM_STOPS_MIN};
 use rohditor_demosaic::DemosaicAlgorithm;
 use rohditor_edit::{
@@ -16,6 +15,7 @@ use rohditor_engine::open_document::BeforeBaseline;
 use rohditor_engine::settings::ColorTheme;
 use rohditor_engine::tools::CropAspect;
 use rohditor_engine::view::ComparisonMode;
+use rohditor_sidecar::marks::{ColorLabel, MAX_RATING, PickFlag};
 
 use crate::panels::adjustments::{
     HIGHLIGHT_METHODS, RENDERINGS, method_label, rendering_label, sections,
@@ -131,7 +131,7 @@ pub struct SetHdrHeadroom(pub u8);
 /// same for the selected photos.
 #[derive(Debug, Clone, PartialEq, Eq, Action)]
 #[action(namespace = rohditor, no_json)]
-pub struct ExportPhotos(pub Vec<rohditor_catalog::PhotoId>);
+pub struct ExportPhotos(pub Vec<rohditor_sidecar::PhotoId>);
 
 /// Restore the photo's defaults in one section.
 #[derive(Debug, Clone, PartialEq, Eq, Action)]
@@ -191,7 +191,7 @@ pub struct RatePhotos(pub u8);
 #[derive(Debug, Clone, PartialEq, Eq, Action)]
 #[action(namespace = rohditor, no_json)]
 pub struct RatePhoto {
-    pub photo: rohditor_catalog::PhotoId,
+    pub photo: rohditor_sidecar::PhotoId,
     pub rating: u8,
 }
 

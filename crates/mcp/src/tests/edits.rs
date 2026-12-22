@@ -10,9 +10,9 @@ use rohditor_camera_profile::{CalibrationIlluminant, MatrixCalibration, MatrixCa
 use rohditor_core::CancellationToken;
 use rohditor_edit::{CameraProfileSelection, EditRecipe, RecipeSection, WhiteBalance};
 use rohditor_engine::batch_export::BatchSummary;
-use rohditor_engine::persistence::{load_recipe, sidecar_path};
 use rohditor_engine::presets::Preset;
 use rohditor_image::DisplayRgbImage;
+use rohditor_sidecar::{load_recipe, sidecar_path};
 use serde_json::{Value, json};
 
 use super::{Shoot, call, connect, error_text, structured};
@@ -39,7 +39,7 @@ fn sections(value: &Value) -> Vec<&str> {
 
 /// The photo's sidecar as it is on disk, or `None` without one.
 fn sidecar(shoot: &Shoot, name: &str) -> Option<Vec<u8>> {
-    fs::read(sidecar_path(&rohditor_catalog::PhotoId::original(shoot.root.join(name))).unwrap())
+    fs::read(sidecar_path(&rohditor_sidecar::PhotoId::original(shoot.root.join(name))).unwrap())
         .ok()
 }
 
@@ -166,7 +166,7 @@ async fn set_parameters_saves_absolute_and_relative_changes() {
         );
 
         // The sidecar on disk holds the change.
-        let saved = load_recipe(&rohditor_catalog::PhotoId::original(shoot.root.join(name)))
+        let saved = load_recipe(&rohditor_sidecar::PhotoId::original(shoot.root.join(name)))
             .unwrap()
             .unwrap();
         assert!((saved.light.exposure_ev - exposure as f32).abs() < 1.0e-6);
@@ -277,7 +277,7 @@ async fn reset_restores_the_chosen_sections_only() {
         !changed.contains(&"tone") && changed.contains(&"geometry"),
         "{changed:?}"
     );
-    let saved = load_recipe(&rohditor_catalog::PhotoId::original(
+    let saved = load_recipe(&rohditor_sidecar::PhotoId::original(
         shoot.root.join("a.ARW"),
     ))
     .unwrap()
@@ -298,7 +298,7 @@ async fn auto_adjust_sets_tone_once() {
     let results = structured(call(&client, "auto_adjust", arguments.clone()).await);
     let photo = &results["photos"][0];
     assert_eq!(photo["changed"], true, "{photo}");
-    let saved = load_recipe(&rohditor_catalog::PhotoId::original(
+    let saved = load_recipe(&rohditor_sidecar::PhotoId::original(
         shoot.root.join("b.ARW"),
     ))
     .unwrap()
@@ -487,7 +487,7 @@ async fn auto_adjust_leaves_edits_that_changed_while_it_measured() {
         "{photo}"
     );
     // Only the other change is saved.
-    let saved = load_recipe(&rohditor_catalog::PhotoId::original(
+    let saved = load_recipe(&rohditor_sidecar::PhotoId::original(
         shoot.root.join("b.ARW"),
     ))
     .unwrap()
@@ -503,7 +503,7 @@ async fn auto_adjust_sets_the_white_balance_only_when_asked() {
 
     // Auto tone alone leaves the white balance as it is.
     let tone = structured(call(&client, "auto_adjust", json!({"paths": ["b.ARW"]})).await);
-    let started = load_recipe(&rohditor_catalog::PhotoId::original(&path))
+    let started = load_recipe(&rohditor_sidecar::PhotoId::original(&path))
         .unwrap()
         .unwrap()
         .color
@@ -514,7 +514,7 @@ async fn auto_adjust_sets_the_white_balance_only_when_asked() {
     let results = structured(call(&client, "auto_adjust", arguments.clone()).await);
     let photo = &results["photos"][0];
     assert_eq!(photo["changed"], true, "{photo}");
-    let saved = load_recipe(&rohditor_catalog::PhotoId::original(&path))
+    let saved = load_recipe(&rohditor_sidecar::PhotoId::original(&path))
         .unwrap()
         .unwrap();
     assert_ne!(saved.color.white_balance, started);

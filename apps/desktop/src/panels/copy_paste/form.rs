@@ -4,9 +4,9 @@ use gpui::{
     App, Context, DismissEvent, Entity, EventEmitter, FocusHandle, Focusable, IntoElement, Render,
     Role, Window, div, prelude::*, px,
 };
-use rohditor_catalog::PhotoId;
 use rohditor_edit::RecipeSection;
 use rohditor_engine::copy_paste::CopiedSettings;
+use rohditor_sidecar::PhotoId;
 
 use crate::panels::section_toggles::section_toggles;
 use crate::session::Session;

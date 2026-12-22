@@ -212,7 +212,7 @@ impl Library {
         }
     }
 
-    fn photo_opened(&mut self, photo: &rohditor_catalog::PhotoId, cx: &mut Context<Self>) {
+    fn photo_opened(&mut self, photo: &rohditor_sidecar::PhotoId, cx: &mut Context<Self>) {
         self.state.selection.set_open(photo);
         let path = photo.path();
         self.change_tree(
@@ -231,7 +231,7 @@ impl Library {
 
     /// Whether what was last asked to be shown holds `photo`. The catalog may
     /// still show what was before.
-    fn shows(&self, photo: &rohditor_catalog::PhotoId) -> bool {
+    fn shows(&self, photo: &rohditor_sidecar::PhotoId) -> bool {
         if let Some(source) = self.catalog.source()
             && matches!(
                 source,
@@ -272,7 +272,7 @@ impl Library {
     }
 
     /// The photos on screen.
-    fn visible_photos(&self) -> HashSet<rohditor_catalog::PhotoId> {
+    fn visible_photos(&self) -> HashSet<rohditor_sidecar::PhotoId> {
         let (start, end) = self.visible.unwrap_or_default();
         let shown = self.state.ids(&self.catalog).into_iter().skip(start);
         shown.take(end.saturating_sub(start)).collect()

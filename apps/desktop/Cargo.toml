@@ -39,6 +39,7 @@ rohditor-gpu = { path = "../../crates/gpu" }
 rohditor-mcp = { path = "../../crates/mcp" }
 rohditor-neural = { path = "../../crates/neural" }
 rohditor-raw = { path = "../../crates/raw" }
+rohditor-sidecar = { path = "../../crates/sidecar" }
 # Tool call arguments in the agent panel.
 serde_json.workspace = true
 # The workspace pin. Cargo unifies it with the version gpui_renderer_wgpu uses.

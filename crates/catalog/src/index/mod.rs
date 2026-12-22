@@ -20,6 +20,6 @@ pub use query::IndexQuery;
 pub use scan::{Walk, walk_supported_files};
 pub use schema::INDEX_SCHEMA_VERSION;
 pub use sidecar::{
-    FileStamp, SidecarIndexData, normalize_keywords, read_sidecar_index_data,
-    read_sidecar_index_data_for, sidecar_path_for, stat_sidecar, stat_sidecar_for,
+    FileStamp, SidecarIndexData, read_sidecar_index_data, read_sidecar_index_data_for,
+    sidecar_path_for, stat_sidecar, stat_sidecar_for,
 };

@@ -10,10 +10,9 @@ use gpui::{
     App, Context, Entity, Focusable as _, IntoElement, Pixels, Render, SharedString, Task, Window,
     div, prelude::*, px,
 };
-use rohditor_catalog::PhotoId;
-use rohditor_catalog::photo_metadata::{MetadataChange, SharedMetadata};
 use rohditor_engine::catalog::describing::{describe_photos, load_shared_metadata};
-use rohditor_engine::persistence::PersistenceError;
+use rohditor_sidecar::photo_metadata::{MetadataChange, SharedMetadata};
+use rohditor_sidecar::{PhotoId, SidecarError};
 
 use crate::actions::FocusPhoto;
 use crate::library::Library;
@@ -194,7 +193,7 @@ impl MetadataPanel {
         });
     }
 
-    fn loaded(&mut self, result: Result<SharedMetadata, PersistenceError>, cx: &mut Context<Self>) {
+    fn loaded(&mut self, result: Result<SharedMetadata, SidecarError>, cx: &mut Context<Self>) {
         match result {
             Ok(shared) => self.shared = Some(shared),
             Err(error) => {

@@ -11,7 +11,7 @@ use rohditor_raw::{
 };
 
 use super::*;
-use crate::marks::{ColorLabel, PhotoMarks, PickFlag};
+use rohditor_sidecar::marks::{ColorLabel, PhotoMarks, PickFlag};
 
 struct TestDir(PathBuf);
 

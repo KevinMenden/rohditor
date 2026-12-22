@@ -46,9 +46,9 @@ pub use object_selection::{ObjectClick, ObjectSelectionStatus};
 
 use crate::autosave::Autosave;
 use crate::document::{EditSession, PreviewIntent, PreviewTicket};
-use crate::persistence::SnapshotList;
 use crate::plugins::{PluginEditWarning, PluginRegistry};
 use crate::preview::{ComparisonPreview, DocumentPreview};
+use rohditor_sidecar::SnapshotList;
 
 /// An export in flight for the document.
 #[derive(Debug)]
@@ -147,8 +147,8 @@ impl OpenDocument {
     }
 
     /// The catalog identity of this open photo or virtual copy.
-    pub fn photo_id(&self) -> rohditor_catalog::PhotoId {
-        rohditor_catalog::PhotoId::from_copy(self.path.clone(), self.copy)
+    pub fn photo_id(&self) -> rohditor_sidecar::PhotoId {
+        rohditor_sidecar::PhotoId::from_copy(self.path.clone(), self.copy)
     }
 
     /// Mark a photo that has no saved edits: its default recipe follows the

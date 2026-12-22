@@ -1,17 +1,17 @@
 //! The title, caption, keywords, creator and copyright a sidecar holds.
 
-use rohditor_catalog::PhotoId;
-use rohditor_catalog::photo_metadata::PhotoMetadata;
-use rohditor_catalog::xmp;
+use crate::PhotoId;
+use crate::photo_metadata::PhotoMetadata;
+use crate::xmp;
 
 use super::{
-    LibraryData, PersistenceError, SidecarParts, lock_sidecars, read_library_data, read_parts,
+    LibraryData, SidecarError, SidecarParts, lock_sidecars, read_library_data, read_parts,
     sidecar_path, write_or_remove,
 };
 
 /// What the user wrote about a photo or virtual copy: the metadata of its sidecar, with the
 /// keywords of the XMP sidecar beside it (for the original photo only) until keywords are set here.
-pub fn load_photo_metadata(id: &PhotoId) -> Result<PhotoMetadata, PersistenceError> {
+pub fn load_photo_metadata(id: &PhotoId) -> Result<PhotoMetadata, SidecarError> {
     let stored = read_library_data(&sidecar_path(id)?)?.metadata;
     Ok(with_xmp_keywords(id, stored))
 }
@@ -22,7 +22,7 @@ pub fn load_photo_metadata(id: &PhotoId) -> Result<PhotoMetadata, PersistenceErr
 pub fn update_photo_metadata(
     id: &PhotoId,
     change: impl FnOnce(PhotoMetadata) -> PhotoMetadata,
-) -> Result<PhotoMetadata, PersistenceError> {
+) -> Result<PhotoMetadata, SidecarError> {
     let path = sidecar_path(id)?;
     let _writing = lock_sidecars();
     let parts = read_parts(&path)?;
@@ -59,7 +59,7 @@ pub(super) fn with_xmp_keywords(id: &PhotoId, stored: PhotoMetadata) -> PhotoMet
 mod tests {
     use std::fs;
 
-    use rohditor_catalog::marks::MarksChange;
+    use crate::marks::MarksChange;
     use rohditor_edit::EditRecipe;
 
     use super::super::{load_marks, load_recipe, save_recipe, update_marks};

@@ -6,14 +6,15 @@
 //! takes only those three things, and writing is a *merge*: [`merge`] returns the file's own
 //! text with just those properties changed, and everything else byte for byte as it was.
 //!
-//! The functions here are pure over text; the caller reads and writes the files (the
-//! engine writes them transactionally). Rohditor's recipe never goes into an XMP file.
+//! Reading and merging are pure over text; [`write_xmp_sidecar`] replaces the files
+//! transactionally. Rohditor's recipe never goes into an XMP file.
 
 mod edit;
 mod merge;
 mod scan;
 #[cfg(test)]
 mod tests;
+mod write;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -21,11 +22,12 @@ use std::path::{Path, PathBuf};
 use thiserror::Error;
 use tracing::warn;
 
-use crate::index::normalize_keywords;
 use crate::marks::{ColorLabel, MAX_RATING, PhotoMarks, PickFlag};
+use crate::photo_metadata::normalize_keywords;
 use scan::{Property, scan};
 
 pub use merge::{XmpUpdate, merge};
+pub use write::write_xmp_sidecar;
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum XmpError {

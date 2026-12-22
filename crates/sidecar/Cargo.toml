@@ -1,0 +1,21 @@
+[package]
+name = "rohditor-sidecar"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+quick-xml = "0.41"
+rohditor-edit = { path = "../edit" }
+serde.workspace = true
+# raw_value: snapshots this version cannot load are carried over as the JSON they were.
+serde_json = { workspace = true, features = ["raw_value"] }
+thiserror.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true

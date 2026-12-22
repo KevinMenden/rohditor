@@ -15,7 +15,6 @@ use super::{
     InstalledModel, ModelRegistry, ModelRole, ModelSource, RESERVED_NAMES, ROHDITOR_DEMOSAIC,
     open_package,
 };
-use crate::storage;
 
 /// Makes the names of staging and backup directories unique within the process.
 static NEXT_SCRATCH: AtomicU64 = AtomicU64::new(0);
@@ -49,7 +48,7 @@ impl ModelRegistry {
         )
         .map_err(|error| format!("{} is not a usable model: {error}", source.display()))?;
         let path = self.rohditor_model_path(&ROHDITOR_DEMOSAIC);
-        storage::write_transactionally(&path, model.bytes())
+        rohditor_sidecar::write_transactionally(&path, model.bytes())
             .map_err(|error| format!("could not write {}: {error}", path.display()))?;
         Ok(InstalledModel {
             id: ROHDITOR_DEMOSAIC.id.to_owned(),

@@ -2,7 +2,8 @@
 
 use std::collections::{HashMap, HashSet};
 
-use rohditor_catalog::{CatalogEntry, EditFingerprint, PhotoId};
+use rohditor_catalog::{CatalogEntry, EditFingerprint};
+use rohditor_sidecar::PhotoId;
 
 /// What there is to do for a photo's thumbnail, in the order it is done.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]

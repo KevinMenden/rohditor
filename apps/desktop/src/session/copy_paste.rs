@@ -4,9 +4,9 @@
 //! Other photos get their recipe sidecar written by the engine, on a background thread.
 
 use gpui::{AppContext as _, Context, EventEmitter};
-use rohditor_catalog::PhotoId;
 use rohditor_edit::RecipeSection;
 use rohditor_engine::copy_paste::{CopiedSettings, PasteOutcome, PhotoPaste, paste_to_sidecars};
+use rohditor_sidecar::PhotoId;
 
 use super::Session;
 

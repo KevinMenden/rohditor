@@ -13,7 +13,7 @@ fn brighten(harness: &mut Harness) -> f32 {
 
 /// The exposure in the photo's sidecar, which is `None` while it has none.
 fn saved_exposure(photo: &Path) -> Option<f32> {
-    let recipe = persistence::load_recipe(&rohditor_catalog::PhotoId::original(photo))
+    let recipe = rohditor_sidecar::load_recipe(&rohditor_sidecar::PhotoId::original(photo))
         .ok()
         .flatten()?;
     Some(recipe.light.exposure_ev)

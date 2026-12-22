@@ -484,7 +484,7 @@ impl Render for Viewport {
             Some((open, candidate)) => {
                 let library = self.library.read(cx);
                 let marks_of =
-                    |photo: &rohditor_catalog::PhotoId| library.marks_of(photo).unwrap_or_default();
+                    |photo: &rohditor_sidecar::PhotoId| library.marks_of(photo).unwrap_or_default();
                 Some(comparison::photo_marks(
                     candidate,
                     session.before_display().is_some(),

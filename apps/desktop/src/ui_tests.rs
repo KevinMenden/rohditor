@@ -47,7 +47,6 @@ use gpui::{
 use rohditor_engine::catalog::library::LibrarySort;
 use rohditor_engine::mask_inference::MaskModelProvider;
 use rohditor_engine::open_document::ExportActivity;
-use rohditor_engine::persistence;
 use rohditor_engine::preview::{PreviewSource, WgpuContext};
 use rohditor_gpu::{GpuPreviewProcessor, GpuSensorProcessor, GpuSpatialProcessor};
 
@@ -657,7 +656,7 @@ fn dragging_a_slider_is_one_undo_step_and_is_saved() {
             .document()
             .is_some_and(|document| !document.is_dirty())
     });
-    let saved = persistence::load_recipe(&rohditor_catalog::PhotoId::original(&first))
+    let saved = rohditor_sidecar::load_recipe(&rohditor_sidecar::PhotoId::original(&first))
         .expect("sidecar is readable");
     assert_eq!(saved.expect("sidecar exists").light.exposure_ev, exposure);
 

@@ -2,7 +2,7 @@
 //! change that leaves alone what they do not.
 
 use super::PhotoMetadata;
-use crate::index::normalize_keywords;
+use crate::photo_metadata::normalize_keywords;
 
 /// The metadata of one or more photos, as a form shows it. A text is `None` where the photos
 /// differ.

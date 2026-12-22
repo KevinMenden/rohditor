@@ -19,7 +19,7 @@ Keep things modular, so they are understandable when regarding on their own: cre
 A frontend can enter the stack at any level; each level only depends on the ones below it.
 
 1. **Building blocks** (`crates/raw`, `image`, `demosaic`, `highlight`, `optics`, `color`,
-   `camera-profile`, `edit`, `look`, `gainmap`, `catalog`, `smartpreview`, `plugin`, `gpu`): algorithms and data types. An app can compose
+   `camera-profile`, `edit`, `look`, `gainmap`, `catalog`, `sidecar`, `smartpreview`, `plugin`, `gpu`): algorithms and data types. An app can compose
    its own pipeline from these.
 2. **Default pipeline** (`crates/core`): `CpuPipeline`, the public stage functions, and
    recipe-level editing math that needs more than the recipe types (auto tone, white-balance
@@ -29,9 +29,8 @@ A frontend can enter the stack at any level; each level only depends on the ones
    of 1 and 2: render/export workers with preview scheduling (`coordinator/`), preview caches
    (`preview_cache/`), undo-aware edit sessions (`document.rs`), the per-document preview
    runtime with resident GPU frames and CPU fallback (`preview/`), toolkit-neutral zoom/pan
-   (`view.rs`), recipe sidecars
-   (`persistence.rs`), settings, session and camera-profile storage, and the catalog thumbnail
-   worker. It is toolkit-free: frontends are woken through a plain callback (`WakeFn`), receive
+   (`view.rs`), background recipe saving (`persistence.rs`, over `rohditor-sidecar`), settings,
+   session and camera-profile storage, and the catalog thumbnail worker. It is toolkit-free: frontends are woken through a plain callback (`WakeFn`), receive
    plain pixel buffers, inject their own wgpu device/adapter, and pass configuration directories
    in explicitly. The engine does not wrap or re-export the lower crates, and nothing below it
    may depend on it.

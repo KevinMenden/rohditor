@@ -126,7 +126,7 @@ mod tests {
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicU64, Ordering};
 
-    use rohditor_catalog::marks::{ColorLabel, PickFlag};
+    use rohditor_sidecar::marks::{ColorLabel, PickFlag};
 
     use super::*;
 

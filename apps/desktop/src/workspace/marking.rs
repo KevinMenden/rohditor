@@ -3,9 +3,9 @@
 //! marks.
 
 use gpui::{Context, Div, IntoElement, Stateful, div, prelude::*};
-use rohditor_catalog::PhotoId;
-use rohditor_catalog::marks::MarksFilter;
 use rohditor_engine::view::PhotoSide;
+use rohditor_sidecar::PhotoId;
+use rohditor_sidecar::marks::MarksFilter;
 
 use super::Workspace;
 use super::views::MainView;

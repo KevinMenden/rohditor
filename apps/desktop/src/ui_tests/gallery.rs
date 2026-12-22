@@ -116,7 +116,7 @@ fn the_gallery_marks_filters_and_selects_like_the_filmstrip() {
 #[test]
 #[ignore = "requires a wgpu adapter"]
 fn culling_in_the_gallery_flags_by_key_advances_the_cursor_and_fades_the_rejected() {
-    use rohditor_catalog::marks::PickFlag;
+    use rohditor_sidecar::marks::PickFlag;
 
     let trip = scratch_tree("gallery-culling");
     let mut harness = Harness::new();
@@ -338,7 +338,7 @@ fn thumbnails_follow_the_edits() {
             .is_some_and(|document| !document.is_dirty())
     });
     assert!(
-        persistence::load_recipe(&rohditor_catalog::PhotoId::original(&first))
+        rohditor_sidecar::load_recipe(&rohditor_sidecar::PhotoId::original(&first))
             .expect("sidecar is readable")
             .is_some()
     );

@@ -217,7 +217,7 @@ impl BatchSummary {
 struct Prepared {
     settings: ExportSettings,
     recipe: RecipeSource,
-    sources: Vec<rohditor_catalog::PhotoId>,
+    sources: Vec<rohditor_sidecar::PhotoId>,
     /// `plans[i]` is where `sources[i]` goes, or why that cannot be decided.
     plans: Vec<Result<PlannedExport, String>>,
 }
@@ -262,7 +262,7 @@ impl Prepared {
         let sources = request
             .photos
             .iter()
-            .map(|photo| rohditor_catalog::PhotoId {
+            .map(|photo| rohditor_sidecar::PhotoId {
                 path: photo.source.clone(),
                 copy: photo.copy,
             })

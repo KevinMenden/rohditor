@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use rohditor_catalog::PhotoId;
+use rohditor_sidecar::PhotoId;
 
 /// A set of photos (or **Virtual copies**), by [`PhotoId`], beside the open photo.
 ///

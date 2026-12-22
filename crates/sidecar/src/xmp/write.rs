@@ -1,7 +1,7 @@
 //! Writing marks and keywords to the **XMP sidecar** beside a photo, so changes made here
 //! show up in Lightroom, Capture One and darktable.
 //!
-//! The merge itself is `rohditor_catalog::xmp::merge`, which changes only the rating, label
+//! The merge itself is [`merge`](super::merge), which changes only the rating, label
 //! and keywords and keeps the rest of the file byte for byte (darktable's history, Lightroom's
 //! develop settings). This module reads the file, merges and replaces it transactionally.
 //! Whether to write at all is the user's setting (`AppSettings::write_xmp_sidecars`); Rohditor's
@@ -11,9 +11,8 @@ use std::fs;
 use std::io;
 use std::path::Path;
 
-use rohditor_catalog::xmp::{self, XmpUpdate};
-
-use crate::persistence::{PersistenceError, lock_sidecars};
+use super::XmpUpdate;
+use crate::file::{SidecarError, lock_sidecars};
 use crate::storage;
 
 /// Merge `update` into every XMP sidecar beside `source` (`photo.xmp` and `photo.ARW.xmp`),
@@ -21,18 +20,18 @@ use crate::storage;
 /// would not change is not rewritten.
 ///
 /// XMP sidecars belong to the original photo only: **Virtual copies** neither read nor write them.
-pub fn write_xmp_sidecar(source: &Path, update: &XmpUpdate<'_>) -> Result<(), PersistenceError> {
+pub fn write_xmp_sidecar(source: &Path, update: &XmpUpdate<'_>) -> Result<(), SidecarError> {
     // The same lock as the Rohditor sidecars: two writers in this process never interleave.
     let _writing = lock_sidecars();
-    let mut paths = xmp::existing_paths(source);
+    let mut paths = super::existing_paths(source);
     if paths.is_empty() {
         if update.marks.is_unmarked() && update.keywords.is_none_or(<[String]>::is_empty) {
             return Ok(());
         }
-        paths.push(xmp::default_path(source));
+        paths.push(super::default_path(source));
     }
     for path in paths {
-        let failed = |message: String| PersistenceError::Xmp {
+        let failed = |message: String| SidecarError::Xmp {
             path: path.clone(),
             message,
         };
@@ -42,7 +41,7 @@ pub fn write_xmp_sidecar(source: &Path, update: &XmpUpdate<'_>) -> Result<(), Pe
             Err(error) => return Err(failed(error.to_string())),
         };
         let merged =
-            xmp::merge(existing.as_deref(), update).map_err(|error| failed(error.to_string()))?;
+            super::merge(existing.as_deref(), update).map_err(|error| failed(error.to_string()))?;
         if existing.as_deref() != Some(merged.as_str()) {
             storage::write_transactionally(&path, merged.as_bytes())
                 .map_err(|error| failed(error.to_string()))?;
@@ -53,7 +52,7 @@ pub fn write_xmp_sidecar(source: &Path, update: &XmpUpdate<'_>) -> Result<(), Pe
 
 #[cfg(test)]
 mod tests {
-    use rohditor_catalog::marks::{ColorLabel, PhotoMarks, PickFlag};
+    use crate::marks::{ColorLabel, PhotoMarks, PickFlag};
 
     use super::*;
 
@@ -147,7 +146,7 @@ mod tests {
         };
         assert!(matches!(
             write_xmp_sidecar(&raw, &update(marks)),
-            Err(PersistenceError::Xmp { .. })
+            Err(SidecarError::Xmp { .. })
         ));
         assert_eq!(fs::read_to_string(&path).expect("read"), "<a><b></a>");
     }

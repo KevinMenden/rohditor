@@ -2,7 +2,7 @@
 //! editor's status bar.
 
 use gpui::{Div, MouseButton, Pixels, Role, SharedString, Stateful, div, prelude::*, px, svg};
-use rohditor_catalog::marks::MAX_RATING;
+use rohditor_sidecar::marks::MAX_RATING;
 
 use crate::actions::{Command, RatePhoto, RatePhotos};
 use crate::assets::Icon;
@@ -40,7 +40,7 @@ pub const EDITOR_STARS: StarSize = StarSize {
 /// ids apart from those of other rows.
 pub fn star_row(
     prefix: &str,
-    photo: &rohditor_catalog::PhotoId,
+    photo: &rohditor_sidecar::PhotoId,
     rating: u8,
     size: StarSize,
 ) -> Div {
@@ -73,7 +73,7 @@ fn glyph(size: StarSize) -> gpui::Svg {
 
 fn clickable_star(
     prefix: &str,
-    photo: &rohditor_catalog::PhotoId,
+    photo: &rohditor_sidecar::PhotoId,
     star: u8,
     rating: u8,
     size: StarSize,

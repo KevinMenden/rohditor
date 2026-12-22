@@ -2,8 +2,8 @@
 
 use std::path::PathBuf;
 
-use rohditor_catalog::PhotoId;
 use rohditor_catalog::index::IndexQuery;
+use rohditor_sidecar::PhotoId;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum CatalogSource {

@@ -12,9 +12,9 @@ use anyhow::{Context, Result, bail};
 use clap::Subcommand;
 use rohditor_app_dirs::AppDirs;
 use rohditor_catalog::index::{CatalogIndex, IndexQuery, IndexStats, IndexedPhoto, ScanReport};
-use rohditor_catalog::marks::{ColorLabel, PickFlag};
 use rohditor_engine::library_file;
 use rohditor_raw::RawlerDecoder;
+use rohditor_sidecar::marks::{ColorLabel, PickFlag};
 
 use super::output::write_stdout;
 
@@ -343,7 +343,7 @@ mod tests {
     use std::sync::atomic::{AtomicU64, Ordering};
 
     use rohditor_catalog::index::{FileStamp, PhotoRecord};
-    use rohditor_catalog::marks::PhotoMarks;
+    use rohditor_sidecar::marks::PhotoMarks;
 
     use super::*;
 

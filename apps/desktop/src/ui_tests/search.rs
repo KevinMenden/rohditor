@@ -1,7 +1,7 @@
 //! Gallery search bar, structured filters, smart collections, and Library settings.
 
 use rohditor_catalog::index::{CatalogIndex, FileStamp, PhotoRecord};
-use rohditor_catalog::marks::{ColorLabel, PhotoMarks, PickFlag};
+use rohditor_sidecar::marks::{ColorLabel, PhotoMarks, PickFlag};
 
 use super::files::scratch_tree;
 use super::presets::type_text;

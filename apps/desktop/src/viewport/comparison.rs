@@ -3,10 +3,10 @@
 //! are labelled with their names and library marks, and the active one is outlined.
 
 use gpui::{Div, IntoElement, ParentElement, Styled, div, px, relative};
-use rohditor_catalog::PhotoId;
-use rohditor_catalog::marks::PhotoMarks;
 use rohditor_engine::open_document::{BeforeBaseline, OpenDocument};
 use rohditor_engine::view::{ComparisonMode, ComparisonView, PhotoSide};
+use rohditor_sidecar::PhotoId;
+use rohditor_sidecar::marks::PhotoMarks;
 
 use crate::panels::thumbnails::marks_row;
 use crate::theme::{SMALL_FONT_SIZE, theme};

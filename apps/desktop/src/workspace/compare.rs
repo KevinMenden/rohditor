@@ -2,7 +2,7 @@
 //! can be stepped through the other photos.
 
 use gpui::Context;
-use rohditor_catalog::PhotoId;
+use rohditor_sidecar::PhotoId;
 
 use super::Workspace;
 use super::views::MainView;

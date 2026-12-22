@@ -8,17 +8,17 @@
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use rohditor_catalog::PhotoId;
+use crate::PhotoId;
 use rohditor_edit::EditRecipe;
 use serde::{Deserialize, Serialize};
 use serde_json::value::{RawValue, to_raw_value};
 use thiserror::Error;
 
 use super::{
-    PersistenceError, check_format, lock_sidecars, parse, read_parts, read_sidecar, sidecar_path,
+    SidecarError, check_format, lock_sidecars, parse, read_parts, read_sidecar, sidecar_path,
     write_or_remove,
 };
-use crate::named_files::{NamedFileError, checked_label};
+use crate::label::{InvalidName, checked_label};
 
 /// Most snapshots of one photo. Each can embed the maps of its raster masks, up to about 11 MB.
 pub const MAX_SNAPSHOTS: usize = 20;
@@ -46,7 +46,7 @@ pub struct SnapshotList {
 #[derive(Debug, Error)]
 pub enum SnapshotError {
     #[error(transparent)]
-    Name(#[from] NamedFileError),
+    Name(#[from] InvalidName),
 
     #[error("a photo can have at most {MAX_SNAPSHOTS} snapshots")]
     TooMany,
@@ -58,7 +58,7 @@ pub enum SnapshotError {
     Json(#[from] serde_json::Error),
 
     #[error(transparent)]
-    Sidecar(#[from] PersistenceError),
+    Sidecar(#[from] SidecarError),
 }
 
 /// Only the snapshots of a sidecar.
@@ -83,7 +83,7 @@ impl EntryHeader {
 }
 
 /// The snapshots of a photo or virtual copy. One that cannot be loaded is only reported.
-pub fn load_snapshots(id: &PhotoId) -> Result<SnapshotList, PersistenceError> {
+pub fn load_snapshots(id: &PhotoId) -> Result<SnapshotList, SidecarError> {
     Ok(list(&read_entries(&sidecar_path(id)?)?))
 }
 
@@ -141,7 +141,7 @@ pub fn delete_snapshot(id: &PhotoId, snapshot_id: u64) -> Result<SnapshotList, S
 }
 
 /// The snapshots of a sidecar as stored, not checked; none if it does not exist.
-pub(super) fn read_entries(path: &Path) -> Result<Vec<Box<RawValue>>, PersistenceError> {
+pub(super) fn read_entries(path: &Path) -> Result<Vec<Box<RawValue>>, SidecarError> {
     let Some(bytes) = read_sidecar(path)? else {
         return Ok(Vec::new());
     };
@@ -224,7 +224,7 @@ fn now() -> u64 {
 mod tests {
     use std::fs;
 
-    use rohditor_catalog::marks::MarksChange;
+    use crate::marks::MarksChange;
 
     use super::super::{
         load_marks, load_photo_metadata, load_recipe, save_recipe, update_marks,
