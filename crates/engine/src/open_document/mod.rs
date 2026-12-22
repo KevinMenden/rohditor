@@ -21,6 +21,7 @@ mod picks;
 mod presets;
 mod retouch;
 mod sections;
+mod snapshots;
 mod worker_events;
 
 use std::path::{Path, PathBuf};
@@ -45,6 +46,7 @@ pub use object_selection::{ObjectClick, ObjectSelectionStatus};
 
 use crate::autosave::Autosave;
 use crate::document::{EditSession, PreviewIntent, PreviewTicket};
+use crate::persistence::SnapshotList;
 use crate::plugins::{PluginEditWarning, PluginRegistry};
 use crate::preview::{ComparisonPreview, DocumentPreview};
 
@@ -84,6 +86,8 @@ pub struct OpenDocument {
     /// file's own metadata once that arrives.
     pub initialize_white_balance_from_metadata: bool,
     applied_preset: Option<presets::AppliedPreset>,
+    /// The photo's snapshots, once [`Self::load_snapshots`] read them.
+    snapshots: SnapshotList,
     camera_look: CameraLookState,
     noise: NoiseState,
     /// A picker's sample on its way from the worker.
@@ -121,6 +125,7 @@ impl OpenDocument {
             notice: None,
             initialize_white_balance_from_metadata: false,
             applied_preset: None,
+            snapshots: SnapshotList::default(),
             camera_look: CameraLookState::default(),
             noise: NoiseState::default(),
             pending_pick: None,

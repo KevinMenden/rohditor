@@ -14,6 +14,7 @@ mod optics;
 mod preset_form;
 mod presets;
 mod section;
+mod snapshots;
 mod tone_curve;
 mod wheels;
 
@@ -39,7 +40,7 @@ use super::controls::{Controls, FocusControls as _, drag_tracker};
 use super::metadata::MetadataPanel;
 use crate::actions::{ApplyPreset, AutoTone, ResetAdjustments};
 use crate::library::Library;
-use crate::session::{MixerColorPicked, PresetEntry, Session};
+use crate::session::{MixerColorPicked, PresetEntry, Session, SnapshotEntry};
 use crate::theme::{DEVELOP_WIDTH, RADIUS, TAB_HEIGHT, theme};
 use crate::ui::button::link;
 use crate::ui::histogram::histogram;
@@ -65,6 +66,7 @@ struct Model {
     presets: Arc<[PresetEntry]>,
     /// The name and amount of the preset that was applied last.
     applied_preset: Option<(SharedString, f32)>,
+    snapshots: Vec<SnapshotEntry>,
     /// The neural demosaic develops this photo, so its denoise strength does something.
     neural: bool,
     /// The photo is linear (already demosaiced) data, so highlight
@@ -109,6 +111,7 @@ impl Model {
             applied_preset: document
                 .applied_preset()
                 .map(|(name, amount)| (name.to_owned().into(), amount)),
+            snapshots: session.snapshots(),
             neural: session.settings().demosaic() == DemosaicAlgorithm::Neural && !linear,
             linear,
         }
@@ -117,6 +120,7 @@ impl Model {
 
 pub fn bind_keys(cx: &mut App) {
     presets::bind_keys(cx);
+    snapshots::bind_keys(cx);
 }
 
 pub struct DevelopPanel {
@@ -139,6 +143,8 @@ pub struct DevelopPanel {
     wheel_picture: Arc<RenderImage>,
     /// The focus of each listed preset.
     preset_focus: HashMap<SharedString, FocusHandle>,
+    /// The focus of each listed snapshot, by its id.
+    snapshot_focus: HashMap<u64, FocusHandle>,
 }
 
 impl DevelopPanel {
@@ -154,6 +160,7 @@ impl DevelopPanel {
             if panel.model != model {
                 panel.model = model;
                 panel.list_preset_focus(cx);
+                panel.list_snapshot_focus(cx);
                 cx.notify();
             }
         })
@@ -182,6 +189,7 @@ impl DevelopPanel {
             Control::Section(RecipeSection::Defringe),
             Control::Section(RecipeSection::Effects),
             Control::Presets,
+            Control::Snapshots,
             Control::Metadata,
             Control::Info,
         ]);
@@ -202,6 +210,7 @@ impl DevelopPanel {
             curve_point: None,
             wheel_picture: wheels::wheel_picture(),
             preset_focus: HashMap::new(),
+            snapshot_focus: HashMap::new(),
         }
     }
 
@@ -254,9 +263,13 @@ impl Render for DevelopPanel {
                     .filter_map(|group| self.group(group, recipe, defaults, cx))
                     .collect();
                 let presets = self.presets(cx);
+                let snapshots = self.snapshots(cx);
                 let info = self.info(cx);
-                let empty =
-                    groups.is_empty() && presets.is_none() && metadata.is_none() && info.is_none();
+                let empty = groups.is_empty()
+                    && presets.is_none()
+                    && snapshots.is_none()
+                    && metadata.is_none()
+                    && info.is_none();
                 let nothing = if self.searching(cx) {
                     "Nothing found."
                 } else {
@@ -266,6 +279,7 @@ impl Render for DevelopPanel {
                     .pt_1()
                     .children(groups)
                     .children(presets)
+                    .children(snapshots)
                     .children(metadata)
                     .children(info)
                     .when(empty, |body| body.child(hint(nothing)))

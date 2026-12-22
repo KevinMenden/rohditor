@@ -33,6 +33,6 @@ long you drag.
   two line up.
 - You can keep editing while you compare.
 - Rohditor remembers up to 100 steps for the open photo. They are gone once you open another photo,
-  but your edits stay.
+  but your edits stay. To keep a state for good, save a [snapshot](snapshots.md).
 - **Reset** in the [Develop panel](develop-panel.md) removes all edits. It is one step, so you can
   undo it.

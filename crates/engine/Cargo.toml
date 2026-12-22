@@ -22,7 +22,8 @@ rohditor-plugin = { path = "../plugin" }
 rohditor-raw = { path = "../raw" }
 rohditor-retouch = { path = "../retouch" }
 serde.workspace = true
-serde_json.workspace = true
+# `raw_value` carries the snapshots of a sidecar over without building their recipes.
+serde_json = { workspace = true, features = ["raw_value"] }
 sha2.workspace = true
 thiserror.workspace = true
 tracing.workspace = true

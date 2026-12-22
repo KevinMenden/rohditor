@@ -6,8 +6,8 @@ use rohditor_catalog::photo_metadata::PhotoMetadata;
 use rohditor_catalog::xmp;
 
 use super::{
-    LibraryData, PersistenceError, lock_sidecars, read_library_data, read_parts, sidecar_path,
-    write_or_remove,
+    LibraryData, PersistenceError, SidecarParts, lock_sidecars, read_library_data, read_parts,
+    sidecar_path, write_or_remove,
 };
 
 /// What the user wrote about a source: the metadata of its sidecar, with the keywords of the
@@ -25,7 +25,8 @@ pub fn update_photo_metadata(
 ) -> Result<PhotoMetadata, PersistenceError> {
     let path = sidecar_path(source)?;
     let _writing = lock_sidecars();
-    let (recipe, stored) = read_parts(&path)?;
+    let parts = read_parts(&path)?;
+    let stored = parts.library;
     let shown = with_xmp_keywords(source, stored.metadata.clone());
     let changed = change(shown.clone()).normalized();
     let mut metadata = changed.clone();
@@ -36,7 +37,8 @@ pub fn update_photo_metadata(
         // There were none to take away.
         metadata.keywords = None;
     }
-    write_or_remove(&path, recipe, LibraryData { metadata, ..stored })?;
+    let library = LibraryData { metadata, ..stored };
+    write_or_remove(&path, SidecarParts { library, ..parts })?;
     Ok(changed)
 }
 

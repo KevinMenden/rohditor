@@ -306,8 +306,9 @@ fn slug(name: &str) -> String {
     slug
 }
 
-/// The trimmed name, if it can be stored under.
-pub(crate) fn checked_name(name: &str) -> Result<String, NamedFileError> {
+/// The trimmed name, if it can be shown in a list. An item stored under its name needs
+/// [`checked_name`].
+pub(crate) fn checked_label(name: &str) -> Result<&str, NamedFileError> {
     let name = name.trim();
     if name.is_empty() {
         return Err(NamedFileError::InvalidName("it is empty"));
@@ -322,6 +323,12 @@ pub(crate) fn checked_name(name: &str) -> Result<String, NamedFileError> {
             "it contains a control character",
         ));
     }
+    Ok(name)
+}
+
+/// The trimmed name, if it can be stored under.
+pub(crate) fn checked_name(name: &str) -> Result<String, NamedFileError> {
+    let name = checked_label(name)?;
     let slug = slug(name);
     if slug.is_empty() {
         return Err(NamedFileError::InvalidName("it has no letters or digits"));

@@ -56,6 +56,7 @@ actions!(
         ChooseLens,
         ApplyPreset,
         SavePreset,
+        NewSnapshot,
         PickWhiteBalance,
         PickMixerColor,
         TargetTone,
@@ -332,6 +333,7 @@ pub fn commands() -> Vec<Command> {
         ),
         command("develop: apply preset", Some("shift-p"), ApplyPreset),
         command("develop: save as preset", None, SavePreset),
+        command("develop: new snapshot", None, NewSnapshot),
         command("develop: choose lens profile", None, ChooseLens),
         command(
             "develop: lens profile automatic",
