@@ -1,15 +1,17 @@
 //! The frontend's handle on the catalog worker.
 
 use std::any::Any;
+use std::collections::HashSet;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::{Arc, Mutex, PoisonError, mpsc};
 use std::thread::{self, JoinHandle};
 
-use rohditor_catalog::{ThumbnailCache, ThumbnailGenerator, ThumbnailOptions};
+use rohditor_catalog::ThumbnailCache;
 use rohditor_raw::{RawDecoder, RawlerDecoder};
 
-use super::worker::{CatalogRequest, SharedDecoder, catalog_worker_loop};
+use super::interrupt::Interrupt;
+use super::worker::{CatalogRequest, catalog_worker_loop};
 use super::{CatalogEvent, CatalogSource};
 use crate::wake::{EventSink, WakeFn};
 
@@ -19,6 +21,9 @@ pub struct CatalogCoordinator {
     /// Last pause state transmitted to the worker, used to skip duplicate
     /// per-frame pause updates.
     paused_sent: Mutex<bool>,
+    /// The visible photos last sent, for the same reason.
+    visible_sent: Mutex<HashSet<PathBuf>>,
+    interrupt: Interrupt,
     worker: Option<JoinHandle<()>>,
 }
 
@@ -30,7 +35,7 @@ impl CatalogCoordinator {
         Self::new_with_parts(wake, Arc::new(RawlerDecoder::default()), cache)
     }
 
-    fn new_with_parts(
+    pub(super) fn new_with_parts(
         wake: WakeFn,
         decoder: Arc<dyn RawDecoder>,
         cache: Option<ThumbnailCache>,
@@ -39,13 +44,13 @@ impl CatalogCoordinator {
         let (event_sender, event_receiver) = mpsc::channel();
         let sink = EventSink::new(event_sender, wake);
         let stopped_sink = sink.clone();
-        let generator =
-            ThumbnailGenerator::new(SharedDecoder(decoder), ThumbnailOptions::default());
+        let interrupt = Interrupt::default();
+        let worker_interrupt = interrupt.clone();
         let worker = thread::Builder::new()
             .name("rohditor-catalog-worker".to_owned())
             .spawn(move || {
                 let result = catch_unwind(AssertUnwindSafe(|| {
-                    catalog_worker_loop(request_receiver, sink, generator, cache);
+                    catalog_worker_loop(request_receiver, sink, decoder, cache, worker_interrupt);
                 }));
                 if let Err(payload) = result {
                     stopped_sink.send(CatalogEvent::WorkerStopped {
@@ -61,13 +66,32 @@ impl CatalogCoordinator {
             requests: request_sender,
             events: event_receiver,
             paused_sent: Mutex::new(false),
+            visible_sent: Mutex::default(),
+            interrupt,
             worker: Some(worker),
         })
     }
 
     /// Show a folder or album, replacing what was scanned before.
     pub fn show(&self, source: CatalogSource) -> Result<(), String> {
-        self.send(CatalogRequest::Show(source))
+        self.send(CatalogRequest::Show(source))?;
+        self.interrupt.trigger();
+        Ok(())
+    }
+
+    /// A photo's sidecar was written: if its edit changed, its thumbnail follows.
+    pub fn sidecar_saved(&self, photo: PathBuf) -> Result<(), String> {
+        self.send(CatalogRequest::SidecarSaved(photo))
+    }
+
+    /// The photos on screen, whose thumbnails are made before the others. Only changes are
+    /// transmitted.
+    pub fn set_visible(&self, photos: HashSet<PathBuf>) {
+        let mut sent = (self.visible_sent.lock()).unwrap_or_else(PoisonError::into_inner);
+        if *sent != photos {
+            sent.clone_from(&photos);
+            drop(self.requests.send(CatalogRequest::SetVisible(photos)));
+        }
     }
 
     /// List a folder for the folder tree, also while paused.
@@ -81,7 +105,8 @@ impl CatalogCoordinator {
             .map_err(|_| "the background catalog worker stopped unexpectedly".to_owned())
     }
 
-    /// Pause or resume background thumbnail generation. Called every frame;
+    /// Pause or resume background thumbnail generation; pausing also stops the
+    /// render of an edited thumbnail, which starts over later. Called every frame;
     /// only state changes are transmitted.
     pub fn set_paused(&self, paused: bool) {
         let mut sent = match self.paused_sent.lock() {
@@ -91,6 +116,9 @@ impl CatalogCoordinator {
         if *sent != paused {
             *sent = paused;
             drop(self.requests.send(CatalogRequest::SetPaused(paused)));
+            if paused {
+                self.interrupt.trigger();
+            }
         }
     }
 
@@ -104,6 +132,7 @@ impl Drop for CatalogCoordinator {
         // Like the render coordinator: request shutdown without joining an
         // active worker, then reap the thread once it has finished.
         drop(self.requests.send(CatalogRequest::Shutdown));
+        self.interrupt.trigger();
         if self.worker.as_ref().is_some_and(JoinHandle::is_finished)
             && let Some(worker) = self.worker.take()
         {
@@ -128,7 +157,7 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use image::{Rgb, RgbImage};
-    use rohditor_catalog::Thumbnail;
+    use rohditor_catalog::{Thumbnail, ThumbnailOptions};
 
     use rohditor_catalog::{UnsupportedRaw, scan_folder};
 
@@ -340,7 +369,7 @@ mod tests {
             .expect("find seeded entry");
         let expected = test_thumbnail();
         cache
-            .store(seeded, options, &expected, None)
+            .store(seeded, options, None, &expected, None)
             .expect("seed the thumbnail cache");
 
         let catalog = coordinator(Some(cache));
@@ -378,7 +407,7 @@ mod tests {
         let options = ThumbnailOptions::default();
         for entry in scan_folder(directory.path()).expect("scan test folder") {
             cache
-                .store(&entry, options, &test_thumbnail(), None)
+                .store(&entry, options, None, &test_thumbnail(), None)
                 .expect("seed the thumbnail cache");
         }
         let cached = || {

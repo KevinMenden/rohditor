@@ -10,7 +10,7 @@ mod scanner;
 mod thumbnail;
 pub mod xmp;
 
-pub use cache::{CacheError, CachedThumbnail, ThumbnailCache, ThumbnailCacheKey};
+pub use cache::{CacheError, CachedThumbnail, EditFingerprint, ThumbnailCache, ThumbnailCacheKey};
 pub use scanner::{
     CatalogEntry, FolderListing, ScanError, ScannedFile, UnsupportedRaw, list_folder, scan_files,
     scan_folder, scan_unsupported_raw,
