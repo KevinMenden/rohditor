@@ -59,7 +59,24 @@ pub fn fit_camera_tone(
     neutral: &LuminanceHistogram,
     camera: &LuminanceHistogram,
 ) -> Result<ToneFit, ToneFitError> {
-    for (name, histogram) in [("neutral render", neutral), ("camera preview", camera)] {
+    let fit = fit_tone(neutral, camera, ["neutral render", "camera preview"])?;
+    if fit.distribution_error > MAX_DISTRIBUTION_ERROR {
+        return Err(ToneFitError::PoorFit {
+            error: fit.distribution_error,
+        });
+    }
+    Ok(fit)
+}
+
+/// The curve that gives any image, `neutral`, the luminance distribution of another,
+/// `camera`, as well as a plain curve can: only the sample, contrast and slope gates apply.
+/// `names` are what errors call the two.
+pub(crate) fn fit_tone(
+    neutral: &LuminanceHistogram,
+    camera: &LuminanceHistogram,
+    names: [&'static str; 2],
+) -> Result<ToneFit, ToneFitError> {
+    for (name, histogram) in names.into_iter().zip([neutral, camera]) {
         let samples = histogram.iter().sum::<u64>();
         if samples < MIN_SAMPLES {
             return Err(ToneFitError::TooFewSamples {
@@ -110,11 +127,6 @@ pub fn fit_camera_tone(
     }
 
     let distribution_error = distribution_error(neutral, camera, &tone);
-    if distribution_error > MAX_DISTRIBUTION_ERROR {
-        return Err(ToneFitError::PoorFit {
-            error: distribution_error,
-        });
-    }
     Ok(ToneFit {
         tone,
         distribution_error,
