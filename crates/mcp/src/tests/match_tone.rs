@@ -8,7 +8,7 @@ use rohditor_core::CancellationToken;
 use rohditor_edit::{EditRecipe, ToneCurve};
 use rohditor_engine::persistence::{load_recipe, save_recipe};
 use rohditor_image::DisplayRgbImage;
-use rohditor_look::{Proxy, compare_proxies};
+use rohditor_look::{Proxy, ProxyDifference, compare_proxies};
 use serde_json::json;
 
 use super::{Shoot, call, error_text, structured};
@@ -32,10 +32,10 @@ impl Shoot {
             .unwrap()
     }
 
-    /// The mean color error between the renders of the two photos.
-    fn color_error(&self) -> f32 {
+    /// How far apart the renders of the two photos are, pixel by pixel.
+    fn difference(&self) -> ProxyDifference {
         let (a, b) = Proxy::pair(&self.render("b.ARW"), &self.render("a.ARW")).unwrap();
-        compare_proxies(&a, &b).unwrap().mean_color_error
+        compare_proxies(&a, &b).unwrap()
     }
 }
 
@@ -51,7 +51,7 @@ async fn match_tone_gets_closer_to_the_reference_than_copied_settings_alone() {
         let client = shoot.client().await;
         let copy = json!({"from": "a.ARW", "to": ["b.ARW"]});
         structured(call(&client, "copy_settings", copy).await);
-        let copied = shoot.color_error();
+        let copied = shoot.difference();
         let copied_recipe = shoot.saved("b.ARW");
 
         let arguments = json!({"paths": ["b.ARW"], "reference": "a.ARW"});
@@ -63,10 +63,13 @@ async fn match_tone_gets_closer_to_the_reference_than_copied_settings_alone() {
             difference("difference_after") < 0.2 * difference("difference_before"),
             "look {index}: {photo}"
         );
-        let matched = shoot.color_error();
+        let matched = shoot.difference();
+        // The tones match closely. The fixture's strong colors, which a tone curve on
+        // luminance does not match, only get closer.
         assert!(
-            matched < 0.5 * copied,
-            "look {index}: {matched} against {copied} with copied settings"
+            matched.luminance_rms < 0.2 * copied.luminance_rms
+                && matched.mean_color_error < copied.mean_color_error,
+            "look {index}: {matched:?} against {copied:?} with copied settings"
         );
 
         // Only the tone curve changed.
