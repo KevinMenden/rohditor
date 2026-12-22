@@ -4,9 +4,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::{CameraTone, EditError};
 
-/// Numerical contract of the Rohditor Standard rendering. Version 2 applies the tone curve to
-/// RGB; version 1 scaled the pixel by its luminance.
-pub const ROHDITOR_STANDARD_PROCESS_VERSION: u16 = 2;
+/// Numerical contract of the Rohditor Standard rendering. Version 3 has the
+/// brightness of a typical camera JPEG; 2 applied a darker curve to RGB, and 1 applied that
+/// curve to luminance.
+pub const ROHDITOR_STANDARD_PROCESS_VERSION: u16 = 3;
 
 /// Numerical contract of the camera-matched rendering (fitted tone curve). Version 2 applies the
 /// curve like Standard 2 and takes no color from the camera JPEG.

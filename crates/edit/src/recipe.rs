@@ -32,8 +32,8 @@ const SCHEMA_RELATIVE_WB: u32 = 9;
 /// the lens profile could not be the embedded one; up to 27
 /// Matched had a chroma fit, which is ignored.
 const SCHEMA_CURRENT_LAYOUT: u32 = 10;
-/// First schema version whose Standard and Matched curves work on RGB (their process version 2).
-const SCHEMA_RGB_TONE: u32 = 28;
+/// First schema version with the current process versions of Standard (3) and Matched (2).
+const SCHEMA_RENDERING_PROCESS: u32 = 29;
 
 /// Serializable, non-destructive global edits.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -232,7 +232,7 @@ fn migrate(recipe: &mut EditRecipe, from: u32, legacy: LegacyFields) -> Result<(
         recipe.effects = EffectsAdjustments::default();
         recipe.local = LocalAdjustments::default();
     }
-    if from < SCHEMA_RGB_TONE {
+    if from < SCHEMA_RENDERING_PROCESS {
         recipe.rendering.profile = recipe.rendering.profile.with_current_process_version();
     }
     Ok(())

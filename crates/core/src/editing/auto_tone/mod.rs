@@ -142,11 +142,13 @@ fn highlight_room_ev(
     if f32::from(bright) >= HIGHLIGHT_CEILING_CODE {
         return current_exposure_ev.max(0.0);
     }
-    stops_between(
-        scene_of(bright),
-        neutral.scene_luminance(HIGHLIGHT_CEILING_CODE),
-    )
-    .max(0.0)
+    // On a flat shoulder one display code spans many hundredths of a stop, so a highlight
+    // within a code of the ceiling has no room that could be told from rounding.
+    let bright = scene_of(bright);
+    if neutral.display_code(bright) > HIGHLIGHT_CEILING_CODE - 1.0 {
+        return 0.0;
+    }
+    stops_between(bright, neutral.scene_luminance(HIGHLIGHT_CEILING_CODE)).max(0.0)
 }
 
 /// Smallest Shadows value bringing the median to the wanted code, up to

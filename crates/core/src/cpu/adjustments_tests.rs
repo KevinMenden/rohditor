@@ -57,7 +57,7 @@ fn standard_differs_from_neutral_and_applies_exposure_first() {
     assert_ne!(standard.data(), source);
     assert_eq!(neutral.data(), source);
     for value in exposed.data() {
-        assert!((*value - crate::ROHDITOR_STANDARD_MIDDLE_GRAY).abs() < 2.0e-6);
+        assert!((*value - standard_base_rendering_lut().sample(0.18)).abs() < 2.0e-6);
     }
 }
 
