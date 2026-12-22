@@ -3,15 +3,13 @@
 use rohditor_camera_profile::CAMERA_PROFILE_EVALUATOR_VERSION;
 use rohditor_demosaic::DemosaicAlgorithm;
 use rohditor_edit::{CameraProfileSelection, EditRecipe};
-use rohditor_raw::{CameraMatrixOrigin, RawFrame};
-use rohditor_smartpreview::{
-    CameraColor, ColorMatrix, ColorMatrixOrigin, MAX_LONG_EDGE, SmartPreview, SmartPreviewMetadata,
-};
+use rohditor_raw::RawFrame;
+use rohditor_smartpreview::{MAX_LONG_EDGE, SmartPreview, SmartPreviewMetadata};
 
 use super::render::CpuPipeline;
 use super::types::{PreviewOptions, RenderOptions};
 use crate::cpu::raw_crop_dimensions;
-use crate::{CameraCalibration, CancellationToken, PipelineError, upstream_hash};
+use crate::{CancellationToken, PipelineError, upstream_hash};
 
 impl CpuPipeline {
     /// Develop the smart preview of a photo: its camera-native pixels after highlight handling,
@@ -46,7 +44,7 @@ impl CpuPipeline {
             self.prepare_preview_reconstruction(frame, recipe, options, cancellation)?;
         let demosaic = self.demosaic_key(demosaic);
         let metadata = SmartPreviewMetadata {
-            camera: camera_color(&developed.calibration),
+            camera: developed.calibration,
             source_orientation: developed.source_orientation,
             source_width,
             source_height,
@@ -68,31 +66,6 @@ impl CpuPipeline {
             }
             _ => name.to_owned(),
         }
-    }
-}
-
-/// The calibration in the smart preview's own types, which do not depend on the RAW crates.
-fn camera_color(calibration: &CameraCalibration) -> CameraColor {
-    CameraColor {
-        make: calibration.make.clone(),
-        model: calibration.model.clone(),
-        clean_make: calibration.clean_make.clone(),
-        clean_model: calibration.clean_model.clone(),
-        as_shot_white_balance: calibration.as_shot_white_balance,
-        xyz_to_camera: calibration.xyz_to_camera,
-        color_matrices: (calibration.color_matrices.iter())
-            .map(|matrix| ColorMatrix {
-                illuminant: matrix.illuminant.clone(),
-                values: matrix.values.clone(),
-                origin: match matrix.origin {
-                    CameraMatrixOrigin::EmbeddedDng => ColorMatrixOrigin::EmbeddedDng,
-                    CameraMatrixOrigin::DecoderDatabase => ColorMatrixOrigin::DecoderDatabase,
-                    CameraMatrixOrigin::LegacyDecoderFallback => {
-                        ColorMatrixOrigin::LegacyDecoderFallback
-                    }
-                },
-            })
-            .collect(),
     }
 }
 

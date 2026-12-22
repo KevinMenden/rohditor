@@ -12,8 +12,8 @@ use std::time::Instant;
 
 use anyhow::{Context, Result, bail};
 use rohditor_core::{
-    CameraCalibration, CpuPipeline, ExportFormat, ExportImage, ExportReport, ExportSettings,
-    OpticsService, RenderOptions, export_image, paths_refer_to_same_file, resolve_camera_color,
+    CpuPipeline, ExportFormat, ExportImage, ExportReport, ExportSettings, OpticsService,
+    RenderOptions, export_image, paths_refer_to_same_file, resolve_camera_color,
 };
 use rohditor_edit::{EditRecipe, LensProfileSelection, RenderingProfileSelection, WhiteBalance};
 use rohditor_gpu::{ExportRender, ExportRequest, FallbackExporter};
@@ -158,7 +158,7 @@ fn resolve_white_balance(
     frame: &RawFrame,
 ) -> Result<()> {
     let as_shot_coordinates = resolve_camera_color(
-        &CameraCalibration::from_raw_info(&frame.info),
+        &frame.info.camera_calibration(),
         &recipe.color.camera_profile,
         WhiteBalance::AsShot,
     )

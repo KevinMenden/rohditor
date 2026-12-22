@@ -7,15 +7,14 @@
 //! behind optics, so a change only re-runs this step and what follows.
 use std::time::{Duration, Instant};
 
-use rohditor_demosaic::WhiteBalanceGains;
 use rohditor_detail::{
     DetailError, FringeColor, FringeRemoval, defringe_scratch_bytes, estimate_luma_noise,
     remove_fringes,
 };
 use rohditor_edit::{CameraProfileSelection, Defringe, EditRecipe, WhiteBalance};
-use rohditor_image::LinearRgbImage;
+use rohditor_image::{CameraCalibration, LinearRgbImage, WhiteBalanceGains};
 
-use crate::color::{CameraCalibration, resolve_camera_color};
+use crate::color::resolve_camera_color;
 use crate::{CancellationToken, PipelineError};
 
 /// Bump when the defringe output changes for the same settings.
@@ -49,7 +48,7 @@ pub(crate) fn scratch_bytes(
         return Ok(0);
     }
     defringe_scratch_bytes(width, height)
-        .ok_or_else(|| super::memory::dimension_overflow(width, height))
+        .ok_or_else(|| crate::base_render::dimension_overflow(width, height))
 }
 
 /// Everything an independent executor (the GPU) needs to run defringe
@@ -189,6 +188,7 @@ fn defringe_error(error: DetailError) -> PipelineError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rohditor_image::LinearRgbSpace;
 
     #[test]
     fn provenance_exists_only_while_active_and_tracks_settings() {
@@ -210,7 +210,7 @@ mod tests {
 
     /// Sony-like calibration: as-shot gains (2.5, 1, 1.85) and a D65 matrix.
     fn calibration() -> (CameraCalibration, WhiteBalanceGains) {
-        use rohditor_raw::{CameraColorMatrix, CameraMatrixOrigin};
+        use rohditor_image::{CameraColorMatrix, CameraMatrixOrigin};
         let calibration = CameraCalibration {
             make: "SONY".to_owned(),
             model: "ILCE-6400".to_owned(),
@@ -237,7 +237,6 @@ mod tests {
     /// Dark/bright vertical edge with a 3 px purple fringe before it and a
     /// 3 px green one after it; neutral values are as-shot balanced.
     fn fringed_edge(balance: WhiteBalanceGains) -> LinearRgbImage<f32> {
-        use rohditor_image::LinearRgbSpace;
         let (width, height) = (40, 8);
         let gains = [balance.red, balance.green, balance.blue];
         let mut data = Vec::new();

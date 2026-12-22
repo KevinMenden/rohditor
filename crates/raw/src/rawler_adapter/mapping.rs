@@ -4,12 +4,12 @@ use rawler::Orientation as RawlerOrientation;
 use rawler::decoders::{FormatHint, RawMetadata};
 use rawler::imgop::Rect;
 use rawler::rawimage::{RawImage, RawPhotometricInterpretation};
-use rohditor_image::Orientation;
+use rohditor_image::{CameraColorMatrix, CameraMatrixOrigin, Orientation};
 
 use crate::layout;
 use crate::{
-    CameraColorMatrix, CameraMatrixOrigin, CaptureMetadata, CfaPattern, EmbeddedPreviewInfo,
-    ImageRect, PhotometricInterpretation, RationalValue, RawFileInfo, SourceIdentity,
+    CaptureMetadata, CfaPattern, EmbeddedPreviewInfo, ImageRect, PhotometricInterpretation,
+    RationalValue, RawFileInfo, SourceIdentity,
 };
 
 use super::source::{SourceEncoding, SourceLensMetadata};

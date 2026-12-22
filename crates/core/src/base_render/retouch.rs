@@ -2,7 +2,7 @@
 //!
 //! The spots run in the **Working space**, in linear light, after camera color conversion and
 //! before every adjustment, so each slider still applies on top of them. They are part of the
-//! [`DemosaicedBase`](super::DemosaicedBase) and of its cache level: moving a slider reuses the
+//! `DemosaicedBase` and of its cache level: moving a slider reuses the
 //! retouched base, and only a change of the spots (or of what comes before them) repeats them.
 //! A fit preview applies them to its reduced base, an export to the full-size one; the spots
 //! are in normalized coordinates, so both show the same content, up to the rounding of a
@@ -14,14 +14,14 @@ use rohditor_edit::EditRecipe;
 use rohditor_image::LinearRgbImage;
 use rohditor_retouch::{RetouchError, apply_spots, scratch_bytes};
 
-use super::memory::{dimension_overflow, validate_working_set};
+use super::working_set::{dimension_overflow, validate_working_set};
 use crate::{CancellationToken, PipelineError};
 
 /// Applies `recipe`'s spots to `image` in place; returns the time spent (zero without spots).
 ///
 /// `retained_bytes` are the other buffers alive meanwhile (the decoded RAW), for the
 /// working-set check.
-pub(super) fn apply(
+pub(crate) fn apply(
     image: &mut LinearRgbImage<f32>,
     recipe: &EditRecipe,
     retained_bytes: usize,

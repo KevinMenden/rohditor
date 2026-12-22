@@ -25,7 +25,8 @@ pub use rcd_geometry::{
 
 use rayon::prelude::*;
 use rohditor_image::{
-    Halo, ImageError, LinearRgbImage, LinearRgbSpace, MosaicImage, allocate_zeroed_f32,
+    Halo, ImageError, InvalidGains, LinearRgbImage, LinearRgbSpace, MosaicImage, WhiteBalanceGains,
+    allocate_zeroed_f32,
 };
 use thiserror::Error;
 
@@ -35,8 +36,8 @@ pub enum DemosaicError {
     #[error("demosaicing was cancelled")]
     Cancelled,
 
-    #[error("invalid white-balance gains: {reason}")]
-    InvalidGains { reason: &'static str },
+    #[error("invalid white-balance gains: {0}")]
+    InvalidGains(#[from] InvalidGains),
 
     #[error("invalid image dimensions {width}x{height} with row stride {row_stride}: {reason}")]
     InvalidDimensions {
@@ -238,45 +239,6 @@ impl DemosaicContract {
     #[must_use]
     pub const fn stable_name(self) -> &'static str {
         self.algorithm.stable_name()
-    }
-}
-
-/// White-balance multipliers for camera-native R, G, and B. Their overall
-/// scale does not matter; only the ratios between channels are used.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct WhiteBalanceGains {
-    pub red: f32,
-    pub green: f32,
-    pub blue: f32,
-}
-
-impl WhiteBalanceGains {
-    #[must_use]
-    pub const fn identity() -> Self {
-        Self {
-            red: 1.0,
-            green: 1.0,
-            blue: 1.0,
-        }
-    }
-
-    fn apply(self, rgb: &mut [f32; 3]) {
-        rgb[0] *= self.red;
-        rgb[1] *= self.green;
-        rgb[2] *= self.blue;
-    }
-
-    pub fn validate(self) -> Result<(), DemosaicError> {
-        if [self.red, self.green, self.blue]
-            .into_iter()
-            .all(|value| value.is_finite() && value > 0.0)
-        {
-            Ok(())
-        } else {
-            Err(DemosaicError::InvalidGains {
-                reason: "effective R, G, and B gains must be finite and positive",
-            })
-        }
     }
 }
 

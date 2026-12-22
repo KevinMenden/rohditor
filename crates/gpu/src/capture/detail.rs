@@ -247,8 +247,8 @@ impl DetailPasses {
 #[cfg(test)]
 mod schedule_tests {
     use super::*;
-    use rohditor_demosaic::WhiteBalanceGains;
     use rohditor_edit::EditRecipe;
+    use rohditor_image::WhiteBalanceGains;
 
     fn contract(configure: impl FnOnce(&mut EditRecipe)) -> DetailContract {
         let mut recipe = EditRecipe::default();

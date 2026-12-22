@@ -5,9 +5,9 @@
 //! balance and ceilings, plus the sizes an executor has to plan around. Noise
 //! profiles are estimated from the stage input by [`rohditor_detail::estimate_noise_profiles`] and
 //! handed over separately, since they depend on pixels.
-use rohditor_demosaic::WhiteBalanceGains;
 use rohditor_detail::{CHROMA_HALO, LUMA_HALO, false_color_halo};
 use rohditor_edit::{EditRecipe, FalseColorSuppression, NoiseReduction};
+use rohditor_image::WhiteBalanceGains;
 
 use crate::{CaptureSharpeningContract, PipelineError};
 

@@ -11,12 +11,13 @@ use rayon::prelude::*;
 use rohditor_edit::EditRecipe;
 use rohditor_image::RgbPrimaries;
 
-use super::local_work::LocalWork;
-use super::memory::{dimension_overflow, memory_estimate, validate_working_set};
+use super::memory::memory_estimate;
 use super::prepare::{CpuPreviewWorkspace, DemosaicedBase, validate_base_recipe};
-use super::render::{CpuPipeline, output_geometry};
-use super::types::OutputPolicy;
+use super::render::CpuPipeline;
+use crate::OutputPolicy;
 use crate::analysis::encode_headroom_pixel;
+use crate::base_render::output_geometry;
+use crate::base_render::{dimension_overflow, validate_working_set};
 use crate::color::DisplayOutputTransform;
 use crate::cpu::{Rendition, apply_adjustments_with_local, apply_effects};
 use crate::{CancellationToken, HeadroomMap, PipelineError};
@@ -65,7 +66,7 @@ impl CpuPipeline {
             .checked_mul(size_of::<f32>())
             .ok_or_else(|| dimension_overflow(base.image.width(), base.image.height()))?;
         let mut geometry = output_geometry(base.image(), base.source_orientation, recipe)?;
-        let local = LocalWork::prepare(base, recipe, &self.plugins, cancellation)?;
+        let local = base.local_work(recipe, &self.plugins, cancellation)?;
         let mut memory = memory_estimate(
             base,
             size_of::<u8>(),

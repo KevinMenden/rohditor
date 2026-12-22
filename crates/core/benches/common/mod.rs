@@ -4,10 +4,10 @@
 use std::fmt::Display;
 use std::sync::Arc;
 
-use rohditor_image::Orientation;
+use rohditor_image::{CameraColorMatrix, CameraMatrixOrigin, Orientation};
 use rohditor_raw::{
-    CameraColorMatrix, CameraMatrixOrigin, CaptureMetadata, CfaPattern, LevelPattern,
-    PhotometricInterpretation, RationalValue, RawFileInfo, RawFrame,
+    CaptureMetadata, CfaPattern, LevelPattern, PhotometricInterpretation, RationalValue,
+    RawFileInfo, RawFrame,
 };
 
 /// Synthetic RGGB sensor frame of the given size.

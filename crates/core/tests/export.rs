@@ -13,10 +13,12 @@ use rohditor_core::{
     write_output_bytes,
 };
 use rohditor_gainmap::{ChannelMetadata, GainMapImage, GainMapMetadata};
-use rohditor_image::{DisplayColorSpace, DisplayRgbImage, Orientation};
+use rohditor_image::{
+    CameraColorMatrix, CameraMatrixOrigin, DisplayColorSpace, DisplayRgbImage, Orientation,
+};
 use rohditor_raw::{
-    CameraColorMatrix, CameraMatrixOrigin, CaptureMetadata, CfaPattern, LevelPattern,
-    PhotometricInterpretation, RationalValue, RawFileInfo,
+    CaptureMetadata, CfaPattern, LevelPattern, PhotometricInterpretation, RationalValue,
+    RawFileInfo,
 };
 
 #[test]

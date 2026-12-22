@@ -9,10 +9,9 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use rohditor_core::{
-    CameraCalibration, CancellationToken, SpatialCompletionDescription, resolve_camera_color,
-};
+use rohditor_core::{CancellationToken, SpatialCompletionDescription, resolve_camera_color};
 use rohditor_edit::EditRecipe;
+use rohditor_image::CameraCalibration;
 
 use super::source::ResidentCameraPlanes;
 use super::working_base::WorkingBase;

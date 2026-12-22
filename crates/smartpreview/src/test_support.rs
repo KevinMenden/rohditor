@@ -1,13 +1,16 @@
 //! Shared test data.
 
-use rohditor_image::{LinearRgbImage, LinearRgbSpace, Orientation};
+use rohditor_image::{
+    CameraCalibration, CameraColorMatrix, CameraMatrixOrigin, LinearRgbImage, LinearRgbSpace,
+    Orientation,
+};
 
-use crate::{CameraColor, ColorMatrix, ColorMatrixOrigin, SmartPreviewMetadata};
+use crate::SmartPreviewMetadata;
 
 /// Metadata in which no two fields of the same type are equal.
 pub(crate) fn metadata() -> SmartPreviewMetadata {
     SmartPreviewMetadata {
-        camera: CameraColor {
+        camera: CameraCalibration {
             make: "SONY".to_owned(),
             model: "ILCE-6400".to_owned(),
             clean_make: "Sony".to_owned(),
@@ -19,10 +22,10 @@ pub(crate) fn metadata() -> SmartPreviewMetadata {
                 [-0.0684, 0.1418, 0.5844],
                 [0.0, 0.1, 0.2],
             ],
-            color_matrices: vec![ColorMatrix {
+            color_matrices: vec![CameraColorMatrix {
                 illuminant: "D65".to_owned(),
                 values: vec![0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9],
-                origin: ColorMatrixOrigin::EmbeddedDng,
+                origin: CameraMatrixOrigin::EmbeddedDng,
             }],
         },
         source_orientation: Orientation::Rotate90,

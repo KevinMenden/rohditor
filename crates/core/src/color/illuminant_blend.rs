@@ -11,7 +11,7 @@
 use std::borrow::Cow;
 
 use rohditor_camera_profile::ProfileTable;
-use rohditor_demosaic::WhiteBalanceGains;
+use rohditor_image::WhiteBalanceGains;
 
 use super::transforms::Matrix3;
 use crate::white_balance::correlated_temperature;

@@ -1,6 +1,5 @@
 //! Pixel-free identity and completion metadata for a sensor backend.
 
-use super::memory::dimension_overflow;
 use super::prepare::validate_optics_crop;
 use super::render::CpuPipeline;
 use super::sensor::SensorDevelopmentDescription;
@@ -8,6 +7,7 @@ use super::timings::StageTimings;
 use super::types::{
     CameraSourceIdentity, PreviewOptions, SpatialCompletionDescription, SpatialOptics,
 };
+use crate::base_render::dimension_overflow;
 use crate::cpu::preview_dimensions;
 use crate::highlight::HighlightDiagnostics;
 use crate::{CancellationToken, PipelineError};

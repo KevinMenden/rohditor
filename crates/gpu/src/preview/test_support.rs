@@ -4,13 +4,12 @@
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 use rohditor_edit::{HighlightMethod, RenderingProfileSelection, ToneCurve, WhiteBalance};
+use rohditor_image::{CameraColorMatrix, Orientation};
 use rohditor_raw::{
-    CameraColorMatrix, CaptureMetadata, CfaPattern, LevelPattern, PhotometricInterpretation,
-    RawFileInfo, RawFrame,
+    CaptureMetadata, CfaPattern, LevelPattern, PhotometricInterpretation, RawFileInfo, RawFrame,
 };
 
 use rohditor_edit::EditRecipe;
-use rohditor_image::Orientation;
 
 use super::processor::*;
 
@@ -240,7 +239,7 @@ pub(crate) fn synthetic_frame(orientation: Orientation) -> RawFrame {
             color_matrices: vec![CameraColorMatrix {
                 illuminant: "D65".to_owned(),
                 values: vec![1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
-                origin: rohditor_raw::CameraMatrixOrigin::DecoderDatabase,
+                origin: rohditor_image::CameraMatrixOrigin::DecoderDatabase,
             }],
             orientation,
             capture: CaptureMetadata::default(),

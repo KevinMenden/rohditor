@@ -6,7 +6,7 @@
 //! decoder metadata or recipe fields.
 
 use rayon::prelude::*;
-use rohditor_demosaic::{DemosaicContract, WhiteBalanceGains};
+use rohditor_demosaic::DemosaicContract;
 use rohditor_edit::{
     CameraProfileSelection, EditRecipe, HighlightAdjustments, HighlightMethod, WhiteBalance,
 };
@@ -15,15 +15,16 @@ use rohditor_highlight::{
     OpposedOptions,
 };
 use rohditor_image::{
-    BayerPattern, CfaColor, ImageRegion, MosaicImage, Orientation, allocate_zeroed_f32,
+    BayerPattern, CameraCalibration, CfaColor, ImageRegion, MosaicImage, Orientation,
+    WhiteBalanceGains, allocate_zeroed_f32,
 };
 use rohditor_raw::{ImageRect, LevelPattern, PhotometricInterpretation, RawFileInfo, RawFrame};
 
 use super::linear_sensor::LinearNormalization;
 use super::{RawCropPolicy, RenderOptions};
 use crate::{
-    CameraCalibration, CameraColorTransform, CameraProfileKey, CancellationToken, Matrix3,
-    PipelineError, camera_profile_key, resolve_camera_color, white_balance_gains_from_calibration,
+    CameraColorTransform, CameraProfileKey, CancellationToken, Matrix3, PipelineError,
+    camera_profile_key, resolve_camera_color, white_balance_gains_from_calibration,
 };
 
 /// Resolved crop and Bayer phase for one sensor-development request.
@@ -327,7 +328,7 @@ impl SensorDevelopmentDescription {
                 options.raw_crop_policy,
             )?)
         };
-        let calibration = CameraCalibration::from_raw_info(&frame.info);
+        let calibration = frame.info.camera_calibration();
         let profile_selection = recipe.color.camera_profile.clone();
         let white_balance = recipe.color.white_balance;
         let resolved = resolve_camera_color(&calibration, &profile_selection, white_balance)?;
@@ -751,10 +752,8 @@ pub(super) mod tests {
 
     use rohditor_demosaic::DemosaicAlgorithm;
     use rohditor_edit::{EditRecipe, HighlightMethod};
-    use rohditor_image::{BayerPattern, Orientation};
-    use rohditor_raw::{
-        CameraColorMatrix, CameraMatrixOrigin, CaptureMetadata, CfaPattern, ImageRect, RawFileInfo,
-    };
+    use rohditor_image::{BayerPattern, CameraColorMatrix, CameraMatrixOrigin, Orientation};
+    use rohditor_raw::{CaptureMetadata, CfaPattern, ImageRect, RawFileInfo};
 
     use super::*;
 

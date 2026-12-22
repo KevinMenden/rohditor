@@ -1,9 +1,11 @@
 use thiserror::Error;
 
+#[cfg(feature = "raw")]
 use rohditor_demosaic::DemosaicError;
 use rohditor_edit::EditError;
+#[cfg(feature = "raw")]
 use rohditor_highlight::HighlightError;
-use rohditor_image::ImageError;
+use rohditor_image::{ImageError, InvalidGains};
 use rohditor_neural::NeuralError;
 
 /// Errors from validation or execution of Rohditor's CPU image pipeline.
@@ -76,6 +78,7 @@ pub enum PipelineError {
     GainMap { reason: String },
 }
 
+#[cfg(feature = "raw")]
 impl From<rohditor_gainmap::GainMapError> for PipelineError {
     fn from(error: rohditor_gainmap::GainMapError) -> Self {
         match error {
@@ -90,6 +93,15 @@ impl From<rohditor_gainmap::GainMapError> for PipelineError {
 impl From<rohditor_smartpreview::SmartPreviewError> for PipelineError {
     fn from(error: rohditor_smartpreview::SmartPreviewError) -> Self {
         Self::SmartPreview {
+            reason: error.to_string(),
+        }
+    }
+}
+
+impl From<InvalidGains> for PipelineError {
+    fn from(error: InvalidGains) -> Self {
+        Self::InvalidMetadata {
+            field: "as_shot_white_balance",
             reason: error.to_string(),
         }
     }
@@ -141,14 +153,12 @@ impl From<rohditor_color::ColorMathError> for PipelineError {
     }
 }
 
+#[cfg(feature = "raw")]
 impl From<DemosaicError> for PipelineError {
     fn from(error: DemosaicError) -> Self {
         match error {
             DemosaicError::Cancelled => Self::Cancelled,
-            DemosaicError::InvalidGains { reason } => Self::InvalidMetadata {
-                field: "as_shot_white_balance",
-                reason: reason.to_owned(),
-            },
+            DemosaicError::InvalidGains(error) => error.into(),
             DemosaicError::InvalidDimensions {
                 width,
                 height,
@@ -188,6 +198,7 @@ impl From<NeuralError> for PipelineError {
     }
 }
 
+#[cfg(feature = "raw")]
 impl From<HighlightError> for PipelineError {
     fn from(error: HighlightError) -> Self {
         match error {

@@ -1,10 +1,10 @@
 //! The in-memory smart preview.
 
 use half::f16;
-use rohditor_image::{LinearRgbImage, LinearRgbSpace, Orientation};
+use rohditor_image::{CameraCalibration, LinearRgbImage, LinearRgbSpace, Orientation};
 use serde::{Deserialize, Serialize};
 
-use crate::{CameraColor, SmartPreviewError};
+use crate::SmartPreviewError;
 
 /// The longest edge a smart preview may have, in pixels: the size of the desktop's fitted preview.
 pub const MAX_LONG_EDGE: usize = 2560;
@@ -12,7 +12,7 @@ pub const MAX_LONG_EDGE: usize = 2560;
 /// Everything a smart preview knows besides its pixels.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SmartPreviewMetadata {
-    pub camera: CameraColor,
+    pub camera: CameraCalibration,
     /// How to turn the pixels upright; they are stored as the sensor saw them.
     pub source_orientation: Orientation,
     /// Width of the full-size image the preview was reduced from, before orientation.

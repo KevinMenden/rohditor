@@ -10,11 +10,11 @@ use std::mem::size_of;
 
 use rohditor_image::LinearRgbImage;
 
-use super::memory::dimension_overflow;
 use crate::PipelineError;
+use crate::base_render::dimension_overflow;
 
 /// Scratch up to which a filter runs over the whole image at once, which is up to a third faster
-/// than strips. Every step then still fits [`super::memory::CPU_WORKING_SET_LIMIT_BYTES`] next to
+/// than strips. Every step then still fits [`crate::CPU_WORKING_SET_LIMIT_BYTES`] next to
 /// its image and the RAW.
 const WHOLE_IMAGE_SCRATCH_BYTES: usize = 1_024 * 1_024 * 1_024;
 /// Scratch of a filter that runs in strips. It leaves room for the image of a 61 MP photo, while

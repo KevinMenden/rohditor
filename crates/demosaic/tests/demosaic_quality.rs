@@ -1,7 +1,7 @@
 use std::error::Error;
 
-use rohditor_demosaic::{DemosaicAlgorithm, WhiteBalanceGains, demosaic};
-use rohditor_image::{BayerPattern, CfaColor, LinearRgbImage, MosaicImage};
+use rohditor_demosaic::{DemosaicAlgorithm, demosaic};
+use rohditor_image::{BayerPattern, CfaColor, LinearRgbImage, MosaicImage, WhiteBalanceGains};
 
 const WIDTH: usize = 96;
 const HEIGHT: usize = 80;

@@ -13,10 +13,10 @@ use super::super::keys::{OpticsKey, WhiteBalanceKey};
 #[test]
 fn spatial_cache_reuses_demosaic_capture_and_recomputes_after_eviction() {
     let mut frame = frame();
-    frame.info.color_matrices = vec![rohditor_raw::CameraColorMatrix {
+    frame.info.color_matrices = vec![rohditor_image::CameraColorMatrix {
         illuminant: "D65".into(),
         values: vec![1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
-        origin: rohditor_raw::CameraMatrixOrigin::DecoderDatabase,
+        origin: rohditor_image::CameraMatrixOrigin::DecoderDatabase,
     }];
     let frame = Arc::new(frame);
     let pipeline = CpuPipeline::default();
@@ -256,10 +256,10 @@ fn false_color_invalidates_reconstruction_and_downstream_but_retains_raw() {
 #[test]
 fn noise_reduction_recomputes_only_the_detail_stage() {
     let mut frame = frame();
-    frame.info.color_matrices = vec![rohditor_raw::CameraColorMatrix {
+    frame.info.color_matrices = vec![rohditor_image::CameraColorMatrix {
         illuminant: "D65".into(),
         values: vec![1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
-        origin: rohditor_raw::CameraMatrixOrigin::DecoderDatabase,
+        origin: rohditor_image::CameraMatrixOrigin::DecoderDatabase,
     }];
     let frame = Arc::new(frame);
     let pipeline = CpuPipeline::default();

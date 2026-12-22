@@ -9,10 +9,9 @@
 //! maximum error ([`AMAZE_NOISY`], and `AMAZE_PHOTO` for a 24 MP photo).
 
 use rohditor_core::{CancellationToken, DetailContract, RawCropPolicy, normalize_raw};
-use rohditor_demosaic::{
-    ChannelBalance, DemosaicAlgorithm, WhiteBalanceGains, amaze_tiles, demosaic,
-};
+use rohditor_demosaic::{ChannelBalance, DemosaicAlgorithm, amaze_tiles, demosaic};
 use rohditor_edit::CaptureSharpening;
+use rohditor_image::WhiteBalanceGains;
 
 use super::amaze::AmazeExecutor;
 use super::demosaic_tests::{description, frame, highlighted, readback, readback_planes};

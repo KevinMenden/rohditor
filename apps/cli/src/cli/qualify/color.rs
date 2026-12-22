@@ -3,17 +3,17 @@
 //! the camera's own JPEG.
 
 use rohditor_core::{
-    CameraCalibration, CameraLook, CancellationToken, CpuPipeline, CpuPreviewWorkspace,
-    OutputPolicy, PreviewOptions, RenderOptions, ResolvedCameraColor, WhiteBalanceCoordinates,
+    CameraLook, CancellationToken, CpuPipeline, CpuPreviewWorkspace, OutputPolicy, PreviewOptions,
+    RenderOptions, ResolvedCameraColor, WhiteBalanceCoordinates,
     camera_gains_from_as_shot_coordinates, coordinates_from_camera_gains_relative_to_as_shot,
     resolve_camera_color,
 };
 use rohditor_edit::{
     CameraProfileSelection, EditRecipe, TEMPERATURE_RANGE, TINT_RANGE, WhiteBalance,
 };
-use rohditor_image::DisplayRgbImage;
+use rohditor_image::{CameraMatrixOrigin, DisplayRgbImage};
 use rohditor_look::{Proxy, compare_proxies};
-use rohditor_raw::{CameraMatrixOrigin, RawFileInfo, RawFrame};
+use rohditor_raw::{RawFileInfo, RawFrame};
 
 use super::report::Check;
 
@@ -42,7 +42,7 @@ const CAMERA_MATCH_LONG_EDGE: usize = 768;
 /// Resolve the automatic camera color with the As Shot white balance.
 pub(super) fn resolve(info: &RawFileInfo) -> Result<ResolvedCameraColor, Check> {
     resolve_camera_color(
-        &CameraCalibration::from_raw_info(info),
+        &info.camera_calibration(),
         &CameraProfileSelection::Automatic,
         WhiteBalance::AsShot,
     )

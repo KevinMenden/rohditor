@@ -6,8 +6,8 @@
 //! Its result is fully denoised; the recipe's denoise strength
 //! (`noise_reduction.neural`) puts part of the removed noise back ([`Grain`]).
 
-use rohditor_demosaic::{DemosaicAlgorithm, WhiteBalanceGains};
-use rohditor_image::{LinearRgbImage, MosaicImage};
+use rohditor_demosaic::DemosaicAlgorithm;
+use rohditor_image::{LinearRgbImage, MosaicImage, WhiteBalanceGains};
 use rohditor_neural::{Grain, NeuralDemosaicer, blend_highlights, needs_highlight_fallback};
 
 use crate::{CancellationToken, PipelineError};

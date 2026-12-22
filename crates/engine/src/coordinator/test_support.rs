@@ -4,10 +4,10 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use rohditor_image::Orientation;
+use rohditor_image::{CameraColorMatrix, Orientation};
 use rohditor_raw::{
-    CameraColorMatrix, CaptureMetadata, CfaPattern, EncodedPreview, LevelPattern,
-    PhotometricInterpretation, RawDecoder, RawError, RawFileInfo, RawFrame, RawSession,
+    CaptureMetadata, CfaPattern, EncodedPreview, LevelPattern, PhotometricInterpretation,
+    RawDecoder, RawError, RawFileInfo, RawFrame, RawSession,
 };
 
 /// Serves a fixed frame per path, and fails to open any other path.
@@ -101,7 +101,7 @@ pub(crate) fn sized_frame(width: usize, height: usize) -> RawFrame {
             color_matrices: vec![CameraColorMatrix {
                 illuminant: "D65".to_owned(),
                 values: vec![1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
-                origin: rohditor_raw::CameraMatrixOrigin::DecoderDatabase,
+                origin: rohditor_image::CameraMatrixOrigin::DecoderDatabase,
             }],
             orientation: Orientation::Normal,
             capture: CaptureMetadata::default(),

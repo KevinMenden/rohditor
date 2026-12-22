@@ -4,6 +4,7 @@
 //! zero denominator), so callers pick their own placeholder.
 
 use crate::model::{CaptureMetadata, RationalValue, RawFileInfo};
+use rohditor_image::CameraCalibration;
 
 /// Reciprocals this close to a whole number are shown as `1/N`.
 const RECIPROCAL_TOLERANCE: f64 = 0.05;
@@ -101,6 +102,20 @@ impl CaptureMetadata {
 }
 
 impl RawFileInfo {
+    /// The camera facts that color rendering needs, without the rest of the metadata.
+    #[must_use]
+    pub fn camera_calibration(&self) -> CameraCalibration {
+        CameraCalibration {
+            make: self.make.clone(),
+            model: self.model.clone(),
+            clean_make: self.clean_make.clone(),
+            clean_model: self.clean_model.clone(),
+            as_shot_white_balance: self.as_shot_white_balance,
+            xyz_to_camera: self.xyz_to_camera,
+            color_matrices: self.color_matrices.clone(),
+        }
+    }
+
     /// Normalized camera make and model, e.g. `Sony ILCE-7M4`.
     #[must_use]
     pub fn camera_label(&self) -> String {

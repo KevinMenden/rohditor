@@ -5,6 +5,7 @@ use rohditor_neural::UpscaleFactor;
 use serde::{Deserialize, Serialize};
 
 use super::{ExportError, OutputSharpening};
+use crate::DitherMode;
 
 pub const JPEG_QUALITY_MIN: u8 = 1;
 pub const JPEG_QUALITY_MAX: u8 = 100;
@@ -133,15 +134,6 @@ impl OutputBitDepth {
             Self::Sixteen => 2,
         }
     }
-}
-
-/// Quantization dithering applied after the output transfer function.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum DitherMode {
-    #[default]
-    None,
-    Ordered8x8,
 }
 
 /// Display color space an export is encoded in and tagged with. Previews are

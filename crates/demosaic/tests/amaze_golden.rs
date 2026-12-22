@@ -11,8 +11,8 @@
 //! output against the reference tools (`crates/reference`), and replace the
 //! expected hashes below with the ones the failure message prints.
 
-use rohditor_demosaic::{DemosaicAlgorithm, WhiteBalanceGains, demosaic};
-use rohditor_image::{BayerPattern, MosaicImage};
+use rohditor_demosaic::{DemosaicAlgorithm, demosaic};
+use rohditor_image::{BayerPattern, MosaicImage, WhiteBalanceGains};
 
 const WIDTH: usize = 513;
 const HEIGHT: usize = 389;

@@ -56,6 +56,12 @@ assert_no_dependencies rohditor-cli 'rohditor-desktop'
 # an app store may not accept, and no desktop runtime.
 assert_no_dependencies rohditor-mobile \
     'rohditor-(raw|demosaic|highlight|optics|gpu|engine|cli|desktop)'
+# It renders with core without the `raw` feature, which must leave those crates out as well.
+if cargo tree --locked --edges normal --prefix none --package rohditor-core --no-default-features \
+    | grep -Eq '^rohditor-(raw|demosaic|highlight|optics) '; then
+    echo "rohditor-core without its raw feature depends on a RAW-side crate" >&2
+    exit 1
+fi
 # The shared app directories stay a leaf.
 # (`tail` skips the package itself, which `cargo tree` lists first.)
 if cargo tree --locked --edges normal --prefix none --package rohditor-app-dirs \
@@ -101,6 +107,8 @@ cargo fmt --all --check
 # The vendored GPUI renderer (apps/desktop/vendor/gpui_renderer_wgpu) is a workspace member, as every
 # path dependency below the root is, but keeps its upstream lints. Its tests are off.
 cargo clippy --workspace --exclude gpui_renderer_wgpu --no-deps --all-targets --locked -- -D warnings
+# What the phone app builds.
+cargo clippy -p rohditor-core --no-default-features --no-deps --locked -- -D warnings
 # --no-fail-fast reports failures from every test binary, not only the first one that fails.
 cargo test --workspace --locked --no-fail-fast
 

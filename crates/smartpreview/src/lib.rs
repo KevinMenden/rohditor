@@ -40,7 +40,6 @@
 
 #![cfg_attr(test, allow(clippy::unwrap_used))]
 
-mod camera;
 mod error;
 mod file;
 mod pixels;
@@ -48,7 +47,6 @@ mod preview;
 #[cfg(test)]
 mod test_support;
 
-pub use camera::{CameraColor, ColorMatrix, ColorMatrixOrigin};
 pub use error::SmartPreviewError;
 pub use file::{
     FORMAT_VERSION, SMART_PREVIEW_SUFFIX, decode_smart_preview, encode_smart_preview,

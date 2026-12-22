@@ -1,10 +1,10 @@
 use rayon::prelude::*;
 
 use super::{
-    CancellationCheck, DemosaicError, MALVAR_HE_CUTLER_HALO, WhiteBalanceGains, bilinear,
-    checkpoint, require_finite_output,
+    CancellationCheck, DemosaicError, MALVAR_HE_CUTLER_HALO, bilinear, checkpoint,
+    require_finite_output,
 };
-use rohditor_image::{CfaColor, MosaicImage};
+use rohditor_image::{CfaColor, MosaicImage, WhiteBalanceGains};
 
 /// MHC uses a two-pixel neighborhood. The initial deterministic border policy
 /// reconstructs this outer band with the bilinear reference implementation.

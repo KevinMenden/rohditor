@@ -328,10 +328,11 @@ mod tests {
     use std::path::Path;
 
     use super::{
-        CollisionPolicy, DitherMode, ExportColorSpace, ExportFormat, ExportMetadataPolicy,
-        ExportSettings, OutputMedium, OutputSharpening, OutputSharpeningStrength, OutputSize,
-        PngBitDepth, UpscaleFactor,
+        CollisionPolicy, ExportColorSpace, ExportFormat, ExportMetadataPolicy, ExportSettings,
+        OutputMedium, OutputSharpening, OutputSharpeningStrength, OutputSize, PngBitDepth,
+        UpscaleFactor,
     };
+    use crate::DitherMode;
 
     #[test]
     fn settings_validate_quality_and_extensions() {

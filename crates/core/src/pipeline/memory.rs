@@ -1,15 +1,13 @@
 //! Checked working-set estimates used before allocating processing buffers.
 
 use super::prepare::DemosaicedBase;
+use crate::base_render::{dimension_overflow, validate_working_set};
 use crate::cpu::preview_dimensions;
 use crate::highlight::HighlightDiagnostics;
 use crate::{OutputGeometry, PipelineError};
 use rohditor_edit::HighlightMethod;
 use rohditor_raw::RawFrame;
 use std::mem::size_of;
-
-/// Maximum estimated live CPU image buffers for one render operation.
-pub const CPU_WORKING_SET_LIMIT_BYTES: usize = 2 * 1_024 * 1_024 * 1_024;
 
 /// Deterministic buffer-size estimate; this is not an operating-system RSS reading.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -318,26 +316,6 @@ fn live(buffers: &[usize]) -> Result<usize, PipelineError> {
         .iter()
         .try_fold(0_usize, |total, &bytes| total.checked_add(bytes))
         .ok_or_else(|| dimension_overflow(0, 0))
-}
-
-pub(super) fn validate_working_set(estimated_bytes: usize) -> Result<(), PipelineError> {
-    if estimated_bytes <= CPU_WORKING_SET_LIMIT_BYTES {
-        Ok(())
-    } else {
-        Err(PipelineError::WorkingSetLimit {
-            estimated_bytes,
-            max_bytes: CPU_WORKING_SET_LIMIT_BYTES,
-        })
-    }
-}
-
-pub(super) fn dimension_overflow(width: usize, height: usize) -> PipelineError {
-    PipelineError::InvalidDimensions {
-        width,
-        height,
-        row_stride: width,
-        reason: "memory-size calculation overflowed".to_owned(),
-    }
 }
 
 #[cfg(test)]

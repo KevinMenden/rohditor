@@ -2,16 +2,17 @@
 
 use super::camera_source::prepare_reconstructed_preview;
 use super::local_detail;
-use super::local_detail::local_detail_variants;
-use super::local_work::LocalWork;
-use super::memory::{dimension_overflow, memory_estimate, validate_working_set};
+use super::memory::memory_estimate;
 use super::prepare::{
     CpuPreviewWorkspace, DemosaicedBase, ReconstructedPreview, prepare_base,
     prepare_demosaiced_preview, validate_base_recipe,
 };
 use super::timings::StageTimings;
-use super::types::{ExportRenderResult, OutputPolicy, PreviewOptions, RenderOptions, RenderResult};
+use super::types::{ExportRenderResult, PreviewOptions, RenderOptions, RenderResult};
 use crate::analysis::Histogram;
+use crate::base_render::{
+    dimension_overflow, output_geometry, render_output, validate_working_set,
+};
 use crate::cpu::{
     DisplayOutput, Rendition, apply_adjustments_with_local, apply_effects, render_display,
     render_sharpened_export,
@@ -20,10 +21,10 @@ use crate::export_resize::crop_and_resize;
 use crate::plugin_stage::PluginSet;
 use crate::{
     CancellationToken, DitherMode, ExportColorSpace, ExportImage, OutputBitDepth, OutputGeometry,
-    OutputSharpening, OutputSize, PipelineError,
+    OutputPolicy, OutputSharpening, OutputSize, PipelineError, local_detail_variants,
 };
 use rohditor_edit::EditRecipe;
-use rohditor_image::{LinearRgbImage, Orientation};
+use rohditor_image::Orientation;
 use rohditor_neural::{ModelId, NeuralDemosaicer};
 use rohditor_optics::{OpticsProvenance, OpticsService};
 use rohditor_raw::RawFrame;
@@ -212,8 +213,8 @@ impl CpuPipeline {
             .len()
             .checked_mul(size_of::<f32>())
             .ok_or_else(|| dimension_overflow(base.image.width(), base.image.height()))?;
-        let mut geometry = output_geometry(base.image(), base.source_orientation, recipe)?;
-        let local = LocalWork::prepare(base, recipe, &self.plugins, cancellation)?;
+        let geometry = output_geometry(base.image(), base.source_orientation, recipe)?;
+        let local = base.local_work(recipe, &self.plugins, cancellation)?;
         let mut memory = memory_estimate(
             base,
             size_of::<u8>(),
@@ -234,36 +235,30 @@ impl CpuPipeline {
 
         let working = workspace.reset_from(base);
         cancellation.checkpoint()?;
-        let mut timings = StageTimings::default();
-        let adjustments_started = Instant::now();
-        apply_adjustments_with_local(
+        let rendered = render_output(
             working,
+            geometry,
             recipe,
-            local.stage.as_ref(),
-            Rendition::Sdr,
+            &local,
             &self.plugins,
+            output_policy,
             cancellation,
         )?;
-        apply_effects(working, &mut geometry, &recipe.effects, cancellation)?;
-        timings.adjustments = adjustments_started.elapsed();
-
-        let output_started = Instant::now();
-        let (image, output_gamut_diagnostics) = render_display(
-            working,
-            &DisplayOutput::srgb(geometry, output_policy),
-            cancellation,
-        )?;
-        let histogram = Histogram::from_display_rgb8(&image);
-        timings.output_conversion = output_started.elapsed();
-        timings.total = total_started.elapsed();
+        let histogram = Histogram::from_display_rgb8(&rendered.image);
+        let timings = StageTimings {
+            adjustments: rendered.adjustments,
+            output_conversion: rendered.output_conversion,
+            total: total_started.elapsed(),
+            ..StageTimings::default()
+        };
 
         Ok(RenderResult {
-            image,
+            image: rendered.image,
             histogram,
             timings,
             highlight_diagnostics: base.highlight_diagnostics,
             detail: base.detail,
-            output_gamut_diagnostics,
+            output_gamut_diagnostics: rendered.gamut_diagnostics,
             highlight_stats: base.highlight_stats(),
             optics_provenance: base.optics_provenance.clone(),
             memory,
@@ -301,8 +296,8 @@ impl CpuPipeline {
     ) -> Result<RenderResult, PipelineError> {
         let total_started = Instant::now();
         let mut base = prepare_base(self, frame, recipe, options, cancellation)?;
-        let mut geometry = output_geometry(&base.image, base.source_orientation, recipe)?;
-        let local = LocalWork::prepare(&base, recipe, &self.plugins, cancellation)?;
+        let geometry = output_geometry(&base.image, base.source_orientation, recipe)?;
+        let local = base.local_work(recipe, &self.plugins, cancellation)?;
         let memory = memory_estimate(
             &base,
             size_of::<u8>(),
@@ -311,38 +306,26 @@ impl CpuPipeline {
             false,
             local.bytes(),
         )?;
-        let adjustments_started = Instant::now();
-        apply_adjustments_with_local(
+        let rendered = render_output(
             &mut base.image,
+            geometry,
             recipe,
-            local.stage.as_ref(),
-            Rendition::Sdr,
+            &local,
             &self.plugins,
+            options.output_policy,
             cancellation,
         )?;
-        apply_effects(
-            &mut base.image,
-            &mut geometry,
-            &recipe.effects,
-            cancellation,
-        )?;
-        base.timings.adjustments = adjustments_started.elapsed();
-        let output_started = Instant::now();
-        let (image, output_gamut_diagnostics) = render_display(
-            &base.image,
-            &DisplayOutput::srgb(geometry, options.output_policy),
-            cancellation,
-        )?;
-        let histogram = Histogram::from_display_rgb8(&image);
-        base.timings.output_conversion = output_started.elapsed();
+        let histogram = Histogram::from_display_rgb8(&rendered.image);
+        base.timings.adjustments = rendered.adjustments;
+        base.timings.output_conversion = rendered.output_conversion;
         base.timings.total = total_started.elapsed();
         Ok(RenderResult {
-            image,
+            image: rendered.image,
             histogram,
             timings: base.timings,
             highlight_diagnostics: base.highlight_diagnostics,
             detail: base.detail,
-            output_gamut_diagnostics,
+            output_gamut_diagnostics: rendered.gamut_diagnostics,
             highlight_stats: base.highlight_stats(),
             optics_provenance: base.optics_provenance.clone(),
             memory,
@@ -389,7 +372,7 @@ impl CpuPipeline {
         let mut geometry = output_geometry(&base.image, base.source_orientation, recipe)?;
         let (output_width, output_height) = geometry.output_dimensions();
         let target = size.resolve(output_width, output_height);
-        let local = LocalWork::prepare(&base, recipe, &self.plugins, &CancellationToken::new())?;
+        let local = base.local_work(recipe, &self.plugins, &CancellationToken::new())?;
         let memory = memory_estimate(
             &base,
             bit_depth.bytes_per_sample(),
@@ -486,9 +469,8 @@ fn render_base(
     plugins: &PluginSet,
 ) -> Result<RenderResult, PipelineError> {
     validate_base_recipe(&base, recipe)?;
-    let output_policy = options.output_policy;
-    let mut geometry = output_geometry(&base.image, base.source_orientation, recipe)?;
-    let local = LocalWork::prepare(&base, recipe, plugins, &CancellationToken::new())?;
+    let geometry = output_geometry(&base.image, base.source_orientation, recipe)?;
+    let local = base.local_work(recipe, plugins, &CancellationToken::new())?;
     let memory = memory_estimate(
         &base,
         size_of::<u8>(),
@@ -498,30 +480,17 @@ fn render_base(
         local.bytes(),
     )?;
 
-    let adjustments_started = Instant::now();
-    apply_adjustments_with_local(
+    let rendered = render_output(
         &mut base.image,
+        geometry,
         recipe,
-        local.stage.as_ref(),
-        Rendition::Sdr,
+        &local,
         plugins,
+        options.output_policy,
         &CancellationToken::new(),
     )?;
-    apply_effects(
-        &mut base.image,
-        &mut geometry,
-        &recipe.effects,
-        &CancellationToken::new(),
-    )?;
-    base.timings.adjustments = adjustments_started.elapsed();
-
-    let output_started = Instant::now();
-    let (image, output_gamut_diagnostics) = render_display(
-        &base.image,
-        &DisplayOutput::srgb(geometry, output_policy),
-        &CancellationToken::new(),
-    )?;
-    base.timings.output_conversion = output_started.elapsed();
+    base.timings.adjustments = rendered.adjustments;
+    base.timings.output_conversion = rendered.output_conversion;
     base.timings.total = base.timings.metadata
         + base.timings.normalization
         + base.timings.highlight_processing
@@ -540,23 +509,14 @@ fn render_base(
         + base.timings.output_conversion;
 
     Ok(RenderResult {
-        histogram: Histogram::from_display_rgb8(&image),
-        image,
+        histogram: Histogram::from_display_rgb8(&rendered.image),
+        image: rendered.image,
         timings: base.timings,
         highlight_diagnostics: base.highlight_diagnostics,
         detail: base.detail,
-        output_gamut_diagnostics,
+        output_gamut_diagnostics: rendered.gamut_diagnostics,
         highlight_stats: base.highlight_stats(),
         optics_provenance: base.optics_provenance.clone(),
         memory,
     })
-}
-
-pub(super) fn output_geometry(
-    image: &LinearRgbImage<f32>,
-    source_orientation: Orientation,
-    recipe: &EditRecipe,
-) -> Result<OutputGeometry, PipelineError> {
-    let developed = (image.width(), image.height());
-    OutputGeometry::adjusted(developed, source_orientation, &recipe.geometry)
 }

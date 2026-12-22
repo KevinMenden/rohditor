@@ -5,8 +5,8 @@
 
 use rohditor_edit::EditRecipe;
 
-use super::memory::validate_working_set;
 use super::prepare::DemosaicedBase;
+use crate::base_render::validate_working_set;
 use crate::cpu::{MaskAlphaImage, refine_layer_peak_bytes, render_mask_overlay_from_image};
 use crate::{CancellationToken, PipelineError};
 

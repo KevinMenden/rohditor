@@ -6,107 +6,21 @@
 //! about 40 MP the steps run in strips (see [`super::strips`]), with the same result.
 use std::time::{Duration, Instant};
 
-use rohditor_demosaic::WhiteBalanceGains;
 use rohditor_detail::{
     CHROMA_HALO, ChromaDenoise, DetailError, FalseColor, LUMA_HALO, LumaDenoise, NoiseProfiles,
     chroma_scratch_bytes, denoise_chroma, denoise_luma, estimate_noise_profiles, false_color_halo,
     false_color_scratch_bytes, luma_scratch_bytes, noise_profiles_scratch_bytes,
     suppress_false_color,
 };
-use rohditor_edit::{
-    CaptureSharpening, DetailSettings, EditRecipe, FalseColorSuppression, HighlightMethod,
-    NoiseReduction,
-};
-use rohditor_image::LinearRgbImage;
+use rohditor_edit::{EditRecipe, FalseColorSuppression, HighlightMethod, NoiseReduction};
+use rohditor_image::{LinearRgbImage, WhiteBalanceGains};
 use rohditor_raw::RawFrame;
 
 use super::detail_contract::DetailContract;
-use super::memory::{self, dimension_overflow};
 use super::strips::StripPlan;
+use crate::base_render::{dimension_overflow, validate_working_set as check_working_set};
 use crate::{CancellationToken, CaptureSharpeningContract, PipelineError, sharpening};
-
-/// Bump when the noise-reduction output changes for the same settings.
-pub const NOISE_REDUCTION_ALGORITHM_VERSION: u16 = 1;
-/// Bump when the false-color suppression output changes for the same settings.
-pub const FALSE_COLOR_ALGORITHM_VERSION: u16 = 1;
-
-/// Settings and implementation identity of an already processed base: every
-/// detail step that ran, so a cached source is reused only for the same work.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct DetailProvenance {
-    pub false_color: Option<FalseColorSuppression>,
-    pub noise_reduction: Option<NoiseReduction>,
-    pub capture_sharpening: Option<CaptureSharpening>,
-    pub false_color_version: u16,
-    pub noise_reduction_version: u16,
-    pub capture_sharpening_version: u16,
-}
-
-impl DetailProvenance {
-    /// `None` when the recipe has no active detail step.
-    #[must_use]
-    pub fn for_recipe(recipe: &EditRecipe) -> Option<Self> {
-        Self::for_settings(recipe.detail_settings())
-    }
-
-    /// `None` when no step of `settings` is active.
-    #[must_use]
-    pub fn for_settings(settings: DetailSettings) -> Option<Self> {
-        // The texture setting is parked while luminance reduction is off, so
-        // it must not make otherwise identical work look different.
-        let noise_reduction = settings
-            .noise_reduction
-            .is_active()
-            .then(|| NoiseReduction {
-                luminance_detail: if settings.noise_reduction.luminance_active() {
-                    settings.noise_reduction.luminance_detail
-                } else {
-                    NoiseReduction::default().luminance_detail
-                },
-                // The neural demosaic's strength acts before this stage.
-                neural: NoiseReduction::default().neural,
-                ..settings.noise_reduction
-            });
-        let capture_sharpening = settings
-            .capture_sharpening
-            .is_active()
-            .then_some(settings.capture_sharpening);
-        let false_color = settings
-            .false_color
-            .is_active()
-            .then_some(settings.false_color);
-        (false_color.is_some() || noise_reduction.is_some() || capture_sharpening.is_some())
-            .then_some(Self {
-                false_color,
-                noise_reduction,
-                capture_sharpening,
-                false_color_version: FALSE_COLOR_ALGORITHM_VERSION,
-                noise_reduction_version: NOISE_REDUCTION_ALGORITHM_VERSION,
-                capture_sharpening_version: sharpening::CAPTURE_SHARPENING_ALGORITHM_VERSION,
-            })
-    }
-}
-
-impl DetailProvenance {
-    /// Copy the recorded detail settings into `recipe` (inactive when `None`).
-    pub fn write_settings(provenance: Option<Self>, recipe: &mut EditRecipe) {
-        recipe.false_color = provenance.and_then(|p| p.false_color).unwrap_or_default();
-        recipe.noise_reduction = provenance
-            .and_then(|p| p.noise_reduction)
-            .unwrap_or_default();
-        recipe.capture_sharpening = provenance
-            .and_then(|p| p.capture_sharpening)
-            .unwrap_or_default();
-    }
-}
-
-/// Whether any step of the detail stage has work to do for `recipe`.
-#[must_use]
-pub fn detail_is_active(recipe: &EditRecipe) -> bool {
-    recipe.false_color.is_active()
-        || recipe.noise_reduction.is_active()
-        || recipe.capture_sharpening.is_active()
-}
+use crate::{DetailProvenance, detail_is_active};
 
 #[derive(Debug, Clone)]
 pub(super) struct DetailStage {
@@ -217,7 +131,7 @@ pub(super) fn validate_working_set(
                     .and_then(|raw| n.checked_add(raw))
             })
             .ok_or_else(|| dimension_overflow(frame.info.width, frame.info.height))?;
-        memory::validate_working_set(bytes)?;
+        check_working_set(bytes)?;
     }
     Ok(())
 }
@@ -394,6 +308,7 @@ pub(super) fn ceilings(recipe: &EditRecipe, gains: WhiteBalanceGains) -> [f32; 3
 
 #[cfg(test)]
 mod tests {
+    use rohditor_edit::CaptureSharpening;
     use rohditor_image::LinearRgbSpace;
 
     use super::*;
@@ -519,7 +434,7 @@ mod tests {
         recipe.noise_reduction.luminance = 0.5;
         recipe.capture_sharpening.enabled = true;
         let scratch = scratch_bytes(&recipe, width, height).expect("scratch");
-        assert!(live + scratch <= memory::CPU_WORKING_SET_LIMIT_BYTES);
+        assert!(live + scratch <= crate::CPU_WORKING_SET_LIMIT_BYTES);
     }
 
     #[test]

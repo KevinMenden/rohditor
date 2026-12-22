@@ -23,8 +23,8 @@ pub use lens_correction::{
     ChromaticCurves, EmbeddedCorrectionSource, EmbeddedLensCorrection, RadialCurve, RadialFrame,
 };
 pub use model::{
-    CameraColorMatrix, CameraMatrixOrigin, CaptureMetadata, CfaPattern, EmbeddedPreviewInfo,
-    EncodedPreview, EncodedPreviewFormat, ImageRect, LevelPattern, PhotometricInterpretation,
-    RationalValue, RawFileInfo, RawFrame, SourceIdentity,
+    CaptureMetadata, CfaPattern, EmbeddedPreviewInfo, EncodedPreview, EncodedPreviewFormat,
+    ImageRect, LevelPattern, PhotometricInterpretation, RationalValue, RawFileInfo, RawFrame,
+    SourceIdentity,
 };
 pub use rawler_adapter::RawlerDecoder;

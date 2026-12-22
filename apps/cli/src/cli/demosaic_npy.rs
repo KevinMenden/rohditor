@@ -17,13 +17,13 @@ use std::sync::Arc;
 
 use anyhow::{Context, Result, bail};
 use rohditor_core::write_output_bytes;
-use rohditor_demosaic::{DemosaicAlgorithm, WhiteBalanceGains, demosaic};
+use rohditor_demosaic::{DemosaicAlgorithm, demosaic};
 use rohditor_detail::{
     ChromaDenoise, LumaDenoise, NeverCancelled, denoise_chroma, denoise_luma,
     estimate_noise_profiles,
 };
 use rohditor_edit::{EditRecipe, NoiseReduction};
-use rohditor_image::{BayerPattern, LinearRgbImage, MosaicImage};
+use rohditor_image::{BayerPattern, LinearRgbImage, MosaicImage, WhiteBalanceGains};
 use rohditor_neural::NeuralDemosaicer;
 
 use super::npy::{encode_f32, read_f32};

@@ -12,10 +12,10 @@ pub(super) fn setup() -> (SpatialCache, RawFrame) {
     frame.info.height = 9;
     frame.row_stride = 13;
     frame.info.white_levels = vec![65535.0];
-    frame.info.color_matrices = vec![rohditor_raw::CameraColorMatrix {
+    frame.info.color_matrices = vec![rohditor_image::CameraColorMatrix {
         illuminant: "D65".into(),
         values: vec![1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
-        origin: rohditor_raw::CameraMatrixOrigin::DecoderDatabase,
+        origin: rohditor_image::CameraMatrixOrigin::DecoderDatabase,
     }];
     frame.mosaic = (0..117)
         .map(|i| (1000 + i * 421) as u16)

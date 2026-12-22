@@ -2,10 +2,9 @@ use std::error::Error;
 
 use rayon::ThreadPoolBuilder;
 use rohditor_demosaic::{
-    AMAZE_HALO, DemosaicAlgorithm, DemosaicError, RCD_HALO, WhiteBalanceGains, demosaic,
-    mirror_coordinate,
+    AMAZE_HALO, DemosaicAlgorithm, DemosaicError, RCD_HALO, demosaic, mirror_coordinate,
 };
-use rohditor_image::{BayerPattern, CfaColor, ImageError, MosaicImage};
+use rohditor_image::{BayerPattern, CfaColor, ImageError, MosaicImage, WhiteBalanceGains};
 
 const PATTERNS: [BayerPattern; 4] = [
     BayerPattern::Rggb,

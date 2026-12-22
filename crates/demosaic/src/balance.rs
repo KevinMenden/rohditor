@@ -15,9 +15,9 @@
 //! gain) clips at `min(gain)` instead of at 1.
 
 use rayon::prelude::*;
-use rohditor_image::{MosaicImage, allocate_zeroed_f32};
+use rohditor_image::{MosaicImage, WhiteBalanceGains, allocate_zeroed_f32};
 
-use crate::{CancellationCheck, DemosaicError, WhiteBalanceGains, checkpoint};
+use crate::{CancellationCheck, DemosaicError, checkpoint};
 
 #[derive(Debug, Clone, Copy)]
 /// Channel gains normalized for reconstruction. Shared with GPU executors so
