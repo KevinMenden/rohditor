@@ -52,6 +52,10 @@ if cargo tree --locked --edges normal --prefix none --package rohditor-agent \
     exit 1
 fi
 assert_no_dependencies rohditor-cli 'rohditor-desktop'
+# The phone app ships no code derived from RawTherapee or darktable (THIRD_PARTY_NOTICES.md), which
+# an app store may not accept, and no desktop runtime.
+assert_no_dependencies rohditor-mobile \
+    'rohditor-(raw|demosaic|highlight|optics|gpu|engine|cli|desktop)'
 # The shared app directories stay a leaf.
 # (`tail` skips the package itself, which `cargo tree` lists first.)
 if cargo tree --locked --edges normal --prefix none --package rohditor-app-dirs \

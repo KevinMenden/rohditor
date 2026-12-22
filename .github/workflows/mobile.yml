@@ -1,0 +1,53 @@
+name: Phone app
+
+# Only for changes that can affect the phone app, so desktop-only pull requests stay fast.
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - "apps/mobile/**"
+      - "crates/camera-profile/**"
+      - "crates/color/**"
+      - "crates/edit/**"
+      - "crates/image/**"
+      - "Cargo.lock"
+      - "Cargo.toml"
+      - "rust-toolchain.toml"
+      - ".github/workflows/mobile.yml"
+  pull_request:
+    paths: *paths
+
+permissions:
+  contents: read
+
+env:
+  FLUTTER_VERSION: 3.50.4
+  FLUTTER_SHA256: 42e2c5ae1fb14b1653570b17d5f7b30d11cc3fb412d03e695ef8150bb8abf468
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/mobile
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the pinned Rust version with the Android targets, and cargo-ndk
+        run: |
+          version=$(sed -n 's/^channel = "\(.*\)"/\1/p' ../../rust-toolchain.toml)
+          rustup toolchain install "$version" --profile minimal
+          rustup target add aarch64-linux-android x86_64-linux-android --toolchain "$version"
+          cargo install --locked cargo-ndk@4.1.2
+      - name: Install Flutter
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL -o flutter.tar.xz "https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_${FLUTTER_VERSION}-stable.tar.xz"
+          echo "$FLUTTER_SHA256  flutter.tar.xz" | sha256sum --check
+          tar xf flutter.tar.xz
+          echo "$PWD/flutter/bin" >> "$GITHUB_PATH"
+      - run: flutter pub get --enforce-lockfile
+      - run: flutter analyze
+      - run: flutter test
+      - run: cargo test --locked -p rohditor-mobile
+      - name: Build the debug APK
+        run: flutter build apk --debug --target-platform android-arm64,android-x64

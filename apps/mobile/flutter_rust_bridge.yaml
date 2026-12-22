@@ -1,0 +1,6 @@
+# Input of `flutter_rust_bridge_codegen generate` (run in this directory).
+rust_input: crate::api
+rust_root: rust/
+dart_output: lib/src/rust
+# Hand image buffers to Dart without a copy. The default codec writes them byte by byte.
+full_dep: true
