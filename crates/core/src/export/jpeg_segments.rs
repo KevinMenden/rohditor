@@ -1,8 +1,7 @@
-//! JPEG marker-segment framing and splicing, just enough to add APPn segments to the output of
-//! an encoder.
+//! JPEG marker-segment framing and splicing, just enough to add APPn segments (XMP, gain-map
+//! metadata) to the output of an encoder.
 
-use super::assembly_error;
-use crate::ExportError;
+use super::ExportError;
 
 pub(super) const APP1: u8 = 0xE1;
 pub(super) const APP2: u8 = 0xE2;
@@ -23,7 +22,7 @@ pub(super) fn app_segment(
     // The length field counts itself, but not the two marker bytes.
     let length = 2 + signature.len() + payload.len();
     let length = u16::try_from(length)
-        .map_err(|_| assembly_error(format!("a {length}-byte APP segment is too long")))?;
+        .map_err(|_| segment_error(format!("a {length}-byte APP segment is too long")))?;
     let mut segment = Vec::with_capacity(usize::from(length) + 2);
     segment.extend_from_slice(&[0xFF, marker]);
     segment.extend_from_slice(&length.to_be_bytes());
@@ -32,16 +31,27 @@ pub(super) fn app_segment(
     Ok(segment)
 }
 
+/// The APP1 segment of an XMP packet. JPEG readers expect all of it in one segment, so the
+/// text must fit.
+pub(super) fn xmp_segment(packet: &str) -> Result<Vec<u8>, ExportError> {
+    app_segment(APP1, XMP_SIGNATURE, packet.as_bytes()).map_err(|_| {
+        segment_error(format!(
+            "the title, caption and keywords need {} bytes, more than the 64 KB a JPEG holds",
+            packet.len()
+        ))
+    })
+}
+
 /// Offset just after the APPn segments that follow SOI (JFIF, ICC, EXIF), where further APPn
 /// segments can go without displacing the ones readers expect first.
 pub(super) fn app_insertion_point(jpeg: &[u8]) -> Result<usize, ExportError> {
     if !jpeg.starts_with(&SOI) {
-        return Err(assembly_error("encoder output does not start with SOI"));
+        return Err(segment_error("encoder output does not start with SOI"));
     }
     let mut position = SOI.len();
     loop {
         let Some(&[0xFF, marker, high, low]) = jpeg.get(position..position + 4) else {
-            return Err(assembly_error("encoder output ends inside its header"));
+            return Err(segment_error("encoder output ends inside its header"));
         };
         if !(0xE0..=0xEF).contains(&marker) {
             return Ok(position);
@@ -62,6 +72,13 @@ pub(super) fn insert(jpeg: &[u8], position: usize, segments: &[&[u8]]) -> Vec<u8
     out
 }
 
+fn segment_error(reason: impl Into<String>) -> ExportError {
+    ExportError::MetadataConfiguration {
+        format: "JPEG",
+        reason: reason.into(),
+    }
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
@@ -72,6 +89,8 @@ mod tests {
         let segment = app_segment(APP2, b"AB\0", &[7, 8]).unwrap();
         assert_eq!(segment, [0xFF, 0xE2, 0, 7, b'A', b'B', 0, 7, 8]);
         assert!(app_segment(APP1, b"", &vec![0; 65_534]).is_err());
+        let error = xmp_segment(&"x".repeat(70_000)).unwrap_err().to_string();
+        assert!(error.contains("70000 bytes"), "{error}");
     }
 
     #[test]

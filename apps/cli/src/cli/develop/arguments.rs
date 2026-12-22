@@ -161,6 +161,8 @@ pub(super) fn develop_export_settings(
             DitherMode::None
         },
         metadata: arguments.metadata.into(),
+        // This command reads no sidecar, so there is nothing to write.
+        descriptive_metadata: false,
         collision: CollisionPolicy::overwrite_if(arguments.force),
         size: match (arguments.long_edge, arguments.fit) {
             (Some(pixels), _) => OutputSize::LongEdge { pixels },

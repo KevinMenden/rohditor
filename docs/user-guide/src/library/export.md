@@ -29,6 +29,9 @@ To export several photos at once, select them in the filmstrip with <kbd>Ctrl</k
   **Display P3**.
 - Set **Sharpening** to **Screen**, or to the paper you print on. The preview does not show it.
 - Save settings you use often as an export preset, at the top of the dialog.
+- To put your name and copyright into every exported file, fill in **Default creator** and
+  **Default copyright** under **Settings → Library → Exports**. Keywords from a photo's `.xmp`
+  file are written too, except into PNG files.
 - Rohditor remembers your last export settings, and never replaces an existing file unless you
   allow it.
 - **AI upscale** makes the photo 2 or 4 times larger. Download its model first, under

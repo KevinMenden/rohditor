@@ -175,6 +175,7 @@ pub(super) fn quality_crops(
         },
         dithering: DitherMode::None,
         metadata: ExportMetadataPolicy::None,
+        descriptive_metadata: false,
         collision: CollisionPolicy::overwrite_if(force),
         size: OutputSize::Original,
         sharpening: None,

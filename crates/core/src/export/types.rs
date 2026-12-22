@@ -170,7 +170,7 @@ impl ExportColorSpace {
     }
 }
 
-/// Source metadata included in the exported file.
+/// Capture metadata of the source included in the exported file.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ExportMetadataPolicy {
@@ -287,6 +287,10 @@ pub struct ExportSettings {
     pub format: ExportFormat,
     pub dithering: DitherMode,
     pub metadata: ExportMetadataPolicy,
+    /// Write the photo's title, caption, keywords, creator and copyright
+    /// ([`DescriptiveMetadata`](super::DescriptiveMetadata)) into the file.
+    #[serde(default = "default_true")]
+    pub descriptive_metadata: bool,
     pub collision: CollisionPolicy,
     pub size: OutputSize,
     /// Applied after resize, on export only. `None` leaves pixels untouched.
@@ -300,6 +304,10 @@ pub struct ExportSettings {
     pub upscale: Option<UpscaleFactor>,
 }
 
+const fn default_true() -> bool {
+    true
+}
+
 impl Default for ExportSettings {
     fn default() -> Self {
         Self {
@@ -308,6 +316,7 @@ impl Default for ExportSettings {
             },
             dithering: DitherMode::None,
             metadata: ExportMetadataPolicy::Safe,
+            descriptive_metadata: true,
             collision: CollisionPolicy::Skip,
             size: OutputSize::Original,
             sharpening: None,

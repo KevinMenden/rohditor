@@ -3,8 +3,8 @@
 //! The `tiff` crate writes strips of about one megabyte, compressing each
 //! strip on its own, so a large 16-bit image is never copied or compressed as
 //! a whole. Metadata goes into the main directory (ICC profile, make, model,
-//! software) and an Exif sub-directory, the structure Lightroom and
-//! darktable read.
+//! software, copyright, XMP) and an Exif sub-directory, the structure Lightroom
+//! and darktable read.
 
 use std::io::{Seek, Write};
 
@@ -13,11 +13,14 @@ use tiff::encoder::{Compression, DirectoryEncoder, TiffEncoder, TiffKind, colort
 use tiff::tags::{Predictor, Tag, Type};
 use tiff::{Directory, TiffError, TiffFormatError, TiffResult};
 
-use super::exif::{SafeMetadata, TiffField};
+use super::exif::{EmbeddedMetadata, TiffField};
 use super::{ExportImage, TiffCompression};
 
+/// The tag of an XMP packet, which the `tiff` crate has no name for.
+const XMP_TAG: u16 = 700;
+
 /// Encode `image` as a single-image TIFF with the ICC profile embedded and,
-/// when `metadata` is present, the safe capture fields.
+/// when `metadata` is present, its EXIF fields and its XMP packet.
 pub(super) fn encode_tiff<W: Write + Seek>(
     writer: W,
     image: &ExportImage,
@@ -25,7 +28,7 @@ pub(super) fn encode_tiff<W: Write + Seek>(
     height: u32,
     compression: TiffCompression,
     icc_profile: &[u8],
-    metadata: Option<&SafeMetadata>,
+    metadata: Option<&EmbeddedMetadata<'_>>,
 ) -> TiffResult<()> {
     let mut encoder = TiffEncoder::new(writer)?;
     match compression {
@@ -61,6 +64,10 @@ pub(super) fn encode_tiff<W: Write + Seek>(
             directory.write_tag(Tag::IccProfile, icc_profile)?;
             if let Some(metadata) = metadata {
                 add_fields(directory, &metadata.ifd0)?;
+                if let Some(descriptive) = metadata.descriptive {
+                    let packet = descriptive.xmp_packet();
+                    directory.write_tag(Tag::from_u16_exhaustive(XMP_TAG), packet.as_bytes())?;
+                }
             }
             if let Some(offset) = exif_offset {
                 directory.write_tag(Tag::ExifDirectory, offset)?;

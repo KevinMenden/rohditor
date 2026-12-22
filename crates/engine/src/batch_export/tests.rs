@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use rohditor_catalog::photo_metadata::PhotoMetadata;
 use rohditor_core::{
     CollisionPolicy, CpuPipeline, ExportFolder, ExportFormat, ExportNaming, ExportSettings,
     FileNameTemplate, PhotoNameInfo, RenderOptions,
@@ -22,6 +23,7 @@ use rohditor_raw::{
 
 use super::runner::BatchRunner;
 use super::*;
+use crate::export_metadata::ExportCredits;
 use crate::persistence;
 
 static NEXT_DIRECTORY: AtomicU64 = AtomicU64::new(0);
@@ -228,6 +230,7 @@ fn run_with_settings(
         recipe: RecipeSource::Sidecar,
         noise_cache: None,
         upscaler: None,
+        credits: ExportCredits::default(),
     };
     let prepared = Prepared::new(&request).unwrap();
     let runner = BatchRunner::new(
@@ -239,6 +242,7 @@ fn run_with_settings(
         ExportBackend::Cpu,
         None,
         None,
+        request.credits,
     );
     let mut events = Vec::new();
     let summary = runner.run(prepared.sources, prepared.plans, cancel, &mut |event| {
@@ -309,6 +313,77 @@ fn photos_are_exported_in_order_with_ordered_events() {
     let second_start = shape.iter().position(|s| s == "start 1").unwrap();
     assert!(first_finish < second_start, "photos never overlap");
     assert!(matches!(events.last(), Some(BatchEvent::Finished(last)) if *last == summary));
+}
+
+#[test]
+fn exports_carry_the_sidecars_words_and_the_default_credits() {
+    let directory = TestDirectory::new();
+    let [described, bare] = ["a.arw", "b.arw"].map(|name| directory.photo(name));
+    persistence::update_photo_metadata(&described, |_| PhotoMetadata {
+        title: "Dawn".to_owned(),
+        keywords: Some(vec!["heron".to_owned()]),
+        copyright: "CC BY 4.0".to_owned(),
+        ..PhotoMetadata::default()
+    })
+    .unwrap();
+    let export = |settings: ExportSettings| {
+        let request = BatchRequest {
+            photos: [&described, &bare]
+                .map(|photo| PhotoNameInfo::from_path(photo))
+                .to_vec(),
+            settings,
+            naming: naming(CollisionPolicy::Overwrite),
+            render_options: RenderOptions::default(),
+            backend: ExportBackend::Cpu,
+            recipe: RecipeSource::Sidecar,
+            noise_cache: None,
+            upscaler: None,
+            credits: ExportCredits {
+                creator: "Zoë".to_owned(),
+                copyright: "© Zoë".to_owned(),
+            },
+        };
+        let prepared = Prepared::new(&request).unwrap();
+        let runner = BatchRunner::new(
+            Arc::new(FakeDecoder::default()),
+            CpuPipeline::default(),
+            prepared.settings,
+            prepared.recipe,
+            request.render_options,
+            ExportBackend::Cpu,
+            None,
+            None,
+            request.credits,
+        );
+        let summary = runner.run(
+            prepared.sources,
+            prepared.plans,
+            &AtomicBool::new(false),
+            &mut |_| {},
+        );
+        assert_eq!(summary.exported(), 2, "{summary:?}");
+        ["a-edited.jpg", "b-edited.jpg"].map(|name| {
+            let bytes = fs::read(directory.0.join(name)).unwrap();
+            String::from_utf8_lossy(&bytes).into_owned()
+        })
+    };
+    let jpeg = ExportSettings {
+        format: ExportFormat::Jpeg { quality: 90 },
+        ..ExportSettings::default()
+    };
+
+    let [described_file, bare_file] = export(jpeg);
+    for text in ["Dawn", "heron", "CC BY 4.0", "Zoë"] {
+        assert!(described_file.contains(text), "no {text}");
+    }
+    assert!(!described_file.contains("© Zoë"), "the photo has its own");
+    assert!(bare_file.contains("© Zoë"));
+
+    let [described_file, bare_file] = export(ExportSettings {
+        descriptive_metadata: false,
+        ..jpeg
+    });
+    assert!(!described_file.contains("Dawn") && !bare_file.contains("Zoë"));
 }
 
 #[test]
@@ -612,6 +687,7 @@ fn a_batch_without_photos_or_with_a_bad_subfolder_does_not_start() {
         recipe: RecipeSource::Sidecar,
         noise_cache: None,
         upscaler: None,
+        credits: ExportCredits::default(),
     };
 
     let none = BatchExport::start(
@@ -655,6 +731,7 @@ fn a_started_batch_reports_events_and_wakes_the_frontend() {
         recipe: RecipeSource::Sidecar,
         noise_cache: None,
         upscaler: None,
+        credits: ExportCredits::default(),
     };
 
     let batch = BatchExport::start(
@@ -710,6 +787,7 @@ fn a_file_that_appears_after_planning_is_not_overwritten() {
         recipe: RecipeSource::Sidecar,
         noise_cache: None,
         upscaler: None,
+        credits: ExportCredits::default(),
     };
     // Planned while the destination is free ...
     let prepared = Prepared::new(&request).unwrap();
@@ -725,6 +803,7 @@ fn a_file_that_appears_after_planning_is_not_overwritten() {
         ExportBackend::Cpu,
         None,
         None,
+        request.credits,
     );
 
     let summary = runner.run(
@@ -766,6 +845,7 @@ fn a_fixed_recipe_replaces_every_sidecar() {
             recipe: recipe.clone(),
             noise_cache: None,
             upscaler: None,
+            credits: ExportCredits::default(),
         };
         let prepared = Prepared::new(&request).unwrap();
         let summary = BatchRunner::new(
@@ -777,6 +857,7 @@ fn a_fixed_recipe_replaces_every_sidecar() {
             request.backend,
             None,
             None,
+            ExportCredits::default(),
         )
         .run(
             prepared.sources,
@@ -823,6 +904,7 @@ fn an_invalid_fixed_recipe_stops_the_batch_before_it_starts() {
         recipe: RecipeSource::Fixed(Box::new(recipe)),
         noise_cache: None,
         upscaler: None,
+        credits: ExportCredits::default(),
     };
 
     assert!(matches!(
@@ -847,6 +929,7 @@ fn a_photo_without_a_sidecar_uses_and_fills_the_noise_cache() {
             ExportBackend::Cpu,
             cache,
             None,
+            ExportCredits::default(),
         )
     };
     let mut frame = fake_frame();
@@ -950,6 +1033,7 @@ fn batch_upscaling_scales_outputs_validates_settings_and_cancels() {
         recipe: RecipeSource::Sidecar,
         noise_cache: None,
         upscaler: Some(Arc::clone(&upscaler)),
+        credits: ExportCredits::default(),
     };
     let mut missing_model = base_request();
     missing_model.upscaler = None;
@@ -983,6 +1067,7 @@ fn batch_upscaling_scales_outputs_validates_settings_and_cancels() {
         ExportBackend::Cpu,
         None,
         request.upscaler,
+        ExportCredits::default(),
     )
     .run(
         prepared.sources,
@@ -1030,6 +1115,7 @@ fn batch_upscaling_scales_outputs_validates_settings_and_cancels() {
         recipe: RecipeSource::Sidecar,
         noise_cache: None,
         upscaler: Some(cancelling_upscaler),
+        credits: ExportCredits::default(),
     };
     let prepared_cancel = Prepared::new(&cancel_req).unwrap();
     let cancel_summary = BatchRunner::new(
@@ -1041,6 +1127,7 @@ fn batch_upscaling_scales_outputs_validates_settings_and_cancels() {
         ExportBackend::Cpu,
         None,
         cancel_req.upscaler,
+        ExportCredits::default(),
     )
     .run(
         prepared_cancel.sources,

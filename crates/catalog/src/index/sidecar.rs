@@ -48,18 +48,17 @@ struct SidecarIndexPart {
     /// on, even when they are empty.
     #[serde(default)]
     xmp_imported: bool,
-    /// Top-level keywords, if stored directly on the sidecar object.
     #[serde(default)]
-    keywords: Vec<String>,
-    /// Nested descriptive metadata (matching issue #448), if present.
-    #[serde(default)]
-    metadata: Option<SidecarMetadataPart>,
+    metadata: SidecarMetadataPart,
 }
 
-#[derive(Debug, Deserialize)]
+/// The part of the sidecar's [`PhotoMetadata`](crate::photo_metadata::PhotoMetadata) that is
+/// indexed.
+#[derive(Debug, Default, Deserialize)]
 struct SidecarMetadataPart {
+    /// `None` until keywords are set in Rohditor; the XMP sidecar's show until then.
     #[serde(default)]
-    keywords: Vec<String>,
+    keywords: Option<Vec<String>>,
 }
 
 /// Derive the `.rohdit` sidecar path beside `source`.
@@ -152,9 +151,10 @@ pub fn read_sidecar_index_data(source: &Path) -> SidecarIndexData {
     let OwnSidecar {
         mut data,
         xmp_imported,
+        has_keywords,
     } = read_own_sidecar(source);
     let needs_marks = data.marks.is_unmarked() && !xmp_imported;
-    let needs_keywords = data.keywords.is_empty();
+    let needs_keywords = !has_keywords;
     if (needs_marks || needs_keywords)
         && let Some((_, found)) = xmp::read_beside(source)
     {
@@ -176,6 +176,9 @@ struct OwnSidecar {
     /// Whether its marks were taken over from an XMP sidecar, so they win from then on, even
     /// when they are empty.
     xmp_imported: bool,
+    /// Whether keywords were set in Rohditor, so they win over the XMP sidecar's, even when
+    /// they were all taken away.
+    has_keywords: bool,
 }
 
 /// Why a sidecar that exists gives the index nothing but its stamp.
@@ -220,7 +223,7 @@ fn read_own_sidecar(source: &Path) -> OwnSidecar {
                     stamp,
                     ..SidecarIndexData::default()
                 },
-                xmp_imported: false,
+                ..OwnSidecar::default()
             }
         }
     }
@@ -261,17 +264,15 @@ fn own_sidecar_from_part(
         warn!(path = %path.display(), "ignoring invalid rating in sidecar for index");
         PhotoMarks::default()
     };
-    let mut raw_keywords = part.keywords;
-    if let Some(meta) = part.metadata {
-        raw_keywords.extend(meta.keywords);
-    }
+    let keywords = part.metadata.keywords;
     OwnSidecar {
         data: SidecarIndexData {
             marks,
-            keywords: normalize_keywords(&raw_keywords),
+            keywords: normalize_keywords(keywords.as_deref().unwrap_or_default()),
             stamp,
         },
         xmp_imported: part.xmp_imported,
+        has_keywords: keywords.is_some(),
     }
 }
 
@@ -365,6 +366,24 @@ mod tests {
     }
 
     #[test]
+    fn keywords_set_here_win_over_the_xmp_sidecar_even_when_cleared() {
+        let dir = TestDir::new("own-keywords");
+        let raw = dir.0.join("a.ARW");
+        fs::write(dir.0.join("a.xmp"), XMP).expect("write xmp");
+        let keywords = |own: &str| {
+            fs::write(
+                dir.0.join("a.ARW.rohdit"),
+                format!(r#"{{"format_version":1,"metadata":{own}}}"#),
+            )
+            .expect("write sidecar");
+            read_sidecar_index_data(&raw).keywords
+        };
+        assert_eq!(keywords(r#"{"keywords":["egret"]}"#), ["egret"]);
+        assert!(keywords(r#"{"keywords":[]}"#).is_empty());
+        assert_eq!(keywords(r#"{"title":"Dawn"}"#), ["heron"]);
+    }
+
+    #[test]
     fn the_stamp_changes_when_only_the_xmp_sidecar_changes() {
         let dir = TestDir::new("stamp");
         let raw = dir.0.join("a.ARW");
@@ -399,7 +418,7 @@ mod tests {
     fn a_sidecar_of_another_format_version_keeps_only_its_stamp() {
         assert_stamp_only(
             "version",
-            r#"{"format_version":99,"marks":{"rating":3},"keywords":["heron"]}"#,
+            r#"{"format_version":99,"marks":{"rating":3},"metadata":{"keywords":["heron"]}}"#,
         );
     }
 

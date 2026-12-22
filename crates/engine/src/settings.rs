@@ -10,6 +10,7 @@ use rohditor_demosaic::DemosaicAlgorithm;
 use serde::{Deserialize, Serialize};
 use tracing::warn;
 
+use crate::export_metadata::ExportCredits;
 use crate::models::ModelRole;
 use crate::storage;
 
@@ -35,6 +36,8 @@ pub struct AppSettings {
     /// Write ratings, labels and keywords to the XMP sidecar beside each photo, so Lightroom,
     /// Capture One and darktable show them. Off by default: it changes other editors' files.
     write_xmp_sidecars: bool,
+    /// The creator and copyright written into exports of photos that name none.
+    export_credits: ExportCredits,
     /// The model chosen for each selectable [`ModelRole`] by its registry id. A role without
     /// one, or whose model is gone, uses the registry's default (`crate::models`).
     active_models: BTreeMap<ModelRole, String>,
@@ -105,6 +108,7 @@ impl Default for AppSettings {
             color_theme: ColorTheme::default(),
             auto_advance: true,
             write_xmp_sidecars: false,
+            export_credits: ExportCredits::default(),
             active_models: BTreeMap::new(),
             disabled_plugins: BTreeSet::new(),
             allow_agent_edits: false,
@@ -170,6 +174,14 @@ impl AppSettings {
 
     pub fn set_write_xmp_sidecars(&mut self, enabled: bool) {
         self.write_xmp_sidecars = enabled;
+    }
+
+    pub const fn export_credits(&self) -> &ExportCredits {
+        &self.export_credits
+    }
+
+    pub fn set_export_credits(&mut self, credits: ExportCredits) {
+        self.export_credits = credits;
     }
 
     /// The registry id of the model chosen for `role`, if any.
@@ -268,6 +280,8 @@ struct StoredSettings {
     auto_advance: Option<bool>,
     #[serde(default)]
     write_xmp_sidecars: Option<bool>,
+    #[serde(default)]
+    export_credits: ExportCredits,
     /// Role stable name to model id. Unknown roles are ignored, so that a newer
     /// file still loads.
     #[serde(default)]
@@ -404,6 +418,7 @@ fn decode(bytes: &[u8]) -> Result<AppSettings, String> {
         color_theme,
         auto_advance: stored.auto_advance.unwrap_or(true),
         write_xmp_sidecars: stored.write_xmp_sidecars.unwrap_or(false),
+        export_credits: stored.export_credits,
         active_models,
         disabled_plugins: stored.disabled_plugins,
         allow_agent_edits: stored.allow_agent_edits.unwrap_or(false),
@@ -434,6 +449,7 @@ fn save_to_path(path: &Path, settings: &AppSettings) -> io::Result<()> {
         color_theme: Some(settings.color_theme.stable_name().to_owned()),
         auto_advance: Some(settings.auto_advance),
         write_xmp_sidecars: Some(settings.write_xmp_sidecars),
+        export_credits: settings.export_credits.clone(),
         active_models: settings
             .active_models
             .iter()
@@ -591,11 +607,16 @@ mod tests {
     fn writing_xmp_sidecars_defaults_to_off_and_round_trips() {
         let defaults = decode(br#"{"schema_version":1}"#).expect("missing field uses default");
         assert!(!defaults.write_xmp_sidecars());
+        assert_eq!(defaults.export_credits(), &ExportCredits::default());
 
         let directory = TestDirectory::new();
         let path = directory.path().join("settings.json");
         let mut settings = AppSettings::default();
         settings.set_write_xmp_sidecars(true);
+        settings.set_export_credits(ExportCredits {
+            creator: "Zoë".to_owned(),
+            copyright: "© Zoë".to_owned(),
+        });
         save_to_path(&path, &settings).expect("save XMP setting");
         let text = fs::read_to_string(&path).expect("read saved settings");
         assert!(text.contains("\"write_xmp_sidecars\": true"), "{text}");

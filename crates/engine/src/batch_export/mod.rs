@@ -43,6 +43,7 @@ use rohditor_neural::Upscaler;
 use rohditor_raw::RawDecoder;
 use thiserror::Error;
 
+use crate::export_metadata::ExportCredits;
 use crate::export_processor::Processor;
 use crate::noise_cache::NoiseCache;
 use crate::wake::WakeFn;
@@ -70,6 +71,8 @@ pub struct BatchRequest {
     pub noise_cache: Option<NoiseCache>,
     /// Pre-loaded AI upscaler matching `settings.upscale`, if upscaling is enabled.
     pub upscaler: Option<Arc<Upscaler>>,
+    /// The creator and copyright of photos whose sidecars name none.
+    pub credits: ExportCredits,
 }
 
 /// Where each photo's recipe comes from.
@@ -306,6 +309,7 @@ impl BatchExport {
             request.backend,
             request.noise_cache.clone(),
             request.upscaler,
+            request.credits,
         );
         let cancelled = Arc::clone(&cancel);
         thread::Builder::new()

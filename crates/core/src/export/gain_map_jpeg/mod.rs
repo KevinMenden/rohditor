@@ -4,7 +4,8 @@
 //! Layout, as libultrahdr writes it:
 //!
 //! - Primary image: the base JPEG from the `image` encoder (JFIF, ICC, EXIF), then the
-//!   container XMP (a `GContainer` directory naming the gain map and its length), the
+//!   container XMP (a `GContainer` directory naming the gain map and its length, together with
+//!   the photo's title, keywords and so on, because a JPEG holds one XMP packet), the
 //!   version-only ISO 21496-1 APP2 segment, and the MPF index pointing at the second image.
 //! - Gain-map image, appended after the primary's EOI: a grayscale JPEG with the `hdrgm:`
 //!   XMP and the full ISO 21496-1 metadata in APP2.
@@ -13,7 +14,6 @@
 //! transactional write as every other export.
 
 mod mpf;
-mod segments;
 
 use std::path::Path;
 
@@ -21,16 +21,18 @@ use image::codecs::jpeg::JpegEncoder;
 use image::{ExtendedColorType, ImageEncoder};
 use rohditor_gainmap::{GainMapImage, GainMapMetadata, iso21496, xmp};
 use rohditor_image::DisplayRgbImage;
-use rohditor_raw::RawFileInfo;
 
-use super::exif::SafeMetadata;
+use super::descriptive::DC_NAMESPACE;
+use super::exif::EmbeddedMetadata;
 use super::icc::icc_profile;
+use super::jpeg_segments::{
+    self as segments, APP1, APP2, ISO_SIGNATURE, XMP_SIGNATURE, app_segment, xmp_segment,
+};
 use super::{
-    ExportError, ExportFormat, ExportMetadataPolicy, ExportReport, ExportSettings, OutputBitDepth,
-    configure_metadata, output_dimension,
+    DescriptiveMetadata, ExportError, ExportFormat, ExportReport, ExportSettings, ExportSource,
+    OutputBitDepth, configure_metadata, output_dimension,
 };
 use crate::output::write_transactionally;
-use segments::{APP1, APP2, ISO_SIGNATURE, XMP_SIGNATURE, app_segment};
 
 const FORMAT: &str = "gain-map JPEG";
 
@@ -46,14 +48,15 @@ pub struct GainMapExportImage {
 /// Encode a gain-map export as one JPEG file and commit it transactionally.
 ///
 /// `settings.format` must be [`ExportFormat::GainMapJpeg`]; its quality applies to both the
-/// base and the gain map. Safe EXIF follows the metadata policy, while the gain-map metadata is
-/// always written, because it is functional rather than personal.
-pub fn export_gain_map_image(
+/// base and the gain map. The photo's metadata follows the settings, while the gain-map
+/// metadata is always written, because it is functional rather than personal.
+pub fn export_gain_map_image<'a>(
     destination: &Path,
     image: &GainMapExportImage,
-    source: &RawFileInfo,
+    source: impl Into<ExportSource<'a>>,
     settings: ExportSettings,
 ) -> Result<ExportReport, ExportError> {
+    let source = source.into();
     settings.validate_destination(destination)?;
     let ExportFormat::GainMapJpeg {
         quality,
@@ -87,11 +90,7 @@ pub fn export_gain_map_image(
     }
     let width = output_dimension("width", base.width())?;
     let height = output_dimension("height", base.height())?;
-    let exif = match settings.metadata {
-        ExportMetadataPolicy::None => None,
-        ExportMetadataPolicy::Safe => Some(SafeMetadata::new(source, width, height)),
-    };
-    let metadata_embedded = exif.is_some();
+    let metadata = EmbeddedMetadata::new(source, &settings, width, height);
     let primary = encode_jpeg(
         base.data(),
         width,
@@ -99,10 +98,11 @@ pub fn export_gain_map_image(
         ExtendedColorType::Rgb8,
         quality,
         Some(icc_profile(base.color_space())),
-        exif.as_ref().map(SafeMetadata::to_exif_blob),
+        metadata.as_ref().map(EmbeddedMetadata::to_exif_blob),
     )?;
     let gain_map = gain_map_jpeg(&image.gain_map, &image.metadata, quality)?;
-    let file = assemble(&primary, &gain_map)?;
+    let descriptive = metadata.as_ref().and_then(|metadata| metadata.descriptive);
+    let file = assemble(&primary, &gain_map, descriptive)?;
 
     let bytes_written = write_transactionally(
         destination,
@@ -122,7 +122,7 @@ pub fn export_gain_map_image(
         height: base.height(),
         bit_depth: OutputBitDepth::Eight,
         bytes_written,
-        metadata_embedded,
+        metadata_embedded: metadata.is_some(),
     })
 }
 
@@ -157,12 +157,12 @@ fn gain_map_jpeg(
 }
 
 /// The primary JPEG with the container XMP, ISO version and MPF index, followed by the gain map.
-fn assemble(primary: &[u8], gain_map: &[u8]) -> Result<Vec<u8>, ExportError> {
-    let xmp = app_segment(
-        APP1,
-        XMP_SIGNATURE,
-        container_xmp(gain_map.len()).as_bytes(),
-    )?;
+fn assemble(
+    primary: &[u8],
+    gain_map: &[u8],
+    descriptive: Option<&DescriptiveMetadata>,
+) -> Result<Vec<u8>, ExportError> {
+    let xmp = xmp_segment(&container_xmp(gain_map.len(), descriptive))?;
     let iso = app_segment(APP2, ISO_SIGNATURE, &iso21496::version_only_bytes())?;
     let position = segments::app_insertion_point(primary)?;
     // Every length is known before the MPF segment is built, so nothing needs patching.
@@ -176,8 +176,15 @@ fn assemble(primary: &[u8], gain_map: &[u8]) -> Result<Vec<u8>, ExportError> {
     Ok(file)
 }
 
-/// The primary image's XMP: the Ultra HDR `GContainer` directory of the two images.
-fn container_xmp(gain_map_length: usize) -> String {
+/// The primary image's XMP: the Ultra HDR `GContainer` directory of the two images, and the
+/// photo's `descriptive` metadata.
+fn container_xmp(gain_map_length: usize, descriptive: Option<&DescriptiveMetadata>) -> String {
+    let (dc_binding, dc_properties) = descriptive.map_or_else(Default::default, |descriptive| {
+        (
+            format!(" xmlns:dc=\"{DC_NAMESPACE}\""),
+            descriptive.dublin_core(),
+        )
+    });
     format!(
         concat!(
             "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\" x:xmptk=\"Adobe XMP Core 5.1.2\">",
@@ -185,8 +192,8 @@ fn container_xmp(gain_map_length: usize) -> String {
             "<rdf:Description rdf:about=\"\"",
             " xmlns:Container=\"http://ns.google.com/photos/1.0/container/\"",
             " xmlns:Item=\"http://ns.google.com/photos/1.0/container/item/\"",
-            " xmlns:hdrgm=\"{hdrgm}\" hdrgm:Version=\"1.0\">",
-            "<Container:Directory><rdf:Seq>",
+            " xmlns:hdrgm=\"{hdrgm}\"{dc_binding} hdrgm:Version=\"1.0\">",
+            "{dc_properties}<Container:Directory><rdf:Seq>",
             "<rdf:li rdf:parseType=\"Resource\">",
             "<Container:Item Item:Semantic=\"Primary\" Item:Mime=\"image/jpeg\"/>",
             "</rdf:li>",
@@ -199,6 +206,8 @@ fn container_xmp(gain_map_length: usize) -> String {
         ),
         hdrgm = xmp::HDRGM_NAMESPACE,
         length = gain_map_length,
+        dc_binding = dc_binding,
+        dc_properties = dc_properties,
     )
 }
 
