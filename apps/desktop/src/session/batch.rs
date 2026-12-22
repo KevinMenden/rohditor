@@ -7,9 +7,10 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use gpui::{AppContext as _, Context, EventEmitter};
+use rohditor_catalog::PhotoId;
 use rohditor_core::{CpuPipeline, PhotoNameInfo};
 use rohditor_engine::batch_export::{
-    BatchEvent, BatchExport, BatchNaming, BatchRequest, BatchSummary, RecipeSource, photo_info,
+    BatchEvent, BatchExport, BatchNaming, BatchRequest, BatchSummary, RecipeSource, photo_info_for,
 };
 use rohditor_engine::export_options::ExportOptions;
 use rohditor_engine::pipeline::session_pipeline;
@@ -67,7 +68,7 @@ impl Session {
     /// Does nothing while another batch runs.
     pub fn start_batch(
         &mut self,
-        photos: Vec<PathBuf>,
+        photos: Vec<PhotoId>,
         options: ExportOptions,
         naming: BatchNaming,
         cx: &mut Context<Self>,
@@ -124,7 +125,7 @@ impl Session {
             let decoder: Arc<dyn RawDecoder> = Arc::new(RawlerDecoder::default());
             let infos: Vec<_> = photos
                 .iter()
-                .map(|photo| photo_info(decoder.as_ref(), photo))
+                .map(|photo| photo_info_for(decoder.as_ref(), photo))
                 .collect();
             let upscaler = upscale_load
                 .map(|(dir, factor, backend)| {

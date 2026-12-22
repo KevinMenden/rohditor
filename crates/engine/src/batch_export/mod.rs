@@ -47,7 +47,7 @@ use crate::export_metadata::ExportCredits;
 use crate::export_processor::Processor;
 use crate::noise_cache::NoiseCache;
 use crate::wake::WakeFn;
-pub use naming::{BatchNaming, DEFAULT_TEMPLATE, photo_info};
+pub use naming::{BatchNaming, DEFAULT_TEMPLATE, photo_info, photo_info_for};
 use runner::BatchRunner;
 
 /// What to export and how.
@@ -217,7 +217,7 @@ impl BatchSummary {
 struct Prepared {
     settings: ExportSettings,
     recipe: RecipeSource,
-    sources: Vec<PathBuf>,
+    sources: Vec<rohditor_catalog::PhotoId>,
     /// `plans[i]` is where `sources[i]` goes, or why that cannot be decided.
     plans: Vec<Result<PlannedExport, String>>,
 }
@@ -262,7 +262,10 @@ impl Prepared {
         let sources = request
             .photos
             .iter()
-            .map(|photo| photo.source.clone())
+            .map(|photo| rohditor_catalog::PhotoId {
+                path: photo.source.clone(),
+                copy: photo.copy,
+            })
             .collect();
         Ok(Self {
             settings,

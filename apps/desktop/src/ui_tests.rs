@@ -745,7 +745,12 @@ fn photos_open_as_tabs_that_switch_and_close() {
     let state = |harness: &mut Harness| {
         harness.with_session(|session, _| {
             (
-                session.tabs().paths().to_vec(),
+                session
+                    .tabs()
+                    .ids()
+                    .iter()
+                    .map(|id| id.path.clone())
+                    .collect::<Vec<_>>(),
                 session.document().map(|document| document.path.clone()),
             )
         })

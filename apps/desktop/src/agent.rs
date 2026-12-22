@@ -222,9 +222,18 @@ impl AgentBridge {
                     let state = LiveAppState {
                         current_folder: library.folder().map(Path::to_path_buf),
                         library_roots: library.library_roots().to_vec(),
-                        open_tabs: session.tabs().paths().to_vec(),
+                        open_tabs: session
+                            .tabs()
+                            .ids()
+                            .iter()
+                            .map(|id| id.path.clone())
+                            .collect(),
                         active_photo: session.document().map(|doc| doc.path.clone()),
-                        selection: library.selected_photos(),
+                        selection: library
+                            .selected_photos()
+                            .into_iter()
+                            .map(|id| id.path)
+                            .collect(),
                     };
                     let _ = reply.send(state);
                 }
@@ -284,8 +293,9 @@ impl AgentBridge {
                     let _ = reply.send(styles);
                 }
                 AgentRequest::SidecarSaved(path) => {
-                    self.library
-                        .update(cx, |library, _| library.notify_sidecar_saved(path));
+                    self.library.update(cx, |library, _| {
+                        library.notify_sidecar_saved(rohditor_catalog::PhotoId::original(path))
+                    });
                 }
             }
         }

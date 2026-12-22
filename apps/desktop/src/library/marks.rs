@@ -1,8 +1,7 @@
 //! Rating, labelling and flagging photos, and showing only some of them.
 
-use std::path::{Path, PathBuf};
-
 use gpui::Context;
+use rohditor_catalog::PhotoId;
 use rohditor_catalog::marks::{ColorLabel, MarksChange, MarksFilter, PhotoMarks, PickFlag};
 use rohditor_engine::catalog::marking::{mark_photos, toggle_label};
 
@@ -23,7 +22,7 @@ impl Library {
     /// to the photos' XMP sidecars (so for the other marking methods).
     pub fn rate_photos(
         &mut self,
-        photos: &[PathBuf],
+        photos: &[PhotoId],
         rating: u8,
         write_xmp: bool,
         cx: &mut Context<Self>,
@@ -35,7 +34,7 @@ impl Library {
     /// The selection stays as it is.
     pub fn rate_photo(
         &mut self,
-        photo: &Path,
+        photo: &PhotoId,
         rating: u8,
         write_xmp: bool,
         cx: &mut Context<Self>,
@@ -43,12 +42,12 @@ impl Library {
         if self.state.selection.contains(photo) {
             return self.rate_photos(&self.selected_photos(), rating, write_xmp, cx);
         }
-        self.rate_photos(&[photo.to_path_buf()], rating, write_xmp, cx)
+        self.rate_photos(std::slice::from_ref(photo), rating, write_xmp, cx)
     }
 
     /// The marks of `photo`, or `None` when the folder or album shown does not have it.
-    pub fn marks_of(&self, photo: &Path) -> Option<PhotoMarks> {
-        let index = self.catalog.entry_index_for_path(photo)?;
+    pub fn marks_of(&self, photo: &PhotoId) -> Option<PhotoMarks> {
+        let index = self.catalog.entry_index_for_id(photo)?;
         self.catalog.marks(index)
     }
 
@@ -56,7 +55,7 @@ impl Library {
     /// label away.
     pub fn label_photos(
         &mut self,
-        photos: &[PathBuf],
+        photos: &[PhotoId],
         label: Option<ColorLabel>,
         write_xmp: bool,
         cx: &mut Context<Self>,
@@ -71,7 +70,7 @@ impl Library {
     /// Give `photos` `flag`; [`PickFlag::Unflagged`] takes it away.
     pub fn flag_photos(
         &mut self,
-        photos: &[PathBuf],
+        photos: &[PhotoId],
         flag: PickFlag,
         write_xmp: bool,
         cx: &mut Context<Self>,
@@ -81,23 +80,21 @@ impl Library {
 
     /// The photo to open after the open one was marked on its own, for auto-advance. Asked
     /// before marking, since the mark may make the filter hide the open photo.
-    pub fn after_marking(&self) -> Option<PathBuf> {
-        let next = self.state.after_marking(&self.catalog);
-        next.map(Path::to_path_buf)
+    pub fn after_marking(&self) -> Option<PhotoId> {
+        self.state.after_marking(&self.catalog)
     }
 
     /// The photo to put the gallery's cursor on after the cursor's photo was marked on its own,
     /// for auto-advance. Asked before marking, like [`Self::after_marking`].
-    pub fn after_marking_cursor(&self) -> Option<PathBuf> {
-        let next = self.state.after_marking_cursor(&self.catalog);
-        next.map(Path::to_path_buf)
+    pub fn after_marking_cursor(&self) -> Option<PhotoId> {
+        self.state.after_marking_cursor(&self.catalog)
     }
 
     /// Write a change to the sidecars of `photos`. Says how many could not be changed, and why
     /// the first could not.
     fn mark(
         &mut self,
-        photos: &[PathBuf],
+        photos: &[PhotoId],
         change: MarksChange,
         write_xmp: bool,
         cx: &mut Context<Self>,

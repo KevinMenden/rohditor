@@ -1,8 +1,6 @@
 //! A photo's rating as a row of stars, which a click sets. Used by the thumbnails and by the
 //! editor's status bar.
 
-use std::path::Path;
-
 use gpui::{Div, MouseButton, Pixels, Role, SharedString, Stateful, div, prelude::*, px, svg};
 use rohditor_catalog::marks::MAX_RATING;
 
@@ -40,7 +38,12 @@ pub const EDITOR_STARS: StarSize = StarSize {
 
 /// The clickable stars of `photo`, the first `rating` of them filled. `prefix` sets their test
 /// ids apart from those of other rows.
-pub fn star_row(prefix: &str, photo: &Path, rating: u8, size: StarSize) -> Div {
+pub fn star_row(
+    prefix: &str,
+    photo: &rohditor_catalog::PhotoId,
+    rating: u8,
+    size: StarSize,
+) -> Div {
     row((1..=MAX_RATING).map(|star| clickable_star(prefix, photo, star, rating, size)))
 }
 
@@ -70,7 +73,7 @@ fn glyph(size: StarSize) -> gpui::Svg {
 
 fn clickable_star(
     prefix: &str,
-    photo: &Path,
+    photo: &rohditor_catalog::PhotoId,
     star: u8,
     rating: u8,
     size: StarSize,
@@ -90,7 +93,7 @@ fn clickable_star(
         (theme.faint, theme.text)
     };
     let action = RatePhoto {
-        photo: photo.to_path_buf(),
+        photo: photo.clone(),
         rating: rating_after_click(rating, star),
     };
     let button = star_box(size)

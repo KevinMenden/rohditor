@@ -179,3 +179,15 @@ impl IndexState {
 pub fn result_paths(photos: &[IndexedPhoto]) -> Vec<PathBuf> {
     photos.iter().map(|photo| photo.path.clone()).collect()
 }
+
+/// Extract photo identities (including **Virtual copies**) from query results in order.
+#[must_use]
+pub fn result_photo_ids(photos: &[IndexedPhoto]) -> Vec<rohditor_catalog::PhotoId> {
+    photos
+        .iter()
+        .map(|photo| match photo.copy {
+            Some(copy) => rohditor_catalog::PhotoId::virtual_copy(photo.path.clone(), copy),
+            None => rohditor_catalog::PhotoId::original(photo.path.clone()),
+        })
+        .collect()
+}

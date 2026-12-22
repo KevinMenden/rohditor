@@ -1,22 +1,23 @@
 //! What the library shows: a folder, an album, a search, or a smart collection.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
+use rohditor_catalog::PhotoId;
 use rohditor_catalog::index::IndexQuery;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum CatalogSource {
     /// The photos directly in a folder.
     Folder(PathBuf),
-    /// Photos from any folder.
-    Album { name: String, photos: Vec<PathBuf> },
+    /// Photos (and virtual copies) from any folder.
+    Album { name: String, photos: Vec<PhotoId> },
     /// Photos matching an active catalog index search.
     Search {
         query: Box<IndexQuery>,
-        photos: Vec<PathBuf>,
+        photos: Vec<PhotoId>,
     },
     /// Photos matching a saved smart collection.
-    SmartCollection { name: String, photos: Vec<PathBuf> },
+    SmartCollection { name: String, photos: Vec<PhotoId> },
 }
 
 impl CatalogSource {
@@ -57,12 +58,12 @@ impl CatalogSource {
 
     /// Whether showing this source shows `photo`.
     #[must_use]
-    pub fn contains(&self, photo: &Path) -> bool {
+    pub fn contains(&self, photo: &PhotoId) -> bool {
         match self {
-            Self::Folder(folder) => photo.parent() == Some(folder),
+            Self::Folder(folder) => photo.path().parent() == Some(folder),
             Self::Album { photos, .. }
             | Self::Search { photos, .. }
-            | Self::SmartCollection { photos, .. } => photos.iter().any(|path| path == photo),
+            | Self::SmartCollection { photos, .. } => photos.iter().any(|id| id == photo),
         }
     }
 }
@@ -74,16 +75,17 @@ mod tests {
     fn album(name: &str, photos: &[&str]) -> CatalogSource {
         CatalogSource::Album {
             name: name.to_owned(),
-            photos: photos.iter().map(PathBuf::from).collect(),
+            photos: photos.iter().map(|p| PhotoId::original(*p)).collect(),
         }
     }
 
     #[test]
     fn a_folder_contains_only_its_direct_photos() {
         let folder = CatalogSource::Folder("/photos".into());
-        assert!(folder.contains(Path::new("/photos/a.arw")));
-        assert!(!folder.contains(Path::new("/photos/day/a.arw")));
-        assert!(!folder.contains(Path::new("/a.arw")));
+        assert!(folder.contains(&PhotoId::original("/photos/a.arw")));
+        assert!(folder.contains(&PhotoId::virtual_copy("/photos/a.arw", 2)));
+        assert!(!folder.contains(&PhotoId::original("/photos/day/a.arw")));
+        assert!(!folder.contains(&PhotoId::original("/a.arw")));
         assert_eq!(folder.title(), "photos");
         assert_eq!(CatalogSource::Folder("/".into()).title(), "/");
     }
@@ -92,8 +94,8 @@ mod tests {
     fn an_album_contains_its_photos_and_stays_the_same_when_they_change() {
         let before = album("Best", &["/x/a.arw"]);
         let after = album("Best", &["/x/a.arw", "/y/b.arw"]);
-        assert!(after.contains(Path::new("/y/b.arw")));
-        assert!(!before.contains(Path::new("/y/b.arw")));
+        assert!(after.contains(&PhotoId::original("/y/b.arw")));
+        assert!(!before.contains(&PhotoId::original("/y/b.arw")));
         assert!(before.is_same_place(&after));
         assert!(!before.is_same_place(&album("Other", &["/x/a.arw"])));
         assert!(!before.is_same_place(&CatalogSource::Folder("Best".into())));

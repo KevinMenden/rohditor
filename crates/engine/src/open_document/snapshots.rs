@@ -2,8 +2,6 @@
 //!
 //! They are kept in the photo's sidecar (see `persistence`), which every change writes at once.
 
-use rohditor_catalog::PhotoId;
-
 use super::OpenDocument;
 use crate::persistence::{self, Snapshot, SnapshotError, SnapshotList};
 use crate::tools::ActiveTool;
@@ -22,7 +20,7 @@ impl OpenDocument {
     /// Read the photo's snapshots. Those that cannot be loaded are the document's warning,
     /// unless it has one about the whole sidecar.
     pub fn load_snapshots(&mut self) {
-        let id = PhotoId::original(&self.path);
+        let id = self.photo_id();
         self.snapshots = persistence::load_snapshots(&id).unwrap_or_else(|error| SnapshotList {
             warnings: vec![error.to_string()],
             ..SnapshotList::default()
@@ -34,26 +32,26 @@ impl OpenDocument {
 
     /// Save the current edit as a new snapshot.
     pub fn create_snapshot(&mut self, name: &str) -> Result<(), SnapshotError> {
-        let id = PhotoId::original(&self.path);
+        let id = self.photo_id();
         self.snapshots = persistence::add_snapshot(&id, name, self.edits.recipe())?;
         Ok(())
     }
 
     pub fn rename_snapshot(&mut self, id: u64, name: &str) -> Result<(), SnapshotError> {
-        let photo = PhotoId::original(&self.path);
+        let photo = self.photo_id();
         self.snapshots = persistence::rename_snapshot(&photo, id, name)?;
         Ok(())
     }
 
     /// Store the current edit in the snapshot, in place of the one it holds.
     pub fn update_snapshot(&mut self, id: u64) -> Result<(), SnapshotError> {
-        let photo = PhotoId::original(&self.path);
+        let photo = self.photo_id();
         self.snapshots = persistence::replace_snapshot(&photo, id, self.edits.recipe())?;
         Ok(())
     }
 
     pub fn delete_snapshot(&mut self, id: u64) -> Result<(), SnapshotError> {
-        let photo = PhotoId::original(&self.path);
+        let photo = self.photo_id();
         self.snapshots = persistence::delete_snapshot(&photo, id)?;
         Ok(())
     }
@@ -167,7 +165,8 @@ mod tests {
     fn a_broken_snapshot_warns_and_the_photo_opens() {
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("a.arw");
-        let sidecar = persistence::sidecar_path(&PhotoId::original(&path)).unwrap();
+        let sidecar =
+            persistence::sidecar_path(&rohditor_catalog::PhotoId::original(&path)).unwrap();
         std::fs::write(
             sidecar,
             br#"{"format_version":1,"snapshots":[{"id":1,"name":"Odd"}]}"#,

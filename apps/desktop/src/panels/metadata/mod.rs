@@ -6,12 +6,11 @@
 
 mod keywords;
 
-use std::path::PathBuf;
-
 use gpui::{
     App, Context, Entity, Focusable as _, IntoElement, Pixels, Render, SharedString, Task, Window,
     div, prelude::*, px,
 };
+use rohditor_catalog::PhotoId;
 use rohditor_catalog::photo_metadata::{MetadataChange, SharedMetadata};
 use rohditor_engine::catalog::describing::{describe_photos, load_shared_metadata};
 use rohditor_engine::persistence::PersistenceError;
@@ -37,7 +36,7 @@ pub struct MetadataPanel {
     library: Entity<Library>,
     overlays: Entity<Overlays>,
     /// Whose metadata is shown.
-    photos: Vec<PathBuf>,
+    photos: Vec<PhotoId>,
     /// What it is on disk, once it is read.
     shared: Option<SharedMetadata>,
     /// Why it could not be read.
@@ -156,16 +155,17 @@ impl MetadataPanel {
 
     /// The open photo, and with it the other selected ones if it is one of them. While two
     /// photos are compared, both are selected but the panel is about the open one.
-    fn photos_to_show(&self, cx: &App) -> Vec<PathBuf> {
+    fn photos_to_show(&self, cx: &App) -> Vec<PhotoId> {
         let session = self.session.read(cx);
         let Some(document) = session.document() else {
             return Vec::new();
         };
         let library = self.library.read(cx);
-        if session.candidate().is_none() && library.is_selected(&document.path) {
+        let id = document.photo_id();
+        if session.candidate().is_none() && library.is_selected_id(&id) {
             library.selected_photos()
         } else {
-            vec![document.path.clone()]
+            vec![id]
         }
     }
 

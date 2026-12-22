@@ -3,9 +3,10 @@
 use std::path::{Path, PathBuf};
 
 use gpui::Context;
+use rohditor_catalog::PhotoId;
 use rohditor_catalog::index::IndexQuery;
 use rohditor_engine::catalog::CatalogSource;
-use rohditor_engine::index::{IndexEvent, IndexState, result_paths};
+use rohditor_engine::index::{IndexEvent, IndexState, result_photo_ids};
 use rohditor_engine::library_file::Shown;
 use rohditor_engine::smart_collections::{SmartCollection, SmartCollectionError};
 
@@ -55,11 +56,11 @@ impl Library {
         cx.notify();
     }
 
-    /// `path`'s sidecar was written on disk: its row in the index and its
+    /// `id`'s sidecar was written on disk: its row in the index and its
     /// thumbnail follow.
-    pub fn notify_sidecar_saved(&mut self, path: PathBuf) {
-        let _ = self.coordinator.sidecar_saved(path.clone());
-        let _ = self.index.refresh_photo_sidecar(path);
+    pub fn notify_sidecar_saved(&mut self, id: PhotoId) {
+        let _ = self.coordinator.sidecar_saved(id.clone());
+        let _ = self.index.refresh_photo_sidecar(id);
     }
 
     /// Saved smart collections, sorted by name.
@@ -198,7 +199,10 @@ impl Library {
                 }
             } else {
                 let open = self.state.selection.open();
-                match open.and_then(Path::parent).map(Path::to_path_buf) {
+                match open
+                    .and_then(|id| id.path().parent())
+                    .map(Path::to_path_buf)
+                {
                     Some(folder) => self.show_folder(folder, cx),
                     None => {
                         self.catalog.clear();
@@ -244,17 +248,14 @@ impl Library {
                     let Some((_, target)) = self.pending_query.take() else {
                         continue;
                     };
-                    let paths = result_paths(&photos);
+                    let ids = result_photo_ids(&photos);
                     let source = match target {
                         PendingSearchTarget::Search => CatalogSource::Search {
                             query: Box::new(query),
-                            photos: paths,
+                            photos: ids,
                         },
                         PendingSearchTarget::SmartCollection(name) => {
-                            CatalogSource::SmartCollection {
-                                name,
-                                photos: paths,
-                            }
+                            CatalogSource::SmartCollection { name, photos: ids }
                         }
                     };
                     self.error = self.coordinator.show(source).err();

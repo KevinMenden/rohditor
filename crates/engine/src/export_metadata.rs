@@ -1,8 +1,6 @@
 //! The words an export writes about a photo: its own **Photo metadata**, and the user's
 //! default creator and copyright where the photo has none.
 
-use std::path::Path;
-
 use rohditor_catalog::PhotoId;
 use rohditor_catalog::photo_metadata::PhotoMetadata;
 use rohditor_core::{DescriptiveMetadata, ExportSettings};
@@ -29,15 +27,14 @@ impl ExportCredits {
 /// What an export of `photo` with `settings` writes about it, read from its sidecar; `None`
 /// when the settings leave it out.
 pub(crate) fn descriptive_metadata(
-    photo: &Path,
+    photo: &PhotoId,
     credits: &ExportCredits,
     settings: &ExportSettings,
 ) -> Result<Option<DescriptiveMetadata>, PersistenceError> {
     if !settings.descriptive_metadata {
         return Ok(None);
     }
-    load_photo_metadata(&PhotoId::original(photo))
-        .map(|metadata| Some(with_credits(metadata, credits)))
+    load_photo_metadata(photo).map(|metadata| Some(with_credits(metadata, credits)))
 }
 
 fn with_credits(metadata: PhotoMetadata, credits: &ExportCredits) -> DescriptiveMetadata {

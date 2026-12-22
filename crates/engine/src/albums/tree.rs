@@ -7,7 +7,9 @@
 //! [`AlbumTree::sync`]).
 
 use std::collections::HashSet;
-use std::path::{Path, PathBuf};
+use std::path::Path;
+
+use rohditor_catalog::PhotoId;
 
 use super::Album;
 use crate::catalog::folder_tree::TreeNavigation;
@@ -21,11 +23,11 @@ pub enum AlbumTreeRow {
         photos: usize,
         expanded: bool,
     },
-    /// A photo of the album above it, one level in.
+    /// A photo (or **Virtual copy**) of the album above it, one level in.
     Photo {
         album: String,
-        path: PathBuf,
-        /// The file name.
+        id: PhotoId,
+        /// The display name.
         name: String,
     },
 }
@@ -38,27 +40,27 @@ impl AlbumTreeRow {
         }
     }
 
-    pub fn photo(&self) -> Option<&Path> {
+    pub fn photo(&self) -> Option<&PhotoId> {
         match self {
             Self::Album { .. } => None,
-            Self::Photo { path, .. } => Some(path),
+            Self::Photo { id, .. } => Some(id),
         }
     }
 
     fn place(&self) -> AlbumTreePlace {
         AlbumTreePlace {
             album: self.album().to_owned(),
-            photo: self.photo().map(Path::to_path_buf),
+            photo: self.photo().cloned(),
         }
     }
 }
 
-/// Where a row is. A photo can be in several albums, so its path alone does not say.
+/// Where a row is. A photo can be in several albums, so its id alone does not say.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AlbumTreePlace {
     pub album: String,
     /// None for the album's own row.
-    pub photo: Option<PathBuf>,
+    pub photo: Option<PhotoId>,
 }
 
 impl AlbumTreePlace {
@@ -69,15 +71,15 @@ impl AlbumTreePlace {
         }
     }
 
-    pub fn photo(album: &str, photo: &Path) -> Self {
+    pub fn photo(album: &str, photo: &PhotoId) -> Self {
         Self {
             album: album.to_owned(),
-            photo: Some(photo.to_path_buf()),
+            photo: Some(photo.clone()),
         }
     }
 
     fn is(&self, row: &AlbumTreeRow) -> bool {
-        row.album() == self.album && row.photo() == self.photo.as_deref()
+        row.album() == self.album && row.photo() == self.photo.as_ref()
     }
 }
 
@@ -215,10 +217,17 @@ impl AlbumTree {
                 expanded,
             });
             if expanded {
-                rows.extend(album.photos().iter().map(|path| AlbumTreeRow::Photo {
-                    album: album.name().to_owned(),
-                    path: path.clone(),
-                    name: file_name(path),
+                rows.extend(album.photos().iter().map(|id| {
+                    let base = file_name(id.path());
+                    let name = match id.copy_label() {
+                        Some(label) => format!("{base} ({label})"),
+                        None => base,
+                    };
+                    AlbumTreeRow::Photo {
+                        album: album.name().to_owned(),
+                        id: id.clone(),
+                        name,
+                    }
                 }));
             }
         }
@@ -247,8 +256,12 @@ mod tests {
     use super::*;
     use crate::albums::tests::path;
 
+    fn id(name: &str) -> PhotoId {
+        PhotoId::original(path(name))
+    }
+
     fn album(name: &str, photos: &[&str]) -> Album {
-        let photos: Vec<PathBuf> = photos.iter().copied().map(path).collect();
+        let photos: Vec<PhotoId> = photos.iter().copied().map(id).collect();
         Album::new(name, &photos).expect("valid album")
     }
 
@@ -275,7 +288,7 @@ mod tests {
     fn cursor(tree: &AlbumTree) -> Option<String> {
         let row = &tree.rows()[tree.cursor_row()?];
         Some(match row.photo() {
-            Some(photo) => format!("{}/{}", row.album(), photo.display()),
+            Some(photo) => format!("{}/{}", row.album(), photo.path().display()),
             None => row.album().to_owned(),
         })
     }
@@ -301,8 +314,8 @@ mod tests {
             ]
         );
         // The same photo in two albums is two places.
-        let in_best = tree.row_of(&AlbumTreePlace::photo("Best", &path("/a/1.arw")));
-        let in_trip = tree.row_of(&AlbumTreePlace::photo("Trip", &path("/a/1.arw")));
+        let in_best = tree.row_of(&AlbumTreePlace::photo("Best", &id("/a/1.arw")));
+        let in_trip = tree.row_of(&AlbumTreePlace::photo("Trip", &id("/a/1.arw")));
         assert_eq!((in_best, in_trip), (Some(2), Some(5)));
     }
 
@@ -353,7 +366,7 @@ mod tests {
         let mut tree = AlbumTree::default();
         tree.sync(&albums);
         tree.expand("Best", &albums);
-        tree.set_cursor(AlbumTreePlace::photo("Best", &path("/a/1.arw")));
+        tree.set_cursor(AlbumTreePlace::photo("Best", &id("/a/1.arw")));
 
         // The photo at the cursor leaves the album: the cursor goes to the album.
         albums[0] = album("Best", &["/b/2.arw"]);

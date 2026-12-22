@@ -2,9 +2,8 @@
 //! auto-advance while culling, the stars of the photo in the editor, and the filter by those
 //! marks.
 
-use std::path::PathBuf;
-
 use gpui::{Context, Div, IntoElement, Stateful, div, prelude::*};
+use rohditor_catalog::PhotoId;
 use rohditor_catalog::marks::MarksFilter;
 use rohditor_engine::view::PhotoSide;
 
@@ -76,11 +75,11 @@ impl Workspace {
     /// The stars of the photo in the editor (the active one of two), if the folder or album shown
     /// has it.
     pub(super) fn rating_control(&self, cx: &Context<Self>) -> Option<impl IntoElement + use<>> {
-        let photo = &self.session.read(cx).active_photo()?.path;
-        let rating = self.library.read(cx).marks_of(photo)?.rating;
+        let photo = self.session.read(cx).active_photo()?.photo_id();
+        let rating = self.library.read(cx).marks_of(&photo)?.rating;
         Some(
             div()
-                .child(star_row("editor", photo, rating, EDITOR_STARS))
+                .child(star_row("editor", &photo, rating, EDITOR_STARS))
                 .test_id("rating"),
         )
     }
@@ -91,13 +90,13 @@ impl Workspace {
     /// candidate makes way for the next one, while the open photo of a comparison stays.
     fn mark(
         &mut self,
-        mark: impl FnOnce(&mut Library, &[PathBuf], bool, &mut Context<Library>) -> Result<(), String>,
+        mark: impl FnOnce(&mut Library, &[PhotoId], bool, &mut Context<Library>) -> Result<(), String>,
         cx: &mut Context<Self>,
     ) {
         let session = self.session.read(cx);
         let side = session.active_side();
         let photos = match session.active_photo() {
-            Some(photo) if side.is_some() => vec![photo.path.clone()],
+            Some(photo) if side.is_some() => vec![photo.photo_id()],
             _ => self.library.read(cx).selected_photos(),
         };
         let settings = session.settings();
@@ -123,7 +122,7 @@ impl Workspace {
                     .update(cx, |session, cx| session.compare_photo(next, cx)),
                 MainView::Editor => self
                     .session
-                    .update(cx, |session, cx| session.open_file(next, cx)),
+                    .update(cx, |session, cx| session.open_photo(next, cx)),
                 MainView::Gallery => {
                     self.library
                         .update(cx, |library, cx| library.select_only(&next, cx));

@@ -35,10 +35,10 @@ impl Workspace {
             return;
         }
         let cursor = self.library.read(cx).cursor_photo();
-        let open = self.session.read(cx).document().map(|d| d.path.clone());
+        let open = self.session.read(cx).document().map(|d| d.photo_id());
         if let Some(photo) = cursor.filter(|photo| Some(photo) != open.as_ref()) {
             self.session
-                .update(cx, |session, cx| session.open_file(photo, cx));
+                .update(cx, |session, cx| session.open_photo(photo, cx));
         }
         self.enter_editor(cx);
     }

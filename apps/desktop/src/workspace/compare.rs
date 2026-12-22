@@ -1,17 +1,16 @@
 //! The comparison of two photos chosen in the library: the open photo next to a candidate, which
 //! can be stepped through the other photos.
 
-use std::path::{Path, PathBuf};
-
 use gpui::Context;
+use rohditor_catalog::PhotoId;
 
 use super::Workspace;
 use super::views::MainView;
 use crate::ui::overlays::ToastKind;
 
 impl Workspace {
-    /// Compare the first two selected photos side by side, or leave that comparison for where it
-    /// was started.
+    /// Compare the first two selected photos (or **Virtual copies**) side by side, or leave that
+    /// comparison for where it was started.
     pub(super) fn toggle_photo_pair(&mut self, cx: &mut Context<Self>) {
         if self.session.read(cx).candidate().is_some() {
             match self.compared_from {
@@ -30,14 +29,13 @@ impl Workspace {
         };
         // The candidate is shown on the left, so opening the second photo keeps their order. A
         // selected photo that is open already stays open.
-        let already_open = self.session.read(cx).document().map(|open| &open.path);
+        let already_open = self.session.read(cx).document().map(|open| open.photo_id());
         let open = already_open
             .filter(|open| selected.contains(open))
-            .unwrap_or(second)
-            .clone();
+            .unwrap_or_else(|| second.clone());
         let candidate = if open == *first { second } else { first }.clone();
         self.session.update(cx, |session, cx| {
-            session.open_file(open, cx);
+            session.open_photo(open, cx);
             session.compare_photo(candidate, cx);
         });
         self.compared_from = self.view;
@@ -53,10 +51,10 @@ impl Workspace {
 
     /// The photo to show in place of the candidate: the one after or before it, passing over the
     /// open one. `None` at either end.
-    pub(super) fn adjacent_candidate(&self, forward: bool, cx: &Context<Self>) -> Option<PathBuf> {
+    pub(super) fn adjacent_candidate(&self, forward: bool, cx: &Context<Self>) -> Option<PhotoId> {
         let session = self.session.read(cx);
         let (open, candidate) = session.document().zip(session.candidate())?;
-        let step = |from: &Path| {
+        let step = |from: &PhotoId| {
             if !self.steps_in_selection() {
                 return self.library.read(cx).adjacent(Some(from), forward);
             }
@@ -68,8 +66,8 @@ impl Workspace {
             };
             self.compared.get(next).cloned()
         };
-        let next = step(&candidate.path)?;
-        if next == open.path {
+        let next = step(&candidate.photo_id())?;
+        if next == open.photo_id() {
             step(&next)
         } else {
             Some(next)
@@ -103,7 +101,7 @@ impl Workspace {
         let photos = if self.steps_in_selection() {
             self.compared.clone()
         } else {
-            vec![open.path.clone(), candidate.path.clone()]
+            vec![open.photo_id(), candidate.photo_id()]
         };
         self.session
             .update(cx, |session, cx| session.end_photo_comparison(cx));

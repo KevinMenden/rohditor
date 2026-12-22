@@ -168,8 +168,9 @@ impl Fixture {
 
     /// Save an edit as the editor does.
     fn edit(&self, photo: &Path, recipe: &EditRecipe) {
-        save_recipe(&rohditor_catalog::PhotoId::original(photo), recipe).expect("save the edit");
-        (self.catalog.sidecar_saved(photo.to_path_buf())).expect("announce the edit");
+        let id = rohditor_catalog::PhotoId::original(photo);
+        save_recipe(&id, recipe).expect("save the edit");
+        (self.catalog.sidecar_saved(id)).expect("announce the edit");
     }
 
     /// Wait for `count` thumbnails.
@@ -180,14 +181,14 @@ impl Fixture {
             assert!(Instant::now() < deadline, "only got {}", thumbnails.len());
             for event in self.catalog.try_events() {
                 if let CatalogEvent::ThumbnailReady {
-                    path,
+                    id,
                     outcome: ThumbnailResult::Ready(thumbnail),
                     captured_at,
                     ..
                 } = event
                 {
                     assert_eq!(captured_at.as_deref(), Some(CAPTURED_AT));
-                    thumbnails.push((path, thumbnail));
+                    thumbnails.push((id.path, thumbnail));
                 }
             }
             std::thread::sleep(Duration::from_millis(2));
@@ -279,7 +280,9 @@ fn a_batch_renders_the_photos_on_screen_first() {
     }
     fixture
         .catalog
-        .set_visible(HashSet::from([photos[2].clone()]));
+        .set_visible(HashSet::from([rohditor_catalog::PhotoId::original(
+            &photos[2],
+        )]));
     fixture.catalog.set_paused(false);
     fixture.thumbnails(4);
     let [a, b, c, d] = photos;

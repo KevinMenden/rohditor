@@ -23,8 +23,6 @@ use gpui::{
     div, prelude::*,
 };
 
-use std::path::PathBuf;
-
 use rohditor_demosaic::DemosaicAlgorithm;
 use rohditor_engine::batch_export::BatchSummary;
 use rohditor_engine::tools::{
@@ -35,19 +33,20 @@ use rohditor_image::Orientation;
 use crate::actions::{
     ActualPixels, AddToAlbum, ApplyPreset, ApplyTool, AutoNoiseReduction, AutoTone,
     AutoWhiteBalance, COMPARE_CONTEXT, CROPPING_CONTEXT, CancelTool, ChooseLens, CloseFile,
-    ComparePhotos, CompareWith, CopySettings, CropTool, EditTool, Export, ExportPhotos,
-    ExportSelection, FlipCrop, FlipHorizontal, FlipVertical, FocusAdjustments, FocusPhoto,
-    GALLERY_CONTEXT, ImportCameraProfile, KeystoneGuides, LockCrop, MoveCursor, NewAgentThread,
-    NewAlbum, NewSnapshot, NextPhoto, OpenFile, OpenFolder, OpenSettings, PAINTING_CONTEXT,
-    PHOTO_CONTEXT, PasteSettings, PickMixerColor, PickWhiteBalance, PreviousPhoto, Quit,
-    RETOUCHING_CONTEXT, RebuildIndex, Redo, RefreshFolders, RemoveFromAlbum, RescanIndex,
-    ResetAdjustments, ResetCrop, ResetSection, RotateLeft, RotateRight, Save, SavePreset,
-    SearchAdjustments, SearchLibrary, SelectAllPhotos, SetColorTheme, SetCropAspect, SetDemosaic,
-    SetHdrHeadroom, SetHighlightMethod, SetLensProfile, SetRendering, SetWhiteBalance, ShowAlbums,
-    ShowEditor, ShowFiles, ShowGallery, SortPhotos, StraightenLine, SwitchComparedPhoto,
-    SyncSettings, TargetTone, TargetToneSliders, ToggleAgentPanel, ToggleClipping,
-    ToggleCommandPalette, ToggleComparison, ToggleDevelop, ToggleDiagnostics, ToggleFiles,
-    ToggleFilmstrip, ToggleHdrHeadroom, ToggleLinkedZoom, Undo, WORKSPACE_CONTEXT, ZoomToFit,
+    ComparePhotos, CompareWith, CopySettings, CreateVirtualCopy, CropTool, DeleteVirtualCopy,
+    EditTool, Export, ExportPhotos, ExportSelection, FlipCrop, FlipHorizontal, FlipVertical,
+    FocusAdjustments, FocusPhoto, GALLERY_CONTEXT, ImportCameraProfile, KeystoneGuides, LockCrop,
+    MoveCursor, NewAgentThread, NewAlbum, NewSnapshot, NextPhoto, OpenFile, OpenFolder,
+    OpenSettings, PAINTING_CONTEXT, PHOTO_CONTEXT, PasteSettings, PickMixerColor, PickWhiteBalance,
+    PreviousPhoto, Quit, RETOUCHING_CONTEXT, RebuildIndex, Redo, RefreshFolders, RemoveFromAlbum,
+    RescanIndex, ResetAdjustments, ResetCrop, ResetSection, RotateLeft, RotateRight, Save,
+    SavePreset, SearchAdjustments, SearchLibrary, SelectAllPhotos, SetColorTheme, SetCropAspect,
+    SetDemosaic, SetHdrHeadroom, SetHighlightMethod, SetLensProfile, SetRendering, SetWhiteBalance,
+    ShowAlbums, ShowEditor, ShowFiles, ShowGallery, SortPhotos, StraightenLine,
+    SwitchComparedPhoto, SyncSettings, TargetTone, TargetToneSliders, ToggleAgentPanel,
+    ToggleClipping, ToggleCommandPalette, ToggleComparison, ToggleDevelop, ToggleDiagnostics,
+    ToggleFiles, ToggleFilmstrip, ToggleHdrHeadroom, ToggleLinkedZoom, Undo, WORKSPACE_CONTEXT,
+    ZoomToFit,
 };
 use crate::agent::AgentBridge;
 use crate::library::Library;
@@ -94,7 +93,7 @@ pub struct Workspace {
     /// Where the comparison of two photos was started, which leaving it returns to.
     compared_from: MainView,
     /// The photos selected when that comparison was started, in the order shown.
-    compared: Vec<PathBuf>,
+    compared: Vec<rohditor_catalog::PhotoId>,
     diagnostics: Entity<DiagnosticsPanel>,
     develop: Entity<DevelopPanel>,
     crop: Entity<CropPanel>,
@@ -269,11 +268,110 @@ impl Workspace {
         if self.session.read(cx).candidate().is_some() {
             return self.step_candidate(forward, cx);
         }
-        let current = self.session.read(cx).document().map(|d| d.path.as_path());
-        if let Some(path) = self.library.read(cx).adjacent(current, forward) {
+        let current = self.session.read(cx).document().map(|d| d.photo_id());
+        if let Some(photo) = self.library.read(cx).adjacent(current.as_ref(), forward) {
             self.session
-                .update(cx, |session, cx| session.open_file(path, cx));
+                .update(cx, |session, cx| session.open_photo(photo, cx));
         }
+    }
+
+    /// Create a **Virtual copy** of the selected or open photo, refresh the library, and select it.
+    fn create_virtual_copy(&mut self, cx: &mut Context<Self>) {
+        let source = self
+            .library
+            .read(cx)
+            .selected_photos()
+            .into_iter()
+            .next()
+            .or_else(|| self.session.read(cx).document().map(|d| d.photo_id()));
+        let Some(source) = source else {
+            return self.toast_failure(Err("Select or open a photo first.".to_owned()), cx);
+        };
+        let copy = match rohditor_engine::persistence::create_copy(&source) {
+            Ok(copy) => copy,
+            Err(error) => return self.toast_failure(Err(error.to_string()), cx),
+        };
+        if let Some(recipe) = self
+            .session
+            .read(cx)
+            .document()
+            .filter(|d| d.photo_id() == source && d.is_dirty())
+            .map(|d| d.edits.recipe().clone())
+            && let Err(error) = rohditor_engine::persistence::save_recipe(&copy, &recipe)
+        {
+            return self.toast_failure(Err(error.to_string()), cx);
+        }
+        self.library.update(cx, |library, cx| {
+            library.refresh(cx);
+            library.select_only(&copy, cx);
+        });
+        if self.view == MainView::Editor {
+            self.session
+                .update(cx, |session, cx| session.open_photo(copy.clone(), cx));
+        }
+        let label = copy.copy_label().unwrap_or_default();
+        self.overlays.update(cx, |overlays, cx| {
+            overlays.toast(ToastKind::Success, format!("Created {label}."), cx);
+        });
+    }
+
+    /// Ask before deleting the selected or open **Virtual copy**; the RAW file stays.
+    fn delete_virtual_copy(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let target = self
+            .library
+            .read(cx)
+            .selected_photos()
+            .into_iter()
+            .find(rohditor_catalog::PhotoId::is_copy)
+            .or_else(|| {
+                self.session
+                    .read(cx)
+                    .document()
+                    .map(|d| d.photo_id())
+                    .filter(rohditor_catalog::PhotoId::is_copy)
+            });
+        let Some(target) = target else {
+            return self.toast_failure(
+                Err("Select or open a virtual copy to delete it.".to_owned()),
+                cx,
+            );
+        };
+        let label = target
+            .copy_label()
+            .unwrap_or_else(|| "virtual copy".to_owned());
+        let (session, library, overlays) = (
+            self.session.clone(),
+            self.library.clone(),
+            self.overlays.clone(),
+        );
+        let question = cx.new(|cx| {
+            crate::ui::confirm::Confirm::new(
+                format!("Delete {label}?"),
+                "The virtual copy and its edits are removed. The RAW file stays.",
+                "Delete",
+                move |_, cx| {
+                    if let Err(error) = rohditor_engine::persistence::delete_copy(&target) {
+                        overlays.update(cx, |overlays, cx| {
+                            overlays.toast(ToastKind::Error, error.to_string(), cx);
+                        });
+                        return;
+                    }
+                    session.update(cx, |session, cx| {
+                        if session.tabs().ids().contains(&target) {
+                            session.close_tab(&target, cx);
+                        }
+                    });
+                    library.update(cx, |library, cx| library.refresh(cx));
+                    overlays.update(cx, |overlays, cx| {
+                        overlays.toast(ToastKind::Success, format!("Deleted {label}."), cx);
+                    });
+                },
+                cx,
+            )
+        });
+        self.overlays.update(cx, |overlays, cx| {
+            overlays.show_dialog(question, window, cx);
+        });
     }
 
     /// Say why something failed, if it did.
@@ -373,7 +471,7 @@ impl Workspace {
     /// Ask how to export `photos`, and then export them in the background.
     fn open_batch_export(
         &mut self,
-        photos: Vec<PathBuf>,
+        photos: Vec<rohditor_catalog::PhotoId>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -511,6 +609,12 @@ impl Workspace {
             }))
             .on_action(cx.listener(|this, action: &ExportPhotos, window, cx| {
                 this.open_batch_export(action.0.clone(), window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &CreateVirtualCopy, _, cx| {
+                this.create_virtual_copy(cx);
+            }))
+            .on_action(cx.listener(|this, _: &DeleteVirtualCopy, window, cx| {
+                this.delete_virtual_copy(window, cx);
             }))
             .on_action(cx.listener(|this, _: &CopySettings, window, cx| this.open_copy(window, cx)))
             .on_action(cx.listener(|this, _: &PasteSettings, _, cx| this.paste_copied(cx)))

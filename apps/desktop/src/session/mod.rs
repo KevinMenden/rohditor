@@ -32,7 +32,7 @@ mod tools;
 mod upload;
 mod zoom;
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -170,8 +170,8 @@ pub struct Session {
     timer: Option<Task<()>>,
 }
 
-/// A photo was opened.
-pub struct PhotoOpened(pub PathBuf);
+/// A photo (or **Virtual copy**) was opened.
+pub struct PhotoOpened(pub rohditor_catalog::PhotoId);
 
 impl EventEmitter<PhotoOpened> for Session {}
 
@@ -181,7 +181,7 @@ pub struct MixerColorPicked(pub usize);
 impl EventEmitter<MixerColorPicked> for Session {}
 
 /// A photo's sidecar was saved to disk; the catalog index refreshes its row.
-pub struct SidecarSaved(pub PathBuf);
+pub struct SidecarSaved(pub rohditor_catalog::PhotoId);
 
 impl EventEmitter<SidecarSaved> for Session {}
 
@@ -307,45 +307,61 @@ impl Session {
     }
 
     pub fn open_file(&mut self, path: PathBuf, cx: &mut Context<Self>) {
-        if self.document.as_ref().is_some_and(|open| open.path == path) {
+        self.open_photo(rohditor_catalog::PhotoId::original(path), cx);
+    }
+
+    pub fn open_photo(&mut self, id: rohditor_catalog::PhotoId, cx: &mut Context<Self>) {
+        if self
+            .document
+            .as_ref()
+            .is_some_and(|open| open.photo_id() == id)
+        {
             return;
         }
         // The photo being left keeps its tab; its edits are saved and it is reloaded when its
         // tab is activated again.
         self.close_document(cx);
-        self.tabs.activate(&path);
-        let mut document = self.new_document(path.clone());
+        self.tabs.activate(&id);
+        let mut document = self.new_document(id.clone());
         document.load_snapshots();
-        if let Err(error) = self.renderer.coordinator.open(document.id, path.clone()) {
+        if let Err(error) = self
+            .renderer
+            .coordinator
+            .open(document.id, id.path().to_path_buf())
+        {
             document.open_status = None;
             document.error = Some(error);
         }
         self.document = Some(document);
         // The mode stays while photos are switched.
         self.start_comparison();
-        cx.emit(PhotoOpened(path));
+        cx.emit(PhotoOpened(id));
         cx.notify();
     }
 
-    /// A document of `path` with its saved edits, under an id of its own. Nothing is decoded yet.
-    fn new_document(&mut self, path: PathBuf) -> OpenDocument {
-        let (recipe, warning, new_photo) = self.stored_recipe(&path);
+    /// A document of `photo` with its saved edits, under an id of its own. Nothing is decoded yet.
+    fn new_document(&mut self, photo: rohditor_catalog::PhotoId) -> OpenDocument {
+        let (recipe, warning, new_photo) = self.stored_recipe(&photo);
         let id = self.next_document_id;
         self.next_document_id += 1;
-        let mut document = OpenDocument::opening(id, path, recipe, warning);
+        let mut document =
+            OpenDocument::opening(id, photo.path.clone(), recipe, warning).with_copy(photo.copy);
         if new_photo {
             document.mark_new_photo(self.renderer.settings.auto_noise_reduction());
         }
         document
     }
 
-    /// The recipe to open `path` with, a warning, and whether it has no saved edits.
-    fn stored_recipe(&self, path: &Path) -> (EditRecipe, Option<String>, bool) {
+    /// The recipe to open `photo` with, a warning, and whether it has no saved edits.
+    fn stored_recipe(
+        &self,
+        photo: &rohditor_catalog::PhotoId,
+    ) -> (EditRecipe, Option<String>, bool) {
         // Edits still on their way to disk are newer than the sidecar.
-        if let Some(recipe) = self.saves.queued_recipe(path) {
+        if let Some(recipe) = self.saves.queued_recipe(photo) {
             return (recipe.clone(), None, false);
         }
-        match persistence::load_recipe(&rohditor_catalog::PhotoId::original(path)) {
+        match persistence::load_recipe(photo) {
             Ok(Some(recipe)) => (recipe, None, false),
             Ok(None) => (default_recipe(None), None, true),
             Err(error) => (
@@ -360,19 +376,19 @@ impl Session {
 
     /// Close the active photo's tab.
     pub fn close_active_tab(&mut self, cx: &mut Context<Self>) {
-        if let Some(path) = self.tabs.active().map(Path::to_owned) {
-            self.close_tab(&path, cx);
+        if let Some(id) = self.tabs.active().cloned() {
+            self.close_tab(&id, cx);
         }
     }
 
-    /// Close the tab of `path`. Closing the active tab opens its neighbor.
-    pub fn close_tab(&mut self, path: &Path, cx: &mut Context<Self>) {
-        let was_active = self.tabs.active() == Some(path);
-        let next = self.tabs.close(path);
+    /// Close the tab of `id`. Closing the active tab opens its neighbor.
+    pub fn close_tab(&mut self, id: &rohditor_catalog::PhotoId, cx: &mut Context<Self>) {
+        let was_active = self.tabs.active() == Some(id);
+        let next = self.tabs.close(id);
         if !was_active {
             cx.notify();
         } else if let Some(next) = next {
-            self.open_file(next, cx);
+            self.open_photo(next, cx);
         } else {
             self.close_document(cx);
         }

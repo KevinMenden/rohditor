@@ -43,6 +43,8 @@ actions!(
         Save,
         Export,
         ExportSelection,
+        CreateVirtualCopy,
+        DeleteVirtualCopy,
         Undo,
         Redo,
         CopySettings,
@@ -125,11 +127,11 @@ actions!(
 #[action(namespace = rohditor, no_json)]
 pub struct SetHdrHeadroom(pub u8);
 
-/// Export these photos with one set of options. `ExportSelection` is the same for the selected
-/// photos.
+/// Export these photos (or **Virtual copies**) with one set of options. `ExportSelection` is the
+/// same for the selected photos.
 #[derive(Debug, Clone, PartialEq, Eq, Action)]
 #[action(namespace = rohditor, no_json)]
-pub struct ExportPhotos(pub Vec<std::path::PathBuf>);
+pub struct ExportPhotos(pub Vec<rohditor_catalog::PhotoId>);
 
 /// Restore the photo's defaults in one section.
 #[derive(Debug, Clone, PartialEq, Eq, Action)]
@@ -189,7 +191,7 @@ pub struct RatePhotos(pub u8);
 #[derive(Debug, Clone, PartialEq, Eq, Action)]
 #[action(namespace = rohditor, no_json)]
 pub struct RatePhoto {
-    pub photo: std::path::PathBuf,
+    pub photo: rohditor_catalog::PhotoId,
     pub rating: u8,
 }
 
@@ -369,6 +371,8 @@ pub fn commands() -> Vec<Command> {
             None,
             KeystoneGuides,
         ),
+        command("photo: create virtual copy", None, CreateVirtualCopy),
+        command("photo: delete virtual copy", None, DeleteVirtualCopy),
         command("photo: rotate left", Some("shift-r"), RotateLeft),
         command("photo: rotate right", Some("r"), RotateRight),
         command("photo: flip horizontal", Some("shift-h"), FlipHorizontal),

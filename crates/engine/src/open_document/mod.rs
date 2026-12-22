@@ -58,11 +58,13 @@ pub struct ExportActivity {
     pub detail: String,
 }
 
-/// A photo open for editing.
+/// A photo (or **Virtual copy**) open for editing.
 pub struct OpenDocument {
     pub autosave: Autosave,
     pub id: u64,
     pub path: PathBuf,
+    /// Virtual copy number (`None` for the original photo).
+    pub copy: Option<u32>,
     pub info: Option<RawFileInfo>,
     pub frame: Option<Arc<RawFrame>>,
     pub edits: EditSession,
@@ -109,6 +111,7 @@ impl OpenDocument {
             id,
             autosave: Autosave::default(),
             path,
+            copy: None,
             info: None,
             frame: None,
             edits: EditSession::from_saved(recipe),
@@ -134,6 +137,20 @@ impl OpenDocument {
             headroom_overlay: headroom_overlay::HeadroomOverlayState::default(),
             ai_mask: ai_masks::AiMaskState::default(),
             object_selection: None,
+        }
+    }
+
+    /// Set the virtual copy number of this document.
+    pub fn with_copy(mut self, copy: Option<u32>) -> Self {
+        self.copy = copy;
+        self
+    }
+
+    /// The catalog identity of this open photo or virtual copy.
+    pub fn photo_id(&self) -> rohditor_catalog::PhotoId {
+        match self.copy {
+            Some(copy) => rohditor_catalog::PhotoId::virtual_copy(self.path.clone(), copy),
+            None => rohditor_catalog::PhotoId::original(self.path.clone()),
         }
     }
 

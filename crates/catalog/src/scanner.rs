@@ -100,24 +100,49 @@ pub enum ScanError {
     },
 }
 
-/// One requested file, which may not be there any more.
+/// One requested file (or **Virtual copy**), which may not be there any more.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ScannedFile {
     Found(CatalogEntry),
     /// Gone, unreadable or not a regular file.
     Missing {
         path: PathBuf,
+        copy: Option<u32>,
         file_name: String,
     },
 }
 
 impl ScannedFile {
     #[must_use]
+    pub fn id(&self) -> PhotoId {
+        match self {
+            Self::Found(entry) => entry.id(),
+            Self::Missing { path, copy, .. } => PhotoId {
+                path: path.clone(),
+                copy: *copy,
+            },
+        }
+    }
+
+    #[must_use]
     pub fn path(&self) -> &Path {
         match self {
             Self::Found(entry) => entry.path(),
             Self::Missing { path, .. } => path,
         }
+    }
+
+    #[must_use]
+    pub const fn copy(&self) -> Option<u32> {
+        match self {
+            Self::Found(entry) => entry.copy(),
+            Self::Missing { copy, .. } => *copy,
+        }
+    }
+
+    #[must_use]
+    pub const fn is_copy(&self) -> bool {
+        self.copy().is_some()
     }
 
     #[must_use]
@@ -241,27 +266,51 @@ pub(crate) fn entry_order(left: &CatalogEntry, right: &CatalogEntry) -> Ordering
 /// [`scan_folder`] uses. Every path yields one result.
 #[must_use]
 pub fn scan_files(paths: &[PathBuf]) -> Vec<ScannedFile> {
-    let mut files: Vec<ScannedFile> = paths.iter().map(|path| scan_file(path)).collect();
+    let ids: Vec<PhotoId> = paths.iter().map(PhotoId::original).collect();
+    scan_photo_ids(&ids)
+}
+
+/// Inspect a list of photos and **Virtual copies** from any folders, in the
+/// same order [`scan_folder`] uses. Every id yields one result.
+#[must_use]
+pub fn scan_photo_ids(ids: &[PhotoId]) -> Vec<ScannedFile> {
+    let mut files: Vec<ScannedFile> = ids.iter().map(scan_photo_id).collect();
     files.sort_by(|left, right| {
         display_order(
             (left.file_name(), left.path()),
             (right.file_name(), right.path()),
         )
+        .then_with(|| left.copy().cmp(&right.copy()))
     });
     files
 }
 
-fn scan_file(path: &Path) -> ScannedFile {
-    let path = path.to_path_buf();
+fn scan_photo_id(id: &PhotoId) -> ScannedFile {
+    let path = id.path().to_path_buf();
     let file_name = file_name_of(&path);
+    if id.is_copy()
+        && !id
+            .sidecar_path()
+            .is_some_and(|sidecar| fs::metadata(sidecar).is_ok_and(|meta| meta.is_file()))
+    {
+        return ScannedFile::Missing {
+            path,
+            copy: id.copy(),
+            file_name,
+        };
+    }
     match fs::metadata(&path) {
         Ok(metadata) if metadata.is_file() => ScannedFile::Found(CatalogEntry {
             path,
-            copy: None,
+            copy: id.copy(),
             file_name,
             source_identity: source_identity(&metadata),
         }),
-        _ => ScannedFile::Missing { path, file_name },
+        _ => ScannedFile::Missing {
+            path,
+            copy: id.copy(),
+            file_name,
+        },
     }
 }
 

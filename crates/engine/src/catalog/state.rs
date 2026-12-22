@@ -5,9 +5,9 @@
 //! Deliberately free of UI toolkit, worker, and texture concerns for testability.
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-use rohditor_catalog::{PlaceholderReason, ScannedFile, Thumbnail, UnsupportedRaw};
+use rohditor_catalog::{PhotoId, PlaceholderReason, ScannedFile, Thumbnail, UnsupportedRaw};
 use rohditor_raw::SourceIdentity;
 
 use super::{CatalogEvent, CatalogSource, ThumbnailResult};
@@ -34,7 +34,7 @@ pub struct CatalogState {
     /// Changes whenever the list of photos does.
     revision: u64,
     photos: Vec<Photo>,
-    index_by_path: HashMap<PathBuf, usize>,
+    index_by_id: HashMap<PhotoId, usize>,
     failure: Option<String>,
     scanning: bool,
     /// The RAW formats of the folder shown that are not supported yet.
@@ -118,13 +118,13 @@ impl CatalogState {
             }
             CatalogEvent::ThumbnailReady {
                 generation,
-                path,
+                id,
                 identity,
                 outcome,
                 captured_at,
             } => {
                 if generation == self.generation {
-                    self.apply_thumbnail(&path, identity, outcome, captured_at);
+                    self.apply_thumbnail(&id, identity, outcome, captured_at);
                 }
             }
             // The folder tree's.
@@ -148,15 +148,16 @@ impl CatalogState {
     }
 
     /// Take over a scan, keeping the thumbnails of photos that did not change.
-    fn replace_photos(&mut self, files: Vec<ScannedFile>, marks: &HashMap<PathBuf, PhotoMarks>) {
-        let mut known: HashMap<PathBuf, Photo> = std::mem::take(&mut self.photos)
+    fn replace_photos(&mut self, files: Vec<ScannedFile>, marks: &HashMap<PhotoId, PhotoMarks>) {
+        let mut known: HashMap<PhotoId, Photo> = std::mem::take(&mut self.photos)
             .into_iter()
-            .map(|photo| (photo.file.path().to_path_buf(), photo))
+            .map(|photo| (photo.file.id(), photo))
             .collect();
         let photos = files.into_iter().map(|file| {
             let mut photo = Photo::new(file);
-            photo.marks = marks.get(photo.file.path()).copied().unwrap_or_default();
-            if let Some(old) = known.remove(photo.file.path())
+            let id = photo.file.id();
+            photo.marks = marks.get(&id).copied().unwrap_or_default();
+            if let Some(old) = known.remove(&id)
                 && photo.identity().is_some()
                 && old.identity() == photo.identity()
             {
@@ -171,10 +172,10 @@ impl CatalogState {
     }
 
     fn set_photos(&mut self, photos: Vec<Photo>) {
-        self.index_by_path = photos
+        self.index_by_id = photos
             .iter()
             .enumerate()
-            .map(|(index, photo)| (photo.file.path().to_path_buf(), index))
+            .map(|(index, photo)| (photo.file.id(), index))
             .collect();
         self.photos = photos;
         self.revision += 1;
@@ -182,12 +183,12 @@ impl CatalogState {
 
     fn apply_thumbnail(
         &mut self,
-        path: &Path,
+        id: &PhotoId,
         identity: SourceIdentity,
         outcome: ThumbnailResult,
         captured_at: Option<String>,
     ) {
-        let Some(&index) = self.index_by_path.get(path) else {
+        let Some(&index) = self.index_by_id.get(id) else {
             return;
         };
         let photo = &mut self.photos[index];
@@ -251,13 +252,26 @@ impl CatalogState {
         Some(format!("{} not supported yet", formats.join(", ")))
     }
 
+    /// The identities of all photos and virtual copies, missing ones included.
+    pub fn ids(&self) -> impl Iterator<Item = PhotoId> + '_ {
+        self.photos.iter().map(|photo| photo.file.id())
+    }
+
     /// The paths of all photos, missing ones included.
     pub fn paths(&self) -> impl Iterator<Item = &Path> {
         self.photos.iter().map(|photo| photo.file.path())
     }
 
+    pub fn entry_id(&self, index: usize) -> Option<PhotoId> {
+        self.photos.get(index).map(|photo| photo.file.id())
+    }
+
     pub fn entry_path(&self, index: usize) -> Option<&Path> {
         self.photos.get(index).map(|photo| photo.file.path())
+    }
+
+    pub fn entry_copy(&self, index: usize) -> Option<u32> {
+        self.photos.get(index).and_then(|photo| photo.file.copy())
     }
 
     pub fn entry_name(&self, index: usize) -> Option<&str> {
@@ -294,15 +308,21 @@ impl CatalogState {
         self.photos.get(index).map(|photo| photo.marks)
     }
 
-    /// A photo's marks were changed in its sidecar. Photos not shown are ignored.
-    pub fn set_marks(&mut self, path: &Path, marks: PhotoMarks) {
-        if let Some(&index) = self.index_by_path.get(path) {
+    /// A photo's or virtual copy's marks were changed in its sidecar. Entries not shown are
+    /// ignored.
+    pub fn set_marks(&mut self, id: &PhotoId, marks: PhotoMarks) {
+        if let Some(&index) = self.index_by_id.get(id) {
             self.photos[index].marks = marks;
         }
     }
 
+    pub fn entry_index_for_id(&self, id: &PhotoId) -> Option<usize> {
+        self.index_by_id.get(id).copied()
+    }
+
+    /// Look up the original photo entry for `path`.
     pub fn entry_index_for_path(&self, path: &Path) -> Option<usize> {
-        self.index_by_path.get(path).copied()
+        self.entry_index_for_id(&PhotoId::original(path))
     }
 
     /// The name of the folder or album shown.
@@ -461,6 +481,7 @@ mod tests {
     fn apply_album(state: &mut CatalogState, generation: u64, photos: Vec<PathBuf>) {
         let files = scan_files(&photos);
         let name = "Best".to_owned();
+        let photos = photos.into_iter().map(PhotoId::original).collect();
         start(state, generation, CatalogSource::Album { name, photos });
         entries(state, generation, files);
     }
@@ -473,7 +494,7 @@ mod tests {
             .source_identity();
         state.apply_event(CatalogEvent::ThumbnailReady {
             generation,
-            path: path.to_path_buf(),
+            id: PhotoId::original(path),
             identity,
             outcome: ThumbnailResult::Failed(message.to_owned()),
             captured_at: Some("2024:05:06 07:08:09".to_owned()),
@@ -536,7 +557,7 @@ mod tests {
         replaced.size_bytes += 17;
         state.apply_event(CatalogEvent::ThumbnailReady {
             generation: 2,
-            path: first,
+            id: PhotoId::original(first),
             identity: replaced,
             outcome: ThumbnailResult::Failed("changed file".to_owned()),
             captured_at: None,

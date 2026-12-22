@@ -12,7 +12,9 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use rohditor_catalog::{FolderListing, PlaceholderReason, ScannedFile, Thumbnail, UnsupportedRaw};
+use rohditor_catalog::{
+    FolderListing, PhotoId, PlaceholderReason, ScannedFile, Thumbnail, UnsupportedRaw,
+};
 use rohditor_raw::SourceIdentity;
 
 use rohditor_catalog::marks::PhotoMarks;
@@ -51,8 +53,8 @@ pub enum CatalogEvent {
     ScanEntries {
         generation: u64,
         files: Vec<ScannedFile>,
-        /// The rating and color label of each marked photo, from its sidecar.
-        marks: HashMap<PathBuf, PhotoMarks>,
+        /// The rating and color label of each marked photo or virtual copy, from its sidecar.
+        marks: HashMap<PhotoId, PhotoMarks>,
     },
     /// Precedes [`Self::ScanEntries`] of a folder: the RAW files it holds that were left out
     /// because their format is not supported yet.
@@ -66,7 +68,7 @@ pub enum CatalogEvent {
     },
     ThumbnailReady {
         generation: u64,
-        path: PathBuf,
+        id: PhotoId,
         identity: SourceIdentity,
         outcome: ThumbnailResult,
         captured_at: Option<String>,

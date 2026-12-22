@@ -1,11 +1,10 @@
 //! One line of the album tree: an album, or one of its photos.
 
-use std::path::{Path, PathBuf};
-
 use gpui::{
     AnyElement, ClickEvent, Context, MouseButton, MouseDownEvent, Pixels, Point, Role,
     SharedString, Stateful, Window, div, prelude::*,
 };
+use rohditor_catalog::PhotoId;
 use rohditor_engine::albums::AlbumTreeRow;
 
 use super::AlbumsPanel;
@@ -37,8 +36,8 @@ impl AlbumsPanel {
                 expanded,
             } => self.album_row(index, name, photos, expanded, cx),
             AlbumTreeRow::Photo {
-                album, path, name, ..
-            } => self.photo_row(index, album, path, name, cx),
+                album, id, name, ..
+            } => self.photo_row(index, album, id, name, cx),
         };
         let theme = theme();
         let element = element.border_color(if at_cursor {
@@ -101,15 +100,15 @@ impl AlbumsPanel {
         &self,
         index: usize,
         album: String,
-        path: PathBuf,
+        id: PhotoId,
         name: String,
         cx: &mut Context<Self>,
     ) -> Stateful<gpui::Div> {
         let theme = theme();
-        let selected = self.commands.library.read(cx).is_selected(&path);
-        let open = self.open.as_ref() == Some(&path);
+        let selected = self.commands.library.read(cx).is_selected_id(&id);
+        let open = self.open.as_ref() == Some(&id);
         let label = SharedString::from(name);
-        let (menu_album, menu_path) = (album.clone(), path.clone());
+        let (menu_album, menu_id) = (album.clone(), id.clone());
         let element = line(index, label.clone(), 1)
             .aria_selected(selected)
             .text_color(if open || selected {
@@ -125,12 +124,12 @@ impl AlbumsPanel {
             .child(div().min_w_0().truncate().child(label.clone()))
             .test_id(format!("album:{album}/{label}"))
             .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
-                this.click_photo(&album, path.clone(), event.modifiers(), cx);
+                this.click_photo(&album, id.clone(), event.modifiers(), cx);
             }))
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                    this.show_photo_menu(&menu_album, &menu_path, event.position, window, cx);
+                    this.show_photo_menu(&menu_album, &menu_id, event.position, window, cx);
                 }),
             );
         if selected {
@@ -144,7 +143,7 @@ impl AlbumsPanel {
     fn show_photo_menu(
         &self,
         album: &str,
-        photo: &Path,
+        photo: &PhotoId,
         at: Point<Pixels>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -163,7 +162,7 @@ impl AlbumsPanel {
             sync_settings(),
             remove,
         ];
-        entries.extend(path_entries(photo));
+        entries.extend(path_entries(photo.path()));
         self.commands.overlays.update(cx, |overlays, cx| {
             overlays.show_menu(at, entries, window, cx);
         });

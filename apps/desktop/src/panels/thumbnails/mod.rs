@@ -5,7 +5,9 @@ mod badge;
 mod cell;
 mod header;
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
+
+use rohditor_catalog::PhotoId;
 
 pub use badge::marks_row;
 pub use cell::{DraggedPhoto, thumbnail_cell};
@@ -17,7 +19,7 @@ use crate::session::Session;
 /// being worked on, which get a spinner.
 #[derive(Default)]
 pub struct PhotoActivity {
-    open: Option<PathBuf>,
+    open: Option<PhotoId>,
     /// Whether the open photo is being worked on (opened, rendered, exported or masked).
     open_busy: bool,
     /// The photo the batch export is at.
@@ -27,27 +29,25 @@ pub struct PhotoActivity {
 impl PhotoActivity {
     /// Follow the session. Returns whether anything changed.
     pub fn follow(&mut self, session: &Session) -> bool {
-        let open = session.document().map(|document| &document.path);
+        let open = session.document().map(|document| document.photo_id());
         let busy = session.busy();
         let exporting = session.batch().and_then(|batch| batch.current.as_ref());
-        if self.open.as_ref() == open
-            && self.open_busy == busy
-            && self.exporting.as_ref() == exporting
-        {
+        if self.open == open && self.open_busy == busy && self.exporting.as_ref() == exporting {
             return false;
         }
-        self.open = open.cloned();
+        self.open = open;
         self.open_busy = busy;
         self.exporting = exporting.cloned();
         true
     }
 
-    pub fn open(&self) -> Option<&Path> {
-        self.open.as_deref()
+    pub fn open(&self) -> Option<&PhotoId> {
+        self.open.as_ref()
     }
 
     /// Whether `photo` is being opened, rendered or exported.
-    fn working_on(&self, photo: &Path) -> bool {
-        (self.open() == Some(photo) && self.open_busy) || self.exporting.as_deref() == Some(photo)
+    fn working_on(&self, photo: &PhotoId) -> bool {
+        (self.open() == Some(photo) && self.open_busy)
+            || self.exporting.as_deref() == Some(photo.path())
     }
 }

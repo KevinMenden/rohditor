@@ -2,9 +2,8 @@
 //! side-by-side images and the labels that say which side is which. Two photos that are compared
 //! are labelled with their names and library marks, and the active one is outlined.
 
-use std::path::Path;
-
 use gpui::{Div, IntoElement, ParentElement, Styled, div, px, relative};
+use rohditor_catalog::PhotoId;
 use rohditor_catalog::marks::PhotoMarks;
 use rohditor_engine::open_document::{BeforeBaseline, OpenDocument};
 use rohditor_engine::view::{ComparisonMode, ComparisonView, PhotoSide};
@@ -59,6 +58,14 @@ pub fn marks(comparison: ComparisonView, baseline: Option<BeforeBaseline>) -> Op
     Some(marks)
 }
 
+fn display_name(photo: &OpenDocument) -> String {
+    let base = photo.file_name();
+    match photo.photo_id().copy_label() {
+        Some(copy_label) => format!("{base} ({copy_label})"),
+        None => base,
+    }
+}
+
 /// The names of the two photos compared, laid over the whole viewport: the candidate's, which is
 /// shown once it is `ready`, and the open photo's, each with its rating, label and flag. The
 /// `active` side is outlined.
@@ -67,16 +74,16 @@ pub fn photo_marks(
     ready: bool,
     open: &OpenDocument,
     active: PhotoSide,
-    marks_of: impl Fn(&Path) -> PhotoMarks,
+    marks_of: impl Fn(&PhotoId) -> PhotoMarks,
 ) -> Div {
     let named = |text: String, photo: &OpenDocument, side: &'static str| {
         label(text, side)
             .flex()
             .items_center()
             .gap_2()
-            .children(marks_row(marks_of(&photo.path)))
+            .children(marks_row(marks_of(&photo.photo_id())))
     };
-    let name = candidate.file_name();
+    let name = display_name(candidate);
     let text = if candidate.error.is_some() {
         format!("{name} · could not be opened")
     } else if ready {
@@ -93,7 +100,7 @@ pub fn photo_marks(
         .child(active_outline(active))
         .child(named(text, candidate, "Candidate").left(px(LABEL_INSET)))
         .child(
-            named(open.file_name(), open, "Open")
+            named(display_name(open), open, "Open")
                 .left(relative(0.5))
                 .ml(px(LABEL_INSET)),
         )

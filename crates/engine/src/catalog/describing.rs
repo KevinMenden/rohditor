@@ -1,7 +1,5 @@
 //! Editing the **Photo metadata** of one or more photos: their sidecars hold it.
 
-use std::path::PathBuf;
-
 use rohditor_catalog::PhotoId;
 use rohditor_catalog::photo_metadata::{MetadataChange, SharedMetadata};
 use rohditor_catalog::xmp::XmpUpdate;
@@ -11,31 +9,30 @@ use crate::xmp_sidecar::write_xmp_sidecar;
 
 /// What the metadata of `photos` has in common. Fails if one of them cannot be read, since a
 /// form would show its texts as missing.
-pub fn load_shared_metadata(photos: &[PathBuf]) -> Result<SharedMetadata, PersistenceError> {
+pub fn load_shared_metadata(photos: &[PhotoId]) -> Result<SharedMetadata, PersistenceError> {
     let metadata: Vec<_> = photos
         .iter()
-        .map(|photo| persistence::load_photo_metadata(&PhotoId::original(photo)))
+        .map(persistence::load_photo_metadata)
         .collect::<Result<_, _>>()?;
     Ok(SharedMetadata::of(&metadata))
 }
 
 /// Write `change` to the sidecars of `photos`. With `write_xmp` (the user's setting), changed
-/// keywords also go to the XMP sidecar beside each photo. Every photo is tried; the errors of
-/// those that failed are returned.
+/// keywords also go to the XMP sidecar beside each original photo (virtual copies never write
+/// XMP sidecars). Every photo is tried; the errors of those that failed are returned.
 pub fn describe_photos(
-    photos: &[PathBuf],
+    photos: &[PhotoId],
     change: &MetadataChange,
     write_xmp: bool,
 ) -> Vec<PersistenceError> {
-    let describe = |photo: &PathBuf| {
-        let id = PhotoId::original(photo);
-        let metadata = persistence::update_photo_metadata(&id, |old| change.apply(old))?;
-        if write_xmp && change.changes_keywords() {
+    let describe = |photo: &PhotoId| {
+        let metadata = persistence::update_photo_metadata(photo, |old| change.apply(old))?;
+        if write_xmp && photo.is_original() && change.changes_keywords() {
             let update = XmpUpdate {
-                marks: persistence::load_marks(&id)?,
+                marks: persistence::load_marks(photo)?,
                 keywords: Some(metadata.keywords.as_deref().unwrap_or_default()),
             };
-            write_xmp_sidecar(photo, &update)?;
+            write_xmp_sidecar(photo.path(), &update)?;
         }
         Ok(())
     };
@@ -67,8 +64,9 @@ mod tests {
     #[test]
     fn several_photos_are_described_and_the_failures_reported() {
         let directory = TestDirectory::new();
-        let [a, b, broken] = ["a.arw", "b.arw", "broken.arw"].map(|n| directory.create_arw(n));
-        let sidecar = persistence::sidecar_path(&PhotoId::original(&broken)).expect("sidecar path");
+        let [a, b, broken] =
+            ["a.arw", "b.arw", "broken.arw"].map(|n| PhotoId::original(directory.create_arw(n)));
+        let sidecar = persistence::sidecar_path(&broken).expect("sidecar path");
         std::fs::write(sidecar, b"not json").expect("break the sidecar");
         assert!(describe_photos(std::slice::from_ref(&a), &add(&["heron"]), false).is_empty());
 
@@ -85,18 +83,16 @@ mod tests {
         assert_eq!(shared.creator.as_deref(), Some("Zoë"));
         assert_eq!(shared.keywords, names(&["sea"]));
         assert_eq!(shared.other_keywords, names(&["heron"]));
-        assert!(xmp::existing_paths(&a).is_empty(), "not asked for");
+        assert!(xmp::existing_paths(a.path()).is_empty(), "not asked for");
     }
 
     #[test]
     fn changed_keywords_go_to_the_xmp_sidecar_with_the_marks_kept() {
         let directory = TestDirectory::new();
         let photo = directory.create_arw("a.arw");
-        let photos = std::slice::from_ref(&photo);
-        persistence::update_marks(&PhotoId::original(&photo), |marks| {
-            marks.with(MarksChange::Rating(4))
-        })
-        .expect("rate");
+        let id = PhotoId::original(&photo);
+        let photos = std::slice::from_ref(&id);
+        persistence::update_marks(&id, |marks| marks.with(MarksChange::Rating(4))).expect("rate");
 
         // The XMP file holds no other field, so none is written for one.
         let title = MetadataChange {
