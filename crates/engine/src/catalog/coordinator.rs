@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError, mpsc};
 use std::thread::{self, JoinHandle};
 
-use rohditor_catalog::ThumbnailCache;
+use rohditor_catalog::{PhotoId, ThumbnailCache};
 use rohditor_raw::{RawDecoder, RawlerDecoder};
 
 use super::interrupt::Interrupt;
@@ -22,7 +22,7 @@ pub struct CatalogCoordinator {
     /// per-frame pause updates.
     paused_sent: Mutex<bool>,
     /// The visible photos last sent, for the same reason.
-    visible_sent: Mutex<HashSet<PathBuf>>,
+    visible_sent: Mutex<HashSet<PhotoId>>,
     interrupt: Interrupt,
     worker: Option<JoinHandle<()>>,
 }
@@ -80,13 +80,13 @@ impl CatalogCoordinator {
     }
 
     /// A photo's sidecar was written: if its edit changed, its thumbnail follows.
-    pub fn sidecar_saved(&self, photo: PathBuf) -> Result<(), String> {
+    pub fn sidecar_saved(&self, photo: PhotoId) -> Result<(), String> {
         self.send(CatalogRequest::SidecarSaved(photo))
     }
 
     /// The photos on screen, whose thumbnails are made before the others. Only changes are
     /// transmitted.
-    pub fn set_visible(&self, photos: HashSet<PathBuf>) {
+    pub fn set_visible(&self, photos: HashSet<PhotoId>) {
         let mut sent = (self.visible_sent.lock()).unwrap_or_else(PoisonError::into_inner);
         if *sent != photos {
             sent.clone_from(&photos);
@@ -303,7 +303,7 @@ mod tests {
                 _ => None,
             })
             .expect("scan entries event");
-        assert_eq!(found, HashMap::from([(rated, marks)]));
+        assert_eq!(found, HashMap::from([(PhotoId::original(rated), marks)]));
     }
 
     #[test]
@@ -382,8 +382,12 @@ mod tests {
         let mut ready_bytes = None;
         let mut failed = 0;
         for event in &events {
-            if let CatalogEvent::ThumbnailReady { path, outcome, .. } = event {
-                if path.file_name().is_some_and(|name| name == "seeded.arw") {
+            if let CatalogEvent::ThumbnailReady { id, outcome, .. } = event {
+                if id
+                    .path()
+                    .file_name()
+                    .is_some_and(|name| name == "seeded.arw")
+                {
                     if let ThumbnailResult::Ready(thumbnail) = outcome {
                         ready_bytes = Some(thumbnail.bytes().to_vec());
                     }
@@ -422,7 +426,11 @@ mod tests {
         catalog
             .show(CatalogSource::Album {
                 name: "Best".to_owned(),
-                photos: vec![seeded.clone(), gone, second],
+                photos: vec![
+                    PhotoId::original(&seeded),
+                    PhotoId::original(gone),
+                    PhotoId::original(second),
+                ],
             })
             .expect("request album");
         let events = poll_events(&catalog, |events| thumbnail_ready_count(events) >= 2);
@@ -444,8 +452,8 @@ mod tests {
         );
         assert!(events.iter().any(|event| matches!(
             event,
-            CatalogEvent::ThumbnailReady { path, outcome: ThumbnailResult::Ready(_), .. }
-                if *path == seeded
+            CatalogEvent::ThumbnailReady { id, outcome: ThumbnailResult::Ready(_), .. }
+                if id.path() == seeded
         )));
         assert_eq!(
             cached(),

@@ -52,10 +52,18 @@ fn headline(photos: &[PhotoPaste]) -> String {
     line
 }
 
-/// The photo's file name and what became of it.
+/// The photo's file name (with copy label for **Virtual copies**) and what became of it.
 fn line(paste: &PhotoPaste) -> (String, String, bool) {
-    let name = paste.photo.file_name().unwrap_or(paste.photo.as_os_str());
-    let name = name.to_string_lossy().into_owned();
+    let base = paste
+        .photo
+        .path()
+        .file_name()
+        .unwrap_or(paste.photo.path().as_os_str());
+    let base = base.to_string_lossy();
+    let name = match paste.photo.copy_label() {
+        Some(label) => format!("{base} ({label})"),
+        None => base.into_owned(),
+    };
     match &paste.outcome {
         PasteOutcome::Pasted => (name, "Pasted".to_owned(), false),
         PasteOutcome::Unchanged => (name, "Already had these settings".to_owned(), false),
@@ -122,7 +130,7 @@ mod tests {
 
     fn paste(name: &str, outcome: PasteOutcome) -> PhotoPaste {
         PhotoPaste {
-            photo: PathBuf::from("/photos").join(name),
+            photo: rohditor_catalog::PhotoId::original(PathBuf::from("/photos").join(name)),
             outcome,
         }
     }

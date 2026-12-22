@@ -5,7 +5,8 @@ use std::path::Path;
 use gpui::{Action, ClipboardItem};
 
 use crate::actions::{
-    AddToAlbum, ComparePhotos, ExportSelection, PasteSettings, RemoveFromAlbum, SyncSettings,
+    AddToAlbum, ComparePhotos, CreateVirtualCopy, DeleteVirtualCopy, ExportSelection,
+    PasteSettings, RemoveFromAlbum, SyncSettings,
 };
 use crate::ui::menu::MenuEntry;
 
@@ -22,6 +23,16 @@ pub fn path_entries(path: &Path) -> Vec<MenuEntry> {
 /// Adds the selected photos to an album.
 pub fn add_to_album() -> MenuEntry {
     entry("Add to Album…", AddToAlbum)
+}
+
+/// Creates a **Virtual copy** of the photo.
+pub fn create_virtual_copy() -> MenuEntry {
+    entry("Create Virtual Copy", CreateVirtualCopy)
+}
+
+/// Deletes the selected **Virtual copy** after asking.
+pub fn delete_virtual_copy() -> MenuEntry {
+    entry("Delete Virtual Copy…", DeleteVirtualCopy)
 }
 
 /// Exports the selected photos with one set of options.

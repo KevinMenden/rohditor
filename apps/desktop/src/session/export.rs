@@ -152,7 +152,7 @@ impl Session {
             self.renderer.settings.render_options(),
             self.renderer.gpu_allowed(),
             upscaler,
-            document.path.clone(),
+            document.photo_id(),
             self.renderer.settings.export_credits().clone(),
         ) {
             document.export_status = None;

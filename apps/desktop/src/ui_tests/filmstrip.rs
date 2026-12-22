@@ -108,7 +108,10 @@ fn the_order_is_chosen_in_the_header_and_the_palette() {
 fn missing_photos_are_shown_but_not_opened() {
     let trip = scratch_tree("filmstrip-missing");
     let mut harness = Harness::new();
-    let photos = vec![trip.join("gone.arw"), trip.join("a.arw")];
+    let photos = vec![
+        rohditor_catalog::PhotoId::original(trip.join("gone.arw")),
+        rohditor_catalog::PhotoId::original(trip.join("a.arw")),
+    ];
     let library = harness.library.clone();
     harness.cx.update(|cx| {
         library.update(cx, |library, cx| {
@@ -275,7 +278,7 @@ fn the_horizontal_scrollbar_drags_and_stays_in_sync_with_other_scrolling() {
     assert!((harness.find("filmstrip-scrollbar").size.width - track.size.width).abs() < px(1.0));
 
     // A source with no overflow hides the scrollbar again.
-    let photos = vec![folder.join("0.arw")];
+    let photos = vec![rohditor_catalog::PhotoId::original(folder.join("0.arw"))];
     let library = harness.library.clone();
     harness.cx.update(|cx| {
         library.update(cx, |library, cx| {

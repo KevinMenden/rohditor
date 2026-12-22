@@ -1,11 +1,10 @@
 //! The dialog that asks which sections of the open photo's settings to copy.
 
-use std::path::PathBuf;
-
 use gpui::{
     App, Context, DismissEvent, Entity, EventEmitter, FocusHandle, Focusable, IntoElement, Render,
     Role, Window, div, prelude::*, px,
 };
+use rohditor_catalog::PhotoId;
 use rohditor_edit::RecipeSection;
 use rohditor_engine::copy_paste::CopiedSettings;
 
@@ -21,7 +20,7 @@ pub enum Purpose {
     /// Keep them for a paste.
     Copy,
     /// Paste them onto these photos right away.
-    Sync(Vec<PathBuf>),
+    Sync(Vec<PhotoId>),
 }
 
 pub struct CopyForm {

@@ -3,13 +3,12 @@
 mod commands;
 mod row;
 
-use std::path::PathBuf;
-
 use gpui::{
     Action, App, Context, Entity, FocusHandle, IntoElement, KeyBinding, Modifiers, MouseButton,
     Pixels, Point, Render, Role, ScrollStrategy, UniformListScrollHandle, Window, actions, div,
     prelude::*, uniform_list,
 };
+use rohditor_catalog::PhotoId;
 use rohditor_engine::albums::AlbumTreeRow;
 use rohditor_engine::catalog::folder_tree::TreeNavigation;
 
@@ -41,7 +40,7 @@ pub struct AlbumsPanel {
     commands: AlbumCommands,
     session: Entity<Session>,
     /// The open photo, which stands out.
-    open: Option<PathBuf>,
+    open: Option<PhotoId>,
     focus: FocusHandle,
     scroll: UniformListScrollHandle,
 }
@@ -51,9 +50,12 @@ impl AlbumsPanel {
         cx.observe(&commands.library, |_, _, cx| cx.notify())
             .detach();
         cx.observe(&session, |panel, session, cx| {
-            let open = session.read(cx).document().map(|document| &document.path);
-            if panel.open.as_ref() != open {
-                panel.open = open.cloned();
+            let open = session
+                .read(cx)
+                .document()
+                .map(|document| document.photo_id());
+            if panel.open != open {
+                panel.open = open;
                 cx.notify();
             }
         })
@@ -77,7 +79,7 @@ impl AlbumsPanel {
     fn click_photo(
         &self,
         album: &str,
-        photo: PathBuf,
+        photo: PhotoId,
         modifiers: Modifiers,
         cx: &mut Context<Self>,
     ) {
@@ -86,7 +88,7 @@ impl AlbumsPanel {
         });
         if open {
             self.session
-                .update(cx, |session, cx| session.open_file(photo, cx));
+                .update(cx, |session, cx| session.open_photo(photo, cx));
         }
     }
 
@@ -118,8 +120,8 @@ impl AlbumsPanel {
     fn confirm(&mut self, cx: &mut Context<Self>) {
         match self.current(cx) {
             Some(AlbumTreeRow::Album { name, .. }) => self.click_album(&name, cx),
-            Some(AlbumTreeRow::Photo { album, path, .. }) => {
-                self.click_photo(&album, path, Modifiers::default(), cx);
+            Some(AlbumTreeRow::Photo { album, id, .. }) => {
+                self.click_photo(&album, id, Modifiers::default(), cx);
             }
             None => {}
         }
@@ -176,8 +178,8 @@ impl AlbumsPanel {
         let mut entries = Vec::new();
         let library = self.commands.library.read(cx);
         if library.shown_smart_collection() == Some(name) {
-            let photos: Vec<PathBuf> = (0..library.len())
-                .filter_map(|pos| library.photo(pos).map(|p| p.path.to_path_buf()))
+            let photos: Vec<PhotoId> = (0..library.len())
+                .filter_map(|pos| library.photo(pos).map(|p| p.id))
                 .collect();
             if !photos.is_empty() {
                 entries.push(MenuEntry::new("Export Photos…", move |window, cx| {

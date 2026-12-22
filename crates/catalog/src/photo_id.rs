@@ -71,6 +71,19 @@ impl PhotoId {
         })
     }
 
+    /// Build a `PhotoId` from a validated path and optional copy number.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `copy` is `Some(n)` with `n < MIN_COPY_NUMBER`.
+    #[must_use]
+    pub fn from_copy(path: impl Into<PathBuf>, copy: Option<u32>) -> Self {
+        match copy {
+            Some(copy) => Self::virtual_copy(path, copy),
+            None => Self::original(path),
+        }
+    }
+
     /// Source RAW path on disk.
     #[must_use]
     pub fn path(&self) -> &Path {

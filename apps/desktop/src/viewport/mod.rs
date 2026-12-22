@@ -18,7 +18,6 @@ mod retouch;
 mod tone_target;
 mod welcome;
 
-use std::path::Path;
 use std::sync::Arc;
 
 use gpui::{
@@ -484,7 +483,8 @@ impl Render for Viewport {
         let marks = match session.document().zip(session.candidate()) {
             Some((open, candidate)) => {
                 let library = self.library.read(cx);
-                let marks_of = |photo: &Path| library.marks_of(photo).unwrap_or_default();
+                let marks_of =
+                    |photo: &rohditor_catalog::PhotoId| library.marks_of(photo).unwrap_or_default();
                 Some(comparison::photo_marks(
                     candidate,
                     session.before_display().is_some(),

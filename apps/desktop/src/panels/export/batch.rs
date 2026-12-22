@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use gpui::{App, AppContext, Context, Entity, IntoElement, PathPromptOptions, div, prelude::*, px};
 use rohditor_core::{CollisionPolicy, PhotoNameInfo};
-use rohditor_engine::batch_export::{BatchNaming, photo_info};
+use rohditor_engine::batch_export::BatchNaming;
 use rohditor_engine::export_options::ExportOptions;
 use rohditor_raw::RawlerDecoder;
 
@@ -23,9 +23,9 @@ const COLLISIONS: [(CollisionPolicy, &str); 3] = [
     (CollisionPolicy::Overwrite, "Replace"),
 ];
 
-/// The photos of a batch and the typed naming choices.
+/// The photos (or **Virtual copies**) of a batch and the typed naming choices.
 pub struct BatchPane {
-    photos: Vec<PathBuf>,
+    photos: Vec<rohditor_catalog::PhotoId>,
     /// The first photo, which the example name is made from.
     first: PhotoNameInfo,
     template: Entity<TextInput>,
@@ -36,7 +36,7 @@ pub struct BatchPane {
 impl BatchPane {
     /// `on_change` runs after every edit of the fields.
     fn new<V: 'static>(
-        photos: Vec<PathBuf>,
+        photos: Vec<rohditor_catalog::PhotoId>,
         naming: &BatchNaming,
         on_change: fn(&mut V, &mut Context<V>),
         cx: &mut Context<V>,
@@ -52,7 +52,11 @@ impl BatchPane {
         // Bare until `ExportDialog::for_batch` has read the date and camera from the file.
         let first = photos
             .first()
-            .map(|photo| PhotoNameInfo::from_path(photo))
+            .map(|photo| {
+                let mut info = PhotoNameInfo::from_path(photo.path());
+                info.copy = photo.copy();
+                info
+            })
             .unwrap_or_default();
         Self {
             photos,
@@ -122,7 +126,7 @@ impl ExportDialog {
         session: Entity<Session>,
         options: ExportOptions,
         naming: &BatchNaming,
-        photos: Vec<PathBuf>,
+        photos: Vec<rohditor_catalog::PhotoId>,
         cx: &mut Context<Self>,
     ) -> Self {
         let mut dialog = Self::new(session, options, cx);
@@ -144,9 +148,10 @@ impl ExportDialog {
 
     /// The date and camera of the first photo are only known from the file, which can be slow to
     /// read (a network drive), so the example name is bare until the probe returns.
-    fn probe_first_photo(&mut self, photo: PathBuf, cx: &mut Context<Self>) {
-        let probed =
-            cx.background_spawn(async move { photo_info(&RawlerDecoder::default(), &photo) });
+    fn probe_first_photo(&mut self, photo: rohditor_catalog::PhotoId, cx: &mut Context<Self>) {
+        let probed = cx.background_spawn(async move {
+            rohditor_engine::batch_export::photo_info_for(&RawlerDecoder::default(), &photo)
+        });
         cx.spawn(async move |this, cx| {
             let info = probed.await;
             // The dialog may have been closed meanwhile.

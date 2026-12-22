@@ -58,6 +58,12 @@ impl Library {
     }
 
     pub fn is_selected(&self, photo: &Path) -> bool {
+        self.state
+            .selection
+            .contains(&rohditor_catalog::PhotoId::original(photo))
+    }
+
+    pub fn is_selected_id(&self, photo: &rohditor_catalog::PhotoId) -> bool {
         self.state.selection.contains(photo)
     }
 
@@ -69,14 +75,20 @@ impl Library {
         cx: &mut Context<Self>,
     ) -> bool {
         let selection = &mut self.state.selection;
+        let id = rohditor_catalog::PhotoId::original(photo);
         self.tree.set_cursor(photo);
         cx.notify();
         if modifiers.shift {
-            selection.select_range(photo, self.tree.photos());
+            let photos: Vec<_> = self
+                .tree
+                .photos()
+                .map(rohditor_catalog::PhotoId::original)
+                .collect();
+            selection.select_range(&id, photos.iter());
         } else if modifiers.secondary(cx) {
-            selection.toggle(photo);
+            selection.toggle(&id);
         } else {
-            selection.select_only(photo);
+            selection.select_only(&id);
             return true;
         }
         false
@@ -86,10 +98,21 @@ impl Library {
 #[cfg(test)]
 impl Library {
     pub fn selected(&self) -> Vec<PathBuf> {
-        self.state.selection.in_order(self.tree.photos())
+        let photos: Vec<_> = self
+            .tree
+            .photos()
+            .map(rohditor_catalog::PhotoId::original)
+            .collect();
+        self.state
+            .selection
+            .in_order(photos.iter())
+            .into_iter()
+            .map(|id| id.path)
+            .collect()
     }
 
     pub fn thumbnail(&self, photo: &Path) -> Option<&crate::atlas_image::AtlasImage> {
-        self.state.texture(photo)
+        self.state
+            .texture(&rohditor_catalog::PhotoId::original(photo))
     }
 }

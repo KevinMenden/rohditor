@@ -1,8 +1,6 @@
 //! Rating, labelling and flagging photos: the sidecars hold the marks, and the catalog
 //! shows them.
 
-use std::path::PathBuf;
-
 use super::CatalogState;
 use crate::persistence::{self, PersistenceError};
 use crate::xmp_sidecar::write_xmp_sidecar;
@@ -12,46 +10,44 @@ use rohditor_catalog::xmp::XmpUpdate;
 
 /// The marks of `photos`: as the catalog shows them, or from the sidecars of
 /// photos it does not show. A sidecar that cannot be read counts as unmarked.
-pub fn current_marks(catalog: &CatalogState, photos: &[PathBuf]) -> Vec<PhotoMarks> {
+pub fn current_marks(catalog: &CatalogState, photos: &[PhotoId]) -> Vec<PhotoMarks> {
     photos
         .iter()
         .map(|photo| {
-            let shown = catalog.entry_index_for_path(photo);
+            let shown = catalog.entry_index_for_id(photo);
             shown
                 .and_then(|index| catalog.marks(index))
-                .unwrap_or_else(|| {
-                    persistence::load_marks(&PhotoId::original(photo)).unwrap_or_default()
-                })
+                .unwrap_or_else(|| persistence::load_marks(photo).unwrap_or_default())
         })
         .collect()
 }
 
 /// The change that toggles `label` on `photos` (see [`MarksChange::toggle_label`]).
-pub fn toggle_label(catalog: &CatalogState, photos: &[PathBuf], label: ColorLabel) -> MarksChange {
+pub fn toggle_label(catalog: &CatalogState, photos: &[PhotoId], label: ColorLabel) -> MarksChange {
     MarksChange::toggle_label(label, current_marks(catalog, photos))
 }
 
 /// Write `change` to the sidecars of `photos` and show the new marks in
-/// `catalog`. With `write_xmp`, the new marks also go to the XMP sidecar beside each photo
-/// (the user's setting). Every photo is tried; the errors of those that failed are
-/// returned.
+/// `catalog`. With `write_xmp`, the new marks also go to the XMP sidecar beside each original
+/// photo (virtual copies never write XMP sidecars). Every photo is tried; the errors of those
+/// that failed are returned.
 pub fn mark_photos(
     catalog: &mut CatalogState,
-    photos: &[PathBuf],
+    photos: &[PhotoId],
     change: MarksChange,
     write_xmp: bool,
 ) -> Vec<PersistenceError> {
     let mut errors = Vec::new();
     for photo in photos {
-        match persistence::update_marks(&PhotoId::original(photo), |marks| marks.with(change)) {
+        match persistence::update_marks(photo, |marks| marks.with(change)) {
             Ok(marks) => {
                 catalog.set_marks(photo, marks);
-                if write_xmp {
+                if write_xmp && photo.is_original() {
                     let update = XmpUpdate {
                         marks,
                         keywords: None,
                     };
-                    errors.extend(write_xmp_sidecar(photo, &update).err());
+                    errors.extend(write_xmp_sidecar(photo.path(), &update).err());
                 }
             }
             Err(error) => errors.push(error),
@@ -65,13 +61,13 @@ mod tests {
     use std::collections::HashMap;
 
     use rohditor_catalog::marks::PickFlag;
-    use rohditor_catalog::scan_files;
+    use rohditor_catalog::scan_photo_ids;
 
     use super::*;
     use crate::catalog::test_directory::TestDirectory;
     use crate::catalog::{CatalogEvent, CatalogSource};
 
-    fn show(catalog: &mut CatalogState, photos: &[PathBuf]) {
+    fn show(catalog: &mut CatalogState, photos: &[PhotoId]) {
         let source = CatalogSource::Album {
             name: "Picks".to_owned(),
             photos: photos.to_vec(),
@@ -85,13 +81,13 @@ mod tests {
             .map(|photo| {
                 (
                     photo.clone(),
-                    persistence::load_marks(&PhotoId::original(photo)).expect("read marks"),
+                    persistence::load_marks(photo).expect("read marks"),
                 )
             })
             .collect::<HashMap<_, _>>();
         catalog.apply_event(CatalogEvent::ScanEntries {
             generation: 1,
-            files: scan_files(photos),
+            files: scan_photo_ids(photos),
             marks,
         });
     }
@@ -99,7 +95,8 @@ mod tests {
     #[test]
     fn a_multi_selection_is_rated_on_disk_and_in_the_catalog() {
         let directory = TestDirectory::new();
-        let [a, b, c] = ["a.arw", "b.arw", "c.arw"].map(|name| directory.create_arw(name));
+        let [a, b, c] =
+            ["a.arw", "b.arw", "c.arw"].map(|name| PhotoId::original(directory.create_arw(name)));
         let mut catalog = CatalogState::default();
         show(&mut catalog, &[a.clone(), b.clone(), c.clone()]);
 
@@ -111,24 +108,14 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         assert_eq!(ratings(&catalog), [4, 0, 4]);
-        assert_eq!(
-            persistence::load_marks(&PhotoId::original(&c))
-                .expect("read marks")
-                .rating,
-            4
-        );
-        assert_eq!(
-            persistence::load_marks(&PhotoId::original(&b))
-                .expect("read marks")
-                .rating,
-            0
-        );
+        assert_eq!(persistence::load_marks(&c).expect("read marks").rating, 4);
+        assert_eq!(persistence::load_marks(&b).expect("read marks").rating, 0);
 
         // Cleared again, and the sidecars that held only the rating are gone.
         assert!(mark_photos(&mut catalog, &selection, MarksChange::Rating(0), false).is_empty());
         assert_eq!(ratings(&catalog), [0, 0, 0]);
         assert!(
-            !persistence::sidecar_path(&PhotoId::original(&a))
+            !persistence::sidecar_path(&a)
                 .expect("sidecar path")
                 .exists()
         );
@@ -137,7 +124,7 @@ mod tests {
     #[test]
     fn labels_toggle_on_the_selection_and_survive_showing_the_photos_again() {
         let directory = TestDirectory::new();
-        let [a, b] = ["a.arw", "b.arw"].map(|name| directory.create_arw(name));
+        let [a, b] = ["a.arw", "b.arw"].map(|name| PhotoId::original(directory.create_arw(name)));
         let photos = [a.clone(), b.clone()];
         let mut catalog = CatalogState::default();
         show(&mut catalog, &photos);
@@ -174,9 +161,9 @@ mod tests {
     #[test]
     fn photos_not_shown_are_marked_on_disk_and_the_failures_reported() {
         let directory = TestDirectory::new();
-        let elsewhere = directory.create_arw("elsewhere.arw");
-        let broken = directory.create_arw("broken.arw");
-        let sidecar = persistence::sidecar_path(&PhotoId::original(&broken)).expect("sidecar path");
+        let elsewhere = PhotoId::original(directory.create_arw("elsewhere.arw"));
+        let broken = PhotoId::original(directory.create_arw("broken.arw"));
+        let sidecar = persistence::sidecar_path(&broken).expect("sidecar path");
         std::fs::write(sidecar, b"not json").expect("break the sidecar");
         let mut catalog = CatalogState::default();
 
@@ -214,7 +201,7 @@ mod tests {
         assert!(
             mark_photos(
                 &mut catalog,
-                std::slice::from_ref(&photo),
+                std::slice::from_ref(&id),
                 MarksChange::Rating(5),
                 false
             )
@@ -226,13 +213,13 @@ mod tests {
         // Taking everything away does not bring the XMP file's marks back.
         mark_photos(
             &mut catalog,
-            std::slice::from_ref(&photo),
+            std::slice::from_ref(&id),
             MarksChange::Rating(0),
             false,
         );
         mark_photos(
             &mut catalog,
-            std::slice::from_ref(&photo),
+            std::slice::from_ref(&id),
             MarksChange::Label(None),
             false,
         );
@@ -250,13 +237,14 @@ mod tests {
     fn marks_are_written_to_the_xmp_sidecar_only_when_asked() {
         let directory = TestDirectory::new();
         let photo = directory.create_arw("a.arw");
+        let id = PhotoId::original(&photo);
         let xmp_path = photo.with_extension("xmp");
         std::fs::write(&xmp_path, LIGHTROOM_XMP).expect("write xmp");
         let mut catalog = CatalogState::default();
 
         mark_photos(
             &mut catalog,
-            std::slice::from_ref(&photo),
+            std::slice::from_ref(&id),
             MarksChange::Rating(1),
             false,
         );
@@ -267,7 +255,7 @@ mod tests {
 
         let errors = mark_photos(
             &mut catalog,
-            std::slice::from_ref(&photo),
+            std::slice::from_ref(&id),
             MarksChange::Rating(2),
             true,
         );
@@ -281,7 +269,7 @@ mod tests {
         // A flag has no XMP property, so nothing is rewritten for it.
         mark_photos(
             &mut catalog,
-            &[photo],
+            &[id],
             MarksChange::Flag(PickFlag::Picked),
             true,
         );

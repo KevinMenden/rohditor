@@ -7,7 +7,7 @@ use super::*;
 pub(super) fn ratings(harness: &mut Harness, folder: &Path) -> [u8; 3] {
     let library = harness.library.clone();
     ["a.arw", "b.arw", "c.arw"].map(|name| {
-        let photo = folder.join(name);
+        let photo = rohditor_catalog::PhotoId::original(folder.join(name));
         harness.cx.update(|cx| {
             let marks = library.read(cx).marks_of(&photo);
             marks.expect("shown").rating

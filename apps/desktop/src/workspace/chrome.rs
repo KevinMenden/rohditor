@@ -1,7 +1,5 @@
 //! The bars around the content, and the window controls where the desktop leaves them to us.
 
-use std::path::Path;
-
 use gpui::{
     Context, CursorStyle, Decorations, Div, Hsla, IntoElement, MouseButton, ResizeEdge, Role,
     SharedString, Window, div, img, prelude::*, px,
@@ -115,19 +113,20 @@ impl Workspace {
             )
     }
 
-    /// One tab per open photo; the active one is the photo shown. Without photos there is no bar.
+    /// One tab per open photo (or **Virtual copy**); the active one is the photo shown. Without
+    /// photos there is no bar.
     pub(super) fn tabs(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
         let theme = theme();
         let session = self.session.read(cx);
         let tabs = session.tabs();
-        if tabs.paths().is_empty() {
+        if tabs.ids().is_empty() {
             return None;
         }
         let active = tabs.active();
         let dirty = session.document().is_some_and(OpenDocument::is_dirty);
-        let tabs = tabs.paths().iter().map(|path| {
-            let selected = active == Some(path.as_path());
-            self.photo_tab(path, selected, selected && dirty)
+        let tabs = tabs.ids().iter().map(|id| {
+            let selected = active == Some(id);
+            self.photo_tab(id, selected, selected && dirty)
         });
         Some(
             div()
@@ -143,18 +142,35 @@ impl Workspace {
         )
     }
 
-    /// The tab of the photo at `path`: pressing it opens the photo, its button closes the tab.
-    fn photo_tab(&self, path: &Path, selected: bool, dirty: bool) -> impl IntoElement + use<> {
+    /// The tab of `photo`: pressing it opens the photo, its button closes the tab.
+    fn photo_tab(
+        &self,
+        photo: &rohditor_catalog::PhotoId,
+        selected: bool,
+        dirty: bool,
+    ) -> impl IntoElement + use<> {
         let theme = theme();
-        let name = file_name(path);
-        let (session, opened, closed) = (self.session.clone(), path.to_owned(), path.to_owned());
+        let base = file_name(photo.path());
+        let name = match photo.copy_label() {
+            Some(label) => format!("{base} ({label})"),
+            None => base.clone(),
+        };
+        let tab_id = match photo.copy() {
+            Some(copy) => format!("photo-tab:{base}:copy-{copy}"),
+            None => format!("photo-tab:{base}"),
+        };
+        let close_id = match photo.copy() {
+            Some(copy) => format!("close-tab:{base}:copy-{copy}"),
+            None => format!("close-tab:{base}"),
+        };
+        let (session, opened, closed) = (self.session.clone(), photo.clone(), photo.clone());
         let close_session = session.clone();
         div()
-            .id(SharedString::from(format!("photo-tab:{name}")))
+            .id(SharedString::from(tab_id.clone()))
             .role(Role::Tab)
             .aria_label(name.clone())
             .aria_selected(selected)
-            .test_id(format!("photo-tab:{name}"))
+            .test_id(tab_id)
             .flex()
             .flex_none()
             .items_center()
@@ -171,7 +187,7 @@ impl Workspace {
                     .hover(move |style| style.bg(theme.hover))
             })
             .on_click(move |_, _, cx| {
-                session.update(cx, |session, cx| session.open_file(opened.clone(), cx));
+                session.update(cx, |session, cx| session.open_photo(opened.clone(), cx));
             })
             .child(
                 div()
@@ -179,9 +195,9 @@ impl Workspace {
                     .rounded_full()
                     .when(dirty, |dot| dot.bg(theme.accent)),
             )
-            .child(name.clone())
+            .child(name)
             .child(icon_button(
-                format!("close-tab:{name}"),
+                close_id,
                 Icon::Close,
                 "Close",
                 true,

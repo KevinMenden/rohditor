@@ -1148,3 +1148,73 @@ fn batch_upscaling_scales_outputs_validates_settings_and_cancels() {
     assert_eq!(outcomes(&cancel_summary), [&FileOutcome::Cancelled]);
     assert!(directory_cancel.files_with_extension("png").is_empty());
 }
+
+#[test]
+fn virtual_copies_export_distinct_names_and_recipes() {
+    let directory = TestDirectory::new();
+    let photo = directory.photo("shot.arw");
+    let original = rohditor_catalog::PhotoId::original(&photo);
+    let copy2 = rohditor_catalog::PhotoId::virtual_copy(&photo, 2);
+
+    let mut orig_recipe = EditRecipe::default();
+    orig_recipe.light.exposure_ev = -1.0;
+    persistence::save_recipe(&original, &orig_recipe).unwrap();
+
+    let mut copy_recipe = EditRecipe::default();
+    copy_recipe.light.exposure_ev = 2.0;
+    persistence::save_recipe(&copy2, &copy_recipe).unwrap();
+
+    let decoder = Arc::new(FakeDecoder::default());
+    let request = BatchRequest {
+        photos: vec![
+            photo_info_for(decoder.as_ref(), &original),
+            photo_info_for(decoder.as_ref(), &copy2),
+        ],
+        settings: ExportSettings::default(),
+        naming: ExportNaming {
+            template: FileNameTemplate::parse("{name}").unwrap(),
+            collision: CollisionPolicy::Skip,
+            ..ExportNaming::default()
+        },
+        render_options: RenderOptions::default(),
+        backend: ExportBackend::Cpu,
+        recipe: RecipeSource::Sidecar,
+        noise_cache: None,
+        upscaler: None,
+        credits: ExportCredits::default(),
+    };
+    let prepared = Prepared::new(&request).unwrap();
+    let summary = BatchRunner::new(
+        decoder,
+        CpuPipeline::default(),
+        prepared.settings,
+        prepared.recipe,
+        request.render_options,
+        ExportBackend::Cpu,
+        None,
+        None,
+        ExportCredits::default(),
+    )
+    .run(
+        prepared.sources,
+        prepared.plans,
+        &AtomicBool::new(false),
+        &mut |_| {},
+    );
+    assert_eq!(summary.files.len(), 2);
+    assert!(
+        summary
+            .files
+            .iter()
+            .all(|file| matches!(file.outcome, FileOutcome::Exported { .. })),
+        "{:?}",
+        summary.files
+    );
+    assert_eq!(
+        directory.files_with_extension("png"),
+        ["shot-copy-2.png", "shot.png"]
+    );
+    let orig_bytes = fs::read(directory.output("shot.png")).unwrap();
+    let copy_bytes = fs::read(directory.output("shot-copy-2.png")).unwrap();
+    assert_ne!(orig_bytes, copy_bytes, "copy renders its own recipe");
+}

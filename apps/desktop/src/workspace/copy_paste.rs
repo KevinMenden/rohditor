@@ -1,8 +1,7 @@
 //! Copying settings from the open photo, pasting them onto the selection and syncing.
 
-use std::path::PathBuf;
-
 use gpui::{AppContext as _, Context, Window};
+use rohditor_catalog::PhotoId;
 use rohditor_engine::copy_paste::{PasteOutcome, PhotoPaste};
 
 use super::Workspace;
@@ -11,9 +10,9 @@ use crate::session::without_photo;
 use crate::ui::overlays::ToastKind;
 
 impl Workspace {
-    fn open_photo_path(&self, cx: &Context<Self>) -> Option<PathBuf> {
+    fn open_photo_id(&self, cx: &Context<Self>) -> Option<PhotoId> {
         let session = self.session.read(cx);
-        session.document().map(|document| document.path.clone())
+        session.document().map(|document| document.photo_id())
     }
 
     fn toast_error(&mut self, text: &str, cx: &mut Context<Self>) {
@@ -30,7 +29,7 @@ impl Workspace {
     /// Ask which sections to copy, then paste them onto the selected photos other than the open
     /// one.
     pub(super) fn open_sync(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(open) = self.open_photo_path(cx) else {
+        let Some(open) = self.open_photo_id(cx) else {
             return self.toast_error("Open a photo to sync the others with it.", cx);
         };
         let photos = without_photo(self.library.read(cx).selected_photos(), &open);
@@ -41,7 +40,7 @@ impl Workspace {
     }
 
     fn open_copy_form(&mut self, purpose: Purpose, window: &mut Window, cx: &mut Context<Self>) {
-        if self.open_photo_path(cx).is_none() {
+        if self.open_photo_id(cx).is_none() {
             return self.toast_error("Open a photo to copy its settings.", cx);
         }
         let session = self.session.clone();
@@ -58,7 +57,7 @@ impl Workspace {
         }
         let mut photos = self.library.read(cx).selected_photos();
         if photos.is_empty() {
-            photos.extend(self.open_photo_path(cx));
+            photos.extend(self.open_photo_id(cx));
         }
         if photos.is_empty() {
             return self.toast_error("Select the photos to paste the settings onto.", cx);
@@ -74,7 +73,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let pasted: Vec<PathBuf> = photos
+        let pasted: Vec<PhotoId> = photos
             .iter()
             .filter(|entry| matches!(entry.outcome, PasteOutcome::Pasted))
             .map(|entry| entry.photo.clone())
@@ -86,7 +85,7 @@ impl Workspace {
                 }
             });
         }
-        let open = self.open_photo_path(cx);
+        let open = self.open_photo_id(cx);
         self.overlays.update(cx, |overlays, cx| match photos {
             [one] => match &one.outcome {
                 PasteOutcome::Pasted => overlays.toast(ToastKind::Success, "Pasted settings", cx),

@@ -1,5 +1,6 @@
 //! File name templates such as `{date}_{name}_{seq:4}`.
 
+use std::borrow::Cow;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
@@ -13,12 +14,15 @@ const MISSING_CAMERA: &str = "no-camera";
 /// Used when the source path has no usable file name.
 const FALLBACK_NAME: &str = "developed";
 
-/// What a template can say about one source photo.
+/// What a template can say about one source photo (or **Virtual copy**).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PhotoNameInfo {
     /// The RAW file. Its name feeds `{name}`; its folder is the "next to the
     /// source" destination.
     pub source: PathBuf,
+    /// Virtual copy number (`Some(n)` with `n >= 2`), or `None` for the original photo.
+    /// Appended as `-copy-<n>` to `{name}` so copies never collide with the original.
+    pub copy: Option<u32>,
     /// EXIF capture time such as `2024:05:06 07:08:09`; `None` when unknown.
     pub capture_date: Option<String>,
     pub camera_model: Option<String>,
@@ -34,13 +38,18 @@ impl PhotoNameInfo {
         }
     }
 
-    fn name(&self) -> &str {
+    fn name(&self) -> Cow<'_, str> {
         // Only the stem is used, so a private directory name never leaks in.
-        self.source
+        let stem = self
+            .source
             .file_stem()
             .and_then(|stem| stem.to_str())
             .filter(|stem| !stem.is_empty())
-            .unwrap_or(FALLBACK_NAME)
+            .unwrap_or(FALLBACK_NAME);
+        match self.copy {
+            Some(copy) => Cow::Owned(format!("{stem}-copy-{copy}")),
+            None => Cow::Borrowed(stem),
+        }
     }
 
     /// `YYYY-MM-DD`, or `None` when the date is absent or not recognisable.
@@ -153,7 +162,7 @@ impl FileNameTemplate {
         for part in &self.parts {
             match part {
                 Part::Literal(text) => stem.push_str(text),
-                Part::Name => stem.push_str(photo.name()),
+                Part::Name => stem.push_str(&photo.name()),
                 Part::Sequence { padding } => {
                     // Writing to a String cannot fail.
                     let _ = write!(stem, "{sequence:0padding$}");
@@ -204,6 +213,7 @@ mod tests {
     fn photo() -> PhotoNameInfo {
         PhotoNameInfo {
             source: PathBuf::from("/private/trip/DSC00042.ARW"),
+            copy: None,
             capture_date: Some("2024:05:06 07:08:09".to_owned()),
             camera_model: Some("ILCE-6400".to_owned()),
         }
@@ -221,6 +231,13 @@ mod tests {
             render("{date}_{camera}_{name}_{seq}", &photo(), 7),
             "2024-05-06_ILCE-6400_DSC00042_7"
         );
+    }
+
+    #[test]
+    fn virtual_copy_appends_copy_number_to_name() {
+        let mut copy = photo();
+        copy.copy = Some(2);
+        assert_eq!(render("{name}", &copy, 1), "DSC00042-copy-2");
     }
 
     #[test]

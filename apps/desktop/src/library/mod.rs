@@ -92,12 +92,12 @@ impl Library {
         session: &Entity<Session>,
         cx: &mut Context<Self>,
     ) -> Self {
-        cx.subscribe(session, |library, _, PhotoOpened(path), cx| {
-            library.photo_opened(path, cx);
+        cx.subscribe(session, |library, _, PhotoOpened(id), cx| {
+            library.photo_opened(id, cx);
         })
         .detach();
-        cx.subscribe(session, |library, _, SidecarSaved(path), _| {
-            library.notify_sidecar_saved(path.clone());
+        cx.subscribe(session, |library, _, SidecarSaved(id), _| {
+            library.notify_sidecar_saved(id.clone());
         })
         .detach();
         cx.observe(session, |library, session, cx| {
@@ -212,17 +212,18 @@ impl Library {
         }
     }
 
-    fn photo_opened(&mut self, photo: &Path, cx: &mut Context<Self>) {
+    fn photo_opened(&mut self, photo: &rohditor_catalog::PhotoId, cx: &mut Context<Self>) {
         self.state.selection.set_open(photo);
+        let path = photo.path();
         self.change_tree(
             |tree| {
-                tree.reveal(photo);
-                tree.set_cursor(photo);
+                tree.reveal(path);
+                tree.set_cursor(path);
             },
             cx,
         );
         let shown = self.shows(photo);
-        let parent = photo.parent();
+        let parent = path.parent();
         if !shown && let Some(folder) = parent.filter(|folder| !folder.as_os_str().is_empty()) {
             self.show_folder(folder.to_path_buf(), cx);
         }
@@ -230,7 +231,7 @@ impl Library {
 
     /// Whether what was last asked to be shown holds `photo`. The catalog may
     /// still show what was before.
-    fn shows(&self, photo: &Path) -> bool {
+    fn shows(&self, photo: &rohditor_catalog::PhotoId) -> bool {
         if let Some(source) = self.catalog.source()
             && matches!(
                 source,
@@ -240,11 +241,11 @@ impl Library {
             return source.contains(photo);
         }
         match &self.file.shown {
-            Some(Shown::Folder(folder)) => photo.parent() == Some(folder),
+            Some(Shown::Folder(folder)) => photo.path().parent() == Some(folder),
             Some(Shown::Album(name)) => self
                 .albums
                 .get(name)
-                .is_some_and(|album| album.photos().iter().any(|path| path == photo)),
+                .is_some_and(|album| album.photos().iter().any(|item| item == photo)),
             Some(Shown::SmartCollection(_)) => self
                 .catalog
                 .source()
@@ -271,13 +272,10 @@ impl Library {
     }
 
     /// The photos on screen.
-    fn visible_photos(&self) -> HashSet<PathBuf> {
+    fn visible_photos(&self) -> HashSet<rohditor_catalog::PhotoId> {
         let (start, end) = self.visible.unwrap_or_default();
-        let shown = self.state.paths(&self.catalog).skip(start);
-        shown
-            .take(end.saturating_sub(start))
-            .map(Path::to_path_buf)
-            .collect()
+        let shown = self.state.ids(&self.catalog).into_iter().skip(start);
+        shown.take(end.saturating_sub(start)).collect()
     }
 
     /// Process what arrived since the last call and decode thumbnails that are due.

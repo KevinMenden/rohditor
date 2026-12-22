@@ -24,7 +24,7 @@ enum IndexRequest {
         marks: PhotoMarks,
         keywords: Vec<String>,
     },
-    RefreshPhotoSidecar(PathBuf),
+    RefreshPhotoSidecar(rohditor_catalog::PhotoId),
     Query {
         request_id: u64,
         query: IndexQuery,
@@ -115,9 +115,9 @@ impl IndexCoordinator {
         })
     }
 
-    /// Re-read a photo's `.rohdit` sidecar on disk and update its index row.
-    pub fn refresh_photo_sidecar(&self, path: PathBuf) -> Result<(), String> {
-        self.send(IndexRequest::RefreshPhotoSidecar(path))
+    /// Re-read a photo's or virtual copy's `.rohdit` sidecar on disk and update its index row.
+    pub fn refresh_photo_sidecar(&self, id: rohditor_catalog::PhotoId) -> Result<(), String> {
+        self.send(IndexRequest::RefreshPhotoSidecar(id))
     }
 
     /// Run a search query asynchronously.
@@ -269,7 +269,7 @@ fn index_worker_loop(
                     reason: error.to_string(),
                 }),
             },
-            IndexRequest::RefreshPhotoSidecar(path) => match index.refresh_photo_sidecar(&path) {
+            IndexRequest::RefreshPhotoSidecar(id) => match index.refresh_photo_sidecar_for(&id) {
                 Ok(true) => {
                     let stats = index.stats().unwrap_or_default();
                     let facets = index.facets().unwrap_or_default();

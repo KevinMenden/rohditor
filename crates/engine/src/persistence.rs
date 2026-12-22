@@ -440,7 +440,14 @@ pub struct SaveJob {
     pub document_id: u64,
     pub revision: u64,
     pub source: PathBuf,
+    pub copy: Option<u32>,
     pub recipe: EditRecipe,
+}
+
+impl SaveJob {
+    pub fn photo_id(&self) -> PhotoId {
+        PhotoId::from_copy(self.source.clone(), self.copy)
+    }
 }
 
 #[derive(Debug)]
@@ -448,8 +455,15 @@ pub struct SaveResult {
     pub document_id: u64,
     pub revision: u64,
     pub source: PathBuf,
+    pub copy: Option<u32>,
     pub recipe: EditRecipe,
     pub result: Result<PathBuf, String>,
+}
+
+impl SaveResult {
+    pub fn photo_id(&self) -> PhotoId {
+        PhotoId::from_copy(self.source.clone(), self.copy)
+    }
 }
 
 enum SaveCommand {
@@ -516,7 +530,7 @@ impl Drop for SaveWorker {
 }
 
 fn save_worker_loop(receiver: Receiver<SaveCommand>, results: Sender<SaveResult>) {
-    let mut pending = HashMap::<PathBuf, PendingSave>::new();
+    let mut pending = HashMap::<PhotoId, PendingSave>::new();
     loop {
         if pending.is_empty() {
             match receiver.recv() {
@@ -544,30 +558,30 @@ fn save_worker_loop(receiver: Receiver<SaveCommand>, results: Sender<SaveResult>
     }
 }
 
-fn queue_save(pending: &mut HashMap<PathBuf, PendingSave>, job: SaveJob, immediate: bool) {
+fn queue_save(pending: &mut HashMap<PhotoId, PendingSave>, job: SaveJob, immediate: bool) {
     let due = if immediate {
         Instant::now()
     } else {
         Instant::now() + AUTOSAVE_DEBOUNCE
     };
-    pending.insert(job.source.clone(), PendingSave { job, due });
+    pending.insert(job.photo_id(), PendingSave { job, due });
 }
 
-fn flush_due(pending: &mut HashMap<PathBuf, PendingSave>, results: &Sender<SaveResult>) {
+fn flush_due(pending: &mut HashMap<PhotoId, PendingSave>, results: &Sender<SaveResult>) {
     let now = Instant::now();
-    let due_paths = pending
+    let due_ids = pending
         .iter()
         .filter(|(_, save)| save.due <= now)
-        .map(|(path, _)| path.clone())
+        .map(|(id, _)| id.clone())
         .collect::<Vec<_>>();
-    for path in due_paths {
-        if let Some(save) = pending.remove(&path) {
+    for id in due_ids {
+        if let Some(save) = pending.remove(&id) {
             write_save(save.job, results);
         }
     }
 }
 
-fn flush_pending(pending: &mut HashMap<PathBuf, PendingSave>, results: &Sender<SaveResult>) {
+fn flush_pending(pending: &mut HashMap<PhotoId, PendingSave>, results: &Sender<SaveResult>) {
     let saves = pending
         .drain()
         .map(|(_, save)| save.job)
@@ -578,12 +592,12 @@ fn flush_pending(pending: &mut HashMap<PathBuf, PendingSave>, results: &Sender<S
 }
 
 fn write_save(job: SaveJob, results: &Sender<SaveResult>) {
-    let result = save_recipe(&PhotoId::original(&job.source), &job.recipe)
-        .map_err(|error| error.to_string());
+    let result = save_recipe(&job.photo_id(), &job.recipe).map_err(|error| error.to_string());
     drop(results.send(SaveResult {
         document_id: job.document_id,
         revision: job.revision,
         source: job.source,
+        copy: job.copy,
         recipe: job.recipe,
         result,
     }));
@@ -875,6 +889,8 @@ mod tests {
         first.light.exposure_ev = 0.5;
         let mut second = first.clone();
         second.light.exposure_ev = 1.0;
+        let mut copy_recipe = first.clone();
+        copy_recipe.light.exposure_ev = -0.75;
         let mut worker = SaveWorker::new().expect("start save worker");
         worker
             .enqueue(
@@ -882,6 +898,7 @@ mod tests {
                     document_id: 1,
                     revision: 1,
                     source: source.clone(),
+                    copy: None,
                     recipe: first,
                 },
                 true,
@@ -893,15 +910,32 @@ mod tests {
                     document_id: 1,
                     revision: 2,
                     source: source.clone(),
+                    copy: None,
                     recipe: second.clone(),
                 },
                 true,
             )
             .expect("queue second save");
+        worker
+            .enqueue(
+                SaveJob {
+                    document_id: 2,
+                    revision: 1,
+                    source: source.clone(),
+                    copy: Some(2),
+                    recipe: copy_recipe.clone(),
+                },
+                true,
+            )
+            .expect("queue copy save");
         worker.shutdown();
         assert_eq!(
             load_recipe(&PhotoId::original(&source)).expect("load saved recipe"),
             Some(second)
+        );
+        assert_eq!(
+            load_recipe(&PhotoId::virtual_copy(&source, 2)).expect("load saved copy recipe"),
+            Some(copy_recipe)
         );
     }
 }

@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use gpui::{Context, Modifiers};
+use rohditor_catalog::PhotoId;
 use rohditor_catalog::marks::PhotoMarks;
 use rohditor_engine::catalog::grid::GridStep;
 use rohditor_engine::catalog::library::LibrarySort;
@@ -11,9 +12,11 @@ use rohditor_engine::catalog::{CatalogSource, ThumbnailSlot};
 use super::Library;
 use crate::atlas_image::AtlasImage;
 
-/// One of the photos shown.
+/// One of the photos (or **Virtual copies**) shown.
 pub struct ShownPhoto<'a> {
+    pub id: PhotoId,
     pub path: &'a Path,
+    pub copy: Option<u32>,
     pub name: &'a str,
     /// `None` until it is ready, and for photos that have none.
     pub thumbnail: Option<&'a AtlasImage>,
@@ -49,15 +52,18 @@ impl Library {
 
     pub fn photo(&self, position: usize) -> Option<ShownPhoto<'_>> {
         let index = self.state.catalog_index(position)?;
+        let id = self.catalog.entry_id(index)?;
         let path = self.catalog.entry_path(index)?;
         let slot = self.catalog.slot(index)?;
         Some(ShownPhoto {
+            copy: id.copy(),
+            thumbnail: self.state.texture(&id),
+            selected: self.state.selection.contains(&id),
+            id,
             path,
             name: self.catalog.entry_name(index)?,
-            thumbnail: self.state.texture(path),
             pending: matches!(slot, ThumbnailSlot::Pending),
             missing: matches!(slot, ThumbnailSlot::Missing),
-            selected: self.state.selection.contains(path),
             marks: self.catalog.marks(index)?,
         })
     }
@@ -67,20 +73,20 @@ impl Library {
         (0..self.len())
             .filter_map(|position| {
                 let photo = self.photo(position)?;
-                (!photo.missing).then(|| (photo.name.to_owned(), photo.path.to_path_buf()))
+                (!photo.missing && photo.copy.is_none())
+                    .then(|| (photo.name.to_owned(), photo.path.to_path_buf()))
             })
             .collect()
     }
 
-    pub fn position(&self, photo: &Path) -> Option<usize> {
-        let index = self.catalog.entry_index_for_path(photo)?;
+    pub fn position(&self, photo: &PhotoId) -> Option<usize> {
+        let index = self.catalog.entry_index_for_id(photo)?;
         self.state.position(index)
     }
 
     /// The photo after or before `current`, or the first one if `current` is not shown.
-    pub fn adjacent(&self, current: Option<&Path>, forward: bool) -> Option<PathBuf> {
-        let path = self.state.adjacent_path(&self.catalog, current, forward);
-        path.map(Path::to_path_buf)
+    pub fn adjacent(&self, current: Option<&PhotoId>, forward: bool) -> Option<PhotoId> {
+        self.state.adjacent_id(&self.catalog, current, forward)
     }
 
     pub fn sort(&self) -> LibrarySort {
@@ -97,14 +103,14 @@ impl Library {
     }
 
     /// The selected photos in the order shown, then those not shown.
-    pub fn selected_photos(&self) -> Vec<PathBuf> {
-        let shown = self.state.paths(&self.catalog);
-        self.state.selection.in_order(shown)
+    pub fn selected_photos(&self) -> Vec<PhotoId> {
+        let shown = self.state.ids(&self.catalog);
+        self.state.selection.in_order(shown.iter())
     }
 
     /// A right click on a photo, whose menu is about the selection: it becomes the selection
     /// unless it is part of it.
-    pub fn select_for_menu(&mut self, photo: &Path, cx: &mut Context<Self>) {
+    pub fn select_for_menu(&mut self, photo: &PhotoId, cx: &mut Context<Self>) {
         if !self.state.selection.contains(photo) {
             self.state.selection.select_only(photo);
             cx.notify();
@@ -118,16 +124,15 @@ impl Library {
     }
 
     /// Make `photos` the selection. The cursor stays.
-    pub fn select_photos(&mut self, photos: &[PathBuf], cx: &mut Context<Self>) {
-        let photos = photos.iter().map(PathBuf::as_path);
-        self.state.selection.select_all(photos);
+    pub fn select_photos(&mut self, photos: &[PhotoId], cx: &mut Context<Self>) {
+        self.state.selection.select_all(photos.iter());
         cx.notify();
     }
 
     /// A click on one of the photos shown. Returns whether to open it.
     pub fn click_shown_photo(
         &mut self,
-        photo: &Path,
+        photo: &PhotoId,
         modifiers: Modifiers,
         cx: &mut Context<Self>,
     ) -> bool {
@@ -141,7 +146,7 @@ impl Library {
             return false;
         }
         self.state.selection.select_only(photo);
-        let index = self.catalog.entry_index_for_path(photo);
+        let index = self.catalog.entry_index_for_id(photo);
         index.is_some_and(|index| !self.catalog.is_missing(index))
     }
 
@@ -159,13 +164,13 @@ impl Library {
     }
 
     /// The photo at the cursor, unless it is missing.
-    pub fn cursor_photo(&self) -> Option<PathBuf> {
+    pub fn cursor_photo(&self) -> Option<PhotoId> {
         let photo = self.photo(self.cursor_position()?)?;
-        (!photo.missing).then(|| photo.path.to_path_buf())
+        (!photo.missing).then(|| photo.id.clone())
     }
 
     /// Put the cursor on `photo`, which becomes the whole selection.
-    pub fn select_only(&mut self, photo: &Path, cx: &mut Context<Self>) {
+    pub fn select_only(&mut self, photo: &PhotoId, cx: &mut Context<Self>) {
         self.state.selection.select_only(photo);
         cx.notify();
     }

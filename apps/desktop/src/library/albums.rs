@@ -1,8 +1,9 @@
 //! The albums, the album tree, and showing one of them.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use gpui::{Context, Modifiers};
+use rohditor_catalog::PhotoId;
 use rohditor_engine::albums::{Album, AlbumError, AlbumTree, AlbumTreePlace};
 use rohditor_engine::library_file::Shown;
 
@@ -55,7 +56,7 @@ impl Library {
     pub fn click_album_photo(
         &mut self,
         album: &str,
-        photo: &Path,
+        photo: &PhotoId,
         modifiers: Modifiers,
         cx: &mut Context<Self>,
     ) -> bool {
@@ -70,7 +71,7 @@ impl Library {
         cx.notify();
         let selection = &mut self.state.selection;
         if modifiers.shift {
-            selection.select_range(photo, photos.iter().map(PathBuf::as_path));
+            selection.select_range(photo, photos.iter());
         } else if modifiers.secondary(cx) {
             selection.toggle(photo);
         } else {
@@ -91,7 +92,7 @@ impl Library {
     pub fn create_album(
         &mut self,
         name: &str,
-        photos: &[PathBuf],
+        photos: &[PhotoId],
         cx: &mut Context<Self>,
     ) -> Result<(), AlbumError> {
         self.albums.save(Album::new(name, photos)?)?;
@@ -121,7 +122,10 @@ impl Library {
         self.album_tree.sync(self.albums.albums());
         if self.shown_album() == Some(name) {
             let open = self.state.selection.open();
-            match open.and_then(Path::parent).map(Path::to_path_buf) {
+            match open
+                .and_then(|id| id.path().parent())
+                .map(Path::to_path_buf)
+            {
                 Some(folder) => self.show_folder(folder, cx),
                 None => {
                     self.catalog.clear();
@@ -139,7 +143,7 @@ impl Library {
     pub fn add_to_album(
         &mut self,
         name: &str,
-        photos: &[PathBuf],
+        photos: &[PhotoId],
         cx: &mut Context<Self>,
     ) -> Result<usize, AlbumError> {
         let added = self.albums.add_photos(name, photos)?;

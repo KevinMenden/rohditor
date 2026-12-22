@@ -1,6 +1,6 @@
 //! One thumbnail: the picture, its marks (`badge`), and a spinner while the photo is worked on.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use gpui::{
@@ -9,6 +9,7 @@ use gpui::{
     canvas, div, prelude::*, px, size,
 };
 
+use rohditor_catalog::PhotoId;
 use rohditor_catalog::marks::{PhotoMarks, PickFlag};
 
 use super::PhotoActivity;
@@ -16,8 +17,8 @@ use super::badge::with_badges;
 use crate::assets::Icon;
 use crate::library::{Library, ShownPhoto};
 use crate::panels::photo_menu::{
-    add_to_album, compare_photos, export_selection, paste_settings, path_entries,
-    remove_from_album, sync_settings,
+    add_to_album, compare_photos, create_virtual_copy, delete_virtual_copy, export_selection,
+    paste_settings, path_entries, remove_from_album, sync_settings,
 };
 use crate::theme::{RADIUS, SMALL_FONT_SIZE, theme};
 use crate::ui::button::icon;
@@ -74,8 +75,8 @@ pub fn thumbnail_cell(
     let theme = theme();
     let name = SharedString::from(photo.name.to_owned());
     let (missing, selected, marks) = (photo.missing, photo.selected, photo.marks);
-    let open = activity.open() == Some(photo.path);
-    let working = photo.pending || activity.working_on(photo.path);
+    let open = activity.open() == Some(&photo.id);
+    let working = photo.pending || activity.working_on(&photo.id);
     let content = match photo.thumbnail {
         Some(thumbnail) => picture(Arc::clone(thumbnail.image())).into_any_element(),
         // The spinner takes its place.
@@ -96,7 +97,7 @@ pub fn thumbnail_cell(
         (false, false) => SharedString::from(format!("{name}, {}", describe(marks))),
     };
     let (library, overlays) = (library.clone(), overlays.clone());
-    let menu_path = photo.path.to_path_buf();
+    let menu_id = photo.id.clone();
     let drag_path = photo.path.to_path_buf();
     let drag_name = photo.name.to_owned();
     let cell = div()
@@ -119,7 +120,10 @@ pub fn thumbnail_cell(
         .child(content)
         .when(working, |cell| cell.child(working_overlay(&name)))
         .map(|cell| with_badges(cell, photo))
-        .test_id(format!("thumbnail:{name}"))
+        .test_id(match photo.copy {
+            Some(copy) => format!("thumbnail:{name}:copy-{copy}"),
+            None => format!("thumbnail:{name}"),
+        })
         .tooltip(tooltip(hint, None))
         .when(!missing, |cell| {
             cell.on_drag(
@@ -137,7 +141,7 @@ pub fn thumbnail_cell(
         .on_mouse_down(
             MouseButton::Right,
             move |event: &MouseDownEvent, window, cx| {
-                show_menu(&library, &overlays, &menu_path, event.position, window, cx);
+                show_menu(&library, &overlays, &menu_id, event.position, window, cx);
             },
         )
         .on_click(on_click);
@@ -148,29 +152,33 @@ pub fn thumbnail_cell(
     }
 }
 
-/// The menu of the selection, which `path` becomes unless it is part of it.
+/// The menu of the selection, which `photo` becomes unless it is part of it.
 fn show_menu(
     library: &Entity<Library>,
     overlays: &Entity<Overlays>,
-    path: &Path,
+    photo: &PhotoId,
     at: Point<Pixels>,
     window: &mut Window,
     cx: &mut App,
 ) {
-    library.update(cx, |library, cx| library.select_for_menu(path, cx));
+    library.update(cx, |library, cx| library.select_for_menu(photo, cx));
     let mut entries = vec![
+        create_virtual_copy(),
         add_to_album(),
         export_selection(),
         paste_settings(),
         sync_settings(),
     ];
+    if photo.is_copy() {
+        entries.insert(1, delete_virtual_copy());
+    }
     if library.read(cx).selected_count() >= 2 {
         entries.push(compare_photos());
     }
     if library.read(cx).shown_album().is_some() {
         entries.push(remove_from_album());
     }
-    entries.extend(path_entries(path));
+    entries.extend(path_entries(photo.path()));
     overlays.update(cx, |overlays, cx| {
         overlays.show_menu(at, entries, window, cx);
     });

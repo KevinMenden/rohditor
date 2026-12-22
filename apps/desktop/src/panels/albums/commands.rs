@@ -1,8 +1,7 @@
 //! What can be done with albums. The dialogs ask for what is missing.
 
-use std::path::PathBuf;
-
 use gpui::{App, Context, Entity, Window, prelude::*};
+use rohditor_catalog::PhotoId;
 
 use crate::library::Library;
 use crate::ui::confirm::Confirm;
@@ -20,7 +19,7 @@ pub struct AlbumCommands {
 
 impl AlbumCommands {
     /// Ask for a name and create an album of these photos.
-    pub fn create(&self, photos: Vec<PathBuf>, window: &mut Window, cx: &mut App) {
+    pub fn create(&self, photos: Vec<PhotoId>, window: &mut Window, cx: &mut App) {
         let library = self.library.clone();
         let create = move |name: &str, cx: &mut App| {
             let result = library.update(cx, |library, cx| library.create_album(name, &photos, cx));
@@ -154,7 +153,7 @@ impl AlbumCommands {
         });
     }
 
-    fn add(&self, album: &str, photos: &[PathBuf], cx: &mut App) {
+    fn add(&self, album: &str, photos: &[PhotoId], cx: &mut App) {
         let result = self
             .library
             .update(cx, |library, cx| library.add_to_album(album, photos, cx));
