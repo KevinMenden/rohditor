@@ -68,9 +68,16 @@ impl ImagePlacement {
     }
 }
 
+/// An image and the scale that fits it into its pane.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FittedImage {
+    pub size: Pair,
+    pub fit_scale: f32,
+}
+
 /// Whether the viewport fits the image or shows it at an explicit zoom, plus
 /// the pan offset of the image center from the viewport center.
-#[derive(Debug)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ViewState {
     fit: bool,
     zoom: f32,
@@ -135,6 +142,29 @@ impl ViewState {
     /// Offset of the image center from the viewport center.
     pub const fn pan(&self) -> Pair {
         self.pan
+    }
+
+    /// The view that shows the same part of the image `to` as this view shows of `from`: the
+    /// same zoom relative to fit, and the same place relative to the displayed size.
+    pub fn shown_on(self, from: FittedImage, to: FittedImage) -> Self {
+        if self.fit {
+            return self;
+        }
+        // The ratios are exactly 1 for equal images, which then get an identical view.
+        let zoom = self.zoom * (to.fit_scale / from.fit_scale);
+        let pan = [0, 1].map(|axis| {
+            let shown = from.size[axis] * self.zoom;
+            if shown > 0.0 {
+                self.pan[axis] * (to.size[axis] * zoom / shown)
+            } else {
+                self.pan[axis]
+            }
+        });
+        Self {
+            fit: false,
+            zoom,
+            pan,
+        }
     }
 
     /// Where an image of `image_size` pixels is in a viewport centered at `viewport_center`.

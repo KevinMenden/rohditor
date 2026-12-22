@@ -1,17 +1,63 @@
 //! Fixtures shared by the coordinator's test modules.
 
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use rohditor_image::Orientation;
 use rohditor_raw::{
-    CameraColorMatrix, CaptureMetadata, CfaPattern, LevelPattern, PhotometricInterpretation,
-    RawFileInfo, RawFrame,
+    CameraColorMatrix, CaptureMetadata, CfaPattern, EncodedPreview, LevelPattern,
+    PhotometricInterpretation, RawDecoder, RawError, RawFileInfo, RawFrame, RawSession,
 };
+
+/// Serves a fixed frame per path, and fails to open any other path.
+#[derive(Debug, Default)]
+pub(crate) struct PathDecoder {
+    frames: HashMap<PathBuf, RawFrame>,
+}
+
+impl PathDecoder {
+    pub(crate) fn with(mut self, path: &str, frame: RawFrame) -> Self {
+        self.frames.insert(PathBuf::from(path), frame);
+        self
+    }
+}
+
+impl RawDecoder for PathDecoder {
+    fn open(&self, path: &Path) -> Result<Box<dyn RawSession>, RawError> {
+        match self.frames.get(path) {
+            Some(frame) => Ok(Box::new(FrameSession(frame.clone()))),
+            None => Err(RawError::Corrupt {
+                path: path.to_path_buf(),
+                reason: "no such fixture".to_owned(),
+            }),
+        }
+    }
+}
+
+struct FrameSession(RawFrame);
+
+impl RawSession for FrameSession {
+    fn probe(&mut self) -> Result<RawFileInfo, RawError> {
+        Ok(self.0.info.clone())
+    }
+
+    fn decode(&mut self) -> Result<RawFrame, RawError> {
+        Ok(self.0.clone())
+    }
+
+    fn embedded_preview(&mut self) -> Result<Option<EncodedPreview>, RawError> {
+        Ok(None)
+    }
+}
 
 /// A 4x4 RGGB frame with a D65 identity color matrix: small enough for any worker test.
 pub(crate) fn fake_frame() -> RawFrame {
-    let width = 4;
-    let height = 4;
+    sized_frame(4, 4)
+}
+
+/// [`fake_frame`] with another size.
+pub(crate) fn sized_frame(width: usize, height: usize) -> RawFrame {
     let mosaic = (0..width * height)
         .map(|index| match (index / width % 2, index % width % 2) {
             (0, 0) => 20_000,

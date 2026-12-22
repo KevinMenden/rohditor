@@ -32,13 +32,7 @@ pub(super) fn prepare_images(
     let keys: Vec<PreviewCacheKeys> = variants
         .iter()
         .map(|variant| {
-            PreviewCacheKeys::new_for_pipeline(
-                job.ticket.document_id,
-                &job.frame,
-                variant,
-                options,
-                pipeline,
-            )
+            PreviewCacheKeys::new_for_pipeline(job.photo_id, &job.frame, variant, options, pipeline)
         })
         .collect();
     let mut images = Vec::with_capacity(variants.len());
@@ -177,6 +171,7 @@ mod tests {
             let options = PreviewOptions::default();
             let job = PreviewJob {
                 ticket: PreviewTicket::edited(1, self.revision, self.revision),
+                photo_id: 1,
                 frame: Arc::clone(&self.frame),
                 recipe,
                 options,

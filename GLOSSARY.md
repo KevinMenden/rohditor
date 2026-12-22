@@ -215,15 +215,19 @@ Running a request on the CPU because the GPU cannot, always observable and never
 The interactive developed image, shown fitted to the window or at source scale (1:1).
 
 **Comparison**:
-Showing a photo's **Preview** next to a second render of it, the **Before**. The engine renders both through the same pipeline and delivers them as separate results (`ComparisonPreview` in `rohditor-engine`). The viewport shows it in one of four modes (`ComparisonMode`): **Before** replaces the edit (the "after") with the Before (a tap of its key toggles it, holding the key shows it only while held), **Split** shows the Before left and the edit right of a draggable divider, **Split top/bottom** the Before above and the edit below it, and **Side by side** gives each its own half of the viewport. Both sides share one zoom and pan, the divider is a share of the viewport's width (or height), and overlays act on the edit's side only. The Before is always the fitted frame, so at Source 1:1 it is scaled into the edit's place (`ComparisonView` in `rohditor-engine`).
+Showing a photo's **Preview** next to another picture: a second render of it, the **Before**, or another photo, a **Candidate**. The engine renders both through the same pipeline and delivers them as separate results (`ComparisonPreview` in `rohditor-engine`). The viewport shows it in one of four modes (`ComparisonMode`): **Before** replaces the edit (the "after") with the Before (a tap of its key toggles it, holding the key shows it only while held), **Split** shows the Before left and the edit right of a draggable divider, **Split top/bottom** the Before above and the edit below it, and **Side by side** gives each its own half of the viewport. Both sides share one zoom and pan (a **linked** view), except that a Candidate's can be **unlinked** to move on its own; the divider is a share of the viewport's width (or height), and overlays act on the edit's side only. The Before is always the fitted frame, so at Source 1:1 it is scaled into the edit's place (`ComparisonView` in `rohditor-engine`).
 _Avoid_: compare mode, A/B
 
 **Before**:
 The recipe a **Comparison** renders as the other side. It takes the development of a baseline (the photo's default recipe, or the recipe it was opened with) and the framing and detail settings of the current edit: geometry, optics, highlight handling, false color, noise reduction, capture sharpening and defringe. Both renders then line up and share one sensor reconstruction. So the Before is not literally the old recipe when the user changed one of those settings (`before_recipe` in `rohditor-core`). The user chooses the baseline (`BeforeBaseline` in `rohditor-engine`); in the desktop the choice belongs to the session like the comparison mode, so it stays for the next comparison and the next photo.
 _Avoid_: original, reference (**CPU reference** is a different thing)
 
+**Candidate**:
+Another photo shown as the other side of a **Comparison**, instead of the Before. It is a **Document** of its own, held by the open one, with its own recipe, so it looks as it does when opened; edits of the open photo never change it (`OpenDocument::set_candidate` in `rohditor-engine`). While linked, its view shows the same zoom relative to fit and the same relative place as the edit's, also for a photo of another size or shape.
+_Avoid_: reference photo, second photo
+
 **Preview lane**:
-One of a document's two preview streams: the edit's, or the **Comparison**'s. Each lane has its own **Ticket** sequence, revisions and cached CPU levels, so a result can only answer its own lane, and the edit's lane is scheduled first (`PreviewLane` in `rohditor-engine`).
+One of a document's two preview streams: the edit's, or the **Comparison**'s (the **Before** or a **Candidate**). Each lane has its own **Ticket** sequence, revisions and cached CPU levels (a Candidate, being another photo, has a cache of its own), so a result can only answer its own lane, and the edit's lane is scheduled first (`PreviewLane` in `rohditor-engine`).
 
 **Embedded preview**:
 The camera JPEG inside the RAW, shown first as a placeholder.

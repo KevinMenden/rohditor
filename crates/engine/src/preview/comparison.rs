@@ -1,4 +1,4 @@
-//! The before side of a before/after comparison.
+//! The other side of a comparison: the edit's before, or a candidate photo.
 //!
 //! A [`ComparisonPreview`] is a second preview lane of a document
 //! ([`PreviewLane::Comparison`]) with its own tickets and revisions, so none of
@@ -6,11 +6,11 @@
 //! what it shows changes (its recipe, the preview options, or the
 //! presentation), not on every edit of the photo.
 //!
-//! The before always renders on the CPU worker (see [`ComparisonRoute`]): the
-//! worker's cache keeps a level set for each lane, so a before that shares the
-//! edit's sensor work finds it there and a render of the before never evicts
-//! the edit's levels. It always shows the fitted preview; Source 1:1 is not
-//! compared.
+//! It always renders on the CPU worker (see [`ComparisonRoute`]): the worker's
+//! cache keeps a level set for each lane, so a before that shares the edit's
+//! sensor work finds it there and a render of the before never evicts the edit's
+//! levels. A candidate is another photo, which the worker caches separately. It
+//! always shows the fitted preview; Source 1:1 is not compared.
 
 use std::sync::Arc;
 
@@ -26,7 +26,7 @@ use crate::document::{PreviewIntent, PreviewLane, PreviewTicket};
 /// Why the before is not rendered from the edit's resident GPU source.
 const GPU_SHARING_MISSING: &str = "GPU comparison sharing not implemented yet";
 
-/// Which processor renders the before. A GPU route that shares the edit's
+/// Which processor renders the comparison. A GPU route that shares the edit's
 /// resident source joins this later.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ComparisonRoute {
@@ -35,9 +35,11 @@ pub enum ComparisonRoute {
     Cpu { reason: Option<&'static str> },
 }
 
-/// The before frame of a before/after comparison and the request behind it.
+/// The frame a comparison shows next to the edit and the request behind it.
 pub struct ComparisonPreview {
     preview: DocumentPreview,
+    /// The photo the frame shows: the document's own (the before), or the candidate.
+    photo_id: u64,
     /// What the shown or pending before frame was asked for. Its revision
     /// counts the comparison's own changes.
     request: Option<PreviewRequest>,
@@ -54,8 +56,15 @@ impl ComparisonPreview {
     /// A comparison of `document_id` whose request revisions start at
     /// `first_revision`.
     pub fn new(document_id: u64, first_revision: u64) -> Self {
+        Self::of_candidate(document_id, document_id, first_revision)
+    }
+
+    /// Like [`Self::new`], showing the candidate photo `photo_id` next to the document
+    /// instead of its before.
+    pub fn of_candidate(document_id: u64, photo_id: u64, first_revision: u64) -> Self {
         Self {
             preview: DocumentPreview::for_lane(document_id, PreviewLane::Comparison),
+            photo_id,
             request: None,
             first_revision,
             held_back: false,
@@ -71,10 +80,12 @@ impl ComparisonPreview {
             })
     }
 
-    /// Which processor renders the before.
-    pub const fn route(&self) -> ComparisonRoute {
+    /// Which processor renders the comparison. Only the before of the same photo could be
+    /// rendered from the edit's GPU source, so only it has a reason why it was not.
+    pub fn route(&self) -> ComparisonRoute {
+        let same_photo = self.photo_id == self.preview.ticket(0).document_id;
         ComparisonRoute::Cpu {
-            reason: Some(GPU_SHARING_MISSING),
+            reason: same_photo.then_some(GPU_SHARING_MISSING),
         }
     }
 
@@ -83,7 +94,7 @@ impl ComparisonPreview {
         &self.preview
     }
 
-    /// The request of the shown or pending before frame.
+    /// The request of the shown or pending frame.
     pub const fn request(&self) -> Option<&PreviewRequest> {
         self.request.as_ref()
     }
@@ -178,7 +189,7 @@ impl ComparisonPreview {
             .begin_request(request.revision, PreviewIntent::CommittedFit);
         self.preview.status = Some((
             ticket.revision,
-            "Queued CPU preview of the before".to_owned(),
+            "Queued CPU preview of the comparison".to_owned(),
         ));
         info!(
             document_id = ticket.document_id,
@@ -187,7 +198,13 @@ impl ComparisonPreview {
             "comparison queued on the CPU worker"
         );
         coordinator
-            .preview(ticket, frame, request.recipe, request.options)
+            .comparison_preview(
+                ticket,
+                self.photo_id,
+                frame,
+                request.recipe,
+                request.options,
+            )
             .inspect_err(|_| self.preview.status = None)
     }
 
@@ -375,6 +392,12 @@ mod tests {
                 reason: Some("GPU comparison sharing not implemented yet")
             }
         );
+    }
+
+    #[test]
+    fn a_candidate_has_no_gpu_source_to_share() {
+        let comparison = ComparisonPreview::of_candidate(1, 2, 0);
+        assert_eq!(comparison.route(), ComparisonRoute::Cpu { reason: None });
     }
 
     #[test]

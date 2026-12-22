@@ -295,6 +295,7 @@ mod tests {
     fn job(frame: &Arc<RawFrame>, ticket: PreviewTicket) -> PreviewJob {
         PreviewJob {
             ticket,
+            photo_id: ticket.document_id,
             frame: Arc::clone(frame),
             recipe: EditRecipe::default(),
             options: PreviewOptions::default(),

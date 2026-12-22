@@ -44,7 +44,7 @@ impl NeuralResult {
 /// An interactive job developed from a document's frame, whose demosaic the
 /// neural stage may swap for the stand-in.
 pub(super) trait RoutedJob {
-    /// The document, frame and recipe the job develops, and its options to route.
+    /// The photo, frame and recipe the job develops, and its options to route.
     fn routing(&mut self) -> (u64, &Arc<RawFrame>, &EditRecipe, &mut PreviewOptions);
 }
 
@@ -58,8 +58,13 @@ macro_rules! routed_jobs {
     )+};
 }
 
+impl RoutedJob for PreviewJob {
+    fn routing(&mut self) -> (u64, &Arc<RawFrame>, &EditRecipe, &mut PreviewOptions) {
+        (self.photo_id, &self.frame, &self.recipe, &mut self.options)
+    }
+}
+
 routed_jobs!(
-    PreviewJob,
     WhiteBalanceSampleJob,
     MixerSampleJob,
     ToneSampleJob,
