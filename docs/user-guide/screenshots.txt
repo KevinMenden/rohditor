@@ -139,7 +139,6 @@ shot keyboard-shortcuts
 
 keys escape
 click tab:Files
-click button:toggle-develop
 click search
 keys m e t a d a t a
 click metadata:Keywords
