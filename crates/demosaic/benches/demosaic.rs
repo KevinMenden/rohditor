@@ -2,8 +2,8 @@ use std::fmt::Display;
 use std::hint::black_box;
 
 use criterion::{Criterion, Throughput, criterion_group, criterion_main};
-use rohditor_demosaic::{DemosaicAlgorithm, WhiteBalanceGains, demosaic};
-use rohditor_image::{BayerPattern, MosaicImage};
+use rohditor_demosaic::{DemosaicAlgorithm, demosaic};
+use rohditor_image::{BayerPattern, MosaicImage, WhiteBalanceGains};
 
 const PREVIEW_WIDTH: usize = 2_560;
 const PREVIEW_HEIGHT: usize = 1_703;

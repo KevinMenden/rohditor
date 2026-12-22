@@ -1,7 +1,7 @@
 //! Tests for white-balance resolution and calibration.
 
-use rohditor_demosaic::WhiteBalanceGains;
 use rohditor_edit::WhiteBalance;
+use rohditor_image::WhiteBalanceGains;
 
 use super::normalize_tests::test_info;
 use super::white_balance::{white_balance_gains, white_balance_gains_from_calibration};

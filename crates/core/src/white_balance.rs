@@ -1,5 +1,5 @@
-use rohditor_demosaic::WhiteBalanceGains;
 use rohditor_edit::{TEMPERATURE_RANGE, TINT_RANGE};
+use rohditor_image::WhiteBalanceGains;
 
 use crate::{Matrix3, PipelineError};
 

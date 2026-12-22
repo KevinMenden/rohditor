@@ -366,10 +366,10 @@ mod tests {
 
     use image::GenericImageView;
     use image::codecs::jpeg::JpegEncoder;
-    use rohditor_image::Orientation;
+    use rohditor_image::{CameraColorMatrix, Orientation};
     use rohditor_raw::{
-        CameraColorMatrix, CaptureMetadata, CfaPattern, EncodedPreview, EncodedPreviewFormat,
-        ImageRect, LevelPattern, PhotometricInterpretation, RawFileInfo, RawSession,
+        CaptureMetadata, CfaPattern, EncodedPreview, EncodedPreviewFormat, ImageRect, LevelPattern,
+        PhotometricInterpretation, RawFileInfo, RawSession,
     };
 
     use super::*;

@@ -13,10 +13,10 @@ use rohditor_edit::{
     BrushMask, BrushStroke, EditRecipe, LinearGradient, LocalSettings, MaskComponent, MaskLayer,
     MaskMode, MaskPoint, MaskShape, NormalizedCropRect, RadialGradient, RasterMask,
 };
-use rohditor_image::{CfaColor, Orientation};
+use rohditor_image::{CameraColorMatrix, CameraMatrixOrigin, CfaColor, Orientation};
 use rohditor_raw::{
-    CameraColorMatrix, CameraMatrixOrigin, CaptureMetadata, CfaPattern, ImageRect, LevelPattern,
-    PhotometricInterpretation, RawFileInfo, RawFrame,
+    CaptureMetadata, CfaPattern, ImageRect, LevelPattern, PhotometricInterpretation, RawFileInfo,
+    RawFrame,
 };
 
 const WIDTH: usize = 128;

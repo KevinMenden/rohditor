@@ -14,10 +14,13 @@ use rohditor_core::{
 use rohditor_edit::{
     CameraProfileSelection, EditRecipe, HighlightMethod, NormalizedCropRect, WhiteBalance,
 };
-use rohditor_image::{BayerPattern, CfaColor, DisplayColorSpace, LinearRgbSpace, Orientation};
+use rohditor_image::{
+    BayerPattern, CameraColorMatrix, CameraMatrixOrigin, CfaColor, DisplayColorSpace,
+    LinearRgbSpace, Orientation,
+};
 use rohditor_raw::{
-    CameraColorMatrix, CameraMatrixOrigin, CaptureMetadata, CfaPattern, ImageRect, LevelPattern,
-    PhotometricInterpretation, RationalValue, RawFileInfo, RawFrame,
+    CaptureMetadata, CfaPattern, ImageRect, LevelPattern, PhotometricInterpretation, RationalValue,
+    RawFileInfo, RawFrame,
 };
 
 #[test]

@@ -2,9 +2,8 @@
 //! tiles that cross artificial halo edges.
 use super::tests::processor;
 use super::*;
-use rohditor_demosaic::WhiteBalanceGains;
 use rohditor_edit::EditRecipe;
-use rohditor_image::LinearRgbSpace;
+use rohditor_image::{LinearRgbSpace, WhiteBalanceGains};
 
 use crate::test_support::tolerances::DETAIL;
 use crate::test_support::{Comparison, Measure};

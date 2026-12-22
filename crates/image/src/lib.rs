@@ -2,10 +2,14 @@
 
 use thiserror::Error;
 
+mod camera;
 mod homography;
 mod orientation;
 pub mod resample;
 
+pub use camera::{
+    CameraCalibration, CameraColorMatrix, CameraMatrixOrigin, InvalidGains, WhiteBalanceGains,
+};
 pub use homography::{Homography, WholePixelMap};
 pub use orientation::{Orientation, OrientationMap};
 

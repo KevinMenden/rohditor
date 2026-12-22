@@ -6,8 +6,8 @@
 
 use std::path::Path;
 
-use rohditor_demosaic::{DemosaicAlgorithm, WhiteBalanceGains, demosaic};
-use rohditor_image::{BayerPattern, LinearRgbImage, LinearRgbSpace};
+use rohditor_demosaic::{DemosaicAlgorithm, demosaic};
+use rohditor_image::{BayerPattern, LinearRgbImage, LinearRgbSpace, WhiteBalanceGains};
 
 use crate::ReferenceError;
 use crate::noise::{NoiseModel, add_noise};

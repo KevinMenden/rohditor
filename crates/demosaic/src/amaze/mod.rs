@@ -49,12 +49,12 @@ mod scratch;
 use std::sync::{Mutex, PoisonError};
 
 use rayon::prelude::*;
-use rohditor_image::{BayerPattern, MosaicImage};
+use rohditor_image::{BayerPattern, MosaicImage, WhiteBalanceGains};
 
 use super::{
     AMAZE_BORDER as BORDER, AMAZE_TILE_SIZE as TILE_SIZE, AMAZE_TILE_VALID as TILE_VALID,
-    AmazeTileGeometry, CancellationCheck, DemosaicError, WhiteBalanceGains, amaze_tile_count,
-    bilinear, checkpoint, mirror_coordinate, require_finite_output,
+    AmazeTileGeometry, CancellationCheck, DemosaicError, amaze_tile_count, bilinear, checkpoint,
+    mirror_coordinate, require_finite_output,
 };
 use scratch::AmazeScratch;
 

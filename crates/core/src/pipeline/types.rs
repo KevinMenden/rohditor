@@ -5,12 +5,12 @@ use super::memory::MemoryEstimate;
 use super::neural_frame::neural_denoise_matches;
 use super::timings::StageTimings;
 use crate::analysis::Histogram;
-use crate::color::{CameraCalibration, CameraProfileKey};
+use crate::color::CameraProfileKey;
 use crate::highlight::HighlightDiagnostics;
 use crate::{ExportImage, GamutMappingDiagnostics};
 use rohditor_demosaic::DemosaicAlgorithm;
 use rohditor_edit::{CameraProfileSelection, EditRecipe, HighlightAdjustments, WhiteBalance};
-use rohditor_image::{DisplayRgbImage, Orientation};
+use rohditor_image::{CameraCalibration, DisplayRgbImage, Orientation};
 use rohditor_optics::{OpticsExecution, OpticsProvenance};
 use std::sync::Arc;
 

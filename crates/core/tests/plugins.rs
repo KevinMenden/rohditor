@@ -15,11 +15,11 @@ use rohditor_core::{
     RenderOptions,
 };
 use rohditor_edit::{EditRecipe, PluginEdit, PluginParamValue};
-use rohditor_image::Orientation;
+use rohditor_image::{CameraColorMatrix, CameraMatrixOrigin, Orientation};
 use rohditor_plugin::{COMPONENT_FILE, MANIFEST_FILE, PluginHost};
 use rohditor_raw::{
-    CameraColorMatrix, CameraMatrixOrigin, CaptureMetadata, CfaPattern, ImageRect, LevelPattern,
-    PhotometricInterpretation, RawFileInfo, RawFrame,
+    CaptureMetadata, CfaPattern, ImageRect, LevelPattern, PhotometricInterpretation, RawFileInfo,
+    RawFrame,
 };
 
 const WIDTH: usize = 256;

@@ -5,8 +5,8 @@
 use std::error::Error;
 use std::path::{Path, PathBuf};
 
-use rohditor_demosaic::{DemosaicAlgorithm, WhiteBalanceGains, demosaic};
-use rohditor_image::{BayerPattern, LinearRgbImage, MosaicImage};
+use rohditor_demosaic::{DemosaicAlgorithm, demosaic};
+use rohditor_image::{BayerPattern, LinearRgbImage, MosaicImage, WhiteBalanceGains};
 use rohditor_raw::{RawDecoder, RawlerDecoder};
 use rohditor_reference::external::{self, SharedAlgorithm, Tool};
 use rohditor_reference::fixtures::Fixture;

@@ -3,10 +3,9 @@ use std::sync::Arc;
 use rohditor_core::{
     CancellationToken, RawCropPolicy, RenderOptions, SensorDevelopmentDescription, normalize_raw,
 };
-use rohditor_demosaic::{
-    ChannelBalance, DemosaicAlgorithm, WhiteBalanceGains, demosaic, mirror_coordinate,
-};
+use rohditor_demosaic::{ChannelBalance, DemosaicAlgorithm, demosaic, mirror_coordinate};
 use rohditor_edit::{CaptureSharpening, EditRecipe, HighlightMethod};
+use rohditor_image::WhiteBalanceGains;
 use rohditor_raw::{ImageRect, LevelPattern, RawFrame};
 
 use super::tests::processor;

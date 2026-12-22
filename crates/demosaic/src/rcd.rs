@@ -27,11 +27,11 @@ use super::rcd_geometry::{
     RCD_BORDER as BORDER, RCD_TILE_SIZE as TILE_SIZE, RcdTileGeometry, rcd_tiles,
 };
 use super::{
-    CancellationCheck, DemosaicError, WhiteBalanceGains, bilinear, checkpoint, mirror_coordinate,
+    CancellationCheck, DemosaicError, bilinear, checkpoint, mirror_coordinate,
     require_finite_output,
 };
 use rayon::prelude::*;
-use rohditor_image::{BayerPattern, MosaicImage, allocate_zeroed_f32};
+use rohditor_image::{BayerPattern, MosaicImage, WhiteBalanceGains, allocate_zeroed_f32};
 use std::sync::{Mutex, PoisonError};
 
 use super::rcd_stages::{

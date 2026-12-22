@@ -39,8 +39,8 @@
 
 use std::error::Error;
 
-use rohditor_demosaic::{DemosaicAlgorithm, WhiteBalanceGains, demosaic};
-use rohditor_image::{BayerPattern, CfaColor, LinearRgbImage, MosaicImage};
+use rohditor_demosaic::{DemosaicAlgorithm, demosaic};
+use rohditor_image::{BayerPattern, CfaColor, LinearRgbImage, MosaicImage, WhiteBalanceGains};
 use serde::Deserialize;
 
 const BASELINE_JSON: &str = include_str!("fixtures/rcd_clean_baseline.json");

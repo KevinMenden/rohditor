@@ -9,13 +9,13 @@ use rohditor_core::{
 };
 use rohditor_demosaic::DemosaicAlgorithm;
 use rohditor_edit::{EditRecipe, HighlightMethod, WhiteBalance};
-use rohditor_image::{LinearRgbSpace, Orientation};
+use rohditor_image::{CameraColorMatrix, CameraMatrixOrigin, LinearRgbSpace, Orientation};
 use rohditor_raw::{
-    CameraColorMatrix, CameraMatrixOrigin, CaptureMetadata, CfaPattern, ImageRect, LevelPattern,
-    PhotometricInterpretation, RawFileInfo, RawFrame,
+    CaptureMetadata, CfaPattern, ImageRect, LevelPattern, PhotometricInterpretation, RawFileInfo,
+    RawFrame,
 };
 use rohditor_smartpreview::{
-    ColorMatrixOrigin, MAX_LONG_EDGE, SmartPreview, decode_smart_preview, encode_smart_preview,
+    MAX_LONG_EDGE, SmartPreview, decode_smart_preview, encode_smart_preview,
 };
 
 /// Camera-native colors of the left and the right half of the test photo.
@@ -162,7 +162,7 @@ fn the_metadata_describes_the_camera_and_the_development() {
     );
     assert_eq!(
         camera.color_matrices[0].origin,
-        ColorMatrixOrigin::EmbeddedDng
+        CameraMatrixOrigin::EmbeddedDng
     );
     assert_eq!(
         metadata.camera_profile_key,

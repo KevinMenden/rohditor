@@ -5,9 +5,8 @@ use rohditor_core::{
     LINEAR_REC2020_TO_XYZ_D65, Matrix3, OutputGeometry, OutputPolicy, ProfileLook,
     ResolvedCameraColor, XYZ_D65_TO_LINEAR_SRGB,
 };
-use rohditor_demosaic::WhiteBalanceGains;
 use rohditor_edit::{CurveChannel, EditRecipe, EffectsAdjustments, RenderingProfileSelection};
-use rohditor_image::{DisplayColorSpace, Homography, RgbPrimaries};
+use rohditor_image::{DisplayColorSpace, Homography, RgbPrimaries, WhiteBalanceGains};
 
 use crate::masks::tables::{self};
 

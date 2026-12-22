@@ -1,8 +1,7 @@
 //! Gathering a [`Diagnostics`] snapshot from the runtime state of a frontend.
 
 use rohditor_core::{
-    CameraCalibration, GamutMappingDiagnostics, HighlightDiagnostics, OutputPolicy,
-    resolve_camera_color,
+    GamutMappingDiagnostics, HighlightDiagnostics, OutputPolicy, resolve_camera_color,
 };
 use rohditor_demosaic::DemosaicAlgorithm;
 use rohditor_edit::RenderingProfileSelection;
@@ -205,7 +204,7 @@ fn camera_profile(document: &OpenDocument) -> String {
     let Some(info) = document.info.as_ref() else {
         return "unavailable (RAW metadata pending)".to_owned();
     };
-    let calibration = CameraCalibration::from_raw_info(info);
+    let calibration = info.camera_calibration();
     let color = &document.edits.recipe().color;
     resolve_camera_color(&calibration, &color.camera_profile, color.white_balance)
         .map(|resolved| resolved.provenance.to_string())

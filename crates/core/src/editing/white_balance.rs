@@ -1,5 +1,5 @@
-use rohditor_demosaic::WhiteBalanceGains;
 use rohditor_edit::{TEMPERATURE_RANGE, TINT_RANGE, WHITE_BALANCE_MULTIPLIER_RANGE, WhiteBalance};
+use rohditor_image::WhiteBalanceGains;
 
 use crate::{Matrix3, WhiteBalanceCoordinates, coordinates_from_camera_gains_relative_to_as_shot};
 

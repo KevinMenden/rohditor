@@ -190,8 +190,8 @@ impl Resources {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rohditor_demosaic::WhiteBalanceGains;
     use rohditor_edit::EditRecipe;
+    use rohditor_image::WhiteBalanceGains;
 
     #[test]
     fn budgets_and_limits_bound_tiles() {

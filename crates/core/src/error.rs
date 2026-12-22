@@ -3,7 +3,7 @@ use thiserror::Error;
 use rohditor_demosaic::DemosaicError;
 use rohditor_edit::EditError;
 use rohditor_highlight::HighlightError;
-use rohditor_image::ImageError;
+use rohditor_image::{ImageError, InvalidGains};
 use rohditor_neural::NeuralError;
 
 /// Errors from validation or execution of Rohditor's CPU image pipeline.
@@ -95,6 +95,15 @@ impl From<rohditor_smartpreview::SmartPreviewError> for PipelineError {
     }
 }
 
+impl From<InvalidGains> for PipelineError {
+    fn from(error: InvalidGains) -> Self {
+        Self::InvalidMetadata {
+            field: "as_shot_white_balance",
+            reason: error.to_string(),
+        }
+    }
+}
+
 impl From<ImageError> for PipelineError {
     fn from(error: ImageError) -> Self {
         match error {
@@ -145,10 +154,7 @@ impl From<DemosaicError> for PipelineError {
     fn from(error: DemosaicError) -> Self {
         match error {
             DemosaicError::Cancelled => Self::Cancelled,
-            DemosaicError::InvalidGains { reason } => Self::InvalidMetadata {
-                field: "as_shot_white_balance",
-                reason: reason.to_owned(),
-            },
+            DemosaicError::InvalidGains(error) => error.into(),
             DemosaicError::InvalidDimensions {
                 width,
                 height,

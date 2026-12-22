@@ -6,7 +6,6 @@
 //! about 40 MP the steps run in strips (see [`super::strips`]), with the same result.
 use std::time::{Duration, Instant};
 
-use rohditor_demosaic::WhiteBalanceGains;
 use rohditor_detail::{
     CHROMA_HALO, ChromaDenoise, DetailError, FalseColor, LUMA_HALO, LumaDenoise, NoiseProfiles,
     chroma_scratch_bytes, denoise_chroma, denoise_luma, estimate_noise_profiles, false_color_halo,
@@ -17,7 +16,7 @@ use rohditor_edit::{
     CaptureSharpening, DetailSettings, EditRecipe, FalseColorSuppression, HighlightMethod,
     NoiseReduction,
 };
-use rohditor_image::LinearRgbImage;
+use rohditor_image::{LinearRgbImage, WhiteBalanceGains};
 use rohditor_raw::RawFrame;
 
 use super::detail_contract::DetailContract;

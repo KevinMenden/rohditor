@@ -1,9 +1,8 @@
 //! Camera-native white-balance and calibration application stages.
 
 use rayon::prelude::*;
-use rohditor_demosaic::WhiteBalanceGains;
 use rohditor_edit::{TEMPERATURE_RANGE, TINT_RANGE, WHITE_BALANCE_MULTIPLIER_RANGE, WhiteBalance};
-use rohditor_image::{LinearRgbImage, LinearRgbSpace};
+use rohditor_image::{LinearRgbImage, LinearRgbSpace, WhiteBalanceGains};
 use rohditor_raw::RawFileInfo;
 
 use super::common::require_space;

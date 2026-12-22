@@ -2,11 +2,13 @@
 
 use std::sync::Arc;
 
-use rohditor_demosaic::{DemosaicAlgorithm, WhiteBalanceGains, demosaic};
-use rohditor_image::{BayerPattern, CfaColor, MosaicImage, Orientation};
+use rohditor_demosaic::{DemosaicAlgorithm, demosaic};
+use rohditor_image::{
+    BayerPattern, CameraColorMatrix, CfaColor, MosaicImage, Orientation, WhiteBalanceGains,
+};
 use rohditor_raw::{
-    CameraColorMatrix, CaptureMetadata, CfaPattern, ImageRect, LevelPattern,
-    PhotometricInterpretation, RawFileInfo, RawFrame,
+    CaptureMetadata, CfaPattern, ImageRect, LevelPattern, PhotometricInterpretation, RawFileInfo,
+    RawFrame,
 };
 
 use super::normalize::{normalize_raw, normalize_raw_preview};
@@ -53,7 +55,7 @@ pub(super) fn test_info(width: usize, height: usize, pattern: &str) -> RawFileIn
         color_matrices: vec![CameraColorMatrix {
             illuminant: "D65".to_owned(),
             values: vec![1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
-            origin: rohditor_raw::CameraMatrixOrigin::DecoderDatabase,
+            origin: rohditor_image::CameraMatrixOrigin::DecoderDatabase,
         }],
         orientation: Orientation::Normal,
         capture: CaptureMetadata::default(),
