@@ -26,6 +26,7 @@ mod masks;
 mod optics;
 mod plugin_models;
 mod presets;
+mod rating;
 mod search;
 mod settings;
 mod viewport;

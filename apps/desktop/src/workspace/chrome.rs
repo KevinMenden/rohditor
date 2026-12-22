@@ -252,7 +252,8 @@ impl Workspace {
                     .gap_3()
                     // What is about the photo in the editor.
                     .when(editor, |bar| {
-                        bar.children(details.map(text))
+                        bar.children(self.rating_control(cx))
+                            .children(details.map(text))
                             .children(zoom.map(|zoom| self.zoom_dropdown(zoom)))
                             .when(session.document().is_some(), |bar| {
                                 let mode = session.comparison().mode();

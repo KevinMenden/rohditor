@@ -1,16 +1,18 @@
-//! Rating, labelling and flagging the selected photos, auto-advance while culling, and the
-//! filter by those marks.
+//! Rating, labelling and flagging the selected photos, auto-advance while culling, the open
+//! photo's stars, and the filter by those marks.
 
-use gpui::{Context, Div, Stateful, prelude::*};
+use gpui::{Context, Div, IntoElement, Stateful, div, prelude::*};
 use rohditor_catalog::marks::MarksFilter;
 
 use super::Workspace;
 use super::views::MainView;
 use crate::actions::{
-    FilterByFlag, FilterByLabel, FilterByRating, FlagPhotos, LabelPhotos, RatePhotos,
+    FilterByFlag, FilterByLabel, FilterByRating, FlagPhotos, LabelPhotos, RatePhoto, RatePhotos,
 };
 use crate::library::Library;
 use crate::panels::gallery::GalleryPanel;
+use crate::ui::star_rating::{EDITOR_STARS, star_row};
+use crate::ui::test_id::TestId as _;
 
 impl Workspace {
     pub(super) fn with_marking_actions(
@@ -24,6 +26,14 @@ impl Workspace {
                 |library, write_xmp, cx| library.rate_selection(rating, write_xmp, cx),
                 cx,
             );
+        }))
+        // A click on a star: no auto-advance, unlike the keys.
+        .on_action(cx.listener(|this, action: &RatePhoto, _, cx| {
+            let write_xmp = this.session.read(cx).settings().write_xmp_sidecars();
+            let result = this.library.update(cx, |library, cx| {
+                library.rate_photo(&action.photo, action.rating, write_xmp, cx)
+            });
+            this.toast_failure(result, cx);
         }))
         .on_action(cx.listener(|this, action: &LabelPhotos, _, cx| {
             let label = action.0;
@@ -57,6 +67,17 @@ impl Workspace {
             let flag = action.0;
             this.filter(|filter| MarksFilter { flag, ..filter }, cx);
         }))
+    }
+
+    /// The stars of the photo in the editor, if the folder or album shown has it.
+    pub(super) fn rating_control(&self, cx: &Context<Self>) -> Option<impl IntoElement + use<>> {
+        let photo = &self.session.read(cx).document()?.path;
+        let rating = self.library.read(cx).marks_of(photo)?.rating;
+        Some(
+            div()
+                .child(star_row("editor", photo, rating, EDITOR_STARS))
+                .test_id("rating"),
+        )
     }
 
     /// Mark the selected photos. With auto-advance on, a mark given to one photo alone then
