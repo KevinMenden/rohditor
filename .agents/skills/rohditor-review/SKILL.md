@@ -43,6 +43,11 @@ not enough to judge a change.
    - Overlong files or functions that should be split; a clear module/crate home.
    - Abstractions for single-use code, speculative flexibility, dead code.
    - Comments missing where the reasoning is non-obvious.
+6. **User guide** (`docs/user-guide`; the rule is in `AGENTS.md`)
+   - A user-facing change (new feature, changed control, default, setting or shortcut) without a
+     change to its guide page: flag it as **docs** and name the page to update or add.
+   - Changed guide pages: do they match what the code does, follow `src/_template.md`, stay under
+     about 300 words, and use the labels in the app and the terms in `GLOSSARY.md`?
 
 ## What not to do
 
@@ -50,12 +55,12 @@ not enough to judge a change.
   dependency-direction checks) already runs in CI.
 - Don't suggest backwards-compatibility shims; the project is pre-release and breaking
   changes are preferred.
-- Don't ask for extra documentation files.
+- Don't ask for documentation files other than user guide pages.
 - Don't pad the review. If the change is fine, say so briefly.
 
 ## Output
 
 - Leave inline comments only for concrete issues, each with: what is wrong, why it
   matters (a failing input or scenario where possible), and a suggested fix.
-- Prefix severity: **bug**, **arch**, **test**, or **nit**. Keep nits to a minimum.
+- Prefix severity: **bug**, **arch**, **test**, **docs**, or **nit**. Keep nits to a minimum.
 - Finish with one short summary comment: overall verdict and the 1-3 most important items.

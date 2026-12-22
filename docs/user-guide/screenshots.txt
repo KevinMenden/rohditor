@@ -1,0 +1,45 @@
+# The screenshots of the user guide, as a script for the UI driver
+# (apps/desktop/src/ui_tests/driver.rs). To take them again, put these files in a folder of
+# their own; all are public domain (CC0) from https://raw.pixls.us, renamed as below:
+#
+#   River.ARW          Sony SLT-A55             /getfile.php/964
+#   Autumn-stream.ARW  Sony ILCE-6000           /getfile.php/1971
+#   Daisy.CR2          Canon EOS 760D           /getfile.php/2094
+#   Sunset.CR2         Canon EOS Rebel T5       /getfile.php/1411
+#   Butterfly.RW2      Panasonic DMC-TZ101      /getfile.php/1698
+#
+# Then, with the Noto Sans fonts installed, from the root of the repository:
+#
+#   ROHDITOR_PHOTOS=/path/to/folder ROHDITOR_SCRIPT=$PWD/docs/user-guide/screenshots.txt \
+#     ROHDITOR_SHOTS=/tmp/shots cargo test --release --locked -p rohditor-desktop \
+#     run_the_script -- --ignored
+#   cd docs/user-guide/src/images
+#   for shot in /tmp/shots/*.png; do
+#     convert "$shot" -resize 1600x png:- | pngquant --quality 70-95 --output "${shot##*/}" --force -
+#   done
+#
+# Add the steps for a new page's screenshot at the end, and keep the window and the photo.
+
+window 1200 800
+folder
+open River.ARW
+click button:auto
+drag adjustment:Shadows 40 0
+shot getting-started
+
+click button:toggle-files
+click button:toggle-filmstrip
+drag adjustment:Contrast 12 0
+shot develop-panel
+
+click button:tool-masks
+click button:new-mask-linear
+drag viewport 0 15
+drag viewport 0 -150
+drag adjustment:local-Exposure -20 0
+drag adjustment:local-Highlights -40 0
+shot local-adjustments
+
+click button:tool-edit
+click button:export
+shot export
