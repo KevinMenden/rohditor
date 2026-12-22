@@ -190,7 +190,7 @@ fn incremental_scan_skips_unchanged_and_updates_sidecars_without_probing() {
     write_raw(&jpeg, b"jpeg");
     write_sidecar(
         &a,
-        r#"{"format_version":1,"marks":{"rating":4,"label":"red","flag":"picked"},"keywords":["Portrait","Street"]}"#,
+        r#"{"format_version":1,"marks":{"rating":4,"label":"red","flag":"picked"},"metadata":{"keywords":["Portrait","Street"]}}"#,
     );
 
     let decoder = StubDecoder::default();
@@ -705,7 +705,9 @@ fn query_attaches_keywords_only_to_matched_photos() {
         write_raw(&photo, b"raw");
         write_sidecar(
             &photo,
-            &format!(r#"{{"format_version":1,"marks":{{}},"keywords":["kw-{name}"]}}"#),
+            &format!(
+                r#"{{"format_version":1,"marks":{{}},"metadata":{{"keywords":["kw-{name}"]}}}}"#
+            ),
         );
         decoder.insert(
             photo,
@@ -785,7 +787,7 @@ fn text_search_ignores_case_of_non_ascii_names_and_keywords() {
     write_raw(&photo, b"a");
     write_sidecar(
         &photo,
-        r#"{"format_version":1,"marks":{},"keywords":["Zürich"]}"#,
+        r#"{"format_version":1,"marks":{},"metadata":{"keywords":["Zürich"]}}"#,
     );
     let decoder = StubDecoder::default();
     decoder.insert(

@@ -100,6 +100,7 @@ fn write_jpeg(path: &Path, image: &ExportImage, frame: &RawFrame, force: bool) -
         format: ExportFormat::Jpeg { quality: 92 },
         dithering: DitherMode::None,
         metadata: ExportMetadataPolicy::None,
+        descriptive_metadata: false,
         collision: CollisionPolicy::overwrite_if(force),
         size: OutputSize::Original,
         sharpening: None,

@@ -20,6 +20,7 @@ pub mod copy_paste;
 pub mod diagnostics;
 pub mod document;
 pub mod export_choices;
+pub mod export_metadata;
 pub mod export_options;
 pub mod export_presets;
 pub mod export_processor;

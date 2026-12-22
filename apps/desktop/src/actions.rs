@@ -94,6 +94,8 @@ actions!(
         ToggleClipping,
         ToggleHdrHeadroom,
         ComparePhotos,
+        SwitchComparedPhoto,
+        ToggleLinkedZoom,
         ToggleFiles,
         ShowFiles,
         ShowAlbums,
@@ -172,7 +174,8 @@ pub struct SortPhotos(pub LibrarySort);
 #[action(namespace = rohditor, no_json)]
 pub struct MoveCursor(pub GridStep);
 
-/// Give the selected photos this many stars; 0 takes them away.
+/// Give the selected photos this many stars; 0 takes them away. While two photos are compared,
+/// this and the other marks go to the active one instead.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Action)]
 #[action(namespace = rohditor, no_json)]
 pub struct RatePhotos(pub u8);
@@ -416,6 +419,16 @@ pub fn commands() -> Vec<Command> {
         ),
         // After the crop tool with the same key, so that it comes first where it is bound.
         command("view: compare two photos", Some("c"), ComparePhotos),
+        command(
+            "view: switch between compared photos",
+            Some("s"),
+            SwitchComparedPhoto,
+        ),
+        command(
+            "view: link zoom of compared photos",
+            Some("l"),
+            ToggleLinkedZoom,
+        ),
         command(
             "view: compare with the default development",
             None,
@@ -688,8 +701,8 @@ pub fn bind_keys(cx: &mut App) {
         } else if command.action.partial_eq(&FlipCrop) {
             // Its X rejects the photo outside the crop tool.
             Some(context(CROPPING_CONTEXT))
-        } else if command.action.partial_eq(&ComparePhotos) {
-            // Its C is the crop tool elsewhere.
+        } else if is_for_comparing(command.action.as_ref()) {
+            // The C is the crop tool elsewhere.
             Some(context(COMPARE_CONTEXT))
         } else {
             Some(context(WORKSPACE_CONTEXT))
@@ -736,6 +749,12 @@ fn is_for_painting(action: &dyn Action) -> bool {
         &HardenBrush,
     ];
     brush.iter().any(|one| one.partial_eq(action))
+}
+
+/// Whether the action's key means it only where two photos are compared, or chosen for it.
+fn is_for_comparing(action: &dyn Action) -> bool {
+    let comparing: [&dyn Action; 3] = [&ComparePhotos, &SwitchComparedPhoto, &ToggleLinkedZoom];
+    comparing.iter().any(|one| one.partial_eq(action))
 }
 
 pub const WORKSPACE_CONTEXT: &str = "Workspace";

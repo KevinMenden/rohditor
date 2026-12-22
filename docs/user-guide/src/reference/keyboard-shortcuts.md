@@ -47,7 +47,17 @@ commands by name, also those without a key. On macOS, press <kbd>⌘</kbd> inste
 | <kbd>Ctrl</kbd>+<kbd>A</kbd> | Select all photos |
 | <kbd>Ctrl</kbd>-click | Add a photo to the selection, or take it out |
 | <kbd>Shift</kbd>-click | Select all photos up to this one |
-| <kbd>C</kbd> in the gallery | [Compare the two selected photos](../library/compare-photos.md), and back |
+
+## Compare photos
+
+These work in the [compare view](../library/compare-photos.md).
+
+| Key | Does |
+| --- | --- |
+| <kbd>C</kbd> | Compare the selected photos, two or more, from the gallery; again to go back |
+| <kbd>←</kbd>, <kbd>→</kbd> | Replace the left photo with the previous or next one |
+| <kbd>S</kbd> | Make the other photo the active one, which the rating keys mark |
+| <kbd>L</kbd> | Zoom and pan each photo on its own, and again to link them |
 
 ## Folders, albums and presets
 
@@ -62,7 +72,7 @@ These work on the folder, album or preset that has the focus.
 
 ## Rate and sort out
 
-These change all selected photos.
+These [mark](../library/ratings-labels-flags.md) all selected photos.
 
 | Key | Does |
 | --- | --- |

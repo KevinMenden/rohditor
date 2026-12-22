@@ -12,7 +12,9 @@ use std::path::PathBuf;
 use gpui::Context;
 use rohditor_engine::coordinator::WorkerEvent;
 use rohditor_engine::open_document::{BeforeBaseline, ComparisonEvent, OpenDocument};
-use rohditor_engine::view::{ComparisonMode, ComparisonView, ViewRect};
+use rohditor_engine::view::{
+    ComparisonMode, ComparisonView, FittedImage, PhotoSide, ViewRect, ViewState,
+};
 
 use super::Session;
 use super::display::Display;
@@ -27,16 +29,73 @@ impl Session {
         self.document.as_ref()?.candidate()
     }
 
-    /// Show the photo at `path` next to the open one.
+    /// Which of the two photos compared is active; `None` unless two are.
+    pub fn active_side(&self) -> Option<PhotoSide> {
+        self.candidate().map(|_| self.comparison.active_side())
+    }
+
+    /// The photo that ratings and other marks go to: the active one of two that are compared, or
+    /// else the open one.
+    pub fn active_photo(&self) -> Option<&OpenDocument> {
+        match self.active_side() {
+            Some(PhotoSide::Candidate) => self.candidate(),
+            Some(PhotoSide::Open) | None => self.document(),
+        }
+    }
+
+    /// Make one of the two photos compared the active one.
+    pub fn activate_side(&mut self, side: PhotoSide, cx: &mut Context<Self>) {
+        if self.active_side().is_some_and(|active| active != side) {
+            self.comparison.activate(side);
+            cx.notify();
+        }
+    }
+
+    /// Let the candidate zoom and pan on its own, or show it with the edit's zoom and pan again.
+    pub fn toggle_linked_zoom(
+        &mut self,
+        edit_image: FittedImage,
+        candidate_image: FittedImage,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(document) = self.document.as_ref() else {
+            return;
+        };
+        if self.comparison.is_linked() {
+            let view = &document.preview.view;
+            self.comparison.unlink(view, edit_image, candidate_image);
+        } else {
+            self.comparison.link();
+        }
+        cx.notify();
+    }
+
+    /// Change the view of an unlinked candidate.
+    pub fn change_candidate_view(
+        &mut self,
+        change: impl FnOnce(&mut ViewState),
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(view) = self.comparison.unlinked_view_mut() {
+            change(view);
+            cx.notify();
+        }
+    }
+
+    /// Show the photo at `path` next to the open one. When it takes the place of another
+    /// candidate, the active side and an unlinked view stay.
     pub fn compare_photo(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         let candidate = self.new_document(path);
         let Some(document) = self.document.as_mut() else {
             return;
         };
+        let replaces = document.candidate().is_some();
         document.set_candidate(&self.renderer.coordinator, candidate);
         self.display.clear_before();
-        self.comparison.stop();
-        self.comparison.toggle(ComparisonMode::SideBySide);
+        if !replaces {
+            self.comparison.stop();
+            self.comparison.toggle(ComparisonMode::SideBySide);
+        }
         self.remove_retired_images(cx);
         cx.notify();
     }

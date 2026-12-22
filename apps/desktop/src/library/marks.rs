@@ -1,10 +1,9 @@
-//! Rating, labelling and flagging the selected photos, and showing only some of them.
+//! Rating, labelling and flagging photos, and showing only some of them.
 
 use std::path::{Path, PathBuf};
 
 use gpui::Context;
 use rohditor_catalog::marks::{ColorLabel, MarksChange, MarksFilter, PhotoMarks, PickFlag};
-use rohditor_engine::catalog::CatalogState;
 use rohditor_engine::catalog::marking::{mark_photos, toggle_label};
 
 use super::Library;
@@ -20,15 +19,16 @@ impl Library {
         self.tick(cx);
     }
 
-    /// Give the selected photos this many stars; 0 takes them away. With `write_xmp`, the new
-    /// marks also go to the photos' XMP sidecars (so for the other marking methods).
-    pub fn rate_selection(
+    /// Give `photos` this many stars; 0 takes them away. With `write_xmp`, the new marks also go
+    /// to the photos' XMP sidecars (so for the other marking methods).
+    pub fn rate_photos(
         &mut self,
+        photos: &[PathBuf],
         rating: u8,
         write_xmp: bool,
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
-        self.mark_selection(|_, _| MarksChange::Rating(rating), write_xmp, cx)
+        self.mark(photos, MarksChange::Rating(rating), write_xmp, cx)
     }
 
     /// Give `photo` this many stars, and with it the other selected photos if it is one of them.
@@ -41,10 +41,9 @@ impl Library {
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
         if self.state.selection.contains(photo) {
-            return self.rate_selection(rating, write_xmp, cx);
+            return self.rate_photos(&self.selected_photos(), rating, write_xmp, cx);
         }
-        let change = MarksChange::Rating(rating);
-        self.mark(&[photo.to_path_buf()], change, write_xmp, cx)
+        self.rate_photos(&[photo.to_path_buf()], rating, write_xmp, cx)
     }
 
     /// The marks of `photo`, or `None` when the folder or album shown does not have it.
@@ -53,32 +52,31 @@ impl Library {
         self.catalog.marks(index)
     }
 
-    /// Give the selected photos `label`, or take it away when they all have it. `None` takes any
+    /// Give `photos` `label`, or take it away when they all have it. `None` takes any
     /// label away.
-    pub fn label_selection(
+    pub fn label_photos(
         &mut self,
+        photos: &[PathBuf],
         label: Option<ColorLabel>,
         write_xmp: bool,
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
-        self.mark_selection(
-            |catalog, photos| match label {
-                Some(label) => toggle_label(catalog, photos, label),
-                None => MarksChange::Label(None),
-            },
-            write_xmp,
-            cx,
-        )
+        let change = match label {
+            Some(label) => toggle_label(&self.catalog, photos, label),
+            None => MarksChange::Label(None),
+        };
+        self.mark(photos, change, write_xmp, cx)
     }
 
-    /// Give the selected photos `flag`; [`PickFlag::Unflagged`] takes it away.
-    pub fn flag_selection(
+    /// Give `photos` `flag`; [`PickFlag::Unflagged`] takes it away.
+    pub fn flag_photos(
         &mut self,
+        photos: &[PathBuf],
         flag: PickFlag,
         write_xmp: bool,
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
-        self.mark_selection(|_, _| MarksChange::Flag(flag), write_xmp, cx)
+        self.mark(photos, MarksChange::Flag(flag), write_xmp, cx)
     }
 
     /// The photo to open after the open one was marked on its own, for auto-advance. Asked
@@ -95,21 +93,6 @@ impl Library {
         next.map(Path::to_path_buf)
     }
 
-    /// [`Self::mark`] the selected photos, if there are any.
-    fn mark_selection(
-        &mut self,
-        change: impl FnOnce(&CatalogState, &[PathBuf]) -> MarksChange,
-        write_xmp: bool,
-        cx: &mut Context<Self>,
-    ) -> Result<(), String> {
-        let photos = self.selected_photos();
-        if photos.is_empty() {
-            return Ok(());
-        }
-        let change = change(&self.catalog, &photos);
-        self.mark(&photos, change, write_xmp, cx)
-    }
-
     /// Write a change to the sidecars of `photos`. Says how many could not be changed, and why
     /// the first could not.
     fn mark(
@@ -119,6 +102,9 @@ impl Library {
         write_xmp: bool,
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
+        if photos.is_empty() {
+            return Ok(());
+        }
         let errors = mark_photos(&mut self.catalog, photos, change, write_xmp);
         for photo in photos {
             self.notify_sidecar_saved(photo.clone());

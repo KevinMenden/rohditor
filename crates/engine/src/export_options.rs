@@ -74,7 +74,10 @@ pub struct ExportOptions {
     /// Color space of the exported file (sRGB or Display P3).
     pub color_space: ExportColorSpace,
     pub dither: bool,
+    /// Capture fields: camera, lens, exposure and date.
     pub safe_metadata: bool,
+    /// The photo's title, caption, keywords, creator and copyright.
+    pub descriptive_metadata: bool,
     pub overwrite: bool,
 }
 
@@ -105,6 +108,7 @@ impl ExportOptions {
             color_space: ExportColorSpace::Srgb,
             dither: false,
             safe_metadata: true,
+            descriptive_metadata: true,
             overwrite: false,
         }
     }
@@ -147,6 +151,7 @@ impl ExportOptions {
             } else {
                 ExportMetadataPolicy::None
             },
+            descriptive_metadata: self.descriptive_metadata,
             collision: CollisionPolicy::overwrite_if(self.overwrite),
             size: match self.size_mode {
                 SizeMode::Original => OutputSize::Original,
@@ -201,6 +206,7 @@ mod tests {
             color_space: ExportColorSpace::DisplayP3,
             dither: true,
             safe_metadata: false,
+            descriptive_metadata: false,
             overwrite: true,
         }
         .core();
@@ -215,6 +221,7 @@ mod tests {
         assert_eq!(settings.upscale, Some(UpscaleFactor::X2));
         assert_eq!(settings.dithering, DitherMode::Ordered8x8);
         assert_eq!(settings.metadata, ExportMetadataPolicy::None);
+        assert!(!settings.descriptive_metadata);
         assert_eq!(settings.collision, CollisionPolicy::Overwrite);
         assert_eq!(
             settings.size,

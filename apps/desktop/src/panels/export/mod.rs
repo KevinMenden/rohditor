@@ -451,6 +451,13 @@ impl ExportDialog {
                 options.safe_metadata,
                 |options| options.safe_metadata ^= true,
             ))
+            .child(self.flag(
+                cx,
+                "descriptive-metadata",
+                "Include title, caption, keywords and copyright",
+                options.descriptive_metadata,
+                |options| options.descriptive_metadata ^= true,
+            ))
             .children(overwrite)
     }
 }

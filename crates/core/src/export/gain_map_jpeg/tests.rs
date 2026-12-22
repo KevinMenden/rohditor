@@ -55,6 +55,13 @@ fn sample() -> GainMapExportImage {
 }
 
 fn encode(image: &GainMapExportImage) -> Vec<u8> {
+    encode_described(image, None)
+}
+
+fn encode_described(
+    image: &GainMapExportImage,
+    descriptive: Option<&DescriptiveMetadata>,
+) -> Vec<u8> {
     let base = &image.base;
     let primary = encode_jpeg(
         base.data(),
@@ -67,7 +74,7 @@ fn encode(image: &GainMapExportImage) -> Vec<u8> {
     )
     .unwrap();
     let gain_map = gain_map_jpeg(&image.gain_map, &image.metadata, 90).unwrap();
-    assemble(&primary, &gain_map).unwrap()
+    assemble(&primary, &gain_map, descriptive).unwrap()
 }
 
 #[test]
@@ -119,6 +126,30 @@ fn primary_carries_the_container_directory_and_iso_version() {
     assert_eq!(payload(&file, APP2, ISO_SIGNATURE), [0, 0, 0, 0]);
     // The encoder's ICC profile is still there.
     assert_eq!(payload(&file, APP2, b"ICC_PROFILE\0")[..2], [1, 1]);
+}
+
+#[test]
+fn the_photos_metadata_shares_the_one_xmp_packet_with_the_container() {
+    let descriptive = DescriptiveMetadata {
+        title: "Dawn".to_owned(),
+        keywords: vec!["sea".to_owned()],
+        ..DescriptiveMetadata::default()
+    };
+    let file = encode_described(&sample(), Some(&descriptive));
+    // `payload` checks that there is only one.
+    let xmp = std::str::from_utf8(payload(&file, APP1, XMP_SIGNATURE)).unwrap();
+    assert!(xmp.contains("Item:Semantic=\"GainMap\""), "{xmp}");
+    assert!(
+        xmp.contains("<rdf:Bag><rdf:li>sea</rdf:li></rdf:Bag>"),
+        "{xmp}"
+    );
+    // The longer packet moves the gain map, and the MPF index with it.
+    let start = file
+        .windows(8)
+        .position(|w| w[..2] == [0xFF, 0xE2] && w[4..] == *b"MPF\0")
+        .unwrap();
+    let [(primary_size, _), _] = mpf::read_entries(&file[start..start + mpf::SEGMENT_LEN]);
+    assert_eq!(file[primary_size as usize..][..2], segments::SOI);
 }
 
 #[test]

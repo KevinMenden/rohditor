@@ -6,10 +6,11 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use image::{ColorType, ImageDecoder, ImageReader};
 use rohditor_core::{
-    CollisionPolicy, DitherMode, ExportColorSpace, ExportFormat, ExportImage, ExportMetadataPolicy,
-    ExportSettings, GainMapExportImage, OutputBitDepth, OutputMedium, OutputSharpening,
-    OutputSharpeningStrength, OutputSize, PngBitDepth, TiffCompression, export_gain_map_image,
-    export_image, paths_refer_to_same_file, write_output_bytes,
+    CollisionPolicy, DescriptiveMetadata, DitherMode, ExportColorSpace, ExportFormat, ExportImage,
+    ExportMetadataPolicy, ExportSettings, ExportSource, GainMapExportImage, OutputBitDepth,
+    OutputMedium, OutputSharpening, OutputSharpeningStrength, OutputSize, PngBitDepth,
+    TiffCompression, export_gain_map_image, export_image, paths_refer_to_same_file,
+    write_output_bytes,
 };
 use rohditor_gainmap::{ChannelMetadata, GainMapImage, GainMapMetadata};
 use rohditor_image::{DisplayColorSpace, DisplayRgbImage, Orientation};
@@ -42,6 +43,7 @@ fn png8_and_jpeg_embed_srgb_and_orientation_safe_exif() -> Result<(), Box<dyn Er
                 format,
                 dithering: DitherMode::None,
                 metadata: ExportMetadataPolicy::Safe,
+                descriptive_metadata: true,
                 collision: CollisionPolicy::Skip,
                 size: OutputSize::Original,
                 sharpening: None,
@@ -65,6 +67,175 @@ fn png8_and_jpeg_embed_srgb_and_orientation_safe_exif() -> Result<(), Box<dyn Er
         assert!(contains_bytes(&exif, b"ILCE-6400"));
         assert!(contains_bytes(&exif, b"2026:08:29 12:34:56"));
     }
+    Ok(())
+}
+
+/// What a photographer may write, with non-ASCII text, markup characters and a line break.
+fn descriptive() -> DescriptiveMetadata {
+    DescriptiveMetadata {
+        title: "Tide & <heron>".to_owned(),
+        caption: "Low tide.\nZürich, not Zurich.".to_owned(),
+        keywords: vec!["bird".to_owned(), "Zürich".to_owned()],
+        creator: "Zoë".to_owned(),
+        copyright: "© Zoë".to_owned(),
+    }
+}
+
+/// The XMP of a written file, and the bytes its EXIF tags are in, read by independent decoders.
+fn embedded_metadata(path: &Path) -> Result<(Option<String>, Vec<u8>), Box<dyn Error>> {
+    let (xmp, exif) = if path.extension().is_some_and(|extension| extension == "tif") {
+        // TIFF keeps its tags in the file's own directory, not in a blob.
+        let mut decoder = read_tiff(path)?;
+        let xmp = decoder
+            .find_tag(tiff::tags::Tag::from_u16_exhaustive(700))?
+            .map(tiff::decoder::ifd::Value::into_u8_vec)
+            .transpose()?;
+        (xmp, fs::read(path)?)
+    } else {
+        let mut decoder = ImageReader::open(path)?
+            .with_guessed_format()?
+            .into_decoder()?;
+        let xmp = decoder.xmp_metadata()?;
+        (xmp, decoder.exif_metadata()?.ok_or("missing EXIF")?)
+    };
+    Ok((xmp.map(String::from_utf8).transpose()?, exif))
+}
+
+#[test]
+fn descriptive_metadata_is_written_as_xmp_and_exif() -> Result<(), Box<dyn Error>> {
+    let outputs = TempDirectory::new("descriptive")?;
+    let image = ExportImage::Rgb8(rgb8_pattern(96, 64)?);
+    let info = source_info();
+    let words = descriptive();
+    let source = ExportSource {
+        info: &info,
+        descriptive: Some(&words),
+    };
+    let tiff = ExportFormat::Tiff {
+        bit_depth: OutputBitDepth::Eight,
+        compression: TiffCompression::Deflate,
+    };
+    let png = ExportFormat::Png {
+        bit_depth: PngBitDepth::Eight,
+    };
+    for (name, format, has_xmp) in [
+        ("words.jpg", ExportFormat::Jpeg { quality: 90 }, true),
+        ("words.tif", tiff, true),
+        ("words.png", png, false),
+    ] {
+        let path = outputs.path().join(name);
+        let settings = ExportSettings {
+            format,
+            collision: CollisionPolicy::Overwrite,
+            ..ExportSettings::default()
+        };
+        export_image(&path, &image, source, settings)?;
+        let (xmp, exif) = embedded_metadata(&path)?;
+        assert_eq!(xmp.is_some(), has_xmp, "{name}");
+        if let Some(xmp) = xmp {
+            for element in [
+                "<dc:title><rdf:Alt><rdf:li xml:lang=\"x-default\">Tide &amp; &lt;heron&gt;</rdf:li>",
+                "<dc:description><rdf:Alt><rdf:li xml:lang=\"x-default\">Low tide.\nZürich, ",
+                "<dc:subject><rdf:Bag><rdf:li>bird</rdf:li><rdf:li>Zürich</rdf:li></rdf:Bag>",
+                "<dc:creator><rdf:Seq><rdf:li>Zoë</rdf:li></rdf:Seq>",
+                "<dc:rights><rdf:Alt><rdf:li xml:lang=\"x-default\">© Zoë</rdf:li>",
+            ] {
+                assert!(xmp.contains(element), "{name} lacks {element} in {xmp}");
+            }
+        }
+        for text in [
+            "Low tide.\nZürich, not Zurich.\0",
+            "Zoë\0",
+            "© Zoë\0",
+            "ILCE-6400\0",
+        ] {
+            assert!(
+                contains_bytes(&exif, text.as_bytes()),
+                "{name} lacks {text:?}"
+            );
+        }
+
+        // The words and the capture fields are left out independently.
+        let only_words = ExportSettings {
+            metadata: ExportMetadataPolicy::None,
+            ..settings
+        };
+        assert!(export_image(&path, &image, source, only_words)?.metadata_embedded);
+        let bytes = fs::read(&path)?;
+        assert!(contains_bytes(&bytes, "© Zoë".as_bytes()));
+        assert!(!contains_bytes(&bytes, b"ILCE-6400"));
+
+        let neither = ExportSettings {
+            descriptive_metadata: false,
+            ..only_words
+        };
+        assert!(!export_image(&path, &image, source, neither)?.metadata_embedded);
+        assert!(!contains_bytes(&fs::read(&path)?, "Zoë".as_bytes()));
+    }
+    Ok(())
+}
+
+#[test]
+fn a_tiff_has_the_words_in_their_standard_tags() -> Result<(), Box<dyn Error>> {
+    use tiff::tags::Tag;
+
+    let outputs = TempDirectory::new("descriptive-tiff")?;
+    let path = outputs.path().join("words.tif");
+    let info = source_info();
+    let words = descriptive();
+    export_image(
+        &path,
+        &ExportImage::Rgb8(rgb8_pattern(9, 5)?),
+        ExportSource {
+            info: &info,
+            descriptive: Some(&words),
+        },
+        ExportSettings {
+            format: ExportFormat::Tiff {
+                bit_depth: OutputBitDepth::Eight,
+                compression: TiffCompression::None,
+            },
+            metadata: ExportMetadataPolicy::None,
+            ..ExportSettings::default()
+        },
+    )?;
+    let mut decoder = read_tiff(&path)?;
+    assert_eq!(decoder.get_tag_ascii_string(Tag::Artist)?, "Zoë");
+    assert_eq!(decoder.get_tag_ascii_string(Tag::Copyright)?, "© Zoë");
+    assert_eq!(
+        decoder.get_tag_ascii_string(Tag::ImageDescription)?,
+        words.caption
+    );
+    assert!(decoder.find_tag(Tag::Make)?.is_none());
+    let packet = decoder.get_tag_u8_vec(Tag::from_u16_exhaustive(700))?;
+    assert!(contains_bytes(&packet, b"<dc:title>"));
+    Ok(())
+}
+
+#[test]
+fn a_caption_too_long_for_a_jpeg_fails_without_a_file() -> Result<(), Box<dyn Error>> {
+    let outputs = TempDirectory::new("long-caption")?;
+    let path = outputs.path().join("long.jpg");
+    let info = source_info();
+    let words = DescriptiveMetadata {
+        caption: "é".repeat(40_000),
+        ..DescriptiveMetadata::default()
+    };
+    let result = export_image(
+        &path,
+        &ExportImage::Rgb8(rgb8_pattern(9, 5)?),
+        ExportSource {
+            info: &info,
+            descriptive: Some(&words),
+        },
+        ExportSettings {
+            format: ExportFormat::Jpeg { quality: 90 },
+            ..ExportSettings::default()
+        },
+    );
+    let error = result.err().ok_or("the caption cannot fit")?.to_string();
+    assert!(error.contains("caption"), "{error}");
+    assert!(!path.exists());
     Ok(())
 }
 

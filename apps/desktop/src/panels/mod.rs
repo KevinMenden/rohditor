@@ -17,4 +17,4 @@ pub mod masks;
 mod photo_menu;
 mod section_toggles;
 pub mod settings;
-mod thumbnails;
+pub mod thumbnails;

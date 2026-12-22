@@ -51,6 +51,7 @@ If you have several models for a task, click **Select** on the one to use.
 | **Search index** | **Rescan** looks for new and changed photos. **Rebuild Index** starts the index over; no edits or ratings are lost. | |
 | **Auto-advance** | Opens the next photo after you rate, label, pick or reject the open one with a key. | On |
 | **Write ratings, labels and keywords to XMP sidecars** | Also saves them in an `.xmp` file next to the photo, for Lightroom, Capture One and darktable. Rohditor always reads such files. | Off |
+| **Default creator**, **Default copyright** | Written into [exported](../library/export.md) photos that do not name their own. | Empty |
 
 ## Performance
 

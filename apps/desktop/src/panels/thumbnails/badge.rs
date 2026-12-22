@@ -1,5 +1,5 @@
 //! The pick flag, stars and color label along the bottom of a thumbnail. Under the pointer the
-//! stars can be clicked.
+//! stars can be clicked. Two photos that are compared show the same marks next to their names.
 
 use gpui::{AnyElement, Div, SharedString, Stateful, div, prelude::*, px, svg};
 use rohditor_catalog::marks::{PhotoMarks, PickFlag};
@@ -15,11 +15,8 @@ use crate::ui::test_id::TestId as _;
 /// rated, so it has only the former.
 pub(super) fn with_badges(cell: Stateful<Div>, photo: &ShownPhoto<'_>) -> Stateful<Div> {
     let (name, marks) = (photo.name, photo.marks);
-    let resting = (!marks.is_unmarked()).then(|| {
-        let stars = (marks.rating > 0)
-            .then(|| filled_stars(marks.rating, THUMBNAIL_STARS).into_any_element());
-        badge(marks, stars).test_id(format!("marks:{name}"))
-    });
+    let resting = (!marks.is_unmarked())
+        .then(|| badge(marks, resting_stars(marks)).test_id(format!("marks:{name}")));
     if photo.missing {
         return cell.children(resting);
     }
@@ -37,8 +34,30 @@ pub(super) fn with_badges(cell: Stateful<Div>, photo: &ShownPhoto<'_>) -> Statef
         )
 }
 
-/// The flag, `stars` and the label's swatch, in the thumbnail's lower left corner.
+/// The flag, filled stars and label of a photo in a row, if it has any.
+pub fn marks_row(marks: PhotoMarks) -> Option<Div> {
+    (!marks.is_unmarked()).then(|| row(marks, resting_stars(marks)))
+}
+
+fn resting_stars(marks: PhotoMarks) -> Option<AnyElement> {
+    (marks.rating > 0).then(|| filled_stars(marks.rating, THUMBNAIL_STARS).into_any_element())
+}
+
+/// The marks, with `stars` for the rating, in the thumbnail's lower left corner.
 fn badge(marks: PhotoMarks, stars: Option<AnyElement>) -> Div {
+    row(marks, stars)
+        .absolute()
+        .left(px(6.0))
+        .bottom(px(6.0))
+        .px_1()
+        // As high with stars as without.
+        .h(THUMBNAIL_STARS.height)
+        .rounded(RADIUS)
+        .bg(theme().panel.opacity(0.8))
+}
+
+/// The flag, `stars` and the label's swatch.
+fn row(marks: PhotoMarks, stars: Option<AnyElement>) -> Div {
     let theme = theme();
     let glyph = |icon: Icon| svg().path(icon.path()).size(px(9.0)).flex_none();
     let flag = match marks.flag {
@@ -57,17 +76,9 @@ fn badge(marks: PhotoMarks, stars: Option<AnyElement>) -> Div {
     });
     let more = stars.is_some() || marks.label.is_some();
     div()
-        .absolute()
-        .left(px(6.0))
-        .bottom(px(6.0))
         .flex()
         .items_center()
         .gap(px(1.0))
-        .px_1()
-        // As high with stars as without.
-        .h(THUMBNAIL_STARS.height)
-        .rounded(RADIUS)
-        .bg(theme.panel.opacity(0.8))
         .when_some(flag, |row, flag| {
             row.child(flag)
                 .when(more, |row| row.child(div().w(px(2.0))))

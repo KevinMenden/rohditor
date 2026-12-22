@@ -6,6 +6,7 @@
 mod cache;
 pub mod index;
 pub mod marks;
+pub mod photo_metadata;
 mod scanner;
 mod thumbnail;
 pub mod xmp;

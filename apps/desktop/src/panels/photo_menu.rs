@@ -39,7 +39,7 @@ pub fn sync_settings() -> MenuEntry {
     entry("Sync Settings…", SyncSettings)
 }
 
-/// Shows the two selected photos side by side.
+/// Shows two of the selected photos side by side; the arrow keys step through the others.
 pub fn compare_photos() -> MenuEntry {
     entry("Compare Photos", ComparePhotos)
 }

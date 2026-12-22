@@ -3,8 +3,8 @@
 //! The quantized [`ExportImage`] and format settings live in `types.rs` so the
 //! CPU pipeline can produce a codec-independent result. This module owns only
 //! format dispatch (JPEG, PNG, TIFF) and transactional destination writes.
-//! Metadata construction lives in `exif.rs`, TIFF encoding in `tiff_output.rs`,
-//! and gain-map JPEG assembly in `gain_map_jpeg/`.
+//! Metadata construction lives in `exif.rs` and `descriptive.rs`, TIFF encoding in
+//! `tiff_output.rs`, and gain-map JPEG assembly in `gain_map_jpeg/`.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -12,21 +12,23 @@ use std::path::{Path, PathBuf};
 use image::codecs::jpeg::JpegEncoder;
 use image::codecs::png::PngEncoder;
 use image::{ExtendedColorType, ImageEncoder};
-use rohditor_raw::RawFileInfo;
 use thiserror::Error;
 
 use crate::output::{WriteSeek, write_transactionally};
 
+mod descriptive;
 mod exif;
 mod gain_map_jpeg;
 mod icc;
+mod jpeg_segments;
 mod naming;
 mod sharpening;
 mod tiff_output;
 mod types;
 mod upscale;
 
-use exif::SafeMetadata;
+pub use descriptive::{DescriptiveMetadata, ExportSource};
+use exif::EmbeddedMetadata;
 pub use gain_map_jpeg::{GainMapExportImage, export_gain_map_image};
 use icc::icc_profile;
 pub use naming::*;
@@ -83,12 +85,16 @@ pub enum ExportError {
 
 /// Encode an already quantized display image, embedding the ICC profile of its color space, and commit it transactionally.
 ///
+/// `source` is the photo's RAW information, or an [`ExportSource`] that adds what the
+/// photographer wrote about it. PNG files hold only the part of that which EXIF has fields for:
+/// the caption, creator and copyright.
+///
 /// Pixels are first written to a uniquely created sibling file. The destination
 /// is changed only after encoding, flushing, and file synchronization succeed.
-pub fn export_image(
+pub fn export_image<'a>(
     destination: &Path,
     image: &ExportImage,
-    source: &RawFileInfo,
+    source: impl Into<ExportSource<'a>>,
     settings: ExportSettings,
 ) -> Result<ExportReport, ExportError> {
     settings.validate_destination(destination)?;
@@ -103,10 +109,7 @@ pub fn export_image(
     let width = output_dimension("width", image.width())?;
     let height = output_dimension("height", image.height())?;
     let icc_profile = icc_profile(image.color_space());
-    let metadata = match settings.metadata {
-        ExportMetadataPolicy::None => None,
-        ExportMetadataPolicy::Safe => Some(SafeMetadata::new(source, width, height)),
-    };
+    let metadata = EmbeddedMetadata::new(source.into(), &settings, width, height);
 
     let bytes_written = write_transactionally(
         destination,
@@ -179,19 +182,33 @@ fn encode(
     width: u32,
     height: u32,
     icc_profile: &[u8],
-    metadata: Option<&SafeMetadata>,
+    metadata: Option<&EmbeddedMetadata<'_>>,
 ) -> Result<(), ExportError> {
     // JPEG and PNG embed one standalone EXIF blob; TIFF writes tags directly.
-    let exif = metadata.map(SafeMetadata::to_exif_blob);
+    let exif = metadata.map(EmbeddedMetadata::to_exif_blob);
     let icc_profile = icc_profile.to_vec();
     match (format, image) {
         (ExportFormat::Jpeg { quality }, ExportImage::Rgb8(image)) => {
-            let mut encoder = JpegEncoder::new_with_quality(writer, quality);
+            // In memory first: the encoder cannot write XMP, so it is spliced in.
+            let mut jpeg = Vec::new();
+            let mut encoder = JpegEncoder::new_with_quality(&mut jpeg, quality);
             configure_metadata(&mut encoder, "JPEG", icc_profile, exif)?;
             encoder
                 .write_image(image.data(), width, height, ExtendedColorType::Rgb8)
                 .map_err(|source| ExportError::Encoding {
                     format: "JPEG",
+                    path: destination.to_owned(),
+                    source,
+                })?;
+            if let Some(descriptive) = metadata.and_then(|metadata| metadata.descriptive) {
+                let segment = jpeg_segments::xmp_segment(&descriptive.xmp_packet())?;
+                let position = jpeg_segments::app_insertion_point(&jpeg)?;
+                jpeg = jpeg_segments::insert(&jpeg, position, &[&segment]);
+            }
+            writer
+                .write_all(&jpeg)
+                .map_err(|source| ExportError::DestinationIo {
+                    operation: "write",
                     path: destination.to_owned(),
                     source,
                 })
@@ -310,6 +327,7 @@ mod tests {
             format: ExportFormat::Jpeg { quality: 93 },
             dithering: DitherMode::Ordered8x8,
             metadata: ExportMetadataPolicy::None,
+            descriptive_metadata: false,
             collision: CollisionPolicy::Overwrite,
             size: OutputSize::Fit {
                 width: 2048,

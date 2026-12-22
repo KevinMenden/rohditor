@@ -138,7 +138,7 @@ _Avoid_: parameter id, path
 A named partial **Recipe** covering some **Sections**, applied at a strength. Saved by the user, or read-only from a **Preset pack**.
 
 **Sidecar**:
-The `.rohdit` file beside the RAW that stores its **Recipe**, and its **Rating**, **Color label** and **Pick flag**. Either part may be missing: a photo that was only rated has no recipe yet.
+The `.rohdit` file beside the RAW that stores its **Recipe**, its **Rating**, **Color label** and **Pick flag**, and its **Photo metadata**. Each part may be missing: a photo that was only rated has no recipe yet.
 _Avoid_: project file, XMP
 
 **XMP sidecar**:
@@ -224,7 +224,7 @@ The recipe a **Comparison** renders as the other side. It takes the development 
 _Avoid_: original, reference (**CPU reference** is a different thing)
 
 **Candidate**:
-Another photo shown as the other side of a **Comparison**, instead of the Before. It is a **Document** of its own, held by the open one, with its own recipe, so it looks as it does when opened; edits of the open photo never change it (`OpenDocument::set_candidate` in `rohditor-engine`). The desktop compares the two photos selected in the library this way, always **Side by side**, with the Candidate on the left. While linked, its view shows the same zoom relative to fit and the same relative place as the edit's, also for a photo of another size or shape.
+Another photo shown as the other side of a **Comparison**, instead of the Before. It is a **Document** of its own, held by the open one, with its own recipe, so it looks as it does when opened; edits of the open photo never change it (`OpenDocument::set_candidate` in `rohditor-engine`). The desktop compares photos selected in the library this way, always **Side by side**, with the Candidate on the left; the arrow keys replace it with the next or previous photo. One of the two is the **active side** (`PhotoSide`), which the rating, label and flag keys mark. While linked, its view shows the same zoom relative to fit and the same relative place as the edit's, also for a photo of another size or shape.
 _Avoid_: reference photo, second photo
 
 **Preview lane**:
@@ -336,6 +336,14 @@ _Avoid_: color tag, flag
 **Pick flag**:
 Whether culling kept a photo (Picked, key P), dropped it (Rejected, key X) or has not decided yet (Unflagged, key U). Library metadata like the **Rating**, stored with it in the **Sidecar** (`PickFlag` in `PhotoMarks`). Rejected photos are faded in the filmstrip, and the marks filter can show only one flag. Nothing is deleted: rejected photos are only marked. Rejected photos are faded in the gallery too. With auto-advance on (a setting, on by default), rating, labelling or flagging a single photo by key moves on to the next photo shown, so a shoot is culled with one key per photo: the editor opens it, the gallery puts its cursor on it; a multi-selection is marked in place (`LibraryState::after_marking` and `after_marking_cursor` in `rohditor-engine`).
 _Avoid_: pick, reject flag, keep/discard
+
+**Photo metadata**:
+What the user wrote about a photo: title, caption, **Keywords**, creator and copyright. Library metadata like the **Rating**, stored with it in the **Sidecar** and never in the **Recipe** (`PhotoMetadata` in `rohditor-catalog`, `load_photo_metadata` and `update_photo_metadata` in `rohditor-engine`). An **Export** writes it as XMP Dublin Core properties and as the matching EXIF tags, unless its choices leave it out; where the photo names no creator or copyright, the defaults from the settings (`ExportCredits`) are used. The capture fields of the RAW file (camera, lens, exposure) are a separate choice.
+_Avoid_: tags, IPTC data, description (that is one name of the caption)
+
+**Keyword**:
+One word or phrase of the **Photo metadata** that says what is in a photo; the **Index** searches them. Kept once each, whatever the case. A photo whose keywords were never set here shows those of its **XMP sidecar**; from then on its own win, even when they are all taken away.
+_Avoid_: tag
 
 **Library folder**:
 A root folder the user added to the library (in Settings or the file tree) whose subfolders are scanned in the background to populate the **Index** (`LibraryFile::roots` in `rohditor-engine`). A folder that is not mounted at the moment (such as an unplugged drive) stays in the list and keeps its indexed rows until it comes back or the user removes the root.
