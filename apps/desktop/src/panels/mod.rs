@@ -14,6 +14,7 @@ pub mod file_tree;
 pub mod filmstrip;
 pub mod gallery;
 pub mod masks;
+pub mod metadata;
 mod photo_menu;
 pub mod retouch;
 mod section_toggles;

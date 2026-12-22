@@ -23,6 +23,7 @@ mod gallery;
 mod headroom;
 mod light;
 mod masks;
+mod metadata;
 mod optics;
 mod photo_pair;
 mod plugin_models;

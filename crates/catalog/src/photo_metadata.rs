@@ -4,9 +4,13 @@
 //! sidecar beside its recipe and never reach the recipe or a render. An export writes them
 //! into the finished file.
 
+mod shared;
+
 use serde::{Deserialize, Serialize};
 
 use crate::index::normalize_keywords;
+
+pub use shared::{MetadataChange, SharedMetadata, has_keyword};
 
 /// What the user wrote about a photo. An empty text is one the user has not given.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

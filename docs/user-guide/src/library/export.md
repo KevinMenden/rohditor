@@ -29,8 +29,8 @@ To export several photos at once, see [Batch export](batch-export.md).
 - Set **Sharpening** to **Screen**, or to the paper you print on. The preview does not show it.
 - Save settings you use often as an export preset, at the top of the dialog.
 - To put your name and copyright into every exported file, fill in **Default creator** and
-  **Default copyright** under **Settings → Library → Exports**. Keywords from a photo's `.xmp`
-  file are written too, except into PNG files.
+  **Default copyright** under **Settings → Library → Exports**. A photo's own
+  [title, caption and keywords](photo-metadata.md) are written too.
 - Rohditor remembers your last export settings, and never replaces an existing file unless you
   allow it.
 - **AI upscale** makes the photo 2 or 4 times larger. Download its model first, under

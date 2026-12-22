@@ -28,7 +28,8 @@ pub(super) enum Property {
     Label,
     /// `dc:subject`: the keywords, a bag of `rdf:li`.
     Subject,
-    /// `lr:hierarchicalSubject`: keywords as `Place|Europe|Paris` paths. Read only.
+    /// `lr:hierarchicalSubject`: keywords as `Place|Europe|Paris` paths. Merging only
+    /// takes paths away.
     HierarchicalSubject,
 }
 

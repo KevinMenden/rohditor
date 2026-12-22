@@ -142,3 +142,18 @@ keys escape
 keys secondary-shift-p
 keys v i e w
 shot keyboard-shortcuts
+
+keys escape
+click tab:Files
+click search
+keys m e t a d a t a
+click metadata:Keywords
+keys r i v e r , f o r e s t , w a t e r enter
+open Autumn-stream.ARW
+click metadata:Title
+keys a u t u m n space s t r e a m
+click metadata:Creator
+keys k i m space l e e tab
+click metadata:Keywords
+keys a u t u m n , w
+shot photo-metadata
