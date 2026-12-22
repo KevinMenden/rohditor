@@ -28,6 +28,7 @@
 # AI agents
 
 - [Agent panel](agents/agent-panel.md)
+- [Custom agent](agents/custom-agent.md)
 - [MCP server](agents/mcp-server.md)
 - [Style skills](agents/style-skills.md)
 

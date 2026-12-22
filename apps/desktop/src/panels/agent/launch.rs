@@ -72,6 +72,11 @@ pub fn install_hint(agent: &AgentServer) -> Option<&'static str> {
     })
 }
 
+/// [`install_hint`] for the user's own command.
+pub fn custom_agent_hint(command: &CustomAgentCommand) -> Option<&'static str> {
+    install_hint(&AgentServer::custom(custom_command(command)))
+}
+
 /// Every thread gets this binary's `mcp` mode as its MCP server, so the agent's tools act on
 /// the photos open in this app.
 pub fn session_settings(executable: Option<PathBuf>) -> SessionSettings {

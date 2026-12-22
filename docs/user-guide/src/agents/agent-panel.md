@@ -9,7 +9,8 @@ edits them for you.
 
 1. Click the agent button at the bottom left, or press <kbd>Ctrl</kbd>+<kbd>?</kbd>.
 2. The first time, click **Turn On** to let agents edit your photos.
-3. Choose an agent. The panel says if you need to install something first.
+3. Choose an agent. The panel says if you need to install something first. You can also
+   [add your own](custom-agent.md).
 4. Write what you want, for example: *Make this warmer and lift the shadows.* Press
    <kbd>Enter</kbd> to send it.
 5. If the agent asks before a change, allow or reject it.

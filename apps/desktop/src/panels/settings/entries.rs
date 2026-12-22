@@ -43,6 +43,7 @@ pub enum Setting {
     OutputGamut,
     AutoNoiseReduction,
     AllowAgentEdits,
+    CustomAgent,
     LibraryFolders,
     SearchIndex,
     AutoAdvance,
@@ -125,7 +126,7 @@ pub const SECTIONS: &[SectionDef] = &[
             SubsectionDef {
                 id: SubsectionId::Agents,
                 title: "Agents",
-                settings: &[Setting::AllowAgentEdits],
+                settings: &[Setting::AllowAgentEdits, Setting::CustomAgent],
             },
         ],
     },
@@ -271,6 +272,7 @@ impl Setting {
             Self::OutputGamut => "Output gamut mapping",
             Self::AutoNoiseReduction => "Automatic noise reduction",
             Self::AllowAgentEdits => "Allow agents to edit photos",
+            Self::CustomAgent => "Custom agent",
             Self::LibraryFolders => "Library folders",
             Self::SearchIndex => "Search index",
             Self::AutoAdvance => "Auto-advance",
@@ -312,6 +314,12 @@ impl Setting {
                  photos in the current folder, all library folders and folders of open tabs. \
                  Edits to photos that are not open are saved to their sidecars."
             }
+            Self::CustomAgent => {
+                "The command of an agent that speaks the Agent Client Protocol (ACP), to choose in \
+                 the Agent panel. Put arguments with spaces in double quotes and each environment \
+                 variable on its own line. They are saved as plain text, so set secrets such as \
+                 API keys in the environment Rohditor starts in instead."
+            }
             Self::LibraryFolders => {
                 "Root folders Rohditor watches and indexes in the background for cross-folder \
                  search and smart collections."
@@ -350,6 +358,7 @@ impl Setting {
             Self::NeuralModel => " dtmodel onnx demosaic upscale mask license",
             Self::Plugins => " wasm extension adjustment capability enable disable",
             Self::AllowAgentEdits => " mcp claude socket live",
+            Self::CustomAgent => " acp program arguments",
             Self::LibraryFolders => " roots directories watch scan folders",
             Self::SearchIndex => " sqlite database rebuild rescan metadata smart collection",
             Self::WriteXmpSidecars => " lightroom capture one darktable interoperability metadata",

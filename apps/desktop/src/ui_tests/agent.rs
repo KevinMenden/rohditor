@@ -44,6 +44,56 @@ fn allow_agent_edits_toggle_starts_and_stops_the_mcp_socket() {
     );
 }
 
+#[test]
+#[ignore = "requires a wgpu adapter"]
+fn the_custom_agent_is_typed_in_the_settings() {
+    let mut harness = Harness::new();
+    let custom = |harness: &mut Harness| {
+        harness.with_session(|session, _| session.settings().custom_agent().cloned())
+    };
+    harness.keys("secondary-,");
+    harness.click("settings-subsection:Agents");
+    assert!(harness.lookup("custom-agent-problem").is_none());
+
+    // A program that does not exist is saved, but the dialog says so.
+    harness.click("custom-agent:Program");
+    harness.keys("n o t - h e r e");
+    harness.find("custom-agent-problem");
+    harness.click("custom-agent:Arguments");
+    harness.keys("- - a c p");
+    // Enter starts the next variable.
+    harness.click("custom-agent:Environment");
+    harness.keys("a = 1 enter b = 2");
+    let command = custom(&mut harness).expect("a command is saved");
+    assert_eq!(command.program, "not-here");
+    assert_eq!(command.args, ["--acp"]);
+    assert_eq!(
+        command.env,
+        [("a", "1"), ("b", "2")]
+            .map(|(name, value)| (name.to_owned(), value.to_owned()))
+            .into()
+    );
+    harness.capture("settings-custom-agent");
+
+    // A mistake keeps the last good command.
+    harness.keys("enter c");
+    harness.find("custom-agent-problem");
+    harness.capture("settings-custom-agent-mistake");
+    assert_eq!(custom(&mut harness), Some(command));
+
+    // The saved command fills the fields again, and no program means no custom agent.
+    harness.keys("escape");
+    harness.keys("secondary-,");
+    harness.click("settings-subsection:Agents");
+    harness.click("custom-agent:Program");
+    harness.keys("x");
+    let program = custom(&mut harness).map(|command| command.program);
+    assert!(program.is_some_and(|program| program.len() == "not-herex".len()));
+    harness.keys("secondary-a backspace");
+    assert_eq!(custom(&mut harness), None);
+    assert!(harness.lookup("custom-agent-problem").is_none());
+}
+
 #[cfg(unix)]
 #[test]
 #[ignore = "requires a wgpu adapter and ROHDITOR_RAW"]

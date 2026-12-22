@@ -44,6 +44,7 @@ use crate::ui::test_id::TestId as _;
 use crate::ui::text_input::TextInput;
 use crate::wake;
 use launch::Setup;
+pub use launch::custom_agent_hint;
 use mentions::MentionPicker;
 
 /// Starts an agent; a test swaps in the fake one.
@@ -124,8 +125,13 @@ impl AgentPanel {
         cx.observe(&session, |this: &mut Self, session, cx| {
             let setup = launch::setup(session.read(cx).settings());
             if setup != this.seen_setup {
+                let edits_were_off = this.seen_setup == Setup::AllowEdits;
                 this.seen_setup = setup;
-                this.ensure_started(cx);
+                // Not while the user types the custom agent's command in the settings: that
+                // would run every unfinished one.
+                if edits_were_off {
+                    this.ensure_started(cx);
+                }
                 cx.notify();
             }
         })
@@ -226,10 +232,11 @@ impl AgentPanel {
         cx.notify();
     }
 
-    /// Start the agent again after it stopped.
+    /// Start the agent again after it stopped, with its command as it is now.
     fn restart(&mut self, cx: &mut Context<Self>) {
         if let Some(running) = self.running.take() {
-            self.start(running.agent, cx);
+            let chosen = launch::chosen_agent(self.session.read(cx).settings());
+            self.start(chosen.unwrap_or(running.agent), cx);
         } else {
             self.ensure_started(cx);
         }
@@ -237,17 +244,16 @@ impl AgentPanel {
 
     /// Use the agent with `id` from now on, in a new thread.
     fn choose_agent(&mut self, id: String, cx: &mut Context<Self>) {
-        let same = self
-            .running
-            .as_ref()
-            .is_some_and(|running| running.agent.id == id);
         self.session.update(cx, |session, cx| {
             session.change_settings(|settings| settings.set_agent(Some(id)), cx);
         });
-        if same {
+        let settings = self.session.read(cx).settings();
+        let chosen = launch::chosen_agent(settings);
+        // The custom agent's command may have changed since it started.
+        if self.running.as_ref().map(|running| &running.agent) == chosen.as_ref() {
             self.new_thread(cx);
-        } else {
-            self.ensure_started(cx);
+        } else if let Setup::Ready(agent) = launch::setup(settings) {
+            self.start(agent, cx);
         }
     }
 

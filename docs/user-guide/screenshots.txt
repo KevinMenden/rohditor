@@ -61,6 +61,13 @@ keys secondary-,
 click settings-section:Editing
 shot mcp-server
 
+click settings-subsection:Agents
+click custom-agent:Program
+keys n p x
+click custom-agent:Arguments
+keys m y - a g e n t space - - a c p
+shot custom-agent
+
 keys escape
 click button:tool-crop
 click dropdown:crop-aspect

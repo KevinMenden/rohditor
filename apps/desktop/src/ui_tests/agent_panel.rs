@@ -400,6 +400,30 @@ fn the_agent_panel_width_can_be_dragged_and_reset() {
     assert_eq!(harness.find("agent-dock").size.width, AGENT_WIDTH - border);
 }
 
+#[test]
+#[ignore = "requires a wgpu adapter"]
+fn typing_the_custom_agents_command_does_not_start_it() {
+    let mut harness = Harness::with_fake_agent();
+    harness.with_session(|session, cx| {
+        session.change_settings(|settings| settings.set_agent(Some("custom".into())), cx);
+    });
+    harness.keys("secondary-?");
+    // It has no command yet.
+    harness.find("agent-choice:claude");
+
+    harness.keys("secondary-,");
+    harness.click("settings-section:Editing");
+    harness.click("custom-agent:Program");
+    harness.keys("m y - a g e n t");
+    assert!(harness.agent_state(|_| ()).is_none());
+    harness.keys("escape");
+    harness.draw();
+    harness.click("button:restart-agent");
+    harness.wait_for_agent("the custom agent's thread", |state| {
+        first_status(state) == Some(ThreadStatus::Idle)
+    });
+}
+
 fn scratch_photos(name: &str, files: &[&str]) -> PathBuf {
     let folder = std::env::temp_dir().join(format!("rohditor-desktop-agent-{name}"));
     drop(std::fs::remove_dir_all(&folder));
