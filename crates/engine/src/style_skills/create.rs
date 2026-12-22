@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::{
     DIRECTORY, EXAMPLES_DIRECTORY, MAX_SKILLS, PRESET_FILE, SKILL_FILE, StyleSkill, StyleSkills,
-    check_name, read_skill, skill_md,
+    check_new, read_skill, skill_md,
 };
 use crate::named_files::NamedFile as _;
 use crate::presets::Preset;
@@ -33,7 +33,7 @@ pub struct NewStyleSkill {
 /// with the checks every skill goes through, and only then moved into place, so a failure
 /// leaves nothing behind.
 pub fn create(config_directory: Option<&Path>, new: &NewStyleSkill) -> Result<StyleSkill, String> {
-    check_name(&new.name)?;
+    check_new(&new.name, &new.description, &new.instructions)?;
     let root = config_directory
         .ok_or("the application has no configuration directory to store this in")?
         .join(DIRECTORY);

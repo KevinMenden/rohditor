@@ -169,11 +169,7 @@ fn read_skill(directory: &Path, folder: &str) -> Result<StyleSkill, String> {
             skill_md.name
         ));
     }
-    if skill_md.description.chars().count() > MAX_DESCRIPTION_CHARS {
-        return Err(format!(
-            "the description is longer than {MAX_DESCRIPTION_CHARS} characters"
-        ));
-    }
+    check_description(&skill_md.description)?;
     let preset =
         read_limited(&directory.join(PRESET_FILE), Preset::MAX_FILE_BYTES).and_then(|json| {
             Preset::from_json(&json).map_err(|error| format!("{PRESET_FILE}: {error}"))
@@ -220,6 +216,32 @@ pub fn check_name(name: &str) -> Result<(), String> {
         return Err(format!(
             "\"{name}\" is not a skill name: use at most {MAX_NAME_CHARS} lowercase letters, \
              digits and single hyphens"
+        ));
+    }
+    Ok(())
+}
+
+/// Check the text of a new skill before rendering its examples or writing its folder.
+///
+/// The description limit counts characters, while the [`SKILL_FILE`] limit applies to the bytes
+/// of the formatted file.
+pub fn check_new(name: &str, description: &str, instructions: &str) -> Result<(), String> {
+    check_name(name)?;
+    check_description(description)?;
+    let skill_bytes = skill_md::format(name, description, instructions).len() as u64;
+    if skill_bytes > MAX_SKILL_FILE_BYTES {
+        return Err(format!(
+            "{SKILL_FILE} would be {skill_bytes} bytes; the limit is {MAX_SKILL_FILE_BYTES} bytes"
+        ));
+    }
+    Ok(())
+}
+
+fn check_description(description: &str) -> Result<(), String> {
+    let characters = description.chars().count();
+    if characters > MAX_DESCRIPTION_CHARS {
+        return Err(format!(
+            "the description is {characters} characters; the limit is {MAX_DESCRIPTION_CHARS} characters"
         ));
     }
     Ok(())
