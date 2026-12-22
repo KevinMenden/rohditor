@@ -171,3 +171,73 @@ fn a_pack_cannot_reach_outside_its_folder() {
             .any(|warning| warning.contains("one") && warning.contains("missing.json"))
     );
 }
+
+/// Write the style skill `name` to `folder`, with one example image.
+fn write_style(folder: &Path, name: &str) {
+    fs::create_dir_all(folder.join("examples")).expect("create the skill folder");
+    fs::write(
+        folder.join("SKILL.md"),
+        format!("---\nname: {name}\ndescription: A look\n---\nKeep white balance.\n"),
+    )
+    .expect("skill");
+    fs::write(folder.join("preset.json"), preset_json(name, 0.5)).expect("preset");
+    fs::write(folder.join("examples/a.jpg"), b"image").expect("example");
+}
+
+fn style_names(listing: &PackListing) -> Vec<&str> {
+    listing.styles.iter().map(|s| s.name.as_str()).collect()
+}
+
+#[test]
+fn a_pack_shares_style_skills_beside_its_presets() {
+    let plugins = tempfile::tempdir().expect("temporary directory");
+    install_pack(plugins.path());
+    let dir = plugins.path().join("looks.pack");
+    write_style(&dir.join("presets/warm-film"), "warm-film");
+    write_style(&dir.join("presets/misnamed"), "other");
+    // A `path` that is itself a skill.
+    write_style(&dir.join("cold-film"), "cold-film");
+    let mut manifest = fs::read_to_string(dir.join(MANIFEST_FILE)).expect("manifest");
+    manifest.push_str("[[presets]]\nid = \"cold\"\npath = \"cold-film\"\n");
+    fs::write(dir.join(MANIFEST_FILE), manifest).expect("manifest");
+
+    let mut settings = AppSettings::default();
+    let mut registry = PluginRegistry::discover(Some(plugins.path()), None, &settings);
+    let listing = registry.preset_packs();
+    assert_eq!(style_names(&listing), ["warm-film", "cold-film"]);
+    assert_eq!(listing.styles[0].plugin.as_deref(), Some("Looks"));
+    assert_eq!(listing.styles[0].examples(), ["a.jpg"]);
+    // The skills' own presets are not listed a second time.
+    assert_eq!(names(&registry), ["Bright", "Dark", "Single"]);
+    assert!(listing.warnings.iter().any(|w| w.contains("misnamed")));
+
+    settings.set_plugin_enabled("looks.pack", false);
+    registry.apply(&settings);
+    assert!(registry.preset_packs().styles.is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_packed_style_skill_cannot_link_to_files_outside_its_plugin() {
+    use std::os::unix::fs::symlink;
+    let plugins = tempfile::tempdir().expect("temporary directory");
+    install_pack(plugins.path());
+    let secret = plugins.path().join("secret");
+    write_style(&secret, "linked");
+    let presets = plugins.path().join("looks.pack/presets");
+    symlink(&secret, presets.join("linked")).expect("symlink");
+    write_style(&presets.join("text"), "text");
+    fs::remove_file(presets.join("text/SKILL.md")).expect("remove");
+    symlink(secret.join("SKILL.md"), presets.join("text/SKILL.md")).expect("symlink");
+    write_style(&presets.join("image"), "image");
+    symlink(
+        secret.join("examples/a.jpg"),
+        presets.join("image/examples/b.jpg"),
+    )
+    .expect("symlink");
+
+    let registry = PluginRegistry::discover(Some(plugins.path()), None, &AppSettings::default());
+    let listing = registry.preset_packs();
+    assert_eq!(style_names(&listing), ["image"]);
+    assert_eq!(listing.styles[0].examples(), ["a.jpg"]);
+}

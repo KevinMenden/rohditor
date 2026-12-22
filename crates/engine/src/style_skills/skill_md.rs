@@ -1,4 +1,4 @@
-//! Reading a `SKILL.md`: the open Agent Skills layout's one required file, YAML front matter
+//! Reading and writing a `SKILL.md`: the open Agent Skills layout's one required file, YAML front matter
 //! (`name`, `description`) followed by Markdown instructions.
 //!
 //! Only what Rohditor needs is read: the two fields as plain or quoted scalars, with a
@@ -12,6 +12,18 @@ pub(super) struct SkillMd {
     pub description: String,
     /// The Markdown after the front matter, trimmed.
     pub instructions: String,
+}
+
+/// The text of a `SKILL.md` that [`parse`] reads back. The description becomes one line in a
+/// YAML block scalar, where no character needs escaping.
+pub(super) fn format(name: &str, description: &str, instructions: &str) -> String {
+    let description = description
+        .split(|c: char| c.is_whitespace() || c.is_control())
+        .filter(|word| !word.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
+    let instructions = instructions.trim();
+    format!("---\nname: {name}\ndescription: >-\n  {description}\n---\n\n{instructions}\n")
 }
 
 /// Parse the text of a `SKILL.md`.
@@ -97,6 +109,19 @@ mod tests {
         assert_eq!(parse(folded).unwrap().description, "First line second line");
         let plain = "---\ndescription:\n  Only here\nname: a\n---\n";
         assert_eq!(parse(plain).unwrap().description, "Only here");
+    }
+
+    #[test]
+    fn a_written_file_reads_back() {
+        let text = format(
+            "warm-film",
+            " \"Warm\": film # look\n--- 'golden hour' ",
+            "\n# Use\n\n---\nKeep white balance.\n",
+        );
+        let skill = parse(&text).unwrap();
+        assert_eq!(skill.name, "warm-film");
+        assert_eq!(skill.description, "\"Warm\": film # look --- 'golden hour'");
+        assert_eq!(skill.instructions, "# Use\n\n---\nKeep white balance.");
     }
 
     #[test]

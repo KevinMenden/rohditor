@@ -395,6 +395,19 @@ pub(crate) const RETOUCH: Tolerance = Tolerance {
     ..Tolerance::BASE
 };
 
+/// The retouched working base of a preview: reduction, camera color conversion and spots.
+pub(crate) const RETOUCHED_PREVIEW: Tolerance = Tolerance {
+    name: "RETOUCHED_PREVIEW",
+    measure: Measure::Tolerance {
+        absolute: 2.0e-5,
+        relative: 2.0e-5,
+    },
+    reason: "SPATIAL_REDUCTION, then the camera matrix and, at most, sRGB-encoded profile tables \
+             with the GPU's own pow: 8.0e-6 on lavapipe.",
+    source: "#441",
+    ..SPATIAL_REDUCTION
+};
+
 /// Fit-to-view display of lens-corrected photographs in the private spatial qualification.
 pub(crate) const SPATIAL_QUALIFICATION_FIT: Tolerance = Tolerance {
     name: "SPATIAL_QUALIFICATION_FIT",

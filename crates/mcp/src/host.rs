@@ -27,7 +27,7 @@ use rohditor_edit::{AiMaskKind, EditRecipe, RasterMask, WhiteBalance};
 use rohditor_engine::batch_export::{BatchNaming, BatchSummary};
 use rohditor_engine::export_choices::ExportChoices;
 use rohditor_engine::presets::Preset;
-use rohditor_engine::style_skills::StyleSkills;
+use rohditor_engine::style_skills::{NewStyleSkill, StyleSkill, StyleSkills};
 use rohditor_image::DisplayRgbImage;
 use rohditor_raw::RawFileInfo;
 use schemars::JsonSchema;
@@ -117,10 +117,16 @@ pub trait PhotoHost: Send + Sync {
     /// replaces one.
     fn save_preset(&self, preset: Preset) -> Result<(), HostError>;
 
-    /// The user's **Style skills**, read from disk as they are now. A host without a
-    /// configuration directory has none.
+    /// The user's **Style skills**, read from disk as they are now, and those of the enabled
+    /// preset packs. A host without a configuration directory has none of the user's.
     fn style_skills(&self) -> StyleSkills {
         StyleSkills::default()
+    }
+
+    /// Save a new style skill for the user, and return it as it was written. An existing one is
+    /// never replaced.
+    fn save_style_skill(&self, _skill: &NewStyleSkill) -> Result<StyleSkill, HostError> {
+        Err(HostError::Unsupported("this host saves no style skills"))
     }
 
     /// Whether this host tracks an interactive undo/redo history and exposes the `undo` and
@@ -325,6 +331,9 @@ pub enum HostError {
     #[error("the preset \"{name}\" was not saved: {reason}")]
     PresetNotSaved { name: String, reason: String },
 
+    #[error("the style skill \"{name}\" was not saved: {reason}")]
+    StyleNotSaved { name: String, reason: String },
+
     #[error("{0}")]
     Unsupported(&'static str),
 
@@ -340,6 +349,13 @@ pub enum HostError {
 }
 
 impl HostError {
+    pub(crate) fn style_not_saved(name: &str, reason: impl Into<String>) -> Self {
+        Self::StyleNotSaved {
+            name: name.to_owned(),
+            reason: reason.into(),
+        }
+    }
+
     /// A failure of one step on one photo.
     pub(crate) fn failed(
         context: &'static str,

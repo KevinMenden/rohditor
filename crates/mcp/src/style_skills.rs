@@ -1,4 +1,4 @@
-//! **Style skills** for agents: the user's looks in the open Agent Skills layout, served as
+//! **Style skills** for agents: the looks of the user and of enabled **Preset packs** in the open Agent Skills layout, served as
 //! tools, MCP prompts and MCP resources.
 //!
 //! The folders are read by `rohditor_engine::style_skills` each time they are asked for, so a
@@ -78,6 +78,9 @@ pub struct StyleSkillSummary {
     /// The sections the look sets; it leaves the others alone.
     #[schemars(with = "Vec<String>")]
     pub sections: Vec<RecipeSection>,
+    /// The plugin whose preset pack it is from; absent for the user's own.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub plugin: Option<String>,
     /// The resource URIs of the before/after example images, where the client reads resources.
     pub examples: Vec<String>,
 }
@@ -92,11 +95,12 @@ pub struct StyleSkillDetails {
 }
 
 impl StyleSkillSummary {
-    fn new(skill: &StyleSkill) -> Self {
+    pub(crate) fn new(skill: &StyleSkill) -> Self {
         Self {
             name: skill.name.clone(),
             description: skill.description.clone(),
             sections: skill.preset.sections().to_vec(),
+            plugin: skill.plugin.clone(),
             examples: (skill.examples().iter())
                 .map(|example| uri(skill, &format!("{EXAMPLES_DIRECTORY}/{example}")))
                 .collect(),
@@ -106,7 +110,7 @@ impl StyleSkillSummary {
 
 #[tool_router(router = style_tools, vis = "pub(crate)")]
 impl PhotoServer {
-    /// List the user's style skills: named looks with a description of when to use each, the
+    /// List the style skills of the user and of the enabled plugins' preset packs: named looks with a description of when to use each, the
     /// sections it sets and example images. `get_style_skill` gives the instructions of one
     /// and `apply_style` applies it.
     #[tool(annotations(read_only_hint = true))]

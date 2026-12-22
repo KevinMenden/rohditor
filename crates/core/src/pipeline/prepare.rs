@@ -311,6 +311,12 @@ impl DemosaicedBase {
         self.highlight_diagnostics
     }
 
+    /// The retouch spots already applied to the image.
+    #[must_use]
+    pub const fn retouch(&self) -> &RetouchAdjustments {
+        &self.retouch
+    }
+
     /// Profile identity and database snapshot that produced this base, when enabled.
     #[must_use]
     pub fn optics_provenance(&self) -> Option<&OpticsProvenance> {

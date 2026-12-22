@@ -9,7 +9,7 @@ use rohditor_edit::{AiMaskKind, EditRecipe, RasterMask, WhiteBalance};
 use rohditor_engine::mask_inference::MaskModelProvider;
 use rohditor_engine::persistence::load_marks;
 use rohditor_engine::presets::Preset;
-use rohditor_engine::style_skills::StyleSkills;
+use rohditor_engine::style_skills::{self, NewStyleSkill, StyleSkill, StyleSkills};
 use rohditor_image::DisplayRgbImage;
 use rohditor_raw::{RawDecoder, RawFileInfo, RawFrame};
 
@@ -118,6 +118,8 @@ pub trait LiveApp: Send + Sync {
     fn presets(&self) -> Result<PresetListing, HostError>;
     /// Save `preset` to the user's presets, refused when a preset of that name exists.
     fn save_preset(&self, preset: Preset) -> Result<(), HostError>;
+    /// The style skills of the enabled preset packs. The user's own are files the host reads.
+    fn packed_style_skills(&self) -> Result<Vec<StyleSkill>, HostError>;
     /// The host wrote the sidecar of `path`, a photo not open in the app, so the library can
     /// show its new edits and marks. Must not block.
     fn notify_sidecar_saved(&self, path: &Path);
@@ -128,7 +130,7 @@ pub trait LiveApp: Send + Sync {
 pub struct LiveHost {
     app: Arc<dyn LiveApp>,
     disk: DiskStore,
-    /// Where the user's style skills are; they are files, so the app need not be asked.
+    /// Where the user's own style skills are; they are files, so the app need not be asked.
     config_directory: Option<PathBuf>,
 }
 
@@ -417,7 +419,21 @@ impl PhotoHost for LiveHost {
     }
 
     fn style_skills(&self) -> StyleSkills {
-        StyleSkills::load(self.config_directory.as_deref())
+        let own = StyleSkills::load(self.config_directory.as_deref());
+        match self.app.packed_style_skills() {
+            Ok(packed) => own.with_packs(&packed),
+            // The user's own skills still work.
+            Err(error) => {
+                let mut own = own;
+                (own.warnings).push(format!("could not read the plugins' style skills: {error}"));
+                own
+            }
+        }
+    }
+
+    fn save_style_skill(&self, skill: &NewStyleSkill) -> Result<StyleSkill, HostError> {
+        style_skills::create(self.config_directory.as_deref(), skill)
+            .map_err(|reason| HostError::style_not_saved(&skill.name, reason))
     }
 
     fn supports_history(&self) -> bool {

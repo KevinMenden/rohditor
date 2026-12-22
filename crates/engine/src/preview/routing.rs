@@ -2,7 +2,7 @@
 
 use rohditor_core::NEURAL_FALLBACK_DEMOSAIC;
 use rohditor_demosaic::DemosaicAlgorithm;
-use rohditor_edit::EditRecipe;
+use rohditor_edit::{EditRecipe, OpticsAdjustments, RetouchAdjustments};
 
 use crate::coordinator::PreviewResolution;
 use crate::document::PreviewIntent;
@@ -10,6 +10,30 @@ use crate::document::PreviewIntent;
 /// Whether the GPU pipeline implements every stage of `recipe`.
 pub fn gpu_supports_recipe(recipe: &EditRecipe) -> bool {
     rohditor_gpu::GpuPreviewProcessor::supports_recipe(recipe)
+}
+
+/// A request the GPU could not take although it works, because the photo and the recipe did not
+/// fit its memory budget. It holds what decides that, so that the CPU renders the following
+/// slider changes without another attempt, and the GPU gets the next recipe that may fit.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct GpuRefusal {
+    source_scale: bool,
+    detail: bool,
+    defringe: bool,
+    optics: OpticsAdjustments,
+    retouch: RetouchAdjustments,
+}
+
+impl GpuRefusal {
+    pub(super) fn new(recipe: &EditRecipe, source_scale: bool) -> Self {
+        Self {
+            source_scale,
+            detail: recipe.capture_sharpening.is_active() || recipe.noise_reduction.is_active(),
+            defringe: recipe.defringe.is_active(),
+            optics: recipe.optics.clone(),
+            retouch: recipe.retouch.clone(),
+        }
+    }
 }
 
 /// Whether a resident GPU base can serve `requested`. While the background

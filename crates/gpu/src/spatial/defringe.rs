@@ -21,7 +21,7 @@ use rohditor_detail::{
 };
 use rohditor_image::{LinearRgbImage, LinearRgbSpace};
 
-use super::reduction::pack_optics_parameters;
+use super::region::RegionPass;
 use super::source::ResidentCameraPlanes;
 use super::{GpuCapturedSource, GpuSpatialProcessor, check_cancel, invalid};
 use crate::{GpuPreviewError, memory::Reservation};
@@ -193,53 +193,17 @@ impl GpuSpatialProcessor {
             layout,
             self.budget,
         )?);
-        let optics = crate::memory::initialized_buffer(
-            &self.device,
-            &self.queue,
-            &wgpu::util::BufferInitDescriptor {
-                label: Some("defringe optics parameters"),
-                contents: bytemuck::cast_slice(&pack_optics_parameters(
-                    &layout,
-                    description.optics().execution(),
-                )),
-                usage: wgpu::BufferUsages::UNIFORM,
-            },
-        );
-        let failure = crate::memory::initialized_buffer(
-            &self.device,
-            &self.queue,
-            &wgpu::util::BufferInitDescriptor {
-                label: Some("defringe failure flag"),
-                contents: &[0; 4],
-                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
-            },
-        );
-        let failure_staging = self.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("defringe failure readback"),
-            size: 4,
-            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
+        let empty = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("empty optics region group zero"),
+            layout: &self.defringe.region.get_bind_group_layout(0),
+            entries: &[],
         });
-        let optics_group = {
-            let entries = source.planes.sampled_entries();
-            self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("defringe resident source and optics"),
-                layout: &self.defringe.region.get_bind_group_layout(2),
-                entries: &[
-                    entries[0].clone(),
-                    entries[1].clone(),
-                    entries[2].clone(),
-                    wgpu::BindGroupEntry {
-                        binding: 3,
-                        resource: optics.as_entire_binding(),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 4,
-                        resource: failure.as_entire_binding(),
-                    },
-                ],
-            })
-        };
+        let region_pass = self.region_pass(
+            &self.defringe.region,
+            &empty,
+            &source.planes,
+            description.optics().execution(),
+        );
         let rgb = self.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("defringe tile RGB"),
             size: tile_pixels as u64 * 12,
@@ -253,7 +217,7 @@ impl GpuSpatialProcessor {
             mapped_at_creation: false,
         });
         let noise = self.profile_optics_noise(
-            &optics_group,
+            &region_pass,
             &rgb,
             tile_pixels,
             &layout,
@@ -265,7 +229,7 @@ impl GpuSpatialProcessor {
             noise,
             rgb: &rgb,
             planes: &planes,
-            optics_group: &optics_group,
+            region_pass: &region_pass,
         };
         for top in (0..height).step_by(TILE_EDGE) {
             for left in (0..width).step_by(TILE_EDGE) {
@@ -304,16 +268,8 @@ impl GpuSpatialProcessor {
                 self.wait(cancellation)?;
             }
         }
-        let mut encoder = self
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("defringe validation readback"),
-            });
-        encoder.copy_buffer_to_buffer(&failure, 0, &failure_staging, 0, 4);
-        self.queue.submit([encoder.finish()]);
-        self.wait(cancellation)?;
-        super::reduction::read_failure(&self.device, &failure_staging, cancellation)?;
-        Ok((baked, description.with_defringe_baked()))
+        self.check_region_failure(&region_pass, cancellation)?;
+        Ok((baked, description.with_optics_baked()))
     }
 
     /// Record optics output, defringe passes for `region` (`x, y, width,
@@ -325,7 +281,7 @@ impl GpuSpatialProcessor {
         region: [usize; 4],
     ) {
         let [x, y, width, height] = region;
-        self.encode_region(encoder, context.optics_group, context.rgb, region);
+        self.encode_region(encoder, context.region_pass, context.rgb, region);
         let groups: Vec<wgpu::BindGroup> = schedule(context.contract.green().amount > 0.0)
             .iter()
             .map(|pass| self.pass_bindings(context, (width, height), pass))
@@ -340,59 +296,6 @@ impl GpuSpatialProcessor {
             compute.set_bind_group(0, group, &[]);
             compute.dispatch_workgroups((width as u32).div_ceil(8), (height as u32).div_ceil(8), 1);
         }
-    }
-
-    /// Record the optics output of `region` as interleaved RGB at the start
-    /// of `rgb`.
-    fn encode_region(
-        &self,
-        encoder: &mut wgpu::CommandEncoder,
-        optics_group: &wgpu::BindGroup,
-        rgb: &wgpu::Buffer,
-        region: [usize; 4],
-    ) {
-        let words = region.map(|value| value as u32);
-        let uniform = crate::memory::initialized_buffer(
-            &self.device,
-            &self.queue,
-            &wgpu::util::BufferInitDescriptor {
-                label: Some("optics region"),
-                contents: bytemuck::cast_slice(&words),
-                usage: wgpu::BufferUsages::UNIFORM,
-            },
-        );
-        let empty = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("empty optics region group zero"),
-            layout: &self.defringe.region.get_bind_group_layout(0),
-            entries: &[],
-        });
-        let output = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("optics region output"),
-            layout: &self.defringe.region.get_bind_group_layout(1),
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 7,
-                    resource: rgb.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 8,
-                    resource: uniform.as_entire_binding(),
-                },
-            ],
-        });
-        let mut compute = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-            label: Some("optics output of a region"),
-            timestamp_writes: None,
-        });
-        compute.set_pipeline(&self.defringe.region);
-        compute.set_bind_group(0, &empty, &[]);
-        compute.set_bind_group(1, &output, &[]);
-        compute.set_bind_group(2, optics_group, &[]);
-        compute.dispatch_workgroups(
-            (region[2] as u32).div_ceil(8),
-            (region[3] as u32).div_ceil(8),
-            1,
-        );
     }
 
     fn pass_bindings(
@@ -485,7 +388,7 @@ impl GpuSpatialProcessor {
     /// rows only. `None` when the image is too small to profile.
     fn profile_optics_noise(
         &self,
-        optics_group: &wgpu::BindGroup,
+        region_pass: &RegionPass<'_>,
         rgb: &wgpu::Buffer,
         tile_pixels: usize,
         layout: &super::resources::ResidentLayout,
@@ -516,7 +419,7 @@ impl GpuSpatialProcessor {
                         .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                             label: Some("optics noise sample"),
                         });
-                self.encode_region(&mut encoder, optics_group, rgb, [0, top, width, rows]);
+                self.encode_region(&mut encoder, region_pass, rgb, [0, top, width, rows]);
                 encoder.copy_buffer_to_buffer(rgb, 0, &staging, 0, bytes);
                 self.queue.submit([encoder.finish()]);
                 self.wait(cancellation)?;
@@ -545,7 +448,7 @@ struct TileContext<'a> {
     noise: Option<NoiseProfile>,
     rgb: &'a wgpu::Buffer,
     planes: &'a wgpu::Buffer,
-    optics_group: &'a wgpu::BindGroup,
+    region_pass: &'a RegionPass<'a>,
 }
 
 /// Append the first `bytes` of the mapped `staging` buffer to `out`.

@@ -5,6 +5,9 @@
 //! check and `EditRecipe::validate` as a user's preset file. A file that fails is skipped and
 //! reported; it never hides its siblings or the plugin's other contributions. Pack presets stay
 //! apart from the writable user presets: they are never saved into the user's presets folder.
+//!
+//! A pack also shares **Style skills**: `path`, or a folder directly inside it, that holds a
+//! `SKILL.md` is one, and its `preset.json` is not listed as a preset of its own.
 
 use std::path::Path;
 
@@ -12,6 +15,7 @@ use rohditor_plugin::{Manifest, read_asset, resolve_bundle_path};
 
 use super::Preset;
 use crate::named_files::NamedFile;
+use crate::style_skills::{self, SKILL_FILE, StyleSkill};
 
 /// One preset of a pack, with where it came from.
 #[derive(Debug, Clone, PartialEq)]
@@ -28,6 +32,8 @@ pub struct PackPreset {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct PackListing {
     pub presets: Vec<PackPreset>,
+    /// The style skills, each with its plugin's name.
+    pub styles: Vec<StyleSkill>,
     /// One line per file or pack that was skipped, for the same place user preset warnings show.
     pub warnings: Vec<String>,
 }
@@ -43,6 +49,21 @@ pub(crate) fn register(manifest: &Manifest, directory: &Path) -> PackListing {
                 manifest.name, contribution.id
             )
         };
+        match styles_of(directory, &contribution.path) {
+            Ok(folders) => {
+                for folder in &folders {
+                    match style_skills::read_packed(directory, folder, &manifest.name) {
+                        Ok(style) => listing.styles.push(style),
+                        Err(reason) => (listing.warnings)
+                            .push(skipped(&format!("the style skill {folder:?}"), reason)),
+                    }
+                }
+                if folders == [contribution.path.as_str()] {
+                    continue;
+                }
+            }
+            Err(reason) => (listing.warnings).push(skipped("the style skills", reason)),
+        }
         let files = match files_of(directory, &contribution.path) {
             Ok(files) => files,
             Err(reason) => {
@@ -65,6 +86,36 @@ pub(crate) fn register(manifest: &Manifest, directory: &Path) -> PackListing {
         }
     }
     listing
+}
+
+/// The bundle-relative names of the style skill folders `path` stands for: itself, or those
+/// directly inside it. A `path` that cannot be read has none; [`files_of`] reports it.
+fn styles_of(directory: &Path, path: &str) -> Result<Vec<String>, String> {
+    let Ok(resolved) = resolve_bundle_path(directory, path) else {
+        return Ok(Vec::new());
+    };
+    if resolved.join(SKILL_FILE).exists() {
+        return Ok(vec![path.to_owned()]);
+    }
+    let Ok(entries) = std::fs::read_dir(&resolved) else {
+        return Ok(Vec::new());
+    };
+    let mut folders: Vec<String> = entries
+        .filter_map(Result::ok)
+        // The type of the entry itself: a symlink to a folder is left out.
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+        .filter(|entry| entry.path().join(SKILL_FILE).exists())
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        .map(|name| format!("{path}/{name}"))
+        .collect();
+    if folders.len() > style_skills::MAX_SKILLS {
+        return Err(format!(
+            "it holds more than {} (the limit)",
+            style_skills::MAX_SKILLS
+        ));
+    }
+    folders.sort();
+    Ok(folders)
 }
 
 /// The bundle-relative names of the preset files `path` stands for, each with the file stem

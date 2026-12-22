@@ -46,6 +46,17 @@ pub(crate) struct RenderColor {
     pub(crate) profile_look: Option<ProfileLook>,
 }
 
+impl RenderColor {
+    /// No conversion, for a source that is in the working space already.
+    pub(crate) fn working_space() -> Self {
+        Self {
+            white_balance_gains: WhiteBalanceGains::identity(),
+            camera_to_linear_rec2020: Matrix3::identity(),
+            profile_look: None,
+        }
+    }
+}
+
 impl From<ResolvedCameraColor> for RenderColor {
     fn from(resolved: ResolvedCameraColor) -> Self {
         Self {
@@ -56,6 +67,40 @@ impl From<ResolvedCameraColor> for RenderColor {
     }
 }
 
+/// The parameters `camera_to_working` reads (white balance, camera matrix and profile tables),
+/// with every other word 0.
+pub(crate) fn camera_color_parameters(color: &RenderColor) -> [u32; PARAMETER_WORDS] {
+    let RenderColor {
+        white_balance_gains,
+        camera_to_linear_rec2020,
+        profile_look,
+    } = color;
+    let mut words = [0_u32; PARAMETER_WORDS];
+    words[24] = white_balance_gains.red.to_bits();
+    words[25] = white_balance_gains.green.to_bits();
+    words[26] = white_balance_gains.blue.to_bits();
+    write_matrix_rows(&mut words[28..40], *camera_to_linear_rec2020);
+    if let Some(look) = profile_look {
+        for (slot, table) in [(112, &look.hue_sat_map), (116, &look.look_table)] {
+            if let Some(table) = table {
+                words[slot] = table.hue_divisions;
+                words[slot + 1] = table.sat_divisions;
+                words[slot + 2] = table.val_divisions;
+                words[slot + 3] = u32::from(table.srgb_encoded);
+            }
+        }
+        write_matrix_rows(
+            &mut words[120..132],
+            Matrix3::new(look.to_prophoto.values()),
+        );
+        write_matrix_rows(
+            &mut words[132..144],
+            Matrix3::new(look.from_prophoto.values()),
+        );
+    }
+    words
+}
+
 pub(crate) fn build_parameters(
     source_dimensions: (u32, u32),
     output_geometry: OutputGeometry,
@@ -64,13 +109,8 @@ pub(crate) fn build_parameters(
     color_space: DisplayColorSpace,
     color: &RenderColor,
 ) -> [u32; PARAMETER_WORDS] {
-    let RenderColor {
-        white_balance_gains,
-        camera_to_linear_rec2020,
-        profile_look,
-    } = color;
     let rec2020_to_srgb = LINEAR_REC2020_TO_XYZ_D65.then(XYZ_D65_TO_LINEAR_SRGB);
-    let mut words = [0_u32; PARAMETER_WORDS];
+    let mut words = camera_color_parameters(color);
     words[0] = recipe.light.exposure_ev.exp2().to_bits();
     words[1] = rendering_profile_code(recipe.rendering.profile);
     words[2] = recipe.color.saturation.to_bits();
@@ -97,10 +137,6 @@ pub(crate) fn build_parameters(
     words[21] = u32::from(output_policy.algorithm_version().unwrap_or(0));
     words[22] = CHROMA_COMPRESS_SEARCH_ITERATIONS;
     words[23] = CHROMA_COMPRESS_EPSILON.to_bits();
-    words[24] = white_balance_gains.red.to_bits();
-    words[25] = white_balance_gains.green.to_bits();
-    words[26] = white_balance_gains.blue.to_bits();
-    write_matrix_rows(&mut words[28..40], *camera_to_linear_rec2020);
     write_matrix_rows(&mut words[40..52], rec2020_to_srgb);
     for (index, channel) in recipe.color.hsl.channels.iter().enumerate() {
         let offset = 52 + index * 4;
@@ -136,24 +172,6 @@ pub(crate) fn build_parameters(
     .to_bits();
     words[98] = rohditor_core::HSL_HUE_SHIFT_PER_FULL_VALUE.to_bits();
     words[99] = f32::EPSILON.to_bits();
-    if let Some(look) = profile_look {
-        for (slot, table) in [(112, &look.hue_sat_map), (116, &look.look_table)] {
-            if let Some(table) = table {
-                words[slot] = table.hue_divisions;
-                words[slot + 1] = table.sat_divisions;
-                words[slot + 2] = table.val_divisions;
-                words[slot + 3] = u32::from(table.srgb_encoded);
-            }
-        }
-        write_matrix_rows(
-            &mut words[120..132],
-            Matrix3::new(look.to_prophoto.values()),
-        );
-        write_matrix_rows(
-            &mut words[132..144],
-            Matrix3::new(look.from_prophoto.values()),
-        );
-    }
     let masks = tables::parameter_words(recipe);
     words[tables::PARAMETER_WORD..tables::PARAMETER_WORD + masks.len()].copy_from_slice(&masks);
     let EffectsAdjustments { vignette, grain } = recipe.effects;
@@ -174,6 +192,34 @@ pub(crate) fn build_parameters(
     );
     write_output_space(&mut words, color_space);
     words
+}
+
+/// The storage buffer for a DCP profile's tables, filled by [`write_profile_tables`].
+pub(crate) fn create_profile_tables(device: &wgpu::Device) -> wgpu::Buffer {
+    device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("rohditor DCP profile tables"),
+        size: (2 * PROFILE_LOOK_TABLE_OFFSET_FLOATS * size_of::<f32>()) as u64,
+        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    })
+}
+
+/// Upload a DCP profile's tables. The shader reads the header words in the
+/// parameter block, so stale table data is harmless when a profile without
+/// tables follows: its headers mark both tables absent.
+pub(crate) fn write_profile_tables(queue: &wgpu::Queue, tables: &wgpu::Buffer, look: &ProfileLook) {
+    for (table, float_offset) in [
+        (&look.hue_sat_map, 0),
+        (&look.look_table, PROFILE_LOOK_TABLE_OFFSET_FLOATS),
+    ] {
+        if let Some(table) = table {
+            queue.write_buffer(
+                tables,
+                (float_offset * size_of::<f32>()) as u64,
+                bytemuck::cast_slice(&table.deltas),
+            );
+        }
+    }
 }
 
 /// Switch `words` to the extended-range (HDR) rendition up to the linear `headroom`, which

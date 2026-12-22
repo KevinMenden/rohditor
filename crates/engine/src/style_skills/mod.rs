@@ -9,9 +9,13 @@
 //! - `examples/`: a few before/after images (`.png`, `.jpg`, `.jpeg`, `.webp`).
 //!
 //! Claude, Codex and other agents read the same layout, so a style skill also works in an
-//! agent's own skills folder. This module only reads the folders; a skill that fails a check is
-//! skipped and reported, and never hides its siblings.
+//! agent's own skills folder. A skill that fails a check is skipped and reported, and never hides
+//! its siblings. [`create`] writes a new folder and never replaces one.
+//!
+//! An enabled plugin can share style skills too: the same folders inside a **Preset pack**
+//! ([`StyleSkills::with_packs`]).
 
+mod create;
 mod skill_md;
 #[cfg(test)]
 mod tests;
@@ -19,8 +23,12 @@ mod tests;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use rohditor_plugin::resolve_bundle_path;
+
 use crate::named_files::NamedFile as _;
 use crate::presets::Preset;
+
+pub use create::{NewStyleSkill, create};
 
 /// The folder inside the configuration directory that holds the style skills.
 pub const DIRECTORY: &str = "style-skills";
@@ -31,8 +39,9 @@ pub const PRESET_FILE: &str = "preset.json";
 /// The folder of before/after images.
 pub const EXAMPLES_DIRECTORY: &str = "examples";
 
-const MAX_SKILLS: usize = 64;
-const MAX_EXAMPLES: usize = 8;
+pub(crate) const MAX_SKILLS: usize = 64;
+/// The most example images a skill has.
+pub const MAX_EXAMPLES: usize = 8;
 const MAX_NAME_CHARS: usize = 64;
 const MAX_DESCRIPTION_CHARS: usize = 1024;
 const MAX_SKILL_FILE_BYTES: u64 = 64 * 1024;
@@ -50,6 +59,8 @@ pub struct StyleSkill {
     pub instructions: String,
     /// The look itself, applied like any other preset.
     pub preset: Preset,
+    /// The plugin whose **Preset pack** it comes from; `None` for the user's own.
+    pub plugin: Option<String>,
     directory: PathBuf,
     /// File names inside `examples/`, sorted.
     examples: Vec<String>,
@@ -121,6 +132,25 @@ impl StyleSkills {
         listing
     }
 
+    /// These skills and those of the enabled preset packs, in name order. A name is how an
+    /// agent asks for a skill, so a pack's skill whose name is taken is left out and reported.
+    #[must_use]
+    pub fn with_packs(mut self, packed: &[StyleSkill]) -> Self {
+        for skill in packed {
+            if self.find(&skill.name).is_some() {
+                self.warnings.push(format!(
+                    "Skipped style skill {} of the plugin {}: the name is already taken",
+                    skill.name,
+                    skill.plugin.as_deref().unwrap_or_default()
+                ));
+            } else {
+                self.skills.push(skill.clone());
+            }
+        }
+        self.skills.sort_by(|a, b| a.name.cmp(&b.name));
+        self
+    }
+
     /// The skill called `name`.
     pub fn find(&self, name: &str) -> Option<&StyleSkill> {
         self.skills.iter().find(|skill| skill.name == name)
@@ -153,13 +183,30 @@ fn read_skill(directory: &Path, folder: &str) -> Result<StyleSkill, String> {
         description: skill_md.description,
         instructions: skill_md.instructions,
         preset,
+        plugin: None,
         directory: directory.to_path_buf(),
         examples: example_names(&directory.join(EXAMPLES_DIRECTORY)),
     })
 }
 
+/// Read the skill in the folder `path` of the plugin folder `bundle`. Like every file of a
+/// plugin, its files must not go through symlinks.
+pub(crate) fn read_packed(bundle: &Path, path: &str, plugin: &str) -> Result<StyleSkill, String> {
+    let directory = resolve_bundle_path(bundle, path)?;
+    for file in [SKILL_FILE, PRESET_FILE] {
+        resolve_bundle_path(bundle, &format!("{path}/{file}"))?;
+    }
+    let folder = path.rsplit('/').next().unwrap_or(path);
+    let mut skill = read_skill(&directory, folder)?;
+    skill.examples.retain(|example| {
+        resolve_bundle_path(bundle, &format!("{path}/{EXAMPLES_DIRECTORY}/{example}")).is_ok()
+    });
+    skill.plugin = Some(plugin.to_owned());
+    Ok(skill)
+}
+
 /// Lowercase letters, digits and single hyphens inside, as the Agent Skills layout asks.
-fn check_name(name: &str) -> Result<(), String> {
+pub fn check_name(name: &str) -> Result<(), String> {
     let valid_chars = name
         .chars()
         .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');

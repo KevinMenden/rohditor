@@ -2,10 +2,11 @@
 
 use rohditor_core::{
     CameraCalibration, CameraProfileKey, CancellationToken, CorrectionComponents, DemosaicedBase,
-    Matrix3, OpticsProvenance, ReconstructedPreview, camera_profile_key, resolve_camera_color,
+    OpticsProvenance, ReconstructedPreview, camera_profile_key, resolve_camera_color,
 };
-use rohditor_demosaic::WhiteBalanceGains;
-use rohditor_edit::{EditRecipe, HighlightAdjustments, LensProfileSelection, WhiteBalance};
+use rohditor_edit::{
+    EditRecipe, HighlightAdjustments, LensProfileSelection, RetouchSpot, WhiteBalance,
+};
 use rohditor_image::{LinearRgbSpace, Orientation};
 
 use super::parameters::RenderColor;
@@ -31,10 +32,10 @@ pub struct GpuPreviewSource {
     pub(crate) neural_denoise: Option<f32>,
     pub(crate) optics_provenance: Option<OpticsProvenance>,
     pub(crate) white_balance_dynamic: bool,
-    pub(crate) white_balance_gains: WhiteBalanceGains,
-    pub(crate) camera_to_linear_rec2020: Matrix3,
     pub(crate) calibration: Option<CameraCalibration>,
     pub(crate) highlight_camera_profile: CameraProfileKey,
+    /// The visible retouch spots already applied to the pixels.
+    pub(crate) spots: Vec<RetouchSpot>,
 }
 
 impl GpuPreviewSource {
@@ -101,6 +102,7 @@ impl GpuPreviewSource {
     ) -> bool {
         if self.detail != rohditor_core::DetailProvenance::for_recipe(recipe)
             || !rohditor_core::neural_denoise_matches(self.neural_denoise, recipe)
+            || !self.spots.iter().eq(recipe.retouch.active_spots())
         {
             return false;
         }
@@ -155,13 +157,8 @@ impl GpuPreviewSource {
             })?;
             Ok(RenderColor::from(resolved))
         } else {
-            // A source built from a CPU base already has its profile tables
-            // applied, so the shader must not apply them again.
-            Ok(RenderColor {
-                white_balance_gains: self.white_balance_gains,
-                camera_to_linear_rec2020: self.camera_to_linear_rec2020,
-                profile_look: None,
-            })
+            // Built from a CPU base or retouched: the camera color is in the pixels.
+            Ok(RenderColor::working_space())
         }
     }
 
@@ -190,10 +187,10 @@ pub struct GpuPreviewUpload {
     pub(crate) neural_denoise: Option<f32>,
     pub(crate) optics_provenance: Option<OpticsProvenance>,
     pub(crate) white_balance_dynamic: bool,
-    pub(crate) white_balance_gains: WhiteBalanceGains,
-    pub(crate) camera_to_linear_rec2020: Matrix3,
     pub(crate) calibration: Option<CameraCalibration>,
     pub(crate) highlight_camera_profile: CameraProfileKey,
+    /// The visible retouch spots already applied to the pixels.
+    pub(crate) spots: Vec<RetouchSpot>,
 }
 
 impl GpuPreviewUpload {
@@ -232,10 +229,9 @@ impl GpuPreviewUpload {
             neural_denoise: base.neural_denoise(),
             optics_provenance: base.optics_provenance().cloned(),
             white_balance_dynamic: false,
-            white_balance_gains: WhiteBalanceGains::identity(),
-            camera_to_linear_rec2020: Matrix3::identity(),
             calibration: None,
             highlight_camera_profile: base.camera_profile_key().clone(),
+            spots: base.retouch().active_spots().cloned().collect(),
         })
     }
 
@@ -283,7 +279,8 @@ impl GpuPreviewUpload {
                         .to_owned(),
             });
         }
-        let resolved = resolve_camera_color(
+        // The shader applies the color; a camera without one fails here, on the worker.
+        resolve_camera_color(
             reconstructed.calibration(),
             &recipe.color.camera_profile,
             recipe.color.white_balance,
@@ -291,7 +288,6 @@ impl GpuPreviewUpload {
         .map_err(|error| GpuPreviewError::InvalidInput {
             reason: error.to_string(),
         })?;
-        let gains = resolved.white_balance_gains;
         let white_balance = recipe.color.white_balance;
         let white_balance_dynamic = reconstructed.supports_dynamic_white_balance();
         if !white_balance_dynamic && white_balance != reconstructed.highlight_white_balance() {
@@ -319,10 +315,9 @@ impl GpuPreviewUpload {
             neural_denoise: reconstructed.neural_denoise(),
             optics_provenance: reconstructed.optics_provenance().cloned(),
             white_balance_dynamic,
-            white_balance_gains: gains,
-            camera_to_linear_rec2020: resolved.camera_to_linear_rec2020,
             calibration: Some(reconstructed.calibration().clone()),
             highlight_camera_profile: reconstructed.camera_profile_key().clone(),
+            spots: Vec::new(),
         })
     }
 

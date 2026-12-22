@@ -10,10 +10,15 @@ mod defringe;
 #[cfg(test)]
 mod qualification;
 pub(crate) mod reduction;
+mod region;
 pub(crate) mod resources;
+mod retouch;
+#[cfg(test)]
+mod retouch_tests;
 pub(crate) mod source;
 #[cfg(test)]
 mod tests;
+pub(crate) mod working_base;
 
 pub use source::{GpuCapturedSource, GpuSpatialFullSource, GpuSpatialPreview};
 
@@ -23,6 +28,8 @@ pub struct SpatialMetrics {
     pub capture: crate::CaptureMetrics,
     pub upload: Duration,
     pub spatial: Duration,
+    /// Conversion to the working space and the retouch spots; zero without a visible spot.
+    pub retouch: Duration,
     pub uploaded_bytes: u64,
     pub readback_bytes: u64,
     pub estimated_gpu_bytes: u64,
@@ -39,6 +46,7 @@ pub struct GpuSpatialProcessor {
     capture: crate::GpuCaptureProcessor,
     scatter: CaptureScatter,
     defringe: defringe::DefringePipelines,
+    retouch: Option<retouch::RetouchStage>,
     budget: u64,
     maximum_tile_edge: u32,
 }
@@ -93,6 +101,7 @@ impl GpuSpatialProcessor {
             capture,
             scatter,
             defringe,
+            retouch: None,
             budget: resources::DEFAULT_BUDGET,
             maximum_tile_edge: device.limits().max_texture_dimension_2d,
         })
@@ -218,6 +227,7 @@ impl GpuSpatialProcessor {
         Ok(GpuSpatialFullSource {
             planes: std::sync::Arc::clone(&source.planes),
             description,
+            working: None,
         })
     }
 }
