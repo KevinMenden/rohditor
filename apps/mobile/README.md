@@ -1,7 +1,7 @@
 # Phone app
 
-A Flutter app whose image work happens in Rust. For now it only shows a demo image rendered by
-`rohditor-mobile` (`rust/`) and how long each step to the screen took.
+A Flutter app whose image work happens in Rust (`rohditor-mobile` in `rust/`). It shows the photos
+of a folder with their edits, and one of them to zoom into.
 
 ## Set up
 
@@ -23,6 +23,17 @@ flutter build apk --debug --target-platform android-arm64,android-x64
 
 Always pass `--target-platform` to `flutter build apk`: without it the APK also claims to support
 32-bit phones, for which there is no Rust library.
+
+## Photos to look at
+
+Until the app can sync, it reads smart previews (`.rohsmart`) and sidecars (`.rohdit`) from its own
+`photos` folder, which it creates on the first start. Copy them there, then pull the grid down:
+
+```sh
+adb push my-photos/. /sdcard/Android/data/io.github.kevinmenden.rohditor_mobile/files/photos/
+```
+
+The viewer logs how long each render took (`viewer: ...` in the output of `flutter run`).
 
 ## Change the Rust API
 

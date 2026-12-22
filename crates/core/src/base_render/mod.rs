@@ -15,7 +15,7 @@ pub use detail_provenance::{
     detail_is_active,
 };
 pub use local_detail::{LocalDetailImage, local_detail_variants};
-pub use smart_preview::render_from_smart_preview;
+pub use smart_preview::{render_from_smart_preview, smart_preview_dimensions};
 pub use working_set::CPU_WORKING_SET_LIMIT_BYTES;
 
 #[cfg(feature = "raw")]

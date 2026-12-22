@@ -4,6 +4,10 @@
 //! `apps/mobile/lib/src/rust` is generated from it (see `apps/mobile/README.md`).
 
 pub mod api;
-mod demo;
-#[allow(unsafe_code, clippy::all, clippy::unwrap_used)]
+#[allow(unsafe_code, clippy::all, clippy::unimplemented, clippy::unwrap_used)]
 mod frb_generated;
+mod library;
+mod open_photo;
+#[cfg(test)]
+mod test_support;
+mod thumbnail;

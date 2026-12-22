@@ -12,6 +12,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'frb_generated.dart';
+import 'open_photo.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated_web.dart';
 
@@ -23,14 +24,63 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     required super.portManager,
   });
 
+  CrossPlatformFinalizerArg
+  get rust_arc_decrement_strong_count_OpenPhotoPtr => wire
+      .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhoto;
+
+  @protected
+  OpenPhoto
+  dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhoto(
+    dynamic raw,
+  );
+
+  @protected
+  OpenPhoto
+  dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhoto(
+    dynamic raw,
+  );
+
+  @protected
+  OpenPhoto
+  dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhoto(
+    dynamic raw,
+  );
+
   @protected
   String dco_decode_String(dynamic raw);
 
   @protected
-  DemoImage dco_decode_demo_image(dynamic raw);
+  PhotoLabel dco_decode_box_autoadd_photo_label(dynamic raw);
+
+  @protected
+  int dco_decode_box_autoadd_u_32(dynamic raw);
+
+  @protected
+  int dco_decode_i_32(dynamic raw);
+
+  @protected
+  List<Photo> dco_decode_list_photo(dynamic raw);
 
   @protected
   Uint8List dco_decode_list_prim_u_8_strict(dynamic raw);
+
+  @protected
+  PhotoLabel? dco_decode_opt_box_autoadd_photo_label(dynamic raw);
+
+  @protected
+  int? dco_decode_opt_box_autoadd_u_32(dynamic raw);
+
+  @protected
+  Photo dco_decode_photo(dynamic raw);
+
+  @protected
+  PhotoLabel dco_decode_photo_label(dynamic raw);
+
+  @protected
+  RenderedPhoto dco_decode_rendered_photo(dynamic raw);
+
+  @protected
+  SmartPreviewStatus dco_decode_smart_preview_status(dynamic raw);
 
   @protected
   int dco_decode_u_32(dynamic raw);
@@ -42,13 +92,65 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void dco_decode_unit(dynamic raw);
 
   @protected
+  BigInt dco_decode_usize(dynamic raw);
+
+  @protected
+  OpenPhoto
+  sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhoto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  OpenPhoto
+  sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhoto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  OpenPhoto
+  sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhoto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   String sse_decode_String(SseDeserializer deserializer);
 
   @protected
-  DemoImage sse_decode_demo_image(SseDeserializer deserializer);
+  PhotoLabel sse_decode_box_autoadd_photo_label(SseDeserializer deserializer);
+
+  @protected
+  int sse_decode_box_autoadd_u_32(SseDeserializer deserializer);
+
+  @protected
+  int sse_decode_i_32(SseDeserializer deserializer);
+
+  @protected
+  List<Photo> sse_decode_list_photo(SseDeserializer deserializer);
 
   @protected
   Uint8List sse_decode_list_prim_u_8_strict(SseDeserializer deserializer);
+
+  @protected
+  PhotoLabel? sse_decode_opt_box_autoadd_photo_label(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  int? sse_decode_opt_box_autoadd_u_32(SseDeserializer deserializer);
+
+  @protected
+  Photo sse_decode_photo(SseDeserializer deserializer);
+
+  @protected
+  PhotoLabel sse_decode_photo_label(SseDeserializer deserializer);
+
+  @protected
+  RenderedPhoto sse_decode_rendered_photo(SseDeserializer deserializer);
+
+  @protected
+  SmartPreviewStatus sse_decode_smart_preview_status(
+    SseDeserializer deserializer,
+  );
 
   @protected
   int sse_decode_u_32(SseDeserializer deserializer);
@@ -60,7 +162,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_decode_unit(SseDeserializer deserializer);
 
   @protected
-  int sse_decode_i_32(SseDeserializer deserializer);
+  BigInt sse_decode_usize(SseDeserializer deserializer);
 
   @protected
   bool sse_decode_bool(SseDeserializer deserializer);
@@ -72,12 +174,21 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   }
 
   @protected
-  JSAny cst_encode_demo_image(DemoImage raw) {
+  int cst_encode_box_autoadd_photo_label(PhotoLabel raw) {
     // Codec=Cst (C-struct based), see doc to use other codecs
-    return [
-      cst_encode_list_prim_u_8_strict(raw.rgba),
-      cst_encode_u_32(raw.renderMicros),
-    ].jsify()!;
+    return cst_encode_photo_label(raw);
+  }
+
+  @protected
+  int cst_encode_box_autoadd_u_32(int raw) {
+    // Codec=Cst (C-struct based), see doc to use other codecs
+    return cst_encode_u_32(raw);
+  }
+
+  @protected
+  JSAny cst_encode_list_photo(List<Photo> raw) {
+    // Codec=Cst (C-struct based), see doc to use other codecs
+    return raw.map(cst_encode_photo).toList().jsify()!;
   }
 
   @protected
@@ -85,6 +196,75 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     // Codec=Cst (C-struct based), see doc to use other codecs
     return raw.jsify()!;
   }
+
+  @protected
+  int? cst_encode_opt_box_autoadd_photo_label(PhotoLabel? raw) {
+    // Codec=Cst (C-struct based), see doc to use other codecs
+    return raw == null ? null : cst_encode_box_autoadd_photo_label(raw);
+  }
+
+  @protected
+  int? cst_encode_opt_box_autoadd_u_32(int? raw) {
+    // Codec=Cst (C-struct based), see doc to use other codecs
+    return raw == null ? null : cst_encode_box_autoadd_u_32(raw);
+  }
+
+  @protected
+  JSAny cst_encode_photo(Photo raw) {
+    // Codec=Cst (C-struct based), see doc to use other codecs
+    return [
+      cst_encode_String(raw.rawFile),
+      cst_encode_opt_box_autoadd_u_32(raw.copy),
+      cst_encode_String(raw.name),
+      cst_encode_u_8(raw.rating),
+      cst_encode_opt_box_autoadd_photo_label(raw.label),
+      cst_encode_smart_preview_status(raw.smartPreview),
+    ].jsify()!;
+  }
+
+  @protected
+  JSAny cst_encode_rendered_photo(RenderedPhoto raw) {
+    // Codec=Cst (C-struct based), see doc to use other codecs
+    return [
+      cst_encode_u_32(raw.width),
+      cst_encode_u_32(raw.height),
+      cst_encode_list_prim_u_8_strict(raw.rgba),
+      cst_encode_u_32(raw.renderMicros),
+    ].jsify()!;
+  }
+
+  @protected
+  JSAny cst_encode_usize(BigInt raw) {
+    // Codec=Cst (C-struct based), see doc to use other codecs
+    return castNativeBigInt(raw);
+  }
+
+  @protected
+  int
+  cst_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhoto(
+    OpenPhoto raw,
+  );
+
+  @protected
+  int
+  cst_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhoto(
+    OpenPhoto raw,
+  );
+
+  @protected
+  int
+  cst_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhoto(
+    OpenPhoto raw,
+  );
+
+  @protected
+  int cst_encode_i_32(int raw);
+
+  @protected
+  int cst_encode_photo_label(PhotoLabel raw);
+
+  @protected
+  int cst_encode_smart_preview_status(SmartPreviewStatus raw);
 
   @protected
   int cst_encode_u_32(int raw);
@@ -96,14 +276,71 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void cst_encode_unit(void raw);
 
   @protected
+  void
+  sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhoto(
+    OpenPhoto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhoto(
+    OpenPhoto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhoto(
+    OpenPhoto self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_String(String self, SseSerializer serializer);
 
   @protected
-  void sse_encode_demo_image(DemoImage self, SseSerializer serializer);
+  void sse_encode_box_autoadd_photo_label(
+    PhotoLabel self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_u_32(int self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_i_32(int self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_photo(List<Photo> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_prim_u_8_strict(
     Uint8List self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_photo_label(
+    PhotoLabel? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_u_32(int? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_photo(Photo self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_photo_label(PhotoLabel self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_rendered_photo(RenderedPhoto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_smart_preview_status(
+    SmartPreviewStatus self,
     SseSerializer serializer,
   );
 
@@ -117,7 +354,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_unit(void self, SseSerializer serializer);
 
   @protected
-  void sse_encode_i_32(int self, SseSerializer serializer);
+  void sse_encode_usize(BigInt self, SseSerializer serializer);
 
   @protected
   void sse_encode_bool(bool self, SseSerializer serializer);
@@ -128,14 +365,65 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 class RustLibWire implements BaseWire {
   RustLibWire.fromExternalLibrary(ExternalLibrary lib);
 
-  void wire__crate__api__render_demo(
+  JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
+  wire__crate__open_photo__OpenPhoto_height(int that) =>
+      wasmModule.wire__crate__open_photo__OpenPhoto_height(that);
+
+  void wire__crate__open_photo__OpenPhoto_render(
     NativePortType port_,
-    int width,
-    int height,
-  ) => wasmModule.wire__crate__api__render_demo(port_, width, height);
+    int that,
+    int long_edge,
+  ) => wasmModule.wire__crate__open_photo__OpenPhoto_render(
+    port_,
+    that,
+    long_edge,
+  );
+
+  JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
+  wire__crate__open_photo__OpenPhoto_width(int that) =>
+      wasmModule.wire__crate__open_photo__OpenPhoto_width(that);
+
+  void wire__crate__api__list_photos(NativePortType port_, String folder) =>
+      wasmModule.wire__crate__api__list_photos(port_, folder);
+
+  void wire__crate__api__open_photo(
+    NativePortType port_,
+    String raw_file,
+    int? copy,
+  ) => wasmModule.wire__crate__api__open_photo(port_, raw_file, copy);
+
+  void wire__crate__api__thumbnail(
+    NativePortType port_,
+    String raw_file,
+    int? copy,
+    int long_edge,
+    String cache_folder,
+  ) => wasmModule.wire__crate__api__thumbnail(
+    port_,
+    raw_file,
+    copy,
+    long_edge,
+    cache_folder,
+  );
 
   JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
   wire__crate__api__version() => wasmModule.wire__crate__api__version();
+
+  void
+  rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhoto(
+    int ptr,
+  ) => wasmModule
+      .rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhoto(
+        ptr,
+      );
+
+  void
+  rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhoto(
+    int ptr,
+  ) => wasmModule
+      .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhoto(
+        ptr,
+      );
 }
 
 @JS('wasm_bindgen')
@@ -144,12 +432,47 @@ external RustLibWasmModule get wasmModule;
 @JS()
 @anonymous
 extension type RustLibWasmModule._(JSObject _) implements JSObject {
-  external void wire__crate__api__render_demo(
+  external JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
+  wire__crate__open_photo__OpenPhoto_height(int that);
+
+  external void wire__crate__open_photo__OpenPhoto_render(
     NativePortType port_,
-    int width,
-    int height,
+    int that,
+    int long_edge,
+  );
+
+  external JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
+  wire__crate__open_photo__OpenPhoto_width(int that);
+
+  external void wire__crate__api__list_photos(
+    NativePortType port_,
+    String folder,
+  );
+
+  external void wire__crate__api__open_photo(
+    NativePortType port_,
+    String raw_file,
+    int? copy,
+  );
+
+  external void wire__crate__api__thumbnail(
+    NativePortType port_,
+    String raw_file,
+    int? copy,
+    int long_edge,
+    String cache_folder,
   );
 
   external JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
   wire__crate__api__version();
+
+  external void
+  rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhoto(
+    int ptr,
+  );
+
+  external void
+  rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhoto(
+    int ptr,
+  );
 }

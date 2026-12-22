@@ -4,36 +4,133 @@
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
 import 'frb_generated.dart';
+import 'open_photo.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
+
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `eq`, `eq`, `fmt`, `fmt`
 
 /// The Rohditor version the Rust library was built from.
 String version() => RustLib.instance.api.crateApiVersion();
 
-/// Render a synthetic gradient through a demo recipe.
-///
-/// Runs on a bridge worker thread, so Dart awaits it without blocking the UI.
-Future<DemoImage> renderDemo({required int width, required int height}) =>
-    RustLib.instance.api.crateApiRenderDemo(width: width, height: height);
+/// The photos and virtual copies of `folder` that have a smart preview or a sidecar, by name.
+Future<List<Photo>> listPhotos({required String folder}) =>
+    RustLib.instance.api.crateApiListPhotos(folder: folder);
 
-/// The demo image and how long Rust took to render it.
-class DemoImage {
-  /// Tightly packed RGBA8 sRGB rows.
-  final Uint8List rgba;
+/// The path of a JPEG of the edited photo, rendered into `cache_folder` unless it is there from
+/// before. Its long edge is about `long_edge` pixels.
+Future<String> thumbnail({
+  required String rawFile,
+  int? copy,
+  required int longEdge,
+  required String cacheFolder,
+}) => RustLib.instance.api.crateApiThumbnail(
+  rawFile: rawFile,
+  copy: copy,
+  longEdge: longEdge,
+  cacheFolder: cacheFolder,
+);
 
-  /// Render time in microseconds, so Dart can tell it from the transfer time.
-  final int renderMicros;
+/// Load a photo or virtual copy into memory to render it. It holds up to 53 MB until Dart
+/// disposes it, so open one at a time.
+Future<OpenPhoto> openPhoto({required String rawFile, int? copy}) =>
+    RustLib.instance.api.crateApiOpenPhoto(rawFile: rawFile, copy: copy);
 
-  const DemoImage({required this.rgba, required this.renderMicros});
+/// A photo or virtual copy of a folder.
+class Photo {
+  /// Where the RAW file is on the desktop's side: beside the smart preview and the sidecar.
+  /// The phone does not have the file itself.
+  final String rawFile;
+
+  /// The number of a virtual copy, `None` for the photo itself.
+  final int? copy;
+
+  /// The file name to show, with the copy number.
+  final String name;
+
+  /// Zero to five stars.
+  final int rating;
+  final PhotoLabel? label;
+  final SmartPreviewStatus smartPreview;
+
+  const Photo({
+    required this.rawFile,
+    this.copy,
+    required this.name,
+    required this.rating,
+    this.label,
+    required this.smartPreview,
+  });
 
   @override
-  int get hashCode => rgba.hashCode ^ renderMicros.hashCode;
+  int get hashCode =>
+      rawFile.hashCode ^
+      copy.hashCode ^
+      name.hashCode ^
+      rating.hashCode ^
+      label.hashCode ^
+      smartPreview.hashCode;
 
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
-      other is DemoImage &&
+      other is Photo &&
           runtimeType == other.runtimeType &&
+          rawFile == other.rawFile &&
+          copy == other.copy &&
+          name == other.name &&
+          rating == other.rating &&
+          label == other.label &&
+          smartPreview == other.smartPreview;
+}
+
+/// The color label of a photo.
+enum PhotoLabel { red, yellow, green, blue, purple }
+
+/// A rendered photo, ready to draw.
+class RenderedPhoto {
+  final int width;
+  final int height;
+
+  /// Tightly packed RGBA8 sRGB rows.
+  final Uint8List rgba;
+
+  /// Render time in microseconds.
+  final int renderMicros;
+
+  const RenderedPhoto({
+    required this.width,
+    required this.height,
+    required this.rgba,
+    required this.renderMicros,
+  });
+
+  @override
+  int get hashCode =>
+      width.hashCode ^ height.hashCode ^ rgba.hashCode ^ renderMicros.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is RenderedPhoto &&
+          runtimeType == other.runtimeType &&
+          width == other.width &&
+          height == other.height &&
           rgba == other.rgba &&
           renderMicros == other.renderMicros;
+}
+
+/// Whether a photo can be shown.
+enum SmartPreviewStatus {
+  /// Developed with the settings of the photo's recipe.
+  current,
+
+  /// Usable, but the recipe's settings from before the smart preview changed since.
+  outOfDate,
+
+  /// The desktop has written none yet.
+  missing,
+
+  /// Damaged, or written by a newer version.
+  unreadable,
 }

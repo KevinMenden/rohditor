@@ -16,6 +16,7 @@ on:
       - "crates/neural/**"
       - "crates/plugin/**"
       - "crates/retouch/**"
+      - "crates/sidecar/**"
       - "crates/smartpreview/**"
       - "Cargo.lock"
       - "Cargo.toml"
@@ -56,8 +57,5 @@ jobs:
       - run: flutter analyze
       - run: flutter test
       - run: cargo test --locked -p rohditor-mobile
-      # The app does not use it yet; this keeps the phone's part of the pipeline building.
-      - name: Check the pipeline without its RAW side for Android
-        run: cargo ndk -t arm64-v8a check --locked -p rohditor-core --no-default-features
       - name: Build the debug APK
         run: flutter build apk --debug --target-platform android-arm64,android-x64

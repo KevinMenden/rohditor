@@ -1,0 +1,107 @@
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:rohditor_mobile/main.dart';
+import 'package:rohditor_mobile/src/rust/api.dart';
+import 'package:rohditor_mobile/src/rust/frb_generated.dart';
+import 'package:rohditor_mobile/viewer/viewer_page.dart';
+
+import 'fake_rust.dart';
+
+Photo _photo(
+  String name, {
+  int rating = 0,
+  PhotoLabel? label,
+  SmartPreviewStatus smartPreview = SmartPreviewStatus.current,
+}) => Photo(
+  rawFile: '/photos/$name',
+  name: name,
+  rating: rating,
+  label: label,
+  smartPreview: smartPreview,
+);
+
+void main() {
+  final rust = FakeRust();
+  late Directory folder;
+
+  setUpAll(() {
+    RustLib.initMock(api: rust);
+    folder = Directory.systemTemp.createTempSync('rohditor');
+    rust.thumbnailPath = writeThumbnail(folder);
+  });
+  tearDownAll(() => folder.deleteSync(recursive: true));
+  setUp(() {
+    rust.photos = [];
+    rust.thumbnails.clear();
+  });
+
+  Future<void> show(WidgetTester tester) async {
+    await tester.pumpWidget(
+      const PhoneApp(photoFolder: '/photos', thumbnailFolder: '/thumbs'),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('an empty folder says where to copy photos', (tester) async {
+    await show(tester);
+    expect(find.textContaining('No photos yet'), findsOneWidget);
+    expect(find.textContaining('/photos'), findsOneWidget);
+  });
+
+  testWidgets('a folder that cannot be read says so', (tester) async {
+    rust.photos = null;
+    await show(tester);
+    expect(find.text('Could not read /photos'), findsOneWidget);
+  });
+
+  testWidgets('photos show their marks and the state of their preview', (
+    tester,
+  ) async {
+    rust.photos = [
+      _photo('a.ARW', rating: 3, label: PhotoLabel.green),
+      _photo('b.ARW', smartPreview: SmartPreviewStatus.outOfDate),
+      _photo('c.ARW', smartPreview: SmartPreviewStatus.missing),
+      _photo('d.ARW', smartPreview: SmartPreviewStatus.unreadable),
+    ];
+    await show(tester);
+    expect(find.byIcon(Icons.star), findsNWidgets(3));
+    expect(tester.widget<Icon>(find.byIcon(Icons.circle)).color, Colors.green);
+    expect(find.text('Out of date'), findsOneWidget);
+    expect(find.text('No preview'), findsOneWidget);
+    expect(find.text('Damaged preview'), findsOneWidget);
+    // Only those with a usable smart preview get a thumbnail.
+    expect(rust.thumbnails.toSet(), {'/photos/a.ARW', '/photos/b.ARW'});
+    expect(find.byType(Image), findsNWidgets(2));
+  });
+
+  testWidgets('pulling the grid down reads the folder again', (tester) async {
+    rust.photos = [_photo('a.ARW')];
+    await show(tester);
+    rust.photos = [_photo('a.ARW', rating: 5)];
+    await tester.fling(find.byType(GridView), const Offset(0, 300), 1000);
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.star), findsNWidgets(5));
+    // The edit may have changed too.
+    expect(rust.thumbnails, ['/photos/a.ARW', '/photos/a.ARW']);
+  });
+
+  testWidgets('only a photo with a smart preview opens', (tester) async {
+    rust.photos = [
+      _photo('a.ARW'),
+      _photo('b.ARW', smartPreview: SmartPreviewStatus.missing),
+    ];
+    await show(tester);
+    await tester.tap(find.text('No preview'));
+    await tester.pumpAndSettle();
+    expect(find.byType(ViewerPage), findsNothing);
+
+    await tester.tap(find.byType(Image));
+    // The viewer's progress indicator never settles.
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byType(ViewerPage), findsOneWidget);
+    expect(find.text('a.ARW'), findsOneWidget);
+  });
+}

@@ -6288,9 +6288,15 @@ name = "rohditor-mobile"
 version = "0.15.0"
 dependencies = [
  "flutter_rust_bridge",
- "rohditor-color",
+ "image",
+ "rohditor-core",
  "rohditor-edit",
  "rohditor-image",
+ "rohditor-sidecar",
+ "rohditor-smartpreview",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
  "thiserror 2.0.21",
 ]
 
