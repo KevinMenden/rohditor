@@ -20,6 +20,13 @@ assert_no_dependencies rohditor-detail 'rohditor-(core|demosaic|edit|gpu|raw|eng
 assert_no_dependencies rohditor-mask 'rohditor-(core|gpu|engine|cli|desktop|raw|demosaic|highlight|optics|detail)'
 assert_no_dependencies rohditor-retouch 'rohditor-(core|gpu|engine|cli|desktop|raw|demosaic|highlight|optics|detail)'
 assert_no_dependencies rohditor-gainmap 'rohditor-(core|image|demosaic|edit|gpu|raw|engine|cli|desktop|highlight|optics|color|look|mask|detail|catalog|camera-profile|reference)'
+# The phone app edits smart previews, so the format stays free of the RAW side and the pipeline:
+# `rohditor-image` is its only workspace dependency.
+if cargo tree --locked --edges normal --prefix none --package rohditor-smartpreview \
+    | tail -n +2 | grep -E '^rohditor-' | grep -Evq '^rohditor-image '; then
+    echo "rohditor-smartpreview depends on a workspace crate other than rohditor-image" >&2
+    exit 1
+fi
 assert_no_dependencies rohditor-look 'rohditor-(core|demosaic|gpu|raw|engine|cli|desktop)'
 assert_no_dependencies rohditor-optics 'rohditor-(core|gpu|engine|cli|desktop)'
 assert_no_dependencies rohditor-raw 'rohditor-(core|demosaic|edit|gpu|engine|cli|desktop)'

@@ -266,6 +266,10 @@ Optional 2× or 4× neural spatial upscaling applied to sRGB **Display RGB** dur
 **Proxy**:
 A small stand-in image, such as the one fed to a segmentation model: a neutral (unedited), upright render of the **Developed frame** of at most 1024 px on the long edge (`MaskProxy` in `rohditor-core`).
 
+**Smart preview**:
+A small developed copy of a photo that the phone app edits instead of the RAW: the photo after **Highlight handling**, **Demosaic**, **Optics** and **Area reduction** to at most 2560 px on the long edge, as **Camera-native RGB**, with the camera color data and as-shot **White balance** a **Render** needs (`SmartPreview` in `rohditor-smartpreview`). It is stored without loss, as half floats, in `<raw name>.rohsmart` beside the RAW and its **Sidecar**. It holds no edits, only a hash of the recipe settings that ran before this stage (`upstream_hash`), which tells when it is out of date. It is not called a proxy because a **Proxy** is a throwaway input for a model, already rendered for viewing; a smart preview is a file to keep editing from.
+_Avoid_: proxy, small copy, preview (alone, that is the **Preview** on screen)
+
 **Model package**:
 An installed directory (or `.dtmodel` archive) containing a `config.json` manifest and one or more ONNX files (`ModelPackage`, `ModelManifest` in `rohditor-neural`).
 
