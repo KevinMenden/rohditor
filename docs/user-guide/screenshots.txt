@@ -164,3 +164,15 @@ keys k i m space l e e tab
 click metadata:Keywords
 keys a u t u m n , w
 shot photo-metadata
+
+keys escape
+click button:clear-search
+open River.ARW
+keys escape secondary-shift-p s n a p s h o t enter
+keys b l a c k space a n d space w h i t e enter
+scroll adjustment:Contrast 0 -500
+drag adjustment:Saturation 130 0
+keys escape secondary-shift-p s n a p s h o t enter
+keys s o f t space c o l o r s enter
+scroll adjustment:Saturation 0 -5000
+shot snapshots
