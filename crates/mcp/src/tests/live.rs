@@ -7,6 +7,7 @@ use rohditor_engine::open_document::OpenDocument;
 use rohditor_engine::persistence::load_recipe;
 use rohditor_engine::pipeline::session_pipeline;
 use rohditor_engine::presets::{PackListing, Preset, PresetStore};
+use rohditor_engine::style_skills::{StyleSkill, StyleSkills};
 use rohditor_raw::RawDecoder as _;
 
 use super::*;
@@ -20,6 +21,7 @@ struct TestLiveApp {
     document: Mutex<Option<OpenDocument>>,
     sidecars_notified: Mutex<Vec<PathBuf>>,
     config_dir: PathBuf,
+    packed_styles: Mutex<Vec<StyleSkill>>,
     /// How many more `apply_recipe` calls report a `RevisionConflict` before one succeeds.
     conflicts_to_report: Mutex<usize>,
     /// Makes `apply_recipe` report `NotOpen`, as if the user closed the photo mid-call.
@@ -48,6 +50,7 @@ impl TestLiveApp {
             document: Mutex::new(Some(doc)),
             sidecars_notified: Mutex::new(Vec::new()),
             config_dir: shoot.root.join(".config"),
+            packed_styles: Mutex::default(),
             conflicts_to_report: Mutex::new(0),
             report_not_open: Mutex::new(false),
         }
@@ -199,6 +202,10 @@ impl LiveApp for TestLiveApp {
                 name,
                 reason: error.to_string(),
             })
+    }
+
+    fn packed_style_skills(&self) -> Result<Vec<StyleSkill>, HostError> {
+        Ok(self.packed_styles.lock().unwrap().clone())
     }
 
     fn notify_sidecar_saved(&self, path: &Path) {
@@ -471,6 +478,9 @@ async fn socket_server_drop_does_not_wait_for_blocked_handler() {
         }
         fn save_preset(&self, _: Preset) -> Result<(), HostError> {
             Ok(())
+        }
+        fn packed_style_skills(&self) -> Result<Vec<StyleSkill>, HostError> {
+            Ok(Vec::new())
         }
         fn notify_sidecar_saved(&self, _: &Path) {}
     }
@@ -770,4 +780,43 @@ async fn neural_demosaic_and_masks_work_with_shared_render_options() {
         error_text(failed).contains("neural demosaic"),
         "expected neural unavailable error"
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_style_skill_is_made_from_the_open_photos_unsaved_edits_and_listed_beside_packed_ones() {
+    let shoot = Shoot::new();
+    let app = Arc::new(TestLiveApp::new(&shoot));
+    let host = LiveHost::new(
+        Arc::clone(&app) as Arc<dyn LiveApp>,
+        Arc::new(FixtureDecoder),
+        session_pipeline(None),
+    )
+    .with_config_directory(Some(app.config_dir.clone()));
+    let client = connect(Arc::new(host)).await;
+    let path = shoot.root.join("a.ARW");
+    structured(set_exposure(&client, &path, 0.4).await);
+
+    let arguments = json!({
+        "name": "mine", "description": "A look", "instructions": "Keep white balance.",
+        "paths": [path.display().to_string()], "sections": ["tone"],
+    });
+    structured(call(&client, "save_style_skill", arguments).await);
+    let own = StyleSkills::load(Some(&app.config_dir));
+    let applied = own
+        .find("mine")
+        .unwrap()
+        .preset
+        .apply(&EditRecipe::default(), &Default::default());
+    assert_eq!(applied.light.exposure_ev, 0.4);
+
+    // A plugin's pack is enabled while the server runs.
+    let mut packed = own.skills[0].clone();
+    packed.name = "packed".to_owned();
+    packed.plugin = Some("Film looks".to_owned());
+    *app.packed_styles.lock().unwrap() = vec![packed];
+    let list = structured(call(&client, "list_style_skills", json!({})).await);
+    let listed: Vec<_> = (list["styles"].as_array().unwrap().iter())
+        .map(|style| (style["name"].as_str().unwrap(), style["plugin"].as_str()))
+        .collect();
+    assert_eq!(listed, [("mine", None), ("packed", Some("Film looks"))]);
 }

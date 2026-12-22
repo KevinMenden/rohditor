@@ -10,6 +10,7 @@ use rohditor_edit::EditRecipe;
 use rohditor_engine::WakeFn;
 use rohditor_engine::pipeline::session_pipeline;
 use rohditor_engine::presets::Preset;
+use rohditor_engine::style_skills::StyleSkill;
 use rohditor_mcp::{
     HistoryOutcome, HostError, LiveApp, LiveAppState, LiveApplyOutcome, LiveDocumentSnapshot,
     LiveHost, PresetListing, SocketServer,
@@ -49,6 +50,7 @@ enum AgentRequest {
         preset: Preset,
         reply: mpsc::SyncSender<Result<(), HostError>>,
     },
+    PackedStyleSkills(mpsc::SyncSender<Vec<StyleSkill>>),
     SidecarSaved(PathBuf),
 }
 
@@ -125,6 +127,10 @@ impl LiveApp for DesktopLiveApp {
 
     fn save_preset(&self, preset: Preset) -> Result<(), HostError> {
         self.call(|reply| AgentRequest::SavePreset { preset, reply })?
+    }
+
+    fn packed_style_skills(&self) -> Result<Vec<StyleSkill>, HostError> {
+        self.call(AgentRequest::PackedStyleSkills)
     }
 
     fn notify_sidecar_saved(&self, path: &Path) {
@@ -272,6 +278,10 @@ impl AgentBridge {
                         .session
                         .update(cx, |session, cx| session.save_agent_preset(preset, cx));
                     let _ = reply.send(outcome);
+                }
+                AgentRequest::PackedStyleSkills(reply) => {
+                    let styles = self.session.read(cx).packed_style_skills().to_vec();
+                    let _ = reply.send(styles);
                 }
                 AgentRequest::SidecarSaved(path) => {
                     self.library

@@ -68,7 +68,9 @@ pub use rendering::{
     RenderingProfileSelection,
 };
 pub use retouch::*;
-pub use section::{RecipeSection, blend_sections, changed_sections, copy_sections};
+pub use section::{
+    RecipeSection, average_sections, blend_sections, changed_sections, copy_sections,
+};
 pub use sharpening::*;
 pub use tone_curve::*;
 pub use validation::*;

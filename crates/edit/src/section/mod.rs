@@ -9,6 +9,7 @@
 //! Every recipe field except `schema_version` belongs to exactly one section;
 //! a test fails when a field is added without being assigned.
 
+mod average;
 mod blend;
 mod changes;
 #[cfg(test)]
@@ -18,6 +19,7 @@ mod tests;
 
 use serde::{Deserialize, Serialize};
 
+pub use average::average_sections;
 pub use blend::{blend_sections, copy_sections};
 pub use changes::changed_sections;
 

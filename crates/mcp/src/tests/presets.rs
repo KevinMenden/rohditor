@@ -32,7 +32,7 @@ impl Shoot {
                 plugin_name: "Film looks".to_owned(),
                 preset: warm,
             }],
-            warnings: Vec::new(),
+            ..PackListing::default()
         };
         self.host().with_presets(Some(self.config()), packs)
     }
@@ -275,15 +275,16 @@ async fn the_edit_like_reference_prompt_names_the_photos_and_the_loop() {
     let shoot = Shoot::new();
     let client = shoot.client().await;
     let prompts = client.list_all_prompts().await.unwrap();
-    assert_eq!(prompts.len(), 1);
-    assert_eq!(prompts[0].name, "edit_like_reference");
+    let listed = (prompts.iter())
+        .find(|prompt| prompt.name == "edit_like_reference")
+        .unwrap();
     assert!(
-        prompts[0]
+        listed
             .description
             .as_ref()
             .is_some_and(|text| !text.is_empty())
     );
-    let mut arguments: Vec<_> = (prompts[0].arguments.iter().flatten())
+    let mut arguments: Vec<_> = (listed.arguments.iter().flatten())
         .map(|argument| (argument.name.as_str(), argument.required))
         .collect();
     arguments.sort();

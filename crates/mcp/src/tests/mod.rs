@@ -9,6 +9,7 @@ mod live;
 mod masks;
 mod match_tone;
 mod presets;
+mod save_style;
 mod style;
 
 use std::fs;
@@ -284,6 +285,7 @@ async fn the_server_offers_the_tools() {
             "render_preview",
             "reset",
             "save_preset",
+            "save_style_skill",
             "set_mask_inverted",
             "set_mask_parameters",
             "set_parameters",
@@ -299,6 +301,7 @@ async fn the_server_offers_the_tools() {
         "match_tone",
         "reset",
         "save_preset",
+        "save_style_skill",
         "set_mask_inverted",
         "set_mask_parameters",
         "set_parameters",

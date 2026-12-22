@@ -140,3 +140,79 @@ fn only_the_skills_own_files_have_a_path() {
         assert_eq!(skill.file(refused), None, "{refused}");
     }
 }
+
+fn new_skill(name: &str) -> NewStyleSkill {
+    NewStyleSkill {
+        name: name.to_owned(),
+        description: "Lifted, for\nfoggy mornings".to_owned(),
+        instructions: "Keep white balance.".to_owned(),
+        preset: Preset::from_json(&preset_json(name)).unwrap(),
+        examples: vec![
+            ("1-before.jpg".to_owned(), b"before".to_vec()),
+            ("1-after.jpg".to_owned(), b"after".to_vec()),
+        ],
+    }
+}
+
+/// The entries of `config`'s style skills folder, hidden ones too.
+fn entries(config: &Path) -> Vec<String> {
+    let mut names: Vec<_> = fs::read_dir(config.join(DIRECTORY))
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    names.sort();
+    names
+}
+
+#[test]
+fn a_created_skill_is_listed_as_it_was_returned() {
+    let config = tempfile::tempdir().unwrap();
+    let created = create(Some(config.path()), &new_skill("foggy")).unwrap();
+    assert_eq!(created.description, "Lifted, for foggy mornings");
+    assert_eq!(created.examples(), ["1-after.jpg", "1-before.jpg"]);
+    let after = created.file("examples/1-after.jpg").unwrap();
+    assert_eq!(fs::read(after).unwrap(), b"after");
+
+    let listing = StyleSkills::load(Some(config.path()));
+    assert_eq!(listing.skills, [created]);
+    assert!(listing.warnings.is_empty());
+    assert_eq!(entries(config.path()), ["foggy"]);
+}
+
+#[test]
+fn creating_never_replaces_a_folder_and_a_refused_skill_leaves_nothing() {
+    let config = tempfile::tempdir().unwrap();
+    // Even a folder that is no valid skill is kept.
+    let mine = config.path().join(DIRECTORY).join("mine");
+    fs::create_dir_all(&mine).unwrap();
+    let error = create(Some(config.path()), &new_skill("mine")).unwrap_err();
+    assert!(error.contains("already exists"), "{error}");
+    assert!(fs::read_dir(&mine).unwrap().next().is_none());
+
+    let mut long = new_skill("long");
+    long.description = "a".repeat(MAX_DESCRIPTION_CHARS + 1);
+    let error = create(Some(config.path()), &long).unwrap_err();
+    assert!(error.contains("description"), "{error}");
+    assert!(create(Some(config.path()), &new_skill("../up")).is_err());
+    assert!(create(None, &new_skill("look")).is_err());
+    assert_eq!(entries(config.path()), ["mine"]);
+}
+
+#[test]
+fn a_packs_skill_does_not_hide_one_of_the_same_name() {
+    let config = tempfile::tempdir().unwrap();
+    write_skill(config.path(), "mine");
+    let own = StyleSkills::load(Some(config.path()));
+    let packed = |name: &str| StyleSkill {
+        name: name.to_owned(),
+        plugin: Some("Looks".to_owned()),
+        ..own.skills[0].clone()
+    };
+    let all = own.clone().with_packs(&[packed("mine"), packed("a-look")]);
+    let listed: Vec<_> = (all.skills.iter())
+        .map(|skill| (&*skill.name, skill.plugin.as_deref()))
+        .collect();
+    assert_eq!(listed, [("a-look", Some("Looks")), ("mine", None)]);
+    assert_eq!(all.warnings.len(), 1);
+    assert!(all.warnings[0].contains("Looks"), "{:?}", all.warnings);
+}

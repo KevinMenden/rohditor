@@ -162,7 +162,14 @@ async fn each_style_skill_is_a_prompt() {
     let prompts = client.list_all_prompts().await.unwrap();
     let mut names: Vec<_> = prompts.iter().map(|prompt| prompt.name.as_str()).collect();
     names.sort_unstable();
-    assert_eq!(names, ["edit_like_reference", "style-warm-film"]);
+    assert_eq!(
+        names,
+        [
+            "create_style_skill",
+            "edit_like_reference",
+            "style-warm-film"
+        ]
+    );
     let style = prompts
         .iter()
         .find(|p| p.name == "style-warm-film")

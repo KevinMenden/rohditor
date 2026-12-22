@@ -12,7 +12,7 @@ use rohditor_engine::batch_export::{
 use rohditor_engine::export_choices::ExportChoices;
 use rohditor_engine::mask_inference::MaskModelProvider;
 use rohditor_engine::presets::{PackListing, Preset, PresetStore};
-use rohditor_engine::style_skills::StyleSkills;
+use rohditor_engine::style_skills::{self, NewStyleSkill, StyleSkill, StyleSkills};
 use rohditor_gpu::ExportBackend;
 use rohditor_image::DisplayRgbImage;
 use rohditor_raw::RawDecoder;
@@ -33,7 +33,7 @@ pub struct HeadlessHost {
     /// The configuration directory whose `presets` folder holds the user's presets; `None`
     /// lists none and saves none.
     config_directory: Option<PathBuf>,
-    /// The presets of the enabled plugins' preset packs.
+    /// The presets and style skills of the enabled plugins' preset packs.
     packs: PackListing,
     /// Held from reading the presets folder to saving into it, so two saves of one name
     /// cannot both find it free.
@@ -182,7 +182,12 @@ impl PhotoHost for HeadlessHost {
     }
 
     fn style_skills(&self) -> StyleSkills {
-        StyleSkills::load(self.config_directory.as_deref())
+        StyleSkills::load(self.config_directory.as_deref()).with_packs(&self.packs.styles)
+    }
+
+    fn save_style_skill(&self, skill: &NewStyleSkill) -> Result<StyleSkill, HostError> {
+        style_skills::create(self.config_directory.as_deref(), skill)
+            .map_err(|reason| HostError::style_not_saved(&skill.name, reason))
     }
 
     fn save_preset(&self, preset: Preset) -> Result<(), HostError> {
