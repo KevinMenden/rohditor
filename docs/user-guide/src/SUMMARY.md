@@ -18,6 +18,7 @@
 
 - [Folders and albums]()
 - [Ratings, labels and flags]()
+- [Compare two photos](library/compare-photos.md)
 - [Export](library/export.md)
 - [Batch export]()
 

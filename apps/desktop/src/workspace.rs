@@ -3,6 +3,7 @@
 mod agent_dock;
 mod batch_status;
 mod chrome;
+mod compare;
 mod copy_paste;
 mod left_dock;
 mod marking;
@@ -32,14 +33,14 @@ use rohditor_image::Orientation;
 
 use crate::actions::{
     ActualPixels, AddToAlbum, ApplyPreset, ApplyTool, AutoNoiseReduction, AutoTone,
-    AutoWhiteBalance, CROPPING_CONTEXT, CancelTool, ChooseLens, CloseFile, CompareWith,
-    CopySettings, CropTool, EditTool, Export, ExportPhotos, ExportSelection, FlipCrop,
-    FlipHorizontal, FlipVertical, FocusAdjustments, FocusPhoto, GALLERY_CONTEXT,
-    ImportCameraProfile, KeystoneGuides, LockCrop, MoveCursor, NewAgentThread, NewAlbum, NextPhoto,
-    OpenFile, OpenFolder, OpenSettings, PAINTING_CONTEXT, PHOTO_CONTEXT, PasteSettings,
-    PickMixerColor, PickWhiteBalance, PreviousPhoto, Quit, RebuildIndex, Redo, RefreshFolders,
-    RemoveFromAlbum, RescanIndex, ResetAdjustments, ResetCrop, ResetSection, RotateLeft,
-    RotateRight, Save, SavePreset, SearchAdjustments, SearchLibrary, SelectAllPhotos,
+    AutoWhiteBalance, COMPARE_CONTEXT, CROPPING_CONTEXT, CancelTool, ChooseLens, CloseFile,
+    ComparePhotos, CompareWith, CopySettings, CropTool, EditTool, Export, ExportPhotos,
+    ExportSelection, FlipCrop, FlipHorizontal, FlipVertical, FocusAdjustments, FocusPhoto,
+    GALLERY_CONTEXT, ImportCameraProfile, KeystoneGuides, LockCrop, MoveCursor, NewAgentThread,
+    NewAlbum, NextPhoto, OpenFile, OpenFolder, OpenSettings, PAINTING_CONTEXT, PHOTO_CONTEXT,
+    PasteSettings, PickMixerColor, PickWhiteBalance, PreviousPhoto, Quit, RebuildIndex, Redo,
+    RefreshFolders, RemoveFromAlbum, RescanIndex, ResetAdjustments, ResetCrop, ResetSection,
+    RotateLeft, RotateRight, Save, SavePreset, SearchAdjustments, SearchLibrary, SelectAllPhotos,
     SetColorTheme, SetCropAspect, SetDemosaic, SetHdrHeadroom, SetHighlightMethod, SetLensProfile,
     SetRendering, SetWhiteBalance, ShowAlbums, ShowEditor, ShowFiles, ShowGallery, SortPhotos,
     StraightenLine, SyncSettings, TargetTone, TargetToneSliders, ToggleAgentPanel, ToggleClipping,
@@ -87,6 +88,8 @@ pub struct Workspace {
     gallery: Entity<GalleryPanel>,
     /// Whether the main area shows the editor or the gallery.
     view: MainView,
+    /// Where the comparison of two photos was started, which leaving it returns to.
+    compared_from: MainView,
     diagnostics: Entity<DiagnosticsPanel>,
     develop: Entity<DevelopPanel>,
     crop: Entity<CropPanel>,
@@ -187,6 +190,7 @@ impl Workspace {
             gallery: cx
                 .new(|cx| GalleryPanel::new(&session, library.clone(), overlays.clone(), cx)),
             view: MainView::default(),
+            compared_from: MainView::default(),
             diagnostics: cx.new(|cx| {
                 DiagnosticsPanel::new(session.clone(), library.clone(), overlays.clone(), cx)
             }),
@@ -532,6 +536,7 @@ impl Workspace {
                 this.session
                     .update(cx, |session, cx| session.compare_with(baseline, cx));
             }))
+            .on_action(cx.listener(|this, _: &ComparePhotos, _, cx| this.toggle_photo_pair(cx)))
             .on_action(cx.listener(|this, _: &ToggleFiles, _, cx| {
                 this.files_open = !this.files_open;
                 cx.notify();
@@ -705,6 +710,9 @@ impl Render for Workspace {
                 }
                 if self.session.read(cx).tool().kind() == ToolKind::Crop {
                     context.add(CROPPING_CONTEXT);
+                }
+                if self.view == MainView::Gallery || self.session.read(cx).candidate().is_some() {
+                    context.add(COMPARE_CONTEXT);
                 }
                 root.key_context(context)
             })

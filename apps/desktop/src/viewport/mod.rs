@@ -4,6 +4,7 @@
 //! While comparing, the viewport is divided into the panes of the engine's comparison layout.
 //! Both images share one zoom and pan; overlays work on the edit's image only.
 
+mod candidate;
 mod clipping;
 mod comparison;
 mod crop;
@@ -54,8 +55,12 @@ pub struct Viewport {
 }
 
 enum Drag {
-    /// Panning, with the pointer last seen here.
-    Pan(Point<Pixels>),
+    Pan {
+        /// The pointer was last seen here.
+        from: Point<Pixels>,
+        /// See [`Viewport::edit_per_pixel`].
+        edit_per_pixel: [f32; 2],
+    },
     /// Moving the divider of a split comparison.
     Divider,
     /// Claimed by an overlay.
@@ -144,8 +149,8 @@ impl Viewport {
         self.session.update(cx, Session::show_actual_size);
     }
 
-    /// Where the photo is in `pane`, if one is shown. Both images of a comparison take the
-    /// edit's size, so they line up even when the before has another resolution.
+    /// Where the photo is in `pane`, if one is shown. The before of a comparison takes the edit's
+    /// size too, so they line up even when it has another resolution.
     fn placement_in(&self, pane: Pane, window: &Window, cx: &App) -> Option<ImagePlacement> {
         let session = self.session.read(cx);
         let geometry = geometry(session.display()?, pane, window);
@@ -203,7 +208,10 @@ impl Viewport {
             });
             return;
         }
-        self.drag = Some(Drag::Pan(event.position));
+        self.drag = Some(Drag::Pan {
+            from: event.position,
+            edit_per_pixel: self.edit_per_pixel(pair(event.position), window, cx),
+        });
         if event.click_count == 2 {
             self.zoom_to_fit(cx);
         }
@@ -217,8 +225,12 @@ impl Viewport {
             return;
         }
         match &mut self.drag {
-            Some(Drag::Pan(from)) => {
-                let delta = pair(event.position - *from);
+            Some(Drag::Pan {
+                from,
+                edit_per_pixel,
+            }) => {
+                let moved = pair(event.position - *from);
+                let delta = [0, 1].map(|axis| moved[axis] * edit_per_pixel[axis]);
                 *from = event.position;
                 self.change_view(window, cx, |view, geometry| {
                     view.pan_by(geometry.fit(), geometry.viewport, geometry.image, delta);
@@ -301,7 +313,8 @@ impl Viewport {
             return;
         };
         let center = pane.area.center();
-        let pointer = [position[0] - center[0], position[1] - center[1]];
+        let edit_per_pixel = self.edit_per_pixel(position, window, cx);
+        let pointer = [0, 1].map(|axis| (position[axis] - center[axis]) * edit_per_pixel[axis]);
         let amount = delta.as_f32();
         self.change_view(window, cx, |view, geometry| {
             view.zoom_by(
@@ -318,18 +331,19 @@ impl Viewport {
         self.bounds = bounds;
         let layout = self.layout(cx);
         let session = self.session.read(cx);
-        let images = [
-            (layout.before, session.before_display()),
-            (layout.after, session.display()),
-        ];
-        for (pane, display) in images {
-            let (Some(pane), Some(display)) = (pane, display) else {
-                continue;
+        let before = layout.before.and_then(|pane| {
+            let photo = match session.candidate() {
+                Some(_) => self.candidate_placement(pane, window, cx),
+                None => self.placement_in(pane, window, cx),
             };
-            let image = Arc::clone(display.image());
-            if let Some(photo) = self.placement_in(pane, window, cx) {
-                paint_photo(window, pane, photo, image);
-            }
+            Some((pane, photo?, session.before_display()?))
+        });
+        let after = layout.after.and_then(|pane| {
+            let photo = self.placement_in(pane, window, cx)?;
+            Some((pane, photo, session.display()?))
+        });
+        for (pane, photo, display) in [before, after].into_iter().flatten() {
+            paint_photo(window, pane, photo, Arc::clone(display.image()));
         }
         // Overlays are about the edit: they stay on its part of the viewport.
         let Some(after) = layout.after else {
@@ -425,8 +439,14 @@ impl Render for Viewport {
         let session = self.session.read(cx);
         let empty = session.document().is_none();
         let opening = session.display().is_none() && !empty;
-        let marks =
-            comparison::marks(session.comparison(), session.before_baseline()).filter(|_| !empty);
+        let marks = match session.document().zip(session.candidate()) {
+            Some((open, candidate)) => {
+                let ready = session.before_display().is_some();
+                Some(comparison::photo_marks(candidate, ready, open))
+            }
+            None => comparison::marks(session.comparison(), session.before_baseline())
+                .filter(|_| !empty),
+        };
         let headroom_legend = (!empty
             && session.hdr_headroom_shown()
             && session.hdr_headroom_image().is_some()

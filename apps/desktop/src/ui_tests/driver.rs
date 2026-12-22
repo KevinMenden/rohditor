@@ -14,6 +14,7 @@
 //!                         # or a file of ROHDITOR_PHOTOS by its name
 //! folder                  # add the scratch folder to the file tree
 //! click SEL               # also: rightclick
+//! select SEL              # click with the secondary key, to add a photo to the selection
 //! hover SEL               # moves the pointer to the center of SEL
 //! drag SEL DX DY          # press at the center of SEL, move by (DX, DY), release
 //! press SEL               # press without releasing, for shots in the middle of a drag
@@ -47,6 +48,7 @@ enum Step {
     Folder,
     Click(String),
     RightClick(String),
+    Select(String),
     Hover(String),
     Drag(String, Point<Pixels>),
     Press(String),
@@ -106,6 +108,7 @@ fn parse_line(line: &str, first: bool) -> Result<Step, String> {
         "folder" => return Err("folder takes nothing".into()),
         "click" => Step::Click(selector(&words)?),
         "rightclick" => Step::RightClick(selector(&words)?),
+        "select" => Step::Select(selector(&words)?),
         "hover" => Step::Hover(selector(&words)?),
         "press" => Step::Press(selector(&words)?),
         "move" => Step::Move(offset(&words)?),
@@ -232,6 +235,10 @@ impl Driver {
                 self.move_pointer(position);
                 self.harness.right_click(name);
             }
+            Step::Select(name) => {
+                self.target(name)?;
+                self.harness.click_secondary(name);
+            }
             Step::Hover(name) => {
                 let position = self.target(name)?;
                 self.move_pointer(position);
@@ -293,7 +300,9 @@ impl Driver {
             .with_session(|session, _| session.document().is_some());
         if photo_open {
             self.harness.wait_until("the edited preview", |session| {
-                (settled(session) || crop_settled(session)) && before_shown(session)
+                (settled(session) || crop_settled(session))
+                    && before_shown(session)
+                    && (session.candidate().is_none() || session.preview_settled())
             });
         }
         self.wait_for_thumbnails();

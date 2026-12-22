@@ -76,3 +76,11 @@ shot presets
 scroll section:Presets 0 5000
 keys escape y
 shot undo-and-compare
+
+keys escape
+keys g
+click thumbnail:Autumn-stream.ARW
+select thumbnail:Daisy.CR2
+keys c
+click button:toggle-develop
+shot compare-photos

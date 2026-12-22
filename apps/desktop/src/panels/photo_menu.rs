@@ -4,7 +4,9 @@ use std::path::Path;
 
 use gpui::{Action, ClipboardItem};
 
-use crate::actions::{AddToAlbum, ExportSelection, PasteSettings, RemoveFromAlbum, SyncSettings};
+use crate::actions::{
+    AddToAlbum, ComparePhotos, ExportSelection, PasteSettings, RemoveFromAlbum, SyncSettings,
+};
 use crate::ui::menu::MenuEntry;
 
 pub fn path_entries(path: &Path) -> Vec<MenuEntry> {
@@ -35,6 +37,11 @@ pub fn paste_settings() -> MenuEntry {
 /// Makes the selected photos match the open one.
 pub fn sync_settings() -> MenuEntry {
     entry("Sync Settings…", SyncSettings)
+}
+
+/// Shows the two selected photos side by side.
+pub fn compare_photos() -> MenuEntry {
+    entry("Compare Photos", ComparePhotos)
 }
 
 /// Removes the selected photos from the album shown.

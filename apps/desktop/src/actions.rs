@@ -93,6 +93,7 @@ actions!(
         ActualPixels,
         ToggleClipping,
         ToggleHdrHeadroom,
+        ComparePhotos,
         ToggleFiles,
         ShowFiles,
         ShowAlbums,
@@ -413,6 +414,8 @@ pub fn commands() -> Vec<Command> {
             None,
             ToggleComparison(ComparisonMode::SideBySide),
         ),
+        // After the crop tool with the same key, so that it comes first where it is bound.
+        command("view: compare two photos", Some("c"), ComparePhotos),
         command(
             "view: compare with the default development",
             None,
@@ -685,6 +688,9 @@ pub fn bind_keys(cx: &mut App) {
         } else if command.action.partial_eq(&FlipCrop) {
             // Its X rejects the photo outside the crop tool.
             Some(context(CROPPING_CONTEXT))
+        } else if command.action.partial_eq(&ComparePhotos) {
+            // Its C is the crop tool elsewhere.
+            Some(context(COMPARE_CONTEXT))
         } else {
             Some(context(WORKSPACE_CONTEXT))
         };
@@ -741,6 +747,8 @@ pub const GALLERY_CONTEXT: &str = "Gallery";
 pub const PAINTING_CONTEXT: &str = "Painting";
 /// Added while the crop tool is active.
 pub const CROPPING_CONTEXT: &str = "Cropping";
+/// Added in the gallery, where two photos are chosen to compare, and while they are compared.
+pub const COMPARE_CONTEXT: &str = "Compare";
 
 fn context(name: &'static str) -> std::rc::Rc<gpui::KeyBindingContextPredicate> {
     std::rc::Rc::new(gpui::KeyBindingContextPredicate::Identifier(name.into()))
