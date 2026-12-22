@@ -33,4 +33,4 @@ including how to get past the first-launch warning on macOS and Windows.
   it.
 - Scroll over the photo to zoom and drag to move it. Double-click to fit it to the window again.
 - Is a photo missing? Its format may not be supported yet: see the
-  [supported cameras](https://github.com/KevinMenden/rohditor#supported-cameras).
+  [supported cameras](reference/supported-cameras.md).

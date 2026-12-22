@@ -128,17 +128,7 @@ with one in the app's [Agent panel](https://kevinmenden.github.io/rohditor/agent
 
 ## Supported cameras
 
-Rohditor develops files with a 2x2 Bayer sensor, from these makers:
-
-| Maker | Formats | Notes |
-| --- | --- | --- |
-| Sony | ARW | |
-| Canon | CR2, CR3 | sRAW and mRAW are not supported. |
-| Nikon | NEF | High Efficiency (HE, HE\*) and small-RAW files are not supported. |
-| Panasonic | RW2 | 80 MP high-resolution mode files are not supported. |
-| Adobe DNG | DNG | Mosaic and RGB linear DNGs (phones, drones, converters). Monochrome, floating-point and X-Trans DNGs are not supported. |
-
-Not supported yet: Fujifilm RAF (X-Trans), Olympus/OM System ORF, Pentax PEF, Leica RWL, Hasselblad 3FR/FFF, Phase One IIQ and Sigma X3F. Files of these formats are left out of the library, and Rohditor tells you how many it skipped. How each format was checked is in [crates/raw/QUALIFICATION.md](crates/raw/QUALIFICATION.md).
+Rohditor develops RAW files from Sony (ARW), Canon (CR2, CR3), Nikon (NEF) and Panasonic (RW2) cameras, and Adobe DNG files. The user guide lists the [formats and their limits](https://kevinmenden.github.io/rohditor/reference/supported-cameras.html). How each format was checked is in [crates/raw/QUALIFICATION.md](crates/raw/QUALIFICATION.md).
 
 ## How it works
 

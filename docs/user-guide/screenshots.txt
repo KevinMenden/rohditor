@@ -84,3 +84,14 @@ select thumbnail:Daisy.CR2
 keys c
 click button:toggle-develop
 shot compare-photos
+
+keys c e
+open River.ARW
+keys secondary-,
+click settings-section:Processing
+shot settings
+
+keys escape
+keys secondary-shift-p
+keys v i e w
+shot keyboard-shortcuts
