@@ -9,6 +9,7 @@ use super::scan::{DC_NS, Description, Form, Prefix, Property, Scan, Value, XMP_N
 use super::{XmpError, parse_rating};
 use crate::index::normalize_keywords;
 use crate::marks::{ColorLabel, PhotoMarks, PickFlag};
+use crate::photo_metadata::has_keyword;
 
 /// What to write into an XMP file.
 #[derive(Debug, Clone, Copy)]
@@ -125,11 +126,39 @@ fn desired_values(scan: &Scan, update: &XmpUpdate<'_>) -> Vec<(Property, Desired
         } else if keywords.is_empty() {
             Desired::Absent
         } else {
-            Desired::Items(keywords)
+            Desired::Items(keywords.clone())
         };
         values.push((Property::Subject, subject));
+        values.push((
+            Property::HierarchicalSubject,
+            remaining_paths(scan, &keywords),
+        ));
     }
     values
+}
+
+/// The hierarchical paths (`Place|Europe|Paris`) whose keyword, the last part, is still one of
+/// `keywords`. The others would bring a removed keyword back in Lightroom. New keywords get no
+/// path: Rohditor's have no hierarchy.
+fn remaining_paths(scan: &Scan, keywords: &[String]) -> Desired {
+    let paths = || {
+        scan.occurrences(Property::HierarchicalSubject)
+            .flat_map(|value| &value.items)
+    };
+    let remaining: Vec<String> = paths()
+        .filter(|path| {
+            let keyword = path.rsplit('|').next().unwrap_or_default();
+            has_keyword(keywords, keyword.trim())
+        })
+        .cloned()
+        .collect();
+    if remaining.len() == paths().count() {
+        Desired::Keep
+    } else if remaining.is_empty() {
+        Desired::Absent
+    } else {
+        Desired::Items(remaining)
+    }
 }
 
 /// Change one existing occurrence in place, in the form it has.

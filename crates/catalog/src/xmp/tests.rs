@@ -336,3 +336,43 @@ fn the_first_existing_file_is_read_and_a_broken_one_is_skipped() {
     assert!(read_beside(&source).is_none());
     let _ = fs::remove_dir_all(&directory);
 }
+
+/// Lightroom reads a keyword from its path too, so a removed one must not stay there.
+#[test]
+fn the_paths_of_removed_keywords_go_and_the_others_stay_as_they_are() {
+    let with = |list: &[&str]| {
+        let update = XmpUpdate {
+            marks: marks(4, Some(ColorLabel::Blue), PickFlag::Unflagged),
+            keywords: Some(&keywords(list)),
+        };
+        parse_paths(&merge(Some(TWO_PATHS), &update).expect("merge"))
+    };
+    let (paris, heron) = ("Places|Europe|Paris", "Animals|Heron");
+    assert_eq!(with(&["paris", "heron", "sea"]), [paris, heron]);
+    // Without its parents the path still names a keyword that is there.
+    assert_eq!(with(&["Paris"]), [paris]);
+    assert_eq!(with(&["Europe"]), [""; 0]);
+    let cleared = merge(
+        Some(TWO_PATHS),
+        &XmpUpdate {
+            marks: PhotoMarks::default(),
+            keywords: Some(&[]),
+        },
+    )
+    .expect("merge");
+    assert!(parse(&cleared).expect("parse").keywords.is_empty());
+    assert!(!cleared.contains("hierarchicalSubject>"), "{cleared}");
+}
+
+const TWO_PATHS: &str = r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+ <rdf:Description xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:lr="http://ns.adobe.com/lightroom/1.0/">
+  <dc:subject><rdf:Bag><rdf:li>Paris</rdf:li><rdf:li>Heron</rdf:li></rdf:Bag></dc:subject>
+  <lr:hierarchicalSubject><rdf:Bag><rdf:li>Places|Europe|Paris</rdf:li><rdf:li>Animals|Heron</rdf:li></rdf:Bag></lr:hierarchicalSubject>
+ </rdf:Description></rdf:RDF></x:xmpmeta>"#;
+
+fn parse_paths(xml: &str) -> Vec<String> {
+    let scan = scan(xml).expect("scan");
+    scan.occurrences(Property::HierarchicalSubject)
+        .flat_map(|value| value.items.clone())
+        .collect()
+}

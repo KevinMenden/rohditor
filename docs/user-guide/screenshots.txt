@@ -125,3 +125,19 @@ click button:gallery-save-smart-collection
 keys s o n y space p h o t o s enter
 click gallery-filters-toggle
 shot search-and-albums
+
+click tab:Files
+click button:show-editor
+click button:toggle-develop
+click search
+keys m e t a d a t a
+click metadata:Keywords
+keys r i v e r , f o r e s t , w a t e r enter
+open Autumn-stream.ARW
+click metadata:Title
+keys a u t u m n space s t r e a m
+click metadata:Creator
+keys k i m space l e e tab
+click metadata:Keywords
+keys a u t u m n , w
+shot photo-metadata

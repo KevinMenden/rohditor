@@ -454,7 +454,7 @@ impl ExportDialog {
             .child(self.flag(
                 cx,
                 "descriptive-metadata",
-                "Include title, caption, keywords and copyright",
+                "Include title, caption, keywords, creator and copyright",
                 options.descriptive_metadata,
                 |options| options.descriptive_metadata ^= true,
             ))

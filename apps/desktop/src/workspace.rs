@@ -198,7 +198,15 @@ impl Workspace {
             diagnostics: cx.new(|cx| {
                 DiagnosticsPanel::new(session.clone(), library.clone(), overlays.clone(), cx)
             }),
-            develop: cx.new(|cx| DevelopPanel::new(session.clone(), overlays.clone(), window, cx)),
+            develop: cx.new(|cx| {
+                DevelopPanel::new(
+                    session.clone(),
+                    library.clone(),
+                    overlays.clone(),
+                    window,
+                    cx,
+                )
+            }),
             crop: cx.new(|cx| CropPanel::new(session.clone(), overlays.clone(), cx)),
             masks: cx.new(|cx| MasksPanel::new(session.clone(), overlays.clone(), cx)),
             viewport: cx.new(|cx| Viewport::new(session.clone(), library.clone(), cx)),
@@ -448,6 +456,8 @@ impl Workspace {
                 overlays.show_dialog(question, window, cx);
             });
         }
+        // The window may go without the field being typed in losing the focus.
+        self.develop.update(cx, DevelopPanel::save_metadata);
         !exporting
     }
 

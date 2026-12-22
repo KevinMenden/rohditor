@@ -142,13 +142,13 @@ pub(in crate::cli) struct ExportArguments {
     dither: bool,
 
     /// Write selected safe capture EXIF fields and the photo's title, caption, keywords,
-    /// creator and copyright, or no metadata at all.
+    /// creator and copyright, or no metadata at all. The creator and copyright set in the
+    /// editor's settings are used for photos without their own.
     #[arg(long, value_enum, default_value_t = CliMetadata::Safe)]
     metadata: CliMetadata,
 
     /// Leave out the title, caption, keywords, creator and copyright, and write only the
-    /// capture fields. The creator and copyright set in the editor's settings are used for
-    /// photos without their own.
+    /// capture fields.
     #[arg(long)]
     no_description: bool,
 
