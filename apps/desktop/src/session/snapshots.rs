@@ -75,7 +75,7 @@ impl Session {
             return Err("There is no open photo".to_owned());
         };
         change(document).map_err(|error| error.to_string())?;
-        cx.emit(SidecarSaved(document.path.clone()));
+        cx.emit(SidecarSaved(document.photo_id()));
         cx.notify();
         Ok(())
     }

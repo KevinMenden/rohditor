@@ -2,12 +2,11 @@
 
 mod scrollbar;
 
-use std::path::PathBuf;
-
 use gpui::{
     AnyElement, ClickEvent, Context, Entity, IntoElement, MouseButton, Pixels, Render, Role,
     Window, div, prelude::*, px,
 };
+use rohditor_catalog::PhotoId;
 use rohditor_catalog::marks::MarksFilter;
 use rohditor_engine::catalog::CatalogSource;
 use rohditor_engine::catalog::library::LibrarySort;
@@ -42,7 +41,7 @@ pub struct FilmstripPanel {
 
 /// The row scrolls to the open photo when any of these changes.
 struct Revealed {
-    open: Option<PathBuf>,
+    open: Option<PhotoId>,
     sort: LibrarySort,
     filter: MarksFilter,
     source: CatalogSource,
@@ -85,7 +84,7 @@ impl FilmstripPanel {
         let Some(source) = library.source().filter(|_| !library.scanning()) else {
             return;
         };
-        let open = self.activity.open().map(PathBuf::from);
+        let open = self.activity.open().cloned();
         let last = self.revealed.as_ref();
         let same_source = last.is_some_and(|last| last.source.is_same_place(source));
         if same_source
@@ -95,7 +94,7 @@ impl FilmstripPanel {
         {
             return;
         }
-        let done = match open.as_deref().and_then(|open| library.position(open)) {
+        let done = match open.as_ref().and_then(|open| library.position(open)) {
             Some(position) => self.scroll.reveal(position, library.len(), CELL_WIDTH),
             None => {
                 if !same_source {
@@ -143,15 +142,15 @@ impl FilmstripPanel {
     /// The thumbnail at `position`; a click selects the photo and, without Shift or the
     /// secondary key, opens it.
     fn thumbnail(&self, position: usize, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let path = self.library.read(cx).photo(position)?.path.to_path_buf();
+        let id = self.library.read(cx).photo(position)?.id;
         let on_click = cx.listener(move |this, event: &ClickEvent, _, cx| {
             let open = this.library.update(cx, |library, cx| {
-                library.click_shown_photo(&path, event.modifiers(), cx)
+                library.click_shown_photo(&id, event.modifiers(), cx)
             });
             if open {
-                let path = path.clone();
+                let id = id.clone();
                 this.session
-                    .update(cx, |session, cx| session.open_file(path, cx));
+                    .update(cx, |session, cx| session.open_photo(id, cx));
             }
         });
         let photo = self.library.read(cx).photo(position)?;

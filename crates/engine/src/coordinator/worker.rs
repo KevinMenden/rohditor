@@ -410,8 +410,8 @@ pub struct ExportJob {
     render_options: RenderOptions,
     prefer_gpu: bool,
     upscaler: Option<UpscalerSource>,
-    /// The RAW file, whose sidecar holds what the export writes about the photo.
-    photo: PathBuf,
+    /// The photo or **Virtual copy**, whose sidecar holds what the export writes about the photo.
+    photo: rohditor_catalog::PhotoId,
     credits: ExportCredits,
 }
 
@@ -914,7 +914,7 @@ impl RenderCoordinator {
         render_options: RenderOptions,
         prefer_gpu: bool,
         upscaler: Option<UpscalerSource>,
-        photo: PathBuf,
+        photo: rohditor_catalog::PhotoId,
         credits: ExportCredits,
     ) -> Result<(), String> {
         self.send(WorkerRequest::Export(Box::new(ExportJob {

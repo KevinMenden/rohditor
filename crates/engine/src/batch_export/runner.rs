@@ -2,7 +2,7 @@
 
 use std::any::Any;
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
@@ -83,7 +83,7 @@ impl BatchRunner {
     /// `emit`. `plans[i]` is the destination of `sources[i]`.
     pub(super) fn run(
         mut self,
-        sources: Vec<PathBuf>,
+        sources: Vec<rohditor_catalog::PhotoId>,
         plans: Vec<Result<PlannedExport, String>>,
         cancel: &AtomicBool,
         emit: &mut dyn FnMut(BatchEvent),
@@ -99,12 +99,15 @@ impl BatchRunner {
             emit(BatchEvent::FileStarted {
                 index,
                 total,
-                source: source.clone(),
+                source: source.path().to_path_buf(),
             });
             let outcome = self.export_one(&source, plan, cancel, &mut |stage| {
                 emit(BatchEvent::FileProgress { index, stage });
             });
-            let report = FileReport { source, outcome };
+            let report = FileReport {
+                source: source.path().to_path_buf(),
+                outcome,
+            };
             cancelled |= report.outcome == FileOutcome::Cancelled;
             files.push(report.clone());
             emit(BatchEvent::FileFinished { index, report });
@@ -125,7 +128,7 @@ impl BatchRunner {
     /// dropped because it may be in an unknown state.
     fn export_one(
         &mut self,
-        source: &Path,
+        source: &rohditor_catalog::PhotoId,
         plan: Result<PlannedExport, String>,
         cancel: &AtomicBool,
         progress: &mut dyn FnMut(BatchStage),
@@ -160,7 +163,7 @@ impl BatchRunner {
 
     fn develop_and_write(
         &mut self,
-        source: &Path,
+        source: &rohditor_catalog::PhotoId,
         destination: &Path,
         cancel: &AtomicBool,
         progress: &mut dyn FnMut(BatchStage),
@@ -172,7 +175,7 @@ impl BatchRunner {
                 Ok(())
             }
         };
-        if paths_refer_to_same_file(source, destination).unwrap_or(false) {
+        if paths_refer_to_same_file(source.path(), destination).unwrap_or(false) {
             return Err(Stop::Failed(
                 "refusing to replace the source RAW".to_owned(),
             ));
@@ -181,7 +184,7 @@ impl BatchRunner {
         progress(BatchStage::Decoding);
         let frame = self
             .decoder
-            .decode(source)
+            .decode(source.path())
             .map_err(|error| Stop::failed("could not decode the RAW", error))?;
         running()?;
 
@@ -189,17 +192,18 @@ impl BatchRunner {
             RecipeSource::Fixed(recipe) => ((**recipe).clone(), RecipeOrigin::Fixed),
             // A sidecar that exists but cannot be used is a failure, never a
             // silent fall back to defaults that would discard the user's edits.
-            RecipeSource::Sidecar => {
-                match persistence::load_recipe(&rohditor_catalog::PhotoId::original(source))
-                    .map_err(|error| Stop::failed("could not load the recipe", error))?
-                {
-                    Some(recipe) => (recipe, RecipeOrigin::Saved),
-                    None => {
-                        progress(BatchStage::EstimatingNoise);
-                        (self.default_recipe(source, &frame), RecipeOrigin::Default)
-                    }
+            RecipeSource::Sidecar => match persistence::load_recipe(source)
+                .map_err(|error| Stop::failed("could not load the recipe", error))?
+            {
+                Some(recipe) => (recipe, RecipeOrigin::Saved),
+                None => {
+                    progress(BatchStage::EstimatingNoise);
+                    (
+                        self.default_recipe(source.path(), &frame),
+                        RecipeOrigin::Default,
+                    )
                 }
-            }
+            },
         };
         // Read before the slow part, so a sidecar that cannot be used fails at once.
         let descriptive = self.descriptive_metadata(source)?;
@@ -262,7 +266,10 @@ impl BatchRunner {
 
     /// What the file will say about the photo. A fixed recipe is for exporting whatever the
     /// sidecars hold, so there a broken one only costs the photo its own words.
-    fn descriptive_metadata(&self, source: &Path) -> Result<Option<DescriptiveMetadata>, Stop> {
+    fn descriptive_metadata(
+        &self,
+        source: &rohditor_catalog::PhotoId,
+    ) -> Result<Option<DescriptiveMetadata>, Stop> {
         match descriptive_metadata(source, &self.credits, &self.settings) {
             Err(error) if matches!(self.recipe, RecipeSource::Fixed(_)) => {
                 tracing::warn!(%error, "exporting without the photo's title and keywords");

@@ -14,6 +14,7 @@
 - [Local adjustments](editing/local-adjustments.md)
 - [Presets and copy/paste](editing/presets-and-copy-paste.md)
 - [Snapshots](editing/snapshots.md)
+- [Virtual copies](editing/virtual-copies.md)
 - [Undo and compare](editing/undo-and-compare.md)
 
 # Library and export

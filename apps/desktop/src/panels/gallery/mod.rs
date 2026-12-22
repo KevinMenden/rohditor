@@ -207,11 +207,11 @@ impl GalleryPanel {
     /// The thumbnail at `position`. A click selects as in the filmstrip; a double click opens
     /// the photo in the editor.
     fn thumbnail(&self, position: usize, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let path = self.library.read(cx).photo(position)?.path.to_path_buf();
+        let id = self.library.read(cx).photo(position)?.id;
         let on_click = cx.listener(move |this, event: &ClickEvent, window, cx| {
             let modifiers = event.modifiers();
             this.library.update(cx, |library, cx| {
-                library.click_shown_photo(&path, modifiers, cx)
+                library.click_shown_photo(&id, modifiers, cx)
             });
             if event.click_count() == 2 && modifiers == Default::default() {
                 window.dispatch_action(Box::new(ShowEditor), cx);

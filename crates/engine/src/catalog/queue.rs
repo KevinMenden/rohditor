@@ -1,9 +1,8 @@
 //! Which photo's thumbnail the catalog worker works on next.
 
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
 
-use rohditor_catalog::{CatalogEntry, EditFingerprint};
+use rohditor_catalog::{CatalogEntry, EditFingerprint, PhotoId};
 
 /// What there is to do for a photo's thumbnail, in the order it is done.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -36,9 +35,9 @@ pub(super) struct QueuedPhoto {
 #[derive(Debug, Default)]
 pub(super) struct ThumbnailQueue {
     photos: Vec<QueuedPhoto>,
-    index_by_path: HashMap<PathBuf, usize>,
+    index_by_id: HashMap<PhotoId, usize>,
     /// Kept across scans: it may be told before the scan that finds the photos.
-    visible: HashSet<PathBuf>,
+    visible: HashSet<PhotoId>,
 }
 
 impl ThumbnailQueue {
@@ -47,27 +46,30 @@ impl ThumbnailQueue {
         self.photos = entries
             .into_iter()
             .map(|entry| QueuedPhoto {
-                visible: self.visible.contains(entry.path()),
+                visible: self.visible.contains(&entry.id()),
                 entry,
                 shown: Shown::Nothing,
                 step: Some(Step::Load),
             })
             .collect();
-        self.index_by_path = (self.photos.iter().enumerate())
-            .map(|(index, photo)| (photo.entry.path().to_path_buf(), index))
+        self.index_by_id = self
+            .photos
+            .iter()
+            .enumerate()
+            .map(|(index, photo)| (photo.entry.id(), index))
             .collect();
     }
 
-    pub fn set_visible(&mut self, visible: HashSet<PathBuf>) {
+    pub fn set_visible(&mut self, visible: HashSet<PhotoId>) {
         for photo in &mut self.photos {
-            photo.visible = visible.contains(photo.entry.path());
+            photo.visible = visible.contains(&photo.entry.id());
         }
         self.visible = visible;
     }
 
     /// The sidecar of a photo changed. Photos that are not in the scan are ignored.
-    pub fn refresh(&mut self, path: &PathBuf) {
-        if let Some(&index) = self.index_by_path.get(path) {
+    pub fn refresh(&mut self, id: &PhotoId) {
+        if let Some(&index) = self.index_by_id.get(id) {
             self.push(index, Step::Load);
         }
     }
@@ -104,9 +106,10 @@ mod tests {
     #[test]
     fn visible_photos_come_first_and_loading_before_rendering() {
         let directory = TestDirectory::new();
-        let paths = ["a.arw", "b.arw", "c.arw"].map(|name| directory.create_arw(name));
+        let ids =
+            ["a.arw", "b.arw", "c.arw"].map(|name| PhotoId::original(directory.create_arw(name)));
         let mut queue = ThumbnailQueue::default();
-        queue.set_visible(HashSet::from([paths[2].clone()]));
+        queue.set_visible(HashSet::from([ids[2].clone()]));
         queue.replace(scan_folder(directory.path()).expect("scan test folder"));
 
         assert_eq!(queue.next(), Some((2, Step::Load)));
@@ -116,13 +119,13 @@ mod tests {
         queue.push(0, Step::Render);
         assert_eq!(queue.next(), Some((1, Step::Load)));
         queue.push(1, Step::Render);
-        queue.set_visible(HashSet::from([paths[1].clone()]));
+        queue.set_visible(HashSet::from([ids[1].clone()]));
         assert_eq!(queue.next(), Some((1, Step::Render)));
         assert_eq!(queue.next(), Some((0, Step::Render)));
         assert_eq!(queue.next(), None);
 
-        queue.refresh(&paths[1]);
-        queue.refresh(&directory.path().join("elsewhere.arw"));
+        queue.refresh(&ids[1]);
+        queue.refresh(&PhotoId::original(directory.path().join("elsewhere.arw")));
         assert_eq!(queue.next(), Some((1, Step::Load)));
         assert_eq!(queue.next(), None);
     }

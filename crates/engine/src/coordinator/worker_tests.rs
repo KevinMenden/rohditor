@@ -1001,7 +1001,7 @@ fn private_worker_opens_previews_and_exports_a_recipe_snapshot() -> Result<(), B
             RenderOptions::default(),
             false,
             None,
-            PathBuf::from("photo.arw"),
+            rohditor_catalog::PhotoId::original("photo.arw"),
             ExportCredits::default(),
         )
         .map_err(std::io::Error::other)?;
@@ -1299,7 +1299,7 @@ fn export_worker_writes_an_hdr_gain_map_jpeg() -> Result<(), Box<dyn Error>> {
             // The GPU is preferred, so the HDR export goes through the GPU route.
             true,
             None,
-            PathBuf::from("photo.arw"),
+            rohditor_catalog::PhotoId::original("photo.arw"),
             ExportCredits::default(),
         )
         .map_err(std::io::Error::other)?;
@@ -1405,7 +1405,7 @@ fn export_worker_upscales_and_reports_progress() -> Result<(), Box<dyn Error>> {
             RenderOptions::default(),
             false,
             Some(UpscalerSource::Loaded(upscaler)),
-            PathBuf::from("photo.arw"),
+            rohditor_catalog::PhotoId::original("photo.arw"),
             ExportCredits::default(),
         )
         .map_err(std::io::Error::other)?;

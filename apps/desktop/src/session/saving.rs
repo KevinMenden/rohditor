@@ -1,18 +1,18 @@
 //! Writes edits to recipe sidecars, debounced while editing.
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
+use rohditor_catalog::PhotoId;
 use rohditor_edit::EditRecipe;
 use rohditor_engine::open_document::OpenDocument;
 use rohditor_engine::persistence::{SaveJob, SaveWorker};
 
 pub struct Saves {
     worker: SaveWorker,
-    /// Recipes handed to the worker and not yet confirmed, by source file.
-    queued: HashMap<PathBuf, (u64, EditRecipe)>,
+    /// Recipes handed to the worker and not yet confirmed, by photo identity.
+    queued: HashMap<PhotoId, (u64, EditRecipe)>,
 }
 
 impl Saves {
@@ -23,9 +23,9 @@ impl Saves {
         })
     }
 
-    /// Edits of `path` still on their way to disk.
-    pub fn queued_recipe(&self, path: &Path) -> Option<&EditRecipe> {
-        self.queued.get(path).map(|(_, recipe)| recipe)
+    /// Edits of `id` still on their way to disk.
+    pub fn queued_recipe(&self, id: &PhotoId) -> Option<&EditRecipe> {
+        self.queued.get(id).map(|(_, recipe)| recipe)
     }
 
     pub fn pending(&self) -> bool {
@@ -49,9 +49,10 @@ impl Saves {
 
     /// Hand unsaved edits to the worker.
     pub fn save(&mut self, document: &mut OpenDocument) {
+        let id = document.photo_id();
         // Undoing to the saved recipe while a save is in flight must still be written.
         let queued_differs = self
-            .queued_recipe(&document.path)
+            .queued_recipe(&id)
             .is_some_and(|recipe| recipe != document.edits.recipe());
         if !document.is_dirty() && !queued_differs {
             return;
@@ -60,31 +61,33 @@ impl Saves {
             document_id: document.id,
             revision: document.edits.revision(),
             source: document.path.clone(),
+            copy: document.copy,
             recipe: document.edits.recipe().clone(),
         };
         let queued = (job.revision, job.recipe.clone());
         match self.worker.enqueue(job, true) {
             Ok(()) => {
-                self.queued.insert(document.path.clone(), queued);
+                self.queued.insert(id, queued);
             }
             Err(error) => document.error = Some(format!("Could not save edits: {error}")),
         }
     }
 
     /// `document` is the open photo, which may not be the one that was saved.
-    /// Returns the source paths whose sidecars were written successfully.
-    pub fn process_results(&mut self, mut document: Option<&mut OpenDocument>) -> Vec<PathBuf> {
+    /// Returns the photo identities whose sidecars were written successfully.
+    pub fn process_results(&mut self, mut document: Option<&mut OpenDocument>) -> Vec<PhotoId> {
         let mut saved = Vec::new();
         for result in self.worker.try_results() {
+            let id = result.photo_id();
             let confirmed = self
                 .queued
-                .get(&result.source)
+                .get(&id)
                 .is_some_and(|queued| *queued == (result.revision, result.recipe.clone()));
             if confirmed {
-                self.queued.remove(&result.source);
+                self.queued.remove(&id);
             }
             if result.result.is_ok() {
-                saved.push(result.source.clone());
+                saved.push(id);
             }
             let Some(document) = document
                 .as_deref_mut()

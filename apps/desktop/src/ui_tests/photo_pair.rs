@@ -211,7 +211,11 @@ fn marks_go_to_the_active_photo_and_a_marked_candidate_makes_way_for_the_next() 
     let library = harness.library.clone();
     let marks = harness
         .cx
-        .update(|cx| library.read(cx).marks_of(&trip.join("b.arw")))
+        .update(|cx| {
+            library
+                .read(cx)
+                .marks_of(&rohditor_catalog::PhotoId::original(trip.join("b.arw")))
+        })
         .expect("shown");
     assert_eq!(marks.flag, PickFlag::Picked);
     assert_eq!(marks.label, Some(ColorLabel::Red));

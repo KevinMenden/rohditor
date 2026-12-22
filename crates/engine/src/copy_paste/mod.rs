@@ -86,10 +86,10 @@ pub enum PasteOutcome {
     Failed(String),
 }
 
-/// One photo of a paste and what happened to it.
+/// One photo (or **Virtual copy**) of a paste and what happened to it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PhotoPaste {
-    pub photo: PathBuf,
+    pub photo: rohditor_catalog::PhotoId,
     pub outcome: PasteOutcome,
 }
 
@@ -104,7 +104,7 @@ pub struct PhotoPaste {
 /// and left to the renderer, which reports them when the photo is opened.
 pub fn paste_to_sidecars(
     copied: &CopiedSettings,
-    photos: &[PathBuf],
+    photos: &[rohditor_catalog::PhotoId],
     sections: Option<&[RecipeSection]>,
 ) -> Vec<PhotoPaste> {
     photos
@@ -118,16 +118,18 @@ pub fn paste_to_sidecars(
 
 fn paste_to_sidecar(
     copied: &CopiedSettings,
-    photo: &Path,
+    photo: &rohditor_catalog::PhotoId,
     sections: Option<&[RecipeSection]>,
 ) -> PasteOutcome {
-    if !photo.is_file() {
+    if !photo.path().is_file() {
         return PasteOutcome::Failed("the photo does not exist".to_owned());
+    }
+    if photo.is_copy() && !photo.sidecar_path().is_some_and(|p| p.is_file()) {
+        return PasteOutcome::Failed("the virtual copy does not exist".to_owned());
     }
     // A sidecar that cannot be read is not replaced: that would lose the edits
     // in it.
-    let id = rohditor_catalog::PhotoId::original(photo);
-    let base = match persistence::load_recipe(&id) {
+    let base = match persistence::load_recipe(photo) {
         Ok(Some(saved)) => saved,
         Ok(None) => unsaved_photo_recipe(),
         Err(error) => return PasteOutcome::Failed(error.to_string()),
@@ -140,7 +142,7 @@ fn paste_to_sidecar(
     if next == base {
         return PasteOutcome::Unchanged;
     }
-    match persistence::save_recipe(&id, &next) {
+    match persistence::save_recipe(photo, &next) {
         Ok(_) => PasteOutcome::Pasted,
         Err(error) => PasteOutcome::Failed(error.to_string()),
     }

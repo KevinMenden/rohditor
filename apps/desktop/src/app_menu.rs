@@ -5,10 +5,11 @@ use gpui::{Action, App, Menu, MenuItem, OsAction};
 use rohditor_catalog::marks::{ColorLabel, MAX_RATING, PickFlag};
 
 use crate::actions::{
-    ActualPixels, CloseFile, Command, CopySettings, Export, ExportSelection, FlagPhotos, Hide,
-    LabelPhotos, OpenFile, OpenFolder, OpenSettings, PasteSettings, Quit, RatePhotos, Redo,
-    RefreshFolders, Save, SyncSettings, ToggleClipping, ToggleCommandPalette, ToggleDevelop,
-    ToggleFiles, ToggleFilmstrip, ToggleHdrHeadroom, Undo, ZoomToFit,
+    ActualPixels, CloseFile, Command, CopySettings, CreateVirtualCopy, DeleteVirtualCopy, Export,
+    ExportSelection, FlagPhotos, Hide, LabelPhotos, OpenFile, OpenFolder, OpenSettings,
+    PasteSettings, Quit, RatePhotos, Redo, RefreshFolders, Save, SyncSettings, ToggleClipping,
+    ToggleCommandPalette, ToggleDevelop, ToggleFiles, ToggleFilmstrip, ToggleHdrHeadroom, Undo,
+    ZoomToFit,
 };
 
 /// Sets the menu bar on macOS. Its entries show the keys bound to their commands, so call it
@@ -66,11 +67,14 @@ fn menus() -> Vec<Menu> {
     ]
 }
 
-/// Rating, color label and pick flag of the selected photos.
+/// Virtual copies, rating, color label and pick flag of the selected photos.
 fn photo_entries() -> Vec<MenuItem> {
-    let mut entries: Vec<_> = (0..=MAX_RATING)
-        .map(|rating| item(RatePhotos(rating)))
-        .collect();
+    let mut entries = vec![
+        item(CreateVirtualCopy),
+        item(DeleteVirtualCopy),
+        MenuItem::separator(),
+    ];
+    entries.extend((0..=MAX_RATING).map(|rating| item(RatePhotos(rating))));
     entries.push(MenuItem::separator());
     let labels = ColorLabel::ALL.into_iter().map(Some).chain([None]);
     entries.extend(labels.map(|label| item(LabelPhotos(label))));
@@ -127,6 +131,8 @@ mod tests {
         assert_eq!(
             names,
             [
+                "Create virtual copy",
+                "Delete virtual copy",
                 "No stars",
                 "Rate 1 star",
                 "Rate 2 stars",

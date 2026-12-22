@@ -5,9 +5,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
 
 use rohditor_catalog::{
-    CachedThumbnail, CatalogEntry, EditFingerprint, GeneratedThumbnail, ScanError, ScannedFile,
-    Thumbnail, ThumbnailCache, ThumbnailGenerator, ThumbnailOptions, ThumbnailOutcome, list_folder,
-    scan_files, scan_folder, scan_unsupported_raw,
+    CachedThumbnail, CatalogEntry, EditFingerprint, GeneratedThumbnail, PhotoId, ScanError,
+    ScannedFile, Thumbnail, ThumbnailCache, ThumbnailGenerator, ThumbnailOptions, ThumbnailOutcome,
+    list_folder, scan_folder, scan_photo_ids, scan_unsupported_raw,
 };
 use rohditor_core::CancellationToken;
 use rohditor_edit::EditRecipe;
@@ -27,8 +27,8 @@ pub(super) enum CatalogRequest {
     Show(CatalogSource),
     ListFolder(PathBuf),
     /// The photos on screen, whose thumbnails come first.
-    SetVisible(HashSet<PathBuf>),
-    SidecarSaved(PathBuf),
+    SetVisible(HashSet<PhotoId>),
+    SidecarSaved(PhotoId),
     SetPaused(bool),
     Shutdown,
 }
@@ -140,7 +140,7 @@ impl CatalogWorker {
             CatalogSource::Folder(folder) => self.scan_folder(folder),
             CatalogSource::Album { photos, .. }
             | CatalogSource::Search { photos, .. }
-            | CatalogSource::SmartCollection { photos, .. } => Ok(scan_files(photos)),
+            | CatalogSource::SmartCollection { photos, .. } => Ok(scan_photo_ids(photos)),
         };
         match files {
             Ok(files) => {
@@ -275,7 +275,7 @@ impl CatalogWorker {
         let entry = &self.queue.photo(index).entry;
         self.send(CatalogEvent::ThumbnailReady {
             generation: self.generation,
-            path: entry.path().to_path_buf(),
+            id: entry.id(),
             identity: entry.source_identity(),
             outcome,
             captured_at,
@@ -356,17 +356,15 @@ fn read_edit(id: &rohditor_catalog::PhotoId) -> Option<(EditRecipe, EditFingerpr
     }
 }
 
-/// The rating and color label of every marked photo, from its sidecar. A
+/// The rating and color label of every marked photo or virtual copy, from its sidecar. A
 /// sidecar that cannot be read shows its photo unmarked.
-fn read_marks(entries: &[CatalogEntry]) -> HashMap<PathBuf, PhotoMarks> {
+fn read_marks(entries: &[CatalogEntry]) -> HashMap<PhotoId, PhotoMarks> {
     let mut marks = HashMap::new();
     for entry in entries {
-        if entry.is_copy() {
-            continue;
-        }
-        match persistence::load_marks(&entry.id()) {
+        let id = entry.id();
+        match persistence::load_marks(&id) {
             Ok(found) if !found.is_unmarked() => {
-                marks.insert(entry.path().to_path_buf(), found);
+                marks.insert(id, found);
             }
             Ok(_) => {}
             Err(error) => warn!(%error, "could not read the rating of a photo"),

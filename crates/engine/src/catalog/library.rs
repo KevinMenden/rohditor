@@ -8,8 +8,8 @@
 
 use std::cmp::Ordering;
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
 
+use rohditor_catalog::PhotoId;
 use tracing::warn;
 
 use super::grid::{GridStep, grid_step};
@@ -58,7 +58,7 @@ pub struct LibraryState<T> {
     /// The source and its photos as of the last [`Self::sync`].
     source: Option<CatalogSource>,
     revision: u64,
-    photos: Vec<PathBuf>,
+    photos: Vec<PhotoId>,
     pub selection: PhotoSelection,
     /// Display order for the current sort and filter, mapping positions to
     /// catalog entry indices.
@@ -66,10 +66,10 @@ pub struct LibraryState<T> {
     pub sort: LibrarySort,
     /// Which photos are shown, by rating, color label and pick flag.
     pub filter: MarksFilter,
-    textures: HashMap<PathBuf, Texture<T>>,
+    textures: HashMap<PhotoId, Texture<T>>,
     /// Thumbnails whose bytes could not be decoded, so
     /// failures are not retried every frame.
-    failures: HashMap<PathBuf, ThumbnailVersion>,
+    failures: HashMap<PhotoId, ThumbnailVersion>,
     /// Positions that intersected the viewport last frame.
     pub visible: (usize, usize),
     frame: u64,
@@ -127,12 +127,12 @@ impl<T> LibraryState<T> {
         if catalog.revision() != self.revision {
             self.revision = catalog.revision();
             for photo in &self.photos {
-                let gone = catalog.entry_index_for_path(photo).is_none();
+                let gone = catalog.entry_index_for_id(photo).is_none();
                 if gone && self.selection.open() != Some(photo) {
                     self.selection.remove(photo);
                 }
             }
-            self.photos = catalog.paths().map(Path::to_path_buf).collect();
+            self.photos = catalog.ids().collect();
         }
         self.refresh_order(catalog);
     }
@@ -167,11 +167,12 @@ impl<T> LibraryState<T> {
         self.order.iter().position(|&index| index == catalog_index)
     }
 
-    /// The photos in display order.
-    pub fn paths<'a>(&'a self, catalog: &'a CatalogState) -> impl Iterator<Item = &'a Path> {
+    /// The photos and virtual copies in display order.
+    pub fn ids<'a>(&'a self, catalog: &'a CatalogState) -> Vec<PhotoId> {
         self.order
             .iter()
-            .filter_map(|&index| catalog.entry_path(index))
+            .filter_map(|&index| catalog.entry_id(index))
+            .collect()
     }
 
     /// The position of the photo shown before or after the one at
@@ -193,15 +194,15 @@ impl<T> LibraryState<T> {
         }
     }
 
-    /// The photo after or before `current`, or the first one if `current` is
-    /// not shown. Missing files are skipped.
-    pub fn adjacent_path<'a>(
+    /// The photo or virtual copy after or before `current`, or the first one if
+    /// `current` is not shown. Missing files are skipped.
+    pub fn adjacent_id(
         &self,
-        catalog: &'a CatalogState,
-        current: Option<&Path>,
+        catalog: &CatalogState,
+        current: Option<&PhotoId>,
         forward: bool,
-    ) -> Option<&'a Path> {
-        let active = current.and_then(|path| catalog.entry_index_for_path(path));
+    ) -> Option<PhotoId> {
+        let active = current.and_then(|id| catalog.entry_index_for_id(id));
         let index = match active {
             None => self
                 .order
@@ -210,16 +211,16 @@ impl<T> LibraryState<T> {
                 .find(|&index| !catalog.is_missing(index))?,
             active => self.catalog_index(self.adjacent_position(catalog, active, forward)?)?,
         };
-        catalog.entry_path(index)
+        catalog.entry_id(index)
     }
 
-    /// The photo to open next after marking for auto-advance: the one shown
+    /// The photo or virtual copy to open next after marking for auto-advance: the one shown
     /// after the open photo, when the open photo is the whole selection (a
     /// multi-selection is marked in place). `None` at the end, and when the
     /// open photo is not shown.
     ///
     /// Ask before marking: the mark may hide the open photo from the filter.
-    pub fn after_marking<'a>(&self, catalog: &'a CatalogState) -> Option<&'a Path> {
+    pub fn after_marking(&self, catalog: &CatalogState) -> Option<PhotoId> {
         let open = self.selection.open()?;
         if self.selection.len() != 1 || !self.selection.contains(open) {
             return None;
@@ -227,51 +228,45 @@ impl<T> LibraryState<T> {
         self.shown_after(catalog, open)
     }
 
-    /// The photo to put the gallery's cursor on after marking for auto-advance: the one shown
-    /// after the cursor, when the cursor's photo is the whole selection. `None` at the end, and
-    /// when the cursor's photo is not shown.
+    /// The photo or virtual copy to put the gallery's cursor on after marking for auto-advance:
+    /// the one shown after the cursor, when the cursor's photo is the whole selection. `None` at
+    /// the end, and when the cursor's photo is not shown.
     ///
     /// Ask before marking: the mark may hide the cursor's photo from the filter.
-    pub fn after_marking_cursor<'a>(&self, catalog: &'a CatalogState) -> Option<&'a Path> {
+    pub fn after_marking_cursor(&self, catalog: &CatalogState) -> Option<PhotoId> {
         if self.selection.len() != 1 {
             return None;
         }
-        let cursor = catalog.entry_path(self.catalog_index(self.cursor_position(catalog)?)?)?;
-        if !self.selection.contains(cursor) {
+        let cursor = catalog.entry_id(self.catalog_index(self.cursor_position(catalog)?)?)?;
+        if !self.selection.contains(&cursor) {
             return None;
         }
-        self.shown_after(catalog, cursor)
+        self.shown_after(catalog, &cursor)
     }
 
-    /// The photo shown after `photo`, skipping missing files.
-    fn shown_after<'a>(&self, catalog: &'a CatalogState, photo: &Path) -> Option<&'a Path> {
-        let active = catalog.entry_index_for_path(photo);
+    /// The photo or virtual copy shown after `photo`, skipping missing files.
+    fn shown_after(&self, catalog: &CatalogState, photo: &PhotoId) -> Option<PhotoId> {
+        let active = catalog.entry_index_for_id(photo);
         let position = self.adjacent_position(catalog, active, true)?;
-        catalog.entry_path(self.catalog_index(position)?)
+        catalog.entry_id(self.catalog_index(position)?)
     }
 
     /// Select every photo shown, which leaves out those the filter hides.
     pub fn select_all(&mut self, catalog: &CatalogState) {
-        let shown = self
-            .order
-            .iter()
-            .filter_map(|&index| catalog.entry_path(index));
-        self.selection.select_all(shown);
+        let shown = self.ids(catalog);
+        self.selection.select_all(&shown);
     }
 
     /// Select the photos shown between the anchor and `photo`.
-    pub fn select_range(&mut self, catalog: &CatalogState, photo: &Path) {
-        let order = self
-            .order
-            .iter()
-            .filter_map(|&index| catalog.entry_path(index));
-        self.selection.select_range(photo, order);
+    pub fn select_range(&mut self, catalog: &CatalogState, photo: &PhotoId) {
+        let order = self.ids(catalog);
+        self.selection.select_range(photo, &order);
     }
 
     /// The position of a gallery's cursor: the anchor of the selection, or else the open
     /// photo, while it is shown.
     pub fn cursor_position(&self, catalog: &CatalogState) -> Option<usize> {
-        let shown = |photo: &Path| self.position(catalog.entry_index_for_path(photo)?);
+        let shown = |photo: &PhotoId| self.position(catalog.entry_index_for_id(photo)?);
         let anchor = self.selection.anchor().and_then(shown);
         anchor.or_else(|| self.selection.open().and_then(shown))
     }
@@ -290,8 +285,8 @@ impl<T> LibraryState<T> {
             Some(position) => grid_step(position, count, columns, step),
             None => 0,
         };
-        let path = catalog.entry_path(self.catalog_index(position)?)?;
-        self.selection.select_only(path);
+        let id = catalog.entry_id(self.catalog_index(position)?)?;
+        self.selection.select_only(&id);
         Some(position)
     }
 
@@ -300,8 +295,8 @@ impl<T> LibraryState<T> {
         self.decode_pending
     }
 
-    pub fn texture(&self, path: &Path) -> Option<&T> {
-        self.textures.get(path).map(|entry| &entry.texture)
+    pub fn texture(&self, id: &PhotoId) -> Option<&T> {
+        self.textures.get(id).map(|entry| &entry.texture)
     }
 
     /// Decode thumbnails for positions around `range`, at most
@@ -312,7 +307,7 @@ impl<T> LibraryState<T> {
         &mut self,
         catalog: &CatalogState,
         (start, end): (usize, usize),
-        mut upload: impl FnMut(&Path, DecodedThumbnail) -> T,
+        mut upload: impl FnMut(&PhotoId, DecodedThumbnail) -> T,
     ) {
         self.decode_pending = false;
         let count = self.order.len();
@@ -326,14 +321,14 @@ impl<T> LibraryState<T> {
             let Some(catalog_index) = self.order.get(position).copied() else {
                 continue;
             };
-            let (Some(path), Some(version), Some(ThumbnailSlot::Ready(thumbnail))) = (
-                catalog.entry_path(catalog_index),
+            let (Some(id), Some(version), Some(ThumbnailSlot::Ready(thumbnail))) = (
+                catalog.entry_id(catalog_index),
                 catalog.thumbnail_version(catalog_index),
                 catalog.slot(catalog_index),
             ) else {
                 continue;
             };
-            if let Some(entry) = self.textures.get_mut(path)
+            if let Some(entry) = self.textures.get_mut(&id)
                 && entry.version == version
             {
                 entry.last_used = self.frame;
@@ -343,17 +338,17 @@ impl<T> LibraryState<T> {
                 self.decode_pending = true;
                 continue;
             }
-            if self.failures.get(path) == Some(&version) {
+            if self.failures.get(&id) == Some(&version) {
                 continue;
             }
             match decode_thumbnail(thumbnail.bytes()) {
                 Ok(decoded) => {
                     let entry = Texture {
-                        texture: upload(path, decoded),
+                        texture: upload(&id, decoded),
                         version,
                         last_used: self.frame,
                     };
-                    self.textures.insert(path.to_path_buf(), entry);
+                    self.textures.insert(id, entry);
                     budget -= 1;
                 }
                 // A failed decode spends no budget: it is remembered, so each
@@ -361,10 +356,10 @@ impl<T> LibraryState<T> {
                 Err(error) => {
                     warn!(
                         %error,
-                        path = %path.display(),
+                        %id,
                         "library thumbnail decoding failed"
                     );
-                    self.failures.insert(path.to_path_buf(), version);
+                    self.failures.insert(id, version);
                 }
             }
         }
@@ -425,25 +420,27 @@ pub fn decode_thumbnail(bytes: &[u8]) -> Result<DecodedThumbnail, String> {
 }
 
 /// Evict least-recently-used textures until the map fits within `cap`.
-fn evict_least_recently_used<T>(textures: &mut HashMap<PathBuf, Texture<T>>, cap: usize) {
+fn evict_least_recently_used<T>(textures: &mut HashMap<PhotoId, Texture<T>>, cap: usize) {
     if textures.len() <= cap {
         return;
     }
-    let mut order: Vec<(u64, PathBuf)> = textures
+    let mut order: Vec<(u64, PhotoId)> = textures
         .iter()
-        .map(|(path, entry)| (entry.last_used, path.clone()))
+        .map(|(id, entry)| (entry.last_used, id.clone()))
         .collect();
     order.sort_unstable();
     let evict = order.len() - cap;
-    for (_, path) in order.into_iter().take(evict) {
-        textures.remove(&path);
+    for (_, id) in order.into_iter().take(evict) {
+        textures.remove(&id);
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::path::{Path, PathBuf};
+
     use image::{Rgb, RgbImage};
-    use rohditor_catalog::{ScannedFile, Thumbnail, scan_files, scan_folder};
+    use rohditor_catalog::{ScannedFile, Thumbnail, scan_folder, scan_photo_ids};
     use rohditor_raw::SourceIdentity;
 
     use super::*;
@@ -456,6 +453,10 @@ mod tests {
         filesystem_device: None,
         filesystem_inode: None,
     };
+
+    fn create(directory: &TestDirectory, name: &str) -> PhotoId {
+        PhotoId::original(directory.create_arw(name))
+    }
 
     /// Shows files as they are on disk.
     fn show(
@@ -472,7 +473,7 @@ mod tests {
                 .collect(),
             CatalogSource::Album { photos, .. }
             | CatalogSource::Search { photos, .. }
-            | CatalogSource::SmartCollection { photos, .. } => scan_files(photos),
+            | CatalogSource::SmartCollection { photos, .. } => scan_photo_ids(photos),
         };
         catalog.apply_event(CatalogEvent::ScanStarted { generation, source });
         library.sync(catalog);
@@ -488,14 +489,14 @@ mod tests {
     fn resolve(
         catalog: &mut CatalogState,
         generation: u64,
-        path: &Path,
+        id: &PhotoId,
         outcome: ThumbnailResult,
         date: Option<&str>,
     ) {
-        let index = catalog.entry_index_for_path(path).expect("shown");
+        let index = catalog.entry_index_for_id(id).expect("shown");
         catalog.apply_event(CatalogEvent::ThumbnailReady {
             generation,
-            path: path.to_path_buf(),
+            id: id.clone(),
             identity: catalog.identity(index).expect("not missing"),
             outcome,
             captured_at: date.map(str::to_owned),
@@ -506,10 +507,10 @@ mod tests {
         ThumbnailResult::Failed("not a photo".to_owned())
     }
 
-    fn album(photos: &[&Path]) -> CatalogSource {
+    fn album(photos: &[&PhotoId]) -> CatalogSource {
         CatalogSource::Album {
             name: "Best".to_owned(),
-            photos: photos.iter().map(|path| path.to_path_buf()).collect(),
+            photos: photos.iter().map(|id| (*id).clone()).collect(),
         }
     }
 
@@ -520,26 +521,24 @@ mod tests {
     #[test]
     fn stepping_follows_display_order_and_stops_at_the_ends() {
         let directory = TestDirectory::new();
-        let [a, b, c] = ["a.arw", "b.arw", "c.arw"].map(|name| directory.create_arw(name));
+        let [a, b, c] = ["a.arw", "b.arw", "c.arw"].map(|name| create(&directory, name));
         let (mut catalog, mut library) = (CatalogState::default(), LibraryState::default());
         show(&mut catalog, &mut library, 1, folder(&directory));
-        for (path, date) in [(&a, "2024:02"), (&b, "2024:03"), (&c, "2024:01")] {
-            resolve(&mut catalog, 1, path, failed(), Some(date));
+        for (id, date) in [(&a, "2024:02"), (&b, "2024:03"), (&c, "2024:01")] {
+            resolve(&mut catalog, 1, id, failed(), Some(date));
         }
         library.sort = LibrarySort::CaptureDate;
         library.sync(&catalog);
 
-        let step = |from: Option<&Path>, forward| library.adjacent_path(&catalog, from, forward);
+        let step = |from: Option<&PhotoId>, forward| library.adjacent_id(&catalog, from, forward);
         assert_eq!(library.order(), [2, 0, 1]);
-        assert_eq!(step(Some(&c), true), Some(a.as_path()));
-        assert_eq!(step(Some(&b), false), Some(a.as_path()));
+        assert_eq!(step(Some(&c), true), Some(a.clone()));
+        assert_eq!(step(Some(&b), false), Some(a.clone()));
         assert_eq!(step(Some(&c), false), None);
         assert_eq!(step(Some(&b), true), None);
-        assert_eq!(step(None, true), Some(c.as_path()));
-        assert_eq!(
-            step(Some(Path::new("/other.arw")), false),
-            Some(c.as_path())
-        );
+        assert_eq!(step(None, true), Some(c.clone()));
+        let other = PhotoId::original(Path::new("/other.arw"));
+        assert_eq!(step(Some(&other), false), Some(c));
         assert_eq!(library.adjacent_position(&catalog, Some(0), true), Some(2));
         assert_eq!(library.adjacent_position(&catalog, None, true), None);
     }
@@ -547,16 +546,16 @@ mod tests {
     #[test]
     fn stepping_skips_missing_photos() {
         let directory = TestDirectory::new();
-        let gone = |name: &str| directory.path().join(name);
-        let (b, d) = (directory.create_arw("b.arw"), directory.create_arw("d.arw"));
+        let gone = |name: &str| PhotoId::original(directory.path().join(name));
+        let (b, d) = (create(&directory, "b.arw"), create(&directory, "d.arw"));
         let (a, c, e) = (gone("a.arw"), gone("c.arw"), gone("e.arw"));
         let (mut catalog, mut library) = (CatalogState::default(), LibraryState::default());
         show(&mut catalog, &mut library, 1, album(&[&a, &b, &c, &d, &e]));
 
-        let step = |from: Option<&Path>, forward| library.adjacent_path(&catalog, from, forward);
-        assert_eq!(step(None, true), Some(b.as_path()));
-        assert_eq!(step(Some(&b), true), Some(d.as_path()));
-        assert_eq!(step(Some(&d), false), Some(b.as_path()));
+        let step = |from: Option<&PhotoId>, forward| library.adjacent_id(&catalog, from, forward);
+        assert_eq!(step(None, true), Some(b.clone()));
+        assert_eq!(step(Some(&b), true), Some(d.clone()));
+        assert_eq!(step(Some(&d), false), Some(b.clone()));
         assert_eq!(step(Some(&d), true), None);
         assert_eq!(step(Some(&b), false), None);
     }
@@ -564,7 +563,7 @@ mod tests {
     #[test]
     fn the_selection_survives_sorting_thumbnails_and_rescans() {
         let directory = TestDirectory::new();
-        let [a, b, c] = ["a.arw", "b.arw", "c.arw"].map(|name| directory.create_arw(name));
+        let [a, b, c] = ["a.arw", "b.arw", "c.arw"].map(|name| create(&directory, name));
         let (mut catalog, mut library) = (CatalogState::default(), LibraryState::default());
         show(&mut catalog, &mut library, 1, folder(&directory));
         library.selection.select_only(&b);
@@ -576,14 +575,17 @@ mod tests {
         directory.create_arw("0.arw");
         show(&mut catalog, &mut library, 2, folder(&directory));
         assert_eq!(
-            library.selection.in_order(library.paths(&catalog)),
+            library.selection.in_order(library.ids(&catalog).iter()),
             [c.clone(), b.clone()]
         );
 
         // A photo that is gone is not selected any more.
-        std::fs::remove_file(&b).expect("delete a photo");
+        std::fs::remove_file(b.path()).expect("delete a photo");
         show(&mut catalog, &mut library, 3, folder(&directory));
-        assert_eq!(library.selection.in_order(library.paths(&catalog)), [c]);
+        assert_eq!(
+            library.selection.in_order(library.ids(&catalog).iter()),
+            [c]
+        );
 
         library.select_all(&catalog);
         assert_eq!(library.selection.len(), 3);
@@ -593,7 +595,7 @@ mod tests {
     #[test]
     fn ranges_follow_the_display_order() {
         let directory = TestDirectory::new();
-        let [a, b, c] = ["a.arw", "b.arw", "c.arw"].map(|name| directory.create_arw(name));
+        let [a, b, c] = ["a.arw", "b.arw", "c.arw"].map(|name| create(&directory, name));
         let (mut catalog, mut library) = (CatalogState::default(), LibraryState::default());
         show(&mut catalog, &mut library, 1, folder(&directory));
         resolve(&mut catalog, 1, &c, failed(), Some("2024:01"));
@@ -602,14 +604,17 @@ mod tests {
 
         library.selection.select_only(&c);
         library.select_range(&catalog, &a);
-        assert_eq!(library.selection.in_order(library.paths(&catalog)), [c, a]);
+        assert_eq!(
+            library.selection.in_order(library.ids(&catalog).iter()),
+            [c, a]
+        );
         assert!(!library.selection.contains(&b));
     }
 
     #[test]
     fn another_source_resets_the_selection_to_the_open_photo() {
         let directory = TestDirectory::new();
-        let [a, b] = ["a.arw", "b.arw"].map(|name| directory.create_arw(name));
+        let [a, b] = ["a.arw", "b.arw"].map(|name| create(&directory, name));
         let (mut catalog, mut library) = (CatalogState::default(), LibraryState::default());
         show(&mut catalog, &mut library, 1, folder(&directory));
         library.selection.set_open(&a);
@@ -619,11 +624,11 @@ mod tests {
         assert_eq!(library.selection.in_order([]), std::slice::from_ref(&a));
 
         // Photos of other folders may be selected too, as in the folder tree.
-        let elsewhere = Path::new("/elsewhere.arw");
-        library.selection.toggle(elsewhere);
+        let elsewhere = PhotoId::original(Path::new("/elsewhere.arw"));
+        library.selection.toggle(&elsewhere);
         library.selection.toggle(&b);
         show(&mut catalog, &mut library, 3, album(&[]));
-        assert!(library.selection.contains(elsewhere));
+        assert!(library.selection.contains(&elsewhere));
         assert!(library.selection.contains(&a));
         assert!(!library.selection.contains(&b), "removed from the album");
     }
@@ -633,7 +638,7 @@ mod tests {
         use rohditor_catalog::marks::{ColorLabel, PhotoMarks};
 
         let directory = TestDirectory::new();
-        let [a, b, c] = ["a.arw", "b.arw", "c.arw"].map(|name| directory.create_arw(name));
+        let [a, b, c] = ["a.arw", "b.arw", "c.arw"].map(|name| create(&directory, name));
         let (mut catalog, mut library) = (CatalogState::default(), LibraryState::default());
         show(&mut catalog, &mut library, 1, folder(&directory));
         let marks = |rating, label| PhotoMarks {
@@ -652,12 +657,12 @@ mod tests {
         library.sync(&catalog);
         assert_eq!(library.order(), [0, 2]);
         assert_eq!(
-            library.adjacent_path(&catalog, Some(&a), true),
-            Some(c.as_path())
+            library.adjacent_id(&catalog, Some(&a), true),
+            Some(c.clone())
         );
         library.select_all(&catalog);
         assert_eq!(
-            library.selection.in_order(library.paths(&catalog)),
+            library.selection.in_order(library.ids(&catalog).iter()),
             [a.clone(), c]
         );
 
@@ -684,16 +689,16 @@ mod tests {
 
         let directory = TestDirectory::new();
         let [a, b, c, d] =
-            ["a.arw", "b.arw", "c.arw", "d.arw"].map(|name| directory.create_arw(name));
+            ["a.arw", "b.arw", "c.arw", "d.arw"].map(|name| create(&directory, name));
         let (mut catalog, mut library) = (CatalogState::default(), LibraryState::default());
         show(&mut catalog, &mut library, 1, folder(&directory));
-        for (path, date) in [
+        for (id, date) in [
             (&a, "2024:04"),
             (&b, "2024:01"),
             (&c, "2024:03"),
             (&d, "2024:02"),
         ] {
-            resolve(&mut catalog, 1, path, failed(), Some(date));
+            resolve(&mut catalog, 1, id, failed(), Some(date));
         }
         library.sort = LibrarySort::CaptureDate;
         let rejected = PhotoMarks {
@@ -708,7 +713,7 @@ mod tests {
 
         assert_eq!(library.after_marking(&catalog), None, "nothing is open");
         library.selection.set_open(&d);
-        assert_eq!(library.after_marking(&catalog), Some(a.as_path()));
+        assert_eq!(library.after_marking(&catalog), Some(a.clone()));
         library.selection.set_open(&a);
         assert_eq!(library.after_marking(&catalog), None, "the last one");
 
@@ -727,11 +732,11 @@ mod tests {
     #[test]
     fn gallery_auto_advance_steps_from_the_cursor_over_a_single_selection() {
         let directory = TestDirectory::new();
-        let [a, b, c] = ["a.arw", "b.arw", "c.arw"].map(|name| directory.create_arw(name));
+        let [a, b, c] = ["a.arw", "b.arw", "c.arw"].map(|name| create(&directory, name));
         let (mut catalog, mut library) = (CatalogState::default(), LibraryState::default());
         show(&mut catalog, &mut library, 1, folder(&directory));
-        for path in [&a, &b, &c] {
-            resolve(&mut catalog, 1, path, failed(), None);
+        for id in [&a, &b, &c] {
+            resolve(&mut catalog, 1, id, failed(), None);
         }
         library.sync(&catalog);
 
@@ -739,7 +744,7 @@ mod tests {
         // The cursor is the photo last clicked, not the open one.
         library.selection.set_open(&c);
         library.selection.select_only(&a);
-        assert_eq!(library.after_marking_cursor(&catalog), Some(b.as_path()));
+        assert_eq!(library.after_marking_cursor(&catalog), Some(b.clone()));
         assert_eq!(
             library.after_marking(&catalog),
             None,
@@ -757,7 +762,7 @@ mod tests {
     #[test]
     fn a_changed_photo_gets_a_new_texture() {
         let directory = TestDirectory::new();
-        let photo = directory.create_arw("a.arw");
+        let photo = create(&directory, "a.arw");
         let (mut catalog, mut library) = (CatalogState::default(), LibraryState::default());
         let thumbnail = |color| {
             let bytes = jpeg(&RgbImage::from_pixel(2, 2, Rgb([color, 0, 0])));
@@ -779,7 +784,7 @@ mod tests {
         show(&mut catalog, &mut library, 2, folder(&directory));
         assert_eq!(fill(&catalog, &mut library), Some(1));
 
-        std::fs::write(&photo, b"longer now").expect("change the photo");
+        std::fs::write(photo.path(), b"longer now").expect("change the photo");
         show(&mut catalog, &mut library, 3, folder(&directory));
         assert_eq!(fill(&catalog, &mut library), Some(1), "until it is known");
         resolve(&mut catalog, 3, &photo, thumbnail(200), None);
@@ -789,7 +794,7 @@ mod tests {
     #[test]
     fn a_new_thumbnail_of_an_unchanged_photo_gets_a_new_texture() {
         let directory = TestDirectory::new();
-        let photo = directory.create_arw("a.arw");
+        let photo = create(&directory, "a.arw");
         let (mut catalog, mut library) = (CatalogState::default(), LibraryState::<u32>::default());
         show(&mut catalog, &mut library, 1, folder(&directory));
         let mut uploads = 0;
@@ -818,7 +823,7 @@ mod tests {
         let directory = TestDirectory::new();
         let count = TEXTURE_CAP + 40;
         let photos: Vec<_> = (0..count)
-            .map(|index| directory.create_arw(&format!("{index:03}.arw")))
+            .map(|index| create(&directory, &format!("{index:03}.arw")))
             .collect();
         let (mut catalog, mut library) = (CatalogState::default(), LibraryState::default());
         show(&mut catalog, &mut library, 1, folder(&directory));
@@ -850,7 +855,7 @@ mod tests {
     fn the_cursor_starts_at_the_anchor_or_the_open_photo_and_selects_where_it_lands() {
         let directory = TestDirectory::new();
         let [a, b, c, d, e] =
-            ["a.arw", "b.arw", "c.arw", "d.arw", "e.arw"].map(|name| directory.create_arw(name));
+            ["a.arw", "b.arw", "c.arw", "d.arw", "e.arw"].map(|name| create(&directory, name));
         let (mut catalog, mut library) = (CatalogState::default(), LibraryState::default());
         show(&mut catalog, &mut library, 1, folder(&directory));
         let selected = |library: &LibraryState<u32>| library.selection.in_order([]);
@@ -867,7 +872,8 @@ mod tests {
 
         // The open photo, while the anchor is not shown.
         library.selection.set_open(&b);
-        library.selection.select_only(Path::new("/elsewhere.arw"));
+        let elsewhere = PhotoId::original(Path::new("/elsewhere.arw"));
+        library.selection.select_only(&elsewhere);
         assert_eq!(library.cursor_position(&catalog), Some(1));
         assert_eq!(library.step_cursor(&catalog, GridStep::Down, 2), Some(3));
         assert_eq!(selected(&library), [d]);
@@ -927,13 +933,13 @@ mod tests {
                 version: (IDENTITY, 0),
                 last_used,
             };
-            textures.insert(PathBuf::from(path), entry);
+            textures.insert(PhotoId::original(PathBuf::from(path)), entry);
         }
 
         evict_least_recently_used(&mut textures, 2);
 
         assert_eq!(textures.len(), 2);
-        assert!(!textures.contains_key(&PathBuf::from("a")));
-        assert!(textures.contains_key(&PathBuf::from("c")));
+        assert!(!textures.contains_key(&PhotoId::original(PathBuf::from("a"))));
+        assert!(textures.contains_key(&PhotoId::original(PathBuf::from("c"))));
     }
 }

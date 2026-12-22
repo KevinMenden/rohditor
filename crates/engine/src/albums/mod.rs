@@ -1,12 +1,13 @@
-//! Albums: named lists of photos from any folder.
+//! Albums: named lists of photos (and **Virtual copies**) from any folder.
 //!
 //! An album only refers to photos: changing or deleting it never touches them
 //! or the edits beside them. Albums live in one JSON file each in an `albums`
 //! folder inside the configuration directory (see [`AlbumStore`]).
 
 use std::collections::HashSet;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
+use rohditor_catalog::{MIN_COPY_NUMBER, PhotoId};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -30,6 +31,9 @@ pub enum AlbumError {
     #[error("{0} cannot be in an album: its path is not valid UTF-8")]
     NotUtf8(PathBuf),
 
+    #[error("invalid virtual copy number {0} in album")]
+    InvalidCopy(u32),
+
     #[error(transparent)]
     File(#[from] NamedFileError),
 }
@@ -38,12 +42,12 @@ pub enum AlbumError {
 pub struct Album {
     name: String,
     /// Absolute, without duplicates, in the order they were added.
-    photos: Vec<PathBuf>,
+    photos: Vec<PhotoId>,
 }
 
 impl Album {
     /// The name is trimmed; photos given more than once are taken once.
-    pub fn new(name: &str, photos: &[PathBuf]) -> Result<Self, AlbumError> {
+    pub fn new(name: &str, photos: &[PhotoId]) -> Result<Self, AlbumError> {
         let mut album = Self {
             name: checked_name(name)?,
             photos: Vec::new(),
@@ -56,7 +60,7 @@ impl Album {
         &self.name
     }
 
-    pub fn photos(&self) -> &[PathBuf] {
+    pub fn photos(&self) -> &[PhotoId] {
         &self.photos
     }
 
@@ -70,34 +74,76 @@ impl Album {
     }
 
     /// Add the photos not in the album yet, and return how many those were.
-    fn add(&mut self, photos: &[PathBuf]) -> Result<usize, AlbumError> {
-        photos.iter().try_for_each(|photo| check_path(photo))?;
+    fn add(&mut self, photos: &[PhotoId]) -> Result<usize, AlbumError> {
+        photos.iter().try_for_each(check_photo_id)?;
         let before = self.photos.len();
-        let mut known: HashSet<&Path> = self.photos.iter().map(PathBuf::as_path).collect();
-        let new = photos.iter().filter(|photo| known.insert(photo));
-        let new: Vec<PathBuf> = new.cloned().collect();
+        let mut known: HashSet<PhotoId> = self.photos.iter().cloned().collect();
+        let new: Vec<PhotoId> = photos
+            .iter()
+            .filter(|photo| known.insert((*photo).clone()))
+            .cloned()
+            .collect();
         self.photos.extend(new);
         Ok(self.photos.len() - before)
     }
 
     /// Return how many of the photos were in the album.
-    fn remove(&mut self, photos: &[PathBuf]) -> usize {
+    fn remove(&mut self, photos: &[PhotoId]) -> usize {
         let before = self.photos.len();
-        let unwanted: HashSet<&PathBuf> = photos.iter().collect();
+        let unwanted: HashSet<&PhotoId> = photos.iter().collect();
         self.photos.retain(|photo| !unwanted.contains(photo));
         before - self.photos.len()
     }
 }
 
 /// Only absolute paths mean the same next time, and JSON only holds UTF-8.
-fn check_path(photo: &Path) -> Result<(), AlbumError> {
-    if !photo.is_absolute() {
-        return Err(AlbumError::NotAbsolute(photo.to_path_buf()));
+fn check_photo_id(photo: &PhotoId) -> Result<(), AlbumError> {
+    if !photo.path().is_absolute() {
+        return Err(AlbumError::NotAbsolute(photo.path().to_path_buf()));
     }
-    if photo.to_str().is_none() {
-        return Err(AlbumError::NotUtf8(photo.to_path_buf()));
+    if photo.path().to_str().is_none() {
+        return Err(AlbumError::NotUtf8(photo.path().to_path_buf()));
+    }
+    if let Some(copy) = photo.copy()
+        && copy < MIN_COPY_NUMBER
+    {
+        return Err(AlbumError::InvalidCopy(copy));
     }
     Ok(())
+}
+
+/// One entry in an album file: original photos serialize as a plain path string
+/// so existing album files stay compatible; virtual copies serialize as an object.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(untagged)]
+enum StoredAlbumPhoto {
+    Path(PathBuf),
+    Copy { path: PathBuf, copy: u32 },
+}
+
+impl From<&PhotoId> for StoredAlbumPhoto {
+    fn from(id: &PhotoId) -> Self {
+        match id.copy() {
+            None => Self::Path(id.path().to_path_buf()),
+            Some(copy) => Self::Copy {
+                path: id.path().to_path_buf(),
+                copy,
+            },
+        }
+    }
+}
+
+impl TryFrom<StoredAlbumPhoto> for PhotoId {
+    type Error = AlbumError;
+
+    fn try_from(entry: StoredAlbumPhoto) -> Result<Self, Self::Error> {
+        match entry {
+            StoredAlbumPhoto::Path(path) => Ok(Self::original(path)),
+            StoredAlbumPhoto::Copy { path, copy } => {
+                Self::new(path, Some(copy)).ok_or(AlbumError::InvalidCopy(copy))
+            }
+        }
+    }
 }
 
 /// The JSON layout of one album file.
@@ -106,7 +152,7 @@ fn check_path(photo: &Path) -> Result<(), AlbumError> {
 struct AlbumFile {
     format_version: u32,
     name: String,
-    photos: Vec<PathBuf>,
+    photos: Vec<StoredAlbumPhoto>,
 }
 
 impl NamedFile for Album {
@@ -130,7 +176,7 @@ impl NamedFile for Album {
         serde_json::to_vec_pretty(&AlbumFile {
             format_version: ALBUM_FORMAT_VERSION,
             name: self.name.clone(),
-            photos: self.photos.clone(),
+            photos: self.photos.iter().map(StoredAlbumPhoto::from).collect(),
         })
     }
 
@@ -142,7 +188,13 @@ impl NamedFile for Album {
                 file.format_version
             ));
         }
-        Self::new(&file.name, &file.photos).map_err(|error| error.to_string())
+        let photos: Vec<PhotoId> = file
+            .photos
+            .into_iter()
+            .map(PhotoId::try_from)
+            .collect::<Result<_, _>>()
+            .map_err(|error| error.to_string())?;
+        Self::new(&file.name, &photos).map_err(|error| error.to_string())
     }
 }
 
@@ -155,7 +207,7 @@ impl AlbumStore {
     }
 
     /// Add photos to an album and return how many were not in it yet.
-    pub fn add_photos(&mut self, album: &str, photos: &[PathBuf]) -> Result<usize, AlbumError> {
+    pub fn add_photos(&mut self, album: &str, photos: &[PhotoId]) -> Result<usize, AlbumError> {
         let mut changed = self.album(album)?.clone();
         let added = changed.add(photos)?;
         if added > 0 {
@@ -165,7 +217,7 @@ impl AlbumStore {
     }
 
     /// Remove photos from an album and return how many were in it.
-    pub fn remove_photos(&mut self, album: &str, photos: &[PathBuf]) -> Result<usize, AlbumError> {
+    pub fn remove_photos(&mut self, album: &str, photos: &[PhotoId]) -> Result<usize, AlbumError> {
         let mut changed = self.album(album)?.clone();
         let removed = changed.remove(photos);
         if removed > 0 {

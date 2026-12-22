@@ -15,17 +15,31 @@ use crate::ui::test_id::TestId as _;
 /// rated, so it has only the former.
 pub(super) fn with_badges(cell: Stateful<Div>, photo: &ShownPhoto<'_>) -> Stateful<Div> {
     let (name, marks) = (photo.name, photo.marks);
+    let copy_badge = photo.copy.map(|copy| {
+        div()
+            .absolute()
+            .left(px(6.0))
+            .top(px(6.0))
+            .px_1()
+            .rounded(RADIUS)
+            .bg(theme().panel.opacity(0.85))
+            .text_size(px(10.0))
+            .text_color(theme().text)
+            .test_id(format!("copy-badge:{name}:{copy}"))
+            .child(format!("Copy {copy}"))
+    });
     let resting = (!marks.is_unmarked())
         .then(|| badge(marks, resting_stars(marks)).test_id(format!("marks:{name}")));
     if photo.missing {
-        return cell.children(resting);
+        return cell.children(copy_badge).children(resting);
     }
-    // Names are not unique in an album, paths are.
-    let group = SharedString::from(format!("thumbnail-marks:{}", photo.path.display()));
-    let clickable = star_row(name, photo.path, marks.rating, THUMBNAIL_STARS).into_any_element();
+    // Names are not unique in an album or with virtual copies; PhotoId display is.
+    let group = SharedString::from(format!("thumbnail-marks:{}", photo.id));
+    let clickable = star_row(name, &photo.id, marks.rating, THUMBNAIL_STARS).into_any_element();
     // Both are laid out, as only the visibility can follow the pointer. An invisible element
     // gets no mouse events.
     cell.group(group.clone())
+        .children(copy_badge)
         .children(resting.map(|badge| badge.group_hover(group.clone(), |style| style.invisible())))
         .child(
             badge(marks, Some(clickable))
