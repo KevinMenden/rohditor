@@ -1,8 +1,11 @@
 //! How a before/after comparison divides the viewport between the two images.
 //!
-//! Both images share one [`super::ViewState`]: each is fitted, zoomed and
-//! panned the same way within its [`Pane`], so the same part of the photo is
-//! always shown on both sides.
+//! While linked, the default, both images follow one [`ViewState`]: each is
+//! fitted, zoomed and panned the same way within its [`Pane`], so the same part
+//! of the photo is shown on both sides. A candidate, being another photo, can be
+//! unlinked to zoom and pan on its own.
+
+use super::{FittedImage, ViewState};
 
 type Pair = [f32; 2];
 
@@ -156,6 +159,8 @@ pub struct ComparisonView {
     /// The divider's place, `0..1` along the split's axis of the viewport. Both splits
     /// share it.
     split: f32,
+    /// The candidate's own view while it is unlinked from the edit's.
+    own_view: Option<ViewState>,
 }
 
 impl Default for ComparisonView {
@@ -163,6 +168,7 @@ impl Default for ComparisonView {
         Self {
             mode: None,
             split: 0.5,
+            own_view: None,
         }
     }
 }
@@ -175,11 +181,53 @@ impl ComparisonView {
 
     /// Show `mode`, or stop comparing when it is shown already.
     pub fn toggle(&mut self, mode: ComparisonMode) {
-        self.mode = (self.mode != Some(mode)).then_some(mode);
+        if self.mode == Some(mode) {
+            self.stop();
+        } else {
+            self.mode = Some(mode);
+        }
     }
 
     pub fn stop(&mut self) {
         self.mode = None;
+        self.link();
+    }
+
+    /// Whether the candidate is shown with the edit's zoom and pan.
+    pub const fn is_linked(&self) -> bool {
+        self.own_view.is_none()
+    }
+
+    /// The view to show the candidate with, next to the edit shown with `edit`.
+    pub fn candidate_view(
+        &self,
+        edit: &ViewState,
+        edit_image: FittedImage,
+        candidate_image: FittedImage,
+    ) -> ViewState {
+        self.own_view
+            .unwrap_or_else(|| edit.shown_on(edit_image, candidate_image))
+    }
+
+    /// Let the candidate zoom and pan on its own, starting from what it shows now.
+    pub fn unlink(
+        &mut self,
+        edit: &ViewState,
+        edit_image: FittedImage,
+        candidate_image: FittedImage,
+    ) {
+        self.own_view = Some(self.candidate_view(edit, edit_image, candidate_image));
+    }
+
+    /// Show the candidate with the edit's zoom and pan again.
+    pub fn link(&mut self) {
+        self.own_view = None;
+    }
+
+    /// The view that zoom and pan over the candidate change while it is unlinked. While linked
+    /// they change the edit's view.
+    pub fn unlinked_view_mut(&mut self) -> Option<&mut ViewState> {
+        self.own_view.as_mut()
     }
 
     /// The divider's place, `0..1` along the split's axis of the viewport: from the left in
@@ -412,6 +460,114 @@ mod tests {
         let layout = split.layout(VIEWPORT);
         assert_eq!(layout.before.expect("before").visible.size[0], 800.0);
         assert_eq!(layout.after.expect("after").visible.size[0], 0.0);
+    }
+
+    /// The viewport both panes of the view tests have.
+    const PANE: Pair = [400.0, 600.0];
+
+    fn fitted(size: Pair) -> FittedImage {
+        FittedImage {
+            size,
+            fit_scale: crate::view::fit_scale(PANE, size),
+        }
+    }
+
+    fn zoom_and_pan(view: &mut ViewState, image: FittedImage, delta: Pair) {
+        view.zoom_by(image.fit_scale, PANE, image.size, None, 500.0);
+        view.pan_by(image.fit_scale, PANE, image.size, delta);
+    }
+
+    /// The image position `0..1` at the pane's center, and the zoom relative to fit.
+    fn shown(view: ViewState, image: FittedImage) -> [f64; 3] {
+        let placement = view.placement(image.fit_scale, [0.0, 0.0], image.size);
+        let (x, y) = placement.to_image([0.0, 0.0]);
+        [
+            x,
+            y,
+            f64::from(view.scale(image.fit_scale) / image.fit_scale),
+        ]
+    }
+
+    fn assert_same_place(a: [f64; 3], b: [f64; 3]) {
+        assert!(
+            (0..3).all(|i| (a[i] - b[i]).abs() < 1.0e-5),
+            "{a:?} != {b:?}"
+        );
+    }
+
+    #[test]
+    fn linked_views_of_equal_images_are_identical_and_move_together() {
+        let image = fitted([3000.0, 2000.0]);
+        let compare = view(ComparisonMode::SideBySide);
+        let mut edit = ViewState::default();
+        assert!(compare.is_linked());
+        assert_eq!(compare.candidate_view(&edit, image, image), edit);
+        zoom_and_pan(&mut edit, image, [30.0, -17.0]);
+        assert_eq!(compare.candidate_view(&edit, image, image), edit);
+    }
+
+    #[test]
+    fn a_portrait_next_to_a_landscape_keeps_relative_zoom_and_place() {
+        let landscape = fitted([3000.0, 2000.0]);
+        let portrait = fitted([2000.0, 3000.0]);
+        let compare = view(ComparisonMode::SideBySide);
+        let mut edit = ViewState::default();
+        assert!(compare.candidate_view(&edit, landscape, portrait).is_fit());
+        zoom_and_pan(&mut edit, landscape, [30.0, -17.0]);
+        let candidate = compare.candidate_view(&edit, landscape, portrait);
+        assert_same_place(shown(edit, landscape), shown(candidate, portrait));
+    }
+
+    #[test]
+    fn unlinked_views_stay_put_until_linked_again() {
+        let landscape = fitted([3000.0, 2000.0]);
+        let portrait = fitted([2000.0, 3000.0]);
+        let mut compare = view(ComparisonMode::SideBySide);
+        let mut edit = ViewState::default();
+        zoom_and_pan(&mut edit, landscape, [30.0, -17.0]);
+        assert_eq!(compare.unlinked_view_mut(), None);
+
+        let linked = compare.candidate_view(&edit, landscape, portrait);
+        compare.unlink(&edit, landscape, portrait);
+        assert!(!compare.is_linked());
+        assert_eq!(
+            compare.candidate_view(&edit, landscape, portrait),
+            linked,
+            "nothing jumps"
+        );
+
+        zoom_and_pan(&mut edit, landscape, [-50.0, 8.0]);
+        assert_eq!(compare.candidate_view(&edit, landscape, portrait), linked);
+        compare.unlink(&edit, landscape, portrait);
+        assert_eq!(
+            compare.candidate_view(&edit, landscape, portrait),
+            linked,
+            "unlinking again changes nothing"
+        );
+
+        let kept = edit;
+        zoom_and_pan(
+            compare.unlinked_view_mut().expect("unlinked"),
+            portrait,
+            [5.0, 40.0],
+        );
+        assert_eq!(edit, kept);
+        assert_ne!(compare.candidate_view(&edit, landscape, portrait), linked);
+
+        compare.link();
+        assert_eq!(
+            compare.candidate_view(&edit, landscape, portrait),
+            edit.shown_on(landscape, portrait)
+        );
+
+        for end in [ComparisonView::stop as fn(&mut ComparisonView), |compare| {
+            compare.toggle(ComparisonMode::SideBySide)
+        }] {
+            let mut compare = view(ComparisonMode::SideBySide);
+            compare.unlink(&edit, landscape, portrait);
+            end(&mut compare);
+            assert!(compare.is_linked());
+        }
     }
 
     #[test]

@@ -70,7 +70,9 @@ fn edit_like_reference_text(reference: &str, photos: &str) -> String {
          4. Correct each photo's exposure and white balance with set_parameters (relative \
          changes such as {{\"light.exposure\": {{\"add\": 0.3}}}} work well) or auto_adjust, \
          until its photo_stats and preview sit where the reference's do. The photos may be lit \
-         differently, so match how they look, not the numbers.\n\
+         differently, so match how they look, not the numbers. If the tones still differ, \
+         match_tone fits the tone curve to the reference's; keep it only if the preview looks \
+         right.\n\
          5. Compare each photo's edited render_preview with the reference's, adjust, and \
          repeat a few times at most. Stop when they look alike.\n\
          \n\

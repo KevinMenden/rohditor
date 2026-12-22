@@ -176,6 +176,16 @@ pub struct MoveCursor(pub GridStep);
 #[action(namespace = rohditor, no_json)]
 pub struct RatePhotos(pub u8);
 
+/// A click on one of a photo's stars. It rates that photo, and the other selected photos too if
+/// it is one of them. Unlike [`RatePhotos`] it never auto-advances, so that a second click can
+/// take the rating away.
+#[derive(Debug, Clone, PartialEq, Eq, Action)]
+#[action(namespace = rohditor, no_json)]
+pub struct RatePhoto {
+    pub photo: std::path::PathBuf,
+    pub rating: u8,
+}
+
 /// Give the selected photos this color label, or take it away when they all have it already.
 /// `None` takes any label away.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Action)]

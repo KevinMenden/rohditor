@@ -85,8 +85,8 @@ pub use pipeline::{
 };
 pub use plugin_stage::PluginSet;
 pub use rendering::{
-    BASE_RENDERING_LUT_SIZE, BaseRenderingLut, HDR_SHOULDER_KNEE, ROHDITOR_STANDARD_MIDDLE_GRAY,
-    base_rendering_lut, standard_base_rendering_lut,
+    BASE_RENDERING_LUT_SIZE, BaseRenderingLut, HDR_SHOULDER_KNEE, base_rendering_lut,
+    standard_base_rendering_lut,
 };
 pub use resample::{
     AREA_REDUCTION_ALGORITHM_VERSION, AreaAxisSample, AreaReductionAxis, AreaReductionPlan,

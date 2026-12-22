@@ -41,8 +41,10 @@ pub(crate) fn is_measured(format_hint: FormatHint) -> bool {
 /// photosite at (`x`, `y`) has the color `color_at(x, y)` (0 red, 1 green,
 /// 2 blue). Canon channels saturate at slightly different values (the EOS 50D
 /// at 0.90, 0.92 and 0.90 of its metadata white), so each color is measured on
-/// its own: the top of its clipped plateau when it has one, otherwise the
-/// metadata white, raised to the color's maximum if the data goes past it.
+/// its own: the top of its clipped plateau when it has one. A color without a
+/// plateau shares the sensor's level: the highest plateau of the others or,
+/// without any, the metadata white raised to the data's maximum. Colors on
+/// unrelated levels would be scaled apart, which tints the whole photo.
 pub(crate) fn measured(
     mosaic: &[u16],
     row_stride: usize,
@@ -56,15 +58,27 @@ pub(crate) fn measured(
     let black = black_levels.iter().sum::<f32>() / black_levels.len().max(1) as f32;
     let metadata_white = white_levels.iter().copied().fold(0.0, f32::max);
     let histograms = histograms(mosaic, row_stride, area, color_at);
-    histograms
-        .map(|histogram| channel_white(&histogram, black, metadata_white))
-        .to_vec()
+    let maxima = histograms.each_ref().map(|histogram| {
+        histogram
+            .iter()
+            .rposition(|count| *count > 0)
+            .unwrap_or_default()
+    });
+    let plateaus: [Option<f32>; 3] = std::array::from_fn(|color| {
+        is_plateau(&histograms[color], maxima[color], black, metadata_white)
+            .then_some(maxima[color] as f32)
+    });
+    let shared = plateaus
+        .into_iter()
+        .flatten()
+        .reduce(f32::max)
+        .unwrap_or(metadata_white)
+        .max(maxima.into_iter().max().unwrap_or_default() as f32);
+    plateaus.map(|plateau| plateau.unwrap_or(shared)).to_vec()
 }
 
-fn channel_white(histogram: &[u64], black: f32, metadata_white: f32) -> f32 {
-    let Some(maximum) = histogram.iter().rposition(|count| *count > 0) else {
-        return metadata_white;
-    };
+/// Whether the values just below `maximum` are a clipped plateau.
+fn is_plateau(histogram: &[u64], maximum: usize, black: f32, metadata_white: f32) -> bool {
     let window = (PLATEAU_WINDOW * (maximum as f32 - black)).ceil().max(1.0) as usize;
     let top_start = maximum.saturating_sub(window - 1);
     let below_start = top_start.saturating_sub(window);
@@ -74,12 +88,7 @@ fn channel_white(histogram: &[u64], black: f32, metadata_white: f32) -> f32 {
     // no range to place the plateau in, so the plateau test decides alone.
     let high_enough = metadata_white <= black
         || (maximum as f32 - black) / (metadata_white - black) > MIN_PLATEAU_LEVEL;
-    if high_enough && top_sites >= MIN_PLATEAU_SITES && top_sites >= MIN_PLATEAU_RATIO * below_sites
-    {
-        maximum as f32
-    } else {
-        metadata_white.max(maximum as f32)
-    }
+    high_enough && top_sites >= MIN_PLATEAU_SITES && top_sites >= MIN_PLATEAU_RATIO * below_sites
 }
 
 /// One value histogram per color. Colors beyond blue (a fourth CFA color) are
@@ -140,17 +149,19 @@ mod tests {
         measured(data, WIDTH, area, |_, _| 1, &[black], &[metadata_white])[1]
     }
 
-    #[test]
-    fn each_color_is_measured_on_its_own() {
-        // RGGB with red clipped at 13060 and blue never reaching white.
+    fn rggb(x: usize, y: usize) -> usize {
+        [[0, 1], [1, 2]][y % 2][x % 2]
+    }
+
+    /// The measured whites of an RGGB mosaic whose upper half holds `values`
+    /// (red, green, blue), over a dark lower half.
+    fn rggb_whites(values: [u16; 3], metadata_white: f32) -> Vec<f32> {
         let mut data = vec![2000; WIDTH * WIDTH];
-        let rggb = |x: usize, y: usize| [[0, 1], [1, 2]][y % 2][x % 2];
-        for y in 0..WIDTH {
-            for x in 0..WIDTH {
-                if rggb(x, y) == 0 && y < 20 {
-                    data[y * WIDTH + x] = 13_060;
-                }
-            }
+        for (index, site) in data[..WIDTH * WIDTH / 2].iter_mut().enumerate() {
+            // Values below 10000 vary, so only a clipped color has a plateau.
+            let value = values[rggb(index % WIDTH, index / WIDTH)];
+            let spread = if value < 10_000 { index as u16 * 5 } else { 0 };
+            *site = value - spread;
         }
         let area = ImageRect {
             x: 0,
@@ -158,11 +169,32 @@ mod tests {
             width: WIDTH,
             height: WIDTH,
         };
+        measured(&data, WIDTH, area, rggb, &[1024.0; 4], &[metadata_white])
+    }
 
+    #[test]
+    fn clipped_colors_keep_their_own_levels() {
+        // EOS 50D: green saturates a little above red and blue.
         assert_eq!(
-            measured(&data, WIDTH, area, rggb, &[1024.0; 4], &[14_512.0]),
-            [13_060.0, 14_512.0, 14_512.0]
+            rggb_whites([13_060, 13_300, 13_050], 14_512.0),
+            [13_060.0, 13_300.0, 13_050.0]
         );
+    }
+
+    #[test]
+    fn colors_that_do_not_clip_share_the_measured_level() {
+        // EOS Rebel T4i: only green clips, above a metadata white that is too
+        // low. Red and blue at the metadata white would tint the photo violet.
+        assert_eq!(rggb_whites([9_000, 13_583, 9_900], 12_277.0), [13_583.0; 3]);
+        // The same with a metadata white that is too high.
+        assert_eq!(rggb_whites([13_060, 9_000, 9_900], 14_512.0), [13_060.0; 3]);
+    }
+
+    #[test]
+    fn data_past_white_without_a_plateau_raises_every_color() {
+        // The brightest green site is 9900 less one step of the spread.
+        assert_eq!(rggb_whites([5_000, 9_900, 6_000], 9_000.0), [9_895.0; 3]);
+        assert_eq!(rggb_whites([5_000, 9_900, 6_000], 12_000.0), [12_000.0; 3]);
     }
 
     #[test]

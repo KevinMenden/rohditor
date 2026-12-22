@@ -2,12 +2,13 @@
 //! Elsewhere there is no menu bar: the title bar's buttons and the command palette do this.
 
 use gpui::{Action, App, Menu, MenuItem, OsAction};
+use rohditor_catalog::marks::{ColorLabel, MAX_RATING, PickFlag};
 
 use crate::actions::{
-    ActualPixels, CloseFile, Command, CopySettings, Export, ExportSelection, Hide, OpenFile,
-    OpenFolder, OpenSettings, PasteSettings, Quit, Redo, RefreshFolders, Save, SyncSettings,
-    ToggleClipping, ToggleCommandPalette, ToggleDevelop, ToggleFiles, ToggleFilmstrip,
-    ToggleHdrHeadroom, Undo, ZoomToFit,
+    ActualPixels, CloseFile, Command, CopySettings, Export, ExportSelection, FlagPhotos, Hide,
+    LabelPhotos, OpenFile, OpenFolder, OpenSettings, PasteSettings, Quit, RatePhotos, Redo,
+    RefreshFolders, Save, SyncSettings, ToggleClipping, ToggleCommandPalette, ToggleDevelop,
+    ToggleFiles, ToggleFilmstrip, ToggleHdrHeadroom, Undo, ZoomToFit,
 };
 
 /// Sets the menu bar on macOS. Its entries show the keys bound to their commands, so call it
@@ -49,6 +50,7 @@ fn menus() -> Vec<Menu> {
             item(PasteSettings),
             item(SyncSettings),
         ]),
+        Menu::new("Photo").items(photo_entries()),
         Menu::new("View").items([
             item(ZoomToFit),
             item(ActualPixels),
@@ -62,6 +64,20 @@ fn menus() -> Vec<Menu> {
             item(ToggleCommandPalette),
         ]),
     ]
+}
+
+/// Rating, color label and pick flag of the selected photos.
+fn photo_entries() -> Vec<MenuItem> {
+    let mut entries: Vec<_> = (0..=MAX_RATING)
+        .map(|rating| item(RatePhotos(rating)))
+        .collect();
+    entries.push(MenuItem::separator());
+    let labels = ColorLabel::ALL.into_iter().map(Some).chain([None]);
+    entries.extend(labels.map(|label| item(LabelPhotos(label))));
+    entries.push(MenuItem::separator());
+    let flags = [PickFlag::Picked, PickFlag::Rejected, PickFlag::Unflagged];
+    entries.extend(flags.map(|flag| item(FlagPhotos(flag))));
+    entries
 }
 
 /// The entry that runs `action`, named as the command palette names it.
@@ -85,7 +101,7 @@ mod tests {
     fn every_entry_is_a_named_command() {
         let menus = menus();
         let names: Vec<_> = menus.iter().map(|menu| menu.name.as_ref()).collect();
-        assert_eq!(names, ["Rohditor", "File", "Edit", "View"]);
+        assert_eq!(names, ["Rohditor", "File", "Edit", "Photo", "View"]);
         for menu in &menus {
             for entry in &menu.items {
                 if let MenuItem::Action { name, .. } = entry {
@@ -93,5 +109,40 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn the_photo_menu_marks_photos() {
+        let menus = menus();
+        let photo = menus.iter().find(|menu| menu.name.as_ref() == "Photo");
+        let names: Vec<_> = photo
+            .expect("a Photo menu")
+            .items
+            .iter()
+            .filter_map(|entry| match entry {
+                MenuItem::Action { name, .. } => Some(name.as_ref()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "No stars",
+                "Rate 1 star",
+                "Rate 2 stars",
+                "Rate 3 stars",
+                "Rate 4 stars",
+                "Rate 5 stars",
+                "Label red",
+                "Label yellow",
+                "Label green",
+                "Label blue",
+                "Label purple",
+                "No label",
+                "Pick",
+                "Reject",
+                "Unflag",
+            ]
+        );
     }
 }

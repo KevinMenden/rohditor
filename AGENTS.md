@@ -127,7 +127,13 @@ the rest. Name the branch after the issue, starting with its number: `<N>-<short
 - Don't bump the version in a PR; Kevin bumps it occasionally on its own. All crates share the
   single `[workspace.package] version` in the root `Cargo.toml` (never give a crate its own
   version).
-- Don't create extra documentation unless you are asked to do so.
+- Keep the user guide (`docs/user-guide`, an mdBook) up to date: a PR that changes what users see or
+  do (a new feature, a changed control, default, setting or shortcut) updates or adds its guide page
+  in the same PR. An internal change does not. Start a new page from `src/_template.md`, list it in
+  `src/SUMMARY.md`, keep it under about 300 words (split it rather than let it grow), and retake a
+  screenshot that no longer matches the app (`screenshots.txt` says how). Check it with
+  `mdbook build docs/user-guide && ./scripts/check-user-guide.py`.
+- Apart from the user guide, don't create extra documentation unless you are asked to do so.
 - Don't add "Generated with Claude Code" lines, `Co-Authored-By` trailers or session links to commit messages or PR descriptions.
 - This is currently pre-release and not stable. We don't need to be backwards compatible in anyway. Breaking changes and API changes are okay and the better option.
 

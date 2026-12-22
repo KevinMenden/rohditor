@@ -9,6 +9,9 @@ use rohditor_edit::NormalizedCropRect;
 use super::*;
 use crate::coordinator::{JobKind, fake_frame};
 use crate::document::PreviewIntent;
+use crate::preview_cache::PreviewCacheHits;
+
+mod candidate;
 
 const TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -67,8 +70,12 @@ fn queue_edit(
 /// What the document made of the events of one run: the frames each lane received.
 #[derive(Default)]
 struct Delivered {
+    /// The newest frame of the comparison lane.
     before: Option<WorkerImage>,
+    /// The sizes of all frames of the comparison lane, in order.
+    before_sizes: Vec<(usize, usize)>,
     edit: bool,
+    edit_cache_hits: Option<PreviewCacheHits>,
 }
 
 /// Feed worker events to the document until `done` holds, as a frontend does.
@@ -90,25 +97,43 @@ fn drain(
             }
             let event = match document.comparison_worker_event(event) {
                 ComparisonEvent::Handled { image } => {
-                    delivered.before = image.or(delivered.before.take());
+                    if let Some(image) = image {
+                        delivered.before_sizes.push((image.width, image.height));
+                        delivered.before = Some(image);
+                    }
+                    document.follow_comparison(coordinator, PreviewOptions::default());
                     continue;
                 }
                 ComparisonEvent::Other(event) => event,
             };
             match *event {
-                WorkerEvent::PreviewReady { ticket, .. } => {
+                WorkerEvent::PreviewReady {
+                    ticket,
+                    diagnostics,
+                    ..
+                } => {
                     assert_eq!(ticket.lane, PreviewLane::Edited);
-                    delivered.edit |= document.accepts_preview(ticket, PreviewIntent::CommittedFit);
+                    if document.accepts_preview(ticket, PreviewIntent::CommittedFit) {
+                        delivered.edit = true;
+                        delivered.edit_cache_hits = Some(diagnostics.cache_hits);
+                    }
                 }
                 WorkerEvent::Progress {
+                    document_id,
                     job,
                     revision,
                     preview_ticket,
                     export_id,
                     detail,
+                } if document_id == document.id => {
+                    document.job_progress(job, revision, preview_ticket, export_id, detail);
+                }
+                WorkerEvent::Failed {
+                    document_id,
+                    job,
+                    message,
                     ..
-                } => document.job_progress(job, revision, preview_ticket, export_id, detail),
-                WorkerEvent::Failed { job, message, .. } => panic!("{job} failed: {message}"),
+                } if document_id == document.id => panic!("{job} failed: {message}"),
                 _ => {}
             }
         }

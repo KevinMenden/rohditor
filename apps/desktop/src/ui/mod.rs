@@ -15,6 +15,7 @@ pub mod search_list;
 pub mod selectable;
 pub mod slider;
 pub mod spinner;
+pub mod star_rating;
 pub mod test_id;
 pub mod text_input;
 pub mod toggle;

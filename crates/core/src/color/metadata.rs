@@ -14,11 +14,13 @@ use rohditor_image::{
 };
 use rohditor_raw::{CameraColorMatrix, CameraMatrixOrigin, RawFileInfo};
 
+use super::illuminant_blend::{Calibration, blend_calibrations};
 use super::transforms::{
     LINEAR_REC2020_TO_XYZ_D65, Matrix3, XYZ_D65_TO_LINEAR_REC2020, XYZ_D65_TO_LINEAR_SRGB,
 };
 use crate::white_balance::{
     WhiteBalanceCoordinates, coordinates_from_camera_gains_relative_to_as_shot,
+    correlated_temperature,
 };
 use crate::{OutputPolicy, PipelineError};
 
@@ -40,7 +42,16 @@ impl ProfileLook {
         profile: &MatrixCameraProfile,
         calibration: &rohditor_camera_profile::MatrixCalibration,
     ) -> Result<Option<Self>, PipelineError> {
-        if calibration.hue_sat_map.is_none() && profile.look_table.is_none() {
+        Self::new(calibration.hue_sat_map.clone(), profile.look_table.clone())
+    }
+
+    /// The look of a hue/saturation map and a look table, or `None` without
+    /// either.
+    fn new(
+        hue_sat_map: Option<ProfileTable>,
+        look_table: Option<ProfileTable>,
+    ) -> Result<Option<Self>, PipelineError> {
+        if hue_sat_map.is_none() && look_table.is_none() {
             return Ok(None);
         }
         let (to_prophoto, from_prophoto) =
@@ -53,8 +64,8 @@ impl ProfileLook {
         Ok(Some(Self {
             to_prophoto,
             from_prophoto,
-            hue_sat_map: calibration.hue_sat_map.clone(),
-            look_table: profile.look_table.clone(),
+            hue_sat_map,
+            look_table,
         }))
     }
 
@@ -207,9 +218,8 @@ enum CameraProfileKeyMode {
     Automatic,
     Matrix {
         calibrations: Vec<ProfileCalibrationKey>,
-        /// Content fingerprints of the tables the pipeline will apply: the
-        /// preferred calibration's hue/saturation map and the look table.
-        tables: [Option<u64>; 2],
+        /// Content fingerprint of the look table.
+        look_table: Option<u64>,
     },
 }
 
@@ -218,6 +228,9 @@ struct ProfileCalibrationKey {
     illuminant: CalibrationIlluminant,
     xyz_to_camera: [u32; 9],
     forward_camera_to_xyz_d50: Option<[u32; 9]>,
+    /// Content fingerprint of the hue/saturation map. Every calibration's map
+    /// counts, since the pipeline blends them by white balance.
+    hue_sat_map: Option<u64>,
 }
 
 /// Exact cache identity for the selected camera-profile evaluator input.
@@ -275,19 +288,13 @@ pub fn camera_profile_key(selection: &CameraProfileSelection) -> CameraProfileKe
                                 .expect("a 3x3 matrix always has nine values")
                         },
                     ),
+                    hue_sat_map: calibration.hue_sat_map.as_ref().map(table_fingerprint),
                 })
                 .collect::<Vec<_>>();
             calibrations.sort_by_key(|calibration| calibration.illuminant.priority());
-            let tables = [
-                profile
-                    .preferred_calibration()
-                    .and_then(|calibration| calibration.hue_sat_map.as_ref()),
-                profile.look_table.as_ref(),
-            ]
-            .map(|table| table.map(table_fingerprint));
             CameraProfileKeyMode::Matrix {
                 calibrations,
-                tables,
+                look_table: profile.look_table.as_ref().map(table_fingerprint),
             }
         }
     };
@@ -399,6 +406,8 @@ pub fn resolve_camera_color(
         transform.unbalanced_camera_to_xyz,
         white_balance,
     )?;
+    let transform =
+        blend_for_white_balance(calibration, selection, transform, white_balance_gains)?;
     let as_shot_gains = crate::cpu::white_balance_gains_from_calibration(
         calibration.as_shot_white_balance,
         transform.unbalanced_camera_to_xyz,
@@ -429,6 +438,87 @@ pub fn resolve_camera_color(
         "resolved camera color"
     );
     Ok(resolved)
+}
+
+/// `transform` with its matrix, and a DCP's hue/saturation map, blended
+/// between the calibrations for the white that `gains` balance, as the DNG
+/// specification does: a tungsten photo gets the tungsten matrix, a daylight
+/// photo the daylight one, and a photo in between a mix of both. The white
+/// balance itself keeps using the preferred calibration, so the
+/// Temperature/Tint coordinates do not move. Gains that describe no physical
+/// white keep `transform`.
+fn blend_for_white_balance(
+    calibration: &CameraCalibration,
+    selection: &CameraProfileSelection,
+    mut transform: CameraColorTransform,
+    gains: WhiteBalanceGains,
+) -> Result<CameraColorTransform, PipelineError> {
+    let calibrations = match selection {
+        CameraProfileSelection::Automatic => automatic_calibrations(calibration)?,
+        CameraProfileSelection::Matrix(profile) => profile
+            .calibrations
+            .iter()
+            .filter_map(|calibration| {
+                Some(Calibration {
+                    temperature: correlated_temperature(profile_white(calibration.illuminant))?,
+                    xyz_to_camera: Matrix3::new(calibration.xyz_to_camera),
+                    forward_camera_to_xyz_d50: calibration
+                        .forward_camera_to_xyz_d50
+                        .map(Matrix3::new),
+                    hue_sat_map: calibration.hue_sat_map.as_ref(),
+                })
+            })
+            .collect(),
+    };
+    let Some(blended) = blend_calibrations(&calibrations, gains) else {
+        return Ok(transform);
+    };
+    transform.camera_to_xyz_d65 = blended.camera_to_xyz_d65;
+    transform.camera_to_linear_rec2020 = blended.camera_to_xyz_d65.then(XYZ_D65_TO_LINEAR_REC2020);
+    if let CameraProfileSelection::Matrix(profile) = selection {
+        transform.profile_look = ProfileLook::new(
+            blended.hue_sat_map.map(std::borrow::Cow::into_owned),
+            profile.look_table.clone(),
+        )?;
+    }
+    transform.source_illuminant = format!(
+        "{} at {:.0} K",
+        transform.source_illuminant, blended.temperature
+    );
+    Ok(transform)
+}
+
+/// Every usable color matrix of the RAW file, or the decoder's fallback
+/// matrix as a D65 calibration.
+fn automatic_calibrations(
+    calibration: &CameraCalibration,
+) -> Result<Vec<Calibration<'static>>, PipelineError> {
+    let mut calibrations = Vec::new();
+    for matrix in &calibration.color_matrices {
+        let (xyz_to_camera, name, _) = parse_camera_matrix(matrix)?;
+        if let Some(temperature) =
+            illuminant(&name).and_then(|(white, _)| correlated_temperature(white))
+        {
+            calibrations.push(Calibration {
+                temperature,
+                xyz_to_camera,
+                forward_camera_to_xyz_d50: None,
+                hue_sat_map: None,
+            });
+        }
+    }
+    if calibrations.is_empty()
+        && let Some(xyz_to_camera) = fallback_xyz_to_camera(calibration)?
+        && let Some(temperature) = correlated_temperature(D65_WHITE)
+    {
+        calibrations.push(Calibration {
+            temperature,
+            xyz_to_camera,
+            forward_camera_to_xyz_d50: None,
+            hue_sat_map: None,
+        });
+    }
+    Ok(calibrations)
 }
 
 fn automatic_camera_color(
@@ -1031,6 +1121,88 @@ mod tests {
         )
         .expect("matrix profile should resolve");
         assert!(matrix_only.profile_look.is_none());
+    }
+
+    /// The Adobe matrices of a Sony ILCE-6400, for Standard Light A and D65.
+    fn dual_illuminant_calibration() -> CameraCalibration {
+        let matrix = |illuminant: &str, values: [f32; 9]| CameraColorMatrix {
+            illuminant: illuminant.to_owned(),
+            values: values.to_vec(),
+            origin: CameraMatrixOrigin::DecoderDatabase,
+        };
+        CameraCalibration {
+            color_matrices: vec![
+                matrix(
+                    "A",
+                    [
+                        0.9210, -0.4777, 0.0345, -0.4492, 1.3117, 0.1471, -0.0345, 0.0879, 0.6708,
+                    ],
+                ),
+                matrix(
+                    "D65",
+                    [
+                        0.7657, -0.2847, -0.0607, -0.4083, 1.1966, 0.2389, -0.0684, 0.1418, 0.5844,
+                    ],
+                ),
+            ],
+            ..calibration()
+        }
+    }
+
+    #[test]
+    fn automatic_color_follows_the_white_balance_but_the_balance_itself_does_not() {
+        let dual = dual_illuminant_calibration();
+        let daylight_only = CameraCalibration {
+            color_matrices: vec![dual.color_matrices[1].clone()],
+            ..dual.clone()
+        };
+        let resolve = |calibration: &CameraCalibration, temperature| {
+            resolve_camera_color(
+                calibration,
+                &CameraProfileSelection::Automatic,
+                WhiteBalance::TemperatureTint {
+                    temperature,
+                    tint: 0.0,
+                },
+            )
+            .expect("Sony calibration resolves")
+        };
+        let red = |color: &super::ResolvedCameraColor| {
+            color.camera_to_linear_rec2020.transform([1.0, 0.2, 0.1])
+        };
+
+        for temperature in [2_856.0, 4_000.0, 7_500.0] {
+            let blended = resolve(&dual, temperature);
+            let single = resolve(&daylight_only, temperature);
+            assert_eq!(blended.white_balance_gains, single.white_balance_gains);
+            assert_eq!(blended.as_shot_coordinates, single.as_shot_coordinates);
+            for channel in blended.camera_to_linear_rec2020.transform([1.0; 3]) {
+                assert_close(channel, 1.0, 1.0e-4);
+            }
+            let difference = red(&blended)
+                .iter()
+                .zip(red(&single))
+                .map(|(blended, single)| (blended - single).abs())
+                .fold(0.0, f32::max);
+            if temperature > 6_504.0 {
+                assert!(difference < 1.0e-5, "daylight moved by {difference}");
+            } else {
+                assert!(difference > 5.0e-3, "tungsten moved by only {difference}");
+            }
+        }
+    }
+
+    #[test]
+    fn profile_key_covers_the_map_of_every_calibration() {
+        let key = |sat_scale| {
+            let mut dual = profile_with_tables(0.5);
+            let mut tungsten = profile_with_tables(sat_scale).calibrations.remove(0);
+            tungsten.illuminant = CalibrationIlluminant::StandardLightA;
+            dual.calibrations.push(tungsten);
+            camera_profile_key(&CameraProfileSelection::Matrix(dual))
+        };
+        assert_eq!(key(0.8), key(0.8));
+        assert_ne!(key(0.8), key(0.9));
     }
 
     #[test]

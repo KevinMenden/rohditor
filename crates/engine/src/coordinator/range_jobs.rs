@@ -235,6 +235,7 @@ pub(super) fn with_base<T>(
     let cache_hits = preview_cache.prepare(&keys, frame);
     let preview_job = PreviewJob {
         ticket,
+        photo_id: ticket.document_id,
         frame: Arc::clone(frame),
         recipe: recipe.clone(),
         options,

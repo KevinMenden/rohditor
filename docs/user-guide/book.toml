@@ -1,0 +1,14 @@
+[book]
+title = "Rohditor User Guide"
+description = "How to use Rohditor, a fast, modern RAW photo editor."
+language = "en"
+
+[build]
+# A page listed in SUMMARY.md must exist; mdBook would otherwise write an empty one.
+create-missing = false
+
+[output.html]
+site-url = "/rohditor/"
+no-section-label = true
+git-repository-url = "https://github.com/KevinMenden/rohditor"
+edit-url-template = "https://github.com/KevinMenden/rohditor/edit/main/docs/user-guide/{path}"
