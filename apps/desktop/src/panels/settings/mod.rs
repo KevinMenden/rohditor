@@ -2,6 +2,8 @@
 //! searchable pane of rows (title, description and control). A change is used and saved at once;
 //! there is nothing to apply.
 
+mod agent_command;
+mod agents;
 mod credits;
 mod entries;
 mod library;
@@ -30,6 +32,7 @@ use crate::ui::keys::Cancel;
 use crate::ui::test_id::TestId as _;
 use crate::ui::text_input::{Changed, TextInput};
 use crate::ui::toggle::switch;
+use agents::AgentInputs;
 use credits::{CreditInputs, text_field};
 #[cfg(test)]
 pub(crate) use entries::SHOW_PLUGINS_SECTION;
@@ -66,6 +69,7 @@ pub struct SettingsDialog {
     collapsed: HashSet<SectionId>,
     content_scroll: ScrollHandle,
     credits: CreditInputs,
+    agent: AgentInputs,
 }
 
 impl EventEmitter<DismissEvent> for SettingsDialog {}
@@ -89,6 +93,7 @@ impl SettingsDialog {
         cx.observe(&session, |_, _, cx| cx.notify()).detach();
         cx.observe(&library, |_, _, cx| cx.notify()).detach();
         let credits = CreditInputs::new(&session, cx);
+        let agent = AgentInputs::new(&session, cx);
         Self {
             session,
             library,
@@ -98,6 +103,7 @@ impl SettingsDialog {
             collapsed: HashSet::new(),
             content_scroll: ScrollHandle::new(),
             credits,
+            agent,
         }
     }
 
@@ -297,6 +303,7 @@ impl SettingsDialog {
         let extra = match setting {
             Setting::NeuralModel => models::models_list(&self.session, session),
             Setting::Plugins => plugins::plugins_list(&self.session, session),
+            Setting::CustomAgent => Some(self.custom_agent_fields(cx)),
             Setting::LibraryFolders => library::folders_list(&self.library, self.library.read(cx)),
             _ => None,
         };
@@ -378,8 +385,8 @@ impl SettingsDialog {
                 &self.session,
                 session.model_install() == Some(&ModelInstall::Installing),
             ),
-            // Each plugin has its own switch in the list below the row.
-            Setting::Plugins => div().into_any_element(),
+            // Their controls are below the row: a switch for each plugin, the agent's fields.
+            Setting::Plugins | Setting::CustomAgent => div().into_any_element(),
             Setting::OutputGamut => choice_except(
                 "output-gamut",
                 setting.title(),

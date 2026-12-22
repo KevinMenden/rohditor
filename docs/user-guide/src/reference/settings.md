@@ -42,6 +42,7 @@ If you have several models for a task, click **Select** on the one to use.
 | --- | --- | --- |
 | **Automatic noise reduction** | Starts noisy photos with color noise reduction. Photos you have edited, and those with little noise, stay as they are. | On |
 | **Allow agents to edit photos** | Lets [AI agents](../agents/mcp-server.md) on your computer see and edit your photos. | Off |
+| **Custom agent** | The command of an [agent of your own](../agents/custom-agent.md), to choose in the Agent panel. | Empty |
 
 ## Library
 
