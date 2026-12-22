@@ -2,7 +2,7 @@
 
 use rohditor_core::NEURAL_FALLBACK_DEMOSAIC;
 use rohditor_demosaic::DemosaicAlgorithm;
-use rohditor_edit::{EditRecipe, OpticsAdjustments, RetouchAdjustments};
+use rohditor_edit::{EditRecipe, GeometryAdjustments, OpticsAdjustments, RetouchAdjustments};
 
 use crate::coordinator::PreviewResolution;
 use crate::document::PreviewIntent;
@@ -18,6 +18,8 @@ pub fn gpu_supports_recipe(recipe: &EditRecipe) -> bool {
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct GpuRefusal {
     source_scale: bool,
+    /// Decides the size of the display texture.
+    geometry: GeometryAdjustments,
     detail: bool,
     defringe: bool,
     optics: OpticsAdjustments,
@@ -28,6 +30,7 @@ impl GpuRefusal {
     pub(super) fn new(recipe: &EditRecipe, source_scale: bool) -> Self {
         Self {
             source_scale,
+            geometry: recipe.geometry.clone(),
             detail: recipe.capture_sharpening.is_active() || recipe.noise_reduction.is_active(),
             defringe: recipe.defringe.is_active(),
             optics: recipe.optics.clone(),
