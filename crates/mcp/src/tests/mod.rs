@@ -7,6 +7,7 @@ mod edits;
 mod export;
 mod live;
 mod masks;
+mod match_tone;
 mod presets;
 mod style;
 
@@ -36,26 +37,34 @@ use crate::{HeadlessHost, HostError, PhotoHost, PhotoServer, PreviewVariant, Roo
 /// Sensor size of the fixture frame: landscape and not square, so a swapped axis shows.
 const SENSOR: (usize, usize) = (96, 64);
 
-/// Decodes every file to the same frame: a smooth gradient over an RGGB mosaic.
+/// Decodes every file to the same frame: a smooth gradient over an RGGB mosaic. A file that
+/// holds `b"dim"` got half the light.
 struct FixtureDecoder;
+
+/// The black level of the fixture frame.
+const BLACK: f32 = 512.0;
 
 impl RawDecoder for FixtureDecoder {
     fn open(&self, path: &Path) -> Result<Box<dyn RawSession>, RawError> {
-        if fs::read(path).map_err(|error| RawError::Corrupt {
+        let contents = fs::read(path).map_err(|error| RawError::Corrupt {
             path: path.to_owned(),
             reason: error.to_string(),
-        })? == b"damaged"
-        {
+        })?;
+        if contents == b"damaged" {
             return Err(RawError::Corrupt {
                 path: path.to_owned(),
                 reason: "damaged fixture".to_owned(),
             });
         }
-        Ok(Box::new(FixtureSession))
+        let light = if contents == b"dim" { 0.5 } else { 1.0 };
+        Ok(Box::new(FixtureSession { light }))
     }
 }
 
-struct FixtureSession;
+struct FixtureSession {
+    /// What the light on the sensor is multiplied by.
+    light: f32,
+}
 
 impl RawSession for FixtureSession {
     fn probe(&mut self) -> Result<RawFileInfo, RawError> {
@@ -70,7 +79,8 @@ impl RawSession for FixtureSession {
                 let level = 600 + 15 * x + 10 * y;
                 // Green sites a little brighter, as in a real mosaic.
                 let green = (x + y) % 2 == 1;
-                (level + if green { 1_000 } else { 0 }) as u16
+                let level = level + if green { 1_000 } else { 0 };
+                (BLACK + (level as f32 - BLACK) * self.light) as u16
             })
             .collect();
         Ok(RawFrame {
@@ -119,7 +129,7 @@ fn fixture_info() -> RawFileInfo {
             },
         },
         black_levels: LevelPattern {
-            values: vec![512.0; 4],
+            values: vec![BLACK; 4],
             repeat_width: 2,
             repeat_height: 2,
             components_per_pixel: 1,
@@ -268,6 +278,7 @@ async fn the_server_offers_the_tools() {
             "list_photos",
             "list_presets",
             "list_style_skills",
+            "match_tone",
             "photo_info",
             "photo_stats",
             "render_preview",
@@ -285,6 +296,7 @@ async fn the_server_offers_the_tools() {
         "auto_adjust",
         "copy_settings",
         "export",
+        "match_tone",
         "reset",
         "save_preset",
         "set_mask_inverted",

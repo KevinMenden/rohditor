@@ -42,7 +42,8 @@ raw.pixls.us Canon files, broken decodes show magenta casts of 0.25 and more.
 
 Canon metadata white levels are wrong in both directions for many bodies (too low for the EOS 5D
 Mark IV, 80D and M200, too high for the 50D and 1000D), so the decoder measures each color's white
-level on the data of CR2 and CR3 files (`crates/raw/src/white_level.rs`). For those formats the
+level on the data of CR2 and CR3 files (`crates/raw/src/white_level.rs`). Colors that do not clip
+share the level of those that do, since unrelated levels tint the photo. For those formats the
 levels and saturation rows check that measurement rather than the metadata.
 
 Nikon NEF qualified on 222 raw.pixls.us files from over 60 bodies (D1-era to Z6 III) without

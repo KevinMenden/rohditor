@@ -24,6 +24,7 @@ mod jpeg;
 mod live;
 mod mask_tools;
 mod masks;
+mod match_tool;
 mod parameters;
 mod preset_tools;
 mod prompts;
@@ -59,6 +60,7 @@ pub use mask_tools::{
     AddMaskRequest, AddedMask, MaskInverted, MaskKind, MaskParametersSet, SetMaskInvertedRequest,
     SetMaskParametersRequest,
 };
+pub use match_tool::{MatchToneOutcome, MatchToneRequest};
 pub use parameters::{
     MaskParameterDescription, PARAMETERS_URI, ParameterCatalogue, ParameterDescription,
     SectionDescription,
