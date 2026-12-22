@@ -514,30 +514,26 @@ pub(super) fn complete_camera_source(
     // Its full-strength frame may share the image, which would force a copy below.
     drop(neural);
     // Validate before copy-on-write, optics, or reduction allocate. Two image
-    // buffers cover either optics input/output or a reduction pass. A retained
-    // capture cache adds a third buffer at the same lifetime.
+    // buffers cover either optics input/output or a reduction pass. Defringe runs
+    // in place between the two, with one image and its scratch. A retained
+    // capture cache adds a buffer at the same lifetime.
     let image_bytes = std::mem::size_of_val(full_linear.data());
-    let live_images = if Arc::strong_count(&full_linear) > 1 {
-        3
+    let retained_bytes = if Arc::strong_count(&full_linear) > 1 {
+        image_bytes
     } else {
-        2
+        0
     };
+    let overflow = || dimension_overflow(full_linear.width(), full_linear.height());
+    let optics_scratch = full_linear.width().checked_mul(24).ok_or_else(overflow)?;
+    let defringe_scratch =
+        super::defringe::scratch_bytes(&recipe, full_linear.width(), full_linear.height())?;
     let completion_peak = image_bytes
-        .checked_mul(live_images)
+        .checked_add(optics_scratch)
+        .map(|optics| optics.max(defringe_scratch))
+        .and_then(|n| n.checked_add(image_bytes))
+        .and_then(|n| n.checked_add(retained_bytes))
         .and_then(|n| n.checked_add(decoded_raw_bytes))
-        .and_then(|n| {
-            full_linear
-                .width()
-                .checked_mul(24)
-                .and_then(|scratch| n.checked_add(scratch))
-        })
-        .and_then(|n| {
-            n.checked_add(
-                super::defringe::scratch_bytes(&recipe, full_linear.width(), full_linear.height())
-                    .ok()?,
-            )
-        })
-        .ok_or_else(|| dimension_overflow(full_linear.width(), full_linear.height()))?;
+        .ok_or_else(overflow)?;
     validate_working_set(completion_peak)?;
     let full_linear = match Arc::try_unwrap(full_linear) {
         Ok(image) => image,

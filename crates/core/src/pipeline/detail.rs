@@ -2,14 +2,16 @@
 //! renders. It runs on demosaiced camera RGB, before optics, in a fixed order:
 //! false-color suppression (a demosaic clean-up, so it sees the raw demosaic
 //! output), chroma noise reduction, luminance noise reduction, then capture
-//! sharpening. Noise is profiled once, on the stage input.
+//! sharpening. Noise is profiled once, on the stage input. On a photo above
+//! about 40 MP the steps run in strips (see [`super::strips`]), with the same result.
 use std::time::{Duration, Instant};
 
 use rohditor_demosaic::WhiteBalanceGains;
 use rohditor_detail::{
-    ChromaDenoise, DetailError, FalseColor, LumaDenoise, NoiseProfiles, chroma_scratch_bytes,
-    denoise_chroma, denoise_luma, estimate_noise_profiles, false_color_scratch_bytes,
-    luma_scratch_bytes, suppress_false_color,
+    CHROMA_HALO, ChromaDenoise, DetailError, FalseColor, LUMA_HALO, LumaDenoise, NoiseProfiles,
+    chroma_scratch_bytes, denoise_chroma, denoise_luma, estimate_noise_profiles, false_color_halo,
+    false_color_scratch_bytes, luma_scratch_bytes, noise_profiles_scratch_bytes,
+    suppress_false_color,
 };
 use rohditor_edit::{
     CaptureSharpening, DetailSettings, EditRecipe, FalseColorSuppression, HighlightMethod,
@@ -19,7 +21,9 @@ use rohditor_image::LinearRgbImage;
 use rohditor_raw::RawFrame;
 
 use super::detail_contract::DetailContract;
-use crate::{CancellationToken, PipelineError, sharpening};
+use super::memory::{self, dimension_overflow};
+use super::strips::StripPlan;
+use crate::{CancellationToken, CaptureSharpeningContract, PipelineError, sharpening};
 
 /// Bump when the noise-reduction output changes for the same settings.
 pub const NOISE_REDUCTION_ALGORITHM_VERSION: u16 = 1;
@@ -134,21 +138,60 @@ pub(crate) fn scratch_bytes(
     width: usize,
     height: usize,
 ) -> Result<usize, PipelineError> {
-    let overflow = || super::memory::dimension_overflow(width, height);
     let mut peak = 0;
     if recipe.false_color.is_active() {
-        peak = peak.max(false_color_scratch_bytes(width, height).ok_or_else(overflow)?);
+        peak = peak.max(false_color_strips(recipe.false_color, width, height)?.scratch_bytes());
+    }
+    if recipe.noise_reduction.is_active() {
+        peak = peak.max(
+            noise_profiles_scratch_bytes(width, height)
+                .ok_or_else(|| dimension_overflow(width, height))?,
+        );
     }
     if recipe.noise_reduction.chroma_active() {
-        peak = peak.max(chroma_scratch_bytes(width, height).ok_or_else(overflow)?);
+        peak = peak.max(chroma_strips(width, height)?.scratch_bytes());
     }
     if recipe.noise_reduction.luminance_active() {
-        peak = peak.max(luma_scratch_bytes(width, height).ok_or_else(overflow)?);
+        peak = peak.max(luma_strips(width, height)?.scratch_bytes());
     }
     if recipe.capture_sharpening.is_active() {
-        peak = peak.max(sharpening::scratch_bytes(width, height)?);
+        // The ceilings do not change the size of the work.
+        let capture = CaptureSharpeningContract::new(recipe.capture_sharpening, [1.0; 3])?;
+        peak = peak.max(capture_strips(&capture, width, height)?.scratch_bytes());
     }
     Ok(peak)
+}
+
+fn false_color_strips(
+    settings: FalseColorSuppression,
+    width: usize,
+    height: usize,
+) -> Result<StripPlan, PipelineError> {
+    StripPlan::new(width, height, false_color_halo(settings.steps), |rows| {
+        false_color_scratch_bytes(width, rows)
+    })
+}
+
+fn chroma_strips(width: usize, height: usize) -> Result<StripPlan, PipelineError> {
+    StripPlan::new(width, height, CHROMA_HALO, |rows| {
+        chroma_scratch_bytes(width, rows)
+    })
+}
+
+fn luma_strips(width: usize, height: usize) -> Result<StripPlan, PipelineError> {
+    StripPlan::new(width, height, LUMA_HALO, |rows| {
+        luma_scratch_bytes(width, rows)
+    })
+}
+
+fn capture_strips(
+    capture: &CaptureSharpeningContract,
+    width: usize,
+    height: usize,
+) -> Result<StripPlan, PipelineError> {
+    StripPlan::new(width, height, capture.halo(), |rows| {
+        sharpening::scratch_bytes(width, rows).ok()
+    })
 }
 
 pub(super) fn validate_working_set(
@@ -173,10 +216,8 @@ pub(super) fn validate_working_set(
                     .checked_mul(size_of::<u16>())
                     .and_then(|raw| n.checked_add(raw))
             })
-            .ok_or_else(|| {
-                super::memory::dimension_overflow(frame.info.width, frame.info.height)
-            })?;
-        super::memory::validate_working_set(bytes)?;
+            .ok_or_else(|| dimension_overflow(frame.info.width, frame.info.height))?;
+        memory::validate_working_set(bytes)?;
     }
     Ok(())
 }
@@ -216,6 +257,7 @@ pub(super) fn run_steps(
     stage: &mut DetailStage,
 ) -> Result<(), PipelineError> {
     let (balance, levels) = (contract.balance(), contract.ceilings());
+    let (width, height) = (image.width(), image.height());
     let settings = contract.noise_reduction();
     // Profile before any step edits the image, so executors that work on
     // tiles can profile once up front too. Images too small to profile skip
@@ -237,16 +279,15 @@ pub(super) fn run_steps(
     };
     if contract.false_color().is_active() {
         let started = Instant::now();
-        suppress_false_color(
-            image,
-            FalseColor {
-                steps: contract.false_color().steps,
-                balance,
-                ceilings: levels,
-            },
-            &|| cancellation.is_cancelled(),
-        )
-        .map_err(|error| detail_error("false_color", error))?;
+        let params = FalseColor {
+            steps: contract.false_color().steps,
+            balance,
+            ceilings: levels,
+        };
+        false_color_strips(contract.false_color(), width, height)?.run(image, |window, _| {
+            suppress_false_color(window, params, &|| cancellation.is_cancelled())
+                .map_err(|error| detail_error("false_color", error))
+        })?;
         stage.false_color = started.elapsed();
     }
     if let Some(noise) = noise {
@@ -255,7 +296,11 @@ pub(super) fn run_steps(
     let capture = contract.capture();
     if capture.settings().is_active() {
         let started = Instant::now();
-        capture.apply_cpu(image, cancellation)?;
+        capture_strips(capture, width, height)?.run(image, |window, first_row| {
+            capture
+                .apply_cpu(window, cancellation)
+                .map_err(|error| in_image_rows(error, first_row))
+        })?;
         stage.capture_sharpening = started.elapsed();
     }
     cancellation.checkpoint()?;
@@ -274,38 +319,47 @@ fn reduce_noise(
     stage: &mut DetailStage,
 ) -> Result<(), PipelineError> {
     let is_cancelled = || cancellation.is_cancelled();
+    let (width, height) = (image.width(), image.height());
     if settings.chroma_active() {
         let started = Instant::now();
-        denoise_chroma(
-            image,
-            ChromaDenoise {
-                strength: settings.chroma,
-                balance,
-                ceilings,
-                noise,
-            },
-            &is_cancelled,
-        )
-        .map_err(noise_reduction_error)?;
+        let params = ChromaDenoise {
+            strength: settings.chroma,
+            balance,
+            ceilings,
+            noise,
+        };
+        chroma_strips(width, height)?.run(image, |window, _| {
+            denoise_chroma(window, params, &is_cancelled).map_err(noise_reduction_error)
+        })?;
         stage.chroma_noise_reduction += started.elapsed();
     }
     if settings.luminance_active() {
         let started = Instant::now();
-        denoise_luma(
-            image,
-            LumaDenoise {
-                strength: settings.luminance,
-                detail: settings.luminance_detail,
-                balance,
-                ceilings,
-                noise: noise.luma,
-            },
-            &is_cancelled,
-        )
-        .map_err(noise_reduction_error)?;
+        let params = LumaDenoise {
+            strength: settings.luminance,
+            detail: settings.luminance_detail,
+            balance,
+            ceilings,
+            noise: noise.luma,
+        };
+        luma_strips(width, height)?.run(image, |window, _| {
+            denoise_luma(window, params, &is_cancelled).map_err(noise_reduction_error)
+        })?;
         stage.luminance_noise_reduction += started.elapsed();
     }
     Ok(())
+}
+
+/// Report a bad pixel of a window that starts at `first_row` where it is in the image.
+fn in_image_rows(error: PipelineError, first_row: usize) -> PipelineError {
+    match error {
+        PipelineError::NonFiniteImageData { stage, x, y } => PipelineError::NonFiniteImageData {
+            stage,
+            x,
+            y: y + first_row,
+        },
+        other => other,
+    }
 }
 
 fn noise_reduction_error(error: DetailError) -> PipelineError {
@@ -340,11 +394,152 @@ pub(super) fn ceilings(recipe: &EditRecipe, gains: WhiteBalanceGains) -> [f32; 3
 
 #[cfg(test)]
 mod tests {
+    use rohditor_image::LinearRgbSpace;
+
     use super::*;
+
+    /// Noise on a colored ramp with hard edges and a blown patch, so every filter has work.
+    fn noisy_image(width: usize, height: usize) -> LinearRgbImage<f32> {
+        let mut state = 0x2545_f491_u32;
+        let mut noise = || {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            state as f32 / u32::MAX as f32 - 0.5
+        };
+        let mut data = Vec::with_capacity(width * height * 3);
+        for y in 0..height {
+            for x in 0..width {
+                let edge = if (x / 11 + y / 17) % 2 == 0 { 0.3 } else { 0.0 };
+                let level = if x < 6 && y % 90 < 6 {
+                    1.2
+                } else {
+                    0.1 + 0.3 * y as f32 / height as f32 + edge
+                };
+                data.extend([0.5, 1.0, 0.7].map(|channel| channel * level + 0.06 * noise()));
+            }
+        }
+        LinearRgbImage::new(width, height, width * 3, LinearRgbSpace::CameraNative, data)
+            .expect("image")
+    }
+
+    /// Runs `filter` at once and in strips of `plan`, and compares every bit.
+    fn assert_strips_match(
+        name: &str,
+        plan: StripPlan,
+        filter: impl Fn(&mut LinearRgbImage<f32>) -> Result<(), PipelineError>,
+    ) {
+        let input = noisy_image(97, 331);
+        let mut whole = input.clone();
+        filter(&mut whole).expect("whole");
+        assert_ne!(whole, input, "{name} has work to do");
+        for rows in [40, 150] {
+            let mut strips = input.clone();
+            plan.in_strips_of(rows)
+                .run(&mut strips, |window, _| filter(window))
+                .expect("strips");
+            let bits =
+                |image: &LinearRgbImage<f32>| image.data().iter().map(|v| v.to_bits()).collect();
+            let (whole, strips): (Vec<u32>, Vec<u32>) = (bits(&whole), bits(&strips));
+            assert!(whole == strips, "{name} differs in strips of {rows} rows");
+        }
+    }
+
+    #[test]
+    fn every_step_is_bit_identical_in_strips() {
+        let (width, height) = (97, 331);
+        let (balance, ceilings) = ([2.0, 1.0, 1.4], [1.0; 3]);
+        let never = || false;
+        let noise = estimate_noise_profiles(&noisy_image(width, height), balance, &never)
+            .expect("noise")
+            .expect("large enough to profile");
+
+        let settings = FalseColorSuppression { steps: 3 };
+        assert_strips_match(
+            "false color",
+            false_color_strips(settings, width, height).expect("plan"),
+            |image| {
+                let params = FalseColor {
+                    steps: settings.steps,
+                    balance,
+                    ceilings,
+                };
+                suppress_false_color(image, params, &never).map_err(noise_reduction_error)
+            },
+        );
+        assert_strips_match(
+            "chroma noise reduction",
+            chroma_strips(width, height).expect("plan"),
+            |image| {
+                let params = ChromaDenoise {
+                    strength: 1.0,
+                    balance,
+                    ceilings,
+                    noise,
+                };
+                denoise_chroma(image, params, &never).map_err(noise_reduction_error)
+            },
+        );
+        assert_strips_match(
+            "luminance noise reduction",
+            luma_strips(width, height).expect("plan"),
+            |image| {
+                let params = LumaDenoise {
+                    strength: 1.0,
+                    detail: 0.5,
+                    balance,
+                    ceilings,
+                    noise: noise.luma,
+                };
+                denoise_luma(image, params, &never).map_err(noise_reduction_error)
+            },
+        );
+        let sharpening = CaptureSharpening {
+            enabled: true,
+            amount: 1.0,
+            radius: 1.2,
+            noise_protection: 0.0,
+        };
+        let capture = CaptureSharpeningContract::new(sharpening, ceilings).expect("contract");
+        assert_strips_match(
+            "capture sharpening",
+            capture_strips(&capture, width, height).expect("plan"),
+            |image| capture.apply_cpu(image, &CancellationToken::new()),
+        );
+    }
+
+    #[test]
+    fn detail_of_a_61_megapixel_photo_fits_the_working_set() {
+        // Sony A7R IV: the RAW and one RGB image stay alive next to the scratch.
+        let (width, height) = (9_600, 6_376);
+        let live = width * height * (size_of::<u16>() + 3 * size_of::<f32>());
+        let mut recipe = EditRecipe::default();
+        recipe.false_color.steps = 1;
+        recipe.noise_reduction.chroma = 0.5;
+        recipe.noise_reduction.luminance = 0.5;
+        recipe.capture_sharpening.enabled = true;
+        let scratch = scratch_bytes(&recipe, width, height).expect("scratch");
+        assert!(live + scratch <= memory::CPU_WORKING_SET_LIMIT_BYTES);
+    }
+
+    #[test]
+    fn a_bad_pixel_is_reported_at_its_row_of_the_image() {
+        let error = in_image_rows(
+            PipelineError::NonFiniteImageData {
+                stage: "capture sharpening",
+                x: 3,
+                y: 5,
+            },
+            100,
+        );
+        assert!(matches!(
+            error,
+            PipelineError::NonFiniteImageData { x: 3, y: 105, .. }
+        ));
+    }
 
     #[test]
     fn false_color_runs_alone_and_leaves_green_and_inactive_recipes_untouched() {
-        use rohditor_image::LinearRgbSpace;
         // Neutral ramp with one magenta speck (red and blue up, green alone).
         let (w, h) = (9, 7);
         let mut data: Vec<f32> = (0..w * h)
