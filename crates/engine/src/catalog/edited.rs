@@ -61,6 +61,8 @@ impl EditedThumbnails {
     }
 
     /// The thumbnail of `path` with `recipe`, and its capture date.
+    ///
+    /// The decoder cannot be interrupted, so a cancellation takes effect once the RAW is decoded.
     pub fn render(
         &mut self,
         path: &Path,
