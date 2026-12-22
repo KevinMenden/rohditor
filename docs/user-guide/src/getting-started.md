@@ -17,8 +17,8 @@ including how to get past the first-launch warning on macOS and Windows.
    appears under **Files** on the left.
 2. Click a photo in the file list or in the filmstrip. <kbd>←</kbd> and <kbd>→</kbd> go to the
    previous and next one.
-3. In the [Develop panel](editing/develop-panel.md) on the right, click **Auto** for a starting
-   point, then drag sliders such as **Exposure** until you like the photo.
+3. In the [Develop panel](editing/develop-panel.md) on the right, click **Auto** next to
+   **Tone** for a starting point, then drag sliders such as **Exposure** until you like the photo.
 4. Press <kbd>\\</kbd> to see the photo without your edits, and again to return.
 5. Click the export button at the top right (<kbd>Ctrl</kbd>+<kbd>E</kbd>) to
    [save a JPEG](library/export.md).

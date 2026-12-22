@@ -34,7 +34,7 @@ impl DevelopPanel {
         label: &str,
         cx: &Context<Self>,
     ) -> bool {
-        let text = format!("{} {} {label}", group.title, section.section.label());
+        let text = format!("{} {} {label}", group.id.title(), section.section.label());
         matching::words(&text, &self.query(cx))
     }
 
@@ -58,11 +58,15 @@ impl DevelopPanel {
             .flatten()
             .any(|control| control.parameter() == Some(parameter));
         let passes = !self.edited_only || parameter.is_changed(recipe, defaults);
+        // What does nothing yet is only listed where it is looked for, or holds an edit.
+        let useful = parameter.has_effect(recipe, defaults)
+            || parameter.is_changed(recipe, defaults)
+            || self.searching(cx);
         // Searches and the filter list the sliders of all colors.
         let listed = self.edited_only
             || self.searching(cx)
             || channel_of(parameter).is_none_or(|channel| channel == self.mixer_channel);
-        active || (listed && passes && self.finds(group, section, adjustment.label, cx))
+        active || (useful && listed && passes && self.finds(group, section, adjustment.label, cx))
     }
 
     pub(super) fn shows_choice(

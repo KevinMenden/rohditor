@@ -8,7 +8,7 @@ use rohditor_edit::{
 use super::DevelopPanel;
 use super::choices::Choice;
 use super::tone_curve::curve_point_slider;
-use crate::panels::adjustments::{adjustment, sections};
+use crate::panels::adjustments::{GroupId, adjustment, group_of, sections};
 use crate::panels::controls::{ControlPanel, Controls, Gestures as _, Slider};
 use crate::session::{EditPhase, Session};
 use crate::ui::overlays::Overlays;
@@ -17,6 +17,8 @@ use crate::ui::slider::Format;
 /// What in the panel can be changed or have the focus.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Control {
+    /// The title of a group.
+    Group(GroupId),
     /// The header of a section.
     Section(RecipeSection),
     Parameter(Parameter),
@@ -31,7 +33,7 @@ pub enum Control {
     MixerChannels,
     Wheel(GradingTones),
     Correction(LensCorrection),
-    /// The headers below the sections.
+    /// The headers in the photo group.
     Presets,
     Snapshots,
     Metadata,
@@ -65,8 +67,18 @@ impl Control {
                 Self::Info,
                 Self::PresetAmount,
             ])
+            .chain(GroupId::ALL.map(Self::Group))
             .chain(GradingTones::ALL.map(Self::Wheel))
             .chain(LensCorrection::ALL.map(Self::Correction))
+    }
+
+    /// The group whose title collapses this header.
+    pub fn group(self) -> Option<GroupId> {
+        match self {
+            Self::Section(section) => group_of(section),
+            Self::Presets | Self::Snapshots | Self::Metadata | Self::Info => Some(GroupId::Photo),
+            _ => None,
+        }
     }
 
     /// Whether it edits the tone curve.

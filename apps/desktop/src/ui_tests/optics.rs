@@ -19,6 +19,8 @@ fn a_lens_is_searched_and_its_corrections_switched() {
     };
     let original = optics(&mut harness);
     harness.capture("optics-off");
+    const DISTORTION: &str = "toggle:lens-distortion";
+    assert_eq!(harness.lookup(DISTORTION), None, "nothing to correct with");
     harness.click("dropdown:lens-profile");
     harness.capture("optics-menu");
     harness.click("menu:Choose Lens…");
@@ -34,7 +36,7 @@ fn a_lens_is_searched_and_its_corrections_switched() {
     harness.wait_until("the corrected preview", settled);
     harness.capture("optics");
 
-    harness.click("toggle:lens-distortion");
+    harness.click(DISTORTION);
     assert!(!optics(&mut harness).distortion);
     harness.wait_until("the preview without distortion correction", settled);
     harness.keys("secondary-z");

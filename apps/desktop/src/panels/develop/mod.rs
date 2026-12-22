@@ -7,6 +7,7 @@
 mod choices;
 mod control;
 mod filter;
+mod group;
 mod info;
 mod metadata;
 mod mixer;
@@ -35,10 +36,10 @@ use rohditor_raw::PhotometricInterpretation;
 use control::Control;
 use info::PhotoInfo;
 
-use super::adjustments::GROUPS;
+use super::adjustments::{GROUPS, GroupId};
 use super::controls::{Controls, FocusControls as _, drag_tracker};
 use super::metadata::MetadataPanel;
-use crate::actions::{ApplyPreset, AutoTone, ResetAdjustments};
+use crate::actions::{ApplyPreset, ResetAdjustments};
 use crate::library::Library;
 use crate::session::{MixerColorPicked, PresetEntry, Session, SnapshotEntry};
 use crate::theme::{DEVELOP_WIDTH, RADIUS, TAB_HEIGHT, theme};
@@ -187,7 +188,7 @@ impl DevelopPanel {
             Control::Section(RecipeSection::ColorProfile),
             Control::Section(RecipeSection::FalseColor),
             Control::Section(RecipeSection::Defringe),
-            Control::Section(RecipeSection::Effects),
+            Control::Group(GroupId::Effects),
             Control::Presets,
             Control::Snapshots,
             Control::Metadata,
@@ -231,7 +232,6 @@ impl DevelopPanel {
                     .flex()
                     .gap_1()
                     .child(link("presets", "Presets", ApplyPreset, enabled))
-                    .child(link("auto", "Auto", AutoTone, enabled))
                     .child(link("reset", "Reset", ResetAdjustments, enabled)),
             )
     }
@@ -255,21 +255,14 @@ impl Render for DevelopPanel {
             ..
         } = self.model.clone();
         let graph = histogram(bins.as_ref());
-        let metadata = self.metadata(cx);
         let body = match &recipes {
             Some((recipe, defaults)) => {
                 let groups: Vec<_> = GROUPS
                     .iter()
                     .filter_map(|group| self.group(group, recipe, defaults, cx))
                     .collect();
-                let presets = self.presets(cx);
-                let snapshots = self.snapshots(cx);
-                let info = self.info(cx);
-                let empty = groups.is_empty()
-                    && presets.is_none()
-                    && snapshots.is_none()
-                    && metadata.is_none()
-                    && info.is_none();
+                let photo = self.photo_group(true, cx);
+                let empty = groups.is_empty() && photo.is_none();
                 let nothing = if self.searching(cx) {
                     "Nothing found."
                 } else {
@@ -277,16 +270,14 @@ impl Render for DevelopPanel {
                 };
                 div()
                     .pt_1()
+                    .pb_2()
                     .children(groups)
-                    .children(presets)
-                    .children(snapshots)
-                    .children(metadata)
-                    .children(info)
+                    .children(photo)
                     .when(empty, |body| body.child(hint(nothing)))
             }
             None => div()
                 .child(hint("Open a photo to adjust it."))
-                .children(metadata),
+                .children(self.photo_group(false, cx)),
         };
         div()
             .flex()

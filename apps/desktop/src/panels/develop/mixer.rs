@@ -30,9 +30,7 @@ impl DevelopPanel {
         cx: &mut Context<Self>,
     ) {
         // What would hide the colors.
-        self.controls
-            .collapsed
-            .remove(&Control::Section(RecipeSection::ColorMixer));
+        self.expand(Control::Section(RecipeSection::ColorMixer));
         self.edited_only = false;
         self.search.update(cx, |search, cx| search.clear(cx));
         self.scroll_to(Control::MixerChannels, window, cx);

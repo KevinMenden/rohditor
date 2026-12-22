@@ -8,8 +8,8 @@ photo.
 ## Save and apply a snapshot
 
 1. Edit a photo until you want to keep that state, for example before you crop it.
-2. Scroll to the **Snapshots** section near the end of the [Develop panel](develop-panel.md) and
-   click its **+** button.
+2. Scroll to the **Snapshots** section, under **Photo** at the end of the
+   [Develop panel](develop-panel.md), and click its **+** button.
 3. Type a name, or keep the suggested one, and click **Create**.
 4. Go on editing. To return, click the snapshot in the list.
 

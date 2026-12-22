@@ -951,6 +951,14 @@ fn a_section_shows_that_it_is_edited_and_resets() {
     assert_eq!(harness.lookup(EXPOSURE), None);
     harness.find(MARKER);
     harness.click("section:Tone");
+    // So does a collapsed group, which is not marked while its sections are listed.
+    const GROUP_MARKER: &str = "changed:group-Light";
+    assert_eq!(harness.lookup(GROUP_MARKER), None);
+    harness.click("group:Light");
+    assert_eq!(harness.lookup(MARKER), None);
+    harness.find(GROUP_MARKER);
+    harness.capture("group-collapsed");
+    harness.click("group:Light");
 
     harness.click("button:reset-Tone");
     let reset = recipe(&mut harness);
@@ -960,8 +968,8 @@ fn a_section_shows_that_it_is_edited_and_resets() {
     harness.keys("secondary-z");
     assert_eq!(recipe(&mut harness), edited, "a reset is one undo step");
 
-    // By keyboard, on the Tone header.
-    harness.keys("secondary-d delete");
+    // By keyboard, on the Tone header below the group.
+    harness.keys("secondary-d down delete");
     assert_eq!(recipe(&mut harness).light, original.light);
     harness.keys("secondary-z");
 
@@ -1070,9 +1078,9 @@ fn a_slider_is_edited_by_keyboard_alone() {
         return;
     };
     harness.wait_for_library("the folder", |library| library.len() == 2);
-    // The Tone header, Exposure.
+    // The Light group, the Tone header, its two buttons, Exposure.
     harness.keys("secondary-d");
-    harness.keys("tab");
+    harness.keys("tab tab tab tab");
     harness.keys("right right right left pageup");
     harness.capture("keyboard");
     assert_eq!(harness.exposure(), 0.6);
@@ -1090,8 +1098,14 @@ fn a_slider_is_edited_by_keyboard_alone() {
     assert_eq!(harness.exposure(), 0.0, "Delete resets");
 
     // Enter on the header of the section collapses it.
-    harness.keys("up enter");
+    harness.keys("up up up enter");
     assert_eq!(harness.lookup(EXPOSURE), None);
+    harness.keys("enter");
+    harness.find(EXPOSURE);
+    // And on the title of the group, all of its sections.
+    harness.keys("up enter");
+    assert_eq!(harness.lookup("section:Tone"), None);
+    harness.find("group:Color");
     harness.keys("enter");
     harness.find(EXPOSURE);
 
@@ -1122,7 +1136,7 @@ fn the_focused_slider_is_scrolled_to() {
     harness.find("info:Camera");
     harness.keys("enter");
     harness.keys(&["up"; 60].join(" "));
-    let top = harness.find("section:Tone").top();
+    let top = harness.find("group:Light").top();
     assert!(top > px(36.0) && top < px(300.0), "{top:?}");
 }
 
