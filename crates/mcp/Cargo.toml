@@ -12,7 +12,7 @@ workspace = true
 base64.workspace = true
 image.workspace = true
 # The MCP SDK; tokio is its async runtime and stays inside this crate.
-rmcp = { version = "3.16", default-features = false, features = ["elicitation", "macros", "server", "transport-io"] }
+rmcp = { version = "3.16", default-features = false, features = ["elicitation", "macros", "server", "skill-digest", "transport-io"] }
 rohditor-catalog = { path = "../catalog" }
 rohditor-core = { path = "../core" }
 rohditor-edit = { path = "../edit" }
@@ -29,6 +29,8 @@ serde_json.workspace = true
 thiserror.workspace = true
 tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "sync", "time"] }
 tracing.workspace = true
+# Reads the whole front matter of a SKILL.md, which the MCP Skills extension passes on.
+yaml_serde = "0.10"
 
 [dev-dependencies]
 rohditor-camera-profile = { path = "../camera-profile" }

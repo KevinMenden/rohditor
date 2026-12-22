@@ -2,6 +2,9 @@
 //! their edits, add and adjust **AI masks**, copy looks between them with copied settings and **Presets**, and export
 //! them once the user has confirmed.
 //!
+//! The server also teaches agents how to edit: the skill `edit-photos` comes through MCP's
+//! Skills extension and the tool `get_editing_guide` (`skills.rs`).
+//!
 //! The tools ([`PhotoServer`]) are written against the [`PhotoHost`] trait, so they work the
 //! same wherever the photos live. [`HeadlessHost`] serves photos and saves edits to their
 //! **Sidecars** on disk,
@@ -32,6 +35,7 @@ mod report;
 mod roots;
 mod save_style;
 mod server;
+mod skills;
 mod socket;
 mod stats;
 mod style_skills;
