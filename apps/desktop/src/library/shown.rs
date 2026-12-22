@@ -117,6 +117,13 @@ impl Library {
         cx.notify();
     }
 
+    /// Make `photos` the selection. The cursor stays.
+    pub fn select_photos(&mut self, photos: &[PathBuf], cx: &mut Context<Self>) {
+        let photos = photos.iter().map(PathBuf::as_path);
+        self.state.selection.select_all(photos);
+        cx.notify();
+    }
+
     /// A click on one of the photos shown. Returns whether to open it.
     pub fn click_shown_photo(
         &mut self,

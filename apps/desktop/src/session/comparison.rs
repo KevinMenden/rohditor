@@ -3,10 +3,15 @@
 //!
 //! The mode belongs to the session, not to a photo, so it stays while photos are switched. The
 //! engine renders the before; this only starts and stops it and shows its frames.
+//!
+//! Instead of its before, the open photo can be compared with another one, the candidate. That is
+//! always side by side, and ends when either photo is left.
+
+use std::path::PathBuf;
 
 use gpui::Context;
 use rohditor_engine::coordinator::WorkerEvent;
-use rohditor_engine::open_document::{BeforeBaseline, ComparisonEvent};
+use rohditor_engine::open_document::{BeforeBaseline, ComparisonEvent, OpenDocument};
 use rohditor_engine::view::{ComparisonMode, ComparisonView, ViewRect};
 
 use super::Session;
@@ -17,7 +22,37 @@ impl Session {
         self.comparison
     }
 
-    /// The before frame, once one is shown.
+    /// The other photo, while two photos are compared.
+    pub fn candidate(&self) -> Option<&OpenDocument> {
+        self.document.as_ref()?.candidate()
+    }
+
+    /// Show the photo at `path` next to the open one.
+    pub fn compare_photo(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        let candidate = self.new_document(path);
+        let Some(document) = self.document.as_mut() else {
+            return;
+        };
+        document.set_candidate(&self.renderer.coordinator, candidate);
+        self.display.clear_before();
+        self.comparison.stop();
+        self.comparison.toggle(ComparisonMode::SideBySide);
+        self.remove_retired_images(cx);
+        cx.notify();
+    }
+
+    /// Show only the open photo again. Does nothing unless two photos are compared.
+    pub fn end_photo_comparison(&mut self, cx: &mut Context<Self>) {
+        if self.candidate().is_none() {
+            return;
+        }
+        self.comparison.stop();
+        self.stop_comparison();
+        self.remove_retired_images(cx);
+        cx.notify();
+    }
+
+    /// The before frame, or the candidate's, once one is shown.
     pub const fn before_display(&self) -> Option<&Display> {
         self.display.before()
     }
@@ -50,7 +85,9 @@ impl Session {
 
     /// Show `mode`, or stop comparing when it is shown already. The zoom stays as it is: the
     /// before is the fitted frame, scaled into the edit's place (see the engine's comparison).
+    /// The before takes the place of a candidate.
     pub fn toggle_comparison(&mut self, mode: ComparisonMode, cx: &mut Context<Self>) {
+        self.end_photo_comparison(cx);
         self.comparison.toggle(mode);
         if self.comparison.mode().is_some() {
             self.start_comparison();
@@ -99,6 +136,8 @@ impl Session {
                     self.display
                         .show_before_image(image.width, image.height, &image.pixels);
                 }
+                // A candidate that was decoded, or whose look is known now, is rendered.
+                self.renderer.follow_comparison(document);
                 None
             }
         }

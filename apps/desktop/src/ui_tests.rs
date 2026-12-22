@@ -24,6 +24,7 @@ mod headroom;
 mod light;
 mod masks;
 mod optics;
+mod photo_pair;
 mod plugin_models;
 mod presets;
 mod rating;

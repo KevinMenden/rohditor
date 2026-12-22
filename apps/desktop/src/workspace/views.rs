@@ -23,6 +23,7 @@ impl Workspace {
         if self.view == MainView::Gallery {
             return;
         }
+        self.end_photo_pair(cx);
         self.view = MainView::Gallery;
         self.gallery.update(cx, GalleryPanel::opened);
         cx.notify();
@@ -38,6 +39,14 @@ impl Workspace {
         if let Some(photo) = cursor.filter(|photo| Some(photo) != open.as_ref()) {
             self.session
                 .update(cx, |session, cx| session.open_file(photo, cx));
+        }
+        self.enter_editor(cx);
+    }
+
+    /// Show the editor with the photo that is open.
+    pub(super) fn enter_editor(&mut self, cx: &mut Context<Self>) {
+        if self.view == MainView::Editor {
+            return;
         }
         self.view = MainView::Editor;
         if self.filmstrip_open {

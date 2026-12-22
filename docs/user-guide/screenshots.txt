@@ -43,3 +43,11 @@ shot local-adjustments
 click button:tool-edit
 click button:export
 shot export
+
+keys escape
+keys g
+click thumbnail:Autumn-stream.ARW
+select thumbnail:River.ARW
+keys c
+click button:toggle-develop
+shot compare-photos

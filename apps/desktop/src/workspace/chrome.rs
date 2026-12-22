@@ -14,11 +14,12 @@ use rohditor_engine::view::{ComparisonMode, ViewState};
 use super::Workspace;
 use super::views::MainView;
 use crate::actions::{
-    ActualPixels, CompareWith, Export, OpenSettings, Quit, Redo, SetHdrHeadroom, ToggleAgentPanel,
-    ToggleClipping, ToggleCommandPalette, ToggleComparison, ToggleDevelop, ToggleFiles,
-    ToggleFilmstrip, ToggleHdrHeadroom, Undo, ZoomToFit,
+    ActualPixels, ComparePhotos, CompareWith, Export, OpenSettings, Quit, Redo, SetHdrHeadroom,
+    ToggleAgentPanel, ToggleClipping, ToggleCommandPalette, ToggleComparison, ToggleDevelop,
+    ToggleFiles, ToggleFilmstrip, ToggleHdrHeadroom, Undo, ZoomToFit,
 };
 use crate::assets::Icon;
+use crate::session::Session;
 use crate::theme::{
     SMALL_FONT_SIZE, STATUS_BAR_HEIGHT, TAB_HEIGHT, TITLE_BAR_HEIGHT, TRAFFIC_LIGHTS_WIDTH,
     color_theme, theme,
@@ -256,8 +257,7 @@ impl Workspace {
                             .children(details.map(text))
                             .children(zoom.map(|zoom| self.zoom_dropdown(zoom)))
                             .when(session.document().is_some(), |bar| {
-                                let mode = session.comparison().mode();
-                                bar.child(self.comparison_dropdown(mode, session.compared_with()))
+                                bar.child(self.comparison_dropdown(session))
                             })
                             .child(
                                 command_button(
@@ -294,13 +294,16 @@ impl Workspace {
     }
 
     /// Before/after: the mode shown, and every mode to choose; the shown one turns it off. Then
-    /// what the before shows.
-    fn comparison_dropdown(
-        &self,
-        mode: Option<ComparisonMode>,
-        baseline: BeforeBaseline,
-    ) -> impl IntoElement + use<> {
-        let value = mode.map_or("Compare", ComparisonMode::label);
+    /// what the before shows, and the comparison of two photos.
+    fn comparison_dropdown(&self, session: &Session) -> impl IntoElement + use<> {
+        let photos = session.candidate().is_some();
+        let mode = session.comparison().mode().filter(|_| !photos);
+        let baseline = session.compared_with();
+        let value = if photos {
+            "Two photos"
+        } else {
+            mode.map_or("Compare", ComparisonMode::label)
+        };
         dropdown(
             "compare",
             "Compare",
@@ -313,7 +316,8 @@ impl Workspace {
                 let baselines = [BeforeBaseline::Default, BeforeBaseline::AtOpen]
                     .into_iter()
                     .map(|one| MenuEntry::command(CompareWith(one)).checked(baseline == one));
-                modes.chain(baselines).collect()
+                let pair = MenuEntry::command(ComparePhotos).checked(photos);
+                modes.chain(baselines).chain([pair]).collect()
             },
         )
     }
