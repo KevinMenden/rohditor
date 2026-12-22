@@ -11,7 +11,8 @@ use rohditor_edit::{
 use rohditor_image::DisplayRgbImage;
 use rohditor_raw::RawFrame;
 
-use super::prepare::CpuPreviewWorkspace;
+use super::camera_source::prepare_camera_source;
+use super::prepare::{CpuPreviewWorkspace, prepare_demosaiced_preview_owned};
 use super::render::CpuPipeline;
 use super::types::{PreviewOptions, RenderOptions};
 use crate::cpu::raw_crop_dimensions;
@@ -55,7 +56,12 @@ impl CpuPipeline {
             },
             max_long_edge: developed_long_edge(frame, &recipe, max_long_edge)?,
         };
-        let base = self.prepare_preview_base(frame, &recipe, options, cancellation)?;
+        // Optics is the most expensive stage at the sensor's size, so the frame is shrunk first.
+        let source = prepare_camera_source(self, frame, &recipe, options, false, cancellation)?
+            .reduced(cancellation)?
+            .capture_cpu(cancellation)?;
+        let reconstructed = self.complete_camera_source(source, cancellation)?;
+        let base = prepare_demosaiced_preview_owned(reconstructed, &recipe, cancellation)?;
         let rendered = self.render_preview_from_base(
             &base,
             &recipe,

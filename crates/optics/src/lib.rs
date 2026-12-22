@@ -179,6 +179,7 @@ impl LensCorrectionPlan {
             tca: self.tca,
             vignetting: self.vignetting,
             radial_table: self.radial_table.clone(),
+            extends_edges: false,
             provenance: self.provenance(),
         }
     }

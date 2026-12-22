@@ -7,7 +7,7 @@ use std::sync::Arc;
 use rohditor_image::Orientation;
 use rohditor_raw::{
     CameraColorMatrix, CameraMatrixOrigin, CaptureMetadata, CfaPattern, LevelPattern,
-    PhotometricInterpretation, RawFileInfo, RawFrame,
+    PhotometricInterpretation, RationalValue, RawFileInfo, RawFrame,
 };
 
 /// Synthetic RGGB sensor frame of the given size.
@@ -21,6 +21,28 @@ pub fn raw_frame(width: usize, height: usize) -> RawFrame {
         row_stride: width,
         mosaic: Arc::from(mosaic),
     }
+}
+
+/// A [`raw_frame`] whose EXIF matches a bundled Lensfun profile.
+pub fn lensed_frame(width: usize, height: usize) -> RawFrame {
+    let mut frame = raw_frame(width, height);
+    let info = &mut frame.info;
+    "Sony".clone_into(&mut info.make);
+    "Sony".clone_into(&mut info.clean_make);
+    "ILCE-6400".clone_into(&mut info.model);
+    "ILCE-6400".clone_into(&mut info.clean_model);
+    let rational = |numerator| {
+        Some(RationalValue {
+            numerator,
+            denominator: 1,
+        })
+    };
+    info.capture.lens_make = Some("Tamron".to_owned());
+    info.capture.lens_model = Some("Tamron 17-70mm F/2.8 Di III-A VC RXD".to_owned());
+    info.capture.focal_length = rational(35);
+    info.capture.aperture = rational(4);
+    info.capture.focus_distance = rational(10);
+    frame
 }
 
 pub fn raw_info(width: usize, height: usize) -> RawFileInfo {

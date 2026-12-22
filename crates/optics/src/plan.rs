@@ -78,10 +78,43 @@ pub struct OpticsExecution {
     /// The curves of the `Embedded` models, present exactly when one of them
     /// is used.
     pub(crate) radial_table: Option<Arc<RadialTable>>,
+    /// Continue the border pixels outward where the cubic filter reaches past
+    /// the frame, instead of failing (see [`Self::reduced`]).
+    pub(crate) extends_edges: bool,
     pub(crate) provenance: crate::OpticsProvenance,
 }
 
 impl OpticsExecution {
+    /// This correction for a copy of its frame that was shrunk to `width` × `height`, for the
+    /// CPU backend.
+    ///
+    /// A plan resolved at the small size would not match: it zooms in until every source lies a
+    /// whole pixel inside the frame, and a pixel of a small frame covers far more of the photo.
+    /// So this keeps the zoom of the full frame, and with it the field of view, and the filter
+    /// may reach past the edge of the small frame.
+    pub fn reduced(&self, width: usize, height: usize) -> Result<Self, OpticsError> {
+        validate_dimensions(width, height)?;
+        let ratio_x = width as f64 / self.width as f64;
+        let ratio_y = height as f64 / self.height as f64;
+        // The sides are rounded to whole pixels, so their ratios can differ slightly.
+        let norm_unscale = self.norm_unscale * (ratio_x * ratio_y).sqrt();
+        let norm_scale = 1.0 / norm_unscale;
+        // Pixel centres sit at integer coordinates, so a frame starts at -0.5.
+        let center = |center: f64, ratio: f64| {
+            ((center * self.norm_unscale + 0.5) * ratio - 0.5) * norm_scale
+        };
+        Ok(Self {
+            width,
+            height,
+            norm_scale,
+            norm_unscale,
+            center_x: center(self.center_x, ratio_x),
+            center_y: center(self.center_y, ratio_y),
+            extends_edges: true,
+            ..self.clone()
+        })
+    }
+
     #[must_use]
     pub const fn dimensions(&self) -> (usize, usize) {
         (self.width, self.height)

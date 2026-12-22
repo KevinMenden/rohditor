@@ -19,7 +19,7 @@ use crate::color::{CameraCalibration, camera_profile_key, resolve_camera_color};
 use crate::cpu::preview_dimensions;
 use crate::demosaic::Demosaiced;
 use crate::highlight::HighlightDiagnostics;
-use crate::resample::resize_area_with_plan_cancellable;
+use crate::resample::{resize_area_borrowed_cancellable, resize_area_with_plan_cancellable};
 use crate::{CancellationToken, DetailContract, DetailProvenance, PipelineError};
 use rohditor_demosaic::{DemosaicAlgorithm, WhiteBalanceGains};
 use rohditor_edit::{EditRecipe, HighlightMethod};
@@ -36,6 +36,9 @@ pub struct DemosaicedCameraSource {
     identity: CameraSourceIdentity,
     /// For the neural demosaic, at the recipe's denoise strength.
     image: Arc<LinearRgbImage<f32>>,
+    /// The size optics is planned for: that of the RAW crop, which `image` has too unless it
+    /// was [reduced](Self::reduced).
+    optics_dimensions: (usize, usize),
     /// The neural demosaic's full-strength frame and grain, so a new strength
     /// does not run the network again. Only interactive sources keep it.
     neural: Option<NeuralFrame>,
@@ -124,6 +127,25 @@ impl DemosaicedCameraSource {
     }
     pub fn detail_contract(&self) -> Result<DetailContract, PipelineError> {
         DetailContract::new(&self.recipe, self.demosaic_balance, self.gains)
+    }
+
+    /// This source shrunk to its preview size, so that optics corrects the small frame. Much
+    /// cheaper than the usual order, for a render too small to show the difference.
+    pub(super) fn reduced(self, cancellation: &CancellationToken) -> Result<Self, PipelineError> {
+        let (width, height) = (self.image.width(), self.image.height());
+        let (target_width, target_height) =
+            preview_dimensions(width, height, self.options.max_long_edge)?;
+        if (target_width, target_height) == (width, height) {
+            return Ok(self);
+        }
+        let plan = crate::AreaReductionPlan::new(width, height, target_width, target_height)?;
+        let image = resize_area_borrowed_cancellable(&self.image, &plan, cancellation)?;
+        Ok(Self {
+            identity: CameraSourceIdentity::default(),
+            image: Arc::new(image),
+            neural: None,
+            ..self
+        })
     }
 
     pub fn capture_cpu(
@@ -300,13 +322,19 @@ fn describe_spatial_completion(
         source_dimensions.1,
         source.options.max_long_edge,
     )?;
-    let execution = crate::optics::resolve_execution(
+    let mut execution = crate::optics::resolve_execution(
         optics,
         &source.info,
         &source.recipe.optics,
-        source_dimensions.0,
-        source_dimensions.1,
+        source.optics_dimensions.0,
+        source.optics_dimensions.1,
     )?;
+    if source.optics_dimensions != source_dimensions
+        && let Some(full) = &execution
+    {
+        let (width, height) = source_dimensions;
+        execution = Some(crate::optics::reduce_execution(full, width, height)?);
+    }
     let area_reduction = crate::AreaReductionPlan::new(
         source_dimensions.0,
         source_dimensions.1,
@@ -412,6 +440,7 @@ pub(super) fn prepare_camera_source(
 
     Ok(DemosaicedCameraSource {
         identity: CameraSourceIdentity::default(),
+        optics_dimensions: (image.width(), image.height()),
         image,
         neural,
         info: frame.info.clone(),

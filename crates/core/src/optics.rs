@@ -205,6 +205,15 @@ pub(crate) fn resolve_execution(
     Ok(resolve_plan(service, info, adjustments, width, height)?.map(|plan| plan.execution()))
 }
 
+/// `execution` for a shrunk copy of its frame.
+pub(crate) fn reduce_execution(
+    execution: &OpticsExecution,
+    width: usize,
+    height: usize,
+) -> Result<OpticsExecution, PipelineError> {
+    execution.reduced(width, height).map_err(map_error)
+}
+
 pub(crate) fn apply_execution_cancellable(
     execution: Option<&OpticsExecution>,
     image: LinearRgbImage<f32>,
