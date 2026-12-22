@@ -23,6 +23,9 @@ pub enum ThumbnailSlot {
     Missing,
 }
 
+/// A version of a photo's file, and which of its thumbnails.
+pub type ThumbnailVersion = (SourceIdentity, u64);
+
 #[derive(Debug, Default)]
 pub struct CatalogState {
     source: Option<CatalogSource>,
@@ -42,6 +45,8 @@ pub struct CatalogState {
 struct Photo {
     file: ScannedFile,
     slot: ThumbnailSlot,
+    /// Counts the changes of `slot`: an edit gives an unchanged file another thumbnail.
+    slot_revision: u64,
     /// EXIF capture date, known once the thumbnail resolved.
     captured_at: Option<String>,
     marks: PhotoMarks,
@@ -56,6 +61,7 @@ impl Photo {
         Self {
             file,
             slot,
+            slot_revision: 0,
             captured_at: None,
             marks: PhotoMarks::default(),
         }
@@ -155,6 +161,7 @@ impl CatalogState {
                 && old.identity() == photo.identity()
             {
                 photo.slot = old.slot;
+                photo.slot_revision = old.slot_revision;
                 photo.captured_at = old.captured_at;
             }
             photo
@@ -189,11 +196,16 @@ impl CatalogState {
         if photo.identity() != Some(identity) {
             return;
         }
-        photo.slot = match outcome {
+        let slot = match outcome {
             ThumbnailResult::Ready(thumbnail) => ThumbnailSlot::Ready(thumbnail),
             ThumbnailResult::Placeholder(reason) => ThumbnailSlot::Placeholder(reason),
             ThumbnailResult::Failed(message) => ThumbnailSlot::Failed(message),
         };
+        // Scanning a folder again brings the thumbnails that are already there.
+        if photo.slot != slot {
+            photo.slot = slot;
+            photo.slot_revision += 1;
+        }
         photo.captured_at = captured_at;
     }
 
@@ -255,6 +267,12 @@ impl CatalogState {
     /// What tells versions of the file apart; `None` for a missing file.
     pub fn identity(&self, index: usize) -> Option<SourceIdentity> {
         self.photos.get(index).and_then(Photo::identity)
+    }
+
+    /// What tells the thumbnails of a photo apart; `None` for a missing file.
+    pub fn thumbnail_version(&self, index: usize) -> Option<ThumbnailVersion> {
+        let photo = self.photos.get(index)?;
+        Some((photo.identity()?, photo.slot_revision))
     }
 
     pub fn is_missing(&self, index: usize) -> bool {

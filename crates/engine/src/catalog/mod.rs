@@ -5,6 +5,9 @@
 //! drains events while a dedicated thread scans folders and fills thumbnails.
 //! The document/render pipeline stays untouched, and the catalog thread pauses
 //! while the document worker is busy so editing work is never starved.
+//!
+//! A photo with a saved edit gets a thumbnail that shows it, rendered on the CPU and cached per
+//! edit; the others show the camera's embedded preview.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -15,10 +18,15 @@ use rohditor_raw::SourceIdentity;
 use rohditor_catalog::marks::PhotoMarks;
 
 mod coordinator;
+mod edited;
+#[cfg(test)]
+mod edited_tests;
 pub mod folder_tree;
 pub mod grid;
+mod interrupt;
 pub mod library;
 pub mod marking;
+mod queue;
 mod selection;
 mod source;
 mod state;

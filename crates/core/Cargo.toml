@@ -48,5 +48,9 @@ harness = false
 name = "full_preview"
 harness = false
 
+[[bench]]
+name = "thumbnail"
+harness = false
+
 [lints]
 workspace = true

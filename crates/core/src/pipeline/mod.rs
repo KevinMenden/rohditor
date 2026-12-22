@@ -21,6 +21,7 @@ mod retouch;
 pub(crate) mod sensor;
 mod sensor_rgb;
 mod sensor_source;
+mod thumbnail;
 mod timings;
 mod types;
 
@@ -42,6 +43,7 @@ pub use prepare::{CpuPreviewWorkspace, DemosaicedBase, ReconstructedPreview};
 pub use render::CpuPipeline;
 pub use sensor::{NormalizationContract, SensorCrop, SensorDevelopmentDescription, SensorLayout};
 pub use sensor_source::SensorCameraMetadata;
+pub use thumbnail::thumbnail_recipe;
 pub use timings::StageTimings;
 pub use types::{
     DEFAULT_PREVIEW_LONG_EDGE, ExportRenderResult, OutputPolicy, PreviewOptions, RawCropPolicy,
