@@ -197,7 +197,7 @@ impl CatalogWorker {
 
     fn work_on(&mut self, index: usize, step: Step, cancellation: &CancellationToken) {
         let photo = self.queue.photo(index);
-        let Some((recipe, edit)) = read_edit(photo.entry.path()) else {
+        let Some((recipe, edit)) = read_edit(&photo.entry.id()) else {
             if photo.shown != Shown::Unedited {
                 self.show_unedited(index);
             }
@@ -341,9 +341,9 @@ impl CatalogWorker {
     }
 }
 
-/// The saved edit of a photo. One that cannot be read shows the photo unedited.
-fn read_edit(photo: &Path) -> Option<(EditRecipe, EditFingerprint)> {
-    let recipe = persistence::load_recipe(photo).unwrap_or_else(|error| {
+/// The saved edit of a photo or virtual copy. One that cannot be read shows it unedited.
+fn read_edit(id: &rohditor_catalog::PhotoId) -> Option<(EditRecipe, EditFingerprint)> {
+    let recipe = persistence::load_recipe(id).unwrap_or_else(|error| {
         warn!(%error, "could not read the edit of a photo for its thumbnail");
         None
     })?;
@@ -361,7 +361,10 @@ fn read_edit(photo: &Path) -> Option<(EditRecipe, EditFingerprint)> {
 fn read_marks(entries: &[CatalogEntry]) -> HashMap<PathBuf, PhotoMarks> {
     let mut marks = HashMap::new();
     for entry in entries {
-        match persistence::load_marks(entry.path()) {
+        if entry.is_copy() {
+            continue;
+        }
+        match persistence::load_marks(&entry.id()) {
             Ok(found) if !found.is_unmarked() => {
                 marks.insert(entry.path().to_path_buf(), found);
             }

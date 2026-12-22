@@ -168,7 +168,7 @@ impl Fixture {
 
     /// Save an edit as the editor does.
     fn edit(&self, photo: &Path, recipe: &EditRecipe) {
-        save_recipe(photo, recipe).expect("save the edit");
+        save_recipe(&rohditor_catalog::PhotoId::original(photo), recipe).expect("save the edit");
         (self.catalog.sidecar_saved(photo.to_path_buf())).expect("announce the edit");
     }
 
@@ -234,7 +234,8 @@ fn edited_photos_show_the_edit_and_others_never_decode_the_sensor() {
     let fixture = Fixture::new();
     let edited = fixture.directory.create_arw("edited.arw");
     fixture.directory.create_arw("plain.arw");
-    save_recipe(&edited, &left_half()).expect("save the edit");
+    save_recipe(&rohditor_catalog::PhotoId::original(&edited), &left_half())
+        .expect("save the edit");
     fixture.show();
     // Both camera pictures first, then the edit.
     assert_eq!(fixture.sizes(3), [CAMERA, CAMERA, (32, 32)]);

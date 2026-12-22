@@ -1,7 +1,6 @@
 //! The title, caption, keywords, creator and copyright a sidecar holds.
 
-use std::path::Path;
-
+use rohditor_catalog::PhotoId;
 use rohditor_catalog::photo_metadata::PhotoMetadata;
 use rohditor_catalog::xmp;
 
@@ -10,24 +9,25 @@ use super::{
     sidecar_path, write_or_remove,
 };
 
-/// What the user wrote about a source: the metadata of its sidecar, with the keywords of the
-/// XMP sidecar beside it until keywords are set here.
-pub fn load_photo_metadata(source: &Path) -> Result<PhotoMetadata, PersistenceError> {
-    let stored = read_library_data(&sidecar_path(source)?)?.metadata;
-    Ok(with_xmp_keywords(source, stored))
+/// What the user wrote about a photo or virtual copy: the metadata of its sidecar, with the
+/// keywords of the XMP sidecar beside it (for the original photo only) until keywords are set here.
+pub fn load_photo_metadata(id: &PhotoId) -> Result<PhotoMetadata, PersistenceError> {
+    let stored = read_library_data(&sidecar_path(id)?)?.metadata;
+    Ok(with_xmp_keywords(id, stored))
 }
 
-/// Change the metadata of a source and return the new one, normalized. The rest of the sidecar
-/// is kept. A sidecar left with nothing is removed.
+/// Change the metadata of a photo or virtual copy and return the new one, normalized. The rest of
+/// the sidecar is kept. For an original photo, a sidecar left with nothing is removed; a virtual
+/// copy keeps its sidecar file.
 pub fn update_photo_metadata(
-    source: &Path,
+    id: &PhotoId,
     change: impl FnOnce(PhotoMetadata) -> PhotoMetadata,
 ) -> Result<PhotoMetadata, PersistenceError> {
-    let path = sidecar_path(source)?;
+    let path = sidecar_path(id)?;
     let _writing = lock_sidecars();
     let parts = read_parts(&path)?;
     let stored = parts.library;
-    let shown = with_xmp_keywords(source, stored.metadata.clone());
+    let shown = with_xmp_keywords(id, stored.metadata.clone());
     let changed = change(shown.clone()).normalized();
     let mut metadata = changed.clone();
     if changed.keywords == shown.keywords {
@@ -38,16 +38,17 @@ pub fn update_photo_metadata(
         metadata.keywords = None;
     }
     let library = LibraryData { metadata, ..stored };
-    write_or_remove(&path, SidecarParts { library, ..parts })?;
+    write_or_remove(id, &path, SidecarParts { library, ..parts })?;
     Ok(changed)
 }
 
-/// `stored` with the keywords of the XMP sidecar beside `source` if it has none of its own.
-fn with_xmp_keywords(source: &Path, stored: PhotoMetadata) -> PhotoMetadata {
-    if stored.keywords.is_some() {
+/// `stored` with the keywords of the XMP sidecar beside `id` if it is the original photo and has
+/// none of its own. Virtual copies never read XMP sidecars.
+pub(super) fn with_xmp_keywords(id: &PhotoId, stored: PhotoMetadata) -> PhotoMetadata {
+    if id.is_copy() || stored.keywords.is_some() {
         return stored;
     }
-    let found = xmp::read_beside(source).map(|(_, found)| found.keywords);
+    let found = xmp::read_beside(id.path()).map(|(_, found)| found.keywords);
     PhotoMetadata {
         keywords: found.filter(|keywords| !keywords.is_empty()),
         ..stored
@@ -76,7 +77,7 @@ mod tests {
     #[test]
     fn metadata_the_marks_and_the_recipe_keep_each_other() {
         let directory = tempfile::tempdir().expect("scratch folder");
-        let source = directory.path().join("photo.ARW");
+        let source = PhotoId::original(directory.path().join("photo.ARW"));
         let written = update_photo_metadata(&source, |_| PhotoMetadata {
             title: " Dawn ".to_owned(),
             caption: "Zoë's heron.\nLow tide.".to_owned(),
@@ -108,7 +109,7 @@ mod tests {
     #[test]
     fn a_sidecar_left_with_nothing_is_removed() {
         let directory = tempfile::tempdir().expect("scratch folder");
-        let source = directory.path().join("photo.ARW");
+        let source = PhotoId::original(directory.path().join("photo.ARW"));
         let path = sidecar_path(&source).expect("sidecar path");
         let set = |names: &[&str]| {
             update_photo_metadata(&source, |metadata| PhotoMetadata {
@@ -130,7 +131,7 @@ mod tests {
     #[test]
     fn the_xmp_sidecars_keywords_show_until_they_are_changed_here() {
         let directory = tempfile::tempdir().expect("scratch folder");
-        let source = directory.path().join("photo.ARW");
+        let source = PhotoId::original(directory.path().join("photo.ARW"));
         fs::write(directory.path().join("photo.xmp"), XMP).expect("write xmp");
         let shown = || load_photo_metadata(&source).expect("load").keywords;
         assert_eq!(shown(), keywords(&["heron", "sea"]));
@@ -159,7 +160,7 @@ mod tests {
     #[test]
     fn an_unreadable_sidecar_is_reported_and_never_replaced() {
         let directory = tempfile::tempdir().expect("scratch folder");
-        let source = directory.path().join("photo.ARW");
+        let source = PhotoId::original(directory.path().join("photo.ARW"));
         let path = sidecar_path(&source).expect("sidecar path");
         fs::write(&path, b"not json").expect("write malformed sidecar");
         assert!(load_photo_metadata(&source).is_err());

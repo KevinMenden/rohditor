@@ -8,6 +8,7 @@
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use rohditor_catalog::PhotoId;
 use rohditor_edit::EditRecipe;
 use serde::{Deserialize, Serialize};
 use serde_json::value::{RawValue, to_raw_value};
@@ -81,19 +82,19 @@ impl EntryHeader {
     }
 }
 
-/// The snapshots of a source. One that cannot be loaded is only reported.
-pub fn load_snapshots(source: &Path) -> Result<SnapshotList, PersistenceError> {
-    Ok(list(&read_entries(&sidecar_path(source)?)?))
+/// The snapshots of a photo or virtual copy. One that cannot be loaded is only reported.
+pub fn load_snapshots(id: &PhotoId) -> Result<SnapshotList, PersistenceError> {
+    Ok(list(&read_entries(&sidecar_path(id)?)?))
 }
 
-/// Store `recipe` as a new snapshot of a source.
+/// Store `recipe` as a new snapshot of a photo or virtual copy.
 pub fn add_snapshot(
-    source: &Path,
+    id: &PhotoId,
     name: &str,
     recipe: &EditRecipe,
 ) -> Result<SnapshotList, SnapshotError> {
     let name = checked_label(name)?.to_owned();
-    change(source, |entries| {
+    change(id, |entries| {
         if entries.len() >= MAX_SNAPSHOTS {
             return Err(SnapshotError::TooMany);
         }
@@ -109,27 +110,32 @@ pub fn add_snapshot(
     })
 }
 
-pub fn rename_snapshot(source: &Path, id: u64, name: &str) -> Result<SnapshotList, SnapshotError> {
+pub fn rename_snapshot(
+    id: &PhotoId,
+    snapshot_id: u64,
+    name: &str,
+) -> Result<SnapshotList, SnapshotError> {
     let name = checked_label(name)?.to_owned();
-    change_one(source, id, |snapshot| snapshot.name = name)
+    change_one(id, snapshot_id, |snapshot| snapshot.name = name)
 }
 
 /// Store `recipe` in place of the one a snapshot holds. Its name and place stay.
 pub fn replace_snapshot(
-    source: &Path,
-    id: u64,
+    id: &PhotoId,
+    snapshot_id: u64,
     recipe: &EditRecipe,
 ) -> Result<SnapshotList, SnapshotError> {
-    change_one(source, id, |snapshot| {
+    change_one(id, snapshot_id, |snapshot| {
         snapshot.recipe = recipe.clone();
         snapshot.saved_at = now();
     })
 }
 
-/// Remove a snapshot. A sidecar left with nothing is removed.
-pub fn delete_snapshot(source: &Path, id: u64) -> Result<SnapshotList, SnapshotError> {
-    change(source, |entries| {
-        entries.remove(position(entries, id)?);
+/// Remove a snapshot. For an original photo, a sidecar left with nothing is removed; a virtual
+/// copy keeps its sidecar file.
+pub fn delete_snapshot(id: &PhotoId, snapshot_id: u64) -> Result<SnapshotList, SnapshotError> {
+    change(id, |entries| {
+        entries.remove(position(entries, snapshot_id)?);
         Ok(())
     })
 }
@@ -146,25 +152,25 @@ pub(super) fn read_entries(path: &Path) -> Result<Vec<Box<RawValue>>, Persistenc
 
 /// Change the stored snapshots, keep the rest of the sidecar, and return the new list.
 fn change(
-    source: &Path,
+    id: &PhotoId,
     change: impl FnOnce(&mut Vec<Box<RawValue>>) -> Result<(), SnapshotError>,
 ) -> Result<SnapshotList, SnapshotError> {
-    let path = sidecar_path(source)?;
+    let path = sidecar_path(id)?;
     let _writing = lock_sidecars();
     let mut parts = read_parts(&path)?;
     change(&mut parts.snapshots)?;
     let list = list(&parts.snapshots);
-    write_or_remove(&path, parts)?;
+    write_or_remove(id, &path, parts)?;
     Ok(list)
 }
 
 fn change_one(
-    source: &Path,
-    id: u64,
+    id: &PhotoId,
+    snapshot_id: u64,
     edit: impl FnOnce(&mut Snapshot),
 ) -> Result<SnapshotList, SnapshotError> {
-    change(source, |entries| {
-        let position = position(entries, id)?;
+    change(id, |entries| {
+        let position = position(entries, snapshot_id)?;
         let mut snapshot: Snapshot = serde_json::from_str(entries[position].get())?;
         edit(&mut snapshot);
         entries[position] = to_raw_value(&snapshot)?;
@@ -248,7 +254,7 @@ mod tests {
     #[test]
     fn snapshots_are_added_renamed_replaced_and_deleted() {
         let folder = tempfile::tempdir().unwrap();
-        let source = folder.path().join("photo.ARW");
+        let source = PhotoId::original(folder.path().join("photo.ARW"));
         assert!(load_snapshots(&source).unwrap().snapshots.is_empty());
 
         add_snapshot(&source, " Before the crop ", &exposed(0.37)).unwrap();
@@ -277,7 +283,7 @@ mod tests {
     #[test]
     fn a_sidecar_with_only_snapshots_stays_until_the_last_is_deleted() {
         let folder = tempfile::tempdir().unwrap();
-        let source = folder.path().join("photo.ARW");
+        let source = PhotoId::original(folder.path().join("photo.ARW"));
         let path = sidecar_path(&source).unwrap();
         let id = add_snapshot(&source, "Only", &exposed(1.0))
             .unwrap()
@@ -293,7 +299,7 @@ mod tests {
     #[test]
     fn every_other_write_keeps_the_snapshots_and_they_keep_the_rest() {
         let folder = tempfile::tempdir().unwrap();
-        let source = folder.path().join("photo.ARW");
+        let source = PhotoId::original(folder.path().join("photo.ARW"));
         let made = add_snapshot(&source, "First", &exposed(1.0)).unwrap();
 
         save_recipe(&source, &exposed(0.5)).unwrap();
@@ -316,7 +322,7 @@ mod tests {
     #[test]
     fn an_old_recipe_in_a_snapshot_is_migrated() {
         let folder = tempfile::tempdir().unwrap();
-        let source = folder.path().join("photo.ARW");
+        let source = PhotoId::original(folder.path().join("photo.ARW"));
         fs::write(
             sidecar_path(&source).unwrap(),
             br#"{"format_version":1,"snapshots":[{"id":7,"name":"Old","saved_at":1,"recipe":{"schema_version":24,"light":{"exposure_ev":0.5},"color":{},"geometry":{}}}]}"#,
@@ -333,7 +339,7 @@ mod tests {
     #[test]
     fn a_broken_snapshot_is_reported_and_no_write_drops_it() {
         let folder = tempfile::tempdir().unwrap();
-        let source = folder.path().join("photo.ARW");
+        let source = PhotoId::original(folder.path().join("photo.ARW"));
         let path = sidecar_path(&source).unwrap();
         save_recipe(&source, &exposed(0.5)).unwrap();
         let good = add_snapshot(&source, "Good", &exposed(1.0))
@@ -367,7 +373,7 @@ mod tests {
     #[test]
     fn a_photo_has_a_bounded_number_of_named_snapshots() {
         let folder = tempfile::tempdir().unwrap();
-        let source = folder.path().join("photo.ARW");
+        let source = PhotoId::original(folder.path().join("photo.ARW"));
         assert!(matches!(
             add_snapshot(&source, "  ", &exposed(1.0)),
             Err(SnapshotError::Name(_))
@@ -385,7 +391,7 @@ mod tests {
     #[test]
     fn a_change_never_replaces_an_unreadable_sidecar() {
         let folder = tempfile::tempdir().unwrap();
-        let source = folder.path().join("photo.ARW");
+        let source = PhotoId::original(folder.path().join("photo.ARW"));
         let path = sidecar_path(&source).unwrap();
         fs::write(&path, b"not json").unwrap();
         assert!(load_snapshots(&source).is_err());

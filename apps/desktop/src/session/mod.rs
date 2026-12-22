@@ -345,7 +345,7 @@ impl Session {
         if let Some(recipe) = self.saves.queued_recipe(path) {
             return (recipe.clone(), None, false);
         }
-        match persistence::load_recipe(path) {
+        match persistence::load_recipe(&rohditor_catalog::PhotoId::original(path)) {
             Ok(Some(recipe)) => (recipe, None, false),
             Ok(None) => (default_recipe(None), None, true),
             Err(error) => (

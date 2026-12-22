@@ -49,7 +49,9 @@ impl Shoot {
     }
 
     pub(super) fn saved(&self, name: &str) -> EditRecipe {
-        load_recipe(&self.root.join(name)).unwrap().unwrap()
+        load_recipe(&rohditor_catalog::PhotoId::original(self.root.join(name)))
+            .unwrap()
+            .unwrap()
     }
 }
 
@@ -64,7 +66,11 @@ async fn copy_settings_copies_the_look_and_keeps_each_photos_own_sections() {
     let shoot = Shoot::new();
     let mut reference = shoot.saved("a.ARW");
     reference.presence.clarity = 0.3;
-    save_recipe(&shoot.root.join("a.ARW"), &reference).unwrap();
+    save_recipe(
+        &rohditor_catalog::PhotoId::original(shoot.root.join("a.ARW")),
+        &reference,
+    )
+    .unwrap();
     let client = shoot.client().await;
 
     let arguments = json!({"from": "a.ARW", "to": ["b.ARW", "day2/c.ARW"]});
@@ -208,7 +214,13 @@ async fn apply_preset_refuses_bad_requests() {
         let message = error_text(call(&client, "apply_preset", arguments).await);
         assert!(message.contains(expected), "{message}");
     }
-    assert_eq!(load_recipe(&shoot.root.join("b.ARW")).unwrap(), None);
+    assert_eq!(
+        load_recipe(&rohditor_catalog::PhotoId::original(
+            shoot.root.join("b.ARW")
+        ))
+        .unwrap(),
+        None
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

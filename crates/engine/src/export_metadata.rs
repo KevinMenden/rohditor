@@ -3,6 +3,7 @@
 
 use std::path::Path;
 
+use rohditor_catalog::PhotoId;
 use rohditor_catalog::photo_metadata::PhotoMetadata;
 use rohditor_core::{DescriptiveMetadata, ExportSettings};
 use serde::{Deserialize, Serialize};
@@ -35,7 +36,8 @@ pub(crate) fn descriptive_metadata(
     if !settings.descriptive_metadata {
         return Ok(None);
     }
-    load_photo_metadata(photo).map(|metadata| Some(with_credits(metadata, credits)))
+    load_photo_metadata(&PhotoId::original(photo))
+        .map(|metadata| Some(with_credits(metadata, credits)))
 }
 
 fn with_credits(metadata: PhotoMetadata, credits: &ExportCredits) -> DescriptiveMetadata {

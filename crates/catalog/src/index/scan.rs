@@ -1,5 +1,6 @@
 //! Recursive directory walker for indexing library root folders.
 
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -7,21 +8,22 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use tracing::warn;
 
 use crate::scanner::{
-    CatalogEntry, ScanError, display_order, is_hidden, is_supported_file, read_folder,
-    source_identity,
+    CatalogEntry, ScanError, entry_order, expand_virtual_copies, is_hidden, is_supported_file,
+    read_folder, record_copy_sidecar, source_identity,
 };
 
 /// Result of [`walk_supported_files`].
 #[derive(Debug, Default)]
 pub struct Walk {
-    /// Supported RAW files found, in display order.
+    /// Supported RAW files and their **Virtual copies**, in display order.
     pub entries: Vec<CatalogEntry>,
     /// Subfolders that could not be read. Files below them may still exist, so
     /// callers must not treat their absence from `entries` as deletion.
     pub unreadable_dirs: Vec<PathBuf>,
 }
 
-/// Recursively discover every supported RAW file below `root`.
+/// Recursively discover every supported RAW file (and its **Virtual copies**)
+/// below `root`.
 ///
 /// Follows the same visibility rules as [`crate::scan_folder`]: hidden files,
 /// hidden directories, and symbolic links are skipped. Subfolders that cannot
@@ -52,12 +54,7 @@ pub fn walk_supported_files(root: &Path, cancel: &AtomicBool) -> Result<Walk, Sc
         }
     }
 
-    entries.sort_by(|left, right| {
-        display_order(
-            (left.file_name(), left.path()),
-            (right.file_name(), right.path()),
-        )
-    });
+    entries.sort_by(entry_order);
     Ok(Walk {
         entries,
         unreadable_dirs,
@@ -69,6 +66,8 @@ fn collect_dir(
     entries: &mut Vec<CatalogEntry>,
     pending_dirs: &mut Vec<PathBuf>,
 ) {
+    let mut dir_entries = Vec::new();
+    let mut copies: HashMap<String, Vec<u32>> = HashMap::new();
     for directory_entry in read_dir {
         let Ok(directory_entry) = directory_entry else {
             continue;
@@ -84,6 +83,10 @@ fn collect_dir(
             pending_dirs.push(directory_entry.path());
             continue;
         }
+        if let Some((source_name, number)) = record_copy_sidecar(&directory_entry, &file_name) {
+            copies.entry(source_name).or_default().push(number);
+            continue;
+        }
         if !is_supported_file(&directory_entry) {
             continue;
         }
@@ -93,10 +96,12 @@ fn collect_dir(
         if !metadata.is_file() {
             continue;
         }
-        entries.push(CatalogEntry::new(
+        dir_entries.push(CatalogEntry::new(
             directory_entry.path(),
             file_name.to_string_lossy().into_owned(),
             source_identity(&metadata),
         ));
     }
+    expand_virtual_copies(&mut dir_entries, &copies);
+    entries.extend(dir_entries);
 }

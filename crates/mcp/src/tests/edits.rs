@@ -39,7 +39,8 @@ fn sections(value: &Value) -> Vec<&str> {
 
 /// The photo's sidecar as it is on disk, or `None` without one.
 fn sidecar(shoot: &Shoot, name: &str) -> Option<Vec<u8>> {
-    fs::read(sidecar_path(&shoot.root.join(name)).unwrap()).ok()
+    fs::read(sidecar_path(&rohditor_catalog::PhotoId::original(shoot.root.join(name))).unwrap())
+        .ok()
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -165,7 +166,9 @@ async fn set_parameters_saves_absolute_and_relative_changes() {
         );
 
         // The sidecar on disk holds the change.
-        let saved = load_recipe(&shoot.root.join(name)).unwrap().unwrap();
+        let saved = load_recipe(&rohditor_catalog::PhotoId::original(shoot.root.join(name)))
+            .unwrap()
+            .unwrap();
         assert!((saved.light.exposure_ev - exposure as f32).abs() < 1.0e-6);
         assert!(matches!(
             saved.color.white_balance,
@@ -274,7 +277,11 @@ async fn reset_restores_the_chosen_sections_only() {
         !changed.contains(&"tone") && changed.contains(&"geometry"),
         "{changed:?}"
     );
-    let saved = load_recipe(&shoot.root.join("a.ARW")).unwrap().unwrap();
+    let saved = load_recipe(&rohditor_catalog::PhotoId::original(
+        shoot.root.join("a.ARW"),
+    ))
+    .unwrap()
+    .unwrap();
     assert_eq!(saved.light.exposure_ev, 0.0);
     assert!(saved.geometry.orientation_override.is_some());
 
@@ -291,7 +298,11 @@ async fn auto_adjust_sets_tone_once() {
     let results = structured(call(&client, "auto_adjust", arguments.clone()).await);
     let photo = &results["photos"][0];
     assert_eq!(photo["changed"], true, "{photo}");
-    let saved = load_recipe(&shoot.root.join("b.ARW")).unwrap().unwrap();
+    let saved = load_recipe(&rohditor_catalog::PhotoId::original(
+        shoot.root.join("b.ARW"),
+    ))
+    .unwrap()
+    .unwrap();
     let exposure = photo["values"]["light.exposure"].as_f64().unwrap();
     assert!((f64::from(saved.light.exposure_ev) - exposure).abs() < 1.0e-4);
     for name in ["light.shadows", "light.highlights", "light.blacks"] {
@@ -476,7 +487,11 @@ async fn auto_adjust_leaves_edits_that_changed_while_it_measured() {
         "{photo}"
     );
     // Only the other change is saved.
-    let saved = load_recipe(&shoot.root.join("b.ARW")).unwrap().unwrap();
+    let saved = load_recipe(&rohditor_catalog::PhotoId::original(
+        shoot.root.join("b.ARW"),
+    ))
+    .unwrap()
+    .unwrap();
     assert_eq!(saved.light.exposure_ev, 0.5);
 }
 
@@ -488,14 +503,20 @@ async fn auto_adjust_sets_the_white_balance_only_when_asked() {
 
     // Auto tone alone leaves the white balance as it is.
     let tone = structured(call(&client, "auto_adjust", json!({"paths": ["b.ARW"]})).await);
-    let started = load_recipe(&path).unwrap().unwrap().color.white_balance;
+    let started = load_recipe(&rohditor_catalog::PhotoId::original(&path))
+        .unwrap()
+        .unwrap()
+        .color
+        .white_balance;
     assert!(tone["photos"][0]["values"]["white-balance.temperature"].is_null());
 
     let arguments = json!({"paths": ["b.ARW"], "white_balance": true, "tone": false});
     let results = structured(call(&client, "auto_adjust", arguments.clone()).await);
     let photo = &results["photos"][0];
     assert_eq!(photo["changed"], true, "{photo}");
-    let saved = load_recipe(&path).unwrap().unwrap();
+    let saved = load_recipe(&rohditor_catalog::PhotoId::original(&path))
+        .unwrap()
+        .unwrap();
     assert_ne!(saved.color.white_balance, started);
     let WhiteBalance::TemperatureTint { temperature, tint } = saved.color.white_balance else {
         panic!("{:?}", saved.color.white_balance);

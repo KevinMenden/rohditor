@@ -338,7 +338,7 @@ fn thumbnails_follow_the_edits() {
             .is_some_and(|document| !document.is_dirty())
     });
     assert!(
-        persistence::load_recipe(&first)
+        persistence::load_recipe(&rohditor_catalog::PhotoId::original(&first))
             .expect("sidecar is readable")
             .is_some()
     );

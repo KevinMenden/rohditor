@@ -233,6 +233,7 @@ pub(crate) fn build_query_sql(query: &IndexQuery) -> (String, Vec<Value>) {
             "(p.search_text LIKE ? ESCAPE '\\' \
              OR EXISTS (SELECT 1 FROM photo_keywords pk \
                         WHERE pk.photo_path = p.path \
+                        AND pk.photo_copy = p.copy \
                         AND pk.keyword_lower LIKE ? ESCAPE '\\'))",
         );
         for _ in 0..2 {
@@ -299,7 +300,7 @@ pub(crate) fn build_query_sql(query: &IndexQuery) -> (String, Vec<Value>) {
     if let Some(keyword) = q.keyword {
         clauses.push(
             "EXISTS (SELECT 1 FROM photo_keywords pk \
-             WHERE pk.photo_path = p.path AND pk.keyword_lower = ?)",
+             WHERE pk.photo_path = p.path AND pk.photo_copy = p.copy AND pk.keyword_lower = ?)",
         );
         params.push(Value::Text(keyword.to_lowercase()));
     }
@@ -309,14 +310,16 @@ pub(crate) fn build_query_sql(query: &IndexQuery) -> (String, Vec<Value>) {
          p.camera_make, p.camera_model, p.camera_label, \
          p.lens_make, p.lens_model, p.lens_label, \
          p.captured_at, p.iso, p.aperture, p.focal_length, p.exposure_time, \
-         p.rating, p.color_label, p.pick_flag \
+         p.rating, p.color_label, p.pick_flag, p.copy \
          FROM photos p",
     );
     if !clauses.is_empty() {
         sql.push_str(" WHERE ");
         sql.push_str(&clauses.join(" AND "));
     }
-    sql.push_str(" ORDER BY p.captured_at DESC NULLS LAST, p.file_name ASC, p.path ASC");
+    sql.push_str(
+        " ORDER BY p.captured_at DESC NULLS LAST, p.file_name ASC, p.path ASC, p.copy ASC",
+    );
     (sql, params)
 }
 

@@ -190,12 +190,19 @@ impl Shoot {
         let mut recipe = rohditor_core::default_recipe(None);
         recipe.light.exposure_ev = 1.0;
         recipe.geometry.orientation_override = Some(Orientation::Rotate90);
-        save_recipe(&root.join("a.ARW"), &recipe).unwrap();
-        update_marks(&root.join("a.ARW"), |_| PhotoMarks {
-            rating: 3,
-            label: Some(ColorLabel::Red),
-            ..PhotoMarks::default()
-        })
+        save_recipe(
+            &rohditor_catalog::PhotoId::original(root.join("a.ARW")),
+            &recipe,
+        )
+        .unwrap();
+        update_marks(
+            &rohditor_catalog::PhotoId::original(root.join("a.ARW")),
+            |_| PhotoMarks {
+                rating: 3,
+                label: Some(ColorLabel::Red),
+                ..PhotoMarks::default()
+            },
+        )
         .unwrap();
         Self {
             _scratch: scratch,

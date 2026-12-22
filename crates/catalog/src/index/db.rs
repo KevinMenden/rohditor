@@ -15,9 +15,11 @@ use super::query::{IndexQuery, build_query_sql, normalize_date};
 use super::scan::walk_supported_files;
 use super::schema::{self, INDEX_SCHEMA_VERSION};
 use super::sidecar::{
-    FileStamp, file_stamp_from_identity, normalize_keywords, read_sidecar_index_data, stat_sidecar,
+    FileStamp, file_stamp_from_identity, normalize_keywords, read_sidecar_index_data_for,
+    stat_sidecar_for,
 };
 use crate::marks::{ColorLabel, PhotoMarks, PickFlag};
+use crate::photo_id::{MIN_COPY_NUMBER, PhotoId};
 use crate::scanner::{CatalogEntry, ScanError, scan_folder};
 
 /// Number of writes grouped into one SQLite transaction during a scan.
@@ -48,10 +50,11 @@ pub enum IndexError {
     Cancelled,
 }
 
-/// Complete record for one photo written to the index.
+/// Complete record for one photo (or **Virtual copy**) written to the index.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PhotoRecord {
     pub path: PathBuf,
+    pub copy: Option<u32>,
     pub file_name: String,
     pub raw_stamp: FileStamp,
     pub sidecar_stamp: Option<FileStamp>,
@@ -123,6 +126,7 @@ impl PhotoRecord {
 
         Self {
             path: entry.path().to_path_buf(),
+            copy: entry.copy(),
             file_name: entry.file_name().to_owned(),
             raw_stamp: file_stamp_from_identity(entry.source_identity()),
             sidecar_stamp,
@@ -141,12 +145,23 @@ impl PhotoRecord {
             keywords: normalize_keywords(&keywords),
         }
     }
+
+    /// Identity of this photo or virtual copy.
+    #[must_use]
+    pub fn id(&self) -> PhotoId {
+        PhotoId {
+            path: self.path.clone(),
+            copy: self.copy,
+        }
+    }
 }
 
-/// One photo returned by a catalog index query.
+/// One photo (or **Virtual copy**) returned by a catalog index query.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct IndexedPhoto {
     pub path: PathBuf,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub copy: Option<u32>,
     pub file_name: String,
     pub camera_label: Option<String>,
     pub lens_label: Option<String>,
@@ -157,6 +172,17 @@ pub struct IndexedPhoto {
     pub exposure_time: Option<f64>,
     pub marks: PhotoMarks,
     pub keywords: Vec<String>,
+}
+
+impl IndexedPhoto {
+    /// Identity of this photo or virtual copy.
+    #[must_use]
+    pub fn id(&self) -> PhotoId {
+        PhotoId {
+            path: self.path.clone(),
+            copy: self.copy,
+        }
+    }
 }
 
 /// Distinct filter values present in the index, for populating search controls.
@@ -213,6 +239,7 @@ enum PendingWrite {
     Full(Box<PhotoRecord>),
     Sidecar {
         path: String,
+        copy: i64,
         stamp: Option<FileStamp>,
         marks: PhotoMarks,
         keywords: Vec<String>,
@@ -335,7 +362,7 @@ impl CatalogIndex {
         // Subfolders that could not be read this time: their rows are kept.
         let mut unreadable_dirs: Vec<PathBuf> = Vec::new();
         let mut discovered = Vec::new();
-        let mut seen_paths = HashSet::new();
+        let mut seen_keys = HashSet::new();
 
         for root in roots {
             let walked = walk_supported_files(root, cancel);
@@ -355,7 +382,7 @@ impl CatalogIndex {
                             );
                             continue;
                         };
-                        if seen_paths.insert(path_str.to_owned()) {
+                        if seen_keys.insert((path_str.to_owned(), copy_column(entry.copy()))) {
                             discovered.push(entry);
                         }
                     }
@@ -382,13 +409,13 @@ impl CatalogIndex {
             on_progress,
         )?;
 
-        let to_remove: Vec<String> = existing
+        let to_remove: Vec<(String, i64)> = existing
             .keys()
-            .filter(|path_str| {
-                if seen_paths.contains(path_str.as_str()) {
+            .filter(|key| {
+                if seen_keys.contains(*key) {
                     return false;
                 }
-                let path = Path::new(path_str.as_str());
+                let path = Path::new(key.0.as_str());
                 if unreadable_dirs.iter().any(|dir| path.starts_with(dir)) {
                     return false;
                 }
@@ -404,7 +431,7 @@ impl CatalogIndex {
             .collect();
 
         if !to_remove.is_empty() {
-            report.removed = self.delete_paths(&to_remove)?;
+            report.removed = self.delete_keys(&to_remove)?;
         }
         self.needs_rebuild = false;
         Ok(report)
@@ -426,7 +453,7 @@ impl CatalogIndex {
         let mut utf8_entries = Vec::with_capacity(entries.len());
         for entry in entries {
             if let Some(path_str) = entry.path().to_str() {
-                seen.insert(path_str.to_owned());
+                seen.insert((path_str.to_owned(), copy_column(entry.copy())));
                 utf8_entries.push(entry);
             }
         }
@@ -442,17 +469,16 @@ impl CatalogIndex {
             &mut noop,
         )?;
 
-        let to_remove: Vec<String> = existing
+        let to_remove: Vec<(String, i64)> = existing
             .keys()
-            .filter(|path_str| {
-                !seen.contains(path_str.as_str())
-                    && Path::new(path_str.as_str()).parent() == Some(folder)
+            .filter(|key| {
+                !seen.contains(*key) && Path::new(key.0.as_str()).parent() == Some(folder)
             })
             .cloned()
             .collect();
 
         if !to_remove.is_empty() {
-            report.removed = self.delete_paths(&to_remove)?;
+            report.removed = self.delete_keys(&to_remove)?;
         }
         Ok(report)
     }
@@ -484,13 +510,31 @@ impl CatalogIndex {
         marks: PhotoMarks,
         keywords: &[String],
     ) -> Result<bool, IndexError> {
-        let Some(path_str) = path.to_str() else {
+        self.update_photo_sidecar_for(&PhotoId::original(path), marks, keywords)
+    }
+
+    /// Update the marks, keywords, and sidecar stamp of an already-indexed
+    /// photo or **Virtual copy**. Returns `true` if a row was updated.
+    pub fn update_photo_sidecar_for(
+        &mut self,
+        id: &PhotoId,
+        marks: PhotoMarks,
+        keywords: &[String],
+    ) -> Result<bool, IndexError> {
+        let Some(path_str) = id.path().to_str() else {
             return Ok(false);
         };
-        let stamp = stat_sidecar(path);
+        let stamp = stat_sidecar_for(id);
         let normalized = normalize_keywords(keywords);
         let tx = self.conn.transaction()?;
-        let updated = update_sidecar_tx(&tx, path_str, stamp, marks, &normalized)?;
+        let updated = update_sidecar_tx(
+            &tx,
+            path_str,
+            copy_column(id.copy()),
+            stamp,
+            marks,
+            &normalized,
+        )?;
         tx.commit()?;
         Ok(updated)
     }
@@ -498,14 +542,21 @@ impl CatalogIndex {
     /// Re-read the `.rohdit` sidecar on disk for one already-indexed photo and
     /// update its row. Returns `true` if a row was updated.
     pub fn refresh_photo_sidecar(&mut self, path: &Path) -> Result<bool, IndexError> {
-        let Some(path_str) = path.to_str() else {
+        self.refresh_photo_sidecar_for(&PhotoId::original(path))
+    }
+
+    /// Re-read the `.rohdit` sidecar on disk for one already-indexed photo or
+    /// **Virtual copy** and update its row. Returns `true` if a row was updated.
+    pub fn refresh_photo_sidecar_for(&mut self, id: &PhotoId) -> Result<bool, IndexError> {
+        let Some(path_str) = id.path().to_str() else {
             return Ok(false);
         };
-        let sidecar = read_sidecar_index_data(path);
+        let sidecar = read_sidecar_index_data_for(id);
         let tx = self.conn.transaction()?;
         let updated = update_sidecar_tx(
             &tx,
             path_str,
+            copy_column(id.copy()),
             sidecar.stamp,
             sidecar.marks,
             &sidecar.keywords,
@@ -515,7 +566,7 @@ impl CatalogIndex {
     }
 
     /// Query indexed photos matching `query`, ordered by capture date
-    /// (newest first, undated last) and then filename.
+    /// (newest first, undated last), filename, and copy number.
     pub fn query(&self, query: &IndexQuery) -> Result<Vec<IndexedPhoto>, IndexError> {
         let (sql, params) = build_query_sql(query);
         let mut stmt = self.conn.prepare(&sql)?;
@@ -529,7 +580,8 @@ impl CatalogIndex {
         if !kw_map.is_empty() {
             for photo in &mut photos {
                 if let Some(path_str) = photo.path.to_str()
-                    && let Some(keywords) = kw_map.remove(path_str)
+                    && let Some(keywords) =
+                        kw_map.remove(&(path_str.to_owned(), copy_column(photo.copy)))
                 {
                     photo.keywords = keywords;
                 }
@@ -608,7 +660,7 @@ impl CatalogIndex {
     fn index_entries(
         &mut self,
         entries: &[CatalogEntry],
-        existing: &HashMap<String, StoredStamps>,
+        existing: &HashMap<(String, i64), StoredStamps>,
         decoder: &dyn RawDecoder,
         force_reindex: bool,
         cancel: &AtomicBool,
@@ -627,21 +679,25 @@ impl CatalogIndex {
             let Some(path_str) = entry.path().to_str() else {
                 continue;
             };
+            let id = entry.id();
+            let copy = copy_column(entry.copy());
             let raw_stamp = file_stamp_from_identity(entry.source_identity());
-            let sidecar_stamp = stat_sidecar(entry.path());
+            let sidecar_stamp = stat_sidecar_for(&id);
 
             // `existing` classifies a write as added or updated; with `force_reindex` the
             // stamps are ignored so that every file is probed again.
-            let stored_row = existing.get(path_str);
+            let key = (path_str.to_owned(), copy);
+            let stored_row = existing.get(&key);
             let skippable = if force_reindex { None } else { stored_row };
             match skippable {
                 Some(stored) if stored.raw == raw_stamp && stored.sidecar == sidecar_stamp => {
                     report.unchanged += 1;
                 }
                 Some(stored) if stored.raw == raw_stamp => {
-                    let sidecar = read_sidecar_index_data(entry.path());
+                    let sidecar = read_sidecar_index_data_for(&id);
                     pending.push(PendingWrite::Sidecar {
                         path: path_str.to_owned(),
+                        copy,
                         stamp: sidecar.stamp,
                         marks: sidecar.marks,
                         keywords: sidecar.keywords,
@@ -650,7 +706,7 @@ impl CatalogIndex {
                 }
                 _ => match decoder.probe(entry.path()) {
                     Ok(info) => {
-                        let sidecar = read_sidecar_index_data(entry.path());
+                        let sidecar = read_sidecar_index_data_for(&id);
                         let record = PhotoRecord::from_probe(
                             entry,
                             &info,
@@ -700,11 +756,12 @@ impl CatalogIndex {
                 PendingWrite::Full(record) => upsert_photo_tx(&tx, &record)?,
                 PendingWrite::Sidecar {
                     path,
+                    copy,
                     stamp,
                     marks,
                     keywords,
                 } => {
-                    update_sidecar_tx(&tx, &path, stamp, marks, &keywords)?;
+                    update_sidecar_tx(&tx, &path, copy, stamp, marks, &keywords)?;
                 }
             }
         }
@@ -712,13 +769,13 @@ impl CatalogIndex {
         Ok(())
     }
 
-    fn delete_paths(&mut self, paths: &[String]) -> Result<usize, IndexError> {
+    fn delete_keys(&mut self, keys: &[(String, i64)]) -> Result<usize, IndexError> {
         let tx = self.conn.transaction()?;
         let mut deleted = 0;
         {
-            let mut stmt = tx.prepare_cached("DELETE FROM photos WHERE path = ?1")?;
-            for path in paths {
-                deleted += stmt.execute(params![path])?;
+            let mut stmt = tx.prepare_cached("DELETE FROM photos WHERE path = ?1 AND copy = ?2")?;
+            for (path, copy) in keys {
+                deleted += stmt.execute(params![path, copy])?;
             }
         }
         tx.commit()?;
@@ -749,29 +806,40 @@ fn remove_database_files(path: &Path) {
     let _ = fs::remove_file(PathBuf::from(shm));
 }
 
-fn load_existing_stamps(conn: &Connection) -> rusqlite::Result<HashMap<String, StoredStamps>> {
+fn copy_column(copy: Option<u32>) -> i64 {
+    copy.map_or(0, i64::from)
+}
+
+fn copy_from_column(value: i64) -> Option<u32> {
+    u32::try_from(value).ok().filter(|&n| n >= MIN_COPY_NUMBER)
+}
+
+fn load_existing_stamps(
+    conn: &Connection,
+) -> rusqlite::Result<HashMap<(String, i64), StoredStamps>> {
     let mut stmt = conn.prepare(
-        "SELECT path, size_bytes, modified_unix_nanos, sidecar_size_bytes, sidecar_modified_unix_nanos \
+        "SELECT path, copy, size_bytes, modified_unix_nanos, sidecar_size_bytes, sidecar_modified_unix_nanos \
          FROM photos",
     )?;
     let rows = stmt.query_map([], |row| {
         let path: String = row.get(0)?;
+        let copy: i64 = row.get(1)?;
         let raw = FileStamp {
-            size_bytes: row.get(1)?,
-            modified_unix_nanos: row.get(2)?,
+            size_bytes: row.get(2)?,
+            modified_unix_nanos: row.get(3)?,
         };
-        let sidecar_size: Option<i64> = row.get(3)?;
-        let sidecar_mtime: Option<i64> = row.get(4)?;
+        let sidecar_size: Option<i64> = row.get(4)?;
+        let sidecar_mtime: Option<i64> = row.get(5)?;
         let sidecar = sidecar_size.map(|size_bytes| FileStamp {
             size_bytes,
             modified_unix_nanos: sidecar_mtime,
         });
-        Ok((path, StoredStamps { raw, sidecar }))
+        Ok(((path, copy), StoredStamps { raw, sidecar }))
     })?;
     let mut map = HashMap::new();
     for row in rows {
-        let (path, stamps) = row?;
-        map.insert(path, stamps);
+        let (key, stamps) = row?;
+        map.insert(key, stamps);
     }
     Ok(map)
 }
@@ -780,6 +848,7 @@ fn upsert_photo_tx(tx: &Transaction<'_>, record: &PhotoRecord) -> rusqlite::Resu
     let Some(path_str) = record.path.to_str() else {
         return Ok(());
     };
+    let copy = copy_column(record.copy);
     let color_label = record.marks.label.map(ColorLabel::stable_name);
     let pick_flag = record.marks.flag.stable_name();
     let sidecar_size = record.sidecar_stamp.map(|s| s.size_bytes);
@@ -788,21 +857,21 @@ fn upsert_photo_tx(tx: &Transaction<'_>, record: &PhotoRecord) -> rusqlite::Resu
     {
         let mut stmt = tx.prepare_cached(
             "INSERT INTO photos (
-                path, file_name, search_text, size_bytes, modified_unix_nanos,
+                path, copy, file_name, search_text, size_bytes, modified_unix_nanos,
                 sidecar_size_bytes, sidecar_modified_unix_nanos,
                 camera_make, camera_model, camera_label,
                 lens_make, lens_model, lens_label,
                 captured_at, iso, aperture, focal_length, exposure_time,
                 rating, color_label, pick_flag
              ) VALUES (
-                ?1, ?2, ?21, ?3, ?4,
+                ?1, ?22, ?2, ?21, ?3, ?4,
                 ?5, ?6,
                 ?7, ?8, ?9,
                 ?10, ?11, ?12,
                 ?13, ?14, ?15, ?16, ?17,
                 ?18, ?19, ?20
              )
-             ON CONFLICT(path) DO UPDATE SET
+             ON CONFLICT(path, copy) DO UPDATE SET
                 file_name = excluded.file_name,
                 search_text = excluded.search_text,
                 size_bytes = excluded.size_bytes,
@@ -846,10 +915,11 @@ fn upsert_photo_tx(tx: &Transaction<'_>, record: &PhotoRecord) -> rusqlite::Resu
             color_label,
             pick_flag,
             search_text(record, path_str),
+            copy,
         ])?;
     }
 
-    replace_keywords_tx(tx, path_str, &record.keywords)
+    replace_keywords_tx(tx, path_str, copy, &record.keywords)
 }
 
 /// Unicode-lowercased text that free-text search matches against: file name, path,
@@ -871,6 +941,7 @@ fn search_text(record: &PhotoRecord, path: &str) -> String {
 fn update_sidecar_tx(
     tx: &Transaction<'_>,
     path_str: &str,
+    copy: i64,
     stamp: Option<FileStamp>,
     marks: PhotoMarks,
     keywords: &[String],
@@ -883,15 +954,16 @@ fn update_sidecar_tx(
     let changed = {
         let mut stmt = tx.prepare_cached(
             "UPDATE photos
-             SET sidecar_size_bytes = ?2,
-                 sidecar_modified_unix_nanos = ?3,
-                 rating = ?4,
-                 color_label = ?5,
-                 pick_flag = ?6
-             WHERE path = ?1",
+             SET sidecar_size_bytes = ?3,
+                 sidecar_modified_unix_nanos = ?4,
+                 rating = ?5,
+                 color_label = ?6,
+                 pick_flag = ?7
+             WHERE path = ?1 AND copy = ?2",
         )?;
         stmt.execute(params![
             path_str,
+            copy,
             sidecar_size,
             sidecar_mtime,
             i64::from(marks.rating),
@@ -901,7 +973,7 @@ fn update_sidecar_tx(
     };
 
     if changed > 0 {
-        replace_keywords_tx(tx, path_str, keywords)?;
+        replace_keywords_tx(tx, path_str, copy, keywords)?;
         Ok(true)
     } else {
         Ok(false)
@@ -911,19 +983,22 @@ fn update_sidecar_tx(
 fn replace_keywords_tx(
     tx: &Transaction<'_>,
     path_str: &str,
+    copy: i64,
     keywords: &[String],
 ) -> rusqlite::Result<()> {
     {
-        let mut del = tx.prepare_cached("DELETE FROM photo_keywords WHERE photo_path = ?1")?;
-        del.execute(params![path_str])?;
+        let mut del = tx.prepare_cached(
+            "DELETE FROM photo_keywords WHERE photo_path = ?1 AND photo_copy = ?2",
+        )?;
+        del.execute(params![path_str, copy])?;
     }
     if !keywords.is_empty() {
         let mut ins = tx.prepare_cached(
-            "INSERT OR IGNORE INTO photo_keywords (photo_path, keyword, keyword_lower) \
-             VALUES (?1, ?2, ?3)",
+            "INSERT OR IGNORE INTO photo_keywords (photo_path, photo_copy, keyword, keyword_lower) \
+             VALUES (?1, ?2, ?3, ?4)",
         )?;
         for keyword in keywords {
-            ins.execute(params![path_str, keyword, keyword.to_lowercase()])?;
+            ins.execute(params![path_str, copy, keyword, keyword.to_lowercase()])?;
         }
     }
     Ok(())
@@ -942,9 +1017,11 @@ fn row_to_indexed_photo(row: &rusqlite::Row<'_>) -> rusqlite::Result<IndexedPhot
     let rating: i64 = row.get(15)?;
     let color_label: Option<String> = row.get(16)?;
     let pick_flag: String = row.get(17)?;
+    let copy: i64 = row.get(18)?;
 
     Ok(IndexedPhoto {
         path: PathBuf::from(path),
+        copy: copy_from_column(copy),
         file_name,
         camera_label,
         lens_label,
@@ -969,20 +1046,24 @@ fn row_to_indexed_photo(row: &rusqlite::Row<'_>) -> rusqlite::Result<IndexedPhot
 fn load_keywords_for_paths(
     conn: &Connection,
     paths: &[&str],
-) -> rusqlite::Result<HashMap<String, Vec<String>>> {
-    let mut map: HashMap<String, Vec<String>> = HashMap::new();
+) -> rusqlite::Result<HashMap<(String, i64), Vec<String>>> {
+    let mut map: HashMap<(String, i64), Vec<String>> = HashMap::new();
     for chunk in paths.chunks(KEYWORD_LOOKUP_CHUNK) {
         let placeholders = vec!["?"; chunk.len()].join(",");
         let mut stmt = conn.prepare(&format!(
-            "SELECT photo_path, keyword FROM photo_keywords \
+            "SELECT photo_path, photo_copy, keyword FROM photo_keywords \
              WHERE photo_path IN ({placeholders}) ORDER BY keyword COLLATE NOCASE"
         ))?;
         let rows = stmt.query_map(params_from_iter(chunk), |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, i64>(1)?,
+                row.get::<_, String>(2)?,
+            ))
         })?;
         for row in rows {
-            let (path, keyword) = row?;
-            map.entry(path).or_default().push(keyword);
+            let (path, copy, keyword) = row?;
+            map.entry((path, copy)).or_default().push(keyword);
         }
     }
     Ok(map)

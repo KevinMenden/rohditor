@@ -142,12 +142,15 @@ impl DiskStore {
         let photos = listing
             .files
             .into_iter()
-            .map(|path| PhotoEntry {
-                // A sidecar that cannot be read shows as unmarked and unedited here; reading
-                // the photo itself reports why.
-                marks: load_marks(&path).unwrap_or_default(),
-                edited: load_recipe(&path).is_ok_and(|recipe| recipe.is_some()),
-                path,
+            .map(|path| {
+                let id = rohditor_catalog::PhotoId::original(&path);
+                PhotoEntry {
+                    // A sidecar that cannot be read shows as unmarked and unedited here; reading
+                    // the photo itself reports why.
+                    marks: load_marks(&id).unwrap_or_default(),
+                    edited: load_recipe(&id).is_ok_and(|recipe| recipe.is_some()),
+                    path,
+                }
             })
             .collect();
         // A linked subfolder that leads out of the roots is left out.
@@ -171,9 +174,10 @@ impl DiskStore {
 
     pub(crate) fn photo_record(&self, path: &Path) -> Result<PhotoRecord, HostError> {
         let info = self.probe(path)?;
-        let marks = load_marks(path)
+        let id = rohditor_catalog::PhotoId::original(path);
+        let marks = load_marks(&id)
             .map_err(|error| HostError::failed("could not read the sidecar of", path, error))?;
-        let recipe = load_recipe(path)
+        let recipe = load_recipe(&id)
             .map_err(|error| HostError::failed("could not read the sidecar of", path, error))?;
         Ok(PhotoRecord {
             path: path.to_owned(),
@@ -224,15 +228,16 @@ impl DiskStore {
         // A request given up while it waited for the lock never decodes. The develop itself
         // runs to its end once started.
         checkpoint(cancel)?;
-        let saved = match variant {
-            PreviewVariant::Edited | PreviewVariant::Mask { .. } => match recipe_override {
-                Some(recipe) => Some(recipe),
-                None => load_recipe(path).map_err(|error| {
-                    HostError::failed("could not read the sidecar of", path, error)
-                })?,
-            },
-            PreviewVariant::Unedited | PreviewVariant::Camera => recipe_override,
-        };
+        let saved =
+            match variant {
+                PreviewVariant::Edited | PreviewVariant::Mask { .. } => match recipe_override {
+                    Some(recipe) => Some(recipe),
+                    None => load_recipe(&rohditor_catalog::PhotoId::original(path)).map_err(
+                        |error| HostError::failed("could not read the sidecar of", path, error),
+                    )?,
+                },
+                PreviewVariant::Unedited | PreviewVariant::Camera => recipe_override,
+            };
         let frame = (self.decoder.decode(path))
             .map_err(|error| HostError::failed("could not decode", path, error))?;
         checkpoint(cancel)?;
@@ -391,7 +396,7 @@ impl DiskStore {
         path: &Path,
         defaults: &PhotoDefaults,
     ) -> Result<PhotoEdits, HostError> {
-        let saved = load_recipe(path)
+        let saved = load_recipe(&rohditor_catalog::PhotoId::original(path))
             .map_err(|error| HostError::failed("could not read the sidecar of", path, error))?;
         let camera_profile = saved
             .as_ref()
@@ -437,7 +442,7 @@ impl DiskStore {
             reason: error.to_string(),
         })?;
         // The save is transactional: when it fails, the old sidecar stays as it was.
-        save_recipe(path, &next)
+        save_recipe(&rohditor_catalog::PhotoId::original(path), &next)
             .map_err(|error| HostError::failed("could not save the sidecar of", path, error))?;
         let edits = PhotoEdits {
             defaults: defaults.recipe(&next.color.camera_profile),

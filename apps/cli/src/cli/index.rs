@@ -401,6 +401,7 @@ mod tests {
         catalog
             .upsert_photo(&PhotoRecord {
                 path: PathBuf::from("/photos/a.arw"),
+                copy: None,
                 file_name: "a.arw".to_owned(),
                 raw_stamp: FileStamp {
                     size_bytes: 10,

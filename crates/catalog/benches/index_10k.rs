@@ -69,6 +69,7 @@ fn synthetic_records(count: usize) -> Vec<PhotoRecord> {
 
             PhotoRecord {
                 path: PathBuf::from(format!("{folder}/{file_name}")),
+                copy: None,
                 file_name,
                 raw_stamp: FileStamp {
                     size_bytes: 32_000_000 + i64::try_from(i).unwrap_or(0),

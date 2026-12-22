@@ -37,12 +37,20 @@ impl Shoot {
     fn save_alike(&self) {
         let mut a = self.saved("a.ARW");
         a.color.vibrance = 0.2;
-        save_recipe(&self.root.join("a.ARW"), &a).unwrap();
+        save_recipe(
+            &rohditor_catalog::PhotoId::original(self.root.join("a.ARW")),
+            &a,
+        )
+        .unwrap();
         let mut b = rohditor_core::default_recipe(None);
         b.light.exposure_ev = 0.5;
         b.color.vibrance = 0.4;
         b.presence.clarity = 0.3;
-        save_recipe(&self.root.join("b.ARW"), &b).unwrap();
+        save_recipe(
+            &rohditor_catalog::PhotoId::original(self.root.join("b.ARW")),
+            &b,
+        )
+        .unwrap();
     }
 
     /// A client over photos edited alike.

@@ -658,7 +658,8 @@ fn dragging_a_slider_is_one_undo_step_and_is_saved() {
             .document()
             .is_some_and(|document| !document.is_dirty())
     });
-    let saved = persistence::load_recipe(&first).expect("sidecar is readable");
+    let saved = persistence::load_recipe(&rohditor_catalog::PhotoId::original(&first))
+        .expect("sidecar is readable");
     assert_eq!(saved.expect("sidecar exists").light.exposure_ev, exposure);
 
     harness.keys("secondary-z");

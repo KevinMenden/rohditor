@@ -384,6 +384,7 @@ fn queries_filter_by_metadata_marks_keywords_and_exact_camera() {
     let records = vec![
         PhotoRecord {
             path: PathBuf::from("/lib/a_100%_test.arw"),
+            copy: None,
             file_name: "a_100%_test.arw".to_owned(),
             raw_stamp: FileStamp {
                 size_bytes: 100,
@@ -410,6 +411,7 @@ fn queries_filter_by_metadata_marks_keywords_and_exact_camera() {
         },
         PhotoRecord {
             path: PathBuf::from("/lib/b.arw"),
+            copy: None,
             file_name: "b.arw".to_owned(),
             raw_stamp: FileStamp {
                 size_bytes: 200,
@@ -436,6 +438,7 @@ fn queries_filter_by_metadata_marks_keywords_and_exact_camera() {
         },
         PhotoRecord {
             path: PathBuf::from("/lib/c.nef"),
+            copy: None,
             file_name: "c.nef".to_owned(),
             raw_stamp: FileStamp {
                 size_bytes: 300,
@@ -891,4 +894,75 @@ fn rebuild_report_counts_a_new_file_as_added_when_another_probe_fails() {
         )
         .expect("rebuild");
     assert_eq!((report.added, report.updated, report.failed), (1, 0, 1));
+}
+
+#[test]
+fn indexes_virtual_copies_with_independent_marks_keywords_and_xmp_isolation() {
+    let dir = TestDir::new();
+    let root = dir.path().join("photos");
+    let raw = root.join("photo.ARW");
+    write_raw(&raw, b"raw");
+    let xmp = r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+        <rdf:Description xmlns:xmp="http://ns.adobe.com/xap/1.0/" xmlns:dc="http://purl.org/dc/elements/1.1/"
+          xmp:Rating="4"><dc:subject><rdf:Bag><rdf:li>heron</rdf:li></rdf:Bag></dc:subject>
+        </rdf:Description></rdf:RDF></x:xmpmeta>"#;
+    fs::write(root.join("photo.xmp"), xmp).expect("write xmp");
+    fs::write(
+        root.join("photo.ARW.copy-2.rohdit"),
+        r#"{"format_version":1,"marks":{"rating":2},"metadata":{"keywords":["bw"]}}"#,
+    )
+    .expect("write copy 2");
+
+    let decoder = StubDecoder::default();
+    decoder.insert(
+        raw.clone(),
+        stub_info(
+            "Sony",
+            "ILCE-7M4",
+            None,
+            Some("2025:05:01 10:00:00"),
+            Some(100),
+            None,
+            None,
+        ),
+    );
+
+    let mut index = CatalogIndex::open_in_memory().expect("open");
+    let report = index
+        .scan_roots(
+            std::slice::from_ref(&root),
+            &decoder,
+            &AtomicBool::new(false),
+            &mut |_| {},
+        )
+        .expect("scan");
+    assert_eq!(report.added, 2);
+
+    let all = index.query(&IndexQuery::default()).expect("query all");
+    assert_eq!(all.len(), 2);
+    // Original comes before copy 2.
+    assert_eq!(all[0].copy, None);
+    assert_eq!(all[0].marks.rating, 4);
+    assert_eq!(all[0].keywords, vec!["heron"]);
+    assert_eq!(all[1].copy, Some(2));
+    assert_eq!(all[1].marks.rating, 2);
+    assert_eq!(all[1].keywords, vec!["bw"]);
+
+    // Keyword query matches only the copy.
+    let bw = index
+        .query(&IndexQuery {
+            keyword: Some("bw".to_owned()),
+            ..IndexQuery::default()
+        })
+        .expect("query bw");
+    assert_eq!(bw.len(), 1);
+    assert_eq!(bw[0].copy, Some(2));
+
+    // Delete copy sidecar and rescan: only copy row is removed.
+    fs::remove_file(root.join("photo.ARW.copy-2.rohdit")).expect("delete copy");
+    let report = index.scan_folder(&root, &decoder).expect("rescan folder");
+    assert_eq!(report.removed, 1);
+    let left = index.query(&IndexQuery::default()).expect("query left");
+    assert_eq!(left.len(), 1);
+    assert_eq!(left[0].copy, None);
 }

@@ -189,15 +189,17 @@ impl BatchRunner {
             RecipeSource::Fixed(recipe) => ((**recipe).clone(), RecipeOrigin::Fixed),
             // A sidecar that exists but cannot be used is a failure, never a
             // silent fall back to defaults that would discard the user's edits.
-            RecipeSource::Sidecar => match persistence::load_recipe(source)
-                .map_err(|error| Stop::failed("could not load the recipe", error))?
-            {
-                Some(recipe) => (recipe, RecipeOrigin::Saved),
-                None => {
-                    progress(BatchStage::EstimatingNoise);
-                    (self.default_recipe(source, &frame), RecipeOrigin::Default)
+            RecipeSource::Sidecar => {
+                match persistence::load_recipe(&rohditor_catalog::PhotoId::original(source))
+                    .map_err(|error| Stop::failed("could not load the recipe", error))?
+                {
+                    Some(recipe) => (recipe, RecipeOrigin::Saved),
+                    None => {
+                        progress(BatchStage::EstimatingNoise);
+                        (self.default_recipe(source, &frame), RecipeOrigin::Default)
+                    }
                 }
-            },
+            }
         };
         // Read before the slow part, so a sidecar that cannot be used fails at once.
         let descriptive = self.descriptive_metadata(source)?;

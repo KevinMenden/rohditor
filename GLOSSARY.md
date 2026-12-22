@@ -140,7 +140,11 @@ A named partial **Recipe** covering some **Sections**, applied at a strength. Sa
 
 **Snapshot**:
 A named version of one photo's edit to go back to: a complete **Recipe**, crop and masks included, stored in the photo's **Sidecar** beside its current recipe and never in it. Unlike the undo history it stays when the photo is closed. Applying one is an undo step; copying, presets and exports ignore them. A photo has at most 20 (`Snapshot`, `MAX_SNAPSHOTS` in `rohditor-engine`).
-_Avoid_: version, virtual copy (that is a second photo in the library), preset, history state
+_Avoid_: version, virtual copy (that is a **Virtual copy**), preset, history state
+
+**Virtual copy**:
+Another version of one photo with its own **Recipe**, **Rating**, **Color label**, **Pick flag** and **Photo metadata**, without copying the RAW file. Identified by its source path plus a copy number starting at 2 (`PhotoId` in `rohditor-catalog`; `None` is the photo itself). Each copy lives in its own **Sidecar** beside the RAW (`photo.ARW.copy-2.rohdit`), and exists while that file does (`list_copies`, `create_copy`, `delete_copy` in `rohditor-engine`). A folder scan lists copies directly after their photo, and thumbnails and the **Index** key on the identity. **XMP sidecars** belong to the photo itself: copies neither read nor write them.
+_Avoid_: duplicate, version (say **Snapshot** for a saved state inside one sidecar)
 
 **Sidecar**:
 The `.rohdit` file beside the RAW that stores its **Recipe**, its **Rating**, **Color label** and **Pick flag**, its **Photo metadata** and its **Snapshots**. Each part may be missing: a photo that was only rated has no recipe yet.

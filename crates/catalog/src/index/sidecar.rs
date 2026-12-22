@@ -9,7 +9,6 @@
 //! beside it (see [`crate::xmp`]), so the stamp covers that file too.
 
 use std::collections::HashSet;
-use std::ffi::OsString;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -19,9 +18,9 @@ use serde::Deserialize;
 use tracing::warn;
 
 use crate::marks::PhotoMarks;
+use crate::photo_id::PhotoId;
 use crate::xmp;
 
-const SIDECAR_SUFFIX: &str = ".rohdit";
 const SIDECAR_FORMAT_VERSION: u32 = 1;
 
 /// Portable file identity stored in SQLite to detect changed files.
@@ -63,26 +62,30 @@ struct SidecarMetadataPart {
 
 /// Derive the `.rohdit` sidecar path beside `source`.
 pub fn sidecar_path_for(source: &Path) -> Option<PathBuf> {
-    let file_name = source.file_name()?;
-    let mut sidecar_name = OsString::from(file_name);
-    sidecar_name.push(SIDECAR_SUFFIX);
-    Some(
-        source
-            .parent()
-            .unwrap_or_else(|| Path::new("."))
-            .join(sidecar_name),
-    )
+    PhotoId::original(source).sidecar_path()
 }
 
 /// Read the size and modification time of the sidecar beside `source`, without
 /// reading its contents, combined with those of its XMP sidecar. Returns `None` when
 /// neither exists.
 pub fn stat_sidecar(source: &Path) -> Option<FileStamp> {
-    combine_stamps(stat_rohditor_sidecar(source), stat_xmp_sidecar(source))
+    stat_sidecar_for(&PhotoId::original(source))
 }
 
-fn stat_rohditor_sidecar(source: &Path) -> Option<FileStamp> {
-    let path = sidecar_path_for(source)?;
+/// Read the size and modification time of the sidecar for `id`.
+///
+/// XMP sidecars belong to the original photo only, so virtual copies stat only
+/// their own `.copy-<n>.rohdit` file.
+pub fn stat_sidecar_for(id: &PhotoId) -> Option<FileStamp> {
+    let own = stat_rohditor_sidecar(id);
+    if id.is_copy() {
+        return own;
+    }
+    combine_stamps(own, stat_xmp_sidecar(id.path()))
+}
+
+fn stat_rohditor_sidecar(id: &PhotoId) -> Option<FileStamp> {
+    let path = id.sidecar_path()?;
     let metadata = fs::metadata(path).ok()?;
     if !metadata.is_file() {
         return None;
@@ -148,15 +151,26 @@ pub(crate) fn file_stamp_from_identity(identity: rohditor_raw::SourceIdentity) -
 /// Missing, unreadable, or corrupt sidecars degrade to default unmarked values
 /// so one bad sidecar never aborts a library scan.
 pub fn read_sidecar_index_data(source: &Path) -> SidecarIndexData {
+    read_sidecar_index_data_for(&PhotoId::original(source))
+}
+
+/// Read marks and keywords from the sidecar of `id`.
+///
+/// XMP sidecars belong to the original photo only, so virtual copies neither
+/// read them nor include them in their stamp.
+pub fn read_sidecar_index_data_for(id: &PhotoId) -> SidecarIndexData {
     let OwnSidecar {
         mut data,
         xmp_imported,
         has_keywords,
-    } = read_own_sidecar(source);
+    } = read_own_sidecar(id);
+    if id.is_copy() {
+        return data;
+    }
     let needs_marks = data.marks.is_unmarked() && !xmp_imported;
     let needs_keywords = !has_keywords;
     if (needs_marks || needs_keywords)
-        && let Some((_, found)) = xmp::read_beside(source)
+        && let Some((_, found)) = xmp::read_beside(id.path())
     {
         if needs_marks {
             data.marks = found.marks;
@@ -165,7 +179,7 @@ pub fn read_sidecar_index_data(source: &Path) -> SidecarIndexData {
             data.keywords = found.keywords;
         }
     }
-    data.stamp = combine_stamps(data.stamp, stat_xmp_sidecar(source));
+    data.stamp = combine_stamps(data.stamp, stat_xmp_sidecar(id.path()));
     data
 }
 
@@ -204,10 +218,10 @@ impl SidecarProblem {
     }
 }
 
-/// The Rohditor sidecar of `source`. One that cannot be used keeps its stamp, so the index
+/// The Rohditor sidecar of `id`. One that cannot be used keeps its stamp, so the index
 /// does not read it again until it changes, and shows no marks or keywords.
-fn read_own_sidecar(source: &Path) -> OwnSidecar {
-    let Some(path) = sidecar_path_for(source) else {
+fn read_own_sidecar(id: &PhotoId) -> OwnSidecar {
+    let Some(path) = id.sidecar_path() else {
         return OwnSidecar::default();
     };
     let Some(metadata) = inspect_own_sidecar(&path) else {
@@ -401,7 +415,7 @@ mod tests {
         let raw = dir.0.join("a.ARW");
         let sidecar = dir.0.join("a.ARW.rohdit");
         fs::write(&sidecar, contents).expect("write sidecar");
-        let own = read_own_sidecar(&raw);
+        let own = read_own_sidecar(&PhotoId::original(&raw));
         assert_eq!(own.data.marks, PhotoMarks::default());
         assert!(own.data.keywords.is_empty());
         assert!(!own.xmp_imported);

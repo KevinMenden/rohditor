@@ -261,9 +261,10 @@ impl PhotoHost for LiveHost {
                 Some(info) => info,
                 None => self.disk.probe(&path)?,
             };
-            let marks = load_marks(&path).map_err(|error| {
-                HostError::failed("could not read the sidecar of", &path, error)
-            })?;
+            let marks =
+                load_marks(&rohditor_catalog::PhotoId::original(&path)).map_err(|error| {
+                    HostError::failed("could not read the sidecar of", &path, error)
+                })?;
             return Ok(PhotoRecord {
                 path: doc.path,
                 info,

@@ -113,7 +113,8 @@ fn two_photos_are_shown_with_their_edits_and_linked_zoom_and_pan() {
     // The candidate has edits of its own.
     let mut recipe = rohditor_core::default_recipe(None);
     recipe.light.exposure_ev = 2.0;
-    persistence::save_recipe(&first, &recipe).expect("the sidecar is written");
+    persistence::save_recipe(&rohditor_catalog::PhotoId::original(&first), &recipe)
+        .expect("the sidecar is written");
 
     let mut harness = Harness::new();
     harness.open_folder(first.parent().expect("a folder"));

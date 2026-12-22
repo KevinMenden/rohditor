@@ -126,7 +126,8 @@ fn paste_to_sidecar(
     }
     // A sidecar that cannot be read is not replaced: that would lose the edits
     // in it.
-    let base = match persistence::load_recipe(photo) {
+    let id = rohditor_catalog::PhotoId::original(photo);
+    let base = match persistence::load_recipe(&id) {
         Ok(Some(saved)) => saved,
         Ok(None) => unsaved_photo_recipe(),
         Err(error) => return PasteOutcome::Failed(error.to_string()),
@@ -139,7 +140,7 @@ fn paste_to_sidecar(
     if next == base {
         return PasteOutcome::Unchanged;
     }
-    match persistence::save_recipe(photo, &next) {
+    match persistence::save_recipe(&id, &next) {
         Ok(_) => PasteOutcome::Pasted,
         Err(error) => PasteOutcome::Failed(error.to_string()),
     }

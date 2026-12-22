@@ -284,7 +284,8 @@ mod tests {
             label: Some(ColorLabel::Blue),
             ..PhotoMarks::default()
         };
-        crate::persistence::update_marks(&rated, |_| marks).expect("rate a photo");
+        crate::persistence::update_marks(&rohditor_catalog::PhotoId::original(&rated), |_| marks)
+            .expect("rate a photo");
 
         let catalog = coordinator(None);
         catalog

@@ -29,6 +29,7 @@ pub(super) fn populate_index(config: &Path, folder: &Path) {
             .and_then(|d| i64::try_from(d.as_nanos()).ok());
         PhotoRecord {
             path,
+            copy: None,
             file_name: name.to_owned(),
             raw_stamp: FileStamp {
                 size_bytes: i64::try_from(meta.len()).unwrap_or(0),
