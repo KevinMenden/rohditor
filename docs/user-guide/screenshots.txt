@@ -18,6 +18,8 @@
 #     convert "$shot" -resize 1600x png:- | pngquant --quality 70-95 --output "${shot##*/}" --force -
 #   done
 #
+# The agent in agent-panel is the scripted one of the UI tests, which needs no account.
+#
 # Add the steps for a new page's screenshot at the end, and keep the window and the photo.
 
 window 1200 800
@@ -43,6 +45,15 @@ shot local-adjustments
 click button:tool-edit
 click button:export
 shot export
+
+keys escape
+agent Make this photo warmer
+shot agent-panel
+
+keys secondary-?
+keys secondary-,
+click settings-section:Editing
+shot mcp-server
 
 keys escape
 click button:tool-crop

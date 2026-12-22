@@ -23,8 +23,8 @@
 
 # AI agents
 
-- [Agent panel]()
-- [MCP server]()
+- [Agent panel](agents/agent-panel.md)
+- [MCP server](agents/mcp-server.md)
 - [Style skills](agents/style-skills.md)
 
 # Plugins

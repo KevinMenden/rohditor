@@ -6,7 +6,7 @@ look, instructions for the agent, and a few before and after images.
 ## Make one from your photos
 
 1. Edit one to four photos in the look you want.
-2. Connect an agent to Rohditor, or open the Agent panel.
+2. Open the [Agent panel](agent-panel.md), or [connect an outside agent](mcp-server.md).
 3. Ask for the style, for example: *Make a style called warm-film from these three photos.*
 
 The agent reads your edits, works out what the photos share and saves the average of their settings.

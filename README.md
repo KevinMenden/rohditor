@@ -121,37 +121,10 @@ The CLI can also extract embedded previews, generate quality crops and verify de
 
 ### AI agents (MCP)
 
-`rohditor-cli mcp` is an [MCP](https://modelcontextprotocol.io) server over stdio. An agent can
-list the photos in a folder, read their metadata, look at rendered previews (edited, unedited or
-the camera's JPEG) and measure them (histograms, clipping). It reads and changes their Rohditor
-edits by named parameter (such as `light.exposure` or `white-balance.temperature`), resets
-sections and runs auto tone; edits are saved to the photos' sidecars and the RAW files are never
-written. It refuses paths outside the folders given with `--root` (repeatable; the current
-folder by default).
-
-It can also export photos to JPEG, PNG or TIFF, but only after you confirm: the agent's app asks
-you (MCP elicitation). If the app cannot ask, exports are refused unless the server was started
-with `--allow-export`. Existing files are skipped or renamed, never replaced.
-
-Build the CLI with `cargo build --release -p rohditor-cli`, then add it to Claude Code:
-
-```console
-claude mcp add --transport stdio rohditor -- /path/to/rohditor/target/release/rohditor-cli mcp --root ~/Pictures
-```
-
-For Claude Desktop, add it to `claude_desktop_config.json` (Settings → Developer → Edit Config)
-and restart the app:
-
-```json
-{
-  "mcpServers": {
-    "rohditor": {
-      "command": "/path/to/rohditor/target/release/rohditor-cli",
-      "args": ["mcp", "--root", "/Users/you/Pictures"]
-    }
-  }
-}
-```
+AI agents can look at and edit your photos through Rohditor's
+[MCP](https://modelcontextprotocol.io) server. The user guide shows how to
+[connect an agent](https://kevinmenden.github.io/rohditor/agents/mcp-server.html), or how to chat
+with one in the app's [Agent panel](https://kevinmenden.github.io/rohditor/agents/agent-panel.html).
 
 ## Supported cameras
 

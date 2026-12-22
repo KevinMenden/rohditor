@@ -7,6 +7,7 @@ page per feature.
 - **Editing a photo?** See the [Develop panel](editing/develop-panel.md) and
   [Local adjustments](editing/local-adjustments.md).
 - **Done editing?** See [Export](library/export.md).
+- **Want an AI agent to help?** See the [Agent panel](agents/agent-panel.md).
 
 Grayed-out entries in the sidebar are pages that are still to be written.
 

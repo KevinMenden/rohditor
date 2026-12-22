@@ -21,6 +21,9 @@
 //! release
 //! scroll SEL DX DY        # wheel over SEL; positive DY scrolls up
 //! keys secondary-f m o i r e   # keystrokes, as in the compiled tests
+//! agent MESSAGE           # open the closed agent panel with the fake agent of
+//!                         # `rohditor-agent`, send it MESSAGE and wait until it asks for
+//!                         # permission
 //! shot NAME               # NAME.png and NAME.txt, after the preview and the thumbnails
 //!                         # have settled
 //! ```
@@ -51,6 +54,7 @@ enum Step {
     Release,
     Scroll(String, Point<Pixels>),
     Keys(String),
+    Agent(String),
     Shot(String),
 }
 
@@ -117,6 +121,8 @@ fn parse_line(line: &str, first: bool) -> Result<Step, String> {
         }
         "keys" if !words.is_empty() => Step::Keys(words.join(" ")),
         "keys" => return Err("keys takes keystrokes".into()),
+        "agent" if !words.is_empty() => Step::Agent(words.join(" ")),
+        "agent" => return Err("agent takes a message".into()),
         "shot" => {
             let name = selector(&words)?;
             let plain = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
@@ -255,6 +261,10 @@ impl Driver {
                 self.harness.scroll(position, *by);
             }
             Step::Keys(keys) => self.harness.keys(keys),
+            Step::Agent(message) => {
+                self.harness.use_fake_agent();
+                self.harness.ask_fake_agent(message);
+            }
             Step::Shot(name) => self.shot(name),
         }
         self.harness.draw();

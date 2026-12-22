@@ -61,11 +61,16 @@ impl Harness {
     /// The agent panel with the fake agent, picked and allowed, but not opened yet.
     fn with_fake_agent() -> Self {
         let mut harness = Self::new();
-        let panel = harness.agent_panel();
+        harness.use_fake_agent();
         harness
-            .cx
+    }
+
+    /// Pick and allow the fake agent.
+    pub(super) fn use_fake_agent(&mut self) {
+        let panel = self.agent_panel();
+        self.cx
             .update(|cx| panel.update(cx, |panel, _| panel.use_fake_agent()));
-        harness.with_session(|session, cx| {
+        self.with_session(|session, cx| {
             session.change_settings(
                 |settings| {
                     settings.set_allow_agent_edits(true);
@@ -74,7 +79,22 @@ impl Harness {
                 cx,
             );
         });
-        harness
+    }
+
+    /// Open the panel, send `message` and wait until the fake agent asks for permission.
+    pub(super) fn ask_fake_agent(&mut self, message: &str) {
+        self.keys("secondary-?");
+        self.wait_for_agent("the first thread", |state| {
+            first_status(state) == Some(ThreadStatus::Idle)
+        });
+        self.type_message(message);
+        self.keys("enter");
+        self.wait_for_agent("the permission request", |state| {
+            state
+                .threads
+                .first()
+                .is_some_and(|thread| thread.pending_permissions().next().is_some())
+        });
     }
 }
 
