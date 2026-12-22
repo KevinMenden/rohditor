@@ -13,7 +13,7 @@ use crate::preview::parameters::{
 use crate::preview::processor::GpuPreviewProcessor;
 use crate::preview::readback::GpuDisplayReadback;
 use crate::preview::test_support::{
-    gpu_control_matrix, gpu_test_guard, gpu_test_processor, identity_color,
+    gpu_control_matrix, gpu_test_guard, gpu_test_processor, identity_color, profile_with_tables,
     standard_dynamic_recipe, synthetic_frame,
 };
 use crate::preview::upload::pack_rgba32f;
@@ -334,52 +334,6 @@ fn gpu_chroma_compression_matches_cpu_reference() {
         .render(&source, &recipe, OutputPolicy::ChromaCompressToSrgb, None)
         .expect("GPU chroma-compressed preview should render");
     assert_gpu_reconstructed_frame_matches_cpu(&processor, &frame, options, &recipe, &gpu);
-}
-
-/// A matrix profile for the synthetic fixture camera carrying a hue/sat map
-/// and a look table with deliberately uneven, asymmetric deltas.
-fn profile_with_tables(
-    hue_sat_encoding: bool,
-    look_value_divisions: u32,
-) -> rohditor_camera_profile::MatrixCameraProfile {
-    use rohditor_camera_profile::{
-        CalibrationIlluminant, MatrixCalibration, MatrixCameraProfile, ProfileTable,
-    };
-    let table = |hue: u32, sat: u32, val: u32, srgb_encoded: bool, seed: f32| ProfileTable {
-        hue_divisions: hue,
-        sat_divisions: sat,
-        val_divisions: val,
-        srgb_encoded,
-        deltas: (0..hue * sat * val)
-            .map(|index| {
-                let phase = index as f32 * 0.7 + seed;
-                [
-                    18.0 * phase.sin(),
-                    1.0 + 0.35 * (phase * 1.3).cos(),
-                    1.0 + 0.2 * (phase * 0.9).sin(),
-                ]
-            })
-            .collect(),
-    };
-    MatrixCameraProfile {
-        format_version: 1,
-        source_sha256: "b".repeat(64),
-        name: "GPU table fixture".to_owned(),
-        camera_model: "GPU fixture".to_owned(),
-        copyright: None,
-        calibrations: vec![MatrixCalibration {
-            illuminant: CalibrationIlluminant::D65,
-            xyz_to_camera: [
-                [3.2406, -1.5372, -0.4986],
-                [-0.9689, 1.8758, 0.0415],
-                [0.0557, -0.2040, 1.0570],
-            ],
-            forward_camera_to_xyz_d50: None,
-            hue_sat_map: Some(table(12, 4, 1, hue_sat_encoding, 0.3)),
-        }],
-        look_table: Some(table(6, 3, look_value_divisions, false, 1.1)),
-        tone_curve: None,
-    }
 }
 
 #[test]

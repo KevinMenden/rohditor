@@ -290,6 +290,7 @@ impl super::GpuSpatialProcessor {
                 texture: output,
                 view: output_view,
                 description,
+                working: None,
             },
             super::SpatialMetrics {
                 estimated_gpu_bytes: source.estimated_bytes() + estimated_bytes,
@@ -331,6 +332,7 @@ impl super::GpuSpatialProcessor {
                 texture: resources.output,
                 view: resources.output_view,
                 description,
+                working: None,
             },
             metrics,
         ))
@@ -603,22 +605,32 @@ impl super::GpuSpatialProcessor {
     }
 
     pub(super) fn wait(&self, cancellation: &CancellationToken) -> Result<(), GpuPreviewError> {
-        let (sender, receiver) = mpsc::sync_channel(1);
-        self.queue.on_submitted_work_done(move || {
-            let _ = sender.send(());
-        });
-        loop {
-            self.device
-                .poll(wgpu::PollType::Poll)
-                .map_err(|error| invalid(&format!("{error:?}")))?;
-            match receiver.try_recv() {
-                Ok(()) => return check_cancel(cancellation),
-                Err(mpsc::TryRecvError::Disconnected) => {
-                    return Err(invalid("GPU spatial completion disconnected"));
-                }
-                Err(mpsc::TryRecvError::Empty) => {
-                    std::thread::sleep(Duration::from_millis(1));
-                }
+        wait_submitted(&self.device, &self.queue, cancellation)
+    }
+}
+
+/// Wait until the work submitted to `queue` is done, then report a cancellation. Polls instead
+/// of blocking in the driver, so other threads can use the device meanwhile.
+pub(crate) fn wait_submitted(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    cancellation: &CancellationToken,
+) -> Result<(), GpuPreviewError> {
+    let (sender, receiver) = mpsc::sync_channel(1);
+    queue.on_submitted_work_done(move || {
+        let _ = sender.send(());
+    });
+    loop {
+        device
+            .poll(wgpu::PollType::Poll)
+            .map_err(|error| invalid(&format!("{error:?}")))?;
+        match receiver.try_recv() {
+            Ok(()) => return check_cancel(cancellation),
+            Err(mpsc::TryRecvError::Disconnected) => {
+                return Err(invalid("GPU spatial completion disconnected"));
+            }
+            Err(mpsc::TryRecvError::Empty) => {
+                std::thread::sleep(Duration::from_millis(1));
             }
         }
     }

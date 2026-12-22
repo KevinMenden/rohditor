@@ -6,7 +6,7 @@ use std::time::Instant;
 use super::tests::processor;
 use super::*;
 use crate::masks::test_recipes::{colored_frame, component, layer, with_unique_ids};
-use crate::preview::test_support::{gpu_test_guard, standard_dynamic_recipe};
+use crate::preview::test_support::{gpu_test_guard, retouch_spots, standard_dynamic_recipe};
 use crate::test_support::Comparison;
 use crate::test_support::tolerances::{EXPORT_8_BIT, EXPORT_EXTENDED_LINEAR, GAIN_MAP};
 use rohditor_edit::{
@@ -54,7 +54,10 @@ fn hdr_recipes() -> Vec<(&'static str, EditRecipe)> {
     effects.effects.vignette.amount = -0.5;
     effects.effects.vignette.highlights = 0.6;
     effects.effects.grain.amount = 0.3;
+    let mut retouched = standard.clone();
+    retouched.retouch.spots = retouch_spots();
     vec![
+        ("retouched", retouched),
         ("standard", standard),
         ("light", light),
         ("masked", masked),

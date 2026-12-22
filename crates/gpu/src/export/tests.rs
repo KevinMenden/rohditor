@@ -693,7 +693,7 @@ fn private_export_parity(
 
 /// A frame with smooth gradients, two hard edges and grain, so resizing and
 /// sharpening both have something to do.
-fn textured_frame(width: usize, height: usize, orientation: Orientation) -> RawFrame {
+pub(super) fn textured_frame(width: usize, height: usize, orientation: Orientation) -> RawFrame {
     let mut frame = synthetic_frame(orientation);
     frame.info.width = width;
     frame.info.height = height;

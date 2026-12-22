@@ -18,7 +18,7 @@ use tracing::{info, warn};
 
 use super::gpu::{GpuDocumentPreview, GpuDocumentSource, GpuRuntime, WgpuContext};
 use super::routing::{
-    gpu_base_algorithm_matches, gpu_supports_recipe, preview_intent_matches_resolution,
+    GpuRefusal, gpu_base_algorithm_matches, gpu_supports_recipe, preview_intent_matches_resolution,
 };
 use super::{DocumentPreview, DocumentPreviewDiagnostics};
 use crate::coordinator::{
@@ -31,8 +31,8 @@ use crate::settings::AppSettings;
 
 /// Polling interval while waiting on GPU completion or a readback.
 const GPU_POLL_INTERVAL: Duration = Duration::from_millis(16);
-/// Prefix of the processor note that explains a CPU-only recipe stage.
-const CPU_ONLY_NOTE_PREFIX: &str = "CPU-only stage: ";
+/// Prefix of the processor note that explains why the CPU renders a recipe.
+const CPU_ROUTING_NOTE_PREFIX: &str = "CPU preview: ";
 
 /// Which processor previews and exports should use.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -218,15 +218,15 @@ impl PreviewRuntime {
 
     /// Show why the CPU renders this recipe although the GPU is available.
     /// This is a routing choice, not a GPU failure: the GPU stays enabled.
-    fn note_cpu_only_stage(&mut self, recipe: &EditRecipe) {
-        match cpu_only_stage_reason(recipe) {
+    fn note_cpu_routing(&mut self, reason: Option<&str>) {
+        match reason {
             Some(reason) if self.gpu.is_some() => {
-                self.note = Some(format!("{CPU_ONLY_NOTE_PREFIX}{reason}"));
+                self.note = Some(format!("{CPU_ROUTING_NOTE_PREFIX}{reason}"));
             }
             None if self
                 .note
                 .as_deref()
-                .is_some_and(|note| note.starts_with(CPU_ONLY_NOTE_PREFIX)) =>
+                .is_some_and(|note| note.starts_with(CPU_ROUTING_NOTE_PREFIX)) =>
             {
                 self.note = None;
             }
@@ -276,6 +276,10 @@ impl PreviewRuntime {
         // distinguish an old visible frame from the current work.
         preview.diagnostics = None;
 
+        let refusal = preview.gpu_refusal_reason(&recipe);
+        self.note_cpu_routing(cpu_only_stage_reason(&recipe).or(refusal));
+        let use_gpu = self.gpu.is_some() && refusal.is_none();
+
         if source_scale_requested {
             // Keep the last complete Source 1:1 frame visible while the
             // worker prepares its replacement. The shared reservation budget
@@ -284,13 +288,7 @@ impl PreviewRuntime {
                 ticket.revision,
                 "Queued full-resolution 1:1 inspection".to_owned(),
             ));
-            return match coordinator.source_scale_preview(
-                ticket,
-                frame,
-                recipe,
-                options,
-                self.gpu.is_some(),
-            ) {
+            return match coordinator.source_scale_preview(ticket, frame, recipe, options, use_gpu) {
                 Ok(()) => PreviewOutcome::default(),
                 Err(error) => {
                     preview.status = None;
@@ -298,8 +296,7 @@ impl PreviewRuntime {
                 }
             };
         }
-        self.note_cpu_only_stage(&recipe);
-        if self.gpu.is_some() && gpu_supports_recipe(&recipe) {
+        if use_gpu && gpu_supports_recipe(&recipe) {
             let gpu_base_is_current = preview.gpu.as_ref().is_some_and(|resident| {
                 gpu_base_algorithm_matches(
                     resident.algorithm,
@@ -614,6 +611,25 @@ impl PreviewRuntime {
         }
     }
 
+    /// The GPU works but could not take this recipe, for lack of memory: render it on the CPU.
+    /// The GPU stays enabled for the next recipe that may fit.
+    pub fn handle_gpu_refusal(
+        &mut self,
+        coordinator: &RenderCoordinator,
+        preview: &mut DocumentPreview,
+        request: &PreviewRequest,
+        reason: String,
+    ) -> PreviewOutcome {
+        info!(
+            document_id = preview.document_id(),
+            %reason,
+            "the GPU cannot take this recipe; rendering it on the CPU"
+        );
+        let refusal = GpuRefusal::new(&request.recipe, preview.source_scale_requested);
+        preview.gpu_refusal = Some((refusal, reason));
+        self.queue_preview(coordinator, preview, request)
+    }
+
     /// React to a GPU error. Under `Auto` the GPU is switched off for the rest
     /// of the run and the preview is re-queued on the CPU; otherwise the
     /// failure is reported.
@@ -813,6 +829,31 @@ mod tests {
         assert!(matches!(outcome.warning, MessageUpdate::Set(ref message)
             if message.contains("device lost") && message.contains("CPU")));
         assert!(outcome.repaint);
+    }
+
+    #[test]
+    fn a_refused_recipe_is_remembered_without_reporting_a_failure() {
+        for preference in [ProcessorPreference::Auto, ProcessorPreference::Cpu] {
+            let mut runtime = PreviewRuntime::new(preference, None);
+            let note = runtime.note().map(str::to_owned);
+            let mut preview = DocumentPreview::new(1);
+            let request = request_without_frame();
+
+            let outcome = runtime.handle_gpu_refusal(
+                &coordinator(),
+                &mut preview,
+                &request,
+                "does not fit".to_owned(),
+            );
+
+            assert_eq!(outcome.error, MessageUpdate::Unchanged);
+            assert_eq!(outcome.warning, MessageUpdate::Unchanged);
+            assert_eq!(runtime.note(), note.as_deref());
+            assert_eq!(
+                preview.gpu_refusal_reason(&request.recipe),
+                Some("does not fit")
+            );
+        }
     }
 
     #[test]

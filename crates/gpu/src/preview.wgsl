@@ -626,15 +626,21 @@ fn apply_profile_look(rgb: vec3<f32>) -> vec3<f32> {
     );
 }
 
-// `source` is the pixel's position in the developed frame, which masks live in.
-fn develop_camera_color(camera_native: vec3<f32>, source: vec2<u32>) -> vec3<f32> {
+// White balance, camera matrix and profile tables: camera-native to linear Rec.2020, the
+// working space. The identity for a source that is in the working space already.
+fn camera_to_working(camera_native: vec3<f32>) -> vec3<f32> {
     let balanced = camera_native * parameters.white_balance.xyz;
     let base = vec3<f32>(
         dot(parameters.camera_to_rec2020_row0.xyz, balanced),
         dot(parameters.camera_to_rec2020_row1.xyz, balanced),
         dot(parameters.camera_to_rec2020_row2.xyz, balanced),
     );
-    let look = apply_profile_look(base);
+    return apply_profile_look(base);
+}
+
+// `source` is the pixel's position in the developed frame, which masks live in.
+fn develop_camera_color(camera_native: vec3<f32>, source: vec2<u32>) -> vec3<f32> {
+    let look = camera_to_working(camera_native);
     if parameters.mask_layer_count == 0u {
         let rendered = apply_base_rendering(look * parameters.exposure_gain);
         return apply_color_controls(apply_tone_curves(apply_light_tone(rendered)));

@@ -14,7 +14,7 @@ use rohditor_edit::EditRecipe;
 use super::copy::{CopiedFrame, PendingCopy};
 use super::gpu::GpuDocumentPreview;
 use super::histogram::PendingGpuHistogram;
-use super::routing::{gpu_supports_recipe, preview_intent_matches_resolution};
+use super::routing::{GpuRefusal, gpu_supports_recipe, preview_intent_matches_resolution};
 use super::{DocumentPreviewDiagnostics, PreviewRequest, PreviewSource};
 use crate::coordinator::{PreviewResolution, WorkerPreviewDiagnostics};
 use crate::document::{PreviewIntent, PreviewLane, PreviewTicket};
@@ -38,6 +38,8 @@ pub struct DocumentPreview {
     sequence: u64,
     intent: PreviewIntent,
     pub(super) gpu: Option<GpuDocumentPreview>,
+    /// The last request the GPU could not take, and why.
+    pub(super) gpu_refusal: Option<(GpuRefusal, String)>,
     /// Bumped whenever the GPU display texture changed or went away, so a
     /// frontend re-registers it only when needed.
     display_generation: u64,
@@ -87,6 +89,7 @@ impl DocumentPreview {
             sequence: 0,
             intent: PreviewIntent::CommittedFit,
             gpu: None,
+            gpu_refusal: None,
             display_generation: 0,
             pending_histogram: None,
             histogram_due: None,
@@ -161,6 +164,14 @@ impl DocumentPreview {
                 },
             )
             && gpu_supports_recipe(recipe)
+    }
+
+    /// Why the GPU cannot take `recipe`, if it said so for the same memory needs before.
+    pub(super) fn gpu_refusal_reason(&self, recipe: &EditRecipe) -> Option<&str> {
+        self.gpu_refusal
+            .as_ref()
+            .filter(|(refusal, _)| *refusal == GpuRefusal::new(recipe, self.source_scale_requested))
+            .map(|(_, reason)| reason.as_str())
     }
 
     /// Show the whole photo in the viewport. Returns whether Source 1:1 was
@@ -416,6 +427,35 @@ mod tests {
         let latest = preview.ticket(edits.revision());
         assert!(preview.gpu_upload_matches(edits.revision(), latest, edits.recipe()));
         assert!(!preview.gpu_upload_matches(edits.revision(), current, edits.recipe()));
+    }
+
+    #[test]
+    fn a_refusal_lasts_until_the_memory_needs_of_the_recipe_change() {
+        let mut preview = DocumentPreview::new(5);
+        let mut recipe = EditRecipe::default();
+        recipe.retouch.spots.push(rohditor_edit::RetouchSpot {
+            mode: rohditor_edit::RetouchMode::Heal,
+            points: vec![rohditor_edit::MaskPoint { x: 0.5, y: 0.5 }],
+            radius: 0.2,
+            feather: 0.5,
+            opacity: 1.0,
+            source_offset: rohditor_edit::MaskPoint { x: 0.2, y: 0.0 },
+        });
+        assert_eq!(preview.gpu_refusal_reason(&recipe), None);
+        preview.source_scale_requested = true;
+        preview.gpu_refusal = Some((GpuRefusal::new(&recipe, true), "too big".to_owned()));
+        assert_eq!(preview.gpu_refusal_reason(&recipe), Some("too big"));
+
+        let mut edited = recipe.clone();
+        edited.light.exposure_ev = 1.0;
+        edited.color.saturation = 0.4;
+        assert_eq!(preview.gpu_refusal_reason(&edited), Some("too big"));
+
+        let mut smaller = edited.clone();
+        smaller.retouch.spots[0].radius = 0.05;
+        assert_eq!(preview.gpu_refusal_reason(&smaller), None);
+        preview.source_scale_requested = false;
+        assert_eq!(preview.gpu_refusal_reason(&edited), None);
     }
 
     #[test]

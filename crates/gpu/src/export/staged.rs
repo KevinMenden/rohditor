@@ -365,18 +365,12 @@ impl GpuExportProcessor {
         queue.submit([encoder.finish()]);
         crate::spatial::reduction::read_failure(device, &shared.failure_staging, cancellation)?;
 
-        let mut preparation = description.preparation_timings();
-        preparation.capture_sharpening = spatial_metrics.capture.total;
-        preparation.total += spatial_metrics.capture.total;
-        if !spatial_metrics.sensor_gpu {
-            preparation.total += spatial_metrics.upload;
-        }
         Ok(GpuExportResult {
             sensor_gpu: spatial_metrics.sensor_gpu,
             combined_gpu_reservations: crate::gpu_memory_reservations(),
             capture: spatial_metrics.capture,
             image,
-            preparation,
+            preparation: preparation_timings(description, &spatial_metrics),
             upload_time: spatial_metrics.upload,
             color_and_readback_time: started.elapsed(),
             estimated_gpu_bytes,

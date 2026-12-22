@@ -3,7 +3,7 @@
 use rohditor_engine::coordinator::WorkerEvent;
 use rohditor_engine::document::PreviewTicket;
 use rohditor_engine::open_document::OpenDocument;
-use rohditor_engine::preview::{GpuUpload, PreviewSource};
+use rohditor_engine::preview::{GpuUpload, PreviewRuntime, PreviewSource};
 use rohditor_engine::tools::ColorPick;
 
 use super::Session;
@@ -150,7 +150,11 @@ impl Session {
                     );
                 }
             }
-            WorkerEvent::GpuSpatialFailed { ticket, message } => {
+            WorkerEvent::GpuSpatialFailed {
+                ticket,
+                message,
+                routing,
+            } => {
                 if let Some(document) = self
                     .document
                     .as_mut()
@@ -161,8 +165,12 @@ impl Session {
                         document,
                         display,
                         |runtime, coordinator, preview, request| {
-                            let outcome =
-                                runtime.handle_gpu_failure(coordinator, preview, request, message);
+                            let handle = if routing {
+                                PreviewRuntime::handle_gpu_refusal
+                            } else {
+                                PreviewRuntime::handle_gpu_failure
+                            };
+                            let outcome = handle(runtime, coordinator, preview, request, message);
                             ((), outcome)
                         },
                     );

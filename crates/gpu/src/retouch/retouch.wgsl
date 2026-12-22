@@ -9,6 +9,9 @@
 // 3. `composite`: blends the (corrected) source over the target with alpha times opacity.
 //
 // Pyramid texels hold the value in `xyz` and how much of the texel is known in `w`.
+//
+// The image is behind `load_image` and `store_image`, in bind group 1: one texture
+// (`image_texture.wgsl`) or the tiled planes of a full-resolution source (`image_planes.wgsl`).
 
 struct Dispatch {
     // Window origin and size in image pixels.
@@ -33,18 +36,17 @@ struct Dispatch {
     coarse_start: u32,
     coarse_width: u32,
     coarse_height: u32,
-    _padding0: u32,
-    _padding1: u32,
-    _padding2: u32,
+    // The tile grid of `image_planes.wgsl`.
+    tile_width: u32,
+    tile_height: u32,
+    tile_columns: u32,
 }
 
-@group(0) @binding(0) var image_in: texture_2d<f32>;
-@group(0) @binding(1) var image_out: texture_storage_2d<rgba32float, write>;
-@group(0) @binding(2) var<storage, read> alpha: array<f32>;
-@group(0) @binding(3) var<storage, read_write> target_pixels: array<vec4<f32>>;
-@group(0) @binding(4) var<storage, read_write> source_pixels: array<vec4<f32>>;
-@group(0) @binding(5) var<storage, read_write> pyramid: array<vec4<f32>>;
-@group(0) @binding(6) var<uniform> parameters: Dispatch;
+@group(0) @binding(0) var<uniform> parameters: Dispatch;
+@group(0) @binding(1) var<storage, read> alpha: array<f32>;
+@group(0) @binding(2) var<storage, read_write> target_pixels: array<vec4<f32>>;
+@group(0) @binding(3) var<storage, read_write> source_pixels: array<vec4<f32>>;
+@group(0) @binding(4) var<storage, read_write> pyramid: array<vec4<f32>>;
 
 fn encode(value: vec3<f32>) -> vec3<f32> {
     return log(max(value, vec3<f32>(0.0)) + vec3<f32>(parameters.log_offset));
@@ -84,13 +86,13 @@ fn gather(@builtin(global_invocation_id) id: vec3<u32>) {
     }
     let x = parameters.window_x + id.x;
     let y = parameters.window_y + id.y;
-    let source = vec2<i32>(
-        clamp(i32(x) + parameters.offset_x, 0, i32(parameters.image_width) - 1),
-        clamp(i32(y) + parameters.offset_y, 0, i32(parameters.image_height) - 1),
+    let source = vec2<u32>(
+        u32(clamp(i32(x) + parameters.offset_x, 0, i32(parameters.image_width) - 1)),
+        u32(clamp(i32(y) + parameters.offset_y, 0, i32(parameters.image_height) - 1)),
     );
     let index = id.y * parameters.window_width + id.x;
-    target_pixels[index] = textureLoad(image_in, vec2<u32>(x, y), 0);
-    source_pixels[index] = textureLoad(image_in, source, 0);
+    target_pixels[index] = load_image(vec2<u32>(x, y));
+    source_pixels[index] = load_image(source);
 }
 
 @compute @workgroup_size(16, 16)
@@ -168,8 +170,7 @@ fn composite(@builtin(global_invocation_id) id: vec3<u32>) {
         source = decode(encode(source) + sample_coarse(id.x, id.y));
     }
     let blended = target_texel.xyz + (source - target_texel.xyz) * amount;
-    textureStore(
-        image_out,
+    store_image(
         vec2<u32>(parameters.window_x + id.x, parameters.window_y + id.y),
         vec4<f32>(blended, target_texel.w),
     );

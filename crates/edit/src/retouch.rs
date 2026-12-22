@@ -115,7 +115,12 @@ impl RetouchAdjustments {
     /// True when a spot changes pixels; the pipeline skips the stage otherwise.
     #[must_use]
     pub fn is_active(&self) -> bool {
-        self.spots.iter().any(RetouchSpot::is_active)
+        self.active_spots().next().is_some()
+    }
+
+    /// The spots that change pixels, in order.
+    pub fn active_spots(&self) -> impl Iterator<Item = &RetouchSpot> {
+        self.spots.iter().filter(|spot| spot.is_active())
     }
 
     pub fn validate(&self) -> Result<(), EditError> {

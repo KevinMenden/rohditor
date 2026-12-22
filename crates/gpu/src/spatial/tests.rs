@@ -13,7 +13,7 @@ use crate::test_support::tolerances::{
 };
 use crate::test_support::{Comparison, Measure, rgb_of_rgba};
 
-fn processors() -> (GpuSpatialProcessor, crate::GpuPreviewProcessor) {
+pub(super) fn processors() -> (GpuSpatialProcessor, crate::GpuPreviewProcessor) {
     let adapter = crate::request_hardware_adapter().expect("GPU adapter");
     eprintln!("Spatial adapter: {:?}", adapter.get_info());
     let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
@@ -235,7 +235,7 @@ fn capture_residency_and_exact_reduction_match_cpu_without_camera_readback() {
 
 /// Sony-like embedded curves: knots off radius 0, pincushion distortion,
 /// opposite red and blue ratios, and vignetting brightening the corners.
-fn embedded_correction() -> rohditor_raw::EmbeddedLensCorrection {
+pub(super) fn embedded_correction() -> rohditor_raw::EmbeddedLensCorrection {
     let curve = |value: fn(f32) -> f32| rohditor_raw::RadialCurve {
         knots: (0..16)
             .map(|index| {
@@ -726,7 +726,7 @@ fn qualify_coordinates(
     staging.unmap();
 }
 
-fn readback(processor: &GpuSpatialProcessor, preview: &GpuSpatialPreview) -> Vec<f32> {
+pub(super) fn readback(processor: &GpuSpatialProcessor, preview: &GpuSpatialPreview) -> Vec<f32> {
     let (width, height) = preview.dimensions();
     let bytes_per_row = width * 16;
     let padded_bytes_per_row = bytes_per_row.div_ceil(256) * 256;
@@ -795,7 +795,7 @@ fn readback(processor: &GpuSpatialProcessor, preview: &GpuSpatialPreview) -> Vec
 /// stronger gradient suppresses that edge in the edge mask. Its green band is
 /// 5 px wide, so the green coverage only partly lets it count as a fringe and
 /// the coverage window crosses the seam.
-fn fringed_frame(width: usize, height: usize) -> rohditor_raw::RawFrame {
+pub(super) fn fringed_frame(width: usize, height: usize) -> rohditor_raw::RawFrame {
     let mut frame = crate::preview::test_support::synthetic_frame(Orientation::Normal);
     let mut state = 0x9e37_79b9_u32;
     let mut noise = move || {

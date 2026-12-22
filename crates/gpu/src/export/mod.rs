@@ -12,14 +12,14 @@ use std::time::{Duration, Instant};
 use rohditor_core::{
     CancellationToken, CpuPipeline, DitherMode, ExportColorSpace, ExportImage, OutputBitDepth,
     OutputGeometry, OutputPolicy, OutputSharpening, OutputSize, ReconstructedPreview,
-    RenderOptions, resolve_camera_color,
+    RenderOptions,
 };
 use rohditor_edit::EditRecipe;
 use rohditor_image::{DisplayColorSpace, DisplayRgbImage, ExtendedLinearRgbImage};
 use rohditor_raw::RawFrame;
 
 use crate::masks::coverage::BandCoverage;
-use crate::preview::parameters::{RenderColor, build_parameters, set_extended_rendition};
+use crate::preview::parameters::{build_parameters, set_extended_rendition};
 use crate::preview::processor::{GpuPreviewProcessor, WORKGROUP_EDGE};
 use crate::{GpuCapabilities, GpuPreviewError, GpuPreviewUpload};
 use readback::{BandImage, BandOutput};
@@ -32,6 +32,8 @@ mod mask_tests;
 #[cfg(test)]
 mod memory_tests;
 mod readback;
+#[cfg(test)]
+mod retouch_tests;
 mod staged;
 #[cfg(test)]
 mod tests;
@@ -120,6 +122,21 @@ impl GpuExportResult<()> {
             submissions: self.submissions,
         }
     }
+}
+
+/// The CPU timings of `description` plus the GPU stages before color.
+fn preparation_timings(
+    description: &rohditor_core::SpatialCompletionDescription,
+    metrics: &crate::SpatialMetrics,
+) -> rohditor_core::StageTimings {
+    let mut timings = description.preparation_timings();
+    timings.capture_sharpening = metrics.capture.total;
+    timings.retouch = metrics.retouch;
+    timings.total += metrics.capture.total + metrics.retouch;
+    if !metrics.sensor_gpu {
+        timings.total += metrics.upload;
+    }
+    timings
 }
 
 /// A presentation-independent export processor. Use a dedicated instance per
@@ -345,7 +362,7 @@ impl GpuExportProcessor {
                 &self.processor.queue,
             )?);
         }
-        let (resident, metrics) = self.sensor.as_ref().expect("sensor initialized").develop(
+        let (resident, mut metrics) = self.sensor.as_ref().expect("sensor initialized").develop(
             cpu,
             frame,
             recipe,
@@ -359,6 +376,11 @@ impl GpuExportProcessor {
         let full =
             self.spatial
                 .full_resolution_source(resident.captured(), description, cancellation)?;
+        // Frees the camera-native planes, or leaves them to `full` alone, for the retouch.
+        drop(resident);
+        let full = self
+            .spatial
+            .retouch_full(full, recipe, &mut metrics, cancellation)?;
         Ok((full, metrics))
     }
 
@@ -449,14 +471,7 @@ impl GpuExportProcessor {
                 reason: "resident export source provenance does not match the recipe".into(),
             });
         }
-        let color = RenderColor::from(
-            resolve_camera_color(
-                description.calibration(),
-                &recipe.color.camera_profile,
-                recipe.color.white_balance,
-            )
-            .map_err(input_error)?,
-        );
+        let color = source.render_color(recipe)?;
         let source_dimensions = description.source_dimensions();
         let geometry = OutputGeometry::adjusted(
             source_dimensions,
@@ -623,18 +638,12 @@ impl GpuExportProcessor {
         encoder.copy_buffer_to_buffer(&shared.failure, 0, &shared.failure_staging, 0, 4);
         queue.submit([encoder.finish()]);
         crate::spatial::reduction::read_failure(device, &shared.failure_staging, cancellation)?;
-        let mut preparation = description.preparation_timings();
-        preparation.capture_sharpening = spatial_metrics.capture.total;
-        preparation.total += spatial_metrics.capture.total;
-        if !spatial_metrics.sensor_gpu {
-            preparation.total += spatial_metrics.upload;
-        }
         Ok(GpuExportResult {
             sensor_gpu: spatial_metrics.sensor_gpu,
             combined_gpu_reservations: crate::gpu_memory_reservations(),
             capture: spatial_metrics.capture,
             image,
-            preparation,
+            preparation: preparation_timings(description, &spatial_metrics),
             upload_time: spatial_metrics.upload,
             color_and_readback_time: started.elapsed(),
             estimated_gpu_bytes,

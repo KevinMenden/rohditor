@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use rohditor_core::{
     BASE_RENDERING_LUT_SIZE, CancellationToken, DemosaicedBase, OutputGeometry, OutputPolicy,
-    ProfileLook, base_rendering_lut, resolve_camera_color, standard_base_rendering_lut,
+    ProfileLook, base_rendering_lut, standard_base_rendering_lut,
 };
 use rohditor_edit::{
     ChannelCurveLuts, CurveChannel, EditRecipe, LightToneLut, TONE_CURVE_LUT_SIZE, ToneCurveLut,
@@ -14,7 +14,7 @@ use wgpu::util::DeviceExt;
 
 use super::frame::GpuPreviewFrame;
 use super::parameters::{
-    PARAMETER_WORDS, PROFILE_LOOK_TABLE_OFFSET_FLOATS, RenderColor, build_parameters,
+    PARAMETER_WORDS, RenderColor, build_parameters, create_profile_tables, write_profile_tables,
 };
 use super::readback::{GpuDisplayReadback, GpuDisplayReadbackPending, begin_texture_readback};
 use super::upload::{
@@ -24,6 +24,7 @@ use super::upload::{
 use crate::histogram::{GpuHistogramCounter, GpuHistogramPending};
 use crate::masks::coverage::{self, BandCoverage, FitCoverage};
 use crate::masks::tables::{self, MaskTables};
+use crate::spatial::working_base::WorkingBase;
 use crate::{GpuCapabilities, GpuPreviewError};
 use rohditor_image::{DisplayColorSpace, Orientation};
 
@@ -121,12 +122,7 @@ impl GpuPreviewProcessor {
             0,
             bytemuck::cast_slice(standard_base_rendering_lut().values()),
         );
-        let profile_tables = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("rohditor DCP profile tables"),
-            size: (2 * PROFILE_LOOK_TABLE_OFFSET_FLOATS * size_of::<f32>()) as u64,
-            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+        let profile_tables = create_profile_tables(device);
 
         Ok(Self {
             device: device.clone(),
@@ -168,7 +164,7 @@ impl GpuPreviewProcessor {
     ) -> Result<Vec<&'recipe rohditor_edit::MaskShape>, GpuPreviewError> {
         let masks = MaskTables::resolve(recipe, frame)?;
         if let Some(look) = look {
-            self.upload_profile_tables(look);
+            write_profile_tables(&self.queue, &self.profile_tables, look);
         }
         self.queue.write_buffer(
             &self.adjustment_tables,
@@ -228,24 +224,6 @@ impl GpuPreviewProcessor {
             );
         }
         Ok(())
-    }
-
-    /// Upload a DCP profile's tables. The shader reads the header words in the
-    /// parameter block, so stale table data is harmless when a profile without
-    /// tables follows: its headers mark both tables absent.
-    fn upload_profile_tables(&self, look: &ProfileLook) {
-        for (table, float_offset) in [
-            (&look.hue_sat_map, 0),
-            (&look.look_table, PROFILE_LOOK_TABLE_OFFSET_FLOATS),
-        ] {
-            if let Some(table) = table {
-                self.queue.write_buffer(
-                    &self.profile_tables,
-                    (float_offset * size_of::<f32>()) as u64,
-                    bytemuck::cast_slice(&table.deltas),
-                );
-            }
-        }
     }
 
     /// Whether the GPU implements every stage of a recipe. Downstream
@@ -355,10 +333,9 @@ impl GpuPreviewProcessor {
             neural_denoise: upload.neural_denoise,
             optics_provenance: upload.optics_provenance,
             white_balance_dynamic: upload.white_balance_dynamic,
-            white_balance_gains: upload.white_balance_gains,
-            camera_to_linear_rec2020: upload.camera_to_linear_rec2020,
             calibration: upload.calibration,
             highlight_camera_profile: upload.highlight_camera_profile,
+            spots: upload.spots,
         })
     }
 
@@ -377,23 +354,29 @@ impl GpuPreviewProcessor {
                 recipe.raw.highlights,
             )
             || !optics_provenance_matches(description.optics().provenance(), &recipe.optics)
+            || !WorkingBase::matches_recipe(preview.working.as_ref(), recipe)
         {
             return Err(GpuPreviewError::BaseMismatch {
                 reason: "spatial GPU source provenance does not match the recipe".into(),
             });
         }
-        let resolved = resolve_camera_color(
-            description.calibration(),
-            &recipe.color.camera_profile,
-            recipe.color.white_balance,
-        )
-        .map_err(|error| GpuPreviewError::InvalidInput {
-            reason: error.to_string(),
-        })?;
         let (width, height) = description.target_dimensions();
         let (width, height) = upload_dimensions(width, height)?;
-        let white_balance_dynamic =
-            description.highlight_adjustments().method != rohditor_edit::HighlightMethod::Clip;
+        // The camera color is in the pixels of a retouched source, so it has no calibration
+        // and pins the white balance and the profile, like an uploaded CPU base.
+        let (spots, calibration, profile) = match preview.working {
+            Some(working) => {
+                let (spots, profile) = working.into_parts();
+                (spots, None, profile)
+            }
+            None => (
+                Vec::new(),
+                Some(description.calibration().clone()),
+                description.camera_profile_key().clone(),
+            ),
+        };
+        let white_balance_dynamic = calibration.is_some()
+            && description.highlight_adjustments().method != rohditor_edit::HighlightMethod::Clip;
         Ok(GpuPreviewSource {
             _memory: preview._memory,
             _texture: preview.texture,
@@ -407,10 +390,9 @@ impl GpuPreviewProcessor {
             neural_denoise: description.neural_denoise(),
             optics_provenance: description.optics().provenance().cloned(),
             white_balance_dynamic,
-            white_balance_gains: resolved.white_balance_gains,
-            camera_to_linear_rec2020: resolved.camera_to_linear_rec2020,
-            calibration: Some(description.calibration().clone()),
-            highlight_camera_profile: description.camera_profile_key().clone(),
+            calibration,
+            highlight_camera_profile: profile,
+            spots,
         })
     }
 
@@ -501,14 +483,7 @@ impl GpuPreviewProcessor {
             });
         }
         let description = &source.description;
-        let color = RenderColor::from(
-            resolve_camera_color(
-                description.calibration(),
-                &recipe.color.camera_profile,
-                recipe.color.white_balance,
-            )
-            .map_err(invalid_input)?,
-        );
+        let color = source.render_color(recipe)?;
         let orientation = recipe
             .geometry
             .orientation_override

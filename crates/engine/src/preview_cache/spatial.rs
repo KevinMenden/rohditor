@@ -79,6 +79,14 @@ impl CaptureKey {
     }
 }
 
+/// The full-resolution working base of a recipe with **Retouch spots**, kept so that the
+/// sliders of Source 1:1 do not convert and retouch the photo again.
+struct RetouchedSource {
+    key: DemosaicedBaseKey,
+    sensor_gpu: bool,
+    source: GpuSpatialFullSource,
+}
+
 #[derive(Default)]
 pub(super) struct SpatialCache {
     pub recovery: Option<String>,
@@ -87,6 +95,8 @@ pub(super) struct SpatialCache {
     neural: Option<NeuralSource>,
     gpu_captured: Option<(CaptureKey, GpuCapturedSource)>,
     sensor_source: Option<(CaptureKey, rohditor_gpu::GpuDevelopedSource)>,
+    /// Never kept next to `gpu_captured` or `sensor_source`: see [`Self::retouch_full`].
+    retouched: Option<RetouchedSource>,
     sensor: Option<rohditor_gpu::GpuSensorProcessor>,
     gpu: Option<GpuSpatialProcessor>,
     gpu_display: Option<GpuPreviewProcessor>,
@@ -124,11 +134,13 @@ impl SpatialCache {
         self.captured = None;
         self.gpu_captured = None;
         self.sensor_source = None;
+        self.retouched = None;
         self.recovery = None;
     }
     pub fn release_gpu_images(&mut self) {
         self.gpu_captured = None;
         self.sensor_source = None;
+        self.retouched = None;
         self.gpu_display = None;
         self.recovery = None;
     }
@@ -181,6 +193,7 @@ impl SpatialCache {
         self.gpu_captured = None;
         self.gpu = None;
         self.sensor_source = None;
+        self.retouched = None;
         let key = PreCaptureKey::new(keys, options, recipe);
         if self.source.as_ref().is_some_and(|(k, _)| k != &key) {
             self.source = None;
@@ -342,6 +355,21 @@ impl SpatialCache {
         if cancellation.is_cancelled() {
             return Err(GpuPreviewError::Cancelled);
         }
+        // Dropped before anything else is allocated; the fit preview has no use for it.
+        self.retouched = self
+            .retouched
+            .take()
+            .filter(|retouched| full_resolution && retouched.key == keys.demosaiced);
+        if let Some(retouched) = &self.retouched {
+            return Ok((
+                PreparedSpatial::Full(retouched.source.clone()),
+                SpatialMetrics {
+                    sensor_gpu: retouched.sensor_gpu,
+                    estimated_gpu_bytes: retouched.source.estimated_bytes(),
+                    ..SpatialMetrics::default()
+                },
+            ));
+        }
         let key = PreCaptureKey::new(keys, options, recipe);
         let sensor_result = self.prepare_sensor(
             cpu,
@@ -445,25 +473,19 @@ impl SpatialCache {
             .gpu_captured
             .as_ref()
             .expect("resident source initialized");
+        let spatial = self.gpu.as_mut().expect("spatial processor initialized");
         let (prepared, mut metrics) = if full_resolution {
-            let full = self
-                .gpu
-                .as_ref()
-                .expect("spatial processor initialized")
-                .full_resolution_source(resident, description, cancellation)?;
-            (
-                PreparedSpatial::Full(full),
-                SpatialMetrics {
-                    estimated_gpu_bytes: resident.estimated_bytes(),
-                    ..SpatialMetrics::default()
-                },
-            )
+            let mut metrics = SpatialMetrics {
+                estimated_gpu_bytes: resident.estimated_bytes(),
+                ..SpatialMetrics::default()
+            };
+            let full = spatial.full_resolution_source(resident, description, cancellation)?;
+            let full = self.retouch_full(full, recipe, keys, &mut metrics, cancellation)?;
+            (PreparedSpatial::Full(full), metrics)
         } else {
-            let (preview, metrics) = self
-                .gpu
-                .as_ref()
-                .expect("spatial processor initialized")
-                .reduce_preview(resident, description, cancellation)?;
+            let (preview, mut metrics) =
+                spatial.reduce_preview(resident, description, cancellation)?;
+            let preview = spatial.retouch_preview(preview, recipe, &mut metrics, cancellation)?;
             (PreparedSpatial::Preview(preview), metrics)
         };
         metrics.capture = source_metrics.capture;
@@ -568,22 +590,19 @@ impl SpatialCache {
             .expect("sensor source initialized")
             .1
             .captured();
-        let spatial = self.gpu.as_ref().expect("spatial initialized");
+        let spatial = self.gpu.as_mut().expect("spatial initialized");
         if full_resolution {
             metrics.estimated_gpu_bytes =
                 metrics.estimated_gpu_bytes.max(resident.estimated_bytes());
-            Ok((
-                PreparedSpatial::Full(spatial.full_resolution_source(
-                    resident,
-                    description,
-                    cancellation,
-                )?),
-                metrics,
-            ))
+            let full = spatial.full_resolution_source(resident, description, cancellation)?;
+            let full = self.retouch_full(full, recipe, keys, &mut metrics, cancellation)?;
+            Ok((PreparedSpatial::Full(full), metrics))
         } else {
-            let (preview, reduction) =
+            let (preview, mut reduction) =
                 spatial.reduce_preview(resident, description, cancellation)?;
+            let preview = spatial.retouch_preview(preview, recipe, &mut reduction, cancellation)?;
             metrics.spatial = reduction.spatial;
+            metrics.retouch = reduction.retouch;
             metrics.readback_bytes += reduction.readback_bytes;
             metrics.submissions += reduction.submissions;
             metrics.estimated_gpu_bytes = metrics
@@ -593,6 +612,37 @@ impl SpatialCache {
         }
     }
 
+    /// `full` with the visible retouch spots of `recipe` applied, kept for the next render of
+    /// the same base. `full` itself when there are none.
+    fn retouch_full(
+        &mut self,
+        full: GpuSpatialFullSource,
+        recipe: &EditRecipe,
+        keys: &PreviewCacheKeys,
+        metrics: &mut SpatialMetrics,
+        cancellation: &CancellationToken,
+    ) -> Result<GpuSpatialFullSource, GpuPreviewError> {
+        if !recipe.retouch.is_active() {
+            return Ok(full);
+        }
+        // Two sets of full-resolution planes and the displayed frames would exceed the GPU
+        // budget from about 24 MP, so the camera-native source makes room for the retouched one
+        // (which can then reuse its planes). A changed spot develops the sensor data again.
+        self.sensor_source = None;
+        self.gpu_captured = None;
+        let source = self
+            .gpu
+            .as_mut()
+            .expect("spatial processor initialized")
+            .retouch_full(full, recipe, metrics, cancellation)?;
+        self.retouched = Some(RetouchedSource {
+            key: keys.demosaiced.clone(),
+            sensor_gpu: metrics.sensor_gpu,
+            source: source.clone(),
+        });
+        Ok(source)
+    }
+
     fn record_gpu_result<T>(&mut self, result: &Result<T, GpuPreviewError>) {
         if let Err(error) = result
             && !matches!(error, GpuPreviewError::Cancelled)
@@ -600,6 +650,7 @@ impl SpatialCache {
             self.recovery = Some(error.to_string());
             self.gpu_captured = None;
             self.sensor_source = None;
+            self.retouched = None;
             if !error.is_routing() {
                 self.sensor = None;
                 self.gpu = None;
