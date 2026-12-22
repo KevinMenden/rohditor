@@ -61,7 +61,9 @@ fn copied() -> CopiedSettings {
 }
 
 fn saved(photo: &Path) -> EditRecipe {
-    persistence::load_recipe(photo).unwrap().unwrap()
+    persistence::load_recipe(&rohditor_catalog::PhotoId::original(photo))
+        .unwrap()
+        .unwrap()
 }
 
 fn outcomes(results: &[PhotoPaste]) -> Vec<&PasteOutcome> {
@@ -112,7 +114,7 @@ fn plugin_adjustments_are_copied_and_pasted_in_their_order() {
         plugins: vec![edit("own", 0.5)],
         ..EditRecipe::default()
     };
-    persistence::save_recipe(&photo, &own).unwrap();
+    persistence::save_recipe(&rohditor_catalog::PhotoId::original(&photo), &own).unwrap();
     paste_to_sidecars(&copied, std::slice::from_ref(&photo), None);
     assert_eq!(saved(&photo).plugins, source.plugins);
 }
@@ -128,7 +130,7 @@ fn pasting_onto_five_photos_writes_only_the_copied_sections() {
     own.light.exposure_ev = -0.5;
     own.light.highlights = -0.3;
     own.color.saturation = 1.5;
-    persistence::save_recipe(&photos[0], &own).unwrap();
+    persistence::save_recipe(&rohditor_catalog::PhotoId::original(&photos[0]), &own).unwrap();
 
     let results = paste_to_sidecars(&copied(), &photos, None);
 
@@ -165,7 +167,11 @@ fn pasting_onto_five_photos_writes_only_the_copied_sections() {
 fn a_photo_without_a_sidecar_keeps_the_cameras_white_balance() {
     let directory = TestDirectory::new();
     let photo = directory.photo("new.arw");
-    assert!(persistence::load_recipe(&photo).unwrap().is_none());
+    assert!(
+        persistence::load_recipe(&rohditor_catalog::PhotoId::original(&photo))
+            .unwrap()
+            .is_none()
+    );
 
     let results = paste_to_sidecars(&copied(), std::slice::from_ref(&photo), None);
 
@@ -194,7 +200,8 @@ fn one_failing_photo_does_not_stop_the_others() {
     let directory = TestDirectory::new();
     let missing = directory.0.join("missing.arw");
     let broken = directory.photo("broken.arw");
-    let broken_sidecar = persistence::sidecar_path(&broken).unwrap();
+    let broken_sidecar =
+        persistence::sidecar_path(&rohditor_catalog::PhotoId::original(&broken)).unwrap();
     fs::write(&broken_sidecar, b"not a sidecar").unwrap();
     let fine = directory.photo("fine.arw");
     let photos = [missing, broken.clone(), fine.clone()];
@@ -217,7 +224,7 @@ fn pasting_what_a_photo_already_has_writes_nothing() {
     let directory = TestDirectory::new();
     let photo = directory.photo("same.arw");
     paste_to_sidecars(&copied(), std::slice::from_ref(&photo), None);
-    let sidecar = persistence::sidecar_path(&photo).unwrap();
+    let sidecar = persistence::sidecar_path(&rohditor_catalog::PhotoId::original(&photo)).unwrap();
     let written = fs::metadata(&sidecar).unwrap().modified().unwrap();
 
     let results = paste_to_sidecars(&copied(), std::slice::from_ref(&photo), None);

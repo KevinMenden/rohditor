@@ -97,7 +97,13 @@ impl ThumbnailCache {
         options: ThumbnailOptions,
         edit: Option<&EditFingerprint>,
     ) -> ThumbnailCacheKey {
-        cache_key(entry.path(), entry.source_identity(), options, edit)
+        cache_key(
+            entry.path(),
+            entry.copy(),
+            entry.source_identity(),
+            options,
+            edit,
+        )
     }
 
     /// Load a valid cached thumbnail of `edit`, treating stale or corrupt entries as
@@ -124,7 +130,7 @@ impl ThumbnailCache {
             Ok(metadata) => metadata,
             Err(_) => return Ok(None),
         };
-        if !metadata.matches(entry.source_identity(), options, edit) {
+        if !metadata.matches(entry.copy(), entry.source_identity(), options, edit) {
             return Ok(None);
         }
         if metadata.width == 0 || metadata.height == 0 {
@@ -197,6 +203,7 @@ impl ThumbnailCache {
         let metadata = CacheMetadata {
             version: CACHE_VERSION,
             source_path: entry.path().to_path_buf(),
+            copy: entry.copy(),
             source_identity: entry.source_identity(),
             max_long_edge: options.max_long_edge(),
             jpeg_quality: options.jpeg_quality(),
@@ -238,8 +245,8 @@ impl ThumbnailCache {
             return 0;
         };
         let mut removed = 0;
-        // When each edited thumbnail of a photo was last used, with its sidecar.
-        let mut edits: HashMap<PathBuf, Vec<(SystemTime, PathBuf)>> = HashMap::new();
+        // When each edited thumbnail of a photo or virtual copy was last used, with its sidecar.
+        let mut edits: HashMap<crate::PhotoId, Vec<(SystemTime, PathBuf)>> = HashMap::new();
         for directory_entry in directory.flatten() {
             let sidecar_path = directory_entry.path();
             if sidecar_path
@@ -259,13 +266,16 @@ impl ThumbnailCache {
             }
             let still_current = current_entries
                 .iter()
-                .find(|entry| entry.path() == metadata.source_path)
+                .find(|entry| entry.path() == metadata.source_path && entry.copy() == metadata.copy)
                 .is_some_and(|entry| entry.source_identity() == metadata.source_identity);
             if still_current {
                 if metadata.edit.is_some() {
                     let used = directory_entry.metadata().and_then(|file| file.modified());
                     edits
-                        .entry(metadata.source_path)
+                        .entry(crate::PhotoId {
+                            path: metadata.source_path,
+                            copy: metadata.copy,
+                        })
                         .or_default()
                         .push((used.unwrap_or(SystemTime::UNIX_EPOCH), sidecar_path));
                 }
@@ -306,6 +316,8 @@ fn remove_pair(sidecar_path: &Path) -> bool {
 struct CacheMetadata {
     version: u32,
     source_path: PathBuf,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    copy: Option<u32>,
     source_identity: SourceIdentity,
     max_long_edge: u32,
     jpeg_quality: u8,
@@ -319,11 +331,13 @@ struct CacheMetadata {
 impl CacheMetadata {
     fn matches(
         &self,
+        copy: Option<u32>,
         identity: SourceIdentity,
         options: ThumbnailOptions,
         edit: Option<&EditFingerprint>,
     ) -> bool {
         self.version == CACHE_VERSION
+            && self.copy == copy
             && self.source_identity == identity
             && self.max_long_edge == options.max_long_edge()
             && self.jpeg_quality == options.jpeg_quality()
@@ -333,6 +347,7 @@ impl CacheMetadata {
 
 fn cache_key(
     path: &Path,
+    copy: Option<u32>,
     identity: SourceIdentity,
     options: ThumbnailOptions,
     edit: Option<&EditFingerprint>,
@@ -349,6 +364,10 @@ fn cache_key(
     hash_bytes(&mut hash, &[options.jpeg_quality()]);
     if let Some(EditFingerprint(edit)) = edit {
         hash_bytes(&mut hash, edit.as_bytes());
+    }
+    if let Some(copy) = copy {
+        hash_bytes(&mut hash, b"\0copy\0");
+        hash_bytes(&mut hash, &copy.to_le_bytes());
     }
     ThumbnailCacheKey(format!("{hash:016x}"))
 }

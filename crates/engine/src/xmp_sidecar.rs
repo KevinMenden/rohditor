@@ -19,6 +19,8 @@ use crate::storage;
 /// Merge `update` into every XMP sidecar beside `source` (`photo.xmp` and `photo.ARW.xmp`),
 /// or into a new `photo.xmp` if there is none and there is something to write. A file that
 /// would not change is not rewritten.
+///
+/// XMP sidecars belong to the original photo only: **Virtual copies** neither read nor write them.
 pub fn write_xmp_sidecar(source: &Path, update: &XmpUpdate<'_>) -> Result<(), PersistenceError> {
     // The same lock as the Rohditor sidecars: two writers in this process never interleave.
     let _writing = lock_sidecars();

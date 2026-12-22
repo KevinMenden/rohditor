@@ -17,9 +17,9 @@
 
 mod photo_metadata;
 mod snapshots;
+mod virtual_copies;
 
 use std::collections::HashMap;
-use std::ffi::OsString;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -36,14 +36,15 @@ use tracing::warn;
 
 use crate::storage;
 pub use photo_metadata::{load_photo_metadata, update_photo_metadata};
+use rohditor_catalog::PhotoId;
 use rohditor_catalog::marks::PhotoMarks;
 use rohditor_catalog::photo_metadata::PhotoMetadata;
 pub use snapshots::{
     MAX_SNAPSHOTS, Snapshot, SnapshotError, SnapshotList, add_snapshot, delete_snapshot,
     load_snapshots, rename_snapshot, replace_snapshot,
 };
+pub use virtual_copies::{create_copy, delete_copy, list_copies};
 
-const SIDECAR_SUFFIX: &str = ".rohdit";
 const PROJECT_FORMAT_VERSION: u32 = 1;
 const AUTOSAVE_DEBOUNCE: Duration = Duration::from_millis(250);
 
@@ -173,26 +174,22 @@ pub enum PersistenceError {
 
     #[error("could not update XMP sidecar {path}: {message}")]
     Xmp { path: PathBuf, message: String },
+
+    #[error("cannot delete {id} as a virtual copy because it is the original photo")]
+    NotAVirtualCopy { id: PhotoId },
 }
 
-/// Return the recipe sidecar path for one RAW source.
-pub fn sidecar_path(source: &Path) -> Result<PathBuf, PersistenceError> {
-    let Some(file_name) = source.file_name() else {
-        return Err(PersistenceError::InvalidSourcePath {
-            raw_file: source.to_owned(),
-        });
-    };
-    let mut sidecar_name = OsString::from(file_name);
-    sidecar_name.push(SIDECAR_SUFFIX);
-    Ok(source
-        .parent()
-        .unwrap_or_else(|| Path::new("."))
-        .join(sidecar_name))
+/// Return the recipe sidecar path for one photo or **Virtual copy**.
+pub fn sidecar_path(id: &PhotoId) -> Result<PathBuf, PersistenceError> {
+    id.sidecar_path()
+        .ok_or_else(|| PersistenceError::InvalidSourcePath {
+            raw_file: id.path().to_owned(),
+        })
 }
 
-/// Load the saved recipe for a source, if its sidecar exists and holds one.
-pub fn load_recipe(source: &Path) -> Result<Option<EditRecipe>, PersistenceError> {
-    let path = sidecar_path(source)?;
+/// Load the saved recipe for a photo or virtual copy, if its sidecar exists and holds one.
+pub fn load_recipe(id: &PhotoId) -> Result<Option<EditRecipe>, PersistenceError> {
+    let path = sidecar_path(id)?;
     let project = read_project(&path)?;
     project
         .and_then(|project| project.recipe)
@@ -218,8 +215,8 @@ pub fn load_recipe_file(path: &Path) -> Result<EditRecipe, PersistenceError> {
 
 /// Persist the current recipe without touching the source RAW file or the
 /// photo's marks, metadata and snapshots.
-pub fn save_recipe(source: &Path, recipe: &EditRecipe) -> Result<PathBuf, PersistenceError> {
-    let path = sidecar_path(source)?;
+pub fn save_recipe(id: &PhotoId, recipe: &EditRecipe) -> Result<PathBuf, PersistenceError> {
+    let path = sidecar_path(id)?;
     validate_recipe(&path, recipe)?;
     let _writing = lock_sidecars();
     // The other parts are carried over as they are, even marks this version would
@@ -241,27 +238,29 @@ pub fn save_recipe(source: &Path, recipe: &EditRecipe) -> Result<PathBuf, Persis
     Ok(path)
 }
 
-/// The rating, color label and pick flag of a source: those of its sidecar, or, until it has
-/// marks of its own, those of the XMP sidecar beside it. Unmarked when it has neither.
-pub fn load_marks(source: &Path) -> Result<PhotoMarks, PersistenceError> {
-    let path = sidecar_path(source)?;
+/// The rating, color label and pick flag of a photo or virtual copy: those of its sidecar, or,
+/// for an original photo with no marks of its own, those of the XMP sidecar beside it.
+/// Unmarked when it has neither. Virtual copies never read XMP sidecars.
+pub fn load_marks(id: &PhotoId) -> Result<PhotoMarks, PersistenceError> {
+    let path = sidecar_path(id)?;
     let stored = read_library_data(&path)?;
     check_marks(&path, stored.marks)?;
-    Ok(effective_marks(source, &stored).marks)
+    Ok(effective_marks(id, &stored).marks)
 }
 
-/// Change the rating, color label or pick flag of a source and return the new
-/// marks. The rest of the sidecar is kept. A sidecar left with nothing is removed.
+/// Change the rating, color label or pick flag of a photo or virtual copy and return the new
+/// marks. The rest of the sidecar is kept. For an original photo, a sidecar left with nothing is
+/// removed; a virtual copy keeps its sidecar file.
 pub fn update_marks(
-    source: &Path,
+    id: &PhotoId,
     change: impl FnOnce(PhotoMarks) -> PhotoMarks,
 ) -> Result<PhotoMarks, PersistenceError> {
-    let path = sidecar_path(source)?;
+    let path = sidecar_path(id)?;
     let _writing = lock_sidecars();
     let parts = read_parts(&path)?;
     // The change applies to the marks the photo shows, which may be the XMP file's. Keep the
     // fact that they came from there, so that clearing them here is not undone.
-    let shown = effective_marks(source, &parts.library);
+    let shown = effective_marks(id, &parts.library);
     let marks = change(shown.marks);
     check_marks(&path, marks)?;
     let library = LibraryData {
@@ -269,7 +268,7 @@ pub fn update_marks(
         xmp_imported: shown.xmp_imported,
         ..parts.library
     };
-    write_or_remove(&path, SidecarParts { library, ..parts })?;
+    write_or_remove(id, &path, SidecarParts { library, ..parts })?;
     Ok(marks)
 }
 
@@ -290,8 +289,11 @@ fn read_parts(path: &Path) -> Result<SidecarParts, PersistenceError> {
 }
 
 /// Write a sidecar, or remove it when there is nothing to keep in it.
-fn write_or_remove(path: &Path, parts: SidecarParts) -> Result<(), PersistenceError> {
-    if !parts.is_empty() {
+///
+/// Virtual copies always keep their sidecar file because its existence defines
+/// the copy.
+fn write_or_remove(id: &PhotoId, path: &Path, parts: SidecarParts) -> Result<(), PersistenceError> {
+    if !parts.is_empty() || id.is_copy() {
         return write_project(path, parts);
     }
     match fs::remove_file(path) {
@@ -311,17 +313,17 @@ struct ShownMarks {
     xmp_imported: bool,
 }
 
-/// The marks a sidecar's photo shows: its own, or the XMP sidecar's while it has none. The
-/// result says it is an import when the XMP sidecar supplied marks.
-fn effective_marks(source: &Path, stored: &LibraryData) -> ShownMarks {
+/// The marks a sidecar's photo shows: its own, or the XMP sidecar's while it is an original photo
+/// with none. Virtual copies never read XMP sidecars.
+fn effective_marks(id: &PhotoId, stored: &LibraryData) -> ShownMarks {
     let own = ShownMarks {
         marks: stored.marks,
         xmp_imported: stored.xmp_imported,
     };
-    if stored.xmp_imported || !stored.marks.is_unmarked() {
+    if id.is_copy() || stored.xmp_imported || !stored.marks.is_unmarked() {
         return own;
     }
-    match rohditor_catalog::xmp::read_beside(source) {
+    match rohditor_catalog::xmp::read_beside(id.path()) {
         Some((_, found)) if !found.marks.is_unmarked() => ShownMarks {
             marks: found.marks,
             xmp_imported: true,
@@ -576,7 +578,8 @@ fn flush_pending(pending: &mut HashMap<PathBuf, PendingSave>, results: &Sender<S
 }
 
 fn write_save(job: SaveJob, results: &Sender<SaveResult>) {
-    let result = save_recipe(&job.source, &job.recipe).map_err(|error| error.to_string());
+    let result = save_recipe(&PhotoId::original(&job.source), &job.recipe)
+        .map_err(|error| error.to_string());
     drop(results.send(SaveResult {
         document_id: job.document_id,
         revision: job.revision,
@@ -589,7 +592,7 @@ fn write_save(job: SaveJob, results: &Sender<SaveResult>) {
 #[cfg(test)]
 mod tests {
     use std::fs;
-    use std::path::{Path, PathBuf};
+    use std::path::PathBuf;
     use std::sync::atomic::{AtomicU64, Ordering};
 
     use super::*;
@@ -613,6 +616,10 @@ mod tests {
         fn source(&self) -> PathBuf {
             self.0.join("photo.ARW")
         }
+
+        fn id(&self) -> PhotoId {
+            PhotoId::original(self.source())
+        }
     }
 
     impl Drop for TestDirectory {
@@ -623,15 +630,18 @@ mod tests {
 
     #[test]
     fn sidecar_path_keeps_the_source_name_and_adds_a_known_suffix() {
-        let path = sidecar_path(Path::new("/photos/holiday.ARW")).expect("sidecar path");
+        let path = sidecar_path(&PhotoId::original("/photos/holiday.ARW")).expect("sidecar path");
         assert_eq!(path, PathBuf::from("/photos/holiday.ARW.rohdit"));
-        assert!(sidecar_path(Path::new("/")).is_err());
+        let copy =
+            sidecar_path(&PhotoId::virtual_copy("/photos/holiday.ARW", 2)).expect("copy path");
+        assert_eq!(copy, PathBuf::from("/photos/holiday.ARW.copy-2.rohdit"));
+        assert!(sidecar_path(&PhotoId::original("/")).is_err());
     }
 
     #[test]
     fn recipes_round_trip_with_an_application_format_version() {
         let directory = TestDirectory::new();
-        let source = directory.source();
+        let source = directory.id();
         let mut expected = EditRecipe::default();
         expected.light.exposure_ev = 1.25;
         expected.color.saturation = 1.2;
@@ -653,7 +663,7 @@ mod tests {
         use rohditor_edit::{PluginEdit, PluginParamValue};
 
         let directory = TestDirectory::new();
-        let source = directory.source();
+        let source = directory.id();
         let edit = |instance_id: &str, plugin_id: &str, version: &str| PluginEdit {
             instance_id: instance_id.to_owned(),
             plugin_id: plugin_id.to_owned(),
@@ -688,7 +698,7 @@ mod tests {
     #[test]
     fn a_sidecar_from_before_plugins_opens_with_none() {
         let directory = TestDirectory::new();
-        let source = directory.source();
+        let source = directory.id();
         let path = sidecar_path(&source).expect("sidecar path");
         fs::write(
             &path,
@@ -705,10 +715,7 @@ mod tests {
     #[test]
     fn absent_sidecars_are_distinct_from_load_errors() {
         let directory = TestDirectory::new();
-        assert_eq!(
-            load_recipe(&directory.source()).expect("missing sidecar"),
-            None
-        );
+        assert_eq!(load_recipe(&directory.id()).expect("missing sidecar"), None);
     }
 
     #[test]
@@ -716,7 +723,7 @@ mod tests {
         let directory = TestDirectory::new();
         let mut expected = EditRecipe::default();
         expected.light.exposure_ev = -0.5;
-        let saved = save_recipe(&directory.source(), &expected).expect("save recipe");
+        let saved = save_recipe(&directory.id(), &expected).expect("save recipe");
         let copy = directory.0.join("shared-look.rohdit");
         fs::copy(&saved, &copy).expect("copy sidecar");
 
@@ -730,7 +737,7 @@ mod tests {
     #[test]
     fn malformed_and_future_sidecars_are_reported() {
         let directory = TestDirectory::new();
-        let source = directory.source();
+        let source = directory.id();
         let path = sidecar_path(&source).expect("sidecar path");
 
         fs::write(&path, b"not json").expect("write malformed sidecar");
@@ -753,7 +760,7 @@ mod tests {
     #[test]
     fn marks_and_the_recipe_keep_each_other() {
         let directory = TestDirectory::new();
-        let source = directory.source();
+        let source = directory.id();
         let path = sidecar_path(&source).expect("sidecar path");
         let three_red = PhotoMarks {
             rating: 3,
@@ -795,7 +802,7 @@ mod tests {
     #[test]
     fn a_sidecar_left_with_nothing_is_removed() {
         let directory = TestDirectory::new();
-        let source = directory.source();
+        let source = directory.id();
         update_marks(&source, |marks| marks.with(MarksChange::Rating(2))).expect("rate");
         assert!(sidecar_path(&source).expect("sidecar path").exists());
         update_marks(&source, |marks| marks.with(MarksChange::Rating(0))).expect("unrate");
@@ -814,7 +821,7 @@ mod tests {
     #[test]
     fn marks_never_replace_an_unreadable_sidecar_and_are_checked() {
         let directory = TestDirectory::new();
-        let source = directory.source();
+        let source = directory.id();
         let path = sidecar_path(&source).expect("sidecar path");
         fs::write(&path, b"not json").expect("write malformed sidecar");
         assert!(matches!(
@@ -834,7 +841,7 @@ mod tests {
     #[test]
     fn a_bad_rating_neither_blocks_the_recipe_nor_is_dropped_by_a_save() {
         let directory = TestDirectory::new();
-        let source = directory.source();
+        let source = directory.id();
         let path = sidecar_path(&source).expect("sidecar path");
         let mut recipe = EditRecipe::default();
         recipe.light.exposure_ev = 0.5;
@@ -893,7 +900,7 @@ mod tests {
             .expect("queue second save");
         worker.shutdown();
         assert_eq!(
-            load_recipe(&source).expect("load saved recipe"),
+            load_recipe(&PhotoId::original(&source)).expect("load saved recipe"),
             Some(second)
         );
     }

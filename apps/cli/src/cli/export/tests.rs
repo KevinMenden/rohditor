@@ -320,10 +320,13 @@ fn the_photos_words_and_the_editors_credits_are_written_unless_left_out() {
         copyright: String::new(),
     });
     settings::save(Some(config.path()), &saved).unwrap();
-    persistence::update_photo_metadata(&shoot.path("a.ARW"), |_| PhotoMetadata {
-        title: "Dawn".to_owned(),
-        ..PhotoMetadata::default()
-    })
+    persistence::update_photo_metadata(
+        &rohditor_catalog::PhotoId::original(shoot.path("a.ARW")),
+        |_| PhotoMetadata {
+            title: "Dawn".to_owned(),
+            ..PhotoMetadata::default()
+        },
+    )
     .unwrap();
 
     let written = |options: &[&str]| {
@@ -386,8 +389,11 @@ fn a_fixed_recipe_is_used_in_place_of_the_sidecars() {
     // A damaged sidecar would fail the photo if it were read.
     fs::write(shoot.path("a.arw.rohdit"), b"not json").unwrap();
     let recipe = shoot.path("look.rohdit");
-    rohditor_engine::persistence::save_recipe(&shoot.path("other.arw"), &Default::default())
-        .unwrap();
+    rohditor_engine::persistence::save_recipe(
+        &rohditor_catalog::PhotoId::original(shoot.path("other.arw")),
+        &Default::default(),
+    )
+    .unwrap();
     fs::rename(shoot.path("other.arw.rohdit"), &recipe).unwrap();
 
     let (result, log) = export(&[

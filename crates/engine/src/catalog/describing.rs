@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 
+use rohditor_catalog::PhotoId;
 use rohditor_catalog::photo_metadata::{MetadataChange, SharedMetadata};
 use rohditor_catalog::xmp::XmpUpdate;
 
@@ -13,7 +14,7 @@ use crate::xmp_sidecar::write_xmp_sidecar;
 pub fn load_shared_metadata(photos: &[PathBuf]) -> Result<SharedMetadata, PersistenceError> {
     let metadata: Vec<_> = photos
         .iter()
-        .map(|photo| persistence::load_photo_metadata(photo))
+        .map(|photo| persistence::load_photo_metadata(&PhotoId::original(photo)))
         .collect::<Result<_, _>>()?;
     Ok(SharedMetadata::of(&metadata))
 }
@@ -27,10 +28,11 @@ pub fn describe_photos(
     write_xmp: bool,
 ) -> Vec<PersistenceError> {
     let describe = |photo: &PathBuf| {
-        let metadata = persistence::update_photo_metadata(photo, |old| change.apply(old))?;
+        let id = PhotoId::original(photo);
+        let metadata = persistence::update_photo_metadata(&id, |old| change.apply(old))?;
         if write_xmp && change.changes_keywords() {
             let update = XmpUpdate {
-                marks: persistence::load_marks(photo)?,
+                marks: persistence::load_marks(&id)?,
                 keywords: Some(metadata.keywords.as_deref().unwrap_or_default()),
             };
             write_xmp_sidecar(photo, &update)?;
@@ -66,7 +68,7 @@ mod tests {
     fn several_photos_are_described_and_the_failures_reported() {
         let directory = TestDirectory::new();
         let [a, b, broken] = ["a.arw", "b.arw", "broken.arw"].map(|n| directory.create_arw(n));
-        let sidecar = persistence::sidecar_path(&broken).expect("sidecar path");
+        let sidecar = persistence::sidecar_path(&PhotoId::original(&broken)).expect("sidecar path");
         std::fs::write(sidecar, b"not json").expect("break the sidecar");
         assert!(describe_photos(std::slice::from_ref(&a), &add(&["heron"]), false).is_empty());
 
@@ -91,8 +93,10 @@ mod tests {
         let directory = TestDirectory::new();
         let photo = directory.create_arw("a.arw");
         let photos = std::slice::from_ref(&photo);
-        persistence::update_marks(&photo, |marks| marks.with(MarksChange::Rating(4)))
-            .expect("rate");
+        persistence::update_marks(&PhotoId::original(&photo), |marks| {
+            marks.with(MarksChange::Rating(4))
+        })
+        .expect("rate");
 
         // The XMP file holds no other field, so none is written for one.
         let title = MetadataChange {

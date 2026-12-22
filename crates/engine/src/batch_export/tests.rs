@@ -319,11 +319,13 @@ fn photos_are_exported_in_order_with_ordered_events() {
 fn exports_carry_the_sidecars_words_and_the_default_credits() {
     let directory = TestDirectory::new();
     let [described, bare] = ["a.arw", "b.arw"].map(|name| directory.photo(name));
-    persistence::update_photo_metadata(&described, |_| PhotoMetadata {
-        title: "Dawn".to_owned(),
-        keywords: Some(vec!["heron".to_owned()]),
-        copyright: "CC BY 4.0".to_owned(),
-        ..PhotoMetadata::default()
+    persistence::update_photo_metadata(&rohditor_catalog::PhotoId::original(&described), |_| {
+        PhotoMetadata {
+            title: "Dawn".to_owned(),
+            keywords: Some(vec!["heron".to_owned()]),
+            copyright: "CC BY 4.0".to_owned(),
+            ..PhotoMetadata::default()
+        }
     })
     .unwrap();
     let export = |settings: ExportSettings| {
@@ -469,7 +471,11 @@ fn a_panic_in_one_photo_is_reported_and_the_batch_carries_on() {
 fn a_damaged_sidecar_fails_its_photo_instead_of_exporting_defaults() {
     let directory = TestDirectory::new();
     let photos = ["bad.arw", "good.arw"].map(|name| directory.photo(name));
-    fs::write(persistence::sidecar_path(&photos[0]).unwrap(), b"not json").unwrap();
+    fs::write(
+        persistence::sidecar_path(&rohditor_catalog::PhotoId::original(&photos[0])).unwrap(),
+        b"not json",
+    )
+    .unwrap();
     let decoder = Arc::new(FakeDecoder::default());
 
     let (_, summary) = run(&decoder, naming(CollisionPolicy::Skip), &photos);
@@ -491,7 +497,7 @@ fn a_missing_sidecar_uses_the_default_recipe_and_says_so() {
     let plain = directory.photo("plain.arw");
     let mut recipe = EditRecipe::default();
     recipe.light.exposure_ev = 1.0;
-    persistence::save_recipe(&edited, &recipe).unwrap();
+    persistence::save_recipe(&rohditor_catalog::PhotoId::original(&edited), &recipe).unwrap();
     let decoder = Arc::new(FakeDecoder::default());
 
     let (_, summary) = run(&decoder, naming(CollisionPolicy::Skip), &[edited, plain]);
@@ -825,10 +831,14 @@ fn a_fixed_recipe_replaces_every_sidecar() {
     let directory = TestDirectory::new();
     let photos = ["a.arw", "b.arw"].map(|name| directory.photo(name));
     // Neither the damaged sidecar nor the saved one may matter.
-    fs::write(persistence::sidecar_path(&photos[0]).unwrap(), b"not json").unwrap();
+    fs::write(
+        persistence::sidecar_path(&rohditor_catalog::PhotoId::original(&photos[0])).unwrap(),
+        b"not json",
+    )
+    .unwrap();
     let mut saved = EditRecipe::default();
     saved.light.exposure_ev = -2.0;
-    persistence::save_recipe(&photos[1], &saved).unwrap();
+    persistence::save_recipe(&rohditor_catalog::PhotoId::original(&photos[1]), &saved).unwrap();
     let mut fixed = EditRecipe::default();
     fixed.light.exposure_ev = 1.0;
 

@@ -149,7 +149,11 @@ async fn an_agent_adds_a_sky_mask_and_darkens_the_sky() {
     assert_eq!(set["values"]["light.exposure"], -1.5);
 
     // Saved as a raster component made by the sky model, with the layer's exposure.
-    let recipe = load_recipe(&shoot.root.join("b.ARW")).unwrap().unwrap();
+    let recipe = load_recipe(&rohditor_catalog::PhotoId::original(
+        shoot.root.join("b.ARW"),
+    ))
+    .unwrap()
+    .unwrap();
     let layer = recipe.local.layer(0).unwrap();
     assert_eq!(layer.settings.exposure_ev, -1.5);
     let MaskShape::Raster(raster) = &layer.components[0].shape else {
@@ -243,7 +247,13 @@ async fn a_mask_that_cannot_be_made_changes_nothing() {
     let text = error_text(call(&client, "add_mask", add).await);
     assert!(text.contains("found no sky"), "{text}");
 
-    assert_eq!(load_recipe(&shoot.root.join("b.ARW")).unwrap(), None);
+    assert_eq!(
+        load_recipe(&rohditor_catalog::PhotoId::original(
+            shoot.root.join("b.ARW")
+        ))
+        .unwrap(),
+        None
+    );
 
     // A server without the models says so.
     let without = shoot.client().await;
@@ -430,7 +440,11 @@ async fn removing_a_mask_keeps_the_other_layers_unchanged() {
         )
         .await,
     );
-    let before = load_recipe(&shoot.root.join("b.ARW")).unwrap().unwrap();
+    let before = load_recipe(&rohditor_catalog::PhotoId::original(
+        shoot.root.join("b.ARW"),
+    ))
+    .unwrap()
+    .unwrap();
 
     let removed = structured(call(&client, "remove_mask", json!({"path": path, "layer": 0})).await);
     assert_eq!(removed["path"], shoot.path("b.ARW"));
@@ -438,7 +452,11 @@ async fn removing_a_mask_keeps_the_other_layers_unchanged() {
     assert_eq!(removed["name"], "Sky");
     assert_eq!(removed["remaining"], 1);
 
-    let after = load_recipe(&shoot.root.join("b.ARW")).unwrap().unwrap();
+    let after = load_recipe(&rohditor_catalog::PhotoId::original(
+        shoot.root.join("b.ARW"),
+    ))
+    .unwrap()
+    .unwrap();
     let mut expected = before;
     expected.local.remove_layer(0).unwrap();
     assert_eq!(after, expected);
@@ -453,12 +471,20 @@ async fn removing_an_unknown_mask_changes_nothing() {
     let client = client_with(&shoot, Arc::default()).await;
     let path = shoot.path("b.ARW");
     structured(call(&client, "add_mask", json!({"path": path, "kind": "sky"})).await);
-    let before = load_recipe(&shoot.root.join("b.ARW")).unwrap().unwrap();
+    let before = load_recipe(&rohditor_catalog::PhotoId::original(
+        shoot.root.join("b.ARW"),
+    ))
+    .unwrap()
+    .unwrap();
 
     let missing = error_text(call(&client, "remove_mask", json!({"path": path, "layer": 9})).await);
     assert!(missing.contains("no mask layer with the id 9"), "{missing}");
     assert_eq!(
-        load_recipe(&shoot.root.join("b.ARW")).unwrap().unwrap(),
+        load_recipe(&rohditor_catalog::PhotoId::original(
+            shoot.root.join("b.ARW")
+        ))
+        .unwrap()
+        .unwrap(),
         before
     );
 }

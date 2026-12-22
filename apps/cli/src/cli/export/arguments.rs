@@ -58,6 +58,8 @@ impl From<CliCollision> for CollisionPolicy {
 /// to it), or with the defaults a newly opened photo starts from when it has
 /// none. A photo that fails is reported and the batch carries on; the exit
 /// status is non-zero when any photo failed.
+///
+/// Works on the original photo itself; **Virtual copies** can be added later.
 #[derive(Debug, Clone, Args)]
 pub(in crate::cli) struct ExportArguments {
     /// RAW files, folders of RAW files, or quoted glob patterns such as

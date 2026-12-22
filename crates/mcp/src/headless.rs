@@ -28,6 +28,8 @@ use crate::roots::Roots;
 
 /// Serves the RAW files below its root folders. Edits are saved to the photos' sidecars; the
 /// RAW files are never written.
+///
+/// Works on the original photo itself; **Virtual copies** can be added later.
 pub struct HeadlessHost {
     roots: Roots,
     disk: DiskStore,

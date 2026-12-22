@@ -7,11 +7,13 @@
 use rusqlite::Connection;
 
 /// Current SQLite schema version stored in `PRAGMA user_version`.
-pub const INDEX_SCHEMA_VERSION: u32 = 2;
+pub const INDEX_SCHEMA_VERSION: u32 = 3;
 
 const SCHEMA_SQL: &str = r"
 CREATE TABLE IF NOT EXISTS photos (
-    path TEXT PRIMARY KEY NOT NULL,
+    path TEXT NOT NULL,
+    -- 0 for the original photo, >= 2 for a virtual copy.
+    copy INTEGER NOT NULL DEFAULT 0,
     file_name TEXT NOT NULL,
     -- Unicode-lowercased file name, path, camera and lens, for free-text search
     -- (SQLite's own LOWER and LIKE fold ASCII only).
@@ -33,14 +35,17 @@ CREATE TABLE IF NOT EXISTS photos (
     exposure_time REAL,
     rating INTEGER NOT NULL DEFAULT 0,
     color_label TEXT,
-    pick_flag TEXT NOT NULL DEFAULT 'unflagged'
+    pick_flag TEXT NOT NULL DEFAULT 'unflagged',
+    PRIMARY KEY (path, copy)
 );
 
 CREATE TABLE IF NOT EXISTS photo_keywords (
-    photo_path TEXT NOT NULL REFERENCES photos(path) ON DELETE CASCADE,
+    photo_path TEXT NOT NULL,
+    photo_copy INTEGER NOT NULL DEFAULT 0,
     keyword TEXT NOT NULL,
     keyword_lower TEXT NOT NULL,
-    PRIMARY KEY (photo_path, keyword_lower)
+    PRIMARY KEY (photo_path, photo_copy, keyword_lower),
+    FOREIGN KEY (photo_path, photo_copy) REFERENCES photos(path, copy) ON DELETE CASCADE
 );
 
 CREATE INDEX IF NOT EXISTS idx_photos_captured_at ON photos(captured_at);

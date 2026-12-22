@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use super::CatalogState;
 use crate::persistence::{self, PersistenceError};
 use crate::xmp_sidecar::write_xmp_sidecar;
+use rohditor_catalog::PhotoId;
 use rohditor_catalog::marks::{ColorLabel, MarksChange, PhotoMarks};
 use rohditor_catalog::xmp::XmpUpdate;
 
@@ -18,7 +19,9 @@ pub fn current_marks(catalog: &CatalogState, photos: &[PathBuf]) -> Vec<PhotoMar
             let shown = catalog.entry_index_for_path(photo);
             shown
                 .and_then(|index| catalog.marks(index))
-                .unwrap_or_else(|| persistence::load_marks(photo).unwrap_or_default())
+                .unwrap_or_else(|| {
+                    persistence::load_marks(&PhotoId::original(photo)).unwrap_or_default()
+                })
         })
         .collect()
 }
@@ -40,7 +43,7 @@ pub fn mark_photos(
 ) -> Vec<PersistenceError> {
     let mut errors = Vec::new();
     for photo in photos {
-        match persistence::update_marks(photo, |marks| marks.with(change)) {
+        match persistence::update_marks(&PhotoId::original(photo), |marks| marks.with(change)) {
             Ok(marks) => {
                 catalog.set_marks(photo, marks);
                 if write_xmp {
@@ -82,7 +85,7 @@ mod tests {
             .map(|photo| {
                 (
                     photo.clone(),
-                    persistence::load_marks(photo).expect("read marks"),
+                    persistence::load_marks(&PhotoId::original(photo)).expect("read marks"),
                 )
             })
             .collect::<HashMap<_, _>>();
@@ -108,14 +111,24 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         assert_eq!(ratings(&catalog), [4, 0, 4]);
-        assert_eq!(persistence::load_marks(&c).expect("read marks").rating, 4);
-        assert_eq!(persistence::load_marks(&b).expect("read marks").rating, 0);
+        assert_eq!(
+            persistence::load_marks(&PhotoId::original(&c))
+                .expect("read marks")
+                .rating,
+            4
+        );
+        assert_eq!(
+            persistence::load_marks(&PhotoId::original(&b))
+                .expect("read marks")
+                .rating,
+            0
+        );
 
         // Cleared again, and the sidecars that held only the rating are gone.
         assert!(mark_photos(&mut catalog, &selection, MarksChange::Rating(0), false).is_empty());
         assert_eq!(ratings(&catalog), [0, 0, 0]);
         assert!(
-            !persistence::sidecar_path(&a)
+            !persistence::sidecar_path(&PhotoId::original(&a))
                 .expect("sidecar path")
                 .exists()
         );
@@ -163,7 +176,7 @@ mod tests {
         let directory = TestDirectory::new();
         let elsewhere = directory.create_arw("elsewhere.arw");
         let broken = directory.create_arw("broken.arw");
-        let sidecar = persistence::sidecar_path(&broken).expect("sidecar path");
+        let sidecar = persistence::sidecar_path(&PhotoId::original(&broken)).expect("sidecar path");
         std::fs::write(sidecar, b"not json").expect("break the sidecar");
         let mut catalog = CatalogState::default();
 
@@ -190,11 +203,12 @@ mod tests {
     fn a_photo_without_marks_shows_its_xmp_marks_until_they_are_changed_here() {
         let directory = TestDirectory::new();
         let photo = directory.create_arw("a.arw");
+        let id = PhotoId::original(&photo);
         std::fs::write(photo.with_extension("xmp"), LIGHTROOM_XMP).expect("write xmp");
-        let marks = persistence::load_marks(&photo).expect("read marks");
+        let marks = persistence::load_marks(&id).expect("read marks");
         assert_eq!((marks.rating, marks.label), (3, Some(ColorLabel::Blue)));
         // Reading imports nothing: no sidecar of ours appears.
-        assert!(!persistence::sidecar_path(&photo).expect("path").exists());
+        assert!(!persistence::sidecar_path(&id).expect("path").exists());
 
         let mut catalog = CatalogState::default();
         assert!(
@@ -206,7 +220,7 @@ mod tests {
             )
             .is_empty()
         );
-        let marks = persistence::load_marks(&photo).expect("read marks");
+        let marks = persistence::load_marks(&id).expect("read marks");
         assert_eq!((marks.rating, marks.label), (5, Some(ColorLabel::Blue)));
 
         // Taking everything away does not bring the XMP file's marks back.
@@ -223,7 +237,7 @@ mod tests {
             false,
         );
         assert!(
-            persistence::load_marks(&photo)
+            persistence::load_marks(&id)
                 .expect("read marks")
                 .is_unmarked()
         );

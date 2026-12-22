@@ -236,8 +236,9 @@ fn the_map_survives_the_sidecar_and_opening_it_runs_no_model() {
     let directory = std::env::temp_dir().join(format!("rohditor-ai-mask-{}", std::process::id()));
     std::fs::create_dir_all(&directory).unwrap();
     let source = directory.join("photo.arw");
-    crate::persistence::save_recipe(&source, &saved).unwrap();
-    let loaded = crate::persistence::load_recipe(&source).unwrap().unwrap();
+    let id = rohditor_catalog::PhotoId::original(&source);
+    crate::persistence::save_recipe(&id, &saved).unwrap();
+    let loaded = crate::persistence::load_recipe(&id).unwrap().unwrap();
     drop(std::fs::remove_dir_all(&directory));
     assert_eq!(loaded, saved);
     let id = loaded.local.layers[0].id;

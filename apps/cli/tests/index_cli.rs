@@ -62,6 +62,7 @@ fn query_and_stats_work_via_cli_binary() -> TestResult {
     index.upsert_photos_batch(&[
         PhotoRecord {
             path: scratch.library.join("a.arw"),
+            copy: None,
             file_name: "a.arw".to_owned(),
             raw_stamp: FileStamp {
                 size_bytes: 100,
@@ -88,6 +89,7 @@ fn query_and_stats_work_via_cli_binary() -> TestResult {
         },
         PhotoRecord {
             path: scratch.library.join("b.dng"),
+            copy: None,
             file_name: "b.dng".to_owned(),
             raw_stamp: FileStamp {
                 size_bytes: 200,

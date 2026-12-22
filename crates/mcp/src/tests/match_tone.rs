@@ -21,7 +21,11 @@ impl Shoot {
         fs::write(shoot.root.join("b.ARW"), b"dim").unwrap();
         let mut recipe = rohditor_core::default_recipe(None);
         look(&mut recipe);
-        save_recipe(&shoot.root.join("a.ARW"), &recipe).unwrap();
+        save_recipe(
+            &rohditor_catalog::PhotoId::original(shoot.root.join("a.ARW")),
+            &recipe,
+        )
+        .unwrap();
         shoot
     }
 
@@ -109,7 +113,13 @@ async fn a_photo_that_cannot_be_matched_stays_as_it_was() {
         error.contains("the reference image has too little tonal range"),
         "{error}"
     );
-    assert_eq!(load_recipe(&shoot.root.join("b.ARW")).unwrap(), None);
+    assert_eq!(
+        load_recipe(&rohditor_catalog::PhotoId::original(
+            shoot.root.join("b.ARW")
+        ))
+        .unwrap(),
+        None
+    );
 
     for (arguments, expected) in [
         (json!({"paths": [], "reference": "a.ARW"}), "paths is empty"),

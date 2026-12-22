@@ -1,5 +1,5 @@
 use std::cmp::Ordering;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -8,10 +8,13 @@ use std::time::UNIX_EPOCH;
 use rohditor_raw::{SUPPORTED_EXTENSIONS, SourceIdentity, UNSUPPORTED_RAW_EXTENSIONS};
 use thiserror::Error;
 
-/// A supported image discovered in a catalog folder.
+use crate::photo_id::{PhotoId, parse_copy_sidecar_name};
+
+/// A supported image (or one of its **Virtual copies**) discovered in a catalog folder.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CatalogEntry {
     path: PathBuf,
+    copy: Option<u32>,
     file_name: String,
     source_identity: SourceIdentity,
 }
@@ -24,14 +27,42 @@ impl CatalogEntry {
     ) -> Self {
         Self {
             path,
+            copy: None,
             file_name,
             source_identity,
+        }
+    }
+
+    pub(crate) fn with_copy(&self, copy: u32) -> Self {
+        Self {
+            path: self.path.clone(),
+            copy: Some(copy),
+            file_name: self.file_name.clone(),
+            source_identity: self.source_identity,
+        }
+    }
+
+    #[must_use]
+    pub fn id(&self) -> PhotoId {
+        PhotoId {
+            path: self.path.clone(),
+            copy: self.copy,
         }
     }
 
     #[must_use]
     pub fn path(&self) -> &Path {
         &self.path
+    }
+
+    #[must_use]
+    pub const fn copy(&self) -> Option<u32> {
+        self.copy
+    }
+
+    #[must_use]
+    pub const fn is_copy(&self) -> bool {
+        self.copy.is_some()
     }
 
     #[must_use]
@@ -118,14 +149,21 @@ pub struct FolderListing {
 ///
 /// Individual entries that disappear, cannot be inspected, are hidden, or are
 /// not regular supported files are skipped. The folder itself must be
-/// inspectable and readable.
+/// inspectable and readable. Valid **Virtual copy** sidecars
+/// (`<file_name>.copy-<n>.rohdit`) are listed directly after their photo in
+/// ascending copy-number order.
 pub fn scan_folder(path: impl AsRef<Path>) -> Result<Vec<CatalogEntry>, ScanError> {
     let mut entries = Vec::new();
+    let mut copies: HashMap<String, Vec<u32>> = HashMap::new();
     for directory_entry in read_folder(path.as_ref())? {
         let Ok(directory_entry) = directory_entry else {
             continue;
         };
         let file_name = directory_entry.file_name();
+        if let Some((source_name, number)) = record_copy_sidecar(&directory_entry, &file_name) {
+            copies.entry(source_name).or_default().push(number);
+            continue;
+        }
         if !is_supported_file(&directory_entry) {
             continue;
         }
@@ -138,18 +176,65 @@ pub fn scan_folder(path: impl AsRef<Path>) -> Result<Vec<CatalogEntry>, ScanErro
 
         entries.push(CatalogEntry {
             path: directory_entry.path(),
+            copy: None,
             file_name: file_name.to_string_lossy().into_owned(),
             source_identity: source_identity(&metadata),
         });
     }
 
-    entries.sort_by(|left, right| {
-        display_order(
-            (left.file_name(), left.path()),
-            (right.file_name(), right.path()),
-        )
-    });
+    expand_virtual_copies(&mut entries, &copies);
+    entries.sort_by(entry_order);
     Ok(entries)
+}
+
+/// If `directory_entry` is a visible regular virtual-copy sidecar file, return
+/// `(source_file_name, copy_number)`.
+pub(crate) fn record_copy_sidecar(
+    directory_entry: &fs::DirEntry,
+    file_name: &std::ffi::OsStr,
+) -> Option<(String, u32)> {
+    if is_hidden(file_name) {
+        return None;
+    }
+    let parsed = parse_copy_sidecar_name(file_name)?;
+    if !directory_entry
+        .file_type()
+        .is_ok_and(|file_type| file_type.is_file())
+    {
+        return None;
+    }
+    Some(parsed)
+}
+
+/// Append virtual-copy [`CatalogEntry`] items for every entry that has matching
+/// copy sidecars in `copies`.
+pub(crate) fn expand_virtual_copies(
+    entries: &mut Vec<CatalogEntry>,
+    copies: &HashMap<String, Vec<u32>>,
+) {
+    if copies.is_empty() {
+        return;
+    }
+    let original_len = entries.len();
+    for index in 0..original_len {
+        let Some(numbers) = copies.get(entries[index].file_name()) else {
+            continue;
+        };
+        let original = entries[index].clone();
+        for &copy in numbers {
+            entries.push(original.with_copy(copy));
+        }
+    }
+}
+
+/// Natural display order for catalog entries, placing virtual copies directly
+/// after their original photo in ascending copy-number order.
+pub(crate) fn entry_order(left: &CatalogEntry, right: &CatalogEntry) -> Ordering {
+    display_order(
+        (left.file_name(), left.path()),
+        (right.file_name(), right.path()),
+    )
+    .then_with(|| left.copy().cmp(&right.copy()))
 }
 
 /// Inspect a list of files from any folders, in the same order
@@ -172,6 +257,7 @@ fn scan_file(path: &Path) -> ScannedFile {
     match fs::metadata(&path) {
         Ok(metadata) if metadata.is_file() => ScannedFile::Found(CatalogEntry {
             path,
+            copy: None,
             file_name,
             source_identity: source_identity(&metadata),
         }),
@@ -591,5 +677,33 @@ mod tests {
             std::cmp::Ordering::Greater
         );
         assert_eq!(natural_cmp("a", "A"), std::cmp::Ordering::Equal);
+    }
+
+    #[test]
+    fn scans_virtual_copies_directly_after_their_photo() {
+        let directory = TestDirectory::new();
+        directory.create_file("a.ARW");
+        directory.create_file("b.ARW");
+        directory.create_file("a.ARW.copy-10.rohdit");
+        directory.create_file("a.ARW.copy-2.rohdit");
+        directory.create_file("a.ARW.copy-02.rohdit");
+        directory.create_file("a.ARW.copy-1.rohdit");
+        directory.create_file("orphan.ARW.copy-2.rohdit");
+        directory.create_file(".hidden.ARW.copy-2.rohdit");
+
+        let entries = scan_folder(directory.path()).expect("scan test directory");
+        let summary: Vec<_> = entries
+            .iter()
+            .map(|entry| (entry.file_name(), entry.copy()))
+            .collect();
+        assert_eq!(
+            summary,
+            [
+                ("a.ARW", None),
+                ("a.ARW", Some(2)),
+                ("a.ARW", Some(10)),
+                ("b.ARW", None),
+            ]
+        );
     }
 }
