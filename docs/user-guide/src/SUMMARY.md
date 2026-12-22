@@ -16,11 +16,12 @@
 
 # Library and export
 
-- [Folders and albums]()
-- [Ratings, labels and flags]()
+- [Folders and gallery](library/folders-and-gallery.md)
+- [Search and albums](library/search-and-albums.md)
+- [Ratings, labels and flags](library/ratings-labels-flags.md)
 - [Compare two photos](library/compare-photos.md)
 - [Export](library/export.md)
-- [Batch export]()
+- [Batch export](library/batch-export.md)
 
 # AI agents
 
