@@ -408,3 +408,9 @@ _Avoid_: chat panel, assistant, sidebar
 **Color theme**:
 The desktop's palette: the hue its panels and text lean toward, its accent color, and the app icon shown in the title bar (the installed desktop icon is always Violet). Violet (the default), Ocean, Citrus or Ember. It never tints the photo's neutral surround (`ColorTheme` in `rohditor-engine`'s settings).
 _Avoid_: skin, color scheme
+
+### Phone app
+
+**Phone app**:
+The Flutter app in `apps/mobile` for viewing photos and making light edits on a phone (Android first). Its Rust crate `rohditor-mobile` does all image work; Dart only draws the UI and the finished pixels.
+_Avoid_: mobile client, companion app

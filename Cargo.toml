@@ -2,6 +2,7 @@
 members = [
     "apps/cli",
     "apps/desktop",
+    "apps/mobile/rust",
     "crates/agent",
     "crates/app-dirs",
     "crates/catalog",

@@ -1,0 +1,30 @@
+[package]
+name = "rohditor-mobile"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+# cdylib for Android, staticlib for iOS, rlib for the tests.
+crate-type = ["cdylib", "staticlib", "rlib"]
+
+[dependencies]
+# Pinned exactly: the Dart package and the code generator must have the same version.
+flutter_rust_bridge = "=2.13.0"
+rohditor-color = { path = "../../../crates/color" }
+rohditor-edit = { path = "../../../crates/edit" }
+rohditor-image = { path = "../../../crates/image" }
+thiserror.workspace = true
+
+# The workspace lints, except that unsafe code is denied instead of forbidden, because the
+# generated bridge (`frb_generated.rs`) needs it. `frb_expand` is a cfg of the bridge's macros.
+[lints.rust]
+unsafe_code = "deny"
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(frb_expand)"] }
+
+[lints.clippy]
+dbg_macro = "deny"
+todo = "deny"
+unimplemented = "deny"
+unwrap_used = "deny"
