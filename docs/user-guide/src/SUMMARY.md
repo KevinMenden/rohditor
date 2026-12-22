@@ -25,6 +25,7 @@
 
 - [Agent panel]()
 - [MCP server]()
+- [Style skills](agents/style-skills.md)
 
 # Plugins
 
