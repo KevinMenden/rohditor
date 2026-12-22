@@ -35,6 +35,6 @@
 
 # Reference
 
-- [Keyboard shortcuts]()
-- [Settings]()
-- [Supported cameras]()
+- [Keyboard shortcuts](reference/keyboard-shortcuts.md)
+- [Settings](reference/settings.md)
+- [Supported cameras](reference/supported-cameras.md)
