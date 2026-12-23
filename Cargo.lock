@@ -6031,6 +6031,7 @@ dependencies = [
  "rohditor-image",
  "rohditor-look",
  "rohditor-mcp",
+ "rohditor-merge",
  "rohditor-neural",
  "rohditor-raw",
  "rohditor-reference",

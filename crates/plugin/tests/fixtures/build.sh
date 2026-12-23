@@ -1,7 +1,15 @@
 #!/usr/bin/env bash
-# Rebuild the test component the plugin host's tests load (test-plugin/plugin.wasm).
+# Rebuild the test components: test-plugin/plugin.wasm, which the plugin host's tests load, and
+# saturation-plugin/plugin.wasm, which rohditor-core compares with its built-in Saturation.
 set -euo pipefail
 cd "$(dirname "$0")"
 rustup target add wasm32-wasip2 >/dev/null
-cargo build --manifest-path guest/Cargo.toml --release --target wasm32-wasip2 --locked
-cp guest/target/wasm32-wasip2/release/rohditor_plugin_test_guest.wasm test-plugin/plugin.wasm
+
+# build <guest folder> <built file> <plugin folder>
+build() {
+    cargo build --manifest-path "$1/Cargo.toml" --release --target wasm32-wasip2 --locked
+    cp "$1/target/wasm32-wasip2/release/$2" "$3/plugin.wasm"
+}
+
+build guest rohditor_plugin_test_guest.wasm test-plugin
+build saturation-guest rohditor_plugin_saturation_guest.wasm saturation-plugin

@@ -9,9 +9,11 @@ mod export;
 mod extract_preview;
 mod highlight_compare;
 mod index;
+mod inputs;
 mod inspect;
 mod look_report;
 mod mcp;
+mod merge;
 mod model;
 mod neural_input;
 mod npy;
@@ -42,6 +44,7 @@ use index::index;
 use inspect::inspect;
 use look_report::look_report;
 use mcp::mcp;
+use merge::merge;
 use model::model;
 use neural_input::neural_input_npy;
 use plugin::plugin;
@@ -68,6 +71,7 @@ pub(crate) fn run() -> Result<()> {
         } => extract_preview(&file, &output, force),
         Command::Develop(arguments) => develop(&arguments),
         Command::Export(arguments) => export(&arguments),
+        Command::Merge(arguments) => merge(&arguments),
         Command::SmartPreview(arguments) => smart_preview(&arguments),
         Command::QualityCrops {
             manifest,

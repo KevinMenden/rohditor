@@ -164,3 +164,7 @@ fn copy_into(image: &mut LinearRgbImage<f32>, output: &LinearRgbImage<f32>) {
 #[cfg(test)]
 #[path = "plugin_stage_tests.rs"]
 pub(crate) mod tests;
+
+#[cfg(test)]
+#[path = "plugin_parity_tests.rs"]
+mod parity_tests;
