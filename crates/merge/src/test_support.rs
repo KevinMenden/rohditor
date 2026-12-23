@@ -50,9 +50,14 @@ pub(crate) struct Scene {
     pub(crate) contrast: f32,
     /// Center of a bright disc that is not part of the scene.
     pub(crate) disc: Option<[f32; 2]>,
+    /// How far the part of the scene inside [`PATCH`] moved on its own.
+    pub(crate) patch_shift: [f32; 2],
     /// How much light falls on the scene; above 1, parts of it clip.
     pub(crate) light: f32,
 }
+
+/// A part of the scene that can move: its left, top, right and bottom edges.
+pub(crate) const PATCH: [f32; 4] = [180.0, 260.0, 500.0, 460.0];
 
 pub(crate) const DISC_RADIUS: f32 = 40.0;
 
@@ -66,6 +71,7 @@ impl Default for Scene {
             shake: 0.0,
             contrast: 1.0,
             disc: None,
+            patch_shift: [0.0, 0.0],
             light: 1.0,
         }
     }
@@ -115,12 +121,24 @@ impl Scene {
                 cos * moved_x + sin * moved_y + center[0],
                 cos * moved_y - sin * moved_x + center[1],
             ];
+            let own = self.behind_patch(own);
             let channel = x % 2 + y % 2;
             let light = (0..steps)
                 .map(|step| self.light_at([own[0] + step as f32, own[1]], channel))
                 .sum::<f32>();
             self.light * light / steps as f32
         })
+    }
+
+    /// The place of the unmoved scene that is seen at a position once the patch has moved.
+    fn behind_patch(&self, [x, y]: [f32; 2]) -> [f32; 2] {
+        let source = [x - self.patch_shift[0], y - self.patch_shift[1]];
+        let [left, top, right, bottom] = PATCH;
+        if (left..right).contains(&source[0]) && (top..bottom).contains(&source[1]) {
+            source
+        } else {
+            [x, y]
+        }
     }
 
     fn light_at(&self, [x, y]: [f32; 2], channel: usize) -> f32 {

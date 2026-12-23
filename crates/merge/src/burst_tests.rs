@@ -4,11 +4,11 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use rohditor_raw::{ImageRect, RawFrame};
 
-use crate::align::{align, tile_count};
+use crate::align::{TileShifts, align, tile_count};
 use crate::noise::BurstNoise;
 use crate::pyramid::Pyramid;
 use crate::site_planes::SitePlanes;
-use crate::test_support::{BLACK, DISC_RADIUS, Scene, WHITE};
+use crate::test_support::{BLACK, DISC_RADIUS, PATCH, Scene, WHITE};
 use crate::{BurstMerge, MergeError, MergeStrength, Mismatch};
 
 const WIDTH: usize = 900;
@@ -97,6 +97,15 @@ fn identical_frames_come_out_unchanged() {
     assert_eq!(merged.info.white_levels, [WHITE * 4.0]);
 }
 
+fn aligned(base: &RawFrame, frame: &RawFrame) -> TileShifts {
+    let never = || false;
+    let planes = SitePlanes::new(base).unwrap();
+    let pyramid = Pyramid::new(&planes, &never).unwrap();
+    let other = Pyramid::new(&SitePlanes::new(frame).unwrap(), &never).unwrap();
+    let noise = BurstNoise::measure(&planes, &pyramid.levels()[0], &never).unwrap();
+    align(&pyramid, &other, &noise.brightness, &never).unwrap()
+}
+
 #[test]
 fn moved_and_turned_frames_are_aligned() {
     for (shift, degrees, noise) in [
@@ -115,13 +124,7 @@ fn moved_and_turned_frames_are_aligned() {
             seed: 2,
             ..base
         };
-        let (base, frame) = (base.frame(WIDTH, HEIGHT), other.frame(WIDTH, HEIGHT));
-        let never = || false;
-        let planes = SitePlanes::new(&base).unwrap();
-        let pyramid = Pyramid::new(&planes, &never).unwrap();
-        let moved = Pyramid::new(&SitePlanes::new(&frame).unwrap(), &never).unwrap();
-        let noise = BurstNoise::measure(&planes, &pyramid.levels()[0], &never).unwrap();
-        let shifts = align(&pyramid, &moved, &noise.brightness, &never).unwrap();
+        let shifts = aligned(&base.frame(WIDTH, HEIGHT), &other.frame(WIDTH, HEIGHT));
 
         // The rotation makes the shift differ by several pixels across the frame.
         let (columns, rows) = (tile_count(WIDTH / 2), tile_count(HEIGHT / 2));
@@ -147,6 +150,43 @@ fn moved_and_turned_frames_are_aligned() {
         let share = close as f32 / total as f32;
         assert!(share > 0.95, "{shift:?} {degrees}: {share} of {total}");
     }
+}
+
+#[test]
+fn tiles_follow_a_part_that_moved_on_its_own() {
+    let base = Scene {
+        noise: 0.03,
+        ..Scene::default()
+    };
+    let other = Scene {
+        shift: [-20.0, 8.0],
+        patch_shift: [14.0, -10.0],
+        seed: 2,
+        ..base
+    };
+    let shifts = aligned(&base.frame(WIDTH, HEIGHT), &other.frame(WIDTH, HEIGHT));
+
+    // Tiles whose 32 photosites lie well inside the patch, or well outside where it was and is.
+    let [left, top, right, bottom] = PATCH;
+    let (mut inside, mut outside) = (Vec::new(), Vec::new());
+    for row in 2..tile_count(HEIGHT / 2) - 2 {
+        for column in 3..tile_count(WIDTH / 2) - 2 {
+            let (x, y) = (16.0 * column as f32, 16.0 * row as f32);
+            let shift = shifts.get(column, row);
+            if x > left + 24.0 && x < right - 24.0 && y > top + 24.0 && y < bottom - 24.0 {
+                inside.push(shift);
+            } else if x < left - 40.0 || x > right + 40.0 || y < top - 40.0 || y > bottom + 40.0 {
+                outside.push(shift);
+            }
+        }
+    }
+    let share = |shifts: &[[i32; 2]], expected: [i32; 2]| {
+        shifts.iter().filter(|shift| **shift == expected).count() as f32 / shifts.len() as f32
+    };
+    // In site-plane pixels of two photosites.
+    assert!(inside.len() > 100 && outside.len() > 500);
+    let (inside, outside) = (share(&inside, [-3, -1]), share(&outside, [-10, 4]));
+    assert!(inside > 0.95 && outside > 0.95, "{inside} {outside}");
 }
 
 #[test]
@@ -259,6 +299,30 @@ fn frames_with_another_measured_white_level_are_on_the_same_scale() {
             "white {white}"
         );
     }
+}
+
+#[test]
+fn every_frame_keeps_its_own_black_level() {
+    let scene = Scene {
+        light: 0.8,
+        noise: 0.02,
+        ..Scene::default()
+    };
+    let base = scene.frame(WIDTH, HEIGHT);
+    let mut other = base.clone();
+    other.mosaic = base.mosaic.iter().map(|sample| sample + 16).collect();
+    other.info.black_levels.values[0] += 16.0;
+    other.info.white_levels[0] += 16.0;
+
+    let merged = merge(&base, &[other]);
+
+    assert!(
+        merged
+            .mosaic
+            .iter()
+            .zip(base.mosaic.iter())
+            .all(|(merged, base)| *merged == base * FACTOR)
+    );
 }
 
 #[test]
