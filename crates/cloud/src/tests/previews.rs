@@ -1,0 +1,93 @@
+//! Smart previews and their cache.
+
+use super::*;
+
+const NAMES: [&str; 3] = ["a.ARW.rohsmart", "b.ARW.rohsmart", "c.ARW.rohsmart"];
+
+impl Phone {
+    fn fetch(&mut self, cloud: &MemoryStorage, name: &str) -> Result<PathBuf, SyncError> {
+        let target = SyncFolder {
+            storage: cloud,
+            folder: self.folder.path(),
+            device: "phone",
+            preview_cache_bytes: self.preview_cache_bytes,
+        };
+        target.fetch_preview(&mut self.state, name)
+    }
+}
+
+#[test]
+fn smart_previews_are_downloaded_updated_and_removed_but_never_uploaded() {
+    let (mut phone, cloud) = (Phone::new(), MemoryStorage::default());
+    let id = cloud.put(NAMES[0], b"first");
+    assert_eq!(phone.sync(&cloud).previews, [NAMES[0]]);
+    cloud.put(NAMES[0], b"second");
+    phone.write(NAMES[1], b"only here");
+    assert_eq!(phone.sync(&cloud).previews, [NAMES[0]]);
+    assert_eq!(phone.read(NAMES[0]).unwrap(), b"second");
+    assert_eq!(cloud.names(), [NAMES[0]]);
+
+    cloud.rename(&id, NAMES[2]);
+    phone.sync(&cloud);
+    assert_eq!(phone.names(), [NAMES[1], NAMES[2]]);
+    cloud.remove(&id);
+    cloud.put(NAMES[2], b"another file");
+    phone.sync(&cloud);
+    assert_eq!(phone.read(NAMES[2]).unwrap(), b"another file");
+}
+
+#[test]
+fn a_sync_fills_the_cache_and_opening_a_photo_replaces_the_least_recently_used() {
+    let (mut phone, cloud) = (Phone::new(), MemoryStorage::default());
+    phone.preview_cache_bytes = 25;
+    for name in NAMES {
+        cloud.put(name, &[7; 10]);
+    }
+    phone.sync(&cloud);
+    assert_eq!(phone.names(), [NAMES[0], NAMES[1]]);
+
+    // Opening the first one makes the second the least recently used.
+    phone.fetch(&cloud, NAMES[0]).unwrap();
+    let path = phone.fetch(&cloud, NAMES[2]).unwrap();
+    assert_eq!(fs::read(path).unwrap(), [7; 10]);
+    assert_eq!(phone.names(), [NAMES[0], NAMES[2]]);
+    phone.sync(&cloud);
+    assert_eq!(phone.names(), [NAMES[0], NAMES[2]]);
+
+    phone.preview_cache_bytes = 10;
+    phone.sync(&cloud);
+    assert_eq!(phone.names(), [NAMES[2]]);
+}
+
+#[test]
+fn without_a_network_only_downloaded_smart_previews_open() {
+    let (mut phone, cloud) = (Phone::new(), MemoryStorage::default());
+    phone.preview_cache_bytes = 10;
+    for name in &NAMES[..2] {
+        cloud.put(name, &[7; 10]);
+    }
+    phone.sync(&cloud);
+    cloud.set_offline(true);
+    phone.fetch(&cloud, NAMES[0]).unwrap();
+    let failed = phone.fetch(&cloud, NAMES[1]);
+    assert!(matches!(failed, Err(SyncError::Storage(_))));
+    assert_eq!(
+        phone.names(),
+        [NAMES[0]],
+        "the failed download costs nothing"
+    );
+    let unknown = phone.fetch(&cloud, NAMES[2]);
+    assert!(matches!(unknown, Err(SyncError::UnknownPreview(_))));
+}
+
+#[test]
+fn a_smart_preview_that_was_deleted_here_is_downloaded_again() {
+    let (mut phone, cloud) = (Phone::new(), MemoryStorage::default());
+    cloud.put(NAMES[0], b"first");
+    phone.sync(&cloud);
+    fs::remove_file(phone.path(NAMES[0])).unwrap();
+    assert_eq!(phone.sync(&cloud).previews, [NAMES[0]]);
+    fs::remove_file(phone.path(NAMES[0])).unwrap();
+    phone.fetch(&cloud, NAMES[0]).unwrap();
+    assert_eq!(phone.read(NAMES[0]).unwrap(), b"first");
+}

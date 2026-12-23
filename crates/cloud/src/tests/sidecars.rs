@@ -1,0 +1,257 @@
+//! Changes that do not conflict, and the order in which things can go wrong.
+
+use super::*;
+use crate::{SkipReason, Skipped};
+
+fn skipped(reason: SkipReason) -> Vec<Skipped> {
+    let name = SIDECAR.to_owned();
+    vec![Skipped { name, reason }]
+}
+
+#[test]
+fn a_local_change_is_pushed() {
+    let (mut phone, cloud) = Phone::synced(&sidecar(10, 0.0, 1.0));
+    phone.edit(|recipe| recipe.light.exposure_ev = 0.5);
+    assert_eq!(phone.pending(&cloud), [SIDECAR]);
+    let report = phone.sync(&cloud);
+    assert_eq!((report.pushed.len(), report.pulled.len()), (1, 0));
+    assert_eq!(cloud.contents(SIDECAR), phone.read(SIDECAR));
+    assert_eq!(phone.look(), (0.5, 1.0));
+}
+
+#[test]
+fn a_remote_change_is_pulled_byte_for_byte() {
+    let (mut phone, cloud) = Phone::synced(&sidecar(10, 0.0, 1.0));
+    let newer = br#"{"format_version":999,"modified":20,"location":"Lisbon"}"#;
+    for contents in [&sidecar(20, 0.5, 1.0)[..], newer] {
+        cloud.put(SIDECAR, b"an earlier version in the same list of changes");
+        cloud.put(SIDECAR, contents);
+        let report = phone.sync(&cloud);
+        assert_eq!((report.pushed.len(), report.pulled.len()), (0, 1));
+        assert_eq!(phone.read(SIDECAR).unwrap(), contents);
+    }
+}
+
+#[test]
+fn files_that_are_only_on_one_side_go_to_the_other() {
+    let (mut phone, cloud) = (Phone::new(), MemoryStorage::default());
+    phone.rate(3);
+    phone.write("notes.txt", b"mine");
+    cloud.put("b.ARW.copy-2.rohdit", &rated(10, 2));
+    cloud.put("b.ARW", b"the RAW file");
+    cloud.put("../c.ARW.rohdit", &rated(10, 2));
+    phone.sync(&cloud);
+    assert_eq!(cloud.contents(SIDECAR), phone.read(SIDECAR));
+    assert_eq!(phone.names(), [SIDECAR, "b.ARW.copy-2.rohdit", "notes.txt"]);
+    assert_eq!(cloud.names().len(), 4);
+}
+
+#[test]
+fn edits_made_offline_wait_and_are_pushed_later() {
+    let (mut phone, cloud) = Phone::synced(&sidecar(10, 0.0, 1.0));
+    cloud.set_offline(true);
+    phone.edit(|recipe| recipe.light.exposure_ev = 0.5);
+    assert!(phone.try_sync(&cloud).is_err());
+    phone.rate(4);
+    assert!(phone.try_sync(&cloud).is_err());
+    assert_eq!(phone.pending(&cloud), [SIDECAR]);
+
+    cloud.set_offline(false);
+    cloud.put(SIDECAR, &sidecar(20, 0.0, 1.3));
+    let report = phone.sync(&cloud);
+    assert!(report.conflict_copies.is_empty());
+    assert_eq!((phone.look(), phone.rating()), ((0.5, 1.3), 4));
+    assert_eq!(cloud.contents(SIDECAR), phone.read(SIDECAR));
+}
+
+#[test]
+fn a_rejected_cursor_lists_the_whole_folder_again() {
+    let (mut phone, cloud) = Phone::synced(&sidecar(10, 0.0, 1.0));
+    let gone = cloud.put("gone.ARW.rohdit", &rated(10, 1));
+    phone.sync(&cloud);
+    cloud.remove(&gone);
+    cloud.put(SIDECAR, &sidecar(20, 0.0, 1.3));
+    cloud.reject_cursors();
+    phone.edit(|recipe| recipe.light.exposure_ev = 0.5);
+
+    let report = phone.sync(&cloud);
+    assert!(
+        report.conflict_copies.is_empty(),
+        "the bases are still known"
+    );
+    assert_eq!(phone.look(), (0.5, 1.3));
+    assert_eq!(phone.names(), [SIDECAR], "also what was deleted is noticed");
+}
+
+#[test]
+fn clearing_the_last_mark_deletes_the_sidecar_everywhere() {
+    let (mut phone, cloud) = Phone::synced(&rated(10, 3));
+    phone.rate(0);
+    assert_eq!(phone.names(), [""; 0]);
+    assert_eq!(phone.pending(&cloud), [SIDECAR]);
+    phone.sync(&cloud);
+    assert_eq!(cloud.names(), [""; 0]);
+
+    // Unless the photo was edited elsewhere.
+    let (mut phone, cloud) = Phone::synced(&rated(10, 3));
+    phone.rate(0);
+    let edited = sidecar(20, 0.5, 1.0);
+    cloud.before_next_write({
+        let edited = edited.clone();
+        move |cloud| {
+            cloud.put(SIDECAR, &edited);
+        }
+    });
+    phone.sync(&cloud);
+    assert_eq!(phone.read(SIDECAR), Some(edited.clone()));
+    assert_eq!(cloud.contents(SIDECAR), Some(edited));
+}
+
+#[test]
+fn a_folder_that_lost_its_files_gets_them_back() {
+    let (mut phone, cloud) = Phone::synced(&sidecar(10, 0.5, 1.0));
+    let copy = "a.ARW.copy-2.rohdit";
+    cloud.put(copy, &rated(10, 3));
+    phone.sync(&cloud);
+    for name in [SIDECAR, copy] {
+        fs::remove_file(phone.path(name)).unwrap();
+    }
+    phone.sync(&cloud);
+    assert_eq!(cloud.names(), [copy, SIDECAR]);
+    assert_eq!(phone.names(), [copy, SIDECAR]);
+}
+
+#[test]
+fn a_remote_deletion_applies_unless_the_photo_was_edited_here() {
+    for edited in [false, true] {
+        let (mut phone, cloud) = Phone::synced(&sidecar(10, 0.0, 1.0));
+        let id = cloud.put(SIDECAR, &sidecar(10, 0.0, 1.0));
+        phone.sync(&cloud);
+        cloud.remove(&id);
+        if edited {
+            phone.edit(|recipe| recipe.light.exposure_ev = 0.5);
+        }
+        phone.sync(&cloud);
+        assert_eq!(phone.read(SIDECAR).is_some(), edited);
+        assert_eq!(cloud.contents(SIDECAR), phone.read(SIDECAR));
+    }
+}
+
+#[test]
+fn a_file_saved_under_a_new_id_keeps_its_base() {
+    let (mut phone, cloud) = Phone::synced(&sidecar(10, 0.0, 1.0));
+    let id = cloud.put(SIDECAR, &sidecar(10, 0.0, 1.0));
+    phone.sync(&cloud);
+    cloud.remove(&id);
+    cloud.put(SIDECAR, &sidecar(20, 0.0, 1.3));
+    phone.edit(|recipe| recipe.light.exposure_ev = 0.5);
+    let report = phone.sync(&cloud);
+    assert!(report.conflict_copies.is_empty());
+    assert_eq!(phone.look(), (0.5, 1.3));
+}
+
+#[test]
+fn renamed_files_stay_the_same_files() {
+    let (mut phone, cloud) = Phone::synced(&sidecar(10, 0.0, 1.0));
+    let first = cloud.put(SIDECAR, &sidecar(10, 0.0, 1.0));
+    phone.sync(&cloud);
+    phone.edit(|recipe| recipe.light.exposure_ev = 0.5);
+    cloud.rename(&first, "z.ARW.rohdit");
+    phone.sync(&cloud);
+    assert_eq!(phone.names(), ["z.ARW.rohdit"]);
+    assert_eq!(cloud.names(), ["z.ARW.rohdit"]);
+    assert_eq!(look(&phone.read("z.ARW.rohdit").unwrap()), (0.5, 1.0));
+
+    // Two files swap their names. With marks alone, a file that goes missing would count as
+    // removed by the user.
+    let (one, two) = ("one.ARW.rohdit", "two.ARW.rohdit");
+    let (first, second) = (cloud.put(one, &rated(10, 1)), cloud.put(two, &rated(10, 2)));
+    phone.sync(&cloud);
+    cloud.rename(&first, "waiting");
+    cloud.rename(&second, one);
+    cloud.rename(&first, two);
+    let report = phone.sync(&cloud);
+    assert!(report.conflict_copies.is_empty());
+    for (name, contents) in [(one, rated(10, 2)), (two, rated(10, 1))] {
+        assert_eq!(phone.read(name), Some(contents.clone()));
+        assert_eq!(cloud.contents(name), Some(contents));
+    }
+
+    // One gets the name of a deleted one.
+    cloud.remove(&second);
+    cloud.rename(&first, one);
+    phone.sync(&cloud);
+    assert_eq!(phone.names(), [one, "z.ARW.rohdit"]);
+    assert_eq!(cloud.contents(one), Some(rated(10, 1)));
+}
+
+#[test]
+fn a_renamed_file_does_not_overwrite_one_that_only_this_device_has() {
+    let (mut phone, cloud) = Phone::synced(&sidecar(10, 0.5, 1.0));
+    let id = cloud.put(SIDECAR, &sidecar(10, 0.5, 1.0));
+    phone.sync(&cloud);
+    phone.write("b.ARW.rohdit", &rated(20, 4));
+    cloud.rename(&id, "b.ARW.rohdit");
+    phone.sync(&cloud);
+    let copy = "b.ARW.conflict-phone.rohdit";
+    assert_eq!(cloud.names(), [copy, "b.ARW.rohdit"]);
+    assert_eq!(cloud.contents(copy), Some(rated(20, 4)));
+    assert_eq!(cloud.contents("b.ARW.rohdit"), Some(sidecar(10, 0.5, 1.0)));
+}
+
+#[test]
+fn damaged_files_are_left_alone_on_both_sides() {
+    let contents = sidecar(10, 0.5, 1.0);
+    let (mut phone, cloud) = Phone::synced(&contents);
+    let damaged = &contents[..40];
+    cloud.put(SIDECAR, damaged);
+    let report = phone.sync(&cloud);
+    assert_eq!(report.skipped, skipped(SkipReason::DamagedInCloud));
+    assert_eq!(phone.read(SIDECAR).unwrap(), contents);
+
+    // An edit made here does not replace it either, until the upload there is complete.
+    phone.edit(|recipe| recipe.color.saturation = 1.3);
+    let report = phone.try_sync(&cloud).unwrap();
+    assert_eq!(report.skipped, skipped(SkipReason::DamagedInCloud));
+    assert_eq!(cloud.contents(SIDECAR).unwrap(), damaged);
+    cloud.put(SIDECAR, &sidecar(20, 0.75, 1.0));
+    phone.sync(&cloud);
+    assert_eq!(phone.look(), (0.75, 1.3));
+
+    let before = cloud.contents(SIDECAR);
+    phone.write(SIDECAR, damaged);
+    let report = phone.try_sync(&cloud).unwrap();
+    assert_eq!(report.skipped, skipped(SkipReason::DamagedHere));
+    assert_eq!(cloud.contents(SIDECAR), before);
+}
+
+#[test]
+fn a_cancelled_sync_is_finished_by_the_next_one() {
+    let (mut phone, cloud) = Phone::synced(&sidecar(10, 0.0, 1.0));
+    phone.edit(|recipe| recipe.light.exposure_ev = 0.5);
+    cloud.put("b.ARW.rohdit", &rated(10, 2));
+    let cancelled = phone.sync_unless(&cloud, true);
+    assert!(matches!(cancelled, Err(SyncError::Cancelled)));
+    assert_eq!(phone.names(), [SIDECAR]);
+    let report = phone.sync(&cloud);
+    assert_eq!((report.pushed.len(), report.pulled.len()), (1, 1));
+}
+
+#[test]
+fn work_that_was_done_but_not_remembered_is_done_again_without_harm() {
+    let (mut phone, cloud) = Phone::synced(&sidecar(10, 0.0, 1.0));
+    let before = phone.state.clone();
+    phone.edit(|recipe| recipe.light.exposure_ev = 0.5);
+    cloud.put(SIDECAR, &sidecar(FUTURE, 1.0, 1.3));
+    phone.sync(&cloud);
+    let (names, contents) = (phone.names(), phone.read(SIDECAR));
+    assert_eq!(names, [CONFLICT_COPY, SIDECAR]);
+    // The app was stopped before it saved the state.
+    phone.state = before;
+    phone.sync(&cloud);
+    assert_eq!((phone.names(), phone.read(SIDECAR)), (names, contents));
+    // The state was lost altogether.
+    phone.state = SyncState::default();
+    let report = phone.sync(&cloud);
+    assert_eq!(report, SyncReport::default());
+}

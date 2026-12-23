@@ -6,6 +6,7 @@ members = [
     "crates/agent",
     "crates/app-dirs",
     "crates/catalog",
+    "crates/cloud",
     "crates/camera-profile",
     "crates/color",
     "crates/core",

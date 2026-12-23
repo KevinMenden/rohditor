@@ -1,0 +1,235 @@
+//! Syncing one folder with the cloud.
+
+mod previews;
+mod sidecars;
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use rohditor_sidecar::{SidecarError, holds_only_marks, parse_copy_sidecar_name};
+use thiserror::Error;
+
+use crate::file_kind::FileKind;
+use crate::state::{SyncState, SyncedSidecar};
+use crate::storage::{Change, CloudStorage, Cursor, ItemId, RemoteItem, StorageError};
+
+/// A folder on this device and the cloud folder it is kept the same as.
+pub struct SyncFolder<'a> {
+    pub storage: &'a dyn CloudStorage,
+    pub folder: &'a Path,
+    /// This device's name, for the names of the conflict copies it makes.
+    pub device: &'a str,
+    /// How many bytes of smart previews to keep on this device.
+    pub preview_cache_bytes: u64,
+}
+
+/// What a sync did, by file name.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SyncReport {
+    /// Sidecars that were changed here because they were changed in the cloud, merged ones too.
+    pub pulled: Vec<String>,
+    /// Sidecars that were changed in the cloud because they were changed here.
+    pub pushed: Vec<String>,
+    /// The new conflict copies.
+    pub conflict_copies: Vec<String>,
+    /// Smart previews that were downloaded.
+    pub previews: Vec<String>,
+    pub skipped: Vec<Skipped>,
+}
+
+/// A sidecar that a sync left as it was on both sides.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Skipped {
+    pub name: String,
+    pub reason: SkipReason,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SkipReason {
+    /// The file in the cloud is not a sidecar, perhaps because it is still being uploaded.
+    DamagedInCloud,
+    /// The file on this device is not a sidecar.
+    DamagedHere,
+    /// Another device kept changing it. The next sync tries again.
+    TooManyChanges,
+}
+
+#[derive(Debug, Error)]
+pub enum SyncError {
+    #[error(transparent)]
+    Storage(#[from] StorageError),
+
+    #[error(transparent)]
+    Sidecar(#[from] SidecarError),
+
+    #[error("could not access {path}: {source}")]
+    Io {
+        path: PathBuf,
+        #[source]
+        source: io::Error,
+    },
+
+    #[error("the smart preview {0} is not in the cloud folder")]
+    UnknownPreview(String),
+
+    #[error("the sync was cancelled")]
+    Cancelled,
+}
+
+impl SyncFolder<'_> {
+    /// Bring the folder and the cloud up to date with each other: sidecars first, then smart
+    /// previews, as far as they fit into the cache.
+    ///
+    /// Save `state` afterwards, also when this fails or is cancelled: it then holds what was done
+    /// until there, and the next sync does the rest. A state that was not saved only costs the
+    /// work again. The app may change sidecars meanwhile, through `rohditor-sidecar`.
+    ///
+    /// `cancelled` is checked before every file.
+    pub fn sync(
+        &self,
+        state: &mut SyncState,
+        cancelled: &AtomicBool,
+    ) -> Result<SyncReport, SyncError> {
+        let mut run = Run {
+            target: self,
+            state,
+            cancelled,
+            report: SyncReport::default(),
+        };
+        let changes = run.remote_changes()?;
+        run.apply_sidecar_changes(&changes.latest)?;
+        run.apply_preview_changes(&changes.latest)?;
+        // Everything the list says is done, or in the state to be done.
+        run.state.cursor = Some(changes.cursor);
+        run.push_sidecars()?;
+        run.fill_preview_cache()?;
+        Ok(run.report)
+    }
+
+    /// The names of the sidecars that were changed or removed on this device since they were last
+    /// synced, sorted. They wait for the next sync, for example while the device is offline.
+    pub fn pending(&self, state: &SyncState) -> Result<Vec<String>, SyncError> {
+        let mut pending = BTreeSet::new();
+        let local = local_sidecars(self.folder)?;
+        for name in &local {
+            let bytes = read_file(&self.folder.join(name))?;
+            let synced = state.sidecar_named(name).map(|(_, synced)| &synced.base);
+            if bytes.as_ref() != synced {
+                pending.insert(name.clone());
+            }
+        }
+        let removed = (state.sidecars.values())
+            .filter(|synced| !local.contains(&synced.name) && is_removable(synced));
+        pending.extend(removed.map(|synced| synced.name.clone()));
+        Ok(pending.into_iter().collect())
+    }
+}
+
+/// Whether a missing sidecar was removed by the user, who cleared the last mark in it. Any other
+/// one went missing in some other way, and comes back.
+fn is_removable(synced: &SyncedSidecar) -> bool {
+    // A virtual copy exists while its sidecar does, so clearing its marks never removes it.
+    let is_copy = parse_copy_sidecar_name(synced.name.as_ref()).is_some();
+    FileKind::of(&synced.name) == Some(FileKind::Sidecar)
+        && !is_copy
+        && holds_only_marks(&synced.base)
+}
+
+/// One sync in progress.
+struct Run<'a> {
+    target: &'a SyncFolder<'a>,
+    state: &'a mut SyncState,
+    cancelled: &'a AtomicBool,
+    report: SyncReport,
+}
+
+/// What changed in the cloud since the last sync.
+struct RemoteChanges {
+    latest: LatestChanges,
+    cursor: Cursor,
+}
+
+/// The last change of each file; `None` for one that is gone.
+type LatestChanges = BTreeMap<ItemId, Option<RemoteItem>>;
+
+impl Run<'_> {
+    fn remote_changes(&self) -> Result<RemoteChanges, SyncError> {
+        self.check_cancelled()?;
+        let storage = self.target.storage;
+        let (list, full) = match self.state.cursor.as_ref() {
+            None => (storage.changes(None)?, true),
+            Some(cursor) => match storage.changes(Some(cursor)) {
+                Err(StorageError::CursorRejected) => (storage.changes(None)?, true),
+                list => (list?, false),
+            },
+        };
+        let mut latest = LatestChanges::new();
+        if full {
+            // What the whole list does not name is gone.
+            let known = self.state.sidecars.keys().chain(self.state.previews.keys());
+            latest.extend(known.map(|id| (id.clone(), None)));
+        }
+        for change in list.changes {
+            let id = change.id().clone();
+            let item = match change {
+                // A file that is no longer one of ours is as good as gone.
+                Change::Present(item) => Some(item).filter(|i| FileKind::of(&i.name).is_some()),
+                Change::Deleted(_) => None,
+            };
+            latest.insert(id, item);
+        }
+        Ok(RemoteChanges {
+            latest,
+            cursor: list.cursor,
+        })
+    }
+
+    fn check_cancelled(&self) -> Result<(), SyncError> {
+        if self.cancelled.load(Ordering::Relaxed) {
+            return Err(SyncError::Cancelled);
+        }
+        Ok(())
+    }
+
+    fn path(&self, name: &str) -> PathBuf {
+        self.target.folder.join(name)
+    }
+}
+
+/// The names of the sidecars and conflict copies in a folder, which need not exist yet.
+fn local_sidecars(folder: &Path) -> Result<BTreeSet<String>, SyncError> {
+    let failed = |source| SyncError::Io {
+        path: folder.to_owned(),
+        source,
+    };
+    let entries = match fs::read_dir(folder) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(BTreeSet::new()),
+        entries => entries.map_err(failed)?,
+    };
+    let mut names = BTreeSet::new();
+    for entry in entries {
+        let name = entry.map_err(failed)?.file_name();
+        // Every name that came from the cloud is valid Unicode.
+        if let Some(name) = name.to_str()
+            && FileKind::of(name).is_some_and(FileKind::is_two_way)
+        {
+            names.insert(name.to_owned());
+        }
+    }
+    Ok(names)
+}
+
+/// The contents of a file; `None` if it does not exist.
+fn read_file(path: &Path) -> Result<Option<Vec<u8>>, SyncError> {
+    match fs::read(path) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(source) => Err(SyncError::Io {
+            path: path.to_owned(),
+            source,
+        }),
+    }
+}
