@@ -18,6 +18,7 @@ members = [
     "crates/highlight",
     "crates/image",
     "crates/look",
+    "crates/lut",
     "crates/mcp",
     "crates/mask",
     "crates/merge",

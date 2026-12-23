@@ -8,8 +8,8 @@ use rohditor_core::{
     OutputSharpening,
 };
 use rohditor_edit::{
-    BLACKS_RANGE, CONTRAST_RANGE, EXPOSURE_EV_RANGE, HIGHLIGHTS_RANGE, SATURATION_RANGE,
-    SHADOWS_RANGE, TINT_RANGE, VIBRANCE_RANGE, WHITES_RANGE,
+    BLACKS_RANGE, CONTRAST_RANGE, EXPOSURE_EV_RANGE, HIGHLIGHTS_RANGE, LUT_AMOUNT_RANGE,
+    SATURATION_RANGE, SHADOWS_RANGE, TINT_RANGE, VIBRANCE_RANGE, WHITES_RANGE,
 };
 
 use crate::cli::args::{parse_fit_box, parse_output_sharpening};
@@ -68,6 +68,15 @@ pub(in crate::cli) struct DevelopArguments {
     /// Increase or reduce saturation preferentially in less-saturated colors (-1 to +1).
     #[arg(long, default_value_t = VIBRANCE_RANGE.neutral, allow_hyphen_values = true)]
     pub(in crate::cli) vibrance: f32,
+
+    /// An installed LUT to apply after the other color edits, by name (see `rohditor-cli lut`).
+    /// Runs on the CPU.
+    #[arg(long, value_name = "NAME")]
+    pub(in crate::cli) lut: Option<String>,
+
+    /// How much of the LUT to mix in (0 to 1).
+    #[arg(long, requires = "lut", default_value_t = LUT_AMOUNT_RANGE.neutral)]
+    pub(in crate::cli) lut_amount: f32,
 
     /// RAW-stage highlight handling.
     #[arg(long, value_enum, default_value_t = CliHighlightMethod::Clip)]

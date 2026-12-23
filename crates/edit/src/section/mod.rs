@@ -42,6 +42,8 @@ pub enum RecipeSection {
     /// The black and white switch and its mixer.
     BlackAndWhite,
     ColorGrading,
+    /// The 3D LUT and its amount.
+    Lut,
     /// The camera color profile and the base rendering choice. The fitted
     /// look of that rendering is [`Self::CameraLook`].
     ColorProfile,
@@ -69,7 +71,7 @@ pub enum RecipeSection {
 
 impl RecipeSection {
     /// Every section, in the order the Edit panel lists them.
-    pub const ALL: [Self; 21] = [
+    pub const ALL: [Self; 22] = [
         Self::Tone,
         Self::ToneCurve,
         Self::Presence,
@@ -78,6 +80,7 @@ impl RecipeSection {
         Self::ColorMixer,
         Self::BlackAndWhite,
         Self::ColorGrading,
+        Self::Lut,
         Self::ColorProfile,
         Self::CameraLook,
         Self::HighlightReconstruction,
@@ -106,6 +109,7 @@ impl RecipeSection {
             Self::ColorMixer => "Color mixer",
             Self::BlackAndWhite => "Black & white",
             Self::ColorGrading => "Color grading",
+            Self::Lut => "LUT",
             Self::ColorProfile => "Color profile",
             Self::CameraLook => "Camera look",
             Self::HighlightReconstruction => "Highlight reconstruction",

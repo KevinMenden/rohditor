@@ -11,6 +11,7 @@ mod highlight_compare;
 mod index;
 mod inspect;
 mod look_report;
+mod lut;
 mod mcp;
 mod model;
 mod neural_input;
@@ -41,6 +42,7 @@ use highlight_compare::highlight_compare;
 use index::index;
 use inspect::inspect;
 use look_report::look_report;
+use lut::lut;
 use mcp::mcp;
 use model::model;
 use neural_input::neural_input_npy;
@@ -165,6 +167,7 @@ pub(crate) fn run() -> Result<()> {
             force,
         } => neural_input_npy(&file, &output, force),
         Command::Model { command } => model(&command),
+        Command::Lut { command } => lut(&command),
         Command::Plugin { command } => plugin(&command),
         Command::Index { command } => index(&command),
         Command::Mcp {

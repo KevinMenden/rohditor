@@ -16,6 +16,9 @@
 //!   at the same inputs, and switches at `t >= 0.5` otherwise.
 //! - **White balance** interpolates its numbers when both sides use the same
 //!   mode, and switches at `t >= 0.5` when the modes differ.
+//! - **A LUT** changes its amount when both sides use the same one, or when only
+//!   one side has a LUT, whose amount then counts from 0 on the other. Two
+//!   different LUTs switch at `t >= 0.5`.
 //! - **Plugin adjustments** take the list of one side: the base's below
 //!   `t = 0.5` and the preset's from there, so added and removed entries, their
 //!   order, switches, versions, toggles and choices switch at `t >= 0.5`. A
@@ -28,8 +31,8 @@
 use crate::{
     BlackAndWhiteAdjustments, CaptureSharpening, ChannelCurves, ClipAdjustments,
     ColorGradingAdjustments, Defringe, EffectsAdjustments, FalseColorSuppression, Grain,
-    HighlightAdjustments, HslChannelAdjustments, NoiseReduction, OpposedAdjustments, PluginEdit,
-    PluginParamValue, PresenceAdjustments, ToneCurve, Vignette, WhiteBalance,
+    HighlightAdjustments, HslChannelAdjustments, LutLook, NoiseReduction, OpposedAdjustments,
+    PluginEdit, PluginParamValue, PresenceAdjustments, ToneCurve, Vignette, WhiteBalance,
 };
 use crate::{EditRecipe, RecipeSection};
 
@@ -147,6 +150,28 @@ impl Mix {
             },
             _ => self.pick(&base, &preset),
         }
+    }
+
+    fn lut(self, base: Option<&LutLook>, preset: Option<&LutLook>) -> Option<LutLook> {
+        // The ends stay exact: no LUT is not the same recipe as a LUT with the amount 0.
+        if self.t <= 0.0 {
+            return base.cloned();
+        } else if self.t >= 1.0 {
+            return preset.cloned();
+        }
+        let (lut, from, to) = match (base, preset) {
+            (None, None) => return None,
+            (None, Some(preset)) => (preset, 0.0, preset.amount),
+            (Some(base), None) => (base, base.amount, 0.0),
+            (Some(base), Some(preset)) if base.content_hash == preset.content_hash => {
+                (preset, base.amount, preset.amount)
+            }
+            (Some(base), Some(preset)) => return Some(self.pick(base, preset)),
+        };
+        Some(LutLook {
+            amount: self.num(from, to),
+            ..lut.clone()
+        })
     }
 
     fn plugins(self, base: &[PluginEdit], preset: &[PluginEdit]) -> Vec<PluginEdit> {
@@ -270,6 +295,9 @@ fn blend_section(
                 midtones: mix.array(b.midtones, p.midtones),
                 highlights: mix.array(b.highlights, p.highlights),
             };
+        }
+        RecipeSection::Lut => {
+            blended.lut = mix.lut(base.lut.as_ref(), preset.lut.as_ref());
         }
         RecipeSection::ColorProfile => {
             blended.color.camera_profile =

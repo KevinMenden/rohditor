@@ -11,6 +11,7 @@ use super::detail_compare::DetailStage;
 use super::develop::DevelopArguments;
 use super::export::ExportArguments;
 use super::index::IndexCommand;
+use super::lut::LutCommand;
 use super::model::{ModelCommand, NeuralArgs};
 use super::plugin::PluginCommand;
 use super::smart_preview::SmartPreviewArguments;
@@ -281,6 +282,12 @@ pub(super) enum Command {
         /// Replace an existing output file.
         #[arg(long)]
         force: bool,
+    },
+
+    /// Import or list the 3D LUTs (`.cube` files) that edits can use.
+    Lut {
+        #[command(subcommand)]
+        command: LutCommand,
     },
 
     /// Install or check the neural demosaic model.

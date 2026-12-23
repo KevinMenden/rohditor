@@ -9,9 +9,9 @@ use super::LocalWork;
 use crate::cpu::{
     DisplayOutput, Rendition, apply_adjustments_with_local, apply_effects, render_display,
 };
+use crate::loaded_assets::LoadedAssets;
 use crate::{
     CancellationToken, GamutMappingDiagnostics, OutputGeometry, OutputPolicy, PipelineError,
-    PluginSet,
 };
 
 /// An sRGB image, and how long its two stages took.
@@ -28,7 +28,7 @@ pub(crate) fn render_output(
     mut geometry: OutputGeometry,
     recipe: &EditRecipe,
     local: &LocalWork,
-    plugins: &PluginSet,
+    assets: &LoadedAssets,
     output_policy: OutputPolicy,
     cancellation: &CancellationToken,
 ) -> Result<RenderedOutput, PipelineError> {
@@ -38,7 +38,7 @@ pub(crate) fn render_output(
         recipe,
         local.stage.as_ref(),
         Rendition::Sdr,
-        plugins,
+        assets,
         cancellation,
     )?;
     apply_effects(working, &mut geometry, &recipe.effects, cancellation)?;
