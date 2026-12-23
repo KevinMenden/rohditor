@@ -59,3 +59,16 @@ jobs:
       - run: cargo test --locked -p rohditor-mobile
       - name: Build the debug APK
         run: flutter build apk --debug --target-platform android-arm64,android-x64
+
+  # Only type-checks the Rust side: building the iOS app comes with #606. A macOS runner, because
+  # the C code in the dependencies (zstd) compiles against the iOS SDK.
+  ios:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the pinned Rust version with the iOS target
+        run: |
+          version=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
+          rustup toolchain install "$version" --profile minimal
+          rustup target add aarch64-apple-ios --toolchain "$version"
+      - run: cargo check --locked -p rohditor-mobile --target aarch64-apple-ios
