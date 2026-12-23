@@ -147,7 +147,10 @@ mod tests {
         let results = library.import(&[bad, good]);
         assert!(results[0].as_ref().unwrap_err().contains("bad.cube"));
         let film = results[1].clone().unwrap();
-        assert_eq!(worker.installed().unwrap().luts(), [film.clone()]);
+        assert_eq!(
+            worker.installed().unwrap().luts(),
+            std::slice::from_ref(&film)
+        );
 
         let recipe = EditRecipe {
             lut: Some(film.look()),
