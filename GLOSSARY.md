@@ -150,6 +150,10 @@ _Avoid_: duplicate, version (say **Snapshot** for a saved state inside one sidec
 The `.rohdit` file beside the RAW that stores its **Recipe**, its **Rating**, **Color label** and **Pick flag**, its **Photo metadata** and its **Snapshots**. Each part may be missing: a photo that was only rated has no recipe yet (`rohditor-sidecar`, which the phone app can use too).
 _Avoid_: project file, XMP
 
+**Sidecar merge**:
+Combining two versions of one photo's **Sidecar** that were edited on two devices while offline, using the version both started from (the merge base). `merge_recipes` in `rohditor-edit` merges the **Recipes**: a top-level recipe field, or a **Mask layer** matched by id, that one side changed comes from that side, and one that both changed differently is a **conflict**, which the side the caller prefers wins. The other side's recipe is returned too, for a conflict copy. Two layers added under the same id are different layers and both stay. The library marks (**Rating**, **Color label**) are not in the recipe: the last writer wins.
+_Avoid_: sync (that is the whole exchange with the cloud), Merge Photos (that combines a burst)
+
 **XMP sidecar**:
 The `.xmp` file another editor keeps beside a RAW (`photo.xmp` for Lightroom and Capture One, `photo.ARW.xmp` for darktable), not Rohditor's own **Sidecar**. Rohditor reads the **Rating** (xmp:Rating, -1 is Rejected), **Color label** (xmp:Label) and keywords (dc:subject, lr:hierarchicalSubject flattened) from it while a photo has no marks of its own, and the first mark changed here takes them over (`xmp_imported` in the Sidecar), so clearing them does not bring the XMP file's back. With the setting "Write ratings, labels and keywords to XMP sidecars" (off by default) it also merges changes back into that file (ratings, labels and keywords; a `lr:hierarchicalSubject` path goes when its last part is no longer a keyword), changing only those properties and keeping the rest, such as darktable's history, byte for byte; it creates `photo.xmp` when there is none. The **Recipe** never goes into it (`xmp` in `rohditor-sidecar`).
 _Avoid_: sidecar (alone, for this file), XMP file
