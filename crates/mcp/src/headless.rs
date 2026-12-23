@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 
-use rohditor_core::{CancellationToken, CpuPipeline, RenderOptions};
+use rohditor_core::{CancellationToken, CpuPipeline, LutSet, RenderOptions};
 use rohditor_edit::{AiMaskKind, EditRecipe, RasterMask, WhiteBalance};
 use rohditor_engine::batch_export::{
     BatchEvent, BatchExport, BatchRequest, BatchSummary, RecipeSource, photo_info,
@@ -112,6 +112,10 @@ impl PhotoHost for HeadlessHost {
     fn photo(&self, photo: &Path) -> Result<PhotoRecord, HostError> {
         let path = self.photo_path(photo)?;
         self.disk.photo_record(&path)
+    }
+
+    fn luts(&self, recipe: &EditRecipe) -> LutSet {
+        self.disk.luts(recipe)
     }
 
     fn render(

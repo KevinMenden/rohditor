@@ -119,7 +119,7 @@ impl Histogram {
 
 /// Rec. 709 luminance of display values, rounded. In integers, as this runs for every pixel of a
 /// preview while a slider is dragged.
-fn luminance(red: u8, green: u8, blue: u8) -> u8 {
+pub(crate) fn luminance(red: u8, green: u8, blue: u8) -> u8 {
     let weighted = 2126 * u32::from(red) + 7152 * u32::from(green) + 722 * u32::from(blue);
     // The weights add up to 10000, so this is at most 255.
     ((weighted + 5000) / 10_000) as u8

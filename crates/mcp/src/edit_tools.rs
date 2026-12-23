@@ -500,13 +500,14 @@ fn auto_tone_photo(
     let measured = host.edits(path, cancel)?;
     let image = host.render(path, PreviewVariant::Edited, STATS_LONG_EDGE, cancel)?;
     let histogram = Histogram::from_display_rgb8(&image);
+    let luts = host.luts(measured.recipe());
     let mut note = None;
     let mut change = |edits: &PhotoEdits| {
         if edits.recipe() != measured.recipe() {
             note = Some(EDITS_CHANGED_NOTE.to_owned());
             return edits.recipe().clone();
         }
-        auto_tone(edits.recipe(), &histogram).unwrap_or_else(|| {
+        auto_tone(edits.recipe(), &histogram, &luts).unwrap_or_else(|| {
             note = Some(NO_MIDTONES_NOTE.to_owned());
             edits.recipe().clone()
         })

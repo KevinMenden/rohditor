@@ -21,7 +21,7 @@
 
 use std::path::{Path, PathBuf};
 
-use rohditor_core::{CancellationToken, ExportSettings};
+use rohditor_core::{CancellationToken, ExportSettings, LutSet};
 use rohditor_edit::{AiMaskKind, EditRecipe, RasterMask, WhiteBalance};
 use rohditor_engine::batch_export::{BatchNaming, BatchSummary};
 use rohditor_engine::export_choices::ExportChoices;
@@ -63,6 +63,9 @@ pub trait PhotoHost: Send + Sync {
         max_long_edge: usize,
         cancel: &CancellationToken,
     ) -> Result<DisplayRgbImage<u8>, HostError>;
+
+    /// The LUTs that [`Self::render`] applies for `recipe`.
+    fn luts(&self, recipe: &EditRecipe) -> LutSet;
 
     /// The photo's recipe and the default recipe it is edited against. Working out the defaults
     /// may develop the photo; that stops with [`HostError::Cancelled`] once `cancel` is

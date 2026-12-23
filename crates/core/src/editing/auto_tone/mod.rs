@@ -11,13 +11,18 @@
 //! stages. Every decision is therefore made as if from zero exposure and
 //! neutral Shadows, Highlights, and Blacks, so the result does not depend on
 //! those sliders' current values, and pressing Auto again changes nothing.
+//!
+//! The recipe's LUT is undone first, so that Auto does not work against a
+//! creative look: a photo gets about the same tone with and without it.
 
 mod tone_stages;
+mod tones;
 
 use rohditor_edit::{EXPOSURE_EV_RANGE, EditRecipe, LightAdjustments};
 
-use crate::{Histogram, base_rendering_lut};
+use crate::{Histogram, LutSet, base_rendering_lut};
 use tone_stages::ToneStages;
+use tones::Tones;
 
 /// Display code the median is drawn towards, near the middle of the camera
 /// JPEG medians in the private corpus. Below 18% gray (code 118) on purpose.
@@ -51,11 +56,13 @@ const EXPOSURE_EPSILON_EV: f32 = 0.03;
 const SLIDER_EPSILON: f32 = 0.05;
 
 /// Set Exposure, Shadows, Highlights, and Blacks from the display histogram of
-/// the current render. Other controls are kept and taken into account. Returns
-/// `None` when the histogram has no usable midtone (e.g. an all-black image).
+/// the current render, for which the pipeline had `luts`. Other controls are
+/// kept and taken into account. Returns `None` when the histogram has no
+/// usable midtone (e.g. an all-black image).
 #[must_use]
-pub fn auto_tone(recipe: &EditRecipe, histogram: &Histogram) -> Option<EditRecipe> {
-    let median = histogram.luminance_percentile(0.5);
+pub fn auto_tone(recipe: &EditRecipe, histogram: &Histogram, luts: &LutSet) -> Option<EditRecipe> {
+    let tones = Tones::new(recipe, histogram, luts);
+    let median = tones.luminance_percentile(0.5);
     if median == 0 {
         return None;
     }
@@ -81,7 +88,7 @@ pub fn auto_tone(recipe: &EditRecipe, histogram: &Histogram) -> Option<EditRecip
 
     let exposure_ev = if wanted_ev > 0.0 {
         wanted_ev.min(highlight_room_ev(
-            histogram,
+            &tones,
             recipe.light.exposure_ev,
             &scene_of,
             &neutral,
@@ -102,9 +109,8 @@ pub fn auto_tone(recipe: &EditRecipe, histogram: &Histogram) -> Option<EditRecip
         ..neutral_light.clone()
     };
     let toned = neutral.with_light(&toned_light);
-    let code_after = |fraction: f32| {
-        toned.display_code(scene_of(histogram.luminance_percentile(fraction)) * gain)
-    };
+    let code_after =
+        |fraction: f32| toned.display_code(scene_of(tones.luminance_percentile(fraction)) * gain);
     let highlights = -MAX_HIGHLIGHTS_PULL * ramp(HIGHLIGHTS_PULL_CODES, code_after(0.99));
     let blacks = -MAX_BLACKS_PULL * ramp(BLACKS_PULL_CODES, code_after(0.01));
 
@@ -133,12 +139,12 @@ fn stops_between(from: f32, to: f32) -> f32 {
 /// Answering zero instead would make a second Auto undo the first whenever a
 /// saturated color outgrew the luminance model on the way up.
 fn highlight_room_ev(
-    histogram: &Histogram,
+    tones: &Tones<'_>,
     current_exposure_ev: f32,
     scene_of: &impl Fn(u8) -> f32,
     neutral: &ToneStages<'_>,
 ) -> f32 {
-    let bright = histogram.brightest_channel_percentile(BRIGHT_FRACTION);
+    let bright = tones.brightest_channel_percentile(BRIGHT_FRACTION);
     if f32::from(bright) >= HIGHLIGHT_CEILING_CODE {
         return current_exposure_ev.max(0.0);
     }
