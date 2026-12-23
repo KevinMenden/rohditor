@@ -25,6 +25,7 @@ use tracing::{info, info_span};
 use crate::document::{PreviewLane, PreviewTicket};
 use crate::export_metadata::ExportCredits;
 use crate::export_processor::Processor;
+use crate::models::InstalledModel;
 use crate::noise_cache::NoiseCache;
 use crate::open_document::LensProfiles;
 use crate::preview_cache::{PreviewCache, PreviewCacheHits, PreviewCacheKeys};
@@ -360,6 +361,12 @@ pub enum WorkerEvent {
         document_id: u64,
         message: String,
     },
+    /// A plugin faulted during this render. Its partial frame was discarded; the frontend should
+    /// refresh the runtime snapshot and retry with the documented post-fault skip behavior.
+    PluginFault {
+        document_id: u64,
+        message: String,
+    },
     Failed {
         document_id: u64,
         job: JobKind,
@@ -392,9 +399,10 @@ pub struct PreviewJob {
 pub enum UpscalerSource {
     /// Pre-loaded upscaler (used by tests or callers that already loaded a model).
     Loaded(Arc<Upscaler>),
-    /// Package directory loaded lazily on the export thread so UI frames stay responsive.
+    /// Package loaded lazily on the export thread so UI frames stay responsive. The complete
+    /// model retains its plugin bundle until the load finishes.
     Package {
-        dir: PathBuf,
+        model: InstalledModel,
         factor: UpscaleFactor,
         backend: Backend,
     },
@@ -1534,6 +1542,15 @@ fn process_preview(
                 PreviewCompletion::Failed
             }
         },
+        Err(PipelineError::PluginFault { plugin_id, message }) => {
+            sink.send(WorkerEvent::PluginFault {
+                document_id: job.ticket.document_id,
+                message: format!(
+                    "Plugin {plugin_id} failed: {message}. Retrying without the faulted edit."
+                ),
+            });
+            PreviewCompletion::Failed
+        }
         Err(PipelineError::Cancelled) => {
             info!("CPU preview cancelled after being superseded");
             PreviewCompletion::Cancelled
@@ -1612,6 +1629,15 @@ fn process_source_scale_preview(
                     PreviewCompletion::Failed
                 }
             }
+        }
+        Err(PipelineError::PluginFault { plugin_id, message }) => {
+            sink.send(WorkerEvent::PluginFault {
+                document_id: job.ticket.document_id,
+                message: format!(
+                    "Plugin {plugin_id} failed: {message}. Retrying without the faulted edit."
+                ),
+            });
+            PreviewCompletion::Failed
         }
         Err(PipelineError::Cancelled) => {
             info!("source-scale preview cancelled after being superseded");

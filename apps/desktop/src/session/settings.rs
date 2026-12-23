@@ -99,7 +99,7 @@ impl StartupSettings {
 }
 
 /// Save `settings`; the warning to show when that fails.
-fn save(config: Option<&Path>, settings: &AppSettings) -> Option<String> {
+pub(super) fn save(config: Option<&Path>, settings: &AppSettings) -> Option<String> {
     settings::save(config, settings).err().map(|error| {
         log::warn!("the settings could not be saved: {error}");
         format!("The setting is used now, but could not be saved: {error}")
@@ -293,17 +293,15 @@ impl Session {
         self.settings_file.warning.as_deref()
     }
 
-    /// Change a setting, use it at once and save it.
+    /// Change a setting and use it at once. A plugin commit/removal defers only the disk write,
+    /// so callers keep their immediate side effects and completion can merge its own plugin-specific
+    /// change into the latest settings instead of overwriting them.
     pub fn change_settings(
         &mut self,
         change: impl FnOnce(&mut AppSettings),
         cx: &mut Context<Self>,
     ) {
-        // Lifecycle completion writes a complete settings snapshot. Do not let an unrelated
-        // change race its background saves and then get overwritten by that older snapshot.
-        if self.settings_file.plugin_operation.is_some() {
-            return;
-        }
+        let defer_save = self.plugin_settings_save_deferred();
         let mut next = self.renderer.settings.clone();
         change(&mut next);
         if next == self.renderer.settings {
@@ -332,10 +330,12 @@ impl Session {
             self.remove_retired_images(cx);
             self.queue_preview();
         }
-        self.settings_file.warning = save(
-            self.settings_file.config.as_deref(),
-            &self.renderer.settings,
-        );
+        if !defer_save {
+            self.settings_file.warning = save(
+                self.settings_file.config.as_deref(),
+                &self.renderer.settings,
+            );
+        }
         cx.notify();
     }
 }

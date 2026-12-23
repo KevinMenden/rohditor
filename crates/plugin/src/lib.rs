@@ -24,6 +24,35 @@ mod snapshot;
 mod store;
 mod tiles;
 
+use std::fmt;
+use std::path::Path;
+use std::sync::Arc;
+
+/// Immutable bundle files and the owner that keeps them alive for queued work.
+#[derive(Clone)]
+pub enum PluginBundle {
+    Snapshot(Arc<BundleSnapshot>),
+    Runtime(Arc<Plugin>),
+}
+
+impl PluginBundle {
+    pub fn path(&self) -> &Path {
+        match self {
+            Self::Snapshot(snapshot) => snapshot.path(),
+            Self::Runtime(plugin) => plugin.bundle_dir(),
+        }
+    }
+}
+
+impl fmt::Debug for PluginBundle {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_tuple("PluginBundle")
+            .field(&self.path())
+            .finish()
+    }
+}
+
 pub use asset::{DEFAULT_MAX_ASSET_BYTES, read_asset, resolve_bundle_path};
 pub use error::{HostError, LoadError, PluginFault, RunError};
 pub use host::PluginHost;
@@ -34,6 +63,6 @@ pub use manifest::{
 };
 pub use param::{ParamError, ParamValue, resolve_params};
 pub use plugin::{COMPONENT_FILE, MAX_COMPONENT_BYTES, Plugin, RunOptions};
-pub use snapshot::fingerprint_bundle;
+pub use snapshot::{BundleSnapshot, fingerprint_bundle, snapshot as snapshot_bundle};
 pub use store::{DEFAULT_CALL_TIMEOUT, DEFAULT_MEMORY_BYTES, Limits};
 pub use tiles::DEFAULT_TILE_SIZE;

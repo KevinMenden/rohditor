@@ -133,6 +133,8 @@ pub enum FileOutcome {
         destination: PathBuf,
         report: ExportReport,
         recipe: RecipeOrigin,
+        /// The exact recipe used, so frontends can explain unavailable plugin edits.
+        edit_recipe: Box<rohditor_edit::EditRecipe>,
         processor: Processor,
         elapsed: Duration,
     },

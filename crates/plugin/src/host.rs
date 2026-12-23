@@ -15,15 +15,20 @@ pub struct PluginHost {
 }
 
 impl PluginHost {
-    /// Start a host. With `cache_dir`, compiled components are cached there (Wasmtime's own
-    /// cache, keyed by the component bytes and the compiler settings), so a plugin compiles
-    /// once rather than at every start. The app chooses the directory; this crate never does.
+    /// Start a host. With `cache_dir`, compiled components are cached in its `wasmtime`
+    /// subdirectory (keyed by the component bytes and compiler settings), separate from bundle
+    /// snapshots, so a plugin compiles once rather than at every start. The app chooses the root;
+    /// this crate never does.
     pub fn new(cache_dir: Option<&Path>) -> Result<Self, HostError> {
         let mut config = Config::new();
         config.wasm_component_model(true);
         // Timeouts and cancellation interrupt running Wasm through epochs; no fuel metering.
         config.epoch_interruption(true);
-        let cache = cache_dir.map(compile_cache).transpose()?;
+        // Wasmtime may garbage-collect unfamiliar files in its cache root. Keep that root
+        // separate from the immutable bundle snapshots and extracted model packs beside it.
+        let cache = cache_dir
+            .map(|directory| compile_cache(&directory.join("wasmtime")))
+            .transpose()?;
         config.cache(cache.clone());
         let engine = Engine::new(&config).map_err(|error| HostError(format!("{error:#}")))?;
         Ok(Self { engine, cache })

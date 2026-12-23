@@ -6,10 +6,10 @@
 //! [`rohditor_plugin::PluginStage`]. The pipeline holds a [`PluginSet`] of the plugins the app
 //! runtime loaded, in the same way it holds the optics database.
 //!
-//! A plugin that cannot run never fails a render. A fault disables the plugin for the session
-//! (`rohditor_plugin::Plugin::fault`; the app runtime reports it through its plugin registry),
-//! and the edit is skipped from then on, like an edit whose plugin is not installed. Only a
-//! cancellation stops the render.
+//! A plugin that cannot run does not publish a partial render. The render that encounters a fault
+//! stops with [`PipelineError::PluginFault`], before its frame can be cached or exported. The fault
+//! disables the plugin for the session (`rohditor_plugin::Plugin::fault`), and subsequent renders
+//! skip its edits like edits whose plugin is not installed. Only cancellation stops other renders.
 //!
 //! A plugin runs on the frame the render path hands the stage, in pixels of that frame. A preview
 //! from a base reduced below the source (`max_long_edge`) therefore runs a spatial plugin (one
@@ -194,7 +194,8 @@ pub(crate) fn plugin_stage_bytes(
 ///
 /// # Errors
 ///
-/// Only [`PipelineError::Cancelled`]; see the module documentation for everything else.
+/// [`PipelineError::Cancelled`], or [`PipelineError::PluginFault`] for the first render that
+/// encounters a fault. See the module documentation for the subsequent skip behavior.
 pub(crate) fn apply_plugin_edits(
     image: &mut LinearRgbImage<f32>,
     recipe: &EditRecipe,
@@ -229,9 +230,16 @@ pub(crate) fn apply_plugin_edits(
         ) {
             Ok(output) => copy_into(image, &output),
             Err(RunError::Cancelled) => return Err(PipelineError::Cancelled),
-            // A fault has disabled the plugin (`Plugin::fault`); the edit is skipped from now
-            // on and the app runtime says why. Parameters or a contribution the installed
-            // version does not have are the recipe's problem, not the render's.
+            // Do not publish a frame containing only the edits before a new fault. The plugin is
+            // now disabled, so the caller can retry and follow the documented skip behavior.
+            Err(RunError::Fault(fault)) => {
+                return Err(PipelineError::PluginFault {
+                    plugin_id: edit.plugin_id.clone(),
+                    message: fault.to_string(),
+                });
+            }
+            // Caller/recipe mistakes and an earlier fault do not fail this render. The plugin's
+            // own error type deliberately keeps those cases distinct from RunError::Fault.
             Err(error) => {
                 tracing::warn!(instance = %edit.instance_id, "plugin edit skipped: {error}");
             }

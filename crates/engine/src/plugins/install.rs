@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use rohditor_plugin::{Capability, Manifest, PluginHost, fingerprint_bundle};
 
-use super::InstalledPlugin;
+use super::{InstalledPlugin, PluginStatus};
 use crate::staging::{self, BundleLayout, Limits, StagedBundle};
 
 /// Plugins may contain nested presets, styles and model packages, unlike flat `.dtmodel` files.
@@ -27,17 +27,19 @@ pub struct PluginUpdate {
     pub id: String,
     /// `None` for a broken installed bundle; all new capabilities then need review.
     pub manifest: Option<Manifest>,
+    /// The installed bundle has a load error and may need an unchecked repair if hashing fails.
+    pub broken: bool,
 }
 
 impl PluginUpdate {
     #[must_use]
     pub fn new(installed: &InstalledPlugin) -> Self {
-        let manifest = Manifest::read(&installed.dir)
-            .ok()
-            .or_else(|| installed.manifest().cloned());
         Self {
             id: installed.id.clone(),
-            manifest,
+            // Only a manifest validated during discovery proves the old capabilities. Reading a
+            // broken bundle again here could follow a manifest symlink the registry refused.
+            manifest: installed.manifest().cloned(),
+            broken: matches!(installed.status(), PluginStatus::LoadError(_)),
         }
     }
 }
@@ -50,6 +52,8 @@ pub struct StagedPlugin {
     added_capabilities: BTreeSet<Capability>,
     /// Whole-bundle fingerprint when staging began, used to reject a competing update at commit.
     installed_fingerprint: Option<String>,
+    /// A protection that could not be provided for this candidate, shown during review.
+    warning: Option<String>,
 }
 
 impl StagedPlugin {
@@ -71,16 +75,29 @@ impl StagedPlugin {
         update: Option<PluginUpdate>,
         limits: Limits,
     ) -> Result<Self, String> {
-        let mut update = update;
         let mut installed_fingerprint = None;
-        if let Some(current) = &mut update {
+        let mut warning = None;
+        if let Some(current) = &update {
             let target = plugin_target(plugins_dir, &current.id)?;
             check_destination(&target, Some(current))?;
-            installed_fingerprint =
-                Some(fingerprint_bundle(&target).map_err(|error| error.to_string())?);
-            current.manifest = Manifest::read(&target)
-                .ok()
-                .or_else(|| current.manifest.clone());
+            installed_fingerprint = match fingerprint_bundle(&target) {
+                Ok(fingerprint) => Some(fingerprint),
+                Err(error) if current.manifest.is_some() && !current.broken => {
+                    return Err(error.to_string());
+                }
+                Err(error) => {
+                    // A broken bundle may be unreadable precisely because it is broken. Allow the
+                    // user to repair it, but show that review race protection was skipped.
+                    warning = Some(format!(
+                        "Could not fingerprint the broken plugin: {error}. The update will not check for changes during review."
+                    ));
+                    tracing::warn!(
+                        "could not fingerprint broken plugin '{}': {error}; updating without a change check",
+                        current.id
+                    );
+                    None
+                }
+            };
         }
         let metadata = fs::symlink_metadata(source)
             .map_err(|error| format!("could not inspect {}: {error}", source.display()))?;
@@ -149,6 +166,7 @@ impl StagedPlugin {
             update,
             added_capabilities,
             installed_fingerprint,
+            warning,
         })
     }
 
@@ -175,6 +193,12 @@ impl StagedPlugin {
     #[must_use]
     pub fn added_capabilities(&self) -> &BTreeSet<Capability> {
         &self.added_capabilities
+    }
+
+    /// A protection that could not be provided for this candidate, shown during review.
+    #[must_use]
+    pub fn warning(&self) -> Option<&str> {
+        self.warning.as_deref()
     }
 
     /// Move the validated bundle into `<plugins_dir>/<id>`. The destination is checked again to
@@ -230,7 +254,7 @@ fn remove_plugin_inner(
                     ));
                 }
             }
-            staging::remove_directory(&target)
+            Ok(staging::remove_directory(&target)?)
         }
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
             Err(format!("no plugin '{id}' is installed"))

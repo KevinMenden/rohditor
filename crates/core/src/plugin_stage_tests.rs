@@ -266,7 +266,7 @@ fn cache_provenance_covers_edit_identity_bit_exact_params_and_order() {
 }
 
 #[test]
-fn a_crashing_plugin_is_skipped_and_stays_off() {
+fn a_crashing_plugin_fails_its_partial_render_then_is_skipped() {
     let plugin = fixture_plugin();
     let set = fixture_set(&plugin);
     let before = frame();
@@ -276,8 +276,11 @@ fn a_crashing_plugin_is_skipped_and_stays_off() {
     ]);
     let mut image = before.clone();
     let runnable_key = set.cache_provenance(&recipe);
-    // The crash disables the whole plugin, so the later edit of the same plugin is skipped too.
-    run(&mut image, &recipe, &set).unwrap();
+    // The crash disables the whole plugin, but its partial frame is not accepted.
+    assert!(matches!(
+        run(&mut image, &recipe, &set),
+        Err(PipelineError::PluginFault { .. })
+    ));
     assert_eq!(image, before);
     assert!(plugin.fault().is_some());
     assert_ne!(

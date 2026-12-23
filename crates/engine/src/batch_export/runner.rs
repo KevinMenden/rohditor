@@ -148,10 +148,11 @@ impl BatchRunner {
             Err(Stop::failed("export panicked", panic_message(&*payload)))
         });
         match result {
-            Ok((report, recipe, processor)) => FileOutcome::Exported {
+            Ok((report, origin, edit_recipe, processor)) => FileOutcome::Exported {
                 destination,
                 report,
-                recipe,
+                recipe: origin,
+                edit_recipe: Box::new(edit_recipe),
                 processor,
                 elapsed: started.elapsed(),
             },
@@ -166,7 +167,15 @@ impl BatchRunner {
         destination: &Path,
         cancel: &AtomicBool,
         progress: &mut dyn FnMut(BatchStage),
-    ) -> Result<(rohditor_core::ExportReport, RecipeOrigin, Processor), Stop> {
+    ) -> Result<
+        (
+            rohditor_core::ExportReport,
+            RecipeOrigin,
+            rohditor_edit::EditRecipe,
+            Processor,
+        ),
+        Stop,
+    > {
         let running = || {
             if cancel.load(Ordering::Relaxed) {
                 Err(Stop::Cancelled)
@@ -237,7 +246,7 @@ impl BatchRunner {
             progress(BatchStage::Encoding);
             let report = export_gain_map_image(destination, &image, export_source, self.settings)
                 .map_err(|error| Stop::failed("could not write the file", error))?;
-            return Ok((report, origin, processor));
+            return Ok((report, origin, recipe, processor));
         }
         let rendered = self
             .exporter
@@ -260,7 +269,7 @@ impl BatchRunner {
         progress(BatchStage::Encoding);
         let report = export_image(destination, &image, export_source, self.settings)
             .map_err(|error| Stop::failed("could not write the file", error))?;
-        Ok((report, origin, processor))
+        Ok((report, origin, recipe, processor))
     }
 
     /// What the file will say about the photo. A fixed recipe is for exporting whatever the

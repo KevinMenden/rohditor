@@ -97,7 +97,7 @@ impl Session {
                 } else {
                     rohditor_neural::Backend::Gpu
                 };
-                Some((model.path.clone(), factor, backend))
+                Some((model.clone(), factor, backend))
             }
         };
 
@@ -129,8 +129,9 @@ impl Session {
                 .map(|photo| photo_info_for(decoder.as_ref(), photo))
                 .collect();
             let upscaler = upscale_load
-                .map(|(dir, factor, backend)| {
-                    rohditor_neural::Upscaler::load_package(&dir, factor, backend).map(Arc::new)
+                .map(|(model, factor, backend)| {
+                    rohditor_neural::Upscaler::load_package(&model.path, factor, backend)
+                        .map(Arc::new)
                 })
                 .transpose()
                 .map_err(|error| error.to_string());

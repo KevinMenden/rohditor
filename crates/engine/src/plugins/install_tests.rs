@@ -13,7 +13,10 @@ use tempfile::TempDir;
 use zip::ZipWriter;
 use zip::write::SimpleFileOptions;
 
-use super::{PluginUpdate, StagedPlugin, remove_plugin, remove_plugin_if_unchanged};
+use super::{
+    PluginRegistry, PluginUpdate, StagedPlugin, remove_plugin, remove_plugin_if_unchanged,
+};
+use crate::settings::AppSettings;
 use crate::staging::Limits;
 
 struct Harness {
@@ -105,9 +108,11 @@ impl Harness {
 
     /// Construct the update from the currently installed manifest, or `None` if it is broken.
     fn update(&self, id: &str) -> PluginUpdate {
+        let manifest = Manifest::read(&self.plugins.join(id)).ok();
         PluginUpdate {
             id: id.to_owned(),
-            manifest: Manifest::read(&self.plugins.join(id)).ok(),
+            broken: manifest.is_none(),
+            manifest,
         }
     }
 }
@@ -436,6 +441,7 @@ fn duplicate_installs_and_mismatched_or_missing_updates_are_rejected() {
     let candidate = missing.data_bundle("candidate", "missing.plugin", "2.0.0", false);
     let update = PluginUpdate {
         id: "missing.plugin".to_owned(),
+        broken: false,
         manifest: Some(
             Manifest::parse(&data_manifest("missing.plugin", "1.0.0", false))
                 .expect("previous manifest"),
@@ -647,6 +653,73 @@ fn local_folder_and_root_symlinks_are_rejected() {
     assert!(error.contains("symbolic link"), "{error}");
     assert_eq!(fs::read(&outside).expect("outside file"), b"secret");
     assert_no_hidden_work_dirs(&harness.plugins);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_broken_bundle_with_a_manifest_symlink_can_be_updated() {
+    let harness = Harness::new();
+    let target = harness.plugins.join("broken.pack");
+    fs::create_dir_all(&target).expect("broken bundle");
+    let outside = harness.path("outside-manifest");
+    fs::write(&outside, data_manifest("broken.pack", "1.0.0", false)).expect("outside manifest");
+    std::os::unix::fs::symlink(&outside, target.join(MANIFEST_FILE)).expect("manifest symlink");
+    let registry = PluginRegistry::discover(
+        Some(&harness.plugins),
+        Some(&harness.cache),
+        &AppSettings::default(),
+    );
+    let installed = registry
+        .get("broken.pack")
+        .expect("broken plugin is listed");
+    assert!(installed.manifest().is_none());
+    let update = PluginUpdate::new(installed);
+    assert!(update.manifest.is_none());
+
+    let candidate = harness.data_bundle("candidate", "broken.pack", "2.0.0", true);
+    let staged = harness
+        .stage_update(&candidate, update)
+        .expect("broken bundles can be repaired");
+    assert!(
+        staged
+            .added_capabilities()
+            .contains(&Capability::BundleRead),
+        "a broken old manifest reviews every candidate capability"
+    );
+    let manifest = staged.commit(&harness.plugins).expect("install repair");
+    assert_eq!(manifest.version, "2.0.0");
+    let metadata = fs::symlink_metadata(target.join(MANIFEST_FILE)).expect("new manifest");
+    assert!(metadata.file_type().is_file() && !metadata.file_type().is_symlink());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_broken_bundle_with_links_and_special_files_can_be_removed() {
+    let harness = Harness::new();
+    let target = harness.plugins.join("broken.pack");
+    fs::create_dir_all(&target).expect("broken bundle");
+    let outside = harness.path("outside-manifest");
+    fs::write(&outside, data_manifest("broken.pack", "1.0.0", false)).expect("outside manifest");
+    std::os::unix::fs::symlink(&outside, target.join(MANIFEST_FILE)).expect("manifest symlink");
+    let status = std::process::Command::new("mkfifo")
+        .arg(target.join("fifo"))
+        .status()
+        .expect("run mkfifo");
+    assert!(status.success());
+    let registry = PluginRegistry::discover(
+        Some(&harness.plugins),
+        Some(&harness.cache),
+        &AppSettings::default(),
+    );
+    let installed = registry
+        .get("broken.pack")
+        .expect("broken plugin is listed");
+    let fingerprint = installed
+        .fingerprint()
+        .expect("identity hashing does not follow links or open a FIFO");
+    remove_plugin_if_unchanged(&harness.plugins, "broken.pack", &fingerprint)
+        .expect("broken bundles can be removed");
+    assert!(!target.exists());
 }
 
 #[test]

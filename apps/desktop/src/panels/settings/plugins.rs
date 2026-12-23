@@ -140,6 +140,14 @@ fn review_card(session_entity: &Entity<Session>, staged: &StagedPlugin) -> gpui:
                     .child("No additional capabilities."),
             )
         })
+        .when(staged.warning().is_some(), |card| {
+            card.child(
+                div()
+                    .text_size(SMALL_FONT_SIZE)
+                    .text_color(theme.warning)
+                    .child(staged.warning().unwrap_or_default().to_owned()),
+            )
+        })
         .child(
             div()
                 .flex()

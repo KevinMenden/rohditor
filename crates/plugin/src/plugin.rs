@@ -174,6 +174,22 @@ impl Plugin {
         &self.manifest
     }
 
+    /// The bundle files used by this runtime. For a snapshot load, updating or removing the
+    /// source folder cannot change this path's contents.
+    #[must_use]
+    pub fn bundle_dir(&self) -> &Path {
+        &self.bundle.dir
+    }
+
+    /// Source identity of the snapshot used by this runtime, when it was snapshot-loaded.
+    #[must_use]
+    pub fn bundle_fingerprint(&self) -> Option<&str> {
+        self.bundle
+            ._snapshot
+            .as_ref()
+            .map(|snapshot| snapshot.fingerprint())
+    }
+
     /// Process-unique identity of this load. Reloading identical bytes gets a new generation;
     /// cloning the `Arc` that owns the plugin keeps this one.
     #[must_use]

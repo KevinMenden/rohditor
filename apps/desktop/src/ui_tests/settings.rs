@@ -614,15 +614,15 @@ fn plugin_install_update_and_remove_are_reviewed() {
     harness.wait_until("the second install review", |session| {
         session.plugin_review().is_some()
     });
+    let auto_advance = harness.with_session(|session, _| session.settings().auto_advance());
     harness.with_session(|session, cx| {
         session.accept_staged_plugin(cx);
         assert!(session.plugin_operation_active());
-        let auto_advance = session.settings().auto_advance();
         session.change_settings(|settings| settings.set_auto_advance(!auto_advance), cx);
         assert_eq!(
             session.settings().auto_advance(),
-            auto_advance,
-            "an unrelated settings write must not race the commit"
+            !auto_advance,
+            "the unrelated change and its caller side effects are immediate"
         );
         session.accept_staged_plugin(cx);
         assert!(
@@ -637,6 +637,14 @@ fn plugin_install_update_and_remove_are_reviewed() {
                 .get("test.fixture")
                 .is_some_and(|plugin| plugin.enabled_plugin().is_some())
     });
+    assert_eq!(
+        harness.with_session(|session, _| session.settings().auto_advance()),
+        !auto_advance
+    );
+    assert!(
+        saved(&harness).contains(&format!("\"auto_advance\": {}", !auto_advance)),
+        "completion saves the unrelated change together with the plugin choice"
+    );
     harness.find("plugin-card:test.fixture");
     harness.capture("settings-plugin-installed");
 

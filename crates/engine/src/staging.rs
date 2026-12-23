@@ -375,11 +375,66 @@ pub(crate) fn directory_lock(directory: &Path) -> Arc<Mutex<()>> {
 /// Move `staged` to `target`, replacing what is there. The old directory is moved aside first and
 /// restoration is attempted if the second rename fails. This is not a crash-atomic exchange;
 /// [`recover_replacements`] finishes or rolls back an interrupted swap on the next scan.
-pub(crate) fn replace_directory(staged: &Path, target: &Path) -> Result<(), String> {
+pub(crate) fn replace_directory(staged: &Path, target: &Path) -> Result<(), StagingError> {
     let parent = target.parent().unwrap_or(target);
     let lock = directory_lock(parent);
     let _guard = lock.lock().unwrap_or_else(|error| error.into_inner());
-    replace_directory_with(staged, target, |from, to| fs::rename(from, to))
+    replace_directory_with(
+        staged,
+        target,
+        |from, to| fs::rename(from, to),
+        |path| fs::remove_dir_all(path),
+    )
+}
+
+/// A replacement/removal error and what may already have changed on disk.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct StagingError {
+    pub message: String,
+    /// The requested new state is active; only cleanup or recovery remains uncertain.
+    pub committed: bool,
+    /// A rename or cleanup may have changed the previous state, so callers should refresh it.
+    pub changed: bool,
+}
+
+impl StagingError {
+    fn before(message: String) -> Self {
+        Self {
+            message,
+            committed: false,
+            changed: false,
+        }
+    }
+
+    fn after(message: String, committed: bool) -> Self {
+        Self {
+            message,
+            committed,
+            changed: true,
+        }
+    }
+}
+
+impl std::fmt::Display for StagingError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for StagingError {}
+
+impl std::ops::Deref for StagingError {
+    type Target = str;
+
+    fn deref(&self) -> &Self::Target {
+        &self.message
+    }
+}
+
+impl From<StagingError> for String {
+    fn from(error: StagingError) -> Self {
+        error.message
+    }
 }
 
 fn replacement_backup_path(target: &Path) -> PathBuf {
@@ -389,43 +444,97 @@ fn replacement_backup_path(target: &Path) -> PathBuf {
     parent.join(format!(".replaced-{}-{sequence}-{id}", std::process::id()))
 }
 
+fn completed_backup_path(backup: &Path) -> PathBuf {
+    let parent = backup.parent().unwrap_or(backup);
+    let name = backup
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .strip_prefix(".replaced-")
+        .map(str::to_owned)
+        .unwrap_or_default();
+    parent.join(format!(".replaced-completed-{name}"))
+}
+
 fn replace_directory_with(
     staged: &Path,
     target: &Path,
     mut rename: impl FnMut(&Path, &Path) -> io::Result<()>,
-) -> Result<(), String> {
+    mut remove_dir_all: impl FnMut(&Path) -> io::Result<()>,
+) -> Result<(), StagingError> {
     let failed = |error| format!("could not install to {}: {error}", target.display());
     match fs::symlink_metadata(target) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            return rename(staged, target).map_err(failed);
+            return rename(staged, target).map_err(|error| StagingError::before(failed(error)));
         }
-        Err(error) => return Err(failed(error)),
+        Err(error) => return Err(StagingError::before(failed(error))),
         Ok(_) => {}
     }
     let backup = replacement_backup_path(target);
-    rename(target, &backup).map_err(failed)?;
+    rename(target, &backup).map_err(|error| StagingError::before(failed(error)))?;
     if let Err(error) = rename(staged, target) {
         return match rename(&backup, target) {
-            Ok(()) => Err(failed(error)),
-            Err(restore) => Err(format!(
-                "{}; could not restore the previous directory: {restore}",
-                failed(error)
+            Ok(()) => Err(StagingError::after(failed(error), false)),
+            Err(restore) => Err(StagingError::after(
+                format!(
+                    "{}; could not restore the previous directory: {restore}",
+                    failed(error)
+                ),
+                false,
             )),
         };
     }
-    fs::remove_dir_all(&backup).map_err(|error| {
-        format!(
-            "installed {} but could not remove backup {}: {error}",
-            target.display(),
-            backup.display()
-        )
-    })?;
+    // Once the new target exists, the old backup must never be restored—even if a later removal
+    // makes the target missing. Mark it completed before attempting any destructive cleanup.
+    let completed = completed_backup_path(&backup);
+    if let Err(mark) = rename(&backup, &completed) {
+        // No backup bytes have been deleted yet, so rolling back is still safe. If that also
+        // fails, recovery retains the uncommitted name and reports the uncertainty.
+        return match rename(target, staged) {
+            Ok(()) => match rename(&backup, target) {
+                Ok(()) => Err(StagingError::after(
+                    format!(
+                        "could not mark the backup of {} as completed: {mark}; the previous bundle was restored",
+                        target.display()
+                    ),
+                    false,
+                )),
+                Err(restore) => Err(StagingError::after(
+                    format!(
+                        "could not mark the backup of {} as completed: {mark}; could not restore the previous bundle: {restore}",
+                        target.display()
+                    ),
+                    false,
+                )),
+            },
+            Err(rollback) => Err(StagingError::after(
+                format!(
+                    "could not mark the backup of {} as completed: {mark}; the new bundle remains active but could not be moved aside for rollback: {rollback}",
+                    target.display()
+                ),
+                true,
+            )),
+        };
+    }
+    if let Err(cleanup) = remove_dir_all(&completed) {
+        // Cleanup may already have deleted part of the backup. Never roll back over the new
+        // target or claim the old bundle is intact; recovery only retries completed cleanup.
+        return Err(StagingError::after(
+            format!(
+                "installed {} but could not remove backup {}: {cleanup}; the new bundle remains active",
+                target.display(),
+                completed.display()
+            ),
+            true,
+        ));
+    }
     Ok(())
 }
 
 /// Finish or roll back replacements interrupted between their two renames. A missing target is
-/// restored from its backup; a present target means the new bundle won, so only backup cleanup is
-/// retried. Errors are returned and the backup is retained for another attempt.
+/// restored only from an uncommitted backup; a present target means the new bundle won. Backups
+/// marked completed are only cleaned, never restored, even after a later removal. Errors retain
+/// the backup for another attempt.
 pub(crate) fn recover_replacements(directory: &Path) -> Result<(), String> {
     let lock = directory_lock(directory);
     let _guard = lock.lock().unwrap_or_else(|error| error.into_inner());
@@ -439,14 +548,15 @@ pub(crate) fn recover_replacements(directory: &Path) -> Result<(), String> {
             entry.map_err(|error| format!("could not read {}: {error}", directory.display()))?;
         let name = entry.file_name();
         let name = name.to_string_lossy();
-        if !name.starts_with(".replaced-") {
+        let (completed, rest) = if let Some(rest) = name.strip_prefix(".replaced-completed-") {
+            (true, rest)
+        } else if let Some(rest) = name.strip_prefix(".replaced-") {
+            (false, rest)
+        } else {
             continue;
-        }
+        };
         let Some(target) = (|| {
-            let mut parts = name.splitn(4, '-');
-            if parts.next()? != ".replaced" {
-                return None;
-            }
+            let mut parts = rest.splitn(3, '-');
             parts.next()?;
             parts.next()?;
             let id = parts.next()?;
@@ -455,6 +565,13 @@ pub(crate) fn recover_replacements(directory: &Path) -> Result<(), String> {
             continue;
         };
         let backup = entry.path();
+        if completed {
+            // A completed replacement is never rolled back, including after a later removal.
+            fs::remove_dir_all(&backup).map_err(|error| {
+                format!("could not remove backup {}: {error}", backup.display())
+            })?;
+            continue;
+        }
         match fs::symlink_metadata(&target) {
             Ok(_) => fs::remove_dir_all(&backup).map_err(|error| {
                 format!("could not remove backup {}: {error}", backup.display())
@@ -477,20 +594,38 @@ pub(crate) fn recover_replacements(directory: &Path) -> Result<(), String> {
 }
 
 /// Remove a directory by renaming it to a hidden sibling first, then deleting the hidden trash.
-pub(crate) fn remove_directory(path: &Path) -> Result<PathBuf, String> {
+pub(crate) fn remove_directory(path: &Path) -> Result<PathBuf, StagingError> {
+    remove_directory_with(
+        path,
+        |from, to| fs::rename(from, to),
+        |path| fs::remove_dir_all(path),
+    )
+}
+
+fn remove_directory_with(
+    path: &Path,
+    mut rename: impl FnMut(&Path, &Path) -> io::Result<()>,
+    mut remove_dir_all: impl FnMut(&Path) -> io::Result<()>,
+) -> Result<PathBuf, StagingError> {
     let parent = path.parent().unwrap_or(path);
     let lock = directory_lock(parent);
     let _guard = lock.lock().unwrap_or_else(|error| error.into_inner());
     let trash = scratch_path(parent, "removed");
-    fs::rename(path, &trash)
-        .map_err(|error| format!("could not remove {}: {error}", path.display()))?;
-    fs::remove_dir_all(&trash).map_err(|error| {
-        format!(
-            "removed {} but could not clean {}: {error}",
-            path.display(),
-            trash.display()
-        )
+    rename(path, &trash).map_err(|error| {
+        StagingError::before(format!("could not remove {}: {error}", path.display()))
     })?;
+    if let Err(cleanup) = remove_dir_all(&trash) {
+        // As with replacement cleanup, deletion may be partial. The requested removal already
+        // happened, so leave the hidden trash for a later cleanup rather than restoring damage.
+        return Err(StagingError::after(
+            format!(
+                "removed {} but could not clean {}: {cleanup}; the removal remains in effect",
+                path.display(),
+                trash.display()
+            ),
+            true,
+        ));
+    }
     Ok(path.to_owned())
 }
 

@@ -97,6 +97,37 @@ fn data_only_pack_is_selectable_read_only_and_disappears_when_disabled_or_remove
 }
 
 #[test]
+fn an_old_data_only_listing_owns_its_temporary_snapshot() {
+    let scratch = Scratch::new("plugin-model-temporary-snapshot");
+    let directory = bundle(&scratch, "example.pack", "weights");
+    unpacked(&directory.join("weights"));
+    let settings = AppSettings::default();
+    let mut plugins = PluginRegistry::discover(Some(&scratch.0.join("plugins")), None, &settings);
+    let registry = scratch.registry().with_plugins(plugins.models());
+    let listing = registry.available();
+    assert_eq!(listing.models.len(), 1);
+    let old_path = listing.models[0].path.clone();
+    assert!(!old_path.starts_with(&directory));
+
+    fs::remove_dir_all(&directory).expect("remove source bundle");
+    plugins.reload(&settings, "example.pack");
+    assert!(registry.available().models.is_empty());
+    assert_eq!(
+        fs::read_to_string(old_path.join("config.json")).expect("old snapshot remains usable"),
+        UPSCALE_CONFIG
+    );
+    let queued = listing.models[0].clone();
+    drop(listing);
+    ModelRegistry::load_upscaler(&queued, UpscaleFactor::X2, Backend::Cpu)
+        .expect("a queued export retains its snapshot");
+    drop(queued);
+    assert!(
+        !old_path.exists(),
+        "the last owner releases the temporary snapshot"
+    );
+}
+
+#[test]
 fn archived_pack_is_cached_and_invalid_siblings_are_nonfatal() {
     let scratch = Scratch::new("plugin-model-archive");
     let directory = bundle(&scratch, "example.archive", "weights.dtmodel");
@@ -323,8 +354,14 @@ fn mixed_plugin_keeps_valid_packs_when_one_is_broken_and_withdraws_them_after_a_
     );
     let plugins = discover(&scratch, &settings);
     let registry = scratch.registry().with_plugins(plugins.models());
-    assert_eq!(registry.available().models.len(), 1);
-    assert_eq!(registry.available().broken.len(), 1);
+    let available = registry.available();
+    assert_eq!(
+        available.models.len(),
+        1,
+        "status: {:?}; listing: {available:?}",
+        plugins.get("test.fixture").map(|plugin| plugin.status())
+    );
+    assert_eq!(available.broken.len(), 1);
     let runtime = plugins
         .get("test.fixture")
         .expect("plugin")

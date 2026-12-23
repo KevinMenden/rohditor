@@ -1,18 +1,40 @@
 //! Local-folder bundle staging.
 
-use std::fs::{self, File, OpenOptions};
+#[cfg(unix)]
+mod unix;
+
 use std::path::Path;
 
+use super::{BundleLayout, Limits, StagedBundle};
+#[cfg(not(unix))]
 use super::{
-    BundleLayout, EntryKind, Limits, StagedBundle, add_declared, add_entry, copy_bounded,
-    create_scratch, io_error, lexical_path,
+    EntryKind, add_declared, add_entry, copy_bounded, create_scratch, io_error, lexical_path,
 };
+#[cfg(not(unix))]
+use std::fs::{self, File, OpenOptions};
 
 /// Stage a local folder by copying its contents below `directory`.
 ///
 /// The source itself is the single bundle root and is never renamed. `FlatSingleRoot` accepts
 /// only files directly below that root; `NestedSingleRoot` also accepts subdirectories.
 pub(crate) fn stage_folder(
+    source: &Path,
+    directory: &Path,
+    layout: BundleLayout,
+    limits: Limits,
+) -> Result<StagedBundle, String> {
+    #[cfg(unix)]
+    {
+        unix::stage_folder(source, directory, layout, limits)
+    }
+    #[cfg(not(unix))]
+    {
+        stage_folder_path(source, directory, layout, limits)
+    }
+}
+
+#[cfg(not(unix))]
+fn stage_folder_path(
     source: &Path,
     directory: &Path,
     layout: BundleLayout,
@@ -58,6 +80,7 @@ struct FolderCopy {
     remaining: u64,
 }
 
+#[cfg(not(unix))]
 impl FolderCopy {
     fn copy_contents(
         &mut self,

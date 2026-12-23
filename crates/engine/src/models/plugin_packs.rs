@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
 
 use rohditor_neural::{ModelManifest, ModelPackage};
-use rohditor_plugin::{Manifest, Plugin, resolve_bundle_path};
+use rohditor_plugin::{Manifest, Plugin, PluginBundle, resolve_bundle_path};
 use sha2::{Digest, Sha256};
 
 use crate::staging::Scratch;
@@ -17,12 +17,24 @@ use super::archive::{self, Limits};
 use super::{BrokenModel, InstalledModel, ModelListing, ModelSource, role_of};
 
 /// Attribution retained alongside the model's own manifest and model card.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub struct PluginModelSource {
     pub id: String,
     pub name: String,
     pub version: String,
     pub manifest: ModelManifest,
+    /// Keeps the exact bundle alive for queued loads, including temporary snapshots without a
+    /// cache directory. Attribution equality deliberately does not compare this owner.
+    _bundle: PluginBundle,
+}
+
+impl PartialEq for PluginModelSource {
+    fn eq(&self, other: &Self) -> bool {
+        self.id == other.id
+            && self.name == other.name
+            && self.version == other.version
+            && self.manifest == other.manifest
+    }
 }
 
 /// A live, cloneable view of enabled plugins' model contributions.
@@ -36,7 +48,8 @@ impl std::fmt::Debug for PluginModels {
 }
 
 pub(crate) struct RegisteredModels {
-    pub directory: PathBuf,
+    /// Live install used only to notice an external removal before the registry reloads.
+    pub installed_dir: PathBuf,
     pub runtime: Option<Arc<Plugin>>,
     pub listing: ModelListing,
 }
@@ -54,7 +67,7 @@ impl PluginModels {
             // A removed plugin or one disabled by a Wasm fault supplies no choices, even
             // when its extracted cache or a previously loaded ONNX session still exists.
             if !group
-                .directory
+                .installed_dir
                 .join(rohditor_plugin::MANIFEST_FILE)
                 .is_file()
                 || group
@@ -83,9 +96,10 @@ impl PluginModels {
 /// adjustments. IDs are namespaced by plugin and contribution, not the package's own id.
 pub(crate) fn register(
     manifest: &Manifest,
-    directory: &Path,
+    bundle: PluginBundle,
     cache: Option<&Path>,
 ) -> ModelListing {
+    let directory = bundle.path();
     let mut listing = ModelListing::default();
     for contribution in &manifest.models {
         let id = format!("plugin:{}:{}", manifest.id, contribution.id);
@@ -111,6 +125,7 @@ pub(crate) fn register(
                     name: manifest.name.clone(),
                     version: manifest.version.clone(),
                     manifest: package.manifest().clone(),
+                    _bundle: bundle.clone(),
                 })),
             })
         })();

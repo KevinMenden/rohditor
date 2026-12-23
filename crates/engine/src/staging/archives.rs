@@ -13,13 +13,48 @@ use super::{
     copy_bounded, create_scratch, io_error, parse_entry,
 };
 
-/// Check the end record before `ZipArchive` allocates its central directory. The read is bounded
-/// to the ZIP format's maximum comment-sized tail, and ZIP64/multi-disk inputs are rejected rather
-/// than interpreted with truncated limits.
-pub(crate) fn preflight_zip(file: &mut File, limits: Limits) -> Result<(), String> {
+/// Find one unambiguous end record. The ZIP parser accepts a comment ending before the file end
+/// and can fall back to an earlier record, so validating only the last signature would let a decoy
+/// in a comment choose different limits from the record actually parsed. Reject that ambiguity.
+fn find_eocd(tail: &[u8]) -> Result<usize, String> {
     const EOCD_SIGNATURE: &[u8; 4] = b"PK\x05\x06";
+    if tail.len() < 22 {
+        return Err("the ZIP end record is missing or corrupt".to_owned());
+    }
+    let mut found = None;
+    for index in (0..=tail.len() - 22).rev() {
+        if &tail[index..index + 4] != EOCD_SIGNATURE {
+            continue;
+        }
+        let comment = u16::from_le_bytes([tail[index + 20], tail[index + 21]]) as usize;
+        if index
+            .checked_add(22)
+            .and_then(|header| header.checked_add(comment))
+            .is_some_and(|end| end <= tail.len())
+        {
+            if found.is_some() {
+                return Err("the ZIP end record is ambiguous".to_owned());
+            }
+            found = Some(index);
+        }
+    }
+    found.ok_or_else(|| "the ZIP end record is missing or corrupt".to_owned())
+}
+
+/// The end-record search window used by `zip` 9.9: its public end-record struct is four `u16`
+/// fields, two `u32` fields and a `Box<[u8]>`, followed by a four-byte signature and 64 KiB.
+/// Including trailing garbage in that window is necessary because the parser accepts it.
+pub(crate) const ZIP_EOCD_SEARCH_BYTES: usize = 4 * std::mem::size_of::<u16>()
+    + 3 * std::mem::size_of::<u32>()
+    + std::mem::size_of::<Box<[u8]>>()
+    + (1 << 16);
+
+/// Check the end record before `ZipArchive` allocates its central directory. The read covers the
+/// parser's full search window, and ZIP64/multi-disk inputs are rejected rather than interpreted
+/// with truncated limits.
+pub(crate) fn preflight_zip(file: &mut File, limits: Limits) -> Result<(), String> {
     const MAX_CENTRAL_DIRECTORY_BYTES: u64 = 16 * 1024 * 1024;
-    const MAX_TAIL_BYTES: u64 = 22 + u16::MAX as u64;
+    const MAX_TAIL_BYTES: u64 = ZIP_EOCD_SEARCH_BYTES as u64;
 
     let file_len = file
         .metadata()
@@ -31,15 +66,16 @@ pub(crate) fn preflight_zip(file: &mut File, limits: Limits) -> Result<(), Strin
     let mut tail = vec![0_u8; tail_len as usize];
     file.read_exact(&mut tail)
         .map_err(|error| format!("could not read ZIP metadata: {error}"))?;
-    let eocd = tail
-        .windows(4)
-        .rposition(|window| window == EOCD_SIGNATURE)
-        .filter(|index| {
-            let comment = u16::from_le_bytes([tail[index + 20], tail[index + 21]]) as usize;
-            index + 22 + comment == tail.len()
-        })
-        .ok_or_else(|| "the ZIP end record is missing or corrupt".to_owned())?;
+    let eocd = find_eocd(&tail)?;
     let record = &tail[eocd..];
+    let zip64_locator = eocd >= 20 && &tail[eocd - 20..eocd - 16] == b"PK\x06\x07";
+    let zip64_eocd = eocd >= 76 && &tail[eocd - 76..eocd - 72] == b"PK\x06\x06";
+    if zip64_locator || zip64_eocd {
+        return Err("ZIP64 archives are not supported".to_owned());
+    }
+    if u32::from_le_bytes([record[16], record[17], record[18], record[19]]) == u32::MAX {
+        return Err("ZIP64 archives are not supported".to_owned());
+    }
     if record[4..8].iter().any(|byte| *byte != 0) {
         return Err("multi-disk ZIP archives are not supported".to_owned());
     }

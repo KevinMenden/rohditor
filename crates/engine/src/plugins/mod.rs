@@ -15,8 +15,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use rohditor_plugin::{
-    COMPONENT_FILE, Capability, LoadError, MANIFEST_FILE, MAX_COMPONENT_BYTES, Manifest, Plugin,
-    PluginHost, fingerprint_bundle,
+    BundleSnapshot, COMPONENT_FILE, Capability, LoadError, MANIFEST_FILE, MAX_COMPONENT_BYTES,
+    Manifest, Plugin, PluginBundle, PluginHost, fingerprint_bundle, snapshot_bundle,
 };
 use tracing::warn;
 
@@ -31,6 +31,11 @@ mod recipe_check;
 
 pub use install::{PluginUpdate, StagedPlugin, remove_plugin, remove_plugin_if_unchanged};
 pub use recipe_check::PluginEditWarning;
+
+/// Identity of an installed bundle for lifecycle race checks, with a frontend-friendly error.
+pub fn fingerprint_plugin_bundle(directory: &Path) -> Result<String, String> {
+    fingerprint_bundle(directory).map_err(|error| error.to_string())
+}
 
 /// Where a listed plugin stands.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -52,8 +57,8 @@ enum LoadState {
     /// Disabled at discovery, so only its manifest was read.
     NotYet,
     Ready(Arc<Plugin>),
-    /// Enabled, with only data contributions (model packs): there is no component to load.
-    DataOnly,
+    /// Enabled data contributions use this immutable bundle; there is no component to load.
+    DataOnly(Arc<BundleSnapshot>),
     /// The manifest is valid, but its capabilities have not been accepted.
     ConsentRequired(String),
     Failed(String),
@@ -98,7 +103,7 @@ impl InstalledPlugin {
             LoadState::Ready(plugin) => plugin.fault().map_or(PluginStatus::Enabled, |fault| {
                 PluginStatus::RuntimeDisabled(fault.to_string())
             }),
-            LoadState::DataOnly => PluginStatus::Enabled,
+            LoadState::DataOnly(_) => PluginStatus::Enabled,
             // `apply` loads every enabled plugin, so this is not reached.
             LoadState::NotYet => PluginStatus::Disabled,
         }
@@ -109,6 +114,14 @@ impl InstalledPlugin {
     pub fn enabled_plugin(&self) -> Option<&Arc<Plugin>> {
         match &self.loaded {
             LoadState::Ready(plugin) if self.enabled && plugin.fault().is_none() => Some(plugin),
+            _ => None,
+        }
+    }
+
+    fn loaded_fingerprint(&self) -> Option<&str> {
+        match &self.loaded {
+            LoadState::Ready(plugin) => plugin.bundle_fingerprint(),
+            LoadState::DataOnly(snapshot) => Some(snapshot.fingerprint()),
             _ => None,
         }
     }
@@ -136,8 +149,20 @@ impl PluginRegistry {
         cache_dir: Option<&Path>,
         settings: &AppSettings,
     ) -> Self {
+        if let Some(directory) = plugins_dir
+            && let Err(error) = staging::recover_replacements(directory)
+        {
+            warn!(
+                "could not recover a plugin replacement in {}: {error}",
+                directory.display()
+            );
+        }
+        let lock = plugins_dir.map(staging::directory_lock);
+        let _guard = lock
+            .as_ref()
+            .map(|lock| lock.lock().unwrap_or_else(|error| error.into_inner()));
         let mut registry = Self::scan(plugins_dir, cache_dir);
-        registry.apply(settings);
+        registry.apply_unlocked(settings);
         registry
     }
 
@@ -189,9 +214,40 @@ impl PluginRegistry {
     /// became runnable. An already loaded runtime is retained until a lifecycle [`Self::reload`]
     /// for its id.
     pub fn apply(&mut self, settings: &AppSettings) {
+        let lock = self.dir.as_deref().map(staging::directory_lock);
+        let _guard = lock
+            .as_ref()
+            .map(|lock| lock.lock().unwrap_or_else(|error| error.into_inner()));
+        self.apply_unlocked(settings);
+    }
+
+    /// Apply settings while the caller holds the plugin-directory lock.
+    fn apply_unlocked(&mut self, settings: &AppSettings) {
         let mut models = Vec::new();
         for plugin in &mut self.plugins {
+            let was_enabled = plugin.enabled;
             plugin.enabled = settings.plugin_enabled(&plugin.id);
+            if plugin.enabled
+                && (!was_enabled
+                    || matches!(
+                        plugin.loaded,
+                        LoadState::NotYet | LoadState::ConsentRequired(_)
+                    ))
+            {
+                revalidate(plugin);
+            }
+            if plugin.enabled
+                && self.host.is_none()
+                && plugin
+                    .manifest
+                    .as_ref()
+                    .is_some_and(|manifest| !manifest.adjustments.is_empty())
+            {
+                self.host = Some(PluginHost::new(self.cache_dir.as_deref()).map_err(|error| {
+                    warn!("plugins cannot run: {error}");
+                    error.to_string()
+                }));
+            }
             let missing = plugin
                 .manifest
                 .as_ref()
@@ -218,13 +274,22 @@ impl PluginRegistry {
                 }
             }
             if plugin.status() == PluginStatus::Enabled {
+                let bundle = match &plugin.loaded {
+                    LoadState::Ready(runtime) => PluginBundle::Runtime(Arc::clone(runtime)),
+                    LoadState::DataOnly(snapshot) => PluginBundle::Snapshot(Arc::clone(snapshot)),
+                    _ => continue,
+                };
                 // Registered once per enable, so a toggle does not re-read the model packs.
                 let listing = plugin.models.get_or_insert_with(|| {
                     plugin
                         .manifest
                         .as_ref()
                         .map(|manifest| {
-                            plugin_packs::register(manifest, &plugin.dir, self.cache_dir.as_deref())
+                            plugin_packs::register(
+                                manifest,
+                                bundle.clone(),
+                                self.cache_dir.as_deref(),
+                            )
                         })
                         .unwrap_or_default()
                 });
@@ -232,11 +297,11 @@ impl PluginRegistry {
                     plugin
                         .manifest
                         .as_ref()
-                        .map(|manifest| presets::register_pack(manifest, &plugin.dir))
+                        .map(|manifest| presets::register_pack(manifest, bundle.clone()))
                         .unwrap_or_default()
                 });
                 models.push(RegisteredModels {
-                    directory: plugin.dir.clone(),
+                    installed_dir: plugin.dir.clone(),
                     runtime: match &plugin.loaded {
                         LoadState::Ready(runtime) => Some(Arc::clone(runtime)),
                         _ => None,
@@ -252,6 +317,18 @@ impl PluginRegistry {
     /// runtimes and cache generations; the changed id is loaded afresh by [`Self::apply`]. The
     /// live [`PluginModels`] handle held by mask workers is preserved.
     pub fn reload(&mut self, settings: &AppSettings, changed_id: &str) {
+        if let Some(directory) = self.dir.as_deref()
+            && let Err(error) = staging::recover_replacements(directory)
+        {
+            warn!(
+                "could not recover a plugin replacement in {}: {error}",
+                directory.display()
+            );
+        }
+        let lock = self.dir.as_deref().map(staging::directory_lock);
+        let _guard = lock
+            .as_ref()
+            .map(|lock| lock.lock().unwrap_or_else(|error| error.into_inner()));
         let fresh = Self::scan(self.dir.as_deref(), self.cache_dir.as_deref());
         let mut old = std::mem::take(&mut self.plugins);
         self.dir = fresh.dir;
@@ -271,7 +348,7 @@ impl PluginRegistry {
             .collect();
         // Rebuild through the existing handle, so workers that cloned it before the reload see
         // the new contributions too. Unchanged plugins retain their listings and loaded Arcs.
-        self.apply(settings);
+        self.apply_unlocked(settings);
     }
 
     /// Live read-only model contributions for a host model registry or mask worker.
@@ -302,7 +379,7 @@ impl PluginRegistry {
         self.dir.as_deref()
     }
 
-    /// Where compiled components and extracted model packs are cached.
+    /// Where compiled components, bundle snapshots and extracted model packs are cached.
     #[must_use]
     pub fn cache_dir(&self) -> Option<&Path> {
         self.cache_dir.as_deref()
@@ -318,6 +395,30 @@ impl PluginRegistry {
     #[must_use]
     pub fn get(&self, id: &str) -> Option<&InstalledPlugin> {
         self.plugins.iter().find(|plugin| plugin.id == id)
+    }
+}
+
+/// Re-read a plugin before an enable or consent decision. An unchanged loaded bundle keeps its
+/// runtime; a replaced bundle must pass consent for its new manifest before anything loads.
+fn revalidate(plugin: &mut InstalledPlugin) {
+    let previous = plugin.loaded_fingerprint().map(str::to_owned);
+    let unchanged = previous.is_some()
+        && fingerprint_bundle(&plugin.dir).ok().as_deref() == previous.as_deref();
+    match read_manifest(&plugin.id, &plugin.dir) {
+        Ok(manifest) => {
+            plugin.manifest = Some(manifest);
+            if !unchanged {
+                plugin.loaded = LoadState::NotYet;
+                plugin.models = None;
+                plugin.presets = None;
+            }
+        }
+        Err(reason) => {
+            plugin.manifest = None;
+            plugin.loaded = LoadState::Failed(reason);
+            plugin.models = None;
+            plugin.presets = None;
+        }
     }
 }
 
@@ -346,14 +447,6 @@ fn consent_reason(missing: &BTreeSet<Capability>) -> String {
 /// The plugin folders in `dir`, by name. Files, links and hidden folders are skipped, and so are
 /// folder names that are not UTF-8 (a plugin id is ASCII).
 fn plugin_folders(dir: &Path) -> Vec<(String, PathBuf)> {
-    if let Err(error) = staging::recover_replacements(dir) {
-        warn!(
-            "could not recover a plugin replacement in {}: {error}",
-            dir.display()
-        );
-    }
-    let lock = staging::directory_lock(dir);
-    let _guard = lock.lock().unwrap_or_else(|error| error.into_inner());
     let entries = match std::fs::read_dir(dir) {
         Ok(entries) => entries,
         Err(error) => {
@@ -420,7 +513,10 @@ fn load(
         .as_ref()
         .is_some_and(|manifest| manifest.adjustments.is_empty())
     {
-        return LoadState::DataOnly;
+        return match snapshot_bundle(&plugin.dir, cache_dir) {
+            Ok(snapshot) => LoadState::DataOnly(Arc::new(snapshot)),
+            Err(error) => LoadState::Failed(load_failure(&plugin.id, &error)),
+        };
     }
     let component = plugin.dir.join(COMPONENT_FILE);
     if let Err(reason) = regular_file(&component) {

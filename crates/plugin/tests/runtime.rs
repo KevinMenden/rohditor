@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use rohditor_image::{LinearRgbImage, LinearRgbSpace};
 use rohditor_plugin::{
     COMPONENT_FILE, Limits, LoadError, MANIFEST_FILE, MAX_COMPONENT_BYTES, ParamValue, Plugin,
-    PluginFault, PluginHost, RunError, RunOptions,
+    PluginFault, PluginHost, RunError, RunOptions, snapshot_bundle,
 };
 
 fn fixture_dir() -> PathBuf {
@@ -154,6 +154,41 @@ fn reads_bundled_assets() {
     let output = run(&plugin, "asset", &input, &options()).unwrap();
     let expected: Vec<f32> = input.data().iter().map(|v| v * 2.5).collect();
     assert_eq!(output.data(), expected);
+}
+
+#[test]
+fn cache_snapshots_contain_the_complete_nested_bundle() {
+    let source = tempfile::tempdir().unwrap();
+    let cache = tempfile::tempdir().unwrap();
+    std::fs::create_dir(source.path().join("weights")).unwrap();
+    std::fs::write(source.path().join("weights/config.json"), "config").unwrap();
+    std::fs::write(source.path().join("weights/model.onnx"), "model").unwrap();
+    std::fs::write(source.path().join(MANIFEST_FILE), "manifest").unwrap();
+
+    let snapshot = snapshot_bundle(source.path(), Some(cache.path())).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(snapshot.path().join("weights/config.json")).unwrap(),
+        "config"
+    );
+    assert_eq!(
+        std::fs::read_to_string(snapshot.path().join("weights/model.onnx")).unwrap(),
+        "model"
+    );
+    let again = snapshot_bundle(source.path(), Some(cache.path())).unwrap();
+    assert_eq!(again.path(), snapshot.path());
+    assert!(again.path().join("weights/config.json").is_file());
+}
+
+#[test]
+fn compiling_does_not_clean_bundle_snapshots() {
+    let cache = tempfile::tempdir().unwrap();
+    let host = PluginHost::new(Some(cache.path())).unwrap();
+    let plugin = host
+        .load_snapshot(&fixture_dir(), Some(cache.path()))
+        .expect("component and snapshot load");
+    assert!(plugin.bundle_dir().join(MANIFEST_FILE).is_file());
+    assert!(plugin.bundle_dir().join(COMPONENT_FILE).is_file());
+    assert!(plugin.bundle_dir().join("data/gain.txt").is_file());
 }
 
 #[test]

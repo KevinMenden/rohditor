@@ -14,32 +14,37 @@ use tempfile::TempDir;
 
 use crate::LoadError;
 
-/// A loaded bundle's immutable directory. Temporary snapshots are removed when the last runtime
-/// using them is dropped; content-addressed cache entries remain for later identical loads.
+/// A loaded bundle's immutable directory. Temporary snapshots are removed when their last runtime
+/// or model-listing owner is dropped; content-addressed cache entries remain for later identical loads.
 #[derive(Debug)]
-pub(crate) struct BundleSnapshot {
+pub struct BundleSnapshot {
     dir: PathBuf,
+    fingerprint: String,
     _temporary: Option<TempDir>,
 }
 
 impl BundleSnapshot {
-    pub(crate) fn path(&self) -> &Path {
+    pub fn path(&self) -> &Path {
         &self.dir
+    }
+
+    /// Identity of the source bytes copied into this snapshot.
+    pub fn fingerprint(&self) -> &str {
+        &self.fingerprint
     }
 }
 
-/// Hash every relative path and file content in `bundle_dir`, rejecting links and special files.
-/// This is also the generation identity used by the engine's update and consent checks.
+/// Hash every relative path and file content in `bundle_dir` for update/removal race checks.
+/// Links contribute their target text and special files their metadata, without being followed or
+/// opened, so even a broken bundle can be repaired or removed. Snapshots reject special files and
+/// preserve links only as harmless placeholders that bundle consumers refuse to follow.
 pub fn fingerprint_bundle(bundle_dir: &Path) -> Result<String, LoadError> {
     let mut hasher = Sha256::new();
     visit(bundle_dir, Path::new(""), None, &mut hasher)?;
     Ok(format!("{:x}", hasher.finalize()))
 }
 
-pub(crate) fn snapshot(
-    bundle_dir: &Path,
-    cache_dir: Option<&Path>,
-) -> Result<BundleSnapshot, LoadError> {
+pub fn snapshot(bundle_dir: &Path, cache_dir: Option<&Path>) -> Result<BundleSnapshot, LoadError> {
     if let Some(cache_dir) = cache_dir {
         let bundles = cache_dir.join("bundles");
         fs::create_dir_all(&bundles).map_err(|error| io(&bundles, error))?;
@@ -49,7 +54,8 @@ pub(crate) fn snapshot(
             .map_err(|error| io(&bundles, error))?;
         let mut hasher = Sha256::new();
         visit(bundle_dir, Path::new(""), Some(staging.path()), &mut hasher)?;
-        let destination = bundles.join(format!("{:x}", hasher.finalize()));
+        let fingerprint = format!("{:x}", hasher.finalize());
+        let destination = bundles.join(&fingerprint);
         if destination.exists() {
             if !destination.is_dir() {
                 return Err(LoadError::Io {
@@ -65,6 +71,7 @@ pub(crate) fn snapshot(
         }
         return Ok(BundleSnapshot {
             dir: destination,
+            fingerprint,
             _temporary: None,
         });
     }
@@ -76,14 +83,16 @@ pub(crate) fn snapshot(
     let dir = temporary.path().to_owned();
     let mut hasher = Sha256::new();
     visit(bundle_dir, Path::new(""), Some(&dir), &mut hasher)?;
+    let fingerprint = format!("{:x}", hasher.finalize());
     Ok(BundleSnapshot {
         dir,
+        fingerprint,
         _temporary: Some(temporary),
     })
 }
 
-/// Visit one bundle in deterministic order, hashing and optionally copying as we go. Hashing the
-/// copied bytes makes each snapshot internally consistent even if its source changes during copy.
+/// Visit one bundle in deterministic order, hashing and optionally copying as we go. Regular-file
+/// bytes are hashed as copied, so each snapshot is consistent even if its source changes mid-copy.
 fn visit(
     source: &Path,
     relative: &Path,
@@ -92,15 +101,30 @@ fn visit(
 ) -> Result<(), LoadError> {
     let metadata = fs::symlink_metadata(source).map_err(|error| io(source, error))?;
     let file_type = metadata.file_type();
-    if file_type.is_symlink() {
-        return Err(LoadError::Io {
-            file: source.display().to_string(),
-            message: "symbolic links are not allowed in a plugin bundle".to_owned(),
-        });
-    }
     let name = relative.as_os_str().as_encoded_bytes();
     hasher.update((name.len() as u64).to_le_bytes());
     hasher.update(name);
+    if file_type.is_symlink() {
+        hasher.update(*b"L");
+        let target = fs::read_link(source).map_err(|error| io(source, error))?;
+        let target = target.as_os_str().as_encoded_bytes();
+        hasher.update((target.len() as u64).to_le_bytes());
+        hasher.update(target);
+        if let Some(destination) = destination {
+            // Keep the diagnostic a symlink without retaining a route to its mutable target.
+            // Every bundle consumer already refuses links; an accidental follow finds nothing.
+            #[cfg(unix)]
+            std::os::unix::fs::symlink(".rohditor-rejected-symlink", destination)
+                .map_err(|error| io(destination, error))?;
+            #[cfg(not(unix))]
+            return Err(LoadError::Io {
+                file: source.display().to_string(),
+                message: "symbolic links are not supported in snapshots on this platform"
+                    .to_owned(),
+            });
+        }
+        return Ok(());
+    }
 
     if file_type.is_dir() {
         hasher.update(*b"D");
@@ -126,10 +150,17 @@ fn visit(
         return Ok(());
     }
     if !file_type.is_file() {
-        return Err(LoadError::Io {
-            file: source.display().to_string(),
-            message: "only regular files and directories are allowed in a plugin bundle".to_owned(),
-        });
+        if destination.is_some() {
+            return Err(LoadError::Io {
+                file: source.display().to_string(),
+                message: "only regular files and directories are allowed in a plugin bundle"
+                    .to_owned(),
+            });
+        }
+        hasher.update(*b"S");
+        hasher.update(format!("{file_type:?}").as_bytes());
+        hasher.update(metadata.len().to_le_bytes());
+        return Ok(());
     }
 
     hasher.update(*b"F");

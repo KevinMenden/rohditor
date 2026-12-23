@@ -6191,6 +6191,7 @@ dependencies = [
  "rohditor-retouch",
  "rohditor-sidecar",
  "rohditor-smartpreview",
+ "rustix",
  "serde",
  "serde_json",
  "sha2 0.10.9",

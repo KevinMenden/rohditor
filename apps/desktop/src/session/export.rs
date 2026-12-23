@@ -114,7 +114,7 @@ impl Session {
                     rohditor_neural::Backend::Gpu
                 };
                 Some(rohditor_engine::coordinator::UpscalerSource::Package {
-                    dir: model.path.clone(),
+                    model: model.clone(),
                     factor,
                     backend,
                 })

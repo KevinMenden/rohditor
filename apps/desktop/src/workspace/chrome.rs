@@ -386,9 +386,16 @@ impl Workspace {
     /// The most important thing to say about the open photo.
     fn status_message(&self, cx: &Context<Self>) -> (String, Hsla) {
         let theme = theme();
-        let Some(document) = self.session.read(cx).document() else {
+        let session = self.session.read(cx);
+        let Some(document) = session.document() else {
             return (String::new(), theme.muted);
         };
+        let plugin_warnings = document
+            .plugin_warnings(session.plugins())
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join(" ");
         let busy = document
             .export_status
             .as_ref()
@@ -399,6 +406,12 @@ impl Workspace {
             (error.clone(), theme.error)
         } else if let Some(busy) = busy {
             (format!("{busy}…"), theme.muted)
+        } else if !plugin_warnings.is_empty() {
+            let warning = match &document.warning {
+                Some(warning) => format!("{warning} {plugin_warnings}"),
+                None => plugin_warnings,
+            };
+            (warning, theme.warning)
         } else if let Some(warning) = &document.warning {
             (warning.clone(), theme.warning)
         } else {

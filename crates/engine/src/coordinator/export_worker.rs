@@ -324,7 +324,7 @@ fn resolve_upscaler(
         (
             Some(requested),
             Some(UpscalerSource::Package {
-                dir,
+                model,
                 factor,
                 backend,
             }),
@@ -336,7 +336,7 @@ fn resolve_upscaler(
                 ));
             }
             reporter.progress(&format!("Loading {} upscale model", factor.label()));
-            Upscaler::load_package(dir, *factor, *backend)
+            Upscaler::load_package(&model.path, *factor, *backend)
                 .map(Arc::new)
                 .map(Some)
                 .map_err(|error| {

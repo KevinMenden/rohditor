@@ -633,16 +633,22 @@ fn replace_directory_restores_the_old_target_after_an_injected_rename_failure() 
     fs::write(target.join("version"), b"old").expect("old");
     fs::write(staged.join("version"), b"new").expect("new");
     let mut injected = false;
-    let error = replace_directory_with(&staged, &target, |from, to| {
-        if !injected && from == staged.as_path() && to == target.as_path() {
-            injected = true;
-            Err(io::Error::other("injected rename failure"))
-        } else {
-            fs::rename(from, to)
-        }
-    })
+    let error = replace_directory_with(
+        &staged,
+        &target,
+        |from, to| {
+            if !injected && from == staged.as_path() && to == target.as_path() {
+                injected = true;
+                Err(io::Error::other("injected rename failure"))
+            } else {
+                fs::rename(from, to)
+            }
+        },
+        |path| fs::remove_dir_all(path),
+    )
     .expect_err("injected failure");
     assert!(injected);
+    assert!(!error.committed && error.changed);
     assert!(error.contains("injected rename failure"), "{error}");
     assert_eq!(fs::read(target.join("version")).expect("restored"), b"old");
     assert_eq!(
@@ -658,6 +664,46 @@ fn replace_directory_restores_the_old_target_after_an_injected_rename_failure() 
                 .to_string_lossy()
                 .starts_with(".replaced-")),
         "restoration left no backup behind"
+    );
+}
+
+#[test]
+fn a_failed_rollback_after_a_committed_replace_reports_the_new_target() {
+    let temp = TempDir::new().expect("temp");
+    let target = temp.path().join("target");
+    let staged = temp.path().join("staged");
+    fs::create_dir(&target).expect("target");
+    fs::create_dir(&staged).expect("staged");
+    fs::write(target.join("version"), b"old").expect("old");
+    fs::write(staged.join("version"), b"new").expect("new");
+    let error = replace_directory_with(
+        &staged,
+        &target,
+        |from, to| {
+            if to
+                .file_name()
+                .is_some_and(|name| name.to_string_lossy().starts_with(".replaced-completed-"))
+            {
+                return Err(io::Error::other("injected mark failure"));
+            }
+            if from == target && to == staged {
+                return Err(io::Error::other("injected rollback failure"));
+            }
+            fs::rename(from, to)
+        },
+        |path| fs::remove_dir_all(path),
+    )
+    .expect_err("mark and rollback failures");
+    assert!(error.committed && error.changed);
+    assert!(error.contains("new bundle remains active"), "{error}");
+    assert_eq!(
+        fs::read(target.join("version")).expect("new target"),
+        b"new"
+    );
+    recover_replacements(temp.path()).expect("present target wins recovery");
+    assert_eq!(
+        fs::read(target.join("version")).expect("new target"),
+        b"new"
     );
 }
 
@@ -770,6 +816,61 @@ fn path_depth_and_windows_aliases_are_rejected() {
 }
 
 #[test]
+fn cleanup_failures_do_not_roll_back_partially_deleted_bundles() {
+    let temp = TempDir::new().expect("temp");
+    let target = temp.path().join("target");
+    let staged = temp.path().join("staged");
+    fs::create_dir(&target).expect("target");
+    fs::create_dir(&staged).expect("staged");
+    fs::write(target.join("version"), b"old").expect("old");
+    fs::write(staged.join("version"), b"new").expect("new");
+    let error = replace_directory_with(
+        &staged,
+        &target,
+        |from, to| fs::rename(from, to),
+        |backup| {
+            // A real recursive deletion can fail after removing some entries. Rolling the backup
+            // back now would restore a damaged old bundle and displace the valid new one.
+            fs::remove_file(backup.join("version")).expect("partial backup cleanup");
+            Err(io::Error::other("injected backup cleanup failure"))
+        },
+    )
+    .expect_err("backup cleanup failure");
+    assert!(error.committed && error.changed);
+    assert!(error.contains("new bundle remains active"), "{error}");
+    assert_eq!(
+        fs::read(target.join("version")).expect("installed target"),
+        b"new"
+    );
+    assert!(!staged.exists());
+
+    let error = remove_directory_with(
+        &target,
+        |from, to| fs::rename(from, to),
+        |trash| {
+            fs::remove_file(trash.join("version")).expect("partial trash cleanup");
+            Err(io::Error::other("injected trash cleanup failure"))
+        },
+    )
+    .expect_err("trash cleanup failure");
+    assert!(error.committed && error.changed);
+    assert!(error.contains("removal remains in effect"), "{error}");
+    assert!(!target.exists());
+    assert!(
+        fs::read_dir(temp.path())
+            .expect("temp entries")
+            .filter_map(Result::ok)
+            .any(|entry| entry.file_name().to_string_lossy().starts_with(".removed-")),
+        "failed cleanup leaves hidden trash for a later attempt"
+    );
+    recover_replacements(temp.path()).expect("retry completed backup cleanup");
+    assert!(
+        !target.exists(),
+        "a completed backup must not reappear after a later removal"
+    );
+}
+
+#[test]
 fn recovery_restores_missing_targets_and_cleans_completed_backups() {
     let temp = TempDir::new().expect("temp");
     let target = temp.path().join("bundle");
@@ -824,4 +925,70 @@ fn zip_preflight_rejects_excess_metadata_before_parsing() {
     let mut file = File::open(path).expect("open EOCD");
     let error = preflight_zip(&mut file, Limits::DEFAULT).expect_err("central directory limit");
     assert!(error.contains("central directory is too large"), "{error}");
+}
+
+#[test]
+fn zip_preflight_handles_truncation_comments_and_zip64_sentinels() {
+    let temp = TempDir::new().expect("temp");
+    let truncated = temp.path().join("truncated.zip");
+    fs::write(&truncated, b"PK\x05\x06").expect("write truncated EOCD");
+    let mut file = File::open(&truncated).expect("open truncated EOCD");
+    preflight_zip(&mut file, Limits::DEFAULT).expect_err("truncated EOCD is an error, not a panic");
+
+    let write = |name: &str, offset: u32, comment: &[u8], locator: bool| {
+        let path = temp.path().join(name);
+        let mut bytes = Vec::new();
+        if locator {
+            bytes.extend_from_slice(b"PK\x06\x07");
+            bytes.extend_from_slice(&[0; 16]);
+        }
+        let mut record = vec![0_u8; 22];
+        record[0..4].copy_from_slice(b"PK\x05\x06");
+        record[8..10].copy_from_slice(&1_u16.to_le_bytes());
+        record[10..12].copy_from_slice(&1_u16.to_le_bytes());
+        record[16..20].copy_from_slice(&offset.to_le_bytes());
+        record[20..22].copy_from_slice(&(comment.len() as u16).to_le_bytes());
+        bytes.extend_from_slice(&record);
+        bytes.extend_from_slice(comment);
+        fs::write(&path, bytes).expect("write EOCD");
+        path
+    };
+
+    let path = write("comment.zip", 0, b"PK\x05\x06", false);
+    let mut file = File::open(path).expect("open comment EOCD");
+    preflight_zip(&mut file, Limits::DEFAULT)
+        .expect("signature in the comment is not a second EOCD");
+
+    let mut decoy = vec![0_u8; 22];
+    decoy[0..4].copy_from_slice(b"PK\x05\x06");
+    let path = write("decoy.zip", 0, &decoy, false);
+    let mut file = File::open(path).expect("open decoy EOCD");
+    let error = preflight_zip(&mut file, Limits::DEFAULT).expect_err("ambiguous EOCD");
+    assert!(error.contains("ambiguous"), "{error}");
+
+    let path = write("offset.zip", u32::MAX, b"", false);
+    let mut file = File::open(path).expect("open offset EOCD");
+    let error = preflight_zip(&mut file, Limits::DEFAULT).expect_err("ZIP64 offset sentinel");
+    assert!(error.contains("ZIP64"), "{error}");
+
+    let path = write("locator.zip", 0, b"", true);
+    let mut file = File::open(path).expect("open locator EOCD");
+    let error = preflight_zip(&mut file, Limits::DEFAULT).expect_err("ZIP64 locator");
+    assert!(error.contains("ZIP64"), "{error}");
+}
+
+#[test]
+fn zip_preflight_covers_the_parser_search_window() {
+    let temp = TempDir::new().expect("temp");
+    let path = temp.path().join("window.zip");
+    let mut bytes = vec![0_u8; super::archives::ZIP_EOCD_SEARCH_BYTES];
+    // The real record is at the start of the parser's window, but outside the old 65,557-byte
+    // tail. A decoy at the end must not hide it from preflight.
+    bytes[0..4].copy_from_slice(b"PK\x05\x06");
+    let decoy = bytes.len() - 22;
+    bytes[decoy..decoy + 4].copy_from_slice(b"PK\x05\x06");
+    fs::write(&path, bytes).expect("write boundary ZIP");
+    let mut file = File::open(path).expect("open boundary ZIP");
+    let error = preflight_zip(&mut file, Limits::DEFAULT).expect_err("ambiguous boundary EOCD");
+    assert!(error.contains("ambiguous"), "{error}");
 }

@@ -21,6 +21,7 @@
 mod archive;
 mod download;
 mod install;
+pub use install::ModelLifecycleError;
 pub(crate) mod plugin_packs;
 
 pub use plugin_packs::{PluginModelSource, PluginModels};

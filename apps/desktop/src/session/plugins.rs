@@ -9,12 +9,13 @@ use std::path::PathBuf;
 use gpui::{AppContext as _, Context, PathPromptOptions};
 use rohditor_engine::models::ModelRole;
 use rohditor_engine::plugins::{
-    PluginUpdate, StagedPlugin, remove_plugin_if_unchanged as remove_plugin_dir,
+    PluginStatus, PluginUpdate, StagedPlugin, fingerprint_plugin_bundle,
+    remove_plugin as remove_plugin_unchecked, remove_plugin_if_unchanged as remove_plugin_dir,
 };
 use rohditor_engine::settings::{self, AppSettings};
 
 use super::Session;
-use super::settings::{PluginConfirmation, PluginOperation};
+use super::settings::{PluginConfirmation, PluginOperation, join_warnings, save as save_settings};
 
 struct CommitSuccess {
     settings: AppSettings,
@@ -23,6 +24,41 @@ struct CommitSuccess {
 struct CommitFailure {
     message: String,
     settings: AppSettings,
+}
+
+struct RemoveFailure {
+    message: String,
+    settings: AppSettings,
+}
+
+/// The per-plugin part of a lifecycle settings snapshot. Applying this delta to the latest
+/// settings preserves unrelated changes made while filesystem work was running.
+struct PluginSettingsDelta {
+    before: AppSettings,
+    after: AppSettings,
+}
+
+impl PluginSettingsDelta {
+    fn apply(&self, id: &str, settings: &mut AppSettings) {
+        let accepted = self.after.accepted_plugin_capabilities(id).cloned();
+        settings.set_accepted_plugin_capabilities(id, accepted.unwrap_or_default());
+        settings.set_plugin_enabled(id, self.after.plugin_enabled(id));
+
+        for role in ModelRole::SELECTABLE {
+            let before = self.before.active_model(role).map(str::to_owned);
+            let after = self.after.active_model(role).map(str::to_owned);
+            // Copy a model choice only when this lifecycle changed it and the user has not
+            // chosen something else since the operation started.
+            if before == after || settings.active_model(role) != before.as_deref() {
+                continue;
+            }
+            if let Some(active) = after {
+                settings.set_active_model(role, active);
+            } else {
+                settings.clear_active_model(role);
+            }
+        }
+    }
 }
 
 impl Session {
@@ -161,6 +197,10 @@ impl Session {
         ) {
             self.next_plugin_operation();
             self.settings_file.plugin_operation = None;
+            self.settings_file.warning = save_settings(
+                self.settings_file.config.as_deref(),
+                &self.renderer.settings,
+            );
             cx.notify();
             return true;
         }
@@ -203,6 +243,9 @@ impl Session {
             final_settings.set_plugin_enabled(&id, true);
         }
         let settings_changed = final_settings != original;
+        let before = original.clone();
+        let mut blocked_settings = original.clone();
+        blocked_settings.set_accepted_plugin_capabilities(&id, BTreeSet::new());
 
         let serial = self.next_plugin_operation();
         self.settings_file.plugin_operation = Some(PluginOperation::Committing {
@@ -216,9 +259,11 @@ impl Session {
             // Commit first: a crash or failed save leaves the candidate consent-blocked rather
             // than granting capabilities to a bundle that was never installed.
             if let Err(error) = (*staged).commit(&plugins_dir) {
+                // Consent belongs to the reviewed candidate, not to whatever old or future
+                // bundle happens to use this id after a failed operation.
                 return Err(CommitFailure {
                     message: error,
-                    settings: original,
+                    settings: blocked_settings,
                 });
             }
             if settings_changed
@@ -228,7 +273,7 @@ impl Session {
                     message: format!(
                         "The plugin was installed, but its settings could not be saved: {error}. It may require approval."
                     ),
-                    settings: original,
+                    settings: blocked_settings,
                 });
             }
             Ok(CommitSuccess {
@@ -242,17 +287,23 @@ impl Session {
                     return;
                 }
                 match committed {
-                    Ok(success) => {
-                        session.renderer.settings = success.settings;
-                        session.reload_plugins(&completed_id, cx);
-                        session.settings_file.warning = None;
-                    }
+                    Ok(success) => session.finish_plugin_operation(
+                        &completed_id,
+                        before,
+                        success.settings,
+                        None,
+                        cx,
+                    ),
                     Err(failure) => {
-                        // Reload with the old settings. New capabilities are therefore blocked
-                        // until the user accepts them again; a failed commit keeps the old bundle.
-                        session.renderer.settings = failure.settings;
-                        session.reload_plugins(&completed_id, cx);
-                        session.settings_file.warning = Some(failure.message);
+                        // Failure revokes consent rather than lending the candidate's approval to
+                        // an old or future bundle. The delta leaves unrelated newer settings intact.
+                        session.finish_plugin_operation(
+                            &completed_id,
+                            before,
+                            failure.settings,
+                            Some(failure.message),
+                            cx,
+                        );
                     }
                 }
             });
@@ -270,14 +321,11 @@ impl Session {
             self.plugin_failed("The Rohditor data directory is unknown.".into(), cx);
             return;
         };
-        let expected_fingerprint = match self.plugins().get(&id) {
-            Some(installed) => match installed.fingerprint() {
-                Ok(fingerprint) => fingerprint,
-                Err(error) => {
-                    self.plugin_failed(error, cx);
-                    return;
-                }
-            },
+        let (installed_dir, broken) = match self.plugins().get(&id) {
+            Some(installed) => (
+                installed.dir.clone(),
+                matches!(installed.status(), PluginStatus::LoadError(_)),
+            ),
             None => {
                 self.plugin_failed(format!("No plugin '{id}' is installed."), cx);
                 return;
@@ -302,31 +350,42 @@ impl Session {
             }
         }
 
-        let settings_changed = final_settings != original;
+        // Before touching the bundle, disable the id and revoke its consent. A crash or failed
+        // removal therefore cannot re-enable a disabled plugin or lend its approval to a later
+        // manual bundle. Success applies the full cleanup below; failure keeps this safe state.
+        let mut prepared_settings = original.clone();
+        prepared_settings.set_accepted_plugin_capabilities(&id, BTreeSet::new());
+        prepared_settings.set_plugin_enabled(&id, false);
+        let settings_changed = prepared_settings != original;
+        let before = original.clone();
         let removed = cx.background_spawn(async move {
-            // Clean up consent first. A crash then leaves an installed plugin consent-blocked,
-            // never a removed id whose capabilities a later manual bundle could inherit.
+            let fingerprint = fingerprint_plugin_bundle(&installed_dir);
             if settings_changed
-                && let Err(error) = settings::save(config.as_deref(), &final_settings)
+                && let Err(error) = settings::save(config.as_deref(), &prepared_settings)
             {
-                return Err(format!("Could not save plugin settings cleanup: {error}"));
-            }
-            if let Err(error) = remove_plugin_dir(&plugins_dir, &id, &expected_fingerprint) {
-                let warning = if settings_changed {
-                    settings::save(config.as_deref(), &original)
-                        .err()
-                        .map(|restore| {
-                            format!("The previous settings also could not be restored: {restore}")
-                        })
-                } else {
-                    None
-                };
-                return Err(match warning {
-                    Some(warning) => format!("{error} {warning}"),
-                    None => error,
+                return Err(RemoveFailure {
+                    message: format!("Could not save plugin settings cleanup: {error}"),
+                    settings: prepared_settings,
                 });
             }
-            Ok(final_settings)
+            let mut warning = None;
+            let result = match fingerprint {
+                Ok(expected) => remove_plugin_dir(&plugins_dir, &id, &expected),
+                Err(error) if broken => {
+                    warning = Some(format!(
+                        "Could not fingerprint the broken plugin: {error}. It was removed without a change check."
+                    ));
+                    remove_plugin_unchecked(&plugins_dir, &id)
+                }
+                Err(error) => Err(error),
+            };
+            if let Err(error) = result {
+                return Err(RemoveFailure {
+                    message: error,
+                    settings: prepared_settings,
+                });
+            }
+            Ok((final_settings, warning))
         });
         cx.spawn(async move |this, cx| {
             let removed = removed.await;
@@ -335,15 +394,20 @@ impl Session {
                     return;
                 }
                 match removed {
-                    Ok(settings) => {
-                        session.renderer.settings = settings;
-                        session.reload_plugins(&completed_id, cx);
-                        session.settings_file.warning = None;
-                    }
-                    Err(error) => {
-                        session.reload_plugins(&completed_id, cx);
-                        session.plugin_failed(error, cx);
-                    }
+                    Ok((settings, warning)) => session.finish_plugin_operation(
+                        &completed_id,
+                        before,
+                        settings,
+                        warning,
+                        cx,
+                    ),
+                    Err(failure) => session.finish_plugin_operation(
+                        &completed_id,
+                        before,
+                        failure.settings,
+                        Some(failure.message),
+                        cx,
+                    ),
                 }
             });
         })
@@ -421,9 +485,35 @@ impl Session {
         self.settings_file.plugin_operation.is_some()
     }
 
+    /// Whether settings changes are in memory until the filesystem operation completes.
+    pub fn plugin_settings_save_deferred(&self) -> bool {
+        matches!(
+            &self.settings_file.plugin_operation,
+            Some(PluginOperation::Committing { .. } | PluginOperation::Removing(_))
+        )
+    }
+
     fn next_plugin_operation(&mut self) -> u64 {
         self.settings_file.plugin_operation_serial += 1;
         self.settings_file.plugin_operation_serial
+    }
+
+    fn finish_plugin_operation(
+        &mut self,
+        changed_id: &str,
+        before: AppSettings,
+        after: AppSettings,
+        warning: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        PluginSettingsDelta { before, after }.apply(changed_id, &mut self.renderer.settings);
+        let save_warning = save_settings(
+            self.settings_file.config.as_deref(),
+            &self.renderer.settings,
+        );
+        self.reload_plugins(changed_id, cx);
+        self.settings_file.warning = join_warnings(warning, save_warning);
+        cx.notify();
     }
 
     fn reload_plugins(&mut self, changed_id: &str, cx: &mut Context<Self>) {
@@ -446,11 +536,57 @@ impl Session {
     fn plugin_failed(&mut self, message: String, cx: &mut Context<Self>) {
         self.next_plugin_operation();
         self.settings_file.plugin_operation = None;
-        self.settings_file.warning = Some(message);
+        let save_warning = save_settings(
+            self.settings_file.config.as_deref(),
+            &self.renderer.settings,
+        );
+        self.settings_file.warning = join_warnings(Some(message), save_warning);
         cx.notify();
     }
 }
 
 fn capability_names(names: impl IntoIterator<Item = String>) -> BTreeSet<String> {
     names.into_iter().collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn with_model(id: &str) -> AppSettings {
+        let mut settings = AppSettings::default();
+        settings.set_active_model(ModelRole::Upscale, id.to_owned());
+        settings
+    }
+
+    #[test]
+    fn model_delta_preserves_newer_choices_and_clears_the_removed_owner() {
+        let old = "plugin:one:old";
+        let new = "plugin:two:new";
+        let before = with_model(old);
+
+        let mut current = with_model(new);
+        PluginSettingsDelta {
+            before: before.clone(),
+            after: before.clone(),
+        }
+        .apply("one", &mut current);
+        assert_eq!(current.active_model(ModelRole::Upscale), Some(new));
+
+        let mut current = with_model(new);
+        PluginSettingsDelta {
+            before: before.clone(),
+            after: AppSettings::default(),
+        }
+        .apply("one", &mut current);
+        assert_eq!(current.active_model(ModelRole::Upscale), Some(new));
+
+        let mut current = with_model(old);
+        PluginSettingsDelta {
+            before,
+            after: AppSettings::default(),
+        }
+        .apply("one", &mut current);
+        assert_eq!(current.active_model(ModelRole::Upscale), None);
+    }
 }
