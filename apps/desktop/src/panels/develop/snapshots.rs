@@ -215,12 +215,7 @@ impl DevelopPanel {
                 .text_color(theme().faint)
                 .child("Saving…")
         });
-        let new = command_button(
-            "new-snapshot",
-            Icon::Plus,
-            NewSnapshot,
-            !self.model.changing_snapshots,
-        );
+        let new = command_button("new-snapshot", Icon::Plus, NewSnapshot, true);
         Some(
             section_box(open)
                 .gap(px(3.0))
