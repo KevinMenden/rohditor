@@ -50,9 +50,18 @@ pub fn encode_smart_preview(preview: &SmartPreview) -> Result<Vec<u8>, SmartPrev
 ///
 /// As [`encode_smart_preview`], and when the file cannot be written. An older file then stays.
 pub fn write_smart_preview(path: &Path, preview: &SmartPreview) -> Result<(), SmartPreviewError> {
-    let bytes = encode_smart_preview(preview)?;
+    write_smart_preview_bytes(path, &encode_smart_preview(preview)?)
+}
+
+/// As [`write_smart_preview`], with the bytes from [`encode_smart_preview`]. Encoding takes
+/// seconds, so a caller that must not be interrupted while writing can do it beforehand.
+///
+/// # Errors
+///
+/// When the file cannot be written. An older file then stays.
+pub fn write_smart_preview_bytes(path: &Path, bytes: &[u8]) -> Result<(), SmartPreviewError> {
     let temporary = temporary_path(path);
-    let result = write_new_file(&temporary, &bytes).and_then(|()| fs::rename(&temporary, path));
+    let result = write_new_file(&temporary, bytes).and_then(|()| fs::rename(&temporary, path));
     if result.is_err() {
         let _ = fs::remove_file(&temporary);
     }
