@@ -182,3 +182,14 @@ mod tests {
         assert_eq!(list(folder.path()).expect("list")[0].rating, 0);
     }
 }
+
+#[cfg(test)]
+#[test]
+fn scratch_sample_photos() {
+    if let Ok(folder) = std::env::var("SAMPLE_PHOTOS") {
+        for name in ["one.dng", "two.dng"] {
+            let id = PhotoId::from_copy(Path::new(&folder).join(name), None);
+            crate::test_support::write_smart_preview(&id);
+        }
+    }
+}

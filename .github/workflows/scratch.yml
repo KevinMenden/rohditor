@@ -1,0 +1,64 @@
+name: Scratch
+on:
+  push:
+    branches: [606-scratch-simulator-check]
+permissions:
+  contents: read
+env:
+  FLUTTER_VERSION: 3.50.4
+  FLUTTER_SHA256: 42e2c5ae1fb14b1653570b17d5f7b30d11cc3fb412d03e695ef8150bb8abf468
+  FLUTTER_MACOS_SHA256: 1a2b7f8d79929ac65234d9e779f88be6f7ef94b1244abd694637c371ed72f8ed
+
+jobs:
+  # Builds the app for iPhones, without signing it. Xcode builds the Rust library on the way.
+  ios:
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: apps/mobile
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the pinned Rust version with the iOS target
+        run: |
+          version=$(sed -n 's/^channel = "\(.*\)"/\1/p' ../../rust-toolchain.toml)
+          rustup toolchain install "$version" --profile minimal
+          rustup target add aarch64-apple-ios aarch64-apple-ios-sim --toolchain "$version"
+      - name: Install Flutter
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL -o flutter.zip "https://storage.googleapis.com/flutter_infra_release/releases/stable/macos/flutter_macos_arm64_${FLUTTER_VERSION}-stable.zip"
+          echo "$FLUTTER_MACOS_SHA256  flutter.zip" | shasum -a 256 --check
+          unzip -q flutter.zip
+          echo "$PWD/flutter/bin" >> "$GITHUB_PATH"
+      - run: flutter pub get --enforce-lockfile
+      - run: xcodebuild -version; flutter doctor -v; xcrun simctl list devices available
+      - run: flutter build ios --no-codesign
+      - if: always()
+        run: |
+          app=build/ios/iphoneos/Runner.app
+          ls -lR $app/Frameworks | head -40; du -sh $app
+          otool -L $app/Frameworks/rohditor_mobile.framework/rohditor_mobile
+          plutil -p $app/Info.plist
+      - if: always()
+        run: flutter build ios --simulator --debug
+      - if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/photos" "$RUNNER_TEMP/shots"
+          SAMPLE_PHOTOS="$RUNNER_TEMP/photos" cargo test --locked -p rohditor-mobile scratch
+          id=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print([x['udid'] for v in d.values() for x in v if 'iPhone' in x['name']][-1])")
+          xcrun simctl boot "$id"; xcrun simctl bootstatus "$id"
+          xcrun simctl install "$id" build/ios/iphonesimulator/Runner.app
+          bundle=io.github.kevinmenden.rohditorMobile
+          xcrun simctl launch --stdout="$RUNNER_TEMP/shots/out.txt" --stderr="$RUNNER_TEMP/shots/err.txt" "$id" $bundle
+          sleep 40; xcrun simctl io "$id" screenshot "$RUNNER_TEMP/shots/empty.png"
+          data=$(xcrun simctl get_app_container "$id" $bundle data); ls -R "$data/Documents"
+          cp "$RUNNER_TEMP"/photos/* "$data/Documents/photos/"
+          xcrun simctl terminate "$id" $bundle; xcrun simctl launch "$id" $bundle
+          sleep 25; xcrun simctl io "$id" screenshot "$RUNNER_TEMP/shots/photos.png"
+          xcrun simctl spawn "$id" log show --last 3m --predicate 'process == "Runner"' --style compact | grep -i -E "flutter|rohditor|error" | tail -60 || true
+          cat "$RUNNER_TEMP"/shots/*.txt
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shots
+          path: ${{ runner.temp }}/shots
