@@ -39,6 +39,8 @@ pub fn sample_mixer_channel(
     let mut patch = LinearRgbImage::new(width, height, width * 3, image.space(), pixels).ok()?;
     let mut before_mixer = recipe.clone();
     before_mixer.color.hsl = HslAdjustments::default();
+    // The mode would turn the patch gray.
+    before_mixer.color.black_and_white.enabled = false;
     before_mixer.color.grading = ColorGradingAdjustments::default();
     before_mixer.presence = PresenceAdjustments::default();
     before_mixer.local = LocalAdjustments::default();
@@ -100,6 +102,14 @@ mod tests {
         recipe.color.hsl.channels[1].hue = 1.0;
         recipe.color.grading.midtones = [-0.5, -0.5, 1.0];
         assert_eq!(sample(&recipe, 0.2), Some(1));
+    }
+
+    #[test]
+    fn a_black_and_white_photo_is_judged_by_its_colors() {
+        let mut recipe = neutral();
+        recipe.color.black_and_white.enabled = true;
+        assert_eq!(sample(&recipe, 0.2), Some(1));
+        assert_eq!(sample(&recipe, 0.8), Some(5));
     }
 
     #[test]
