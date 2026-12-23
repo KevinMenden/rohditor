@@ -39,7 +39,7 @@
 
 # Plugins
 
-- [Using plugins]()
+- [Using plugins](plugins/using-plugins.md)
 
 # Reference
 

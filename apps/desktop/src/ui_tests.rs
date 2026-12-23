@@ -162,10 +162,11 @@ impl Harness {
                             plugins.models(),
                         )
                     });
-                    let workers = SessionWorkers::start(
+                    let workers = SessionWorkers::start_with_plugins(
                         neural.clone(),
                         mask_models,
                         Some(config.join("noise")),
+                        &plugins,
                         luts.clone(),
                     )
                     .expect("the engine starts");

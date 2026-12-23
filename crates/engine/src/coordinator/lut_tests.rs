@@ -92,6 +92,7 @@ fn an_export_applies_the_lut_or_warns_that_it_is_missing() {
                 None,
                 rohditor_sidecar::PhotoId::original("photo.arw"),
                 ExportCredits::default(),
+                PluginSet::default(),
             )
             .unwrap();
         let mut warning = None;

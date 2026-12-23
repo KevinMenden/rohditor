@@ -297,3 +297,15 @@ fn rejects_invalid_toggles_and_choices() {
     let text = edited("kind = \"toggle\"", "kind = \"toggle\"\noptions = [\"a\"]");
     assert!(matches!(rejected(&text), ManifestError::Invalid { .. }));
 }
+
+#[test]
+fn manifest_reads_are_bounded() {
+    let directory = tempfile::tempdir().unwrap();
+    std::fs::write(
+        directory.path().join(MANIFEST_FILE),
+        vec![b' '; MAX_MANIFEST_BYTES as usize + 1],
+    )
+    .unwrap();
+    let error = Manifest::read(directory.path()).unwrap_err();
+    assert!(error.to_string().contains("exceeds"), "{error}");
+}

@@ -99,7 +99,7 @@ impl Session {
                 } else {
                     rohditor_neural::Backend::Gpu
                 };
-                Some((model.path.clone(), factor, backend))
+                Some((model.clone(), factor, backend))
             }
         };
 
@@ -123,6 +123,7 @@ impl Session {
 
         // Reading the photos' metadata, lens database, and optional upscaler takes a while.
         let neural = self.neural.clone();
+        let plugins = self.renderer.plugins().clone();
         let config = self.config_directory().map(Path::to_path_buf);
         let prepared = cx.background_spawn(async move {
             let decoder: Arc<dyn RawDecoder> = Arc::new(RawlerDecoder::default());
@@ -131,13 +132,20 @@ impl Session {
                 .map(|photo| photo_info_for(decoder.as_ref(), photo))
                 .collect();
             let upscaler = upscale_load
-                .map(|(dir, factor, backend)| {
-                    rohditor_neural::Upscaler::load_package(&dir, factor, backend).map(Arc::new)
+                .map(|(model, factor, backend)| {
+                    rohditor_neural::Upscaler::load_package(&model.path, factor, backend)
+                        .map(Arc::new)
                 })
                 .transpose()
                 .map_err(|error| error.to_string());
             let luts = LutStore::open(config.as_deref());
-            (infos, session_pipeline(neural), decoder, upscaler, luts)
+            (
+                infos,
+                session_pipeline(neural).with_plugins(plugins),
+                decoder,
+                upscaler,
+                luts,
+            )
         });
         cx.spawn(async move |this, cx| {
             let (infos, pipeline, decoder, upscaler, luts) = prepared.await;

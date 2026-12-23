@@ -61,6 +61,7 @@ pub(super) fn test_info(width: usize, height: usize, pattern: &str) -> RawFileIn
         capture: CaptureMetadata::default(),
         embedded_preview: None,
         embedded_lens_correction: None,
+        baseline_exposure: None,
     }
 }
 

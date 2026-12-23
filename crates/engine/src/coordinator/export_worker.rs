@@ -167,6 +167,8 @@ fn process_export(
     );
     let _guard = span.enter();
     let started = Instant::now();
+    // One immutable request snapshot supplies every CPU/fallback render stage of this export.
+    let pipeline = pipeline.clone().with_plugins(job.plugins.clone());
     // Read before the slow part, so a sidecar that cannot be used fails at once.
     let descriptive = match descriptive_metadata(&job.photo, &job.credits, &job.settings) {
         Ok(descriptive) => descriptive,
@@ -175,12 +177,12 @@ fn process_export(
         }
     };
     let (luts, lut_warning) = luts.load_for(&job.recipe);
-    let pipeline = &pipeline.clone().with_luts(luts);
+    let pipeline = pipeline.with_luts(luts);
     let developed = match gain_map_headroom(&job.settings) {
         Some(headroom_stops) => {
-            develop_gain_map_export(&job, headroom_stops, reporter, pipeline, exporter)
+            develop_gain_map_export(&job, headroom_stops, reporter, &pipeline, exporter)
         }
-        None => develop_export(&job, reporter, pipeline, exporter),
+        None => develop_export(&job, reporter, &pipeline, exporter),
     };
     let (image, processor) = match developed {
         Ok(developed) => developed,
@@ -339,7 +341,7 @@ fn resolve_upscaler(
         (
             Some(requested),
             Some(UpscalerSource::Package {
-                dir,
+                model,
                 factor,
                 backend,
             }),
@@ -351,7 +353,7 @@ fn resolve_upscaler(
                 ));
             }
             reporter.progress(&format!("Loading {} upscale model", factor.label()));
-            Upscaler::load_package(dir, *factor, *backend)
+            Upscaler::load_package(&model.path, *factor, *backend)
                 .map(Arc::new)
                 .map(Some)
                 .map_err(|error| {

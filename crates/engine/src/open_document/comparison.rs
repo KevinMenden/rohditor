@@ -13,7 +13,7 @@
 //! through [`OpenDocument::comparison_worker_event`] and shows the frames.
 //! Failures of the other side are warnings: the edit stays usable.
 
-use rohditor_core::{PreviewOptions, before_recipe};
+use rohditor_core::{PluginSet, PreviewOptions, before_recipe};
 use rohditor_edit::EditRecipe;
 
 mod candidate;
@@ -102,11 +102,21 @@ impl OpenDocument {
         coordinator: &RenderCoordinator,
         options: PreviewOptions,
     ) -> bool {
+        self.follow_comparison_with_plugins(coordinator, options, &PluginSet::default())
+    }
+
+    /// Follow the other side with the frontend's immutable plugin snapshot.
+    pub fn follow_comparison_with_plugins(
+        &mut self,
+        coordinator: &RenderCoordinator,
+        options: PreviewOptions,
+        plugins: &PluginSet,
+    ) -> bool {
         if self.comparison.is_none() {
             return false;
         }
         if self.candidate.is_some() {
-            return self.follow_candidate(coordinator, options);
+            return self.follow_candidate_with_plugins(coordinator, options, plugins);
         }
         let before = before_recipe(self.edits.recipe(), self.baseline_recipe());
         let frame = self.frame.clone();
@@ -114,10 +124,16 @@ impl OpenDocument {
             return false;
         };
         if self.edits.gesture_active() {
-            comparison.hold_back(&self.preview, frame.as_ref(), &before, options);
+            comparison.hold_back_with_plugins(
+                &self.preview,
+                frame.as_ref(),
+                &before,
+                options,
+                plugins,
+            );
             return false;
         }
-        comparison.update(&self.preview, frame, before, options)
+        comparison.update_with_plugins(&self.preview, frame, before, options, plugins.clone())
             && self.queue_comparison(coordinator)
     }
 

@@ -231,6 +231,18 @@ impl Session {
                     self.queue_preview();
                 }
             }
+            WorkerEvent::PluginFault {
+                document_id,
+                message,
+            } => {
+                if self.current(document_id).is_some() {
+                    self.refresh_plugin_snapshot();
+                    if let Some(document) = self.current(document_id) {
+                        document.warning = Some(message);
+                    }
+                    self.queue_preview();
+                }
+            }
             WorkerEvent::Warning {
                 document_id,
                 message,

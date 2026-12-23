@@ -59,9 +59,9 @@ impl DiskEdit {
         Ok(saved)
     }
 
-    /// Read the sidecar and compare. Returns whether it holds another edit than the known one.
-    /// A missing sidecar holds none: a cloud drive may be about to put the new one there, and
-    /// the open edit should not vanish.
+    /// Read the sidecar and compare. Returns whether the document has something to do: there is
+    /// another edit than the known one, or the one it did not take yet is gone. A missing sidecar holds no edit: a cloud drive may be about to put the new one there, and the
+    /// open edit should not vanish.
     fn look(&self, photo: &PhotoId) -> Result<bool, SidecarError> {
         let mut state = self.lock();
         let edit = load_edit(photo)?;
@@ -71,18 +71,35 @@ impl DiskEdit {
             // edited either.
             None => edit.read_only && !state.read_only,
         };
-        state.found = changed.then_some(edit);
-        Ok(changed)
+        let before = std::mem::replace(&mut state.found, changed.then_some(edit));
+        Ok(changed || before.is_some())
+    }
+
+    /// The state without waiting, or `None` while the sidecar is being read or written.
+    fn try_lock(&self) -> Option<MutexGuard<'_, State>> {
+        match self.0.try_lock() {
+            Ok(state) => Some(state),
+            Err(TryLockError::Poisoned(error)) => Some(error.into_inner()),
+            Err(TryLockError::WouldBlock) => None,
+        }
+    }
+
+    /// Whether a newer version wrote the sidecar, also when the document did not take its edit
+    /// yet. Never waits: `None` while the sidecar is being read or written.
+    pub(crate) fn read_only(&self) -> Option<bool> {
+        let state = self.try_lock()?;
+        Some(
+            state
+                .found
+                .as_ref()
+                .map_or(state.read_only, |edit| edit.read_only),
+        )
     }
 
     /// The edit that somebody else saved, once. From then on it is the known one. Never waits:
     /// while the sidecar is being read or written there is none yet.
     pub(crate) fn take_found(&self) -> Option<SavedEdit> {
-        let mut state = match self.0.try_lock() {
-            Ok(state) => state,
-            Err(TryLockError::Poisoned(error)) => error.into_inner(),
-            Err(TryLockError::WouldBlock) => return None,
-        };
+        let mut state = self.try_lock()?;
         let edit = state.found.take()?;
         if edit.recipe.is_some() {
             state.known.clone_from(&edit.recipe);
@@ -113,8 +130,8 @@ impl WatchedSidecar {
         }
     }
 
-    /// Read the sidecar if the file changed since the last call. Returns whether it holds an edit
-    /// for the document to take. A file that cannot be read, perhaps because it is only half
+    /// Read the sidecar if the file changed since the last call. Returns whether the document
+    /// has something to do about it. A file that cannot be read, perhaps because it is only half
     /// there, is tried again at the next call.
     pub(crate) fn check(&mut self) -> bool {
         let Ok(stamp) = self.stamp() else {

@@ -196,3 +196,8 @@ import-lut Warm-film.cube
 scroll section:Presence 0 -560
 drag adjustment:lut-amount -40 0
 shot luts
+
+keys escape
+keys secondary-,
+click settings-section:Plugins
+shot plugins

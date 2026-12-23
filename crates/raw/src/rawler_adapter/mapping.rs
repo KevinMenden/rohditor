@@ -70,6 +70,7 @@ pub(super) fn map_file_info(
         capture: map_capture_metadata(metadata, source_lens),
         embedded_preview,
         embedded_lens_correction: None,
+        baseline_exposure: None,
     }
 }
 

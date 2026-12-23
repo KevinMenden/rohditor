@@ -43,6 +43,7 @@ fn preview_queue_keeps_only_the_newest_revision_for_one_document() {
         frame: Arc::clone(&frame),
         recipe: EditRecipe::default(),
         options: PreviewOptions::default(),
+        plugins: PluginSet::default(),
         backend: PreviewBackend::Cpu,
         resolution: PreviewResolution::Fit,
     };
@@ -79,6 +80,7 @@ fn a_newer_preview_cancels_the_active_revision() {
         frame: Arc::clone(&frame),
         recipe: EditRecipe::default(),
         options: PreviewOptions::default(),
+        plugins: PluginSet::default(),
         backend: PreviewBackend::Cpu,
         resolution: PreviewResolution::Fit,
     };
@@ -148,6 +150,7 @@ fn local_adjustment_edits_reuse_the_demosaiced_preview_base() {
             frame: Arc::clone(&frame),
             recipe,
             options,
+            plugins: PluginSet::default(),
             backend: PreviewBackend::Cpu,
             resolution: PreviewResolution::Fit,
         };
@@ -244,6 +247,7 @@ fn downstream_edits_reuse_the_demosaiced_preview_base() {
         frame: Arc::clone(&frame),
         recipe: initial_recipe.clone(),
         options,
+        plugins: PluginSet::default(),
         backend: PreviewBackend::Cpu,
         resolution: PreviewResolution::Fit,
     };
@@ -271,6 +275,7 @@ fn downstream_edits_reuse_the_demosaiced_preview_base() {
             recipe
         },
         options,
+        plugins: PluginSet::default(),
         backend: PreviewBackend::Cpu,
         resolution: PreviewResolution::Fit,
     };
@@ -352,6 +357,7 @@ fn downstream_edits_reuse_the_demosaiced_preview_base() {
         frame: Arc::clone(&adjusted.frame),
         recipe: white_balance_recipe,
         options,
+        plugins: PluginSet::default(),
         backend: PreviewBackend::Cpu,
         resolution: PreviewResolution::Fit,
     };
@@ -408,6 +414,7 @@ fn gpu_preview_request_hands_a_resident_source_to_the_ui_without_cpu_display_con
         frame: Arc::new(fake_frame()),
         recipe: EditRecipe::default(),
         options,
+        plugins: PluginSet::default(),
         backend: PreviewBackend::GpuBase,
         resolution: PreviewResolution::Fit,
     };
@@ -458,6 +465,7 @@ fn gpu_preview_request_hands_a_resident_source_to_the_ui_without_cpu_display_con
             frame: Arc::new(fake_frame()),
             recipe: EditRecipe::default(),
             options,
+            plugins: PluginSet::default(),
             backend: PreviewBackend::GpuBase,
             resolution: PreviewResolution::SourceScale,
         },
@@ -608,6 +616,7 @@ fn source_scale_request_returns_full_crop_and_marks_one_to_one_diagnostics() {
         frame: Arc::new(fake_frame()),
         recipe: EditRecipe::default(),
         options,
+        plugins: PluginSet::default(),
         backend: PreviewBackend::Cpu,
         resolution: PreviewResolution::SourceScale,
     };
@@ -1011,6 +1020,7 @@ fn private_worker_opens_previews_and_exports_a_recipe_snapshot() -> Result<(), B
             None,
             rohditor_sidecar::PhotoId::original("photo.arw"),
             ExportCredits::default(),
+            PluginSet::default(),
         )
         .map_err(std::io::Error::other)?;
 
@@ -1076,6 +1086,7 @@ fn private_cached_cpu_preview_reports_bounded_memory_and_stage_skips() -> Result
         frame: Arc::clone(&frame),
         recipe: EditRecipe::default(),
         options,
+        plugins: PluginSet::default(),
         backend: PreviewBackend::Cpu,
         resolution: PreviewResolution::Fit,
     };
@@ -1107,6 +1118,7 @@ fn private_cached_cpu_preview_reports_bounded_memory_and_stage_skips() -> Result
             frame: Arc::clone(&frame),
             recipe,
             options,
+            plugins: PluginSet::default(),
             backend: PreviewBackend::Cpu,
             resolution: PreviewResolution::Fit,
         };
@@ -1309,6 +1321,7 @@ fn export_worker_writes_an_hdr_gain_map_jpeg() -> Result<(), Box<dyn Error>> {
             None,
             rohditor_sidecar::PhotoId::original("photo.arw"),
             ExportCredits::default(),
+            PluginSet::default(),
         )
         .map_err(std::io::Error::other)?;
 
@@ -1415,6 +1428,7 @@ fn export_worker_upscales_and_reports_progress() -> Result<(), Box<dyn Error>> {
             Some(UpscalerSource::Loaded(upscaler)),
             rohditor_sidecar::PhotoId::original("photo.arw"),
             ExportCredits::default(),
+            PluginSet::default(),
         )
         .map_err(std::io::Error::other)?;
 

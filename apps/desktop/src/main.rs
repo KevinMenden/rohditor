@@ -73,10 +73,11 @@ fn main() -> Result<ExitCode> {
     );
     let luts = LutLibrary::new(directories.config.as_deref());
     let workers = Workers {
-        session: SessionWorkers::start(
+        session: SessionWorkers::start_with_plugins(
             neural,
             mask_models,
             directories.noise_cache(),
+            &settings.plugins,
             luts.clone(),
         )?,
         library: LibraryWorker::start(

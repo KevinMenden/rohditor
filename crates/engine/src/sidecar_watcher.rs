@@ -17,7 +17,7 @@ use crate::disk_edit::{DiskEdit, WatchedSidecar};
 const INTERVAL: Duration = Duration::from_secs(1);
 
 /// Watches one sidecar at a time on a thread of its own, which sleeps while no photo is open.
-/// The frontend is woken when there is an edit for
+/// The frontend is woken when there is something to do for
 /// [`OpenDocument::load_disk_change`](crate::open_document::OpenDocument::load_disk_change).
 pub struct SidecarWatcher {
     requests: Option<Sender<Option<WatchedSidecar>>>,

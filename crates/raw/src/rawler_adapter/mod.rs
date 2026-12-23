@@ -36,8 +36,8 @@ use crate::{dng_encoding, dng_levels, dng_writer, layout, white_level};
 use mapping::{map_file_info, map_rect};
 use preview::encoded_preview;
 use source::{
-    SourceLensMetadata, embedded_lens_correction, map_source_identity, open_source,
-    source_encoding, source_lens_metadata, source_metadata,
+    SourceLensMetadata, baseline_exposure, embedded_lens_correction, map_source_identity,
+    open_source, source_encoding, source_lens_metadata, source_metadata,
 };
 
 /// `rawler` implementation of Rohditor's private decoder boundary.
@@ -164,6 +164,7 @@ impl RawlerSession {
         );
         (info.black_levels, info.white_levels) = self.levels(&raw_image);
         info.embedded_lens_correction = embedded_lens_correction(&self.source);
+        info.baseline_exposure = baseline_exposure(self.decoder.as_ref());
         self.info = Some(info.clone());
         Ok(info)
     }

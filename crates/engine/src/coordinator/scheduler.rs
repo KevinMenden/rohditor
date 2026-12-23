@@ -299,6 +299,7 @@ mod tests {
             frame: Arc::clone(frame),
             recipe: EditRecipe::default(),
             options: PreviewOptions::default(),
+            plugins: rohditor_core::PluginSet::default(),
             backend: PreviewBackend::Cpu,
             resolution: PreviewResolution::Fit,
         }

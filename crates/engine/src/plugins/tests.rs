@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 
 use rohditor_edit::{EditRecipe, PluginEdit};
@@ -18,7 +18,9 @@ fn install(plugins: &Path, folder: &str, edit: impl FnOnce(String) -> String) {
     fs::create_dir_all(&dir).expect("create the plugin folder");
     fs::copy(fixture().join(COMPONENT_FILE), dir.join(COMPONENT_FILE)).expect("copy component");
     let manifest = fs::read_to_string(fixture().join(MANIFEST_FILE)).expect("read manifest");
-    fs::write(dir.join(MANIFEST_FILE), edit(manifest)).expect("write manifest");
+    // Consent has dedicated tests below; the older discovery tests do not depend on it.
+    let manifest = edit(manifest).replace("capabilities = [\"bundle-read\"]\n", "");
+    fs::write(dir.join(MANIFEST_FILE), manifest).expect("write manifest");
 }
 
 fn discover(plugins: &Path, settings: &AppSettings) -> PluginRegistry {
@@ -142,6 +144,182 @@ fn disabled_plugins_are_not_loaded_until_turned_on() {
         .expect("listed")
         .enabled_plugin();
     assert!(again.is_some_and(|again| Arc::ptr_eq(again, &loaded)));
+}
+
+#[test]
+fn enabling_a_replaced_plugin_checks_its_new_capabilities() {
+    let plugins = tempfile::tempdir().expect("temporary directory");
+    install(plugins.path(), "test.fixture", |manifest| manifest);
+    let mut settings = AppSettings::default();
+    settings.set_plugin_enabled("test.fixture", false);
+    let mut registry = discover(plugins.path(), &settings);
+
+    let manifest_path = plugins.path().join("test.fixture").join(MANIFEST_FILE);
+    let manifest = fs::read_to_string(&manifest_path)
+        .expect("read manifest")
+        .replace(
+            "api_version = \"0.1\"",
+            "api_version = \"0.1\"\ncapabilities = [\"bundle-read\"]",
+        )
+        .replace("version = \"0.1.0\"", "version = \"0.2.0\"");
+    fs::write(&manifest_path, manifest).expect("replace manifest while disabled");
+    settings.set_plugin_enabled("test.fixture", true);
+    registry.apply(&settings);
+
+    let plugin = registry.get("test.fixture").expect("listed");
+    assert!(
+        matches!(
+            plugin.status(),
+            PluginStatus::ConsentRequired(reason) if reason.contains("bundle-read")
+        ),
+        "the new manifest must be checked before loading: {:?}",
+        plugin.status()
+    );
+    assert!(plugin.enabled_plugin().is_none());
+    assert_eq!(plugin.manifest().expect("new manifest").version, "0.2.0");
+
+    settings.set_accepted_plugin_capabilities(
+        "test.fixture",
+        BTreeSet::from(["bundle-read".to_owned()]),
+    );
+    registry.apply(&settings);
+    assert_eq!(
+        registry.get("test.fixture").expect("listed").status(),
+        PluginStatus::Enabled
+    );
+}
+
+#[test]
+fn capabilities_are_enforced_until_accepted() {
+    let plugins = tempfile::tempdir().expect("temporary directory");
+    install(plugins.path(), "test.fixture", |manifest| manifest);
+    // `install` removes the fixture capability for older tests; restore it for this one.
+    let manifest_path = plugins.path().join("test.fixture").join(MANIFEST_FILE);
+    let manifest = fs::read_to_string(&manifest_path)
+        .expect("read manifest")
+        .replace(
+            "api_version = \"0.1\"",
+            "api_version = \"0.1\"\ncapabilities = [\"bundle-read\"]",
+        );
+    fs::write(&manifest_path, manifest).expect("declare capability");
+
+    let mut settings = AppSettings::default();
+    let mut registry = discover(plugins.path(), &settings);
+    let installed = registry.get("test.fixture").expect("listed");
+    assert!(matches!(
+        installed.status(),
+        PluginStatus::ConsentRequired(reason) if reason.contains("bundle-read")
+    ));
+    assert!(installed.enabled_plugin().is_none());
+
+    settings.set_accepted_plugin_capabilities(
+        "test.fixture",
+        BTreeSet::from(["bundle-read".to_owned()]),
+    );
+    registry.apply(&settings);
+    let installed = registry.get("test.fixture").expect("listed");
+    assert_eq!(installed.status(), PluginStatus::Enabled);
+    assert!(installed.enabled_plugin().is_some());
+
+    settings.set_accepted_plugin_capabilities("test.fixture", BTreeSet::new());
+    registry.apply(&settings);
+    let installed = registry.get("test.fixture").expect("listed");
+    assert!(matches!(
+        installed.status(),
+        PluginStatus::ConsentRequired(_)
+    ));
+    assert!(installed.enabled_plugin().is_none());
+}
+
+#[test]
+fn reload_replaces_only_the_changed_runtime() {
+    let plugins = tempfile::tempdir().expect("temporary directory");
+    install(plugins.path(), "test.fixture", |manifest| manifest);
+    install(plugins.path(), "other.fixture", |manifest| {
+        manifest.replace("test.fixture", "other.fixture")
+    });
+    let settings = AppSettings::default();
+    let mut registry = discover(plugins.path(), &settings);
+    let old = Arc::clone(
+        registry
+            .get("test.fixture")
+            .and_then(InstalledPlugin::enabled_plugin)
+            .expect("loaded"),
+    );
+    let other = Arc::clone(
+        registry
+            .get("other.fixture")
+            .and_then(InstalledPlugin::enabled_plugin)
+            .expect("loaded"),
+    );
+
+    let manifest_path = plugins.path().join("test.fixture").join(MANIFEST_FILE);
+    let manifest = fs::read_to_string(&manifest_path)
+        .expect("read manifest")
+        .replace("version = \"0.1.0\"", "version = \"0.2.0\"");
+    fs::write(manifest_path, manifest).expect("update manifest");
+    registry.reload(&settings, "test.fixture");
+
+    let installed = registry.get("test.fixture").expect("listed");
+    assert_eq!(installed.manifest().expect("manifest").version, "0.2.0");
+    let new = installed.enabled_plugin().expect("reloaded");
+    assert!(!Arc::ptr_eq(&old, new));
+    let other_now = registry
+        .get("other.fixture")
+        .and_then(InstalledPlugin::enabled_plugin)
+        .expect("unchanged runtime");
+    assert!(Arc::ptr_eq(&other, other_now));
+}
+
+#[cfg(unix)]
+#[test]
+fn discovery_does_not_follow_a_symlinked_plugin_folder() {
+    let plugins = tempfile::tempdir().expect("temporary directory");
+    install(plugins.path(), "test.fixture", |manifest| manifest);
+    let linked = plugins.path().join("linked.fixture");
+    std::os::unix::fs::symlink(plugins.path().join("test.fixture"), &linked)
+        .expect("link plugin folder");
+
+    let registry = discover(plugins.path(), &AppSettings::default());
+    assert!(registry.get("linked.fixture").is_none());
+    assert!(registry.get("test.fixture").is_some());
+}
+
+#[cfg(unix)]
+#[test]
+fn discovery_rejects_symlinked_manifest_and_component_files() {
+    let plugins = tempfile::tempdir().expect("temporary directory");
+    install(plugins.path(), "manifest.fixture", |manifest| {
+        manifest.replace("test.fixture", "manifest.fixture")
+    });
+    install(plugins.path(), "component.fixture", |manifest| {
+        manifest.replace("test.fixture", "component.fixture")
+    });
+    let manifest_dir = plugins.path().join("manifest.fixture");
+    fs::remove_file(manifest_dir.join(MANIFEST_FILE)).expect("remove regular manifest");
+    std::os::unix::fs::symlink(
+        fixture().join(MANIFEST_FILE),
+        manifest_dir.join(MANIFEST_FILE),
+    )
+    .expect("link manifest");
+    let component_dir = plugins.path().join("component.fixture");
+    fs::remove_file(component_dir.join(COMPONENT_FILE)).expect("remove regular component");
+    std::os::unix::fs::symlink(
+        fixture().join(COMPONENT_FILE),
+        component_dir.join(COMPONENT_FILE),
+    )
+    .expect("link component");
+
+    let registry = discover(plugins.path(), &AppSettings::default());
+    for id in ["manifest.fixture", "component.fixture"] {
+        assert!(
+            matches!(
+                registry.get(id).expect("listed").status(),
+                PluginStatus::LoadError(reason) if reason.contains("links are not allowed")
+            ),
+            "{id}"
+        );
+    }
 }
 
 #[test]
