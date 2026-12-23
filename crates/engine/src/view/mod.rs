@@ -169,6 +169,12 @@ impl ViewState {
         }
     }
 
+    /// Keep showing the same when the image is replaced by one of another resolution, whose long
+    /// edge is `factor` times as long.
+    fn image_resized(&mut self, factor: f32) {
+        self.zoom /= factor;
+    }
+
     /// Where an image of `image_size` pixels is in a viewport centered at `viewport_center`.
     pub fn placement(
         &self,

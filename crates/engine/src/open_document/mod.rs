@@ -74,6 +74,8 @@ pub struct OpenDocument {
     comparison: Option<ComparisonPreview>,
     /// The photo the comparison shows instead of the before, if any.
     candidate: Option<Box<OpenDocument>>,
+    /// The candidate has a zoom of its own, and with it its own Source 1:1.
+    candidate_unlinked: bool,
     before_baseline: BeforeBaseline,
     /// The revision the next comparison's requests start at, so that results of
     /// an ended comparison are never taken for the new one's.
@@ -118,6 +120,7 @@ impl OpenDocument {
             preview: DocumentPreview::new(id),
             comparison: None,
             candidate: None,
+            candidate_unlinked: false,
             before_baseline: BeforeBaseline::default(),
             comparison_revision: 0,
             open_status: Some("Opening RAW file".to_owned()),

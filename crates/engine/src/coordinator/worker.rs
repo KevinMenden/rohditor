@@ -581,7 +581,9 @@ impl RenderCoordinator {
         recipe: EditRecipe,
         options: PreviewOptions,
     ) -> Result<(), String> {
-        self.cpu_fit_preview(ticket, ticket.document_id, frame, recipe, options)
+        let photo_id = ticket.document_id;
+        let resolution = PreviewResolution::Fit;
+        self.cpu_preview(ticket, photo_id, frame, recipe, options, resolution)
     }
 
     /// A preview in the comparison lane of the ticket's document, developing the photo
@@ -593,18 +595,20 @@ impl RenderCoordinator {
         frame: Arc<RawFrame>,
         recipe: EditRecipe,
         options: PreviewOptions,
+        resolution: PreviewResolution,
     ) -> Result<(), String> {
         debug_assert_eq!(ticket.lane, PreviewLane::Comparison);
-        self.cpu_fit_preview(ticket, photo_id, frame, recipe, options)
+        self.cpu_preview(ticket, photo_id, frame, recipe, options, resolution)
     }
 
-    fn cpu_fit_preview(
+    fn cpu_preview(
         &self,
         ticket: PreviewTicket,
         photo_id: u64,
         frame: Arc<RawFrame>,
         recipe: EditRecipe,
         options: PreviewOptions,
+        resolution: PreviewResolution,
     ) -> Result<(), String> {
         self.previews.queue(
             PreviewJob {
@@ -614,7 +618,7 @@ impl RenderCoordinator {
                 recipe,
                 options,
                 backend: PreviewBackend::Cpu,
-                resolution: PreviewResolution::Fit,
+                resolution,
             },
             &self.requests,
         )

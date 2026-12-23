@@ -66,12 +66,12 @@ fn display_name(photo: &OpenDocument) -> String {
     }
 }
 
-/// The names of the two photos compared, laid over the whole viewport: the candidate's, which is
-/// shown once it is `ready`, and the open photo's, each with its rating, label and flag. The
-/// `active` side is outlined.
+/// The names of the two photos compared, laid over the whole viewport: the candidate's, followed
+/// by a `note`, and the open photo's, each with its rating, label and flag. The `active` side is
+/// outlined.
 pub fn photo_marks(
     candidate: &OpenDocument,
-    ready: bool,
+    note: Option<&str>,
     open: &OpenDocument,
     active: PhotoSide,
     marks_of: impl Fn(&PhotoId) -> PhotoMarks,
@@ -84,12 +84,9 @@ pub fn photo_marks(
             .children(marks_row(marks_of(&photo.photo_id())))
     };
     let name = display_name(candidate);
-    let text = if candidate.error.is_some() {
-        format!("{name} · could not be opened")
-    } else if ready {
-        name
-    } else {
-        format!("{name} · opening…")
+    let text = match note {
+        Some(note) => format!("{name} · {note}"),
+        None => name,
     };
     div()
         .absolute()

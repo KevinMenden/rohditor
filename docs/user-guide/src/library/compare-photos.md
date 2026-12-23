@@ -19,11 +19,13 @@ on the right and step through the rest of a burst on the left.
 
 - If you select more than two photos, the arrow keys step through only those.
 - With auto-advance on, marking the left photo also shows the next one. The right photo stays.
-- Press <kbd>L</kbd> to zoom and pan each photo on its own, and again to link them.
+- Press <kbd>L</kbd> to zoom and pan each photo on its own, and again to link them. While unlinked,
+  the zoom shortcuts change the active photo.
 - Each photo is shown with its own edits. The develop panel always edits the photo on the right.
 - A selected photo that was open already stays open, on the right.
 - To compare photos selected in the filmstrip, use the right-click menu: <kbd>C</kbd> is the crop tool in
   the editor.
-- At 1:1 the photo on the left is softer, because it is enlarged from the fitted preview. Compare
-  sharpness at a smaller zoom.
+- To see which photo is in focus, press <kbd>Ctrl</kbd>+<kbd>1</kbd> for full size (1:1). The left
+  photo looks soft while its label says "loading 1:1…", so wait for that to go. Zooming with the
+  wheel alone only enlarges the fitted preview.
 - To compare one photo with how it was before your edits, see [Undo and compare](../editing/undo-and-compare.md).

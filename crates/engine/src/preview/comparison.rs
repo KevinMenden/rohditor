@@ -9,8 +9,11 @@
 //! It always renders on the CPU worker (see [`ComparisonRoute`]): the worker's
 //! cache keeps a level set for each lane, so a before that shares the edit's
 //! sensor work finds it there and a render of the before never evicts the edit's
-//! levels. A candidate is another photo, which the worker caches separately. It
-//! always shows the fitted preview; Source 1:1 is not compared.
+//! levels. A candidate is another photo, which the worker caches separately.
+//!
+//! The before is always the fitted preview. A candidate follows Source 1:1 with a
+//! source-scale frame of its own, so that the sharpness of two photos can be
+//! compared; when that cannot be rendered it goes back to the fitted preview.
 
 use std::sync::Arc;
 
@@ -50,6 +53,9 @@ pub struct ComparisonPreview {
     /// The edit is being dragged and the before would change with it: the shown
     /// frame is kept (and reported as not current) until the drag ends.
     held_back: bool,
+    /// The candidate's source-scale frame could not be rendered: it is shown
+    /// fitted until Source 1:1 is left.
+    source_scale_refused: bool,
 }
 
 impl ComparisonPreview {
@@ -68,6 +74,7 @@ impl ComparisonPreview {
             request: None,
             first_revision,
             held_back: false,
+            source_scale_refused: false,
         }
     }
 
@@ -83,10 +90,34 @@ impl ComparisonPreview {
     /// Which processor renders the comparison. Only the before of the same photo could be
     /// rendered from the edit's GPU source, so only it has a reason why it was not.
     pub fn route(&self) -> ComparisonRoute {
-        let same_photo = self.photo_id == self.preview.ticket(0).document_id;
         ComparisonRoute::Cpu {
-            reason: same_photo.then_some(GPU_SHARING_MISSING),
+            reason: (!self.shows_candidate()).then_some(GPU_SHARING_MISSING),
         }
+    }
+
+    const fn shows_candidate(&self) -> bool {
+        self.photo_id != self.preview.document_id()
+    }
+
+    /// Whether the candidate is shown fitted at Source 1:1 because its
+    /// source-scale frame could not be rendered.
+    pub const fn source_scale_refused(&self) -> bool {
+        self.source_scale_refused
+    }
+
+    /// A render of the comparison failed. Returns whether it was the latest
+    /// request, for a source-scale frame: the next [`Self::update`] then asks
+    /// for the fitted preview instead.
+    pub fn refuse_source_scale(&mut self, revision: Option<u64>) -> bool {
+        let refused = self.preview.source_scale_requested && self.job_report(revision, None);
+        self.source_scale_refused |= refused;
+        refused
+    }
+
+    /// Whether to render at source scale when shown like `edited`. The before
+    /// never is.
+    const fn wants_source_scale(&self, edited: &DocumentPreview) -> bool {
+        self.shows_candidate() && edited.source_scale_requested && !self.source_scale_refused
     }
 
     /// The comparison lane's preview state: its frame, source and status.
@@ -120,6 +151,7 @@ impl ComparisonPreview {
     ) -> bool {
         let presentation_changed = self.preview.full_frame_requested()
             != edited.full_frame_requested()
+            || self.preview.source_scale_requested != self.wants_source_scale(edited)
             || self.preview.neural_ready != edited.neural_ready;
         !presentation_changed
             && self.request.as_ref().is_some_and(|request| {
@@ -145,8 +177,9 @@ impl ComparisonPreview {
     }
 
     /// Show `recipe` as the before, presented like `edited` (with or without
-    /// the crop). Returns whether the before must be rendered again: a new
-    /// request was made that [`Self::queue`] must send to the worker.
+    /// the crop; a candidate also at source scale or fitted). Returns whether it
+    /// must be rendered again: a new request was made that [`Self::queue`] must
+    /// send to the worker.
     pub fn update(
         &mut self,
         edited: &DocumentPreview,
@@ -158,11 +191,13 @@ impl ComparisonPreview {
             return false;
         };
         self.held_back = false;
+        self.source_scale_refused &= edited.source_scale_requested;
         if self.asks_for(edited, &frame, &recipe, options) {
             return false;
         }
         self.preview
             .request_full_frame(edited.full_frame_requested());
+        self.preview.source_scale_requested = self.wants_source_scale(edited);
         self.preview.neural_ready = edited.neural_ready;
         let revision = self.next_revision();
         self.request = Some(PreviewRequest {
@@ -184,9 +219,12 @@ impl ComparisonPreview {
             return Ok(());
         };
         let request = self.preview.presented(&request).into_owned();
-        let ticket = self
-            .preview
-            .begin_request(request.revision, PreviewIntent::CommittedFit);
+        let (intent, resolution) = if self.preview.source_scale_requested {
+            (PreviewIntent::SourceScale, PreviewResolution::SourceScale)
+        } else {
+            (PreviewIntent::CommittedFit, PreviewResolution::Fit)
+        };
+        let ticket = self.preview.begin_request(request.revision, intent);
         self.preview.status = Some((
             ticket.revision,
             "Queued CPU preview of the comparison".to_owned(),
@@ -194,6 +232,7 @@ impl ComparisonPreview {
         info!(
             document_id = ticket.document_id,
             revision = ticket.revision,
+            ?resolution,
             route = ?self.route(),
             "comparison queued on the CPU worker"
         );
@@ -204,6 +243,7 @@ impl ComparisonPreview {
                 frame,
                 request.recipe,
                 request.options,
+                resolution,
             )
             .inspect_err(|_| self.preview.status = None)
     }
@@ -212,12 +252,12 @@ impl ComparisonPreview {
     pub fn accepts(&self, ticket: PreviewTicket) -> bool {
         self.request.as_ref().is_some_and(|request| {
             self.preview
-                .accepts(request.revision, ticket, PreviewIntent::CommittedFit)
+                .accepts(request.revision, ticket, self.preview.intent())
         })
     }
 
-    /// The worker finished a CPU before frame. Returns whether the frontend
-    /// should show its pixels.
+    /// The worker finished a CPU frame of the comparison. Returns whether the
+    /// frontend should show its pixels.
     pub fn cpu_frame_ready(
         &mut self,
         ticket: PreviewTicket,
@@ -225,11 +265,16 @@ impl ComparisonPreview {
         histogram: Histogram,
         diagnostics: WorkerPreviewDiagnostics,
     ) -> bool {
-        if resolution != PreviewResolution::Fit || !self.accepts(ticket) {
+        let source_scale = resolution == PreviewResolution::SourceScale;
+        if source_scale != self.preview.source_scale_requested || !self.accepts(ticket) {
             return false;
         }
         self.preview.release_gpu();
-        self.preview.source = Some(PreviewSource::developed(diagnostics.algorithm, false));
+        self.preview.source = Some(if source_scale {
+            PreviewSource::OneToOneCpu
+        } else {
+            PreviewSource::developed(diagnostics.algorithm, false)
+        });
         self.preview.diagnostics = Some(DocumentPreviewDiagnostics::cpu(diagnostics));
         self.preview.cpu_frame_installed(histogram, ticket.revision);
         self.preview.status = None;

@@ -19,7 +19,7 @@ use rohditor_edit::EditRecipe;
 mod candidate;
 
 use super::OpenDocument;
-use crate::coordinator::{RenderCoordinator, WorkerEvent, WorkerImage};
+use crate::coordinator::{JobKind, RenderCoordinator, WorkerEvent, WorkerImage};
 use crate::document::PreviewLane;
 use crate::preview::ComparisonPreview;
 
@@ -77,6 +77,7 @@ impl OpenDocument {
     /// Stop comparing: the other frame, its pending work, the levels the worker
     /// cached for it and a candidate go away. The edit's own are untouched.
     pub fn stop_comparison(&mut self, coordinator: &RenderCoordinator) {
+        self.candidate_unlinked = false;
         if let Some(candidate) = self.candidate.take() {
             coordinator.abandon(candidate.id);
         }
@@ -179,6 +180,15 @@ impl OpenDocument {
                 ComparisonEvent::Handled {
                     image: shown.then_some(image),
                 }
+            }
+            WorkerEvent::Failed {
+                document_id,
+                job: JobKind::Comparison,
+                revision,
+                message,
+                ..
+            } if document_id == self.id && self.source_scale_failed(revision, &message) => {
+                ComparisonEvent::Handled { image: None }
             }
             // The comparison is never prepared for the GPU while it renders on the CPU.
             WorkerEvent::GpuUploadReady { ticket, .. }

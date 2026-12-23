@@ -65,7 +65,42 @@ impl Session {
         } else {
             self.comparison.link();
         }
+        self.follow_link();
         cx.notify();
+    }
+
+    /// Render the candidate at the resolution of the edit while linked, or at its own.
+    fn follow_link(&mut self) {
+        if let Some(document) = self.document.as_mut() {
+            document.link_candidate(self.comparison.is_linked());
+            self.renderer.follow_comparison(document);
+        }
+    }
+
+    /// Show the whole candidate while it is unlinked, rendered at the fitted preview size.
+    pub fn show_candidate_fit(&mut self, cx: &mut Context<Self>) {
+        self.render_candidate_at_source_scale(false);
+        self.comparison.fit_candidate();
+        cx.notify();
+    }
+
+    /// Show one pixel of the unlinked candidate per device pixel, once it is rendered at source
+    /// resolution.
+    pub fn show_candidate_actual_size(&mut self, cx: &mut Context<Self>) {
+        self.render_candidate_at_source_scale(true);
+        let awaits = self
+            .document
+            .as_ref()
+            .is_some_and(OpenDocument::candidate_awaits_source_scale);
+        self.comparison.show_candidate_actual_size(awaits);
+        cx.notify();
+    }
+
+    fn render_candidate_at_source_scale(&mut self, source_scale: bool) {
+        if let Some(document) = self.document.as_mut() {
+            document.request_candidate_source_scale(source_scale);
+            self.renderer.follow_comparison(document);
+        }
     }
 
     /// Change the view of an unlinked candidate.
@@ -190,6 +225,10 @@ impl Session {
             ComparisonEvent::Other(event) => Some(*event),
             ComparisonEvent::Handled { image } => {
                 if let Some(image) = image {
+                    if document.candidate().is_some() {
+                        self.comparison
+                            .candidate_frame_ready([image.width as f32, image.height as f32]);
+                    }
                     self.display
                         .show_before_image(image.width, image.height, &image.pixels);
                 }
