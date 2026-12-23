@@ -196,6 +196,74 @@ fn photos_that_do_not_belong_together_are_named() -> TestResult {
     Ok(())
 }
 
+/// The photo at the scene's own exposure, and with 2 stops less and 2 stops more.
+fn bracket() -> Result<Burst, Box<dyn Error>> {
+    let bracket = Burst::new(0)?;
+    for (name, seed, exposure, time) in [
+        ("bright.dng", 1, 4.0, ratio(4, 50)),
+        ("middle.dng", 2, 1.0, ratio(1, 50)),
+        ("dark.dng", 3, 0.25, ratio(1, 200)),
+    ] {
+        bracket.write(name, seed, WIDTH, |frame| {
+            let black = frame.info.black_levels.values[0];
+            let white = frame.info.white_levels[0];
+            // Half of the scene clips in the middle photo.
+            let expose = |&sample: &u16| {
+                let light = f32::from(sample) - black;
+                (black + 2.5 * exposure * light).clamp(0.0, white) as u16
+            };
+            frame.mosaic = frame.mosaic.iter().map(expose).collect();
+            frame.info.capture.exposure_time = Some(time);
+        })?;
+    }
+    Ok(bracket)
+}
+
+#[test]
+fn a_bracket_becomes_one_photo_with_its_highlights() -> TestResult {
+    let bracket = bracket()?;
+    let output = bracket.merge(&["*.dng", "--mode", "hdr"])?;
+
+    let text = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{text}");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("2.0 stops more highlights"), "{stdout}");
+    let merged = RawlerDecoder::default().decode(&bracket.path("middle-merged.dng"))?;
+    let stops = merged.info.baseline_exposure.ok_or("no exposure")?;
+    assert!((stops - 2.0).abs() < 0.02, "{stops}");
+    let (black, white) = (
+        merged.info.black_levels.values[0],
+        merged.info.white_levels[0],
+    );
+    let mut brightest = 0;
+    for (i, sample) in merged.mosaic.iter().enumerate() {
+        let truth = 2.5 * scene(i % WIDTH, i / WIDTH);
+        let light = (f32::from(*sample) - black) / (white - black) * stops.exp2();
+        assert!((light - truth).abs() < 0.3, "{light} instead of {truth}");
+        brightest += usize::from(light > 1.2);
+    }
+    assert!(brightest > 1_000, "{brightest}");
+    Ok(())
+}
+
+#[test]
+fn photos_that_are_no_bracket_are_refused() -> TestResult {
+    let burst = Burst::new(2)?;
+    let message = burst.refusal(&["a.dng", "b.dng", "--mode", "hdr"])?;
+    assert!(message.contains("same exposure"), "{message}");
+    burst.write("unknown.dng", 7, WIDTH, |frame| {
+        frame.info.capture.iso = None;
+    })?;
+    let message = burst.refusal(&["a.dng", "unknown.dng", "--mode", "hdr"])?;
+    assert!(
+        message.contains("unknown.dng cannot be merged"),
+        "{message}"
+    );
+    let message = burst.refusal(&["a.dng", "b.dng", "--mode", "hdr", "--strength", "0.5"])?;
+    assert!(message.contains("less-noise"), "{message}");
+    Ok(())
+}
+
 #[test]
 fn an_existing_file_is_replaced_only_when_told_to() -> TestResult {
     let burst = Burst::new(2)?;

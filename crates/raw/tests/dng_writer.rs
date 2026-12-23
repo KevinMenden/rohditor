@@ -97,6 +97,7 @@ fn info() -> RawFileInfo {
         },
         embedded_preview: None,
         embedded_lens_correction: None,
+        baseline_exposure: Some(1.75),
     }
 }
 
@@ -163,6 +164,7 @@ fn samples_levels_areas_and_metadata_survive() -> Result<(), Box<dyn Error>> {
     );
     assert_eq!(info.orientation, own.orientation);
     assert_eq!(info.capture, own.capture);
+    assert_eq!(info.baseline_exposure, own.baseline_exposure);
     assert_eq!((&info.make, &info.model), (&own.make, &own.model));
 
     assert_eq!(info.color_matrices.len(), 2);

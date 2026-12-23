@@ -157,6 +157,7 @@ fn small_frame() -> RawFrame {
             capture: CaptureMetadata::default(),
             embedded_preview: None,
             embedded_lens_correction: None,
+            baseline_exposure: None,
         },
         row_stride: 8,
         mosaic: Arc::from(vec![1_000; 48]),

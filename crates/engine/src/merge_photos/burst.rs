@@ -1,12 +1,12 @@
-//! The steps of merging the files of a burst, free of threads. The background job runs them, and
+//! The steps of merging the files of a burst or a bracket, free of threads. The background job runs them, and
 //! so does the command line app.
 
 use std::path::{Path, PathBuf};
 
 use rohditor_core::ExportError;
 use rohditor_merge::{
-    BurstMerge, IsCancelled, MergeError, MergeStrength, Mismatch, check_compatible,
-    check_supported, sharpness,
+    BurstMerge, HdrMerge, IsCancelled, MergeError, MergeStrength, Mismatch, bracket_order,
+    check_bracket, check_compatible, check_supported, sharpness,
 };
 use rohditor_raw::{RawDecoder, RawError, RawFileInfo, RawFrame};
 use rohditor_sidecar::{PhotoId, SidecarError};
@@ -20,6 +20,8 @@ const MAX_NAMES: u32 = 10_000;
 pub enum MergePhotosError {
     #[error("merging needs at least two different photos")]
     TooFewPhotos,
+    #[error("the photos all have the same exposure; an HDR merge needs different ones")]
+    SameExposure,
     /// It names the photo.
     #[error(transparent)]
     Read(#[from] RawError),
@@ -64,7 +66,7 @@ pub enum MergeStep {
     Saving,
 }
 
-/// The files of a burst. Photos are decoded one at a time, and again for the merge after their
+/// The files of a burst or a bracket. Photos are decoded one at a time, and again for the merge after their
 /// sharpness was measured, so a long burst does not have to fit in memory.
 pub struct BurstFiles<'a> {
     pub decoder: &'a dyn RawDecoder,
@@ -73,28 +75,51 @@ pub struct BurstFiles<'a> {
 }
 
 impl BurstFiles<'_> {
-    /// Checks by the metadata alone that every photo can be merged with the one at `reference`.
+    /// Checks by the metadata alone that every photo can be merged with the one at `reference`
+    /// for less noise.
     ///
     /// # Errors
     /// The first problem found.
     pub fn check(&self, reference: usize) -> Result<(), MergePhotosError> {
+        self.check_each(reference, check_compatible).map(drop)
+    }
+
+    /// Checks by the metadata alone that the photos are a **Bracket**, and returns their
+    /// positions by their exposure, the darkest first.
+    ///
+    /// # Errors
+    /// The first problem found.
+    pub fn check_bracket(&self) -> Result<Vec<usize>, MergePhotosError> {
+        let infos = self.check_each(0, check_bracket)?;
+        let captures: Vec<_> = infos.iter().map(|info| &info.capture).collect();
+        // Every photo states its exposure, or the check would have failed.
+        bracket_order(&captures).ok_or(MergePhotosError::SameExposure)
+    }
+
+    fn check_each(
+        &self,
+        reference: usize,
+        check: fn(&RawFileInfo, &RawFileInfo) -> Result<(), Mismatch>,
+    ) -> Result<Vec<RawFileInfo>, MergePhotosError> {
         if self.photos.len() < 2 {
             return Err(MergePhotosError::TooFewPhotos);
         }
         let base = &self.photos[reference];
         let expected = self.probe(base)?;
         check_supported(&expected).map_err(|source| in_photo(base, source))?;
-        for photo in self.photos {
+        let check = |photo: &PathBuf| {
             self.checkpoint()?;
-            check_compatible(&expected, &self.probe(photo)?).map_err(|source| {
-                MergePhotosError::Mismatch {
+            let info = self.probe(photo)?;
+            match check(&expected, &info) {
+                Ok(()) => Ok(info),
+                Err(source) => Err(MergePhotosError::Mismatch {
                     photo: photo.clone(),
                     base: base.clone(),
                     source,
-                }
-            })?;
-        }
-        Ok(())
+                }),
+            }
+        };
+        self.photos.iter().map(check).collect()
     }
 
     /// The position of the sharpest photo, the first one if several are equally sharp.
@@ -117,7 +142,7 @@ impl BurstFiles<'_> {
         Ok(best.0)
     }
 
-    /// Merges the other photos into the one at `base`.
+    /// Merges the other photos into the one at `base` for less noise.
     ///
     /// # Errors
     /// When a photo cannot be read or merged, or after a cancel.
@@ -128,24 +153,53 @@ impl BurstFiles<'_> {
         progress: &mut dyn FnMut(MergeStep),
     ) -> Result<RawFrame, MergePhotosError> {
         let photo = &self.photos[base];
-        let mut burst = BurstMerge::new(self.decode(photo)?, strength, self.is_cancelled)
+        let mut merge = BurstMerge::new(self.decode(photo)?, strength, self.is_cancelled)
             .map_err(|source| in_photo(photo, source))?;
-        let others = (self.photos.iter().enumerate()).filter(|(index, _)| *index != base);
-        for (done, (_, photo)) in others.enumerate() {
+        let others = (0..self.photos.len()).filter(|index| *index != base);
+        self.add_each(others, progress, |frame| {
+            merge.add(frame, self.is_cancelled)
+        })?;
+        merge.finish(self.is_cancelled).map_err(finishing)
+    }
+
+    /// Merges a **Bracket** into the photo at `base`. `order` comes from [`Self::check_bracket`].
+    ///
+    /// # Errors
+    /// When a photo cannot be read or merged, or after a cancel.
+    pub fn merge_hdr(
+        &self,
+        base: usize,
+        order: &[usize],
+        progress: &mut dyn FnMut(MergeStep),
+    ) -> Result<RawFrame, MergePhotosError> {
+        let photo = &self.photos[base];
+        let mut merge = HdrMerge::new(self.decode(photo)?, self.is_cancelled)
+            .map_err(|source| in_photo(photo, source))?;
+        // From the base to the darkest photo, then the brighter ones.
+        let darker = order.iter().take_while(|index| **index != base).count();
+        let (darker, brighter) = order.split_at(darker);
+        let others = darker.iter().rev().chain(&brighter[1..]).copied();
+        self.add_each(others, progress, |frame| {
+            merge.add(frame, self.is_cancelled)
+        })?;
+        merge.finish(self.is_cancelled).map_err(finishing)
+    }
+
+    fn add_each(
+        &self,
+        others: impl Iterator<Item = usize>,
+        progress: &mut dyn FnMut(MergeStep),
+        mut add: impl FnMut(&RawFrame) -> Result<(), MergeError>,
+    ) -> Result<(), MergePhotosError> {
+        for (done, index) in others.enumerate() {
             progress(MergeStep::Merging {
                 number: done + 1,
                 total: self.photos.len() - 1,
             });
-            burst
-                .add(&self.decode(photo)?, self.is_cancelled)
-                .map_err(|source| in_photo(photo, source))?;
+            let photo = &self.photos[index];
+            add(&self.decode(photo)?).map_err(|source| in_photo(photo, source))?;
         }
-        burst
-            .finish(self.is_cancelled)
-            .map_err(|source| match source {
-                MergeError::Cancelled => MergePhotosError::Cancelled,
-                source => MergePhotosError::Finish(source),
-            })
+        Ok(())
     }
 
     fn probe(&self, photo: &Path) -> Result<RawFileInfo, MergePhotosError> {
@@ -173,6 +227,13 @@ fn in_photo(photo: &Path, source: MergeError) -> MergePhotosError {
             photo: photo.to_owned(),
             source,
         },
+    }
+}
+
+fn finishing(source: MergeError) -> MergePhotosError {
+    match source {
+        MergeError::Cancelled => MergePhotosError::Cancelled,
+        source => MergePhotosError::Finish(source),
     }
 }
 

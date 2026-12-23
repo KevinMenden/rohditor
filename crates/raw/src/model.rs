@@ -184,6 +184,10 @@ pub struct RawFileInfo {
     /// that Rohditor reads.
     #[serde(default)]
     pub embedded_lens_correction: Option<EmbeddedLensCorrection>,
+    /// How many stops brighter than its samples the photo is meant to open: the
+    /// `BaselineExposure` of a DNG. Developing does not apply it yet.
+    #[serde(default)]
+    pub baseline_exposure: Option<f32>,
 }
 
 /// Stable-enough identity facts captured when a source is opened.

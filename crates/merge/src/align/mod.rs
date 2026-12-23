@@ -9,8 +9,8 @@ mod matching;
 mod tile_shifts;
 mod whole_image;
 
-pub(crate) use tile_shifts::{TileShifts, tile_count};
-pub(crate) use whole_image::Movement;
+pub(crate) use tile_shifts::{TileShifts, find_shifts, tile_count};
+pub(crate) use whole_image::{Movement, find_movement};
 
 use crate::noise::NoiseModel;
 use crate::pyramid::Pyramid;
@@ -23,6 +23,6 @@ pub(crate) fn align(
     noise: &NoiseModel,
     is_cancelled: IsCancelled,
 ) -> Result<TileShifts, MergeError> {
-    let movement = whole_image::find_movement(base, other, noise, is_cancelled)?;
-    tile_shifts::find_shifts(base, other, movement, noise, is_cancelled)
+    let movement = find_movement(base, other, noise, is_cancelled)?;
+    find_shifts(base, other, movement, noise, is_cancelled)
 }

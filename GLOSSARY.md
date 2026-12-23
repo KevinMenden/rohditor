@@ -43,12 +43,24 @@ A linear, display-referred image whose values may exceed 1.0, used for HDR outpu
 Several **Raw frames** of the same scene, taken right after each other by one camera with the same exposure (`check_compatible` in `rohditor-merge`).
 _Avoid_: series, stack (that is for focus or stars)
 
+**Bracket**:
+Several **Raw frames** of the same scene by one camera with different exposures (`check_bracket` in `rohditor-merge`).
+_Avoid_: exposure series, burst (that has one exposure)
+
 **Merge**:
-Combining a **Burst** into one new **Raw frame** with less noise, before any editing (`BurstMerge` in `rohditor-merge`). The result is a **Mosaic** again, with its samples scaled to use 16 bits. The app saves it as a DNG beside the **Base photo**, with that photo's edits except for the noise reduction (`PhotoMerge` in `rohditor-engine`).
+Combining a **Burst** into one new **Raw frame** with less noise, before any editing (`BurstMerge` in `rohditor-merge`). The result is a **Mosaic** again, with its samples scaled to use 16 bits. The app saves it as a DNG beside the **Base photo**, with that photo's edits except for the noise reduction (`PhotoMerge` in `rohditor-engine`). A **Bracket** is combined by an **HDR merge** instead.
 _Avoid_: stack, fuse
 
+**HDR merge**:
+Combining a **Bracket** into one new **Raw frame** with the highlights of its darkest frame and the clean shadows of its brightest one (`HdrMerge` in `rohditor-merge`). The result clips where the darkest frame does, so its samples are darker than those of the **Base photo**. The **Baseline exposure** says by how much.
+_Avoid_: HDR (alone; that is also a kind of **Export**), exposure fusion (that blends finished pictures)
+
+**Baseline exposure**:
+How many stops brighter than its samples a photo is meant to open, from the `BaselineExposure` tag of a DNG (`baseline_exposure` in `RawFileInfo`). An **HDR merge** writes it. Developing does not apply it yet.
+_Avoid_: exposure compensation, Exposure (that is the user's adjustment)
+
 **Base photo**:
-The frame of a **Burst** that a **Merge** aligns the others to. The result shows its moment: what does not match it is left out. The sharpest frame makes the best one (`sharpness` in `rohditor-merge`).
+The frame of a **Burst** or **Bracket** that a **Merge** aligns the others to. The result shows its moment: what does not match it is left out. The sharpest frame makes the best one (`sharpness` in `rohditor-merge`), for an **HDR merge** the one in the middle of the exposures.
 _Avoid_: reference frame, base (that is the pipeline's **Base**)
 
 **Site plane**:

@@ -7,7 +7,7 @@ use crate::MergeError;
 
 /// A sample at least this bright (0 is black, 1 is white) counts as clipped: its value no longer
 /// follows the light.
-const CLIPPED: f32 = 0.99;
+pub(crate) const CLIPPED: f32 = 0.99;
 
 /// The smallest site plane that can be aligned.
 const MIN_SIDE: usize = 32;
@@ -63,6 +63,14 @@ impl<'a> SitePlanes<'a> {
     /// frame without a clipped area does not show where the sensor clips.
     pub(crate) fn clipping_with(&self, base: &Self, site: usize) -> f32 {
         CLIPPED * (self.raw_range(site) * base.scale[site]).min(1.0)
+    }
+
+    /// The normalized value at which the first site clips, 1 or lower, on the scale of `base` as
+    /// for [`Self::clipping_with`].
+    pub(crate) fn white_on_scale_of(&self, base: &Self) -> f32 {
+        (0..4)
+            .map(|site| self.clipping_with(base, site) / CLIPPED)
+            .fold(1.0, f32::min)
     }
 
     pub(crate) const fn width(&self) -> usize {
@@ -123,7 +131,7 @@ pub fn check_supported(info: &RawFileInfo) -> Result<(), MergeError> {
     bayer_pattern(info).map(drop)
 }
 
-fn bayer_pattern(info: &RawFileInfo) -> Result<BayerPattern, MergeError> {
+pub(crate) fn bayer_pattern(info: &RawFileInfo) -> Result<BayerPattern, MergeError> {
     match &info.photometric_interpretation {
         PhotometricInterpretation::Cfa { pattern } if info.components_per_pixel == 1 => {
             BayerPattern::parse(&pattern.name, pattern.width, pattern.height)
