@@ -23,7 +23,7 @@ assert_no_dependencies rohditor-retouch 'rohditor-(core|gpu|engine|cli|desktop|r
 assert_no_dependencies rohditor-gainmap 'rohditor-(core|image|demosaic|edit|gpu|raw|engine|cli|desktop|highlight|optics|color|look|mask|detail|catalog|camera-profile|reference)'
 # The phone app edits smart previews, so the format stays free of the RAW side and the pipeline:
 # `rohditor-image` is its only workspace dependency.
-if cargo tree --locked --edges normal --prefix none --package rohditor-smartpreview \
+if cargo tree --locked --target all --edges normal --prefix none --package rohditor-smartpreview \
     | tail -n +2 | grep -E '^rohditor-' | grep -Evq '^rohditor-image '; then
     echo "rohditor-smartpreview depends on a workspace crate other than rohditor-image" >&2
     exit 1
@@ -50,7 +50,7 @@ if grep -rl 'rohditor-mcp' --include=Cargo.toml crates | grep -v '^crates/mcp/';
     exit 1
 fi
 # The ACP client stays apart from the rest: frontends connect it to the MCP server.
-if cargo tree --locked --edges normal --prefix none --package rohditor-agent \
+if cargo tree --locked --target all --edges normal --prefix none --package rohditor-agent \
     | tail -n +2 | grep -Eq '^rohditor-'; then
     echo "rohditor-agent depends on another workspace crate" >&2
     exit 1
@@ -61,14 +61,14 @@ assert_no_dependencies rohditor-cli 'rohditor-desktop'
 assert_no_dependencies rohditor-mobile \
     'rohditor-(raw|demosaic|highlight|optics|gpu|engine|cli|desktop)'
 # It renders with core without the `raw` feature, which must leave those crates out as well.
-if cargo tree --locked --edges normal --prefix none --package rohditor-core --no-default-features \
+if cargo tree --locked --target all --edges normal --prefix none --package rohditor-core --no-default-features \
     | grep -Eq '^rohditor-(raw|demosaic|highlight|optics) '; then
     echo "rohditor-core without its raw feature depends on a RAW-side crate" >&2
     exit 1
 fi
 # The shared app directories stay a leaf.
 # (`tail` skips the package itself, which `cargo tree` lists first.)
-if cargo tree --locked --edges normal --prefix none --package rohditor-app-dirs \
+if cargo tree --locked --target all --edges normal --prefix none --package rohditor-app-dirs \
     | tail -n +2 | grep -Eq '^rohditor-'; then
     echo "rohditor-app-dirs depends on another workspace crate" >&2
     exit 1
