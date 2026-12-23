@@ -108,7 +108,15 @@ impl LutLibrary {
 
     /// Import files one after the other (see [`LutStore::import`]).
     pub fn import(&self, paths: &[PathBuf]) -> Vec<Result<InstalledLut, String>> {
-        self.change(|store| paths.iter().map(|path| store.import(path)).collect())
+        let results: Vec<_> =
+            self.change(|store| paths.iter().map(|path| store.import(path)).collect());
+        // Importing a file again repairs it.
+        let mut unreadable = lock(&self.0.unreadable);
+        for lut in results.iter().flatten() {
+            unreadable.remove(&lut.content_hash);
+        }
+        drop(unreadable);
+        results
     }
 
     /// See [`LutStore::remove`].
@@ -127,8 +135,6 @@ impl LutLibrary {
         if let Some(shared) = self.0.store.get() {
             *shared.write().unwrap_or_else(PoisonError::into_inner) = Arc::new(store);
         }
-        // Files may have been repaired.
-        lock(&self.0.unreadable).clear();
         result
     }
 
@@ -214,6 +220,12 @@ mod tests {
         assert!(matches!(warning, Some(LutWarning::Unreadable { .. })));
         assert_eq!(library.problem(&film.look()), warning);
         assert!(!library.applies_to(&recipe));
+
+        // A refused file repairs nothing.
+        library.import(std::slice::from_ref(&film.path))[0]
+            .as_ref()
+            .unwrap_err();
+        assert_eq!(library.problem(&film.look()), warning);
 
         library.import(&[original])[0].as_ref().unwrap();
         assert_eq!(library.problem(&film.look()), None);
