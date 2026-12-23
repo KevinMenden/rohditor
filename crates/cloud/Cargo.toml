@@ -1,0 +1,21 @@
+[package]
+name = "rohditor-cloud"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Keeps a folder of sidecars and smart previews in sync with a cloud folder, whatever the provider"
+
+[dependencies]
+base64.workspace = true
+rohditor-sidecar = { path = "../sidecar" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+rohditor-edit = { path = "../edit" }
+tempfile = "3"
+
+[lints]
+workspace = true

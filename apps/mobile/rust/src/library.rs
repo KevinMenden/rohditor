@@ -11,7 +11,10 @@ use std::path::Path;
 
 use rohditor_core::{default_recipe, upstream_hash};
 use rohditor_edit::{EditRecipe, WhiteBalance};
-use rohditor_sidecar::{PhotoId, SIDECAR_SUFFIX, load_edit, load_marks, parse_copy_sidecar_name};
+use rohditor_sidecar::{
+    PhotoId, SIDECAR_SUFFIX, load_edit, load_marks, parse_conflict_copy_name,
+    parse_copy_sidecar_name,
+};
 use rohditor_smartpreview::{
     SMART_PREVIEW_SUFFIX, read_smart_preview_metadata, smart_preview_path,
 };
@@ -40,10 +43,13 @@ pub(crate) fn list(folder: &Path) -> io::Result<Vec<Photo>> {
         .collect())
 }
 
-/// The RAW file name that a smart preview or sidecar belongs to. `None` for other files and the
-/// hidden ones that a write leaves behind when it is interrupted.
+/// The RAW file name that a smart preview or sidecar belongs to. `None` for other files, conflict
+/// copies, and the hidden ones that a write leaves behind when it is interrupted.
 fn raw_name(name: &OsStr) -> Option<String> {
     let name = name.to_str().filter(|name| !name.starts_with('.'))?;
+    if parse_conflict_copy_name(name).is_some() {
+        return None;
+    }
     [SMART_PREVIEW_SUFFIX, SIDECAR_SUFFIX]
         .iter()
         .find_map(|suffix| name.strip_suffix(suffix))
@@ -138,7 +144,13 @@ mod tests {
         update_marks(&copy, |marks| marks.with(MarksChange::Rating(1))).expect("rate the copy");
         let without = PhotoId::original(folder.path().join("a.ARW"));
         save_recipe(&without, &EditRecipe::default()).expect("save");
-        for other in ["notes.txt", ".c.ARW.rohsmart.1.0.tmp", ".d.ARW.rohsmart"] {
+        for other in [
+            "notes.txt",
+            ".c.ARW.rohsmart.1.0.tmp",
+            ".d.ARW.rohsmart",
+            "b.ARW.conflict-phone.rohdit",
+            "b.ARW.copy-2.conflict-phone.rohdit",
+        ] {
             fs::write(folder.path().join(other), "x").expect("write");
         }
 

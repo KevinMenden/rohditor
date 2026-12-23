@@ -15,10 +15,12 @@
 //! so a recipe saved in the background and a rating never undo each other.
 //! A sidecar that a newer version wrote is only read (`version`).
 
+mod merge;
 mod photo_metadata;
 mod snapshots;
 mod version;
 mod virtual_copies;
+mod whole;
 
 use std::fs;
 use std::io;
@@ -36,12 +38,14 @@ use crate::PhotoId;
 use crate::marks::PhotoMarks;
 use crate::photo_metadata::PhotoMetadata;
 use crate::storage;
+pub use merge::{MergedSidecar, merge_sidecars};
 pub use photo_metadata::{load_photo_metadata, update_photo_metadata};
 pub use snapshots::{
     MAX_SNAPSHOTS, Snapshot, SnapshotError, SnapshotList, add_snapshot, delete_snapshot,
     load_snapshots, rename_snapshot, replace_snapshot,
 };
 pub use virtual_copies::{create_copy, delete_copy, list_copies};
+pub use whole::{EMPTY_SIDECAR, is_removed_when_cleared, is_sidecar, replace_sidecar};
 
 /// Raise it with every new field, so that versions without the field leave the file alone.
 const PROJECT_FORMAT_VERSION: u32 = 1;
