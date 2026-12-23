@@ -21,8 +21,8 @@ use rohditor_edit::EditRecipe;
 use rohditor_raw::{RawDecoder, RawError, RawFrame};
 use rohditor_sidecar::{PhotoId, SidecarError, load_recipe};
 use rohditor_smartpreview::{
-    SmartPreview, SmartPreviewError, read_smart_preview_metadata, smart_preview_path,
-    write_smart_preview,
+    SmartPreview, SmartPreviewError, encode_smart_preview, read_smart_preview_metadata,
+    smart_preview_path, write_smart_preview_bytes,
 };
 use thiserror::Error;
 
@@ -80,7 +80,7 @@ impl SmartPreviews {
         cancellation: &CancellationToken,
     ) -> Result<(), RefreshError> {
         let preview = self.develop(raw_file, frame, cancellation)?;
-        store(raw_file, &preview)
+        store(raw_file, &encode_smart_preview(&preview)?)
     }
 
     fn develop(
@@ -100,8 +100,9 @@ impl SmartPreviews {
     }
 }
 
-fn store(raw_file: &Path, preview: &SmartPreview) -> Result<(), RefreshError> {
-    Ok(write_smart_preview(&destination(raw_file)?, preview)?)
+/// Write the encoded smart preview of `raw_file`.
+fn store(raw_file: &Path, bytes: &[u8]) -> Result<(), RefreshError> {
+    Ok(write_smart_preview_bytes(&destination(raw_file)?, bytes)?)
 }
 
 fn destination(raw_file: &Path) -> Result<PathBuf, RefreshError> {

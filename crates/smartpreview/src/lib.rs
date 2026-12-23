@@ -56,5 +56,5 @@ pub use file::{
     read_smart_preview_metadata, smart_preview_path,
 };
 #[cfg(feature = "encode")]
-pub use file::{encode_smart_preview, write_smart_preview};
+pub use file::{encode_smart_preview, write_smart_preview, write_smart_preview_bytes};
 pub use preview::{MAX_LONG_EDGE, SmartPreview, SmartPreviewMetadata};
