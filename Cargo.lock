@@ -6172,12 +6172,14 @@ name = "rohditor-cloud"
 version = "0.16.0"
 dependencies = [
  "base64 0.22.1",
+ "percent-encoding",
  "rohditor-edit",
  "rohditor-sidecar",
  "serde",
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",
+ "ureq",
 ]
 
 [[package]]
@@ -6261,6 +6263,7 @@ dependencies = [
  "rohditor-gpu",
  "rohditor-image",
  "rohditor-mcp",
+ "rohditor-merge",
  "rohditor-neural",
  "rohditor-raw",
  "rohditor-sidecar",
@@ -6312,6 +6315,7 @@ dependencies = [
  "rohditor-image",
  "rohditor-look",
  "rohditor-lut",
+ "rohditor-merge",
  "rohditor-neural",
  "rohditor-plugin",
  "rohditor-raw",

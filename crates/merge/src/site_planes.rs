@@ -115,6 +115,14 @@ pub(crate) fn is_clipped(normalized: f32) -> bool {
     normalized >= CLIPPED
 }
 
+/// Checks that a photo is a Bayer mosaic, which its metadata alone tells.
+///
+/// # Errors
+/// [`MergeError::Unsupported`] when it is not.
+pub fn check_supported(info: &RawFileInfo) -> Result<(), MergeError> {
+    bayer_pattern(info).map(drop)
+}
+
 fn bayer_pattern(info: &RawFileInfo) -> Result<BayerPattern, MergeError> {
     match &info.photometric_interpretation {
         PhotometricInterpretation::Cfa { pattern } if info.components_per_pixel == 1 => {

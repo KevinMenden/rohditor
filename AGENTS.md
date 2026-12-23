@@ -29,8 +29,9 @@ A frontend can enter the stack at any level; each level only depends on the ones
    of 1 and 2: render/export workers with preview scheduling (`coordinator/`), preview caches
    (`preview_cache/`), undo-aware edit sessions (`document.rs`), the per-document preview
    runtime with resident GPU frames and CPU fallback (`preview/`), toolkit-neutral zoom/pan
-   (`view.rs`), background recipe saving (`persistence.rs`, over `rohditor-sidecar`) and smart
-   preview writing (`smart_previews/`), settings,
+   (`view.rs`), background recipe saving (`persistence.rs`, over `rohditor-sidecar`), noticing
+   sidecars that somebody else changed (`sidecar_watcher.rs`) and smart preview writing
+   (`smart_previews/`), settings,
    session and camera-profile storage, and the catalog thumbnail worker. It is toolkit-free: frontends are woken through a plain callback (`WakeFn`), receive
    plain pixel buffers, inject their own wgpu device/adapter, and pass configuration directories
    in explicitly. The engine does not wrap or re-export the lower crates, and nothing below it

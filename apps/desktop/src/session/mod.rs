@@ -16,6 +16,7 @@ mod export_presets;
 mod headroom;
 mod mask_tint;
 mod masks;
+mod merge;
 mod models;
 mod object_selection;
 mod optics;
@@ -45,6 +46,7 @@ use rohditor_engine::catalog::CatalogState;
 use rohditor_engine::coordinator::RenderCoordinator;
 use rohditor_engine::copy_paste::CopiedSettings;
 use rohditor_engine::diagnostics::{Diagnostics, DiagnosticsSources};
+use rohditor_engine::disk_edit::DiskEdit;
 use rohditor_engine::export_choices;
 use rohditor_engine::export_options::ExportOptions;
 use rohditor_engine::export_presets::ExportPresetStore;
@@ -53,6 +55,7 @@ use rohditor_engine::noise_cache::NoiseCache;
 use rohditor_engine::open_document::{BeforeBaseline, OpenDocument};
 use rohditor_engine::presets::PresetStore;
 use rohditor_engine::preview::WgpuContext;
+use rohditor_engine::sidecar_watcher::SidecarWatcher;
 use rohditor_engine::smart_previews::SmartPreviewWriter;
 use rohditor_engine::tabs::OpenTabs;
 use rohditor_engine::tools::{ActiveTool, ToneTargetDrag};
@@ -65,9 +68,11 @@ pub use copy_paste::{SettingsPasted, without as without_photo};
 pub use display::Display;
 use display::DisplaySlot;
 pub use editing::EditPhase;
+pub use merge::{MergeChoices, MergeEnded, MergeProgress};
 pub use presets::PresetEntry;
 use presets::Presets;
 use renderer::Renderer;
+pub use saving::EditChangedOnDisk;
 use saving::Saves;
 use settings::SettingsFile;
 pub use settings::{ModelInstall, StartupChoices, StartupSettings};
@@ -81,9 +86,10 @@ use crate::wake::{self, Woken};
 pub struct SessionWorkers {
     coordinator: RenderCoordinator,
     saves: Saves,
+    sidecar_watcher: SidecarWatcher,
     smart_previews: SmartPreviewWriter,
     woken: Woken,
-    /// Wakes the session for the batch export, which has a worker of its own.
+    /// Wakes the session for the batch export and the merge, which have workers of their own.
     wake: WakeFn,
     neural: Option<Arc<NeuralDemosaicer>>,
     /// Runs the segmentation models of the AI masks (subject, sky).
@@ -116,6 +122,7 @@ impl SessionWorkers {
             )?,
             mask_models,
             saves: Saves::start(wake.clone())?,
+            sidecar_watcher: SidecarWatcher::start(wake.clone())?,
             smart_previews: SmartPreviewWriter::start(neural.clone())?,
             woken,
             wake,
@@ -133,6 +140,7 @@ pub struct Session {
     tabs: OpenTabs,
     display: DisplaySlot,
     saves: Saves,
+    sidecar_watcher: SidecarWatcher,
     smart_previews: SmartPreviewWriter,
     profiles: CameraProfileRegistry,
     presets: Presets,
@@ -162,6 +170,8 @@ pub struct Session {
     export_presets: ExportPresetStore,
     /// The batch export that is running.
     batch: Option<batch::ActiveBatch>,
+    /// The merge that is running.
+    merge: Option<merge::ActiveMerge>,
     wake: WakeFn,
     neural: Option<Arc<NeuralDemosaicer>>,
     /// Makes the AI masks of the open document.
@@ -213,6 +223,7 @@ impl Session {
             tabs: OpenTabs::default(),
             display: DisplaySlot::new(copies),
             saves: workers.saves,
+            sidecar_watcher: workers.sidecar_watcher,
             smart_previews: workers.smart_previews,
             profiles,
             presets: Presets::new(presets, packs),
@@ -231,6 +242,7 @@ impl Session {
             batch_naming: last_export.choices.naming,
             export_presets,
             batch: None,
+            merge: None,
             wake: workers.wake,
             neural: workers.neural,
             masks: workers.masks,
@@ -341,6 +353,8 @@ impl Session {
             document.open_status = None;
             document.error = Some(error);
         }
+        self.sidecar_watcher
+            .watch(id.clone(), document.disk.clone());
         self.document = Some(document);
         // The mode stays while photos are switched.
         self.start_comparison();
@@ -352,11 +366,16 @@ impl Session {
     fn new_document(&mut self, photo: rohditor_sidecar::PhotoId) -> OpenDocument {
         let (edit, warning) = self.stored_edit(&photo);
         let new_photo = edit.recipe.is_none();
+        let disk = match self.saves.queued_disk_edit(&photo) {
+            Some(queued) => queued.clone(),
+            None => DiskEdit::new(&edit),
+        };
         let recipe = edit.recipe.unwrap_or_else(|| default_recipe(None));
         let id = self.next_document_id;
         self.next_document_id += 1;
-        let mut document =
-            OpenDocument::opening(id, photo.path.clone(), recipe, warning).with_copy(photo.copy);
+        let mut document = OpenDocument::opening(id, photo.path.clone(), recipe, warning)
+            .with_copy(photo.copy)
+            .with_disk_edit(disk);
         if new_photo {
             document.mark_new_photo(self.renderer.settings.auto_noise_reduction());
         }
@@ -416,6 +435,7 @@ impl Session {
         }
         self.tool = ActiveTool::default();
         self.save_now();
+        self.sidecar_watcher.stop_watching();
         self.display.clear();
         self.mask_tint.clear();
         self.headroom.clear();
@@ -441,6 +461,7 @@ impl Session {
     pub fn shut_down(&mut self, cx: &mut Context<Self>) {
         self.close_document(cx);
         self.saves.shut_down();
+        self.sidecar_watcher.shut_down();
         self.smart_previews.shut_down();
         self.renderer.release_gpu();
     }
@@ -456,14 +477,13 @@ impl Session {
         self.process_worker_events();
         self.process_mask_events();
         self.process_batch_events(cx);
+        self.process_merge_events(cx);
         self.announce_pick(cx);
         self.grab_sampled_tone(cx);
-        for saved in self.saves.process_results(self.document.as_mut()) {
-            self.refresh_smart_preview(saved.path());
-            cx.emit(SidecarSaved(saved));
-        }
-        self.process_snapshot_results(cx);
+        self.process_saves(cx);
+        self.load_disk_change(cx);
         self.begin_batch(cx);
+        self.begin_merge(cx);
         let mut delays = Vec::new();
         if let Some(document) = self.document.as_mut() {
             self.tool.sync(document.edits.recipe());

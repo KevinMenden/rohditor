@@ -1,5 +1,7 @@
 //! The export dialog.
 
+use std::path::PathBuf;
+
 use rohditor_engine::export_options::{ExportKind, SizeMode};
 
 use super::*;
@@ -46,6 +48,43 @@ fn the_export_dialog_offers_the_options_of_the_format() {
     harness.draw();
     assert_eq!(harness.lookup("export-dialog"), None);
     assert_eq!(options(&mut harness), defaults);
+}
+
+#[test]
+#[ignore = "requires a wgpu adapter and ROHDITOR_RAW"]
+fn a_file_the_chooser_asked_about_is_replaced() {
+    let Some((mut harness, first, _)) = opened("export-replace") else {
+        return;
+    };
+    harness.wait_until("the full-resolution frame", Session::export_ready);
+    let mut export = |chosen: PathBuf| {
+        harness.with_session(|session, _| {
+            let id = session.document().expect("a photo is open").id;
+            session.export_to(id, chosen);
+        });
+        harness.wait_until("the export", |session| {
+            session
+                .document()
+                .is_some_and(|document| document.export_status.is_none())
+        });
+        harness.with_session(|session, _| {
+            let document = session.document().expect("a photo is open");
+            document.error.clone()
+        })
+    };
+    let existing = first.with_extension("jpg");
+    std::fs::write(&existing, b"an earlier export").expect("scratch");
+
+    // Without an extension the chooser asked about another name, so the file stays.
+    let error = export(first.with_extension("")).expect("the file is not replaced");
+    assert!(error.contains("already exists"), "{error}");
+    assert_eq!(
+        std::fs::read(&existing).expect("scratch"),
+        b"an earlier export"
+    );
+
+    assert_eq!(export(existing.clone()), None);
+    image::image_dimensions(existing).expect("the photo was exported");
 }
 
 #[test]
