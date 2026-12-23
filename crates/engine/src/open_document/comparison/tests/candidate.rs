@@ -23,14 +23,14 @@ fn candidates() -> RenderCoordinator {
 }
 
 /// A candidate with saved edits, built as the app opens a photo.
-fn candidate(id: u64, path: &str, exposure: f32) -> OpenDocument {
+pub(super) fn candidate(id: u64, path: &str, exposure: f32) -> OpenDocument {
     let mut recipe = default_recipe(None);
     recipe.light.exposure_ev = exposure;
     OpenDocument::opening(id, PathBuf::from(path), recipe, None)
 }
 
 /// Run until the comparison shows its latest request and nothing more is to happen to it.
-fn show(document: &mut OpenDocument, coordinator: &RenderCoordinator) -> Delivered {
+pub(super) fn show(document: &mut OpenDocument, coordinator: &RenderCoordinator) -> Delivered {
     let mut delivered = Delivered::default();
     document.follow_comparison(coordinator, PreviewOptions::default());
     drain(document, coordinator, &mut delivered, |document, _| {

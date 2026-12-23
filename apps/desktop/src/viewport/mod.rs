@@ -25,6 +25,7 @@ use gpui::{
     MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, Render, RenderImage,
     Role, ScrollEvent, Window, canvas, div, point, prelude::*, px, size,
 };
+use rohditor_engine::open_document::OpenDocument;
 use rohditor_engine::view::{
     ComparisonLayout, ComparisonMode, ImagePlacement, Pane, PhotoSide, ViewRect, ViewState,
     fit_scale,
@@ -166,14 +167,18 @@ impl Viewport {
         match self.zoomed_side(cx) {
             PhotoSide::Open => self.session.update(cx, Session::show_fit),
             PhotoSide::Candidate => self.session.update(cx, |session, cx| {
-                session.change_candidate_view(ViewState::fit, cx);
+                session.show_candidate_fit(cx);
             }),
         }
     }
 
-    /// Source resolution: the open photo is rendered again at its full size.
+    /// Source resolution: the photo is rendered again at its full size. The two photos compared
+    /// both are while linked, or else only the active one.
     pub fn actual_pixels(&mut self, cx: &mut Context<Self>) {
-        self.session.update(cx, Session::show_actual_size);
+        match self.zoomed_side(cx) {
+            PhotoSide::Open => self.session.update(cx, Session::show_actual_size),
+            PhotoSide::Candidate => self.session.update(cx, Session::show_candidate_actual_size),
+        }
     }
 
     /// Where the photo is in `pane`, if one is shown. The before of a comparison takes the edit's
@@ -417,6 +422,29 @@ impl Viewport {
     }
 }
 
+/// What the label of the candidate says after its name, when it isn't shown as it should be.
+fn candidate_note(
+    open: &OpenDocument,
+    candidate: &OpenDocument,
+    shown: bool,
+) -> Option<&'static str> {
+    if candidate.error.is_some() {
+        Some("could not be opened")
+    } else if !shown {
+        Some("opening…")
+    } else if open.candidate_awaits_source_scale() {
+        // So that the enlarged fitted preview isn't taken for a photo that is out of focus.
+        Some("loading 1:1…")
+    } else if open
+        .comparison()
+        .is_some_and(|comparison| comparison.source_scale_refused())
+    {
+        Some("no 1:1 view, shown softer")
+    } else {
+        None
+    }
+}
+
 /// The photo's geometry when fitted into `pane`, with a margin around it.
 fn geometry(display: &Display, pane: Pane, window: &Window) -> Geometry {
     let scale = window.scale_factor();
@@ -487,7 +515,7 @@ impl Render for Viewport {
                     |photo: &rohditor_sidecar::PhotoId| library.marks_of(photo).unwrap_or_default();
                 Some(comparison::photo_marks(
                     candidate,
-                    session.before_display().is_some(),
+                    candidate_note(open, candidate, session.before_display().is_some()),
                     open,
                     session.comparison().active_side(),
                     marks_of,

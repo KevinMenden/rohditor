@@ -3,13 +3,13 @@
 //! A candidate is an [`OpenDocument`] of its own, held by the open document, so it gets the same
 //! default recipe, noise estimate and camera look as when it is opened. Its renders go through the
 //! comparison lane of the open document; its decode, noise and look jobs carry its own id. Nothing
-//! about the edit changes it.
+//! about the edit changes it, except that while linked it follows the edit's Source 1:1.
 
 use rohditor_core::PreviewOptions;
 
 use super::OpenDocument;
 use crate::coordinator::{JobKind, RenderCoordinator, WorkerEvent};
-use crate::preview::ComparisonPreview;
+use crate::preview::{ComparisonPreview, PreviewSource};
 
 impl OpenDocument {
     /// The photo the comparison shows instead of the before, if any.
@@ -25,9 +25,17 @@ impl OpenDocument {
     /// candidate again. Render it with [`Self::follow_comparison`], and call that again after
     /// every [`ComparisonEvent::Handled`](super::ComparisonEvent::Handled). Call
     /// [`Self::stop_comparison`] before closing the document.
-    pub fn set_candidate(&mut self, coordinator: &RenderCoordinator, candidate: OpenDocument) {
+    ///
+    /// When it takes the place of another candidate it stays unlinked, and at Source 1:1, as that
+    /// one was.
+    pub fn set_candidate(&mut self, coordinator: &RenderCoordinator, mut candidate: OpenDocument) {
+        let unlinked = self.candidate_unlinked;
+        if let Some(replaced) = &self.candidate {
+            candidate.preview.source_scale_requested = replaced.preview.source_scale_requested;
+        }
         // Free the before or an earlier candidate before another photo is decoded.
         self.stop_comparison(coordinator);
+        self.candidate_unlinked = unlinked;
         self.comparison = Some(ComparisonPreview::of_candidate(
             self.id,
             candidate.id,
@@ -52,8 +60,53 @@ impl OpenDocument {
         }
     }
 
+    /// Tell whether the candidate is shown with the edit's zoom and pan, as it is at first, or
+    /// with its own ([`ComparisonView::is_linked`](crate::view::ComparisonView::is_linked)).
+    /// While linked it is rendered at Source 1:1 when the edit is. Takes effect with the next
+    /// [`Self::follow_comparison`].
+    pub fn link_candidate(&mut self, linked: bool) {
+        self.candidate_unlinked = self.candidate.is_some() && !linked;
+    }
+
+    /// Render the unlinked candidate at Source 1:1, or fitted again. Takes effect with the next
+    /// [`Self::follow_comparison`]; a linked candidate follows the edit instead.
+    pub fn request_candidate_source_scale(&mut self, source_scale: bool) {
+        if let Some(candidate) = self.candidate.as_mut() {
+            candidate.preview.source_scale_requested = source_scale;
+        }
+    }
+
+    /// Whether the candidate is to be shown at Source 1:1 and its source-scale frame is still to
+    /// come. The fitted one may be shown meanwhile.
+    pub fn candidate_awaits_source_scale(&self) -> bool {
+        self.candidate
+            .as_ref()
+            .zip(self.comparison.as_ref())
+            .is_some_and(|(candidate, comparison)| {
+                let shown = comparison.preview().source;
+                candidate.preview.source_scale_requested
+                    && !comparison.source_scale_refused()
+                    && !shown.is_some_and(PreviewSource::is_source_scale)
+            })
+    }
+
+    /// A render of the comparison failed. Returns whether it was the candidate's source-scale
+    /// frame: that is only a warning, and the candidate is shown fitted instead.
+    pub(super) fn source_scale_failed(&mut self, revision: Option<u64>, reason: &str) -> bool {
+        let refused = self
+            .comparison
+            .as_mut()
+            .is_some_and(|comparison| comparison.refuse_source_scale(revision));
+        if refused {
+            self.warning = Some(format!(
+                "The compared photo is shown softer at 1:1, from its fitted preview: {reason}"
+            ));
+        }
+        refused
+    }
+
     /// Render the candidate when what it shows changed. Only the candidate decides that: the
-    /// edit, its crop tool and its gestures never do.
+    /// edit, its crop tool and its gestures never do. The edit's Source 1:1 does while linked.
     pub(super) fn follow_candidate(
         &mut self,
         coordinator: &RenderCoordinator,
@@ -64,6 +117,9 @@ impl OpenDocument {
         else {
             return false;
         };
+        if !self.candidate_unlinked {
+            candidate.preview.source_scale_requested = self.preview.source_scale_requested;
+        }
         let Some(frame) = candidate.frame.clone() else {
             return false;
         };

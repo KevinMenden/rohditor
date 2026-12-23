@@ -348,3 +348,90 @@ fn unlinked_photos_zoom_and_pan_on_their_own() {
     harness.keys("secondary-0");
     assert!(edit(&mut harness).is_fit());
 }
+
+/// How much detail there is around `center`: the mean difference between neighboring pixels.
+fn sharpness(shot: &image::RgbaImage, center: Point<Pixels>) -> f64 {
+    let scale = shot.width() as f32 / WINDOW.width.as_f32();
+    let [cx, cy] = [center.x, center.y].map(|at| (at.as_f32() * scale) as u32);
+    let green = |x: u32, y: u32| f64::from(shot.get_pixel(x, y)[1]);
+    let mut sum = 0.0;
+    for y in cy - 100..cy + 100 {
+        for x in cx - 100..cx + 100 {
+            sum += (green(x + 1, y) - green(x, y)).abs() + (green(x, y + 1) - green(x, y)).abs();
+        }
+    }
+    sum / (200.0 * 200.0 * 2.0)
+}
+
+/// The candidate is shown at the source resolution, or fitted.
+fn candidate_at_source_scale(session: &Session, expected: bool) -> bool {
+    pair_shown(session)
+        && session
+            .document()
+            .and_then(|document| document.comparison()?.preview().source)
+            .is_some_and(|source| source.is_source_scale() == expected)
+}
+
+#[test]
+#[ignore = "requires a wgpu adapter and ROHDITOR_RAW"]
+fn both_photos_are_equally_sharp_at_source_scale() {
+    let Some((first, _)) = scratch_photos("pair-sharp") else {
+        return;
+    };
+    let folder = first.parent().expect("a folder");
+    std::fs::copy(&first, folder.join("C.ARW")).expect("photo is copied");
+    let mut harness = Harness::new();
+    compare(&mut harness, folder, &["A.ARW", "B.ARW"]);
+    harness.wait_until("both photos", pair_shown);
+    let own = |harness: &mut Harness| {
+        harness.with_session(|session, _| session.comparison().unlinked_view())
+    };
+    let equally_sharp = |harness: &mut Harness, name: &str| {
+        harness.draw();
+        let shot = harness.capture(name);
+        let [left, right] =
+            in_both(harness, Point::default()).map(|center| sharpness(&shot, center));
+        eprintln!("{name}: sharpness {left:.2} left, {right:.2} right");
+        assert!(
+            (left / right - 1.0).abs() < 0.05,
+            "{left} left, {right} right"
+        );
+        right
+    };
+
+    // Linked, both are rendered at the source resolution.
+    harness.keys("secondary-1");
+    harness.wait_until("both at 1:1", |session| {
+        candidate_at_source_scale(session, true)
+    });
+    let sharp = equally_sharp(&mut harness, "photo-pair-1to1");
+
+    // So is the next candidate.
+    harness.keys("right");
+    harness.wait_until("the next candidate at 1:1", |session| {
+        candidate_at_source_scale(session, true)
+    });
+    assert_eq!(candidate(&mut harness), Some(folder.join("C.ARW")));
+    equally_sharp(&mut harness, "photo-pair-1to1-next");
+
+    // Unlinked, the candidate alone is fitted, and goes back to 100%.
+    harness.keys("l s secondary-0");
+    harness.wait_until("the fitted candidate", |session| {
+        candidate_at_source_scale(session, false)
+    });
+    assert!(own(&mut harness).expect("unlinked").is_fit());
+    harness.keys("secondary-1");
+    assert!(own(&mut harness).expect("unlinked").is_fit(), "not yet");
+    harness.wait_until("the candidate at 1:1", |session| {
+        candidate_at_source_scale(session, true)
+    });
+    assert!(own(&mut harness).expect("unlinked").is_actual_size());
+    let again = equally_sharp(&mut harness, "photo-pair-1to1-unlinked");
+    assert_eq!(again, sharp, "the open photo stayed");
+
+    // Linked again, it leaves 1:1 with the open photo.
+    harness.keys("l s secondary-0");
+    harness.wait_until("both fitted", |session| {
+        candidate_at_source_scale(session, false)
+    });
+}
