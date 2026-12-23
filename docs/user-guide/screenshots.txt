@@ -193,6 +193,6 @@ shot black-and-white
 keys v
 keys secondary-shift-r
 import-lut Warm-film.cube
-scroll section:Presence 0 -330
+scroll section:Presence 0 -560
 drag adjustment:lut-amount -40 0
 shot luts
