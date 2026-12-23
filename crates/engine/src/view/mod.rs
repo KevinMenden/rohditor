@@ -7,7 +7,8 @@
 mod comparison;
 
 pub use comparison::{
-    ComparisonLayout, ComparisonMode, ComparisonView, Divider, Pane, PhotoSide, ViewRect,
+    CandidateFrame, ComparisonLayout, ComparisonMode, ComparisonView, Divider, Pane, PhotoSide,
+    ViewRect,
 };
 
 use crate::preview::PreviewSource;
@@ -173,6 +174,12 @@ impl ViewState {
     /// edge is `factor` times as long.
     fn image_resized(&mut self, factor: f32) {
         self.zoom /= factor;
+    }
+
+    /// Show the same place, relative to the displayed size, when that becomes `factor` times as
+    /// large along each axis.
+    fn scale_pan(&mut self, factor: Pair) {
+        self.pan = [0, 1].map(|axis| self.pan[axis] * factor[axis]);
     }
 
     /// Where an image of `image_size` pixels is in a viewport centered at `viewport_center`.
