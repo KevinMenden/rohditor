@@ -6172,12 +6172,14 @@ name = "rohditor-cloud"
 version = "0.16.0"
 dependencies = [
  "base64 0.22.1",
+ "percent-encoding",
  "rohditor-edit",
  "rohditor-sidecar",
  "serde",
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",
+ "ureq",
 ]
 
 [[package]]
