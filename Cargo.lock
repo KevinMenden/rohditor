@@ -6355,6 +6355,7 @@ dependencies = [
  "rohditor-edit",
  "rohditor-highlight",
  "rohditor-image",
+ "rohditor-lut",
  "rohditor-mask",
  "rohditor-neural",
  "rohditor-raw",

@@ -4,8 +4,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use rohditor_core::{
-    BASE_RENDERING_LUT_SIZE, CancellationToken, DemosaicedBase, OutputGeometry, OutputPolicy,
-    ProfileLook, base_rendering_lut, standard_base_rendering_lut,
+    BASE_RENDERING_LUT_SIZE, CancellationToken, DemosaicedBase, LutSet, OutputGeometry,
+    OutputPolicy, ProfileLook, base_rendering_lut, standard_base_rendering_lut,
 };
 use rohditor_edit::{
     ChannelCurveLuts, CurveChannel, EditRecipe, LightToneLut, TONE_CURVE_LUT_SIZE, ToneCurveLut,
@@ -22,6 +22,7 @@ use super::upload::{
     upload_dimensions,
 };
 use crate::histogram::{GpuHistogramCounter, GpuHistogramPending};
+use crate::lut::LutTable;
 use crate::masks::coverage::{self, BandCoverage, FitCoverage};
 use crate::masks::tables::{self, MaskTables};
 use crate::spatial::working_base::WorkingBase;
@@ -50,9 +51,13 @@ pub struct GpuPreviewProcessor {
     /// The global Light tone LUT and the mask tables (`masks.wgsl`).
     pub(crate) adjustment_tables: wgpu::Buffer,
     /// Bound when a recipe has no brushes or raster masks.
-    pub(crate) empty_coverage: wgpu::TextureView,
+    empty_coverage: wgpu::TextureView,
     /// Brush planes of the fit preview, kept between renders. `render` takes `&self`.
     fit_coverage: Mutex<FitCoverage>,
+    /// The LUTs recipes may name, see [`Self::set_luts`].
+    luts: LutSet,
+    /// The table of the last LUT applied, kept between renders like `fit_coverage`.
+    lut_table: Mutex<LutTable>,
     histogram: GpuHistogramCounter,
 }
 
@@ -92,6 +97,14 @@ impl GpuPreviewProcessor {
                     wgpu::BindingType::Texture {
                         sample_type: wgpu::TextureSampleType::Uint,
                         view_dimension: wgpu::TextureViewDimension::D2Array,
+                        multisampled: false,
+                    },
+                ),
+                compute_entry(
+                    8,
+                    wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D3,
                         multisampled: false,
                     },
                 ),
@@ -141,6 +154,8 @@ impl GpuPreviewProcessor {
             adjustment_tables,
             empty_coverage: coverage::empty_view(device),
             fit_coverage: Mutex::default(),
+            luts: LutSet::default(),
+            lut_table: Mutex::new(LutTable::new(device)),
             histogram: GpuHistogramCounter::new(device, queue),
         })
     }
@@ -149,6 +164,22 @@ impl GpuPreviewProcessor {
     #[must_use]
     pub const fn capabilities(&self) -> &GpuCapabilities {
         &self.capabilities
+    }
+
+    /// Apply the LUTs of recipes from `luts`, like [`rohditor_core::CpuPipeline::with_luts`]. A
+    /// LUT that is not among them is not applied.
+    pub fn set_luts(&mut self, luts: LutSet) {
+        self.luts = luts;
+    }
+
+    pub(crate) const fn luts(&self) -> &LutSet {
+        &self.luts
+    }
+
+    /// The texture of the LUT table [`Self::upload_recipe_tables`] uploaded last.
+    pub(crate) fn lut_view(&self) -> wgpu::TextureView {
+        let table = self.lut_table.lock();
+        table.unwrap_or_else(PoisonError::into_inner).view().clone()
     }
 
     /// Upload the tables a recipe selects, for a developed frame of `frame`
@@ -163,6 +194,16 @@ impl GpuPreviewProcessor {
         frame: (u32, u32),
     ) -> Result<Vec<&'recipe rohditor_edit::MaskShape>, GpuPreviewError> {
         let masks = MaskTables::resolve(recipe, frame)?;
+        self.lut_table
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .update(
+                &self.device,
+                &self.queue,
+                &self.luts,
+                recipe,
+                crate::spatial::resources::DEFAULT_BUDGET,
+            )?;
         if let Some(look) = look {
             write_profile_tables(&self.queue, &self.profile_tables, look);
         }
@@ -595,10 +636,11 @@ impl GpuPreviewProcessor {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+        let lut = self.lut_view();
         let color = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("full-resolution GPU color bindings"),
             layout: &self.spatial_pipeline.get_bind_group_layout(0),
-            entries: &self.color_entries(coverage),
+            entries: &self.color_entries(coverage, &lut),
         });
         let output = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("full-resolution GPU display binding"),
@@ -742,8 +784,9 @@ impl GpuPreviewProcessor {
             .working_view
             .as_ref()
             .expect("reduced preview frame has a linear working texture");
-        let [parameters, tables, base_lut, profile, coverage] =
-            self.color_entries(coverage.as_ref());
+        let lut = self.lut_view();
+        let [parameters, tables, base_lut, profile, coverage, lut] =
+            self.color_entries(coverage.as_ref(), &lut);
         let bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("rohditor GPU preview bind group"),
             layout: &self.bind_group_layout,
@@ -756,6 +799,7 @@ impl GpuPreviewProcessor {
                 base_lut,
                 profile,
                 coverage,
+                lut,
             ],
         });
         let submitted = Instant::now();
@@ -848,24 +892,28 @@ impl GpuPreviewProcessor {
             output_policy,
             DisplayColorSpace::SRGB,
             color,
+            self.luts.active(recipe),
         );
         self.queue
             .write_buffer(&self.parameters, 0, bytemuck::cast_slice(&parameters));
         self.upload_recipe_tables(recipe, color.profile_look.as_ref(), source_dimensions)
     }
 
-    /// Bindings 3 to 7, shared by both pipelines: parameters, the adjustment,
-    /// base-rendering and profile tables, and the mask coverage planes.
-    fn color_entries<'a>(
+    /// Bindings 3 to 8, shared by every pipeline that develops color: parameters, the adjustment,
+    /// base-rendering and profile tables, the mask coverage planes, and the LUT
+    /// ([`Self::lut_view`]).
+    pub(crate) fn color_entries<'a>(
         &'a self,
         coverage: Option<&'a wgpu::TextureView>,
-    ) -> [wgpu::BindGroupEntry<'a>; 5] {
+        lut: &'a wgpu::TextureView,
+    ) -> [wgpu::BindGroupEntry<'a>; 6] {
         [
             buffer_entry(3, &self.parameters),
             buffer_entry(4, &self.adjustment_tables),
             buffer_entry(5, &self.base_rendering_lut),
             buffer_entry(6, &self.profile_tables),
             view_entry(7, coverage.unwrap_or(&self.empty_coverage)),
+            view_entry(8, lut),
         ]
     }
 
@@ -1053,6 +1101,8 @@ fn create_pipelines(
                 "\n",
                 include_str!("../color_adjustments.wgsl"),
                 "\n",
+                include_str!("../lut/lut.wgsl"),
+                "\n",
                 include_str!("../effects.wgsl"),
                 "\n",
                 include_str!("../masks/masks.wgsl"),
@@ -1077,6 +1127,8 @@ fn create_pipelines(
                 include_str!("../preview.wgsl"),
                 "\n",
                 include_str!("../color_adjustments.wgsl"),
+                "\n",
+                include_str!("../lut/lut.wgsl"),
                 "\n",
                 include_str!("../effects.wgsl"),
                 "\n",

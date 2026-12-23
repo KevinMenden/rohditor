@@ -10,9 +10,9 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use rohditor_core::{
-    CancellationToken, CpuPipeline, DitherMode, ExportColorSpace, ExportImage, OutputBitDepth,
-    OutputGeometry, OutputPolicy, OutputSharpening, OutputSize, ReconstructedPreview,
-    RenderOptions,
+    CancellationToken, CpuPipeline, DitherMode, ExportColorSpace, ExportImage, LutSet,
+    OutputBitDepth, OutputGeometry, OutputPolicy, OutputSharpening, OutputSize,
+    ReconstructedPreview, RenderOptions,
 };
 use rohditor_edit::EditRecipe;
 use rohditor_image::{DisplayColorSpace, DisplayRgbImage, ExtendedLinearRgbImage};
@@ -27,6 +27,8 @@ use readback::{BandImage, BandOutput};
 mod gain_map;
 #[cfg(test)]
 mod gain_map_tests;
+#[cfg(test)]
+mod lut_tests;
 #[cfg(test)]
 mod mask_tests;
 #[cfg(test)]
@@ -170,6 +172,8 @@ impl GpuExportProcessor {
                     "\n",
                     include_str!("../color_adjustments.wgsl"),
                     "\n",
+                    include_str!("../lut/lut.wgsl"),
+                    "\n",
                     include_str!("../effects.wgsl"),
                     "\n",
                     include_str!("../masks/masks.wgsl"),
@@ -195,6 +199,8 @@ impl GpuExportProcessor {
                     include_str!("../preview.wgsl"),
                     "\n",
                     include_str!("../color_adjustments.wgsl"),
+                    "\n",
+                    include_str!("../lut/lut.wgsl"),
                     "\n",
                     include_str!("../effects.wgsl"),
                     "\n",
@@ -224,6 +230,8 @@ impl GpuExportProcessor {
                     include_str!("../preview.wgsl"),
                     "\n",
                     include_str!("../color_adjustments.wgsl"),
+                    "\n",
+                    include_str!("../lut/lut.wgsl"),
                     "\n",
                     include_str!("../effects.wgsl"),
                     "\n",
@@ -334,7 +342,7 @@ impl GpuExportProcessor {
     }
 
     /// Develop `frame` into the resident full-resolution source that every
-    /// export pass of `recipe` renders from.
+    /// export pass of `recipe` renders from. Those passes apply the LUTs of `cpu`.
     fn develop_full_source(
         &mut self,
         cpu: &CpuPipeline,
@@ -344,6 +352,7 @@ impl GpuExportProcessor {
         cancellation: &CancellationToken,
     ) -> Result<(crate::GpuSpatialFullSource, crate::SpatialMetrics), GpuPreviewError> {
         check_cancel(cancellation)?;
+        self.processor.set_luts(cpu.luts().clone());
         if let Some(reason) = rohditor_core::cpu_only_stage_reason(recipe) {
             return Err(GpuPreviewError::UnsupportedEdits {
                 reason: reason.to_owned(),
@@ -386,9 +395,11 @@ impl GpuExportProcessor {
 
     /// Export an already prepared camera source as sRGB, including
     /// matched-resolution preview/export qualification. Exact source
-    /// provenance is mandatory.
+    /// provenance is mandatory. The LUT of `recipe` is taken from `luts`.
+    #[allow(clippy::too_many_arguments)]
     pub fn render_prepared(
         &mut self,
+        luts: &LutSet,
         prepared: &ReconstructedPreview,
         recipe: &EditRecipe,
         policy: OutputPolicy,
@@ -398,6 +409,7 @@ impl GpuExportProcessor {
     ) -> Result<GpuExportResult, GpuPreviewError> {
         check_cancel(cancellation)?;
         recipe.validate().map_err(input_error)?;
+        self.processor.set_luts(luts.clone());
         let estimated_gpu_bytes =
             self.validate_memory(prepared.image().width(), prepared.image().height())?;
         let device = &self.processor.device;
@@ -494,6 +506,7 @@ impl GpuExportProcessor {
             policy,
             color_space,
             &color,
+            self.processor.luts().active(recipe),
         );
         if let BandOutput::Extended { headroom } = band_output {
             set_extended_rendition(&mut parameters, headroom);
@@ -691,33 +704,11 @@ impl GpuExportProcessor {
             usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+        let lut = self.processor.lut_view();
         let color = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("resident export color bindings"),
             layout: &pipeline.get_bind_group_layout(0),
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: self.processor.parameters.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 4,
-                    resource: self.processor.adjustment_tables.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 5,
-                    resource: self.processor.base_rendering_lut.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 6,
-                    resource: self.processor.profile_tables.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 7,
-                    resource: wgpu::BindingResource::TextureView(
-                        coverage.unwrap_or(&self.processor.empty_coverage),
-                    ),
-                },
-            ],
+            entries: &self.processor.color_entries(coverage, &lut),
         });
         let plane_entries = source.planes.sampled_entries();
         let camera = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -832,6 +823,7 @@ impl GpuExportProcessor {
             policy,
             DisplayColorSpace::SRGB,
             &color,
+            self.processor.luts().active(recipe),
         );
         let device = &self.processor.device;
         let queue = &self.processor.queue;
@@ -875,6 +867,9 @@ impl GpuExportProcessor {
                 usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             },
         );
+        let lut = self.processor.lut_view();
+        let [parameters, tables, base_lut, profile, planes, lut] =
+            self.processor.color_entries(coverage.view(), &lut);
         let bindings = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("rohditor export bindings"),
             layout: &self.layout,
@@ -891,28 +886,12 @@ impl GpuExportProcessor {
                     binding: 2,
                     resource: band_parameters.as_entire_binding(),
                 },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: self.processor.parameters.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 4,
-                    resource: self.processor.adjustment_tables.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 5,
-                    resource: self.processor.base_rendering_lut.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 6,
-                    resource: self.processor.profile_tables.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 7,
-                    resource: wgpu::BindingResource::TextureView(
-                        coverage.view().unwrap_or(&self.processor.empty_coverage),
-                    ),
-                },
+                parameters,
+                tables,
+                base_lut,
+                profile,
+                planes,
+                lut,
             ],
         });
         let image = self.read_bands(

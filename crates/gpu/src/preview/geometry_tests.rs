@@ -49,6 +49,8 @@ fn gpu_samples(homography: Homography, outputs: &[[u32; 2]]) -> Vec<[f32; 3]> {
         "\n",
         include_str!("../color_adjustments.wgsl"),
         "\n",
+        include_str!("../lut/lut.wgsl"),
+        "\n",
         include_str!("../masks/masks.wgsl"),
         "\n",
     )

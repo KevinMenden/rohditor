@@ -20,6 +20,7 @@ rohditor-detail = { path = "../detail" }
 rohditor-edit = { path = "../edit" }
 rohditor-highlight = { path = "../highlight" }
 rohditor-image = { path = "../image" }
+rohditor-lut = { path = "../lut" }
 rohditor-mask = { path = "../mask" }
 rohditor-neural = { path = "../neural", default-features = false }
 rohditor-raw = { path = "../raw" }

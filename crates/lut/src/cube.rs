@@ -30,6 +30,18 @@ impl CubeLut {
         self.size
     }
 
+    /// The input values of the first and of the last grid point of each axis.
+    #[must_use]
+    pub fn domain(&self) -> ([f32; 3], [f32; 3]) {
+        (self.domain_min, self.domain_max)
+    }
+
+    /// The `size³` output colors. Red changes fastest.
+    #[must_use]
+    pub fn table(&self) -> &[[f32; 3]] {
+        &self.table
+    }
+
     /// Look `color` up with tetrahedral interpolation: the grid cell is split into six
     /// tetrahedra along its gray diagonal, and the four corners of the one that holds the color
     /// are mixed. Inputs outside the domain take the value at its edge. `color` must be finite.

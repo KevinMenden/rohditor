@@ -7,6 +7,7 @@ use rohditor_core::{
 };
 use rohditor_edit::{CurveChannel, EditRecipe, EffectsAdjustments, RenderingProfileSelection};
 use rohditor_image::{DisplayColorSpace, Homography, RgbPrimaries, WhiteBalanceGains};
+use rohditor_lut::CubeLut;
 
 use crate::masks::tables::{self};
 
@@ -22,13 +23,15 @@ use crate::masks::tables::{self};
 // are the mask words (masks/tables.rs), 149..157 the effects words, word 157 is
 // the output gamut, padded to word 160, 160..172 hold the rows of the
 // output-to-developed homography (OutputGeometry::to_developed), and 172..208
-// hold the output matrices (Rec.2020 to output, output to sRGB, sRGB to output).
-pub(crate) const PARAMETER_WORDS: usize = 208;
+// hold the output matrices (Rec.2020 to output, output to sRGB, sRGB to output). Words
+// 208..228 are the LUT's (`write_lut`).
+pub(crate) const PARAMETER_WORDS: usize = 228;
 const RENDITION_WORD: usize = 10;
 const EFFECTS_WORD: usize = 149;
 const OUTPUT_GAMUT_WORD: usize = 157;
 pub(crate) const TO_DEVELOPED_WORD: usize = 160;
 const OUTPUT_MATRICES_WORD: usize = 172;
+const LUT_WORD: usize = 208;
 
 /// Float capacity of one DCP table in the shared table buffer: the largest
 /// table the profile parser accepts, three floats per entry. The shader
@@ -100,6 +103,8 @@ pub(crate) fn camera_color_parameters(color: &RenderColor) -> [u32; PARAMETER_WO
     words
 }
 
+/// The parameters of one SDR render. `lut` is the LUT to apply and its amount
+/// ([`rohditor_core::LutSet::active`]).
 pub(crate) fn build_parameters(
     source_dimensions: (u32, u32),
     output_geometry: OutputGeometry,
@@ -107,6 +112,7 @@ pub(crate) fn build_parameters(
     output_policy: OutputPolicy,
     color_space: DisplayColorSpace,
     color: &RenderColor,
+    lut: Option<(&CubeLut, f32)>,
 ) -> [u32; PARAMETER_WORDS] {
     let rec2020_to_srgb = LINEAR_REC2020_TO_XYZ_D65.then(XYZ_D65_TO_LINEAR_SRGB);
     let mut words = camera_color_parameters(color);
@@ -194,7 +200,26 @@ pub(crate) fn build_parameters(
         output_geometry.to_developed(),
     );
     write_output_space(&mut words, color_space);
+    if let Some((lut, amount)) = lut {
+        write_lut(&mut words, lut, amount, rec2020_to_srgb);
+    }
     words
+}
+
+/// The LUT's input range and amount, and the way back from the sRGB it works in, the inverse of
+/// `rec2020_to_srgb`. The table itself is a texture (`lut/mod.rs`).
+fn write_lut(
+    words: &mut [u32; PARAMETER_WORDS],
+    lut: &CubeLut,
+    amount: f32,
+    rec2020_to_srgb: Matrix3,
+) {
+    let (low, high) = lut.domain();
+    words[LUT_WORD..LUT_WORD + 3].copy_from_slice(&low.map(f32::to_bits));
+    words[LUT_WORD + 3] = amount.to_bits();
+    words[LUT_WORD + 4..LUT_WORD + 7].copy_from_slice(&high.map(f32::to_bits));
+    let srgb_to_rec2020 = (rec2020_to_srgb.inverse()).expect("a constant invertible matrix");
+    write_matrix_rows(&mut words[LUT_WORD + 8..LUT_WORD + 20], srgb_to_rec2020);
 }
 
 /// The storage buffer for a DCP profile's tables, filled by [`write_profile_tables`].

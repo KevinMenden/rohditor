@@ -304,8 +304,10 @@ impl SpatialCache {
         })
     }
 
+    /// Render `source` with the LUTs of `cpu`.
     pub fn render_gpu_full(
         &mut self,
+        cpu: &CpuPipeline,
         source: &GpuSpatialFullSource,
         recipe: &EditRecipe,
         output_policy: OutputPolicy,
@@ -332,10 +334,18 @@ impl SpatialCache {
                     *target_format,
                 )?);
             }
-            self.gpu_display
-                .as_ref()
-                .expect("display processor initialized")
-                .render_spatial_full_cancellable(source, recipe, output_policy, None, cancellation)
+            let display = self
+                .gpu_display
+                .as_mut()
+                .expect("display processor initialized");
+            display.set_luts(cpu.luts().clone());
+            display.render_spatial_full_cancellable(
+                source,
+                recipe,
+                output_policy,
+                None,
+                cancellation,
+            )
         })();
         self.record_gpu_result(&result);
         result
