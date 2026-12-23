@@ -66,7 +66,9 @@ fn open_root(source: &Path, metadata: &fs::Metadata) -> Result<Dir, String> {
         FileType::Directory,
     )?;
     let opened = fstat(&fd).map_err(|error| format!("could not inspect opened root: {error}"))?;
-    if metadata.dev() != opened.st_dev || metadata.ino() != opened.st_ino {
+    #[allow(clippy::unnecessary_cast)]
+    let (opened_dev, opened_ino) = (opened.st_dev as u64, opened.st_ino as u64);
+    if metadata.dev() != opened_dev || metadata.ino() != opened_ino {
         return Err("the source folder changed while it was being opened".to_owned());
     }
     Dir::new(fd).map_err(|error| format!("could not read {}: {error}", source.display()))

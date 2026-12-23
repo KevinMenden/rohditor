@@ -666,6 +666,7 @@ impl RenderCoordinator {
     }
 
     /// Queue a comparison preview with its resolution and immutable plugin snapshot.
+    #[allow(clippy::too_many_arguments)]
     pub fn comparison_preview_with_plugins(
         &self,
         ticket: PreviewTicket,
@@ -678,16 +679,11 @@ impl RenderCoordinator {
     ) -> Result<(), String> {
         debug_assert_eq!(ticket.lane, PreviewLane::Comparison);
         self.cpu_preview(
-            ticket,
-            photo_id,
-            frame,
-            recipe,
-            options,
-            resolution,
-            plugins,
+            ticket, photo_id, frame, recipe, options, resolution, plugins,
         )
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn cpu_preview(
         &self,
         ticket: PreviewTicket,

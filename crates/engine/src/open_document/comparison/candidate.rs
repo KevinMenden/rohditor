@@ -132,17 +132,9 @@ impl OpenDocument {
         refused
     }
 
-    /// Render the candidate when what it shows changed. Only the candidate decides that: the
-    /// edit, its crop tool and its gestures never do. The edit's Source 1:1 does while linked.
-    pub(super) fn follow_candidate(
-        &mut self,
-        coordinator: &RenderCoordinator,
-        options: PreviewOptions,
-    ) -> bool {
-        self.follow_candidate_with_plugins(coordinator, options, &PluginSet::default())
-    }
-
-    /// Follow the candidate with the frontend's immutable plugin snapshot.
+    /// Render the candidate when what it shows changed, using the frontend's immutable plugin
+    /// snapshot. Only the candidate decides that: the edit, its crop tool and its gestures never
+    /// do. The edit's Source 1:1 does while linked.
     pub(super) fn follow_candidate_with_plugins(
         &mut self,
         coordinator: &RenderCoordinator,

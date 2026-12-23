@@ -40,7 +40,6 @@ use std::sync::Arc;
 use anyhow::{Result, anyhow};
 use gpui::{App, Context, EventEmitter, Task};
 use rohditor_core::{PluginSet, default_recipe};
-use rohditor_edit::EditRecipe;
 use rohditor_engine::WakeFn;
 use rohditor_engine::batch_export::BatchNaming;
 use rohditor_engine::camera_profiles::CameraProfileRegistry;
