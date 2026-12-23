@@ -116,6 +116,57 @@ void main() {
     expect(photo.rendered, [_fitted, 2560]);
   });
 
+  /// Where the photo is on the screen. Without its app bar that is 400 logical pixels wide.
+  Rect photoRect(WidgetTester tester) => tester.getRect(find.byType(RawImage));
+
+  testWidgets('a zoomed photo cannot be moved out of the screen', (
+    tester,
+  ) async {
+    await show(tester);
+    await waitForRender(tester, _fitted);
+    await pinchOut(tester);
+    final viewport = tester.getRect(find.byType(InteractiveViewer));
+    for (final far in [const Offset(5000, 5000), const Offset(-5000, -5000)]) {
+      await tester.dragFrom(viewport.center, far);
+      await tester.pumpAndSettle();
+      final photo = photoRect(tester);
+      expect(photo.width, greaterThan(viewport.width));
+      expect(photo.left, lessThanOrEqualTo(viewport.left + 0.01));
+      expect(photo.right, greaterThanOrEqualTo(viewport.right - 0.01));
+      // It is still lower than the screen, so it stays in the middle.
+      expect(photo.height, lessThan(viewport.height));
+      expect(photo.center.dy, closeTo(viewport.center.dy, 0.01));
+    }
+    await waitForRender(tester, 2560);
+  });
+
+  testWidgets('turning the phone keeps the zoomed part in the middle', (
+    tester,
+  ) async {
+    await show(tester);
+    await waitForRender(tester, _fitted);
+    await pinchOut(tester);
+    await tester.dragFrom(const Offset(200, 400), const Offset(-60, 0));
+    await tester.pumpAndSettle();
+    // The part of the photo in the middle of the screen, from 0 to 1.
+    double middle() {
+      final viewport = tester.getRect(find.byType(InteractiveViewer));
+      final photo = photoRect(tester);
+      return (viewport.center.dx - photo.left) / photo.width;
+    }
+
+    final before = middle();
+    final zoom = scale(tester);
+    expect(before, greaterThan(0.52));
+
+    tester.view.physicalSize = const Size(1600, 800);
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(middle(), closeTo(before, 0.001));
+    expect(scale(tester), closeTo(zoom, 0.001));
+    await waitForRender(tester, 2560);
+  });
+
   testWidgets('says why a photo cannot be opened', (tester) async {
     rust.opens = false;
     await show(tester);

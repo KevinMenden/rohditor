@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../src/rust/api.dart';
 import '../src/rust/open_photo.dart';
+import 'photo_transform.dart';
 
 /// Shows one photo with its edits, to zoom with two fingers and move with one.
 ///
@@ -21,7 +22,7 @@ class ViewerPage extends StatefulWidget {
 }
 
 class _ViewerPageState extends State<ViewerPage> with WidgetsBindingObserver {
-  final _transform = TransformationController();
+  final _transform = PhotoTransform();
   OpenPhoto? _open;
   ui.Image? _image;
   String? _error;
@@ -51,7 +52,7 @@ class _ViewerPageState extends State<ViewerPage> with WidgetsBindingObserver {
     super.dispose();
   }
 
-  bool get _zoomed => _transform.value.getMaxScaleOnAxis() > 1.01;
+  bool get _zoomed => _transform.scale > 1.01;
 
   /// Give up the full-size render. The one for the screen comes back with the next frame.
   @override
@@ -151,11 +152,16 @@ class _ViewerPageState extends State<ViewerPage> with WidgetsBindingObserver {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted) unawaited(_renderIfNeeded());
         });
+        // Until a pixel of the smart preview covers three of the screen.
+        final maxScale = max(1.0, 3 * size.longestSide / _fittedEdge);
+        _transform.layout(constraints.biggest, fitted, maxScale);
         final image = _image;
         return InteractiveViewer(
           transformationController: _transform,
-          // Until a pixel of the smart preview covers three of the screen.
-          maxScale: max(1, 3 * size.longestSide / _fittedEdge),
+          minScale: 1,
+          maxScale: maxScale,
+          // The controller keeps the photo in view.
+          boundaryMargin: const EdgeInsets.all(double.infinity),
           child: Center(
             child: SizedBox.fromSize(
               size: fitted,
