@@ -259,6 +259,11 @@ impl Session {
         if !rohditor_mcp::same_path(&document.path, path) {
             return rohditor_mcp::LiveApplyOutcome::NotOpen;
         }
+        if document.read_only {
+            // The change would never be saved. The host then tries the sidecar and reports why
+            // that is refused.
+            return rohditor_mcp::LiveApplyOutcome::NotOpen;
+        }
         if document.edits.revision() != expected_revision {
             return rohditor_mcp::LiveApplyOutcome::RevisionConflict;
         }

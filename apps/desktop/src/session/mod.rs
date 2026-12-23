@@ -39,7 +39,6 @@ use std::time::Duration;
 use anyhow::{Result, anyhow};
 use gpui::{App, Context, EventEmitter, Task};
 use rohditor_core::default_recipe;
-use rohditor_edit::EditRecipe;
 use rohditor_engine::WakeFn;
 use rohditor_engine::batch_export::BatchNaming;
 use rohditor_engine::camera_profiles::CameraProfileRegistry;
@@ -60,6 +59,7 @@ use rohditor_engine::tabs::OpenTabs;
 use rohditor_engine::tools::{ActiveTool, ToneTargetDrag};
 use rohditor_engine::view::ComparisonView;
 use rohditor_neural::NeuralDemosaicer;
+use rohditor_sidecar::SavedEdit;
 
 pub use batch::{BatchEnded, BatchProgress};
 pub use copy_paste::{SettingsPasted, without as without_photo};
@@ -345,7 +345,9 @@ impl Session {
 
     /// A document of `photo` with its saved edits, under an id of its own. Nothing is decoded yet.
     fn new_document(&mut self, photo: rohditor_sidecar::PhotoId) -> OpenDocument {
-        let (recipe, warning, new_photo) = self.stored_recipe(&photo);
+        let (edit, warning) = self.stored_edit(&photo);
+        let new_photo = edit.recipe.is_none();
+        let recipe = edit.recipe.unwrap_or_else(|| default_recipe(None));
         let id = self.next_document_id;
         self.next_document_id += 1;
         let mut document =
@@ -353,27 +355,29 @@ impl Session {
         if new_photo {
             document.mark_new_photo(self.renderer.settings.auto_noise_reduction());
         }
+        if edit.read_only {
+            document.mark_read_only();
+        }
         document
     }
 
-    /// The recipe to open `photo` with, a warning, and whether it has no saved edits.
-    fn stored_recipe(
-        &self,
-        photo: &rohditor_sidecar::PhotoId,
-    ) -> (EditRecipe, Option<String>, bool) {
+    /// The edit to open `photo` with, and a warning when the saved one cannot be read.
+    fn stored_edit(&self, photo: &rohditor_sidecar::PhotoId) -> (SavedEdit, Option<String>) {
         // Edits still on their way to disk are newer than the sidecar.
         if let Some(recipe) = self.saves.queued_recipe(photo) {
-            return (recipe.clone(), None, false);
+            let queued = SavedEdit {
+                recipe: Some(recipe.clone()),
+                ..SavedEdit::default()
+            };
+            return (queued, None);
         }
-        match rohditor_sidecar::load_recipe(photo) {
-            Ok(Some(recipe)) => (recipe, None, false),
-            Ok(None) => (default_recipe(None), None, true),
+        match rohditor_sidecar::load_edit(photo) {
+            Ok(edit) => (edit, None),
             Err(error) => (
-                default_recipe(None),
+                SavedEdit::default(),
                 Some(format!(
                     "Could not load saved edits: {error}; using the defaults."
                 )),
-                true,
             ),
         }
     }

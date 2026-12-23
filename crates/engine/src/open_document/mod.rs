@@ -86,6 +86,9 @@ pub struct OpenDocument {
     pub warning: Option<String>,
     pub error: Option<String>,
     pub notice: Option<String>,
+    /// A newer version wrote the photo's sidecar, so edits are not saved (see
+    /// [`Self::mark_read_only`]).
+    pub read_only: bool,
     /// The photo has no saved edits, so its default recipe is rebuilt from the
     /// file's own metadata once that arrives.
     pub initialize_white_balance_from_metadata: bool,
@@ -129,6 +132,7 @@ impl OpenDocument {
             warning,
             error: None,
             notice: None,
+            read_only: false,
             initialize_white_balance_from_metadata: false,
             applied_preset: None,
             snapshots: SnapshotList::default(),
@@ -152,6 +156,15 @@ impl OpenDocument {
     /// The catalog identity of this open photo or virtual copy.
     pub fn photo_id(&self) -> rohditor_sidecar::PhotoId {
         rohditor_sidecar::PhotoId::from_copy(self.path.clone(), self.copy)
+    }
+
+    /// Mark a photo whose sidecar a newer version wrote. It can be looked at and tried things on,
+    /// but nothing is saved, and the document's warning says so.
+    pub fn mark_read_only(&mut self) {
+        self.read_only = true;
+        self.warning = Some(
+            "This photo was edited in a newer Rohditor. Changes here are not saved.".to_owned(),
+        );
     }
 
     /// Mark a photo that has no saved edits: its default recipe follows the

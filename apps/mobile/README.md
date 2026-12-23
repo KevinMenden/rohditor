@@ -1,7 +1,7 @@
 # Phone app
 
 A Flutter app whose image work happens in Rust (`rohditor-mobile` in `rust/`). It shows the photos
-of a folder with their edits, and one of them to zoom into.
+of a folder with their edits, and one of them to zoom into, rate, label and edit lightly.
 
 ## Set up
 
@@ -79,6 +79,9 @@ cp my-photos/* "$data/Documents/photos/"
 ```
 
 For an iPhone, select it in Finder, open Files, and drag a folder named `photos` onto Rohditor.
+
+Edits, ratings and labels made on the phone are written to the sidecars there. Copy that folder back
+to get them, on Android with `adb pull`.
 
 The viewer logs how long each render took (`viewer: ...` in the output of `flutter run`).
 

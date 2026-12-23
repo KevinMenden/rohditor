@@ -13,15 +13,18 @@
 //! even when they are empty (`xmp_imported`).
 //! Each writer replaces only its own part and keeps the others, under one lock,
 //! so a recipe saved in the background and a rating never undo each other.
+//! A sidecar that a newer version wrote is only read (`version`).
 
 mod photo_metadata;
 mod snapshots;
+mod version;
 mod virtual_copies;
 
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use rohditor_edit::{EditError, EditRecipe};
 use serde::{Deserialize, Serialize};
@@ -40,6 +43,7 @@ pub use snapshots::{
 };
 pub use virtual_copies::{create_copy, delete_copy, list_copies};
 
+/// Raise it with every new field, so that versions without the field leave the file alone.
 const PROJECT_FORMAT_VERSION: u32 = 1;
 
 /// Held while a sidecar is read and replaced, so that two writers in this
@@ -50,6 +54,10 @@ static SIDECAR_WRITES: Mutex<()> = Mutex::new(());
 #[serde(deny_unknown_fields)]
 struct ProjectFile {
     format_version: u32,
+    /// When the file was last written, in seconds since the Unix epoch. Sidecars from before
+    /// this field have none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    modified: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     recipe: Option<EditRecipe>,
     #[serde(default, skip_serializing_if = "PhotoMarks::is_unmarked")]
@@ -99,7 +107,7 @@ impl LibraryData {
 }
 
 /// A sidecar taken apart, to change one part and write them all back.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 struct SidecarParts {
     recipe: Option<EditRecipe>,
     library: LibraryData,
@@ -111,6 +119,35 @@ impl SidecarParts {
     fn is_empty(&self) -> bool {
         self.recipe.is_none() && self.library.is_empty() && self.snapshots.is_empty()
     }
+
+    /// The JSON of a sidecar with these parts, written now.
+    fn into_json(self, path: &Path) -> Result<Vec<u8>, SidecarError> {
+        let project = ProjectFile {
+            format_version: PROJECT_FORMAT_VERSION,
+            modified: Some(unix_time()),
+            recipe: self.recipe,
+            marks: self.library.marks,
+            xmp_imported: self.library.xmp_imported,
+            metadata: self.library.metadata,
+            snapshots: self.snapshots,
+        };
+        serde_json::to_vec_pretty(&project).map_err(|source| SidecarError::Serialize {
+            path: path.to_owned(),
+            source,
+        })
+    }
+}
+
+/// The edit a sidecar holds, and whether it may be changed.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct SavedEdit {
+    /// `None` for a photo without a saved edit.
+    pub recipe: Option<EditRecipe>,
+    /// When the sidecar was last written, in seconds since the Unix epoch, if it says so.
+    pub modified: Option<u64>,
+    /// A newer version wrote the sidecar. The recipe then has only the settings this version
+    /// knows, and every change to the sidecar is refused.
+    pub read_only: bool,
 }
 
 #[derive(Debug, Error)]
@@ -138,6 +175,9 @@ pub enum SidecarError {
         actual: u32,
         expected: u32,
     },
+
+    #[error("sidecar {path} was made by a newer Rohditor, so it is not changed")]
+    NewerVersion { path: PathBuf },
 
     #[error("sidecar {path} holds no recipe")]
     NoRecipe { path: PathBuf },
@@ -181,7 +221,30 @@ pub fn sidecar_path(id: &PhotoId) -> Result<PathBuf, SidecarError> {
         })
 }
 
+/// Load the saved edit of a photo or virtual copy to show it. One that a newer version wrote is
+/// read-only and has only what this version understands.
+pub fn load_edit(id: &PhotoId) -> Result<SavedEdit, SidecarError> {
+    let path = sidecar_path(id)?;
+    let Some(bytes) = read_sidecar(&path)? else {
+        return Ok(SavedEdit::default());
+    };
+    if version::is_newer(&bytes) {
+        return Ok(version::understood_edit(&bytes));
+    }
+    let project = parse_project(&path, &bytes)?;
+    if let Some(recipe) = &project.recipe {
+        validate_recipe(&path, recipe)?;
+    }
+    Ok(SavedEdit {
+        recipe: project.recipe,
+        modified: project.modified,
+        read_only: false,
+    })
+}
+
 /// Load the saved recipe for a photo or virtual copy, if its sidecar exists and holds one.
+/// Fails for a sidecar that a newer version wrote, whose edit is not known exactly;
+/// [`load_edit`] shows what is.
 pub fn load_recipe(id: &PhotoId) -> Result<Option<EditRecipe>, SidecarError> {
     let path = sidecar_path(id)?;
     let project = read_project(&path)?;
@@ -213,6 +276,9 @@ pub fn save_recipe(id: &PhotoId, recipe: &EditRecipe) -> Result<PathBuf, Sidecar
     let path = sidecar_path(id)?;
     validate_recipe(&path, recipe)?;
     let _writing = lock_sidecars();
+    if let Some(bytes) = read_sidecar(&path)? {
+        version::refuse_newer(&path, &bytes)?;
+    }
     // The other parts are carried over as they are, even marks this version would
     // reject. An unreadable sidecar is replaced, as it always was, and loses them.
     let library = read_library_data(&path).unwrap_or_else(|error| {
@@ -267,7 +333,8 @@ pub fn update_marks(
 }
 
 /// The parts of a sidecar, to change one of them and write all back. Unlike a recipe save, a
-/// change to another part never replaces a sidecar it cannot read.
+/// change to another part never replaces a sidecar it cannot read. Like a recipe save, it is
+/// refused for one that a newer version wrote.
 fn read_parts(path: &Path) -> Result<SidecarParts, SidecarError> {
     Ok(read_project(path)?
         .map(|project| SidecarParts {
@@ -347,17 +414,22 @@ fn read_library_data(path: &Path) -> Result<LibraryData, SidecarError> {
     })
 }
 
-/// Read and parse a sidecar-format file; `None` if it does not exist. Neither
-/// the recipe, the marks nor the snapshots are validated here.
+/// Read and parse a sidecar-format file; `None` if it does not exist. Fails for one that a newer
+/// version wrote. Neither the recipe, the marks nor the snapshots are validated here.
 fn read_project(path: &Path) -> Result<Option<ProjectFile>, SidecarError> {
     let Some(bytes) = read_sidecar(path)? else {
         return Ok(None);
     };
-    let project = parse::<ProjectFile>(path, &bytes)?;
+    version::refuse_newer(path, &bytes)?;
+    parse_project(path, &bytes).map(Some)
+}
+
+fn parse_project(path: &Path, bytes: &[u8]) -> Result<ProjectFile, SidecarError> {
+    let project = parse::<ProjectFile>(path, bytes)?;
     check_format(path, project.format_version)?;
     // The marks are not checked: a bad rating must not keep the recipe from
     // loading. Whoever uses the marks checks them.
-    Ok(Some(project))
+    Ok(project)
 }
 
 /// The bytes of a sidecar; `None` if it does not exist.
@@ -379,8 +451,10 @@ fn parse<'a, T: Deserialize<'a>>(path: &Path, bytes: &'a [u8]) -> Result<T, Side
     })
 }
 
+/// Reject a format version that never existed. A newer one passes, because its marks, metadata and
+/// snapshots are shown as far as they are understood; changes check for it on their own.
 fn check_format(path: &Path, actual: u32) -> Result<(), SidecarError> {
-    if actual == PROJECT_FORMAT_VERSION {
+    if actual >= PROJECT_FORMAT_VERSION {
         return Ok(());
     }
     Err(SidecarError::UnsupportedFormat {
@@ -409,22 +483,19 @@ fn validate_recipe(path: &Path, recipe: &EditRecipe) -> Result<(), SidecarError>
 }
 
 fn write_project(path: &Path, parts: SidecarParts) -> Result<(), SidecarError> {
-    let project = ProjectFile {
-        format_version: PROJECT_FORMAT_VERSION,
-        recipe: parts.recipe,
-        marks: parts.library.marks,
-        xmp_imported: parts.library.xmp_imported,
-        metadata: parts.library.metadata,
-        snapshots: parts.snapshots,
-    };
-    let bytes = serde_json::to_vec_pretty(&project).map_err(|source| SidecarError::Serialize {
-        path: path.to_owned(),
-        source,
-    })?;
+    let bytes = parts.into_json(path)?;
     storage::write_transactionally(path, &bytes).map_err(|source| SidecarError::Write {
         path: path.to_owned(),
         source,
     })
+}
+
+/// Now, in seconds since the Unix epoch.
+fn unix_time() -> u64 {
+    // A clock before 1970 is not worth failing for.
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_secs())
 }
 
 #[cfg(test)]
@@ -462,6 +533,41 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
         }
+    }
+
+    /// The text of a sidecar without the line that says when it was written.
+    fn without_modified(sidecar: &[u8]) -> String {
+        let text = std::str::from_utf8(sidecar).expect("a text file");
+        let (before, rest) = text.split_once("\"modified\": ").expect("a time");
+        let (_, after) = rest.split_once(',').expect("more fields");
+        format!("{before}{after}")
+    }
+
+    #[test]
+    fn every_write_says_when_and_older_sidecars_load_without() {
+        let directory = TestDirectory::new();
+        let source = directory.id();
+        assert_eq!(
+            load_edit(&source).expect("no sidecar"),
+            SavedEdit::default()
+        );
+        let path = sidecar_path(&source).expect("sidecar path");
+        fs::write(&path, br#"{"format_version":1,"marks":{"rating":2}}"#).expect("write");
+        assert_eq!(load_edit(&source).expect("load").modified, None);
+
+        let start = unix_time();
+        save_recipe(&source, &EditRecipe::default()).expect("save");
+        let saved = load_edit(&source).expect("load");
+        assert!(saved.modified >= Some(start));
+        assert!(!saved.read_only);
+        assert_eq!(saved.recipe, Some(EditRecipe::default()));
+
+        let text = fs::read_to_string(&path).expect("read");
+        let long_ago = text.replace(&format!("{}", saved.modified.expect("a time")), "5");
+        fs::write(&path, long_ago).expect("write");
+        assert_eq!(load_edit(&source).expect("load").modified, Some(5));
+        update_marks(&source, |marks| marks.with(MarksChange::Rating(4))).expect("rate");
+        assert!(load_edit(&source).expect("load").modified >= Some(start));
     }
 
     #[test]
@@ -528,7 +634,8 @@ mod tests {
             .expect("a recipe");
         assert_eq!(loaded, expected);
         save_recipe(&source, &loaded).expect("save again");
-        assert_eq!(fs::read(&path).expect("read sidecar"), first);
+        let again = fs::read(&path).expect("read sidecar");
+        assert_eq!(without_modified(&again), without_modified(&first));
     }
 
     #[test]
@@ -571,7 +678,7 @@ mod tests {
     }
 
     #[test]
-    fn malformed_and_future_sidecars_are_reported() {
+    fn malformed_and_unknown_sidecars_are_reported() {
         let directory = TestDirectory::new();
         let source = directory.id();
         let path = sidecar_path(&source).expect("sidecar path");
@@ -584,9 +691,9 @@ mod tests {
 
         fs::write(
             &path,
-            br#"{"format_version":99,"recipe":{"schema_version":10,"light":{},"color":{},"geometry":{}}}"#,
+            br#"{"format_version":0,"recipe":{"schema_version":10,"light":{},"color":{},"geometry":{}}}"#,
         )
-        .expect("write future sidecar");
+        .expect("write a sidecar of no known format");
         assert!(matches!(
             load_recipe(&source),
             Err(SidecarError::UnsupportedFormat { .. })

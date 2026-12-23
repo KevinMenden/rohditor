@@ -29,6 +29,8 @@ including how to get past the first-launch warning on macOS and Windows.
   file, the sidecar, next to each photo. Move it along with the photo.
 - Thumbnails show your edits too, a moment after they are saved. Photos you have not edited show the
   camera's own picture.
+- A photo that was last edited in a newer Rohditor opens with a notice at the bottom, and your
+  changes to it are not saved. Update Rohditor to go on editing it.
 - <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes a step, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> redoes
   it.
 - Scroll over the photo to zoom and drag to move it. Double-click to fit it to the window again.

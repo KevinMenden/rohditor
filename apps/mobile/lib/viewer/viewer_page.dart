@@ -4,18 +4,28 @@ import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../edit/edit_panel.dart';
+import '../edit/marks_bar.dart';
 import '../src/rust/api.dart';
 import '../src/rust/open_photo.dart';
 import 'photo_transform.dart';
 
-/// Shows one photo with its edits, to zoom with two fingers and move with one.
+/// Long edge of the renders while a slider is dragged: small enough to follow the finger.
+const dragLongEdge = 720;
+
+/// Shows one photo with its edits, to zoom with two fingers and move with one, and to edit, rate
+/// and label it.
 ///
-/// It is rendered at the size of the screen first, and at the full size of its smart preview once
-/// the user zooms in. The smart preview is in memory only while this page is open.
+/// It is rendered at the size of the screen first, at the full size of its smart preview once the
+/// user zooms in, and smaller while a slider moves. The smart preview is in memory only while this
+/// page is open. Changes are saved as soon as they are made.
 class ViewerPage extends StatefulWidget {
-  const ViewerPage({super.key, required this.photo});
+  const ViewerPage({super.key, required this.photo, required this.onChanged});
 
   final Photo photo;
+
+  /// Called after the page closed and everything is saved, if the photo was changed.
+  final VoidCallback onChanged;
 
   @override
   State<ViewerPage> createState() => _ViewerPageState();
@@ -30,6 +40,20 @@ class _ViewerPageState extends State<ViewerPage> with WidgetsBindingObserver {
 
   /// Long edge that [_image] was asked for, 0 without one.
   int _renderedEdge = 0;
+
+  /// Counts the changes to the edit, and which of them [_image] shows.
+  int _revision = 0;
+  int _renderedRevision = 0;
+  bool _dragging = false;
+  bool _showsSliders = false;
+
+  late int _rating = widget.photo.rating;
+  late PhotoLabel? _label = widget.photo.label;
+
+  /// Completes when everything is written to the sidecar. Writes run one after the other, so that
+  /// the last change wins.
+  Future<void> _written = Future.value();
+  bool _changed = false;
 
   /// Long edge in device pixels of the photo fitted to the screen.
   int _fittedEdge = 0;
@@ -47,8 +71,17 @@ class _ViewerPageState extends State<ViewerPage> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _transform.dispose();
     _image?.dispose();
-    // A render that still runs keeps the photo alive in Rust until it is done.
-    _open?.dispose();
+    // The page can close in the middle of a drag. Everything else is on its way already.
+    if (_dragging) _save();
+    final open = _open;
+    final onChanged = widget.onChanged;
+    unawaited(
+      _written.then((_) {
+        // A render that still runs keeps the photo alive in Rust until it is done.
+        open?.dispose();
+        if (_changed) onChanged();
+      }),
+    );
     super.dispose();
   }
 
@@ -78,16 +111,71 @@ class _ViewerPageState extends State<ViewerPage> with WidgetsBindingObserver {
     }
   }
 
-  /// Render again when the photo is shown larger than its last render.
+  /// Write to the sidecar after the writes before, and say so when it fails.
+  void _write(Future<void> Function() write) {
+    _written = _written.then((_) async {
+      try {
+        await write();
+      } catch (error) {
+        debugPrint('viewer: saving ${widget.photo.name}: $error');
+        if (!mounted) return;
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('Could not save: $error')));
+      }
+    });
+  }
+
+  void _save() {
+    final open = _open!;
+    _write(open.save);
+  }
+
+  /// Make a [change] to the edit and show it.
+  void _edit(void Function(OpenPhoto open) change, {bool dragging = false}) {
+    setState(() {
+      change(_open!);
+      _dragging = dragging;
+      _changed = true;
+      _revision++;
+    });
+    if (!dragging) _save();
+    unawaited(_renderIfNeeded());
+  }
+
+  void _rate(int rating) {
+    final photo = widget.photo;
+    setState(() => _rating = rating);
+    _changed = true;
+    _write(
+      () => setRating(rawFile: photo.rawFile, copy: photo.copy, rating: rating),
+    );
+  }
+
+  void _setLabel(PhotoLabel? label) {
+    final photo = widget.photo;
+    setState(() => _label = label);
+    _changed = true;
+    _write(
+      () => setLabel(rawFile: photo.rawFile, copy: photo.copy, label: label),
+    );
+  }
+
+  /// Render again when the edit changed, or the photo is shown larger than its last render.
   Future<void> _renderIfNeeded() async {
     final open = _open;
     if (open == null || _rendering || _error != null || _fittedEdge == 0) {
       return;
     }
     final full = max(open.width, open.height);
-    final zoomed = _zoomed;
-    final wanted = zoomed ? full : min(_fittedEdge, full);
-    if (_renderedEdge >= wanted) return;
+    final fitted = min(_fittedEdge, full);
+    final inFull = _zoomed && !_dragging;
+    final wanted = _dragging
+        ? min(dragLongEdge, fitted)
+        : inFull
+        ? full
+        : fitted;
+    final revision = _revision;
+    if (_renderedRevision == revision && _renderedEdge >= wanted) return;
 
     _rendering = true;
     try {
@@ -99,7 +187,7 @@ class _ViewerPageState extends State<ViewerPage> with WidgetsBindingObserver {
         '${rendered.renderMicros ~/ 1000} ms, ready in ${watch.elapsedMilliseconds} ms',
       );
       if (!mounted) return image.dispose();
-      if (zoomed && !_zoomed) {
+      if (inFull && !_zoomed) {
         // Rendered for a zoom that is over. Do not keep that many pixels.
         image.dispose();
       } else {
@@ -107,6 +195,7 @@ class _ViewerPageState extends State<ViewerPage> with WidgetsBindingObserver {
           _image?.dispose();
           _image = image;
           _renderedEdge = wanted;
+          _renderedRevision = revision;
         });
       }
     } catch (error) {
@@ -114,20 +203,90 @@ class _ViewerPageState extends State<ViewerPage> with WidgetsBindingObserver {
     } finally {
       _rendering = false;
     }
-    // The user may have zoomed in, or turned the phone, meanwhile.
+    // The user may have zoomed in, turned the phone or moved a slider meanwhile.
     if (mounted) unawaited(_renderIfNeeded());
   }
 
   @override
   Widget build(BuildContext context) {
+    final open = _error == null ? _open : null;
+    final lock = open?.editLock;
+    final edit = open != null && lock == null ? open.editState : null;
     return Scaffold(
       backgroundColor: Colors.black,
-      appBar: AppBar(title: Text(widget.photo.name)),
-      body: SafeArea(child: _body(context)),
+      appBar: AppBar(
+        title: Text(widget.photo.name),
+        actions: [
+          if (edit != null) ...[
+            IconButton(
+              icon: const Icon(Icons.undo),
+              tooltip: 'Undo',
+              onPressed: edit.canUndo ? () => _edit((o) => o.undo()) : null,
+            ),
+            IconButton(
+              icon: const Icon(Icons.redo),
+              tooltip: 'Redo',
+              onPressed: edit.canRedo ? () => _edit((o) => o.redo()) : null,
+            ),
+            IconButton(
+              icon: const Icon(Icons.tune),
+              tooltip: 'Edit',
+              isSelected: _showsSliders,
+              onPressed: () => setState(() => _showsSliders = !_showsSliders),
+            ),
+          ],
+        ],
+      ),
+      body: SafeArea(
+        child: Column(
+          children: [
+            Expanded(
+              child: _withSliders(_photo(context), _showsSliders ? edit : null),
+            ),
+            if (lock != null)
+              _LockNotice(lock)
+            else if (edit != null)
+              MarksBar(
+                rating: _rating,
+                label: _label,
+                onRating: _rate,
+                onLabel: _setLabel,
+              ),
+          ],
+        ),
+      ),
     );
   }
 
-  Widget _body(BuildContext context) {
+  /// The [photo] with the sliders of [edit], if any: below it, or beside it on a phone held
+  /// sideways.
+  Widget _withSliders(Widget photo, EditState? edit) {
+    final sideways = MediaQuery.orientationOf(context) == Orientation.landscape;
+    return Flex(
+      direction: sideways ? Axis.horizontal : Axis.vertical,
+      children: [
+        Expanded(child: photo),
+        if (edit != null)
+          SizedBox(
+            width: sideways ? 320 : null,
+            child: EditPanel(
+              adjustments: edit.adjustments,
+              onDrag: (adjustment, value) => _edit(
+                (open) =>
+                    open.dragAdjustment(adjustment: adjustment, value: value),
+                dragging: true,
+              ),
+              onDragEnd: () => _edit((open) => open.finishDrag()),
+              onReset: (adjustment) =>
+                  _edit((open) => open.resetAdjustment(adjustment: adjustment)),
+              onResetAll: () => _edit((open) => open.resetAdjustments()),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _photo(BuildContext context) {
     final open = _open;
     final error = _error;
     if (error != null) {
@@ -176,6 +335,24 @@ class _ViewerPageState extends State<ViewerPage> with WidgetsBindingObserver {
           ),
         );
       },
+    );
+  }
+}
+
+/// Says why there are no controls.
+class _LockNotice extends StatelessWidget {
+  const _LockNotice(this.lock);
+
+  final EditLock lock;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.all(16),
+      child: Text(switch (lock) {
+        EditLock.newerVersion => 'This photo was edited in a newer Rohditor. Update the app to change it.',
+        EditLock.unreadable => 'The edits of this photo cannot be read, so it cannot be changed here.',
+      }, textAlign: TextAlign.center),
     );
   }
 }

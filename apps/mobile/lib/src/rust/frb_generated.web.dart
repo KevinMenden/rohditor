@@ -50,19 +50,46 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   String dco_decode_String(dynamic raw);
 
   @protected
+  Adjustment dco_decode_adjustment(dynamic raw);
+
+  @protected
+  AdjustmentState dco_decode_adjustment_state(dynamic raw);
+
+  @protected
+  bool dco_decode_bool(dynamic raw);
+
+  @protected
+  EditLock dco_decode_box_autoadd_edit_lock(dynamic raw);
+
+  @protected
   PhotoLabel dco_decode_box_autoadd_photo_label(dynamic raw);
 
   @protected
   int dco_decode_box_autoadd_u_32(dynamic raw);
 
   @protected
+  EditLock dco_decode_edit_lock(dynamic raw);
+
+  @protected
+  EditState dco_decode_edit_state(dynamic raw);
+
+  @protected
+  double dco_decode_f_64(dynamic raw);
+
+  @protected
   int dco_decode_i_32(dynamic raw);
+
+  @protected
+  List<AdjustmentState> dco_decode_list_adjustment_state(dynamic raw);
 
   @protected
   List<Photo> dco_decode_list_photo(dynamic raw);
 
   @protected
   Uint8List dco_decode_list_prim_u_8_strict(dynamic raw);
+
+  @protected
+  EditLock? dco_decode_opt_box_autoadd_edit_lock(dynamic raw);
 
   @protected
   PhotoLabel? dco_decode_opt_box_autoadd_photo_label(dynamic raw);
@@ -116,19 +143,48 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   String sse_decode_String(SseDeserializer deserializer);
 
   @protected
+  Adjustment sse_decode_adjustment(SseDeserializer deserializer);
+
+  @protected
+  AdjustmentState sse_decode_adjustment_state(SseDeserializer deserializer);
+
+  @protected
+  bool sse_decode_bool(SseDeserializer deserializer);
+
+  @protected
+  EditLock sse_decode_box_autoadd_edit_lock(SseDeserializer deserializer);
+
+  @protected
   PhotoLabel sse_decode_box_autoadd_photo_label(SseDeserializer deserializer);
 
   @protected
   int sse_decode_box_autoadd_u_32(SseDeserializer deserializer);
 
   @protected
+  EditLock sse_decode_edit_lock(SseDeserializer deserializer);
+
+  @protected
+  EditState sse_decode_edit_state(SseDeserializer deserializer);
+
+  @protected
+  double sse_decode_f_64(SseDeserializer deserializer);
+
+  @protected
   int sse_decode_i_32(SseDeserializer deserializer);
+
+  @protected
+  List<AdjustmentState> sse_decode_list_adjustment_state(
+    SseDeserializer deserializer,
+  );
 
   @protected
   List<Photo> sse_decode_list_photo(SseDeserializer deserializer);
 
   @protected
   Uint8List sse_decode_list_prim_u_8_strict(SseDeserializer deserializer);
+
+  @protected
+  EditLock? sse_decode_opt_box_autoadd_edit_lock(SseDeserializer deserializer);
 
   @protected
   PhotoLabel? sse_decode_opt_box_autoadd_photo_label(
@@ -165,12 +221,28 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BigInt sse_decode_usize(SseDeserializer deserializer);
 
   @protected
-  bool sse_decode_bool(SseDeserializer deserializer);
-
-  @protected
   String cst_encode_String(String raw) {
     // Codec=Cst (C-struct based), see doc to use other codecs
     return raw;
+  }
+
+  @protected
+  JSAny cst_encode_adjustment_state(AdjustmentState raw) {
+    // Codec=Cst (C-struct based), see doc to use other codecs
+    return [
+      cst_encode_adjustment(raw.adjustment),
+      cst_encode_f_64(raw.value),
+      cst_encode_f_64(raw.minimum),
+      cst_encode_f_64(raw.maximum),
+      cst_encode_f_64(raw.neutral),
+      cst_encode_bool(raw.changed),
+    ].jsify()!;
+  }
+
+  @protected
+  int cst_encode_box_autoadd_edit_lock(EditLock raw) {
+    // Codec=Cst (C-struct based), see doc to use other codecs
+    return cst_encode_edit_lock(raw);
   }
 
   @protected
@@ -186,6 +258,22 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   }
 
   @protected
+  JSAny cst_encode_edit_state(EditState raw) {
+    // Codec=Cst (C-struct based), see doc to use other codecs
+    return [
+      cst_encode_list_adjustment_state(raw.adjustments),
+      cst_encode_bool(raw.canUndo),
+      cst_encode_bool(raw.canRedo),
+    ].jsify()!;
+  }
+
+  @protected
+  JSAny cst_encode_list_adjustment_state(List<AdjustmentState> raw) {
+    // Codec=Cst (C-struct based), see doc to use other codecs
+    return raw.map(cst_encode_adjustment_state).toList().jsify()!;
+  }
+
+  @protected
   JSAny cst_encode_list_photo(List<Photo> raw) {
     // Codec=Cst (C-struct based), see doc to use other codecs
     return raw.map(cst_encode_photo).toList().jsify()!;
@@ -195,6 +283,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   JSAny cst_encode_list_prim_u_8_strict(Uint8List raw) {
     // Codec=Cst (C-struct based), see doc to use other codecs
     return raw.jsify()!;
+  }
+
+  @protected
+  int? cst_encode_opt_box_autoadd_edit_lock(EditLock? raw) {
+    // Codec=Cst (C-struct based), see doc to use other codecs
+    return raw == null ? null : cst_encode_box_autoadd_edit_lock(raw);
   }
 
   @protected
@@ -258,6 +352,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  int cst_encode_adjustment(Adjustment raw);
+
+  @protected
+  bool cst_encode_bool(bool raw);
+
+  @protected
+  int cst_encode_edit_lock(EditLock raw);
+
+  @protected
+  double cst_encode_f_64(double raw);
+
+  @protected
   int cst_encode_i_32(int raw);
 
   @protected
@@ -300,6 +406,24 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_String(String self, SseSerializer serializer);
 
   @protected
+  void sse_encode_adjustment(Adjustment self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_adjustment_state(
+    AdjustmentState self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_bool(bool self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_edit_lock(
+    EditLock self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_photo_label(
     PhotoLabel self,
     SseSerializer serializer,
@@ -309,7 +433,22 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_box_autoadd_u_32(int self, SseSerializer serializer);
 
   @protected
+  void sse_encode_edit_lock(EditLock self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_edit_state(EditState self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_f_64(double self, SseSerializer serializer);
+
+  @protected
   void sse_encode_i_32(int self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_adjustment_state(
+    List<AdjustmentState> self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_list_photo(List<Photo> self, SseSerializer serializer);
@@ -317,6 +456,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_prim_u_8_strict(
     Uint8List self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_edit_lock(
+    EditLock? self,
     SseSerializer serializer,
   );
 
@@ -355,9 +500,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_usize(BigInt self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_bool(bool self, SseSerializer serializer);
 }
 
 // Section: wire_class
@@ -366,8 +508,35 @@ class RustLibWire implements BaseWire {
   RustLibWire.fromExternalLibrary(ExternalLibrary lib);
 
   JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
+  wire__crate__open_photo__OpenPhoto_drag_adjustment(
+    int that,
+    int adjustment,
+    double value,
+  ) => wasmModule.wire__crate__open_photo__OpenPhoto_drag_adjustment(
+    that,
+    adjustment,
+    value,
+  );
+
+  JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
+  wire__crate__open_photo__OpenPhoto_edit_lock(int that) =>
+      wasmModule.wire__crate__open_photo__OpenPhoto_edit_lock(that);
+
+  JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
+  wire__crate__open_photo__OpenPhoto_edit_state(int that) =>
+      wasmModule.wire__crate__open_photo__OpenPhoto_edit_state(that);
+
+  JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
+  wire__crate__open_photo__OpenPhoto_finish_drag(int that) =>
+      wasmModule.wire__crate__open_photo__OpenPhoto_finish_drag(that);
+
+  JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
   wire__crate__open_photo__OpenPhoto_height(int that) =>
       wasmModule.wire__crate__open_photo__OpenPhoto_height(that);
+
+  JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
+  wire__crate__open_photo__OpenPhoto_redo(int that) =>
+      wasmModule.wire__crate__open_photo__OpenPhoto_redo(that);
 
   void wire__crate__open_photo__OpenPhoto_render(
     NativePortType port_,
@@ -378,6 +547,28 @@ class RustLibWire implements BaseWire {
     that,
     long_edge,
   );
+
+  JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
+  wire__crate__open_photo__OpenPhoto_reset_adjustment(
+    int that,
+    int adjustment,
+  ) => wasmModule.wire__crate__open_photo__OpenPhoto_reset_adjustment(
+    that,
+    adjustment,
+  );
+
+  JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
+  wire__crate__open_photo__OpenPhoto_reset_adjustments(int that) =>
+      wasmModule.wire__crate__open_photo__OpenPhoto_reset_adjustments(that);
+
+  void wire__crate__open_photo__OpenPhoto_save(
+    NativePortType port_,
+    int that,
+  ) => wasmModule.wire__crate__open_photo__OpenPhoto_save(port_, that);
+
+  JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
+  wire__crate__open_photo__OpenPhoto_undo(int that) =>
+      wasmModule.wire__crate__open_photo__OpenPhoto_undo(that);
 
   JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
   wire__crate__open_photo__OpenPhoto_width(int that) =>
@@ -391,6 +582,20 @@ class RustLibWire implements BaseWire {
     String raw_file,
     int? copy,
   ) => wasmModule.wire__crate__api__open_photo(port_, raw_file, copy);
+
+  void wire__crate__api__set_label(
+    NativePortType port_,
+    String raw_file,
+    int? copy,
+    int? label,
+  ) => wasmModule.wire__crate__api__set_label(port_, raw_file, copy, label);
+
+  void wire__crate__api__set_rating(
+    NativePortType port_,
+    String raw_file,
+    int? copy,
+    int rating,
+  ) => wasmModule.wire__crate__api__set_rating(port_, raw_file, copy, rating);
 
   void wire__crate__api__thumbnail(
     NativePortType port_,
@@ -433,13 +638,46 @@ external RustLibWasmModule get wasmModule;
 @anonymous
 extension type RustLibWasmModule._(JSObject _) implements JSObject {
   external JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
+  wire__crate__open_photo__OpenPhoto_drag_adjustment(
+    int that,
+    int adjustment,
+    double value,
+  );
+
+  external JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
+  wire__crate__open_photo__OpenPhoto_edit_lock(int that);
+
+  external JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
+  wire__crate__open_photo__OpenPhoto_edit_state(int that);
+
+  external JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
+  wire__crate__open_photo__OpenPhoto_finish_drag(int that);
+
+  external JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
   wire__crate__open_photo__OpenPhoto_height(int that);
+
+  external JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
+  wire__crate__open_photo__OpenPhoto_redo(int that);
 
   external void wire__crate__open_photo__OpenPhoto_render(
     NativePortType port_,
     int that,
     int long_edge,
   );
+
+  external JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
+  wire__crate__open_photo__OpenPhoto_reset_adjustment(int that, int adjustment);
+
+  external JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
+  wire__crate__open_photo__OpenPhoto_reset_adjustments(int that);
+
+  external void wire__crate__open_photo__OpenPhoto_save(
+    NativePortType port_,
+    int that,
+  );
+
+  external JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
+  wire__crate__open_photo__OpenPhoto_undo(int that);
 
   external JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
   wire__crate__open_photo__OpenPhoto_width(int that);
@@ -453,6 +691,20 @@ extension type RustLibWasmModule._(JSObject _) implements JSObject {
     NativePortType port_,
     String raw_file,
     int? copy,
+  );
+
+  external void wire__crate__api__set_label(
+    NativePortType port_,
+    String raw_file,
+    int? copy,
+    int? label,
+  );
+
+  external void wire__crate__api__set_rating(
+    NativePortType port_,
+    String raw_file,
+    int? copy,
+    int rating,
   );
 
   external void wire__crate__api__thumbnail(

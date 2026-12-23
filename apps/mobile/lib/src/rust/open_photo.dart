@@ -10,11 +10,36 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // Rust type: RustOpaqueNom<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<OpenPhoto>>
 abstract class OpenPhoto implements RustOpaqueInterface {
+  /// Move a slider to `value` while it is dragged. [`Self::finish_drag`] ends the drag, which
+  /// is one undo step.
+  void dragAdjustment({required Adjustment adjustment, required double value});
+
+  /// Why the photo cannot be edited, if it cannot. All changes below then do nothing.
+  EditLock? get editLock;
+
+  /// What the edit controls show. Ask again after every change.
+  EditState get editState;
+
+  void finishDrag();
+
   /// Height of the upright, cropped photo at the largest size it can be rendered in.
   int get height;
 
+  void redo();
+
   /// Render the photo with its edits, about `long_edge` pixels long or as large as it gets.
   Future<RenderedPhoto> render({required int longEdge});
+
+  /// Put one slider back to where it is on an unedited photo.
+  void resetAdjustment({required Adjustment adjustment});
+
+  /// Put all sliders back. Edits that the phone has no controls for stay.
+  void resetAdjustments();
+
+  /// Write the edit to the photo's sidecar if it changed since it was last written.
+  Future<void> save();
+
+  void undo();
 
   /// Width of the upright, cropped photo at the largest size it can be rendered in.
   int get width;

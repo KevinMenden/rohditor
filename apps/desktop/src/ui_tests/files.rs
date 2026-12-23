@@ -207,3 +207,39 @@ fn roots_and_the_shown_folder_are_remembered() {
         .update(|cx| library.read(cx).tree().roots().to_vec());
     assert_eq!(roots, [trip]);
 }
+
+#[test]
+#[ignore = "requires a wgpu adapter and ROHDITOR_RAW"]
+fn a_photo_edited_in_a_newer_version_opens_with_a_notice_and_is_not_saved() {
+    let Some((first, second)) = scratch_photos("newer-sidecar") else {
+        return;
+    };
+    let id = rohditor_sidecar::PhotoId::original(&first);
+    let mut recipe = rohditor_edit::EditRecipe::default();
+    recipe.light.exposure_ev = 0.5;
+    let sidecar = rohditor_sidecar::save_recipe(&id, &recipe).expect("save");
+    let newer = std::fs::read_to_string(&sidecar).expect("read").replacen(
+        "\"format_version\": 1",
+        "\"format_version\": 9999",
+        1,
+    );
+    std::fs::write(&sidecar, &newer).expect("write");
+
+    let mut harness = Harness::new();
+    harness.open(first);
+    assert_eq!(harness.exposure(), 0.5);
+    harness.capture("newer-sidecar");
+    let warning = harness.with_session(|session, _| session.document()?.warning.clone());
+    assert!(warning.expect("a notice").contains("newer Rohditor"));
+
+    let start = harness.find(EXPOSURE).center();
+    harness.press(start, 1);
+    harness.drag_to(start + point(px(30.0), px(0.0)));
+    harness.release(start + point(px(30.0), px(0.0)));
+    assert!(harness.exposure() > 0.5, "it can be tried out");
+    // Leaving a photo saves it.
+    harness.open(second);
+    let error = harness.with_session(|session, _| session.document()?.error.clone());
+    assert_eq!(error, None);
+    assert_eq!(std::fs::read_to_string(&sidecar).expect("read"), newer);
+}

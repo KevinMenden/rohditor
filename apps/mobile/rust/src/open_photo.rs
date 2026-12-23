@@ -1,5 +1,6 @@
-//! The one photo that is open in the viewer.
+//! The one photo that is open in the viewer, and its edit.
 
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
 use rohditor_core::{
@@ -8,13 +9,15 @@ use rohditor_core::{
 };
 use rohditor_edit::EditRecipe;
 use rohditor_image::{DisplayRgbImage, ImageError, allocate_zeroed_u8};
-use rohditor_sidecar::PhotoId;
+use rohditor_sidecar::{PhotoId, SidecarError, save_recipe};
 use rohditor_smartpreview::{
     SmartPreview, SmartPreviewError, read_smart_preview, smart_preview_path,
 };
 
-use crate::api::RenderedPhoto;
-use crate::library::stored_recipe;
+use crate::adjustments;
+use crate::api::{Adjustment, EditLock, EditState, RenderedPhoto};
+use crate::edit_history::EditHistory;
+use crate::library::{StoredEdit, stored_edit};
 
 /// Why a photo cannot be shown.
 #[derive(Debug, thiserror::Error)]
@@ -30,9 +33,20 @@ pub(crate) enum PhotoError {
 }
 
 /// A decoded smart preview with the edit to show. Dart holds it as an opaque handle.
+///
+/// Only the edit changes, behind a lock that is never held for long: a slider can be moved while
+/// the previous value still renders or is saved.
 pub struct OpenPhoto {
+    id: PhotoId,
     preview: SmartPreview,
-    recipe: EditRecipe,
+    /// What a reset goes back to. Only the settings the phone can change matter.
+    defaults: EditRecipe,
+    edit_lock: Option<EditLock>,
+    history: Mutex<EditHistory>,
+    /// The edit in the sidecar. Held while writing, so that a later save never ends up below an
+    /// earlier one.
+    saved: Mutex<EditRecipe>,
+    /// The phone cannot change the crop, so these stay.
     dimensions: (u32, u32),
 }
 
@@ -40,11 +54,15 @@ impl OpenPhoto {
     pub(crate) fn load(id: &PhotoId) -> Result<Self, PhotoError> {
         let path = smart_preview_path(id.path()).ok_or(PhotoError::NoFileName)?;
         let preview = read_smart_preview(&path)?;
-        let recipe = stored_recipe(id);
+        let StoredEdit { recipe, lock } = stored_edit(id);
         let (width, height) = smart_preview_dimensions(&preview, &recipe)?;
         Ok(Self {
+            id: id.clone(),
+            defaults: adjustments::defaults(&preview.metadata().camera, &recipe),
             preview,
-            recipe,
+            edit_lock: lock,
+            saved: Mutex::new(recipe.clone()),
+            history: Mutex::new(EditHistory::new(recipe)),
             // A smart preview is at most 2560 pixels long.
             dimensions: (width as u32, height as u32),
         })
@@ -55,9 +73,10 @@ impl OpenPhoto {
     }
 
     pub(crate) fn render_rgb(&self, long_edge: u32) -> Result<DisplayRgbImage<u8>, PhotoError> {
+        let recipe = locked(&self.history).recipe().clone();
         Ok(render_from_smart_preview(
             &self.preview,
-            &self.recipe,
+            &recipe,
             long_edge as usize,
             OutputPolicy::default(),
             &CancellationToken::new(),
@@ -75,6 +94,53 @@ impl OpenPhoto {
             render_micros: u32::try_from(started.elapsed().as_micros()).unwrap_or(u32::MAX),
         })
     }
+
+    pub(crate) const fn lock_reason(&self) -> Option<EditLock> {
+        self.edit_lock
+    }
+
+    pub(crate) fn current_edit_state(&self) -> EditState {
+        let history = locked(&self.history);
+        EditState {
+            adjustments: adjustments::states(history.recipe(), &self.defaults),
+            can_undo: history.can_undo(),
+            can_redo: history.can_redo(),
+        }
+    }
+
+    /// Change the edit, unless it is locked.
+    pub(crate) fn change(&self, change: impl FnOnce(&mut EditHistory, &EditRecipe)) {
+        if self.edit_lock.is_none() {
+            change(&mut locked(&self.history), &self.defaults);
+        }
+    }
+
+    pub(crate) fn drag(&self, adjustment: Adjustment, value: f64) {
+        self.change(|history, defaults| {
+            history.drag(adjustment.with_value(history.recipe(), defaults, value));
+        });
+    }
+
+    pub(crate) fn reset(&self, adjustments: &[Adjustment]) {
+        self.change(|history, defaults| {
+            history.set(adjustments::reset(history.recipe(), defaults, adjustments));
+        });
+    }
+
+    pub(crate) fn write_sidecar(&self) -> Result<(), SidecarError> {
+        let mut saved = locked(&self.saved);
+        let recipe = locked(&self.history).recipe().clone();
+        if recipe != *saved {
+            save_recipe(&self.id, &recipe)?;
+            *saved = recipe;
+        }
+        Ok(())
+    }
+}
+
+/// Neither lock guards anything that a panic could leave half done.
+fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// Opaque RGBA rows, the layout Flutter draws.
@@ -95,10 +161,14 @@ fn to_rgba(image: &DisplayRgbImage<u8>) -> Result<Vec<u8>, ImageError> {
 #[cfg(test)]
 mod tests {
     use rohditor_core::default_recipe;
-    use rohditor_edit::{NormalizedCropRect, WhiteBalance};
-    use rohditor_sidecar::save_recipe;
+    use rohditor_edit::{
+        EdgeRefinement, LocalAdjustments, LocalSettings, MaskLayer, NormalizedCropRect,
+        WhiteBalance,
+    };
+    use rohditor_sidecar::{load_edit, load_recipe, sidecar_path};
 
     use super::*;
+    use crate::api::AdjustmentState;
     use crate::test_support::{HEIGHT, WIDTH, write_smart_preview};
 
     fn mean(photo: &RenderedPhoto) -> f64 {
@@ -161,5 +231,173 @@ mod tests {
             OpenPhoto::load(&id),
             Err(PhotoError::SmartPreview(_))
         ));
+    }
+
+    fn state(photo: &OpenPhoto, adjustment: Adjustment) -> AdjustmentState {
+        let state = photo.current_edit_state();
+        let mut states = state.adjustments.into_iter();
+        states
+            .find(|state| state.adjustment == adjustment)
+            .expect("a slider")
+    }
+
+    /// An edit as the desktop may have saved it, with settings the phone has no controls for.
+    fn desktop_edit() -> EditRecipe {
+        let mut recipe = default_recipe(None);
+        recipe.light.exposure_ev = -0.5;
+        recipe.light.whites = 0.3;
+        recipe.color.vibrance = 0.2;
+        recipe.noise_reduction.luminance = 0.4;
+        recipe.presence.clarity = 0.1;
+        recipe.geometry.crop = Some(NormalizedCropRect {
+            left: 0.1,
+            top: 0.0,
+            right: 0.9,
+            bottom: 0.5,
+        });
+        recipe.local = LocalAdjustments {
+            layers: vec![MaskLayer {
+                id: 1,
+                name: "Sky".to_owned(),
+                enabled: true,
+                opacity: 0.5,
+                components: Vec::new(),
+                refine: EdgeRefinement::default(),
+                settings: LocalSettings::default(),
+            }],
+        };
+        recipe
+    }
+
+    #[test]
+    fn an_edit_from_the_desktop_goes_there_and_back_with_only_the_sliders_changed() {
+        let folder = tempfile::tempdir().expect("scratch folder");
+        let id = PhotoId::original(folder.path().join("a.ARW"));
+        write_smart_preview(&id);
+        let desktop = desktop_edit();
+        save_recipe(&id, &desktop).expect("save");
+
+        let photo = OpenPhoto::load(&id).expect("open");
+        assert_eq!(state(&photo, Adjustment::Exposure).value, -0.5);
+        let before = photo.render_rgba(4000).expect("render");
+        let values = [
+            (Adjustment::Exposure, 1.0),
+            (Adjustment::Contrast, 0.25),
+            (Adjustment::Highlights, -0.5),
+            (Adjustment::Shadows, 0.75),
+            (Adjustment::Temperature, 5000.0),
+            (Adjustment::Tint, 0.125),
+            (Adjustment::Saturation, 1.5),
+        ];
+        for (adjustment, value) in values {
+            photo.drag(adjustment, value);
+            photo.change(|history, _| history.finish_drag());
+        }
+        assert!(mean(&photo.render_rgba(4000).expect("render")) > mean(&before) + 5.0);
+        photo.write_sidecar().expect("save");
+
+        let mut expected = desktop;
+        expected.light.exposure_ev = 1.0;
+        expected.light.contrast = 0.25;
+        expected.light.highlights = -0.5;
+        expected.light.shadows = 0.75;
+        expected.color.white_balance = WhiteBalance::TemperatureTint {
+            temperature: 5000.0,
+            tint: 0.125,
+        };
+        expected.color.saturation = 1.5;
+        assert_eq!(load_recipe(&id).expect("load"), Some(expected));
+        assert!(load_edit(&id).expect("load").modified.is_some());
+        let reopened = OpenPhoto::load(&id).expect("open");
+        for (adjustment, value) in values {
+            assert_eq!(state(&reopened, adjustment).value, value);
+        }
+    }
+
+    #[test]
+    fn a_reset_puts_the_sliders_back_and_leaves_the_other_edits() {
+        let folder = tempfile::tempdir().expect("scratch folder");
+        let id = PhotoId::original(folder.path().join("a.ARW"));
+        write_smart_preview(&id);
+        save_recipe(&id, &desktop_edit()).expect("save");
+        let photo = OpenPhoto::load(&id).expect("open");
+        photo.drag(Adjustment::Contrast, 9.0);
+        assert_eq!(state(&photo, Adjustment::Contrast).value, 1.0, "clamped");
+        photo.reset(&[Adjustment::Exposure]);
+        assert!(!state(&photo, Adjustment::Exposure).changed);
+        assert!(state(&photo, Adjustment::Contrast).changed);
+
+        photo.reset(&Adjustment::ALL);
+        let sliders = photo.current_edit_state();
+        assert!(sliders.adjustments.iter().all(|slider| !slider.changed));
+        photo.write_sidecar().expect("save");
+        let mut expected = desktop_edit();
+        expected.light.exposure_ev = 0.0;
+        expected.color.white_balance = photo.defaults.color.white_balance;
+        assert_eq!(load_recipe(&id).expect("load"), Some(expected));
+
+        // The drag, and each reset.
+        for _ in 0..3 {
+            assert!(photo.current_edit_state().can_undo);
+            photo.change(|history, _| history.undo());
+        }
+        assert!(!photo.current_edit_state().can_undo);
+        photo.write_sidecar().expect("save");
+        assert_eq!(load_recipe(&id).expect("load"), Some(desktop_edit()));
+    }
+
+    #[test]
+    fn an_unedited_photo_starts_at_the_cameras_white_balance_and_is_only_saved_once_changed() {
+        let folder = tempfile::tempdir().expect("scratch folder");
+        let id = PhotoId::original(folder.path().join("a.ARW"));
+        write_smart_preview(&id);
+        let photo = OpenPhoto::load(&id).expect("open");
+        let sliders = photo.current_edit_state();
+        assert!(sliders.adjustments.iter().all(|slider| !slider.changed));
+        let as_shot = photo.render_rgba(4000).expect("render").rgba;
+
+        // The sliders stand for the balance that is shown.
+        let temperature = state(&photo, Adjustment::Temperature).value;
+        assert_ne!(temperature, 6500.0);
+        photo.drag(Adjustment::Temperature, temperature);
+        let same = photo.render_rgba(4000).expect("render").rgba;
+        let furthest = as_shot.iter().zip(&same).map(|(a, b)| a.abs_diff(*b)).max();
+        assert!(furthest <= Some(1), "{furthest:?}");
+
+        photo.change(|history, _| history.undo());
+        photo.write_sidecar().expect("nothing to save");
+        assert!(!sidecar_path(&id).expect("path").exists());
+        photo.drag(Adjustment::Shadows, 0.5);
+        photo.write_sidecar().expect("save");
+        let saved = load_recipe(&id).expect("load").expect("an edit");
+        assert_eq!(saved.light.shadows, 0.5);
+        assert_eq!(saved.color.white_balance, WhiteBalance::AsShot);
+    }
+
+    #[test]
+    fn a_sidecar_that_is_newer_or_damaged_is_never_written() {
+        let folder = tempfile::tempdir().expect("scratch folder");
+        let id = PhotoId::original(folder.path().join("a.ARW"));
+        write_smart_preview(&id);
+        let path = save_recipe(&id, &desktop_edit()).expect("save");
+        let newer = std::fs::read_to_string(&path).expect("read").replacen(
+            "\"format_version\": 1",
+            "\"format_version\": 9999",
+            1,
+        );
+        for (content, lock, exposure) in [
+            (newer.as_str(), EditLock::NewerVersion, -0.5),
+            ("not json", EditLock::Unreadable, 0.0),
+        ] {
+            std::fs::write(&path, content).expect("write");
+            let photo = OpenPhoto::load(&id).expect("open");
+            assert_eq!(photo.lock_reason(), Some(lock));
+            assert_eq!(state(&photo, Adjustment::Exposure).value, exposure);
+            photo.drag(Adjustment::Exposure, 2.0);
+            photo.reset(&Adjustment::ALL);
+            assert_eq!(state(&photo, Adjustment::Exposure).value, exposure);
+            photo.write_sidecar().expect("nothing to save");
+            assert_eq!(std::fs::read_to_string(&path).expect("read"), content);
+        }
     }
 }

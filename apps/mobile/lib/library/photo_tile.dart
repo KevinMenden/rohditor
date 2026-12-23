@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../label_color.dart';
 import '../src/rust/api.dart';
 import 'thumbnail_queue.dart';
 
@@ -148,7 +149,7 @@ class _Marks extends StatelessWidget {
               child: Icon(
                 Icons.circle,
                 size: 10,
-                color: _color(label),
+                color: labelColor(label),
                 semanticLabel: '${label.name} label',
               ),
             ),
@@ -167,11 +168,3 @@ class _Marks extends StatelessWidget {
     );
   }
 }
-
-Color _color(PhotoLabel label) => switch (label) {
-  PhotoLabel.red => Colors.red,
-  PhotoLabel.yellow => Colors.yellow,
-  PhotoLabel.green => Colors.green,
-  PhotoLabel.blue => Colors.blue,
-  PhotoLabel.purple => Colors.purple,
-};

@@ -11,8 +11,8 @@ use crate::{PhotoId, list_copy_numbers, next_copy_number};
 
 use super::photo_metadata::with_xmp_keywords;
 use super::{
-    LibraryData, PROJECT_FORMAT_VERSION, ProjectFile, SidecarError, SidecarParts, effective_marks,
-    lock_sidecars, read_parts, sidecar_path,
+    LibraryData, SidecarError, SidecarParts, effective_marks, lock_sidecars, read_parts,
+    sidecar_path,
 };
 
 /// List every **Virtual copy** of `source` that has a sidecar on disk, in
@@ -55,7 +55,7 @@ pub fn create_copy(source: &PhotoId) -> Result<PhotoId, SidecarError> {
     loop {
         let copy_id = PhotoId::virtual_copy(source.path(), next);
         let path = sidecar_path(&copy_id)?;
-        match write_new_project(&path, &copy_parts) {
+        match write_new_project(&path, copy_parts.clone()) {
             Ok(()) => return Ok(copy_id),
             // Another process created this copy number between listing and open.
             Err(SidecarError::Write { source, .. })
@@ -85,19 +85,8 @@ pub fn delete_copy(id: &PhotoId) -> Result<(), SidecarError> {
     }
 }
 
-fn write_new_project(path: &Path, parts: &SidecarParts) -> Result<(), SidecarError> {
-    let project = ProjectFile {
-        format_version: PROJECT_FORMAT_VERSION,
-        recipe: parts.recipe.clone(),
-        marks: parts.library.marks,
-        xmp_imported: parts.library.xmp_imported,
-        metadata: parts.library.metadata.clone(),
-        snapshots: parts.snapshots.clone(),
-    };
-    let bytes = serde_json::to_vec_pretty(&project).map_err(|source| SidecarError::Serialize {
-        path: path.to_owned(),
-        source,
-    })?;
+fn write_new_project(path: &Path, parts: SidecarParts) -> Result<(), SidecarError> {
+    let bytes = parts.into_json(path)?;
     let mut file = OpenOptions::new()
         .write(true)
         .create_new(true)

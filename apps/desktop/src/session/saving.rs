@@ -50,8 +50,11 @@ impl Saves {
         document.autosave.delay(now)
     }
 
-    /// Hand unsaved edits to the worker.
+    /// Hand unsaved edits to the worker, unless a newer version wrote the photo's sidecar.
     pub fn save(&mut self, document: &mut OpenDocument) {
+        if document.read_only {
+            return;
+        }
         let id = document.photo_id();
         // Undoing to the saved recipe while a save is in flight must still be written.
         let queued_differs = self

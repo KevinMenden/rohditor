@@ -104,4 +104,22 @@ void main() {
     expect(find.byType(ViewerPage), findsOneWidget);
     expect(find.text('a.ARW'), findsOneWidget);
   });
+
+  testWidgets('a photo changed in the viewer is read again, the others stay', (
+    tester,
+  ) async {
+    rust.photos = [_photo('a.ARW'), _photo('b.ARW')];
+    await show(tester);
+    await tester.tap(find.byType(Image).first);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    await tester.tap(find.byIcon(Icons.star_border).at(3));
+    rust.photos = [_photo('a.ARW', rating: 4), _photo('b.ARW')];
+    rust.thumbnails.clear();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(rust.written, ['4 stars']);
+    expect(find.byIcon(Icons.star), findsNWidgets(4));
+    expect(rust.thumbnails, ['/photos/a.ARW']);
+  });
 }
