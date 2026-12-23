@@ -4,7 +4,8 @@ set -euo pipefail
 assert_no_dependencies() {
     local package="$1"
     local forbidden="$2"
-    if cargo tree --locked --edges normal --prefix none --package "$package" \
+    # `--target all` also finds dependencies of other platforms, such as iOS-only ones.
+    if cargo tree --locked --target all --edges normal --prefix none --package "$package" \
         | grep -Eq "^(${forbidden}) "; then
         echo "$package has an upward dependency on one of: $forbidden" >&2
         return 1
