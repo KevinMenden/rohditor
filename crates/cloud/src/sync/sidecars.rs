@@ -170,6 +170,13 @@ impl Run<'_> {
         if !is_acceptable(name, &remote.contents) {
             return Ok(Pulled::Damaged);
         }
+        if let Some(synced) = self.state.sidecars.get_mut(id)
+            && synced.base == remote.contents
+        {
+            // Only the version is new, so what was changed here still stands, also a removal.
+            synced.version = remote.version;
+            return Ok(Pulled::Done);
+        }
         let path = self.path(name);
         // Again if the app writes the file at the same moment.
         loop {

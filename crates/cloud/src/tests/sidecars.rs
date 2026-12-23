@@ -149,6 +149,25 @@ fn what_the_user_removes_is_removed_everywhere() {
 }
 
 #[test]
+fn a_removal_stands_when_only_the_version_in_the_cloud_changes() {
+    // Before the list of changes, and just before the delete.
+    for races in [false, true] {
+        let (mut phone, cloud) = Phone::synced(&rated(10, 3));
+        phone.rate(0);
+        let save_again = |cloud: &MemoryStorage| {
+            cloud.put(SIDECAR, &rated(10, 3));
+        };
+        if races {
+            cloud.before_next_write(save_again);
+        } else {
+            save_again(&cloud);
+        }
+        phone.sync(&cloud);
+        assert_eq!((cloud.contents(SIDECAR), phone.read(SIDECAR)), (None, None));
+    }
+}
+
+#[test]
 fn a_folder_that_was_lost_as_a_whole_is_restored_with_its_ratings() {
     let (mut phone, cloud) = Phone::synced(&rated(10, 3));
     // Cleared app storage, or another folder, with the old state.

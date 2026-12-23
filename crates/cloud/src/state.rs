@@ -13,6 +13,10 @@ use crate::storage::{Cursor, ItemId, VersionTag};
 
 /// The state of one folder's sync, stored as JSON outside the folder.
 ///
+/// It belongs to one cloud folder of one account. Start with a new one when either changes: to the old
+/// state, every file of the other folder would look new and every known one deleted, so the
+/// sidecars on this device would be removed.
+///
 /// Files are known by their id in the cloud, so a renamed one stays the same file. Without its
 /// state a folder still syncs and loses nothing, but photos that were edited on both sides
 /// then get conflict copies, because the version both started from is unknown.
