@@ -8,10 +8,13 @@ description = "Keeps a folder of sidecars and smart previews in sync with a clou
 
 [dependencies]
 base64.workspace = true
+percent-encoding.workspace = true
 rohditor-sidecar = { path = "../sidecar" }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+# HTTPS with the bundled certificates, as in the engine.
+ureq.workspace = true
 
 [dev-dependencies]
 rohditor-edit = { path = "../edit" }

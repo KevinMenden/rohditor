@@ -185,7 +185,7 @@ The losing version of a **Sidecar** after a **Sidecar merge** with a conflict, k
 _Avoid_: duplicate, backup, virtual copy
 
 **Sync**:
-Keeping a folder of **Sidecars** and **Smart previews** on a device the same as a folder in the cloud (`SyncFolder` in `rohditor-cloud`). Sidecars go both ways, with a **Sidecar merge** for a photo that was edited on both sides; Smart previews are only downloaded, into a cache with a size limit. What the device remembers between two syncs is the `SyncState`, with each sidecar as it was synced last; a sidecar that differs from that is waiting to be pushed, however long the device is offline. A cloud provider is an implementation of `CloudStorage`.
+Keeping a folder of **Sidecars** and **Smart previews** on a device the same as a folder in the cloud (`SyncFolder` in `rohditor-cloud`). Sidecars go both ways, with a **Sidecar merge** for a photo that was edited on both sides; Smart previews are only downloaded, into a cache with a size limit. What the device remembers between two syncs is the `SyncState`, with each sidecar as it was synced last; a sidecar that differs from that is waiting to be pushed, however long the device is offline. A cloud provider is an implementation of `CloudStorage`; `OneDrive` is the first.
 _Avoid_: backup, upload (one direction only)
 
 **XMP sidecar**:
