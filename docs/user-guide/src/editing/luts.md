@@ -28,6 +28,7 @@ are shown and exported without it. Import the same file again to get the look ba
 
 - The look comes after the other color settings, so **Exposure** and **White balance** still work as
   usual under it.
+- **Auto** sets the light about as it would without the look, so it does not work against it.
 - Rohditor keeps its own copy of the files you import, so you can delete the originals.
 - A photo or [preset](presets-and-copy-paste.md) from another computer needs the same file there.
   The section says so when it is missing. The file may have another name.
