@@ -6,6 +6,7 @@
 //! by a newer version, say) is reported and kept.
 
 use std::path::Path;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::PhotoId;
 use rohditor_edit::EditRecipe;
@@ -99,7 +100,7 @@ pub fn add_snapshot(
         }
         let ids = entries.iter().filter_map(|entry| EntryHeader::of(entry).id);
         let snapshot = Snapshot {
-            id: ids.max().unwrap_or(0).saturating_add(1),
+            id: next_id(ids, unix_time_ms()),
             name,
             saved_at: unix_time(),
             recipe: recipe.clone(),
@@ -107,6 +108,21 @@ pub fn add_snapshot(
         entries.push(to_raw_value(&snapshot)?);
         Ok(())
     })
+}
+
+/// An id above those in use and not below the current time, so that the id of a snapshot that was
+/// deleted is not given out again.
+fn next_id(used: impl Iterator<Item = u64>, now_ms: u64) -> u64 {
+    used.max().unwrap_or(0).saturating_add(1).max(now_ms)
+}
+
+fn unix_time_ms() -> u64 {
+    // A clock before 1970 only leaves the ids that are in use to count from.
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |elapsed| {
+            u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX)
+        })
 }
 
 pub fn rename_snapshot(
@@ -325,7 +341,30 @@ mod tests {
         assert_eq!(list.snapshots[0].id, 7);
         assert_eq!(list.snapshots[0].recipe.light.exposure_ev, 0.5);
         let list = add_snapshot(&source, "New", &exposed(1.0)).unwrap();
-        assert_eq!(list.snapshots[1].id, 8);
+        assert!(list.snapshots[1].id > 7);
+    }
+
+    #[test]
+    fn the_id_of_a_deleted_snapshot_is_not_used_again() {
+        let folder = tempfile::tempdir().unwrap();
+        let source = PhotoId::original(folder.path().join("photo.ARW"));
+        let deleted = add_snapshot(&source, "First", &exposed(1.0))
+            .unwrap()
+            .snapshots[0]
+            .id;
+        delete_snapshot(&source, deleted).unwrap();
+        // Ids have the resolution of a millisecond.
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        let list = add_snapshot(&source, "Second", &exposed(1.0)).unwrap();
+        assert!(list.snapshots[0].id > deleted);
+    }
+
+    #[test]
+    fn ids_follow_the_clock_and_stay_unique() {
+        assert_eq!(next_id([].into_iter(), 1000), 1000);
+        assert_eq!(next_id([3, 1].into_iter(), 1000), 1000);
+        assert_eq!(next_id([1000].into_iter(), 1000), 1001, "the same moment");
+        assert_eq!(next_id([5000].into_iter(), 1000), 5001, "a clock set back");
     }
 
     #[test]

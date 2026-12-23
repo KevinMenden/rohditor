@@ -208,6 +208,13 @@ impl DevelopPanel {
             .filter(|_| open)
             .map(|snapshot| self.snapshot(snapshot, cx))
             .collect();
+        // Beside the title, where it moves nothing when it comes and goes.
+        let saving = self.model.changing_snapshots.then(|| {
+            div()
+                .text_size(SMALL_FONT_SIZE)
+                .text_color(theme().faint)
+                .child("Saving…")
+        });
         let new = command_button("new-snapshot", Icon::Plus, NewSnapshot, true);
         Some(
             section_box(open)
@@ -217,6 +224,7 @@ impl DevelopPanel {
                         .flex()
                         .items_center()
                         .child(self.title(Header::plain(Control::Snapshots, "Snapshots"), cx))
+                        .children(saving)
                         .child(new),
                 )
                 .children(notes)
