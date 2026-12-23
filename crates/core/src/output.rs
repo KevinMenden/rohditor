@@ -3,6 +3,8 @@ use std::io::{self, BufWriter, Seek, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use rohditor_raw::{EncodedPreview, RawFrame, write_dng};
+
 use crate::export::ExportError;
 
 /// What an encoder writes to: sequential for JPEG and PNG, seekable for TIFF,
@@ -36,6 +38,27 @@ pub fn write_output_bytes(
                 path: destination.to_owned(),
                 source,
             })
+    })
+}
+
+/// Save a Bayer **Raw frame** as a DNG (see [`write_dng`]) through the same transaction as the
+/// developed image exports, and return its size.
+///
+/// # Errors
+///
+/// Returns [`ExportError`] when a destination exists without overwrite permission, when the frame
+/// cannot be written as a DNG, or when a write or commit operation fails.
+pub fn write_dng_file(
+    destination: &Path,
+    frame: &RawFrame,
+    preview: Option<&EncodedPreview>,
+    overwrite: bool,
+) -> Result<u64, ExportError> {
+    write_transactionally(destination, overwrite, |writer| {
+        write_dng(writer, frame, preview).map_err(|source| ExportError::DngEncoding {
+            path: destination.to_owned(),
+            source,
+        })
     })
 }
 

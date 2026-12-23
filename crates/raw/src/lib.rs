@@ -7,6 +7,8 @@ mod decoder;
 mod details;
 mod display;
 mod dng_encoding;
+mod dng_levels;
+mod dng_writer;
 mod layout;
 mod lens_correction;
 mod model;
@@ -19,6 +21,7 @@ pub use decoder::{
     UNSUPPORTED_RAW_EXTENSIONS,
 };
 pub use details::InfoRow;
+pub use dng_writer::{DngWriteError, write_dng};
 pub use lens_correction::{
     ChromaticCurves, EmbeddedCorrectionSource, EmbeddedLensCorrection, RadialCurve, RadialFrame,
 };

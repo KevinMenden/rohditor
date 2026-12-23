@@ -6,8 +6,8 @@ rust-version.workspace = true
 publish.workspace = true
 
 [lib]
-# cdylib for Android, staticlib for iOS, rlib for the tests.
-crate-type = ["cdylib", "staticlib", "rlib"]
+# cdylib for the apps, rlib for the tests.
+crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 # Pinned exactly: the Dart package and the code generator must have the same version.

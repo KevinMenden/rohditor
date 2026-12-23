@@ -5,13 +5,23 @@ of a folder with their edits, and one of them to zoom into, rate, label and edit
 
 ## Set up
 
-- Flutter 3.50.4 (`.github/workflows/mobile.yml` pins the version CI uses) and a JDK 17 or 21.
+Flutter 3.50.4 (`.github/workflows/mobile.yml` pins the version CI uses), and for Android:
+
+- A JDK 17 or 21.
 - The Android SDK with the platform, build tools and NDK that Flutter asks for (`flutter doctor`),
   and an emulator image or a phone. Set `ANDROID_HOME` to the SDK.
 - `rustup target add aarch64-linux-android x86_64-linux-android`
 - `cargo install --locked cargo-ndk@4.1.2 flutter_rust_bridge_codegen@2.13.0`
 
-## Build and run
+For iOS, on a Mac with Apple Silicon:
+
+- Xcode with an iOS simulator (`flutter doctor`).
+- `sudo xcode-select -s /Applications/Xcode.app/Contents/Developer`. With only the Command Line Tools
+  selected, the build cannot find the iOS SDK and fails with misleading errors ("No element", or a
+  missing Development Team).
+- `rustup target add aarch64-apple-ios aarch64-apple-ios-sim`
+
+## Build and run on Android
 
 Run these in `apps/mobile`. Gradle builds the Rust library with `cargo-ndk` on every build.
 
@@ -24,17 +34,54 @@ flutter build apk --debug --target-platform android-arm64,android-x64
 Always pass `--target-platform` to `flutter build apk`: without it the APK also claims to support
 32-bit phones, for which there is no Rust library.
 
+## Build and run on iOS
+
+Run these in `apps/mobile`. Xcode builds the Rust library with `ios/build-rust.sh` on every build
+and puts it into the app as a framework.
+
+```sh
+open -a Simulator && flutter run          # debug, in the simulator
+flutter build ios --no-codesign           # what CI builds
+```
+
+### On your own iPhone
+
+A free Apple account is enough. The app then stops opening after 7 days, until you run it again, and
+a free account can use up to 3 devices.
+
+1. In Xcode, add your Apple account under Settings > Accounts.
+2. Create `ios/Flutter/Local.xcconfig` (git ignores it) with your team and a bundle id of your own.
+   Apple lets only one team use a bundle id at a time, so leave the app's real one free:
+
+   ```
+   DEVELOPMENT_TEAM = <team id>
+   PRODUCT_BUNDLE_IDENTIFIER = <something of yours>.rohditorMobile
+   ```
+
+   The team id is the "Organizational Unit" of your "Apple Development" certificate in Keychain
+   Access. Xcode creates the certificate under Settings > Accounts > Manage Certificates.
+3. Connect the iPhone, trust the Mac, and turn on Settings > Privacy & Security > Developer Mode.
+4. `flutter run --profile` (or `--release`). A debug build only opens while the Mac is attached.
+5. The first time, trust the developer on the iPhone under Settings > General > VPN & Device
+   Management.
+
 ## Photos to look at
 
 Until the app can sync, it reads smart previews (`.rohsmart`) and sidecars (`.rohdit`) from its own
 `photos` folder, which it creates on the first start. Copy them there, then pull the grid down:
 
 ```sh
+# Android
 adb push my-photos/. /sdcard/Android/data/io.github.kevinmenden.rohditor_mobile/files/photos/
+# iOS simulator
+data=$(xcrun simctl get_app_container booted io.github.kevinmenden.rohditorMobile data)
+cp my-photos/* "$data/Documents/photos/"
 ```
 
-Edits, ratings and labels made on the phone are written to the sidecars there. `adb pull` that folder
-to get them back.
+For an iPhone, select it in Finder, open Files, and drag a folder named `photos` onto Rohditor.
+
+Edits, ratings and labels made on the phone are written to the sidecars there. Copy that folder back
+to get them, on Android with `adb pull`.
 
 The viewer logs how long each render took (`viewer: ...` in the output of `flutter run`).
 
