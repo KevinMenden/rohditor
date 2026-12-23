@@ -19,7 +19,7 @@ use tracing::warn;
 use crate::connection::{SessionSettings, Shared};
 use crate::options::ConfigOption;
 use crate::state::{AuthStatus, SessionSummary};
-use crate::thread::{AgentThread, StopReason, ThreadError, ThreadId, ThreadStatus};
+use crate::thread::{AgentThread, PermissionId, StopReason, ThreadError, ThreadId, ThreadStatus};
 
 pub(crate) type PermissionResponder = Responder<acp::RequestPermissionResponse>;
 
@@ -41,6 +41,8 @@ pub(crate) enum Command {
     },
     Cancel {
         session_id: String,
+        /// The turn's unanswered permission requests.
+        permissions: Vec<PermissionId>,
     },
     Authenticate {
         method_id: String,
@@ -206,8 +208,17 @@ fn send_command(
             session_id,
             blocks,
         } => prompt(connection, shared, thread, session_id, blocks),
-        Command::Cancel { session_id } => {
-            connection.send_notification(acp::CancelNotification::new(session_id))
+        Command::Cancel {
+            session_id,
+            permissions,
+        } => {
+            // The agent learns that the turn is over before it gets the answers it waits for.
+            // Otherwise it could go on with the turn, as after a rejected request.
+            let sent = connection.send_notification(acp::CancelNotification::new(session_id));
+            for permission in permissions {
+                shared.respond_permission(permission, None);
+            }
+            sent
         }
         Command::Authenticate { method_id } => authenticate(connection, shared, method_id),
         Command::ListSessions { cwd } => list_sessions(connection, shared, cwd),

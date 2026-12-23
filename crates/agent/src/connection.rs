@@ -205,20 +205,20 @@ impl AgentConnection {
         sent
     }
 
-    /// Stop the thread's current turn: unanswered permission requests are cancelled at once,
-    /// and the agent is asked to stop.
+    /// Stop the thread's current turn: the agent is asked to stop, and its unanswered permission
+    /// requests are cancelled.
     pub fn cancel(&self, thread: ThreadId) -> Result<(), RequestError> {
-        let (session_id, cancelled) = self.shared.update(|state| {
+        let (session_id, permissions) = self.shared.update(|state| {
             let thread = state
                 .thread_mut(thread)
                 .ok_or(RequestError::UnknownThread)?;
             let session_id = thread.session_id.clone().ok_or(RequestError::ThreadBusy)?;
             Ok((session_id, thread.cancel_turn()))
         })?;
-        for permission in cancelled {
-            self.shared.respond_permission(permission, None);
-        }
-        self.send_checked(Command::Cancel { session_id })
+        self.send_checked(Command::Cancel {
+            session_id,
+            permissions,
+        })
     }
 
     /// Answer permission request `permission` with the option `option_id`.
@@ -389,7 +389,7 @@ impl Shared {
 
     /// Tell the agent the answer to `permission`: the option the user picked, or `None` for a
     /// cancelled turn.
-    fn respond_permission(&self, permission: PermissionId, option_id: Option<String>) {
+    pub(crate) fn respond_permission(&self, permission: PermissionId, option_id: Option<String>) {
         if let Some(responder) = self.permissions().remove(&permission) {
             worker::respond_permission(responder, option_id);
         }
