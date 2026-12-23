@@ -6205,6 +6205,7 @@ dependencies = [
  "rohditor-highlight",
  "rohditor-image",
  "rohditor-look",
+ "rohditor-lut",
  "rohditor-mask",
  "rohditor-neural",
  "rohditor-optics",
@@ -6310,6 +6311,7 @@ dependencies = [
  "rohditor-gpu",
  "rohditor-image",
  "rohditor-look",
+ "rohditor-lut",
  "rohditor-neural",
  "rohditor-plugin",
  "rohditor-raw",
@@ -6387,6 +6389,13 @@ dependencies = [
  "rohditor-color",
  "rohditor-edit",
  "rohditor-image",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "rohditor-lut"
+version = "0.16.0"
+dependencies = [
  "thiserror 2.0.21",
 ]
 

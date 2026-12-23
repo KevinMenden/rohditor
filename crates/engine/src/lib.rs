@@ -28,6 +28,7 @@ mod gain_map_export;
 pub mod headroom_overlay;
 pub mod index;
 pub mod library_file;
+pub mod luts;
 pub mod mask_inference;
 pub mod models;
 pub mod named_files;

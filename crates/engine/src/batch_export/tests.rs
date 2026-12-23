@@ -229,6 +229,7 @@ fn run_with_settings(
         noise_cache: None,
         upscaler: None,
         credits: ExportCredits::default(),
+        luts: LutStore::default(),
     };
     let prepared = Prepared::new(&request).unwrap();
     let runner = BatchRunner::new(
@@ -241,6 +242,7 @@ fn run_with_settings(
         None,
         None,
         request.credits,
+        request.luts,
     );
     let mut events = Vec::new();
     let summary = runner.run(prepared.sources, prepared.plans, cancel, &mut |event| {
@@ -343,6 +345,7 @@ fn exports_carry_the_sidecars_words_and_the_default_credits() {
                 creator: "Zoë".to_owned(),
                 copyright: "© Zoë".to_owned(),
             },
+            luts: LutStore::default(),
         };
         let prepared = Prepared::new(&request).unwrap();
         let runner = BatchRunner::new(
@@ -355,6 +358,7 @@ fn exports_carry_the_sidecars_words_and_the_default_credits() {
             None,
             None,
             request.credits,
+            request.luts,
         );
         let summary = runner.run(
             prepared.sources,
@@ -693,6 +697,7 @@ fn a_batch_without_photos_or_with_a_bad_subfolder_does_not_start() {
         noise_cache: None,
         upscaler: None,
         credits: ExportCredits::default(),
+        luts: LutStore::default(),
     };
 
     let none = BatchExport::start(
@@ -737,6 +742,7 @@ fn a_started_batch_reports_events_and_wakes_the_frontend() {
         noise_cache: None,
         upscaler: None,
         credits: ExportCredits::default(),
+        luts: LutStore::default(),
     };
 
     let batch = BatchExport::start(
@@ -793,6 +799,7 @@ fn a_file_that_appears_after_planning_is_not_overwritten() {
         noise_cache: None,
         upscaler: None,
         credits: ExportCredits::default(),
+        luts: LutStore::default(),
     };
     // Planned while the destination is free ...
     let prepared = Prepared::new(&request).unwrap();
@@ -809,6 +816,7 @@ fn a_file_that_appears_after_planning_is_not_overwritten() {
         None,
         None,
         request.credits,
+        request.luts,
     );
 
     let summary = runner.run(
@@ -856,6 +864,7 @@ fn a_fixed_recipe_replaces_every_sidecar() {
             noise_cache: None,
             upscaler: None,
             credits: ExportCredits::default(),
+            luts: LutStore::default(),
         };
         let prepared = Prepared::new(&request).unwrap();
         let summary = BatchRunner::new(
@@ -868,6 +877,7 @@ fn a_fixed_recipe_replaces_every_sidecar() {
             None,
             None,
             ExportCredits::default(),
+            LutStore::default(),
         )
         .run(
             prepared.sources,
@@ -900,6 +910,55 @@ fn a_fixed_recipe_replaces_every_sidecar() {
 }
 
 #[test]
+fn a_photo_is_exported_with_its_lut_or_reported_when_it_is_not_installed() {
+    let directory = TestDirectory::new();
+    let photo = directory.photo("a.arw");
+    // Turns every color into the same red.
+    let cube = format!("LUT_3D_SIZE 2\n{}", "1 0 0\n".repeat(8));
+    let file = directory.output("Red.cube");
+    fs::write(&file, cube).unwrap();
+    let config = tempfile::tempdir().unwrap();
+    let mut store = LutStore::open(Some(config.path()));
+    let recipe = EditRecipe {
+        lut: Some(store.import(&file).unwrap().look()),
+        ..EditRecipe::default()
+    };
+
+    let export = |luts: LutStore, name: &str| {
+        let output = directory.output(name);
+        let runner = BatchRunner::new(
+            Arc::new(FakeDecoder::default()),
+            CpuPipeline::default(),
+            ExportSettings::default(),
+            RecipeSource::Fixed(Box::new(recipe.clone())),
+            RenderOptions::default(),
+            ExportBackend::Cpu,
+            None,
+            None,
+            ExportCredits::default(),
+            luts,
+        );
+        let summary = runner.run(
+            vec![rohditor_sidecar::PhotoId::original(photo.clone())],
+            vec![Ok(PlannedExport::Write(output.clone()))],
+            &AtomicBool::new(false),
+            &mut |_| {},
+        );
+        let FileOutcome::Exported { lut_warning, .. } = summary.files[0].outcome.clone() else {
+            panic!("{summary:?}");
+        };
+        (image::open(output).unwrap().to_rgb8(), lut_warning)
+    };
+    let (with, warning) = export(store, "with.png");
+    assert_eq!(warning, None);
+    let is_red = |image::Rgb([r, g, b]): &image::Rgb<u8>| *r > 240 && *g < 15 && *b < 15;
+    assert!(with.pixels().all(is_red));
+    let (without, warning) = export(LutStore::default(), "without.png");
+    assert_eq!(warning, Some(LutWarning::Missing { name: "Red".into() }));
+    assert!(!without.pixels().all(is_red));
+}
+
+#[test]
 fn an_invalid_fixed_recipe_stops_the_batch_before_it_starts() {
     let directory = TestDirectory::new();
     let photo = directory.photo("a.arw");
@@ -915,6 +974,7 @@ fn an_invalid_fixed_recipe_stops_the_batch_before_it_starts() {
         noise_cache: None,
         upscaler: None,
         credits: ExportCredits::default(),
+        luts: LutStore::default(),
     };
 
     assert!(matches!(
@@ -940,6 +1000,7 @@ fn a_photo_without_a_sidecar_uses_and_fills_the_noise_cache() {
             cache,
             None,
             ExportCredits::default(),
+            LutStore::default(),
         )
     };
     let mut frame = fake_frame();
@@ -1044,6 +1105,7 @@ fn batch_upscaling_scales_outputs_validates_settings_and_cancels() {
         noise_cache: None,
         upscaler: Some(Arc::clone(&upscaler)),
         credits: ExportCredits::default(),
+        luts: LutStore::default(),
     };
     let mut missing_model = base_request();
     missing_model.upscaler = None;
@@ -1078,6 +1140,7 @@ fn batch_upscaling_scales_outputs_validates_settings_and_cancels() {
         None,
         request.upscaler,
         ExportCredits::default(),
+        LutStore::default(),
     )
     .run(
         prepared.sources,
@@ -1126,6 +1189,7 @@ fn batch_upscaling_scales_outputs_validates_settings_and_cancels() {
         noise_cache: None,
         upscaler: Some(cancelling_upscaler),
         credits: ExportCredits::default(),
+        luts: LutStore::default(),
     };
     let prepared_cancel = Prepared::new(&cancel_req).unwrap();
     let cancel_summary = BatchRunner::new(
@@ -1138,6 +1202,7 @@ fn batch_upscaling_scales_outputs_validates_settings_and_cancels() {
         None,
         cancel_req.upscaler,
         ExportCredits::default(),
+        LutStore::default(),
     )
     .run(
         prepared_cancel.sources,
@@ -1183,6 +1248,7 @@ fn virtual_copies_export_distinct_names_and_recipes() {
         noise_cache: None,
         upscaler: None,
         credits: ExportCredits::default(),
+        luts: LutStore::default(),
     };
     let prepared = Prepared::new(&request).unwrap();
     let summary = BatchRunner::new(
@@ -1195,6 +1261,7 @@ fn virtual_copies_export_distinct_names_and_recipes() {
         None,
         None,
         ExportCredits::default(),
+        LutStore::default(),
     )
     .run(
         prepared.sources,

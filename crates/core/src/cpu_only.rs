@@ -6,7 +6,7 @@
 //! rest of the session. Add a stage here when it lands on the CPU first, and
 //! remove it when its GPU port does.
 
-use rohditor_edit::EditRecipe;
+use rohditor_edit::{EditRecipe, LutLook};
 use rohditor_mask::reads_coverage_plane;
 
 /// Most brush and raster mask components the GPU color pass takes. Each is a coverage plane as large as the
@@ -23,6 +23,10 @@ pub fn cpu_only_stage_reason(recipe: &EditRecipe) -> Option<&'static str> {
     // gets to render a recipe with a switched-on plugin edit, so it cannot drop one silently.
     if recipe.plugins.iter().any(|edit| edit.enabled) {
         return Some("plugin adjustments are not available on the GPU");
+    }
+    // Like a plugin, whether or not the LUT is installed.
+    if recipe.lut.as_ref().is_some_and(LutLook::is_active) {
+        return Some("LUTs are not available on the GPU");
     }
     if !crate::local_detail_variants(recipe).is_empty() {
         return Some("local noise reduction, moiré and sharpening are not available on the GPU");
@@ -99,6 +103,21 @@ mod tests {
         });
         assert!(cpu_only_stage_reason(&recipe).is_some_and(|r| r.contains("plugin")));
         recipe.plugins[0].enabled = false;
+        assert_eq!(cpu_only_stage_reason(&recipe), None);
+    }
+
+    #[test]
+    fn a_lut_runs_on_the_cpu_only_while_its_amount_is_above_zero() {
+        let mut recipe = EditRecipe {
+            lut: Some(LutLook {
+                name: "Film".to_owned(),
+                content_hash: "0".repeat(64),
+                amount: 0.5,
+            }),
+            ..EditRecipe::default()
+        };
+        assert!(cpu_only_stage_reason(&recipe).is_some_and(|r| r.contains("LUT")));
+        recipe.lut.as_mut().expect("set above").amount = 0.0;
         assert_eq!(cpu_only_stage_reason(&recipe), None);
     }
 

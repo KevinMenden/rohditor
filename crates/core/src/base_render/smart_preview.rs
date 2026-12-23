@@ -13,10 +13,9 @@ use crate::cpu::{
     RefinedMaskCache, apply_camera_color_transform_cancellable, apply_white_balance_cancellable,
     preview_dimensions,
 };
+use crate::loaded_assets::LoadedAssets;
 use crate::resample::resize_area_borrowed_cancellable;
-use crate::{
-    AreaReductionPlan, CancellationToken, OutputGeometry, OutputPolicy, PipelineError, PluginSet,
-};
+use crate::{AreaReductionPlan, CancellationToken, OutputGeometry, OutputPolicy, PipelineError};
 
 /// Render `recipe` from a smart preview: white balance, camera color, retouching, adjustments and
 /// output conversion, with the same stages as a preview from the RAW. The cropped photo's long
@@ -25,7 +24,7 @@ use crate::{
 /// The settings that ran before the smart preview was stored are taken as they are in its pixels;
 /// compare [`upstream_hash`](crate::upstream_hash) to know whether they are the recipe's. Noise
 /// reduction, moiré suppression and sharpening of single mask layers need the full-size image,
-/// so the render leaves them out, and plugin edits too.
+/// so the render leaves them out, and the LUT and plugin edits too.
 ///
 /// # Errors
 ///
@@ -59,9 +58,16 @@ pub fn render_from_smart_preview(
     apply_retouch(&mut image, recipe, stored_bytes, cancellation)?;
 
     let geometry = output_geometry(&image, metadata.source_orientation, recipe)?;
-    let plugins = PluginSet::default();
+    let assets = LoadedAssets::default();
     let refined_masks = RefinedMaskCache::default();
-    let local = LocalWork::prepare(&image, &[], &refined_masks, recipe, &plugins, cancellation)?;
+    let local = LocalWork::prepare(
+        &image,
+        &[],
+        &refined_masks,
+        recipe,
+        &assets.plugins,
+        cancellation,
+    )?;
     let (width, height) = geometry.output_dimensions();
     let held = [stored_bytes, size_of_val(image.data()), local.bytes()];
     let peak = (width.checked_mul(height).and_then(|n| n.checked_mul(3)))
@@ -73,7 +79,7 @@ pub fn render_from_smart_preview(
         geometry,
         recipe,
         &local,
-        &plugins,
+        &assets,
         output_policy,
         cancellation,
     )?;
