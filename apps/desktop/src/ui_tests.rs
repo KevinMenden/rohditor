@@ -16,6 +16,7 @@ mod comparison;
 mod copy_paste;
 mod crop;
 mod detail;
+mod disk_change;
 mod driver;
 mod export;
 mod files;

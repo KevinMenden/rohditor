@@ -65,7 +65,9 @@ use crate::panels::gallery::GalleryPanel;
 use crate::panels::masks::MasksPanel;
 use crate::panels::retouch::RetouchPanel;
 use crate::panels::settings::SettingsDialog;
-use crate::session::{BatchEnded, MergeEnded, ModelInstall, Session, SettingsPasted};
+use crate::session::{
+    BatchEnded, EditChangedOnDisk, MergeEnded, ModelInstall, Session, SettingsPasted,
+};
 use crate::theme::{
     AGENT_MAX_WIDTH, AGENT_MIN_WIDTH, AGENT_WIDTH, FILMSTRIP_HEIGHT, UI_FONT_SIZE, theme,
 };
@@ -172,6 +174,10 @@ impl Workspace {
         .detach();
         cx.subscribe(&session, |this, _, MergeEnded(outcome), cx| {
             this.merge_ended(outcome, cx);
+        })
+        .detach();
+        cx.subscribe(&session, |this, _, change: &EditChangedOnDisk, cx| {
+            this.announce_disk_change(change, cx);
         })
         .detach();
         let album_commands = AlbumCommands {
