@@ -71,7 +71,12 @@ fn main() -> Result<ExitCode> {
         settings.plugins.models(),
     );
     let workers = Workers {
-        session: SessionWorkers::start(neural, mask_models, directories.noise_cache())?,
+        session: SessionWorkers::start_with_plugins(
+            neural,
+            mask_models,
+            directories.noise_cache(),
+            &settings.plugins,
+        )?,
         library: LibraryWorker::start(directories.thumbnail_cache(), directories.catalog_index())?,
     };
     let startup = Startup {

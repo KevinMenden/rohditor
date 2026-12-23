@@ -86,6 +86,12 @@ impl CpuPipeline {
         self
     }
 
+    /// The immutable plugin snapshot attached to this pipeline.
+    #[must_use]
+    pub const fn plugins(&self) -> &PluginSet {
+        &self.assets.plugins
+    }
+
     /// Apply the LUTs of recipes from `luts`. A LUT that is not among them is kept in the recipe
     /// but not applied.
     #[must_use]

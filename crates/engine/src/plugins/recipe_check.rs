@@ -40,6 +40,9 @@ impl fmt::Display for PluginEditWarning {
                 let why = match status {
                     PluginStatus::LoadError(reason) => format!("could not be loaded ({reason})"),
                     PluginStatus::RuntimeDisabled(reason) => format!("stopped ({reason})"),
+                    PluginStatus::ConsentRequired(reason) => {
+                        format!("needs capability acceptance ({reason})")
+                    }
                     PluginStatus::Disabled | PluginStatus::Enabled => "is turned off".to_owned(),
                 };
                 write!(

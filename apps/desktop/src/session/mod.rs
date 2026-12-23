@@ -21,6 +21,7 @@ mod models;
 mod object_selection;
 mod optics;
 mod picking;
+mod plugins;
 mod presets;
 mod profiles;
 mod renderer;
@@ -38,7 +39,7 @@ use std::sync::Arc;
 
 use anyhow::{Result, anyhow};
 use gpui::{App, Context, EventEmitter, Task};
-use rohditor_core::default_recipe;
+use rohditor_core::{PluginSet, default_recipe};
 use rohditor_engine::WakeFn;
 use rohditor_engine::batch_export::BatchNaming;
 use rohditor_engine::camera_profiles::CameraProfileRegistry;
@@ -53,6 +54,7 @@ use rohditor_engine::export_presets::ExportPresetStore;
 use rohditor_engine::mask_inference::{MaskModelProvider, MaskService, MaskServiceLimits};
 use rohditor_engine::noise_cache::NoiseCache;
 use rohditor_engine::open_document::{BeforeBaseline, OpenDocument};
+use rohditor_engine::plugins::PluginRegistry;
 use rohditor_engine::presets::PresetStore;
 use rohditor_engine::preview::WgpuContext;
 use rohditor_engine::sidecar_watcher::SidecarWatcher;
@@ -85,6 +87,8 @@ use crate::wake::{self, Woken};
 /// reported.
 pub struct SessionWorkers {
     coordinator: RenderCoordinator,
+    /// Initial registry snapshot; replaced after every later lifecycle commit.
+    plugins: PluginSet,
     saves: Saves,
     sidecar_watcher: SidecarWatcher,
     smart_previews: SmartPreviewWriter,
@@ -99,22 +103,35 @@ pub struct SessionWorkers {
 }
 
 impl SessionWorkers {
-    /// `neural` is the model of the neural demosaic, if one is installed. `mask_models` is
-    /// where the segmentation models of the AI masks come from; nothing is loaded until a mask
-    /// is requested.
-    pub fn start(
+    /// Start the desktop workers with the initial enabled-plugin snapshot. `neural` is the model
+    /// of the neural demosaic, if one is installed. `mask_models` supplies the segmentation models;
+    /// nothing is loaded until a mask is requested.
+    pub fn start_with_plugins(
         neural: Option<Arc<NeuralDemosaicer>>,
         mask_models: Arc<dyn MaskModelProvider>,
         noise_cache: Option<PathBuf>,
+        registry: &PluginRegistry,
     ) -> Result<Self> {
+        Self::start_inner(neural, mask_models, noise_cache, registry)
+    }
+
+    fn start_inner(
+        neural: Option<Arc<NeuralDemosaicer>>,
+        mask_models: Arc<dyn MaskModelProvider>,
+        noise_cache: Option<PathBuf>,
+        registry: &PluginRegistry,
+    ) -> Result<Self> {
+        let (pipeline, plugins) =
+            rohditor_engine::pipeline::session_pipeline_and_plugins(neural.clone(), registry);
         let (wake, woken) = wake::channel();
         let mut coordinator =
-            RenderCoordinator::with_neural(wake.clone(), neural.clone()).map_err(|e| anyhow!(e))?;
+            RenderCoordinator::with_pipeline(wake.clone(), pipeline).map_err(|e| anyhow!(e))?;
         if let Some(noise_cache) = noise_cache {
             coordinator.use_noise_cache(NoiseCache::new(noise_cache));
         }
         Ok(Self {
             coordinator,
+            plugins,
             masks: MaskService::start(
                 Arc::clone(&mask_models),
                 MaskServiceLimits::default(),
@@ -217,7 +234,13 @@ impl Session {
         let packs = settings_file.plugins.preset_packs();
         let copies = gpu.is_some() && device::shared_context().is_none();
         Self {
-            renderer: Renderer::new(workers.coordinator, settings, processor, gpu),
+            renderer: Renderer::new(
+                workers.coordinator,
+                settings,
+                workers.plugins,
+                processor,
+                gpu,
+            ),
             settings_file,
             document: None,
             tabs: OpenTabs::default(),
@@ -458,6 +481,25 @@ impl Session {
         self.sidecar_watcher.shut_down();
         self.smart_previews.shut_down();
         self.renderer.release_gpu();
+    }
+
+    /// The current immutable plugin snapshot for batch and agent hosts.
+    #[must_use]
+    pub fn plugin_set(&self) -> PluginSet {
+        self.renderer.plugins().clone()
+    }
+
+    /// Identity of the current runtimes, used by long-lived hosts to notice lifecycle changes.
+    #[must_use]
+    pub fn plugin_runtime_provenance(&self) -> String {
+        self.renderer.plugins().runtime_provenance()
+    }
+
+    /// Pull the latest committed registry generations into subsequent render requests.
+    /// Lifecycle callers must do this before [`Self::queue_preview`].
+    fn refresh_plugin_snapshot(&mut self) {
+        let plugins = rohditor_engine::pipeline::session_plugin_set(&self.settings_file.plugins);
+        self.renderer.set_plugins(plugins);
     }
 
     fn queue_preview(&mut self) {

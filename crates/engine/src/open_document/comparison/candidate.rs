@@ -5,7 +5,7 @@
 //! comparison lane of the open document; its decode, noise and look jobs carry its own id. Nothing
 //! about the edit changes it, except that while linked it follows the edit's Source 1:1.
 
-use rohditor_core::{OutputGeometry, PreviewOptions};
+use rohditor_core::{OutputGeometry, PluginSet, PreviewOptions};
 
 use super::OpenDocument;
 use crate::coordinator::{JobKind, RenderCoordinator, WorkerEvent, WorkerImage};
@@ -132,12 +132,14 @@ impl OpenDocument {
         refused
     }
 
-    /// Render the candidate when what it shows changed. Only the candidate decides that: the
-    /// edit, its crop tool and its gestures never do. The edit's Source 1:1 does while linked.
-    pub(super) fn follow_candidate(
+    /// Render the candidate when what it shows changed, using the frontend's immutable plugin
+    /// snapshot. Only the candidate decides that: the edit, its crop tool and its gestures never
+    /// do. The edit's Source 1:1 does while linked.
+    pub(super) fn follow_candidate_with_plugins(
         &mut self,
         coordinator: &RenderCoordinator,
         options: PreviewOptions,
+        plugins: &PluginSet,
     ) -> bool {
         let (Some(candidate), Some(comparison)) =
             (self.candidate.as_mut(), self.comparison.as_mut())
@@ -153,11 +155,12 @@ impl OpenDocument {
         // Either may change the recipe that is rendered below.
         candidate.start_default_noise_estimate(coordinator, options.render);
         candidate.sync_camera_look(coordinator);
-        comparison.update(
+        comparison.update_with_plugins(
             &candidate.preview,
             Some(frame),
             candidate.edits.recipe().clone(),
             options,
+            plugins.clone(),
         ) && self.queue_comparison(coordinator)
     }
 

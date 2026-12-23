@@ -550,7 +550,19 @@ impl Workspace {
 
     /// Whether nothing would be lost by quitting now. Asks the user otherwise.
     fn may_quit(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        // The window may go without the field being typed in losing the focus.
+        self.develop.update(cx, DevelopPanel::save_metadata);
         let session = self.session.read(cx);
+        if session.plugin_settings_save_deferred() {
+            self.overlays.update(cx, |overlays, cx| {
+                overlays.toast(
+                    ToastKind::Error,
+                    "Wait for the plugin operation to finish before quitting.",
+                    cx,
+                );
+            });
+            return false;
+        }
         let exporting = session.batch().is_some()
             || session
                 .document()
@@ -576,8 +588,6 @@ impl Workspace {
                 overlays.show_dialog(question, window, cx);
             });
         }
-        // The window may go without the field being typed in losing the focus.
-        self.develop.update(cx, DevelopPanel::save_metadata);
         question.is_none()
     }
 

@@ -18,8 +18,13 @@ use std::time::Duration;
 use rohditor_neural::{CONFIG_FILE_NAME, check_onnx_file};
 use sha2::{Digest, Sha256};
 
-use super::install::{Scratch, check_loads, replace_directory, scratch_path};
-use super::{InstalledModel, ModelRegistry, ModelRole, ModelSource, ROHDITOR_MODELS, open_package};
+use crate::staging::{Scratch, replace_directory, scratch_path};
+
+use super::install::check_loads;
+use super::{
+    InstalledModel, ModelLifecycleError, ModelRegistry, ModelRole, ModelSource, ROHDITOR_MODELS,
+    open_package,
+};
 
 /// One model that can be downloaded, pinned to a URL and checksum.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -140,12 +145,18 @@ pub struct DownloadProgress {
 }
 
 /// Why a download did not install a model.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
 pub enum DownloadError {
     #[error("the download was cancelled")]
     Cancelled,
     #[error("{0}")]
-    Failed(String),
+    Failed(ModelLifecycleError),
+    /// The package is active, but backup cleanup or recovery needs attention.
+    #[error("{error}")]
+    Committed {
+        model: InstalledModel,
+        error: ModelLifecycleError,
+    },
 }
 
 /// Bytes read from the network between progress reports and cancellation checks.
@@ -187,7 +198,7 @@ impl ModelRegistry {
             .iter()
             .find(|model| model.role == download.role)
             .ok_or_else(|| {
-                DownloadError::Failed(format!("Rohditor has no own {} model", download.role))
+                DownloadError::Failed(format!("Rohditor has no own {} model", download.role).into())
             })?;
         let target = self.rohditor_model_path(model);
         let scratch = ScratchFile(scratch_path(&self.directory, "download"));
@@ -233,7 +244,20 @@ impl ModelRegistry {
         check_loads(&model).map_err(failed)?;
         cancelled(cancel)?;
         let target = self.directory.join(package.id);
-        replace_directory(&staged, &target).map_err(failed)?;
+        if let Err(error) = replace_directory(&staged, &target) {
+            let installed = InstalledModel {
+                path: target,
+                ..model
+            };
+            return Err(if error.committed {
+                DownloadError::Committed {
+                    model: installed,
+                    error: error.into(),
+                }
+            } else {
+                DownloadError::Failed(error.into())
+            });
+        }
         Ok(InstalledModel {
             path: target,
             ..model
@@ -322,7 +346,7 @@ fn cancelled(cancel: &AtomicBool) -> Result<(), DownloadError> {
 }
 
 fn failed(message: String) -> DownloadError {
-    DownloadError::Failed(message)
+    DownloadError::Failed(message.into())
 }
 
 fn hex(bytes: &[u8]) -> String {

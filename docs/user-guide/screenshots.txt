@@ -187,3 +187,8 @@ keys v
 drag adjustment:BlackAndWhiteMix(3) 60 0
 drag adjustment:BlackAndWhiteMix(2) 40 0
 shot black-and-white
+
+keys escape
+keys secondary-,
+click settings-section:Plugins
+shot plugins

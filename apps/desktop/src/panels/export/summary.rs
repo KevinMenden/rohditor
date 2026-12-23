@@ -173,6 +173,7 @@ mod tests {
                 metadata_embedded: true,
             },
             recipe: RecipeOrigin::Saved,
+            edit_recipe: Default::default(),
             processor: Processor::Gpu,
             elapsed: Duration::ZERO,
             lut_warning: None,

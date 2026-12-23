@@ -74,6 +74,9 @@ pub enum PipelineError {
     #[error("could not build the smart preview: {reason}")]
     SmartPreview { reason: String },
 
+    #[error("plugin '{plugin_id}' failed: {message}; retry to render without the faulted edit")]
+    PluginFault { plugin_id: String, message: String },
+
     #[error("gain-map computation failed: {reason}")]
     GainMap { reason: String },
 }

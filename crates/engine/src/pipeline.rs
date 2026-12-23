@@ -2,8 +2,10 @@
 
 use std::sync::{Arc, OnceLock};
 
-use rohditor_core::{CpuPipeline, OpticsService};
+use rohditor_core::{CpuPipeline, OpticsService, PluginSet};
 use rohditor_neural::NeuralDemosaicer;
+
+use crate::plugins::PluginRegistry;
 
 fn bundled_optics() -> Option<Arc<OpticsService>> {
     static BUNDLED: OnceLock<Option<Arc<OpticsService>>> = OnceLock::new();
@@ -28,4 +30,32 @@ pub fn session_pipeline(neural: Option<Arc<NeuralDemosaicer>>) -> CpuPipeline {
         Some(model) => pipeline.with_neural(model),
         None => pipeline,
     }
+}
+
+/// The enabled, runnable plugin snapshot of `registry`, keyed by plugin id.
+///
+/// Faulted, disabled, missing and consent-blocked plugins are absent. Their recipe edits therefore
+/// get the provenance `None` state rather than an older runtime's identity.
+#[must_use]
+pub fn session_plugin_set(registry: &PluginRegistry) -> PluginSet {
+    registry
+        .plugins()
+        .iter()
+        .fold(PluginSet::default(), |plugins, installed| {
+            match installed.enabled_plugin() {
+                Some(plugin) => plugins.with_plugin(Arc::clone(plugin)),
+                None => plugins,
+            }
+        })
+}
+
+/// Build the worker's optics/neural base pipeline and the initial plugin snapshot separately.
+/// Interactive requests attach their own snapshot with [`CpuPipeline::with_plugins`], so the base
+/// never mutates a shared plugin set during a render.
+#[must_use]
+pub fn session_pipeline_and_plugins(
+    neural: Option<Arc<NeuralDemosaicer>>,
+    registry: &PluginRegistry,
+) -> (CpuPipeline, PluginSet) {
+    (session_pipeline(neural), session_plugin_set(registry))
 }

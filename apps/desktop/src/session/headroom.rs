@@ -114,11 +114,12 @@ impl Session {
             return;
         };
         let options = self.renderer.preview_options();
-        let update = document.refresh_headroom_overlay(
+        let update = document.refresh_headroom_overlay_with_plugins(
             &self.renderer.coordinator,
             self.headroom.shown,
             self.export_options.hdr_headroom_stops,
             options,
+            self.renderer.plugins().clone(),
         );
         self.headroom.update(update);
     }

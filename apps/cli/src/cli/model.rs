@@ -48,16 +48,20 @@ pub(super) fn model(command: &ModelCommand) -> Result<()> {
             let settings = settings::load(config_directory().as_deref()).settings;
             write_stdout(&list(&registry.available(), &settings))
         }
-        ModelCommand::Install { file } => {
-            let model = registry.install(file).map_err(|error| anyhow!(error))?;
-            write_stdout(&format!(
+        ModelCommand::Install { file } => match registry.install(file) {
+            Ok(model) => write_stdout(&format!(
                 "Installed {} ({}) for {} to {}",
                 model.id,
                 model.name(),
                 model.role,
                 model.path.display()
-            ))
-        }
+            )),
+            Err(error) if error.committed => {
+                eprintln!("warning: {error}");
+                Ok(())
+            }
+            Err(error) => Err(anyhow!(error)),
+        },
         ModelCommand::Select { id } => {
             let listing = registry.available();
             let Some(model) = listing.models.iter().find(|model| model.id == *id) else {
@@ -79,10 +83,14 @@ pub(super) fn model(command: &ModelCommand) -> Result<()> {
                 model.id, model.role
             ))
         }
-        ModelCommand::Remove { id } => {
-            let path = registry.remove(id).map_err(|error| anyhow!(error))?;
-            write_stdout(&format!("Removed {id} from {}", path.display()))
-        }
+        ModelCommand::Remove { id } => match registry.remove(id) {
+            Ok(path) => write_stdout(&format!("Removed {id} from {}", path.display())),
+            Err(error) if error.committed => {
+                eprintln!("warning: {error}");
+                Ok(())
+            }
+            Err(error) => Err(anyhow!(error)),
+        },
     }
 }
 

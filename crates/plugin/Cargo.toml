@@ -8,6 +8,8 @@ publish.workspace = true
 [dependencies]
 rohditor-image = { path = "../image" }
 serde.workspace = true
+sha2.workspace = true
+tempfile = "3"
 thiserror.workspace = true
 toml = { version = "1", default-features = false, features = ["parse", "serde", "std"] }
 tracing.workspace = true
@@ -17,7 +19,6 @@ wasmtime = { version = "51", default-features = false, features = ["cranelift", 
 
 [dev-dependencies]
 criterion.workspace = true
-tempfile = "3"
 
 [[bench]]
 name = "run"

@@ -3,12 +3,13 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use rohditor_neural::{
     Backend, BackendChoice, ModelFile, ModelPackage, ModelSource as NeuralModelSource,
     NeuralDemosaicer, OrtRunner, check_onnx_file,
 };
+
+use crate::staging::{Scratch, StagingError, remove_directory, replace_directory};
 
 use super::archive::{self, Limits};
 use super::{
@@ -16,13 +17,55 @@ use super::{
     open_package,
 };
 
-/// Makes the names of staging and backup directories unique within the process.
-static NEXT_SCRATCH: AtomicU64 = AtomicU64::new(0);
+/// A model lifecycle error and whether the requested filesystem change definitely committed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ModelLifecycleError {
+    pub message: String,
+    pub committed: bool,
+    /// The previous state may have changed and should be reloaded by an interactive caller.
+    pub changed: bool,
+}
+
+impl std::fmt::Display for ModelLifecycleError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for ModelLifecycleError {}
+
+impl std::ops::Deref for ModelLifecycleError {
+    type Target = str;
+
+    fn deref(&self) -> &Self::Target {
+        &self.message
+    }
+}
+
+impl From<String> for ModelLifecycleError {
+    fn from(message: String) -> Self {
+        Self {
+            message,
+            committed: false,
+            changed: false,
+        }
+    }
+}
+
+impl From<StagingError> for ModelLifecycleError {
+    fn from(error: StagingError) -> Self {
+        Self {
+            message: error.message,
+            committed: error.committed,
+            changed: error.changed,
+        }
+    }
+}
 
 impl ModelRegistry {
     /// Install `source`: a `.dtmodel` package, or an `.onnx` file as Rohditor's own neural
     /// demosaic model. An installed model with the same id is replaced.
-    pub fn install(&self, source: &Path) -> Result<InstalledModel, String> {
+    pub fn install(&self, source: &Path) -> Result<InstalledModel, ModelLifecycleError> {
         let extension = source
             .extension()
             .and_then(|extension| extension.to_str())
@@ -33,13 +76,17 @@ impl ModelRegistry {
             _ => Err(format!(
                 "{} is neither a .dtmodel package nor an .onnx model",
                 source.display()
-            )),
+            )
+            .into()),
         }
     }
 
     /// Install `source` (for example `ml/runs/shippable/export/model.onnx`) as Rohditor's neural
     /// demosaic model. It must load into ONNX Runtime first, and is written atomically.
-    fn install_rohditor_demosaic(&self, source: &Path) -> Result<InstalledModel, String> {
+    fn install_rohditor_demosaic(
+        &self,
+        source: &Path,
+    ) -> Result<InstalledModel, ModelLifecycleError> {
         let model = ModelFile::read(source).map_err(|error| error.to_string())?;
         OrtRunner::open(
             NeuralModelSource::Bytes(model.bytes()),
@@ -64,15 +111,15 @@ impl ModelRegistry {
         &self,
         archive: &Path,
         limits: Limits,
-    ) -> Result<InstalledModel, String> {
+    ) -> Result<InstalledModel, ModelLifecycleError> {
         fs::create_dir_all(&self.directory)
             .map_err(|error| format!("could not create {}: {error}", self.directory.display()))?;
         let staging = Scratch::create(&self.directory, "import")?;
-        let id = archive::extract(archive, &staging.0, limits)?;
+        let id = archive::extract(archive, staging.path(), limits)?;
         if RESERVED_NAMES.contains(&id.as_str()) {
-            return Err(format!("'{id}' is reserved and cannot be a package id"));
+            return Err(format!("'{id}' is reserved and cannot be a package id").into());
         }
-        let staged = staging.0.join(&id);
+        let staged = staging.path().join(&id);
         let model = open_package(&id, &staged)?;
         check_loads(&model)?;
         let target = self.directory.join(&id);
@@ -84,7 +131,7 @@ impl ModelRegistry {
     }
 
     /// Remove the model or broken package `id`; returns where it was.
-    pub fn remove(&self, id: &str) -> Result<PathBuf, String> {
+    pub fn remove(&self, id: &str) -> Result<PathBuf, ModelLifecycleError> {
         let listing = self.list();
         if let Some(model) = listing.models.iter().find(|model| model.id == id)
             && model.source == ModelSource::Rohditor
@@ -107,11 +154,7 @@ impl ModelRegistry {
             .map(|(_, path)| path.clone())
             .ok_or_else(|| format!("no model '{id}' is installed"))?;
         // Moved aside first, so a half-deleted package is never listed.
-        let trash = scratch_path(&self.directory, "removed");
-        fs::rename(&path, &trash)
-            .map_err(|error| format!("could not remove {}: {error}", path.display()))?;
-        let _ = fs::remove_dir_all(&trash);
-        Ok(path)
+        Ok(remove_directory(&path)?)
     }
 }
 
@@ -130,51 +173,4 @@ pub(super) fn check_loads(model: &InstalledModel) -> Result<(), String> {
         check_onnx_file(&path).map_err(unusable)?;
     }
     Ok(())
-}
-
-/// Move `staged` to `target`, replacing what is there. The old directory is moved aside first and
-/// put back if the move fails, so `target` is always either the old or the new package.
-pub(super) fn replace_directory(staged: &Path, target: &Path) -> Result<(), String> {
-    let failed = |error| format!("could not install to {}: {error}", target.display());
-    if fs::symlink_metadata(target).is_err() {
-        return fs::rename(staged, target).map_err(failed);
-    }
-    let parent = target.parent().unwrap_or(target);
-    let backup = scratch_path(parent, "replaced");
-    fs::rename(target, &backup).map_err(failed)?;
-    if let Err(error) = fs::rename(staged, target) {
-        let _ = fs::rename(&backup, target);
-        return Err(failed(error));
-    }
-    // A leftover backup is a hidden directory, which the registry never lists.
-    let _ = fs::remove_dir_all(&backup);
-    Ok(())
-}
-
-/// A unique hidden path in `directory`, which the registry never lists.
-pub(super) fn scratch_path(directory: &Path, purpose: &str) -> PathBuf {
-    let sequence = NEXT_SCRATCH.fetch_add(1, Ordering::Relaxed);
-    directory.join(format!(".{purpose}-{}-{sequence}", std::process::id()))
-}
-
-/// A hidden staging directory, removed with whatever is left in it when dropped.
-pub(super) struct Scratch(PathBuf);
-
-impl Scratch {
-    pub(super) fn path(&self) -> &Path {
-        &self.0
-    }
-
-    pub(super) fn create(directory: &Path, purpose: &str) -> Result<Self, String> {
-        let path = scratch_path(directory, purpose);
-        fs::create_dir(&path)
-            .map_err(|error| format!("could not create {}: {error}", path.display()))?;
-        Ok(Self(path))
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
 }

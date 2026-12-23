@@ -330,6 +330,9 @@ The identity on every async preview request, used to drop stale results. It name
 A bundle with a **Plugin manifest** and contributions, without any UI code. Code contributions use a sandboxed WebAssembly component (`wasm32-wasip2`) through versioned WIT contracts in `wit/`; data-only **Model packs** and **Preset packs** need no component. Its Wasm code on the CPU is the **CPU reference** for what it does; a faster **GPU path** for it must match it. See `docs/decisions/0001-plugin-architecture.md`.
 _Avoid_: extension, add-on, module
 
+**Plugin bundle snapshot**:
+An immutable copy of a **Plugin** bundle used by loaded runtimes and queued **Model pack** listings. Regular files live in a content-addressed plugin-cache directory, or a temporary directory when no cache is available; each user keeps the snapshot alive so an update or removal cannot change its assets. Wasmtime's compilation cache is separate. This is unrelated to a photo **Snapshot**.
+
 **Model pack**:
 A data-only **Plugin contribution** declared with `[[models]]`, an `id` and a bundle-relative `path` to a `.dtmodel` archive or unpacked **Model package**. The host validates and runs it with ONNX Runtime, not Wasm. A plugin containing only model packs needs no `plugin.wasm`. Enabled packs appear in the **Model registry** as read-only choices attributed to their plugin, with ids `plugin:<plugin-id>:<contribution-id>`; disabling or removing the plugin withdraws those choices without changing recipes or already generated masks. Archives are extracted into the plugin cache, not the user model directory.
 
@@ -345,7 +348,7 @@ The part of Rohditor that loads, validates and runs **Plugins** with Wasmtime: m
 _Avoid_: plugin runtime, plugin manager
 
 **Plugin registry**:
-The installed **Plugins** the app runtime found in the plugins folder (`<data dir>/plugins/<id>/`, the folder named after the plugin's id), each with its status: enabled, disabled by the user (saved in the settings; a new plugin starts enabled), unable to load (with the reason), or off for the rest of the session after a fault (`PluginRegistry` in `rohditor-engine`).
+The installed **Plugins** the app runtime found in the plugins folder (`<data dir>/plugins/<id>/`, the folder named after the plugin's id), each with its status: enabled, disabled by the user (saved in the settings; a new plugin starts enabled), **Approval required** until its capabilities are accepted, unable to load (with the reason), or off for the rest of the session after a fault (`PluginRegistry` in `rohditor-engine`).
 _Avoid_: plugin list, plugin manager
 
 **Plugin SDK**:
@@ -361,11 +364,11 @@ One use of a plugin adjustment in a **Recipe**: its instance id (unique in the r
 _Avoid_: plugin instance, plugin layer, plugin settings
 
 **Plugin stage**:
-Where in the pipeline a plugin adjustment runs, declared by its `stage` field. The only one so far is `rendered`: **Working space** tiles after the per-pixel global and local adjustments (including base rendering) and before **Presence** and **Effects**, so it sees rendered values, not **Scene-linear** ones. `scene-linear` and `display` are reserved. It runs on the CPU only (`PluginSet` on `CpuPipeline`, `apply_plugin_edits` in `rohditor-core`): a recipe with a switched-on **Plugin edit** counts as a CPU-only stage (`cpu_only_stage_reason`), so its preview and **Export** take the CPU path. A GPU render never silently drops an active plugin: it runs it, or makes an observable **Fallback** (a GPU-required export fails). A plugin that faults is skipped for the rest of the session instead of failing the render.
+Where in the pipeline a plugin adjustment runs, declared by its `stage` field. The only one so far is `rendered`: **Working space** tiles after the per-pixel global and local adjustments (including base rendering) and before **Presence** and **Effects**, so it sees rendered values, not **Scene-linear** ones. `scene-linear` and `display` are reserved. It runs on the CPU only (`PluginSet` on `CpuPipeline`, `apply_plugin_edits` in `rohditor-core`): a recipe with a switched-on **Plugin edit** counts as a CPU-only stage (`cpu_only_stage_reason`), so its preview and **Export** take the CPU path. A GPU render never silently drops an active plugin: it runs it, or makes an observable **Fallback** (a GPU-required export fails). A plugin that faults stops its current render before partial output is published, then is skipped on subsequent renders.
 _Avoid_: plugin slot, hook point
 
 **Capability**:
-Access beyond pure computation that a **Plugin** declares in its **Plugin manifest** and the user accepts at install time. The default is none; so far only `bundle-read` (read-only access to the plugin's own folder) exists.
+Access beyond pure computation that a **Plugin** declares in its **Plugin manifest** and the user accepts before installation or when an update adds it. Accepted stable names are stored per plugin in `AppSettings`; a discovered plugin with unaccepted capabilities has an **Approval required** status and none of its contributions load. The default is none; so far only `bundle-read` (read-only access to the plugin's own folder) exists.
 _Avoid_: permission, entitlement
 
 ### Library

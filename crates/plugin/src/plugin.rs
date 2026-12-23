@@ -2,8 +2,9 @@
 //! and the tiled, parallel run of one adjustment over a frame.
 
 use std::collections::BTreeMap;
+use std::io::Read as _;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -16,11 +17,15 @@ use crate::bindings::{Adjustment, AdjustmentPre};
 use crate::error::{LoadError, PluginFault, RunError};
 use crate::manifest::Manifest;
 use crate::param::{ParamValue, resolve_params};
+use crate::snapshot::{self, BundleSnapshot};
 use crate::store::{Bundle, Interrupt, Limits, StoreState};
 use crate::tiles::{self, DEFAULT_TILE_SIZE, TileRect};
 
 /// File name of the compiled component inside a plugin folder.
 pub const COMPONENT_FILE: &str = "plugin.wasm";
+/// Largest accepted WebAssembly component, in bytes. This matches the default per-instance
+/// memory cap while keeping host-side reads bounded.
+pub const MAX_COMPONENT_BYTES: u64 = 256 * 1024 * 1024;
 
 /// Host interfaces of the v0.1 contract a component may import.
 const HOST_IMPORTS_V0_1: &[&str] = &["rohditor:plugin/host@0.1.0", "rohditor:plugin/types@0.1.0"];
@@ -30,6 +35,10 @@ const EPOCH_TICK: Duration = Duration::from_millis(2);
 
 /// Longest `err(message)` from a plugin kept in a fault, in bytes.
 const MAX_REPORTED_BYTES: usize = 512;
+
+/// Identity of the next loaded runtime. Unlike Wasmtime's byte-keyed compilation cache, this
+/// changes on every load, so a reloaded plugin cannot reuse its predecessor's adjusted frames.
+static NEXT_LOAD_GENERATION: AtomicU64 = AtomicU64::new(1);
 
 /// How a run is split up and limited.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -61,6 +70,8 @@ struct Instance {
 /// A loaded plugin, ready to run its adjustments.
 pub struct Plugin {
     manifest: Manifest,
+    /// Process-unique identity of this load, retained by every `Arc` clone.
+    load_generation: u64,
     bundle: Arc<Bundle>,
     engine: Engine,
     pre: AdjustmentPre<StoreState>,
@@ -70,14 +81,59 @@ pub struct Plugin {
     fault: Mutex<Option<PluginFault>>,
 }
 
+fn read_component(path: &Path) -> Result<Vec<u8>, LoadError> {
+    let metadata = std::fs::metadata(path).map_err(|error| LoadError::Io {
+        file: COMPONENT_FILE.to_owned(),
+        message: error.to_string(),
+    })?;
+    if metadata.len() > MAX_COMPONENT_BYTES {
+        return Err(LoadError::Io {
+            file: COMPONENT_FILE.to_owned(),
+            message: format!("the component exceeds {MAX_COMPONENT_BYTES} bytes"),
+        });
+    }
+    let file = std::fs::File::open(path).map_err(|error| LoadError::Io {
+        file: COMPONENT_FILE.to_owned(),
+        message: error.to_string(),
+    })?;
+    let mut bytes = Vec::new();
+    file.take(MAX_COMPONENT_BYTES.saturating_add(1))
+        .read_to_end(&mut bytes)
+        .map_err(|error| LoadError::Io {
+            file: COMPONENT_FILE.to_owned(),
+            message: error.to_string(),
+        })?;
+    if bytes.len() as u64 > MAX_COMPONENT_BYTES {
+        return Err(LoadError::Io {
+            file: COMPONENT_FILE.to_owned(),
+            message: format!("the component exceeds {MAX_COMPONENT_BYTES} bytes"),
+        });
+    }
+    Ok(bytes)
+}
+
 impl Plugin {
     pub(crate) fn load(engine: &Engine, bundle_dir: &Path) -> Result<Self, LoadError> {
+        Self::load_inner(engine, bundle_dir, None)
+    }
+
+    pub(crate) fn load_snapshot(
+        engine: &Engine,
+        bundle_dir: &Path,
+        cache_dir: Option<&Path>,
+    ) -> Result<Self, LoadError> {
+        let snapshot = snapshot::snapshot(bundle_dir, cache_dir)?;
+        let dir = snapshot.path().to_owned();
+        Self::load_inner(engine, &dir, Some(snapshot))
+    }
+
+    fn load_inner(
+        engine: &Engine,
+        bundle_dir: &Path,
+        snapshot: Option<BundleSnapshot>,
+    ) -> Result<Self, LoadError> {
         let manifest = Manifest::read(bundle_dir)?;
-        let component_bytes =
-            std::fs::read(bundle_dir.join(COMPONENT_FILE)).map_err(|error| LoadError::Io {
-                file: COMPONENT_FILE.to_owned(),
-                message: error.to_string(),
-            })?;
+        let component_bytes = read_component(&bundle_dir.join(COMPONENT_FILE))?;
         let component = Component::new(engine, component_bytes)
             .map_err(|error| LoadError::Compile(format!("{error:#}")))?;
         check_imports(engine, &component)?;
@@ -100,9 +156,11 @@ impl Plugin {
             plugin_id: manifest.id.clone(),
             dir: bundle_dir.to_owned(),
             bundle_read: manifest.has_capability(crate::Capability::BundleRead),
+            _snapshot: snapshot,
         });
         Ok(Self {
             manifest,
+            load_generation: NEXT_LOAD_GENERATION.fetch_add(1, Ordering::Relaxed),
             bundle,
             engine: engine.clone(),
             pre,
@@ -114,6 +172,29 @@ impl Plugin {
     #[must_use]
     pub fn manifest(&self) -> &Manifest {
         &self.manifest
+    }
+
+    /// The bundle files used by this runtime. For a snapshot load, updating or removing the
+    /// source folder cannot change this path's contents.
+    #[must_use]
+    pub fn bundle_dir(&self) -> &Path {
+        &self.bundle.dir
+    }
+
+    /// Source identity of the snapshot used by this runtime, when it was snapshot-loaded.
+    #[must_use]
+    pub fn bundle_fingerprint(&self) -> Option<&str> {
+        self.bundle
+            ._snapshot
+            .as_ref()
+            .map(|snapshot| snapshot.fingerprint())
+    }
+
+    /// Process-unique identity of this load. Reloading identical bytes gets a new generation;
+    /// cloning the `Arc` that owns the plugin keeps this one.
+    #[must_use]
+    pub const fn load_generation(&self) -> u64 {
+        self.load_generation
     }
 
     /// The fault that disabled this plugin for the session, if any.

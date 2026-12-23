@@ -11,6 +11,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use clap::Parser;
 use rohditor_core::CpuPipeline;
+use rohditor_edit::{EditRecipe, PluginEdit};
+use rohditor_engine::plugins::PluginRegistry;
 use rohditor_image::{CameraColorMatrix, CameraMatrixOrigin, Orientation};
 use rohditor_raw::{
     CaptureMetadata, CfaPattern, EncodedPreview, LevelPattern, PhotometricInterpretation,
@@ -180,14 +182,41 @@ fn export(arguments: &[&str]) -> (anyhow::Result<()>, String) {
 /// Like [`export`], with the export presets of the configuration folder `config`.
 fn export_with_presets(config: Option<&Path>, arguments: &[&str]) -> (anyhow::Result<()>, String) {
     let mut log = Vec::new();
+    let plugins = PluginRegistry::default();
     let result = run(
         &parse(arguments),
         CpuPipeline::default(),
+        &plugins,
         Arc::new(FakeDecoder),
         config,
         &mut log,
     );
     (result, String::from_utf8(log).unwrap())
+}
+
+#[test]
+fn missing_plugin_edits_are_reported() {
+    let shoot = Shoot::new(&["a.arw"]);
+    let photo = rohditor_sidecar::PhotoId::original(shoot.path("a.arw"));
+    let recipe = EditRecipe {
+        plugins: vec![PluginEdit {
+            instance_id: "missing".to_owned(),
+            plugin_id: "missing.plugin".to_owned(),
+            contribution: "gain".to_owned(),
+            plugin_version: "1.0.0".to_owned(),
+            enabled: true,
+            params: Default::default(),
+        }],
+        ..EditRecipe::default()
+    };
+    rohditor_sidecar::save_recipe(&photo, &recipe).unwrap();
+
+    let (result, log) = export(&[path_text(&shoot.path("a.arw"))]);
+    result.unwrap();
+    assert!(
+        log.contains("The plugin missing.plugin is not installed"),
+        "{log}"
+    );
 }
 
 fn path_text(path: &Path) -> &str {
