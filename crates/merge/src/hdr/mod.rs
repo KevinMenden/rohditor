@@ -1,15 +1,15 @@
 //! Merges a **bracket**: photos of one scene with different exposures.
 //!
 //! Every frame is brought to one scale, the light it recorded, where 1 is what clips in the base
-//! ([`light`]). The **reference** shows the base photo's moment and starts as the base. A frame is
+//! ([`light`]). The **filled base** starts as the base, whose moment it shows. A frame is
 //! added in these steps:
 //!
 //! 1. It is aligned to the base on the light that both can record.
 //! 2. How much brighter it is than the base is measured on the samples ([`exposure_match`]),
 //!    starting from the exposure in the metadata.
-//! 3. Its difference from the reference is averaged in, weighted by the noise of both
+//! 3. Its difference from the filled base is averaged in, weighted by the noise of both
 //!    ([`combine`]), where both show the same.
-//! 4. A darker frame then becomes the reference where the reference clips ([`fill`]).
+//! 4. A darker frame then replaces what clips in the filled base ([`fill`]).
 //!
 //! Where all four samples of a 2x2 block are not to be trusted together, none is, so that colors
 //! do not change from one frame to the next.
@@ -30,7 +30,7 @@ use crate::noise::BurstNoise;
 use crate::pyramid::Pyramid;
 use crate::site_planes::{SitePlanes, bayer_pattern};
 use crate::{IsCancelled, MergeError, Mismatch, check_bracket, checkpoint};
-use light::{Block, Exposed, Light, Reference};
+use light::{Block, Exposed, FilledBase, Light};
 use tile_sum::TileSum;
 
 /// Frames are aligned on light up to this fraction of what the brighter one can record.
@@ -53,7 +53,7 @@ pub struct HdrMerge {
     base: RawFrame,
     pyramid: Pyramid,
     noise: BurstNoise,
-    reference: Reference,
+    filled: FilledBase,
     differences: TileSum,
     /// The brightest light that any frame can record.
     white: f32,
@@ -68,13 +68,13 @@ impl HdrMerge {
         let planes = SitePlanes::new(&base)?;
         let pyramid = Pyramid::with_ceiling(&planes, 1.0, ALIGNED_WHITE, is_cancelled)?;
         let noise = BurstNoise::measure(&planes, &pyramid.levels()[0], is_cancelled)?;
-        let reference = Reference::new(&planes)?;
+        let filled = FilledBase::new(&planes)?;
         let differences = TileSum::new(planes.width(), planes.height())?;
         Ok(Self {
             base,
             pyramid,
             noise,
-            reference,
+            filled,
             differences,
             white: 1.0,
         })
@@ -105,14 +105,9 @@ impl HdrMerge {
             base_noise: &self.noise.sites,
             noise: &noise,
         };
-        combine::add(
-            &mut self.differences,
-            &self.reference,
-            &addition,
-            is_cancelled,
-        )?;
+        combine::add(&mut self.differences, &self.filled, &addition, is_cancelled)?;
         if exposure < DARKER {
-            fill::fill(&mut self.reference, &exposed, &shifts, &noise, is_cancelled)?;
+            fill::fill(&mut self.filled, &exposed, &shifts, &noise, is_cancelled)?;
             self.white = self.white.max(exposed.white());
         }
         Ok(())
@@ -217,7 +212,7 @@ impl HdrMerge {
 
     /// The merged light of a block.
     fn light(&self, x: usize, y: usize, neutral: Light) -> Light {
-        let block = self.reference.block(x, y);
+        let block = self.filled.block(x, y);
         let (sum, weight) = self.differences.get(x, y);
         let known = without_cast(&block, neutral);
         std::array::from_fn(|site| known[site] + sum[site] / (1.0 + weight))

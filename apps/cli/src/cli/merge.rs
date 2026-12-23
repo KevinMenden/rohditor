@@ -129,7 +129,9 @@ pub(super) fn merge(arguments: &MergeArguments) -> Result<()> {
         started.elapsed().as_secs_f64()
     ))?;
     if matches!(arguments.mode, MergeMode::Hdr) {
-        let stops = merged.info.baseline_exposure.unwrap_or(0.0);
+        // Developing ignores the baseline exposure, so only what the merge added counts.
+        let own = decoder.probe(&photos[base])?.baseline_exposure;
+        let stops = merged.info.baseline_exposure.unwrap_or(0.0) - own.unwrap_or(0.0);
         write_stdout(&format!(
             "It has {stops:.1} stops more highlights. Raise its exposure by as much to see it as bright as the base photo"
         ))?;

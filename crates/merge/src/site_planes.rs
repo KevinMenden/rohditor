@@ -7,7 +7,7 @@ use crate::MergeError;
 
 /// A sample at least this bright (0 is black, 1 is white) counts as clipped: its value no longer
 /// follows the light.
-pub(crate) const CLIPPED: f32 = 0.99;
+const CLIPPED: f32 = 0.99;
 
 /// The smallest site plane that can be aligned.
 const MIN_SIDE: usize = 32;

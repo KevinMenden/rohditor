@@ -1,12 +1,12 @@
-//! Fills what clips in the reference from a darker frame.
+//! Replaces what clips in the filled base with a darker frame.
 
-use super::light::{Block, Exposed, Light, Reference, trust};
+use super::light::{Block, Exposed, FilledBase, Light, trust};
 use super::tile_sum::TileSum;
 use crate::align::TileShifts;
 use crate::noise::NoiseModel;
 use crate::{IsCancelled, MergeError};
 
-/// The darker frame shows the same as the reference where it is off by at most the first of
+/// The darker frame shows the same as the filled base where it is off by at most the first of
 /// these fractions, and something else from the second one on. In between are the edges of
 /// things, which are up to one photosite apart.
 const SAME: f32 = 0.25;
@@ -20,21 +20,21 @@ const REPEATED: f32 = 0.01;
 
 /// `noise` is that of the darker frame, per site and by the light.
 pub(super) fn fill(
-    reference: &mut Reference,
+    filled: &mut FilledBase,
     darker: &Exposed,
     shifts: &TileShifts,
     noise: &[NoiseModel; 4],
     is_cancelled: IsCancelled,
 ) -> Result<(), MergeError> {
     let (width, height) = (darker.planes.width(), darker.planes.height());
-    // The darker frame, moved to where the reference is.
+    // The darker frame, moved to where the filled base is.
     let mut aligned = TileSum::new(width, height)?;
     aligned.add(
         is_cancelled,
         || (),
         |(), at| {
             let is_known = |block: &Option<Block>| block.is_none_or(|block| block.trust >= 1.0);
-            if reference.tile(at).iter().all(is_known) {
+            if filled.tile(at).iter().all(is_known) {
                 return None;
             }
             let light = darker.tile(at, shifts.get(at[0], at[1]));
@@ -45,7 +45,7 @@ pub(super) fn fill(
         },
     )?;
     let white = darker.white();
-    reference.update(|x, y, block| {
+    filled.update(|x, y, block| {
         let (sum, weight) = aligned.get(x, y);
         if block.trust >= 1.0 || weight <= 0.0 {
             return block;
@@ -65,13 +65,13 @@ pub(super) fn fill(
 }
 
 /// Whether `light` can be the block's true light, from 0 to 1: about as bright, or brighter
-/// where the block clips.
+/// where the block may clip.
 fn match_with(block: &Block, light: Light, noise: &[NoiseModel; 4]) -> f32 {
     let worst = (0..4)
         .map(|site| {
             let own = block.light[site].max(f32::MIN_POSITIVE);
             let missing = own - light[site];
-            let difference = if block.is_clipped(site) {
+            let difference = if block.may_be_clipped(site) {
                 missing.max(0.0)
             } else {
                 missing.abs()

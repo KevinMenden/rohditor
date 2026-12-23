@@ -4,7 +4,7 @@ use rayon::prelude::*;
 use rohditor_image::allocate_zeroed_f32;
 
 use crate::MergeError;
-use crate::site_planes::{CLIPPED, SitePlanes};
+use crate::site_planes::SitePlanes;
 use crate::tiles::{TILE, TILE_SAMPLES, TILE_STEP};
 
 /// Between these fractions of white a frame hands over to the darker ones. Noise makes a part of
@@ -96,19 +96,25 @@ impl Block {
     }
 
     /// Whether the sample of `site` clipped, so that it says only that there was more light.
+    /// Some sensors clip a little below their white level.
     pub(super) fn is_clipped(&self, site: usize) -> bool {
-        self.light[site] >= CLIPPED * self.white
+        self.light[site] >= NO_TRUST * self.white
+    }
+
+    /// Whether the sample of `site` is so bright that there may have been more light.
+    pub(super) fn may_be_clipped(&self, site: usize) -> bool {
+        self.light[site] >= FULL_TRUST * self.white
     }
 }
 
 /// What the other frames are compared with: the base, and where it clips the darker frames.
-pub(super) struct Reference {
+pub(super) struct FilledBase {
     blocks: Vec<f32>,
     width: usize,
     height: usize,
 }
 
-impl Reference {
+impl FilledBase {
     pub(super) fn new(base: &SitePlanes) -> Result<Self, MergeError> {
         let (width, height) = (base.width(), base.height());
         let mut blocks = allocate_zeroed_f32(width * height * FIELDS)?;

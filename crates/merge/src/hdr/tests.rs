@@ -127,6 +127,25 @@ fn highlights_come_back() {
 }
 
 #[test]
+fn highlights_come_back_from_a_sensor_that_clips_below_white() {
+    let scene = bright();
+    let mut base = photo(scene, 1.0);
+    let clip = (BLACK + 0.975 * (WHITE - BLACK)) as u16;
+    base.mosaic = base
+        .mosaic
+        .iter()
+        .map(|sample| *sample.min(&clip))
+        .collect();
+    let merged = merge(&base, &[photo(handheld(scene, 1.0), 0.25)]);
+    let merged = samples(&merged, &scene);
+    for band in [[1.0, 1.2], [1.2, 1.6], [1.6, 4.0]] {
+        let [shift, error] = errors(&merged, |s| (band[0]..band[1]).contains(&s.truth));
+        assert!(shift.abs() < 0.003, "{band:?}: brighter by {shift}");
+        assert!(error < 0.045, "{band:?}: {error}");
+    }
+}
+
+#[test]
 fn shadows_get_cleaner() {
     // The ideal for these three exposures is 0.44. An even scene, and soft and stronger texture that is up to a photosite off in the others.
     for (contrast, limit) in [(0.0, 0.48), (0.3, 0.48), (1.0, 0.52)] {
@@ -267,7 +286,7 @@ fn photos_that_are_no_bracket_are_refused() {
         let light = (f32::from(*base) - BLACK) / (WHITE - BLACK);
         // A clipped sample may have been raised.
         let expected = 1024.0 + light * 64_511.0;
-        assert!(light >= 0.99 || (f32::from(*merged) - expected).abs() <= 0.51);
+        assert!(light >= 0.97 || (f32::from(*merged) - expected).abs() <= 0.51);
     }
 }
 

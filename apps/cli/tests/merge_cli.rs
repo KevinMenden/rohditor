@@ -214,6 +214,7 @@ fn bracket() -> Result<Burst, Box<dyn Error>> {
             };
             frame.mosaic = frame.mosaic.iter().map(expose).collect();
             frame.info.capture.exposure_time = Some(time);
+            frame.info.baseline_exposure = Some(0.5);
         })?;
     }
     Ok(bracket)
@@ -229,7 +230,8 @@ fn a_bracket_becomes_one_photo_with_its_highlights() -> TestResult {
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(stdout.contains("2.0 stops more highlights"), "{stdout}");
     let merged = RawlerDecoder::default().decode(&bracket.path("middle-merged.dng"))?;
-    let stops = merged.info.baseline_exposure.ok_or("no exposure")?;
+    // The merge adds to the half stop of the base photo.
+    let stops = merged.info.baseline_exposure.ok_or("no exposure")? - 0.5;
     assert!((stops - 2.0).abs() < 0.02, "{stops}");
     let (black, white) = (
         merged.info.black_levels.values[0],

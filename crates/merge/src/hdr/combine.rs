@@ -1,4 +1,4 @@
-//! Averages a frame into the reference where both show the same.
+//! Averages a frame into the filled base where both show the same.
 //!
 //! As in the merge for less noise, the difference of a tile is split into spatial frequencies and
 //! those that differ by more than noise are left out. A bright frame counts many times more than
@@ -7,7 +7,7 @@
 
 use rustfft::num_complex::Complex;
 
-use super::light::{Exposed, Light, Reference, trust};
+use super::light::{Exposed, FilledBase, Light, trust};
 use super::tile_sum::{TileSum, WeightedTile};
 use crate::align::TileShifts;
 use crate::noise::NoiseModel;
@@ -33,11 +33,11 @@ pub(super) struct Addition<'a> {
     pub(super) noise: &'a [NoiseModel; 4],
 }
 
-/// Adds the differences of the frame from the `reference` to `sum`. Their weight is relative to
-/// that of the reference.
+/// Adds the differences of the frame from `filled` to `sum`. Their weight is relative to
+/// that of the filled base.
 pub(super) fn add(
     sum: &mut TileSum,
-    reference: &Reference,
+    filled: &FilledBase,
     addition: &Addition,
     is_cancelled: IsCancelled,
 ) -> Result<(), MergeError> {
@@ -45,20 +45,20 @@ pub(super) fn add(
     sum.add(
         is_cancelled,
         || vec![Complex::default(); transform.scratch_len()],
-        |scratch, at| addition.tile(reference, at, &transform, scratch),
+        |scratch, at| addition.tile(filled, at, &transform, scratch),
     )
 }
 
 impl Addition<'_> {
     fn tile(
         &self,
-        reference: &Reference,
+        filled: &FilledBase,
         at: [usize; 2],
         transform: &TileTransform,
         scratch: &mut [Complex<f32>],
     ) -> Option<WeightedTile> {
         let light = self.frame.tile(at, self.shifts.get(at[0], at[1]));
-        let own = reference.tile(at);
+        let own = filled.tile(at);
         // Two sites in each, as the real and the imaginary part.
         let mut pairs = [[Complex::default(); TILE_SAMPLES]; 2];
         let mut weights = [0.0_f32; TILE_SAMPLES];
@@ -89,7 +89,7 @@ impl Addition<'_> {
         }
 
         let own_variance: Light = std::array::from_fn(|site| {
-            // The reference may come from a darker frame, which has more noise.
+            // The filled base may come from a darker frame, which has more noise.
             let exposure = 1.0 / white;
             let noise = self.base_noise[site].exposed(exposure, 1.0);
             noise.variance(means[site] / count as f32)

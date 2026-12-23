@@ -55,6 +55,10 @@ _Avoid_: stack, fuse
 Combining a **Bracket** into one new **Raw frame** with the highlights of its darkest frame and the clean shadows of its brightest one (`HdrMerge` in `rohditor-merge`). The result clips where the darkest frame does, so its samples are darker than those of the **Base photo**. The **Baseline exposure** says by how much.
 _Avoid_: HDR (alone; that is also a kind of **Export**), exposure fusion (that blends finished pictures)
 
+**Filled base**:
+The **Base photo** during an **HDR merge**, with what clips in it taken from the darker frames (`FilledBase` in `rohditor-merge`). The other frames are compared with it.
+_Avoid_: reference, reference frame
+
 **Baseline exposure**:
 How many stops brighter than its samples a photo is meant to open, from the `BaselineExposure` tag of a DNG (`baseline_exposure` in `RawFileInfo`). An **HDR merge** writes it. Developing does not apply it yet.
 _Avoid_: exposure compensation, Exposure (that is the user's adjustment)
