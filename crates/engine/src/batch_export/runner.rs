@@ -8,9 +8,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 use rohditor_core::{
-    CpuPipeline, DescriptiveMetadata, ExportSettings, ExportSource, PipelineError, PlannedExport,
-    RenderOptions, StartingWhiteBalance, estimate_noise_profile, export_gain_map_image,
-    export_image, noise_estimate_options, paths_refer_to_same_file, starting_recipe,
+    CpuPipeline, DescriptiveMetadata, ExportReport, ExportSettings, ExportSource, PipelineError,
+    PlannedExport, RenderOptions, StartingWhiteBalance, estimate_noise_profile,
+    export_gain_map_image, export_image, noise_estimate_options, paths_refer_to_same_file,
+    starting_recipe,
 };
 use rohditor_edit::EditRecipe;
 use rohditor_gpu::{ExportBackend, ExportRenderError, ExportRequest, FallbackExporter};
@@ -23,6 +24,7 @@ use super::{
 };
 use crate::export_metadata::{ExportCredits, descriptive_metadata};
 use crate::gain_map_export::{gain_map_headroom, render_gain_map};
+use crate::luts::{LutStore, LutWarning};
 use crate::noise_cache::{NoiseCache, NoiseCacheEntry};
 
 /// Why one photo did not produce a file.
@@ -49,6 +51,16 @@ pub(super) struct BatchRunner {
     noise_cache: Option<NoiseCache>,
     upscaler: Option<Arc<Upscaler>>,
     credits: ExportCredits,
+    luts: LutStore,
+}
+
+/// A photo that was written.
+struct Written {
+    report: ExportReport,
+    recipe: RecipeOrigin,
+    edit_recipe: EditRecipe,
+    processor: Processor,
+    lut_warning: Option<LutWarning>,
 }
 
 impl BatchRunner {
@@ -63,6 +75,7 @@ impl BatchRunner {
         noise_cache: Option<NoiseCache>,
         upscaler: Option<Arc<Upscaler>>,
         credits: ExportCredits,
+        luts: LutStore,
     ) -> Self {
         Self {
             decoder,
@@ -75,6 +88,7 @@ impl BatchRunner {
             noise_cache,
             upscaler,
             credits,
+            luts,
         }
     }
 
@@ -148,13 +162,14 @@ impl BatchRunner {
             Err(Stop::failed("export panicked", panic_message(&*payload)))
         });
         match result {
-            Ok((report, origin, edit_recipe, processor)) => FileOutcome::Exported {
+            Ok(written) => FileOutcome::Exported {
                 destination,
-                report,
-                recipe: origin,
-                edit_recipe: Box::new(edit_recipe),
-                processor,
+                report: written.report,
+                recipe: written.recipe,
+                edit_recipe: Box::new(written.edit_recipe),
+                processor: written.processor,
                 elapsed: started.elapsed(),
+                lut_warning: written.lut_warning,
             },
             Err(Stop::Cancelled) => FileOutcome::Cancelled,
             Err(Stop::Failed(reason)) => FileOutcome::Failed { reason },
@@ -167,15 +182,7 @@ impl BatchRunner {
         destination: &Path,
         cancel: &AtomicBool,
         progress: &mut dyn FnMut(BatchStage),
-    ) -> Result<
-        (
-            rohditor_core::ExportReport,
-            RecipeOrigin,
-            rohditor_edit::EditRecipe,
-            Processor,
-        ),
-        Stop,
-    > {
+    ) -> Result<Written, Stop> {
         let running = || {
             if cancel.load(Ordering::Relaxed) {
                 Err(Stop::Cancelled)
@@ -222,9 +229,11 @@ impl BatchRunner {
         running()?;
 
         progress(BatchStage::Developing);
+        let (luts, lut_warning) = self.luts.load_for(&recipe);
+        let pipeline = self.pipeline.clone().with_luts(luts);
         let request = ExportRequest {
             backend: self.backend,
-            pipeline: &self.pipeline,
+            pipeline: &pipeline,
             frame: &frame,
             recipe: &recipe,
             options: self.render_options,
@@ -246,7 +255,13 @@ impl BatchRunner {
             progress(BatchStage::Encoding);
             let report = export_gain_map_image(destination, &image, export_source, self.settings)
                 .map_err(|error| Stop::failed("could not write the file", error))?;
-            return Ok((report, origin, recipe, processor));
+            return Ok(Written {
+                report,
+                recipe: origin,
+                edit_recipe: recipe,
+                processor,
+                lut_warning,
+            });
         }
         let rendered = self
             .exporter
@@ -269,7 +284,13 @@ impl BatchRunner {
         progress(BatchStage::Encoding);
         let report = export_image(destination, &image, export_source, self.settings)
             .map_err(|error| Stop::failed("could not write the file", error))?;
-        Ok((report, origin, recipe, processor))
+        Ok(Written {
+            report,
+            recipe: origin,
+            edit_recipe: recipe,
+            processor,
+            lut_warning,
+        })
     }
 
     /// What the file will say about the photo. A fixed recipe is for exporting whatever the

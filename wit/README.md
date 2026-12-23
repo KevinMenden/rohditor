@@ -23,7 +23,7 @@ Every `[[adjustment]]` table in `rohditor-plugin.toml` must declare a `stage`:
 
 | Stage | Status in v0.1 | Position in pipeline |
 | --- | --- | --- |
-| `rendered` | **Supported** | On the **Developed frame** (before orientation, **Keystone**, **Straighten**, crop, and export resize), after per-pixel global and **Local adjustments** (exposure, local white balance, base rendering, Light tone, tone curve, RGB channel curves, saturation/vibrance and HSL or black and white, color grading) and before **Presence** (texture, clarity, dehaze) and **Effects** (post-crop vignette and film grain). |
+| `rendered` | **Supported** | On the **Developed frame** (before orientation, **Keystone**, **Straighten**, crop, and export resize), after per-pixel global and **Local adjustments** (exposure, local white balance, base rendering, Light tone, tone curve, RGB channel curves, saturation/vibrance and HSL or black and white, color grading, **LUT**) and before **Presence** (texture, clarity, dehaze) and **Effects** (post-crop vignette and film grain). |
 | `scene-linear` | **Reserved** | Before base rendering on **Scene-linear** **Working space** pixels. Rejected at load time until implemented. |
 | `display` | **Reserved** | Post-crop effects in output coordinates. Rejected at load time until implemented. |
 

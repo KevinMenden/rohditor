@@ -5,12 +5,12 @@
 //! comparison lane of the open document; its decode, noise and look jobs carry its own id. Nothing
 //! about the edit changes it, except that while linked it follows the edit's Source 1:1.
 
-use rohditor_core::{PluginSet, PreviewOptions};
+use rohditor_core::{OutputGeometry, PluginSet, PreviewOptions};
 
 use super::OpenDocument;
-use crate::coordinator::{JobKind, RenderCoordinator, WorkerEvent};
+use crate::coordinator::{JobKind, RenderCoordinator, WorkerEvent, WorkerImage};
 use crate::preview::{ComparisonPreview, PreviewSource};
-use crate::view::SourceScaleFrame;
+use crate::view::{CandidateFrame, SourceScaleFrame};
 
 impl OpenDocument {
     /// The photo the comparison shows instead of the before, if any.
@@ -75,6 +75,30 @@ impl OpenDocument {
         if let Some(candidate) = self.candidate.as_mut() {
             candidate.preview.source_scale_requested = source_scale;
         }
+    }
+
+    /// What the comparison's view must know of `image`, a frame of the candidate that
+    /// [`ComparisonEvent::Handled`](super::ComparisonEvent::Handled) brought; `None` for one of
+    /// the before.
+    pub fn candidate_frame(&self, image: &WorkerImage) -> Option<CandidateFrame> {
+        self.candidate.as_ref()?;
+        let preview = self.comparison.as_ref()?;
+        let request = preview.request()?;
+        let photo = OutputGeometry::of_photo(
+            &request.frame.as_ref()?.info,
+            request.options.render.raw_crop_policy,
+            &request.recipe.geometry,
+        )
+        .ok()?;
+        let (width, height) = photo.output_dimensions();
+        Some(CandidateFrame {
+            size: [image.width as f32, image.height as f32],
+            source_long_edge: width.max(height) as f32,
+            source_scale: preview
+                .preview()
+                .source
+                .is_some_and(PreviewSource::is_source_scale),
+        })
     }
 
     /// Where the candidate's source-scale frame is; `None` unless it is to be shown at Source 1:1.

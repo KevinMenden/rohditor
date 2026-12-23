@@ -181,6 +181,11 @@ pub const GROUPS: [Group; 5] = [
                 section: RecipeSection::ColorMixer,
                 adjustments: &MIXER,
             },
+            // In place of the two above in black and white mode.
+            Section {
+                section: RecipeSection::BlackAndWhite,
+                adjustments: &BLACK_AND_WHITE_MIXER,
+            },
             // Wheels.
             Section {
                 section: RecipeSection::ColorGrading,
@@ -301,6 +306,9 @@ pub const fn section_hint(section: RecipeSection) -> Option<&'static str> {
             "Takes the color out of fringes along high-contrast edges whose hue is in the range. \
              Best judged at 1:1.",
         ),
+        RecipeSection::BlackAndWhite => {
+            Some("How bright each color of the photo becomes. Tone the photo with color grading.")
+        }
         RecipeSection::Effects => Some(
             "A vignette and film grain that follow the crop. Negative vignette amounts darken \
              the edges; highlight protection spares bright areas from the darkening.",
@@ -379,11 +387,30 @@ const MIXER: [Adjustment; HSL_CHANNEL_COUNT * 3] = {
             );
         rows[channel * 3 + 2] =
             Adjustment::percent(Parameter::HslLuminance(channel), luminance_label)
-                .ramp(Ramp::Through([hsl(hue, 65, 18), color, hsl(hue, 65, 82)]));
+                .ramp(luminance_ramp(channel));
         channel += 1;
     }
     rows
 };
+
+/// How bright each color becomes in black and white mode.
+const BLACK_AND_WHITE_MIXER: [Adjustment; HSL_CHANNEL_COUNT] = {
+    let mut rows = [Adjustment::percent(Parameter::BlackAndWhiteMix(0), ""); HSL_CHANNEL_COUNT];
+    let mut channel = 0;
+    while channel < HSL_CHANNEL_COUNT {
+        rows[channel] =
+            Adjustment::percent(Parameter::BlackAndWhiteMix(channel), MIXER_LABELS[channel])
+                .ramp(luminance_ramp(channel));
+        channel += 1;
+    }
+    rows
+};
+
+/// From dark to bright in one color of the mixer.
+const fn luminance_ramp(channel: usize) -> Ramp {
+    let hue = MIXER_HUES[channel];
+    Ramp::Through([hsl(hue, 65, 18), MIXER_COLORS[channel], hsl(hue, 65, 82)])
+}
 
 /// A color of this hue in degrees, and saturation and lightness in percent, as `0xrrggbb`.
 const fn hsl(hue: i32, saturation: i32, lightness: i32) -> u32 {

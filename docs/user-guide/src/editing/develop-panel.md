@@ -19,7 +19,7 @@ camera and lens.
 | Group | Use it for |
 | --- | --- |
 | **Light** | Brightness, contrast, tone curve, texture, clarity and dehaze |
-| **Color** | White balance, saturation, single colors (Color mixer) and color grading |
+| **Color** | White balance, saturation, single colors (Color mixer), color grading and [black and white](black-and-white.md) |
 | **Detail** | Noise reduction, sharpening and false color |
 | **Effects** | Vignette and film grain |
 | **Camera & lens** | Color profile, highlight reconstruction, lens corrections and color fringes |

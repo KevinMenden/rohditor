@@ -92,6 +92,7 @@ These [mark](../library/ratings-labels-flags.md) all selected photos.
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> | Redo |
 | <kbd>Ctrl</kbd>+<kbd>U</kbd> | Auto tone |
 | <kbd>W</kbd> | Pick the white balance from the photo |
+| <kbd>V</kbd> | Switch between color and [black and white](../editing/black-and-white.md) |
 | <kbd>T</kbd> | Change the tone curve by dragging up or down on the photo |
 | <kbd>Shift</kbd>+<kbd>T</kbd> | The same with the **Light** sliders |
 | <kbd>Shift</kbd>+<kbd>P</kbd> | Apply a [preset](../editing/presets-and-copy-paste.md) |

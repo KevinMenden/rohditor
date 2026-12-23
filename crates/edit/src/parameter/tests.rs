@@ -70,6 +70,8 @@ fn every_number_of_a_recipe_is_a_parameter() {
         "recipe.retouch",
         "recipe.light.tone_curve",
         "recipe.light.channel_curves",
+        // Its amount exists only while a LUT is chosen.
+        "recipe.lut",
         // Plugin parameters are declared by each plugin's manifest.
         "recipe.plugins",
     ];

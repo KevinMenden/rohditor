@@ -194,6 +194,34 @@ fn hsl_and_grading_invalidate_only_adjusted_output() {
 }
 
 #[test]
+fn a_lut_invalidates_only_adjusted_output_and_only_while_it_is_loaded() {
+    let frame = frame();
+    let options = PreviewOptions::default();
+    let keys = |recipe: &EditRecipe, pipeline: &CpuPipeline| {
+        PreviewCacheKeys::new_for_pipeline(1, &frame, recipe, options, pipeline)
+    };
+    let mut recipe = EditRecipe::default();
+    let without = CpuPipeline::default();
+    let original = keys(&recipe, &without);
+    recipe.lut = Some(rohditor_edit::LutLook {
+        name: "Film".to_owned(),
+        content_hash: "ab".repeat(32),
+        amount: 0.5,
+    });
+    assert_eq!(keys(&recipe, &without), original);
+
+    let cube = format!("LUT_3D_SIZE 2\n{}", "0 0 0\n".repeat(8));
+    let lut = rohditor_lut::CubeLut::parse(cube.as_bytes()).expect("valid file");
+    let luts = rohditor_core::LutSet::default().with_lut("ab".repeat(32), Arc::new(lut));
+    let with = CpuPipeline::default().with_luts(luts);
+    let half = keys(&recipe, &with);
+    assert_eq!(half.demosaiced, original.demosaiced);
+    assert_ne!(half.adjusted, original.adjusted);
+    recipe.lut.as_mut().expect("set above").amount = 0.6;
+    assert_ne!(keys(&recipe, &with).adjusted, half.adjusted);
+}
+
+#[test]
 fn black_and_white_invalidates_only_adjusted_output_and_only_while_on() {
     let frame = frame();
     let options = PreviewOptions::default();

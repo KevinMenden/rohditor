@@ -4,11 +4,17 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
-description = "The smart preview, a small camera-native copy of a photo that the phone app edits, and its lossless .rohsmart file format"
+description = "The smart preview, a small camera-native copy of a photo that the phone app edits, and its .rohsmart file format"
+
+[features]
+# Writing files. It builds libjxl, which is C++, so the phone app, which only reads them, leaves it out.
+encode = ["dep:jpegxl-rs"]
 
 [dependencies]
-flate2.workspace = true
-half.workspace = true
+bytemuck.workspace = true
+crc32fast.workspace = true
+jpegxl-rs = { version = "=0.17.0", default-features = false, features = ["vendored"], optional = true }
+jxl = "=0.8.0"
 rohditor-image = { path = "../image" }
 serde.workspace = true
 serde_json.workspace = true

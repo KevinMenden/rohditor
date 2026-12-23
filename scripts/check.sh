@@ -29,6 +29,7 @@ if cargo tree --locked --target all --edges normal --prefix none --package rohdi
     echo "rohditor-smartpreview depends on a workspace crate other than rohditor-image" >&2
     exit 1
 fi
+assert_no_dependencies rohditor-lut 'rohditor-(core|image|demosaic|edit|gpu|raw|engine|app-dirs|cli|desktop|mobile|highlight|optics|color|look|mask|detail|catalog)'
 assert_no_dependencies rohditor-look 'rohditor-(core|demosaic|gpu|raw|engine|cli|desktop)'
 assert_no_dependencies rohditor-optics 'rohditor-(core|gpu|engine|cli|desktop)'
 assert_no_dependencies rohditor-raw 'rohditor-(core|demosaic|edit|gpu|engine|cli|desktop)'
@@ -37,6 +38,9 @@ assert_no_dependencies rohditor-color 'rohditor-(core|gpu|engine|cli|desktop)'
 assert_no_dependencies rohditor-plugin 'rohditor-(core|gpu|engine|app-dirs|cli|desktop)'
 # The phone app reads and writes sidecars, so their format knows only the recipe types.
 assert_no_dependencies rohditor-sidecar \
+    'rohditor-(core|gpu|engine|app-dirs|cli|desktop|mobile|raw|demosaic|highlight|optics|catalog|detail)'
+# Sync knows sidecars as files, and the phone app uses it.
+assert_no_dependencies rohditor-cloud \
     'rohditor-(core|gpu|engine|app-dirs|cli|desktop|mobile|raw|demosaic|highlight|optics|catalog|detail)'
 assert_no_dependencies rohditor-catalog 'rohditor-(core|gpu|engine|app-dirs|cli|desktop)'
 assert_no_dependencies rohditor-core 'rohditor-(gpu|engine|cli|desktop)'
@@ -61,6 +65,8 @@ assert_no_dependencies rohditor-cli 'rohditor-desktop'
 # an app store may not accept, and no desktop runtime.
 assert_no_dependencies rohditor-mobile \
     'rohditor-(raw|demosaic|highlight|optics|gpu|engine|cli|desktop)'
+# It only reads smart previews: writing them needs libjxl, which is C++.
+assert_no_dependencies rohditor-mobile 'jpegxl-(rs|sys|src)'
 # It renders with core without the `raw` feature, which must leave those crates out as well.
 if cargo tree --locked --target all --edges normal --prefix none --package rohditor-core --no-default-features \
     | grep -Eq '^rohditor-(raw|demosaic|highlight|optics) '; then

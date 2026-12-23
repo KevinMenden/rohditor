@@ -29,11 +29,23 @@ impl DevelopPanel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // In black and white mode, its own mixer has a slider for the color.
+        let black_and_white = self
+            .model
+            .recipes
+            .as_ref()
+            .is_some_and(|(recipe, _)| recipe.color.black_and_white.enabled);
+        let (section, control) = if black_and_white {
+            let slider = Control::Parameter(Parameter::BlackAndWhiteMix(channel));
+            (RecipeSection::BlackAndWhite, slider)
+        } else {
+            (RecipeSection::ColorMixer, Control::MixerChannels)
+        };
         // What would hide the colors.
-        self.expand(Control::Section(RecipeSection::ColorMixer));
+        self.expand(Control::Section(section));
         self.edited_only = false;
         self.search.update(cx, |search, cx| search.clear(cx));
-        self.scroll_to(Control::MixerChannels, window, cx);
+        self.scroll_to(control, window, cx);
         self.select_mixer_channel(channel, cx);
     }
 

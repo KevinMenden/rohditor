@@ -6,7 +6,15 @@ name: Dependencies
 
 on:
   push:
+    branches: [main]
+    paths: &paths
+      - "**/Cargo.toml"
+      - "Cargo.lock"
+      - "deny.toml"
+      - "rust-toolchain.toml"
+      - ".github/workflows/dependencies.yml"
   pull_request:
+    paths: *paths
   schedule:
     # Mondays, 06:00 UTC.
     - cron: "0 6 * * 1"
@@ -14,6 +22,10 @@ on:
 
 permissions:
   contents: read
+
+concurrency:
+  group: dependencies-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   cargo-deny:

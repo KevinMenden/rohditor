@@ -45,6 +45,7 @@ use thiserror::Error;
 
 use crate::export_metadata::ExportCredits;
 use crate::export_processor::Processor;
+use crate::luts::{LutStore, LutWarning};
 use crate::noise_cache::NoiseCache;
 use crate::wake::WakeFn;
 pub use naming::{BatchNaming, DEFAULT_TEMPLATE, photo_info, photo_info_for};
@@ -73,6 +74,8 @@ pub struct BatchRequest {
     pub upscaler: Option<Arc<Upscaler>>,
     /// The creator and copyright of photos whose sidecars name none.
     pub credits: ExportCredits,
+    /// The installed LUTs, which recipes refer to.
+    pub luts: LutStore,
 }
 
 /// Where each photo's recipe comes from.
@@ -137,6 +140,8 @@ pub enum FileOutcome {
         edit_recipe: Box<rohditor_edit::EditRecipe>,
         processor: Processor,
         elapsed: Duration,
+        /// Set when the photo was exported without the LUT of its recipe.
+        lut_warning: Option<LutWarning>,
     },
     /// The destination exists and the collision policy is to skip.
     SkippedExisting {
@@ -315,6 +320,7 @@ impl BatchExport {
             request.noise_cache.clone(),
             request.upscaler,
             request.credits,
+            request.luts,
         );
         let cancelled = Arc::clone(&cancel);
         thread::Builder::new()

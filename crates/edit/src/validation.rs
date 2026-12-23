@@ -13,7 +13,7 @@ pub struct EditError {
 }
 
 /// Schema version of the current non-destructive edit recipe.
-pub const EDIT_RECIPE_SCHEMA_VERSION: u32 = 30;
+pub const EDIT_RECIPE_SCHEMA_VERSION: u32 = 31;
 
 /// Inclusive range and neutral value for one adjustment parameter.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -133,6 +133,12 @@ pub const HSL_LUMINANCE_RANGE: ParameterRange = ParameterRange {
     minimum: -1.0,
     maximum: 1.0,
     neutral: 0.0,
+};
+/// How much of a LUT is mixed in. The neutral amount is the one a newly chosen LUT gets.
+pub const LUT_AMOUNT_RANGE: ParameterRange = ParameterRange {
+    minimum: 0.0,
+    maximum: 1.0,
+    neutral: 1.0,
 };
 /// Each amount of the black and white mixer.
 pub const BLACK_AND_WHITE_MIX_RANGE: ParameterRange = ParameterRange {

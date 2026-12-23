@@ -13,10 +13,12 @@ use std::time::Instant;
 use anyhow::{Context, Result, bail};
 use rohditor_app_dirs::AppDirs;
 use rohditor_core::{
-    CpuPipeline, ExportFormat, ExportImage, ExportReport, ExportSettings, OpticsService,
+    CpuPipeline, ExportFormat, ExportImage, ExportReport, ExportSettings, LutSet, OpticsService,
     RenderOptions, export_image, paths_refer_to_same_file, resolve_camera_color,
 };
-use rohditor_edit::{EditRecipe, LensProfileSelection, RenderingProfileSelection, WhiteBalance};
+use rohditor_edit::{
+    EditRecipe, LensProfileSelection, LutLook, RenderingProfileSelection, WhiteBalance,
+};
 use rohditor_engine::pipeline::session_plugin_set;
 use rohditor_engine::plugins::PluginRegistry;
 use rohditor_engine::settings;
@@ -24,6 +26,7 @@ use rohditor_gpu::{ExportRender, ExportRequest, FallbackExporter};
 use rohditor_raw::{RawDecoder, RawFileInfo, RawFrame, RawlerDecoder};
 
 use super::look_report::fit_recipe_camera_tone;
+use super::lut;
 use super::output::write_stdout;
 use super::values::CliDemosaic;
 pub(super) use args::DevelopArguments;
@@ -46,7 +49,10 @@ pub(super) fn develop(arguments: &DevelopArguments) -> Result<()> {
         directories.plugin_cache().as_deref(),
         &app_settings,
     );
-    let pipeline = pipeline_for(&recipe, arguments)?.with_plugins(session_plugin_set(&plugins));
+    let mut pipeline = pipeline_for(&recipe, arguments)?.with_plugins(session_plugin_set(&plugins));
+    if let Some(name) = &arguments.lut {
+        pipeline = pipeline.with_luts(choose_lut(&mut recipe, name, arguments.lut_amount)?);
+    }
 
     let decoder = RawlerDecoder::default();
     let decode_started = Instant::now();
@@ -159,6 +165,22 @@ fn pipeline_for(recipe: &EditRecipe, arguments: &DevelopArguments) -> Result<Cpu
         CliDemosaic::Neural => pipeline.with_neural(arguments.neural.load()?),
         _ => pipeline,
     })
+}
+
+/// Put the installed LUT `name` into `recipe` and load it.
+fn choose_lut(recipe: &mut EditRecipe, name: &str, amount: f32) -> Result<LutSet> {
+    let store = lut::installed();
+    recipe.lut = Some(LutLook {
+        amount,
+        ..lut::find_by_name(&store, name)?.look()
+    });
+    recipe
+        .validate()
+        .context("could not validate the development recipe")?;
+    match store.load_for(recipe) {
+        (luts, None) => Ok(luts),
+        (_, Some(warning)) => bail!("{warning}"),
+    }
 }
 
 /// Set the white balance of `recipe` from the arguments, relative to the as-shot balance of

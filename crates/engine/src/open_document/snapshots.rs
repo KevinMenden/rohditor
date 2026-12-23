@@ -1,60 +1,84 @@
 //! The snapshots of the open photo: named versions of its edit to go back to.
 //!
-//! They are kept in the photo's sidecar (see `rohditor_sidecar`), which every change writes at once.
+//! They are kept in the photo's sidecar (see `rohditor_sidecar`), which the save worker
+//! changes (see [`crate::persistence`]).
+
+use std::cell::RefCell;
 
 use super::OpenDocument;
 use crate::tools::ActiveTool;
-use rohditor_sidecar::{Snapshot, SnapshotError, SnapshotList};
+use rohditor_sidecar::{Snapshot, SnapshotList};
+
+/// The listed snapshots, and which of them the current edit equals.
+#[derive(Default)]
+pub(super) struct Snapshots {
+    list: SnapshotList,
+    /// The recipe revision that was compared last and the ids that matched it.
+    matched: RefCell<Option<(u64, Vec<u64>)>>,
+}
+
+impl From<SnapshotList> for Snapshots {
+    fn from(list: SnapshotList) -> Self {
+        Self {
+            list,
+            matched: RefCell::default(),
+        }
+    }
+}
+
+impl Snapshots {
+    /// The ids of the snapshots that `matches` the recipe of `revision`, remembered until
+    /// another revision is asked for.
+    fn matching(&self, revision: u64, matches: impl FnMut(&&Snapshot) -> bool) -> Vec<u64> {
+        let mut matched = self.matched.borrow_mut();
+        if let Some((_, ids)) = matched.as_ref().filter(|(of, _)| *of == revision) {
+            return ids.clone();
+        }
+        let ids: Vec<_> = (self.list.snapshots.iter().filter(matches))
+            .map(|snapshot| snapshot.id)
+            .collect();
+        *matched = Some((revision, ids.clone()));
+        ids
+    }
+}
 
 impl OpenDocument {
     /// Oldest first.
     pub fn snapshots(&self) -> &[Snapshot] {
-        &self.snapshots.snapshots
+        &self.snapshots.list.snapshots
     }
 
     /// Why stored snapshots are not listed.
     pub fn snapshot_warnings(&self) -> &[String] {
-        &self.snapshots.warnings
+        &self.snapshots.list.warnings
     }
 
     /// Read the photo's snapshots. Those that cannot be loaded are the document's warning,
     /// unless it has one about the whole sidecar.
     pub fn load_snapshots(&mut self) {
         let id = self.photo_id();
-        self.snapshots =
-            rohditor_sidecar::load_snapshots(&id).unwrap_or_else(|error| SnapshotList {
-                warnings: vec![error.to_string()],
-                ..SnapshotList::default()
-            });
-        if self.warning.is_none() && !self.snapshots.warnings.is_empty() {
-            self.warning = Some(format!("Snapshots: {}", self.snapshots.warnings.join("; ")));
+        let list = rohditor_sidecar::load_snapshots(&id).unwrap_or_else(|error| SnapshotList {
+            warnings: vec![error.to_string()],
+            ..SnapshotList::default()
+        });
+        if self.warning.is_none() && !list.warnings.is_empty() {
+            self.warning = Some(format!("Snapshots: {}", list.warnings.join("; ")));
         }
+        self.set_snapshots(list);
     }
 
-    /// Save the current edit as a new snapshot.
-    pub fn create_snapshot(&mut self, name: &str) -> Result<(), SnapshotError> {
-        let id = self.photo_id();
-        self.snapshots = rohditor_sidecar::add_snapshot(&id, name, self.edits.recipe())?;
-        Ok(())
+    /// Take over the photo's snapshots as a change left them on disk (see
+    /// [`SaveWorker::change_snapshots`](crate::persistence::SaveWorker::change_snapshots)).
+    pub fn set_snapshots(&mut self, list: SnapshotList) {
+        self.snapshots = Snapshots::from(list);
     }
 
-    pub fn rename_snapshot(&mut self, id: u64, name: &str) -> Result<(), SnapshotError> {
-        let photo = self.photo_id();
-        self.snapshots = rohditor_sidecar::rename_snapshot(&photo, id, name)?;
-        Ok(())
-    }
-
-    /// Store the current edit in the snapshot, in place of the one it holds.
-    pub fn update_snapshot(&mut self, id: u64) -> Result<(), SnapshotError> {
-        let photo = self.photo_id();
-        self.snapshots = rohditor_sidecar::replace_snapshot(&photo, id, self.edits.recipe())?;
-        Ok(())
-    }
-
-    pub fn delete_snapshot(&mut self, id: u64) -> Result<(), SnapshotError> {
-        let photo = self.photo_id();
-        self.snapshots = rohditor_sidecar::delete_snapshot(&photo, id)?;
-        Ok(())
+    /// The ids of the snapshots that hold the photo's current edit. Recipes with raster masks
+    /// take a while to compare, so it is only done again when the edit or the list changed.
+    pub fn current_snapshots(&self) -> Vec<u64> {
+        let recipe = self.edits.recipe();
+        self.snapshots
+            .matching(self.edits.revision(), |snapshot| snapshot.recipe == *recipe)
     }
 
     /// Go back to a snapshot as one undo step. It restores the whole recipe, the crop and the
@@ -84,12 +108,25 @@ mod tests {
     use rohditor_edit::NormalizedCropRect;
 
     use super::*;
+    use crate::persistence::SnapshotChange;
     use crate::tools::{CropAspect, CropToolSession};
 
     fn document(path: &Path) -> OpenDocument {
         let mut document = OpenDocument::opening(1, path.to_owned(), default_recipe(None), None);
         document.load_snapshots();
         document
+    }
+
+    /// Change the stored snapshots as the save worker does.
+    fn change(document: &mut OpenDocument, change: SnapshotChange) {
+        let written = change.write(document.photo_id());
+        document.set_snapshots(written.result.unwrap());
+    }
+
+    fn create(document: &mut OpenDocument, name: &str) {
+        let recipe = Box::new(document.edits.recipe().clone());
+        let name = name.to_owned();
+        change(document, SnapshotChange::Add { name, recipe });
     }
 
     fn expose(document: &mut OpenDocument, exposure_ev: f32) {
@@ -112,7 +149,7 @@ mod tests {
             bottom: 0.9,
         });
         assert!(opened.edits.set_discrete(next.clone()));
-        opened.create_snapshot("Cropped").unwrap();
+        create(&mut opened, "Cropped");
 
         // The edit itself was never saved.
         let mut reopened = document(&path);
@@ -132,7 +169,7 @@ mod tests {
     fn a_drafted_crop_does_not_outlive_the_snapshot() {
         let folder = tempfile::tempdir().unwrap();
         let mut document = document(&folder.path().join("a.arw"));
-        document.create_snapshot("As opened").unwrap();
+        create(&mut document, "As opened");
         let id = document.snapshots()[0].id;
         expose(&mut document, 1.0);
         let mut crop = CropToolSession::new(None, 6000, 4000);
@@ -148,18 +185,62 @@ mod tests {
     fn updating_stores_the_current_edit_and_leaves_it_alone() {
         let folder = tempfile::tempdir().unwrap();
         let mut document = document(&folder.path().join("a.arw"));
-        document.create_snapshot("Work in progress").unwrap();
+        create(&mut document, "Work in progress");
         let id = document.snapshots()[0].id;
         expose(&mut document, 1.5);
-        document.update_snapshot(id).unwrap();
-        document.rename_snapshot(id, "Bright").unwrap();
+        let recipe = Box::new(document.edits.recipe().clone());
+        change(&mut document, SnapshotChange::Update { id, recipe });
+        let name = "Bright".to_owned();
+        change(&mut document, SnapshotChange::Rename { id, name });
         let snapshot = &document.snapshots()[0];
         assert_eq!((snapshot.id, snapshot.name.as_str()), (id, "Bright"));
         assert_eq!(snapshot.recipe.light.exposure_ev, 1.5);
         assert_eq!(document.edits.recipe().light.exposure_ev, 1.5);
-        document.delete_snapshot(id).unwrap();
+        change(&mut document, SnapshotChange::Delete { id });
         assert!(document.snapshots().is_empty());
         assert_eq!(document.edits.recipe().light.exposure_ev, 1.5);
+    }
+
+    #[test]
+    fn the_current_snapshots_follow_the_edit_and_the_list() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut document = document(&folder.path().join("a.arw"));
+        assert!(document.current_snapshots().is_empty());
+        create(&mut document, "As opened");
+        let opened = document.snapshots()[0].id;
+        assert_eq!(document.current_snapshots(), [opened], "the list changed");
+        expose(&mut document, 1.0);
+        assert!(document.current_snapshots().is_empty(), "the edit changed");
+        create(&mut document, "Bright");
+        let bright = document.snapshots()[1].id;
+        assert_eq!(document.current_snapshots(), [bright]);
+        assert!(document.edits.undo());
+        assert_eq!(document.current_snapshots(), [opened]);
+        change(&mut document, SnapshotChange::Delete { id: opened });
+        assert!(document.current_snapshots().is_empty());
+    }
+
+    #[test]
+    fn snapshots_are_compared_once_for_each_revision() {
+        let snapshot = Snapshot {
+            id: 3,
+            name: "Only".to_owned(),
+            saved_at: 1,
+            recipe: default_recipe(None),
+        };
+        let snapshots = Snapshots::from(SnapshotList {
+            snapshots: vec![snapshot],
+            warnings: Vec::new(),
+        });
+        let mut compared = 0;
+        for revision in [5, 5, 6, 6] {
+            let ids = snapshots.matching(revision, |_| {
+                compared += 1;
+                true
+            });
+            assert_eq!(ids, [3]);
+        }
+        assert_eq!(compared, 2);
     }
 
     #[test]

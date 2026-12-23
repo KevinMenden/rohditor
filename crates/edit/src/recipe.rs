@@ -9,7 +9,7 @@ use crate::raw::legacy_raw_adjustments;
 use crate::{
     CaptureSharpening, ColorAdjustments, Defringe, EDIT_RECIPE_SCHEMA_VERSION, EditError,
     EffectsAdjustments, FalseColorSuppression, GeometryAdjustments, LightAdjustments,
-    LocalAdjustments, NoiseReduction, OpticsAdjustments, PluginEdit, PresenceAdjustments,
+    LocalAdjustments, LutLook, NoiseReduction, OpticsAdjustments, PluginEdit, PresenceAdjustments,
     RawAdjustments, RenderingAdjustments, RetouchAdjustments, WhiteBalance,
 };
 
@@ -31,7 +31,7 @@ const SCHEMA_RELATIVE_WB: u32 = 9;
 /// were no plugin adjustments; up to 25 there were no retouch spots; up to 26
 /// the lens profile could not be the embedded one; up to 27
 /// Matched had a chroma fit, which is ignored; up to 29 there was no black and
-/// white mode.
+/// white mode; up to 30 there was no LUT.
 const SCHEMA_CURRENT_LAYOUT: u32 = 10;
 /// First schema version with the current process versions of Standard (3) and Matched (2).
 const SCHEMA_RENDERING_PROCESS: u32 = 29;
@@ -55,6 +55,9 @@ pub struct EditRecipe {
     pub retouch: RetouchAdjustments,
     pub light: LightAdjustments,
     pub color: ColorAdjustments,
+    /// A 3D LUT, the last of the per-pixel adjustments.
+    #[serde(default)]
+    pub lut: Option<LutLook>,
     /// Texture, clarity and dehaze: spatial, applied after every other adjustment.
     #[serde(default)]
     pub presence: PresenceAdjustments,
@@ -85,6 +88,7 @@ impl Default for EditRecipe {
             retouch: RetouchAdjustments::default(),
             light: LightAdjustments::default(),
             color: ColorAdjustments::default(),
+            lut: None,
             presence: PresenceAdjustments::default(),
             effects: EffectsAdjustments::default(),
             geometry: GeometryAdjustments::default(),
@@ -115,6 +119,9 @@ impl EditRecipe {
         self.retouch.validate()?;
         self.light.validate()?;
         self.color.validate()?;
+        if let Some(lut) = &self.lut {
+            lut.validate()?;
+        }
         self.presence.validate()?;
         self.effects.validate()?;
         self.geometry.validate()?;
@@ -146,6 +153,8 @@ struct RecipeFields {
     light: LightAdjustments,
     #[serde(default)]
     color: ColorAdjustments,
+    #[serde(default)]
+    lut: Option<LutLook>,
     #[serde(default)]
     presence: PresenceAdjustments,
     #[serde(default)]
@@ -265,6 +274,7 @@ impl<'de> Deserialize<'de> for EditRecipe {
             retouch: fields.retouch,
             light: fields.light,
             color: fields.color,
+            lut: fields.lut,
             presence: fields.presence,
             effects: fields.effects,
             geometry: fields.geometry,

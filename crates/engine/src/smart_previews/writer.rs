@@ -11,6 +11,7 @@ use rohditor_core::{CancellationToken, CpuPipeline, PipelineError};
 use rohditor_demosaic::DemosaicAlgorithm;
 use rohditor_neural::NeuralDemosaicer;
 use rohditor_raw::{RawDecoder, RawFrame, RawlerDecoder};
+use rohditor_smartpreview::encode_smart_preview;
 
 use super::{RefreshError, SmartPreviews, store};
 use crate::pipeline::session_pipeline;
@@ -199,6 +200,8 @@ fn refresh(
         return Ok(());
     }
     let preview = previews.develop(&request.raw_file, request.frame.upgrade(), cancellation)?;
+    // Before taking the lock, which closing the app waits for: this takes seconds.
+    let bytes = encode_smart_preview(&preview)?;
     let _writing = shared
         .writing
         .lock()
@@ -206,5 +209,5 @@ fn refresh(
     if cancellation.is_cancelled() {
         return Err(PipelineError::Cancelled.into());
     }
-    store(&request.raw_file, &preview)
+    store(&request.raw_file, &bytes)
 }

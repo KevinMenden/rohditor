@@ -36,6 +36,7 @@ rohditor-gainmap = { path = "../gainmap", optional = true }
 rohditor-highlight = { path = "../highlight", optional = true }
 rohditor-image = { path = "../image" }
 rohditor-look = { path = "../look", optional = true }
+rohditor-lut = { path = "../lut" }
 rohditor-mask = { path = "../mask" }
 # Only the executor types: frontends that load models enable `onnx-runtime`.
 rohditor-neural = { path = "../neural", default-features = false }
@@ -58,6 +59,7 @@ same-file.workspace = true
 [dev-dependencies]
 criterion.workspace = true
 rohditor-neural = { path = "../neural" }
+rohditor-smartpreview = { path = "../smartpreview", features = ["encode"] }
 tempfile = "3"
 
 [[bench]]

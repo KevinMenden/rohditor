@@ -10,6 +10,7 @@ use rohditor_engine::batch_export::{
     BatchEvent, BatchExport, BatchRequest, BatchSummary, RecipeSource, photo_info,
 };
 use rohditor_engine::export_choices::ExportChoices;
+use rohditor_engine::luts::LutStore;
 use rohditor_engine::mask_inference::MaskModelProvider;
 use rohditor_engine::presets::{PackListing, Preset, PresetStore};
 use rohditor_engine::settings;
@@ -270,6 +271,7 @@ impl PhotoHost for HeadlessHost {
                 .settings
                 .export_credits()
                 .clone(),
+            luts: LutStore::open(self.config_directory.as_deref()),
         };
         let (woken, wakes) = mpsc::channel();
         let wake = Arc::new(move || {

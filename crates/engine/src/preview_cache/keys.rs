@@ -7,7 +7,7 @@
 #[cfg(test)]
 use rohditor_core::PluginSet;
 use rohditor_core::{
-    AREA_REDUCTION_ALGORITHM_VERSION, CameraProfileKey, CorrectionComponents, CpuPipeline,
+    AREA_REDUCTION_ALGORITHM_VERSION, CameraProfileKey, CorrectionComponents, CpuPipeline, LutSet,
     OPPOSED_ALGORITHM_VERSION, OPTICS_ALGORITHM_VERSION, OpticsProvenance, OutputPolicy,
     PreviewOptions, RawCropPolicy, WHITE_BALANCE_ALGORITHM_VERSION, camera_profile_key,
 };
@@ -58,6 +58,7 @@ impl PreviewCacheKeys {
             None,
             None,
             PluginSet::default().cache_provenance(recipe),
+            None,
         )
     }
 
@@ -90,6 +91,7 @@ impl PreviewCacheKeys {
             provenance.as_ref(),
             neural_model,
             plugin_provenance,
+            LutKey::of(pipeline.luts(), recipe),
         )
     }
 
@@ -103,6 +105,7 @@ impl PreviewCacheKeys {
         provenance: Option<&OpticsProvenance>,
         neural_model: Option<ModelId>,
         plugin_provenance: String,
+        lut: Option<LutKey>,
     ) -> Self {
         let decoded = DecodedRawKey {
             document_id,
@@ -189,6 +192,7 @@ impl PreviewCacheKeys {
                 .black_and_white
                 .enabled
                 .then(|| recipe.color.black_and_white.mixer.map(f32::to_bits)),
+            lut,
             presence_bits: [
                 recipe.presence.texture.to_bits(),
                 recipe.presence.clarity.to_bits(),
@@ -262,6 +266,24 @@ pub(super) struct ReconstructedCameraRgbKey {
     pub(super) detail: DetailKey,
     /// Runs after optics, so it is not part of the cached capture (`detail`).
     pub(super) defringe: Option<DefringeKey>,
+}
+
+/// The LUT that is applied. One that is not loaded or has the amount 0 changes no pixel, so it has
+/// no key, and loading it later makes a new one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct LutKey {
+    content_hash: String,
+    amount_bits: u32,
+}
+
+impl LutKey {
+    fn of(luts: &LutSet, recipe: &EditRecipe) -> Option<Self> {
+        let (_, amount) = luts.active(recipe)?;
+        Some(Self {
+            content_hash: recipe.lut.as_ref()?.content_hash.clone(),
+            amount_bits: amount.to_bits(),
+        })
+    }
 }
 
 /// Settings and algorithm versions of the source-resolution detail steps.
@@ -563,6 +585,7 @@ pub(super) struct AdjustedPreviewKey {
     /// The mixer amounts, `None` while black and white mode is off.
     pub(super) black_and_white: Option<[u32; HSL_CHANNEL_COUNT]>,
     pub(super) grading_bits: Vec<u32>,
+    pub(super) lut: Option<LutKey>,
     /// Texture, clarity and dehaze.
     pub(super) presence_bits: [u32; 3],
     /// Vignette and grain; `None` when neither changes a pixel.

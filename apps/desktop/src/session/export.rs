@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use gpui::Context;
-use rohditor_core::paths_refer_to_same_file;
+use rohditor_core::{CollisionPolicy, paths_refer_to_same_file};
 use rohditor_engine::export_choices::{self, ExportChoices};
 use rohditor_engine::export_options::ExportOptions;
 use rohditor_engine::open_document::ExportActivity;
@@ -83,15 +83,20 @@ impl Session {
         }
     }
 
+    /// Export to `destination`, a path the user picked in the system's file chooser.
     pub fn export_to(&mut self, document_id: u64, mut destination: PathBuf) {
         // The photo may have changed while the dialog was open.
         if !self.export_ready() || self.document.as_ref().is_none_or(|d| d.id != document_id) {
             return;
         }
+        let mut settings = self.export_options.core();
         if destination.extension().is_none() {
+            // The file chooser has not seen this name, so it could not ask about an existing file.
             destination.set_extension(self.export_options.extension());
+        } else {
+            // The system's file chooser asks before it returns the name of an existing file.
+            settings.collision = CollisionPolicy::Overwrite;
         }
-        let settings = self.export_options.core();
         if let Err(error) = settings.validate_destination(&destination) {
             return self.fail_export(error.to_string());
         }

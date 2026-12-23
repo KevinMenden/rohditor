@@ -19,12 +19,14 @@ rohditor-demosaic = { path = "../demosaic" }
 rohditor-edit = { path = "../edit" }
 rohditor-gpu = { path = "../gpu" }
 rohditor-image = { path = "../image" }
+rohditor-lut = { path = "../lut" }
+rohditor-merge = { path = "../merge" }
 rohditor-neural = { path = "../neural" }
 rohditor-plugin = { path = "../plugin" }
 rohditor-raw = { path = "../raw" }
 rohditor-sidecar = { path = "../sidecar" }
 rohditor-retouch = { path = "../retouch" }
-rohditor-smartpreview = { path = "../smartpreview" }
+rohditor-smartpreview = { path = "../smartpreview", features = ["encode"] }
 rustix.workspace = true
 serde.workspace = true
 serde_json.workspace = true

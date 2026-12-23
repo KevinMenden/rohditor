@@ -11,6 +11,7 @@
 mod ai_masks;
 mod camera_look;
 mod comparison;
+mod disk_change;
 mod headroom_overlay;
 mod lens;
 mod mask_tint;
@@ -45,10 +46,10 @@ pub use noise::{NoisePurpose, NoiseState, NoiseSuggestion};
 pub use object_selection::{ObjectClick, ObjectSelectionStatus};
 
 use crate::autosave::Autosave;
+use crate::disk_edit::DiskEdit;
 use crate::document::{EditSession, PreviewIntent, PreviewTicket};
 use crate::plugins::{PluginEditWarning, PluginRegistry};
 use crate::preview::{ComparisonPreview, DocumentPreview};
-use rohditor_sidecar::SnapshotList;
 
 /// An export in flight for the document.
 #[derive(Debug)]
@@ -68,6 +69,9 @@ pub struct OpenDocument {
     pub info: Option<RawFileInfo>,
     pub frame: Option<Arc<RawFrame>>,
     pub edits: EditSession,
+    /// The edit in the sidecar as far as this app knows, shared with its saves and the
+    /// [`SidecarWatcher`](crate::sidecar_watcher::SidecarWatcher).
+    pub disk: DiskEdit,
     /// Preview tickets, resident GPU frame, histogram, view and diagnostics.
     pub preview: DocumentPreview,
     /// The other side of a comparison, while one is shown.
@@ -84,6 +88,8 @@ pub struct OpenDocument {
     pub export_status: Option<ExportActivity>,
     pub lens_profiles: Arc<LensProfiles>,
     pub warning: Option<String>,
+    /// The warning about the saved edit, to take back when another one is loaded.
+    edit_warning: Option<String>,
     pub error: Option<String>,
     pub notice: Option<String>,
     /// A newer version wrote the photo's sidecar, so edits are not saved (see
@@ -94,7 +100,7 @@ pub struct OpenDocument {
     pub initialize_white_balance_from_metadata: bool,
     applied_preset: Option<presets::AppliedPreset>,
     /// The photo's snapshots, once [`Self::load_snapshots`] read them.
-    snapshots: SnapshotList,
+    snapshots: snapshots::Snapshots,
     camera_look: CameraLookState,
     noise: NoiseState,
     /// A picker's sample on its way from the worker.
@@ -110,7 +116,8 @@ pub struct OpenDocument {
 }
 
 impl OpenDocument {
-    /// A document whose RAW file is still being opened.
+    /// A document whose RAW file is still being opened. `warning` says why its saved edit could
+    /// not be read.
     pub fn opening(id: u64, path: PathBuf, recipe: EditRecipe, warning: Option<String>) -> Self {
         Self {
             id,
@@ -120,6 +127,7 @@ impl OpenDocument {
             info: None,
             frame: None,
             edits: EditSession::from_saved(recipe),
+            disk: DiskEdit::default(),
             preview: DocumentPreview::new(id),
             comparison: None,
             candidate: None,
@@ -129,13 +137,14 @@ impl OpenDocument {
             open_status: Some("Opening RAW file".to_owned()),
             export_status: None,
             lens_profiles: Arc::default(),
+            edit_warning: warning.clone(),
             warning,
             error: None,
             notice: None,
             read_only: false,
             initialize_white_balance_from_metadata: false,
             applied_preset: None,
-            snapshots: SnapshotList::default(),
+            snapshots: snapshots::Snapshots::default(),
             camera_look: CameraLookState::default(),
             noise: NoiseState::default(),
             pending_pick: None,
@@ -153,6 +162,12 @@ impl OpenDocument {
         self
     }
 
+    /// Set what is known of the edit in the sidecar.
+    pub fn with_disk_edit(mut self, disk: DiskEdit) -> Self {
+        self.disk = disk;
+        self
+    }
+
     /// The catalog identity of this open photo or virtual copy.
     pub fn photo_id(&self) -> rohditor_sidecar::PhotoId {
         rohditor_sidecar::PhotoId::from_copy(self.path.clone(), self.copy)
@@ -162,9 +177,10 @@ impl OpenDocument {
     /// but nothing is saved, and the document's warning says so.
     pub fn mark_read_only(&mut self) {
         self.read_only = true;
-        self.warning = Some(
+        self.edit_warning = Some(
             "This photo was edited in a newer Rohditor. Changes here are not saved.".to_owned(),
         );
+        self.warning.clone_from(&self.edit_warning);
     }
 
     /// Mark a photo that has no saved edits: its default recipe follows the

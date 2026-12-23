@@ -7,9 +7,11 @@ use super::OpenDocument;
 
 impl OpenDocument {
     /// Restore the photo's defaults in one section. Returns whether the recipe
-    /// changed.
+    /// changed. Black and white mode stays on: its section then has a neutral mixer.
     pub fn reset_section(&mut self, section: RecipeSection) -> bool {
-        let next = copy_sections(self.edits.recipe(), &self.default_recipe(), &[section]);
+        let recipe = self.edits.recipe();
+        let mut next = copy_sections(recipe, &self.default_recipe(), &[section]);
+        next.color.black_and_white.enabled = recipe.color.black_and_white.enabled;
         self.set_with_camera_profile(next)
     }
 
@@ -43,5 +45,24 @@ impl OpenDocument {
             next.color.white_balance = as_shot(&next);
         }
         next
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resetting_the_black_and_white_mixer_keeps_the_mode() {
+        let mut document = OpenDocument::opening(1, "photo.dng".into(), default_recipe(None), None);
+        let mut next = document.edits.recipe().clone();
+        next.color.black_and_white.enabled = true;
+        next.color.black_and_white.mixer[5] = -0.4;
+        assert!(document.edits.set_discrete(next));
+        assert!(document.reset_section(RecipeSection::BlackAndWhite));
+        let reset = document.edits.recipe().color.black_and_white;
+        assert!(reset.enabled);
+        assert_eq!(reset.mixer, [0.0; 8]);
+        assert!(!document.reset_section(RecipeSection::BlackAndWhite));
     }
 }

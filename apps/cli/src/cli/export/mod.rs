@@ -2,7 +2,6 @@
 //! engine's batch queue, so scripted batches and the desktop app behave alike.
 
 mod arguments;
-mod inputs;
 mod report;
 #[cfg(test)]
 mod tests;
@@ -23,10 +22,10 @@ use rohditor_engine::plugins::PluginRegistry;
 use rohditor_engine::settings;
 use rohditor_raw::{RawDecoder, RawlerDecoder};
 
+use super::inputs::resolve_inputs;
 use super::output::write_stdout;
 use super::values::CliDemosaic;
 pub(in crate::cli) use arguments::ExportArguments;
-use inputs::resolve_inputs;
 use report::{describe_file, write_summary};
 
 pub(super) fn export(arguments: &ExportArguments) -> Result<()> {

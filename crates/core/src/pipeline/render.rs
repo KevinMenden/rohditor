@@ -18,6 +18,7 @@ use crate::cpu::{
     render_sharpened_export,
 };
 use crate::export_resize::crop_and_resize;
+use crate::loaded_assets::{LoadedAssets, LutSet};
 use crate::plugin_stage::PluginSet;
 use crate::{
     CancellationToken, DitherMode, ExportColorSpace, ExportImage, OutputBitDepth, OutputGeometry,
@@ -39,8 +40,8 @@ pub struct CpuPipeline {
     /// Loaded model for [`DemosaicAlgorithm::Neural`]; without one, that
     /// algorithm fails with [`PipelineError::NeuralUnavailable`].
     neural: Option<Arc<NeuralDemosaicer>>,
-    /// Plugins the **Plugin stage** can run; none unless the app runtime loaded some.
-    pub(super) plugins: PluginSet,
+    /// Plugins and LUTs of recipes; none unless the app runtime loaded some.
+    pub(super) assets: LoadedAssets,
 }
 
 impl Default for CpuPipeline {
@@ -56,7 +57,7 @@ impl CpuPipeline {
         Self {
             optics: Some(optics),
             neural: None,
-            plugins: PluginSet::default(),
+            assets: LoadedAssets::default(),
         }
     }
 
@@ -66,7 +67,7 @@ impl CpuPipeline {
         Self {
             optics: None,
             neural: None,
-            plugins: PluginSet::default(),
+            assets: LoadedAssets::default(),
         }
     }
 
@@ -81,14 +82,28 @@ impl CpuPipeline {
     /// the recipe but not applied.
     #[must_use]
     pub fn with_plugins(mut self, plugins: PluginSet) -> Self {
-        self.plugins = plugins;
+        self.assets.plugins = plugins;
         self
     }
 
     /// The immutable plugin snapshot attached to this pipeline.
     #[must_use]
     pub const fn plugins(&self) -> &PluginSet {
-        &self.plugins
+        &self.assets.plugins
+    }
+
+    /// Apply the LUTs of recipes from `luts`. A LUT that is not among them is kept in the recipe
+    /// but not applied.
+    #[must_use]
+    pub fn with_luts(mut self, luts: LutSet) -> Self {
+        self.assets.luts = luts;
+        self
+    }
+
+    /// The LUTs this pipeline can apply.
+    #[must_use]
+    pub fn luts(&self) -> &LutSet {
+        &self.assets.luts
     }
 
     /// The neural demosaic model, when one is loaded.
@@ -129,7 +144,7 @@ impl CpuPipeline {
     ) -> Result<RenderResult, PipelineError> {
         let total_started = Instant::now();
         let base = prepare_base(self, frame, recipe, options, &CancellationToken::new())?;
-        let mut result = render_base(base, recipe, options, &self.plugins)?;
+        let mut result = render_base(base, recipe, options, &self.assets)?;
         result.timings.total = total_started.elapsed();
         Ok(result)
     }
@@ -220,7 +235,7 @@ impl CpuPipeline {
             .checked_mul(size_of::<f32>())
             .ok_or_else(|| dimension_overflow(base.image.width(), base.image.height()))?;
         let geometry = output_geometry(base.image(), base.source_orientation, recipe)?;
-        let local = base.local_work(recipe, &self.plugins, cancellation)?;
+        let local = base.local_work(recipe, &self.assets.plugins, cancellation)?;
         let mut memory = memory_estimate(
             base,
             size_of::<u8>(),
@@ -246,7 +261,7 @@ impl CpuPipeline {
             geometry,
             recipe,
             &local,
-            &self.plugins,
+            &self.assets,
             output_policy,
             cancellation,
         )?;
@@ -281,7 +296,7 @@ impl CpuPipeline {
     ) -> Result<RenderResult, PipelineError> {
         let total_started = Instant::now();
         let base = self.prepare_preview_base(frame, recipe, options, &CancellationToken::new())?;
-        let mut result = render_base(base, recipe, options.render, &self.plugins)?;
+        let mut result = render_base(base, recipe, options.render, &self.assets)?;
         result.timings.total = total_started.elapsed();
         Ok(result)
     }
@@ -303,7 +318,7 @@ impl CpuPipeline {
         let total_started = Instant::now();
         let mut base = prepare_base(self, frame, recipe, options, cancellation)?;
         let geometry = output_geometry(&base.image, base.source_orientation, recipe)?;
-        let local = base.local_work(recipe, &self.plugins, cancellation)?;
+        let local = base.local_work(recipe, &self.assets.plugins, cancellation)?;
         let memory = memory_estimate(
             &base,
             size_of::<u8>(),
@@ -317,7 +332,7 @@ impl CpuPipeline {
             geometry,
             recipe,
             &local,
-            &self.plugins,
+            &self.assets,
             options.output_policy,
             cancellation,
         )?;
@@ -378,7 +393,7 @@ impl CpuPipeline {
         let mut geometry = output_geometry(&base.image, base.source_orientation, recipe)?;
         let (output_width, output_height) = geometry.output_dimensions();
         let target = size.resolve(output_width, output_height);
-        let local = base.local_work(recipe, &self.plugins, &CancellationToken::new())?;
+        let local = base.local_work(recipe, &self.assets.plugins, &CancellationToken::new())?;
         let memory = memory_estimate(
             &base,
             bit_depth.bytes_per_sample(),
@@ -393,7 +408,7 @@ impl CpuPipeline {
             recipe,
             local.stage.as_ref(),
             Rendition::Sdr,
-            &self.plugins,
+            &self.assets,
             &CancellationToken::new(),
         )?;
         base.timings.adjustments = adjustments_started.elapsed();
@@ -472,11 +487,11 @@ fn render_base(
     mut base: DemosaicedBase,
     recipe: &EditRecipe,
     options: RenderOptions,
-    plugins: &PluginSet,
+    assets: &LoadedAssets,
 ) -> Result<RenderResult, PipelineError> {
     validate_base_recipe(&base, recipe)?;
     let geometry = output_geometry(&base.image, base.source_orientation, recipe)?;
-    let local = base.local_work(recipe, plugins, &CancellationToken::new())?;
+    let local = base.local_work(recipe, &assets.plugins, &CancellationToken::new())?;
     let memory = memory_estimate(
         &base,
         size_of::<u8>(),
@@ -491,7 +506,7 @@ fn render_base(
         geometry,
         recipe,
         &local,
-        plugins,
+        assets,
         options.output_policy,
         &CancellationToken::new(),
     )?;

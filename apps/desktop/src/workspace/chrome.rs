@@ -260,6 +260,7 @@ impl Workspace {
                         )
                     })
                     .children(self.batch_status(cx))
+                    .children(self.merge_status(cx))
                     .child(div().min_w_0().truncate().text_color(color).child(message)),
             )
             .child(

@@ -32,6 +32,9 @@ pub enum SmartPreviewError {
     #[error("invalid smart preview: {reason}")]
     Invalid { reason: &'static str },
 
+    #[error("could not compress the smart preview: {reason}")]
+    Encode { reason: String },
+
     #[error(transparent)]
     Image(#[from] ImageError),
 

@@ -1,0 +1,14 @@
+# The screenshot of the page on merging photos. Taken like those of screenshots.txt, from a folder
+# with four copies of its River.ARW: River-1.ARW to River-4.ARW.
+
+window 1200 800
+folder
+keys g
+click button:toggle-files
+drag thumbnail-size 60 0
+click thumbnail:River-1.ARW
+select thumbnail:River-2.ARW
+select thumbnail:River-3.ARW
+select thumbnail:River-4.ARW
+keys secondary-shift-p m e r g e enter
+shot merge-photos

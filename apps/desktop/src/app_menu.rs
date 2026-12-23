@@ -6,10 +6,10 @@ use rohditor_sidecar::marks::{ColorLabel, MAX_RATING, PickFlag};
 
 use crate::actions::{
     ActualPixels, CloseFile, Command, CopySettings, CreateVirtualCopy, DeleteVirtualCopy, Export,
-    ExportSelection, FlagPhotos, Hide, LabelPhotos, OpenFile, OpenFolder, OpenSettings,
-    PasteSettings, Quit, RatePhotos, Redo, RefreshFolders, Save, SyncSettings, ToggleClipping,
-    ToggleCommandPalette, ToggleDevelop, ToggleFiles, ToggleFilmstrip, ToggleHdrHeadroom, Undo,
-    ZoomToFit,
+    ExportSelection, FlagPhotos, Hide, LabelPhotos, MergePhotos, OpenFile, OpenFolder,
+    OpenSettings, PasteSettings, Quit, RatePhotos, Redo, RefreshFolders, Save, SyncSettings,
+    ToggleClipping, ToggleCommandPalette, ToggleDevelop, ToggleFiles, ToggleFilmstrip,
+    ToggleHdrHeadroom, Undo, ZoomToFit,
 };
 
 /// Sets the menu bar on macOS. Its entries show the keys bound to their commands, so call it
@@ -67,11 +67,12 @@ fn menus() -> Vec<Menu> {
     ]
 }
 
-/// Virtual copies, rating, color label and pick flag of the selected photos.
+/// Virtual copies, merging, rating, color label and pick flag of the selected photos.
 fn photo_entries() -> Vec<MenuItem> {
     let mut entries = vec![
         item(CreateVirtualCopy),
         item(DeleteVirtualCopy),
+        item(MergePhotos),
         MenuItem::separator(),
     ];
     entries.extend((0..=MAX_RATING).map(|rating| item(RatePhotos(rating))));
@@ -133,6 +134,7 @@ mod tests {
             [
                 "Create virtual copy",
                 "Delete virtual copy",
+                "Merge selected photos",
                 "No stars",
                 "Rate 1 star",
                 "Rate 2 stars",
