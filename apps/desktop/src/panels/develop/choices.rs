@@ -8,7 +8,6 @@ use rohditor_edit::{
 
 use super::DevelopPanel;
 use super::control::Control;
-use super::luts::lut_label;
 use crate::actions::ImportCameraProfile;
 use crate::panels::adjustments::{HIGHLIGHT_METHODS, RENDERINGS, method_label, rendering_label};
 use crate::panels::controls::{FocusControls as _, Gestures as _};
@@ -120,7 +119,7 @@ impl DevelopPanel {
             Choice::HighlightMethod => method_label(recipe.raw.highlights.method).into(),
             Choice::Rendering => rendering_label(recipe.rendering.profile).into(),
             Choice::LensProfile => self.lens_profile_label(recipe),
-            Choice::Lut => lut_label(recipe),
+            Choice::Lut => self.lut_label(recipe),
             Choice::CameraProfile => profile_label(&recipe.color.camera_profile),
         }
     }
