@@ -104,7 +104,7 @@ pub use highlight::HighlightDiagnostics;
 #[cfg(feature = "raw")]
 pub use optics::{embedded_lens_profile, optics_query_from_info};
 #[cfg(feature = "raw")]
-pub use output::{paths_refer_to_same_file, write_output_bytes};
+pub use output::{paths_refer_to_same_file, write_dng_file, write_output_bytes};
 #[cfg(feature = "raw")]
 pub use pipeline::{
     CapturedCameraSource, CpuPipeline, CpuPreviewWorkspace, DEFAULT_PREVIEW_LONG_EDGE,

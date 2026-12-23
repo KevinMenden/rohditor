@@ -5,11 +5,14 @@
 //! never leave this module.
 
 mod dng;
+mod dng_encode;
 mod sony;
 
 use rawler::formats::tiff::Value;
 use rawler::formats::tiff::reader::{GenericTiffReader, TiffReader};
 use serde::{Deserialize, Serialize};
+
+pub(crate) use dng_encode::dng_opcodes;
 
 /// Where an [`EmbeddedLensCorrection`] was read from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -65,6 +68,26 @@ impl RadialCurve {
                 })
                 .collect(),
         }
+    }
+
+    /// The value at `radius`.
+    fn at(&self, radius: f64) -> f64 {
+        let knot = |index: usize| self.knots[index].map(f64::from);
+        let next = self
+            .knots
+            .partition_point(|[position, _]| f64::from(*position) <= radius);
+        if next == 0 {
+            return self
+                .knots
+                .first()
+                .map_or(1.0, |[_, value]| f64::from(*value));
+        }
+        let [start, value] = knot(next - 1);
+        if next == self.knots.len() {
+            return value;
+        }
+        let [end, next_value] = knot(next);
+        value + (next_value - value) * (radius - start) / (end - start)
     }
 
     fn is_finite(&self) -> bool {

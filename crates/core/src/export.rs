@@ -82,6 +82,13 @@ pub enum ExportError {
         #[source]
         source: ::tiff::TiffError,
     },
+
+    #[error("could not encode DNG output {path}: {source}")]
+    DngEncoding {
+        path: PathBuf,
+        #[source]
+        source: rohditor_raw::DngWriteError,
+    },
 }
 
 /// Encode an already quantized display image, embedding the ICC profile of its color space, and commit it transactionally.

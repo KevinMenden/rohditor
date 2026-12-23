@@ -38,16 +38,9 @@ pub(crate) fn reconciled_active_area(
     crop: Option<ImageRect>,
 ) -> Option<ImageRect> {
     match (active, crop) {
-        (Some(active), Some(crop)) if !contains(active, crop) => Some(crop),
+        (Some(active), Some(crop)) if !active.contains(crop) => Some(crop),
         _ => active,
     }
-}
-
-fn contains(outer: ImageRect, inner: ImageRect) -> bool {
-    inner.x >= outer.x
-        && inner.y >= outer.y
-        && inner.x.saturating_add(inner.width) <= outer.x.saturating_add(outer.width)
-        && inner.y.saturating_add(inner.height) <= outer.y.saturating_add(outer.height)
 }
 
 /// Refuse sensor data the pipeline cannot develop, with a reason a person can
@@ -185,8 +178,8 @@ mod tests {
     fn touching_edges_count_as_inside() {
         let active = rect(10, 10, 100, 100);
 
-        assert!(contains(active, active));
-        assert!(!contains(active, rect(9, 10, 100, 100)));
-        assert!(!contains(active, rect(10, 10, 101, 100)));
+        assert!(active.contains(active));
+        assert!(!active.contains(rect(9, 10, 100, 100)));
+        assert!(!active.contains(rect(10, 10, 101, 100)));
     }
 }

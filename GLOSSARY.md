@@ -7,7 +7,7 @@ A Linux-first RAW photo editor: a deterministic CPU development pipeline, option
 ### Image states
 
 **Raw frame**:
-The decoded sensor data and its metadata, immutable once decoded.
+The decoded sensor data and its metadata, immutable once decoded. One that holds a **Mosaic** can be saved as a DNG that develops like its source (`write_dng` in `rohditor-raw`, `write_dng_file` in `rohditor-core`).
 _Avoid_: RAW image, raw buffer
 
 **Mosaic**:
