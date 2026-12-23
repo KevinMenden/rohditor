@@ -99,7 +99,8 @@ first launch: click "More info", then "Run anyway". The release build opens no c
 
 ### Build from source
 
-You need a recent Rust toolchain (pinned in `rust-toolchain.toml`). On Debian/Ubuntu, install
+You need a recent Rust toolchain (pinned in `rust-toolchain.toml`), CMake and a C++ compiler (for
+libjxl, which writes the smart previews). On Debian/Ubuntu, install `cmake`, `g++`,
 `libfontconfig-dev`, `libwayland-dev`, `libxcb1-dev`, `libxkbcommon-dev` and
 `libxkbcommon-x11-dev`.
 

@@ -24,6 +24,7 @@ sha2.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
+rohditor-smartpreview = { path = "../../../crates/smartpreview", features = ["encode"] }
 tempfile = "3"
 
 # The workspace lints, except that unsafe code is denied instead of forbidden, because the

@@ -294,9 +294,9 @@ fn render(preview: &SmartPreview, recipe: &EditRecipe, long_edge: usize) -> Disp
 }
 
 /// In memory both run the same stages on the same numbers, so the renders are identical. A file
-/// holds half floats, rounded by up to 0.05 %. That can tip a value over to the next of 255 levels,
-/// and to the second next in the dark channel of a saturated color: it is a small difference of
-/// large values, where the sRGB curve is steepest.
+/// holds the pixels with loss, which changes few values by more than one of 255 levels. The largest
+/// changes are in the dark channel of a saturated color: it is a small difference of large values,
+/// where the sRGB curve is steepest. So this compares the average.
 #[test]
 fn a_render_from_the_smart_preview_matches_the_one_from_the_raw() {
     let frame = gradient(300, 200);
@@ -312,11 +312,12 @@ fn a_render_from_the_smart_preview_matches_the_one_from_the_raw() {
             .image;
         assert_eq!(render(&developed, &recipe, 300), expected, "{name}");
         let from_file = render(&stored, &recipe, 300);
-        let largest = (from_file.data().iter())
+        let total: u32 = (from_file.data().iter())
             .zip(expected.data())
-            .map(|(left, right)| left.abs_diff(*right))
-            .max();
-        assert!(largest <= Some(2), "{name}: {largest:?}");
+            .map(|(left, right)| u32::from(left.abs_diff(*right)))
+            .sum();
+        let average = f64::from(total) / expected.data().len() as f64;
+        assert!(average < 0.25, "{name}: {average}");
     }
 }
 
