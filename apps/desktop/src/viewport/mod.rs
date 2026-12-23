@@ -398,27 +398,63 @@ impl Viewport {
         });
     }
 
-    /// The view that the zoom commands change.
-    pub fn view(&self, cx: &App) -> Option<ViewState> {
+    /// How large the photo that the zoom commands change is shown.
+    pub fn zoom(&self, window: &Window, cx: &App) -> Option<Zoom> {
         let session = self.session.read(cx);
-        match self.zoomed_side(cx) {
-            PhotoSide::Open => Some(session.document()?.preview.view),
-            PhotoSide::Candidate => session.comparison().unlinked_view(),
+        let (document, display, view, geometry, whole) = match self.zoomed_side(cx) {
+            PhotoSide::Open => {
+                let document = session.document()?;
+                let display = session.display()?;
+                // The camera's own preview is not cropped either.
+                let whole = document.preview.full_frame_shown() || !display.is_developed();
+                let (_, geometry) = self.primary(window, cx)?;
+                (document, display, document.preview.view, geometry, whole)
+            }
+            PhotoSide::Candidate => {
+                let (view, geometry) = self.unlinked_candidate(window, cx)?;
+                let display = session.before_display()?;
+                (session.candidate()?, display, view, geometry, false)
+            }
+        };
+        let photo = session.output_geometry(document)?;
+        let (width, height) = if whole {
+            photo.full_dimensions()
+        } else {
+            photo.output_dimensions()
+        };
+        Some(Zoom {
+            fit: view.is_fit(),
+            scale: view.photo_scale(
+                geometry.fit(),
+                display.width.max(display.height) as f32,
+                width.max(height) as f32,
+            ),
+        })
+    }
+}
+
+/// How large a photo is shown, for the status bar.
+#[derive(Debug, Clone, Copy)]
+pub struct Zoom {
+    /// The whole photo is fitted into the viewport.
+    pub fit: bool,
+    /// A share of the photo's own pixels, whatever the resolution of the shown preview.
+    scale: f32,
+}
+
+impl Zoom {
+    pub fn label(self) -> String {
+        let percent = format!("{:.0}%", self.scale * 100.0);
+        if self.fit {
+            format!("Fit {percent}")
+        } else {
+            percent
         }
     }
 
-    /// The zoom of [`Self::view`] as a share of the displayed image's pixels.
-    pub fn zoom_label(&self, window: &Window, cx: &App) -> Option<String> {
-        let geometry = match self.zoomed_side(cx) {
-            PhotoSide::Open => self.primary(window, cx)?.1,
-            PhotoSide::Candidate => self.unlinked_candidate(window, cx)?.1,
-        };
-        let view = self.view(cx)?;
-        Some(if view.is_fit() {
-            format!("Fit {:.0}%", geometry.fit() * 100.0)
-        } else {
-            format!("{:.0}%", view.scale(geometry.fit()) * 100.0)
-        })
+    /// One photo pixel covers one device pixel.
+    pub fn is_actual_size(self) -> bool {
+        !self.fit && (self.scale - 1.0).abs() < 1.0e-3
     }
 }
 
