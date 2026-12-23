@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:rohditor_mobile/edit/adjustment_format.dart';
 import 'package:rohditor_mobile/src/rust/api.dart';
 import 'package:rohditor_mobile/src/rust/frb_generated.dart';
 import 'package:rohditor_mobile/viewer/viewer_page.dart';
@@ -20,18 +21,27 @@ const _fitted = 800;
 
 void main() {
   final rust = FakeRust();
+  var changes = 0;
 
   setUpAll(() => RustLib.initMock(api: rust));
   setUp(() {
     rust.opens = true;
     rust.opened.clear();
+    rust.editLock = null;
+    rust.written.clear();
+    rust.writes = true;
+    changes = 0;
   });
 
   Future<void> show(WidgetTester tester) async {
     tester.view.devicePixelRatio = 2;
-    tester.view.physicalSize = const Size(800, 1600);
+    tester.view.physicalSize = const Size(800, 1800);
     addTearDown(tester.view.reset);
-    await tester.pumpWidget(const MaterialApp(home: ViewerPage(photo: _photo)));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ViewerPage(photo: _photo, onChanged: () => changes++),
+      ),
+    );
   }
 
   /// Wait until the image of a render with [longEdge] is on the screen.
@@ -172,5 +182,184 @@ void main() {
     await show(tester);
     await tester.pumpAndSettle();
     expect(find.text('The smart preview is damaged'), findsOneWidget);
+  });
+
+  /// Open the viewer with its sliders.
+  Future<FakePhoto> showSliders(WidgetTester tester) async {
+    await show(tester);
+    await waitForRender(tester, _fitted);
+    await tester.tap(find.byTooltip('Edit'));
+    await tester.pumpAndSettle();
+    return rust.opened.single;
+  }
+
+  VoidCallback? pressed(WidgetTester tester, String tooltip) => tester
+      .widget<IconButton>(
+        find.ancestor(
+          of: find.byTooltip(tooltip),
+          matching: find.byType(IconButton),
+        ),
+      )
+      .onPressed;
+
+  testWidgets('a slider renders small while it moves and is saved at its end', (
+    tester,
+  ) async {
+    final photo = await showSliders(tester);
+    // A denser screen, on which the photo is larger than the renders of a drag.
+    tester.view.devicePixelRatio = 4;
+    tester.view.physicalSize = const Size(1600, 3200);
+    await waitForRender(tester, 1600);
+    photo.rendered.clear();
+
+    final slider = tester.getCenter(find.byType(Slider));
+    final finger = await tester.startGesture(slider);
+    await finger.moveBy(const Offset(40, 0));
+    await finger.moveBy(const Offset(40, 0));
+    await waitForRender(tester, dragLongEdge);
+    expect(photo.exposure, greaterThan(0));
+    expect(photo.rendered.toSet(), {dragLongEdge});
+    expect(rust.written, isEmpty);
+
+    await finger.up();
+    await waitForRender(tester, 1600);
+    final exposure = photo.exposure.toStringAsFixed(1);
+    expect(rust.written, ['exposure $exposure, contrast 0.0']);
+    expect(find.textContaining('+'), findsOneWidget);
+
+    // The whole drag is one step.
+    await tester.tap(find.byTooltip('Undo'));
+    await tester.pumpAndSettle();
+    expect(photo.exposure, 0);
+    expect(pressed(tester, 'Undo'), isNull);
+    await tester.tap(find.byTooltip('Redo'));
+    await tester.pumpAndSettle();
+    expect(photo.exposure.toStringAsFixed(1), exposure);
+    expect(rust.written.length, 3);
+
+    expect(changes, 0);
+    await tester.pumpWidget(const SizedBox());
+    expect(changes, 1);
+    expect(photo.isDisposed, isTrue);
+  });
+
+  testWidgets('one slider or all are reset', (tester) async {
+    final photo = await showSliders(tester);
+    expect(pressed(tester, 'Reset Exposure'), isNull);
+    Future<void> drag() async {
+      await tester.drag(find.byType(Slider), const Offset(60, 0));
+      await tester.pumpAndSettle();
+    }
+
+    await drag();
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Contrast'));
+    await tester.pumpAndSettle();
+    await drag();
+    expect(photo.exposure, greaterThan(0));
+    expect(photo.contrast, greaterThan(0));
+
+    await tester.tap(find.byTooltip('Reset Contrast'));
+    await tester.pumpAndSettle();
+    expect(photo.contrast, 0);
+    expect(photo.exposure, greaterThan(0));
+    await tester.tap(find.text('Reset all'));
+    await tester.pumpAndSettle();
+    expect(photo.exposure, 0);
+    expect(rust.written.last, 'exposure 0.0, contrast 0.0');
+  });
+
+  testWidgets('stars and labels are set, and taken away by a second tap', (
+    tester,
+  ) async {
+    await show(tester);
+    await waitForRender(tester, _fitted);
+    final semantics = tester.ensureSemantics();
+    for (final mark in ['4 stars', '2 stars', '2 stars']) {
+      await tester.tap(find.bySemanticsLabel(mark));
+      await tester.pumpAndSettle();
+    }
+    for (final mark in ['green label', 'red label', 'red label']) {
+      await tester.tap(find.bySemanticsLabel(mark));
+      await tester.pumpAndSettle();
+    }
+    semantics.dispose();
+    expect(rust.written, [
+      '4 stars',
+      '2 stars',
+      '0 stars',
+      'green label',
+      'red label',
+      'null label',
+    ]);
+  });
+
+  testWidgets('a photo that must not be changed has no controls and says why', (
+    tester,
+  ) async {
+    rust.editLock = EditLock.newerVersion;
+    await show(tester);
+    await waitForRender(tester, _fitted);
+    expect(find.textContaining('newer Rohditor'), findsOneWidget);
+    expect(find.byTooltip('Edit'), findsNothing);
+    expect(find.byIcon(Icons.star_border), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    expect(changes, 0);
+  });
+
+  testWidgets('says when a change could not be saved', (tester) async {
+    await show(tester);
+    await waitForRender(tester, _fitted);
+    rust.writes = false;
+    await tester.tap(find.byIcon(Icons.star_border).first);
+    await tester.pumpAndSettle();
+    expect(find.text('Could not save: The disk is full'), findsOneWidget);
+  });
+
+  testWidgets('the controls fit beside the photo and on a small phone', (
+    tester,
+  ) async {
+    await showSliders(tester);
+    for (final size in [const Size(1280, 720), const Size(640, 1136)]) {
+      tester.view.physicalSize = size;
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      final photo = tester.getRect(find.byType(InteractiveViewer));
+      final slider = tester.getRect(find.byType(Slider));
+      expect(photo.overlaps(slider), isFalse);
+      expect(photo.shortestSide, greaterThan(150));
+    }
+  });
+
+  test('values read as on the desktop', () {
+    String text(Adjustment adjustment, double value, {double neutral = 0}) =>
+        AdjustmentState(
+          adjustment: adjustment,
+          value: value,
+          minimum: 2000,
+          maximum: 25000,
+          neutral: neutral,
+          changed: true,
+        ).text;
+    expect(text(Adjustment.exposure, 0.351), '+0.35 EV');
+    expect(text(Adjustment.exposure, -0.001), '0.00 EV');
+    expect(text(Adjustment.temperature, 5200.4), '5200 K');
+    expect(text(Adjustment.saturation, 0.75, neutral: 1), '-25');
+    expect(text(Adjustment.tint, 0.004), '0');
+  });
+
+  test('temperature moves evenly in mireds', () {
+    const state = AdjustmentState(
+      adjustment: Adjustment.temperature,
+      value: 5200,
+      minimum: 2000,
+      maximum: 25000,
+      neutral: 6500,
+      changed: true,
+    );
+    expect(state.valueAt(0), closeTo(2000, 0.01));
+    expect(state.valueAt(1), closeTo(25000, 0.01));
+    expect(state.valueAt(state.position), closeTo(5200, 0.01));
+    // 270 mireds, half way between 500 and 40.
+    expect(state.valueAt(0.5), closeTo(1e6 / 270, 0.01));
   });
 }

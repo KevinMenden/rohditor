@@ -8,7 +8,7 @@ import 'open_photo.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `eq`, `eq`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// The Rohditor version the Rust library was built from.
 String version() => RustLib.instance.api.crateApiVersion();
@@ -31,10 +31,123 @@ Future<String> thumbnail({
   cacheFolder: cacheFolder,
 );
 
+/// Give a photo zero to five stars.
+Future<void> setRating({
+  required String rawFile,
+  int? copy,
+  required int rating,
+}) => RustLib.instance.api.crateApiSetRating(
+  rawFile: rawFile,
+  copy: copy,
+  rating: rating,
+);
+
+/// Set the color label of a photo, or take it away.
+Future<void> setLabel({
+  required String rawFile,
+  int? copy,
+  PhotoLabel? label,
+}) => RustLib.instance.api.crateApiSetLabel(
+  rawFile: rawFile,
+  copy: copy,
+  label: label,
+);
+
 /// Load a photo or virtual copy into memory to render it. It holds up to 53 MB until Dart
 /// disposes it, so open one at a time.
 Future<OpenPhoto> openPhoto({required String rawFile, int? copy}) =>
     RustLib.instance.api.crateApiOpenPhoto(rawFile: rawFile, copy: copy);
+
+/// A slider of the phone app. They all change settings that apply after the smart preview.
+enum Adjustment {
+  exposure,
+  contrast,
+  highlights,
+  shadows,
+  temperature,
+  tint,
+  saturation,
+}
+
+/// Where a slider stands.
+class AdjustmentState {
+  final Adjustment adjustment;
+  final double value;
+  final double minimum;
+  final double maximum;
+
+  /// The value without an effect, from which the shown percentages count.
+  final double neutral;
+
+  /// Whether the value is another one than a reset gives.
+  final bool changed;
+
+  const AdjustmentState({
+    required this.adjustment,
+    required this.value,
+    required this.minimum,
+    required this.maximum,
+    required this.neutral,
+    required this.changed,
+  });
+
+  @override
+  int get hashCode =>
+      adjustment.hashCode ^
+      value.hashCode ^
+      minimum.hashCode ^
+      maximum.hashCode ^
+      neutral.hashCode ^
+      changed.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is AdjustmentState &&
+          runtimeType == other.runtimeType &&
+          adjustment == other.adjustment &&
+          value == other.value &&
+          minimum == other.minimum &&
+          maximum == other.maximum &&
+          neutral == other.neutral &&
+          changed == other.changed;
+}
+
+/// Why a photo can be shown but not edited, rated or labelled.
+enum EditLock {
+  /// A newer version wrote its sidecar, which this one would damage.
+  newerVersion,
+
+  /// Its sidecar cannot be read.
+  unreadable,
+}
+
+/// What the edit controls of an open photo show.
+class EditState {
+  /// In the order to show them.
+  final List<AdjustmentState> adjustments;
+  final bool canUndo;
+  final bool canRedo;
+
+  const EditState({
+    required this.adjustments,
+    required this.canUndo,
+    required this.canRedo,
+  });
+
+  @override
+  int get hashCode =>
+      adjustments.hashCode ^ canUndo.hashCode ^ canRedo.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is EditState &&
+          runtimeType == other.runtimeType &&
+          adjustments == other.adjustments &&
+          canUndo == other.canUndo &&
+          canRedo == other.canRedo;
+}
 
 /// A photo or virtual copy of a folder.
 class Photo {

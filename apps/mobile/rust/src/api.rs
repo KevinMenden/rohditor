@@ -6,7 +6,7 @@
 use std::path::Path;
 
 pub use crate::open_photo::OpenPhoto;
-use crate::{library, thumbnail};
+use crate::{library, marking, thumbnail};
 
 /// The Rohditor version the Rust library was built from.
 #[flutter_rust_bridge::frb(sync)]
@@ -52,6 +52,49 @@ pub enum SmartPreviewStatus {
     Unreadable,
 }
 
+/// A slider of the phone app. They all change settings that apply after the smart preview.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Adjustment {
+    Exposure,
+    Contrast,
+    Highlights,
+    Shadows,
+    Temperature,
+    Tint,
+    Saturation,
+}
+
+/// Where a slider stands.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct AdjustmentState {
+    pub adjustment: Adjustment,
+    pub value: f64,
+    pub minimum: f64,
+    pub maximum: f64,
+    /// The value without an effect, from which the shown percentages count.
+    pub neutral: f64,
+    /// Whether the value is another one than a reset gives.
+    pub changed: bool,
+}
+
+/// What the edit controls of an open photo show.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EditState {
+    /// In the order to show them.
+    pub adjustments: Vec<AdjustmentState>,
+    pub can_undo: bool,
+    pub can_redo: bool,
+}
+
+/// Why a photo can be shown but not edited, rated or labelled.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EditLock {
+    /// A newer version wrote its sidecar, which this one would damage.
+    NewerVersion,
+    /// Its sidecar cannot be read.
+    Unreadable,
+}
+
 /// A rendered photo, ready to draw.
 pub struct RenderedPhoto {
     pub width: u32,
@@ -81,6 +124,21 @@ pub fn thumbnail(
         .map_err(|error| error.to_string())
 }
 
+/// Give a photo zero to five stars.
+pub fn set_rating(raw_file: String, copy: Option<u32>, rating: u8) -> Result<(), String> {
+    marking::set_rating(&library::photo_id(raw_file, copy), rating)
+        .map_err(|error| error.to_string())
+}
+
+/// Set the color label of a photo, or take it away.
+pub fn set_label(
+    raw_file: String,
+    copy: Option<u32>,
+    label: Option<PhotoLabel>,
+) -> Result<(), String> {
+    marking::set_label(&library::photo_id(raw_file, copy), label).map_err(|error| error.to_string())
+}
+
 /// Load a photo or virtual copy into memory to render it. It holds up to 53 MB until Dart
 /// disposes it, so open one at a time.
 pub fn open_photo(raw_file: String, copy: Option<u32>) -> Result<OpenPhoto, String> {
@@ -104,5 +162,56 @@ impl OpenPhoto {
     pub fn render(&self, long_edge: u32) -> Result<RenderedPhoto, String> {
         self.render_rgba(long_edge)
             .map_err(|error| error.to_string())
+    }
+
+    /// Why the photo cannot be edited, if it cannot. All changes below then do nothing.
+    #[flutter_rust_bridge::frb(sync, getter)]
+    pub fn edit_lock(&self) -> Option<EditLock> {
+        self.lock_reason()
+    }
+
+    /// What the edit controls show. Ask again after every change.
+    #[flutter_rust_bridge::frb(sync, getter)]
+    pub fn edit_state(&self) -> EditState {
+        self.current_edit_state()
+    }
+
+    /// Move a slider to `value` while it is dragged. [`Self::finish_drag`] ends the drag, which
+    /// is one undo step.
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn drag_adjustment(&self, adjustment: Adjustment, value: f64) {
+        self.drag(adjustment, value);
+    }
+
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn finish_drag(&self) {
+        self.change(|history, _| history.finish_drag());
+    }
+
+    /// Put one slider back to where it is on an unedited photo.
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn reset_adjustment(&self, adjustment: Adjustment) {
+        self.reset(&[adjustment]);
+    }
+
+    /// Put all sliders back. Edits that the phone has no controls for stay.
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn reset_adjustments(&self) {
+        self.reset(&Adjustment::ALL);
+    }
+
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn undo(&self) {
+        self.change(|history, _| history.undo());
+    }
+
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn redo(&self) {
+        self.change(|history, _| history.redo());
+    }
+
+    /// Write the edit to the photo's sidecar if it changed since it was last written.
+    pub fn save(&self) -> Result<(), String> {
+        self.write_sidecar().map_err(|error| error.to_string())
     }
 }

@@ -68,7 +68,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => 2097894340;
+  int get rustContentHash => 1675544280;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -80,18 +80,55 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
 }
 
 abstract class RustLibApi extends BaseApi {
+  void crateOpenPhotoOpenPhotoDragAdjustment({
+    required OpenPhoto that,
+    required Adjustment adjustment,
+    required double value,
+  });
+
+  EditLock? crateOpenPhotoOpenPhotoEditLock({required OpenPhoto that});
+
+  EditState crateOpenPhotoOpenPhotoEditState({required OpenPhoto that});
+
+  void crateOpenPhotoOpenPhotoFinishDrag({required OpenPhoto that});
+
   int crateOpenPhotoOpenPhotoHeight({required OpenPhoto that});
+
+  void crateOpenPhotoOpenPhotoRedo({required OpenPhoto that});
 
   Future<RenderedPhoto> crateOpenPhotoOpenPhotoRender({
     required OpenPhoto that,
     required int longEdge,
   });
 
+  void crateOpenPhotoOpenPhotoResetAdjustment({
+    required OpenPhoto that,
+    required Adjustment adjustment,
+  });
+
+  void crateOpenPhotoOpenPhotoResetAdjustments({required OpenPhoto that});
+
+  Future<void> crateOpenPhotoOpenPhotoSave({required OpenPhoto that});
+
+  void crateOpenPhotoOpenPhotoUndo({required OpenPhoto that});
+
   int crateOpenPhotoOpenPhotoWidth({required OpenPhoto that});
 
   Future<List<Photo>> crateApiListPhotos({required String folder});
 
   Future<OpenPhoto> crateApiOpenPhoto({required String rawFile, int? copy});
+
+  Future<void> crateApiSetLabel({
+    required String rawFile,
+    int? copy,
+    PhotoLabel? label,
+  });
+
+  Future<void> crateApiSetRating({
+    required String rawFile,
+    int? copy,
+    required int rating,
+  });
 
   Future<String> crateApiThumbnail({
     required String rawFile,
@@ -120,6 +157,125 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   });
 
   @override
+  void crateOpenPhotoOpenPhotoDragAdjustment({
+    required OpenPhoto that,
+    required Adjustment adjustment,
+    required double value,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          var arg0 =
+              cst_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhoto(
+                that,
+              );
+          var arg1 = cst_encode_adjustment(adjustment);
+          var arg2 = cst_encode_f_64(value);
+          return wire.wire__crate__open_photo__OpenPhoto_drag_adjustment(
+            arg0,
+            arg1,
+            arg2,
+          );
+        },
+        codec: DcoCodec(
+          decodeSuccessData: dco_decode_unit,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateOpenPhotoOpenPhotoDragAdjustmentConstMeta,
+        argValues: [that, adjustment, value],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateOpenPhotoOpenPhotoDragAdjustmentConstMeta =>
+      const TaskConstMeta(
+        debugName: "OpenPhoto_drag_adjustment",
+        argNames: ["that", "adjustment", "value"],
+      );
+
+  @override
+  EditLock? crateOpenPhotoOpenPhotoEditLock({required OpenPhoto that}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          var arg0 =
+              cst_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhoto(
+                that,
+              );
+          return wire.wire__crate__open_photo__OpenPhoto_edit_lock(arg0);
+        },
+        codec: DcoCodec(
+          decodeSuccessData: dco_decode_opt_box_autoadd_edit_lock,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateOpenPhotoOpenPhotoEditLockConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateOpenPhotoOpenPhotoEditLockConstMeta =>
+      const TaskConstMeta(debugName: "OpenPhoto_edit_lock", argNames: ["that"]);
+
+  @override
+  EditState crateOpenPhotoOpenPhotoEditState({required OpenPhoto that}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          var arg0 =
+              cst_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhoto(
+                that,
+              );
+          return wire.wire__crate__open_photo__OpenPhoto_edit_state(arg0);
+        },
+        codec: DcoCodec(
+          decodeSuccessData: dco_decode_edit_state,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateOpenPhotoOpenPhotoEditStateConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateOpenPhotoOpenPhotoEditStateConstMeta =>
+      const TaskConstMeta(
+        debugName: "OpenPhoto_edit_state",
+        argNames: ["that"],
+      );
+
+  @override
+  void crateOpenPhotoOpenPhotoFinishDrag({required OpenPhoto that}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          var arg0 =
+              cst_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhoto(
+                that,
+              );
+          return wire.wire__crate__open_photo__OpenPhoto_finish_drag(arg0);
+        },
+        codec: DcoCodec(
+          decodeSuccessData: dco_decode_unit,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateOpenPhotoOpenPhotoFinishDragConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateOpenPhotoOpenPhotoFinishDragConstMeta =>
+      const TaskConstMeta(
+        debugName: "OpenPhoto_finish_drag",
+        argNames: ["that"],
+      );
+
+  @override
   int crateOpenPhotoOpenPhotoHeight({required OpenPhoto that}) {
     return handler.executeSync(
       SyncTask(
@@ -143,6 +299,31 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
   TaskConstMeta get kCrateOpenPhotoOpenPhotoHeightConstMeta =>
       const TaskConstMeta(debugName: "OpenPhoto_height", argNames: ["that"]);
+
+  @override
+  void crateOpenPhotoOpenPhotoRedo({required OpenPhoto that}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          var arg0 =
+              cst_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhoto(
+                that,
+              );
+          return wire.wire__crate__open_photo__OpenPhoto_redo(arg0);
+        },
+        codec: DcoCodec(
+          decodeSuccessData: dco_decode_unit,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateOpenPhotoOpenPhotoRedoConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateOpenPhotoOpenPhotoRedoConstMeta =>
+      const TaskConstMeta(debugName: "OpenPhoto_redo", argNames: ["that"]);
 
   @override
   Future<RenderedPhoto> crateOpenPhotoOpenPhotoRender({
@@ -179,6 +360,121 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         debugName: "OpenPhoto_render",
         argNames: ["that", "longEdge"],
       );
+
+  @override
+  void crateOpenPhotoOpenPhotoResetAdjustment({
+    required OpenPhoto that,
+    required Adjustment adjustment,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          var arg0 =
+              cst_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhoto(
+                that,
+              );
+          var arg1 = cst_encode_adjustment(adjustment);
+          return wire.wire__crate__open_photo__OpenPhoto_reset_adjustment(
+            arg0,
+            arg1,
+          );
+        },
+        codec: DcoCodec(
+          decodeSuccessData: dco_decode_unit,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateOpenPhotoOpenPhotoResetAdjustmentConstMeta,
+        argValues: [that, adjustment],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateOpenPhotoOpenPhotoResetAdjustmentConstMeta =>
+      const TaskConstMeta(
+        debugName: "OpenPhoto_reset_adjustment",
+        argNames: ["that", "adjustment"],
+      );
+
+  @override
+  void crateOpenPhotoOpenPhotoResetAdjustments({required OpenPhoto that}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          var arg0 =
+              cst_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhoto(
+                that,
+              );
+          return wire.wire__crate__open_photo__OpenPhoto_reset_adjustments(
+            arg0,
+          );
+        },
+        codec: DcoCodec(
+          decodeSuccessData: dco_decode_unit,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateOpenPhotoOpenPhotoResetAdjustmentsConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateOpenPhotoOpenPhotoResetAdjustmentsConstMeta =>
+      const TaskConstMeta(
+        debugName: "OpenPhoto_reset_adjustments",
+        argNames: ["that"],
+      );
+
+  @override
+  Future<void> crateOpenPhotoOpenPhotoSave({required OpenPhoto that}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          var arg0 =
+              cst_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhoto(
+                that,
+              );
+          return wire.wire__crate__open_photo__OpenPhoto_save(port_, arg0);
+        },
+        codec: DcoCodec(
+          decodeSuccessData: dco_decode_unit,
+          decodeErrorData: dco_decode_String,
+        ),
+        constMeta: kCrateOpenPhotoOpenPhotoSaveConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateOpenPhotoOpenPhotoSaveConstMeta =>
+      const TaskConstMeta(debugName: "OpenPhoto_save", argNames: ["that"]);
+
+  @override
+  void crateOpenPhotoOpenPhotoUndo({required OpenPhoto that}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          var arg0 =
+              cst_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhoto(
+                that,
+              );
+          return wire.wire__crate__open_photo__OpenPhoto_undo(arg0);
+        },
+        codec: DcoCodec(
+          decodeSuccessData: dco_decode_unit,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateOpenPhotoOpenPhotoUndoConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateOpenPhotoOpenPhotoUndoConstMeta =>
+      const TaskConstMeta(debugName: "OpenPhoto_undo", argNames: ["that"]);
 
   @override
   int crateOpenPhotoOpenPhotoWidth({required OpenPhoto that}) {
@@ -251,6 +547,66 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiOpenPhotoConstMeta => const TaskConstMeta(
     debugName: "open_photo",
     argNames: ["rawFile", "copy"],
+  );
+
+  @override
+  Future<void> crateApiSetLabel({
+    required String rawFile,
+    int? copy,
+    PhotoLabel? label,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          var arg0 = cst_encode_String(rawFile);
+          var arg1 = cst_encode_opt_box_autoadd_u_32(copy);
+          var arg2 = cst_encode_opt_box_autoadd_photo_label(label);
+          return wire.wire__crate__api__set_label(port_, arg0, arg1, arg2);
+        },
+        codec: DcoCodec(
+          decodeSuccessData: dco_decode_unit,
+          decodeErrorData: dco_decode_String,
+        ),
+        constMeta: kCrateApiSetLabelConstMeta,
+        argValues: [rawFile, copy, label],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSetLabelConstMeta => const TaskConstMeta(
+    debugName: "set_label",
+    argNames: ["rawFile", "copy", "label"],
+  );
+
+  @override
+  Future<void> crateApiSetRating({
+    required String rawFile,
+    int? copy,
+    required int rating,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          var arg0 = cst_encode_String(rawFile);
+          var arg1 = cst_encode_opt_box_autoadd_u_32(copy);
+          var arg2 = cst_encode_u_8(rating);
+          return wire.wire__crate__api__set_rating(port_, arg0, arg1, arg2);
+        },
+        codec: DcoCodec(
+          decodeSuccessData: dco_decode_unit,
+          decodeErrorData: dco_decode_String,
+        ),
+        constMeta: kCrateApiSetRatingConstMeta,
+        argValues: [rawFile, copy, rating],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSetRatingConstMeta => const TaskConstMeta(
+    debugName: "set_rating",
+    argNames: ["rawFile", "copy", "rating"],
   );
 
   @override
@@ -354,6 +710,40 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  Adjustment dco_decode_adjustment(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return Adjustment.values[raw as int];
+  }
+
+  @protected
+  AdjustmentState dco_decode_adjustment_state(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 6)
+      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
+    return AdjustmentState(
+      adjustment: dco_decode_adjustment(arr[0]),
+      value: dco_decode_f_64(arr[1]),
+      minimum: dco_decode_f_64(arr[2]),
+      maximum: dco_decode_f_64(arr[3]),
+      neutral: dco_decode_f_64(arr[4]),
+      changed: dco_decode_bool(arr[5]),
+    );
+  }
+
+  @protected
+  bool dco_decode_bool(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw as bool;
+  }
+
+  @protected
+  EditLock dco_decode_box_autoadd_edit_lock(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_edit_lock(raw);
+  }
+
+  @protected
   PhotoLabel dco_decode_box_autoadd_photo_label(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_photo_label(raw);
@@ -366,9 +756,40 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  EditLock dco_decode_edit_lock(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return EditLock.values[raw as int];
+  }
+
+  @protected
+  EditState dco_decode_edit_state(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return EditState(
+      adjustments: dco_decode_list_adjustment_state(arr[0]),
+      canUndo: dco_decode_bool(arr[1]),
+      canRedo: dco_decode_bool(arr[2]),
+    );
+  }
+
+  @protected
+  double dco_decode_f_64(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw as double;
+  }
+
+  @protected
   int dco_decode_i_32(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw as int;
+  }
+
+  @protected
+  List<AdjustmentState> dco_decode_list_adjustment_state(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_adjustment_state).toList();
   }
 
   @protected
@@ -381,6 +802,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   Uint8List dco_decode_list_prim_u_8_strict(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw as Uint8List;
+  }
+
+  @protected
+  EditLock? dco_decode_opt_box_autoadd_edit_lock(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_edit_lock(raw);
   }
 
   @protected
@@ -505,6 +932,44 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  Adjustment sse_decode_adjustment(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return Adjustment.values[inner];
+  }
+
+  @protected
+  AdjustmentState sse_decode_adjustment_state(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_adjustment = sse_decode_adjustment(deserializer);
+    var var_value = sse_decode_f_64(deserializer);
+    var var_minimum = sse_decode_f_64(deserializer);
+    var var_maximum = sse_decode_f_64(deserializer);
+    var var_neutral = sse_decode_f_64(deserializer);
+    var var_changed = sse_decode_bool(deserializer);
+    return AdjustmentState(
+      adjustment: var_adjustment,
+      value: var_value,
+      minimum: var_minimum,
+      maximum: var_maximum,
+      neutral: var_neutral,
+      changed: var_changed,
+    );
+  }
+
+  @protected
+  bool sse_decode_bool(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return deserializer.buffer.getUint8() != 0;
+  }
+
+  @protected
+  EditLock sse_decode_box_autoadd_edit_lock(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_edit_lock(deserializer));
+  }
+
+  @protected
   PhotoLabel sse_decode_box_autoadd_photo_label(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_photo_label(deserializer));
@@ -517,9 +982,49 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  EditLock sse_decode_edit_lock(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return EditLock.values[inner];
+  }
+
+  @protected
+  EditState sse_decode_edit_state(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_adjustments = sse_decode_list_adjustment_state(deserializer);
+    var var_canUndo = sse_decode_bool(deserializer);
+    var var_canRedo = sse_decode_bool(deserializer);
+    return EditState(
+      adjustments: var_adjustments,
+      canUndo: var_canUndo,
+      canRedo: var_canRedo,
+    );
+  }
+
+  @protected
+  double sse_decode_f_64(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return deserializer.buffer.getFloat64();
+  }
+
+  @protected
   int sse_decode_i_32(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return deserializer.buffer.getInt32();
+  }
+
+  @protected
+  List<AdjustmentState> sse_decode_list_adjustment_state(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <AdjustmentState>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_adjustment_state(deserializer));
+    }
+    return ans_;
   }
 
   @protected
@@ -539,6 +1044,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var len_ = sse_decode_i_32(deserializer);
     return deserializer.buffer.getUint8List(len_);
+  }
+
+  @protected
+  EditLock? sse_decode_opt_box_autoadd_edit_lock(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_edit_lock(deserializer));
+    } else {
+      return null;
+    }
   }
 
   @protected
@@ -639,12 +1155,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  bool sse_decode_bool(SseDeserializer deserializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    return deserializer.buffer.getUint8() != 0;
-  }
-
-  @protected
   int
   cst_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhoto(
     OpenPhoto raw,
@@ -672,6 +1182,30 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Cst (C-struct based), see doc to use other codecs
     // ignore: invalid_use_of_internal_member
     return (raw as OpenPhotoImpl).frbInternalCstEncode();
+  }
+
+  @protected
+  int cst_encode_adjustment(Adjustment raw) {
+    // Codec=Cst (C-struct based), see doc to use other codecs
+    return cst_encode_i_32(raw.index);
+  }
+
+  @protected
+  bool cst_encode_bool(bool raw) {
+    // Codec=Cst (C-struct based), see doc to use other codecs
+    return raw;
+  }
+
+  @protected
+  int cst_encode_edit_lock(EditLock raw) {
+    // Codec=Cst (C-struct based), see doc to use other codecs
+    return cst_encode_i_32(raw.index);
+  }
+
+  @protected
+  double cst_encode_f_64(double raw) {
+    // Codec=Cst (C-struct based), see doc to use other codecs
+    return raw;
   }
 
   @protected
@@ -756,6 +1290,41 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_adjustment(Adjustment self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_adjustment_state(
+    AdjustmentState self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_adjustment(self.adjustment, serializer);
+    sse_encode_f_64(self.value, serializer);
+    sse_encode_f_64(self.minimum, serializer);
+    sse_encode_f_64(self.maximum, serializer);
+    sse_encode_f_64(self.neutral, serializer);
+    sse_encode_bool(self.changed, serializer);
+  }
+
+  @protected
+  void sse_encode_bool(bool self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    serializer.buffer.putUint8(self ? 1 : 0);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_edit_lock(
+    EditLock self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_edit_lock(self, serializer);
+  }
+
+  @protected
   void sse_encode_box_autoadd_photo_label(
     PhotoLabel self,
     SseSerializer serializer,
@@ -771,9 +1340,41 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_edit_lock(EditLock self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_edit_state(EditState self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_list_adjustment_state(self.adjustments, serializer);
+    sse_encode_bool(self.canUndo, serializer);
+    sse_encode_bool(self.canRedo, serializer);
+  }
+
+  @protected
+  void sse_encode_f_64(double self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    serializer.buffer.putFloat64(self);
+  }
+
+  @protected
   void sse_encode_i_32(int self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     serializer.buffer.putInt32(self);
+  }
+
+  @protected
+  void sse_encode_list_adjustment_state(
+    List<AdjustmentState> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_adjustment_state(item, serializer);
+    }
   }
 
   @protected
@@ -793,6 +1394,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_i_32(self.length, serializer);
     serializer.buffer.putUint8List(self);
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_edit_lock(
+    EditLock? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_edit_lock(self, serializer);
+    }
   }
 
   @protected
@@ -875,12 +1489,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     serializer.buffer.putBigUint64(self);
   }
-
-  @protected
-  void sse_encode_bool(bool self, SseSerializer serializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    serializer.buffer.putUint8(self ? 1 : 0);
-  }
 }
 
 @sealed
@@ -902,13 +1510,54 @@ class OpenPhotoImpl extends RustOpaque implements OpenPhoto {
         RustLib.instance.api.rust_arc_decrement_strong_count_OpenPhotoPtr,
   );
 
+  /// Move a slider to `value` while it is dragged. [`Self::finish_drag`] ends the drag, which
+  /// is one undo step.
+  void dragAdjustment({
+    required Adjustment adjustment,
+    required double value,
+  }) => RustLib.instance.api.crateOpenPhotoOpenPhotoDragAdjustment(
+    that: this,
+    adjustment: adjustment,
+    value: value,
+  );
+
+  /// Why the photo cannot be edited, if it cannot. All changes below then do nothing.
+  EditLock? get editLock =>
+      RustLib.instance.api.crateOpenPhotoOpenPhotoEditLock(that: this);
+
+  /// What the edit controls show. Ask again after every change.
+  EditState get editState =>
+      RustLib.instance.api.crateOpenPhotoOpenPhotoEditState(that: this);
+
+  void finishDrag() =>
+      RustLib.instance.api.crateOpenPhotoOpenPhotoFinishDrag(that: this);
+
   /// Height of the upright, cropped photo at the largest size it can be rendered in.
   int get height =>
       RustLib.instance.api.crateOpenPhotoOpenPhotoHeight(that: this);
 
+  void redo() => RustLib.instance.api.crateOpenPhotoOpenPhotoRedo(that: this);
+
   /// Render the photo with its edits, about `long_edge` pixels long or as large as it gets.
   Future<RenderedPhoto> render({required int longEdge}) => RustLib.instance.api
       .crateOpenPhotoOpenPhotoRender(that: this, longEdge: longEdge);
+
+  /// Put one slider back to where it is on an unedited photo.
+  void resetAdjustment({required Adjustment adjustment}) =>
+      RustLib.instance.api.crateOpenPhotoOpenPhotoResetAdjustment(
+        that: this,
+        adjustment: adjustment,
+      );
+
+  /// Put all sliders back. Edits that the phone has no controls for stay.
+  void resetAdjustments() =>
+      RustLib.instance.api.crateOpenPhotoOpenPhotoResetAdjustments(that: this);
+
+  /// Write the edit to the photo's sidecar if it changed since it was last written.
+  Future<void> save() =>
+      RustLib.instance.api.crateOpenPhotoOpenPhotoSave(that: this);
+
+  void undo() => RustLib.instance.api.crateOpenPhotoOpenPhotoUndo(that: this);
 
   /// Width of the upright, cropped photo at the largest size it can be rendered in.
   int get width =>

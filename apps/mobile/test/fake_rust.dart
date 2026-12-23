@@ -19,6 +19,32 @@ class FakeRust implements RustLibApi {
   final opened = <FakePhoto>[];
   bool opens = true;
 
+  /// The lock of the photos opened from now on.
+  EditLock? editLock;
+
+  /// What was written to sidecars, in order.
+  final written = <String>[];
+  bool writes = true;
+
+  void write(String what) {
+    if (!writes) throw 'The disk is full';
+    written.add(what);
+  }
+
+  @override
+  Future<void> crateApiSetRating({
+    required String rawFile,
+    int? copy,
+    required int rating,
+  }) async => write('$rating stars');
+
+  @override
+  Future<void> crateApiSetLabel({
+    required String rawFile,
+    int? copy,
+    PhotoLabel? label,
+  }) async => write('${label?.name} label');
+
   @override
   Future<List<Photo>> crateApiListPhotos({required String folder}) async =>
       photos ?? (throw 'Could not read $folder');
@@ -40,7 +66,7 @@ class FakeRust implements RustLibApi {
     int? copy,
   }) async {
     if (!opens) throw 'The smart preview is damaged';
-    final photo = FakePhoto();
+    final photo = FakePhoto(this);
     opened.add(photo);
     return photo;
   }
@@ -49,9 +75,90 @@ class FakeRust implements RustLibApi {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-/// A photo of 2560 x 1280 pixels that remembers the sizes it was rendered in.
+/// A photo of 2560 x 1280 pixels that remembers the sizes it was rendered in. Its edit is the
+/// exposure and the contrast.
 class FakePhoto implements OpenPhoto {
+  FakePhoto(this._rust) : editLock = _rust.editLock;
+
+  final FakeRust _rust;
   final rendered = <int>[];
+
+  var _edit = (exposure: 0.0, contrast: 0.0);
+  (({double exposure, double contrast}),)? _beforeDrag;
+  final _undo = <({double exposure, double contrast})>[];
+  final _redo = <({double exposure, double contrast})>[];
+
+  double get exposure => _edit.exposure;
+  double get contrast => _edit.contrast;
+
+  @override
+  final EditLock? editLock;
+
+  @override
+  EditState get editState {
+    AdjustmentState state(Adjustment adjustment, double value, double limit) =>
+        AdjustmentState(
+          adjustment: adjustment,
+          value: value,
+          minimum: -limit,
+          maximum: limit,
+          neutral: 0,
+          changed: value != 0,
+        );
+    return EditState(
+      adjustments: [
+        state(Adjustment.exposure, exposure, 5),
+        state(Adjustment.contrast, contrast, 1),
+      ],
+      canUndo: _undo.isNotEmpty,
+      canRedo: _redo.isNotEmpty,
+    );
+  }
+
+  @override
+  void dragAdjustment({required Adjustment adjustment, required double value}) {
+    _beforeDrag ??= (_edit,);
+    _edit = adjustment == Adjustment.exposure
+        ? (exposure: value, contrast: contrast)
+        : (exposure: exposure, contrast: value);
+  }
+
+  @override
+  void finishDrag() {
+    final before = _beforeDrag;
+    if (before != null) _undo.add(before.$1);
+    _beforeDrag = null;
+  }
+
+  @override
+  void resetAdjustment({required Adjustment adjustment}) {
+    dragAdjustment(adjustment: adjustment, value: 0);
+    finishDrag();
+  }
+
+  @override
+  void resetAdjustments() {
+    _undo.add(_edit);
+    _edit = (exposure: 0, contrast: 0);
+  }
+
+  @override
+  void undo() {
+    _redo.add(_edit);
+    _edit = _undo.removeLast();
+  }
+
+  @override
+  void redo() {
+    _undo.add(_edit);
+    _edit = _redo.removeLast();
+  }
+
+  @override
+  Future<void> save() async => _rust.write(
+    'exposure ${exposure.toStringAsFixed(1)}, '
+    'contrast ${contrast.toStringAsFixed(1)}',
+  );
 
   @override
   bool isDisposed = false;

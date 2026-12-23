@@ -31,13 +31,23 @@ class _LibraryPageState extends State<LibraryPage> {
   /// gets a new thumbnail.
   int _generation = 0;
 
+  /// Counts the changes to single photos in the viewer, for the same reason.
+  final _changes = <(String, int?), int>{};
+
   @override
   void initState() {
     super.initState();
     unawaited(_read());
   }
 
-  Future<void> _read() async {
+  /// Show a photo as it is after a change in the viewer, and leave the other tiles alone.
+  void _photoChanged(Photo photo) {
+    _changes.update(_id(photo), (count) => count + 1, ifAbsent: () => 1);
+    unawaited(_read(all: false));
+  }
+
+  /// Read the folder, and the thumbnails of [all] photos again.
+  Future<void> _read({bool all = true}) async {
     List<Photo>? photos;
     String? error;
     try {
@@ -49,15 +59,22 @@ class _LibraryPageState extends State<LibraryPage> {
     setState(() {
       _photos = photos;
       _error = error;
-      _generation++;
+      if (all) _generation++;
     });
   }
 
   void _open(Photo photo) {
     unawaited(
-      Navigator.of(
-        context,
-      ).push(MaterialPageRoute<void>(builder: (_) => ViewerPage(photo: photo))),
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => ViewerPage(
+            photo: photo,
+            onChanged: () {
+              if (mounted) _photoChanged(photo);
+            },
+          ),
+        ),
+      ),
     );
   }
 
@@ -94,7 +111,7 @@ class _LibraryPageState extends State<LibraryPage> {
       itemBuilder: (_, index) {
         final photo = photos[index];
         return PhotoTile(
-          key: ValueKey((_generation, photo.rawFile, photo.copy)),
+          key: ValueKey((_generation, _id(photo), _changes[_id(photo)])),
           photo: photo,
           queue: _queue,
           thumbnailFolder: widget.thumbnailFolder,
@@ -104,6 +121,8 @@ class _LibraryPageState extends State<LibraryPage> {
     );
   }
 }
+
+(String, int?) _id(Photo photo) => (photo.rawFile, photo.copy);
 
 /// A text in place of the grid. It scrolls, so that it can still be pulled down.
 class _Message extends StatelessWidget {

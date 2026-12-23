@@ -11,13 +11,12 @@ use std::path::Path;
 
 use rohditor_core::{default_recipe, upstream_hash};
 use rohditor_edit::{EditRecipe, WhiteBalance};
-use rohditor_sidecar::marks::ColorLabel;
-use rohditor_sidecar::{PhotoId, SIDECAR_SUFFIX, load_marks, load_recipe, parse_copy_sidecar_name};
+use rohditor_sidecar::{PhotoId, SIDECAR_SUFFIX, load_edit, load_marks, parse_copy_sidecar_name};
 use rohditor_smartpreview::{
     SMART_PREVIEW_SUFFIX, read_smart_preview_metadata, smart_preview_path,
 };
 
-use crate::api::{Photo, PhotoLabel, SmartPreviewStatus};
+use crate::api::{EditLock, Photo, SmartPreviewStatus};
 
 pub(crate) fn photo_id(raw_file: String, copy: Option<u32>) -> PhotoId {
     PhotoId::from_copy(raw_file, copy)
@@ -63,18 +62,8 @@ fn describe(id: &PhotoId) -> Photo {
             None => file_name.into_owned(),
         },
         rating: marks.rating,
-        label: marks.label.map(label),
+        label: marks.label.map(Into::into),
         smart_preview: smart_preview_status(id),
-    }
-}
-
-fn label(label: ColorLabel) -> PhotoLabel {
-    match label {
-        ColorLabel::Red => PhotoLabel::Red,
-        ColorLabel::Yellow => PhotoLabel::Yellow,
-        ColorLabel::Green => PhotoLabel::Green,
-        ColorLabel::Blue => PhotoLabel::Blue,
-        ColorLabel::Purple => PhotoLabel::Purple,
     }
 }
 
@@ -85,20 +74,36 @@ fn smart_preview_status(id: &PhotoId) -> SmartPreviewStatus {
     let Ok(metadata) = read_smart_preview_metadata(&path) else {
         return SmartPreviewStatus::Unreadable;
     };
-    if upstream_hash(&stored_recipe(id), &metadata.demosaic) == metadata.upstream_hash {
+    if upstream_hash(&stored_edit(id).recipe, &metadata.demosaic) == metadata.upstream_hash {
         SmartPreviewStatus::Current
     } else {
         SmartPreviewStatus::OutOfDate
     }
 }
 
+/// The edit to show for a photo or virtual copy.
+#[derive(Debug, PartialEq)]
+pub(crate) struct StoredEdit {
+    pub(crate) recipe: EditRecipe,
+    /// Why the edit must not be changed, if it must not.
+    pub(crate) lock: Option<EditLock>,
+}
+
 /// The saved edit of a photo or virtual copy, or the one the desktop starts it with. Like on the
-/// desktop, a sidecar that cannot be read shows its photo unedited.
-pub(crate) fn stored_recipe(id: &PhotoId) -> EditRecipe {
-    load_recipe(id)
-        .ok()
-        .flatten()
-        .unwrap_or_else(unedited_recipe)
+/// desktop, a sidecar that cannot be read shows its photo unedited. But the phone then does not
+/// replace the file, because the damage may only be that of an interrupted copy or sync.
+pub(crate) fn stored_edit(id: &PhotoId) -> StoredEdit {
+    let (saved, lock) = match load_edit(id) {
+        Ok(edit) => (
+            edit.recipe,
+            edit.read_only.then_some(EditLock::NewerVersion),
+        ),
+        Err(_) => (None, Some(EditLock::Unreadable)),
+    };
+    StoredEdit {
+        recipe: saved.unwrap_or_else(unedited_recipe),
+        lock,
+    }
 }
 
 /// The edit the desktop starts a photo with, but with the camera's white balance by name. The
@@ -111,10 +116,11 @@ fn unedited_recipe() -> EditRecipe {
 
 #[cfg(test)]
 mod tests {
-    use rohditor_sidecar::marks::{MarksChange, PhotoMarks};
+    use rohditor_sidecar::marks::{ColorLabel, MarksChange, PhotoMarks};
     use rohditor_sidecar::{create_copy, save_recipe, sidecar_path, update_marks};
 
     use super::*;
+    use crate::api::PhotoLabel;
     use crate::test_support::write_smart_preview;
 
     #[test]
@@ -178,7 +184,11 @@ mod tests {
         let folder = tempfile::tempdir().expect("scratch folder");
         let id = PhotoId::original(folder.path().join("a.ARW"));
         fs::write(sidecar_path(&id).expect("path"), "not json").expect("write");
-        assert_eq!(stored_recipe(&id), unedited_recipe());
+        let shown = StoredEdit {
+            recipe: unedited_recipe(),
+            lock: Some(EditLock::Unreadable),
+        };
+        assert_eq!(stored_edit(&id), shown);
         assert_eq!(list(folder.path()).expect("list")[0].rating, 0);
     }
 }

@@ -48,19 +48,46 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   String dco_decode_String(dynamic raw);
 
   @protected
+  Adjustment dco_decode_adjustment(dynamic raw);
+
+  @protected
+  AdjustmentState dco_decode_adjustment_state(dynamic raw);
+
+  @protected
+  bool dco_decode_bool(dynamic raw);
+
+  @protected
+  EditLock dco_decode_box_autoadd_edit_lock(dynamic raw);
+
+  @protected
   PhotoLabel dco_decode_box_autoadd_photo_label(dynamic raw);
 
   @protected
   int dco_decode_box_autoadd_u_32(dynamic raw);
 
   @protected
+  EditLock dco_decode_edit_lock(dynamic raw);
+
+  @protected
+  EditState dco_decode_edit_state(dynamic raw);
+
+  @protected
+  double dco_decode_f_64(dynamic raw);
+
+  @protected
   int dco_decode_i_32(dynamic raw);
+
+  @protected
+  List<AdjustmentState> dco_decode_list_adjustment_state(dynamic raw);
 
   @protected
   List<Photo> dco_decode_list_photo(dynamic raw);
 
   @protected
   Uint8List dco_decode_list_prim_u_8_strict(dynamic raw);
+
+  @protected
+  EditLock? dco_decode_opt_box_autoadd_edit_lock(dynamic raw);
 
   @protected
   PhotoLabel? dco_decode_opt_box_autoadd_photo_label(dynamic raw);
@@ -114,19 +141,48 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   String sse_decode_String(SseDeserializer deserializer);
 
   @protected
+  Adjustment sse_decode_adjustment(SseDeserializer deserializer);
+
+  @protected
+  AdjustmentState sse_decode_adjustment_state(SseDeserializer deserializer);
+
+  @protected
+  bool sse_decode_bool(SseDeserializer deserializer);
+
+  @protected
+  EditLock sse_decode_box_autoadd_edit_lock(SseDeserializer deserializer);
+
+  @protected
   PhotoLabel sse_decode_box_autoadd_photo_label(SseDeserializer deserializer);
 
   @protected
   int sse_decode_box_autoadd_u_32(SseDeserializer deserializer);
 
   @protected
+  EditLock sse_decode_edit_lock(SseDeserializer deserializer);
+
+  @protected
+  EditState sse_decode_edit_state(SseDeserializer deserializer);
+
+  @protected
+  double sse_decode_f_64(SseDeserializer deserializer);
+
+  @protected
   int sse_decode_i_32(SseDeserializer deserializer);
+
+  @protected
+  List<AdjustmentState> sse_decode_list_adjustment_state(
+    SseDeserializer deserializer,
+  );
 
   @protected
   List<Photo> sse_decode_list_photo(SseDeserializer deserializer);
 
   @protected
   Uint8List sse_decode_list_prim_u_8_strict(SseDeserializer deserializer);
+
+  @protected
+  EditLock? sse_decode_opt_box_autoadd_edit_lock(SseDeserializer deserializer);
 
   @protected
   PhotoLabel? sse_decode_opt_box_autoadd_photo_label(
@@ -163,12 +219,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BigInt sse_decode_usize(SseDeserializer deserializer);
 
   @protected
-  bool sse_decode_bool(SseDeserializer deserializer);
-
-  @protected
   ffi.Pointer<wire_cst_list_prim_u_8_strict> cst_encode_String(String raw) {
     // Codec=Cst (C-struct based), see doc to use other codecs
     return cst_encode_list_prim_u_8_strict(utf8.encoder.convert(raw));
+  }
+
+  @protected
+  ffi.Pointer<ffi.Int32> cst_encode_box_autoadd_edit_lock(EditLock raw) {
+    // Codec=Cst (C-struct based), see doc to use other codecs
+    return wire.cst_new_box_autoadd_edit_lock(cst_encode_edit_lock(raw));
   }
 
   @protected
@@ -181,6 +240,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ffi.Pointer<ffi.Uint32> cst_encode_box_autoadd_u_32(int raw) {
     // Codec=Cst (C-struct based), see doc to use other codecs
     return wire.cst_new_box_autoadd_u_32(cst_encode_u_32(raw));
+  }
+
+  @protected
+  ffi.Pointer<wire_cst_list_adjustment_state> cst_encode_list_adjustment_state(
+    List<AdjustmentState> raw,
+  ) {
+    // Codec=Cst (C-struct based), see doc to use other codecs
+    final ans = wire.cst_new_list_adjustment_state(raw.length);
+    for (var i = 0; i < raw.length; ++i) {
+      cst_api_fill_to_wire_adjustment_state(raw[i], ans.ref.ptr[i]);
+    }
+    return ans;
   }
 
   @protected
@@ -204,6 +275,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   }
 
   @protected
+  ffi.Pointer<ffi.Int32> cst_encode_opt_box_autoadd_edit_lock(EditLock? raw) {
+    // Codec=Cst (C-struct based), see doc to use other codecs
+    return raw == null ? ffi.nullptr : cst_encode_box_autoadd_edit_lock(raw);
+  }
+
+  @protected
   ffi.Pointer<ffi.Int32> cst_encode_opt_box_autoadd_photo_label(
     PhotoLabel? raw,
   ) {
@@ -221,6 +298,29 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   int cst_encode_usize(BigInt raw) {
     // Codec=Cst (C-struct based), see doc to use other codecs
     return raw.toSigned(64).toInt();
+  }
+
+  @protected
+  void cst_api_fill_to_wire_adjustment_state(
+    AdjustmentState apiObj,
+    wire_cst_adjustment_state wireObj,
+  ) {
+    wireObj.adjustment = cst_encode_adjustment(apiObj.adjustment);
+    wireObj.value = cst_encode_f_64(apiObj.value);
+    wireObj.minimum = cst_encode_f_64(apiObj.minimum);
+    wireObj.maximum = cst_encode_f_64(apiObj.maximum);
+    wireObj.neutral = cst_encode_f_64(apiObj.neutral);
+    wireObj.changed = cst_encode_bool(apiObj.changed);
+  }
+
+  @protected
+  void cst_api_fill_to_wire_edit_state(
+    EditState apiObj,
+    wire_cst_edit_state wireObj,
+  ) {
+    wireObj.adjustments = cst_encode_list_adjustment_state(apiObj.adjustments);
+    wireObj.can_undo = cst_encode_bool(apiObj.canUndo);
+    wireObj.can_redo = cst_encode_bool(apiObj.canRedo);
   }
 
   @protected
@@ -265,6 +365,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  int cst_encode_adjustment(Adjustment raw);
+
+  @protected
+  bool cst_encode_bool(bool raw);
+
+  @protected
+  int cst_encode_edit_lock(EditLock raw);
+
+  @protected
+  double cst_encode_f_64(double raw);
+
+  @protected
   int cst_encode_i_32(int raw);
 
   @protected
@@ -307,6 +419,24 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_String(String self, SseSerializer serializer);
 
   @protected
+  void sse_encode_adjustment(Adjustment self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_adjustment_state(
+    AdjustmentState self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_bool(bool self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_edit_lock(
+    EditLock self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_photo_label(
     PhotoLabel self,
     SseSerializer serializer,
@@ -316,7 +446,22 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_box_autoadd_u_32(int self, SseSerializer serializer);
 
   @protected
+  void sse_encode_edit_lock(EditLock self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_edit_state(EditState self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_f_64(double self, SseSerializer serializer);
+
+  @protected
   void sse_encode_i_32(int self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_adjustment_state(
+    List<AdjustmentState> self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_list_photo(List<Photo> self, SseSerializer serializer);
@@ -324,6 +469,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_prim_u_8_strict(
     Uint8List self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_edit_lock(
+    EditLock? self,
     SseSerializer serializer,
   );
 
@@ -362,9 +513,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_usize(BigInt self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_bool(bool self, SseSerializer serializer);
 }
 
 // Section: wire_class
@@ -393,6 +541,17 @@ class RustLibWire implements BaseWire {
     ffi.Pointer<T> Function<T extends ffi.NativeType>(String symbolName) lookup,
   ) : _lookup = lookup;
 
+  ffi.Pointer<ffi.Int32> cst_new_box_autoadd_edit_lock(int value) {
+    return _cst_new_box_autoadd_edit_lock(value);
+  }
+
+  late final _cst_new_box_autoadd_edit_lockPtr =
+      _lookup<ffi.NativeFunction<ffi.Pointer<ffi.Int32> Function(ffi.Int32)>>(
+        'frbgen_rohditor_mobile_cst_new_box_autoadd_edit_lock',
+      );
+  late final _cst_new_box_autoadd_edit_lock = _cst_new_box_autoadd_edit_lockPtr
+      .asFunction<ffi.Pointer<ffi.Int32> Function(int)>();
+
   ffi.Pointer<ffi.Int32> cst_new_box_autoadd_photo_label(int value) {
     return _cst_new_box_autoadd_photo_label(value);
   }
@@ -415,6 +574,21 @@ class RustLibWire implements BaseWire {
       );
   late final _cst_new_box_autoadd_u_32 = _cst_new_box_autoadd_u_32Ptr
       .asFunction<ffi.Pointer<ffi.Uint32> Function(int)>();
+
+  ffi.Pointer<wire_cst_list_adjustment_state> cst_new_list_adjustment_state(
+    int len,
+  ) {
+    return _cst_new_list_adjustment_state(len);
+  }
+
+  late final _cst_new_list_adjustment_statePtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Pointer<wire_cst_list_adjustment_state> Function(ffi.Int32)
+        >
+      >('frbgen_rohditor_mobile_cst_new_list_adjustment_state');
+  late final _cst_new_list_adjustment_state = _cst_new_list_adjustment_statePtr
+      .asFunction<ffi.Pointer<wire_cst_list_adjustment_state> Function(int)>();
 
   ffi.Pointer<wire_cst_list_photo> cst_new_list_photo(int len) {
     return _cst_new_list_photo(len);
@@ -546,6 +720,66 @@ class RustLibWire implements BaseWire {
         )
       >();
 
+  void wire__crate__api__set_label(
+    int port_,
+    ffi.Pointer<wire_cst_list_prim_u_8_strict> raw_file,
+    ffi.Pointer<ffi.Uint32> copy,
+    ffi.Pointer<ffi.Int32> label,
+  ) {
+    return _wire__crate__api__set_label(port_, raw_file, copy, label);
+  }
+
+  late final _wire__crate__api__set_labelPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Void Function(
+            ffi.Int64,
+            ffi.Pointer<wire_cst_list_prim_u_8_strict>,
+            ffi.Pointer<ffi.Uint32>,
+            ffi.Pointer<ffi.Int32>,
+          )
+        >
+      >('frbgen_rohditor_mobile_wire__crate__api__set_label');
+  late final _wire__crate__api__set_label = _wire__crate__api__set_labelPtr
+      .asFunction<
+        void Function(
+          int,
+          ffi.Pointer<wire_cst_list_prim_u_8_strict>,
+          ffi.Pointer<ffi.Uint32>,
+          ffi.Pointer<ffi.Int32>,
+        )
+      >();
+
+  void wire__crate__api__set_rating(
+    int port_,
+    ffi.Pointer<wire_cst_list_prim_u_8_strict> raw_file,
+    ffi.Pointer<ffi.Uint32> copy,
+    int rating,
+  ) {
+    return _wire__crate__api__set_rating(port_, raw_file, copy, rating);
+  }
+
+  late final _wire__crate__api__set_ratingPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Void Function(
+            ffi.Int64,
+            ffi.Pointer<wire_cst_list_prim_u_8_strict>,
+            ffi.Pointer<ffi.Uint32>,
+            ffi.Uint8,
+          )
+        >
+      >('frbgen_rohditor_mobile_wire__crate__api__set_rating');
+  late final _wire__crate__api__set_rating = _wire__crate__api__set_ratingPtr
+      .asFunction<
+        void Function(
+          int,
+          ffi.Pointer<wire_cst_list_prim_u_8_strict>,
+          ffi.Pointer<ffi.Uint32>,
+          int,
+        )
+      >();
+
   void wire__crate__api__thumbnail(
     int port_,
     ffi.Pointer<wire_cst_list_prim_u_8_strict> raw_file,
@@ -596,6 +830,68 @@ class RustLibWire implements BaseWire {
   late final _wire__crate__api__version = _wire__crate__api__versionPtr
       .asFunction<WireSyncRust2DartDco Function()>();
 
+  WireSyncRust2DartDco wire__crate__open_photo__OpenPhoto_drag_adjustment(
+    int that,
+    int adjustment,
+    double value,
+  ) {
+    return _wire__crate__open_photo__OpenPhoto_drag_adjustment(
+      that,
+      adjustment,
+      value,
+    );
+  }
+
+  late final _wire__crate__open_photo__OpenPhoto_drag_adjustmentPtr =
+      _lookup<
+        ffi.NativeFunction<
+          WireSyncRust2DartDco Function(ffi.UintPtr, ffi.Int32, ffi.Double)
+        >
+      >(
+        'frbgen_rohditor_mobile_wire__crate__open_photo__OpenPhoto_drag_adjustment',
+      );
+  late final _wire__crate__open_photo__OpenPhoto_drag_adjustment =
+      _wire__crate__open_photo__OpenPhoto_drag_adjustmentPtr
+          .asFunction<WireSyncRust2DartDco Function(int, int, double)>();
+
+  WireSyncRust2DartDco wire__crate__open_photo__OpenPhoto_edit_lock(int that) {
+    return _wire__crate__open_photo__OpenPhoto_edit_lock(that);
+  }
+
+  late final _wire__crate__open_photo__OpenPhoto_edit_lockPtr =
+      _lookup<ffi.NativeFunction<WireSyncRust2DartDco Function(ffi.UintPtr)>>(
+        'frbgen_rohditor_mobile_wire__crate__open_photo__OpenPhoto_edit_lock',
+      );
+  late final _wire__crate__open_photo__OpenPhoto_edit_lock =
+      _wire__crate__open_photo__OpenPhoto_edit_lockPtr
+          .asFunction<WireSyncRust2DartDco Function(int)>();
+
+  WireSyncRust2DartDco wire__crate__open_photo__OpenPhoto_edit_state(int that) {
+    return _wire__crate__open_photo__OpenPhoto_edit_state(that);
+  }
+
+  late final _wire__crate__open_photo__OpenPhoto_edit_statePtr =
+      _lookup<ffi.NativeFunction<WireSyncRust2DartDco Function(ffi.UintPtr)>>(
+        'frbgen_rohditor_mobile_wire__crate__open_photo__OpenPhoto_edit_state',
+      );
+  late final _wire__crate__open_photo__OpenPhoto_edit_state =
+      _wire__crate__open_photo__OpenPhoto_edit_statePtr
+          .asFunction<WireSyncRust2DartDco Function(int)>();
+
+  WireSyncRust2DartDco wire__crate__open_photo__OpenPhoto_finish_drag(
+    int that,
+  ) {
+    return _wire__crate__open_photo__OpenPhoto_finish_drag(that);
+  }
+
+  late final _wire__crate__open_photo__OpenPhoto_finish_dragPtr =
+      _lookup<ffi.NativeFunction<WireSyncRust2DartDco Function(ffi.UintPtr)>>(
+        'frbgen_rohditor_mobile_wire__crate__open_photo__OpenPhoto_finish_drag',
+      );
+  late final _wire__crate__open_photo__OpenPhoto_finish_drag =
+      _wire__crate__open_photo__OpenPhoto_finish_dragPtr
+          .asFunction<WireSyncRust2DartDco Function(int)>();
+
   WireSyncRust2DartDco wire__crate__open_photo__OpenPhoto_height(int that) {
     return _wire__crate__open_photo__OpenPhoto_height(that);
   }
@@ -606,6 +902,18 @@ class RustLibWire implements BaseWire {
       );
   late final _wire__crate__open_photo__OpenPhoto_height =
       _wire__crate__open_photo__OpenPhoto_heightPtr
+          .asFunction<WireSyncRust2DartDco Function(int)>();
+
+  WireSyncRust2DartDco wire__crate__open_photo__OpenPhoto_redo(int that) {
+    return _wire__crate__open_photo__OpenPhoto_redo(that);
+  }
+
+  late final _wire__crate__open_photo__OpenPhoto_redoPtr =
+      _lookup<ffi.NativeFunction<WireSyncRust2DartDco Function(ffi.UintPtr)>>(
+        'frbgen_rohditor_mobile_wire__crate__open_photo__OpenPhoto_redo',
+      );
+  late final _wire__crate__open_photo__OpenPhoto_redo =
+      _wire__crate__open_photo__OpenPhoto_redoPtr
           .asFunction<WireSyncRust2DartDco Function(int)>();
 
   void wire__crate__open_photo__OpenPhoto_render(
@@ -625,6 +933,66 @@ class RustLibWire implements BaseWire {
   late final _wire__crate__open_photo__OpenPhoto_render =
       _wire__crate__open_photo__OpenPhoto_renderPtr
           .asFunction<void Function(int, int, int)>();
+
+  WireSyncRust2DartDco wire__crate__open_photo__OpenPhoto_reset_adjustment(
+    int that,
+    int adjustment,
+  ) {
+    return _wire__crate__open_photo__OpenPhoto_reset_adjustment(
+      that,
+      adjustment,
+    );
+  }
+
+  late final _wire__crate__open_photo__OpenPhoto_reset_adjustmentPtr =
+      _lookup<
+        ffi.NativeFunction<
+          WireSyncRust2DartDco Function(ffi.UintPtr, ffi.Int32)
+        >
+      >(
+        'frbgen_rohditor_mobile_wire__crate__open_photo__OpenPhoto_reset_adjustment',
+      );
+  late final _wire__crate__open_photo__OpenPhoto_reset_adjustment =
+      _wire__crate__open_photo__OpenPhoto_reset_adjustmentPtr
+          .asFunction<WireSyncRust2DartDco Function(int, int)>();
+
+  WireSyncRust2DartDco wire__crate__open_photo__OpenPhoto_reset_adjustments(
+    int that,
+  ) {
+    return _wire__crate__open_photo__OpenPhoto_reset_adjustments(that);
+  }
+
+  late final _wire__crate__open_photo__OpenPhoto_reset_adjustmentsPtr =
+      _lookup<ffi.NativeFunction<WireSyncRust2DartDco Function(ffi.UintPtr)>>(
+        'frbgen_rohditor_mobile_wire__crate__open_photo__OpenPhoto_reset_adjustments',
+      );
+  late final _wire__crate__open_photo__OpenPhoto_reset_adjustments =
+      _wire__crate__open_photo__OpenPhoto_reset_adjustmentsPtr
+          .asFunction<WireSyncRust2DartDco Function(int)>();
+
+  void wire__crate__open_photo__OpenPhoto_save(int port_, int that) {
+    return _wire__crate__open_photo__OpenPhoto_save(port_, that);
+  }
+
+  late final _wire__crate__open_photo__OpenPhoto_savePtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Int64, ffi.UintPtr)>>(
+        'frbgen_rohditor_mobile_wire__crate__open_photo__OpenPhoto_save',
+      );
+  late final _wire__crate__open_photo__OpenPhoto_save =
+      _wire__crate__open_photo__OpenPhoto_savePtr
+          .asFunction<void Function(int, int)>();
+
+  WireSyncRust2DartDco wire__crate__open_photo__OpenPhoto_undo(int that) {
+    return _wire__crate__open_photo__OpenPhoto_undo(that);
+  }
+
+  late final _wire__crate__open_photo__OpenPhoto_undoPtr =
+      _lookup<ffi.NativeFunction<WireSyncRust2DartDco Function(ffi.UintPtr)>>(
+        'frbgen_rohditor_mobile_wire__crate__open_photo__OpenPhoto_undo',
+      );
+  late final _wire__crate__open_photo__OpenPhoto_undo =
+      _wire__crate__open_photo__OpenPhoto_undoPtr
+          .asFunction<WireSyncRust2DartDco Function(int)>();
 
   WireSyncRust2DartDco wire__crate__open_photo__OpenPhoto_width(int that) {
     return _wire__crate__open_photo__OpenPhoto_width(that);
@@ -651,6 +1019,77 @@ typedef DartDartPostCObjectFnTypeFunction = bool Function(
   DartDartPort port_id,
   ffi.Pointer<ffi.Void> message,
 );
+
+final class wire_cst_adjustment_state extends ffi.Struct {
+  @ffi.Int32()
+  external int adjustment;
+
+  @ffi.Double()
+  external double value;
+
+  @ffi.Double()
+  external double minimum;
+
+  @ffi.Double()
+  external double maximum;
+
+  @ffi.Double()
+  external double neutral;
+
+  @ffi.Bool()
+  external bool changed;
+
+  static ffi.Pointer<wire_cst_adjustment_state> $allocate(
+    ffi.Allocator $allocator, {
+    required int adjustment,
+    required double value,
+    required double minimum,
+    required double maximum,
+    required double neutral,
+    required bool changed,
+  }) => $allocator<wire_cst_adjustment_state>()
+    ..ref.adjustment = adjustment
+    ..ref.value = value
+    ..ref.minimum = minimum
+    ..ref.maximum = maximum
+    ..ref.neutral = neutral
+    ..ref.changed = changed;
+}
+
+final class wire_cst_edit_state extends ffi.Struct {
+  external ffi.Pointer<wire_cst_list_adjustment_state> adjustments;
+
+  @ffi.Bool()
+  external bool can_undo;
+
+  @ffi.Bool()
+  external bool can_redo;
+
+  static ffi.Pointer<wire_cst_edit_state> $allocate(
+    ffi.Allocator $allocator, {
+    required ffi.Pointer<wire_cst_list_adjustment_state> adjustments,
+    required bool can_undo,
+    required bool can_redo,
+  }) => $allocator<wire_cst_edit_state>()
+    ..ref.adjustments = adjustments
+    ..ref.can_undo = can_undo
+    ..ref.can_redo = can_redo;
+}
+
+final class wire_cst_list_adjustment_state extends ffi.Struct {
+  external ffi.Pointer<wire_cst_adjustment_state> ptr;
+
+  @ffi.Int32()
+  external int len;
+
+  static ffi.Pointer<wire_cst_list_adjustment_state> $allocate(
+    ffi.Allocator $allocator, {
+    required ffi.Pointer<wire_cst_adjustment_state> ptr,
+    required int len,
+  }) => $allocator<wire_cst_list_adjustment_state>()
+    ..ref.ptr = ptr
+    ..ref.len = len;
+}
 
 final class wire_cst_list_photo extends ffi.Struct {
   external ffi.Pointer<wire_cst_photo> ptr;

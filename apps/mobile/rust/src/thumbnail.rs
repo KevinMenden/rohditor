@@ -14,7 +14,7 @@ use rohditor_sidecar::{PhotoId, write_transactionally};
 use rohditor_smartpreview::smart_preview_path;
 use sha2::{Digest, Sha256};
 
-use crate::library::stored_recipe;
+use crate::library::stored_edit;
 use crate::open_photo::{OpenPhoto, PhotoError};
 
 /// Raise when the same edit renders differently, so that older files are not used.
@@ -70,7 +70,7 @@ fn file_name(id: &PhotoId, long_edge: u32) -> Result<String, ThumbnailError> {
         file.len(),
         modified.unwrap_or_default().as_nanos() as u64,
         long_edge,
-        stored_recipe(id),
+        stored_edit(id).recipe,
     ))?;
     let hash = Sha256::digest(key);
     let hex: String = hash.iter().map(|byte| format!("{byte:02x}")).collect();
