@@ -147,7 +147,7 @@ Another version of one photo with its own **Recipe**, **Rating**, **Color label*
 _Avoid_: duplicate, version (say **Snapshot** for a saved state inside one sidecar)
 
 **Sidecar**:
-The `.rohdit` file beside the RAW that stores its **Recipe**, its **Rating**, **Color label** and **Pick flag**, its **Photo metadata** and its **Snapshots**. Each part may be missing: a photo that was only rated has no recipe yet (`rohditor-sidecar`, which the phone app can use too).
+The `.rohdit` file beside the RAW that stores its **Recipe**, its **Rating**, **Color label** and **Pick flag**, its **Photo metadata** and its **Snapshots**. Each part may be missing: a photo that was only rated has no recipe yet (`rohditor-sidecar`, which the phone app can use too). It says when it was last written (`modified`). One that a newer version of Rohditor wrote is read-only: its edit is shown as far as this version understands it (`load_edit`), and every change to the file is refused, so nothing in it is lost.
 _Avoid_: project file, XMP
 
 **Sidecar merge**:
@@ -424,5 +424,5 @@ _Avoid_: skin, color scheme
 ### Phone app
 
 **Phone app**:
-The Flutter app in `apps/mobile` for viewing photos and making light edits on a phone (Android first). Its Rust crate `rohditor-mobile` does all image work; Dart only draws the UI and the finished pixels. It shows a folder of **Smart previews** and **Sidecars**, not RAW files: a grid of thumbnails, and a viewer that opens one photo at a time.
+The Flutter app in `apps/mobile` for viewing photos and making light edits on a phone (Android first). Its Rust crate `rohditor-mobile` does all image work; Dart only draws the UI and the finished pixels. It shows a folder of **Smart previews** and **Sidecars**, not RAW files: a grid of thumbnails, and a viewer that opens one photo at a time, where it is rated, labelled and edited with a few sliders. Those are all settings that apply after the **Smart preview** (`Adjustment` in `rohditor-mobile`); the rest of the **Recipe** passes through unchanged. Every change is saved to the **Sidecar** at once.
 _Avoid_: mobile client, companion app

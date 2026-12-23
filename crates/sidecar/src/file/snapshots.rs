@@ -6,7 +6,6 @@
 //! by a newer version, say) is reported and kept.
 
 use std::path::Path;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::PhotoId;
 use rohditor_edit::EditRecipe;
@@ -16,7 +15,7 @@ use thiserror::Error;
 
 use super::{
     SidecarError, check_format, lock_sidecars, parse, read_parts, read_sidecar, sidecar_path,
-    write_or_remove,
+    unix_time, write_or_remove,
 };
 use crate::label::{InvalidName, checked_label};
 
@@ -102,7 +101,7 @@ pub fn add_snapshot(
         let snapshot = Snapshot {
             id: ids.max().unwrap_or(0).saturating_add(1),
             name,
-            saved_at: now(),
+            saved_at: unix_time(),
             recipe: recipe.clone(),
         };
         entries.push(to_raw_value(&snapshot)?);
@@ -127,7 +126,7 @@ pub fn replace_snapshot(
 ) -> Result<SnapshotList, SnapshotError> {
     change_one(id, snapshot_id, |snapshot| {
         snapshot.recipe = recipe.clone();
-        snapshot.saved_at = now();
+        snapshot.saved_at = unix_time();
     })
 }
 
@@ -209,13 +208,6 @@ fn load(entry: &RawValue) -> Result<Snapshot, String> {
     let valid = snapshot.recipe.validate();
     valid.map_err(|error| error.to_string())?;
     Ok(snapshot)
-}
-
-fn now() -> u64 {
-    // A clock before 1970 is not worth failing for.
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |elapsed| elapsed.as_secs())
 }
 
 #[cfg(test)]

@@ -12,7 +12,7 @@ use rohditor_catalog::{
 use rohditor_core::CancellationToken;
 use rohditor_edit::EditRecipe;
 use rohditor_raw::{RawDecoder, RawError, RawSession};
-use rohditor_sidecar::PhotoId;
+use rohditor_sidecar::{PhotoId, SavedEdit};
 use tracing::{info, warn};
 
 use super::edited::{EditedThumbnailError, EditedThumbnails, fingerprint};
@@ -341,12 +341,14 @@ impl CatalogWorker {
     }
 }
 
-/// The saved edit of a photo or virtual copy. One that cannot be read shows it unedited.
+/// The saved edit of a photo or virtual copy, as far as this version understands it. One that
+/// cannot be read shows it unedited.
 fn read_edit(id: &rohditor_sidecar::PhotoId) -> Option<(EditRecipe, EditFingerprint)> {
-    let recipe = rohditor_sidecar::load_recipe(id).unwrap_or_else(|error| {
+    let edit = rohditor_sidecar::load_edit(id).unwrap_or_else(|error| {
         warn!(%error, "could not read the edit of a photo for its thumbnail");
-        None
-    })?;
+        SavedEdit::default()
+    });
+    let recipe = edit.recipe?;
     match fingerprint(&recipe) {
         Ok(edit) => Some((recipe, edit)),
         Err(error) => {

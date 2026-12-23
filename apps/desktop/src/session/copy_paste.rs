@@ -105,6 +105,9 @@ impl Session {
         let Some(document) = self.document.as_mut() else {
             return PasteOutcome::Failed("the photo is not open".to_owned());
         };
+        if document.read_only {
+            return PasteOutcome::Failed("it was edited in a newer Rohditor".to_owned());
+        }
         if document.paste_settings(copied, None) {
             self.queue_preview();
             PasteOutcome::Pasted
