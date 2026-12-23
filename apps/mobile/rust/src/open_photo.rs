@@ -94,7 +94,8 @@ fn to_rgba(image: &DisplayRgbImage<u8>) -> Result<Vec<u8>, ImageError> {
 
 #[cfg(test)]
 mod tests {
-    use rohditor_edit::NormalizedCropRect;
+    use rohditor_core::default_recipe;
+    use rohditor_edit::{NormalizedCropRect, WhiteBalance};
     use rohditor_sidecar::save_recipe;
 
     use super::*;
@@ -133,6 +134,24 @@ mod tests {
         let edited = OpenPhoto::load(&id).expect("open");
         assert_eq!(edited.dimensions(), (width, height / 2));
         assert!(mean(&edited.render_rgba(4000).expect("render")) > mean(&full) + 5.0);
+    }
+
+    #[test]
+    fn an_unedited_photo_has_the_white_balance_of_the_camera() {
+        let folder = tempfile::tempdir().expect("scratch folder");
+        let id = PhotoId::original(folder.path().join("a.ARW"));
+        write_smart_preview(&id);
+        let unedited = OpenPhoto::load(&id).expect("open");
+        let unedited = unedited.render_rgba(4000).expect("render");
+
+        let mut recipe = default_recipe(None);
+        recipe.color.white_balance = WhiteBalance::AsShot;
+        save_recipe(&id, &recipe).expect("save");
+        let as_shot = OpenPhoto::load(&id).expect("open");
+        assert_eq!(
+            unedited.rgba,
+            as_shot.render_rgba(4000).expect("render").rgba
+        );
     }
 
     #[test]

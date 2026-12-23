@@ -10,7 +10,7 @@ use std::io;
 use std::path::Path;
 
 use rohditor_core::{default_recipe, upstream_hash};
-use rohditor_edit::EditRecipe;
+use rohditor_edit::{EditRecipe, WhiteBalance};
 use rohditor_sidecar::marks::ColorLabel;
 use rohditor_sidecar::{PhotoId, SIDECAR_SUFFIX, load_marks, load_recipe, parse_copy_sidecar_name};
 use rohditor_smartpreview::{
@@ -98,7 +98,15 @@ pub(crate) fn stored_recipe(id: &PhotoId) -> EditRecipe {
     load_recipe(id)
         .ok()
         .flatten()
-        .unwrap_or_else(|| default_recipe(None))
+        .unwrap_or_else(unedited_recipe)
+}
+
+/// The edit the desktop starts a photo with, but with the camera's white balance by name. The
+/// desktop spells it out as a temperature and tint; without them `default_recipe` holds 6500 K.
+fn unedited_recipe() -> EditRecipe {
+    let mut recipe = default_recipe(None);
+    recipe.color.white_balance = WhiteBalance::AsShot;
+    recipe
 }
 
 #[cfg(test)]
@@ -170,7 +178,7 @@ mod tests {
         let folder = tempfile::tempdir().expect("scratch folder");
         let id = PhotoId::original(folder.path().join("a.ARW"));
         fs::write(sidecar_path(&id).expect("path"), "not json").expect("write");
-        assert_eq!(stored_recipe(&id), default_recipe(None));
+        assert_eq!(stored_recipe(&id), unedited_recipe());
         assert_eq!(list(folder.path()).expect("list")[0].rating, 0);
     }
 }
