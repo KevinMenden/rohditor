@@ -7,7 +7,8 @@ use std::time::{Duration, Instant};
 use anyhow::Result;
 use rohditor_edit::EditRecipe;
 use rohditor_engine::open_document::OpenDocument;
-use rohditor_engine::persistence::{SaveJob, SaveWorker};
+use rohditor_engine::persistence::{SaveJob, SaveWorker, SnapshotChange, SnapshotResult};
+use rohditor_engine::wake::WakeFn;
 use rohditor_sidecar::PhotoId;
 
 use super::Session;
@@ -16,13 +17,17 @@ pub struct Saves {
     worker: SaveWorker,
     /// Recipes handed to the worker and not yet confirmed, by photo identity.
     queued: HashMap<PhotoId, (u64, EditRecipe)>,
+    /// The photo of each snapshot change that the worker has not finished.
+    snapshot_changes: Vec<PhotoId>,
 }
 
 impl Saves {
-    pub fn start() -> Result<Self> {
+    /// `wake` is called when the worker finished something.
+    pub fn start(wake: WakeFn) -> Result<Self> {
         Ok(Self {
-            worker: SaveWorker::new()?,
+            worker: SaveWorker::new(wake)?,
             queued: HashMap::new(),
+            snapshot_changes: Vec::new(),
         })
     }
 
@@ -111,6 +116,30 @@ impl Saves {
             }
         }
         saved
+    }
+
+    /// Have the stored snapshots of `photo` changed.
+    pub fn change_snapshots(
+        &mut self,
+        photo: PhotoId,
+        change: SnapshotChange,
+    ) -> Result<(), String> {
+        self.worker.change_snapshots(photo.clone(), change)?;
+        self.snapshot_changes.push(photo);
+        Ok(())
+    }
+
+    /// Whether a change to the snapshots of `photo` is still on its way to disk.
+    pub fn changing_snapshots(&self, photo: &PhotoId) -> bool {
+        self.snapshot_changes.contains(photo)
+    }
+
+    /// The snapshot changes that finished since the last call.
+    pub fn snapshot_results(&mut self) -> Vec<SnapshotResult> {
+        let results: Vec<_> = self.worker.try_snapshot_results().collect();
+        // The worker answers in order.
+        self.snapshot_changes.drain(..results.len());
+        results
     }
 
     /// Finish the queued saves.
