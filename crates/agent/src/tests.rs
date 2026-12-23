@@ -222,12 +222,7 @@ fn cancelling_answers_the_waiting_permission_request_and_stops_the_turn() {
     let request = call.permission.as_ref().unwrap();
     assert_eq!(request.id, permission);
     assert_eq!(request.answer, Some(PermissionAnswer::Cancelled));
-    // The answered permission request can end the turn before the agent reads the cancel
-    // notification, and the agent's log wakes nobody, so poll it.
-    let deadline = std::time::Instant::now() + WAIT;
-    while log.lock().unwrap().cancels.is_empty() && std::time::Instant::now() < deadline {
-        std::thread::sleep(std::time::Duration::from_millis(1));
-    }
+    // The fake agent ends the turn once the request is answered: the cancel arrived before that.
     assert_eq!(log.lock().unwrap().cancels, [FAKE_SESSION]);
 }
 
