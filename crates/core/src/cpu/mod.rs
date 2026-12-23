@@ -61,6 +61,7 @@ pub(crate) use adjustments::{
 };
 pub(crate) use common::preview_dimensions;
 pub(crate) use local_stage::LocalStage;
+pub(crate) use lut::looks_of_grays;
 pub(crate) use mask_overlay::render_mask_overlay_from_image;
 pub use mask_overlay::{MaskAlphaImage, render_mask_overlay_preview};
 pub(crate) use presence::presence_stage_bytes;
