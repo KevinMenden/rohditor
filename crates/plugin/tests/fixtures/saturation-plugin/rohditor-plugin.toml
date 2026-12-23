@@ -1,0 +1,29 @@
+# Manifest of the Saturation and Vibrance copy (saturation-guest/), with the ranges of the
+# built-in sliders.
+id = "test.saturation"
+name = "Test saturation"
+version = "0.1.0"
+api_version = "0.1"
+
+[[adjustment]]
+id = "saturation"
+label = "Saturation"
+stage = "rendered"
+
+[[adjustment.param]]
+id = "saturation"
+label = "Saturation"
+kind = "slider"
+min = 0.0
+max = 2.0
+step = 0.01
+default = 1.0
+
+[[adjustment.param]]
+id = "vibrance"
+label = "Vibrance"
+kind = "slider"
+min = -1.0
+max = 1.0
+step = 0.01
+default = 0.0
