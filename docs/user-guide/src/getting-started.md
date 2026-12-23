@@ -33,7 +33,8 @@ including how to get past the first-launch warning on macOS and Windows.
   and tells you, and undo brings yours back. If you had unsaved changes, yours stay and the other
   edit becomes a [snapshot](editing/snapshots.md).
 - A photo that was last edited in a newer Rohditor opens with a notice at the bottom, and your
-  changes to it are not saved. Update Rohditor to go on editing it.
+  changes to it are not saved. Update Rohditor to go on editing it. The same happens when a newer
+  Rohditor saves the photo while you have unsaved changes: they stay on screen, but are not saved.
 - <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes a step, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> redoes
   it.
 - Scroll over the photo to zoom and drag to move it. Double-click to fit it to the window again.

@@ -3,8 +3,8 @@
 use std::rc::Rc;
 
 use gpui::{
-    Action, App, Context, DismissEvent, EventEmitter, FocusHandle, Focusable, IntoElement, Render,
-    Role, SharedString, Window, div, prelude::*, px,
+    Action, App, Context, DismissEvent, EventEmitter, FocusHandle, Focusable, IntoElement, Pixels,
+    Render, Role, ScrollHandle, SharedString, Window, div, prelude::*, px,
 };
 
 use crate::actions::Command;
@@ -13,6 +13,9 @@ use crate::ui::keys::{Confirm, SelectNext, SelectPrevious};
 use crate::ui::test_id::TestId as _;
 
 pub const CONTEXT: &str = "Menu";
+
+/// Longer menus scroll.
+const MAX_HEIGHT: Pixels = px(440.0);
 
 type Run = Rc<dyn Fn(&mut Window, &mut App)>;
 
@@ -61,6 +64,7 @@ pub struct Menu {
     focus: FocusHandle,
     entries: Vec<MenuEntry>,
     selected: Option<usize>,
+    scroll: ScrollHandle,
 }
 
 impl EventEmitter<DismissEvent> for Menu {}
@@ -73,10 +77,16 @@ impl Focusable for Menu {
 
 impl Menu {
     pub fn new(entries: Vec<MenuEntry>, cx: &mut Context<Self>) -> Self {
+        let selected = entries.iter().position(|entry| entry.checked);
+        let scroll = ScrollHandle::new();
+        if let Some(index) = selected {
+            scroll.scroll_to_item(index);
+        }
         Self {
             focus: cx.focus_handle(),
-            selected: entries.iter().position(|entry| entry.checked),
             entries,
+            selected,
+            scroll,
         }
     }
 
@@ -88,11 +98,20 @@ impl Menu {
     fn select_next(&mut self, _: &SelectNext, _: &mut Window, cx: &mut Context<Self>) {
         let next = self.selected.map_or(0, |index| index + 1);
         self.select(next % self.entries.len(), cx);
+        self.reveal_selected();
     }
 
     fn select_previous(&mut self, _: &SelectPrevious, _: &mut Window, cx: &mut Context<Self>) {
         let count = self.entries.len();
         self.select((self.selected.unwrap_or(0) + count - 1) % count, cx);
+        self.reveal_selected();
+    }
+
+    /// Not for the mouse, whose entries must not move under it.
+    fn reveal_selected(&self) {
+        if let Some(index) = self.selected {
+            self.scroll.scroll_to_item(index);
+        }
     }
 
     /// Close first, so that the entry runs with the focus back where it was.
@@ -158,6 +177,9 @@ impl Render for Menu {
             }))
             .occlude()
             .min_w(px(160.0))
+            .max_h(MAX_HEIGHT)
+            .overflow_y_scroll()
+            .track_scroll(&self.scroll)
             .p_1()
             .rounded(px(6.0))
             .border_1()

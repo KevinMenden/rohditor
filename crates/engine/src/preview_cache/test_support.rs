@@ -47,6 +47,7 @@ pub(crate) fn frame() -> RawFrame {
             capture: CaptureMetadata::default(),
             embedded_preview: None,
             embedded_lens_correction: None,
+            baseline_exposure: None,
         },
         row_stride: 2,
         mosaic: Arc::from([0_u16, 0, 0, 0]),

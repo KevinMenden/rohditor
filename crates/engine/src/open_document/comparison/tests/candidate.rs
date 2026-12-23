@@ -19,7 +19,13 @@ fn candidates() -> RenderCoordinator {
     let decoder = PathDecoder::default()
         .with("wide.arw", warm_frame())
         .with("tall.arw", sized_frame(6, 8));
-    RenderCoordinator::new_with_decoder(crate::wake::noop(), Arc::new(decoder), None).unwrap()
+    RenderCoordinator::new_with_decoder(
+        crate::wake::noop(),
+        Arc::new(decoder),
+        None,
+        Default::default(),
+    )
+    .unwrap()
 }
 
 /// A candidate with saved edits, built as the app opens a photo.

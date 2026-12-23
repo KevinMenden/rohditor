@@ -3,6 +3,10 @@
 //! A recipe refers to its LUT by the hash of the file's contents, so a file can be renamed in the
 //! folder, and the same file imported on another computer is the same LUT. A LUT is shown by its
 //! file name. Opening the store only hashes the files; a table is parsed when a recipe needs it.
+//!
+//! [`LutLibrary`] shares one store between the parts of an application.
+
+mod library;
 
 use std::fmt;
 use std::fs;
@@ -15,6 +19,8 @@ use rohditor_edit::{EditRecipe, LUT_AMOUNT_RANGE, LutLook};
 use rohditor_lut::{CUBE_MAX_FILE_BYTES, CubeLut};
 use sha2::{Digest as _, Sha256};
 use tracing::warn;
+
+pub use library::LutLibrary;
 
 const DIRECTORY: &str = "luts";
 const EXTENSION: &str = "cube";
@@ -68,7 +74,7 @@ impl fmt::Display for LutWarning {
 }
 
 /// The installed LUTs. See the module documentation.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct LutStore {
     /// `None` when the application has no configuration directory; nothing is then installed.
     directory: Option<PathBuf>,
@@ -98,11 +104,7 @@ impl LutStore {
                 return store;
             }
         };
-        let mut paths: Vec<PathBuf> = entries
-            .filter_map(Result::ok)
-            .map(|entry| entry.path())
-            .filter(|path| is_cube(path))
-            .collect();
+        let mut paths = cube_files(entries);
         paths.sort();
         if paths.len() > MAX_INSTALLED_LUTS {
             store.warn(format!(
@@ -150,7 +152,11 @@ impl LutStore {
         CubeLut::parse(&bytes).map_err(|error| failed(error.to_string()))?;
         let content_hash = content_hash(&bytes);
         if let Some(installed) = self.find(&content_hash) {
-            return Ok(installed.clone());
+            if read_limited(&installed.path).is_ok_and(|kept| kept == bytes) {
+                return Ok(installed.clone());
+            }
+            // Its file was changed or deleted since the store was opened.
+            self.luts.retain(|lut| lut.content_hash != content_hash);
         }
         let directory = (self.directory.as_deref())
             .ok_or_else(|| failed("there is no configuration directory to keep it in".into()))?;
@@ -159,12 +165,34 @@ impl LutStore {
                 "at most {MAX_INSTALLED_LUTS} LUTs can be installed"
             )));
         }
-        let destination = free_path(directory, &lut_name(path));
+        let destination = self.free_path(directory, &lut_name(path));
         rohditor_sidecar::write_transactionally(&destination, &bytes)
             .map_err(|error| failed(error.to_string()))?;
         self.add(destination, content_hash.clone());
         (self.find(&content_hash).cloned())
             .ok_or_else(|| failed("it could not be found after copying".into()))
+    }
+
+    /// Delete the installed LUT with these contents, with every copy of it in the folder. Recipes
+    /// that use it keep it.
+    ///
+    /// # Errors
+    ///
+    /// Returns the reason, for the user, when a file cannot be deleted. The LUT then stays
+    /// installed.
+    pub fn remove(&mut self, content_hash: &str) -> Result<(), String> {
+        let (Some(installed), Some(directory)) = (self.find(content_hash), &self.directory) else {
+            return Ok(());
+        };
+        let failed = |error: io::Error| format!("Could not remove {}: {error}", installed.name);
+        // By contents, so that a file which was replaced since is left alone.
+        for path in cube_files(fs::read_dir(directory).map_err(failed)?) {
+            if read_limited(&path).is_ok_and(|bytes| self::content_hash(&bytes) == content_hash) {
+                fs::remove_file(&path).map_err(failed)?;
+            }
+        }
+        self.luts.retain(|lut| lut.content_hash != content_hash);
+        Ok(())
     }
 
     /// The LUTs to render `recipe` with, and why its LUT is not among them if so. A LUT with the
@@ -190,7 +218,9 @@ impl LutStore {
         }
     }
 
-    fn find(&self, content_hash: &str) -> Option<&InstalledLut> {
+    /// The installed LUT with these contents.
+    #[must_use]
+    pub fn find(&self, content_hash: &str) -> Option<&InstalledLut> {
         (self.luts.iter()).find(|lut| lut.content_hash == content_hash)
     }
 
@@ -205,6 +235,22 @@ impl LutStore {
         });
         self.luts
             .sort_by_cached_key(|lut| (lut.name.to_lowercase(), lut.path.clone()));
+    }
+
+    /// `name.cube` in `directory`, or `name-2.cube` and so on when that exists or a LUT of that
+    /// name is installed. Names that differ only in case count as the same: they are looked up
+    /// that way, and are one file on some systems.
+    fn free_path(&self, directory: &Path, name: &str) -> PathBuf {
+        let taken = |name: &str| {
+            let name = name.to_lowercase();
+            self.luts.iter().any(|lut| lut.name.to_lowercase() == name)
+        };
+        std::iter::once(name.to_owned())
+            .chain((2..).map(|number| format!("{name}-{number}")))
+            .filter(|name| !taken(name))
+            .map(|name| directory.join(format!("{name}.{EXTENSION}")))
+            .find(|path| !path.exists())
+            .expect("the numbers do not run out")
     }
 
     fn warn(&mut self, warning: String) {
@@ -243,24 +289,22 @@ fn content_hash(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
 
-fn is_cube(path: &Path) -> bool {
-    path.extension()
-        .is_some_and(|extension| extension.eq_ignore_ascii_case(EXTENSION))
+/// The `.cube` files among the entries of a folder.
+fn cube_files(entries: fs::ReadDir) -> Vec<PathBuf> {
+    let is_cube = |path: &PathBuf| {
+        path.extension()
+            .is_some_and(|extension| extension.eq_ignore_ascii_case(EXTENSION))
+    };
+    entries
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(is_cube)
+        .collect()
 }
 
 fn lut_name(path: &Path) -> String {
     let stem = path.file_stem().unwrap_or(path.as_os_str());
     stem.to_string_lossy().into_owned()
-}
-
-/// `name.cube` in `directory`, or `name-2.cube` and so on when that exists.
-fn free_path(directory: &Path, name: &str) -> PathBuf {
-    let plain = directory.join(format!("{name}.{EXTENSION}"));
-    let numbered = (2..).map(|number| directory.join(format!("{name}-{number}.{EXTENSION}")));
-    std::iter::once(plain)
-        .chain(numbered)
-        .find(|path| !path.exists())
-        .expect("the numbers do not run out")
 }
 
 #[cfg(test)]
@@ -323,6 +367,31 @@ mod tests {
         assert_eq!(store.import(&file).unwrap().name, "Film-2");
         assert_eq!(names(&store), ["Film", "Film-2"]);
         assert_eq!(fs::read_to_string(&first.path).unwrap(), cube("0.1"));
+        // Also not a name that differs only in case, which could not be told apart.
+        let other = write(downloads.path(), "film.cube", &cube("0.3"));
+        assert_eq!(store.import(&other).unwrap().name, "film-3");
+    }
+
+    #[test]
+    fn removing_a_lut_deletes_its_copies_but_not_a_file_that_was_replaced() {
+        let (config, downloads) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let mut store = LutStore::open(Some(config.path()));
+        let mut import = |name: &str, value: &str| {
+            let file = write(downloads.path(), name, &cube(value));
+            store.import(&file).unwrap()
+        };
+        let (film, kept) = (import("Film.cube", "0.1"), import("Kept.cube", "0.2"));
+        let replaced = import("Replaced.cube", "0.3");
+        fs::copy(&film.path, config.path().join("luts/Copy.cube")).unwrap();
+        fs::write(&replaced.path, cube("0.4")).unwrap();
+
+        store.remove(&film.content_hash).expect("removed");
+        store.remove(&replaced.content_hash).expect("removed");
+        assert_eq!(store.luts(), [kept]);
+        // An installed LUT that is gone already is nothing to complain about.
+        store.remove(&film.content_hash).expect("nothing to do");
+        let reopened = LutStore::open(Some(config.path()));
+        assert_eq!(names(&reopened), ["Kept", "Replaced"]);
     }
 
     #[test]

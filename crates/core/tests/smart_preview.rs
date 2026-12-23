@@ -78,6 +78,7 @@ fn photo(width: usize, height: usize) -> RawFrame {
             capture: CaptureMetadata::default(),
             embedded_preview: None,
             embedded_lens_correction: None,
+            baseline_exposure: None,
         },
         row_stride: width,
         mosaic: Arc::from(mosaic),

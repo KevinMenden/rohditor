@@ -17,6 +17,9 @@ use rohditor_engine::WakeFn;
 use rohditor_engine::batch_export::{
     BatchEvent, BatchExport, BatchRequest, BatchSummary, FileOutcome, photo_info,
 };
+use rohditor_engine::pipeline::session_plugin_set;
+use rohditor_engine::plugins::PluginRegistry;
+use rohditor_engine::settings;
 use rohditor_raw::{RawDecoder, RawlerDecoder};
 
 use super::inputs::resolve_inputs;
@@ -26,12 +29,20 @@ pub(in crate::cli) use arguments::ExportArguments;
 use report::{describe_file, write_summary};
 
 pub(super) fn export(arguments: &ExportArguments) -> Result<()> {
-    let pipeline = pipeline(arguments)?;
+    let directories = AppDirs::locate();
+    let settings = settings::load(directories.config.as_deref()).settings;
+    let plugins = PluginRegistry::discover(
+        directories.plugins().as_deref(),
+        directories.plugin_cache().as_deref(),
+        &settings,
+    );
+    let pipeline = pipeline(arguments)?.with_plugins(session_plugin_set(&plugins));
     run(
         arguments,
         pipeline,
+        &plugins,
         Arc::new(RawlerDecoder::default()),
-        AppDirs::locate().config.as_deref(),
+        directories.config.as_deref(),
         &mut io::stderr().lock(),
     )
 }
@@ -56,6 +67,7 @@ fn pipeline(arguments: &ExportArguments) -> Result<CpuPipeline> {
 fn run(
     arguments: &ExportArguments,
     pipeline: CpuPipeline,
+    plugins: &PluginRegistry,
     decoder: Arc<dyn RawDecoder>,
     config_directory: Option<&Path>,
     log: &mut dyn Write,
@@ -66,7 +78,7 @@ fn run(
         .map(|file| photo_info(decoder.as_ref(), file))
         .collect();
     let request = arguments.request(photos, config_directory)?;
-    let summary = run_batch(request, pipeline, decoder, log)?;
+    let summary = run_batch(request, pipeline, plugins, decoder, log)?;
     write_summary(log, &summary).context("could not write the summary")?;
     if summary.failed() > 0 {
         bail!("{} of {} files failed", summary.failed(), summary.total);
@@ -78,6 +90,7 @@ fn run(
 fn run_batch(
     request: BatchRequest,
     pipeline: CpuPipeline,
+    plugins: &PluginRegistry,
     decoder: Arc<dyn RawDecoder>,
     log: &mut dyn Write,
 ) -> Result<BatchSummary> {
@@ -96,6 +109,11 @@ fn run_batch(
         for event in batch.try_events() {
             match event {
                 BatchEvent::FileFinished { index, report } => {
+                    if let FileOutcome::Exported { edit_recipe, .. } = &report.outcome {
+                        for warning in plugins.check_recipe(edit_recipe) {
+                            let _ = writeln!(log, "warning: {warning}");
+                        }
+                    }
                     // The batch is the job; a closed log or stdout (a broken
                     // pipe, say) must not stop it, or cancel the photos left.
                     let _ = writeln!(log, "{}", describe_file(index + 1, total, &report));

@@ -46,6 +46,7 @@ pub use noise::{NoisePurpose, NoiseState, NoiseSuggestion};
 pub use object_selection::{ObjectClick, ObjectSelectionStatus};
 
 use crate::autosave::Autosave;
+use crate::coordinator::RenderCoordinator;
 use crate::disk_edit::DiskEdit;
 use crate::document::{EditSession, PreviewIntent, PreviewTicket};
 use crate::plugins::{PluginEditWarning, PluginRegistry};
@@ -268,6 +269,13 @@ impl OpenDocument {
     /// plugin being turned on or off.
     pub fn plugin_warnings(&self, plugins: &PluginRegistry) -> Vec<PluginEditWarning> {
         plugins.check_recipe(self.edits.recipe())
+    }
+
+    /// LUTs were installed or removed, which the recipe does not show: render again what the
+    /// comparison and the headroom overlay show. The caller queues the edit's own preview.
+    pub fn luts_changed(&mut self, coordinator: &RenderCoordinator) {
+        self.forget_headroom_overlay();
+        self.queue_comparison(coordinator);
     }
 
     /// What the Detail panel shows next to the noise Auto button.

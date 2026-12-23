@@ -4,7 +4,10 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use rohditor_core::PluginSet;
+use rohditor_edit::{EditRecipe, PluginEdit, PluginParamValue};
 use rohditor_image::{CameraColorMatrix, Orientation};
+use rohditor_plugin::PluginHost;
 use rohditor_raw::{
     CaptureMetadata, CfaPattern, EncodedPreview, LevelPattern, PhotometricInterpretation,
     RawDecoder, RawError, RawFileInfo, RawFrame, RawSession,
@@ -48,6 +51,37 @@ impl RawSession for FrameSession {
 
     fn embedded_preview(&mut self) -> Result<Option<EncodedPreview>, RawError> {
         Ok(None)
+    }
+}
+
+/// A freshly loaded fixture runtime. Every call has a new load generation.
+pub(crate) fn fixture_plugin() -> Arc<rohditor_plugin::Plugin> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../plugin/tests/fixtures/test-plugin");
+    let plugin = PluginHost::new(None)
+        .expect("plugin host starts")
+        .load(&dir)
+        .expect("test plugin loads");
+    Arc::new(plugin)
+}
+
+pub(crate) fn fixture_plugin_set() -> PluginSet {
+    PluginSet::default().with_plugin(fixture_plugin())
+}
+
+/// A recipe with one enabled gain edit of the fixture plugin.
+pub(crate) fn fixture_plugin_recipe() -> EditRecipe {
+    EditRecipe {
+        plugins: vec![PluginEdit {
+            instance_id: "gain".to_owned(),
+            plugin_id: "test.fixture".to_owned(),
+            contribution: "gain".to_owned(),
+            plugin_version: "0.1.0".to_owned(),
+            enabled: true,
+            params: [("gain".to_owned(), PluginParamValue::Number(2.0))]
+                .into_iter()
+                .collect(),
+        }],
+        ..EditRecipe::default()
     }
 }
 
@@ -107,6 +141,7 @@ pub(crate) fn sized_frame(width: usize, height: usize) -> RawFrame {
             capture: CaptureMetadata::default(),
             embedded_preview: None,
             embedded_lens_correction: None,
+            baseline_exposure: None,
         },
         row_stride: width,
         mosaic: Arc::from(mosaic),

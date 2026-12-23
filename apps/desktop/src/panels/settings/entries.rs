@@ -179,10 +179,8 @@ pub const SECTIONS: &[SectionDef] = &[
     },
 ];
 
-/// Whether the dialog lists the Plugins section. Off for the launch: plugins are discovered and
-/// can be turned off, but nothing applies one to a photo yet. Turn it on when the pixel plugin
-/// path lands (#374).
-pub const SHOW_PLUGINS_SECTION: bool = false;
+/// Whether the dialog lists the Plugins section. Pixel plugins use the CPU-routed render path.
+pub const SHOW_PLUGINS_SECTION: bool = true;
 
 /// The sections the dialog shows, in sidebar order.
 pub fn visible_sections() -> impl Iterator<Item = &'static SectionDef> {
@@ -307,8 +305,8 @@ impl Setting {
                  after a restart."
             }
             Self::Plugins => {
-                "Plugins add adjustments that run sandboxed, without access to your files. \
-                 Put each plugin's folder in the plugins folder and restart Rohditor."
+                "Install plugin folders or .zip and .tar.gz archives, review their capabilities, \
+                 and update or remove them. Adjustments run sandboxed on the CPU."
             }
             Self::OutputGamut => {
                 "How colors outside sRGB are brought into it. Clipping is the most compatible."
@@ -369,7 +367,9 @@ impl Setting {
     pub fn search_text(self, section: &str, subsection: &str) -> String {
         let extra = match self {
             Self::NeuralModel => " dtmodel onnx demosaic upscale mask license",
-            Self::Plugins => " wasm extension adjustment capability enable disable",
+            Self::Plugins => {
+                " wasm adjustment capability consent install update remove zip archive enable disable"
+            }
             Self::AllowAgentEdits => " mcp claude socket live",
             Self::CustomAgent => " acp program arguments",
             Self::LibraryFolders => " roots directories watch scan folders",

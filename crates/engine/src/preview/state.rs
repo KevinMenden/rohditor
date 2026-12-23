@@ -571,6 +571,7 @@ mod tests {
             recipe,
             revision: 4,
             options: Default::default(),
+            plugins: rohditor_core::PluginSet::default(),
             histogram_always: false,
         };
         let mut preview = DocumentPreview::new(1);

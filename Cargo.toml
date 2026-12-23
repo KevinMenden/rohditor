@@ -48,6 +48,7 @@ bytemuck = "1.25"
 clap = { version = "4.5", features = ["derive"] }
 criterion = "=0.5.1"
 crc32fast = "1.5"
+flate2 = "1.1"
 glob = "0.3"
 half = "=2.7.1"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
@@ -60,12 +61,14 @@ rayon = "1.11"
 rawler = "=0.7.2"
 rusqlite = { version = "0.44", features = ["bundled"] }
 rustfft = "6.4"
+rustix = { version = "1.1", features = ["fs"] }
 same-file = "1.0"
 percent-encoding = "2.3"
 serde = { version = "1.0", features = ["derive"] }
 # An edit read back from its sidecar is exactly the one that was saved, to the last bit.
 serde_json = { version = "1.0", features = ["float_roundtrip"] }
 sha2 = "0.10"
+tar = "0.4"
 thiserror = "2.0"
 tiff = { version = "0.11", default-features = false, features = ["deflate", "lzw"] }
 tracing = "0.1"

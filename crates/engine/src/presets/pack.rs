@@ -11,7 +11,7 @@
 
 use std::path::Path;
 
-use rohditor_plugin::{Manifest, read_asset, resolve_bundle_path};
+use rohditor_plugin::{Manifest, PluginBundle, read_asset, resolve_bundle_path};
 
 use super::Preset;
 use crate::named_files::NamedFile;
@@ -38,8 +38,9 @@ pub struct PackListing {
     pub warnings: Vec<String>,
 }
 
-/// Read every `[[presets]]` contribution of `manifest`, whose plugin folder is `directory`.
-pub(crate) fn register(manifest: &Manifest, directory: &Path) -> PackListing {
+/// Read every `[[presets]]` contribution of `manifest` from its immutable plugin bundle.
+pub(crate) fn register(manifest: &Manifest, bundle: PluginBundle) -> PackListing {
+    let directory = bundle.path();
     let mut listing = PackListing::default();
     for contribution in &manifest.presets {
         let key = format!("plugin:{}:{}", manifest.id, contribution.id);
@@ -52,7 +53,7 @@ pub(crate) fn register(manifest: &Manifest, directory: &Path) -> PackListing {
         match styles_of(directory, &contribution.path) {
             Ok(folders) => {
                 for folder in &folders {
-                    match style_skills::read_packed(directory, folder, &manifest.name) {
+                    match style_skills::read_packed(bundle.clone(), folder, &manifest.name) {
                         Ok(style) => listing.styles.push(style),
                         Err(reason) => (listing.warnings)
                             .push(skipped(&format!("the style skill {folder:?}"), reason)),

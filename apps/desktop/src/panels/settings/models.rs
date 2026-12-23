@@ -3,14 +3,14 @@
 //! a model. Rohditor's own models (Subject and Sky mask, upscale) that are not installed get a
 //! card with a Download button.
 
-use gpui::{App, ClickEvent, Entity, IntoElement, Role, SharedString, Window, div, prelude::*, px};
+use gpui::{Entity, IntoElement, SharedString, div, prelude::*};
 use rohditor_engine::models::{
     BrokenModel, InstalledModel, ModelDownload, ModelListing, ModelRole, ModelSource,
 };
 
 use crate::session::{ModelInstall, Session};
 use crate::theme::{RADIUS, SMALL_FONT_SIZE, theme};
-use crate::ui::button::button;
+use crate::ui::button::{button, small_button};
 use crate::ui::test_id::TestId as _;
 
 /// Install button for the `Neural models` row; hidden while an install is in progress.
@@ -71,7 +71,7 @@ pub(super) fn models_list(
                 .manifest()
                 .is_some_and(|manifest| !manifest.models.is_empty())
         })
-        .map(|plugin| super::plugins::plugin_card(session_entity, plugin))
+        .map(|plugin| super::plugins::plugin_card(session_entity, session, plugin, false))
         .collect();
     if !packs.is_empty() {
         groups.push(
@@ -479,34 +479,4 @@ fn role_label(role: ModelRole) -> &'static str {
 
 fn short_id(sha256: &str) -> String {
     format!("sha256 {}…", &sha256[..12])
-}
-
-fn small_button(
-    id: impl Into<SharedString>,
-    label: &'static str,
-    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-) -> impl IntoElement {
-    let id: SharedString = id.into();
-    let theme = theme();
-    div()
-        .id(id.clone())
-        .role(Role::Button)
-        .aria_label(label)
-        .test_id(format!("button:{id}"))
-        .tab_index(0)
-        .px_2()
-        .py(px(2.0))
-        .rounded(RADIUS)
-        .border_1()
-        .border_color(theme.border)
-        .bg(theme.element)
-        .text_size(SMALL_FONT_SIZE)
-        .focus_visible(move |style| style.border_color(theme.accent))
-        .cursor_pointer()
-        .hover(move |style| style.bg(theme.hover))
-        .on_mouse_down(gpui::MouseButton::Left, |_, window, _| {
-            window.prevent_default();
-        })
-        .child(label)
-        .on_click(on_click)
 }

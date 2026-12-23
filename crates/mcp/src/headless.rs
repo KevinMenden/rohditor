@@ -75,9 +75,10 @@ impl HeadlessHost {
     }
 
     /// Serve the user's presets from `<config_directory>/presets`, where the editor keeps
-    /// them, and the presets of `packs`.
+    /// them, and the presets of `packs`, and render with the LUTs installed there.
     #[must_use]
     pub fn with_presets(mut self, config_directory: Option<PathBuf>, packs: PackListing) -> Self {
+        self.disk = self.disk.with_config_directory(config_directory.clone());
         self.config_directory = config_directory;
         self.packs = packs;
         self

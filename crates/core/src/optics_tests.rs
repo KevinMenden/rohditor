@@ -57,6 +57,7 @@ fn info(frame: RadialFrame) -> RawFileInfo {
             chromatic_aberration: None,
             vignetting: None,
         }),
+        baseline_exposure: None,
     }
 }
 

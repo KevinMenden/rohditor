@@ -4,10 +4,10 @@
 use std::path::Path;
 use std::time::UNIX_EPOCH;
 
-use rawler::decoders::FormatHint;
+use rawler::decoders::{Decoder, FormatHint, WellKnownIFD};
 use rawler::formats::tiff::reader::{GenericTiffReader, TiffReader};
 use rawler::rawsource::RawSource;
-use rawler::tags::{ExifTag, TiffCommonTag};
+use rawler::tags::{DngTag, ExifTag, TiffCommonTag};
 
 use crate::{EmbeddedLensCorrection, lens_correction};
 use crate::{RawError, SourceIdentity};
@@ -140,6 +140,13 @@ pub(super) fn embedded_lens_correction(source: &RawSource) -> Option<EmbeddedLen
     }
     let tiff = GenericTiffReader::new_with_buffer(source.buf(), 0, 0, None).ok()?;
     lens_correction::read(&tiff)
+}
+
+/// The `BaselineExposure` of a DNG.
+pub(super) fn baseline_exposure(decoder: &dyn Decoder) -> Option<f32> {
+    let root = decoder.ifd(WellKnownIFD::Root).ok()??;
+    let stops = root.get_entry(DngTag::BaselineExposure)?.value.get_f32(0);
+    stops.ok()?.filter(|stops| stops.is_finite())
 }
 
 pub(super) fn tiff_ascii_tag(tiff: &GenericTiffReader, tag: ExifTag) -> Option<String> {

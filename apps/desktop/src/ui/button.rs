@@ -118,6 +118,37 @@ pub fn button(
         .on_click(on_click)
 }
 
+/// A small text button with a dynamic id, for repeated cards such as models and plugins.
+pub fn small_button(
+    id: impl Into<SharedString>,
+    label: &'static str,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> impl IntoElement {
+    let id: SharedString = id.into();
+    let theme = theme();
+    div()
+        .id(id.clone())
+        .role(Role::Button)
+        .aria_label(label)
+        .test_id(format!("button:{id}"))
+        .tab_index(0)
+        .px_2()
+        .py(px(2.0))
+        .rounded(RADIUS)
+        .border_1()
+        .border_color(theme.border)
+        .bg(theme.element)
+        .text_size(SMALL_FONT_SIZE)
+        .focus_visible(move |style| style.border_color(theme.accent))
+        .cursor_pointer()
+        .hover(move |style| style.bg(theme.hover))
+        .on_mouse_down(MouseButton::Left, |_, window, _| {
+            window.prevent_default();
+        })
+        .child(label)
+        .on_click(on_click)
+}
+
 /// A small text that runs a command, and says which and its key.
 pub fn link(
     id: &'static str,

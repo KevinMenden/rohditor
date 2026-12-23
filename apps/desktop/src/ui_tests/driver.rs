@@ -23,6 +23,7 @@
 //! release
 //! scroll SEL DX DY        # wheel over SEL; positive DY scrolls up
 //! keys secondary-f m o i r e   # keystrokes, as in the compiled tests
+//! import-lut FILE         # import a .cube file of the scratch folder, as the file dialog does
 //! agent MESSAGE           # open the closed agent panel with the fake agent of
 //!                         # `rohditor-agent`, send it MESSAGE and wait until it asks for
 //!                         # permission
@@ -57,6 +58,7 @@ enum Step {
     Release,
     Scroll(String, Point<Pixels>),
     Keys(String),
+    ImportLut(String),
     Agent(String),
     Shot(String),
 }
@@ -129,6 +131,7 @@ fn parse_line(line: &str, first: bool) -> Result<Step, String> {
         }
         "keys" if !words.is_empty() => Step::Keys(words.join(" ")),
         "keys" => return Err("keys takes keystrokes".into()),
+        "import-lut" => Step::ImportLut(selector(&words)?),
         "agent" if !words.is_empty() => Step::Agent(words.join(" ")),
         "agent" => return Err("agent takes a message".into()),
         "shot" => {
@@ -273,6 +276,10 @@ impl Driver {
                 self.harness.scroll(position, *by);
             }
             Step::Keys(keys) => self.harness.keys(keys),
+            Step::ImportLut(name) => {
+                let file = self.folder()?.join(name);
+                luts::import(&mut self.harness, vec![file]);
+            }
             Step::Agent(message) => {
                 self.harness.use_fake_agent();
                 self.harness.ask_fake_agent(message);

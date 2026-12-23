@@ -222,6 +222,7 @@ fn cancelling_answers_the_waiting_permission_request_and_stops_the_turn() {
     let request = call.permission.as_ref().unwrap();
     assert_eq!(request.id, permission);
     assert_eq!(request.answer, Some(PermissionAnswer::Cancelled));
+    // The fake agent ends the turn once the request is answered: the cancel arrived before that.
     assert_eq!(log.lock().unwrap().cancels, [FAKE_SESSION]);
 }
 

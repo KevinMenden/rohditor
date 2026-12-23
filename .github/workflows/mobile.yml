@@ -28,11 +28,6 @@ on:
 permissions:
   contents: read
 
-# As in ci.yml: a new push to a pull request cancels its older run, main keeps the newest.
-concurrency:
-  group: mobile-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
 env:
   FLUTTER_VERSION: 3.50.4
   FLUTTER_SHA256: 42e2c5ae1fb14b1653570b17d5f7b30d11cc3fb412d03e695ef8150bb8abf468
@@ -41,6 +36,11 @@ env:
 jobs:
   android:
     runs-on: ubuntu-latest
+    # As in ci.yml: a new push to a pull request cancels its older jobs, main keeps the newest. Each
+    # job has its own group, so an iOS job that waits for a Mac doesn't hold up Android.
+    concurrency:
+      group: mobile-android-${{ github.event.pull_request.number || github.ref }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     defaults:
       run:
         working-directory: apps/mobile
@@ -69,6 +69,9 @@ jobs:
   # Builds the app for iPhones, without signing it. Xcode builds the Rust library on the way.
   ios:
     runs-on: macos-latest
+    concurrency:
+      group: mobile-ios-${{ github.event.pull_request.number || github.ref }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     defaults:
       run:
         working-directory: apps/mobile

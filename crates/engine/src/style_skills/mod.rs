@@ -23,7 +23,7 @@ mod tests;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use rohditor_plugin::resolve_bundle_path;
+use rohditor_plugin::{PluginBundle, resolve_bundle_path};
 
 use crate::named_files::NamedFile as _;
 use crate::presets::Preset;
@@ -49,7 +49,7 @@ const MAX_EXAMPLE_BYTES: u64 = 8 * 1024 * 1024;
 const EXAMPLE_EXTENSIONS: [&str; 4] = ["png", "jpg", "jpeg", "webp"];
 
 /// One style skill read from its folder.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub struct StyleSkill {
     /// The folder's name: lowercase letters, digits and single hyphens.
     pub name: String,
@@ -62,8 +62,22 @@ pub struct StyleSkill {
     /// The plugin whose **Preset pack** it comes from; `None` for the user's own.
     pub plugin: Option<String>,
     directory: PathBuf,
+    /// Keeps a packed skill's immutable bundle alive when clones are sent to agents or MCP.
+    _bundle: Option<PluginBundle>,
     /// File names inside `examples/`, sorted.
     examples: Vec<String>,
+}
+
+impl PartialEq for StyleSkill {
+    fn eq(&self, other: &Self) -> bool {
+        self.name == other.name
+            && self.description == other.description
+            && self.instructions == other.instructions
+            && self.preset == other.preset
+            && self.plugin == other.plugin
+            && self.directory == other.directory
+            && self.examples == other.examples
+    }
 }
 
 impl StyleSkill {
@@ -181,23 +195,33 @@ fn read_skill(directory: &Path, folder: &str) -> Result<StyleSkill, String> {
         preset,
         plugin: None,
         directory: directory.to_path_buf(),
+        _bundle: None,
         examples: example_names(&directory.join(EXAMPLES_DIRECTORY)),
     })
 }
 
-/// Read the skill in the folder `path` of the plugin folder `bundle`. Like every file of a
-/// plugin, its files must not go through symlinks.
-pub(crate) fn read_packed(bundle: &Path, path: &str, plugin: &str) -> Result<StyleSkill, String> {
-    let directory = resolve_bundle_path(bundle, path)?;
+/// Read the skill in the folder `path` of the plugin `bundle`. Like every file of a plugin, its
+/// files must not go through symlinks. The returned skill retains `bundle` for later file reads.
+pub(crate) fn read_packed(
+    bundle: PluginBundle,
+    path: &str,
+    plugin: &str,
+) -> Result<StyleSkill, String> {
+    let directory = resolve_bundle_path(bundle.path(), path)?;
     for file in [SKILL_FILE, PRESET_FILE] {
-        resolve_bundle_path(bundle, &format!("{path}/{file}"))?;
+        resolve_bundle_path(bundle.path(), &format!("{path}/{file}"))?;
     }
     let folder = path.rsplit('/').next().unwrap_or(path);
     let mut skill = read_skill(&directory, folder)?;
     skill.examples.retain(|example| {
-        resolve_bundle_path(bundle, &format!("{path}/{EXAMPLES_DIRECTORY}/{example}")).is_ok()
+        resolve_bundle_path(
+            bundle.path(),
+            &format!("{path}/{EXAMPLES_DIRECTORY}/{example}"),
+        )
+        .is_ok()
     });
     skill.plugin = Some(plugin.to_owned());
+    skill._bundle = Some(bundle);
     Ok(skill)
 }
 

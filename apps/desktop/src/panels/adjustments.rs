@@ -191,6 +191,11 @@ pub const GROUPS: [Group; 5] = [
                 section: RecipeSection::ColorGrading,
                 adjustments: &[],
             },
+            // A choice and its amount.
+            Section {
+                section: RecipeSection::Lut,
+                adjustments: &[],
+            },
         ],
     },
     Group {
@@ -309,6 +314,10 @@ pub const fn section_hint(section: RecipeSection) -> Option<&'static str> {
         RecipeSection::BlackAndWhite => {
             Some("How bright each color of the photo becomes. Tone the photo with color grading.")
         }
+        RecipeSection::Lut => Some(
+            "A look from a .cube file made for photos. A LUT for the log footage of a camera makes \
+             them far too contrasty.",
+        ),
         RecipeSection::Effects => Some(
             "A vignette and film grain that follow the crop. Negative vignette amounts darken \
              the edges; highlight protection spares bright areas from the darkening.",

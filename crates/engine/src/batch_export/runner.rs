@@ -58,6 +58,7 @@ pub(super) struct BatchRunner {
 struct Written {
     report: ExportReport,
     recipe: RecipeOrigin,
+    edit_recipe: EditRecipe,
     processor: Processor,
     lut_warning: Option<LutWarning>,
 }
@@ -165,6 +166,7 @@ impl BatchRunner {
                 destination,
                 report: written.report,
                 recipe: written.recipe,
+                edit_recipe: Box::new(written.edit_recipe),
                 processor: written.processor,
                 elapsed: started.elapsed(),
                 lut_warning: written.lut_warning,
@@ -256,6 +258,7 @@ impl BatchRunner {
             return Ok(Written {
                 report,
                 recipe: origin,
+                edit_recipe: recipe,
                 processor,
                 lut_warning,
             });
@@ -284,6 +287,7 @@ impl BatchRunner {
         Ok(Written {
             report,
             recipe: origin,
+            edit_recipe: recipe,
             processor,
             lut_warning,
         })

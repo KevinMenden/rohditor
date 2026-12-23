@@ -18,6 +18,7 @@ use rohditor_raw::{
 
 use super::test_directory::TestDirectory;
 use super::{CatalogCoordinator, CatalogEvent, CatalogSource, ThumbnailResult};
+use crate::luts::LutLibrary;
 use rohditor_sidecar::save_recipe;
 
 const WIDTH: usize = 64;
@@ -130,12 +131,14 @@ fn info() -> RawFileInfo {
         },
         embedded_preview: None,
         embedded_lens_correction: None,
+        baseline_exposure: None,
     }
 }
 
 struct Fixture {
     directory: TestDirectory,
     catalog: CatalogCoordinator,
+    luts: LutLibrary,
     decoded: Arc<Mutex<Vec<PathBuf>>>,
     gate: Arc<Mutex<()>>,
     started: Arc<AtomicUsize>,
@@ -147,13 +150,19 @@ impl Fixture {
         let decoder = FlatDecoder::default();
         let (decoded, gate) = (Arc::clone(&decoder.decoded), Arc::clone(&decoder.gate));
         let started = Arc::clone(&decoder.started);
+        let luts = LutLibrary::new(Some(directory.path()));
         let cache = ThumbnailCache::new(directory.path().join("thumbs"));
-        let catalog =
-            CatalogCoordinator::new_with_parts(crate::wake::noop(), Arc::new(decoder), Some(cache))
-                .expect("start catalog coordinator");
+        let catalog = CatalogCoordinator::new_with_parts(
+            crate::wake::noop(),
+            Arc::new(decoder),
+            Some(cache),
+            luts.clone(),
+        )
+        .expect("start catalog coordinator");
         Self {
             directory,
             catalog,
+            luts,
             decoded,
             gate,
             started,
@@ -263,6 +272,79 @@ fn a_saved_edit_replaces_the_thumbnail_and_undoing_it_finds_the_old_one() {
     fixture.edit(&photo, &denoised);
     fixture.edit(&photo, &left_half());
     assert_eq!(fixture.sizes(1), [(32, 32)]);
+    assert_eq!(fixture.decodes(), 2);
+}
+
+#[test]
+fn a_thumbnail_follows_its_lut_being_installed_and_removed() {
+    let fixture = Fixture::new();
+    let photo = fixture.directory.create_arw("a.arw");
+    let other = fixture.directory.create_arw("b.arw");
+    let file = fixture.directory.path().join("Red.cube");
+    let cube = format!("LUT_3D_SIZE 2\n{}", "1 0 0\n".repeat(8));
+    std::fs::write(&file, cube).expect("write the LUT");
+    fixture.show();
+    fixture.thumbnails(2);
+
+    // Edited where the LUT was installed.
+    let elsewhere = tempfile::tempdir().expect("folder");
+    let lut = LutLibrary::new(Some(elsewhere.path())).import(std::slice::from_ref(&file));
+    let recipe = EditRecipe {
+        lut: Some(lut[0].as_ref().expect("a valid LUT").look()),
+        ..EditRecipe::default()
+    };
+    fixture.edit(&photo, &recipe);
+    fixture.edit(&other, &left_half());
+    let without = fixture.thumbnails(2);
+
+    let installed = fixture.luts.import(&[file]);
+    let installed = installed[0].as_ref().expect("a valid LUT");
+    fixture.catalog.luts_changed().expect("announce the LUT");
+    let with = fixture.thumbnails(1);
+    assert_eq!(with[0].0, photo, "the other photo has no LUT");
+    let before = without.iter().find(|(path, _)| *path == photo);
+    assert_ne!(before, Some(&with[0]));
+    assert_eq!(fixture.decodes(), 3);
+
+    (fixture.luts.remove(&installed.content_hash)).expect("remove the LUT");
+    fixture
+        .catalog
+        .luts_changed()
+        .expect("announce the removal");
+    assert_eq!(before, Some(&fixture.thumbnails(1)[0]));
+    assert_eq!(fixture.decodes(), 3, "from the cache");
+}
+
+#[test]
+fn a_lut_installed_during_a_render_does_not_spoil_the_cache() {
+    let fixture = Fixture::new();
+    let photo = fixture.directory.create_arw("a.arw");
+    let file = fixture.directory.path().join("Red.cube");
+    let cube = format!("LUT_3D_SIZE 2\n{}", "1 0 0\n".repeat(8));
+    std::fs::write(&file, cube).expect("write the LUT");
+    let elsewhere = tempfile::tempdir().expect("folder");
+    let lut = LutLibrary::new(Some(elsewhere.path())).import(std::slice::from_ref(&file));
+    let look = lut[0].as_ref().expect("a valid LUT").look();
+    fixture.show();
+    fixture.thumbnails(1);
+
+    let gate = fixture.gate.lock().expect("gate");
+    let recipe = EditRecipe {
+        lut: Some(look.clone()),
+        ..EditRecipe::default()
+    };
+    fixture.edit(&photo, &recipe);
+    fixture.wait_for_start(1);
+    fixture.luts.import(&[file]);
+    drop(gate);
+    let with = fixture.thumbnails(1);
+
+    (fixture.luts.remove(&look.content_hash)).expect("remove the LUT");
+    fixture
+        .catalog
+        .luts_changed()
+        .expect("announce the removal");
+    assert_ne!(fixture.thumbnails(1), with, "made without the LUT");
     assert_eq!(fixture.decodes(), 2);
 }
 
