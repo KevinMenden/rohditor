@@ -949,11 +949,11 @@ fn a_photo_is_exported_with_its_lut_or_reported_when_it_is_not_installed() {
         };
         (image::open(output).unwrap().to_rgb8(), lut_warning)
     };
-    let (with, warning) = export(store, "with.jpg");
+    let (with, warning) = export(store, "with.png");
     assert_eq!(warning, None);
     let is_red = |image::Rgb([r, g, b]): &image::Rgb<u8>| *r > 240 && *g < 15 && *b < 15;
     assert!(with.pixels().all(is_red));
-    let (without, warning) = export(LutStore::default(), "without.jpg");
+    let (without, warning) = export(LutStore::default(), "without.png");
     assert_eq!(warning, Some(LutWarning::Missing { name: "Red".into() }));
     assert!(!without.pixels().all(is_red));
 }
