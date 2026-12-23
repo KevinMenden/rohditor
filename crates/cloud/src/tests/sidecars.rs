@@ -1,7 +1,8 @@
 //! Changes that do not conflict, and the order in which things can go wrong.
 
+use rohditor_sidecar::marks::ColorLabel;
 use rohditor_sidecar::photo_metadata::PhotoMetadata;
-use rohditor_sidecar::{create_copy, delete_copy, update_photo_metadata};
+use rohditor_sidecar::{create_copy, delete_copy, load_photo_metadata, update_photo_metadata};
 
 use super::*;
 use crate::{SkipReason, Skipped};
@@ -165,6 +166,61 @@ fn a_removal_stands_when_only_the_version_in_the_cloud_changes() {
         phone.sync(&cloud);
         assert_eq!((cloud.contents(SIDECAR), phone.read(SIDECAR)), (None, None));
     }
+}
+
+#[test]
+fn clearing_everything_merges_with_a_change_of_something_else() {
+    let marked = |marks: Value| {
+        json!({"format_version": 1, "modified": 10, "marks": marks, "metadata": {"title": "Dawn"}})
+            .to_string()
+            .into_bytes()
+    };
+    let (mut phone, cloud) = Phone::synced(&marked(json!({"rating": 3})));
+    phone.rate(0);
+    update_photo_metadata(&phone.photo(), |_| PhotoMetadata::default()).unwrap();
+    assert_eq!(phone.read(SIDECAR), None);
+    cloud.put(SIDECAR, &marked(json!({"rating": 3, "label": "red"})));
+    let report = phone.sync(&cloud);
+    assert!(report.conflict_copies.is_empty());
+    let marks = load_marks(&phone.photo()).unwrap();
+    assert_eq!((marks.rating, marks.label), (0, Some(ColorLabel::Red)));
+    assert_eq!(load_photo_metadata(&phone.photo()).unwrap().title, "");
+    assert_eq!(cloud.contents(SIDECAR), phone.read(SIDECAR));
+
+    // The same with the sides swapped, before the list of changes and just before the push.
+    for races in [false, true] {
+        let (mut phone, cloud) = Phone::synced(&rated(10, 3));
+        update_marks(&phone.photo(), |marks| {
+            marks.with(MarksChange::Label(Some(ColorLabel::Red)))
+        })
+        .unwrap();
+        let clear = |cloud: &MemoryStorage| {
+            let id = cloud.put(SIDECAR, &rated(10, 3));
+            cloud.remove(&id);
+        };
+        if races {
+            cloud.before_next_write(clear);
+        } else {
+            clear(&cloud);
+        }
+        phone.sync(&cloud);
+        let marks = load_marks(&phone.photo()).unwrap();
+        assert_eq!((marks.rating, marks.label), (0, Some(ColorLabel::Red)));
+        assert_eq!(cloud.contents(SIDECAR), phone.read(SIDECAR));
+    }
+
+    // A text that was cleared here and changed there stays, without an empty conflict copy.
+    let titled = |title: &str| {
+        json!({"format_version": 1, "metadata": {"title": title}})
+            .to_string()
+            .into_bytes()
+    };
+    let (mut phone, cloud) = Phone::synced(&titled("Dawn"));
+    update_photo_metadata(&phone.photo(), |_| PhotoMetadata::default()).unwrap();
+    cloud.put(SIDECAR, &titled("Dusk"));
+    phone.sync(&cloud);
+    assert_eq!(phone.names(), [SIDECAR]);
+    assert_eq!(load_photo_metadata(&phone.photo()).unwrap().title, "Dusk");
 }
 
 #[test]

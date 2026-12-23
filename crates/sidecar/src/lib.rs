@@ -16,11 +16,11 @@ pub mod xmp;
 
 pub use conflict_copy::{conflict_copy_path, parse_conflict_copy_name};
 pub use file::{
-    MAX_SNAPSHOTS, MergedSidecar, SavedEdit, SidecarError, Snapshot, SnapshotError, SnapshotList,
-    add_snapshot, create_copy, delete_copy, delete_snapshot, is_removed_when_cleared, is_sidecar,
-    list_copies, load_edit, load_marks, load_photo_metadata, load_recipe, load_recipe_file,
-    load_snapshots, merge_sidecars, rename_snapshot, replace_sidecar, replace_snapshot,
-    save_recipe, sidecar_path, update_marks, update_photo_metadata,
+    EMPTY_SIDECAR, MAX_SNAPSHOTS, MergedSidecar, SavedEdit, SidecarError, Snapshot, SnapshotError,
+    SnapshotList, add_snapshot, create_copy, delete_copy, delete_snapshot, is_removed_when_cleared,
+    is_sidecar, list_copies, load_edit, load_marks, load_photo_metadata, load_recipe,
+    load_recipe_file, load_snapshots, merge_sidecars, rename_snapshot, replace_sidecar,
+    replace_snapshot, save_recipe, sidecar_path, update_marks, update_photo_metadata,
 };
 pub use label::{InvalidName, checked_label};
 pub use photo_id::{

@@ -7,6 +7,9 @@ use std::path::Path;
 use super::{SidecarError, lock_sidecars, parse_project, read_sidecar, version};
 use crate::storage;
 
+/// A sidecar without contents: what a removed one stands for in a merge.
+pub const EMPTY_SIDECAR: &[u8] = br#"{"format_version":1}"#;
+
 /// Whether `bytes` are a sidecar that this version can read, or one that a newer version wrote.
 /// Anything else is damaged, such as a file that was only partly copied.
 #[must_use]
@@ -71,6 +74,7 @@ mod tests {
     fn damaged_newer_and_unedited_sidecars_are_told_apart() {
         let titled = br#"{"format_version":1,"marks":{"rating":2},"metadata":{"title":"Dawn"}}"#;
         assert!(is_sidecar(titled) && is_removed_when_cleared(titled));
+        assert!(is_sidecar(EMPTY_SIDECAR) && is_removed_when_cleared(EMPTY_SIDECAR));
         let recipe = rohditor_edit::EditRecipe::default();
         let edited = serde_json::json!({"format_version": 1, "recipe": recipe}).to_string();
         assert!(is_sidecar(edited.as_bytes()) && !is_removed_when_cleared(edited.as_bytes()));

@@ -147,8 +147,19 @@ impl SyncFolder<'_> {
 /// whose last content they cleared. An edit is never removed, so one that is missing comes back.
 fn is_removable(synced: &SyncedSidecar) -> bool {
     FileKind::of(&synced.name) == Some(FileKind::ConflictCopy)
-        || parse_copy_sidecar_name(synced.name.as_ref()).is_some()
+        || is_virtual_copy(&synced.name)
         || is_removed_when_cleared(&synced.base)
+}
+
+/// Whether a missing file means that the user cleared the last content of a photo's sidecar.
+fn is_cleared(synced: &SyncedSidecar) -> bool {
+    FileKind::of(&synced.name) == Some(FileKind::Sidecar)
+        && !is_virtual_copy(&synced.name)
+        && is_removed_when_cleared(&synced.base)
+}
+
+fn is_virtual_copy(name: &str) -> bool {
+    parse_copy_sidecar_name(name.as_ref()).is_some()
 }
 
 /// One sync in progress.

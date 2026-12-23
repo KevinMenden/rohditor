@@ -5,12 +5,13 @@
 //! a change made here, and makes it the new base; what then still differs is pushed.
 
 use rohditor_sidecar::{
-    MergedSidecar, conflict_copy_path, is_sidecar, merge_sidecars, parse_conflict_copy_name,
-    replace_sidecar,
+    EMPTY_SIDECAR, MergedSidecar, conflict_copy_path, is_sidecar, merge_sidecars,
+    parse_conflict_copy_name, replace_sidecar,
 };
 
 use super::{
-    LatestChanges, Run, SkipReason, Skipped, SyncError, is_removable, local_sidecars, read_file,
+    LatestChanges, Run, SkipReason, Skipped, SyncError, is_cleared, is_removable, local_sidecars,
+    read_file,
 };
 use crate::file_kind::FileKind;
 use crate::state::SyncedSidecar;
@@ -143,16 +144,29 @@ impl Run<'_> {
         }
     }
 
-    /// Remove a sidecar that was deleted in the cloud. One that was changed here stays, and is
-    /// pushed as a new file.
+    /// Remove a sidecar that was deleted in the cloud. One that was changed here stays, without what
+    /// was cleared there, and is pushed as a new file.
     fn remove_deleted(&mut self, id: &ItemId) -> Result<(), SyncError> {
         let Some(synced) = self.state.sidecars.get(id) else {
             return Ok(());
         };
-        let name = synced.name.clone();
-        let path = self.path(&name);
-        if path.exists() && replace_sidecar(&path, Some(&synced.base), None)? {
-            self.report.pulled.push(name);
+        let path = self.path(&synced.name);
+        // Again if the app writes the file at the same moment.
+        while let Some(local) = read_file(&path)? {
+            let result = if local == synced.base {
+                None
+            } else if is_cleared(synced) && is_sidecar(&local) {
+                Some(merge(&synced.name, Some(&synced.base), &local, EMPTY_SIDECAR).bytes)
+            } else {
+                Some(local.clone())
+            };
+            if result.as_ref() == Some(&local) {
+                break;
+            }
+            if replace_sidecar(&path, Some(&local), result.as_deref())? {
+                self.report.pulled.push(synced.name.clone());
+                break;
+            }
         }
         self.state.sidecars.remove(id);
         Ok(())
@@ -181,8 +195,20 @@ impl Run<'_> {
         // Again if the app writes the file at the same moment.
         loop {
             let local = read_file(&path)?;
-            let base = self.state.sidecars.get(id).map(|synced| &synced.base);
+            let synced = self.state.sidecars.get(id);
+            let base = synced.map(|synced| &synced.base);
             let result = match &local {
+                // Clearing everything is a change like any other. What it lost to is no edit to
+                // keep a conflict copy of.
+                None if synced.is_some_and(is_cleared) => MergedSidecar {
+                    losing: None,
+                    ..merge(
+                        name,
+                        base.map(Vec::as_slice),
+                        EMPTY_SIDECAR,
+                        &remote.contents,
+                    )
+                },
                 Some(local) if Some(local) != base => {
                     merge(name, base.map(Vec::as_slice), local, &remote.contents)
                 }
@@ -275,7 +301,8 @@ impl Run<'_> {
                 Err(StorageError::PreconditionFailed) => return Ok(Some(id)),
                 // Deleted there, but edited here: the edit stays, as a new file.
                 Err(StorageError::NotFound) => {
-                    self.state.sidecars.remove(&id);
+                    self.remove_deleted(&id)?;
+                    return self.try_push(name);
                 }
                 Err(error) => return Err(error.into()),
             }
