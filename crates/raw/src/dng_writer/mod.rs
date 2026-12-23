@@ -74,8 +74,8 @@ impl From<ImageError> for DngWriteError {
 
 /// Write `frame` to `output` as a 16-bit DNG, with `preview` as its embedded JPEG.
 ///
-/// Levels, active area, crop, CFA pattern, as-shot white balance, color matrices, camera,
-/// orientation, capture metadata and embedded lens corrections all come from `frame.info`. The
+/// Levels, active area, crop, CFA pattern, as-shot white balance, color matrices, baseline
+/// exposure, camera, orientation, capture metadata and embedded lens corrections all come from `frame.info`. The
 /// lens corrections become DNG opcodes, whose polynomials follow the camera's curves closely but
 /// not exactly.
 ///
@@ -107,6 +107,7 @@ pub fn write_dng<W: Write + Seek>(
     levels.add_tags(&mut root, layout.active);
     metadata::add_camera(&mut root, &frame.info);
     metadata::add_color(&mut root, &frame.info);
+    metadata::add_baseline_exposure(&mut root, &frame.info);
     if let Some(correction) = &frame.info.embedded_lens_correction {
         let opcodes = lens_correction::dng_opcodes(correction, layout.active, layout.developed);
         if let Some(vignette) = opcodes.list_2 {

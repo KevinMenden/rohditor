@@ -65,6 +65,14 @@ impl<'a> SitePlanes<'a> {
         CLIPPED * (self.raw_range(site) * base.scale[site]).min(1.0)
     }
 
+    /// The normalized value at which the first site clips, 1 or lower, on the scale of `base` as
+    /// for [`Self::clipping_with`].
+    pub(crate) fn white_on_scale_of(&self, base: &Self) -> f32 {
+        (0..4)
+            .map(|site| self.clipping_with(base, site) / CLIPPED)
+            .fold(1.0, f32::min)
+    }
+
     pub(crate) const fn width(&self) -> usize {
         self.area.width / 2
     }
@@ -123,7 +131,7 @@ pub fn check_supported(info: &RawFileInfo) -> Result<(), MergeError> {
     bayer_pattern(info).map(drop)
 }
 
-fn bayer_pattern(info: &RawFileInfo) -> Result<BayerPattern, MergeError> {
+pub(crate) fn bayer_pattern(info: &RawFileInfo) -> Result<BayerPattern, MergeError> {
     match &info.photometric_interpretation {
         PhotometricInterpretation::Cfa { pattern } if info.components_per_pixel == 1 => {
             BayerPattern::parse(&pattern.name, pattern.width, pattern.height)

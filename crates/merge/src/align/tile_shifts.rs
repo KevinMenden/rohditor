@@ -4,9 +4,9 @@ use rayon::prelude::*;
 
 use super::Movement;
 use super::matching::{Shift, Tile};
-use crate::combine::{TILE, TILE_STEP};
 use crate::noise::NoiseModel;
 use crate::pyramid::{Image, Pyramid};
+use crate::tiles::{TILE, TILE_STEP};
 use crate::{IsCancelled, MergeError, checkpoint};
 
 /// The level the search starts at, or the coarsest there is. With [`FIRST_RADIUS`] this covers
@@ -50,7 +50,7 @@ pub(crate) const fn tile_count(length: usize) -> usize {
     length.div_ceil(TILE_STEP) + 1
 }
 
-pub(super) fn find_shifts(
+pub(crate) fn find_shifts(
     base: &Pyramid,
     other: &Pyramid,
     movement: Movement,

@@ -63,7 +63,7 @@ struct Match {
     shift: [f32; 2],
 }
 
-pub(super) fn find_movement(
+pub(crate) fn find_movement(
     base: &Pyramid,
     other: &Pyramid,
     noise: &NoiseModel,

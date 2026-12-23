@@ -44,7 +44,19 @@ pub(crate) struct Pyramid {
 
 impl Pyramid {
     pub(crate) fn new(planes: &SitePlanes, is_cancelled: IsCancelled) -> Result<Self, MergeError> {
-        let mut levels = vec![brightness(planes)?];
+        Self::with_ceiling(planes, 1.0, f32::INFINITY, is_cancelled)
+    }
+
+    /// Of the samples times `gain`, none brighter than `ceiling`. Frames of different exposures
+    /// look alike this way: the gain brings them to the same scale, and what clips in one of them
+    /// is cut off in both.
+    pub(crate) fn with_ceiling(
+        planes: &SitePlanes,
+        gain: f32,
+        ceiling: f32,
+        is_cancelled: IsCancelled,
+    ) -> Result<Self, MergeError> {
+        let mut levels = vec![brightness(planes, gain, ceiling)?];
         loop {
             checkpoint(is_cancelled)?;
             let last = &levels[levels.len() - 1];
@@ -64,13 +76,13 @@ impl Pyramid {
     }
 }
 
-fn brightness(planes: &SitePlanes) -> Result<Image, MergeError> {
+fn brightness(planes: &SitePlanes, gain: f32, ceiling: f32) -> Result<Image, MergeError> {
     let width = planes.width();
     let mut data = allocate_zeroed_f32(width * planes.height())?;
     data.par_chunks_mut(width).enumerate().for_each(|(y, row)| {
         for site in 0..4 {
             for (sum, sample) in row.iter_mut().zip(planes.row(site, 0, y, width)) {
-                *sum += 0.25 * sample;
+                *sum += 0.25 * (gain * sample).min(ceiling);
             }
         }
     });

@@ -450,6 +450,7 @@ mod tests {
             capture: CaptureMetadata::default(),
             embedded_preview: None,
             embedded_lens_correction: None,
+            baseline_exposure: None,
         }
     }
 

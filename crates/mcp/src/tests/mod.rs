@@ -166,6 +166,7 @@ fn fixture_info() -> RawFileInfo {
         },
         embedded_preview: None,
         embedded_lens_correction: None,
+        baseline_exposure: None,
     }
 }
 

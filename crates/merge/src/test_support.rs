@@ -48,8 +48,9 @@ pub(crate) struct Scene {
     pub(crate) shake: f32,
     /// How strongly the scene varies; 0 is an even gray.
     pub(crate) contrast: f32,
-    /// Center of a bright disc that is not part of the scene.
+    /// Center of a disc that is not part of the scene.
     pub(crate) disc: Option<[f32; 2]>,
+    pub(crate) disc_light: f32,
     /// How far the part of the scene inside [`PATCH`] moved on its own.
     pub(crate) patch_shift: [f32; 2],
     /// How much light falls on the scene; above 1, parts of it clip.
@@ -71,6 +72,7 @@ impl Default for Scene {
             shake: 0.0,
             contrast: 1.0,
             disc: None,
+            disc_light: 0.7,
             patch_shift: [0.0, 0.0],
             light: 1.0,
         }
@@ -145,7 +147,7 @@ impl Scene {
         if let Some([center_x, center_y]) = self.disc
             && (x - center_x).hypot(y - center_y) < DISC_RADIUS
         {
-            return 0.7;
+            return self.disc_light;
         }
         // Broad shapes down to details of a few photosites.
         let texture = 0.5 * bumps(x / 90.0, y / 90.0, 1)
@@ -214,5 +216,6 @@ fn info(width: usize, height: usize) -> RawFileInfo {
         capture: CaptureMetadata::default(),
         embedded_preview: None,
         embedded_lens_correction: None,
+        baseline_exposure: None,
     }
 }

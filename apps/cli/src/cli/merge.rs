@@ -16,8 +16,8 @@ use super::output::write_stdout;
 /// Merge several photos of the same scene into one new DNG, which opens and edits like any other
 /// photo. The photos themselves are never changed.
 ///
-/// The photos must come from the same camera, with the same size and exposure. One of them is
-/// the base photo: the others are aligned to it, and what moved is left as it shows it.
+/// The photos must come from the same camera and have the same size. One of them is the base
+/// photo: the others are aligned to it, and what moved is left as it shows it.
 #[derive(Debug, Clone, Args)]
 pub(super) struct MergeArguments {
     /// RAW files, folders or glob patterns. At least two photos.
@@ -32,14 +32,15 @@ pub(super) struct MergeArguments {
     #[arg(long, value_enum, default_value_t = MergeMode::LessNoise)]
     mode: MergeMode,
 
-    /// The base photo, one of the photos given (default: the sharpest).
+    /// The base photo, one of the photos given (default: the sharpest, or for hdr the one in
+    /// the middle of the exposures).
     #[arg(long, value_name = "PHOTO")]
     base: Option<PathBuf>,
 
     /// How readily the photos are averaged, from 0 to 1. More leaves less noise, and lets more
-    /// of what moved shine through.
-    #[arg(long, default_value_t = 0.5, value_parser = parse_strength)]
-    strength: f32,
+    /// of what moved shine through (default: 0.5). Only for less-noise.
+    #[arg(long, value_parser = parse_strength)]
+    strength: Option<f32>,
 
     /// Replace an existing output file.
     #[arg(long)]
@@ -50,6 +51,9 @@ pub(super) struct MergeArguments {
 enum MergeMode {
     /// Average photos of the same exposure.
     LessNoise,
+    /// Combine photos of different exposures into one that shows both the highlights and the
+    /// shadows. It opens darker than the base photo, by the number of stops that is printed.
+    Hdr,
 }
 
 fn parse_strength(value: &str) -> Result<f32, String> {
@@ -60,6 +64,9 @@ fn parse_strength(value: &str) -> Result<f32, String> {
 }
 
 pub(super) fn merge(arguments: &MergeArguments) -> Result<()> {
+    if arguments.strength.is_some() && matches!(arguments.mode, MergeMode::Hdr) {
+        bail!("--strength only works with --mode less-noise");
+    }
     let photos = resolve_inputs(&arguments.photos, false)?;
     let chosen = arguments
         .base
@@ -76,11 +83,20 @@ pub(super) fn merge(arguments: &MergeArguments) -> Result<()> {
         photos: &photos,
         is_cancelled: &|| false,
     };
-    burst.check(chosen.unwrap_or(0))?;
+    // The photos of a bracket, the darkest first.
+    let order = match arguments.mode {
+        MergeMode::LessNoise => {
+            burst.check(chosen.unwrap_or(0))?;
+            Vec::new()
+        }
+        MergeMode::Hdr => burst.check_bracket()?,
+    };
 
-    let base = match chosen {
-        Some(base) => base,
-        None => burst.sharpest(&mut report)?,
+    let base = match (chosen, arguments.mode) {
+        (Some(base), _) => base,
+        (None, MergeMode::LessNoise) => burst.sharpest(&mut report)?,
+        // Of two in the middle the darker one, in which less clips.
+        (None, MergeMode::Hdr) => order[(order.len() - 1) / 2],
     };
     let output = match &arguments.output {
         Some(output) => output.clone(),
@@ -93,9 +109,13 @@ pub(super) fn merge(arguments: &MergeArguments) -> Result<()> {
     eprintln!("Base photo: {}", photos[base].display());
 
     let started = Instant::now();
-    let strength = MergeStrength::new(arguments.strength);
     let merged = match arguments.mode {
-        MergeMode::LessNoise => burst.merge(base, strength, &mut report)?,
+        MergeMode::LessNoise => {
+            let strength =
+                (arguments.strength).map_or_else(MergeStrength::default, MergeStrength::new);
+            burst.merge(base, strength, &mut report)?
+        }
+        MergeMode::Hdr => burst.merge_hdr(base, &order, &mut report)?,
     };
     // The merged photo shows the base's moment, so the base's preview stands for it.
     let preview = decoder
@@ -107,7 +127,16 @@ pub(super) fn merge(arguments: &MergeArguments) -> Result<()> {
         photos.len(),
         output.display(),
         started.elapsed().as_secs_f64()
-    ))
+    ))?;
+    if matches!(arguments.mode, MergeMode::Hdr) {
+        // Developing ignores the baseline exposure, so only what the merge added counts.
+        let own = decoder.probe(&photos[base])?.baseline_exposure;
+        let stops = merged.info.baseline_exposure.unwrap_or(0.0) - own.unwrap_or(0.0);
+        write_stdout(&format!(
+            "It has {stops:.1} stops more highlights. Raise its exposure by as much to see it as bright as the base photo"
+        ))?;
+    }
+    Ok(())
 }
 
 fn report(step: MergeStep) {
