@@ -353,4 +353,30 @@ mod tests {
         assert!(!save(&mut document));
         assert_eq!(load_recipe(&photo).unwrap(), Some(exposed(0.2)));
     }
+
+    #[test]
+    fn unsaved_edits_are_saved_once_a_newer_versions_sidecar_is_gone() {
+        let folder = tempfile::tempdir().unwrap();
+        let (mut document, mut sidecar) = open(folder.path());
+        let mut tool = ActiveTool::default();
+        let photo = document.photo_id();
+        document.edits.set_discrete(exposed(0.2));
+        let path = save_recipe(&photo, &exposed(0.5)).unwrap();
+        let newer = fs::read_to_string(&path).unwrap().replacen(
+            "\"format_version\": ",
+            "\"format_version\": 9",
+            1,
+        );
+        fs::write(&path, newer).unwrap();
+        assert!(sidecar.check());
+        assert!(!document.load_disk_change(&mut tool));
+        assert!(document.read_only);
+
+        fs::remove_file(&path).unwrap();
+        assert!(sidecar.check(), "the document has to be told");
+        assert!(!document.load_disk_change(&mut tool));
+        assert!(!document.read_only && document.warning.is_none());
+        assert!(!save(&mut document));
+        assert_eq!(load_recipe(&photo).unwrap(), Some(exposed(0.2)));
+    }
 }
