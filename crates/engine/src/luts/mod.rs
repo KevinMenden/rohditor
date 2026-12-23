@@ -152,7 +152,11 @@ impl LutStore {
         CubeLut::parse(&bytes).map_err(|error| failed(error.to_string()))?;
         let content_hash = content_hash(&bytes);
         if let Some(installed) = self.find(&content_hash) {
-            return Ok(installed.clone());
+            if read_limited(&installed.path).is_ok_and(|kept| kept == bytes) {
+                return Ok(installed.clone());
+            }
+            // Its file was changed or deleted since the store was opened.
+            self.luts.retain(|lut| lut.content_hash != content_hash);
         }
         let directory = (self.directory.as_deref())
             .ok_or_else(|| failed("there is no configuration directory to keep it in".into()))?;

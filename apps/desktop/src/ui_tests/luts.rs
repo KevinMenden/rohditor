@@ -137,7 +137,7 @@ fn a_lut_is_imported_chosen_mixed_and_removed() {
     assert_eq!(lut(&mut harness).expect("still asking").name, "Warm Film");
     harness.click("button:accept");
     wait_for_luts(&mut harness, &["Faded"]);
-    harness.find("lut-missing");
+    harness.find("lut-problem");
     assert_eq!(lut(&mut harness).expect("the edit keeps it").amount, amount);
     let missing = warmth(&mut harness, "lut-missing");
     assert!((missing - plain).abs() < 2.0, "{plain} -> {missing}");
@@ -147,7 +147,7 @@ fn a_lut_is_imported_chosen_mixed_and_removed() {
     std::fs::rename(&warm, &renamed).expect("the file is renamed");
     import(&mut harness, vec![renamed]);
     wait_for_luts(&mut harness, &["Faded", "Other name"]);
-    assert_eq!(harness.lookup("lut-missing"), None);
+    assert_eq!(harness.lookup("lut-problem"), None);
     assert_eq!(lut(&mut harness).expect("it was never gone").amount, amount);
     let back = warmth(&mut harness, "lut-back");
     assert!((back - half).abs() < 2.0, "{half} -> {back}");
@@ -182,4 +182,35 @@ fn the_lut_section_is_searched_and_copied() {
     assert_eq!(lut(&mut harness), None);
     harness.keys("secondary-shift-v");
     assert_eq!(lut(&mut harness), look);
+}
+
+#[test]
+#[ignore = "requires a wgpu adapter and ROHDITOR_RAW"]
+fn a_lut_whose_file_is_damaged_says_why_it_is_not_applied() {
+    let Some((mut harness, ..)) = opened("lut-damaged") else {
+        return;
+    };
+    let downloads = tempfile::tempdir().expect("a folder for the files");
+    let same = |color| color;
+    let film = cube(downloads.path(), "Film.cube", |[red, green, blue]| {
+        [red, green, blue * 0.5]
+    });
+    import(
+        &mut harness,
+        vec![film.clone(), cube(downloads.path(), "Same.cube", same)],
+    );
+    wait_for_luts(&mut harness, &["Film", "Same"]);
+    let installed = harness.config.join("luts/Film.cube");
+    std::fs::write(installed, "damaged").expect("the installed file is damaged");
+
+    harness.keys("secondary-f l u t");
+    harness.click(LUT);
+    harness.click("menu:Film");
+    wait_for_photo(&mut harness);
+    harness.find("lut-problem");
+    harness.capture("lut-damaged");
+
+    import(&mut harness, vec![film]);
+    wait_for_photo(&mut harness);
+    assert_eq!(harness.lookup("lut-problem"), None);
 }

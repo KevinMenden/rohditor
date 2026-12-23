@@ -315,6 +315,39 @@ fn a_thumbnail_follows_its_lut_being_installed_and_removed() {
 }
 
 #[test]
+fn a_lut_installed_during_a_render_does_not_spoil_the_cache() {
+    let fixture = Fixture::new();
+    let photo = fixture.directory.create_arw("a.arw");
+    let file = fixture.directory.path().join("Red.cube");
+    let cube = format!("LUT_3D_SIZE 2\n{}", "1 0 0\n".repeat(8));
+    std::fs::write(&file, cube).expect("write the LUT");
+    let elsewhere = tempfile::tempdir().expect("folder");
+    let lut = LutLibrary::new(Some(elsewhere.path())).import(std::slice::from_ref(&file));
+    let look = lut[0].as_ref().expect("a valid LUT").look();
+    fixture.show();
+    fixture.thumbnails(1);
+
+    let gate = fixture.gate.lock().expect("gate");
+    let recipe = EditRecipe {
+        lut: Some(look.clone()),
+        ..EditRecipe::default()
+    };
+    fixture.edit(&photo, &recipe);
+    fixture.wait_for_start(1);
+    fixture.luts.import(&[file]);
+    drop(gate);
+    let with = fixture.thumbnails(1);
+
+    (fixture.luts.remove(&look.content_hash)).expect("remove the LUT");
+    fixture
+        .catalog
+        .luts_changed()
+        .expect("announce the removal");
+    assert_ne!(fixture.thumbnails(1), with, "made without the LUT");
+    assert_eq!(fixture.decodes(), 2);
+}
+
+#[test]
 fn a_batch_renders_the_photos_on_screen_first() {
     let fixture = Fixture::new();
     let photos =

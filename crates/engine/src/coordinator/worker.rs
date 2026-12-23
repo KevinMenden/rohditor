@@ -1169,7 +1169,7 @@ fn run_scheduled_preview(
         (PreviewBackend::Cpu, PreviewResolution::SourceScale) => process_source_scale_preview,
         (PreviewBackend::Cpu, PreviewResolution::Fit) => process_preview,
     };
-    // The frontend says what is wrong with a LUT that is left out.
+    // The frontend asks the library what is wrong with a LUT that is left out.
     let pipeline = pipeline.clone().with_luts(luts.load_for(&job.recipe).0);
     process(job, sink, &cancellation, &pipeline, preview_cache)
 }

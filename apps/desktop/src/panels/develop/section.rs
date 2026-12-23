@@ -131,8 +131,7 @@ impl DevelopPanel {
         };
         let notes =
             (open && section.section == RecipeSection::Optics).then(|| self.lens_notes(recipe));
-        let lut_notes =
-            (open && section.section == RecipeSection::Lut).then(|| self.lut_notes(recipe));
+        let lut_notes = (open && section.section == RecipeSection::Lut).then(|| self.lut_notes());
         let lut_amount = (open && lut_amount)
             .then(|| self.lut_amount(recipe, cx))
             .flatten();

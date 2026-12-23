@@ -1,7 +1,8 @@
 //! The LUT section: choosing, importing and removing LUTs, and what is wrong with the photo's.
 
 use gpui::{Context, IntoElement, SharedString, Window, div, prelude::*, px};
-use rohditor_edit::{EditRecipe, LUT_AMOUNT_RANGE, LutLook, RecipeSection};
+use rohditor_edit::{EditRecipe, LUT_AMOUNT_RANGE, RecipeSection};
+use rohditor_engine::luts::{InstalledLut, LutWarning};
 
 use super::DevelopPanel;
 use super::control::Control;
@@ -33,12 +34,6 @@ pub(super) fn lut_label(recipe: &EditRecipe) -> SharedString {
 }
 
 impl DevelopPanel {
-    /// The LUT of `recipe` if it is not installed.
-    fn missing_lut<'a>(&self, recipe: &'a EditRecipe) -> Option<&'a LutLook> {
-        let luts = self.model.luts.as_ref()?;
-        (recipe.lut.as_ref()).filter(|look| luts.find(&look.content_hash).is_none())
-    }
-
     /// The entries of the LUT dropdown.
     pub(super) fn lut_entries(
         &self,
@@ -48,10 +43,13 @@ impl DevelopPanel {
         let none = self.entry("None", recipe.lut.is_none(), cx, |session, cx| {
             session.set_lut(None, cx);
         });
-        let missing = self.missing_lut(recipe).map(|look| {
+        let missing = match &self.model.lut_problem {
             // Chosen already.
-            MenuEntry::new(format!("{} (not installed)", look.name), |_, _| {}).checked(true)
-        });
+            Some(LutWarning::Missing { name }) => {
+                Some(MenuEntry::new(format!("{name} (not installed)"), |_, _| {}).checked(true))
+            }
+            Some(LutWarning::Unreadable { .. }) | None => None,
+        };
         let mut entries: Vec<_> = std::iter::once(none).chain(missing).collect();
         let installed = self.model.luts.iter().flat_map(|store| store.luts());
         let chosen = recipe.lut.as_ref().map(|look| &look.content_hash);
@@ -110,7 +108,7 @@ impl DevelopPanel {
 
     fn confirm_lut_removal(
         &mut self,
-        lut: rohditor_engine::luts::InstalledLut,
+        lut: InstalledLut,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -153,7 +151,7 @@ impl DevelopPanel {
             value: recipe.lut.as_ref()?.amount,
             origin: 0.0,
             edited: true,
-            effective: self.missing_lut(recipe).is_none(),
+            effective: self.model.lut_problem.is_none(),
         };
         Some(self.slider_row(
             Control::LutAmount,
@@ -164,20 +162,25 @@ impl DevelopPanel {
         ))
     }
 
-    /// That the photo's LUT is missing, and the files that could not be used.
-    pub(super) fn lut_notes(&self, recipe: &EditRecipe) -> impl IntoElement + use<> {
+    /// Why the photo's LUT is not applied, and the files that could not be used.
+    pub(super) fn lut_notes(&self) -> impl IntoElement + use<> {
         let theme = theme();
-        let missing = self.missing_lut(recipe).map(|look| {
+        let problem = self.model.lut_problem.as_ref().map(|problem| {
+            let text = match problem {
+                LutWarning::Missing { name } => {
+                    format!("\"{name}\" is not installed, so it is not applied")
+                }
+                LutWarning::Unreadable { name, reason } => {
+                    format!("\"{name}\" cannot be read, so it is not applied: {reason}")
+                }
+            };
             div()
-                .test_id("lut-missing")
+                .test_id("lut-problem")
                 .flex()
                 .items_center()
                 .justify_between()
                 .gap_2()
-                .child(div().min_w_0().text_color(theme.warning).child(format!(
-                    "\"{}\" is not installed, so it is not applied",
-                    look.name
-                )))
+                .child(div().min_w_0().text_color(theme.warning).child(text))
                 .child(link("import-missing-lut", "Import…", ImportLuts, true).flex_none())
         });
         let skipped = self.model.luts.iter().flat_map(|store| store.warnings());
@@ -187,7 +190,7 @@ impl DevelopPanel {
             .gap(px(2.0))
             .pl_2()
             .text_size(SMALL_FONT_SIZE)
-            .children(missing)
+            .children(problem)
             .children(skipped.map(|text| div().text_color(theme.faint).child(text.clone())))
     }
 }

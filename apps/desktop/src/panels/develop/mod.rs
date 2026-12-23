@@ -31,7 +31,7 @@ use gpui::{
 use rohditor_core::Histogram;
 use rohditor_demosaic::DemosaicAlgorithm;
 use rohditor_edit::{CurveChannel, EditRecipe, RecipeSection};
-use rohditor_engine::luts::LutStore;
+use rohditor_engine::luts::{LutStore, LutWarning};
 use rohditor_engine::open_document::{LensProfiles, NoiseSuggestion};
 use rohditor_engine::tools::Picker;
 use rohditor_raw::PhotometricInterpretation;
@@ -75,6 +75,8 @@ struct Model {
     snapshots: Vec<SnapshotEntry>,
     /// The installed LUTs, once they are found.
     luts: Option<Arc<LutStore>>,
+    /// Why the photo's LUT is not applied.
+    lut_problem: Option<LutWarning>,
     /// A change to them is being written.
     changing_snapshots: bool,
     /// The neural demosaic develops this photo, so its denoise strength does something.
@@ -123,6 +125,7 @@ impl Model {
                 .map(|(name, amount)| (name.to_owned().into(), amount)),
             snapshots: session.snapshots(),
             luts: session.luts(),
+            lut_problem: session.lut_problem(),
             changing_snapshots: session.changing_snapshots(),
             neural: session.settings().demosaic() == DemosaicAlgorithm::Neural && !linear,
             linear,

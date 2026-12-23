@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use gpui::{AppContext as _, Context, EventEmitter, PathPromptOptions};
 use rohditor_edit::LutLook;
-use rohditor_engine::luts::{InstalledLut, LutLibrary, LutStore};
+use rohditor_engine::luts::{InstalledLut, LutLibrary, LutStore, LutWarning};
 
 use super::{EditPhase, Session};
 
@@ -34,6 +34,12 @@ impl Session {
     /// The installed LUTs, or `None` while they are being looked for.
     pub fn luts(&self) -> Option<Arc<LutStore>> {
         self.renderer.coordinator.luts().installed()
+    }
+
+    /// Why the LUT of the open photo is not applied.
+    pub fn lut_problem(&self) -> Option<LutWarning> {
+        let look = self.document.as_ref()?.edits.recipe().lut.as_ref()?;
+        self.renderer.coordinator.luts().problem(look)
     }
 
     /// Apply a LUT at full strength, or none. Choosing the one that is applied changes nothing.
@@ -123,18 +129,16 @@ impl Session {
             self.luts_changed(cx);
             let document = (self.document.as_ref()).filter(|open| Some(open.id) == document_id);
             // One that is still missing is not given up for another.
-            let missing = document
-                .and_then(|open| open.edits.recipe().lut.clone())
-                .filter(|look| {
-                    self.luts()
-                        .is_none_or(|store| store.find(&look.content_hash).is_none())
-                });
+            let missing = match document.and_then(|_| self.lut_problem()) {
+                Some(LutWarning::Missing { name }) => Some(name),
+                Some(LutWarning::Unreadable { .. }) | None => None,
+            };
             let mut text = match imported.as_slice() {
                 [lut] => format!("Imported {}", lut.name),
                 luts => format!("Imported {} LUTs", luts.len()),
             };
-            if let Some(missing) = missing {
-                text += &format!(", but not the \"{}\" of this photo", missing.name);
+            if let Some(name) = missing {
+                text += &format!(", but not the \"{name}\" of this photo");
             } else if let ([lut], true) = (imported.as_slice(), document.is_some())
                 && refused.is_empty()
             {

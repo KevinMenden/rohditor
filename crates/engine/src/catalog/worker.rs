@@ -226,7 +226,7 @@ impl CatalogWorker {
                 }
                 self.queue.push(index, Step::Render);
             }
-            Step::Render => self.render(index, &recipe, edit, cancellation),
+            Step::Render => self.render(index, &recipe, cancellation),
         }
     }
 
@@ -247,19 +247,13 @@ impl CatalogWorker {
         }
     }
 
-    fn render(
-        &mut self,
-        index: usize,
-        recipe: &EditRecipe,
-        edit: EditFingerprint,
-        cancellation: &CancellationToken,
-    ) {
+    fn render(&mut self, index: usize, recipe: &EditRecipe, cancellation: &CancellationToken) {
         let entry = &self.queue.photo(index).entry;
         let rendered = self
             .edited
             .render(entry.path(), recipe, self.options, cancellation);
         match rendered {
-            Ok((thumbnail, captured_at)) => {
+            Ok((thumbnail, captured_at, edit)) => {
                 self.store(entry, Some(&edit), &thumbnail, captured_at.as_deref());
                 self.show_edited(index, edit, thumbnail, captured_at);
             }

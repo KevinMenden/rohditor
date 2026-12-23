@@ -24,6 +24,8 @@ pub(super) enum EditedThumbnailError {
     Develop(PipelineError),
     #[error("could not encode the thumbnail: {0}")]
     Encode(#[from] image::ImageError),
+    #[error("could not identify the edit: {0}")]
+    Identify(#[from] serde_json::Error),
 }
 
 impl From<PipelineError> for EditedThumbnailError {
@@ -72,7 +74,8 @@ impl EditedThumbnails {
         fingerprint(recipe, self.luts.applies_to(recipe))
     }
 
-    /// The thumbnail of `path` with `recipe`, and its capture date.
+    /// The thumbnail of `path` with `recipe`, its capture date, and what identifies it: the LUT
+    /// may have been installed or removed since [`Self::fingerprint`] was asked.
     ///
     /// The decoder cannot be interrupted, so a cancellation takes effect once the RAW is decoded.
     pub fn render(
@@ -81,17 +84,20 @@ impl EditedThumbnails {
         recipe: &EditRecipe,
         options: ThumbnailOptions,
         cancellation: &CancellationToken,
-    ) -> Result<(Thumbnail, Option<String>), EditedThumbnailError> {
+    ) -> Result<(Thumbnail, Option<String>, EditFingerprint), EditedThumbnailError> {
         let frame = self.decoder.decode(path)?;
         let pipeline = self.pipeline.get_or_insert_with(|| session_pipeline(None));
-        let pipeline = pipeline.clone().with_luts(self.luts.load_for(recipe).0);
+        let (luts, _) = self.luts.load_for(recipe);
+        let edit = fingerprint(recipe, luts.active(recipe).is_some())?;
+        let pipeline = pipeline.clone().with_luts(luts);
         let long_edge = options.max_long_edge() as usize;
         let rendered = pipeline.render_thumbnail(&frame, recipe, long_edge, cancellation)?;
         let (width, height) = (rendered.width() as u32, rendered.height() as u32);
         let image = RgbImage::from_raw(width, height, rendered.into_data())
             .expect("a rendered display image is tightly packed");
         let thumbnail = Thumbnail::encode(&image, options)?;
-        Ok((thumbnail, frame.info.capture.captured_at.clone()))
+        let captured_at = frame.info.capture.captured_at.clone();
+        Ok((thumbnail, captured_at, edit))
     }
 }
 

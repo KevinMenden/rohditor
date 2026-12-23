@@ -1,6 +1,6 @@
 //! The installed LUTs as an application's threads share them.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, RwLock};
 
@@ -28,6 +28,8 @@ struct Shared {
     changing: Mutex<()>,
     /// The tables used last, by the hash of their file, the latest first.
     parsed: Mutex<VecDeque<(String, LutSet)>>,
+    /// The installed LUTs that could not be read when they were last needed, by hash.
+    unreadable: Mutex<HashMap<String, LutWarning>>,
 }
 
 impl LutLibrary {
@@ -56,10 +58,23 @@ impl LutLibrary {
         self.0.store.get().map(|_| self.open())
     }
 
-    /// Whether the LUT of `recipe` changes the picture and can be found here.
+    /// Whether the LUT of `recipe` changes the picture and can be used, as far as is known
+    /// without reading its file.
     #[must_use]
     pub fn applies_to(&self, recipe: &EditRecipe) -> bool {
-        active(recipe).is_some_and(|look| self.open().find(&look.content_hash).is_some())
+        let _opened = self.open();
+        active(recipe).is_some_and(|look| self.problem(look).is_none())
+    }
+
+    /// Why `look` is not applied. A file that cannot be read is only known once a render needed
+    /// it. Never waits: while the store is not open yet, nothing is wrong.
+    #[must_use]
+    pub fn problem(&self, look: &LutLook) -> Option<LutWarning> {
+        if self.installed()?.find(&look.content_hash).is_none() {
+            let name = look.name.clone();
+            return Some(LutWarning::Missing { name });
+        }
+        lock(&self.0.unreadable).get(&look.content_hash).cloned()
     }
 
     /// As [`LutStore::load_for`], without parsing a table again that was used lately.
@@ -75,10 +90,18 @@ impl LutLibrary {
             return (luts, None);
         }
         let (luts, warning) = store.load_for(recipe);
-        if warning.is_none() {
-            let mut parsed = lock(&self.0.parsed);
-            parsed.push_front((look.content_hash.clone(), luts.clone()));
-            parsed.truncate(PARSED);
+        let hash = look.content_hash.clone();
+        match &warning {
+            None => {
+                lock(&self.0.unreadable).remove(&hash);
+                let mut parsed = lock(&self.0.parsed);
+                parsed.push_front((hash, luts.clone()));
+                parsed.truncate(PARSED);
+            }
+            Some(unreadable @ LutWarning::Unreadable { .. }) => {
+                lock(&self.0.unreadable).insert(hash, unreadable.clone());
+            }
+            Some(LutWarning::Missing { .. }) => {}
         }
         (luts, warning)
     }
@@ -104,6 +127,8 @@ impl LutLibrary {
         if let Some(shared) = self.0.store.get() {
             *shared.write().unwrap_or_else(PoisonError::into_inner) = Arc::new(store);
         }
+        // Files may have been repaired.
+        lock(&self.0.unreadable).clear();
         result
     }
 
@@ -167,5 +192,31 @@ mod tests {
         let (luts, warning) = worker.load_for(&recipe);
         assert!(luts.active(&recipe).is_none());
         assert!(matches!(warning, Some(LutWarning::Missing { .. })));
+        assert_eq!(worker.problem(&film.look()), warning);
+    }
+
+    #[test]
+    fn a_damaged_file_is_reported_and_importing_it_again_repairs_it() {
+        let (config, downloads) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let original = downloads.path().join("Film.cube");
+        let cube = format!("LUT_3D_SIZE 2\n{}", "1 0 0\n".repeat(8));
+        fs::write(&original, cube).unwrap();
+        let library = LutLibrary::new(Some(config.path()));
+        let film = library.import(std::slice::from_ref(&original))[0]
+            .clone()
+            .unwrap();
+        fs::write(&film.path, "damaged").unwrap();
+        let recipe = EditRecipe {
+            lut: Some(film.look()),
+            ..EditRecipe::default()
+        };
+        let (_, warning) = library.load_for(&recipe);
+        assert!(matches!(warning, Some(LutWarning::Unreadable { .. })));
+        assert_eq!(library.problem(&film.look()), warning);
+        assert!(!library.applies_to(&recipe));
+
+        library.import(&[original])[0].as_ref().unwrap();
+        assert_eq!(library.problem(&film.look()), None);
+        assert!(library.load_for(&recipe).0.active(&recipe).is_some());
     }
 }
