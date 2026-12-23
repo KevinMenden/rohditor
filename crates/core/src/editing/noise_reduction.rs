@@ -21,7 +21,7 @@ use crate::{
 
 /// The version of [`estimate_noise_profile`]'s result. Stored estimates of another version are
 /// estimated again, so bump it whenever the estimate of the same frame changes.
-pub const NOISE_ESTIMATOR_VERSION: u32 = 2;
+pub const NOISE_ESTIMATOR_VERSION: u32 = 3;
 
 /// Signal level the noise is judged at: mid grey of the balanced luma.
 const REFERENCE_SIGNAL: f32 = 0.18;
@@ -80,7 +80,7 @@ pub fn noise_estimate_options(options: RenderOptions) -> RenderOptions {
 
 /// Luma noise profile of the as-shot-balanced demosaic of `frame`, measured
 /// before any detail stage (so it does not depend on what `recipe` enables
-/// there). Costs a full-resolution reconstruction. `None` when the frame is too
+/// there) and scaled to the photo's **Baseline exposure**, since the noise is seen that bright. Costs a full-resolution reconstruction. `None` when the frame is too
 /// small to profile.
 pub fn estimate_noise_profile(
     pipeline: &CpuPipeline,
@@ -95,7 +95,7 @@ pub fn estimate_noise_profile(
     let source =
         pipeline.prepare_export_source(frame, &recipe, options, &CancellationToken::new())?;
     let gains = source.white_balance_gains(WhiteBalance::AsShot)?;
-    estimate_luma_noise(
+    let profile = estimate_luma_noise(
         source.image(),
         [gains.red, gains.green, gains.blue],
         &NeverCancelled,
@@ -103,7 +103,9 @@ pub fn estimate_noise_profile(
     .map_err(|error| PipelineError::InvalidRecipe {
         field: "noise_reduction",
         reason: error.to_string(),
-    })
+    })?;
+    let exposure = frame.info.baseline_exposure.unwrap_or(0.0).exp2();
+    Ok(profile.map(|profile| profile.scaled(exposure)))
 }
 
 #[cfg(test)]
@@ -137,6 +139,18 @@ mod tests {
         assert!(at_threshold < mid && mid < CHROMA_MAX);
         assert_eq!(chroma(Some(&profile(0.006))), CHROMA_MAX);
         assert_eq!(chroma(Some(&profile(0.05))), CHROMA_MAX);
+    }
+
+    #[test]
+    fn a_photo_that_opens_brighter_is_judged_by_the_noise_it_then_shows() {
+        let sensor = NoiseProfile {
+            a: 1e-5,
+            ..profile(0.001)
+        };
+        let shown = sensor.scaled(4.0);
+        assert!((shown.sigma(REFERENCE_SIGNAL) - 4.0 * sensor.sigma(0.045)).abs() < 1e-7);
+        assert_eq!(chroma(Some(&sensor)), 0.0);
+        assert!(chroma(Some(&shown)) > CHROMA_MIN);
     }
 
     #[test]

@@ -32,13 +32,15 @@ use rohditor_sidecar::PhotoId;
 
 use crate::pipeline::session_pipeline;
 use crate::wake::WakeFn;
-pub use burst::{BurstFiles, MergePhotosError, MergeStep, merged_path};
+pub use burst::{BurstFiles, MergePhotosError, MergeStep, merged_path, middle_exposure};
 
 /// What photos are merged for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum MergeMode {
     /// Average photos of the same exposure.
-    LessNoise,
+    LessNoise(MergeStrength),
+    /// Combine photos of different exposures into one with their highlights and shadows.
+    Hdr,
 }
 
 /// What to merge and how.
@@ -46,10 +48,10 @@ pub enum MergeMode {
 pub struct MergeRequest {
     /// At least two photos, each file once (see [`distinct_files`]).
     pub photos: Vec<PhotoId>,
-    /// The position of the **Base photo**; `None` takes the sharpest one.
+    /// The position of the **Base photo**; `None` takes the sharpest one, or the one in the middle
+    /// of the exposures for [`MergeMode::Hdr`].
     pub base: Option<usize>,
     pub mode: MergeMode,
-    pub strength: MergeStrength,
     /// How photos are developed, which the noise estimate follows.
     pub render_options: RenderOptions,
 }

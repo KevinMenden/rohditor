@@ -71,6 +71,13 @@ it to noise) and data behind a MapTable or MapPolynomial opcode (Adobe's lossy D
 these files lack capture facts (manual lenses, drones, cinema cameras), and some embed a preview
 of a different crop or a broken one, so check those rows by eye.
 
+Developing applies a DNG's `BaselineExposure`. On 39 of these files that state one (-0.8 to 1.3
+stops) and embed a camera JPEG, it brings Standard from 0.067 to 0.019 of the JPEG's brightness on
+average. The Matched curve is fitted to the JPEG either way, but it ends at white: where a positive
+value lifts highlights above it, the fit is a little worse (Sigma fp) or refused, and the photo
+gets the typical camera look (Pentax Q, DJI FC4382). The first Blackmagic cinema cameras state 2.1
+stops, with which bright scenes open very bright.
+
 ## Visual review
 
 Open the report's images side by side and look for what the numbers cannot see:

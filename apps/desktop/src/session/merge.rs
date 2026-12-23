@@ -8,7 +8,6 @@ use gpui::{Context, EventEmitter};
 use rohditor_engine::merge_photos::{
     MergeEvent, MergeMode, MergeOutcome, MergeRequest, MergeStep, PhotoMerge,
 };
-use rohditor_merge::MergeStrength;
 use rohditor_raw::RawlerDecoder;
 use rohditor_sidecar::PhotoId;
 
@@ -23,9 +22,8 @@ impl EventEmitter<MergeEnded> for Session {}
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct MergeChoices {
     pub mode: MergeMode,
-    /// The position of the **Base photo**; `None` takes the sharpest one.
+    /// The position of the **Base photo**; `None` takes the best one for the mode.
     pub base: Option<usize>,
-    pub strength: MergeStrength,
 }
 
 /// How far the running merge is.
@@ -70,7 +68,6 @@ impl Session {
                 photos,
                 base: choices.base,
                 mode: choices.mode,
-                strength: choices.strength,
                 render_options: self.renderer.settings.render_options(),
             }),
             job: None,

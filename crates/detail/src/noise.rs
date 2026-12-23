@@ -72,6 +72,16 @@ impl NoiseProfile {
     pub fn sigma(&self, x: f32) -> f32 {
         self.variance(x).sqrt()
     }
+
+    /// The profile of the same plane with every value multiplied by `gain`.
+    #[must_use]
+    pub fn scaled(self, gain: f32) -> Self {
+        Self {
+            a: self.a * gain,
+            b: self.b * gain * gain,
+            ..self
+        }
+    }
 }
 
 /// Statistics of one `TILE` × `TILE` tile.

@@ -87,6 +87,10 @@ pub struct CameraCalibration {
     pub as_shot_white_balance: [Option<f32>; 4],
     pub xyz_to_camera: [[f32; 3]; 4],
     pub color_matrices: Vec<CameraColorMatrix>,
+    /// How many stops brighter than its samples the photo is meant to open (`BaselineExposure`
+    /// of a DNG). Resolving the camera color applies it.
+    #[serde(default)]
+    pub baseline_exposure: Option<f32>,
 }
 
 impl CameraCalibration {
@@ -96,6 +100,7 @@ impl CameraCalibration {
         self.as_shot_white_balance
             .iter()
             .flatten()
+            .chain(&self.baseline_exposure)
             .chain(self.xyz_to_camera.iter().flatten())
             .chain(self.color_matrices.iter().flat_map(|matrix| &matrix.values))
             .all(|value| value.is_finite())

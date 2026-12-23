@@ -185,7 +185,7 @@ pub struct RawFileInfo {
     #[serde(default)]
     pub embedded_lens_correction: Option<EmbeddedLensCorrection>,
     /// How many stops brighter than its samples the photo is meant to open: the
-    /// `BaselineExposure` of a DNG. Developing does not apply it yet.
+    /// `BaselineExposure` of a DNG, which developing applies with the camera color.
     #[serde(default)]
     pub baseline_exposure: Option<f32>,
 }

@@ -61,6 +61,12 @@ impl Matrix3 {
         Self::new(result)
     }
 
+    /// This transform with its result multiplied by `gain`.
+    #[must_use]
+    pub fn scaled(self, gain: f32) -> Self {
+        Self::new(self.values.map(|row| row.map(|value| gain * value)))
+    }
+
     /// Invert this matrix while rejecting non-finite and near-singular input.
     pub fn inverse(self) -> Result<Self, ColorMathError> {
         let m = self.values;

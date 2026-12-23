@@ -11,7 +11,7 @@ use rohditor_merge::IsCancelled;
 use rohditor_raw::{RawDecoder, RawFrame};
 use rohditor_sidecar::PhotoId;
 
-use super::burst::{BurstFiles, free_merged_path};
+use super::burst::{BurstFiles, free_merged_path, middle_exposure};
 use super::{MergeMode, MergeOutcome, MergePhotosError, MergeRequest, MergeStep};
 
 /// Merges the photos of `request` and saves the result beside its base photo.
@@ -30,10 +30,18 @@ pub(super) fn run(
         photos: &photos,
         is_cancelled,
     };
-    burst.check(request.base.unwrap_or(0))?;
-    let base = match request.base {
-        Some(base) => base,
-        None => burst.sharpest(progress)?,
+    // The photos of a bracket, the darkest first.
+    let order = match request.mode {
+        MergeMode::LessNoise(_) => {
+            burst.check(request.base.unwrap_or(0))?;
+            Vec::new()
+        }
+        MergeMode::Hdr => burst.check_bracket()?,
+    };
+    let base = match (request.base, request.mode) {
+        (Some(base), _) => base,
+        (None, MergeMode::LessNoise(_)) => burst.sharpest(progress)?,
+        (None, MergeMode::Hdr) => middle_exposure(&order),
     };
     // Edits that cannot be read stop the merge before the slow part.
     let recipe = rohditor_sidecar::load_recipe(&request.photos[base])
@@ -42,7 +50,8 @@ pub(super) fn run(
     let preview = decoder.embedded_preview(&photos[base])?;
 
     let merged = match request.mode {
-        MergeMode::LessNoise => burst.merge(base, request.strength, progress)?,
+        MergeMode::LessNoise(strength) => burst.merge(base, strength, progress)?,
+        MergeMode::Hdr => burst.merge_hdr(base, &order, progress)?,
     };
     progress(MergeStep::Saving);
     let recipe = recipe.map(|recipe| with_estimated_noise(recipe, &merged, &pipeline(), request));

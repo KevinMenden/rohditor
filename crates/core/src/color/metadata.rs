@@ -165,6 +165,7 @@ pub struct ResolvedCameraColor {
     pub source_illuminant: String,
     pub unbalanced_camera_to_xyz: Matrix3,
     pub camera_to_xyz_d65: Matrix3,
+    /// Applies the photo's **Baseline exposure** too, so a clipped sample may end up above 1.
     pub camera_to_linear_rec2020: Matrix3,
     pub white_balance_gains: WhiteBalanceGains,
     /// Best-effort UI coordinates for the camera's As Shot gains. Temperature
@@ -385,6 +386,7 @@ pub fn resolve_camera_color(
     )?;
     let transform =
         blend_for_white_balance(calibration, selection, transform, white_balance_gains)?;
+    let exposure = calibration.baseline_exposure.unwrap_or(0.0).exp2();
     let as_shot_gains = crate::cpu::white_balance_gains_from_calibration(
         calibration.as_shot_white_balance,
         transform.unbalanced_camera_to_xyz,
@@ -403,7 +405,7 @@ pub fn resolve_camera_color(
         source_illuminant: transform.source_illuminant.clone(),
         unbalanced_camera_to_xyz: transform.unbalanced_camera_to_xyz,
         camera_to_xyz_d65: transform.camera_to_xyz_d65,
-        camera_to_linear_rec2020: transform.camera_to_linear_rec2020,
+        camera_to_linear_rec2020: transform.camera_to_linear_rec2020.scaled(exposure),
         profile_look: transform.profile_look,
         white_balance_gains,
         as_shot_coordinates,
@@ -964,6 +966,7 @@ mod tests {
                 ],
                 origin: CameraMatrixOrigin::DecoderDatabase,
             }],
+            baseline_exposure: None,
         };
         let resolved = resolve_camera_color(
             &calibration,
@@ -1211,6 +1214,7 @@ mod tests {
                 values: vec![1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
                 origin: CameraMatrixOrigin::DecoderDatabase,
             }],
+            baseline_exposure: None,
         }
     }
 

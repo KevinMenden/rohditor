@@ -2,6 +2,8 @@
 
 use super::files::{open_photo, scratch_tree};
 use super::*;
+use rohditor_core::write_dng_file;
+use rohditor_raw::{RawDecoder as _, RawlerDecoder};
 
 /// Opens the merge dialog on `first` and `second` from the gallery, and waits for its check.
 fn open_dialog(harness: &mut Harness, folder: &Path, first: &str, second: &str) {
@@ -88,6 +90,59 @@ fn the_merged_photo_has_the_latest_edits_of_the_base_and_opens_from_the_notifica
     });
     assert_eq!(harness.exposure(), exposure);
     harness.capture("merge-photos-opened");
+}
+
+/// Writes `raw` as a DNG taken with `stops` more or less light.
+fn write_exposed(raw: &Path, dng: &Path, stops: i32) {
+    let mut frame = RawlerDecoder::default().decode(raw).expect("the photo");
+    let black = frame.info.black_levels.values[0];
+    let white = frame.info.white_levels[0];
+    let expose = |sample: &u16| {
+        let light = (f32::from(*sample) - black) * (stops as f32).exp2();
+        (black + light).clamp(0.0, white) as u16
+    };
+    frame.mosaic = frame.mosaic.iter().map(expose).collect();
+    let time = frame.info.capture.exposure_time.as_mut().expect("a time");
+    if stops > 0 {
+        time.numerator <<= stops;
+    } else {
+        time.denominator <<= -stops;
+    }
+    write_dng_file(dng, &frame, None, false).expect("write the photo");
+}
+
+#[test]
+#[ignore = "requires a wgpu adapter and ROHDITOR_RAW"]
+fn photos_of_different_exposures_are_merged_into_an_hdr_photo() {
+    let Some((first, _)) = scratch_photos("merge-hdr") else {
+        return;
+    };
+    let folder = first.parent().expect("a folder").to_owned();
+    write_exposed(&first, &folder.join("dark.dng"), -2);
+    write_exposed(&first, &folder.join("middle.dng"), 0);
+    let mut harness = Harness::new();
+    open_dialog(&mut harness, &folder, "dark.dng", "middle.dng");
+    harness.cx.run_until_parked();
+    harness.find("choice:merge-base:Middle exposure");
+    assert_eq!(harness.lookup("choice:merge-strength:High"), None);
+    harness.capture("merge-photos-hdr");
+
+    // They cannot be averaged, and the dialog says why.
+    harness.click("choice:merge-mode:Less noise");
+    harness.find("merge-check");
+    assert_eq!(harness.lookup("button:accept"), None);
+    harness.capture("merge-photos-hdr-less-noise");
+    harness.click("choice:merge-mode:HDR");
+    assert_eq!(harness.lookup("merge-check"), None);
+
+    harness.click("choice:merge-base:middle.dng");
+    harness.click("button:accept");
+    harness.wait_until("the merge to end", |session| session.merge().is_none());
+    let merged = RawlerDecoder::default()
+        .probe(&folder.join("middle-merged.dng"))
+        .expect("the merged photo");
+    let stops = merged.baseline_exposure.expect("a baseline exposure");
+    assert!((stops - 2.0).abs() < 0.1, "{stops}");
 }
 
 #[test]

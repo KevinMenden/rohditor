@@ -113,6 +113,7 @@ impl RawFileInfo {
             as_shot_white_balance: self.as_shot_white_balance,
             xyz_to_camera: self.xyz_to_camera,
             color_matrices: self.color_matrices.clone(),
+            baseline_exposure: self.baseline_exposure,
         }
     }
 
