@@ -27,6 +27,7 @@
 
 // Section: imports
 
+use crate::open_photo::*;
 use flutter_rust_bridge::for_generated::byteorder::{NativeEndian, ReadBytesExt, WriteBytesExt};
 use flutter_rust_bridge::for_generated::{Lifetimeable, Lockable, transform_result_dco};
 use flutter_rust_bridge::{Handler, IntoIntoDart};
@@ -39,7 +40,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueNom,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1210784262;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 2097894340;
 
 // Section: executor
 
@@ -47,23 +48,185 @@ flutter_rust_bridge::frb_generated_default_handler!();
 
 // Section: wire_funcs
 
-fn wire__crate__api__render_demo_impl(
+fn wire__crate__open_photo__OpenPhoto_height_impl(
+    that: impl CstDecode<
+        RustOpaqueNom<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<OpenPhoto>>,
+    >,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartDco {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::DcoCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "OpenPhoto_height",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let api_that = that.cst_decode();
+            transform_result_dco::<_, _, ()>((move || {
+                let mut api_that_guard = None;
+                let decode_indices_ =
+                    flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                        flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                            &api_that, 0, false,
+                        ),
+                    ]);
+                for i in decode_indices_ {
+                    match i {
+                        0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                        _ => unreachable!(),
+                    }
+                }
+                let api_that_guard = api_that_guard.unwrap();
+                let output_ok =
+                    Ok::<_, ()>(crate::open_photo::OpenPhoto::height(&*api_that_guard))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__open_photo__OpenPhoto_render_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
-    width: impl CstDecode<u32>,
-    height: impl CstDecode<u32>,
+    that: impl CstDecode<
+        RustOpaqueNom<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<OpenPhoto>>,
+    >,
+    long_edge: impl CstDecode<u32>,
 ) {
     FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::DcoCodec, _, _>(
         flutter_rust_bridge::for_generated::TaskInfo {
-            debug_name: "render_demo",
+            debug_name: "OpenPhoto_render",
             port: Some(port_),
             mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
         },
         move || {
-            let api_width = width.cst_decode();
-            let api_height = height.cst_decode();
+            let api_that = that.cst_decode();
+            let api_long_edge = long_edge.cst_decode();
             move |context| {
                 transform_result_dco::<_, _, String>((move || {
-                    let output_ok = crate::api::render_demo(api_width, api_height)?;
+                    let mut api_that_guard = None;
+                    let decode_indices_ =
+                        flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                            flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                &api_that, 0, false,
+                            ),
+                        ]);
+                    for i in decode_indices_ {
+                        match i {
+                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                            _ => unreachable!(),
+                        }
+                    }
+                    let api_that_guard = api_that_guard.unwrap();
+                    let output_ok =
+                        crate::open_photo::OpenPhoto::render(&*api_that_guard, api_long_edge)?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__open_photo__OpenPhoto_width_impl(
+    that: impl CstDecode<
+        RustOpaqueNom<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<OpenPhoto>>,
+    >,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartDco {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::DcoCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "OpenPhoto_width",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let api_that = that.cst_decode();
+            transform_result_dco::<_, _, ()>((move || {
+                let mut api_that_guard = None;
+                let decode_indices_ =
+                    flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                        flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                            &api_that, 0, false,
+                        ),
+                    ]);
+                for i in decode_indices_ {
+                    match i {
+                        0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                        _ => unreachable!(),
+                    }
+                }
+                let api_that_guard = api_that_guard.unwrap();
+                let output_ok = Ok::<_, ()>(crate::open_photo::OpenPhoto::width(&*api_that_guard))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__list_photos_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    folder: impl CstDecode<String>,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::DcoCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "list_photos",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let api_folder = folder.cst_decode();
+            move |context| {
+                transform_result_dco::<_, _, String>((move || {
+                    let output_ok = crate::api::list_photos(api_folder)?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__open_photo_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    raw_file: impl CstDecode<String>,
+    copy: impl CstDecode<Option<u32>>,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::DcoCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "open_photo",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let api_raw_file = raw_file.cst_decode();
+            let api_copy = copy.cst_decode();
+            move |context| {
+                transform_result_dco::<_, _, String>((move || {
+                    let output_ok = crate::api::open_photo(api_raw_file, api_copy)?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__thumbnail_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    raw_file: impl CstDecode<String>,
+    copy: impl CstDecode<Option<u32>>,
+    long_edge: impl CstDecode<u32>,
+    cache_folder: impl CstDecode<String>,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::DcoCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "thumbnail",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let api_raw_file = raw_file.cst_decode();
+            let api_copy = copy.cst_decode();
+            let api_long_edge = long_edge.cst_decode();
+            let api_cache_folder = cache_folder.cst_decode();
+            move |context| {
+                transform_result_dco::<_, _, String>((move || {
+                    let output_ok = crate::api::thumbnail(
+                        api_raw_file,
+                        api_copy,
+                        api_long_edge,
+                        api_cache_folder,
+                    )?;
                     std::result::Result::Ok(output_ok)
                 })())
             }
@@ -88,6 +251,37 @@ fn wire__crate__api__version_impl() -> flutter_rust_bridge::for_generated::WireS
 
 // Section: dart2rust
 
+impl CstDecode<i32> for i32 {
+    // Codec=Cst (C-struct based), see doc to use other codecs
+    fn cst_decode(self) -> i32 {
+        self
+    }
+}
+impl CstDecode<crate::api::PhotoLabel> for i32 {
+    // Codec=Cst (C-struct based), see doc to use other codecs
+    fn cst_decode(self) -> crate::api::PhotoLabel {
+        match self {
+            0 => crate::api::PhotoLabel::Red,
+            1 => crate::api::PhotoLabel::Yellow,
+            2 => crate::api::PhotoLabel::Green,
+            3 => crate::api::PhotoLabel::Blue,
+            4 => crate::api::PhotoLabel::Purple,
+            _ => unreachable!("Invalid variant for PhotoLabel: {}", self),
+        }
+    }
+}
+impl CstDecode<crate::api::SmartPreviewStatus> for i32 {
+    // Codec=Cst (C-struct based), see doc to use other codecs
+    fn cst_decode(self) -> crate::api::SmartPreviewStatus {
+        match self {
+            0 => crate::api::SmartPreviewStatus::Current,
+            1 => crate::api::SmartPreviewStatus::OutOfDate,
+            2 => crate::api::SmartPreviewStatus::Missing,
+            3 => crate::api::SmartPreviewStatus::Unreadable,
+            _ => unreachable!("Invalid variant for SmartPreviewStatus: {}", self),
+        }
+    }
+}
 impl CstDecode<u32> for u32 {
     // Codec=Cst (C-struct based), see doc to use other codecs
     fn cst_decode(self) -> u32 {
@@ -100,6 +294,32 @@ impl CstDecode<u8> for u8 {
         self
     }
 }
+impl CstDecode<usize> for usize {
+    // Codec=Cst (C-struct based), see doc to use other codecs
+    fn cst_decode(self) -> usize {
+        self
+    }
+}
+impl SseDecode for OpenPhoto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <RustOpaqueNom<
+            flutter_rust_bridge::for_generated::RustAutoOpaqueInner<OpenPhoto>,
+        >>::sse_decode(deserializer);
+        return flutter_rust_bridge::for_generated::rust_auto_opaque_decode_owned(inner);
+    }
+}
+
+impl SseDecode
+    for RustOpaqueNom<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<OpenPhoto>>
+{
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <usize>::sse_decode(deserializer);
+        return unsafe { decode_rust_opaque_nom(inner) };
+    }
+}
+
 impl SseDecode for String {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -108,15 +328,22 @@ impl SseDecode for String {
     }
 }
 
-impl SseDecode for crate::api::DemoImage {
+impl SseDecode for i32 {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        let mut var_rgba = <Vec<u8>>::sse_decode(deserializer);
-        let mut var_renderMicros = <u32>::sse_decode(deserializer);
-        return crate::api::DemoImage {
-            rgba: var_rgba,
-            render_micros: var_renderMicros,
-        };
+        deserializer.cursor.read_i32::<NativeEndian>().unwrap()
+    }
+}
+
+impl SseDecode for Vec<crate::api::Photo> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::Photo>::sse_decode(deserializer));
+        }
+        return ans_;
     }
 }
 
@@ -129,6 +356,93 @@ impl SseDecode for Vec<u8> {
             ans_.push(<u8>::sse_decode(deserializer));
         }
         return ans_;
+    }
+}
+
+impl SseDecode for Option<crate::api::PhotoLabel> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<crate::api::PhotoLabel>::sse_decode(deserializer));
+        } else {
+            return None;
+        }
+    }
+}
+
+impl SseDecode for Option<u32> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<u32>::sse_decode(deserializer));
+        } else {
+            return None;
+        }
+    }
+}
+
+impl SseDecode for crate::api::Photo {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_rawFile = <String>::sse_decode(deserializer);
+        let mut var_copy = <Option<u32>>::sse_decode(deserializer);
+        let mut var_name = <String>::sse_decode(deserializer);
+        let mut var_rating = <u8>::sse_decode(deserializer);
+        let mut var_label = <Option<crate::api::PhotoLabel>>::sse_decode(deserializer);
+        let mut var_smartPreview = <crate::api::SmartPreviewStatus>::sse_decode(deserializer);
+        return crate::api::Photo {
+            raw_file: var_rawFile,
+            copy: var_copy,
+            name: var_name,
+            rating: var_rating,
+            label: var_label,
+            smart_preview: var_smartPreview,
+        };
+    }
+}
+
+impl SseDecode for crate::api::PhotoLabel {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::PhotoLabel::Red,
+            1 => crate::api::PhotoLabel::Yellow,
+            2 => crate::api::PhotoLabel::Green,
+            3 => crate::api::PhotoLabel::Blue,
+            4 => crate::api::PhotoLabel::Purple,
+            _ => unreachable!("Invalid variant for PhotoLabel: {}", inner),
+        };
+    }
+}
+
+impl SseDecode for crate::api::RenderedPhoto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_width = <u32>::sse_decode(deserializer);
+        let mut var_height = <u32>::sse_decode(deserializer);
+        let mut var_rgba = <Vec<u8>>::sse_decode(deserializer);
+        let mut var_renderMicros = <u32>::sse_decode(deserializer);
+        return crate::api::RenderedPhoto {
+            width: var_width,
+            height: var_height,
+            rgba: var_rgba,
+            render_micros: var_renderMicros,
+        };
+    }
+}
+
+impl SseDecode for crate::api::SmartPreviewStatus {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::SmartPreviewStatus::Current,
+            1 => crate::api::SmartPreviewStatus::OutOfDate,
+            2 => crate::api::SmartPreviewStatus::Missing,
+            3 => crate::api::SmartPreviewStatus::Unreadable,
+            _ => unreachable!("Invalid variant for SmartPreviewStatus: {}", inner),
+        };
     }
 }
 
@@ -151,10 +465,10 @@ impl SseDecode for () {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {}
 }
 
-impl SseDecode for i32 {
+impl SseDecode for usize {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        deserializer.cursor.read_i32::<NativeEndian>().unwrap()
+        deserializer.cursor.read_u64::<NativeEndian>().unwrap() as _
     }
 }
 
@@ -193,19 +507,116 @@ fn pde_ffi_dispatcher_sync_impl(
 // Section: rust2dart
 
 // Codec=Dco (DartCObject based), see doc to use other codecs
-impl flutter_rust_bridge::IntoDart for crate::api::DemoImage {
+impl flutter_rust_bridge::IntoDart for FrbWrapper<OpenPhoto> {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        flutter_rust_bridge::for_generated::rust_auto_opaque_encode::<_, StdArc<_>>(self.0)
+            .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for FrbWrapper<OpenPhoto> {}
+
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<OpenPhoto>> for OpenPhoto {
+    fn into_into_dart(self) -> FrbWrapper<OpenPhoto> {
+        self.into()
+    }
+}
+
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::Photo {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
+            self.raw_file.into_into_dart().into_dart(),
+            self.copy.into_into_dart().into_dart(),
+            self.name.into_into_dart().into_dart(),
+            self.rating.into_into_dart().into_dart(),
+            self.label.into_into_dart().into_dart(),
+            self.smart_preview.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::Photo {}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::Photo> for crate::api::Photo {
+    fn into_into_dart(self) -> crate::api::Photo {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::PhotoLabel {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::Red => 0.into_dart(),
+            Self::Yellow => 1.into_dart(),
+            Self::Green => 2.into_dart(),
+            Self::Blue => 3.into_dart(),
+            Self::Purple => 4.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::PhotoLabel {}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::PhotoLabel> for crate::api::PhotoLabel {
+    fn into_into_dart(self) -> crate::api::PhotoLabel {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::RenderedPhoto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.width.into_into_dart().into_dart(),
+            self.height.into_into_dart().into_dart(),
             self.rgba.into_into_dart().into_dart(),
             self.render_micros.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
 }
-impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::DemoImage {}
-impl flutter_rust_bridge::IntoIntoDart<crate::api::DemoImage> for crate::api::DemoImage {
-    fn into_into_dart(self) -> crate::api::DemoImage {
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::RenderedPhoto {}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::RenderedPhoto> for crate::api::RenderedPhoto {
+    fn into_into_dart(self) -> crate::api::RenderedPhoto {
         self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::SmartPreviewStatus {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::Current => 0.into_dart(),
+            Self::OutOfDate => 1.into_dart(),
+            Self::Missing => 2.into_dart(),
+            Self::Unreadable => 3.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::SmartPreviewStatus
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::SmartPreviewStatus>
+    for crate::api::SmartPreviewStatus
+{
+    fn into_into_dart(self) -> crate::api::SmartPreviewStatus {
+        self
+    }
+}
+
+impl SseEncode for OpenPhoto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <RustOpaqueNom<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<OpenPhoto>>>::sse_encode(flutter_rust_bridge::for_generated::rust_auto_opaque_encode::<_, StdArc<_>>(self), serializer);
+    }
+}
+
+impl SseEncode
+    for RustOpaqueNom<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<OpenPhoto>>
+{
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        let (ptr, size) = self.sse_encode_raw();
+        <usize>::sse_encode(ptr, serializer);
+        <i32>::sse_encode(size, serializer);
     }
 }
 
@@ -216,11 +627,20 @@ impl SseEncode for String {
     }
 }
 
-impl SseEncode for crate::api::DemoImage {
+impl SseEncode for i32 {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <Vec<u8>>::sse_encode(self.rgba, serializer);
-        <u32>::sse_encode(self.render_micros, serializer);
+        serializer.cursor.write_i32::<NativeEndian>(self).unwrap();
+    }
+}
+
+impl SseEncode for Vec<crate::api::Photo> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::Photo>::sse_encode(item, serializer);
+        }
     }
 }
 
@@ -231,6 +651,85 @@ impl SseEncode for Vec<u8> {
         for item in self {
             <u8>::sse_encode(item, serializer);
         }
+    }
+}
+
+impl SseEncode for Option<crate::api::PhotoLabel> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::PhotoLabel>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode for Option<u32> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <u32>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode for crate::api::Photo {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.raw_file, serializer);
+        <Option<u32>>::sse_encode(self.copy, serializer);
+        <String>::sse_encode(self.name, serializer);
+        <u8>::sse_encode(self.rating, serializer);
+        <Option<crate::api::PhotoLabel>>::sse_encode(self.label, serializer);
+        <crate::api::SmartPreviewStatus>::sse_encode(self.smart_preview, serializer);
+    }
+}
+
+impl SseEncode for crate::api::PhotoLabel {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::PhotoLabel::Red => 0,
+                crate::api::PhotoLabel::Yellow => 1,
+                crate::api::PhotoLabel::Green => 2,
+                crate::api::PhotoLabel::Blue => 3,
+                crate::api::PhotoLabel::Purple => 4,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
+    }
+}
+
+impl SseEncode for crate::api::RenderedPhoto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <u32>::sse_encode(self.width, serializer);
+        <u32>::sse_encode(self.height, serializer);
+        <Vec<u8>>::sse_encode(self.rgba, serializer);
+        <u32>::sse_encode(self.render_micros, serializer);
+    }
+}
+
+impl SseEncode for crate::api::SmartPreviewStatus {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::SmartPreviewStatus::Current => 0,
+                crate::api::SmartPreviewStatus::OutOfDate => 1,
+                crate::api::SmartPreviewStatus::Missing => 2,
+                crate::api::SmartPreviewStatus::Unreadable => 3,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
     }
 }
 
@@ -253,10 +752,13 @@ impl SseEncode for () {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {}
 }
 
-impl SseEncode for i32 {
+impl SseEncode for usize {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        serializer.cursor.write_i32::<NativeEndian>(self).unwrap();
+        serializer
+            .cursor
+            .write_u64::<NativeEndian>(self as _)
+            .unwrap();
     }
 }
 
@@ -275,6 +777,7 @@ mod io {
     // Section: imports
 
     use super::*;
+    use crate::open_photo::*;
     use flutter_rust_bridge::for_generated::byteorder::{
         NativeEndian, ReadBytesExt, WriteBytesExt,
     };
@@ -287,6 +790,28 @@ mod io {
 
     // Section: dart2rust
 
+    impl CstDecode<OpenPhoto> for usize {
+        // Codec=Cst (C-struct based), see doc to use other codecs
+        fn cst_decode(self) -> OpenPhoto {
+            flutter_rust_bridge::for_generated::rust_auto_opaque_decode_owned(CstDecode::<
+                RustOpaqueNom<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<OpenPhoto>>,
+            >::cst_decode(
+                self
+            ))
+        }
+    }
+    impl
+        CstDecode<RustOpaqueNom<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<OpenPhoto>>>
+        for usize
+    {
+        // Codec=Cst (C-struct based), see doc to use other codecs
+        fn cst_decode(
+            self,
+        ) -> RustOpaqueNom<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<OpenPhoto>>
+        {
+            unsafe { decode_rust_opaque_nom(self as _) }
+        }
+    }
     impl CstDecode<String> for *mut wire_cst_list_prim_u_8_strict {
         // Codec=Cst (C-struct based), see doc to use other codecs
         fn cst_decode(self) -> String {
@@ -294,13 +819,27 @@ mod io {
             String::from_utf8(vec).unwrap()
         }
     }
-    impl CstDecode<crate::api::DemoImage> for wire_cst_demo_image {
+    impl CstDecode<crate::api::PhotoLabel> for *mut i32 {
         // Codec=Cst (C-struct based), see doc to use other codecs
-        fn cst_decode(self) -> crate::api::DemoImage {
-            crate::api::DemoImage {
-                rgba: self.rgba.cst_decode(),
-                render_micros: self.render_micros.cst_decode(),
-            }
+        fn cst_decode(self) -> crate::api::PhotoLabel {
+            let wrap = unsafe { flutter_rust_bridge::for_generated::box_from_leak_ptr(self) };
+            CstDecode::<crate::api::PhotoLabel>::cst_decode(*wrap).into()
+        }
+    }
+    impl CstDecode<u32> for *mut u32 {
+        // Codec=Cst (C-struct based), see doc to use other codecs
+        fn cst_decode(self) -> u32 {
+            unsafe { *flutter_rust_bridge::for_generated::box_from_leak_ptr(self) }
+        }
+    }
+    impl CstDecode<Vec<crate::api::Photo>> for *mut wire_cst_list_photo {
+        // Codec=Cst (C-struct based), see doc to use other codecs
+        fn cst_decode(self) -> Vec<crate::api::Photo> {
+            let vec = unsafe {
+                let wrap = flutter_rust_bridge::for_generated::box_from_leak_ptr(self);
+                flutter_rust_bridge::for_generated::vec_from_leak_ptr(wrap.ptr, wrap.len)
+            };
+            vec.into_iter().map(CstDecode::cst_decode).collect()
         }
     }
     impl CstDecode<Vec<u8>> for *mut wire_cst_list_prim_u_8_strict {
@@ -312,33 +851,162 @@ mod io {
             }
         }
     }
-    impl NewWithNullPtr for wire_cst_demo_image {
+    impl CstDecode<crate::api::Photo> for wire_cst_photo {
+        // Codec=Cst (C-struct based), see doc to use other codecs
+        fn cst_decode(self) -> crate::api::Photo {
+            crate::api::Photo {
+                raw_file: self.raw_file.cst_decode(),
+                copy: self.copy.cst_decode(),
+                name: self.name.cst_decode(),
+                rating: self.rating.cst_decode(),
+                label: self.label.cst_decode(),
+                smart_preview: self.smart_preview.cst_decode(),
+            }
+        }
+    }
+    impl CstDecode<crate::api::RenderedPhoto> for wire_cst_rendered_photo {
+        // Codec=Cst (C-struct based), see doc to use other codecs
+        fn cst_decode(self) -> crate::api::RenderedPhoto {
+            crate::api::RenderedPhoto {
+                width: self.width.cst_decode(),
+                height: self.height.cst_decode(),
+                rgba: self.rgba.cst_decode(),
+                render_micros: self.render_micros.cst_decode(),
+            }
+        }
+    }
+    impl NewWithNullPtr for wire_cst_photo {
         fn new_with_null_ptr() -> Self {
             Self {
+                raw_file: core::ptr::null_mut(),
+                copy: core::ptr::null_mut(),
+                name: core::ptr::null_mut(),
+                rating: Default::default(),
+                label: core::ptr::null_mut(),
+                smart_preview: Default::default(),
+            }
+        }
+    }
+    impl Default for wire_cst_photo {
+        fn default() -> Self {
+            Self::new_with_null_ptr()
+        }
+    }
+    impl NewWithNullPtr for wire_cst_rendered_photo {
+        fn new_with_null_ptr() -> Self {
+            Self {
+                width: Default::default(),
+                height: Default::default(),
                 rgba: core::ptr::null_mut(),
                 render_micros: Default::default(),
             }
         }
     }
-    impl Default for wire_cst_demo_image {
+    impl Default for wire_cst_rendered_photo {
         fn default() -> Self {
             Self::new_with_null_ptr()
         }
     }
 
     #[unsafe(no_mangle)]
-    pub extern "C" fn frbgen_rohditor_mobile_wire__crate__api__render_demo(
+    pub extern "C" fn frbgen_rohditor_mobile_wire__crate__open_photo__OpenPhoto_height(
+        that: usize,
+    ) -> flutter_rust_bridge::for_generated::WireSyncRust2DartDco {
+        wire__crate__open_photo__OpenPhoto_height_impl(that)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn frbgen_rohditor_mobile_wire__crate__open_photo__OpenPhoto_render(
         port_: i64,
-        width: u32,
-        height: u32,
+        that: usize,
+        long_edge: u32,
     ) {
-        wire__crate__api__render_demo_impl(port_, width, height)
+        wire__crate__open_photo__OpenPhoto_render_impl(port_, that, long_edge)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn frbgen_rohditor_mobile_wire__crate__open_photo__OpenPhoto_width(
+        that: usize,
+    ) -> flutter_rust_bridge::for_generated::WireSyncRust2DartDco {
+        wire__crate__open_photo__OpenPhoto_width_impl(that)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn frbgen_rohditor_mobile_wire__crate__api__list_photos(
+        port_: i64,
+        folder: *mut wire_cst_list_prim_u_8_strict,
+    ) {
+        wire__crate__api__list_photos_impl(port_, folder)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn frbgen_rohditor_mobile_wire__crate__api__open_photo(
+        port_: i64,
+        raw_file: *mut wire_cst_list_prim_u_8_strict,
+        copy: *mut u32,
+    ) {
+        wire__crate__api__open_photo_impl(port_, raw_file, copy)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn frbgen_rohditor_mobile_wire__crate__api__thumbnail(
+        port_: i64,
+        raw_file: *mut wire_cst_list_prim_u_8_strict,
+        copy: *mut u32,
+        long_edge: u32,
+        cache_folder: *mut wire_cst_list_prim_u_8_strict,
+    ) {
+        wire__crate__api__thumbnail_impl(port_, raw_file, copy, long_edge, cache_folder)
     }
 
     #[unsafe(no_mangle)]
     pub extern "C" fn frbgen_rohditor_mobile_wire__crate__api__version()
     -> flutter_rust_bridge::for_generated::WireSyncRust2DartDco {
         wire__crate__api__version_impl()
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn frbgen_rohditor_mobile_rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhoto(
+        ptr: *const std::ffi::c_void,
+    ) {
+        unsafe {
+            StdArc::<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<OpenPhoto>>::increment_strong_count(ptr as _);
+        }
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn frbgen_rohditor_mobile_rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhoto(
+        ptr: *const std::ffi::c_void,
+    ) {
+        unsafe {
+            StdArc::<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<OpenPhoto>>::decrement_strong_count(ptr as _);
+        }
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn frbgen_rohditor_mobile_cst_new_box_autoadd_photo_label(
+        value: i32,
+    ) -> *mut i32 {
+        flutter_rust_bridge::for_generated::new_leak_box_ptr(value)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn frbgen_rohditor_mobile_cst_new_box_autoadd_u_32(value: u32) -> *mut u32 {
+        flutter_rust_bridge::for_generated::new_leak_box_ptr(value)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn frbgen_rohditor_mobile_cst_new_list_photo(
+        len: i32,
+    ) -> *mut wire_cst_list_photo {
+        let wrap = wire_cst_list_photo {
+            ptr: flutter_rust_bridge::for_generated::new_leak_vec_ptr(
+                <wire_cst_photo>::new_with_null_ptr(),
+                len,
+            ),
+            len,
+        };
+        flutter_rust_bridge::for_generated::new_leak_box_ptr(wrap)
     }
 
     #[unsafe(no_mangle)]
@@ -354,15 +1022,33 @@ mod io {
 
     #[repr(C)]
     #[derive(Clone, Copy)]
-    pub struct wire_cst_demo_image {
-        rgba: *mut wire_cst_list_prim_u_8_strict,
-        render_micros: u32,
+    pub struct wire_cst_list_photo {
+        ptr: *mut wire_cst_photo,
+        len: i32,
     }
     #[repr(C)]
     #[derive(Clone, Copy)]
     pub struct wire_cst_list_prim_u_8_strict {
         ptr: *mut u8,
         len: i32,
+    }
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    pub struct wire_cst_photo {
+        raw_file: *mut wire_cst_list_prim_u_8_strict,
+        copy: *mut u32,
+        name: *mut wire_cst_list_prim_u_8_strict,
+        rating: u8,
+        label: *mut i32,
+        smart_preview: i32,
+    }
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    pub struct wire_cst_rendered_photo {
+        width: u32,
+        height: u32,
+        rgba: *mut wire_cst_list_prim_u_8_strict,
+        render_micros: u32,
     }
 }
 #[cfg(not(target_family = "wasm"))]
@@ -377,6 +1063,7 @@ mod web {
     // Section: imports
 
     use super::*;
+    use crate::open_photo::*;
     use flutter_rust_bridge::for_generated::byteorder::{
         NativeEndian, ReadBytesExt, WriteBytesExt,
     };
@@ -397,24 +1084,16 @@ mod web {
             self
         }
     }
-    impl CstDecode<crate::api::DemoImage>
+    impl CstDecode<Vec<crate::api::Photo>>
         for flutter_rust_bridge::for_generated::wasm_bindgen::JsValue
     {
         // Codec=Cst (C-struct based), see doc to use other codecs
-        fn cst_decode(self) -> crate::api::DemoImage {
-            let self_ = self
-                .dyn_into::<flutter_rust_bridge::for_generated::js_sys::Array>()
-                .unwrap();
-            assert_eq!(
-                self_.length(),
-                2,
-                "Expected 2 elements, got {}",
-                self_.length()
-            );
-            crate::api::DemoImage {
-                rgba: self_.get(0).cst_decode(),
-                render_micros: self_.get(1).cst_decode(),
-            }
+        fn cst_decode(self) -> Vec<crate::api::Photo> {
+            self.dyn_into::<flutter_rust_bridge::for_generated::js_sys::Array>()
+                .unwrap()
+                .iter()
+                .map(CstDecode::cst_decode)
+                .collect()
         }
     }
     impl CstDecode<Vec<u8>> for Box<[u8]> {
@@ -423,10 +1102,86 @@ mod web {
             self.into_vec()
         }
     }
+    impl CstDecode<crate::api::Photo> for flutter_rust_bridge::for_generated::wasm_bindgen::JsValue {
+        // Codec=Cst (C-struct based), see doc to use other codecs
+        fn cst_decode(self) -> crate::api::Photo {
+            let self_ = self
+                .dyn_into::<flutter_rust_bridge::for_generated::js_sys::Array>()
+                .unwrap();
+            assert_eq!(
+                self_.length(),
+                6,
+                "Expected 6 elements, got {}",
+                self_.length()
+            );
+            crate::api::Photo {
+                raw_file: self_.get(0).cst_decode(),
+                copy: self_.get(1).cst_decode(),
+                name: self_.get(2).cst_decode(),
+                rating: self_.get(3).cst_decode(),
+                label: self_.get(4).cst_decode(),
+                smart_preview: self_.get(5).cst_decode(),
+            }
+        }
+    }
+    impl CstDecode<crate::api::RenderedPhoto>
+        for flutter_rust_bridge::for_generated::wasm_bindgen::JsValue
+    {
+        // Codec=Cst (C-struct based), see doc to use other codecs
+        fn cst_decode(self) -> crate::api::RenderedPhoto {
+            let self_ = self
+                .dyn_into::<flutter_rust_bridge::for_generated::js_sys::Array>()
+                .unwrap();
+            assert_eq!(
+                self_.length(),
+                4,
+                "Expected 4 elements, got {}",
+                self_.length()
+            );
+            crate::api::RenderedPhoto {
+                width: self_.get(0).cst_decode(),
+                height: self_.get(1).cst_decode(),
+                rgba: self_.get(2).cst_decode(),
+                render_micros: self_.get(3).cst_decode(),
+            }
+        }
+    }
+    impl CstDecode<OpenPhoto> for flutter_rust_bridge::for_generated::wasm_bindgen::JsValue {
+        // Codec=Cst (C-struct based), see doc to use other codecs
+        fn cst_decode(self) -> OpenPhoto {
+            flutter_rust_bridge::for_generated::rust_auto_opaque_decode_owned(CstDecode::<
+                RustOpaqueNom<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<OpenPhoto>>,
+            >::cst_decode(
+                self
+            ))
+        }
+    }
+    impl
+        CstDecode<RustOpaqueNom<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<OpenPhoto>>>
+        for flutter_rust_bridge::for_generated::wasm_bindgen::JsValue
+    {
+        // Codec=Cst (C-struct based), see doc to use other codecs
+        fn cst_decode(
+            self,
+        ) -> RustOpaqueNom<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<OpenPhoto>>
+        {
+            #[cfg(target_pointer_width = "64")]
+            {
+                compile_error!("64-bit pointers are not supported.");
+            }
+            unsafe { decode_rust_opaque_nom((self.as_f64().unwrap() as usize) as _) }
+        }
+    }
     impl CstDecode<String> for flutter_rust_bridge::for_generated::wasm_bindgen::JsValue {
         // Codec=Cst (C-struct based), see doc to use other codecs
         fn cst_decode(self) -> String {
             self.as_string().expect("non-UTF-8 string, or not a string")
+        }
+    }
+    impl CstDecode<i32> for flutter_rust_bridge::for_generated::wasm_bindgen::JsValue {
+        // Codec=Cst (C-struct based), see doc to use other codecs
+        fn cst_decode(self) -> i32 {
+            self.unchecked_into_f64() as _
         }
     }
     impl CstDecode<Vec<u8>> for flutter_rust_bridge::for_generated::wasm_bindgen::JsValue {
@@ -435,6 +1190,22 @@ mod web {
             self.unchecked_into::<flutter_rust_bridge::for_generated::js_sys::Uint8Array>()
                 .to_vec()
                 .into()
+        }
+    }
+    impl CstDecode<crate::api::PhotoLabel>
+        for flutter_rust_bridge::for_generated::wasm_bindgen::JsValue
+    {
+        // Codec=Cst (C-struct based), see doc to use other codecs
+        fn cst_decode(self) -> crate::api::PhotoLabel {
+            (self.unchecked_into_f64() as i32).cst_decode()
+        }
+    }
+    impl CstDecode<crate::api::SmartPreviewStatus>
+        for flutter_rust_bridge::for_generated::wasm_bindgen::JsValue
+    {
+        // Codec=Cst (C-struct based), see doc to use other codecs
+        fn cst_decode(self) -> crate::api::SmartPreviewStatus {
+            (self.unchecked_into_f64() as i32).cst_decode()
         }
     }
     impl CstDecode<u32> for flutter_rust_bridge::for_generated::wasm_bindgen::JsValue {
@@ -449,19 +1220,85 @@ mod web {
             self.unchecked_into_f64() as _
         }
     }
+    impl CstDecode<usize> for flutter_rust_bridge::for_generated::wasm_bindgen::JsValue {
+        // Codec=Cst (C-struct based), see doc to use other codecs
+        fn cst_decode(self) -> usize {
+            ::std::convert::TryInto::<u64>::try_into(self).unwrap() as _
+        }
+    }
 
     #[wasm_bindgen]
-    pub fn wire__crate__api__render_demo(
+    pub fn wire__crate__open_photo__OpenPhoto_height(
+        that: flutter_rust_bridge::for_generated::wasm_bindgen::JsValue,
+    ) -> flutter_rust_bridge::for_generated::WireSyncRust2DartDco {
+        wire__crate__open_photo__OpenPhoto_height_impl(that)
+    }
+
+    #[wasm_bindgen]
+    pub fn wire__crate__open_photo__OpenPhoto_render(
         port_: flutter_rust_bridge::for_generated::MessagePort,
-        width: u32,
-        height: u32,
+        that: flutter_rust_bridge::for_generated::wasm_bindgen::JsValue,
+        long_edge: u32,
     ) {
-        wire__crate__api__render_demo_impl(port_, width, height)
+        wire__crate__open_photo__OpenPhoto_render_impl(port_, that, long_edge)
+    }
+
+    #[wasm_bindgen]
+    pub fn wire__crate__open_photo__OpenPhoto_width(
+        that: flutter_rust_bridge::for_generated::wasm_bindgen::JsValue,
+    ) -> flutter_rust_bridge::for_generated::WireSyncRust2DartDco {
+        wire__crate__open_photo__OpenPhoto_width_impl(that)
+    }
+
+    #[wasm_bindgen]
+    pub fn wire__crate__api__list_photos(
+        port_: flutter_rust_bridge::for_generated::MessagePort,
+        folder: String,
+    ) {
+        wire__crate__api__list_photos_impl(port_, folder)
+    }
+
+    #[wasm_bindgen]
+    pub fn wire__crate__api__open_photo(
+        port_: flutter_rust_bridge::for_generated::MessagePort,
+        raw_file: String,
+        copy: flutter_rust_bridge::for_generated::wasm_bindgen::JsValue,
+    ) {
+        wire__crate__api__open_photo_impl(port_, raw_file, copy)
+    }
+
+    #[wasm_bindgen]
+    pub fn wire__crate__api__thumbnail(
+        port_: flutter_rust_bridge::for_generated::MessagePort,
+        raw_file: String,
+        copy: flutter_rust_bridge::for_generated::wasm_bindgen::JsValue,
+        long_edge: u32,
+        cache_folder: String,
+    ) {
+        wire__crate__api__thumbnail_impl(port_, raw_file, copy, long_edge, cache_folder)
     }
 
     #[wasm_bindgen]
     pub fn wire__crate__api__version() -> flutter_rust_bridge::for_generated::WireSyncRust2DartDco {
         wire__crate__api__version_impl()
+    }
+
+    #[wasm_bindgen]
+    pub fn rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhoto(
+        ptr: *const std::ffi::c_void,
+    ) {
+        unsafe {
+            StdArc::<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<OpenPhoto>>::increment_strong_count(ptr as _);
+        }
+    }
+
+    #[wasm_bindgen]
+    pub fn rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhoto(
+        ptr: *const std::ffi::c_void,
+    ) {
+        unsafe {
+            StdArc::<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<OpenPhoto>>::decrement_strong_count(ptr as _);
+        }
     }
 }
 #[cfg(target_family = "wasm")]

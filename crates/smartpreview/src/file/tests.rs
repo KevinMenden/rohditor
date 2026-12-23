@@ -5,7 +5,7 @@ use rohditor_image::{LinearRgbImage, LinearRgbSpace};
 
 use super::{
     HEADER_BYTES, decode_smart_preview, encode_smart_preview, read_smart_preview,
-    smart_preview_path, write_smart_preview,
+    read_smart_preview_metadata, smart_preview_path, write_smart_preview,
 };
 use crate::test_support::{metadata, synthetic_photo};
 use crate::{SmartPreview, SmartPreviewError};
@@ -144,6 +144,32 @@ fn damaged_pixels_and_trailing_data_are_rejected() {
             Err(SmartPreviewError::Damaged { .. })
         ));
     }
+}
+
+#[test]
+fn the_metadata_is_read_without_the_pixels() {
+    let directory = TestDirectory::new("metadata");
+    let path = directory.0.join("photo.ARW.rohsmart");
+    let bytes = encode_smart_preview(&small_preview()).unwrap();
+    let metadata_end = bytes.len() - pixel_bytes(&bytes);
+    fs::write(&path, &bytes[..metadata_end]).unwrap();
+    assert_eq!(read_smart_preview_metadata(&path).unwrap(), metadata());
+
+    fs::write(&path, &bytes[..metadata_end - 1]).unwrap();
+    assert!(matches!(
+        read_smart_preview_metadata(&path),
+        Err(SmartPreviewError::Truncated)
+    ));
+    fs::write(&path, [b'x'; HEADER_BYTES]).unwrap();
+    assert!(matches!(
+        read_smart_preview_metadata(&path),
+        Err(SmartPreviewError::WrongMagic)
+    ));
+}
+
+/// The length of the pixel data that the header names.
+fn pixel_bytes(bytes: &[u8]) -> usize {
+    u64::from_le_bytes(bytes[16..24].try_into().unwrap()) as usize
 }
 
 /// The baseline for a lossy encoding (#595). Run with `--nocapture` to see the size.

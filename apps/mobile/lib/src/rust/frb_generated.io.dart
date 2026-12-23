@@ -10,6 +10,7 @@ import 'dart:convert';
 import 'dart:ffi' as ffi;
 
 import 'frb_generated.dart';
+import 'open_photo.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated_io.dart';
 
@@ -21,14 +22,63 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     required super.portManager,
   });
 
+  CrossPlatformFinalizerArg
+  get rust_arc_decrement_strong_count_OpenPhotoPtr => wire
+      ._rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhotoPtr;
+
+  @protected
+  OpenPhoto
+  dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhoto(
+    dynamic raw,
+  );
+
+  @protected
+  OpenPhoto
+  dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhoto(
+    dynamic raw,
+  );
+
+  @protected
+  OpenPhoto
+  dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhoto(
+    dynamic raw,
+  );
+
   @protected
   String dco_decode_String(dynamic raw);
 
   @protected
-  DemoImage dco_decode_demo_image(dynamic raw);
+  PhotoLabel dco_decode_box_autoadd_photo_label(dynamic raw);
+
+  @protected
+  int dco_decode_box_autoadd_u_32(dynamic raw);
+
+  @protected
+  int dco_decode_i_32(dynamic raw);
+
+  @protected
+  List<Photo> dco_decode_list_photo(dynamic raw);
 
   @protected
   Uint8List dco_decode_list_prim_u_8_strict(dynamic raw);
+
+  @protected
+  PhotoLabel? dco_decode_opt_box_autoadd_photo_label(dynamic raw);
+
+  @protected
+  int? dco_decode_opt_box_autoadd_u_32(dynamic raw);
+
+  @protected
+  Photo dco_decode_photo(dynamic raw);
+
+  @protected
+  PhotoLabel dco_decode_photo_label(dynamic raw);
+
+  @protected
+  RenderedPhoto dco_decode_rendered_photo(dynamic raw);
+
+  @protected
+  SmartPreviewStatus dco_decode_smart_preview_status(dynamic raw);
 
   @protected
   int dco_decode_u_32(dynamic raw);
@@ -40,13 +90,65 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void dco_decode_unit(dynamic raw);
 
   @protected
+  BigInt dco_decode_usize(dynamic raw);
+
+  @protected
+  OpenPhoto
+  sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhoto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  OpenPhoto
+  sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhoto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  OpenPhoto
+  sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhoto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   String sse_decode_String(SseDeserializer deserializer);
 
   @protected
-  DemoImage sse_decode_demo_image(SseDeserializer deserializer);
+  PhotoLabel sse_decode_box_autoadd_photo_label(SseDeserializer deserializer);
+
+  @protected
+  int sse_decode_box_autoadd_u_32(SseDeserializer deserializer);
+
+  @protected
+  int sse_decode_i_32(SseDeserializer deserializer);
+
+  @protected
+  List<Photo> sse_decode_list_photo(SseDeserializer deserializer);
 
   @protected
   Uint8List sse_decode_list_prim_u_8_strict(SseDeserializer deserializer);
+
+  @protected
+  PhotoLabel? sse_decode_opt_box_autoadd_photo_label(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  int? sse_decode_opt_box_autoadd_u_32(SseDeserializer deserializer);
+
+  @protected
+  Photo sse_decode_photo(SseDeserializer deserializer);
+
+  @protected
+  PhotoLabel sse_decode_photo_label(SseDeserializer deserializer);
+
+  @protected
+  RenderedPhoto sse_decode_rendered_photo(SseDeserializer deserializer);
+
+  @protected
+  SmartPreviewStatus sse_decode_smart_preview_status(
+    SseDeserializer deserializer,
+  );
 
   @protected
   int sse_decode_u_32(SseDeserializer deserializer);
@@ -58,7 +160,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_decode_unit(SseDeserializer deserializer);
 
   @protected
-  int sse_decode_i_32(SseDeserializer deserializer);
+  BigInt sse_decode_usize(SseDeserializer deserializer);
 
   @protected
   bool sse_decode_bool(SseDeserializer deserializer);
@@ -67,6 +169,28 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ffi.Pointer<wire_cst_list_prim_u_8_strict> cst_encode_String(String raw) {
     // Codec=Cst (C-struct based), see doc to use other codecs
     return cst_encode_list_prim_u_8_strict(utf8.encoder.convert(raw));
+  }
+
+  @protected
+  ffi.Pointer<ffi.Int32> cst_encode_box_autoadd_photo_label(PhotoLabel raw) {
+    // Codec=Cst (C-struct based), see doc to use other codecs
+    return wire.cst_new_box_autoadd_photo_label(cst_encode_photo_label(raw));
+  }
+
+  @protected
+  ffi.Pointer<ffi.Uint32> cst_encode_box_autoadd_u_32(int raw) {
+    // Codec=Cst (C-struct based), see doc to use other codecs
+    return wire.cst_new_box_autoadd_u_32(cst_encode_u_32(raw));
+  }
+
+  @protected
+  ffi.Pointer<wire_cst_list_photo> cst_encode_list_photo(List<Photo> raw) {
+    // Codec=Cst (C-struct based), see doc to use other codecs
+    final ans = wire.cst_new_list_photo(raw.length);
+    for (var i = 0; i < raw.length; ++i) {
+      cst_api_fill_to_wire_photo(raw[i], ans.ref.ptr[i]);
+    }
+    return ans;
   }
 
   @protected
@@ -80,13 +204,74 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   }
 
   @protected
-  void cst_api_fill_to_wire_demo_image(
-    DemoImage apiObj,
-    wire_cst_demo_image wireObj,
+  ffi.Pointer<ffi.Int32> cst_encode_opt_box_autoadd_photo_label(
+    PhotoLabel? raw,
   ) {
+    // Codec=Cst (C-struct based), see doc to use other codecs
+    return raw == null ? ffi.nullptr : cst_encode_box_autoadd_photo_label(raw);
+  }
+
+  @protected
+  ffi.Pointer<ffi.Uint32> cst_encode_opt_box_autoadd_u_32(int? raw) {
+    // Codec=Cst (C-struct based), see doc to use other codecs
+    return raw == null ? ffi.nullptr : cst_encode_box_autoadd_u_32(raw);
+  }
+
+  @protected
+  int cst_encode_usize(BigInt raw) {
+    // Codec=Cst (C-struct based), see doc to use other codecs
+    return raw.toSigned(64).toInt();
+  }
+
+  @protected
+  void cst_api_fill_to_wire_photo(Photo apiObj, wire_cst_photo wireObj) {
+    wireObj.raw_file = cst_encode_String(apiObj.rawFile);
+    wireObj.copy = cst_encode_opt_box_autoadd_u_32(apiObj.copy);
+    wireObj.name = cst_encode_String(apiObj.name);
+    wireObj.rating = cst_encode_u_8(apiObj.rating);
+    wireObj.label = cst_encode_opt_box_autoadd_photo_label(apiObj.label);
+    wireObj.smart_preview = cst_encode_smart_preview_status(
+      apiObj.smartPreview,
+    );
+  }
+
+  @protected
+  void cst_api_fill_to_wire_rendered_photo(
+    RenderedPhoto apiObj,
+    wire_cst_rendered_photo wireObj,
+  ) {
+    wireObj.width = cst_encode_u_32(apiObj.width);
+    wireObj.height = cst_encode_u_32(apiObj.height);
     wireObj.rgba = cst_encode_list_prim_u_8_strict(apiObj.rgba);
     wireObj.render_micros = cst_encode_u_32(apiObj.renderMicros);
   }
+
+  @protected
+  int
+  cst_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhoto(
+    OpenPhoto raw,
+  );
+
+  @protected
+  int
+  cst_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhoto(
+    OpenPhoto raw,
+  );
+
+  @protected
+  int
+  cst_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhoto(
+    OpenPhoto raw,
+  );
+
+  @protected
+  int cst_encode_i_32(int raw);
+
+  @protected
+  int cst_encode_photo_label(PhotoLabel raw);
+
+  @protected
+  int cst_encode_smart_preview_status(SmartPreviewStatus raw);
 
   @protected
   int cst_encode_u_32(int raw);
@@ -98,14 +283,71 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void cst_encode_unit(void raw);
 
   @protected
+  void
+  sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhoto(
+    OpenPhoto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhoto(
+    OpenPhoto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhoto(
+    OpenPhoto self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_String(String self, SseSerializer serializer);
 
   @protected
-  void sse_encode_demo_image(DemoImage self, SseSerializer serializer);
+  void sse_encode_box_autoadd_photo_label(
+    PhotoLabel self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_u_32(int self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_i_32(int self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_photo(List<Photo> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_prim_u_8_strict(
     Uint8List self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_photo_label(
+    PhotoLabel? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_u_32(int? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_photo(Photo self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_photo_label(PhotoLabel self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_rendered_photo(RenderedPhoto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_smart_preview_status(
+    SmartPreviewStatus self,
     SseSerializer serializer,
   );
 
@@ -119,7 +361,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_unit(void self, SseSerializer serializer);
 
   @protected
-  void sse_encode_i_32(int self, SseSerializer serializer);
+  void sse_encode_usize(BigInt self, SseSerializer serializer);
 
   @protected
   void sse_encode_bool(bool self, SseSerializer serializer);
@@ -151,6 +393,40 @@ class RustLibWire implements BaseWire {
     ffi.Pointer<T> Function<T extends ffi.NativeType>(String symbolName) lookup,
   ) : _lookup = lookup;
 
+  ffi.Pointer<ffi.Int32> cst_new_box_autoadd_photo_label(int value) {
+    return _cst_new_box_autoadd_photo_label(value);
+  }
+
+  late final _cst_new_box_autoadd_photo_labelPtr =
+      _lookup<ffi.NativeFunction<ffi.Pointer<ffi.Int32> Function(ffi.Int32)>>(
+        'frbgen_rohditor_mobile_cst_new_box_autoadd_photo_label',
+      );
+  late final _cst_new_box_autoadd_photo_label =
+      _cst_new_box_autoadd_photo_labelPtr
+          .asFunction<ffi.Pointer<ffi.Int32> Function(int)>();
+
+  ffi.Pointer<ffi.Uint32> cst_new_box_autoadd_u_32(int value) {
+    return _cst_new_box_autoadd_u_32(value);
+  }
+
+  late final _cst_new_box_autoadd_u_32Ptr =
+      _lookup<ffi.NativeFunction<ffi.Pointer<ffi.Uint32> Function(ffi.Uint32)>>(
+        'frbgen_rohditor_mobile_cst_new_box_autoadd_u_32',
+      );
+  late final _cst_new_box_autoadd_u_32 = _cst_new_box_autoadd_u_32Ptr
+      .asFunction<ffi.Pointer<ffi.Uint32> Function(int)>();
+
+  ffi.Pointer<wire_cst_list_photo> cst_new_list_photo(int len) {
+    return _cst_new_list_photo(len);
+  }
+
+  late final _cst_new_list_photoPtr =
+      _lookup<
+        ffi.NativeFunction<ffi.Pointer<wire_cst_list_photo> Function(ffi.Int32)>
+      >('frbgen_rohditor_mobile_cst_new_list_photo');
+  late final _cst_new_list_photo = _cst_new_list_photoPtr
+      .asFunction<ffi.Pointer<wire_cst_list_photo> Function(int)>();
+
   ffi.Pointer<wire_cst_list_prim_u_8_strict> cst_new_list_prim_u_8_strict(
     int len,
   ) {
@@ -177,6 +453,40 @@ class RustLibWire implements BaseWire {
   late final _dummy_method_to_enforce_bundling =
       _dummy_method_to_enforce_bundlingPtr.asFunction<int Function()>();
 
+  void
+  rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhoto(
+    ffi.Pointer<ffi.Void> ptr,
+  ) {
+    return _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhoto(
+      ptr,
+    );
+  }
+
+  late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhotoPtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>>(
+        'frbgen_rohditor_mobile_rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhoto',
+      );
+  late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhoto =
+      _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhotoPtr
+          .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
+
+  void
+  rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhoto(
+    ffi.Pointer<ffi.Void> ptr,
+  ) {
+    return _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhoto(
+      ptr,
+    );
+  }
+
+  late final _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhotoPtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>>(
+        'frbgen_rohditor_mobile_rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhoto',
+      );
+  late final _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhoto =
+      _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhotoPtr
+          .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
+
   void store_dart_post_cobject(DartPostCObjectFnType ptr) {
     return _store_dart_post_cobject(ptr);
   }
@@ -188,16 +498,92 @@ class RustLibWire implements BaseWire {
   late final _store_dart_post_cobject = _store_dart_post_cobjectPtr
       .asFunction<void Function(DartPostCObjectFnType)>();
 
-  void wire__crate__api__render_demo(int port_, int width, int height) {
-    return _wire__crate__api__render_demo(port_, width, height);
+  void wire__crate__api__list_photos(
+    int port_,
+    ffi.Pointer<wire_cst_list_prim_u_8_strict> folder,
+  ) {
+    return _wire__crate__api__list_photos(port_, folder);
   }
 
-  late final _wire__crate__api__render_demoPtr =
+  late final _wire__crate__api__list_photosPtr =
       _lookup<
-        ffi.NativeFunction<ffi.Void Function(ffi.Int64, ffi.Uint32, ffi.Uint32)>
-      >('frbgen_rohditor_mobile_wire__crate__api__render_demo');
-  late final _wire__crate__api__render_demo = _wire__crate__api__render_demoPtr
-      .asFunction<void Function(int, int, int)>();
+        ffi.NativeFunction<
+          ffi.Void Function(
+            ffi.Int64,
+            ffi.Pointer<wire_cst_list_prim_u_8_strict>,
+          )
+        >
+      >('frbgen_rohditor_mobile_wire__crate__api__list_photos');
+  late final _wire__crate__api__list_photos = _wire__crate__api__list_photosPtr
+      .asFunction<
+        void Function(int, ffi.Pointer<wire_cst_list_prim_u_8_strict>)
+      >();
+
+  void wire__crate__api__open_photo(
+    int port_,
+    ffi.Pointer<wire_cst_list_prim_u_8_strict> raw_file,
+    ffi.Pointer<ffi.Uint32> copy,
+  ) {
+    return _wire__crate__api__open_photo(port_, raw_file, copy);
+  }
+
+  late final _wire__crate__api__open_photoPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Void Function(
+            ffi.Int64,
+            ffi.Pointer<wire_cst_list_prim_u_8_strict>,
+            ffi.Pointer<ffi.Uint32>,
+          )
+        >
+      >('frbgen_rohditor_mobile_wire__crate__api__open_photo');
+  late final _wire__crate__api__open_photo = _wire__crate__api__open_photoPtr
+      .asFunction<
+        void Function(
+          int,
+          ffi.Pointer<wire_cst_list_prim_u_8_strict>,
+          ffi.Pointer<ffi.Uint32>,
+        )
+      >();
+
+  void wire__crate__api__thumbnail(
+    int port_,
+    ffi.Pointer<wire_cst_list_prim_u_8_strict> raw_file,
+    ffi.Pointer<ffi.Uint32> copy,
+    int long_edge,
+    ffi.Pointer<wire_cst_list_prim_u_8_strict> cache_folder,
+  ) {
+    return _wire__crate__api__thumbnail(
+      port_,
+      raw_file,
+      copy,
+      long_edge,
+      cache_folder,
+    );
+  }
+
+  late final _wire__crate__api__thumbnailPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Void Function(
+            ffi.Int64,
+            ffi.Pointer<wire_cst_list_prim_u_8_strict>,
+            ffi.Pointer<ffi.Uint32>,
+            ffi.Uint32,
+            ffi.Pointer<wire_cst_list_prim_u_8_strict>,
+          )
+        >
+      >('frbgen_rohditor_mobile_wire__crate__api__thumbnail');
+  late final _wire__crate__api__thumbnail = _wire__crate__api__thumbnailPtr
+      .asFunction<
+        void Function(
+          int,
+          ffi.Pointer<wire_cst_list_prim_u_8_strict>,
+          ffi.Pointer<ffi.Uint32>,
+          int,
+          ffi.Pointer<wire_cst_list_prim_u_8_strict>,
+        )
+      >();
 
   WireSyncRust2DartDco wire__crate__api__version() {
     return _wire__crate__api__version();
@@ -209,6 +595,48 @@ class RustLibWire implements BaseWire {
       );
   late final _wire__crate__api__version = _wire__crate__api__versionPtr
       .asFunction<WireSyncRust2DartDco Function()>();
+
+  WireSyncRust2DartDco wire__crate__open_photo__OpenPhoto_height(int that) {
+    return _wire__crate__open_photo__OpenPhoto_height(that);
+  }
+
+  late final _wire__crate__open_photo__OpenPhoto_heightPtr =
+      _lookup<ffi.NativeFunction<WireSyncRust2DartDco Function(ffi.UintPtr)>>(
+        'frbgen_rohditor_mobile_wire__crate__open_photo__OpenPhoto_height',
+      );
+  late final _wire__crate__open_photo__OpenPhoto_height =
+      _wire__crate__open_photo__OpenPhoto_heightPtr
+          .asFunction<WireSyncRust2DartDco Function(int)>();
+
+  void wire__crate__open_photo__OpenPhoto_render(
+    int port_,
+    int that,
+    int long_edge,
+  ) {
+    return _wire__crate__open_photo__OpenPhoto_render(port_, that, long_edge);
+  }
+
+  late final _wire__crate__open_photo__OpenPhoto_renderPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Void Function(ffi.Int64, ffi.UintPtr, ffi.Uint32)
+        >
+      >('frbgen_rohditor_mobile_wire__crate__open_photo__OpenPhoto_render');
+  late final _wire__crate__open_photo__OpenPhoto_render =
+      _wire__crate__open_photo__OpenPhoto_renderPtr
+          .asFunction<void Function(int, int, int)>();
+
+  WireSyncRust2DartDco wire__crate__open_photo__OpenPhoto_width(int that) {
+    return _wire__crate__open_photo__OpenPhoto_width(that);
+  }
+
+  late final _wire__crate__open_photo__OpenPhoto_widthPtr =
+      _lookup<ffi.NativeFunction<WireSyncRust2DartDco Function(ffi.UintPtr)>>(
+        'frbgen_rohditor_mobile_wire__crate__open_photo__OpenPhoto_width',
+      );
+  late final _wire__crate__open_photo__OpenPhoto_width =
+      _wire__crate__open_photo__OpenPhoto_widthPtr
+          .asFunction<WireSyncRust2DartDco Function(int)>();
 }
 
 typedef DartPort = ffi.Int64;
@@ -224,19 +652,19 @@ typedef DartDartPostCObjectFnTypeFunction = bool Function(
   ffi.Pointer<ffi.Void> message,
 );
 
-final class wire_cst_demo_image extends ffi.Struct {
-  external ffi.Pointer<wire_cst_list_prim_u_8_strict> rgba;
+final class wire_cst_list_photo extends ffi.Struct {
+  external ffi.Pointer<wire_cst_photo> ptr;
 
-  @ffi.Uint32()
-  external int render_micros;
+  @ffi.Int32()
+  external int len;
 
-  static ffi.Pointer<wire_cst_demo_image> $allocate(
+  static ffi.Pointer<wire_cst_list_photo> $allocate(
     ffi.Allocator $allocator, {
-    required ffi.Pointer<wire_cst_list_prim_u_8_strict> rgba,
-    required int render_micros,
-  }) => $allocator<wire_cst_demo_image>()
-    ..ref.rgba = rgba
-    ..ref.render_micros = render_micros;
+    required ffi.Pointer<wire_cst_photo> ptr,
+    required int len,
+  }) => $allocator<wire_cst_list_photo>()
+    ..ref.ptr = ptr
+    ..ref.len = len;
 }
 
 final class wire_cst_list_prim_u_8_strict extends ffi.Struct {
@@ -252,4 +680,61 @@ final class wire_cst_list_prim_u_8_strict extends ffi.Struct {
   }) => $allocator<wire_cst_list_prim_u_8_strict>()
     ..ref.ptr = ptr
     ..ref.len = len;
+}
+
+final class wire_cst_photo extends ffi.Struct {
+  external ffi.Pointer<wire_cst_list_prim_u_8_strict> raw_file;
+
+  external ffi.Pointer<ffi.Uint32> copy;
+
+  external ffi.Pointer<wire_cst_list_prim_u_8_strict> name;
+
+  @ffi.Uint8()
+  external int rating;
+
+  external ffi.Pointer<ffi.Int32> label;
+
+  @ffi.Int32()
+  external int smart_preview;
+
+  static ffi.Pointer<wire_cst_photo> $allocate(
+    ffi.Allocator $allocator, {
+    required ffi.Pointer<wire_cst_list_prim_u_8_strict> raw_file,
+    required ffi.Pointer<ffi.Uint32> copy,
+    required ffi.Pointer<wire_cst_list_prim_u_8_strict> name,
+    required int rating,
+    required ffi.Pointer<ffi.Int32> label,
+    required int smart_preview,
+  }) => $allocator<wire_cst_photo>()
+    ..ref.raw_file = raw_file
+    ..ref.copy = copy
+    ..ref.name = name
+    ..ref.rating = rating
+    ..ref.label = label
+    ..ref.smart_preview = smart_preview;
+}
+
+final class wire_cst_rendered_photo extends ffi.Struct {
+  @ffi.Uint32()
+  external int width;
+
+  @ffi.Uint32()
+  external int height;
+
+  external ffi.Pointer<wire_cst_list_prim_u_8_strict> rgba;
+
+  @ffi.Uint32()
+  external int render_micros;
+
+  static ffi.Pointer<wire_cst_rendered_photo> $allocate(
+    ffi.Allocator $allocator, {
+    required int width,
+    required int height,
+    required ffi.Pointer<wire_cst_list_prim_u_8_strict> rgba,
+    required int render_micros,
+  }) => $allocator<wire_cst_rendered_photo>()
+    ..ref.width = width
+    ..ref.height = height
+    ..ref.rgba = rgba
+    ..ref.render_micros = render_micros;
 }

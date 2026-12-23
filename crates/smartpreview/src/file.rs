@@ -81,22 +81,10 @@ pub fn encode_smart_preview(preview: &SmartPreview) -> Result<Vec<u8>, SmartPrev
 /// truncated or damaged.
 pub fn decode_smart_preview(bytes: &[u8]) -> Result<SmartPreview, SmartPreviewError> {
     let mut rest = bytes;
-    if take(&mut rest)? != MAGIC {
-        return Err(SmartPreviewError::WrongMagic);
-    }
-    let version = u32::from_le_bytes(take(&mut rest)?);
-    if version != FORMAT_VERSION {
-        return Err(SmartPreviewError::UnsupportedVersion { found: version });
-    }
-    let metadata_bytes = u32::from_le_bytes(take(&mut rest)?) as usize;
-    let pixel_bytes = u64::from_le_bytes(take(&mut rest)?);
-    if metadata_bytes > MAX_METADATA_BYTES {
-        return Err(SmartPreviewError::Damaged {
-            reason: "the metadata is too long".to_owned(),
-        });
-    }
+    let header = Header::read(take(&mut rest)?)?;
+    let pixel_bytes = header.pixel_bytes;
     let (metadata, pixels) = rest
-        .split_at_checked(metadata_bytes)
+        .split_at_checked(header.metadata_bytes)
         .ok_or(SmartPreviewError::Truncated)?;
     if (pixels.len() as u64) < pixel_bytes {
         return Err(SmartPreviewError::Truncated);
@@ -107,9 +95,7 @@ pub fn decode_smart_preview(bytes: &[u8]) -> Result<SmartPreview, SmartPreviewEr
         });
     }
 
-    let stored: StoredMetadata<SmartPreviewMetadata> =
-        serde_json::from_slice(metadata).map_err(|error| damaged_metadata(&error))?;
-    check_dimensions(stored.width, stored.height)?;
+    let stored = parse_metadata(metadata)?;
     let image = pixels::decompress(pixels, stored.width, stored.height)?;
     SmartPreview::new(image, stored.metadata)
 }
@@ -130,6 +116,29 @@ pub fn read_smart_preview(path: &Path) -> Result<SmartPreview, SmartPreviewError
         });
     }
     decode_smart_preview(&bytes)
+}
+
+/// Read only what a smart preview file says about itself, not its pixels: enough to tell whether it
+/// is out of date.
+///
+/// # Errors
+///
+/// When the file cannot be read, is not a smart preview, or its start is damaged. Damaged pixels
+/// go unnoticed.
+pub fn read_smart_preview_metadata(path: &Path) -> Result<SmartPreviewMetadata, SmartPreviewError> {
+    let failed = |source: io::Error| {
+        if source.kind() == io::ErrorKind::UnexpectedEof {
+            SmartPreviewError::Truncated
+        } else {
+            io_error("read", path, source)
+        }
+    };
+    let mut file = File::open(path).map_err(failed)?;
+    let mut header = [0; HEADER_BYTES];
+    file.read_exact(&mut header).map_err(failed)?;
+    let mut metadata = vec![0; Header::read(header)?.metadata_bytes];
+    file.read_exact(&mut metadata).map_err(failed)?;
+    Ok(parse_metadata(&metadata)?.metadata)
 }
 
 /// Write a smart preview file, replacing an older one. The complete file is written beside the
@@ -165,6 +174,42 @@ fn write_new_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let mut file = OpenOptions::new().write(true).create_new(true).open(path)?;
     file.write_all(bytes)?;
     file.sync_all()
+}
+
+/// The checked fixed-size start of the file, after which come the metadata and the pixels.
+struct Header {
+    metadata_bytes: usize,
+    pixel_bytes: u64,
+}
+
+impl Header {
+    fn read(bytes: [u8; HEADER_BYTES]) -> Result<Self, SmartPreviewError> {
+        let mut rest = bytes.as_slice();
+        if take(&mut rest)? != MAGIC {
+            return Err(SmartPreviewError::WrongMagic);
+        }
+        let version = u32::from_le_bytes(take(&mut rest)?);
+        if version != FORMAT_VERSION {
+            return Err(SmartPreviewError::UnsupportedVersion { found: version });
+        }
+        let metadata_bytes = u32::from_le_bytes(take(&mut rest)?) as usize;
+        if metadata_bytes > MAX_METADATA_BYTES {
+            return Err(SmartPreviewError::Damaged {
+                reason: "the metadata is too long".to_owned(),
+            });
+        }
+        Ok(Self {
+            metadata_bytes,
+            pixel_bytes: u64::from_le_bytes(take(&mut rest)?),
+        })
+    }
+}
+
+fn parse_metadata(json: &[u8]) -> Result<StoredMetadata<SmartPreviewMetadata>, SmartPreviewError> {
+    let stored: StoredMetadata<SmartPreviewMetadata> =
+        serde_json::from_slice(json).map_err(|error| damaged_metadata(&error))?;
+    check_dimensions(stored.width, stored.height)?;
+    Ok(stored)
 }
 
 /// Take the next `N` bytes off the front of `bytes`.

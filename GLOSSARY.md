@@ -420,5 +420,5 @@ _Avoid_: skin, color scheme
 ### Phone app
 
 **Phone app**:
-The Flutter app in `apps/mobile` for viewing photos and making light edits on a phone (Android first). Its Rust crate `rohditor-mobile` does all image work; Dart only draws the UI and the finished pixels.
+The Flutter app in `apps/mobile` for viewing photos and making light edits on a phone (Android first). Its Rust crate `rohditor-mobile` does all image work; Dart only draws the UI and the finished pixels. It shows a folder of **Smart previews** and **Sidecars**, not RAW files: a grid of thumbnails, and a viewer that opens one photo at a time.
 _Avoid_: mobile client, companion app

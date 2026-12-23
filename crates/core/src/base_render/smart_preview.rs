@@ -80,6 +80,20 @@ pub fn render_from_smart_preview(
     Ok(rendered.image)
 }
 
+/// Width and height of the upright, cropped photo at the full size of its smart preview, which is
+/// the largest that [`render_from_smart_preview`] returns.
+///
+/// # Errors
+///
+/// Returns [`PipelineError`] when the recipe's geometry is invalid.
+pub fn smart_preview_dimensions(
+    preview: &SmartPreview,
+    recipe: &EditRecipe,
+) -> Result<(usize, usize), PipelineError> {
+    let orientation = preview.metadata().source_orientation;
+    Ok(output_geometry(preview.image(), orientation, recipe)?.output_dimensions())
+}
+
 fn without_local_detail(recipe: &EditRecipe) -> EditRecipe {
     let mut recipe = recipe.clone();
     for layer in &mut recipe.local.layers {

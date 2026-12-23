@@ -12,10 +12,19 @@ crate-type = ["cdylib", "staticlib", "rlib"]
 [dependencies]
 # Pinned exactly: the Dart package and the code generator must have the same version.
 flutter_rust_bridge = "=2.13.0"
-rohditor-color = { path = "../../../crates/color" }
+image.workspace = true
+# Without `raw`, core has none of the RAW-side code the phone app must not contain.
+rohditor-core = { path = "../../../crates/core", default-features = false }
 rohditor-edit = { path = "../../../crates/edit" }
 rohditor-image = { path = "../../../crates/image" }
+rohditor-sidecar = { path = "../../../crates/sidecar" }
+rohditor-smartpreview = { path = "../../../crates/smartpreview" }
+serde_json.workspace = true
+sha2.workspace = true
 thiserror.workspace = true
+
+[dev-dependencies]
+tempfile = "3"
 
 # The workspace lints, except that unsafe code is denied instead of forbidden, because the
 # generated bridge (`frb_generated.rs`) needs it. `frb_expand` is a cfg of the bridge's macros.

@@ -1,0 +1,108 @@
+//! Thumbnails of edited photos, kept as JPEG files.
+//!
+//! The file name is a hash of what decides the pixels, so a changed edit or smart preview gets a
+//! new file. Old ones stay until the system clears the app's cache folder.
+
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::time::UNIX_EPOCH;
+
+use image::codecs::jpeg::JpegEncoder;
+use image::{ExtendedColorType, ImageError};
+use rohditor_sidecar::{PhotoId, write_transactionally};
+use rohditor_smartpreview::smart_preview_path;
+use sha2::{Digest, Sha256};
+
+use crate::library::stored_recipe;
+use crate::open_photo::{OpenPhoto, PhotoError};
+
+/// Raise when the same edit renders differently, so that older files are not used.
+const VERSION: u32 = 1;
+const JPEG_QUALITY: u8 = 85;
+
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum ThumbnailError {
+    #[error(transparent)]
+    Photo(#[from] PhotoError),
+    #[error("could not encode the thumbnail: {0}")]
+    Encode(#[from] ImageError),
+    #[error("could not describe the thumbnail: {0}")]
+    Key(#[from] serde_json::Error),
+    #[error("could not read the smart preview or store the thumbnail: {0}")]
+    Io(#[from] io::Error),
+}
+
+/// The thumbnail file of a photo or virtual copy in `cache_folder`, rendered if it is not there.
+pub(crate) fn cached(
+    id: &PhotoId,
+    long_edge: u32,
+    cache_folder: &Path,
+) -> Result<PathBuf, ThumbnailError> {
+    let path = cache_folder.join(file_name(id, long_edge)?);
+    if path.exists() {
+        return Ok(path);
+    }
+    let image = OpenPhoto::load(id)?.render_rgb(long_edge)?;
+    let rows = image.data().chunks(image.row_stride());
+    let pixels: Vec<u8> = rows
+        .flat_map(|row| &row[..image.width() * 3])
+        .copied()
+        .collect();
+    let mut jpeg = Vec::new();
+    JpegEncoder::new_with_quality(&mut jpeg, JPEG_QUALITY).encode(
+        &pixels,
+        image.width() as u32,
+        image.height() as u32,
+        ExtendedColorType::Rgb8,
+    )?;
+    write_transactionally(&path, &jpeg)?;
+    Ok(path)
+}
+
+fn file_name(id: &PhotoId, long_edge: u32) -> Result<String, ThumbnailError> {
+    let source = smart_preview_path(id.path()).ok_or(PhotoError::NoFileName)?;
+    let file = fs::metadata(&source)?;
+    let modified = file.modified()?.duration_since(UNIX_EPOCH);
+    let key = serde_json::to_vec(&(
+        VERSION,
+        &source,
+        file.len(),
+        modified.unwrap_or_default().as_nanos() as u64,
+        long_edge,
+        stored_recipe(id),
+    ))?;
+    let hash = Sha256::digest(key);
+    let hex: String = hash.iter().map(|byte| format!("{byte:02x}")).collect();
+    Ok(format!("{hex}.jpg"))
+}
+
+#[cfg(test)]
+mod tests {
+    use rohditor_edit::EditRecipe;
+    use rohditor_sidecar::save_recipe;
+
+    use super::*;
+    use crate::test_support::{HEIGHT, WIDTH, write_smart_preview};
+
+    #[test]
+    fn a_thumbnail_is_kept_until_the_edit_changes() {
+        let folder = tempfile::tempdir().expect("scratch folder");
+        let cache = folder.path().join("cache");
+        let id = PhotoId::original(folder.path().join("a.ARW"));
+        write_smart_preview(&id);
+        let long_edge = WIDTH as u32 / 2;
+        let first = cached(&id, long_edge, &cache).expect("thumbnail");
+        let size = image::image_dimensions(&first).expect("a JPEG");
+        assert_eq!(size, (HEIGHT as u32 / 2, long_edge));
+
+        fs::write(&first, "kept").expect("mark the file");
+        assert_eq!(cached(&id, long_edge, &cache).expect("cached"), first);
+        assert_eq!(fs::read(&first).expect("read"), b"kept");
+
+        let mut recipe = EditRecipe::default();
+        recipe.light.exposure_ev = 1.0;
+        save_recipe(&id, &recipe).expect("save");
+        assert_ne!(cached(&id, long_edge, &cache).expect("new edit"), first);
+    }
+}

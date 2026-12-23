@@ -50,6 +50,6 @@ mod test_support;
 pub use error::SmartPreviewError;
 pub use file::{
     FORMAT_VERSION, SMART_PREVIEW_SUFFIX, decode_smart_preview, encode_smart_preview,
-    read_smart_preview, smart_preview_path, write_smart_preview,
+    read_smart_preview, read_smart_preview_metadata, smart_preview_path, write_smart_preview,
 };
 pub use preview::{MAX_LONG_EDGE, SmartPreview, SmartPreviewMetadata};

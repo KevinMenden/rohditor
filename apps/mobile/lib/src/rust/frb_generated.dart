@@ -11,6 +11,7 @@ import 'dart:convert';
 import 'frb_generated.dart';
 import 'frb_generated.io.dart'
     if (dart.library.js_interop) 'frb_generated.web.dart';
+import 'open_photo.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
@@ -67,7 +68,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => 1210784262;
+  int get rustContentHash => 2097894340;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -79,12 +80,35 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
 }
 
 abstract class RustLibApi extends BaseApi {
-  Future<DemoImage> crateApiRenderDemo({
-    required int width,
-    required int height,
+  int crateOpenPhotoOpenPhotoHeight({required OpenPhoto that});
+
+  Future<RenderedPhoto> crateOpenPhotoOpenPhotoRender({
+    required OpenPhoto that,
+    required int longEdge,
+  });
+
+  int crateOpenPhotoOpenPhotoWidth({required OpenPhoto that});
+
+  Future<List<Photo>> crateApiListPhotos({required String folder});
+
+  Future<OpenPhoto> crateApiOpenPhoto({required String rawFile, int? copy});
+
+  Future<String> crateApiThumbnail({
+    required String rawFile,
+    int? copy,
+    required int longEdge,
+    required String cacheFolder,
   });
 
   String crateApiVersion();
+
+  RustArcIncrementStrongCountFnType
+  get rust_arc_increment_strong_count_OpenPhoto;
+
+  RustArcDecrementStrongCountFnType
+  get rust_arc_decrement_strong_count_OpenPhoto;
+
+  CrossPlatformFinalizerArg get rust_arc_decrement_strong_count_OpenPhotoPtr;
 }
 
 class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
@@ -96,31 +120,175 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   });
 
   @override
-  Future<DemoImage> crateApiRenderDemo({
-    required int width,
-    required int height,
-  }) {
-    return handler.executeNormal(
-      NormalTask(
-        callFfi: (port_) {
-          var arg0 = cst_encode_u_32(width);
-          var arg1 = cst_encode_u_32(height);
-          return wire.wire__crate__api__render_demo(port_, arg0, arg1);
+  int crateOpenPhotoOpenPhotoHeight({required OpenPhoto that}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          var arg0 =
+              cst_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhoto(
+                that,
+              );
+          return wire.wire__crate__open_photo__OpenPhoto_height(arg0);
         },
         codec: DcoCodec(
-          decodeSuccessData: dco_decode_demo_image,
-          decodeErrorData: dco_decode_String,
+          decodeSuccessData: dco_decode_u_32,
+          decodeErrorData: null,
         ),
-        constMeta: kCrateApiRenderDemoConstMeta,
-        argValues: [width, height],
+        constMeta: kCrateOpenPhotoOpenPhotoHeightConstMeta,
+        argValues: [that],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateApiRenderDemoConstMeta => const TaskConstMeta(
-    debugName: "render_demo",
-    argNames: ["width", "height"],
+  TaskConstMeta get kCrateOpenPhotoOpenPhotoHeightConstMeta =>
+      const TaskConstMeta(debugName: "OpenPhoto_height", argNames: ["that"]);
+
+  @override
+  Future<RenderedPhoto> crateOpenPhotoOpenPhotoRender({
+    required OpenPhoto that,
+    required int longEdge,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          var arg0 =
+              cst_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhoto(
+                that,
+              );
+          var arg1 = cst_encode_u_32(longEdge);
+          return wire.wire__crate__open_photo__OpenPhoto_render(
+            port_,
+            arg0,
+            arg1,
+          );
+        },
+        codec: DcoCodec(
+          decodeSuccessData: dco_decode_rendered_photo,
+          decodeErrorData: dco_decode_String,
+        ),
+        constMeta: kCrateOpenPhotoOpenPhotoRenderConstMeta,
+        argValues: [that, longEdge],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateOpenPhotoOpenPhotoRenderConstMeta =>
+      const TaskConstMeta(
+        debugName: "OpenPhoto_render",
+        argNames: ["that", "longEdge"],
+      );
+
+  @override
+  int crateOpenPhotoOpenPhotoWidth({required OpenPhoto that}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          var arg0 =
+              cst_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhoto(
+                that,
+              );
+          return wire.wire__crate__open_photo__OpenPhoto_width(arg0);
+        },
+        codec: DcoCodec(
+          decodeSuccessData: dco_decode_u_32,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateOpenPhotoOpenPhotoWidthConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateOpenPhotoOpenPhotoWidthConstMeta =>
+      const TaskConstMeta(debugName: "OpenPhoto_width", argNames: ["that"]);
+
+  @override
+  Future<List<Photo>> crateApiListPhotos({required String folder}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          var arg0 = cst_encode_String(folder);
+          return wire.wire__crate__api__list_photos(port_, arg0);
+        },
+        codec: DcoCodec(
+          decodeSuccessData: dco_decode_list_photo,
+          decodeErrorData: dco_decode_String,
+        ),
+        constMeta: kCrateApiListPhotosConstMeta,
+        argValues: [folder],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiListPhotosConstMeta =>
+      const TaskConstMeta(debugName: "list_photos", argNames: ["folder"]);
+
+  @override
+  Future<OpenPhoto> crateApiOpenPhoto({required String rawFile, int? copy}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          var arg0 = cst_encode_String(rawFile);
+          var arg1 = cst_encode_opt_box_autoadd_u_32(copy);
+          return wire.wire__crate__api__open_photo(port_, arg0, arg1);
+        },
+        codec: DcoCodec(
+          decodeSuccessData:
+              dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhoto,
+          decodeErrorData: dco_decode_String,
+        ),
+        constMeta: kCrateApiOpenPhotoConstMeta,
+        argValues: [rawFile, copy],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiOpenPhotoConstMeta => const TaskConstMeta(
+    debugName: "open_photo",
+    argNames: ["rawFile", "copy"],
+  );
+
+  @override
+  Future<String> crateApiThumbnail({
+    required String rawFile,
+    int? copy,
+    required int longEdge,
+    required String cacheFolder,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          var arg0 = cst_encode_String(rawFile);
+          var arg1 = cst_encode_opt_box_autoadd_u_32(copy);
+          var arg2 = cst_encode_u_32(longEdge);
+          var arg3 = cst_encode_String(cacheFolder);
+          return wire.wire__crate__api__thumbnail(
+            port_,
+            arg0,
+            arg1,
+            arg2,
+            arg3,
+          );
+        },
+        codec: DcoCodec(
+          decodeSuccessData: dco_decode_String,
+          decodeErrorData: dco_decode_String,
+        ),
+        constMeta: kCrateApiThumbnailConstMeta,
+        argValues: [rawFile, copy, longEdge, cacheFolder],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiThumbnailConstMeta => const TaskConstMeta(
+    debugName: "thumbnail",
+    argNames: ["rawFile", "copy", "longEdge", "cacheFolder"],
   );
 
   @override
@@ -144,6 +312,41 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiVersionConstMeta =>
       const TaskConstMeta(debugName: "version", argNames: []);
 
+  RustArcIncrementStrongCountFnType
+  get rust_arc_increment_strong_count_OpenPhoto => wire
+      .rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhoto;
+
+  RustArcDecrementStrongCountFnType
+  get rust_arc_decrement_strong_count_OpenPhoto => wire
+      .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhoto;
+
+  @protected
+  OpenPhoto
+  dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhoto(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return OpenPhotoImpl.frbInternalDcoDecode(raw as List<dynamic>);
+  }
+
+  @protected
+  OpenPhoto
+  dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhoto(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return OpenPhotoImpl.frbInternalDcoDecode(raw as List<dynamic>);
+  }
+
+  @protected
+  OpenPhoto
+  dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhoto(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return OpenPhotoImpl.frbInternalDcoDecode(raw as List<dynamic>);
+  }
+
   @protected
   String dco_decode_String(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
@@ -151,21 +354,87 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  DemoImage dco_decode_demo_image(dynamic raw) {
+  PhotoLabel dco_decode_box_autoadd_photo_label(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
-    final arr = raw as List<dynamic>;
-    if (arr.length != 2)
-      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
-    return DemoImage(
-      rgba: dco_decode_list_prim_u_8_strict(arr[0]),
-      renderMicros: dco_decode_u_32(arr[1]),
-    );
+    return dco_decode_photo_label(raw);
+  }
+
+  @protected
+  int dco_decode_box_autoadd_u_32(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw as int;
+  }
+
+  @protected
+  int dco_decode_i_32(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw as int;
+  }
+
+  @protected
+  List<Photo> dco_decode_list_photo(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_photo).toList();
   }
 
   @protected
   Uint8List dco_decode_list_prim_u_8_strict(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw as Uint8List;
+  }
+
+  @protected
+  PhotoLabel? dco_decode_opt_box_autoadd_photo_label(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_photo_label(raw);
+  }
+
+  @protected
+  int? dco_decode_opt_box_autoadd_u_32(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_u_32(raw);
+  }
+
+  @protected
+  Photo dco_decode_photo(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 6)
+      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
+    return Photo(
+      rawFile: dco_decode_String(arr[0]),
+      copy: dco_decode_opt_box_autoadd_u_32(arr[1]),
+      name: dco_decode_String(arr[2]),
+      rating: dco_decode_u_8(arr[3]),
+      label: dco_decode_opt_box_autoadd_photo_label(arr[4]),
+      smartPreview: dco_decode_smart_preview_status(arr[5]),
+    );
+  }
+
+  @protected
+  PhotoLabel dco_decode_photo_label(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return PhotoLabel.values[raw as int];
+  }
+
+  @protected
+  RenderedPhoto dco_decode_rendered_photo(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    return RenderedPhoto(
+      width: dco_decode_u_32(arr[0]),
+      height: dco_decode_u_32(arr[1]),
+      rgba: dco_decode_list_prim_u_8_strict(arr[2]),
+      renderMicros: dco_decode_u_32(arr[3]),
+    );
+  }
+
+  @protected
+  SmartPreviewStatus dco_decode_smart_preview_status(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return SmartPreviewStatus.values[raw as int];
   }
 
   @protected
@@ -187,6 +456,48 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  BigInt dco_decode_usize(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dcoDecodeU64(raw);
+  }
+
+  @protected
+  OpenPhoto
+  sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhoto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return OpenPhotoImpl.frbInternalSseDecode(
+      sse_decode_usize(deserializer),
+      sse_decode_i_32(deserializer),
+    );
+  }
+
+  @protected
+  OpenPhoto
+  sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhoto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return OpenPhotoImpl.frbInternalSseDecode(
+      sse_decode_usize(deserializer),
+      sse_decode_i_32(deserializer),
+    );
+  }
+
+  @protected
+  OpenPhoto
+  sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhoto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return OpenPhotoImpl.frbInternalSseDecode(
+      sse_decode_usize(deserializer),
+      sse_decode_i_32(deserializer),
+    );
+  }
+
+  @protected
   String sse_decode_String(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var inner = sse_decode_list_prim_u_8_strict(deserializer);
@@ -194,11 +505,33 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  DemoImage sse_decode_demo_image(SseDeserializer deserializer) {
+  PhotoLabel sse_decode_box_autoadd_photo_label(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
-    var var_rgba = sse_decode_list_prim_u_8_strict(deserializer);
-    var var_renderMicros = sse_decode_u_32(deserializer);
-    return DemoImage(rgba: var_rgba, renderMicros: var_renderMicros);
+    return (sse_decode_photo_label(deserializer));
+  }
+
+  @protected
+  int sse_decode_box_autoadd_u_32(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_u_32(deserializer));
+  }
+
+  @protected
+  int sse_decode_i_32(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return deserializer.buffer.getInt32();
+  }
+
+  @protected
+  List<Photo> sse_decode_list_photo(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <Photo>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_photo(deserializer));
+    }
+    return ans_;
   }
 
   @protected
@@ -206,6 +539,80 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var len_ = sse_decode_i_32(deserializer);
     return deserializer.buffer.getUint8List(len_);
+  }
+
+  @protected
+  PhotoLabel? sse_decode_opt_box_autoadd_photo_label(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_photo_label(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  int? sse_decode_opt_box_autoadd_u_32(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_u_32(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  Photo sse_decode_photo(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_rawFile = sse_decode_String(deserializer);
+    var var_copy = sse_decode_opt_box_autoadd_u_32(deserializer);
+    var var_name = sse_decode_String(deserializer);
+    var var_rating = sse_decode_u_8(deserializer);
+    var var_label = sse_decode_opt_box_autoadd_photo_label(deserializer);
+    var var_smartPreview = sse_decode_smart_preview_status(deserializer);
+    return Photo(
+      rawFile: var_rawFile,
+      copy: var_copy,
+      name: var_name,
+      rating: var_rating,
+      label: var_label,
+      smartPreview: var_smartPreview,
+    );
+  }
+
+  @protected
+  PhotoLabel sse_decode_photo_label(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return PhotoLabel.values[inner];
+  }
+
+  @protected
+  RenderedPhoto sse_decode_rendered_photo(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_width = sse_decode_u_32(deserializer);
+    var var_height = sse_decode_u_32(deserializer);
+    var var_rgba = sse_decode_list_prim_u_8_strict(deserializer);
+    var var_renderMicros = sse_decode_u_32(deserializer);
+    return RenderedPhoto(
+      width: var_width,
+      height: var_height,
+      rgba: var_rgba,
+      renderMicros: var_renderMicros,
+    );
+  }
+
+  @protected
+  SmartPreviewStatus sse_decode_smart_preview_status(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return SmartPreviewStatus.values[inner];
   }
 
   @protected
@@ -226,15 +633,63 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  int sse_decode_i_32(SseDeserializer deserializer) {
+  BigInt sse_decode_usize(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
-    return deserializer.buffer.getInt32();
+    return deserializer.buffer.getBigUint64();
   }
 
   @protected
   bool sse_decode_bool(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return deserializer.buffer.getUint8() != 0;
+  }
+
+  @protected
+  int
+  cst_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhoto(
+    OpenPhoto raw,
+  ) {
+    // Codec=Cst (C-struct based), see doc to use other codecs
+    // ignore: invalid_use_of_internal_member
+    return (raw as OpenPhotoImpl).frbInternalCstEncode(move: true);
+  }
+
+  @protected
+  int
+  cst_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhoto(
+    OpenPhoto raw,
+  ) {
+    // Codec=Cst (C-struct based), see doc to use other codecs
+    // ignore: invalid_use_of_internal_member
+    return (raw as OpenPhotoImpl).frbInternalCstEncode(move: false);
+  }
+
+  @protected
+  int
+  cst_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhoto(
+    OpenPhoto raw,
+  ) {
+    // Codec=Cst (C-struct based), see doc to use other codecs
+    // ignore: invalid_use_of_internal_member
+    return (raw as OpenPhotoImpl).frbInternalCstEncode();
+  }
+
+  @protected
+  int cst_encode_i_32(int raw) {
+    // Codec=Cst (C-struct based), see doc to use other codecs
+    return raw;
+  }
+
+  @protected
+  int cst_encode_photo_label(PhotoLabel raw) {
+    // Codec=Cst (C-struct based), see doc to use other codecs
+    return cst_encode_i_32(raw.index);
+  }
+
+  @protected
+  int cst_encode_smart_preview_status(SmartPreviewStatus raw) {
+    // Codec=Cst (C-struct based), see doc to use other codecs
+    return cst_encode_i_32(raw.index);
   }
 
   @protected
@@ -256,16 +711,78 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void
+  sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhoto(
+    OpenPhoto self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_usize(
+      (self as OpenPhotoImpl).frbInternalSseEncode(move: true),
+      serializer,
+    );
+  }
+
+  @protected
+  void
+  sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhoto(
+    OpenPhoto self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_usize(
+      (self as OpenPhotoImpl).frbInternalSseEncode(move: false),
+      serializer,
+    );
+  }
+
+  @protected
+  void
+  sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhoto(
+    OpenPhoto self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_usize(
+      (self as OpenPhotoImpl).frbInternalSseEncode(move: null),
+      serializer,
+    );
+  }
+
+  @protected
   void sse_encode_String(String self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_list_prim_u_8_strict(utf8.encoder.convert(self), serializer);
   }
 
   @protected
-  void sse_encode_demo_image(DemoImage self, SseSerializer serializer) {
+  void sse_encode_box_autoadd_photo_label(
+    PhotoLabel self,
+    SseSerializer serializer,
+  ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_list_prim_u_8_strict(self.rgba, serializer);
-    sse_encode_u_32(self.renderMicros, serializer);
+    sse_encode_photo_label(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_u_32(int self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_u_32(self, serializer);
+  }
+
+  @protected
+  void sse_encode_i_32(int self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    serializer.buffer.putInt32(self);
+  }
+
+  @protected
+  void sse_encode_list_photo(List<Photo> self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_photo(item, serializer);
+    }
   }
 
   @protected
@@ -276,6 +793,64 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_i_32(self.length, serializer);
     serializer.buffer.putUint8List(self);
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_photo_label(
+    PhotoLabel? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_photo_label(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_u_32(int? self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_u_32(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_photo(Photo self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.rawFile, serializer);
+    sse_encode_opt_box_autoadd_u_32(self.copy, serializer);
+    sse_encode_String(self.name, serializer);
+    sse_encode_u_8(self.rating, serializer);
+    sse_encode_opt_box_autoadd_photo_label(self.label, serializer);
+    sse_encode_smart_preview_status(self.smartPreview, serializer);
+  }
+
+  @protected
+  void sse_encode_photo_label(PhotoLabel self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_rendered_photo(RenderedPhoto self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_u_32(self.width, serializer);
+    sse_encode_u_32(self.height, serializer);
+    sse_encode_list_prim_u_8_strict(self.rgba, serializer);
+    sse_encode_u_32(self.renderMicros, serializer);
+  }
+
+  @protected
+  void sse_encode_smart_preview_status(
+    SmartPreviewStatus self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
   }
 
   @protected
@@ -296,9 +871,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  void sse_encode_i_32(int self, SseSerializer serializer) {
+  void sse_encode_usize(BigInt self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
-    serializer.buffer.putInt32(self);
+    serializer.buffer.putBigUint64(self);
   }
 
   @protected
@@ -306,4 +881,36 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     serializer.buffer.putUint8(self ? 1 : 0);
   }
+}
+
+@sealed
+class OpenPhotoImpl extends RustOpaque implements OpenPhoto {
+  // Not to be used by end users
+  OpenPhotoImpl.frbInternalDcoDecode(List<dynamic> wire)
+    : super.frbInternalDcoDecode(wire, _kStaticData);
+
+  // Not to be used by end users
+  OpenPhotoImpl.frbInternalSseDecode(BigInt ptr, int externalSizeOnNative)
+    : super.frbInternalSseDecode(ptr, externalSizeOnNative, _kStaticData);
+
+  static final _kStaticData = RustArcStaticData(
+    rustArcIncrementStrongCount:
+        RustLib.instance.api.rust_arc_increment_strong_count_OpenPhoto,
+    rustArcDecrementStrongCount:
+        RustLib.instance.api.rust_arc_decrement_strong_count_OpenPhoto,
+    rustArcDecrementStrongCountPtr:
+        RustLib.instance.api.rust_arc_decrement_strong_count_OpenPhotoPtr,
+  );
+
+  /// Height of the upright, cropped photo at the largest size it can be rendered in.
+  int get height =>
+      RustLib.instance.api.crateOpenPhotoOpenPhotoHeight(that: this);
+
+  /// Render the photo with its edits, about `long_edge` pixels long or as large as it gets.
+  Future<RenderedPhoto> render({required int longEdge}) => RustLib.instance.api
+      .crateOpenPhotoOpenPhotoRender(that: this, longEdge: longEdge);
+
+  /// Width of the upright, cropped photo at the largest size it can be rendered in.
+  int get width =>
+      RustLib.instance.api.crateOpenPhotoOpenPhotoWidth(that: this);
 }
