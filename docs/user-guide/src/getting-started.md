@@ -30,7 +30,8 @@ including how to get past the first-launch warning on macOS and Windows.
 - Thumbnails show your edits too, a moment after they are saved. Photos you have not edited show the
   camera's own picture.
 - When a cloud folder or another program changes the open photo's sidecar, Rohditor loads that edit
-  and tells you. Undo brings yours back.
+  and tells you, and undo brings yours back. If you had unsaved changes, yours stay and the other
+  edit becomes a [snapshot](editing/snapshots.md).
 - A photo that was last edited in a newer Rohditor opens with a notice at the bottom, and your
   changes to it are not saved. Update Rohditor to go on editing it.
 - <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes a step, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> redoes

@@ -24,12 +24,6 @@ impl OpenDocument {
         let Some(edit) = self.disk.take_found() else {
             return false;
         };
-        let Some(recipe) = edit.recipe else {
-            return false;
-        };
-        // The photo has a saved edit now, so it no longer follows the file's defaults.
-        self.initialize_white_balance_from_metadata = false;
-        self.noise.keep_saved_edit();
         // What was wrong with the edit before no longer is.
         if self
             .edit_warning
@@ -42,6 +36,12 @@ impl OpenDocument {
         if edit.read_only {
             self.mark_read_only();
         }
+        let Some(recipe) = edit.recipe else {
+            return false;
+        };
+        // The photo has a saved edit now, so it no longer follows the file's defaults.
+        self.initialize_white_balance_from_metadata = false;
+        self.noise.keep_saved_edit();
         let changed = self.edits.load_saved(recipe);
         tool.sync(self.edits.recipe());
         self.load_snapshots();
@@ -232,6 +232,31 @@ mod tests {
         assert!(document.read_only && document.warning.is_some());
 
         // And back, with the recipe still the same.
+        fs::write(&path, ours).unwrap();
+        assert!(sidecar.check());
+        assert!(!document.load_disk_change(&mut tool));
+        assert!(!document.read_only && document.warning.is_none());
+    }
+
+    #[test]
+    fn a_newer_edit_that_makes_no_sense_here_leaves_the_open_one_read_only() {
+        let folder = tempfile::tempdir().unwrap();
+        let (mut document, mut sidecar) = open(folder.path());
+        let mut tool = ActiveTool::default();
+        document.edits.set_discrete(exposed(0.5));
+        save(&mut document);
+        assert!(!sidecar.check());
+        let path = sidecar_path(&document.photo_id()).unwrap();
+        let ours = fs::read_to_string(&path).unwrap();
+        let newer = ours
+            .replacen("\"schema_version\": ", "\"schema_version\": 9", 1)
+            .replacen("\"exposure_ev\": 0.5", "\"exposure_ev\": \"auto\"", 1);
+        fs::write(&path, newer).unwrap();
+        assert!(sidecar.check());
+        assert!(!document.load_disk_change(&mut tool));
+        assert!(document.read_only && document.warning.is_some());
+        assert_eq!(document.edits.recipe(), &exposed(0.5));
+
         fs::write(&path, ours).unwrap();
         assert!(sidecar.check());
         assert!(!document.load_disk_change(&mut tool));

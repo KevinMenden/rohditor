@@ -65,8 +65,12 @@ impl DiskEdit {
     fn look(&self, photo: &PhotoId) -> Result<bool, SidecarError> {
         let mut state = self.lock();
         let edit = load_edit(photo)?;
-        let changed = edit.recipe.is_some()
-            && (edit.recipe != state.known || edit.read_only != state.read_only);
+        let changed = match &edit.recipe {
+            Some(_) => edit.recipe != state.known || edit.read_only != state.read_only,
+            // A newer version's edit that makes no sense here: not to be loaded, but not to be
+            // edited either.
+            None => edit.read_only && !state.read_only,
+        };
         state.found = changed.then_some(edit);
         Ok(changed)
     }
@@ -80,7 +84,9 @@ impl DiskEdit {
             Err(TryLockError::WouldBlock) => return None,
         };
         let edit = state.found.take()?;
-        state.known.clone_from(&edit.recipe);
+        if edit.recipe.is_some() {
+            state.known.clone_from(&edit.recipe);
+        }
         state.read_only = edit.read_only;
         Some(edit)
     }
