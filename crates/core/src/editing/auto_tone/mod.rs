@@ -14,6 +14,8 @@
 //!
 //! The recipe's LUT is undone first, so that Auto does not work against a
 //! creative look: a photo gets about the same tone with and without it.
+//! Where the LUT clips, the histogram no longer says how bright the photo was,
+//! and Auto may take a few presses to settle.
 
 mod tone_stages;
 mod tones;

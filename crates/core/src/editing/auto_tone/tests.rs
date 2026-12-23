@@ -301,6 +301,26 @@ fn with_look(recipe: &EditRecipe, scene: &[f32], look: fn(f32) -> [f32; 3]) -> H
     Histogram::from_display_rgb8(&image)
 }
 
+/// The LUT that does what `look` does to each channel on its own, installed for `recipe`.
+fn install_look(recipe: &mut EditRecipe, look: fn(f32) -> [f32; 3]) -> LutSet {
+    let mut cube = "LUT_3D_SIZE 33\n".to_owned();
+    for index in 0..33_usize.pow(3) {
+        // Red changes fastest.
+        let of = |channel: usize| {
+            look((index / 33_usize.pow(channel as u32) % 33) as f32 / 32.0)[channel]
+        };
+        cube += &format!("{} {} {}\n", of(0), of(1), of(2));
+    }
+    let lut = CubeLut::parse(cube.as_bytes()).expect("a valid LUT");
+    let content_hash = "ab".repeat(32);
+    recipe.lut = Some(LutLook {
+        name: "Look".into(),
+        content_hash: content_hash.clone(),
+        amount: 1.0,
+    });
+    LutSet::default().with_lut(content_hash, Arc::new(lut))
+}
+
 /// A look that keeps a matte black and white, or one that adds contrast and warmth, is not tone
 /// that Auto should correct.
 #[test]
@@ -316,27 +336,12 @@ fn a_lut_does_not_change_what_auto_decides_and_pressing_again_changes_nothing() 
         scene(0.03, 0.14, 0.6),
     ];
     for look in [matte as fn(f32) -> [f32; 3], warm] {
-        let mut cube = "LUT_3D_SIZE 33\n".to_owned();
-        for index in 0..33 * 33 * 33 {
-            // Each channel on its own; red changes fastest.
-            let of = |channel: usize| {
-                look((index / 33_usize.pow(channel as u32) % 33) as f32 / 32.0)[channel]
-            };
-            cube += &format!("{} {} {}\n", of(0), of(1), of(2));
-        }
-        let hash = "ab".repeat(32);
-        let lut = CubeLut::parse(cube.as_bytes()).expect("a valid LUT");
-        let luts = LutSet::default().with_lut(hash.clone(), Arc::new(lut));
         for scene in &scenes {
             let plain = standard_recipe();
             let expected = plain_auto_tone(&plain, &rendered_histogram(&plain, scene));
             let expected = expected.expect("midtone").light;
             let mut recipe = plain;
-            recipe.lut = Some(LutLook {
-                name: "Look".into(),
-                content_hash: hash.clone(),
-                amount: 1.0,
-            });
+            let luts = install_look(&mut recipe, look);
             let first = auto_tone(&recipe, &with_look(&recipe, scene, look), &luts);
             let first = first.expect("midtone");
             for (value, expected) in [
@@ -351,4 +356,38 @@ fn a_lut_does_not_change_what_auto_decides_and_pressing_again_changes_nothing() 
             assert_eq!(second, Some(first));
         }
     }
+}
+
+/// Everything above the look's white point could have been any brighter gray, so Auto may take a
+/// few presses to settle, but it must not pass what it decides without the look.
+#[test]
+fn a_lut_that_clips_whites_does_not_let_exposure_climb() {
+    let clipping = |value: f32| [(value / 0.9).min(1.0); 3];
+    for scene in [scene(0.01, 0.04, 0.85), scene(0.01, 0.04, 0.6)] {
+        let mut recipe = neutral_recipe();
+        let plain = plain_auto_tone(&recipe, &rendered_histogram(&recipe, &scene));
+        let plain = plain.expect("midtone").light;
+        let luts = install_look(&mut recipe, clipping);
+        let mut press = || {
+            let histogram = with_look(&recipe, &scene, clipping);
+            recipe = auto_tone(&recipe, &histogram, &luts).expect("midtone");
+            assert!(recipe.light.exposure_ev < plain.exposure_ev + 0.02);
+            assert!(recipe.light.highlights > plain.highlights - 0.02);
+            recipe.clone()
+        };
+        let settled = (0..4).map(|_| press()).last();
+        assert_eq!(settled, Some(press()));
+    }
+}
+
+/// A negative conversion has no gray axis to undo, so Auto works on what it shows.
+#[test]
+fn a_lut_that_inverts_is_left_in() {
+    let mut recipe = standard_recipe();
+    let luts = install_look(&mut recipe, |value| [1.0 - value; 3]);
+    let histogram = rendered_histogram(&recipe, &scene(0.05, 0.14, 0.3));
+    assert_eq!(
+        auto_tone(&recipe, &histogram, &luts),
+        plain_auto_tone(&recipe, &histogram)
+    );
 }

@@ -24,7 +24,7 @@ impl<'a> Tones<'a> {
         let grays = luts.active(recipe).map(|(lut, amount)| {
             std::array::from_fn::<_, 256, _>(|code| look_of_gray(lut, amount, code as u8))
         });
-        let axis = |code: fn([u8; 3]) -> u8| grays.map(|grays| GrayAxis::new(grays.map(code)));
+        let axis = |code: fn([u8; 3]) -> u8| grays.and_then(|grays| GrayAxis::new(grays.map(code)));
         Self {
             histogram,
             luminance: axis(|[red, green, blue]| luminance(red, green, blue)),
@@ -39,11 +39,14 @@ impl<'a> Tones<'a> {
         )
     }
 
+    /// White whenever the LUT makes the same of white: a LUT that clips hides how bright the photo
+    /// was, and Exposure must not take that for room to rise.
     pub(super) fn brightest_channel_percentile(&self, fraction: f32) -> u8 {
-        before(
-            self.brightest_channel.as_ref(),
-            self.histogram.brightest_channel_percentile(fraction),
-        )
+        let code = self.histogram.brightest_channel_percentile(fraction);
+        match &self.brightest_channel {
+            Some(axis) if axis.may_be_white(code) => u8::MAX,
+            axis => before(axis.as_ref(), code),
+        }
     }
 }
 
@@ -66,11 +69,20 @@ fn look_of_gray(lut: &CubeLut, amount: f32, code: u8) -> [u8; 3] {
 struct GrayAxis([u8; 256]);
 
 impl GrayAxis {
-    fn new(mut codes: [u8; 256]) -> Self {
+    /// `None` for a LUT that does not get brighter from black to white, like one that inverts,
+    /// which is not undone.
+    fn new(mut codes: [u8; 256]) -> Option<Self> {
+        if codes[255] <= codes[0] {
+            return None;
+        }
         for index in 1..codes.len() {
             codes[index] = codes[index].max(codes[index - 1]);
         }
-        Self(codes)
+        Some(Self(codes))
+    }
+
+    fn may_be_white(&self, code: u8) -> bool {
+        code >= self.0[255]
     }
 
     /// The darkest gray that becomes at least `code`; white when none does.
