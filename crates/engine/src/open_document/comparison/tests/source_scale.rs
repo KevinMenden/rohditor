@@ -7,7 +7,7 @@ use crate::coordinator::test_support::{PathDecoder, sized_frame};
 use crate::coordinator::{PreviewResolution, WorkerPreviewDiagnostics};
 use crate::document::PreviewTicket;
 use crate::preview::PreviewSource;
-use crate::view::SourceScaleFrame;
+use crate::view::{CandidateFrame, SourceScaleFrame};
 
 const WIDE: (usize, usize) = (3_000, 6);
 const WIDE_FITTED: (usize, usize) = (2_560, 5);
@@ -186,6 +186,36 @@ fn a_candidate_that_cannot_be_rendered_at_source_scale_is_shown_fitted() {
     assert!(!document.comparison().unwrap().source_scale_refused());
     assert!(document.preview.request_actual_size());
     assert_eq!(show(&mut document, &coordinator).before_sizes, [WIDE]);
+}
+
+#[test]
+fn the_view_learns_the_full_size_of_a_cropped_candidate_from_every_frame() {
+    let coordinator = large_photos();
+    let mut document = document();
+    let mut recipe = default_recipe(None);
+    recipe.geometry.crop = Some(NormalizedCropRect {
+        left: 0.0,
+        top: 0.0,
+        right: 0.9,
+        bottom: 1.0,
+    });
+    let cropped = OpenDocument::opening(8, PathBuf::from("wide.arw"), recipe, None);
+    document.set_candidate(&coordinator, cropped);
+    let shown = |document: &mut OpenDocument| {
+        let image = show(document, &coordinator).before.expect("shown");
+        document.candidate_frame(&image).expect("a candidate")
+    };
+
+    let fitted = shown(&mut document);
+    assert_eq!(fitted.source_long_edge, 2_700.0);
+    assert!(fitted.size[0] < 2_700.0 && !fitted.source_scale);
+    assert!(document.preview.request_actual_size());
+    let expected = CandidateFrame {
+        size: [2_700.0, 6.0],
+        source_long_edge: 2_700.0,
+        source_scale: true,
+    };
+    assert_eq!(shown(&mut document), expected);
 }
 
 #[test]

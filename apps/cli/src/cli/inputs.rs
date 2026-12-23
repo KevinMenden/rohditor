@@ -1,5 +1,5 @@
 //! Turning the command line's inputs (files, folders, glob patterns) into the
-//! list of RAW files to export.
+//! list of RAW files to work on.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};

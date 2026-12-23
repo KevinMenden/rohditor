@@ -10,9 +10,8 @@
 use gpui::Context;
 use rohditor_engine::coordinator::WorkerEvent;
 use rohditor_engine::open_document::{BeforeBaseline, ComparisonEvent, OpenDocument};
-use rohditor_engine::preview::PreviewSource;
 use rohditor_engine::view::{
-    CandidateFrame, ComparisonMode, ComparisonView, FittedImage, PhotoSide, ViewRect, ViewState,
+    ComparisonMode, ComparisonView, FittedImage, PhotoSide, ViewRect, ViewState,
 };
 
 use super::Session;
@@ -128,9 +127,7 @@ impl Session {
         let replaces = document.candidate().is_some();
         document.set_candidate(&self.renderer.coordinator, candidate);
         self.display.clear_before();
-        if replaces {
-            self.comparison.candidate_replaced();
-        } else {
+        if !replaces {
             self.comparison.stop();
             self.comparison.toggle(ComparisonMode::SideBySide);
         }
@@ -230,15 +227,8 @@ impl Session {
             ComparisonEvent::Other(event) => Some(*event),
             ComparisonEvent::Handled { image } => {
                 if let Some(image) = image {
-                    if document.candidate().is_some() {
-                        let source_scale = document
-                            .comparison()
-                            .and_then(|comparison| comparison.preview().source)
-                            .is_some_and(PreviewSource::is_source_scale);
-                        self.comparison.candidate_frame_ready(CandidateFrame {
-                            size: [image.width as f32, image.height as f32],
-                            source_scale,
-                        });
+                    if let Some(frame) = document.candidate_frame(&image) {
+                        self.comparison.candidate_frame_ready(frame);
                     }
                     self.display
                         .show_before_image(image.width, image.height, &image.pixels);

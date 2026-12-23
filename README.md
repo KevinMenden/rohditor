@@ -115,6 +115,8 @@ cargo run --release -p rohditor-desktop -- ~/Photos      # open a RAW file or fo
 ```console
 cargo run -p rohditor-cli -- inspect photo.ARW              # metadata
 cargo run --release -p rohditor-cli -- develop photo.ARW out.png
+cargo run --release -p rohditor-cli -- merge burst/*.ARW      # one DNG with less noise
+cargo run --release -p rohditor-cli -- lut import film.cube    # then: develop --lut film
 ```
 
 The CLI can also extract embedded previews, generate quality crops and verify decoding against LibRaw.
