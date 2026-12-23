@@ -52,8 +52,8 @@ impl DevelopPanel {
 
     /// Ask for a name and save the current edit under it.
     pub fn new_snapshot(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        // There is no edit to save.
-        if self.model.recipes.is_none() {
+        // There is no edit to save, or the list does not have the snapshot before this one yet.
+        if self.model.recipes.is_none() || self.model.changing_snapshots {
             return;
         }
         let suggested = format!("Snapshot {}", self.model.snapshots.len() + 1);
@@ -215,7 +215,12 @@ impl DevelopPanel {
                 .text_color(theme().faint)
                 .child("Saving…")
         });
-        let new = command_button("new-snapshot", Icon::Plus, NewSnapshot, true);
+        let new = command_button(
+            "new-snapshot",
+            Icon::Plus,
+            NewSnapshot,
+            !self.model.changing_snapshots,
+        );
         Some(
             section_box(open)
                 .gap(px(3.0))
