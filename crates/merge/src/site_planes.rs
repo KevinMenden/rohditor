@@ -50,6 +50,21 @@ impl<'a> SitePlanes<'a> {
         })
     }
 
+    /// Puts the samples of another frame on the scale of `base`, each frame keeping its own
+    /// black. The decoder measures the white level on the samples of some files, so it differs
+    /// between frames of one burst although the same light gives the same raw value.
+    pub(crate) fn scaled_like(mut self, base: &Self) -> Self {
+        self.scale = base.scale;
+        self
+    }
+
+    /// The normalized value from which a sample of `site` counts as clipped in this frame or in
+    /// `base`, on whose scale this frame is: the lower of the two white levels decides, since a
+    /// frame without a clipped area does not show where the sensor clips.
+    pub(crate) fn clipping_with(&self, base: &Self, site: usize) -> f32 {
+        CLIPPED * (self.raw_range(site) * base.scale[site]).min(1.0)
+    }
+
     pub(crate) const fn width(&self) -> usize {
         self.area.width / 2
     }

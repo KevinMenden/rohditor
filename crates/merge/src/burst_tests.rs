@@ -238,6 +238,57 @@ fn clipped_samples_stay_clipped_and_do_not_spread() {
 }
 
 #[test]
+fn frames_with_another_measured_white_level_are_on_the_same_scale() {
+    // Dim enough that the clipping threshold of the lower white level is not reached.
+    let scene = Scene {
+        light: 0.8,
+        noise: 0.02,
+        ..Scene::default()
+    };
+    let base = scene.frame(WIDTH, HEIGHT);
+    for white in [WHITE * 0.9, WHITE * 1.1] {
+        let mut other = base.clone();
+        other.info.white_levels = vec![white];
+        let merged = merge(&base, &[other]);
+        assert!(
+            merged
+                .mosaic
+                .iter()
+                .zip(base.mosaic.iter())
+                .all(|(merged, base)| *merged == base * FACTOR),
+            "white {white}"
+        );
+    }
+}
+
+#[test]
+fn the_lower_white_level_of_two_frames_decides_what_is_clipped() {
+    // The sensor clips at 80% of the base's white level, which only the other frame shows.
+    let clip = (BLACK + 0.8 * (WHITE - BLACK)) as u16;
+    let scene = Scene {
+        noise: 0.05,
+        ..Scene::default()
+    };
+    let at = |x: usize, y: usize| y * WIDTH + x;
+    let with_square = |sample: u16| {
+        let mut frame = scene.frame(WIDTH, HEIGHT);
+        let mut mosaic = frame.mosaic.to_vec();
+        for y in 200..232 {
+            mosaic[at(200, y)..at(232, y)].fill(sample);
+        }
+        frame.mosaic = mosaic.into();
+        frame
+    };
+    let base = with_square(clip - 40);
+    let mut other = with_square(clip);
+    other.info.white_levels = vec![f32::from(clip)];
+
+    let merged = merge(&base, &[other]);
+
+    assert_eq!(merged.mosaic[at(216, 216)], (clip - 40) * FACTOR);
+}
+
+#[test]
 fn a_higher_strength_leaves_less_noise() {
     let scenes = handheld(Scene {
         contrast: 0.2,

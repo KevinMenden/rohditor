@@ -89,7 +89,7 @@ impl BurstMerge {
     pub fn add(&mut self, frame: &RawFrame, is_cancelled: IsCancelled) -> Result<(), MergeError> {
         check_compatible(&self.base.info, &frame.info)?;
         let base = SitePlanes::new(&self.base)?;
-        let other = SitePlanes::new(frame)?;
+        let other = SitePlanes::new(frame)?.scaled_like(&base);
         let shifts = {
             let pyramid = Pyramid::new(&other, is_cancelled)?;
             align(

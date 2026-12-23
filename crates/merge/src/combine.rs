@@ -21,7 +21,7 @@ use rustfft::{Fft, FftPlanner};
 
 use crate::align::{TileShifts, tile_count};
 use crate::noise::BurstNoise;
-use crate::site_planes::{SitePlanes, is_clipped};
+use crate::site_planes::SitePlanes;
 use crate::{IsCancelled, MergeError, checkpoint};
 
 /// Side of a merge tile and the distance between two tiles, in site-plane pixels.
@@ -186,9 +186,10 @@ impl<'a> TileWork<'a> {
             for (part, site) in sites.into_iter().enumerate() {
                 let own = base.row(site, x, y, width);
                 let others = other.row(site, moved.0, moved.1, width);
+                let clipped = other.clipping_with(base, site);
                 for (sample, (own, other)) in samples.iter_mut().zip(own.zip(others)) {
                     sums[part] += own;
-                    if is_clipped(own) || is_clipped(other) {
+                    if own >= clipped || other >= clipped {
                         continue;
                     }
                     let difference = other - own;
