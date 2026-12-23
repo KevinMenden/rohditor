@@ -16,7 +16,9 @@ use super::processor::*;
 /// The reference RADV stack is reliable for these tests one device at a
 /// time, but concurrent device creation can destabilize the driver. Keep
 /// this guard local to opt-in hardware tests; production preview work is
-/// never serialized by it.
+/// never serialized by it. Every test that opens an adapter takes it: on
+/// lavapipe the Vulkan loader crashes (SIGSEGV) when one thread enumerates
+/// adapters while another uses its device.
 pub(crate) fn gpu_test_guard() -> MutexGuard<'static, ()> {
     static GPU_TEST_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
     GPU_TEST_LOCK

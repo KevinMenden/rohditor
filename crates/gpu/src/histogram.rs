@@ -158,6 +158,7 @@ mod tests {
     use wgpu::util::DeviceExt as _;
 
     use super::*;
+    use crate::preview::test_support::gpu_test_guard;
 
     fn device() -> (wgpu::Device, wgpu::Queue) {
         let adapter = crate::request_hardware_adapter().expect("GPU adapter");
@@ -205,6 +206,7 @@ mod tests {
     #[test]
     #[ignore = "requires a GPU adapter"]
     fn counts_exactly_like_the_cpu() {
+        let _guard = gpu_test_guard();
         let (device, queue) = device();
         let counter = GpuHistogramCounter::new(&device, &queue);
         // Every level in every channel, uncorrelated between channels. 131x75 does not fill
@@ -227,6 +229,7 @@ mod tests {
     #[test]
     #[ignore = "requires a GPU adapter"]
     fn counts_a_flat_image_with_clipped_channels() {
+        let _guard = gpu_test_guard();
         let (device, queue) = device();
         let counter = GpuHistogramCounter::new(&device, &queue);
         let (width, height) = (200_u32, 3_u32);
