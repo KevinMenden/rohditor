@@ -20,6 +20,7 @@ assert_no_dependencies rohditor-highlight 'rohditor-(core|demosaic|edit|gpu|raw|
 assert_no_dependencies rohditor-detail 'rohditor-(core|demosaic|edit|gpu|raw|engine|cli|desktop|highlight|optics|color)'
 assert_no_dependencies rohditor-mask 'rohditor-(core|gpu|engine|cli|desktop|raw|demosaic|highlight|optics|detail)'
 assert_no_dependencies rohditor-retouch 'rohditor-(core|gpu|engine|cli|desktop|raw|demosaic|highlight|optics|detail)'
+assert_no_dependencies rohditor-merge 'rohditor-(core|gpu|engine|app-dirs|cli|desktop|demosaic|edit|highlight|optics|color|look|detail)'
 assert_no_dependencies rohditor-gainmap 'rohditor-(core|image|demosaic|edit|gpu|raw|engine|cli|desktop|highlight|optics|color|look|mask|detail|catalog|camera-profile|reference)'
 # The phone app edits smart previews, so the format stays free of the RAW side and the pipeline:
 # `rohditor-image` is its only workspace dependency.

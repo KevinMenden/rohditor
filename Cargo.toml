@@ -20,6 +20,7 @@ members = [
     "crates/look",
     "crates/mcp",
     "crates/mask",
+    "crates/merge",
     "crates/neural",
     "crates/optics",
     "crates/plugin",
@@ -58,6 +59,7 @@ pollster = "=0.4.0"
 rayon = "1.11"
 rawler = "=0.7.2"
 rusqlite = { version = "0.44", features = ["bundled"] }
+rustfft = "6.4"
 same-file = "1.0"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
