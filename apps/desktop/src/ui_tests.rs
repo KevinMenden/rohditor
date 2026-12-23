@@ -10,6 +10,7 @@ mod agent_panel;
 mod ai_masks;
 mod albums;
 mod batch_export;
+mod black_and_white;
 mod color;
 mod comparison;
 mod copy_paste;

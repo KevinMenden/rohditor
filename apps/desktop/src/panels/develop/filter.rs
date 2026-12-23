@@ -181,15 +181,11 @@ impl DevelopPanel {
     }
 }
 
-/// Whether the parameter is listed without a search: it has an effect, holds an edit, or black
-/// and white mode took its place. The last stay, dimmed, so that their sections do not vanish.
+/// Whether the parameter is listed without a search: it has an effect or holds an edit, and the
+/// photo's color mode uses its section.
 fn listed_unasked(parameter: Parameter, recipe: &EditRecipe, defaults: &EditRecipe) -> bool {
-    let replaced = recipe.color.black_and_white.enabled
-        && matches!(
-            parameter.section(),
-            RecipeSection::Saturation | RecipeSection::ColorMixer
-        );
-    replaced || parameter.has_effect(recipe, defaults) || parameter.is_changed(recipe, defaults)
+    parameter.section().has_effect(recipe)
+        && (parameter.has_effect(recipe, defaults) || parameter.is_changed(recipe, defaults))
 }
 
 /// Whether the parameter does something with the choices made in `recipe`,
@@ -214,16 +210,22 @@ mod tests {
     use super::*;
 
     #[test]
-    fn color_sliders_stay_listed_in_black_and_white() {
+    fn each_color_mode_lists_its_own_sliders() {
         let defaults = EditRecipe::default();
         let mut recipe = defaults.clone();
+        // Edited, which lists other sliders without an effect.
+        recipe.color.vibrance = 0.2;
+        recipe.color.black_and_white.mixer[3] = 0.4;
+        let (color, mix) = (Parameter::Vibrance, Parameter::BlackAndWhiteMix(3));
+        assert!(listed_unasked(color, &recipe, &defaults));
+        assert!(!listed_unasked(mix, &recipe, &defaults));
         recipe.color.black_and_white.enabled = true;
-        for parameter in [Parameter::Vibrance, Parameter::HslHue(3)] {
-            assert!(!parameter.has_effect(&recipe, &defaults));
-            assert!(listed_unasked(parameter, &recipe, &defaults));
-        }
-        // Without an amount, what depends on it is still left out.
+        assert!(!listed_unasked(color, &recipe, &defaults));
+        assert!(listed_unasked(mix, &recipe, &defaults));
+        // Without an amount, what depends on it is left out unless it is edited.
         assert!(!listed_unasked(Parameter::GrainSize, &recipe, &defaults));
+        recipe.effects.grain.size = 0.9;
+        assert!(listed_unasked(Parameter::GrainSize, &recipe, &defaults));
     }
 
     #[test]

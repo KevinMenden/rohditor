@@ -27,16 +27,19 @@ impl DevelopPanel {
         defaults: &EditRecipe,
         cx: &mut Context<Self>,
     ) -> Option<impl IntoElement + use<>> {
-        let sections: Vec<_> = group
+        let mode = self
+            .shows_color_mode(group, recipe, defaults, cx)
+            .then(|| self.color_mode(recipe, cx).into_any_element());
+        let listed = group
             .sections
             .iter()
             .filter_map(|section| self.section(group, section, recipe, defaults, cx))
-            .map(IntoElement::into_any_element)
-            .collect();
-        let changed = group
-            .sections
-            .iter()
-            .any(|section| section.section.is_changed(recipe, defaults));
+            .map(IntoElement::into_any_element);
+        let sections: Vec<_> = mode.into_iter().chain(listed).collect();
+        let changed = group.sections.iter().any(|section| {
+            let section = section.section;
+            section.has_effect(recipe) && section.is_changed(recipe, defaults)
+        });
         let title = match group.only_section() {
             Some(section) => {
                 let header = Header {

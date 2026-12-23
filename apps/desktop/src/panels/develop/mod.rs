@@ -4,6 +4,7 @@
 //! relative to where it was, Shift drags finer, and a double click resets it. A click on the value
 //! types it. With the focus, the arrow keys change it.
 
+mod black_and_white;
 mod choices;
 mod control;
 mod filter;

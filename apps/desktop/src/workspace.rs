@@ -44,9 +44,9 @@ use crate::actions::{
     SetDemosaic, SetHdrHeadroom, SetHighlightMethod, SetLensProfile, SetRendering, SetWhiteBalance,
     ShowAlbums, ShowEditor, ShowFiles, ShowGallery, SortPhotos, StraightenLine,
     SwitchComparedPhoto, SyncSettings, TargetTone, TargetToneSliders, ToggleAgentPanel,
-    ToggleClipping, ToggleCommandPalette, ToggleComparison, ToggleDevelop, ToggleDiagnostics,
-    ToggleFiles, ToggleFilmstrip, ToggleHdrHeadroom, ToggleLinkedZoom, Undo, WORKSPACE_CONTEXT,
-    ZoomToFit,
+    ToggleBlackAndWhite, ToggleClipping, ToggleCommandPalette, ToggleComparison, ToggleDevelop,
+    ToggleDiagnostics, ToggleFiles, ToggleFilmstrip, ToggleHdrHeadroom, ToggleLinkedZoom, Undo,
+    WORKSPACE_CONTEXT, ZoomToFit,
 };
 use crate::agent::AgentBridge;
 use crate::library::Library;
@@ -762,6 +762,11 @@ impl Workspace {
             .on_action(cx.listener(|this, _: &ChooseLens, window, cx| {
                 this.develop
                     .update(cx, |panel, cx| panel.choose_lens(window, cx));
+            }))
+            .on_action(cx.listener(|this, _: &ToggleBlackAndWhite, _, cx| {
+                this.develop.update(cx, |panel, cx| {
+                    panel.choose(Session::toggle_black_and_white, cx);
+                });
             }))
             .on_action(cx.listener(|this, action: &SetRendering, _, cx| {
                 this.develop.update(cx, |panel, cx| {
