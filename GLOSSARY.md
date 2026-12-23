@@ -177,7 +177,7 @@ The `.rohdit` file beside the RAW that stores its **Recipe**, its **Rating**, **
 _Avoid_: project file, XMP
 
 **Changed on disk**:
-What the open photo's edit is when somebody else (a cloud drive, another program) saved another **Recipe** in its **Sidecar**. Without unsaved edits the **Document** loads it as one undo step; otherwise the user's edit is saved, and the other one is kept as a **Snapshot** with this name. A change of anything but the recipe does not count, nor does deleting the file (`DiskEdit`, `SidecarWatcher` in `rohditor-engine`, `save_recipe_over` in `rohditor-sidecar`).
+What the open photo's edit is when somebody else (a cloud drive, another program) saved another **Recipe** in its **Sidecar**. Without unsaved edits the **Document** loads it as one undo step; otherwise the user's edit is saved, and the other one is kept as a **Snapshot** with this name. Over one that a newer version wrote nothing is saved: the photo is read-only at once and unsaved edits only stay on screen. A change of anything but the recipe does not count, nor does deleting the file (`DiskEdit`, `SidecarWatcher` in `rohditor-engine`, `save_recipe_over` in `rohditor-sidecar`).
 _Avoid_: conflict (that is a term of the **Sidecar merge**)
 
 **Sidecar merge**:
