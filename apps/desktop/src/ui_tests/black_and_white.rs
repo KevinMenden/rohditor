@@ -54,6 +54,10 @@ fn black_and_white_swaps_the_color_controls_and_back() {
     harness.keys("v");
     assert_eq!(recipe(&mut harness), mixed);
 
+    // The gallery does not show which photo is open.
+    harness.keys("g v e");
+    assert_eq!(recipe(&mut harness), mixed);
+
     // The section's reset is for its mixer.
     harness.click("button:reset-BlackAndWhite");
     assert_eq!(recipe(&mut harness), switched);

@@ -764,6 +764,10 @@ impl Workspace {
                     .update(cx, |panel, cx| panel.choose_lens(window, cx));
             }))
             .on_action(cx.listener(|this, _: &ToggleBlackAndWhite, _, cx| {
+                // The gallery keeps a photo open that its cursor need not be on.
+                if this.view != MainView::Editor {
+                    return;
+                }
                 this.develop.update(cx, |panel, cx| {
                     panel.choose(Session::toggle_black_and_white, cx);
                 });
