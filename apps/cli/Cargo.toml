@@ -21,6 +21,7 @@ rohditor-engine = { path = "../../crates/engine" }
 rohditor-image = { path = "../../crates/image" }
 rohditor-look = { path = "../../crates/look" }
 rohditor-mcp = { path = "../../crates/mcp" }
+rohditor-merge = { path = "../../crates/merge" }
 rohditor-neural = { path = "../../crates/neural" }
 rohditor-raw = { path = "../../crates/raw" }
 rohditor-sidecar = { path = "../../crates/sidecar" }
