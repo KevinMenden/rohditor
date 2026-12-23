@@ -108,11 +108,14 @@ fn aligned(base: &RawFrame, frame: &RawFrame) -> TileShifts {
 
 #[test]
 fn moved_and_turned_frames_are_aligned() {
-    for (shift, degrees, noise) in [
-        ([14.0, -6.0], 0.0, 0.02),
-        ([-61.3, 38.6], 0.4, 0.05),
-        ([23.4, 17.9], -2.0, 0.05),
-        ([5.5, -90.2], 1.0, 0.15),
+    // The larger size has a third pyramid level, where the search for tiles begins in photos.
+    let (small, large) = ((WIDTH, HEIGHT), (1100, 800));
+    for ((width, height), shift, degrees, noise) in [
+        (small, [14.0, -6.0], 0.0, 0.02),
+        (small, [-61.3, 38.6], 0.4, 0.05),
+        (small, [23.4, 17.9], -2.0, 0.05),
+        (small, [5.5, -90.2], 1.0, 0.15),
+        (large, [-37.4, 52.8], 1.5, 0.05),
     ] {
         let base = Scene {
             noise,
@@ -124,17 +127,17 @@ fn moved_and_turned_frames_are_aligned() {
             seed: 2,
             ..base
         };
-        let shifts = aligned(&base.frame(WIDTH, HEIGHT), &other.frame(WIDTH, HEIGHT));
+        let shifts = aligned(&base.frame(width, height), &other.frame(width, height));
 
         // The rotation makes the shift differ by several pixels across the frame.
-        let (columns, rows) = (tile_count(WIDTH / 2), tile_count(HEIGHT / 2));
+        let (columns, rows) = (tile_count(width / 2), tile_count(height / 2));
         let (mut close, mut total) = (0, 0);
         for row in 1..rows - 1 {
             for column in 1..columns - 1 {
                 let position = [16.0 * column as f32, 16.0 * row as f32];
-                let truth = other.moved(position, WIDTH, HEIGHT);
-                let is_visible = (32.0..WIDTH as f32 - 32.0).contains(&truth[0])
-                    && (32.0..HEIGHT as f32 - 32.0).contains(&truth[1]);
+                let truth = other.moved(position, width, height);
+                let is_visible = (32.0..width as f32 - 32.0).contains(&truth[0])
+                    && (32.0..height as f32 - 32.0).contains(&truth[1]);
                 if !is_visible {
                     continue;
                 }

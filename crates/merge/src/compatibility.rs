@@ -19,12 +19,14 @@ pub enum Mismatch {
     },
     #[error("its sensor layout differs")]
     SensorLayout,
+    #[error("its samples have {other} bits instead of {base}")]
+    BitDepth { base: usize, other: usize },
     #[error("its exposure differs by {stops:.1} stops")]
     Exposure { stops: f64 },
 }
 
 /// Checks that `other` can be merged with `base` for less noise: the same camera, size, sensor
-/// layout and exposure. An exposure missing from either file is not compared.
+/// layout, bit depth and exposure. A bit depth or exposure missing from either file is not compared.
 ///
 /// # Errors
 /// The first [`Mismatch`] found.
@@ -46,6 +48,13 @@ pub fn check_compatible(base: &RawFileInfo, other: &RawFileInfo) -> Result<(), M
         || base.photometric_interpretation != other.photometric_interpretation
     {
         return Err(Mismatch::SensorLayout);
+    }
+    // The merge relies on the same light giving the same raw value. Some cameras drop from 14 to
+    // 12 bits when they shoot fast.
+    if let (Some(base), Some(other)) = (base.source_bits_per_sample, other.source_bits_per_sample)
+        && base != other
+    {
+        return Err(Mismatch::BitDepth { base, other });
     }
     if let (Some(a), Some(b)) = (exposure(&base.capture), exposure(&other.capture)) {
         let stops = (b / a).log2().abs();
@@ -120,6 +129,13 @@ mod tests {
         assert_eq!(
             check_compatible(&info(), &other),
             Err(Mismatch::SensorLayout)
+        );
+
+        let mut other = info();
+        other.source_bits_per_sample = Some(12);
+        assert_eq!(
+            check_compatible(&info(), &other).unwrap_err().to_string(),
+            "its samples have 12 bits instead of 14"
         );
 
         let mut other = info();
