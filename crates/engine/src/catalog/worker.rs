@@ -15,10 +15,11 @@ use rohditor_raw::{RawDecoder, RawError, RawSession};
 use rohditor_sidecar::{PhotoId, SavedEdit};
 use tracing::{info, warn};
 
-use super::edited::{EditedThumbnailError, EditedThumbnails, fingerprint};
+use super::edited::{EditedThumbnailError, EditedThumbnails};
 use super::interrupt::Interrupt;
 use super::queue::{Shown, Step, ThumbnailQueue};
 use super::{CatalogEvent, CatalogSource, ThumbnailResult};
+use crate::luts::LutLibrary;
 use crate::wake::EventSink;
 use rohditor_sidecar::marks::PhotoMarks;
 
@@ -29,6 +30,7 @@ pub(super) enum CatalogRequest {
     /// The photos on screen, whose thumbnails come first.
     SetVisible(HashSet<PhotoId>),
     SidecarSaved(PhotoId),
+    LutsChanged,
     SetPaused(bool),
     Shutdown,
 }
@@ -59,13 +61,14 @@ pub(super) fn catalog_worker_loop(
     sink: EventSink<CatalogEvent>,
     decoder: Arc<dyn RawDecoder>,
     cache: Option<ThumbnailCache>,
+    luts: LutLibrary,
     interrupt: Interrupt,
 ) {
     let options = ThumbnailOptions::default();
     let mut worker = CatalogWorker {
         sink,
         generator: ThumbnailGenerator::new(SharedDecoder(Arc::clone(&decoder)), options),
-        edited: EditedThumbnails::new(decoder),
+        edited: EditedThumbnails::new(decoder, luts),
         cache,
         options,
         generation: 0,
@@ -118,6 +121,10 @@ impl CatalogWorker {
             }
             CatalogRequest::SidecarSaved(photo) => {
                 self.queue.refresh(&photo);
+                true
+            }
+            CatalogRequest::LutsChanged => {
+                self.queue.refresh_all();
                 true
             }
             CatalogRequest::SetPaused(paused) => {
@@ -197,7 +204,7 @@ impl CatalogWorker {
 
     fn work_on(&mut self, index: usize, step: Step, cancellation: &CancellationToken) {
         let photo = self.queue.photo(index);
-        let Some((recipe, edit)) = read_edit(&photo.entry.id()) else {
+        let Some((recipe, edit)) = self.read_edit(&photo.entry.id()) else {
             if photo.shown != Shown::Unedited {
                 self.show_unedited(index);
             }
@@ -220,6 +227,23 @@ impl CatalogWorker {
                 self.queue.push(index, Step::Render);
             }
             Step::Render => self.render(index, &recipe, edit, cancellation),
+        }
+    }
+
+    /// The saved edit of a photo or virtual copy, as far as this version understands it. One that
+    /// cannot be read shows it unedited.
+    fn read_edit(&self, id: &PhotoId) -> Option<(EditRecipe, EditFingerprint)> {
+        let edit = rohditor_sidecar::load_edit(id).unwrap_or_else(|error| {
+            warn!(%error, "could not read the edit of a photo for its thumbnail");
+            SavedEdit::default()
+        });
+        let recipe = edit.recipe?;
+        match self.edited.fingerprint(&recipe) {
+            Ok(edit) => Some((recipe, edit)),
+            Err(error) => {
+                warn!(%error, "could not identify the edit of a photo for its thumbnail");
+                None
+            }
         }
     }
 
@@ -337,23 +361,6 @@ impl CatalogWorker {
                 captured_at,
             }) => (ThumbnailResult::Placeholder(reason), captured_at),
             Err(error) => (ThumbnailResult::Failed(error.to_string()), None),
-        }
-    }
-}
-
-/// The saved edit of a photo or virtual copy, as far as this version understands it. One that
-/// cannot be read shows it unedited.
-fn read_edit(id: &rohditor_sidecar::PhotoId) -> Option<(EditRecipe, EditFingerprint)> {
-    let edit = rohditor_sidecar::load_edit(id).unwrap_or_else(|error| {
-        warn!(%error, "could not read the edit of a photo for its thumbnail");
-        SavedEdit::default()
-    });
-    let recipe = edit.recipe?;
-    match fingerprint(&recipe) {
-        Ok(edit) => Some((recipe, edit)),
-        Err(error) => {
-            warn!(%error, "could not identify the edit of a photo for its thumbnail");
-            None
         }
     }
 }

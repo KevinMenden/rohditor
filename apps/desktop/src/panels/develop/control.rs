@@ -2,11 +2,13 @@
 
 use gpui::{App, Context, Entity};
 use rohditor_edit::{
-    GradingTint, GradingTones, LensCorrection, Parameter, ParameterRange, RecipeSection,
+    GradingTint, GradingTones, LUT_AMOUNT_RANGE, LensCorrection, Parameter, ParameterRange,
+    RecipeSection,
 };
 
 use super::DevelopPanel;
 use super::choices::Choice;
+use super::luts::lut_amount_slider;
 use super::tone_curve::curve_point_slider;
 use crate::panels::adjustments::{GroupId, adjustment, group_of, sections};
 use crate::panels::controls::{ControlPanel, Controls, Gestures as _, Slider};
@@ -39,6 +41,7 @@ pub enum Control {
     Metadata,
     Info,
     PresetAmount,
+    LutAmount,
 }
 
 const PRESET_AMOUNT_RANGE: ParameterRange = ParameterRange {
@@ -66,6 +69,7 @@ impl Control {
                 Self::Metadata,
                 Self::Info,
                 Self::PresetAmount,
+                Self::LutAmount,
             ])
             .chain(GroupId::ALL.map(Self::Group))
             .chain(GradingTones::ALL.map(Self::Wheel))
@@ -93,6 +97,9 @@ impl Control {
     pub fn section(self) -> Option<RecipeSection> {
         if self.is_curve() {
             return Some(RecipeSection::ToneCurve);
+        }
+        if self == Self::LutAmount {
+            return Some(RecipeSection::Lut);
         }
         self.parameter().map(Parameter::section)
     }
@@ -130,6 +137,7 @@ impl ControlPanel for DevelopPanel {
         match control {
             Control::CurveInput | Control::CurveOutput => curve_point_slider(control),
             Control::Parameter(parameter) => Some(adjustment(parameter).slider()),
+            Control::LutAmount => Some(lut_amount_slider()),
             Control::PresetAmount => {
                 let (name, _) = self.model.applied_preset.as_ref()?;
                 Some(Slider {
@@ -152,6 +160,9 @@ impl ControlPanel for DevelopPanel {
         }
         let session = self.session.read(cx);
         let document = session.document().filter(|open| open.frame.is_some())?;
+        if control == Control::LutAmount {
+            return document.edits.recipe().lut.as_ref().map(|lut| lut.amount);
+        }
         let defaults = document.default_recipe();
         Some(control.parameter()?.get(document.edits.recipe(), &defaults))
     }
@@ -159,6 +170,9 @@ impl ControlPanel for DevelopPanel {
     fn default_value(&self, control: Control, cx: &App) -> Option<f32> {
         if control == Control::PresetAmount {
             return Some(PRESET_AMOUNT_RANGE.neutral);
+        }
+        if control == Control::LutAmount {
+            return Some(LUT_AMOUNT_RANGE.neutral);
         }
         // Back on the diagonal, where the point changes nothing.
         if control == Control::CurveOutput {
@@ -179,6 +193,7 @@ impl ControlPanel for DevelopPanel {
             return self.set_curve_point_value(control, value, phase, cx);
         }
         self.session.update(cx, |session, cx| match control {
+            Control::LutAmount => session.set_lut_amount(value, phase, cx),
             Control::PresetAmount => {
                 session.set_preset_amount(value, cx);
                 if phase == EditPhase::Finished {

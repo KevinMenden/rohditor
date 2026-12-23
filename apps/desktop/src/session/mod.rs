@@ -14,6 +14,7 @@ mod events;
 mod export;
 mod export_presets;
 mod headroom;
+mod luts;
 mod mask_tint;
 mod masks;
 mod merge;
@@ -50,6 +51,7 @@ use rohditor_engine::disk_edit::DiskEdit;
 use rohditor_engine::export_choices;
 use rohditor_engine::export_options::ExportOptions;
 use rohditor_engine::export_presets::ExportPresetStore;
+use rohditor_engine::luts::LutLibrary;
 use rohditor_engine::mask_inference::{MaskModelProvider, MaskService, MaskServiceLimits};
 use rohditor_engine::noise_cache::NoiseCache;
 use rohditor_engine::open_document::{BeforeBaseline, OpenDocument};
@@ -68,6 +70,7 @@ pub use copy_paste::{SettingsPasted, without as without_photo};
 pub use display::Display;
 use display::DisplaySlot;
 pub use editing::EditPhase;
+pub use luts::{LutMessage, LutsChanged};
 pub use merge::{MergeChoices, MergeEnded, MergeProgress};
 pub use presets::PresetEntry;
 use presets::Presets;
@@ -101,15 +104,16 @@ pub struct SessionWorkers {
 impl SessionWorkers {
     /// `neural` is the model of the neural demosaic, if one is installed. `mask_models` is
     /// where the segmentation models of the AI masks come from; nothing is loaded until a mask
-    /// is requested.
+    /// is requested. Previews and exports apply the LUTs of `luts`.
     pub fn start(
         neural: Option<Arc<NeuralDemosaicer>>,
         mask_models: Arc<dyn MaskModelProvider>,
         noise_cache: Option<PathBuf>,
+        luts: LutLibrary,
     ) -> Result<Self> {
         let (wake, woken) = wake::channel();
-        let mut coordinator =
-            RenderCoordinator::with_neural(wake.clone(), neural.clone()).map_err(|e| anyhow!(e))?;
+        let mut coordinator = RenderCoordinator::with_neural(wake.clone(), neural.clone(), luts)
+            .map_err(|e| anyhow!(e))?;
         if let Some(noise_cache) = noise_cache {
             coordinator.use_noise_cache(NoiseCache::new(noise_cache));
         }
@@ -215,6 +219,7 @@ impl Session {
         // Both files can be unusable at once; the user should hear of each.
         settings_file.warning = settings::join_warnings(settings_file.warning, last_export.warning);
         let packs = settings_file.plugins.preset_packs();
+        Self::open_luts(workers.coordinator.luts().clone(), cx);
         let copies = gpu.is_some() && device::shared_context().is_none();
         Self {
             renderer: Renderer::new(workers.coordinator, settings, processor, gpu),

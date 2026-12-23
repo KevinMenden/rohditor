@@ -25,10 +25,11 @@ use rohditor_engine::catalog::library::LibraryState;
 use rohditor_engine::catalog::{CatalogCoordinator, CatalogEvent, CatalogSource, CatalogState};
 use rohditor_engine::index::{IndexCoordinator, IndexState};
 use rohditor_engine::library_file::{self, LibraryFile, Shown};
+use rohditor_engine::luts::LutLibrary;
 use rohditor_engine::smart_collections::SmartCollectionStore;
 
 use crate::atlas_image::{AtlasImage, RetiredImages};
-use crate::session::{PhotoOpened, Session, SidecarSaved};
+use crate::session::{LutsChanged, PhotoOpened, Session, SidecarSaved};
 use crate::wake::{self, Woken};
 
 use index::PendingSearchTarget;
@@ -45,11 +46,17 @@ pub struct LibraryWorker {
 impl LibraryWorker {
     /// Thumbnails are cached in `thumbnail_cache`, or not at all when it is `None`.
     /// The search index lives at `index_db`, or in memory when it is `None`.
-    pub fn start(thumbnail_cache: Option<PathBuf>, index_db: Option<PathBuf>) -> Result<Self> {
+    /// Thumbnails of edited photos apply the LUTs of `luts`.
+    pub fn start(
+        thumbnail_cache: Option<PathBuf>,
+        index_db: Option<PathBuf>,
+        luts: LutLibrary,
+    ) -> Result<Self> {
         let (wake, woken) = wake::channel();
         let (index_wake, index_woken) = wake::channel();
         Ok(Self {
-            coordinator: CatalogCoordinator::new(wake, thumbnail_cache).map_err(|e| anyhow!(e))?,
+            coordinator: CatalogCoordinator::new(wake, thumbnail_cache, luts)
+                .map_err(|e| anyhow!(e))?,
             woken,
             index: IndexCoordinator::new(index_wake, index_db).map_err(|e| anyhow!(e))?,
             index_woken,
@@ -98,6 +105,12 @@ impl Library {
         .detach();
         cx.subscribe(session, |library, _, SidecarSaved(id), _| {
             library.notify_sidecar_saved(id.clone());
+        })
+        .detach();
+        cx.subscribe(session, |library, _, LutsChanged, _| {
+            if let Err(error) = library.coordinator.luts_changed() {
+                library.error = Some(error);
+            }
         })
         .detach();
         cx.observe(session, |library, session, cx| {

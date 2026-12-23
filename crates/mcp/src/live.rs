@@ -145,9 +145,10 @@ impl LiveHost {
     }
 
     /// Serve the style skills in `<config_directory>/style-skills`, where the editor's
-    /// configuration lives.
+    /// configuration lives, and render with the LUTs installed there.
     #[must_use]
     pub fn with_config_directory(mut self, config_directory: Option<PathBuf>) -> Self {
+        self.disk = self.disk.with_config_directory(config_directory.clone());
         self.config_directory = config_directory;
         self
     }
