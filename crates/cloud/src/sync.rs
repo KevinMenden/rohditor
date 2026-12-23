@@ -9,12 +9,20 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use rohditor_sidecar::{SidecarError, holds_only_marks, parse_copy_sidecar_name};
+use rohditor_sidecar::{
+    SidecarError, is_removed_when_cleared, parse_copy_sidecar_name, replace_sidecar,
+    write_transactionally,
+};
 use thiserror::Error;
 
 use crate::file_kind::FileKind;
 use crate::state::{SyncState, SyncedSidecar};
 use crate::storage::{Change, CloudStorage, Cursor, ItemId, RemoteItem, StorageError};
+
+/// A hidden file that every sync leaves in the folder. If it is missing although the state knows
+/// sidecars, the folder was lost as a whole (cleared app storage, say, or another folder), so its
+/// missing sidecars do not mean that the user removed them.
+const FOLDER_MARKER: &str = ".rohditor-sync";
 
 /// A folder on this device and the cloud folder it is kept the same as.
 pub struct SyncFolder<'a> {
@@ -99,6 +107,7 @@ impl SyncFolder<'_> {
             cancelled,
             report: SyncReport::default(),
         };
+        run.restore_lost_folder()?;
         let changes = run.remote_changes()?;
         run.apply_sidecar_changes(&changes.latest)?;
         run.apply_preview_changes(&changes.latest)?;
@@ -121,21 +130,25 @@ impl SyncFolder<'_> {
                 pending.insert(name.clone());
             }
         }
-        let removed = (state.sidecars.values())
-            .filter(|synced| !local.contains(&synced.name) && is_removable(synced));
-        pending.extend(removed.map(|synced| synced.name.clone()));
+        if self.path_of_marker().exists() {
+            let removed = (state.sidecars.values())
+                .filter(|synced| !local.contains(&synced.name) && is_removable(synced));
+            pending.extend(removed.map(|synced| synced.name.clone()));
+        }
         Ok(pending.into_iter().collect())
+    }
+
+    fn path_of_marker(&self) -> PathBuf {
+        self.folder.join(FOLDER_MARKER)
     }
 }
 
-/// Whether a missing sidecar was removed by the user, who cleared the last mark in it. Any other
-/// one went missing in some other way, and comes back.
+/// Whether a missing file was removed by the user: a virtual copy or conflict copy, or a sidecar
+/// whose last content they cleared. An edit is never removed, so one that is missing comes back.
 fn is_removable(synced: &SyncedSidecar) -> bool {
-    // A virtual copy exists while its sidecar does, so clearing its marks never removes it.
-    let is_copy = parse_copy_sidecar_name(synced.name.as_ref()).is_some();
-    FileKind::of(&synced.name) == Some(FileKind::Sidecar)
-        && !is_copy
-        && holds_only_marks(&synced.base)
+    FileKind::of(&synced.name) == Some(FileKind::ConflictCopy)
+        || parse_copy_sidecar_name(synced.name.as_ref()).is_some()
+        || is_removed_when_cleared(&synced.base)
 }
 
 /// One sync in progress.
@@ -156,6 +169,25 @@ struct RemoteChanges {
 type LatestChanges = BTreeMap<ItemId, Option<RemoteItem>>;
 
 impl Run<'_> {
+    /// Bring back the sidecars of a folder that was lost as a whole, before a missing one can be
+    /// taken for one that the user removed.
+    fn restore_lost_folder(&mut self) -> Result<(), SyncError> {
+        let marker = self.target.path_of_marker();
+        if marker.exists() {
+            return Ok(());
+        }
+        for synced in self.state.sidecars.values() {
+            if replace_sidecar(&self.path(&synced.name), None, Some(&synced.base))? {
+                self.report.pulled.push(synced.name.clone());
+            }
+        }
+        // Last, so that an interrupted restore starts again.
+        write_transactionally(&marker, b"").map_err(|source| SyncError::Io {
+            path: marker,
+            source,
+        })
+    }
+
     fn remote_changes(&self) -> Result<RemoteChanges, SyncError> {
         self.check_cancelled()?;
         let storage = self.target.storage;

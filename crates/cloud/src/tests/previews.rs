@@ -60,6 +60,20 @@ fn a_sync_fills_the_cache_and_opening_a_photo_replaces_the_least_recently_used()
 }
 
 #[test]
+fn an_update_that_outgrows_a_full_cache_replaces_another_smart_preview() {
+    let (mut phone, cloud) = (Phone::new(), MemoryStorage::default());
+    phone.preview_cache_bytes = 25;
+    for name in &NAMES[..2] {
+        cloud.put(name, &[7; 10]);
+    }
+    phone.sync(&cloud);
+    cloud.put(NAMES[0], &[8; 16]);
+    assert_eq!(phone.sync(&cloud).previews, [NAMES[0]]);
+    assert_eq!(phone.read(NAMES[0]).unwrap(), [8; 16]);
+    assert_eq!(phone.names(), [NAMES[0]]);
+}
+
+#[test]
 fn without_a_network_only_downloaded_smart_previews_open() {
     let (mut phone, cloud) = (Phone::new(), MemoryStorage::default());
     phone.preview_cache_bytes = 10;

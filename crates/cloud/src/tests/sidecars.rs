@@ -1,5 +1,8 @@
 //! Changes that do not conflict, and the order in which things can go wrong.
 
+use rohditor_sidecar::photo_metadata::PhotoMetadata;
+use rohditor_sidecar::{create_copy, delete_copy, update_photo_metadata};
+
 use super::*;
 use crate::{SkipReason, Skipped};
 
@@ -108,17 +111,64 @@ fn clearing_the_last_mark_deletes_the_sidecar_everywhere() {
 }
 
 #[test]
-fn a_folder_that_lost_its_files_gets_them_back() {
+fn an_edit_that_goes_missing_comes_back() {
     let (mut phone, cloud) = Phone::synced(&sidecar(10, 0.5, 1.0));
-    let copy = "a.ARW.copy-2.rohdit";
-    cloud.put(copy, &rated(10, 3));
+    fs::remove_file(phone.path(SIDECAR)).unwrap();
+    assert!(phone.pending(&cloud).is_empty());
     phone.sync(&cloud);
-    for name in [SIDECAR, copy] {
-        fs::remove_file(phone.path(name)).unwrap();
+    assert_eq!(phone.read(SIDECAR), Some(sidecar(10, 0.5, 1.0)));
+    assert_eq!(cloud.contents(SIDECAR), phone.read(SIDECAR));
+}
+
+#[test]
+fn what_the_user_removes_is_removed_everywhere() {
+    let (mut phone, cloud) = Phone::synced(&sidecar(10, 0.5, 1.0));
+    // A title is library data like a rating.
+    update_photo_metadata(&PhotoId::original(phone.path("b.ARW")), |metadata| {
+        PhotoMetadata {
+            title: "Dawn".to_owned(),
+            ..metadata
+        }
+    })
+    .unwrap();
+    let copy = create_copy(&phone.photo()).unwrap();
+    cloud.put(CONFLICT_COPY, &sidecar(5, 1.0, 1.0));
+    phone.sync(&cloud);
+    assert_eq!(cloud.names().len(), 4);
+
+    update_photo_metadata(&PhotoId::original(phone.path("b.ARW")), |_| {
+        PhotoMetadata::default()
+    })
+    .unwrap();
+    delete_copy(&copy).unwrap();
+    fs::remove_file(phone.path(CONFLICT_COPY)).unwrap();
+    assert_eq!(phone.pending(&cloud).len(), 3);
+    phone.sync(&cloud);
+    assert_eq!(cloud.names(), [SIDECAR]);
+    assert_eq!(phone.names(), [SIDECAR]);
+}
+
+#[test]
+fn a_folder_that_was_lost_as_a_whole_is_restored_with_its_ratings() {
+    let (mut phone, cloud) = Phone::synced(&rated(10, 3));
+    // Cleared app storage, or another folder, with the old state.
+    for new_file in [None, Some("b.ARW.rohdit")] {
+        phone.folder = tempfile::tempdir().unwrap();
+        if let Some(name) = new_file {
+            phone.write(name, &rated(20, 1));
+        }
+        assert!(!phone.pending(&cloud).contains(&SIDECAR.to_owned()));
+        cloud.set_offline(true);
+        assert!(phone.try_sync(&cloud).is_err());
+        cloud.set_offline(false);
+        phone.sync(&cloud);
+        assert_eq!(phone.read(SIDECAR), Some(rated(10, 3)));
+        assert_eq!(cloud.contents(SIDECAR), Some(rated(10, 3)));
     }
+    // From then on, clearing the rating counts again.
+    phone.rate(0);
     phone.sync(&cloud);
-    assert_eq!(cloud.names(), [copy, SIDECAR]);
-    assert_eq!(phone.names(), [copy, SIDECAR]);
+    assert_eq!(cloud.contents(SIDECAR), None);
 }
 
 #[test]

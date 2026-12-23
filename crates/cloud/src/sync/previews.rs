@@ -1,7 +1,7 @@
 //! The smart previews, which are only downloaded, into a cache with a size limit.
 //!
-//! The state knows every smart preview in the cloud. A sync downloads new ones while they fit and
-//! never drops one for another. Opening a photo whose smart preview is not here downloads it in
+//! The state knows every smart preview in the cloud. A sync downloads new ones while they fit, and
+//! only drops one for another when an update of one that is here needs the room. Opening a photo whose smart preview is not here downloads it in
 //! place of the ones that were not used for longest.
 
 use std::fs;
@@ -156,8 +156,16 @@ impl Run<'_> {
                 .filter(|(other, _)| **other != id)
                 .map(|(_, known)| known.local_size())
                 .sum();
-            let size = self.state.previews.get(&id).map_or(0, |known| known.size);
-            if used.saturating_add(size) <= limit && self.target.download(self.state, &id)? {
+            let Some(known) = self.state.previews.get(&id) else {
+                continue;
+            };
+            let (is_here, size) = (known.downloaded.is_some(), known.size);
+            // An update always comes, or the photo would stay out of date.
+            if (is_here || used.saturating_add(size) <= limit)
+                && self.target.download(self.state, &id)?
+            {
+                let room = limit.saturating_sub(size);
+                self.target.shrink_cache(self.state, room, &id)?;
                 self.report.previews.push(name);
             }
         }

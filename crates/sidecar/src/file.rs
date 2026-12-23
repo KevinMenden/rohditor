@@ -45,7 +45,7 @@ pub use snapshots::{
     load_snapshots, rename_snapshot, replace_snapshot,
 };
 pub use virtual_copies::{create_copy, delete_copy, list_copies};
-pub use whole::{holds_only_marks, is_sidecar, replace_sidecar};
+pub use whole::{is_removed_when_cleared, is_sidecar, replace_sidecar};
 
 /// Raise it with every new field, so that versions without the field leave the file alone.
 const PROJECT_FORMAT_VERSION: u32 = 1;

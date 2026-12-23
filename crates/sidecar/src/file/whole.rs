@@ -14,14 +14,13 @@ pub fn is_sidecar(bytes: &[u8]) -> bool {
     version::is_newer(bytes) || parse_project(Path::new(""), bytes).is_ok()
 }
 
-/// Whether a sidecar holds nothing but a rating, color label and pick flag. Rohditor removes such
-/// a sidecar when they are cleared, so only then does a missing file mean that.
+/// Whether an original photo's sidecar has no recipe, only marks, photo metadata or snapshots.
+/// Rohditor removes such a file when the last of them is cleared, but never one with a recipe.
+/// `false` for a file that cannot be read completely.
 #[must_use]
-pub fn holds_only_marks(bytes: &[u8]) -> bool {
+pub fn is_removed_when_cleared(bytes: &[u8]) -> bool {
     !version::is_newer(bytes)
-        && parse_project(Path::new(""), bytes).is_ok_and(|project| {
-            project.recipe.is_none() && project.metadata.is_empty() && project.snapshots.is_empty()
-        })
+        && parse_project(Path::new(""), bytes).is_ok_and(|project| project.recipe.is_none())
 }
 
 /// Replace the sidecar file at `path`, or remove it when `new` is `None`, unless it is no longer
@@ -69,14 +68,15 @@ mod tests {
     }
 
     #[test]
-    fn damaged_newer_and_marks_only_sidecars_are_told_apart() {
-        let marks = br#"{"format_version":1,"marks":{"rating":2}}"#;
-        assert!(is_sidecar(marks) && holds_only_marks(marks));
+    fn damaged_newer_and_unedited_sidecars_are_told_apart() {
         let titled = br#"{"format_version":1,"marks":{"rating":2},"metadata":{"title":"Dawn"}}"#;
-        assert!(is_sidecar(titled) && !holds_only_marks(titled));
+        assert!(is_sidecar(titled) && is_removed_when_cleared(titled));
+        let recipe = rohditor_edit::EditRecipe::default();
+        let edited = serde_json::json!({"format_version": 1, "recipe": recipe}).to_string();
+        assert!(is_sidecar(edited.as_bytes()) && !is_removed_when_cleared(edited.as_bytes()));
         let newer = br#"{"format_version":999,"marks":{"rating":2},"location":"Lisbon"}"#;
-        assert!(is_sidecar(newer) && !holds_only_marks(newer));
-        let cut_off = &marks[..20];
-        assert!(!is_sidecar(cut_off) && !holds_only_marks(cut_off));
+        assert!(is_sidecar(newer) && !is_removed_when_cleared(newer));
+        let cut_off = &titled[..20];
+        assert!(!is_sidecar(cut_off) && !is_removed_when_cleared(cut_off));
     }
 }
