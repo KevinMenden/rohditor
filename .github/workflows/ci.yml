@@ -1,11 +1,32 @@
 name: CI
 
+# A branch is checked once it has a pull request. Changes that no Rust code or check reads are
+# skipped (the user guide has its own workflow, docs.yml).
 on:
   push:
+    branches: [main]
+    paths-ignore: &no-code
+      - "*.md"
+      - "docs/**"
+      - "ml/**"
   pull_request:
+    paths-ignore: *no-code
 
 permissions:
   contents: read
+
+# A new push to a pull request cancels its older run. On main the running one finishes, and of the
+# runs that wait behind it only the newest is kept.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # Backtraces keep file and line numbers. Leaving out the rest makes linking faster and the
+  # cache smaller.
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  # The cache holds no workspace crates, so nothing would reuse incremental data.
+  CARGO_INCREMENTAL: 0
 
 jobs:
   check:
@@ -37,6 +58,21 @@ jobs:
           sudo apt-get update
           sudo apt-get install --yes libfontconfig-dev libwayland-dev libxcb1-dev \
             libxkbcommon-dev libxkbcommon-x11-dev mesa-vulkan-drivers
+      # The compiled dependencies. Only main saves them (last steps), so all pull requests share
+      # them. main starts from an exact match or nothing, so old dependencies don't pile up.
+      # Change "v1" when the build settings in this file change.
+      - name: Restore the compiled dependencies
+        id: cache
+        uses: actions/cache/restore@v4
+        with:
+          path: &cache-paths |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+            sdk/target
+          key: cargo-v1-${{ matrix.os }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-${{ hashFiles('Cargo.lock', 'sdk/Cargo.lock') }}
+          restore-keys: ${{ github.event_name == 'pull_request' && format('cargo-v1-{0}-{1}-', matrix.os, hashFiles('rust-toolchain.toml', '.cargo/config.toml')) || '' }}
       - name: Run the project gate
         run: ./scripts/check.sh
       # cargo runs tests with its own library search path. Run the neural smoke test binary
@@ -53,8 +89,26 @@ jobs:
           cp "${exe//\\//}" target/debug/
           "target/debug/$(basename "${exe//\\//}")" \
             --exact onnx_runtime_prefers_the_gpu_and_falls_back_to_the_cpu --nocapture
+      # Workspace crates are rebuilt in every run anyway. ort-sys goes too: its build script puts
+      # links to Dawn into target/, which point outside the cache.
+      - name: Drop what the cache should not hold
+        if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        run: |
+          cargo clean --workspace
+          cargo clean -p ort-sys
+          cargo clean --manifest-path sdk/Cargo.toml --workspace
+          find target -maxdepth 3 \( -name '*webgpu_dawn*' -o -name 'dxcompiler*' \) -delete
+      - name: Save the compiled dependencies
+        if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: *cache-paths
+          key: ${{ steps.cache.outputs.cache-primary-key }}
 
+  # Only on main: while rust-toolchain.toml pins the declared minimum version, the gate's clippy
+  # run already covers this.
   msrv:
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

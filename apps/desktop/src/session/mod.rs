@@ -35,7 +35,6 @@ mod zoom;
 
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Duration;
 
 use anyhow::{Result, anyhow};
 use gpui::{App, Context, EventEmitter, Task};
@@ -74,7 +73,7 @@ use renderer::Renderer;
 use saving::Saves;
 use settings::SettingsFile;
 pub use settings::{ModelInstall, StartupChoices, StartupSettings};
-pub use snapshots::SnapshotEntry;
+pub use snapshots::{SnapshotChangeFailed, SnapshotEntry};
 
 use crate::device;
 use crate::wake::{self, Woken};
@@ -118,7 +117,7 @@ impl SessionWorkers {
                 wake.clone(),
             )?,
             mask_models,
-            saves: Saves::start()?,
+            saves: Saves::start(wake.clone())?,
             smart_previews: SmartPreviewWriter::start(neural.clone())?,
             woken,
             wake,
@@ -463,6 +462,7 @@ impl Session {
             self.refresh_smart_preview(saved.path());
             cx.emit(SidecarSaved(saved));
         }
+        self.process_snapshot_results(cx);
         self.begin_batch(cx);
         self.begin_merge(cx);
         let mut delays = Vec::new();
@@ -489,10 +489,6 @@ impl Session {
         self.refresh_mask_tint();
         self.refresh_headroom_overlay();
         self.remove_retired_images(cx);
-        if self.saves.pending() {
-            // The save worker has no wake-up of its own.
-            delays.push(Duration::from_millis(100));
-        }
         self.timer = delays.into_iter().min().map(|delay| {
             cx.spawn(async move |this, cx| {
                 cx.background_executor().timer(delay).await;

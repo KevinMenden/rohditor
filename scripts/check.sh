@@ -61,6 +61,8 @@ assert_no_dependencies rohditor-cli 'rohditor-desktop'
 # an app store may not accept, and no desktop runtime.
 assert_no_dependencies rohditor-mobile \
     'rohditor-(raw|demosaic|highlight|optics|gpu|engine|cli|desktop)'
+# It only reads smart previews: writing them needs libjxl, which is C++.
+assert_no_dependencies rohditor-mobile 'jpegxl-(rs|sys|src)'
 # It renders with core without the `raw` feature, which must leave those crates out as well.
 if cargo tree --locked --target all --edges normal --prefix none --package rohditor-core --no-default-features \
     | grep -Eq '^rohditor-(raw|demosaic|highlight|optics) '; then
