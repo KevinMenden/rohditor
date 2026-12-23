@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:rohditor_mobile/src/rust/api.dart';
@@ -87,6 +89,31 @@ void main() {
 
     await tester.pumpWidget(const SizedBox());
     expect(photo.isDisposed, isTrue);
+  });
+
+  testWidgets('drops a full render that runs out of memory on the way', (
+    tester,
+  ) async {
+    await show(tester);
+    await waitForRender(tester, _fitted);
+    final photo = rust.opened.single;
+    final hold = photo.hold = Completer<void>();
+    await pinchOut(tester);
+    expect(photo.rendered, [_fitted, 2560]);
+
+    tester.binding.handleMemoryPressure();
+    await tester.pump();
+    expect(scale(tester), 1);
+
+    hold.complete();
+    // Give the late render the time to be decoded and shown, if it were.
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 100)),
+    );
+    await tester.pump();
+    final image = tester.widget<RawImage>(find.byType(RawImage)).image;
+    expect(image?.width, _fitted - 3);
+    expect(photo.rendered, [_fitted, 2560]);
   });
 
   testWidgets('says why a photo cannot be opened', (tester) async {

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -55,6 +56,9 @@ class FakePhoto implements OpenPhoto {
   @override
   bool isDisposed = false;
 
+  /// Keeps the next renders running until it completes.
+  Completer<void>? hold;
+
   @override
   int get width => 2560;
 
@@ -65,6 +69,7 @@ class FakePhoto implements OpenPhoto {
   @override
   Future<RenderedPhoto> render({required int longEdge}) async {
     rendered.add(longEdge);
+    await hold?.future;
     final width = longEdge - 3;
     final height = longEdge ~/ 2;
     return RenderedPhoto(

@@ -51,11 +51,14 @@ class _ViewerPageState extends State<ViewerPage> with WidgetsBindingObserver {
     super.dispose();
   }
 
+  bool get _zoomed => _transform.value.getMaxScaleOnAxis() > 1.01;
+
   /// Give up the full-size render. The one for the screen comes back with the next frame.
   @override
   void didHaveMemoryPressure() {
-    if (_renderedEdge <= _fittedEdge) return;
+    // Zooming back out also drops a full-size render that is still running.
     _transform.value = Matrix4.identity();
+    if (_renderedEdge <= _fittedEdge) return;
     setState(() {
       _image?.dispose();
       _image = null;
@@ -81,7 +84,7 @@ class _ViewerPageState extends State<ViewerPage> with WidgetsBindingObserver {
       return;
     }
     final full = max(open.width, open.height);
-    final zoomed = _transform.value.getMaxScaleOnAxis() > 1.01;
+    final zoomed = _zoomed;
     final wanted = zoomed ? full : min(_fittedEdge, full);
     if (_renderedEdge >= wanted) return;
 
@@ -95,11 +98,16 @@ class _ViewerPageState extends State<ViewerPage> with WidgetsBindingObserver {
         '${rendered.renderMicros ~/ 1000} ms, ready in ${watch.elapsedMilliseconds} ms',
       );
       if (!mounted) return image.dispose();
-      setState(() {
-        _image?.dispose();
-        _image = image;
-        _renderedEdge = wanted;
-      });
+      if (zoomed && !_zoomed) {
+        // Rendered for a zoom that is over. Do not keep that many pixels.
+        image.dispose();
+      } else {
+        setState(() {
+          _image?.dispose();
+          _image = image;
+          _renderedEdge = wanted;
+        });
+      }
     } catch (error) {
       if (mounted) setState(() => _error = '$error');
     } finally {
