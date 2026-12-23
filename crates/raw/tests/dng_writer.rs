@@ -104,7 +104,7 @@ fn info() -> RawFileInfo {
 /// the decoder would take for the white level if it measured this file.
 fn frame(info: RawFileInfo) -> RawFrame {
     let mut state = 1_u32;
-    let mosaic = (0..WIDTH * HEIGHT)
+    let mut mosaic = (0..WIDTH * HEIGHT)
         .map(|index| {
             state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
             match index % 7 {
@@ -114,6 +114,9 @@ fn frame(info: RawFileInfo) -> RawFrame {
             }
         })
         .collect::<Vec<_>>();
+    // Neighbors of one color exactly 32768 apart are a special case of lossless JPEG.
+    mosaic[4 * WIDTH + 20] = 100;
+    mosaic[4 * WIDTH + 22] = 100 + 32_768;
     RawFrame {
         info,
         row_stride: WIDTH,

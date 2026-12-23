@@ -68,6 +68,9 @@ fn private_raws_saved_as_dng_develop_like_their_originals() -> Result<(), Box<dy
 
         assert_eq!(saved.info.orientation, original.info.orientation);
         assert_eq!(saved.info.crop_area, original.info.crop_area);
+        // Lens and camera profiles are matched by these names.
+        assert_eq!(saved.info.clean_make, original.info.clean_make);
+        assert_eq!(saved.info.clean_model, original.info.clean_model);
         assert_eq!(saved.info.capture, original.info.capture);
         let size = |preview: &EmbeddedPreviewInfo| (preview.width, preview.height);
         assert_eq!(
