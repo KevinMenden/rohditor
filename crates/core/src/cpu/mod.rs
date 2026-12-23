@@ -20,6 +20,9 @@ mod local_presence_tests;
 mod local_stage;
 #[cfg(test)]
 mod local_tests;
+mod lut;
+#[cfg(test)]
+mod lut_tests;
 mod mask_overlay;
 #[cfg(feature = "raw")]
 mod normalize;

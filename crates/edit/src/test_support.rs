@@ -139,6 +139,12 @@ pub(crate) fn fully_edited() -> EditRecipe {
         },
     });
 
+    recipe.lut = Some(crate::LutLook {
+        name: "Warm film".to_owned(),
+        content_hash: "5a".repeat(32),
+        amount: 0.7,
+    });
+
     recipe.plugins.push(PluginEdit {
         instance_id: "mixer-1".to_owned(),
         plugin_id: "bw.mixer".to_owned(),

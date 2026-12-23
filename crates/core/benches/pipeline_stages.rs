@@ -1,18 +1,21 @@
 use std::hint::black_box;
+use std::sync::Arc;
 
 use criterion::{BatchSize, Criterion, Throughput, criterion_group, criterion_main};
 use rayon::prelude::*;
 use rohditor_core::{
-    CancellationToken, DisplayOutput, HeadroomMap, OutputGeometry, OutputPolicy, RawCropPolicy,
-    apply_adjustments, apply_adjustments_extended, normalize_raw_preview, render_display,
-    render_display_srgb8, render_extended_linear_with_geometry, render_mask_proxy,
+    CancellationToken, CpuPipeline, CpuPreviewWorkspace, DisplayOutput, HeadroomMap, LutSet,
+    OutputGeometry, OutputPolicy, PreviewOptions, RawCropPolicy, apply_adjustments,
+    apply_adjustments_extended, normalize_raw_preview, render_display, render_display_srgb8,
+    render_extended_linear_with_geometry, render_mask_proxy,
 };
 use rohditor_edit::{
     AiMaskKind, BrushMask, BrushStroke, ColorRange, ColorSample, EditRecipe, LinearGradient,
-    LocalSettings, LuminanceRange, MaskComponent, MaskLayer, MaskMode, MaskPoint, MaskShape,
-    PresenceAdjustments, RenderingProfileSelection, ToneCurve,
+    LocalSettings, LuminanceRange, LutLook, MaskComponent, MaskLayer, MaskMode, MaskPoint,
+    MaskShape, PresenceAdjustments, RenderingProfileSelection, ToneCurve,
 };
 use rohditor_image::{LinearRgbImage, LinearRgbSpace, Orientation, RgbPrimaries};
+use rohditor_lut::CubeLut;
 use rohditor_neural::MaskMap;
 
 mod common;
@@ -179,6 +182,57 @@ fn benchmark_local_adjustments(criterion: &mut Criterion) {
         }
         group.finish();
     }
+}
+
+/// A LUT runs only in the render paths of the pipeline, so both cases include the output
+/// conversion; their difference is the cost of the LUT.
+fn benchmark_lut(criterion: &mut Criterion) {
+    let frame = common::raw_frame(PREVIEW_WIDTH, PREVIEW_HEIGHT);
+    let size = 33;
+    let mut cube = format!("LUT_3D_SIZE {size}\n");
+    for index in 0..size * size * size {
+        let [r, g, b] = [index % size, index / size % size, index / (size * size)]
+            .map(|step| step as f32 / (size - 1) as f32);
+        cube.push_str(&format!("{} {} {}\n", r.sqrt(), g * 0.9, b * b));
+    }
+    let content_hash = "0".repeat(64);
+    let luts = LutSet::default().with_lut(
+        content_hash.clone(),
+        Arc::new(must(CubeLut::parse(cube.as_bytes()))),
+    );
+    let pipeline = CpuPipeline::default().with_luts(luts);
+    let token = CancellationToken::new();
+    let without = neutral_recipe();
+    let mut with = without.clone();
+    with.lut = Some(LutLook {
+        name: "Bench".to_owned(),
+        content_hash,
+        amount: 0.8,
+    });
+    let options = PreviewOptions::default();
+    let base = must(pipeline.prepare_preview_base(&frame, &without, options, &token));
+    let mut workspace = CpuPreviewWorkspace::default();
+    let mut group = criterion.benchmark_group("lut");
+    group.throughput(Throughput::Elements(
+        (PREVIEW_WIDTH * PREVIEW_HEIGHT) as u64,
+    ));
+    for (name, recipe) in [
+        ("without_2560x1703", without),
+        ("33_points_2560x1703", with),
+    ] {
+        group.bench_function(name, |bencher| {
+            bencher.iter(|| {
+                must(pipeline.render_preview_from_base(
+                    &base,
+                    black_box(&recipe),
+                    options.render.output_policy,
+                    &mut workspace,
+                    &token,
+                ))
+            });
+        });
+    }
+    group.finish();
 }
 
 fn local_settings() -> LocalSettings {
@@ -545,6 +599,7 @@ criterion_group!(
     benches,
     benchmark_normalization,
     benchmark_adjustments,
+    benchmark_lut,
     benchmark_local_adjustments,
     benchmark_output_conversion,
     benchmark_hdr_rendition,

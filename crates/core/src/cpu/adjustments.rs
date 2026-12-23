@@ -12,9 +12,11 @@ use rohditor_image::{LinearRgbImage, LinearRgbSpace};
 use super::black_and_white::apply_black_and_white;
 use super::common::{invalid_dimensions, luminance, require_space};
 use super::local_stage::{LocalStage, RowAlphas, SceneTerms};
+use super::lut::LutStage;
 use super::refined_masks::{RefineSource, RefinedMaskCache};
 use super::rendition::Rendition;
-use crate::plugin_stage::{PluginSet, apply_plugin_edits};
+use crate::loaded_assets::LoadedAssets;
+use crate::plugin_stage::apply_plugin_edits;
 use crate::{CancellationToken, PipelineError, base_rendering_lut};
 
 /// Conventional Red, Orange, Yellow, Green, Aqua, Blue, Purple, and Magenta
@@ -85,7 +87,7 @@ pub fn apply_adjustments_extended(
         recipe,
         local.as_ref(),
         Rendition::Extended { headroom },
-        &PluginSet::default(),
+        &LoadedAssets::default(),
         &cancellation,
     )
 }
@@ -108,7 +110,7 @@ fn apply_adjustments_cancellable(
         recipe,
         local.as_ref(),
         Rendition::Sdr,
-        &PluginSet::default(),
+        &LoadedAssets::default(),
         cancellation,
     )
 }
@@ -135,14 +137,15 @@ fn prepare_local(
 /// The adjustment stage with its mask layers already resolved. Render paths prepare the
 /// [`LocalStage`] themselves so its bytes are part of their working-set check.
 ///
-/// `plugins` runs the recipe's plugin edits between the per-pixel chain and presence. The
-/// public stage functions pass none: plugin edits need the render paths of `CpuPipeline`.
+/// `assets` holds the recipe's LUT, the last step of the per-pixel chain, and the plugins that
+/// run its plugin edits between that chain and presence. The public stage functions pass none:
+/// LUTs and plugin edits need the render paths of `CpuPipeline`.
 pub(crate) fn apply_adjustments_with_local(
     image: &mut LinearRgbImage<f32>,
     recipe: &EditRecipe,
     local: Option<&LocalStage>,
     rendition: Rendition,
-    plugins: &PluginSet,
+    assets: &LoadedAssets,
     cancellation: &CancellationToken,
 ) -> Result<(), PipelineError> {
     let span = tracing::info_span!(
@@ -184,7 +187,16 @@ pub(crate) fn apply_adjustments_with_local(
     let rendering = extended_rendering
         .as_ref()
         .unwrap_or(&reference_chain.rendering);
-    let chain = PixelChain::new(recipe, reference_chain.exposure_gain, rendering, rendition);
+    let lut = (assets.luts.active(recipe))
+        .map(|(lut, amount)| LutStage::new(lut, amount, rendition))
+        .transpose()?;
+    let chain = PixelChain::new(
+        recipe,
+        reference_chain.exposure_gain,
+        rendering,
+        rendition,
+        lut,
+    );
     let width_samples = image.width() * 3;
     let row_stride = image.row_stride();
     let reference_pixel = |pixel: &mut [f32; 3]| reference_chain.apply(pixel);
@@ -220,7 +232,7 @@ pub(crate) fn apply_adjustments_with_local(
         )?;
     // Plugin adjustments see the rendered values of the whole frame, so they follow the
     // per-pixel chain too. The local presence offsets were measured before it and stay.
-    apply_plugin_edits(image, recipe, plugins, cancellation)?;
+    apply_plugin_edits(image, recipe, &assets.plugins, cancellation)?;
     cancellation.checkpoint()?;
     // Texture, clarity and dehaze look at neighbourhoods, so they follow the per-pixel
     // chain (local adjustments included) rather than being part of it.
@@ -252,6 +264,7 @@ struct PixelChain<'a> {
     /// While it is on, saturation, vibrance and `hsl` are left out.
     black_and_white: Option<&'a BlackAndWhiteAdjustments>,
     grading: Option<&'a ColorGradingAdjustments>,
+    lut: Option<LutStage<'a>>,
 }
 
 impl<'a> PixelChain<'a> {
@@ -260,6 +273,7 @@ impl<'a> PixelChain<'a> {
         exposure_gain: f32,
         rendering: &'a BaseRendering,
         rendition: Rendition,
+        lut: Option<LutStage<'a>>,
     ) -> Self {
         let light = &recipe.light;
         let color = &recipe.color;
@@ -286,6 +300,7 @@ impl<'a> PixelChain<'a> {
             hsl: (in_color && !color.hsl.is_neutral()).then_some(&color.hsl),
             black_and_white: (!in_color).then_some(&color.black_and_white),
             grading: (!color.grading.is_neutral()).then_some(&color.grading),
+            lut,
         }
     }
 
@@ -359,6 +374,9 @@ impl<'a> PixelChain<'a> {
         }
         if let Some(grading) = self.grading {
             apply_color_grading(pixel, grading);
+        }
+        if let Some(lut) = &self.lut {
+            lut.apply(pixel);
         }
     }
 }

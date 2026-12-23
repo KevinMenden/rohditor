@@ -84,6 +84,7 @@ pub fn merge_recipes(
         retouch: merge_field!(retouch),
         light: merge_field!(light),
         color: merge_field!(color),
+        lut: merge_field!(lut),
         presence: merge_field!(presence),
         effects: merge_field!(effects),
         geometry: merge_field!(geometry),

@@ -3,7 +3,7 @@
 //! Only one batch runs at a time. It reads each photo's saved recipe when it gets to it, so
 //! editing a photo while a batch runs does not change the files of the photos it has done.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gpui::{AppContext as _, Context, EventEmitter};
@@ -12,6 +12,7 @@ use rohditor_engine::batch_export::{
     BatchEvent, BatchExport, BatchNaming, BatchRequest, BatchSummary, RecipeSource, photo_info_for,
 };
 use rohditor_engine::export_options::ExportOptions;
+use rohditor_engine::luts::LutStore;
 use rohditor_engine::pipeline::session_pipeline;
 use rohditor_gpu::ExportBackend;
 use rohditor_raw::{RawDecoder, RawlerDecoder};
@@ -52,6 +53,7 @@ struct PreparedBatch {
     options: ExportOptions,
     naming: BatchNaming,
     upscaler: Option<Arc<rohditor_neural::Upscaler>>,
+    luts: LutStore,
 }
 
 impl Session {
@@ -121,6 +123,7 @@ impl Session {
 
         // Reading the photos' metadata, lens database, and optional upscaler takes a while.
         let neural = self.neural.clone();
+        let config = self.config_directory().map(Path::to_path_buf);
         let prepared = cx.background_spawn(async move {
             let decoder: Arc<dyn RawDecoder> = Arc::new(RawlerDecoder::default());
             let infos: Vec<_> = photos
@@ -133,10 +136,11 @@ impl Session {
                 })
                 .transpose()
                 .map_err(|error| error.to_string());
-            (infos, session_pipeline(neural), decoder, upscaler)
+            let luts = LutStore::open(config.as_deref());
+            (infos, session_pipeline(neural), decoder, upscaler, luts)
         });
         cx.spawn(async move |this, cx| {
-            let (infos, pipeline, decoder, upscaler) = prepared.await;
+            let (infos, pipeline, decoder, upscaler, luts) = prepared.await;
             // Gone only while the application quits.
             let _ = this.update(cx, |session, cx| match upscaler {
                 Ok(upscaler) => session.prepare_batch(
@@ -147,6 +151,7 @@ impl Session {
                         options,
                         naming,
                         upscaler,
+                        luts,
                     },
                     cx,
                 ),
@@ -181,6 +186,7 @@ impl Session {
             options,
             naming,
             upscaler,
+            luts,
         }) = batch.prepared.take()
         else {
             return;
@@ -211,6 +217,7 @@ impl Session {
                 noise_cache: self.renderer.coordinator.noise_cache().cloned(),
                 upscaler,
                 credits: self.renderer.settings.export_credits().clone(),
+                luts,
             });
         let wake = self.wake.clone();
         let started = request.and_then(|request| {

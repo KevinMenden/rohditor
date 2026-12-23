@@ -6,7 +6,7 @@ use rohditor_edit::{
 
 use super::*;
 
-fn recipe(harness: &mut Harness) -> EditRecipe {
+pub(super) fn recipe(harness: &mut Harness) -> EditRecipe {
     harness.with_session(|session, _| {
         let document = session.document().expect("a photo is open");
         document.edits.recipe().clone()
@@ -21,11 +21,11 @@ fn defaults(harness: &mut Harness) -> EditRecipe {
 }
 
 /// High enough to show all sections.
-fn opened_tall(name: &str) -> Option<Harness> {
+pub(super) fn opened_tall(name: &str) -> Option<Harness> {
     opened_in(size(px(1440.0), px(1700.0)), name).map(|(harness, ..)| harness)
 }
 
-fn drag(harness: &mut Harness, name: &str, x: f32, y: f32) {
+pub(super) fn drag(harness: &mut Harness, name: &str, x: f32, y: f32) {
     let start = harness.find(name).center();
     harness.press(start, 1);
     harness.drag_to(start + point(px(x / 2.0), px(y / 2.0)));
@@ -189,7 +189,7 @@ fn profiles_are_chosen_and_imported() {
 }
 
 /// Press on the photo at a position 0 to 1 over the viewport.
-fn press_photo(harness: &mut Harness, x: f32, y: f32) {
+pub(super) fn press_photo(harness: &mut Harness, x: f32, y: f32) {
     let area = harness.find("viewport");
     let position = area.origin + point(area.size.width * x, area.size.height * y);
     harness.press(position, 1);

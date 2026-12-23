@@ -11,6 +11,7 @@ use rohditor_core::{
 };
 use rohditor_engine::batch_export::{BatchRequest, RecipeSource};
 use rohditor_engine::export_choices::ExportChoices;
+use rohditor_engine::luts::LutStore;
 use rohditor_engine::settings;
 use rohditor_sidecar::load_recipe_file;
 
@@ -234,6 +235,7 @@ impl ExportArguments {
                 .settings
                 .export_credits()
                 .clone(),
+            luts: LutStore::open(config_directory),
         })
     }
 

@@ -121,7 +121,10 @@ mod tests {
         use crate::plugin_stage::tests::{edit, fixture_plugin, fixture_set};
 
         let plugin = fixture_plugin();
-        let plugins = fixture_set(&plugin);
+        let assets = crate::loaded_assets::LoadedAssets {
+            plugins: fixture_set(&plugin),
+            ..Default::default()
+        };
         let mut recipe = EditRecipe::default();
         recipe.presence.texture = 1.0;
         recipe.plugins.push(edit("a", "gain", Some(1.5)));
@@ -141,7 +144,7 @@ mod tests {
             &recipe,
             None,
             crate::cpu::Rendition::Sdr,
-            &plugins,
+            &assets,
             &CancellationToken::new(),
         )
         .expect("stage");
