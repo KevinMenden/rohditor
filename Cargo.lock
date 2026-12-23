@@ -6288,7 +6288,7 @@ dependencies = [
 
 [[package]]
 name = "rohditor-mobile"
-version = "0.15.0"
+version = "0.16.0"
 dependencies = [
  "flutter_rust_bridge",
  "image",
@@ -6386,7 +6386,7 @@ dependencies = [
 
 [[package]]
 name = "rohditor-sidecar"
-version = "0.15.0"
+version = "0.16.0"
 dependencies = [
  "quick-xml",
  "rohditor-edit",
@@ -6399,7 +6399,7 @@ dependencies = [
 
 [[package]]
 name = "rohditor-smartpreview"
-version = "0.15.0"
+version = "0.16.0"
 dependencies = [
  "flate2",
  "half",
