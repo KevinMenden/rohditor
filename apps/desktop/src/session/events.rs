@@ -95,6 +95,10 @@ impl Session {
                         self.queue_preview();
                     }
                 }
+                if let Some(document) = self.current(document_id) {
+                    let path = document.path.clone();
+                    self.refresh_smart_preview(&path);
+                }
             }
             WorkerEvent::PreviewReady {
                 ticket,

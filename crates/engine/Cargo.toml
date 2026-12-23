@@ -10,6 +10,7 @@ workspace = true
 
 [dependencies]
 image.workspace = true
+rayon.workspace = true
 rohditor-camera-profile = { path = "../camera-profile" }
 rohditor-catalog = { path = "../catalog" }
 rohditor-core = { path = "../core" }
@@ -22,6 +23,7 @@ rohditor-plugin = { path = "../plugin" }
 rohditor-raw = { path = "../raw" }
 rohditor-sidecar = { path = "../sidecar" }
 rohditor-retouch = { path = "../retouch" }
+rohditor-smartpreview = { path = "../smartpreview" }
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
