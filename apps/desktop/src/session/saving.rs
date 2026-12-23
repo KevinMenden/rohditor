@@ -1,6 +1,7 @@
 //! Writes edits to recipe sidecars, debounced while editing.
 
 use std::collections::HashMap;
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
@@ -8,6 +9,8 @@ use rohditor_edit::EditRecipe;
 use rohditor_engine::open_document::OpenDocument;
 use rohditor_engine::persistence::{SaveJob, SaveWorker};
 use rohditor_sidecar::PhotoId;
+
+use super::Session;
 
 pub struct Saves {
     worker: SaveWorker,
@@ -110,5 +113,23 @@ impl Saves {
     /// Finish the queued saves.
     pub fn shut_down(&mut self) {
         self.worker.shutdown();
+    }
+}
+
+impl Session {
+    /// Have the smart preview of `raw_file` written if the user wants them and it is missing or
+    /// out of date. Called when a photo was opened, its edit was saved or a setting changed.
+    pub(super) fn refresh_smart_preview(&self, raw_file: &Path) {
+        let settings = &self.renderer.settings;
+        if !settings.write_smart_previews() {
+            return;
+        }
+        let frame = self
+            .document
+            .as_ref()
+            .filter(|document| document.path == raw_file)
+            .and_then(|document| document.frame.as_ref());
+        self.smart_previews
+            .refresh(raw_file.to_owned(), frame, settings.demosaic());
     }
 }

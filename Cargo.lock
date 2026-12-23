@@ -6026,6 +6026,7 @@ dependencies = [
  "rohditor-raw",
  "rohditor-reference",
  "rohditor-sidecar",
+ "rohditor-smartpreview",
  "serde",
  "serde_json",
  "tempfile",
@@ -6155,6 +6156,7 @@ version = "0.16.0"
 dependencies = [
  "image",
  "pollster 0.4.0",
+ "rayon",
  "rohditor-camera-profile",
  "rohditor-catalog",
  "rohditor-core",
@@ -6168,6 +6170,7 @@ dependencies = [
  "rohditor-raw",
  "rohditor-retouch",
  "rohditor-sidecar",
+ "rohditor-smartpreview",
  "serde",
  "serde_json",
  "sha2 0.10.9",

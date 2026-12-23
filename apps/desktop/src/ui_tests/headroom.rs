@@ -100,7 +100,7 @@ fn tag_srationals(tag: u16, values: &[f64]) -> IfdEntry {
 
 /// Write an uncompressed 16-bit RGGB DNG holding a neutral horizontal quadratic ramp scaled by
 /// `scale` so Rawler decodes dark shadows on the left and bright highlights on the right.
-fn write_ramp_dng(path: &Path, width: usize, height: usize, scale: f32) {
+pub(super) fn write_ramp_dng(path: &Path, width: usize, height: usize, scale: f32) {
     let mut pixels = Vec::with_capacity(width * height * 2);
     for _y in 0..height {
         for x in 0..width {

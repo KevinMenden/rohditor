@@ -149,6 +149,54 @@ fn writing_xmp_sidecars_is_off_by_default_and_switched_on_in_the_library_section
 
 #[test]
 #[ignore = "requires a wgpu adapter"]
+fn writing_smart_previews_is_off_by_default_and_switched_on_in_the_library_section() {
+    let mut harness = Harness::new();
+    let writing = |harness: &mut Harness| {
+        harness.with_session(|session, _| session.settings().write_smart_previews())
+    };
+    assert!(!writing(&mut harness), "off by default");
+    harness.keys("secondary-,");
+    // The row is below the dialog's fold in the test window, so search for it.
+    harness.keys("p h o n e");
+    harness.find("settings-heading:Phone app");
+    harness.click("toggle:write-smart-previews");
+    assert!(writing(&mut harness));
+    assert!(saved(&harness).contains("\"write_smart_previews\": true"));
+    harness.capture("settings-smart-previews");
+}
+
+#[test]
+#[ignore = "requires a wgpu adapter"]
+fn a_smart_preview_is_written_for_the_open_photo_and_again_when_its_edit_needs_it() {
+    let folder = std::env::temp_dir().join("rohditor-desktop-smart-previews");
+    drop(std::fs::remove_dir_all(&folder));
+    std::fs::create_dir_all(&folder).expect("scratch folder");
+    let photo = folder.join("A.dng");
+    super::headroom::write_ramp_dng(&photo, 256, 192, 1.0);
+    let file = folder.join("A.dng.rohsmart");
+
+    let mut harness = Harness::new();
+    harness.open(photo);
+    assert!(!file.exists(), "off by default");
+    harness.with_session(|session, cx| {
+        session.change_settings(|settings| settings.set_write_smart_previews(true), cx);
+    });
+    harness.wait_until("the smart preview", |_| file.exists());
+
+    let first = std::fs::read(&file).expect("smart preview");
+    harness.with_session(|session, _| {
+        let edits = &mut session.document_mut().expect("a photo is open").edits;
+        let mut recipe = edits.recipe().clone();
+        recipe.noise_reduction.luminance = 0.5;
+        assert!(edits.set_discrete(recipe));
+    });
+    harness.wait_until("the new smart preview", |_| {
+        std::fs::read(&file).is_ok_and(|bytes| bytes != first)
+    });
+}
+
+#[test]
+#[ignore = "requires a wgpu adapter"]
 fn the_default_creator_and_copyright_are_typed_and_saved() {
     let mut harness = Harness::new();
     harness.keys("secondary-,");

@@ -1,0 +1,210 @@
+//! Writing smart previews in the background.
+
+use std::collections::VecDeque;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::path::PathBuf;
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
+use std::thread;
+
+use rayon::{ThreadPool, ThreadPoolBuilder};
+use rohditor_core::{CancellationToken, CpuPipeline, PipelineError};
+use rohditor_demosaic::DemosaicAlgorithm;
+use rohditor_neural::NeuralDemosaicer;
+use rohditor_raw::{RawDecoder, RawFrame, RawlerDecoder};
+
+use super::{RefreshError, SmartPreviews, store};
+use crate::pipeline::session_pipeline;
+
+/// A photo whose smart preview may be missing or out of date.
+struct Request {
+    raw_file: PathBuf,
+    /// The decoded photo while the frontend still has it open. Not kept alive by the queue, which
+    /// would otherwise hold every photo the user pages through.
+    frame: Weak<RawFrame>,
+    demosaic: DemosaicAlgorithm,
+}
+
+#[derive(Default)]
+struct Queue {
+    waiting: VecDeque<Request>,
+    /// Cancels the photo being developed.
+    active: Option<CancellationToken>,
+    stopped: bool,
+}
+
+#[derive(Default)]
+struct Shared {
+    queue: Mutex<Queue>,
+    changed: Condvar,
+    /// Held while a file is written. A process that ends then would leave half of one behind.
+    writing: Mutex<()>,
+}
+
+impl Shared {
+    fn lock(&self) -> MutexGuard<'_, Queue> {
+        self.queue.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Wait for the next photo; `None` once the writer is gone.
+    fn next(&self) -> Option<(Request, CancellationToken)> {
+        let mut queue = self
+            .changed
+            .wait_while(self.lock(), |queue| {
+                !queue.stopped && queue.waiting.is_empty()
+            })
+            .unwrap_or_else(PoisonError::into_inner);
+        if queue.stopped {
+            return None;
+        }
+        let request = queue.waiting.pop_front()?;
+        let cancellation = CancellationToken::new();
+        queue.active = Some(cancellation.clone());
+        Some((request, cancellation))
+    }
+}
+
+/// Writes missing and outdated smart previews on a thread of its own, one photo at a time.
+///
+/// It shares neither the preview queue nor its thread pool, so a preview never waits for it.
+/// Failures are logged only: the photo itself is fine, and it is tried again when next opened.
+pub struct SmartPreviewWriter {
+    shared: Arc<Shared>,
+}
+
+impl SmartPreviewWriter {
+    /// `neural` is the model of the neural demosaic, if one is installed.
+    ///
+    /// # Errors
+    ///
+    /// When the thread cannot be started.
+    pub fn start(neural: Option<Arc<NeuralDemosaicer>>) -> std::io::Result<Self> {
+        Self::start_with(Arc::new(RawlerDecoder::default()), move || {
+            session_pipeline(neural)
+        })
+    }
+
+    /// `pipeline` runs on the worker for the first photo, because it loads the lens database.
+    pub(super) fn start_with(
+        decoder: Arc<dyn RawDecoder>,
+        pipeline: impl FnOnce() -> CpuPipeline + Send + 'static,
+    ) -> std::io::Result<Self> {
+        let shared = Arc::new(Shared::default());
+        let worker = Arc::clone(&shared);
+        let threads = background_pool()?;
+        thread::Builder::new()
+            .name("rohditor-smart-previews".to_owned())
+            .spawn(move || run(&worker, &threads, decoder, pipeline))?;
+        Ok(Self { shared })
+    }
+
+    /// Check the smart preview of `raw_file` against its saved edit, and write it if it is missing
+    /// or out of date. Call it after the photo is opened and after its edit is saved. `frame` is
+    /// the decoded photo, if it is open.
+    pub fn refresh(
+        &self,
+        raw_file: PathBuf,
+        frame: Option<&Arc<RawFrame>>,
+        demosaic: DemosaicAlgorithm,
+    ) {
+        let mut queue = self.shared.lock();
+        // One check per photo is enough: it reads the edit when its turn comes.
+        queue.waiting.retain(|waiting| waiting.raw_file != raw_file);
+        queue.waiting.push_back(Request {
+            raw_file,
+            frame: frame.map_or_else(Weak::new, Arc::downgrade),
+            demosaic,
+        });
+        drop(queue);
+        self.shared.changed.notify_one();
+    }
+
+    /// Forget the waiting photos and stop the one being developed.
+    pub fn cancel_all(&self) {
+        let mut queue = self.shared.lock();
+        queue.waiting.clear();
+        if let Some(active) = &queue.active {
+            active.cancel();
+        }
+    }
+
+    /// Stop for good. Waits for a file being written, but not for a photo being developed, so that
+    /// closing the app stays quick. Photos left out are written when they are next opened.
+    pub fn shut_down(&self) {
+        self.cancel_all();
+        self.shared.lock().stopped = true;
+        self.shared.changed.notify_one();
+        drop(self.shared.writing.lock());
+    }
+}
+
+impl Drop for SmartPreviewWriter {
+    fn drop(&mut self) {
+        self.shut_down();
+    }
+}
+
+/// A quarter of the processor, so that developing a full-size photo here leaves the rest to the
+/// previews, which use the global pool.
+fn background_pool() -> std::io::Result<ThreadPool> {
+    let threads = thread::available_parallelism().map_or(1, |count| count.get().div_ceil(4));
+    ThreadPoolBuilder::new()
+        .num_threads(threads)
+        .thread_name(|index| format!("rohditor-smart-previews-{index}"))
+        .build()
+        .map_err(std::io::Error::other)
+}
+
+fn run(
+    shared: &Shared,
+    threads: &ThreadPool,
+    decoder: Arc<dyn RawDecoder>,
+    pipeline: impl FnOnce() -> CpuPipeline,
+) {
+    let Some(mut next) = shared.next() else {
+        return;
+    };
+    let mut previews = SmartPreviews {
+        pipeline: pipeline(),
+        decoder,
+        demosaic: next.0.demosaic,
+    };
+    loop {
+        let (request, cancellation) = next;
+        previews.demosaic = request.demosaic;
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            threads.install(|| refresh(shared, &previews, &request, &cancellation))
+        }));
+        shared.lock().active = None;
+        let file = request.raw_file.display();
+        match result {
+            Ok(Ok(()) | Err(RefreshError::Develop(PipelineError::Cancelled))) => {}
+            Ok(Err(error)) => tracing::warn!(%file, %error, "could not write the smart preview"),
+            // One damaged photo must not end the smart previews of the others.
+            Err(_) => tracing::error!(%file, "writing the smart preview panicked"),
+        }
+        next = match shared.next() {
+            Some(next) => next,
+            None => return,
+        };
+    }
+}
+
+fn refresh(
+    shared: &Shared,
+    previews: &SmartPreviews,
+    request: &Request,
+    cancellation: &CancellationToken,
+) -> Result<(), RefreshError> {
+    if previews.is_current(&request.raw_file)? {
+        return Ok(());
+    }
+    let preview = previews.develop(&request.raw_file, request.frame.upgrade(), cancellation)?;
+    let _writing = shared
+        .writing
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    if cancellation.is_cancelled() {
+        return Err(PipelineError::Cancelled.into());
+    }
+    store(&request.raw_file, &preview)
+}

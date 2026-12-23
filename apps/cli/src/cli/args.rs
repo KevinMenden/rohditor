@@ -13,6 +13,7 @@ use super::export::ExportArguments;
 use super::index::IndexCommand;
 use super::model::{ModelCommand, NeuralArgs};
 use super::plugin::PluginCommand;
+use super::smart_preview::SmartPreviewArguments;
 use super::values::CliDemosaic;
 
 #[derive(Debug, Parser)]
@@ -65,6 +66,9 @@ pub(super) enum Command {
 
     /// Develop and export many RAW files at once with their saved recipes.
     Export(ExportArguments),
+
+    /// Write the smart previews of a folder, which the phone app edits instead of the RAW files.
+    SmartPreview(SmartPreviewArguments),
 
     /// Emit named 100% and 200% neutral crops for Phase 9 quality review.
     QualityCrops {
