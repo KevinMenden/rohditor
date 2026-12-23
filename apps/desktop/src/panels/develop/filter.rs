@@ -59,9 +59,7 @@ impl DevelopPanel {
             .any(|control| control.parameter() == Some(parameter));
         let passes = !self.edited_only || parameter.is_changed(recipe, defaults);
         // What does nothing yet is only listed where it is looked for, or holds an edit.
-        let useful = parameter.has_effect(recipe, defaults)
-            || parameter.is_changed(recipe, defaults)
-            || self.searching(cx);
+        let useful = listed_unasked(parameter, recipe, defaults) || self.searching(cx);
         // Searches and the filter list the sliders of all colors.
         let listed = self.edited_only
             || self.searching(cx)
@@ -183,6 +181,17 @@ impl DevelopPanel {
     }
 }
 
+/// Whether the parameter is listed without a search: it has an effect, holds an edit, or black
+/// and white mode took its place. The last stay, dimmed, so that their sections do not vanish.
+fn listed_unasked(parameter: Parameter, recipe: &EditRecipe, defaults: &EditRecipe) -> bool {
+    let replaced = recipe.color.black_and_white.enabled
+        && matches!(
+            parameter.section(),
+            RecipeSection::Saturation | RecipeSection::ColorMixer
+        );
+    replaced || parameter.has_effect(recipe, defaults) || parameter.is_changed(recipe, defaults)
+}
+
 /// Whether the parameter does something with the choices made in `recipe`,
 /// whether the `neural` demosaic develops the photo (a setting, not part of the
 /// recipe), and whether the photo is `linear` data, which skips highlight
@@ -203,6 +212,19 @@ mod tests {
     use rohditor_edit::HighlightMethod;
 
     use super::*;
+
+    #[test]
+    fn color_sliders_stay_listed_in_black_and_white() {
+        let defaults = EditRecipe::default();
+        let mut recipe = defaults.clone();
+        recipe.color.black_and_white.enabled = true;
+        for parameter in [Parameter::Vibrance, Parameter::HslHue(3)] {
+            assert!(!parameter.has_effect(&recipe, &defaults));
+            assert!(listed_unasked(parameter, &recipe, &defaults));
+        }
+        // Without an amount, what depends on it is still left out.
+        assert!(!listed_unasked(Parameter::GrainSize, &recipe, &defaults));
+    }
 
     #[test]
     fn the_neural_denoise_strength_needs_the_neural_demosaic() {
