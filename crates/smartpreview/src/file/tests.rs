@@ -8,7 +8,7 @@ use super::{
     read_smart_preview_metadata, smart_preview_path, write_smart_preview,
 };
 use crate::test_support::{metadata, synthetic_photo};
-use crate::{SmartPreview, SmartPreviewError};
+use crate::{MAX_LONG_EDGE, SmartPreview, SmartPreviewError};
 
 /// A 3x2 preview whose samples all differ.
 fn small_preview() -> SmartPreview {
@@ -175,13 +175,28 @@ fn pixel_bytes(bytes: &[u8]) -> usize {
     u64::from_le_bytes(bytes[16..24].try_into().unwrap()) as usize
 }
 
+/// Large images take other paths through the decoder than small ones, and the square one is the
+/// largest that its memory limit must let through.
 #[test]
-fn size_of_a_full_size_synthetic_preview() {
-    let (width, height) = (2560, 1707);
-    let preview = SmartPreview::new(synthetic_photo(width, height), metadata()).unwrap();
+fn full_size_previews_are_small_and_can_be_read() {
+    for (width, height) in [(MAX_LONG_EDGE, 1707), (MAX_LONG_EDGE, MAX_LONG_EDGE)] {
+        let image = synthetic_photo(width, height);
+        let preview = SmartPreview::new(image, metadata()).unwrap();
 
-    let bytes = encode_smart_preview(&preview).unwrap().len();
+        let bytes = encode_smart_preview(&preview).unwrap();
+        let restored = decode_smart_preview(&bytes).unwrap();
 
-    println!("synthetic {width}x{height} smart preview: {bytes} bytes");
-    assert!(bytes < 4_000_000);
+        assert!(bytes.len() < width * height, "{} bytes", bytes.len());
+        let image = restored.image();
+        assert_eq!((image.width(), image.height()), (width, height));
+        // The bright corner, far from the first group of the codestream.
+        let (x, y) = (width - 40, 20);
+        let (pixel, expected) = (
+            image.pixel(x, y).unwrap(),
+            preview.image().pixel(x, y).unwrap(),
+        );
+        for (value, expected) in pixel.iter().zip(expected) {
+            assert!((value - expected).abs() < 0.03, "{pixel:?}");
+        }
+    }
 }

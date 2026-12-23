@@ -15,6 +15,7 @@ use rohditor_plugin::{Limits, PluginHost};
 
 use super::*;
 use crate::cpu::{Rendition, apply_adjustments_with_local};
+use crate::loaded_assets::LoadedAssets;
 
 /// How far a plugin sample may be from the CPU reference: this much for reference values up to 1,
 /// and this fraction of the value above. It allows only for float rounding.
@@ -120,13 +121,17 @@ fn adjusted(
     recipe: &EditRecipe,
     plugins: &PluginSet,
 ) -> LinearRgbImage<f32> {
+    let assets = LoadedAssets {
+        plugins: plugins.clone(),
+        ..LoadedAssets::default()
+    };
     let mut image = image.clone();
     apply_adjustments_with_local(
         &mut image,
         recipe,
         None,
         Rendition::Sdr,
-        plugins,
+        &assets,
         &CancellationToken::new(),
     )
     .unwrap();

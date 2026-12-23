@@ -147,6 +147,25 @@ impl Session {
         );
     }
 
+    /// Switch black and white mode. Both modes keep their amounts.
+    pub fn set_black_and_white(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        self.change_recipe(
+            |recipe, _| {
+                let mut next = recipe.clone();
+                next.color.black_and_white.enabled = enabled;
+                next
+            },
+            cx,
+        );
+    }
+
+    pub fn toggle_black_and_white(&mut self, cx: &mut Context<Self>) {
+        if let Some(document) = self.document.as_ref() {
+            let enabled = document.edits.recipe().color.black_and_white.enabled;
+            self.set_black_and_white(!enabled, cx);
+        }
+    }
+
     pub fn set_rendering(&mut self, rendering: RenderingProfileSelection, cx: &mut Context<Self>) {
         self.change_recipe(
             |recipe, _| {

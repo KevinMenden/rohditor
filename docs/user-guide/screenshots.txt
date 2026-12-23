@@ -178,3 +178,12 @@ keys escape secondary-shift-p s n a p s h o t enter
 keys s o f t space c o l o r s enter
 scroll adjustment:Saturation 0 -5000
 shot snapshots
+
+keys escape
+keys escape secondary-shift-r
+scroll section:Snapshots 0 5000
+scroll section:Presence 0 -330
+keys v
+drag adjustment:BlackAndWhiteMix(3) 60 0
+drag adjustment:BlackAndWhiteMix(2) 40 0
+shot black-and-white

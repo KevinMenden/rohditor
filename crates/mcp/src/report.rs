@@ -44,6 +44,14 @@ pub struct ParameterValue {
     pub in_effect: bool,
 }
 
+/// A 3D LUT from a `.cube` file, applied after every color adjustment.
+#[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
+pub struct LutSummary {
+    pub name: String,
+    /// From 0 (not applied) to 1.
+    pub amount: f64,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
 pub struct OtherEdits {
     /// `as_shot`, `temperature_tint` (set through `white-balance.temperature` and `.tint`) or
@@ -58,6 +66,10 @@ pub struct OtherEdits {
     /// Whether black and white mode is on. The `color.black-and-white` amounts then take the
     /// place of saturation, vibrance and the color mixer. No parameter switches it.
     pub black_and_white: bool,
+    /// The LUT of the photo, whether or not it is installed; absent without one. No parameter
+    /// changes it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lut: Option<LutSummary>,
     /// The highlight reconstruction method: `clip`, `off` or `opposed`.
     pub highlight_method: &'static str,
     /// The points of the luminance tone curve, as `[input, output]` from 0 to 1; absent when
@@ -186,6 +198,10 @@ impl OtherEdits {
             rendering_profile: recipe.rendering.profile.display_name(),
             fitted_camera_look: recipe.rendering.camera_tone.is_some(),
             black_and_white: recipe.color.black_and_white.enabled,
+            lut: recipe.lut.as_ref().map(|lut| LutSummary {
+                name: lut.name.clone(),
+                amount: rounded(lut.amount),
+            }),
             highlight_method: match recipe.raw.highlights.method {
                 HighlightMethod::Clip => "clip",
                 HighlightMethod::Off => "off",

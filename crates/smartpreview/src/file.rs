@@ -15,7 +15,7 @@ use crate::{MAX_LONG_EDGE, SmartPreview, SmartPreviewError, SmartPreviewMetadata
 mod write;
 
 #[cfg(feature = "encode")]
-pub use write::{encode_smart_preview, write_smart_preview};
+pub use write::{encode_smart_preview, write_smart_preview, write_smart_preview_bytes};
 
 /// The version this crate writes, and the only one it reads.
 pub const FORMAT_VERSION: u32 = 2;

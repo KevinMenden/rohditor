@@ -23,6 +23,8 @@ pub use average::average_sections;
 pub use blend::{blend_sections, copy_sections};
 pub use changes::changed_sections;
 
+use crate::EditRecipe;
+
 /// One group of recipe fields. See the module documentation. The serialized
 /// names are stable: presets store them in files.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -42,6 +44,8 @@ pub enum RecipeSection {
     /// The black and white switch and its mixer.
     BlackAndWhite,
     ColorGrading,
+    /// The 3D LUT and its amount.
+    Lut,
     /// The camera color profile and the base rendering choice. The fitted
     /// look of that rendering is [`Self::CameraLook`].
     ColorProfile,
@@ -69,7 +73,7 @@ pub enum RecipeSection {
 
 impl RecipeSection {
     /// Every section, in the order the Edit panel lists them.
-    pub const ALL: [Self; 21] = [
+    pub const ALL: [Self; 22] = [
         Self::Tone,
         Self::ToneCurve,
         Self::Presence,
@@ -78,6 +82,7 @@ impl RecipeSection {
         Self::ColorMixer,
         Self::BlackAndWhite,
         Self::ColorGrading,
+        Self::Lut,
         Self::ColorProfile,
         Self::CameraLook,
         Self::HighlightReconstruction,
@@ -106,6 +111,7 @@ impl RecipeSection {
             Self::ColorMixer => "Color mixer",
             Self::BlackAndWhite => "Black & white",
             Self::ColorGrading => "Color grading",
+            Self::Lut => "LUT",
             Self::ColorProfile => "Color profile",
             Self::CameraLook => "Camera look",
             Self::HighlightReconstruction => "Highlight reconstruction",
@@ -136,5 +142,17 @@ impl RecipeSection {
                 | Self::LocalMasks
                 | Self::Retouch
         )
+    }
+
+    /// Whether the section has an effect in `recipe`: black and white mode takes the place of
+    /// saturation, vibrance and the color mixer, and its own mixer needs the mode.
+    #[must_use]
+    pub const fn has_effect(self, recipe: &EditRecipe) -> bool {
+        let black_and_white = recipe.color.black_and_white.enabled;
+        match self {
+            Self::BlackAndWhite => black_and_white,
+            Self::Saturation | Self::ColorMixer => !black_and_white,
+            _ => true,
+        }
     }
 }

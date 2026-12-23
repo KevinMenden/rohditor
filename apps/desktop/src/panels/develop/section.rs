@@ -31,6 +31,18 @@ pub(super) fn section_box(open: bool) -> Div {
         .when(open, |section| section.pb_2())
 }
 
+/// Whether the section has something to reset. That a photo is black and white is shown by the
+/// choice above the sections, so only its mixer counts.
+fn section_is_changed(section: &Section, recipe: &EditRecipe, defaults: &EditRecipe) -> bool {
+    match section.section {
+        RecipeSection::BlackAndWhite => section
+            .adjustments
+            .iter()
+            .any(|adjustment| adjustment.parameter.is_changed(recipe, defaults)),
+        section => section.is_changed(recipe, defaults),
+    }
+}
+
 impl DevelopPanel {
     /// Restore the photo's defaults in this section.
     pub fn reset_section(
@@ -59,7 +71,7 @@ impl DevelopPanel {
         defaults: &EditRecipe,
         cx: &mut Context<Self>,
     ) -> Option<impl IntoElement + use<>> {
-        let changed = section.section.is_changed(recipe, defaults);
+        let changed = section_is_changed(section, recipe, defaults);
         let shown: Vec<_> = section
             .adjustments
             .iter()
@@ -76,7 +88,8 @@ impl DevelopPanel {
             .filter(|one| self.shows_correction(*one, group, section, recipe, defaults, cx))
             .collect();
         // Also without a row for what is changed.
-        let found = changed && self.finds(group, section, "", cx);
+        let found =
+            changed && section.section.has_effect(recipe) && self.finds(group, section, "", cx);
         let nothing = shown.is_empty() && choices.is_empty() && corrections.is_empty();
         if nothing && !wheels && !curve && !found {
             return None;
@@ -203,7 +216,7 @@ impl DevelopPanel {
                 Picker::WhiteBalance,
                 command_button("pick-white-balance", Icon::Pipette, PickWhiteBalance, true),
             ),
-            RecipeSection::ColorMixer => (
+            RecipeSection::ColorMixer | RecipeSection::BlackAndWhite => (
                 Picker::ColorMixer,
                 command_button("pick-mixer-color", Icon::Pipette, PickMixerColor, true),
             ),

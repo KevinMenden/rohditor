@@ -43,10 +43,25 @@ fn headline(summary: &BatchSummary) -> String {
     }
 }
 
-/// What did not end in a file, one line per kind that happened.
+/// What did not end in a file or not as edited, one line per kind that happened.
 fn problems(summary: &BatchSummary) -> Vec<String> {
     let count = |number: usize, what: &str| (number > 0).then(|| format!("{number} {what}"));
+    let without_lut = (summary.files.iter())
+        .filter(|file| {
+            matches!(
+                file.outcome,
+                FileOutcome::Exported {
+                    lut_warning: Some(_),
+                    ..
+                }
+            )
+        })
+        .count();
     [
+        count(
+            without_lut,
+            "exported without the LUT of the edit, which could not be loaded",
+        ),
         count(summary.skipped(), "skipped because the file already exists"),
         count(summary.failed(), "failed"),
         count(
@@ -160,6 +175,7 @@ mod tests {
             recipe: RecipeOrigin::Saved,
             processor: Processor::Gpu,
             elapsed: Duration::ZERO,
+            lut_warning: None,
         }
     }
 

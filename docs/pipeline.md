@@ -31,7 +31,7 @@ flowchart TD
     SENSOR --> O["Optics correction<br/>distortion / vignetting / TCA, if a profile matched"]
     O --> R["Area-reduce to 2560 px long edge<br/>full-size image to preview size"]
     R --> CC["White balance + camera color matrix<br/>to Rec.2020 linear<br/>cached as the DemosaicedBase"]
-    CC --> ADJ["Edit adjustments<br/>light, tone curve, color, HSL or black and white, grading"]
+    CC --> ADJ["Edit adjustments<br/>light, tone curve, color, HSL or black and white, grading, LUT"]
     ADJ --> OUT["Output conversion<br/>Rec.2020 to sRGB 8-bit<br/>+ histogram"]
     OUT --> UI["PreviewReady<br/>texture upload in the UI"]
     Z --> UI

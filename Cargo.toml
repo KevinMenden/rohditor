@@ -6,6 +6,7 @@ members = [
     "crates/agent",
     "crates/app-dirs",
     "crates/catalog",
+    "crates/cloud",
     "crates/camera-profile",
     "crates/color",
     "crates/core",
@@ -18,6 +19,7 @@ members = [
     "crates/highlight",
     "crates/image",
     "crates/look",
+    "crates/lut",
     "crates/mcp",
     "crates/mask",
     "crates/merge",
@@ -84,8 +86,14 @@ calloop = { git = "https://github.com/zed-industries/calloop", rev = "3759371fee
 # Returns an error instead of panicking when an EGL call fails but reports EGL_SUCCESS.
 khronos-egl = { git = "https://github.com/zed-industries/khronos-egl", rev = "42214b36347b108fd9630ca6254b96dde59e04fe" }
 
-# libjxl is C++; without this a debug build would take many seconds to write a smart preview.
+# JPEG XL: without this a debug build would take many seconds to write or read a smart preview.
 [profile.dev.package.jpegxl-sys]
+opt-level = 3
+[profile.dev.package.jxl]
+opt-level = 3
+[profile.dev.package.jxl_simd]
+opt-level = 3
+[profile.dev.package.jxl_transforms]
 opt-level = 3
 
 [workspace.lints.rust]

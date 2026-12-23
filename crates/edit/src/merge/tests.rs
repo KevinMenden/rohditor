@@ -12,7 +12,7 @@ macro_rules! copy_fields {
 }
 
 /// Every field that merges as a whole.
-const FIELDS: [(&str, CopyField); 14] = copy_fields![
+const FIELDS: [(&str, CopyField); 15] = copy_fields![
     raw,
     optics,
     rendering,
@@ -23,6 +23,7 @@ const FIELDS: [(&str, CopyField); 14] = copy_fields![
     retouch,
     light,
     color,
+    lut,
     presence,
     effects,
     geometry,
@@ -108,6 +109,7 @@ fn a_field_changed_differently_is_a_conflict_the_preferred_side_wins() {
     changed.retouch.spots[0].radius = 0.1;
     changed.light.contrast = 0.6;
     changed.color.vibrance = 0.6;
+    changed.lut.as_mut().expect("edited").amount = 0.6;
     changed.presence.texture = 0.6;
     changed.effects.grain.amount = 0.6;
     changed.geometry.crop = None;

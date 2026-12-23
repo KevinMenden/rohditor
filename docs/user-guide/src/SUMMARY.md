@@ -9,6 +9,7 @@
 # Editing
 
 - [Develop panel](editing/develop-panel.md)
+- [Black and white](editing/black-and-white.md)
 - [Crop and geometry](editing/crop-and-geometry.md)
 - [Retouch](editing/retouch.md)
 - [Local adjustments](editing/local-adjustments.md)

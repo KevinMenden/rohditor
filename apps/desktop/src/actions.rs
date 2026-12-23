@@ -62,6 +62,7 @@ actions!(
         NewSnapshot,
         PickWhiteBalance,
         PickMixerColor,
+        ToggleBlackAndWhite,
         TargetTone,
         TargetToneSliders,
         EditTool,
@@ -355,6 +356,11 @@ pub fn commands() -> Vec<Command> {
         ),
         command("develop: pick white balance", Some("w"), PickWhiteBalance),
         command("develop: pick mixer color", None, PickMixerColor),
+        command(
+            "develop: toggle black and white",
+            Some("v"),
+            ToggleBlackAndWhite,
+        ),
         command("develop: adjust tone on the photo", Some("t"), TargetTone),
         command(
             "develop: adjust tone sliders on the photo",

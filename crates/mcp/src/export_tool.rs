@@ -182,6 +182,9 @@ pub struct ExportedPhoto {
     /// Why the photo was not exported.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// What the file lacks: the photo was exported without a LUT that is not installed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub warning: Option<String>,
 }
 
 impl ExportResults {
@@ -198,11 +201,16 @@ impl ExportResults {
                     FileOutcome::Failed { reason } => ("failed", None, Some(reason.clone())),
                     FileOutcome::Cancelled => ("cancelled", None, None),
                 };
+                let warning = match &report.outcome {
+                    FileOutcome::Exported { lut_warning, .. } => lut_warning.as_ref(),
+                    _ => None,
+                };
                 ExportedPhoto {
                     path: report.source.display().to_string(),
                     outcome,
                     file: file.map(|file| file.display().to_string()),
                     error,
+                    warning: warning.map(ToString::to_string),
                 }
             })
             .collect();
