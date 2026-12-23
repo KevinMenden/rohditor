@@ -8,6 +8,7 @@ mod copy_paste;
 mod left_dock;
 mod marking;
 mod masks;
+mod merge;
 mod notifications;
 mod peek;
 mod retouch;
@@ -36,17 +37,17 @@ use crate::actions::{
     ComparePhotos, CompareWith, CopySettings, CreateVirtualCopy, CropTool, DeleteVirtualCopy,
     EditTool, Export, ExportPhotos, ExportSelection, FlipCrop, FlipHorizontal, FlipVertical,
     FocusAdjustments, FocusPhoto, GALLERY_CONTEXT, ImportCameraProfile, KeystoneGuides, LockCrop,
-    MoveCursor, NewAgentThread, NewAlbum, NewSnapshot, NextPhoto, OpenFile, OpenFolder,
-    OpenSettings, PAINTING_CONTEXT, PHOTO_CONTEXT, PasteSettings, PickMixerColor, PickWhiteBalance,
-    PreviousPhoto, Quit, RETOUCHING_CONTEXT, RebuildIndex, Redo, RefreshFolders, RemoveFromAlbum,
-    RescanIndex, ResetAdjustments, ResetCrop, ResetSection, RotateLeft, RotateRight, Save,
-    SavePreset, SearchAdjustments, SearchLibrary, SelectAllPhotos, SetColorTheme, SetCropAspect,
-    SetDemosaic, SetHdrHeadroom, SetHighlightMethod, SetLensProfile, SetRendering, SetWhiteBalance,
-    ShowAlbums, ShowEditor, ShowFiles, ShowGallery, SortPhotos, StraightenLine,
-    SwitchComparedPhoto, SyncSettings, TargetTone, TargetToneSliders, ToggleAgentPanel,
-    ToggleBlackAndWhite, ToggleClipping, ToggleCommandPalette, ToggleComparison, ToggleDevelop,
-    ToggleDiagnostics, ToggleFiles, ToggleFilmstrip, ToggleHdrHeadroom, ToggleLinkedZoom, Undo,
-    WORKSPACE_CONTEXT, ZoomToFit,
+    MergePhotos, MoveCursor, NewAgentThread, NewAlbum, NewSnapshot, NextPhoto, OpenFile,
+    OpenFolder, OpenSettings, PAINTING_CONTEXT, PHOTO_CONTEXT, PasteSettings, PickMixerColor,
+    PickWhiteBalance, PreviousPhoto, Quit, RETOUCHING_CONTEXT, RebuildIndex, Redo, RefreshFolders,
+    RemoveFromAlbum, RescanIndex, ResetAdjustments, ResetCrop, ResetSection, RotateLeft,
+    RotateRight, Save, SavePreset, SearchAdjustments, SearchLibrary, SelectAllPhotos,
+    SetColorTheme, SetCropAspect, SetDemosaic, SetHdrHeadroom, SetHighlightMethod, SetLensProfile,
+    SetRendering, SetWhiteBalance, ShowAlbums, ShowEditor, ShowFiles, ShowGallery, SortPhotos,
+    StraightenLine, SwitchComparedPhoto, SyncSettings, TargetTone, TargetToneSliders,
+    ToggleAgentPanel, ToggleBlackAndWhite, ToggleClipping, ToggleCommandPalette, ToggleComparison,
+    ToggleDevelop, ToggleDiagnostics, ToggleFiles, ToggleFilmstrip, ToggleHdrHeadroom,
+    ToggleLinkedZoom, Undo, WORKSPACE_CONTEXT, ZoomToFit,
 };
 use crate::agent::AgentBridge;
 use crate::library::Library;
@@ -64,7 +65,9 @@ use crate::panels::gallery::GalleryPanel;
 use crate::panels::masks::MasksPanel;
 use crate::panels::retouch::RetouchPanel;
 use crate::panels::settings::SettingsDialog;
-use crate::session::{BatchEnded, EditChangedOnDisk, ModelInstall, Session, SettingsPasted};
+use crate::session::{
+    BatchEnded, EditChangedOnDisk, MergeEnded, ModelInstall, Session, SettingsPasted,
+};
 use crate::theme::{
     AGENT_MAX_WIDTH, AGENT_MIN_WIDTH, AGENT_WIDTH, FILMSTRIP_HEIGHT, UI_FONT_SIZE, theme,
 };
@@ -168,6 +171,10 @@ impl Workspace {
                 this.settings_pasted(photos, window, cx);
             },
         )
+        .detach();
+        cx.subscribe(&session, |this, _, MergeEnded(outcome), cx| {
+            this.merge_ended(outcome, cx);
+        })
         .detach();
         cx.subscribe(&session, |this, _, change: &EditChangedOnDisk, cx| {
             this.announce_disk_change(change, cx);
@@ -548,23 +555,30 @@ impl Workspace {
             || session
                 .document()
                 .is_some_and(|document| document.export_status.is_some());
-        if exporting {
+        let merging = session.merge().is_some();
+        let question = if exporting {
+            Some((
+                "Quit while exporting?",
+                "The export is not finished and would be lost.",
+            ))
+        } else if merging {
+            Some((
+                "Quit while merging?",
+                "The merge is not finished and would be lost.",
+            ))
+        } else {
+            None
+        };
+        if let Some((title, text)) = question {
             self.overlays.update(cx, |overlays, cx| {
-                let question = cx.new(|cx| {
-                    Confirm::new(
-                        "Quit while exporting?",
-                        "The export is not finished and would be lost.",
-                        "Quit Anyway",
-                        |_, cx| cx.quit(),
-                        cx,
-                    )
-                });
+                let question =
+                    cx.new(|cx| Confirm::new(title, text, "Quit Anyway", |_, cx| cx.quit(), cx));
                 overlays.show_dialog(question, window, cx);
             });
         }
         // The window may go without the field being typed in losing the focus.
         self.develop.update(cx, DevelopPanel::save_metadata);
-        !exporting
+        question.is_none()
     }
 
     /// Attach the handler of every action the workspace performs.
@@ -620,6 +634,7 @@ impl Workspace {
             .on_action(cx.listener(|this, _: &DeleteVirtualCopy, window, cx| {
                 this.delete_virtual_copy(window, cx);
             }))
+            .on_action(cx.listener(|this, _: &MergePhotos, window, cx| this.open_merge(window, cx)))
             .on_action(cx.listener(|this, _: &CopySettings, window, cx| this.open_copy(window, cx)))
             .on_action(cx.listener(|this, _: &PasteSettings, _, cx| this.paste_copied(cx)))
             .on_action(cx.listener(|this, _: &SyncSettings, window, cx| this.open_sync(window, cx)))

@@ -44,7 +44,7 @@ Several **Raw frames** of the same scene, taken right after each other by one ca
 _Avoid_: series, stack (that is for focus or stars)
 
 **Merge**:
-Combining a **Burst** into one new **Raw frame** with less noise, before any editing (`BurstMerge` in `rohditor-merge`). The result is a **Mosaic** again, with its samples scaled to use 16 bits.
+Combining a **Burst** into one new **Raw frame** with less noise, before any editing (`BurstMerge` in `rohditor-merge`). The result is a **Mosaic** again, with its samples scaled to use 16 bits. The app saves it as a DNG beside the **Base photo**, with that photo's edits except for the noise reduction (`PhotoMerge` in `rohditor-engine`).
 _Avoid_: stack, fuse
 
 **Base photo**:
