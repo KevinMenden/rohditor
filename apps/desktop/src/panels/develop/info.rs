@@ -5,6 +5,7 @@ use rohditor_raw::RawFileInfo;
 
 use super::DevelopPanel;
 use super::control::Control;
+use super::section::section_box;
 use crate::panels::controls::{ControlPanel as _, Header, SectionHeaders as _};
 use crate::theme::{SMALL_FONT_SIZE, theme};
 use crate::ui::matching;
@@ -76,11 +77,7 @@ impl DevelopPanel {
                 .child(div().min_w_0().truncate().child(value))
         });
         Some(
-            div()
-                .flex()
-                .flex_col()
-                .px_2()
-                .pb_2()
+            section_box(open)
                 .child(
                     div()
                         .flex()

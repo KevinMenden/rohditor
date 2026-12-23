@@ -338,7 +338,7 @@ impl Parameter {
         }
     }
 
-    /// The enabling parameter that must be above zero for this parameter to
+    /// The enabling parameter that must not be zero for this parameter to
     /// have an effect, if any.
     #[must_use]
     pub const fn depends_on(self) -> Option<Self> {
@@ -351,6 +351,11 @@ impl Parameter {
             Self::DefringeGreenHueStart | Self::DefringeGreenHueEnd => {
                 Some(Self::DefringeGreenAmount)
             }
+            Self::VignetteMidpoint
+            | Self::VignetteRoundness
+            | Self::VignetteFeather
+            | Self::VignetteHighlights => Some(Self::VignetteAmount),
+            Self::GrainSize | Self::GrainRoughness => Some(Self::GrainAmount),
             _ => None,
         }
     }
@@ -360,7 +365,7 @@ impl Parameter {
     #[must_use]
     pub fn has_effect(self, recipe: &EditRecipe, defaults: &EditRecipe) -> bool {
         self.depends_on()
-            .is_none_or(|amount| amount.get(recipe, defaults) > 0.0)
+            .is_none_or(|amount| amount.get(recipe, defaults) != 0.0)
     }
 
     /// Whether `recipe` has another value than `defaults`.

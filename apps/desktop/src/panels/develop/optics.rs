@@ -145,7 +145,11 @@ impl DevelopPanel {
         cx: &Context<Self>,
     ) -> bool {
         let changed = correction.is_on(&recipe.optics) != correction.is_on(&defaults.optics);
+        // Without a profile they do nothing.
+        let useful =
+            recipe.optics.profile != LensProfileSelection::Off || changed || self.searching(cx);
         section.section == RecipeSection::Optics
+            && useful
             && (!self.edited_only || changed)
             && self.finds(group, section, correction.label(), cx)
     }

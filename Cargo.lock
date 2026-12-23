@@ -5961,7 +5961,7 @@ dependencies = [
 
 [[package]]
 name = "rohditor-agent"
-version = "0.15.0"
+version = "0.16.0"
 dependencies = [
  "agent-client-protocol",
  "base64 0.22.1",
@@ -5972,14 +5972,14 @@ dependencies = [
 
 [[package]]
 name = "rohditor-app-dirs"
-version = "0.15.0"
+version = "0.16.0"
 dependencies = [
  "directories",
 ]
 
 [[package]]
 name = "rohditor-camera-profile"
-version = "0.15.0"
+version = "0.16.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -5988,7 +5988,7 @@ dependencies = [
 
 [[package]]
 name = "rohditor-catalog"
-version = "0.15.0"
+version = "0.16.0"
 dependencies = [
  "criterion 0.5.1",
  "image",
@@ -6004,7 +6004,7 @@ dependencies = [
 
 [[package]]
 name = "rohditor-cli"
-version = "0.15.0"
+version = "0.16.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -6036,14 +6036,14 @@ dependencies = [
 
 [[package]]
 name = "rohditor-color"
-version = "0.15.0"
+version = "0.16.0"
 dependencies = [
  "criterion 0.5.1",
 ]
 
 [[package]]
 name = "rohditor-core"
-version = "0.15.0"
+version = "0.16.0"
 dependencies = [
  "bytemuck",
  "crc32fast",
@@ -6078,7 +6078,7 @@ dependencies = [
 
 [[package]]
 name = "rohditor-demosaic"
-version = "0.15.0"
+version = "0.16.0"
 dependencies = [
  "criterion 0.5.1",
  "rayon",
@@ -6090,7 +6090,7 @@ dependencies = [
 
 [[package]]
 name = "rohditor-desktop"
-version = "0.15.0"
+version = "0.16.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -6128,7 +6128,7 @@ dependencies = [
 
 [[package]]
 name = "rohditor-detail"
-version = "0.15.0"
+version = "0.16.0"
 dependencies = [
  "criterion 0.5.1",
  "rayon",
@@ -6138,7 +6138,7 @@ dependencies = [
 
 [[package]]
 name = "rohditor-edit"
-version = "0.15.0"
+version = "0.16.0"
 dependencies = [
  "base64 0.22.1",
  "rohditor-camera-profile",
@@ -6151,7 +6151,7 @@ dependencies = [
 
 [[package]]
 name = "rohditor-engine"
-version = "0.15.0"
+version = "0.16.0"
 dependencies = [
  "image",
  "pollster 0.4.0",
@@ -6181,7 +6181,7 @@ dependencies = [
 
 [[package]]
 name = "rohditor-gainmap"
-version = "0.15.0"
+version = "0.16.0"
 dependencies = [
  "criterion 0.5.1",
  "rayon",
@@ -6190,7 +6190,7 @@ dependencies = [
 
 [[package]]
 name = "rohditor-gpu"
-version = "0.15.0"
+version = "0.16.0"
 dependencies = [
  "bytemuck",
  "half",
@@ -6216,7 +6216,7 @@ dependencies = [
 
 [[package]]
 name = "rohditor-highlight"
-version = "0.15.0"
+version = "0.16.0"
 dependencies = [
  "criterion 0.5.1",
  "rayon",
@@ -6226,7 +6226,7 @@ dependencies = [
 
 [[package]]
 name = "rohditor-image"
-version = "0.15.0"
+version = "0.16.0"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
@@ -6234,7 +6234,7 @@ dependencies = [
 
 [[package]]
 name = "rohditor-look"
-version = "0.15.0"
+version = "0.16.0"
 dependencies = [
  "rohditor-color",
  "rohditor-edit",
@@ -6244,7 +6244,7 @@ dependencies = [
 
 [[package]]
 name = "rohditor-mask"
-version = "0.15.0"
+version = "0.16.0"
 dependencies = [
  "criterion 0.5.1",
  "rayon",
@@ -6255,7 +6255,7 @@ dependencies = [
 
 [[package]]
 name = "rohditor-mcp"
-version = "0.15.0"
+version = "0.16.0"
 dependencies = [
  "base64 0.22.1",
  "image",
@@ -6302,7 +6302,7 @@ dependencies = [
 
 [[package]]
 name = "rohditor-neural"
-version = "0.15.0"
+version = "0.16.0"
 dependencies = [
  "criterion 0.5.1",
  "ort",
@@ -6318,7 +6318,7 @@ dependencies = [
 
 [[package]]
 name = "rohditor-optics"
-version = "0.15.0"
+version = "0.16.0"
 dependencies = [
  "criterion 0.5.1",
  "lensfun",
@@ -6331,7 +6331,7 @@ dependencies = [
 
 [[package]]
 name = "rohditor-plugin"
-version = "0.15.0"
+version = "0.16.0"
 dependencies = [
  "criterion 0.5.1",
  "rohditor-image",
@@ -6345,7 +6345,7 @@ dependencies = [
 
 [[package]]
 name = "rohditor-raw"
-version = "0.15.0"
+version = "0.16.0"
 dependencies = [
  "image",
  "rawler",
@@ -6359,7 +6359,7 @@ dependencies = [
 
 [[package]]
 name = "rohditor-reference"
-version = "0.15.0"
+version = "0.16.0"
 dependencies = [
  "rohditor-core",
  "rohditor-demosaic",
@@ -6373,7 +6373,7 @@ dependencies = [
 
 [[package]]
 name = "rohditor-retouch"
-version = "0.15.0"
+version = "0.16.0"
 dependencies = [
  "rohditor-edit",
  "rohditor-image",

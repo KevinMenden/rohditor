@@ -9,6 +9,7 @@ use gpui::{
 use super::DevelopPanel;
 use super::control::Control;
 use super::preset_form::PresetForm;
+use super::section::section_box;
 use crate::actions::SavePreset;
 use crate::assets::Icon;
 use crate::panels::controls::{
@@ -55,7 +56,7 @@ impl DevelopPanel {
     fn apply_preset(&mut self, key: &str, cx: &mut Context<Self>) {
         self.choose(|session, cx| session.apply_preset(key, cx), cx);
         // Its amount is there.
-        self.controls.collapsed.remove(&Control::Presets);
+        self.expand(Control::Presets);
         cx.notify();
     }
 
@@ -215,12 +216,8 @@ impl DevelopPanel {
             .collect();
         let save = command_button("save-preset", Icon::Plus, SavePreset, true);
         Some(
-            div()
-                .flex()
-                .flex_col()
+            section_box(open)
                 .gap(px(3.0))
-                .px_2()
-                .pb_2()
                 .child(
                     div()
                         .flex()

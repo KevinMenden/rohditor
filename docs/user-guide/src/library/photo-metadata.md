@@ -7,7 +7,7 @@ them.
 
 ## How to use it
 
-1. Open a photo and click **Metadata**, near the end of the Develop panel.
+1. Open a photo and click **Metadata**, under **Photo** at the end of the Develop panel.
 2. Fill in **Title**, **Caption**, **Keywords**, **Creator** or **Copyright**.
 3. Separate keywords with commas. Rohditor suggests keywords you already use: click one, or choose it
    with <kbd>↓</kbd> and <kbd>Enter</kbd>.

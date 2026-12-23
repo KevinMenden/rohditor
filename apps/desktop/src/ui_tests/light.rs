@@ -137,7 +137,7 @@ fn the_channel_selector_edits_the_red_green_and_blue_curves() {
 #[test]
 #[ignore = "requires a wgpu adapter and ROHDITOR_RAW"]
 fn the_highlight_method_is_chosen_and_has_its_own_threshold() {
-    let Some((mut harness, ..)) = opened("highlights") else {
+    let Some((mut harness, ..)) = opened_in(size(px(1440.0), px(1800.0)), "highlights") else {
         return;
     };
     const CLIP: &str = "adjustment:HighlightClipThreshold";
@@ -173,7 +173,8 @@ fn the_highlight_method_is_chosen_and_has_its_own_threshold() {
     assert_eq!(harness.lookup(CLIP), None);
     harness.keys("secondary-f");
     type_text(&mut harness, "method");
-    harness.keys("down down enter down enter");
+    // The group, the section, the dropdown.
+    harness.keys("down down down enter down enter");
     harness.draw();
     assert_eq!(method(&mut harness), HighlightMethod::Clip);
 
@@ -210,8 +211,8 @@ fn adjustments_are_searched() {
     assert_eq!(harness.lookup(CURVE_SHADOWS), None);
     harness.find(CURVE);
 
-    // Down goes to the results: the header, then the slider.
-    harness.keys("down down delete");
+    // Down goes to the results: the group, the header, its button, then the curve.
+    harness.keys("down down down down delete");
     assert_eq!(
         recipe(&mut harness),
         before,

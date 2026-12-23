@@ -110,7 +110,7 @@ impl RecipeSection {
             Self::FalseColor => "Moiré & false color",
             Self::Defringe => "Defringe",
             Self::Retouch => "Retouch",
-            Self::Optics => "Optics",
+            Self::Optics => "Lens corrections",
             Self::Geometry => "Crop & orientation",
             Self::LocalMasks => "Masks",
             Self::Plugins => "Plugins",

@@ -52,7 +52,7 @@ pub struct ParameterDescription {
     /// The value without an effect, where there is one.
     pub neutral: f64,
     pub description: &'static str,
-    /// The parameter that must be above 0 for this one to have an effect.
+    /// The parameter that must not be 0 for this one to have an effect.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub depends_on: Option<&'static str>,
 }

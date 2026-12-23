@@ -25,7 +25,7 @@
 window 1200 800
 folder
 open River.ARW
-click button:auto
+click button:auto-tone
 drag adjustment:Shadows 40 0
 shot getting-started
 

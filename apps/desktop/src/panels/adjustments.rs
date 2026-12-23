@@ -24,11 +24,66 @@ pub struct Section {
     pub adjustments: &'static [Adjustment],
 }
 
-pub struct Group {
-    pub title: &'static str,
+/// A titled part of the panel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum GroupId {
+    Light,
+    Color,
+    Detail,
+    Effects,
+    CameraLens,
+    /// About the photo and its versions rather than its look, so without a [`Group`].
+    Photo,
+}
+
+impl GroupId {
+    pub const ALL: [Self; 6] = [
+        Self::Light,
+        Self::Color,
+        Self::Detail,
+        Self::Effects,
+        Self::CameraLens,
+        Self::Photo,
+    ];
+
+    pub const fn title(self) -> &'static str {
+        match self {
+            Self::Light => "Light",
+            Self::Color => "Color",
+            Self::Detail => "Detail",
+            Self::Effects => "Effects",
+            Self::CameraLens => "Camera & lens",
+            Self::Photo => "Photo",
+        }
+    }
+
     /// Shown before the title.
-    pub icon: Icon,
+    pub const fn icon(self) -> Icon {
+        match self {
+            Self::Light => Icon::Light,
+            Self::Color => Icon::Color,
+            Self::Detail => Icon::Detail,
+            Self::Effects => Icon::Effects,
+            Self::CameraLens => Icon::Lens,
+            Self::Photo => Icon::Image,
+        }
+    }
+}
+
+/// The sections of the recipe below one title.
+pub struct Group {
+    pub id: GroupId,
     pub sections: &'static [Section],
+}
+
+impl Group {
+    /// The section that has the group for itself. It goes without a title of its own.
+    pub const fn only_section(&self) -> Option<&'static Section> {
+        match self.sections {
+            [section] => Some(section),
+            _ => None,
+        }
+    }
 }
 
 impl Adjustment {
@@ -76,8 +131,7 @@ impl Adjustment {
 
 pub const GROUPS: [Group; 5] = [
     Group {
-        title: "Light",
-        icon: Icon::Light,
+        id: GroupId::Light,
         sections: &[
             Section {
                 section: RecipeSection::Tone,
@@ -103,26 +157,10 @@ pub const GROUPS: [Group; 5] = [
                     Adjustment::percent(Parameter::Dehaze, "Dehaze"),
                 ],
             },
-            Section {
-                section: RecipeSection::HighlightReconstruction,
-                adjustments: &[
-                    Adjustment::new(
-                        Parameter::HighlightClipThreshold,
-                        "Clip threshold",
-                        Format::Factor,
-                    ),
-                    Adjustment::new(
-                        Parameter::HighlightDetectionThreshold,
-                        "Detection threshold",
-                        Format::Factor,
-                    ),
-                ],
-            },
         ],
     },
     Group {
-        title: "Color",
-        icon: Icon::Color,
+        id: GroupId::Color,
         sections: &[
             Section {
                 section: RecipeSection::WhiteBalance,
@@ -148,16 +186,10 @@ pub const GROUPS: [Group; 5] = [
                 section: RecipeSection::ColorGrading,
                 adjustments: &[],
             },
-            // Choices only.
-            Section {
-                section: RecipeSection::ColorProfile,
-                adjustments: &[],
-            },
         ],
     },
     Group {
-        title: "Detail",
-        icon: Icon::Detail,
+        id: GroupId::Detail,
         sections: &[
             Section {
                 section: RecipeSection::NoiseReduction,
@@ -185,22 +217,10 @@ pub const GROUPS: [Group; 5] = [
                     Format::Count,
                 )],
             },
-            Section {
-                section: RecipeSection::Defringe,
-                adjustments: &[
-                    Adjustment::amount(Parameter::DefringePurpleAmount, "Purple"),
-                    Adjustment::hue(Parameter::DefringePurpleHueStart, "Purple hue from"),
-                    Adjustment::hue(Parameter::DefringePurpleHueEnd, "Purple hue to"),
-                    Adjustment::amount(Parameter::DefringeGreenAmount, "Green"),
-                    Adjustment::hue(Parameter::DefringeGreenHueStart, "Green hue from"),
-                    Adjustment::hue(Parameter::DefringeGreenHueEnd, "Green hue to"),
-                ],
-            },
         ],
     },
     Group {
-        title: "Effects",
-        icon: Icon::Effects,
+        id: GroupId::Effects,
         sections: &[Section {
             section: RecipeSection::Effects,
             adjustments: &[
@@ -216,13 +236,43 @@ pub const GROUPS: [Group; 5] = [
         }],
     },
     Group {
-        title: "Lens",
-        icon: Icon::Lens,
+        id: GroupId::CameraLens,
         sections: &[
+            // Choices only.
+            Section {
+                section: RecipeSection::ColorProfile,
+                adjustments: &[],
+            },
+            Section {
+                section: RecipeSection::HighlightReconstruction,
+                adjustments: &[
+                    Adjustment::new(
+                        Parameter::HighlightClipThreshold,
+                        "Clip threshold",
+                        Format::Factor,
+                    ),
+                    Adjustment::new(
+                        Parameter::HighlightDetectionThreshold,
+                        "Detection threshold",
+                        Format::Factor,
+                    ),
+                ],
+            },
             // A choice and switches.
             Section {
                 section: RecipeSection::Optics,
                 adjustments: &[],
+            },
+            Section {
+                section: RecipeSection::Defringe,
+                adjustments: &[
+                    Adjustment::amount(Parameter::DefringePurpleAmount, "Purple"),
+                    Adjustment::hue(Parameter::DefringePurpleHueStart, "Purple hue from"),
+                    Adjustment::hue(Parameter::DefringePurpleHueEnd, "Purple hue to"),
+                    Adjustment::amount(Parameter::DefringeGreenAmount, "Green"),
+                    Adjustment::hue(Parameter::DefringeGreenHueStart, "Green hue from"),
+                    Adjustment::hue(Parameter::DefringeGreenHueEnd, "Green hue to"),
+                ],
             },
         ],
     },
@@ -260,6 +310,13 @@ pub const fn section_hint(section: RecipeSection) -> Option<&'static str> {
         }
         _ => None,
     }
+}
+
+/// The group that lists the section, if the panel does.
+pub fn group_of(section: RecipeSection) -> Option<GroupId> {
+    let mut groups = GROUPS.iter();
+    let lists = |group: &&Group| group.sections.iter().any(|one| one.section == section);
+    groups.find(lists).map(|group| group.id)
 }
 
 /// How the panel lists this parameter.
