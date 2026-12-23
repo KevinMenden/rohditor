@@ -151,6 +151,8 @@ pub struct AgentBridge {
     app: Arc<DesktopLiveApp>,
     /// Shared with [`LiveHost`] so changes to demosaic or gamut settings apply to the next call.
     render_options: Arc<Mutex<RenderOptions>>,
+    /// Runtime identity used to restart the host after plugin lifecycle changes.
+    plugin_provenance: String,
     requests: mpsc::Receiver<AgentRequest>,
     server: Option<SocketServer>,
     _wake: Task<()>,
@@ -166,12 +168,14 @@ impl AgentBridge {
         let (sender, requests) = mpsc::channel();
         let app = Arc::new(DesktopLiveApp { sender, wake });
         let render_options = Arc::new(Mutex::new(session.read(cx).settings().render_options()));
+        let plugin_provenance = session.read(cx).plugin_runtime_provenance();
         let _wake = woken.run(cx, Workspace::process_agent_requests);
         let mut bridge = Self {
             session,
             library,
             app,
             render_options,
+            plugin_provenance,
             requests,
             server: None,
             _wake,
@@ -184,6 +188,13 @@ impl AgentBridge {
     /// options in step with the session's settings.
     pub fn sync(&mut self, cx: &App) {
         let session = self.session.read(cx);
+        let plugin_provenance = session.plugin_runtime_provenance();
+        if plugin_provenance != self.plugin_provenance {
+            self.plugin_provenance = plugin_provenance;
+            // LiveHost owns its pipeline. Restart it so no request keeps an older plugin
+            // generation after an install, update, removal, enable or fault.
+            self.server = None;
+        }
         *self
             .render_options
             .lock()
@@ -194,7 +205,8 @@ impl AgentBridge {
                 let host = LiveHost::new(
                     Arc::clone(&self.app) as Arc<dyn LiveApp>,
                     Arc::new(RawlerDecoder::default()),
-                    session_pipeline(session.neural_demosaicer()),
+                    session_pipeline(session.neural_demosaicer())
+                        .with_plugins(session.plugin_set()),
                 )
                 .with_shared_render_options(Arc::clone(&self.render_options))
                 .with_config_directory(session.config_directory().map(Path::to_path_buf))

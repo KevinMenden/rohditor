@@ -46,6 +46,9 @@ pub struct AppSettings {
     /// Ids of the installed **Plugins** the user turned off. A plugin is enabled unless it is
     /// listed here, so a newly installed one is on.
     disabled_plugins: BTreeSet<String>,
+    /// **Capabilities** the user accepted for each plugin, by their stable manifest names.
+    /// Unknown names are retained so a newer settings file remains tolerant.
+    accepted_plugin_capabilities: BTreeMap<String, BTreeSet<String>>,
     /// Listen on a local socket so MCP agents can inspect and edit photos in the current folder,
     /// library folders and folders of open tabs.
     allow_agent_edits: bool,
@@ -114,6 +117,7 @@ impl Default for AppSettings {
             export_credits: ExportCredits::default(),
             active_models: BTreeMap::new(),
             disabled_plugins: BTreeSet::new(),
+            accepted_plugin_capabilities: BTreeMap::new(),
             allow_agent_edits: false,
             agent: None,
             custom_agent: None,
@@ -224,6 +228,27 @@ impl AppSettings {
         }
     }
 
+    /// The capability stable names the user accepted for plugin `id`.
+    pub fn accepted_plugin_capabilities(&self, id: &str) -> Option<&BTreeSet<String>> {
+        self.accepted_plugin_capabilities.get(id)
+    }
+
+    /// Replace the capabilities accepted for plugin `id`.
+    pub fn set_accepted_plugin_capabilities(&mut self, id: &str, capabilities: BTreeSet<String>) {
+        if capabilities.is_empty() {
+            self.accepted_plugin_capabilities.remove(id);
+        } else {
+            self.accepted_plugin_capabilities
+                .insert(id.to_owned(), capabilities);
+        }
+    }
+
+    /// Forget the per-plugin choices when the plugin is removed.
+    pub fn remove_plugin(&mut self, id: &str) {
+        self.disabled_plugins.remove(id);
+        self.accepted_plugin_capabilities.remove(id);
+    }
+
     pub const fn allow_agent_edits(&self) -> bool {
         self.allow_agent_edits
     }
@@ -257,6 +282,7 @@ impl AppSettings {
         self.demosaic != other.demosaic
             || self.output_policy != other.output_policy
             || self.disabled_plugins != other.disabled_plugins
+            || self.accepted_plugin_capabilities != other.accepted_plugin_capabilities
     }
 
     pub fn render_options(&self) -> RenderOptions {
@@ -302,6 +328,9 @@ struct StoredSettings {
     /// Plugin ids, sorted.
     #[serde(default)]
     disabled_plugins: BTreeSet<String>,
+    /// Plugin id to accepted capability stable names.
+    #[serde(default)]
+    accepted_plugin_capabilities: BTreeMap<String, BTreeSet<String>>,
     #[serde(default)]
     allow_agent_edits: Option<bool>,
     #[serde(default)]
@@ -435,6 +464,7 @@ fn decode(bytes: &[u8]) -> Result<AppSettings, String> {
         export_credits: stored.export_credits,
         active_models,
         disabled_plugins: stored.disabled_plugins,
+        accepted_plugin_capabilities: stored.accepted_plugin_capabilities,
         allow_agent_edits: stored.allow_agent_edits.unwrap_or(false),
         agent: stored.agent,
         custom_agent: stored.custom_agent,
@@ -471,6 +501,7 @@ fn save_to_path(path: &Path, settings: &AppSettings) -> io::Result<()> {
             .map(|(role, id)| (role.stable_name().to_owned(), id.clone()))
             .collect(),
         disabled_plugins: settings.disabled_plugins.clone(),
+        accepted_plugin_capabilities: settings.accepted_plugin_capabilities.clone(),
         allow_agent_edits: Some(settings.allow_agent_edits),
         agent: settings.agent.clone(),
         custom_agent: settings.custom_agent.clone(),
@@ -701,6 +732,34 @@ mod tests {
         assert!(!loaded.plugin_enabled("a.first"));
         assert!(!loaded.plugin_enabled("b.second"));
         assert!(loaded.plugin_enabled("c.third"));
+    }
+
+    #[test]
+    fn accepted_plugin_capabilities_round_trip_and_are_removed_with_the_plugin() {
+        let directory = TestDirectory::new();
+        let path = directory.path().join("settings.json");
+        let mut settings = AppSettings::default();
+        settings.set_accepted_plugin_capabilities(
+            "test.fixture",
+            BTreeSet::from(["bundle-read".to_owned(), "future-capability".to_owned()]),
+        );
+        settings.set_plugin_enabled("test.fixture", false);
+        save_to_path(&path, &settings).expect("save capability consent");
+
+        let loaded = load_from_path(&path).settings;
+        assert_eq!(loaded, settings);
+        assert_eq!(
+            loaded.accepted_plugin_capabilities("test.fixture"),
+            Some(&BTreeSet::from([
+                "bundle-read".to_owned(),
+                "future-capability".to_owned()
+            ]))
+        );
+
+        let mut removed = loaded;
+        removed.remove_plugin("test.fixture");
+        assert!(removed.plugin_enabled("test.fixture"));
+        assert_eq!(removed.accepted_plugin_capabilities("test.fixture"), None);
     }
 
     #[test]

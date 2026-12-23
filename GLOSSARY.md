@@ -43,12 +43,28 @@ A linear, display-referred image whose values may exceed 1.0, used for HDR outpu
 Several **Raw frames** of the same scene, taken right after each other by one camera with the same exposure (`check_compatible` in `rohditor-merge`).
 _Avoid_: series, stack (that is for focus or stars)
 
+**Bracket**:
+Several **Raw frames** of the same scene by one camera with different exposures (`check_bracket` in `rohditor-merge`).
+_Avoid_: exposure series, burst (that has one exposure)
+
 **Merge**:
-Combining a **Burst** into one new **Raw frame** with less noise, before any editing (`BurstMerge` in `rohditor-merge`). The result is a **Mosaic** again, with its samples scaled to use 16 bits. The app saves it as a DNG beside the **Base photo**, with that photo's edits except for the noise reduction (`PhotoMerge` in `rohditor-engine`).
+Combining a **Burst** into one new **Raw frame** with less noise, before any editing (`BurstMerge` in `rohditor-merge`). The result is a **Mosaic** again, with its samples scaled to use 16 bits. The app saves it as a DNG beside the **Base photo**, with that photo's edits except for the noise reduction (`PhotoMerge` in `rohditor-engine`). A **Bracket** is combined by an **HDR merge** instead.
 _Avoid_: stack, fuse
 
+**HDR merge**:
+Combining a **Bracket** into one new **Raw frame** with the highlights of its darkest frame and the clean shadows of its brightest one (`HdrMerge` in `rohditor-merge`). The result clips where the darkest frame does, so its samples are darker than those of the **Base photo**. The **Baseline exposure** says by how much.
+_Avoid_: HDR (alone; that is also a kind of **Export**), exposure fusion (that blends finished pictures)
+
+**Filled base**:
+The **Base photo** during an **HDR merge**, with what clips in it taken from the darker frames (`FilledBase` in `rohditor-merge`). The other frames are compared with it.
+_Avoid_: reference, reference frame
+
+**Baseline exposure**:
+How many stops brighter than its samples a photo is meant to open, from the `BaselineExposure` tag of a DNG (`baseline_exposure` in `RawFileInfo`). An **HDR merge** writes it. Developing does not apply it yet.
+_Avoid_: exposure compensation, Exposure (that is the user's adjustment)
+
 **Base photo**:
-The frame of a **Burst** that a **Merge** aligns the others to. The result shows its moment: what does not match it is left out. The sharpest frame makes the best one (`sharpness` in `rohditor-merge`).
+The frame of a **Burst** or **Bracket** that a **Merge** aligns the others to. The result shows its moment: what does not match it is left out. The sharpest frame makes the best one (`sharpness` in `rohditor-merge`), for an **HDR merge** the one in the middle of the exposures.
 _Avoid_: reference frame, base (that is the pipeline's **Base**)
 
 **Site plane**:
@@ -131,7 +147,7 @@ The mode that turns the photo gray, with a mixer of eight amounts, one per color
 _Avoid_: monochrome, grayscale (an export with one channel, which does not exist), desaturate
 
 **LUT**:
-A 3D lookup table from a `.cube` file, applied as a creative look: the last per-pixel adjustment, after color grading and before the **Plugin stage**, **Presence** and **Effects**. It maps sRGB-encoded sRGB to the same (`CubeLut` in `rohditor-lut`, `LutStage` in `rohditor-core`), so colors outside sRGB are clipped before the lookup; the extended rendition of a **Gain-map JPEG** scales values above 1.0 into its range and back instead. The **Recipe** holds the LUT's name, the SHA-256 of its file and an amount (`LutLook` in `rohditor-edit`), as a **Section** of its own, never the table. Imported files live in `<config directory>/luts/` and are found by that hash (`LutStore` in `rohditor-engine`), and the pipeline is handed the loaded ones (`LutSet`). A LUT that is not installed stays in the recipe, is not applied and is reported (`LutWarning`). The **GPU path** does the same lookup from a texture of the table (`GpuPreviewProcessor::set_luts`), which stays uploaded while the LUT is the same.
+A 3D lookup table from a `.cube` file, applied as a creative look: the last per-pixel adjustment, after color grading and before the **Plugin stage**, **Presence** and **Effects**. It maps sRGB-encoded sRGB to the same (`CubeLut` in `rohditor-lut`, `LutStage` in `rohditor-core`), so colors outside sRGB are clipped before the lookup; the extended rendition of a **Gain-map JPEG** scales values above 1.0 into its range and back instead. The **Recipe** holds the LUT's name, the SHA-256 of its file and an amount (`LutLook` in `rohditor-edit`), as a **Section** of its own, never the table. Imported files live in `<config directory>/luts/` and are found by that hash (`LutStore` in `rohditor-engine`); the desktop app and its workers share one store (`LutLibrary`). The pipeline is handed the loaded ones (`LutSet`). A LUT that is not installed or whose file cannot be read stays in the recipe, is not applied and is reported (`LutWarning`, and a note in the **LUT** section of the Develop panel). The **GPU path** does the same lookup from a texture of the table (`GpuPreviewProcessor::set_luts`), which stays uploaded while the LUT is the same.
 _Avoid_: 3D look, color lookup, film profile, DCP look table (part of a **Camera profile**)
 
 **Presence**:
@@ -177,7 +193,7 @@ The `.rohdit` file beside the RAW that stores its **Recipe**, its **Rating**, **
 _Avoid_: project file, XMP
 
 **Changed on disk**:
-What the open photo's edit is when somebody else (a cloud drive, another program) saved another **Recipe** in its **Sidecar**. Without unsaved edits the **Document** loads it as one undo step; otherwise the user's edit is saved, and the other one is kept as a **Snapshot** with this name. A change of anything but the recipe does not count, nor does deleting the file (`DiskEdit`, `SidecarWatcher` in `rohditor-engine`, `save_recipe_over` in `rohditor-sidecar`).
+What the open photo's edit is when somebody else (a cloud drive, another program) saved another **Recipe** in its **Sidecar**. Without unsaved edits the **Document** loads it as one undo step; otherwise the user's edit is saved, and the other one is kept as a **Snapshot** with this name. Over one that a newer version wrote nothing is saved: the photo is read-only at once and unsaved edits only stay on screen. A change of anything but the recipe does not count, nor does deleting the file (`DiskEdit`, `SidecarWatcher` in `rohditor-engine`, `save_recipe_over` in `rohditor-sidecar`).
 _Avoid_: conflict (that is a term of the **Sidecar merge**)
 
 **Sidecar merge**:
@@ -330,6 +346,9 @@ The identity on every async preview request, used to drop stale results. It name
 A bundle with a **Plugin manifest** and contributions, without any UI code. Code contributions use a sandboxed WebAssembly component (`wasm32-wasip2`) through versioned WIT contracts in `wit/`; data-only **Model packs** and **Preset packs** need no component. Its Wasm code on the CPU is the **CPU reference** for what it does; a faster **GPU path** for it must match it. See `docs/decisions/0001-plugin-architecture.md`.
 _Avoid_: extension, add-on, module
 
+**Plugin bundle snapshot**:
+An immutable copy of a **Plugin** bundle used by loaded runtimes and queued **Model pack** listings. Regular files live in a content-addressed plugin-cache directory, or a temporary directory when no cache is available; each user keeps the snapshot alive so an update or removal cannot change its assets. Wasmtime's compilation cache is separate. This is unrelated to a photo **Snapshot**.
+
 **Model pack**:
 A data-only **Plugin contribution** declared with `[[models]]`, an `id` and a bundle-relative `path` to a `.dtmodel` archive or unpacked **Model package**. The host validates and runs it with ONNX Runtime, not Wasm. A plugin containing only model packs needs no `plugin.wasm`. Enabled packs appear in the **Model registry** as read-only choices attributed to their plugin, with ids `plugin:<plugin-id>:<contribution-id>`; disabling or removing the plugin withdraws those choices without changing recipes or already generated masks. Archives are extracted into the plugin cache, not the user model directory.
 
@@ -345,7 +364,7 @@ The part of Rohditor that loads, validates and runs **Plugins** with Wasmtime: m
 _Avoid_: plugin runtime, plugin manager
 
 **Plugin registry**:
-The installed **Plugins** the app runtime found in the plugins folder (`<data dir>/plugins/<id>/`, the folder named after the plugin's id), each with its status: enabled, disabled by the user (saved in the settings; a new plugin starts enabled), unable to load (with the reason), or off for the rest of the session after a fault (`PluginRegistry` in `rohditor-engine`).
+The installed **Plugins** the app runtime found in the plugins folder (`<data dir>/plugins/<id>/`, the folder named after the plugin's id), each with its status: enabled, disabled by the user (saved in the settings; a new plugin starts enabled), **Approval required** until its capabilities are accepted, unable to load (with the reason), or off for the rest of the session after a fault (`PluginRegistry` in `rohditor-engine`).
 _Avoid_: plugin list, plugin manager
 
 **Plugin SDK**:
@@ -361,11 +380,11 @@ One use of a plugin adjustment in a **Recipe**: its instance id (unique in the r
 _Avoid_: plugin instance, plugin layer, plugin settings
 
 **Plugin stage**:
-Where in the pipeline a plugin adjustment runs, declared by its `stage` field. The only one so far is `rendered`: **Working space** tiles after the per-pixel global and local adjustments (including base rendering) and before **Presence** and **Effects**, so it sees rendered values, not **Scene-linear** ones. `scene-linear` and `display` are reserved. It runs on the CPU only (`PluginSet` on `CpuPipeline`, `apply_plugin_edits` in `rohditor-core`): a recipe with a switched-on **Plugin edit** counts as a CPU-only stage (`cpu_only_stage_reason`), so its preview and **Export** take the CPU path. A GPU render never silently drops an active plugin: it runs it, or makes an observable **Fallback** (a GPU-required export fails). A plugin that faults is skipped for the rest of the session instead of failing the render.
+Where in the pipeline a plugin adjustment runs, declared by its `stage` field. The only one so far is `rendered`: **Working space** tiles after the per-pixel global and local adjustments (including base rendering) and before **Presence** and **Effects**, so it sees rendered values, not **Scene-linear** ones. `scene-linear` and `display` are reserved. It runs on the CPU only (`PluginSet` on `CpuPipeline`, `apply_plugin_edits` in `rohditor-core`): a recipe with a switched-on **Plugin edit** counts as a CPU-only stage (`cpu_only_stage_reason`), so its preview and **Export** take the CPU path. A GPU render never silently drops an active plugin: it runs it, or makes an observable **Fallback** (a GPU-required export fails). A plugin that faults stops its current render before partial output is published, then is skipped on subsequent renders.
 _Avoid_: plugin slot, hook point
 
 **Capability**:
-Access beyond pure computation that a **Plugin** declares in its **Plugin manifest** and the user accepts at install time. The default is none; so far only `bundle-read` (read-only access to the plugin's own folder) exists.
+Access beyond pure computation that a **Plugin** declares in its **Plugin manifest** and the user accepts before installation or when an update adds it. Accepted stable names are stored per plugin in `AppSettings`; a discovered plugin with unaccepted capabilities has an **Approval required** status and none of its contributions load. The default is none; so far only `bundle-read` (read-only access to the plugin's own folder) exists.
 _Avoid_: permission, entitlement
 
 ### Library

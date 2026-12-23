@@ -39,6 +39,25 @@ impl NoiseModel {
     pub(crate) fn variance(&self, brightness: f32) -> f32 {
         self.slope * brightness.max(0.0) + self.floor
     }
+
+    /// The noise of a frame whose exposure is `exposure` times that of this one, of which `iso`
+    /// is due to its ISO, once its samples were divided by `exposure`.
+    pub(crate) fn exposed(&self, exposure: f32, iso: f32) -> Self {
+        // Amplifying by the ISO multiplies the noise of the light by it once more than the light
+        // itself, and that of the camera at most twice.
+        Self {
+            slope: self.slope * iso / exposure,
+            floor: self.floor * (iso / exposure).powi(2),
+        }
+    }
+
+    /// The mean of the noise of two frames.
+    pub(crate) fn mean(&self, other: &Self) -> Self {
+        Self {
+            slope: 0.5 * (self.slope + other.slope),
+            floor: 0.5 * (self.floor + other.floor),
+        }
+    }
 }
 
 /// The noise of a burst, measured on its base.

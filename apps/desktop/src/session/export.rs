@@ -119,7 +119,7 @@ impl Session {
                     rohditor_neural::Backend::Gpu
                 };
                 Some(rohditor_engine::coordinator::UpscalerSource::Package {
-                    dir: model.path.clone(),
+                    model: model.clone(),
                     factor,
                     backend,
                 })
@@ -159,6 +159,7 @@ impl Session {
             upscaler,
             document.photo_id(),
             self.renderer.settings.export_credits().clone(),
+            self.renderer.plugins().clone(),
         ) {
             document.export_status = None;
             document.error = Some(error);

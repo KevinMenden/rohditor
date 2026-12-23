@@ -1,6 +1,7 @@
 //! Taking over an edit that somebody else saved in the open photo's sidecar.
 
 use super::OpenDocument;
+use crate::autosave::Autosave;
 use crate::tools::ActiveTool;
 
 impl OpenDocument {
@@ -9,7 +10,8 @@ impl OpenDocument {
     ///
     /// Unsaved work, also what `tool` drafted, is never replaced: then nothing happens, and
     /// saving that work keeps the edit on disk as a snapshot (see [`DiskEdit`]). If the work is
-    /// undone instead, the next call loads the edit. Call it whenever the frontend is woken.
+    /// undone instead, the next call loads the edit. Only a newer version's edit makes the photo
+    /// read-only at once, as nothing can be saved over it. Call it whenever the frontend is woken.
     ///
     /// [`DiskEdit`]: crate::disk_edit::DiskEdit
     #[must_use = "the caller must queue a preview"]
@@ -19,20 +21,13 @@ impl OpenDocument {
             || tool.is_modified()
             || self.spots_being_placed().next().is_some();
         if unsaved_work {
+            self.follow_read_only();
             return false;
         }
         let Some(edit) = self.disk.take_found() else {
             return false;
         };
-        // What was wrong with the edit before no longer is.
-        if self
-            .edit_warning
-            .take()
-            .is_some_and(|old| self.warning.as_ref() == Some(&old))
-        {
-            self.warning = None;
-        }
-        self.read_only = false;
+        self.mark_writable();
         if edit.read_only {
             self.mark_read_only();
         }
@@ -47,6 +42,32 @@ impl OpenDocument {
         self.load_snapshots();
         changed
     }
+
+    /// Stop or resume saving the unsaved work, depending on who wrote the edit on disk.
+    fn follow_read_only(&mut self) {
+        match self.disk.read_only() {
+            Some(true) if !self.read_only => self.mark_read_only(),
+            Some(false) if self.read_only => {
+                self.mark_writable();
+                // The save that came due meanwhile was skipped.
+                self.autosave = Autosave::default();
+            }
+            _ => {}
+        }
+    }
+
+    /// Take back what [`Self::mark_read_only`] did, and any other warning about the edit that was
+    /// on disk before.
+    fn mark_writable(&mut self) {
+        if self
+            .edit_warning
+            .take()
+            .is_some_and(|old| self.warning.as_ref() == Some(&old))
+        {
+            self.warning = None;
+        }
+        self.read_only = false;
+    }
 }
 
 #[cfg(test)]
@@ -55,6 +76,7 @@ impl OpenDocument {
 mod tests {
     use std::fs;
     use std::path::Path;
+    use std::time::Instant;
 
     use rohditor_core::default_recipe;
     use rohditor_edit::EditRecipe;
@@ -296,5 +318,65 @@ mod tests {
         assert!(sidecar.check());
         assert!(document.load_disk_change(&mut tool));
         assert!(!document.read_only && document.warning.is_none());
+    }
+
+    #[test]
+    fn a_newer_versions_edit_makes_the_photo_read_only_despite_unsaved_edits() {
+        let folder = tempfile::tempdir().unwrap();
+        let (mut document, mut sidecar) = open(folder.path());
+        let mut tool = ActiveTool::default();
+        document.edits.set_discrete(exposed(0.1));
+        save(&mut document);
+        assert!(!sidecar.check());
+        let photo = document.photo_id();
+        let path = sidecar_path(&photo).unwrap();
+        let ours = fs::read_to_string(&path).unwrap();
+        let newer = ours.replacen("\"format_version\": ", "\"format_version\": 9", 1);
+
+        document.edits.set_discrete(exposed(0.2));
+        fs::write(&path, newer).unwrap();
+        assert!(sidecar.check());
+        assert!(!document.load_disk_change(&mut tool));
+        let unsaved = document.edits.recipe().clone();
+        assert!(document.disk.save(&photo, &unsaved).is_err());
+        assert!(document.read_only && document.warning.is_some());
+        assert_eq!(unsaved, exposed(0.2));
+        let (now, revision) = (Instant::now(), document.edits.revision());
+        document.autosave.observe(revision, false, now);
+
+        // Once this version's edit is back, the unsaved ones are saved after all.
+        fs::write(&path, ours).unwrap();
+        assert!(sidecar.check(), "the document has to be told");
+        assert!(!document.load_disk_change(&mut tool));
+        assert!(!document.read_only && document.warning.is_none());
+        assert!(document.autosave.observe(revision, false, now));
+        assert!(!save(&mut document));
+        assert_eq!(load_recipe(&photo).unwrap(), Some(exposed(0.2)));
+    }
+
+    #[test]
+    fn unsaved_edits_are_saved_once_a_newer_versions_sidecar_is_gone() {
+        let folder = tempfile::tempdir().unwrap();
+        let (mut document, mut sidecar) = open(folder.path());
+        let mut tool = ActiveTool::default();
+        let photo = document.photo_id();
+        document.edits.set_discrete(exposed(0.2));
+        let path = save_recipe(&photo, &exposed(0.5)).unwrap();
+        let newer = fs::read_to_string(&path).unwrap().replacen(
+            "\"format_version\": ",
+            "\"format_version\": 9",
+            1,
+        );
+        fs::write(&path, newer).unwrap();
+        assert!(sidecar.check());
+        assert!(!document.load_disk_change(&mut tool));
+        assert!(document.read_only);
+
+        fs::remove_file(&path).unwrap();
+        assert!(sidecar.check(), "the document has to be told");
+        assert!(!document.load_disk_change(&mut tool));
+        assert!(!document.read_only && document.warning.is_none());
+        assert!(!save(&mut document));
+        assert_eq!(load_recipe(&photo).unwrap(), Some(exposed(0.2)));
     }
 }

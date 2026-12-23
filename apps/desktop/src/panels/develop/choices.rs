@@ -8,6 +8,7 @@ use rohditor_edit::{
 
 use super::DevelopPanel;
 use super::control::Control;
+use super::luts::lut_label;
 use crate::actions::ImportCameraProfile;
 use crate::panels::adjustments::{HIGHLIGHT_METHODS, RENDERINGS, method_label, rendering_label};
 use crate::panels::controls::{FocusControls as _, Gestures as _};
@@ -23,15 +24,17 @@ pub enum Choice {
     Rendering,
     CameraProfile,
     LensProfile,
+    Lut,
 }
 
 impl Choice {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::WhiteBalance,
         Self::HighlightMethod,
         Self::Rendering,
         Self::CameraProfile,
         Self::LensProfile,
+        Self::Lut,
     ];
 
     pub const fn section(self) -> RecipeSection {
@@ -40,6 +43,7 @@ impl Choice {
             Self::HighlightMethod => RecipeSection::HighlightReconstruction,
             Self::Rendering | Self::CameraProfile => RecipeSection::ColorProfile,
             Self::LensProfile => RecipeSection::Optics,
+            Self::Lut => RecipeSection::Lut,
         }
     }
 
@@ -50,6 +54,7 @@ impl Choice {
             Self::Rendering => "Rendering",
             Self::CameraProfile => "Camera profile",
             Self::LensProfile => "Profile",
+            Self::Lut => "Look",
         }
     }
 
@@ -60,12 +65,13 @@ impl Choice {
             Self::Rendering => "rendering",
             Self::CameraProfile => "camera-profile",
             Self::LensProfile => "lens-profile",
+            Self::Lut => "lut",
         }
     }
 
     pub fn is_changed(self, recipe: &EditRecipe, defaults: &EditRecipe) -> bool {
         match self {
-            Self::WhiteBalance => self.section().is_changed(recipe, defaults),
+            Self::WhiteBalance | Self::Lut => self.section().is_changed(recipe, defaults),
             Self::HighlightMethod => recipe.raw.highlights.method != defaults.raw.highlights.method,
             Self::Rendering => recipe.rendering.profile != defaults.rendering.profile,
             Self::CameraProfile => recipe.color.camera_profile != defaults.color.camera_profile,
@@ -114,6 +120,7 @@ impl DevelopPanel {
             Choice::HighlightMethod => method_label(recipe.raw.highlights.method).into(),
             Choice::Rendering => rendering_label(recipe.rendering.profile).into(),
             Choice::LensProfile => self.lens_profile_label(recipe),
+            Choice::Lut => lut_label(recipe),
             Choice::CameraProfile => profile_label(&recipe.color.camera_profile),
         }
     }
@@ -199,6 +206,7 @@ impl DevelopPanel {
                 renderings.collect()
             }
             Choice::LensProfile => self.lens_entries(&recipe, cx),
+            Choice::Lut => self.lut_entries(&recipe, cx),
             Choice::CameraProfile => {
                 let selected = &recipe.color.camera_profile;
                 let profiles = self.session.read(cx).camera_profiles();

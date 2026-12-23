@@ -52,6 +52,9 @@ fn list(registry: &PluginRegistry) -> String {
         let _ = match plugin.status() {
             PluginStatus::Enabled => writeln!(text, ": enabled"),
             PluginStatus::Disabled => writeln!(text, ": disabled"),
+            PluginStatus::ConsentRequired(reason) => {
+                writeln!(text, ": approval required: {reason}")
+            }
             PluginStatus::LoadError(reason) => writeln!(text, ": cannot load: {reason}"),
             PluginStatus::RuntimeDisabled(reason) => writeln!(text, ": faulted: {reason}"),
         };

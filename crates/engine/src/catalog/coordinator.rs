@@ -14,6 +14,7 @@ use rohditor_sidecar::PhotoId;
 use super::interrupt::Interrupt;
 use super::worker::{CatalogRequest, catalog_worker_loop};
 use super::{CatalogEvent, CatalogSource};
+use crate::luts::LutLibrary;
 use crate::wake::{EventSink, WakeFn};
 
 pub struct CatalogCoordinator {
@@ -30,16 +31,22 @@ pub struct CatalogCoordinator {
 
 impl CatalogCoordinator {
     /// Start the worker. Thumbnails are cached in `thumbnail_cache`, or not at all
-    /// when it is `None`; the frontend chooses the directory.
-    pub fn new(wake: WakeFn, thumbnail_cache: Option<PathBuf>) -> Result<Self, String> {
+    /// when it is `None`; the frontend chooses the directory. Those of edited photos
+    /// apply the LUTs of `luts`.
+    pub fn new(
+        wake: WakeFn,
+        thumbnail_cache: Option<PathBuf>,
+        luts: LutLibrary,
+    ) -> Result<Self, String> {
         let cache = thumbnail_cache.map(ThumbnailCache::new);
-        Self::new_with_parts(wake, Arc::new(RawlerDecoder::default()), cache)
+        Self::new_with_parts(wake, Arc::new(RawlerDecoder::default()), cache, luts)
     }
 
     pub(super) fn new_with_parts(
         wake: WakeFn,
         decoder: Arc<dyn RawDecoder>,
         cache: Option<ThumbnailCache>,
+        luts: LutLibrary,
     ) -> Result<Self, String> {
         let (request_sender, request_receiver) = mpsc::channel();
         let (event_sender, event_receiver) = mpsc::channel();
@@ -51,7 +58,14 @@ impl CatalogCoordinator {
             .name("rohditor-catalog-worker".to_owned())
             .spawn(move || {
                 let result = catch_unwind(AssertUnwindSafe(|| {
-                    catalog_worker_loop(request_receiver, sink, decoder, cache, worker_interrupt);
+                    catalog_worker_loop(
+                        request_receiver,
+                        sink,
+                        decoder,
+                        cache,
+                        luts,
+                        worker_interrupt,
+                    );
                 }));
                 if let Err(payload) = result {
                     stopped_sink.send(CatalogEvent::WorkerStopped {
@@ -83,6 +97,11 @@ impl CatalogCoordinator {
     /// A photo's sidecar was written: if its edit changed, its thumbnail follows.
     pub fn sidecar_saved(&self, photo: PhotoId) -> Result<(), String> {
         self.send(CatalogRequest::SidecarSaved(photo))
+    }
+
+    /// LUTs were installed or removed: the thumbnails of the photos that use them follow.
+    pub fn luts_changed(&self) -> Result<(), String> {
+        self.send(CatalogRequest::LutsChanged)
     }
 
     /// The photos on screen, whose thumbnails are made before the others. Only changes are
@@ -204,6 +223,7 @@ mod tests {
             crate::wake::noop(),
             Arc::new(RawlerDecoder::default()),
             cache,
+            LutLibrary::default(),
         )
         .expect("start catalog coordinator")
     }

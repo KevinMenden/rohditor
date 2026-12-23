@@ -9,8 +9,8 @@ use super::DevelopPanel;
 use super::choices::Choice;
 use super::control::Control;
 use crate::actions::{
-    AutoNoiseReduction, AutoTone, AutoWhiteBalance, PickMixerColor, PickWhiteBalance, TargetTone,
-    TargetToneSliders,
+    AutoNoiseReduction, AutoTone, AutoWhiteBalance, ImportLuts, PickMixerColor, PickWhiteBalance,
+    TargetTone, TargetToneSliders,
 };
 use crate::assets::Icon;
 use crate::panels::adjustments::{Adjustment, Group, Section, section_hint};
@@ -41,6 +41,11 @@ fn section_is_changed(section: &Section, recipe: &EditRecipe, defaults: &EditRec
             .any(|adjustment| adjustment.parameter.is_changed(recipe, defaults)),
         section => section.is_changed(recipe, defaults),
     }
+}
+
+/// Installs more of what the section offers.
+fn import_button(section: RecipeSection) -> Option<Stateful<Div>> {
+    (section == RecipeSection::Lut).then(|| link("import-luts", "Import", ImportLuts, true))
 }
 
 impl DevelopPanel {
@@ -90,8 +95,9 @@ impl DevelopPanel {
         // Also without a row for what is changed.
         let found =
             changed && section.section.has_effect(recipe) && self.finds(group, section, "", cx);
+        let lut_amount = self.shows_lut_amount(group, section, recipe, cx);
         let nothing = shown.is_empty() && choices.is_empty() && corrections.is_empty();
-        if nothing && !wheels && !curve && !found {
+        if nothing && !wheels && !curve && !lut_amount && !found {
             return None;
         }
         let alone = group.only_section().is_some();
@@ -125,6 +131,10 @@ impl DevelopPanel {
         };
         let notes =
             (open && section.section == RecipeSection::Optics).then(|| self.lens_notes(recipe));
+        let lut_notes = (open && section.section == RecipeSection::Lut).then(|| self.lut_notes());
+        let lut_amount = (open && lut_amount)
+            .then(|| self.lut_amount(recipe, cx))
+            .flatten();
         let corrections: Vec<_> = corrections
             .into_iter()
             .filter(|_| open)
@@ -142,6 +152,8 @@ impl DevelopPanel {
                 .children(curve_rows)
                 .children(choices)
                 .children(notes)
+                .children(lut_notes)
+                .children(lut_amount)
                 .children(corrections)
                 .children(mixer)
                 .children(wheels)
@@ -187,6 +199,7 @@ impl DevelopPanel {
             .child(title)
             .children(self.picker_button(section))
             .children(self.auto_button(section))
+            .children(import_button(section))
             .children(reset)
     }
 

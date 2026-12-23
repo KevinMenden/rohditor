@@ -6,6 +6,7 @@
 mod edits;
 mod export;
 mod live;
+mod luts;
 mod masks;
 mod match_tone;
 mod presets;
@@ -166,6 +167,7 @@ fn fixture_info() -> RawFileInfo {
         },
         embedded_preview: None,
         embedded_lens_correction: None,
+        baseline_exposure: None,
     }
 }
 

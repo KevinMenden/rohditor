@@ -17,7 +17,13 @@ fn large_photos() -> RenderCoordinator {
     let decoder = PathDecoder::default()
         .with("wide.arw", sized_frame(WIDE.0, WIDE.1))
         .with("tall.arw", sized_frame(TALL.0, TALL.1));
-    RenderCoordinator::new_with_decoder(crate::wake::noop(), Arc::new(decoder), None).unwrap()
+    RenderCoordinator::new_with_decoder(
+        crate::wake::noop(),
+        Arc::new(decoder),
+        None,
+        Default::default(),
+    )
+    .unwrap()
 }
 
 /// An edit compared with the fitted wide photo.

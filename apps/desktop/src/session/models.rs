@@ -60,7 +60,7 @@ impl Session {
             );
             return;
         };
-        // A failed install leaves the installed files, and so this state, as they were.
+        // Keep the previous progress state unless the result says files may have changed.
         let previous = self
             .settings_file
             .model_install
@@ -69,9 +69,12 @@ impl Session {
         cx.notify();
         let installed = cx.background_spawn(async move {
             let registry = ModelRegistry::new(&data);
-            let model = registry.install(&path)?;
+            let result = registry.install(&path);
             let listing = registry.list();
-            Ok::<_, String>((model, listing))
+            match result {
+                Ok(model) => Ok((model, listing)),
+                Err(error) => Err((error, listing)),
+            }
         });
         cx.spawn(async move |this, cx| {
             let installed = installed.await;
@@ -88,9 +91,14 @@ impl Session {
                     });
                     cx.notify();
                 }
-                Err(error) => {
-                    session.settings_file.model_install = previous;
-                    session.model_install_failed(error, cx);
+                Err((error, listing)) => {
+                    // Even a failed result can follow a committed replacement or an uncertain
+                    // rollback. Refresh from disk instead of assuming the old files remain.
+                    session.set_model_listing(listing);
+                    session.masks.models_changed();
+                    session.settings_file.model_install =
+                        if error.changed { None } else { previous };
+                    session.model_install_failed(error.to_string(), cx);
                 }
             });
         })
@@ -118,37 +126,55 @@ impl Session {
         let removed_id = id.clone();
         let removed = cx.background_spawn(async move {
             let registry = ModelRegistry::new(&data);
-            registry.remove(&id)?;
-            Ok::<_, String>(registry.list())
+            let result = registry.remove(&id);
+            let listing = registry.list();
+            match result {
+                Ok(_) => Ok(listing),
+                Err(error) => Err((error, listing)),
+            }
         });
         cx.spawn(async move |this, cx| {
             let removed = removed.await;
             let _ = this.update(cx, |session, cx| match removed {
-                Ok(listing) => {
-                    session.set_model_listing(listing);
-                    session.masks.models_changed();
-                    if matches!(
-                        &session.settings_file.model_install,
-                        Some(ModelInstall::Installed { id, .. }) if id == &removed_id
-                    ) {
-                        session.settings_file.model_install = None;
-                    }
-                    session.change_settings(
-                        |settings| {
-                            for role in ModelRole::SELECTABLE {
-                                if settings.active_model(role) == Some(removed_id.as_str()) {
-                                    settings.clear_active_model(role);
-                                }
-                            }
-                        },
-                        cx,
-                    );
-                    cx.notify();
+                Ok(listing) => session.finish_model_removal(&removed_id, listing, cx),
+                Err((error, listing)) => {
+                    session.finish_model_removal(&removed_id, listing, cx);
+                    session.model_install_failed(error.to_string(), cx);
                 }
-                Err(error) => session.model_install_failed(error, cx),
             });
         })
         .detach();
+    }
+
+    fn finish_model_removal(
+        &mut self,
+        removed_id: &str,
+        listing: ModelListing,
+        cx: &mut Context<Self>,
+    ) {
+        let remains = listing.models.iter().any(|model| model.id == removed_id)
+            || listing.broken.iter().any(|model| model.id == removed_id);
+        self.set_model_listing(listing);
+        self.masks.models_changed();
+        if !remains {
+            if matches!(
+                &self.settings_file.model_install,
+                Some(ModelInstall::Installed { id, .. }) if id == removed_id
+            ) {
+                self.settings_file.model_install = None;
+            }
+            self.change_settings(
+                |settings| {
+                    for role in ModelRole::SELECTABLE {
+                        if settings.active_model(role) == Some(removed_id) {
+                            settings.clear_active_model(role);
+                        }
+                    }
+                },
+                cx,
+            );
+        }
+        cx.notify();
     }
 
     /// The download of Rohditor's own model for `role`, while it runs.
@@ -235,29 +261,34 @@ impl Session {
                 self.settings_file.downloads.remove(&role);
                 self.set_model_listing(listing);
                 match result {
-                    Ok(model) => {
-                        // Load the new mask model for the next mask.
-                        self.masks.models_changed();
-                        // A downloaded model is the one the user wants to use.
-                        if model.role.is_selectable() {
-                            let (role, id) = (model.role, model.id.clone());
-                            self.change_settings(
-                                |settings| settings.set_active_model(role, id),
-                                cx,
-                            );
-                        }
-                        self.settings_file.model_install = Some(ModelInstall::Installed {
-                            name: model.name().to_owned(),
-                            id: model.id,
-                            role: model.role,
-                        });
+                    Ok(model) => self.finish_model_download(model, cx),
+                    Err(DownloadError::Committed { model, error }) => {
+                        self.finish_model_download(model, cx);
+                        self.settings_file.warning = Some(error.to_string());
                     }
                     Err(DownloadError::Cancelled) => {}
-                    Err(DownloadError::Failed(error)) => self.model_install_failed(error, cx),
+                    Err(DownloadError::Failed(error)) => {
+                        self.model_install_failed(error.to_string(), cx);
+                    }
                 }
             }
         }
         cx.notify();
+    }
+
+    fn finish_model_download(&mut self, model: InstalledModel, cx: &mut Context<Self>) {
+        // Load the new mask model for the next mask.
+        self.masks.models_changed();
+        // A downloaded model is the one the user wants to use.
+        if model.role.is_selectable() {
+            let (role, id) = (model.role, model.id.clone());
+            self.change_settings(|settings| settings.set_active_model(role, id), cx);
+        }
+        self.settings_file.model_install = Some(ModelInstall::Installed {
+            name: model.name().to_owned(),
+            id: model.id,
+            role: model.role,
+        });
     }
 
     fn model_install_failed(&mut self, message: String, cx: &mut Context<Self>) {

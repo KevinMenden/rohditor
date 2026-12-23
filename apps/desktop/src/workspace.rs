@@ -36,11 +36,11 @@ use crate::actions::{
     AutoWhiteBalance, COMPARE_CONTEXT, CROPPING_CONTEXT, CancelTool, ChooseLens, CloseFile,
     ComparePhotos, CompareWith, CopySettings, CreateVirtualCopy, CropTool, DeleteVirtualCopy,
     EditTool, Export, ExportPhotos, ExportSelection, FlipCrop, FlipHorizontal, FlipVertical,
-    FocusAdjustments, FocusPhoto, GALLERY_CONTEXT, ImportCameraProfile, KeystoneGuides, LockCrop,
-    MergePhotos, MoveCursor, NewAgentThread, NewAlbum, NewSnapshot, NextPhoto, OpenFile,
+    FocusAdjustments, FocusPhoto, GALLERY_CONTEXT, ImportCameraProfile, ImportLuts, KeystoneGuides,
+    LockCrop, MergePhotos, MoveCursor, NewAgentThread, NewAlbum, NewSnapshot, NextPhoto, OpenFile,
     OpenFolder, OpenSettings, PAINTING_CONTEXT, PHOTO_CONTEXT, PasteSettings, PickMixerColor,
     PickWhiteBalance, PreviousPhoto, Quit, RETOUCHING_CONTEXT, RebuildIndex, Redo, RefreshFolders,
-    RemoveFromAlbum, RescanIndex, ResetAdjustments, ResetCrop, ResetSection, RotateLeft,
+    RemoveFromAlbum, RemoveLut, RescanIndex, ResetAdjustments, ResetCrop, ResetSection, RotateLeft,
     RotateRight, Save, SavePreset, SearchAdjustments, SearchLibrary, SelectAllPhotos,
     SetColorTheme, SetCropAspect, SetDemosaic, SetHdrHeadroom, SetHighlightMethod, SetLensProfile,
     SetRendering, SetWhiteBalance, ShowAlbums, ShowEditor, ShowFiles, ShowGallery, SortPhotos,
@@ -550,7 +550,19 @@ impl Workspace {
 
     /// Whether nothing would be lost by quitting now. Asks the user otherwise.
     fn may_quit(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        // The window may go without the field being typed in losing the focus.
+        self.develop.update(cx, DevelopPanel::save_metadata);
         let session = self.session.read(cx);
+        if session.plugin_settings_save_deferred() {
+            self.overlays.update(cx, |overlays, cx| {
+                overlays.toast(
+                    ToastKind::Error,
+                    "Wait for the plugin operation to finish before quitting.",
+                    cx,
+                );
+            });
+            return false;
+        }
         let exporting = session.batch().is_some()
             || session
                 .document()
@@ -576,8 +588,6 @@ impl Workspace {
                 overlays.show_dialog(question, window, cx);
             });
         }
-        // The window may go without the field being typed in losing the focus.
-        self.develop.update(cx, DevelopPanel::save_metadata);
         question.is_none()
     }
 
@@ -618,6 +628,7 @@ impl Workspace {
                 session.toggle_picker(Picker::ToneTarget(ToneTarget::Sliders), cx);
             },
             ImportCameraProfile => |session, cx| session.prompt_camera_profile(cx),
+            ImportLuts => |session, cx| session.prompt_luts(cx),
             ToggleClipping => |session, cx| session.toggle_clipping(cx),
             ToggleHdrHeadroom => |session, cx| session.toggle_hdr_headroom(cx),
         );
@@ -777,6 +788,10 @@ impl Workspace {
             .on_action(cx.listener(|this, _: &NewSnapshot, window, cx| {
                 this.develop
                     .update(cx, |panel, cx| panel.new_snapshot(window, cx));
+            }))
+            .on_action(cx.listener(|this, _: &RemoveLut, window, cx| {
+                this.develop
+                    .update(cx, |panel, cx| panel.choose_lut_to_remove(window, cx));
             }))
             .on_action(cx.listener(|this, _: &ChooseLens, window, cx| {
                 this.develop

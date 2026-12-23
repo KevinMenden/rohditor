@@ -6,6 +6,7 @@
 //! frontend registers with whatever toolkit it uses, or, where the toolkit
 //! doesn't draw on that device, read back into plain pixels (`copy.rs`).
 
+use rohditor_core::LutSet;
 use rohditor_demosaic::DemosaicAlgorithm;
 use rohditor_edit::{EditRecipe, OpticsAdjustments};
 use rohditor_gpu::{
@@ -70,6 +71,12 @@ impl GpuRuntime {
     }
 
     pub const fn processor(&self) -> &GpuPreviewProcessor {
+        &self.processor
+    }
+
+    /// The processor, applying the LUT of recipes from `luts`.
+    pub(super) fn processor_with_luts(&mut self, luts: LutSet) -> &GpuPreviewProcessor {
+        self.processor.set_luts(luts);
         &self.processor
     }
 }

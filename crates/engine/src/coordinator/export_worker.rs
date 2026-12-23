@@ -19,10 +19,12 @@ use super::{ExportJob, JobKind, UpscalerSource, WorkerEvent, display_file_name, 
 use crate::export_metadata::descriptive_metadata;
 use crate::export_processor::Processor;
 use crate::gain_map_export::{gain_map_headroom, render_gain_map};
+use crate::luts::LutLibrary;
 use crate::wake::EventSink;
 
 pub(super) fn start(
     pipeline: CpuPipeline,
+    luts: LutLibrary,
     sink: EventSink<WorkerEvent>,
 ) -> Option<mpsc::SyncSender<Box<ExportJob>>> {
     // One active export and one queued immutable snapshot bound retained work.
@@ -34,7 +36,7 @@ pub(super) fn start(
             while let Ok(job) = receiver.recv() {
                 let reporter = ExportReporter::new(&sink, &job);
                 let result = catch_unwind(AssertUnwindSafe(|| {
-                    process_export(*job, &reporter, &pipeline, &mut exporter);
+                    process_export(*job, &reporter, &pipeline, &luts, &mut exporter);
                 }));
                 if let Err(payload) = result {
                     exporter.reset();
@@ -102,6 +104,13 @@ impl<'a> ExportReporter<'a> {
         );
     }
 
+    fn warning(&self, message: String) {
+        self.sink.send(WorkerEvent::Warning {
+            document_id: self.document_id,
+            message,
+        });
+    }
+
     fn failure(&self, message: String) {
         self.sink.failure(
             self.document_id,
@@ -145,6 +154,7 @@ fn process_export(
     job: ExportJob,
     reporter: &ExportReporter<'_>,
     pipeline: &CpuPipeline,
+    luts: &LutLibrary,
     exporter: &mut FallbackExporter,
 ) {
     let file_name = display_file_name(&job.destination);
@@ -157,6 +167,8 @@ fn process_export(
     );
     let _guard = span.enter();
     let started = Instant::now();
+    // One immutable request snapshot supplies every CPU/fallback render stage of this export.
+    let pipeline = pipeline.clone().with_plugins(job.plugins.clone());
     // Read before the slow part, so a sidecar that cannot be used fails at once.
     let descriptive = match descriptive_metadata(&job.photo, &job.credits, &job.settings) {
         Ok(descriptive) => descriptive,
@@ -164,11 +176,13 @@ fn process_export(
             return reporter.failure(format!("Could not load the title and keywords: {error}"));
         }
     };
+    let (luts, lut_warning) = luts.load_for(&job.recipe);
+    let pipeline = pipeline.with_luts(luts);
     let developed = match gain_map_headroom(&job.settings) {
         Some(headroom_stops) => {
-            develop_gain_map_export(&job, headroom_stops, reporter, pipeline, exporter)
+            develop_gain_map_export(&job, headroom_stops, reporter, &pipeline, exporter)
         }
-        None => develop_export(&job, reporter, pipeline, exporter),
+        None => develop_export(&job, reporter, &pipeline, exporter),
     };
     let (image, processor) = match developed {
         Ok(developed) => developed,
@@ -176,7 +190,12 @@ fn process_export(
     };
     reporter.progress("Encoding and committing output");
     match image.write(&job, descriptive.as_ref()) {
-        Ok(report) => commit_export(job, reporter.sink, report, processor, started),
+        Ok(report) => {
+            if let Some(warning) = lut_warning {
+                reporter.warning(format!("Exported without its LUT. {warning}"));
+            }
+            commit_export(job, reporter.sink, report, processor, started);
+        }
         Err(error) => reporter.failure(format!("Could not write {file_name}: {error}")),
     }
 }
@@ -322,7 +341,7 @@ fn resolve_upscaler(
         (
             Some(requested),
             Some(UpscalerSource::Package {
-                dir,
+                model,
                 factor,
                 backend,
             }),
@@ -334,7 +353,7 @@ fn resolve_upscaler(
                 ));
             }
             reporter.progress(&format!("Loading {} upscale model", factor.label()));
-            Upscaler::load_package(dir, *factor, *backend)
+            Upscaler::load_package(&model.path, *factor, *backend)
                 .map(Arc::new)
                 .map(Some)
                 .map_err(|error| {

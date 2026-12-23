@@ -8,6 +8,7 @@
 mod param;
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::Read as _;
 use std::path::Path;
 
 use serde::Deserialize;
@@ -19,6 +20,8 @@ pub use param::{ChoiceSpec, ParamKind, ParamSpec, SliderSpec, ToggleSpec};
 
 /// File name of the manifest inside a plugin folder.
 pub const MANIFEST_FILE: &str = "rohditor-plugin.toml";
+/// Largest accepted manifest, in bytes. Parsing is bounded even when a file grows while read.
+pub const MAX_MANIFEST_BYTES: u64 = 1024 * 1024;
 
 /// Largest halo (`margin`) an adjustment may declare, in pixels (see `wit/README.md`).
 pub const MAX_TILE_MARGIN: u32 = 64;
@@ -81,6 +84,14 @@ impl Capability {
     pub const fn stable_name(self) -> &'static str {
         match self {
             Self::BundleRead => "bundle-read",
+        }
+    }
+
+    /// What accepting this capability allows, shown before installation or update.
+    #[must_use]
+    pub const fn description(self) -> &'static str {
+        match self {
+            Self::BundleRead => "Read files from this plugin's own folder",
         }
     }
 
@@ -160,11 +171,24 @@ impl Manifest {
 
     /// Read and validate the manifest in the plugin folder `bundle_dir`.
     pub fn read(bundle_dir: &Path) -> Result<Self, LoadError> {
-        let bytes =
-            std::fs::read(bundle_dir.join(MANIFEST_FILE)).map_err(|error| LoadError::Io {
+        let path = bundle_dir.join(MANIFEST_FILE);
+        let file = std::fs::File::open(&path).map_err(|error| LoadError::Io {
+            file: MANIFEST_FILE.to_owned(),
+            message: error.to_string(),
+        })?;
+        let mut bytes = Vec::new();
+        file.take(MAX_MANIFEST_BYTES.saturating_add(1))
+            .read_to_end(&mut bytes)
+            .map_err(|error| LoadError::Io {
                 file: MANIFEST_FILE.to_owned(),
                 message: error.to_string(),
             })?;
+        if bytes.len() as u64 > MAX_MANIFEST_BYTES {
+            return Err(LoadError::Io {
+                file: MANIFEST_FILE.to_owned(),
+                message: format!("the manifest exceeds {MAX_MANIFEST_BYTES} bytes"),
+            });
+        }
         let text = String::from_utf8(bytes).map_err(|_| LoadError::Io {
             file: MANIFEST_FILE.to_owned(),
             message: "not UTF-8 text".to_owned(),

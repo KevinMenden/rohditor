@@ -23,6 +23,11 @@ pub enum Mismatch {
     BitDepth { base: usize, other: usize },
     #[error("its exposure differs by {stops:.1} stops")]
     Exposure { stops: f64 },
+    #[error("its exposure time or ISO is not in the file")]
+    UnknownExposure,
+    /// Its light was another one, or it shows something else.
+    #[error("it is {stops:.1} stops off the brightness that its exposure settings give")]
+    Brightness { stops: f64 },
 }
 
 /// Checks that `other` can be merged with `base` for less noise: the same camera, size, sensor
@@ -31,6 +36,52 @@ pub enum Mismatch {
 /// # Errors
 /// The first [`Mismatch`] found.
 pub fn check_compatible(base: &RawFileInfo, other: &RawFileInfo) -> Result<(), Mismatch> {
+    check_same_sensor(base, other)?;
+    if let (Some(a), Some(b)) = (exposure(&base.capture), exposure(&other.capture)) {
+        let stops = (b / a).log2().abs();
+        if stops > SAME_EXPOSURE_STOPS {
+            return Err(Mismatch::Exposure { stops });
+        }
+    }
+    Ok(())
+}
+
+/// Checks that `other` can be merged with `base` for HDR: as [`check_compatible`], but with any
+/// exposure, which both files must state.
+///
+/// # Errors
+/// The first [`Mismatch`] found.
+pub fn check_bracket(base: &RawFileInfo, other: &RawFileInfo) -> Result<(), Mismatch> {
+    check_same_sensor(base, other)?;
+    exposure_ratio(&base.capture, &other.capture).map(drop)
+}
+
+/// The positions of the photos of a **bracket** by their exposure, the darkest photo first.
+/// `None` when a file does not state its exposure, or when all have the same one.
+#[must_use]
+pub fn bracket_order(captures: &[&CaptureMetadata]) -> Option<Vec<usize>> {
+    let exposures = captures
+        .iter()
+        .map(|capture| exposure(capture))
+        .collect::<Option<Vec<f64>>>()?;
+    let mut order: Vec<usize> = (0..captures.len()).collect();
+    order.sort_by(|&a, &b| exposures[a].total_cmp(&exposures[b]));
+    let stops = (exposures[*order.last()?] / exposures[*order.first()?]).log2();
+    (stops > SAME_EXPOSURE_STOPS).then_some(order)
+}
+
+/// How much brighter `other` was exposed than `base`.
+pub(crate) fn exposure_ratio(
+    base: &CaptureMetadata,
+    other: &CaptureMetadata,
+) -> Result<f64, Mismatch> {
+    match (exposure(base), exposure(other)) {
+        (Some(base), Some(other)) => Ok(other / base),
+        _ => Err(Mismatch::UnknownExposure),
+    }
+}
+
+fn check_same_sensor(base: &RawFileInfo, other: &RawFileInfo) -> Result<(), Mismatch> {
     let camera = |info: &RawFileInfo| format!("{} {}", info.clean_make, info.clean_model);
     if camera(base) != camera(other) {
         return Err(Mismatch::Camera {
@@ -55,12 +106,6 @@ pub fn check_compatible(base: &RawFileInfo, other: &RawFileInfo) -> Result<(), M
         && base != other
     {
         return Err(Mismatch::BitDepth { base, other });
-    }
-    if let (Some(a), Some(b)) = (exposure(&base.capture), exposure(&other.capture)) {
-        let stops = (b / a).log2().abs();
-        if stops > SAME_EXPOSURE_STOPS {
-            return Err(Mismatch::Exposure { stops });
-        }
     }
     Ok(())
 }
