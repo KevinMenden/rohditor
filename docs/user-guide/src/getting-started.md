@@ -37,7 +37,7 @@ including how to get past the first-launch warning on macOS and Windows.
 - <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes a step, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> redoes
   it.
 - Scroll over the photo to zoom and drag to move it. Double-click to fit it to the window again.
-- The bottom bar shows the size your photo is exported at, and how large you see it: at 100%, one
-  pixel of the photo fills one pixel of the screen.
+- The status bar shows the photo's size with your crop, as exported at **Original** size, and how
+  large you see it: at 100%, one photo pixel fills one screen pixel.
 - Is a photo missing? Its format may not be supported yet: see the
   [supported cameras](reference/supported-cameras.md).

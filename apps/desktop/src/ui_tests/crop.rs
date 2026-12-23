@@ -360,6 +360,7 @@ fn cropping_works_without_a_gpu() {
     };
     harness.wait_until("the developed preview", rendered);
     let full = shown(&mut harness);
+    let full_zoom = zoom_label(&mut harness);
     enter(&mut harness);
     harness.with_session(|session, cx| {
         session.edit_crop(|crop| crop.set_aspect(CropAspect::Square), cx);
@@ -370,6 +371,8 @@ fn cropping_works_without_a_gpu() {
     assert!(cropped.0.abs_diff(cropped.1) <= 1, "{cropped:?}");
     enter(&mut harness);
     assert_eq!(shown(&mut harness), full);
+    // Measured against the photo without its crop.
+    assert_eq!(zoom_label(&mut harness), full_zoom);
     harness.keys("escape");
     harness.wait_until("the cropped preview again", |session| {
         rendered(session)
