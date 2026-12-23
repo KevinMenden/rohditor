@@ -12,10 +12,11 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use rohditor_edit::EditRecipe;
-use rohditor_sidecar::{PhotoId, save_recipe};
+use rohditor_sidecar::{PhotoId, SavedRecipe};
 
 pub use snapshots::{SnapshotChange, SnapshotResult};
 
+use crate::disk_edit::DiskEdit;
 use crate::wake::{EventSink, WakeFn};
 
 const AUTOSAVE_DEBOUNCE: Duration = Duration::from_millis(250);
@@ -28,6 +29,8 @@ pub struct SaveJob {
     pub source: PathBuf,
     pub copy: Option<u32>,
     pub recipe: EditRecipe,
+    /// What the document knows of the sidecar.
+    pub disk: DiskEdit,
 }
 
 impl SaveJob {
@@ -43,7 +46,7 @@ pub struct SaveResult {
     pub source: PathBuf,
     pub copy: Option<u32>,
     pub recipe: EditRecipe,
-    pub result: Result<PathBuf, String>,
+    pub result: Result<SavedRecipe, String>,
 }
 
 impl SaveResult {
@@ -219,7 +222,9 @@ fn flush_pending(pending: &mut HashMap<PhotoId, PendingSave>, results: &EventSin
 }
 
 fn write_save(job: SaveJob, results: &EventSink<SaveResult>) {
-    let result = save_recipe(&job.photo_id(), &job.recipe).map_err(|error| error.to_string());
+    let result = (job.disk)
+        .save(&job.photo_id(), &job.recipe)
+        .map_err(|error| error.to_string());
     results.send(SaveResult {
         document_id: job.document_id,
         revision: job.revision,
@@ -232,7 +237,7 @@ fn write_save(job: SaveJob, results: &EventSink<SaveResult>) {
 
 #[cfg(test)]
 mod tests {
-    use rohditor_sidecar::load_recipe;
+    use rohditor_sidecar::{load_recipe, load_snapshots};
 
     use super::*;
     use crate::wake::noop;
@@ -247,6 +252,7 @@ mod tests {
         second.light.exposure_ev = 1.0;
         let mut copy_recipe = first.clone();
         copy_recipe.light.exposure_ev = -0.75;
+        let disk = DiskEdit::default();
         let mut worker = SaveWorker::new(noop()).expect("start save worker");
         worker
             .enqueue(
@@ -256,6 +262,7 @@ mod tests {
                     source: source.clone(),
                     copy: None,
                     recipe: first,
+                    disk: disk.clone(),
                 },
                 true,
             )
@@ -268,6 +275,7 @@ mod tests {
                     source: source.clone(),
                     copy: None,
                     recipe: second.clone(),
+                    disk,
                 },
                 true,
             )
@@ -280,6 +288,7 @@ mod tests {
                     source: source.clone(),
                     copy: Some(2),
                     recipe: copy_recipe.clone(),
+                    disk: DiskEdit::default(),
                 },
                 true,
             )
@@ -293,5 +302,8 @@ mod tests {
             load_recipe(&PhotoId::virtual_copy(&source, 2)).expect("load saved copy recipe"),
             Some(copy_recipe)
         );
+        // Neither save took the one before for somebody else's.
+        let snapshots = load_snapshots(&PhotoId::original(&source)).expect("load snapshots");
+        assert!(snapshots.snapshots.is_empty());
     }
 }

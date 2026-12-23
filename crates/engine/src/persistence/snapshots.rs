@@ -63,6 +63,7 @@ mod tests {
 
     use super::super::{SaveJob, SaveWorker};
     use super::*;
+    use crate::disk_edit::DiskEdit;
 
     fn exposed(exposure_ev: f32) -> EditRecipe {
         let mut recipe = EditRecipe::default();
@@ -97,6 +98,7 @@ mod tests {
             source,
             copy: None,
             recipe: exposed(0.5),
+            disk: DiskEdit::default(),
         };
         worker.enqueue(job, false).unwrap();
         worker
