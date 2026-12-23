@@ -32,12 +32,13 @@ These cannot be undone.
 
 A snapshot named **Changed on disk** is an edit that came from elsewhere, for example from a cloud
 folder, while you were editing the same photo. Your own edit stayed. Click the snapshot to see the
-other one, and delete it when you do not need it.
+other one, and delete it when you do not need it. It is kept even when the photo already has 20
+snapshots; to add your own again, delete some until fewer than 20 are left.
 
 ## Tips
 
 - The brighter name is the snapshot that matches the photo right now.
 - Hold the pointer over a snapshot to see when it was saved.
 - Save the current edit as a snapshot before you apply another one, if you want to keep both.
-- A photo can have up to 20 snapshots. They belong to this one photo; to use an edit on others, save
-  a [preset](presets-and-copy-paste.md).
+- You can save up to 20 snapshots of a photo. They belong to this one photo; to use an edit on others,
+  save a [preset](presets-and-copy-paste.md).

@@ -24,14 +24,20 @@ pub struct DiskEdit(Arc<Mutex<State>>);
 struct State {
     /// The recipe last read from or written to the sidecar; `None` before there is one.
     known: Option<EditRecipe>,
+    /// A newer version wrote the sidecar, so there is more to it than `known`.
+    read_only: bool,
     /// Another edit that the watcher found there and the document did not take yet.
     found: Option<SavedEdit>,
 }
 
 impl DiskEdit {
-    /// `known` is the recipe that was just read from the sidecar.
-    pub fn new(known: Option<EditRecipe>) -> Self {
-        Self(Arc::new(Mutex::new(State { known, found: None })))
+    /// `edit` was just read from the sidecar.
+    pub fn new(edit: &SavedEdit) -> Self {
+        Self(Arc::new(Mutex::new(State {
+            known: edit.recipe.clone(),
+            read_only: edit.read_only,
+            found: None,
+        })))
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {
@@ -48,6 +54,7 @@ impl DiskEdit {
         let mut state = self.lock();
         let saved = save_recipe_over(photo, recipe, state.known.as_ref())?;
         state.known = Some(recipe.clone());
+        state.read_only = false;
         state.found = None;
         Ok(saved)
     }
@@ -58,7 +65,8 @@ impl DiskEdit {
     fn look(&self, photo: &PhotoId) -> Result<bool, SidecarError> {
         let mut state = self.lock();
         let edit = load_edit(photo)?;
-        let changed = edit.recipe.is_some() && edit.recipe != state.known;
+        let changed = edit.recipe.is_some()
+            && (edit.recipe != state.known || edit.read_only != state.read_only);
         state.found = changed.then_some(edit);
         Ok(changed)
     }
@@ -73,6 +81,7 @@ impl DiskEdit {
         };
         let edit = state.found.take()?;
         state.known.clone_from(&edit.recipe);
+        state.read_only = edit.read_only;
         Some(edit)
     }
 }

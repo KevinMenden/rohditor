@@ -89,6 +89,8 @@ pub struct OpenDocument {
     pub export_status: Option<ExportActivity>,
     pub lens_profiles: Arc<LensProfiles>,
     pub warning: Option<String>,
+    /// The warning about the saved edit, to take back when another one is loaded.
+    edit_warning: Option<String>,
     pub error: Option<String>,
     pub notice: Option<String>,
     /// A newer version wrote the photo's sidecar, so edits are not saved (see
@@ -115,7 +117,8 @@ pub struct OpenDocument {
 }
 
 impl OpenDocument {
-    /// A document whose RAW file is still being opened.
+    /// A document whose RAW file is still being opened. `warning` says why its saved edit could
+    /// not be read.
     pub fn opening(id: u64, path: PathBuf, recipe: EditRecipe, warning: Option<String>) -> Self {
         Self {
             id,
@@ -135,6 +138,7 @@ impl OpenDocument {
             open_status: Some("Opening RAW file".to_owned()),
             export_status: None,
             lens_profiles: Arc::default(),
+            edit_warning: warning.clone(),
             warning,
             error: None,
             notice: None,
@@ -174,9 +178,10 @@ impl OpenDocument {
     /// but nothing is saved, and the document's warning says so.
     pub fn mark_read_only(&mut self) {
         self.read_only = true;
-        self.warning = Some(
+        self.edit_warning = Some(
             "This photo was edited in a newer Rohditor. Changes here are not saved.".to_owned(),
         );
+        self.warning.clone_from(&self.edit_warning);
     }
 
     /// Mark a photo that has no saved edits: its default recipe follows the

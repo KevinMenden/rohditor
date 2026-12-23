@@ -161,7 +161,7 @@ _Avoid_: parameter id, path
 A named partial **Recipe** covering some **Sections**, applied at a strength. Saved by the user, or read-only from a **Preset pack**.
 
 **Snapshot**:
-A named version of one photo's edit to go back to: a complete **Recipe**, crop and masks included, stored in the photo's **Sidecar** beside its current recipe and never in it. Unlike the undo history it stays when the photo is closed. Applying one is an undo step; copying, presets and exports ignore them. A photo has at most 20 (`Snapshot`, `MAX_SNAPSHOTS` in `rohditor-engine`).
+A named version of one photo's edit to go back to: a complete **Recipe**, crop and masks included, stored in the photo's **Sidecar** beside its current recipe and never in it. Unlike the undo history it stays when the photo is closed. Applying one is an undo step; copying, presets and exports ignore them. A photo has at most 20, and beyond that only one kept because the edit **Changed on disk** (`Snapshot`, `MAX_SNAPSHOTS` in `rohditor-engine`).
 _Avoid_: version, virtual copy (that is a **Virtual copy**), preset, history state
 
 **Virtual copy**:

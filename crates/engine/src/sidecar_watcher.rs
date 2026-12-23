@@ -108,7 +108,7 @@ mod tests {
             let _ = woken.send(());
         }))
         .expect("start the watcher");
-        let disk = DiskEdit::new(None);
+        let disk = DiskEdit::default();
         watcher.watch(photo.clone(), disk.clone());
         save_recipe(&photo, &EditRecipe::default()).expect("save");
         wakes

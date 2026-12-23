@@ -358,7 +358,7 @@ impl Session {
         let new_photo = edit.recipe.is_none();
         let disk = match self.saves.queued_disk_edit(&photo) {
             Some(queued) => queued.clone(),
-            None => DiskEdit::new(edit.recipe.clone()),
+            None => DiskEdit::new(&edit),
         };
         let recipe = edit.recipe.unwrap_or_else(|| default_recipe(None));
         let id = self.next_document_id;

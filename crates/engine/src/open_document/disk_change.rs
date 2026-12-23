@@ -30,11 +30,17 @@ impl OpenDocument {
         // The photo has a saved edit now, so it no longer follows the file's defaults.
         self.initialize_white_balance_from_metadata = false;
         self.noise.keep_saved_edit();
+        // What was wrong with the edit before no longer is.
+        if self
+            .edit_warning
+            .take()
+            .is_some_and(|old| self.warning.as_ref() == Some(&old))
+        {
+            self.warning = None;
+        }
+        self.read_only = false;
         if edit.read_only {
             self.mark_read_only();
-        } else if self.read_only {
-            self.read_only = false;
-            self.warning = None;
         }
         let changed = self.edits.load_saved(recipe);
         tool.sync(self.edits.recipe());
@@ -54,7 +60,8 @@ mod tests {
     use rohditor_edit::EditRecipe;
     use rohditor_sidecar::marks::MarksChange;
     use rohditor_sidecar::{
-        CHANGED_EDIT_NAME, load_edit, load_recipe, save_recipe, sidecar_path, update_marks,
+        CHANGED_EDIT_NAME, SavedEdit, load_edit, load_recipe, save_recipe, sidecar_path,
+        update_marks,
     };
 
     use super::*;
@@ -71,12 +78,15 @@ mod tests {
     fn open(folder: &Path) -> (OpenDocument, WatchedSidecar) {
         let path = folder.join("photo.ARW");
         let photo = rohditor_sidecar::PhotoId::original(&path);
-        let saved = load_edit(&photo).unwrap().recipe;
-        let new_photo = saved.is_none();
-        let disk = DiskEdit::new(saved.clone());
-        let recipe = saved.unwrap_or_else(|| default_recipe(None));
+        let (saved, warning) = match load_edit(&photo) {
+            Ok(saved) => (saved, None),
+            Err(error) => (SavedEdit::default(), Some(error.to_string())),
+        };
+        let new_photo = saved.recipe.is_none();
+        let disk = DiskEdit::new(&saved);
+        let recipe = saved.recipe.unwrap_or_else(|| default_recipe(None));
         let mut document =
-            OpenDocument::opening(1, path, recipe, None).with_disk_edit(disk.clone());
+            OpenDocument::opening(1, path, recipe, warning).with_disk_edit(disk.clone());
         if new_photo {
             document.mark_new_photo(true);
         }
@@ -190,13 +200,42 @@ mod tests {
     #[test]
     fn a_half_written_sidecar_is_read_once_it_is_complete() {
         let folder = tempfile::tempdir().unwrap();
-        let (mut document, mut sidecar) = open(folder.path());
-        let photo = document.photo_id();
+        let photo = rohditor_sidecar::PhotoId::original(folder.path().join("photo.ARW"));
         fs::write(sidecar_path(&photo).unwrap(), "{\"format_version\":").unwrap();
+        let (mut document, mut sidecar) = open(folder.path());
+        assert!(document.warning.is_some(), "the edit could not be loaded");
         assert!(!sidecar.check());
         save_recipe(&photo, &exposed(0.75)).unwrap();
         assert!(sidecar.check());
         assert!(document.load_disk_change(&mut ActiveTool::default()));
+        assert_eq!(document.warning, None);
+    }
+
+    #[test]
+    fn a_newer_version_that_changed_only_what_is_unknown_here_makes_the_photo_read_only() {
+        let folder = tempfile::tempdir().unwrap();
+        let (mut document, mut sidecar) = open(folder.path());
+        let mut tool = ActiveTool::default();
+        document.edits.set_discrete(exposed(0.5));
+        save(&mut document);
+        assert!(!sidecar.check());
+        let path = sidecar_path(&document.photo_id()).unwrap();
+        let ours = fs::read_to_string(&path).unwrap();
+        let newer = ours.replacen(
+            "\"format_version\": ",
+            "\"glow\": 1, \"format_version\": 9",
+            1,
+        );
+        fs::write(&path, newer).unwrap();
+        assert!(sidecar.check());
+        assert!(!document.load_disk_change(&mut tool), "the same recipe");
+        assert!(document.read_only && document.warning.is_some());
+
+        // And back, with the recipe still the same.
+        fs::write(&path, ours).unwrap();
+        assert!(sidecar.check());
+        assert!(!document.load_disk_change(&mut tool));
+        assert!(!document.read_only && document.warning.is_none());
     }
 
     #[test]
