@@ -25,6 +25,7 @@ use tracing::{info, info_span};
 use crate::document::{PreviewLane, PreviewTicket};
 use crate::export_metadata::ExportCredits;
 use crate::export_processor::Processor;
+use crate::luts::LutLibrary;
 use crate::models::InstalledModel;
 use crate::noise_cache::NoiseCache;
 use crate::open_document::LensProfiles;
@@ -478,6 +479,8 @@ pub struct RenderCoordinator {
     worker: Option<JoinHandle<()>>,
     /// Where noise estimates are kept between runs; `None` estimates every open.
     noise_cache: Option<NoiseCache>,
+    /// The installed LUTs, which previews and exports apply.
+    luts: LutLibrary,
 }
 
 impl RenderCoordinator {
@@ -490,6 +493,12 @@ impl RenderCoordinator {
     #[must_use]
     pub fn noise_cache(&self) -> Option<&NoiseCache> {
         self.noise_cache.as_ref()
+    }
+
+    /// The installed LUTs that previews and exports apply.
+    #[must_use]
+    pub const fn luts(&self) -> &LutLibrary {
+        &self.luts
     }
 
     /// The stored noise estimate of the photo at `path`, read on the caller's thread (one small
@@ -522,34 +531,47 @@ impl RenderCoordinator {
         })
     }
     pub fn new(wake: WakeFn) -> Result<Self, String> {
-        Self::with_neural(wake, None)
+        Self::with_neural(wake, None, LutLibrary::default())
     }
 
     /// Like [`Self::new`], with a loaded model for [`DemosaicAlgorithm::Neural`].
     /// Previews show the classic stand-in until the background neural pass
     /// finishes ([`WorkerEvent::NeuralDemosaicReady`]); exports use it directly.
+    /// Previews and exports apply the LUTs of `luts`.
     pub fn with_neural(
         wake: WakeFn,
         neural: Option<Arc<rohditor_neural::NeuralDemosaicer>>,
+        luts: LutLibrary,
     ) -> Result<Self, String> {
-        Self::new_with_decoder(wake, Arc::new(RawlerDecoder::default()), neural)
+        Self::new_with_decoder(wake, Arc::new(RawlerDecoder::default()), neural, luts)
     }
 
     /// Start a worker with an already constructed optics/neural base pipeline. Interactive jobs
-    /// attach their own immutable plugin snapshots to clones of this pipeline.
-    pub fn with_pipeline(wake: WakeFn, pipeline: CpuPipeline) -> Result<Self, String> {
-        Self::new_with_decoder_and_pipeline(wake, Arc::new(RawlerDecoder::default()), pipeline)
+    /// attach their own immutable plugin snapshots, and the LUTs of `luts`, to clones of this pipeline.
+    pub fn with_pipeline(
+        wake: WakeFn,
+        pipeline: CpuPipeline,
+        luts: LutLibrary,
+    ) -> Result<Self, String> {
+        Self::new_with_decoder_and_pipeline(
+            wake,
+            Arc::new(RawlerDecoder::default()),
+            pipeline,
+            luts,
+        )
     }
 
     pub(crate) fn new_with_decoder(
         wake: WakeFn,
         decoder: Arc<dyn RawDecoder>,
         neural: Option<Arc<rohditor_neural::NeuralDemosaicer>>,
+        luts: LutLibrary,
     ) -> Result<Self, String> {
         Self::new_with_decoder_and_pipeline(
             wake,
             decoder,
             crate::pipeline::session_pipeline(neural),
+            luts,
         )
     }
 
@@ -557,6 +579,7 @@ impl RenderCoordinator {
         wake: WakeFn,
         decoder: Arc<dyn RawDecoder>,
         pipeline: CpuPipeline,
+        luts: LutLibrary,
     ) -> Result<Self, String> {
         let (request_sender, request_receiver) = mpsc::channel();
         let worker_requests = request_sender.clone();
@@ -565,6 +588,7 @@ impl RenderCoordinator {
         let worker_previews = Arc::clone(&previews);
         let sink = EventSink::new(event_sender, wake);
         let stopped_sink = sink.clone();
+        let worker_luts = luts.clone();
         let worker = thread::Builder::new()
             .name("rohditor-cpu-worker".to_owned())
             .spawn(move || {
@@ -576,6 +600,7 @@ impl RenderCoordinator {
                         decoder,
                         worker_previews,
                         pipeline,
+                        worker_luts,
                     );
                 }));
                 if let Err(payload) = result {
@@ -596,6 +621,7 @@ impl RenderCoordinator {
             headroom_jobs: headroom_job::HeadroomJobControl::default(),
             worker: Some(worker),
             noise_cache: None,
+            luts,
         })
     }
 
@@ -1144,6 +1170,7 @@ fn worker_loop(
     decoder: Arc<dyn RawDecoder>,
     previews: Arc<PreviewMailbox>,
     pipeline: CpuPipeline,
+    luts: LutLibrary,
 ) {
     // Every document the frontend has closed. Document ids are never reused,
     // so an id stays for the whole session (one `u64` per closed document).
@@ -1158,7 +1185,7 @@ fn worker_loop(
     let requests_to_self = requests.clone();
     let mut neural = neural_worker::NeuralStage::start(&pipeline, requests);
     let noise_profiles = noise_worker::start(pipeline.clone(), sink.clone());
-    let exports = export_worker::start(pipeline.clone(), sink.clone());
+    let exports = export_worker::start(pipeline.clone(), luts.clone(), sink.clone());
     let camera_looks = camera_look_worker::start(pipeline.clone(), decoder.clone(), sink.clone());
 
     while let Ok(request) = receiver.recv() {
@@ -1199,7 +1226,7 @@ fn worker_loop(
                     abandoned.contains(&ticket.document_id) || abandoned.contains(&photo_id),
                     &mut neural,
                     &sink,
-                    &pipeline,
+                    (&pipeline, &luts),
                     if candidate {
                         &mut candidate_cache
                     } else {
@@ -1237,6 +1264,7 @@ fn worker_loop(
             }
             WorkerRequest::RenderHeadroomOverlay(mut job) => {
                 neural.route_job(&mut *job, &preview_cache, false);
+                let pipeline = pipeline.clone().with_luts(luts.load_for(&job.recipe).0);
                 headroom_job::process_headroom_overlay(*job, &sink, &pipeline, &mut preview_cache);
             }
             WorkerRequest::RenderMaskProxy(mut job) => {
@@ -1276,7 +1304,7 @@ fn run_scheduled_preview(
     abandoned: bool,
     neural: &mut neural_worker::NeuralStage,
     sink: &EventSink<WorkerEvent>,
-    pipeline: &CpuPipeline,
+    (pipeline, luts): (&CpuPipeline, &LutLibrary),
     preview_cache: &mut PreviewCache,
 ) -> PreviewCompletion {
     let ScheduledPreview {
@@ -1299,6 +1327,8 @@ fn run_scheduled_preview(
         (PreviewBackend::Cpu, PreviewResolution::SourceScale) => process_source_scale_preview,
         (PreviewBackend::Cpu, PreviewResolution::Fit) => process_preview,
     };
+    // The frontend asks the library what is wrong with a LUT that is left out.
+    let pipeline = pipeline.with_luts(luts.load_for(&job.recipe).0);
     process(job, sink, &cancellation, &pipeline, preview_cache)
 }
 
@@ -2296,3 +2326,7 @@ mod tests;
 #[cfg(test)]
 #[path = "comparison_tests.rs"]
 mod comparison_tests;
+
+#[cfg(test)]
+#[path = "lut_tests.rs"]
+mod lut_tests;

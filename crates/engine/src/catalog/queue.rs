@@ -75,6 +75,13 @@ impl ThumbnailQueue {
         }
     }
 
+    /// Look at every photo again.
+    pub fn refresh_all(&mut self) {
+        for photo in &mut self.photos {
+            photo.step = Some(Step::Load);
+        }
+    }
+
     pub fn push(&mut self, index: usize, step: Step) {
         self.photos[index].step = Some(step);
     }

@@ -138,7 +138,7 @@ impl OpenDocument {
     }
 
     /// Send the comparison's new request to the worker. Returns whether it was queued.
-    fn queue_comparison(&mut self, coordinator: &RenderCoordinator) -> bool {
+    pub(super) fn queue_comparison(&mut self, coordinator: &RenderCoordinator) -> bool {
         let Some(comparison) = self.comparison.as_mut() else {
             return false;
         };

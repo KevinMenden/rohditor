@@ -38,6 +38,7 @@ use gpui::{
 };
 
 use rohditor_engine::camera_profiles::CameraProfileRegistry;
+use rohditor_engine::luts::LutLibrary;
 use rohditor_engine::presets::PresetStore;
 
 use rohditor_app_dirs::AppDirs;
@@ -70,14 +71,20 @@ fn main() -> Result<ExitCode> {
         settings.settings.cpu_only(),
         settings.plugins.models(),
     );
+    let luts = LutLibrary::new(directories.config.as_deref());
     let workers = Workers {
         session: SessionWorkers::start_with_plugins(
             neural,
             mask_models,
             directories.noise_cache(),
             &settings.plugins,
+            luts.clone(),
         )?,
-        library: LibraryWorker::start(directories.thumbnail_cache(), directories.catalog_index())?,
+        library: LibraryWorker::start(
+            directories.thumbnail_cache(),
+            directories.catalog_index(),
+            luts,
+        )?,
     };
     let startup = Startup {
         // Relative paths would not match the folder tree's.

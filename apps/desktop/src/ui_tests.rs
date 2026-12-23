@@ -24,6 +24,7 @@ mod filmstrip;
 mod gallery;
 mod headroom;
 mod light;
+mod luts;
 mod masks;
 mod merge_photos;
 mod metadata;
@@ -135,6 +136,7 @@ impl Harness {
         // Worker threads run in real time.
         cx.allow_parking();
         cx.update(actions::bind_keys);
+        let luts = rohditor_engine::luts::LutLibrary::new(Some(&config));
         let mut created = None;
         let size = window;
         let window = cx
@@ -165,6 +167,7 @@ impl Harness {
                         mask_models,
                         Some(config.join("noise")),
                         &plugins,
+                        luts.clone(),
                     )
                     .expect("the engine starts");
                     let settings = StartupSettings {
@@ -185,7 +188,7 @@ impl Harness {
                 });
                 let library = cx.new(|cx| {
                     let worker =
-                        LibraryWorker::start(None, Some(config.join("data/catalog.sqlite")))
+                        LibraryWorker::start(None, Some(config.join("data/catalog.sqlite")), luts)
                             .expect("the catalog starts");
                     Library::new(worker, Some(scratch_config()), &session, cx)
                 });

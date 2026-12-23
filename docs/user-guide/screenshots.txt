@@ -8,6 +8,8 @@
 #   Sunset.CR2         Canon EOS Rebel T5       /getfile.php/1411/nice/
 #   Butterfly.RW2      Panasonic DMC-TZ101      /getfile.php/1698/nice/
 #
+# Also copy docs/user-guide/Warm-film.cube there, the LUT of the luts page.
+#
 # Then, with the Noto Sans fonts installed, from the root of the repository:
 #
 #   ROHDITOR_PHOTOS=/path/to/folder ROHDITOR_SCRIPT=$PWD/docs/user-guide/screenshots.txt \
@@ -187,6 +189,13 @@ keys v
 drag adjustment:BlackAndWhiteMix(3) 60 0
 drag adjustment:BlackAndWhiteMix(2) 40 0
 shot black-and-white
+
+keys v
+keys secondary-shift-r
+import-lut Warm-film.cube
+scroll section:Presence 0 -560
+drag adjustment:lut-amount -40 0
+shot luts
 
 keys escape
 keys secondary-,

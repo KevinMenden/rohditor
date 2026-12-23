@@ -114,7 +114,10 @@ fn luminance(rgb: [f64; 3]) -> f64 {
     rgb.iter().sum::<f64>() / 3.0
 }
 
-async fn preview(client: &RunningService<RoleClient, ()>, arguments: Value) -> [[f64; 3]; 2] {
+pub(super) async fn preview(
+    client: &RunningService<RoleClient, ()>,
+    arguments: Value,
+) -> [[f64; 3]; 2] {
     let result = call(client, "render_preview", arguments).await;
     assert_ne!(result.is_error, Some(true), "{result:?}");
     halves(&result)

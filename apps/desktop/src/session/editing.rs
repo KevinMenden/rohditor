@@ -83,7 +83,13 @@ impl Session {
         }
     }
 
-    fn edit(&mut self, next: EditRecipe, phase: EditPhase, draft: bool, cx: &mut Context<Self>) {
+    pub(super) fn edit(
+        &mut self,
+        next: EditRecipe,
+        phase: EditPhase,
+        draft: bool,
+        cx: &mut Context<Self>,
+    ) {
         let Some(document) = self.document.as_mut() else {
             return;
         };
@@ -178,7 +184,7 @@ impl Session {
     }
 
     /// One undo step, made from the recipe and its defaults.
-    fn change_recipe(
+    pub(super) fn change_recipe(
         &mut self,
         change: impl FnOnce(&EditRecipe, &EditRecipe) -> EditRecipe,
         cx: &mut Context<Self>,

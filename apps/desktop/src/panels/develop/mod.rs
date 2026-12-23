@@ -10,6 +10,7 @@ mod control;
 mod filter;
 mod group;
 mod info;
+mod luts;
 mod metadata;
 mod mixer;
 mod optics;
@@ -30,6 +31,7 @@ use gpui::{
 use rohditor_core::Histogram;
 use rohditor_demosaic::DemosaicAlgorithm;
 use rohditor_edit::{CurveChannel, EditRecipe, RecipeSection};
+use rohditor_engine::luts::{LutStore, LutWarning};
 use rohditor_engine::open_document::{LensProfiles, NoiseSuggestion};
 use rohditor_engine::tools::Picker;
 use rohditor_raw::PhotometricInterpretation;
@@ -42,7 +44,9 @@ use super::controls::{Controls, FocusControls as _, drag_tracker};
 use super::metadata::MetadataPanel;
 use crate::actions::{ApplyPreset, ResetAdjustments};
 use crate::library::Library;
-use crate::session::{MixerColorPicked, PresetEntry, Session, SnapshotChangeFailed, SnapshotEntry};
+use crate::session::{
+    LutMessage, MixerColorPicked, PresetEntry, Session, SnapshotChangeFailed, SnapshotEntry,
+};
 use crate::theme::{DEVELOP_WIDTH, RADIUS, TAB_HEIGHT, theme};
 use crate::ui::button::link;
 use crate::ui::histogram::histogram;
@@ -69,6 +73,10 @@ struct Model {
     /// The name and amount of the preset that was applied last.
     applied_preset: Option<(SharedString, f32)>,
     snapshots: Vec<SnapshotEntry>,
+    /// The installed LUTs, once they are found.
+    luts: Option<Arc<LutStore>>,
+    /// Why the photo's LUT is not applied.
+    lut_problem: Option<LutWarning>,
     /// A change to them is being written.
     changing_snapshots: bool,
     /// The neural demosaic develops this photo, so its denoise strength does something.
@@ -116,6 +124,8 @@ impl Model {
                 .applied_preset()
                 .map(|(name, amount)| (name.to_owned().into(), amount)),
             snapshots: session.snapshots(),
+            luts: session.luts(),
+            lut_problem: session.lut_problem(),
             changing_snapshots: session.changing_snapshots(),
             neural: session.settings().demosaic() == DemosaicAlgorithm::Neural && !linear,
             linear,
@@ -182,6 +192,16 @@ impl DevelopPanel {
             let text = failed.0.clone();
             panel.overlays.update(cx, |overlays, cx| {
                 overlays.toast(ToastKind::Error, text, cx);
+            });
+        })
+        .detach();
+        cx.subscribe(&session, |panel, _, LutMessage(result), cx| {
+            let (kind, text) = match result {
+                Ok(text) => (ToastKind::Success, text.clone()),
+                Err(text) => (ToastKind::Error, text.clone()),
+            };
+            panel.overlays.update(cx, |overlays, cx| {
+                overlays.toast(kind, text, cx);
             });
         })
         .detach();

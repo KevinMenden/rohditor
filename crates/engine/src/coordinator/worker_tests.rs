@@ -677,9 +677,13 @@ fn abandoning_a_second_document_keeps_the_first_abandoned() {
         opens: Arc::clone(&opens),
         frame: fake_frame(),
     };
-    let coordinator =
-        RenderCoordinator::new_with_decoder(crate::wake::noop(), Arc::new(decoder), None)
-            .expect("worker starts");
+    let coordinator = RenderCoordinator::new_with_decoder(
+        crate::wake::noop(),
+        Arc::new(decoder),
+        None,
+        LutLibrary::default(),
+    )
+    .expect("worker starts");
     coordinator.abandon(1);
     coordinator.abandon(2);
     // A late request for the first closed document must still be dropped.
@@ -782,9 +786,13 @@ fn camera_look_fit_reports_an_unreadable_preview_with_the_requested_profile() {
         opens: Arc::new(AtomicUsize::new(0)),
         frame: fake_frame(),
     };
-    let coordinator =
-        RenderCoordinator::new_with_decoder(crate::wake::noop(), Arc::new(decoder), None)
-            .expect("worker starts");
+    let coordinator = RenderCoordinator::new_with_decoder(
+        crate::wake::noop(),
+        Arc::new(decoder),
+        None,
+        LutLibrary::default(),
+    )
+    .expect("worker starts");
     coordinator
         .fit_camera_look(
             52,

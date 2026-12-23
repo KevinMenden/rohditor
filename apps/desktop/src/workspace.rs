@@ -36,11 +36,11 @@ use crate::actions::{
     AutoWhiteBalance, COMPARE_CONTEXT, CROPPING_CONTEXT, CancelTool, ChooseLens, CloseFile,
     ComparePhotos, CompareWith, CopySettings, CreateVirtualCopy, CropTool, DeleteVirtualCopy,
     EditTool, Export, ExportPhotos, ExportSelection, FlipCrop, FlipHorizontal, FlipVertical,
-    FocusAdjustments, FocusPhoto, GALLERY_CONTEXT, ImportCameraProfile, KeystoneGuides, LockCrop,
-    MergePhotos, MoveCursor, NewAgentThread, NewAlbum, NewSnapshot, NextPhoto, OpenFile,
+    FocusAdjustments, FocusPhoto, GALLERY_CONTEXT, ImportCameraProfile, ImportLuts, KeystoneGuides,
+    LockCrop, MergePhotos, MoveCursor, NewAgentThread, NewAlbum, NewSnapshot, NextPhoto, OpenFile,
     OpenFolder, OpenSettings, PAINTING_CONTEXT, PHOTO_CONTEXT, PasteSettings, PickMixerColor,
     PickWhiteBalance, PreviousPhoto, Quit, RETOUCHING_CONTEXT, RebuildIndex, Redo, RefreshFolders,
-    RemoveFromAlbum, RescanIndex, ResetAdjustments, ResetCrop, ResetSection, RotateLeft,
+    RemoveFromAlbum, RemoveLut, RescanIndex, ResetAdjustments, ResetCrop, ResetSection, RotateLeft,
     RotateRight, Save, SavePreset, SearchAdjustments, SearchLibrary, SelectAllPhotos,
     SetColorTheme, SetCropAspect, SetDemosaic, SetHdrHeadroom, SetHighlightMethod, SetLensProfile,
     SetRendering, SetWhiteBalance, ShowAlbums, ShowEditor, ShowFiles, ShowGallery, SortPhotos,
@@ -628,6 +628,7 @@ impl Workspace {
                 session.toggle_picker(Picker::ToneTarget(ToneTarget::Sliders), cx);
             },
             ImportCameraProfile => |session, cx| session.prompt_camera_profile(cx),
+            ImportLuts => |session, cx| session.prompt_luts(cx),
             ToggleClipping => |session, cx| session.toggle_clipping(cx),
             ToggleHdrHeadroom => |session, cx| session.toggle_hdr_headroom(cx),
         );
@@ -787,6 +788,10 @@ impl Workspace {
             .on_action(cx.listener(|this, _: &NewSnapshot, window, cx| {
                 this.develop
                     .update(cx, |panel, cx| panel.new_snapshot(window, cx));
+            }))
+            .on_action(cx.listener(|this, _: &RemoveLut, window, cx| {
+                this.develop
+                    .update(cx, |panel, cx| panel.choose_lut_to_remove(window, cx));
             }))
             .on_action(cx.listener(|this, _: &ChooseLens, window, cx| {
                 this.develop

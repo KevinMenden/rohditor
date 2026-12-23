@@ -6,6 +6,7 @@
 mod edits;
 mod export;
 mod live;
+mod luts;
 mod masks;
 mod match_tone;
 mod presets;

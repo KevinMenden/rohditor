@@ -13,6 +13,7 @@ use rohditor_core::{
     noise_estimate_options, resolve_as_shot_camera_color, starting_recipe,
 };
 use rohditor_edit::{AiMaskKind, CameraProfileSelection, EditRecipe, RasterMask, WhiteBalance};
+use rohditor_engine::luts::LutStore;
 use rohditor_engine::mask_inference::MaskModelProvider;
 use rohditor_image::DisplayRgbImage;
 use rohditor_raw::{RawDecoder, RawFileInfo, RawFrame};
@@ -29,6 +30,8 @@ use crate::roots::Roots;
 pub(crate) struct DiskStore {
     decoder: Arc<dyn RawDecoder>,
     pipeline: CpuPipeline,
+    /// The configuration directory whose `luts` folder holds the installed LUTs.
+    config_directory: Option<PathBuf>,
     /// Render options of the host, shared with a live frontend so settings changes apply to the
     /// next tool call.
     render_options: Arc<Mutex<RenderOptions>>,
@@ -89,6 +92,7 @@ impl DiskStore {
         Self {
             decoder,
             pipeline,
+            config_directory: None,
             render_options: Arc::new(Mutex::new(render_options)),
             developing: Mutex::new(()),
             writing: Mutex::new(()),
@@ -100,6 +104,12 @@ impl DiskStore {
     /// Make AI masks with the models of `provider`.
     pub(crate) fn with_mask_models(mut self, provider: Arc<dyn MaskModelProvider>) -> Self {
         self.masks = Some(provider);
+        self
+    }
+
+    /// Apply the LUTs installed in `config_directory` to previews.
+    pub(crate) fn with_config_directory(mut self, config_directory: Option<PathBuf>) -> Self {
+        self.config_directory = config_directory;
         self
     }
 
@@ -265,17 +275,29 @@ impl DiskStore {
             max_long_edge,
         };
         let develop_failed = pipeline_error("could not develop", path);
+        let pipeline = self.pipeline_for(recipe);
         let PreviewVariant::Mask { layer } = variant else {
             let rendered =
-                (self.pipeline.render_preview(frame, recipe, options)).map_err(develop_failed)?;
+                (pipeline.render_preview(frame, recipe, options)).map_err(develop_failed)?;
             return Ok(rendered.image);
         };
-        render_with_mask(&self.pipeline, frame, recipe, options, layer, cancel)
+        render_with_mask(&pipeline, frame, recipe, options, layer, cancel)
             .map_err(develop_failed)?
             .ok_or_else(|| HostError::NoMaskLayer {
                 path: path.to_owned(),
                 layer,
             })
+    }
+
+    /// The pipeline with the LUT of `recipe`, if it is installed now: the editor may have
+    /// installed or removed LUTs since the last call.
+    fn pipeline_for(&self, recipe: &EditRecipe) -> CpuPipeline {
+        let pipeline = self.pipeline.clone();
+        if recipe.lut.is_none() {
+            return pipeline;
+        }
+        let store = LutStore::open(self.config_directory.as_deref());
+        pipeline.with_luts(store.load_for(recipe).0)
     }
 
     /// Hand `work` the open photo's `frame` and `recipe_override` when both are given, else
