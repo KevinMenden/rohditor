@@ -32,8 +32,8 @@ use crate::{
     DecoderLimits, EmbeddedPreviewInfo, EncodedPreview, ImageRect, LevelPattern, RawDecoder,
     RawError, RawFileInfo, RawFrame, RawSession, SourceIdentity,
 };
-use crate::{dng_encoding, layout, white_level};
-use mapping::map_file_info;
+use crate::{dng_encoding, dng_levels, dng_writer, layout, white_level};
+use mapping::{map_file_info, map_rect};
 use preview::encoded_preview;
 use source::{
     SourceLensMetadata, embedded_lens_correction, map_source_identity, open_source,
@@ -184,7 +184,7 @@ impl RawlerSession {
         (info.black_levels, info.white_levels) = self.levels(&raw_image);
         let measured_cfa = match &raw_image.photometric {
             RawPhotometricInterpretation::Cfa(config)
-                if white_level::is_measured(self.decoder.format_hint()) || self.rw2.is_some() =>
+                if self.measures_white() || self.rw2.is_some() =>
             {
                 Some(config.cfa.clone())
             }
@@ -229,7 +229,13 @@ impl RawlerSession {
         })
     }
 
-    /// Black and white levels, with the true black level of a Panasonic file.
+    /// Whether the white level is measured on the data. A DNG that Rohditor wrote states its own.
+    fn measures_white(&self) -> bool {
+        white_level::is_measured(self.decoder.format_hint())
+            && !dng_writer::is_own_dng(self.decoder.as_ref())
+    }
+
+    /// Black and white levels, with the true black level of a Panasonic file and of a DNG.
     fn levels(&self, image: &RawImage) -> (LevelPattern, Vec<f32>) {
         let (mut black, white) = layout::levels(image);
         if let Some(tags) = &self.rw2
@@ -242,6 +248,10 @@ impl RawlerSession {
                 repeat_height: 2,
                 components_per_pixel: 1,
             };
+        }
+        let active = image.active_area.map(map_rect);
+        if let Some(stated) = dng_levels::black_levels(self.decoder.as_ref(), image, active) {
+            black = stated;
         }
         (black, white)
     }
