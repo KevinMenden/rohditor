@@ -11,6 +11,7 @@ use super::detail_compare::DetailStage;
 use super::develop::DevelopArguments;
 use super::export::ExportArguments;
 use super::index::IndexCommand;
+use super::merge::MergeArguments;
 use super::model::{ModelCommand, NeuralArgs};
 use super::plugin::PluginCommand;
 use super::smart_preview::SmartPreviewArguments;
@@ -66,6 +67,9 @@ pub(super) enum Command {
 
     /// Develop and export many RAW files at once with their saved recipes.
     Export(ExportArguments),
+
+    /// Merge several photos of the same scene into one new DNG.
+    Merge(MergeArguments),
 
     /// Write the smart previews of a folder, which the phone app edits instead of the RAW files.
     SmartPreview(SmartPreviewArguments),
