@@ -38,7 +38,10 @@ struct PreviewParameters {
     grading_highlights: vec4<f32>,
     // HSL active, grading active, shared hue shift, f32 epsilon.
     color_options: vec4<f32>,
-    unused_color: array<vec4<f32>, 3>,
+    // recipe.color.black_and_white: the mixer amounts, then whether the mode is on and the
+    // stops of an amount of 1.
+    black_and_white_mixer: array<vec4<f32>, 2>,
+    black_and_white_options: vec4<f32>,
     // DCP tables as [hue divisions, saturation divisions, value divisions,
     // sRGB-encoded flag]; zero hue divisions means the table is absent.
     profile_hue_sat_map: vec4<u32>,
@@ -649,6 +652,9 @@ fn develop_camera_color(camera_native: vec3<f32>, source: vec2<u32>) -> vec3<f32
 }
 
 fn apply_color_controls(toned: vec3<f32>) -> vec3<f32> {
+    if parameters.black_and_white_options.x != 0.0 {
+        return apply_color_grading(apply_black_and_white(toned));
+    }
     let luminance = dot(toned, vec3<f32>(0.2627, 0.6780, 0.0593));
     let saturation = parameters.saturation
         * (1.0 + parameters.vibrance * (1.0 - color_saturation(toned, luminance)));

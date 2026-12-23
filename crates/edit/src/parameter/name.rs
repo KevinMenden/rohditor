@@ -12,7 +12,7 @@ use crate::HSL_CHANNEL_COUNT;
 /// Version of the parameter API (names, units and value meanings), as
 /// `(major, minor)`. Adding a name is a minor bump; renaming or removing one,
 /// or changing what its value means, is a major bump.
-pub const PARAMETER_API_VERSION: (u32, u32) = (1, 1);
+pub const PARAMETER_API_VERSION: (u32, u32) = (1, 2);
 
 /// The color mixer's names, by channel: hue, saturation and luminance.
 const HSL_NAMES: [[&str; 3]; HSL_CHANNEL_COUNT] = [
@@ -58,6 +58,18 @@ const HSL_NAMES: [[&str; 3]; HSL_CHANNEL_COUNT] = [
     ],
 ];
 
+/// The black and white mixer's names, by color mixer channel.
+const BLACK_AND_WHITE_NAMES: [&str; HSL_CHANNEL_COUNT] = [
+    "color.black-and-white.red",
+    "color.black-and-white.orange",
+    "color.black-and-white.yellow",
+    "color.black-and-white.green",
+    "color.black-and-white.aqua",
+    "color.black-and-white.blue",
+    "color.black-and-white.purple",
+    "color.black-and-white.magenta",
+];
+
 /// Color grading's names, by tonal range: the red, green and blue offsets.
 const GRADING_NAMES: [[&str; 3]; 3] = [
     [
@@ -98,6 +110,7 @@ impl Parameter {
             Self::HslHue(channel) => HSL_NAMES[channel][0],
             Self::HslSaturation(channel) => HSL_NAMES[channel][1],
             Self::HslLuminance(channel) => HSL_NAMES[channel][2],
+            Self::BlackAndWhiteMix(channel) => BLACK_AND_WHITE_NAMES[channel],
             Self::GradingShadows(channel) => GRADING_NAMES[0][channel],
             Self::GradingMidtones(channel) => GRADING_NAMES[1][channel],
             Self::GradingHighlights(channel) => GRADING_NAMES[2][channel],

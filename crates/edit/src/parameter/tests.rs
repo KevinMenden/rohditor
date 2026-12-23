@@ -61,6 +61,7 @@ fn every_number_of_a_recipe_is_a_parameter() {
     let not_parameters = [
         "recipe.color.camera_profile",
         "recipe.color.white_balance",
+        "recipe.color.black_and_white.enabled",
         "recipe.raw.highlights.method",
         "recipe.rendering",
         "recipe.optics",
@@ -195,6 +196,25 @@ fn details_need_their_amount() {
 }
 
 #[test]
+fn black_and_white_mode_swaps_the_color_controls_for_its_mixer() {
+    let defaults = EditRecipe::default();
+    let mut recipe = defaults.clone();
+    let color = [
+        Parameter::Saturation,
+        Parameter::Vibrance,
+        Parameter::HslHue(2),
+    ];
+    let mix = Parameter::BlackAndWhiteMix(5);
+    assert!(color.iter().all(|p| p.has_effect(&recipe, &defaults)));
+    assert!(!mix.has_effect(&recipe, &defaults));
+
+    recipe.color.black_and_white.enabled = true;
+    assert!(!color.iter().any(|p| p.has_effect(&recipe, &defaults)));
+    assert!(mix.has_effect(&recipe, &defaults));
+    assert!(Parameter::GradingShadows(0).has_effect(&recipe, &defaults));
+}
+
+#[test]
 fn only_the_threshold_of_the_chosen_method_applies() {
     let clip = Parameter::HighlightClipThreshold;
     let detection = Parameter::HighlightDetectionThreshold;
@@ -305,6 +325,15 @@ fn parameter_names_are_stable() {
         "color.grading.shadows.blue",
         "color.grading.midtones.blue",
         "color.grading.highlights.blue",
+        // Added in 1.2.
+        "color.black-and-white.red",
+        "color.black-and-white.orange",
+        "color.black-and-white.yellow",
+        "color.black-and-white.green",
+        "color.black-and-white.aqua",
+        "color.black-and-white.blue",
+        "color.black-and-white.purple",
+        "color.black-and-white.magenta",
     ];
     assert_eq!(names, expected);
     // The mask layer parameters, added in 1.1.
@@ -331,7 +360,7 @@ fn parameter_names_are_stable() {
         "mask.refine-edges",
     ];
     assert_eq!(local, expected_local);
-    assert_eq!(PARAMETER_API_VERSION, (1, 1));
+    assert_eq!(PARAMETER_API_VERSION, (1, 2));
 }
 
 #[test]

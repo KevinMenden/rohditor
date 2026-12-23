@@ -48,7 +48,7 @@ async fn the_parameter_catalogue_is_a_tool_and_a_resource() {
     let shoot = Shoot::new();
     let client = shoot.client().await;
     let catalogue = structured(call(&client, "describe_parameters", json!({})).await);
-    assert_eq!(catalogue["api_version"], "1.1");
+    assert_eq!(catalogue["api_version"], "1.2");
     let opacity = (catalogue["mask_parameters"].as_array().unwrap().iter())
         .find(|entry| entry["name"] == "mask.opacity")
         .unwrap();
@@ -128,6 +128,9 @@ async fn get_edits_reports_values_defaults_and_what_changed() {
         (report["parameters"].as_array().unwrap().iter()).all(|entry| entry["changed"] == false)
     );
     assert_eq!(report["other"]["white_balance_mode"], "temperature_tint");
+    assert_eq!(report["other"]["black_and_white"], false);
+    let blue = parameter(&report, "color.black-and-white.blue");
+    assert_eq!(blue["in_effect"], false, "the mode is off");
 }
 
 #[tokio::test(flavor = "multi_thread")]

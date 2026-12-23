@@ -232,6 +232,25 @@ fn blend_interpolates_numbers_in_the_chosen_sections_only() {
 }
 
 #[test]
+fn blending_black_and_white_switches_at_half_and_moves_the_amounts() {
+    let base = EditRecipe::default();
+    let mut preset = EditRecipe::default();
+    preset.color.black_and_white.enabled = true;
+    preset.color.black_and_white.mixer[5] = -0.8;
+    preset.color.saturation = 1.4;
+    let blend = |amount| {
+        let blended = blend_sections(&base, &preset, &[RecipeSection::BlackAndWhite], amount);
+        assert_eq!(blended.color.saturation, base.color.saturation);
+        blended.color.black_and_white
+    };
+    assert!(!blend(0.25).enabled);
+    assert!((blend(0.25).mixer[5] + 0.2).abs() < 1.0e-6);
+    assert!(blend(0.5).enabled);
+    assert!((blend(0.5).mixer[5] + 0.4).abs() < 1.0e-6);
+    assert_eq!(blend(1.0), preset.color.black_and_white);
+}
+
+#[test]
 fn blend_moves_curve_outputs_only_when_the_inputs_match() {
     let mut base = EditRecipe::default();
     base.light.tone_curve = ToneCurve::through(&[[0.25, 0.25], [0.75, 0.75]]);

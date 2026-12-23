@@ -184,6 +184,22 @@ pub(crate) fn gpu_control_matrix() -> Vec<(&'static str, EditRecipe)> {
     recipe.color.grading.midtones = [-0.4, 0.3, 0.2];
     recipe.color.grading.highlights = [0.2, -0.3, 0.4];
     controls.push(("grading", recipe));
+
+    let mut recipe = neutral_recipe();
+    recipe.color.black_and_white.enabled = true;
+    recipe.color.black_and_white.mixer = [0.4, -0.7, 1.0, -0.2, 0.6, -1.0, 0.1, 0.8];
+    controls.push(("black_and_white", recipe));
+
+    let mut recipe = standard_dynamic_recipe();
+    // Toned, with color settings that the mode leaves out.
+    recipe.light.exposure_ev = 0.4;
+    recipe.color.saturation = 1.6;
+    recipe.color.hsl.channels[3].luminance = 0.7;
+    recipe.color.black_and_white.enabled = true;
+    recipe.color.black_and_white.mixer[0] = 0.5;
+    recipe.color.black_and_white.mixer[5] = -0.6;
+    recipe.color.grading.shadows = [0.3, 0.1, -0.2];
+    controls.push(("black_and_white_toned", recipe));
     controls
 }
 

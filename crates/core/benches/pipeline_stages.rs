@@ -78,6 +78,13 @@ fn benchmark_adjustments(criterion: &mut Criterion) {
             recipe.color.hsl.channels[5].luminance = 0.2;
             recipe
         }),
+        ("black_and_white_2560x1703", {
+            let mut recipe = neutral_recipe();
+            recipe.color.black_and_white.enabled = true;
+            recipe.color.black_and_white.mixer[1] = 0.3;
+            recipe.color.black_and_white.mixer[5] = -0.6;
+            recipe
+        }),
         ("grading_2560x1703", {
             let mut recipe = neutral_recipe();
             recipe.color.grading.shadows = [0.4, -0.1, 0.2];

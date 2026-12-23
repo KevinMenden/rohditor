@@ -50,6 +50,9 @@ fn hdr_recipes() -> Vec<(&'static str, EditRecipe)> {
     let mut neutral = standard.clone();
     neutral.rendering.profile = RenderingProfileSelection::NEUTRAL;
     neutral.color.saturation = 1.4;
+    let mut black_and_white = standard.clone();
+    black_and_white.color.black_and_white.enabled = true;
+    black_and_white.color.black_and_white.mixer = [0.4, -0.7, 0.5, -0.2, 0.6, -0.5, 0.1, 0.8];
     let mut effects = standard.clone();
     effects.effects.vignette.amount = -0.5;
     effects.effects.vignette.highlights = 0.6;
@@ -62,6 +65,7 @@ fn hdr_recipes() -> Vec<(&'static str, EditRecipe)> {
         ("light", light),
         ("masked", masked),
         ("neutral", neutral),
+        ("black_and_white", black_and_white),
         ("effects", effects),
     ]
 }

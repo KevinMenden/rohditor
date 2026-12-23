@@ -126,6 +126,10 @@ _Avoid_: edit settings, history state
 **Adjustments**:
 A group of recipe fields for one stage, made of settings the user changes with sliders.
 
+**Black and white**:
+The mode that turns the photo gray, with a mixer of eight amounts, one per color band of the HSL mixer, that set how bright each color becomes. While it is on it takes the place of saturation, vibrance and the HSL mixer in the per-pixel adjustments. A pixel becomes its **Working space** luminance times a gain for its hue, up to two stops either way for a fully saturated color and none for a gray one, and color grading still runs after it, which tones the photo. The color amounts of a **Mask layer** run before it, so a layer's saturation changes how strongly the mixer acts there. Switching it off keeps the amounts (`BlackAndWhiteAdjustments` in `rohditor-edit`, `apply_black_and_white` in `rohditor-core`).
+_Avoid_: monochrome, grayscale (an export with one channel, which does not exist), desaturate
+
 **Presence**:
 Texture, clarity and dehaze: the spatial sliders that run on the whole image after the per-pixel adjustments. A **Mask layer** adds its own amounts to the global ones where it covers the photo.
 

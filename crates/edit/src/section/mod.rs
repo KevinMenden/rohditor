@@ -39,6 +39,8 @@ pub enum RecipeSection {
     Saturation,
     /// The HSL mixer.
     ColorMixer,
+    /// The black and white switch and its mixer.
+    BlackAndWhite,
     ColorGrading,
     /// The camera color profile and the base rendering choice. The fitted
     /// look of that rendering is [`Self::CameraLook`].
@@ -67,13 +69,14 @@ pub enum RecipeSection {
 
 impl RecipeSection {
     /// Every section, in the order the Edit panel lists them.
-    pub const ALL: [Self; 20] = [
+    pub const ALL: [Self; 21] = [
         Self::Tone,
         Self::ToneCurve,
         Self::Presence,
         Self::WhiteBalance,
         Self::Saturation,
         Self::ColorMixer,
+        Self::BlackAndWhite,
         Self::ColorGrading,
         Self::ColorProfile,
         Self::CameraLook,
@@ -101,6 +104,7 @@ impl RecipeSection {
             Self::WhiteBalance => "White balance",
             Self::Saturation => "Saturation & vibrance",
             Self::ColorMixer => "Color mixer",
+            Self::BlackAndWhite => "Black & white",
             Self::ColorGrading => "Color grading",
             Self::ColorProfile => "Color profile",
             Self::CameraLook => "Camera look",

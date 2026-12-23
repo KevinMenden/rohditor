@@ -162,6 +162,23 @@ fn hsl_and_grading_invalidate_only_adjusted_output() {
 }
 
 #[test]
+fn black_and_white_invalidates_only_adjusted_output_and_only_while_on() {
+    let frame = frame();
+    let options = PreviewOptions::default();
+    let keys = |recipe: &EditRecipe| PreviewCacheKeys::new(1, &frame, recipe, options);
+    let mut recipe = EditRecipe::default();
+    let original = keys(&recipe);
+    recipe.color.black_and_white.mixer[5] = -0.4;
+    assert_eq!(keys(&recipe), original, "the amounts are parked while off");
+    recipe.color.black_and_white.enabled = true;
+    let on = keys(&recipe);
+    assert_eq!(on.demosaiced, original.demosaiced);
+    assert_ne!(on.adjusted, original.adjusted);
+    recipe.color.black_and_white.mixer[2] = 0.3;
+    assert_ne!(keys(&recipe).adjusted, on.adjusted);
+}
+
+#[test]
 fn capture_settings_invalidate_reconstruction_and_downstream_but_retain_raw() {
     let frame = frame();
     let options = PreviewOptions::default();

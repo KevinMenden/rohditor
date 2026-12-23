@@ -39,7 +39,8 @@ pub struct ParameterValue {
     /// Whether the value differs from the default.
     pub changed: bool,
     /// Whether the value has an effect now: false for a highlight threshold of a method not
-    /// selected, or for a parameter whose `depends_on` parameter is 0.
+    /// selected, for a parameter whose `depends_on` parameter is 0, or for a color parameter
+    /// that black and white mode leaves out.
     pub in_effect: bool,
 }
 
@@ -54,6 +55,9 @@ pub struct OtherEdits {
     pub rendering_profile: &'static str,
     /// Whether the Matched rendering has a look fitted to this photo's camera JPEG.
     pub fitted_camera_look: bool,
+    /// Whether black and white mode is on. The `color.black-and-white` amounts then take the
+    /// place of saturation, vibrance and the color mixer. No parameter switches it.
+    pub black_and_white: bool,
     /// The highlight reconstruction method: `clip`, `off` or `opposed`.
     pub highlight_method: &'static str,
     /// The points of the luminance tone curve, as `[input, output]` from 0 to 1; absent when
@@ -181,6 +185,7 @@ impl OtherEdits {
             },
             rendering_profile: recipe.rendering.profile.display_name(),
             fitted_camera_look: recipe.rendering.camera_tone.is_some(),
+            black_and_white: recipe.color.black_and_white.enabled,
             highlight_method: match recipe.raw.highlights.method {
                 HighlightMethod::Clip => "clip",
                 HighlightMethod::Off => "off",
