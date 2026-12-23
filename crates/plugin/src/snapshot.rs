@@ -117,11 +117,14 @@ fn visit(
             std::os::unix::fs::symlink(".rohditor-rejected-symlink", destination)
                 .map_err(|error| io(destination, error))?;
             #[cfg(not(unix))]
-            return Err(LoadError::Io {
-                file: source.display().to_string(),
-                message: "symbolic links are not supported in snapshots on this platform"
-                    .to_owned(),
-            });
+            {
+                let _ = destination;
+                return Err(LoadError::Io {
+                    file: source.display().to_string(),
+                    message: "symbolic links are not supported in snapshots on this platform"
+                        .to_owned(),
+                });
+            }
         }
         return Ok(());
     }
