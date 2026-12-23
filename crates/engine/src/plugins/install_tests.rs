@@ -13,9 +13,10 @@ use tempfile::TempDir;
 use zip::ZipWriter;
 use zip::write::SimpleFileOptions;
 
-use super::{
-    PluginRegistry, PluginUpdate, StagedPlugin, remove_plugin, remove_plugin_if_unchanged,
-};
+#[cfg(unix)]
+use super::PluginRegistry;
+use super::{PluginUpdate, StagedPlugin, remove_plugin, remove_plugin_if_unchanged};
+#[cfg(unix)]
 use crate::settings::AppSettings;
 use crate::staging::Limits;
 
