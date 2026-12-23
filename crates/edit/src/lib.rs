@@ -15,6 +15,7 @@ mod local_detail;
 mod local_range;
 mod local_raster;
 mod local_refine;
+mod merge;
 mod monotone_spline;
 mod noise_reduction;
 mod optics;
@@ -52,6 +53,7 @@ pub use local_detail::*;
 pub use local_range::*;
 pub use local_raster::*;
 pub use local_refine::*;
+pub use merge::{MergeConflict, MergeSide, Merged, merge_recipes};
 pub use noise_reduction::*;
 pub use optics::{LensCorrection, LensProfileSelection, OpticsAdjustments};
 pub use parameter::{
