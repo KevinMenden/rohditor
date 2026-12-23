@@ -5,7 +5,7 @@
 //! camera-native RGB before white balance, with the camera color data needed to render it. This
 //! crate holds the type and the file format; developing and rendering one is the pipeline's job.
 //!
-//! # File format, version 1
+//! # File format, version 2
 //!
 //! All integers are little-endian.
 //!
@@ -15,28 +15,31 @@
 //! | 4 | Format version (`u32`) |
 //! | 4 | Length of the metadata (`u32`), at most 1 MiB |
 //! | 8 | Length of the pixel data (`u64`) |
+//! | 4 | CRC-32 of the pixel data (`u32`) |
 //! | ... | Metadata: UTF-8 JSON with `width`, `height` and the fields of [`SmartPreviewMetadata`] |
-//! | ... | Pixel data: one zlib stream, to the end of the file |
+//! | ... | Pixel data: one JPEG XL codestream, to the end of the file |
 //!
 //! The metadata is not compressed and comes first, so a reader can tell from the start of the file
 //! whether it is out of date.
 //!
 //! # Pixel encoding
 //!
-//! Samples are stored as IEEE 754 half floats. Linear 16-bit integers have the same absolute step
-//! everywhere, so the tenth stop below white gets only 64 of them, and lifted shadows band. A half float keeps 1024 steps in *every* stop down to 2^-14 (and even steps of 2^-24
-//! below it), so its relative error is at most 0.05 % whatever exposure or white balance is
-//! applied later. It also holds the values an integer would have to clip: the slightly negative
-//! ones that resampling produces, and those above 1.0 from highlight handling and vignetting
-//! correction.
+//! The pixels are compressed with loss, as JPEG XL with 32-bit float samples. That makes a file
+//! about 2 MB; without loss it is about 14 MB, and a free cloud account would hold only a few
+//! hundred. JPEG XL hides its errors from the eye in a finished picture, but these pixels are
+//! edited first, so they are prepared to look like one:
 //!
-//! The half floats are then compressed without loss. Each is mapped to an integer in numeric
-//! order, predicted from its left, upper and upper-left neighbors of the same channel (the median
-//! edge detector of JPEG-LS), and replaced by the zigzag-coded difference. The low bytes of all
-//! differences, then all high bytes, go through zlib, whose checksum also catches damaged pixels.
+//! - Each channel is multiplied by its as-shot white balance gain relative to green, so that gray
+//!   is gray. JPEG XL stores color differences less precisely than brightness.
+//! - All channels are multiplied by 16. JPEG XL works on roughly the cube root of a sample, but
+//!   treats those far below one percent of white as nearly black. Four stops more keep the detail
+//!   that lifted shadows show.
 //!
-//! Writing therefore rounds the `f32` samples once; reading a file and writing it again is
-//! bit-exact.
+//! Reading divides by the same factors. They follow from the metadata, so changing how they are
+//! computed needs a new format version. The samples are not clipped: values above 1.0 from
+//! highlight handling survive.
+//!
+//! Writing needs the `encode` feature (libjxl, C++). Reading is pure Rust.
 
 #![cfg_attr(test, allow(clippy::unwrap_used))]
 
@@ -44,12 +47,14 @@ mod error;
 mod file;
 mod pixels;
 mod preview;
-#[cfg(test)]
+#[cfg(all(test, feature = "encode"))]
 mod test_support;
 
 pub use error::SmartPreviewError;
 pub use file::{
-    FORMAT_VERSION, SMART_PREVIEW_SUFFIX, decode_smart_preview, encode_smart_preview,
-    read_smart_preview, read_smart_preview_metadata, smart_preview_path, write_smart_preview,
+    FORMAT_VERSION, SMART_PREVIEW_SUFFIX, decode_smart_preview, read_smart_preview,
+    read_smart_preview_metadata, smart_preview_path,
 };
+#[cfg(feature = "encode")]
+pub use file::{encode_smart_preview, write_smart_preview};
 pub use preview::{MAX_LONG_EDGE, SmartPreview, SmartPreviewMetadata};

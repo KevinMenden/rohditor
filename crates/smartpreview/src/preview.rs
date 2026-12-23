@@ -1,6 +1,5 @@
 //! The in-memory smart preview.
 
-use half::f16;
 use rohditor_image::{CameraCalibration, LinearRgbImage, LinearRgbSpace, Orientation};
 use serde::{Deserialize, Serialize};
 
@@ -31,7 +30,7 @@ pub struct SmartPreviewMetadata {
 
 /// A small developed copy of a photo in camera-native RGB, before white balance.
 ///
-/// Its long edge is at most [`MAX_LONG_EDGE`], and all its numbers can be stored in a file.
+/// Its long edge is at most [`MAX_LONG_EDGE`], and all its numbers are finite.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SmartPreview {
     image: LinearRgbImage<f32>,
@@ -41,8 +40,8 @@ pub struct SmartPreview {
 impl SmartPreview {
     /// # Errors
     ///
-    /// When the image is too large or not camera-native RGB, a sample does not fit a half float,
-    /// the source dimensions are zero, or the camera color holds a number that is not finite.
+    /// When the image is too large or not camera-native RGB, a sample is not finite, the
+    /// source dimensions are zero, or the camera color holds a number that is not finite.
     pub fn new(
         image: LinearRgbImage<f32>,
         metadata: SmartPreviewMetadata,
@@ -51,10 +50,8 @@ impl SmartPreview {
         if image.space() != LinearRgbSpace::CameraNative {
             return Err(invalid("the image is not camera-native RGB"));
         }
-        // NaN fails this comparison too.
-        let limit = f16::MAX.to_f32();
-        if !image.data().iter().all(|sample| sample.abs() <= limit) {
-            return Err(invalid("a sample is not finite or out of range"));
+        if !image.data().iter().all(|sample| sample.is_finite()) {
+            return Err(invalid("a sample is not finite"));
         }
         if metadata.source_width == 0 || metadata.source_height == 0 {
             return Err(invalid("the source dimensions are zero"));
@@ -93,7 +90,7 @@ const fn invalid(reason: &'static str) -> SmartPreviewError {
     SmartPreviewError::Invalid { reason }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "encode"))]
 mod tests {
     use rohditor_image::{LinearRgbImage, LinearRgbSpace};
 
@@ -121,7 +118,7 @@ mod tests {
 
     #[test]
     fn what_a_file_cannot_hold_is_rejected() {
-        for sample in [f32::NAN, f32::INFINITY, -70_000.0] {
+        for sample in [f32::NAN, f32::INFINITY] {
             assert!(SmartPreview::new(image(2, 1, sample), metadata()).is_err());
         }
         let mut not_finite = metadata();

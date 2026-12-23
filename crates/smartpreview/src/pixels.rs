@@ -1,85 +1,95 @@
-//! The pixel data of a smart preview file: half floats, predicted, split into byte planes and
-//! compressed. The crate documentation explains the encoding.
+//! The pixel data of a smart preview file: a lossy JPEG XL codestream. The crate documentation
+//! explains the encoding.
 
-use std::io::{self, Read, Write};
+use jxl::api::{
+    Endianness, Event, JxlColorType, JxlDataFormat, JxlDecoder, JxlDecoderOptions, JxlOutputBuffer,
+    JxlPixelFormat,
+};
+use rohditor_image::{CameraCalibration, LinearRgbImage, LinearRgbSpace, allocate_zeroed_f32};
 
-use flate2::Compression;
-use flate2::read::ZlibDecoder;
-use flate2::write::ZlibEncoder;
-use half::f16;
-use rohditor_image::{LinearRgbImage, LinearRgbSpace, allocate_zeroed_f32, allocate_zeroed_u8};
-
-use crate::SmartPreviewError;
+use crate::{MAX_LONG_EDGE, SmartPreviewError};
 
 const CHANNELS: usize = 3;
 
+/// JPEG XL's quality setting (Butteraugli distance; 0 is lossless, 1 "visually lossless" when
+/// nothing is edited afterwards). Measured in issue #595: at 0.3, shadows lifted by three stops
+/// look like those of the lossless file.
+#[cfg(feature = "encode")]
+const DISTANCE: f32 = 0.3;
+
+/// Moves shadows out of the range that JPEG XL treats as nearly black.
+const EXPOSURE: f32 = 16.0;
+
 /// Compress the visible samples of `image`; row padding is left out.
-pub(crate) fn compress(image: &LinearRgbImage<f32>) -> Result<Vec<u8>, SmartPreviewError> {
+#[cfg(feature = "encode")]
+pub(crate) fn compress(
+    image: &LinearRgbImage<f32>,
+    camera: &CameraCalibration,
+) -> Result<Vec<u8>, SmartPreviewError> {
+    use jpegxl_rs::encode::{ColorEncoding, encoder_builder};
+
+    let factors = channel_factors(camera);
     let row_samples = image.width() * CHANNELS;
-    let samples = row_samples * image.height();
-    // The low bytes of all residuals, then the high bytes.
-    let mut planes = allocate_zeroed_u8(samples * 2)?;
-    let (low, high) = planes.split_at_mut(samples);
-
-    let mut above = vec![0_u16; row_samples];
-    let mut row = vec![0_u16; row_samples];
-    for y in 0..image.height() {
-        let source = &image.data()[y * image.row_stride()..][..row_samples];
-        for (code, sample) in row.iter_mut().zip(source) {
-            *code = to_ordered(f16::from_f32(*sample));
-        }
-        for x in 0..row_samples {
-            let residual = row[x].wrapping_sub(predict(&row, &above, x, y));
-            let [low_byte, high_byte] = zigzag(residual).to_le_bytes();
-            low[y * row_samples + x] = low_byte;
-            high[y * row_samples + x] = high_byte;
-        }
-        std::mem::swap(&mut row, &mut above);
+    let mut samples = allocate_zeroed_f32(row_samples * image.height())?;
+    for (y, row) in samples.chunks_exact_mut(row_samples).enumerate() {
+        row.copy_from_slice(&image.data()[y * image.row_stride()..][..row_samples]);
+        scale(row, factors);
     }
-
-    let mut encoder = ZlibEncoder::new(Vec::new(), Compression::default());
+    let failed = |reason: String| SmartPreviewError::Encode { reason };
+    let mut encoder = encoder_builder()
+        .quality(DISTANCE)
+        .color_encoding(ColorEncoding::LinearSrgb)
+        .build()
+        .map_err(|error| failed(error.to_string()))?;
+    // At most `MAX_LONG_EDGE` each.
+    let (width, height) = (image.width() as u32, image.height() as u32);
     encoder
-        .write_all(&planes)
-        .and_then(|()| encoder.finish())
-        .map_err(|error| damaged(&error))
+        .encode::<f32>(&samples, width, height)
+        .map_err(|error| failed(error.to_string()))
 }
 
 /// Restore a tightly packed `width` x `height` image. The caller has checked the dimensions
-/// against the limit; `compressed` must hold exactly one stream of exactly that many samples.
+/// against the limit; `codestream` must hold an image of exactly that size.
 pub(crate) fn decompress(
-    compressed: &[u8],
+    codestream: &[u8],
     width: usize,
     height: usize,
+    camera: &CameraCalibration,
 ) -> Result<LinearRgbImage<f32>, SmartPreviewError> {
     let row_samples = width * CHANNELS;
-    let samples = row_samples * height;
-    let mut planes = allocate_zeroed_u8(samples * 2)?;
-    let mut decoder = ZlibDecoder::new(compressed);
-    decoder
-        .read_exact(&mut planes)
-        .map_err(|error| damaged(&error))?;
-    // Reading on to the end of the stream also verifies its checksum.
-    let extra = decoder.read(&mut [0]).map_err(|error| damaged(&error))?;
-    if extra != 0 || decoder.total_in() != compressed.len() as u64 {
-        return Err(SmartPreviewError::Damaged {
-            reason: "more pixel data than the dimensions allow".to_owned(),
-        });
-    }
-    let (low, high) = planes.split_at(samples);
+    let mut options = JxlDecoderOptions::default();
+    // The decoder counts padding too, so this only bounds memory; the size is compared below.
+    options.sample_limit = Some(MAX_LONG_EDGE * MAX_LONG_EDGE * 4);
+    let mut decoder = JxlDecoder::new(options);
+    let mut input = codestream;
 
-    let mut data = allocate_zeroed_f32(samples)?;
-    let mut above = vec![0_u16; row_samples];
-    let mut row = vec![0_u16; row_samples];
-    for y in 0..height {
-        let output = &mut data[y * row_samples..][..row_samples];
-        for x in 0..row_samples {
-            let index = y * row_samples + x;
-            let residual = unzigzag(u16::from_le_bytes([low[index], high[index]]));
-            row[x] = predict(&row, &above, x, y).wrapping_add(residual);
-            output[x] = from_ordered(row[x]).to_f32();
-        }
-        std::mem::swap(&mut row, &mut above);
+    expect_event(decoder.process(&mut input, None, None), Event::BasicInfo)?;
+    let info = decoder.basic_info();
+    if !info.is_some_and(|info| info.size == (width, height) && info.extra_channels.is_empty()) {
+        return Err(damaged("the pixel data has other dimensions"));
     }
+    decoder
+        .set_pixel_format(JxlPixelFormat {
+            color_type: JxlColorType::Rgb,
+            color_data_format: Some(JxlDataFormat::F32 {
+                endianness: Endianness::native(),
+            }),
+            extra_channel_format: Vec::new(),
+        })
+        .map_err(|error| damaged(&error.to_string()))?;
+    expect_event(decoder.process(&mut input, None, None), Event::FrameHeader)?;
+
+    let mut data = allocate_zeroed_f32(row_samples * height)?;
+    let bytes = bytemuck::cast_slice_mut(&mut data);
+    let output = JxlOutputBuffer::new(bytes, height, row_samples * size_of::<f32>());
+    expect_event(
+        decoder.process(&mut input, Some(&mut [output]), None),
+        Event::FrameComplete {
+            has_more_frames: false,
+        },
+    )?;
+
+    scale(&mut data, channel_factors(camera).map(f32::recip));
     Ok(LinearRgbImage::new(
         width,
         height,
@@ -89,132 +99,126 @@ pub(crate) fn decompress(
     )?)
 }
 
-/// Predict sample `x` of row `y` from the same channel of its left, upper and upper-left
-/// neighbors (the median edge detector of JPEG-LS). Reads only samples the decoder already has.
-fn predict(row: &[u16], above: &[u16], x: usize, y: usize) -> u16 {
-    match (x >= CHANNELS, y > 0) {
-        (false, false) => 0,
-        (true, false) => row[x - CHANNELS],
-        (false, true) => above[x],
-        (true, true) => {
-            let (left, up) = (row[x - CHANNELS], above[x]);
-            let corner = above[x - CHANNELS];
-            let (smaller, larger) = (left.min(up), left.max(up));
-            if corner >= larger {
-                smaller
-            } else if corner <= smaller {
-                larger
-            } else {
-                // `corner` lies between the two, so the result does as well.
-                larger - (corner - smaller)
-            }
+/// What each channel is multiplied by before compression: [`EXPOSURE`] and the as-shot white
+/// balance gain relative to green. Part of the file format.
+fn channel_factors(camera: &CameraCalibration) -> [f32; CHANNELS] {
+    let [red, green, blue, _] = camera.as_shot_white_balance;
+    [red, green, blue].map(|gain| match (gain, green) {
+        // A damaged white balance must not make samples vanish or overflow.
+        (Some(gain), Some(green)) if gain > 0.0 && green > 0.0 => {
+            EXPOSURE * (gain / green).clamp(1.0 / 16.0, 16.0)
         }
-    }
-}
-
-/// Map a half float to an integer that sorts like its value, so that close values get close codes
-/// across the sign change too.
-const fn to_ordered(value: f16) -> u16 {
-    let bits = value.to_bits();
-    if bits & 0x8000 == 0 {
-        bits | 0x8000
-    } else {
-        !bits
-    }
-}
-
-const fn from_ordered(code: u16) -> f16 {
-    f16::from_bits(if code & 0x8000 == 0 {
-        !code
-    } else {
-        code & 0x7fff
+        _ => EXPOSURE,
     })
 }
 
-/// Interleave positive and negative differences (0, -1, 1, -2, ...), so that a small one of either
-/// sign has a high byte of zero.
-const fn zigzag(residual: u16) -> u16 {
-    let signed = residual.cast_signed();
-    ((signed << 1) ^ (signed >> 15)).cast_unsigned()
-}
-
-const fn unzigzag(code: u16) -> u16 {
-    (code >> 1) ^ (code & 1).wrapping_neg()
-}
-
-fn damaged(error: &io::Error) -> SmartPreviewError {
-    SmartPreviewError::Damaged {
-        reason: format!("pixel data: {error}"),
+fn scale(samples: &mut [f32], factors: [f32; CHANNELS]) {
+    for pixel in samples.as_chunks_mut::<CHANNELS>().0 {
+        for (sample, factor) in pixel.iter_mut().zip(factors) {
+            *sample *= factor;
+        }
     }
 }
 
-#[cfg(test)]
+fn expect_event(
+    event: jxl::error::Result<Event>,
+    expected: Event,
+) -> Result<(), SmartPreviewError> {
+    match event {
+        Ok(event) if event == expected => Ok(()),
+        Ok(_) => Err(damaged(
+            "the pixel data ends early or has more than one frame",
+        )),
+        Err(error) => Err(damaged(&error.to_string())),
+    }
+}
+
+fn damaged(reason: &str) -> SmartPreviewError {
+    SmartPreviewError::Damaged {
+        reason: format!("pixel data: {reason}"),
+    }
+}
+
+#[cfg(all(test, feature = "encode"))]
 mod tests {
-    use half::f16;
     use rohditor_image::{LinearRgbImage, LinearRgbSpace};
 
-    use super::{compress, decompress, from_ordered, to_ordered, unzigzag, zigzag};
-    use crate::test_support::synthetic_photo;
+    use super::{CHANNELS, compress, decompress};
+    use crate::test_support::{metadata, synthetic_photo};
 
-    #[test]
-    fn the_integer_mappings_are_invertible_and_ordered() {
-        for bits in 0..=u16::MAX {
-            assert_eq!(
-                from_ordered(to_ordered(f16::from_bits(bits))).to_bits(),
-                bits
-            );
-            assert_eq!(unzigzag(zigzag(bits)), bits);
-        }
-        let ascending = [-2.0, -1.0e-5, -0.0, 0.0, 1.0e-5, 0.5, 4.0].map(f16::from_f32);
-        assert!(ascending.map(to_ordered).is_sorted_by(|a, b| a < b));
-        assert_eq!([0, u16::MAX, 1].map(zigzag), [0, 1, 2]);
+    /// `image` after a round trip through the codec, with the test camera's white balance.
+    fn round_trip(image: &LinearRgbImage<f32>) -> LinearRgbImage<f32> {
+        let camera = metadata().camera;
+        let compressed = compress(image, &camera).unwrap();
+        decompress(&compressed, image.width(), image.height(), &camera).unwrap()
+    }
+
+    /// A 128x64 photo with two flat halves.
+    fn halves(left: [f32; 3], right: [f32; 3]) -> LinearRgbImage<f32> {
+        let data = (0..128 * 64)
+            .flat_map(|index| if index % 128 < 64 { left } else { right })
+            .collect();
+        LinearRgbImage::new(128, 64, 128 * 3, LinearRgbSpace::CameraNative, data).unwrap()
     }
 
     #[test]
-    fn every_half_float_survives_and_row_padding_is_dropped() {
-        // All finite bit patterns, in an order that makes large jumps in both directions.
-        let mut samples = (0..=u16::MAX)
-            .map(|index| f16::from_bits(index.wrapping_mul(40_503)))
-            .filter(|value| value.is_finite())
-            .map(f16::to_f32)
-            .collect::<Vec<_>>();
-        let (width, row) = (85, 85 * 3);
-        samples.truncate(samples.len() / row * row);
-        let height = samples.len() / row;
-        let padded = samples
-            .chunks(row)
+    fn colors_survive_from_deep_shadows_to_above_white() {
+        // Neither neutral nor equal, so that swapped channels, sides or gains show.
+        let color = [0.3_f32, 0.8, 0.45];
+        for stops in [1, 0, -4, -8] {
+            let factor = (stops as f32).exp2();
+            let (left, right) = (color.map(|v| v * factor), color.map(|v| v * factor * 0.5));
+            let restored = round_trip(&halves(left, right));
+            for (x, expected) in [(20, left), (108, right)] {
+                let pixel = restored.pixel(x, 30).unwrap();
+                for (value, expected) in pixel.iter().zip(expected) {
+                    let error = (value / expected - 1.0).abs();
+                    assert!(error < 0.03, "{stops} stops, x {x}: {pixel:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_dark_gradient_does_not_band() {
+        // From 2^-9 to 2^-7 of white: about three stops below middle gray after a lift by three.
+        let (width, height) = (512, 64);
+        let level = |x: usize| (-9.0 + 2.0 * x as f32 / width as f32).exp2();
+        let data = (0..width * height)
+            .flat_map(|index| [level(index % width); CHANNELS])
+            .collect();
+        let row = width * CHANNELS;
+        let image =
+            LinearRgbImage::new(width, height, row, LinearRgbSpace::CameraNative, data).unwrap();
+
+        let restored = round_trip(&image);
+
+        for x in 0..width {
+            let green = restored.pixel(x, 32).unwrap()[1];
+            assert!((green / level(x) - 1.0).abs() < 0.02, "x {x}: {green}");
+        }
+    }
+
+    #[test]
+    fn row_padding_is_dropped() {
+        let image = synthetic_photo(40, 24);
+        let row = 40 * CHANNELS;
+        let padded = (image.data().chunks(row))
             .flat_map(|row| row.iter().copied().chain([9.0, 9.0]))
             .collect();
-        let image =
-            LinearRgbImage::new(width, height, row + 2, LinearRgbSpace::CameraNative, padded)
-                .unwrap();
-
-        let restored = decompress(&compress(&image).unwrap(), width, height).unwrap();
-
-        assert_eq!(restored.row_stride(), row);
-        let bits = |values: &[f32]| values.iter().map(|v| v.to_bits()).collect::<Vec<_>>();
-        assert_eq!(bits(restored.data()), bits(&samples));
+        let padded =
+            LinearRgbImage::new(40, 24, row + 2, LinearRgbSpace::CameraNative, padded).unwrap();
+        assert_eq!(round_trip(&padded), round_trip(&image));
     }
 
     #[test]
-    fn the_relative_error_stays_small_in_deep_shadows() {
-        // Fourteen stops below white, where linear 16-bit integers have four steps left.
-        for sample in [0.9_f32, 0.01, 1.03e-3, 6.7e-5] {
-            let image = LinearRgbImage::new(1, 1, 3, LinearRgbSpace::CameraNative, vec![sample; 3])
-                .unwrap();
-            let restored = decompress(&compress(&image).unwrap(), 1, 1).unwrap();
-            assert!((restored.data()[0] / sample - 1.0).abs() <= 1.0 / 2048.0);
+    fn a_codestream_of_another_size_is_rejected() {
+        let camera = metadata().camera;
+        let compressed = compress(&synthetic_photo(5, 3), &camera).unwrap();
+        assert!(decompress(&compressed, 5, 3, &camera).is_ok());
+        for (width, height) in [(5, 2), (5, 4), (3, 5)] {
+            assert!(decompress(&compressed, width, height, &camera).is_err());
         }
-    }
-
-    #[test]
-    fn a_stream_of_another_size_is_rejected() {
-        let compressed = compress(&synthetic_photo(5, 3)).unwrap();
-        assert!(decompress(&compressed, 5, 3).is_ok());
-        assert!(decompress(&compressed, 5, 2).is_err());
-        assert!(decompress(&compressed, 5, 4).is_err());
-        let mut trailing = compressed;
-        trailing.push(0);
-        assert!(decompress(&trailing, 5, 3).is_err());
+        assert!(decompress(&compressed[..compressed.len() / 2], 5, 3, &camera).is_err());
     }
 }
