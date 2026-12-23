@@ -256,11 +256,10 @@ fn photos_that_are_no_bracket_are_refused() -> TestResult {
     burst.write("unknown.dng", 7, WIDTH, |frame| {
         frame.info.capture.iso = None;
     })?;
-    let message = burst.refusal(&["a.dng", "unknown.dng", "--mode", "hdr"])?;
-    assert!(
-        message.contains("unknown.dng cannot be merged"),
-        "{message}"
-    );
+    for photos in [["a.dng", "unknown.dng"], ["unknown.dng", "a.dng"]] {
+        let message = burst.refusal(&[&photos[..], &["--mode", "hdr"]].concat())?;
+        assert!(message.contains("unknown.dng: its exposure"), "{message}");
+    }
     let message = burst.refusal(&["a.dng", "b.dng", "--mode", "hdr", "--strength", "0.5"])?;
     assert!(message.contains("less-noise"), "{message}");
     Ok(())

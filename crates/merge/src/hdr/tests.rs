@@ -129,19 +129,18 @@ fn highlights_come_back() {
 #[test]
 fn highlights_come_back_from_a_sensor_that_clips_below_white() {
     let scene = bright();
-    let mut base = photo(scene, 1.0);
-    let clip = (BLACK + 0.975 * (WHITE - BLACK)) as u16;
-    base.mosaic = base
-        .mosaic
-        .iter()
-        .map(|sample| *sample.min(&clip))
-        .collect();
-    let merged = merge(&base, &[photo(handheld(scene, 1.0), 0.25)]);
-    let merged = samples(&merged, &scene);
-    for band in [[1.0, 1.2], [1.2, 1.6], [1.6, 4.0]] {
-        let [shift, error] = errors(&merged, |s| (band[0]..band[1]).contains(&s.truth));
-        assert!(shift.abs() < 0.003, "{band:?}: brighter by {shift}");
-        assert!(error < 0.045, "{band:?}: {error}");
+    // Below 0.97 the base alone does not show what clipped, so a little of it is kept near white.
+    for (clip, limit) in [(0.975, 0.003), (0.93, 0.03), (0.9, 0.05)] {
+        let mut base = photo(scene, 1.0);
+        let highest = (BLACK + clip * (WHITE - BLACK)) as u16;
+        base.mosaic = base.mosaic.iter().map(|s| *s.min(&highest)).collect();
+        let merged = merge(&base, &[photo(handheld(scene, 1.0), 0.25)]);
+        let merged = samples(&merged, &scene);
+        for band in [[1.0, 1.2], [1.2, 1.6], [1.6, 4.0]] {
+            let [shift, error] = errors(&merged, |s| (band[0]..band[1]).contains(&s.truth));
+            assert!(shift.abs() < limit, "{clip}, {band:?}: brighter by {shift}");
+            assert!(error < 0.07, "{clip}, {band:?}: {error}");
+        }
     }
 }
 

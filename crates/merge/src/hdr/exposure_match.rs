@@ -6,13 +6,12 @@
 
 use rayon::prelude::*;
 
+use super::light::FULL_TRUST;
 use crate::align::Movement;
 use crate::site_planes::SitePlanes;
 
 /// Side of the squares that are compared, in site-plane pixels. Each site has its own.
 const SQUARE: usize = 8;
-/// Squares with a sample brighter than this fraction of white say too little: they may be clipped.
-const BRIGHTEST: f32 = 0.9;
 /// Darker squares depend on the black level being exact.
 const DARKEST: f32 = 0.004;
 const MIN_SQUARES: usize = 50;
@@ -25,7 +24,7 @@ pub(super) fn measure_ratio(
     movement: Movement,
 ) -> Option<f32> {
     let (width, height) = (base.width(), base.height());
-    let brightest = BRIGHTEST * other.white_on_scale_of(base);
+    let brightest = FULL_TRUST * other.white_on_scale_of(base);
     let center = [width, height].map(|length| length as f32 / 2.0);
     let mut squares: Vec<(f32, f32)> = (0..height / SQUARE)
         .into_par_iter()
@@ -48,7 +47,7 @@ pub(super) fn measure_ratio(
     (squares.len() >= MIN_SQUARES).then(|| weighted_median(&mut squares))
 }
 
-/// The mean of a site's samples in a square. `None` when one is too bright, the mean is too dark
+/// The mean of a site's samples in a square. `None` when one is too bright (it may be clipped), the mean is too dark
 /// or the square is not all in the frame.
 fn mean(planes: &SitePlanes, site: usize, [x, y]: [usize; 2], brightest: f32) -> Option<f32> {
     if x + SQUARE > planes.width() || y + SQUARE > planes.height() {

@@ -112,6 +112,8 @@ impl BurstFiles<'_> {
             let info = self.probe(photo)?;
             match check(&expected, &info) {
                 Ok(()) => Ok(info),
+                // This is about one photo: this one, since a base without it fails first, against itself.
+                Err(source @ Mismatch::UnknownExposure) => Err(in_photo(photo, source.into())),
                 Err(source) => Err(MergePhotosError::Mismatch {
                     photo: photo.clone(),
                     base: base.clone(),

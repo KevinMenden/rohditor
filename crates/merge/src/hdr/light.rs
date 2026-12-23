@@ -9,7 +9,7 @@ use crate::tiles::{TILE, TILE_SAMPLES, TILE_STEP};
 
 /// Between these fractions of white a frame hands over to the darker ones. Noise makes a part of
 /// the samples clip a little below white, which leaves the others too dark on average.
-const FULL_TRUST: f32 = 0.85;
+pub(super) const FULL_TRUST: f32 = 0.85;
 const NO_TRUST: f32 = 0.97;
 
 /// The light on the four photosites of a 2x2 block.

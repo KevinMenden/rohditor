@@ -13,6 +13,10 @@ const SAME: f32 = 0.25;
 const OTHER: f32 = 0.5;
 /// Noise of this many standard deviations is allowed on top.
 const NOISE_DEVIATIONS: f32 = 3.0;
+/// A sample near white did clip where the darker frame shows it brighter by the second of these
+/// fractions, and did not up to the first one. Not every sensor clips at its white level.
+const NOT_CLIPPED: f32 = 0.05;
+const HAS_CLIPPED: f32 = 0.15;
 
 /// Past the edge of the darker frame its last blocks repeat, which hides a rim that would stay
 /// clipped. They count this little, so that any tile that reaches the frame outweighs them.
@@ -52,12 +56,13 @@ pub(super) fn fill(
         }
         let known = if weight < 0.5 { 0.0 } else { 1.0 };
         let light = sum.map(|sum| sum / weight);
-        let part = (1.0 - block.trust) * match_with(&block, light, noise);
+        let own = block.trust * (1.0 - clipping_shown_by(&block, light, noise));
+        let part = (1.0 - own) * match_with(&block, light, noise);
         Block {
             light: std::array::from_fn(|site| {
                 block.light[site] + part * (light[site] - block.light[site])
             }),
-            trust: block.trust + part * known * trust(light, white),
+            trust: (1.0 - part) * own + part * known * trust(light, white),
             white: if part > 0.5 { white } else { block.white },
         }
     });
@@ -80,4 +85,17 @@ fn match_with(block: &Block, light: Light, noise: &[NoiseModel; 4]) -> f32 {
         })
         .fold(0.0, f32::max);
     ((OTHER - worst) / (OTHER - SAME)).clamp(0.0, 1.0)
+}
+
+/// How far `light` shows that a sample of the block clipped below white, from 0 to 1.
+fn clipping_shown_by(block: &Block, light: Light, noise: &[NoiseModel; 4]) -> f32 {
+    let brightest = (0..4)
+        .filter(|site| block.may_be_clipped(*site))
+        .map(|site| {
+            let own = block.light[site];
+            let allowed = NOISE_DEVIATIONS * noise[site].variance(own).sqrt();
+            (light[site] - own - allowed) / own
+        })
+        .fold(0.0, f32::max);
+    ((brightest - NOT_CLIPPED) / (HAS_CLIPPED - NOT_CLIPPED)).clamp(0.0, 1.0)
 }
