@@ -79,6 +79,10 @@ struct Tile {
 
 /// The noise of an image whose rows are given by `row`.
 fn measure(width: usize, height: usize, row: impl Fn(usize) -> Vec<f32> + Sync) -> NoiseModel {
+    let highest = (0..height)
+        .into_par_iter()
+        .map(|y| row(y).into_iter().fold(f32::MIN, f32::max))
+        .reduce(|| f32::MIN, f32::max);
     let mut tiles: Vec<Tile> = (1..height.saturating_sub(TILE))
         .into_par_iter()
         .step_by(TILE)
@@ -86,11 +90,11 @@ fn measure(width: usize, height: usize, row: impl Fn(usize) -> Vec<f32> + Sync) 
             // One more row on each side for the filter.
             let rows: Vec<Vec<f32>> = (top - 1..=top + TILE).map(&row).collect();
             let lefts = (1..width.saturating_sub(TILE)).step_by(TILE);
-            lefts.filter_map(move |left| tile(&rows, left))
+            lefts.filter_map(move |left| tile(&rows, left, highest))
         })
         .collect();
     if tiles.is_empty() {
-        // Nothing but clipped tiles, which are not merged.
+        // Nothing but clipped or even tiles, which have nothing to merge.
         return NoiseModel::default();
     }
     tiles.sort_by(|a, b| a.brightness.total_cmp(&b.brightness));
@@ -100,14 +104,15 @@ fn measure(width: usize, height: usize, row: impl Fn(usize) -> Vec<f32> + Sync) 
     lower_line(&points)
 }
 
-/// Measures the tile whose samples start at `left` in the second of `rows`. `None` if it
-/// reaches clipped samples, which have no noise.
-fn tile(rows: &[Vec<f32>], left: usize) -> Option<Tile> {
+/// Measures the tile whose samples start at `left` in the second of `rows`. `None` if it does not
+/// show the noise: it reaches clipped samples or is exactly even. Some sensors clip a little below
+/// the white level, so the `highest` sample of the image counts as clipped too.
+fn tile(rows: &[Vec<f32>], left: usize, highest: f32) -> Option<Tile> {
     let (mut sum, mut squares) = (0.0, 0.0);
     for y in 1..=TILE {
         let [above, own, below] = [y - 1, y, y + 1].map(|y| &rows[y][left - 1..=left + TILE]);
         for x in 1..=TILE {
-            if is_clipped(own[x]) {
+            if is_clipped(own[x]) || own[x] >= highest {
                 return None;
             }
             // The second difference along both axes. It is 0 for any straight edge along an axis
@@ -118,6 +123,9 @@ fn tile(rows: &[Vec<f32>], left: usize) -> Option<Tile> {
             squares += filtered * filtered / 36.0;
             sum += own[x];
         }
+    }
+    if squares == 0.0 {
+        return None;
     }
     let samples = (TILE * TILE) as f32;
     Some(Tile {
@@ -147,8 +155,7 @@ fn lower_line(points: &[Tile]) -> NoiseModel {
         for point in points {
             let is_above = round > 0 && point.variance > line.variance(point.brightness);
             let (x, y) = (f64::from(point.brightness), f64::from(point.variance));
-            // Even samples have no noise at all.
-            let weight = if is_above { WEIGHT_ABOVE } else { 1.0 } / (y * y).max(1e-20);
+            let weight = if is_above { WEIGHT_ABOVE } else { 1.0 } / (y * y);
             n += weight;
             sx += weight * x;
             sy += weight * y;
@@ -230,6 +237,23 @@ mod tests {
         // A quarter of the brightness range is textured everywhere.
         let found = noise_of_ramp(2e-4, 1e-6, |x, _| (300..500).contains(&x));
         assert_close(found, 2e-4, 1e-6);
+    }
+
+    #[test]
+    fn a_sensor_that_clips_below_white_does_not_hide_the_noise() {
+        let (slope, floor) = (2e-3_f32, 1e-5_f32);
+        for clip in [0.95, 0.7] {
+            let mut gauss = Gauss(11);
+            let samples: Vec<f32> = (0..SIDE * SIDE)
+                .map(|i| {
+                    // The right part of the ramp is clipped.
+                    let light = 1.5 * (i % SIDE) as f32 / SIDE as f32;
+                    (light + (slope * light + floor).sqrt() * gauss.next()).min(clip)
+                })
+                .collect();
+            let found = measure(SIDE, SIDE, |y| samples[y * SIDE..][..SIDE].to_vec());
+            assert_close(found, slope, floor);
+        }
     }
 
     #[test]
