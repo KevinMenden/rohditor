@@ -1,11 +1,12 @@
 use rohditor_core::{
     CancellationToken, CpuPipeline, CpuPreviewWorkspace, OutputPolicy, PreviewOptions,
 };
+use rohditor_edit::{LocalSettings, MaskMode};
 use rohditor_image::Orientation;
 
 use super::test_luts::{LUT_SIZES, test_luts, with_lut};
 use super::*;
-use crate::masks::test_recipes::colored_frame;
+use crate::masks::test_recipes::{colored_frame, component, layer, radial};
 use crate::preview::test_support::{gpu_test_guard, gpu_test_processor, standard_dynamic_recipe};
 use crate::test_support::Comparison;
 use crate::test_support::tolerances::DISPLAY;
@@ -47,6 +48,15 @@ fn lut_previews_match_the_cpu_and_upload_only_another_table() {
     processor.set_luts(test_luts());
     let mut brighter = with_lut(plain.clone(), small, 0.35);
     brighter.light.exposure_ev = 0.7;
+    // A mask layer takes another path through the shader.
+    let mut masked = with_lut(plain.clone(), small, 0.8);
+    masked.local.layers = vec![layer(
+        vec![component(MaskMode::Add, false, radial())],
+        LocalSettings {
+            exposure_ev: 1.2,
+            ..Default::default()
+        },
+    )];
     // Each recipe, and whether it needs another table than the one before.
     let steps = [
         (with_lut(plain.clone(), small, 1.0), true),
@@ -56,6 +66,7 @@ fn lut_previews_match_the_cpu_and_upload_only_another_table() {
         (plain.clone(), false),
         (with_lut(plain.clone(), small, 0.0), false),
         (with_lut(plain.clone(), small, 0.8), false),
+        (masked, false),
         (with_lut(plain.clone(), large, 0.8), true),
         (with_lut(plain.clone(), small, 0.8), true),
     ];
