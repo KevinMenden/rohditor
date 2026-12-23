@@ -2,7 +2,6 @@
 
 use gpui::Context;
 use rohditor_engine::open_document::file_name;
-
 use rohditor_sidecar::CHANGED_EDIT_NAME;
 
 use super::Workspace;

@@ -56,6 +56,7 @@ fn an_edit_changed_on_disk_is_loaded_or_kept_as_a_snapshot() {
     harness.draw();
     assert_eq!(harness.exposure(), mine);
     harness.find("toast");
+    harness.click("section:Snapshots");
     harness.find(&format!("snapshot:{CHANGED_EDIT_NAME}"));
     harness.wait_until("the preview", Session::preview_settled);
     harness.capture("disk-change-kept");
