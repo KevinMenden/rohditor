@@ -33,6 +33,8 @@ fn color_uniform_layout_preserves_all_controls_and_shared_constants() {
     recipe.color.grading.shadows = [0.1, 0.2, 0.3];
     recipe.color.grading.midtones = [-0.1, -0.2, -0.3];
     recipe.color.grading.highlights = [0.4, 0.5, 0.6];
+    recipe.color.black_and_white.enabled = true;
+    recipe.color.black_and_white.mixer = [0.1, 0.2, 0.3, 0.4, -0.1, -0.2, -0.3, -0.4];
     let words = build_parameters(
         (13, 7),
         OutputGeometry::new(13, 7, Orientation::Normal, None)
@@ -67,6 +69,14 @@ fn color_uniform_layout_preserves_all_controls_and_shared_constants() {
         ]
         .map(f32::to_bits)
     );
+    assert_eq!(
+        words[100..108],
+        recipe.color.black_and_white.mixer.map(f32::to_bits)
+    );
+    assert_eq!(
+        words[108..112],
+        [1.0, rohditor_core::BLACK_AND_WHITE_MIX_STOPS, 0.0, 0.0].map(f32::to_bits)
+    );
 }
 
 fn color_recipes() -> Vec<EditRecipe> {
@@ -98,6 +108,22 @@ fn color_recipes() -> Vec<EditRecipe> {
                 recipes.push(recipe);
             }
         }
+    }
+    // Black and white: as it is, each band alone, and all bands at once.
+    let black_and_white = |mixer: [f32; 8]| {
+        let mut recipe = neutral_recipe();
+        recipe.color.black_and_white.enabled = true;
+        recipe.color.black_and_white.mixer = mixer;
+        recipe
+    };
+    recipes.push(black_and_white([0.0; 8]));
+    for value in [-1.0, 1.0] {
+        for band in 0..8 {
+            let mut mixer = [0.0; 8];
+            mixer[band] = value;
+            recipes.push(black_and_white(mixer));
+        }
+        recipes.push(black_and_white([value; 8]));
     }
     for value in [-1.0, 1.0] {
         let mut recipe = neutral_recipe();
@@ -197,14 +223,22 @@ fn gpu_hsl_grading_matches_cpu_and_reuses_resident_source() {
                 .render(&source, recipe, policy, reusable.take())
                 .expect("color parity fixture should succeed");
             assert_eq!(frame.textures_reused(), reused);
-            let linear = read_working(&processor, &frame);
+            let working = read_working(&processor, &frame);
             // A non-finite sample fails too.
             let linear =
-                Comparison::new(&linear, cpu.data(), COLOR_WORKING_LINEAR.measure).located(13, 3);
+                Comparison::new(&working, cpu.data(), COLOR_WORKING_LINEAR.measure).located(13, 3);
             linear.assert_within(
                 format!("color recipe {index} working linear"),
                 &COLOR_WORKING_LINEAR,
             );
+            if recipe.color.black_and_white.enabled && recipe.color.grading.is_neutral() {
+                let gray = working
+                    .as_chunks::<3>()
+                    .0
+                    .iter()
+                    .all(|&[r, g, b]| r == g && g == b);
+                assert!(gray, "color recipe {index} is not gray");
+            }
             maximum_linear_error = maximum_linear_error.max(linear.max_absolute());
             let gpu = processor
                 .readback_display(&frame)

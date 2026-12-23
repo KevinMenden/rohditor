@@ -30,7 +30,8 @@ const SCHEMA_RELATIVE_WB: u32 = 9;
 /// straighten angle; up to 23 there was no keystone correction; up to 24 there
 /// were no plugin adjustments; up to 25 there were no retouch spots; up to 26
 /// the lens profile could not be the embedded one; up to 27
-/// Matched had a chroma fit, which is ignored.
+/// Matched had a chroma fit, which is ignored; up to 29 there was no black and
+/// white mode.
 const SCHEMA_CURRENT_LAYOUT: u32 = 10;
 /// First schema version with the current process versions of Standard (3) and Matched (2).
 const SCHEMA_RENDERING_PROCESS: u32 = 29;

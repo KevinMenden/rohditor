@@ -6,6 +6,9 @@
 mod adjustments;
 #[cfg(test)]
 mod adjustments_tests;
+mod black_and_white;
+#[cfg(test)]
+mod black_and_white_tests;
 mod common;
 mod display;
 #[cfg(test)]
@@ -40,6 +43,7 @@ pub use adjustments::{
     BASE_RENDERING_HUE_PRESERVATION, HSL_CHANNEL_CENTERS, HSL_HUE_SHIFT_PER_FULL_VALUE,
     apply_adjustments, apply_adjustments_extended, hsl_channel_weights,
 };
+pub use black_and_white::BLACK_AND_WHITE_MIX_STOPS;
 pub use display::{DisplayOutput, DitherMode, OutputSample, render_display, render_display_srgb8};
 pub use effects::apply_effects;
 pub use extended::render_extended_linear_with_geometry;

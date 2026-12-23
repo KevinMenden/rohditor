@@ -26,10 +26,10 @@
 //! recipes is valid.
 
 use crate::{
-    CaptureSharpening, ChannelCurves, ClipAdjustments, ColorGradingAdjustments, Defringe,
-    EffectsAdjustments, FalseColorSuppression, Grain, HighlightAdjustments, HslChannelAdjustments,
-    NoiseReduction, OpposedAdjustments, PluginEdit, PluginParamValue, PresenceAdjustments,
-    ToneCurve, Vignette, WhiteBalance,
+    BlackAndWhiteAdjustments, CaptureSharpening, ChannelCurves, ClipAdjustments,
+    ColorGradingAdjustments, Defringe, EffectsAdjustments, FalseColorSuppression, Grain,
+    HighlightAdjustments, HslChannelAdjustments, NoiseReduction, OpposedAdjustments, PluginEdit,
+    PluginParamValue, PresenceAdjustments, ToneCurve, Vignette, WhiteBalance,
 };
 use crate::{EditRecipe, RecipeSection};
 
@@ -255,6 +255,13 @@ fn blend_section(
                 saturation: mix.num(b[i].saturation, p[i].saturation),
                 luminance: mix.num(b[i].luminance, p[i].luminance),
             });
+        }
+        RecipeSection::BlackAndWhite => {
+            let (b, p) = (base.color.black_and_white, preset.color.black_and_white);
+            blended.color.black_and_white = BlackAndWhiteAdjustments {
+                enabled: mix.pick(&b.enabled, &p.enabled),
+                mixer: mix.array(b.mixer, p.mixer),
+            };
         }
         RecipeSection::ColorGrading => {
             let (b, p) = (base.color.grading, preset.color.grading);

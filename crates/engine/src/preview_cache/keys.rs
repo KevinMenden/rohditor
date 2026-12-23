@@ -11,9 +11,9 @@ use rohditor_core::{
 };
 use rohditor_demosaic::DemosaicAlgorithm;
 use rohditor_edit::{
-    CurveChannel, DetailSettings, EditRecipe, EffectsAdjustments, HighlightMethod,
-    LensProfileSelection, LocalAdjustments, MaskLayer, RenderingProfileSelection, RetouchSpot,
-    WhiteBalance,
+    CurveChannel, DetailSettings, EditRecipe, EffectsAdjustments, HSL_CHANNEL_COUNT,
+    HighlightMethod, LensProfileSelection, LocalAdjustments, MaskLayer, RenderingProfileSelection,
+    RetouchSpot, WhiteBalance,
 };
 use rohditor_image::Orientation;
 use rohditor_neural::ModelId;
@@ -169,6 +169,11 @@ impl PreviewCacheKeys {
                 .flat_map(|channel| [channel.hue, channel.saturation, channel.luminance])
                 .map(f32::to_bits)
                 .collect(),
+            black_and_white: recipe
+                .color
+                .black_and_white
+                .enabled
+                .then(|| recipe.color.black_and_white.mixer.map(f32::to_bits)),
             presence_bits: [
                 recipe.presence.texture.to_bits(),
                 recipe.presence.clarity.to_bits(),
@@ -538,6 +543,8 @@ pub(super) struct AdjustedPreviewKey {
     pub(super) saturation_bits: u32,
     pub(super) vibrance_bits: u32,
     pub(super) hsl_bits: Vec<u32>,
+    /// The mixer amounts, `None` while black and white mode is off.
+    pub(super) black_and_white: Option<[u32; HSL_CHANNEL_COUNT]>,
     pub(super) grading_bits: Vec<u32>,
     /// Texture, clarity and dehaze.
     pub(super) presence_bits: [u32; 3],

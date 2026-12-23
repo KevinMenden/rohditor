@@ -1,13 +1,15 @@
-//! Scene-linear exposure, rendering-profile, Light, HSL, and grading stages.
+//! Scene-linear exposure, rendering-profile, Light, HSL, and grading stages. Black and white
+//! mode, which can take the place of the color stages, is in `black_and_white.rs`.
 
 use rayon::prelude::*;
 use rohditor_color::local_white_balance_gains;
 use rohditor_edit::{
-    ChannelCurveLuts, ColorGradingAdjustments, EditRecipe, HSL_CHANNEL_COUNT, HslAdjustments,
-    LightToneLut, ToneCurveLut,
+    BlackAndWhiteAdjustments, ChannelCurveLuts, ColorGradingAdjustments, EditRecipe,
+    HSL_CHANNEL_COUNT, HslAdjustments, LightToneLut, ToneCurveLut,
 };
 use rohditor_image::{LinearRgbImage, LinearRgbSpace};
 
+use super::black_and_white::apply_black_and_white;
 use super::common::{invalid_dimensions, luminance, require_space};
 use super::local_stage::{LocalStage, RowAlphas, SceneTerms};
 use super::refined_masks::{RefineSource, RefinedMaskCache};
@@ -151,7 +153,8 @@ pub(crate) fn apply_adjustments_with_local(
         whites = recipe.light.whites,
         blacks = recipe.light.blacks,
         saturation = recipe.color.saturation,
-        vibrance = recipe.color.vibrance
+        vibrance = recipe.color.vibrance,
+        black_and_white = recipe.color.black_and_white.enabled
     );
     let _guard = span.enter();
     cancellation.checkpoint()?;
@@ -241,6 +244,8 @@ struct PixelChain<'a> {
     vibrance: f32,
     has_saturation: bool,
     hsl: Option<&'a HslAdjustments>,
+    /// While it is on, saturation, vibrance and `hsl` are left out.
+    black_and_white: Option<&'a BlackAndWhiteAdjustments>,
     grading: Option<&'a ColorGradingAdjustments>,
 }
 
@@ -259,7 +264,9 @@ impl<'a> PixelChain<'a> {
         let tone_curve_lut =
             (!light.tone_curve.is_identity()).then(|| ToneCurveLut::new(&light.tone_curve));
         let channel_curve_luts = ChannelCurveLuts::new(&light.channel_curves);
-        let has_saturation = (color.saturation - 1.0).abs() > f32::EPSILON || color.vibrance != 0.0;
+        let in_color = !color.black_and_white.enabled;
+        let has_saturation =
+            in_color && ((color.saturation - 1.0).abs() > f32::EPSILON || color.vibrance != 0.0);
         Self {
             exposure_ev: light.exposure_ev,
             exposure_gain,
@@ -271,7 +278,8 @@ impl<'a> PixelChain<'a> {
             saturation: color.saturation,
             vibrance: color.vibrance,
             has_saturation,
-            hsl: (!color.hsl.is_neutral()).then_some(&color.hsl),
+            hsl: (in_color && !color.hsl.is_neutral()).then_some(&color.hsl),
+            black_and_white: (!in_color).then_some(&color.black_and_white),
             grading: (!color.grading.is_neutral()).then_some(&color.grading),
         }
     }
@@ -340,6 +348,9 @@ impl<'a> PixelChain<'a> {
         }
         if let Some(hsl) = self.hsl {
             apply_hsl_adjustments(pixel, hsl);
+        }
+        if let Some(black_and_white) = self.black_and_white {
+            apply_black_and_white(pixel, black_and_white);
         }
         if let Some(grading) = self.grading {
             apply_color_grading(pixel, grading);

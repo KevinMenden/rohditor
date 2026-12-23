@@ -64,6 +64,10 @@ impl Parameter {
             }
             Self::HslSaturation(_) => "Saturation of one color mixer color.",
             Self::HslLuminance(_) => "Brightness of one color mixer color.",
+            Self::BlackAndWhiteMix(_) => {
+                "How bright one color becomes in black and white: positive lighter, negative \
+                 darker; used only while black and white mode is on."
+            }
             Self::GradingShadows(_) => "Strength of one RGB channel in the tint of the shadows.",
             Self::GradingMidtones(_) => "Strength of one RGB channel in the tint of the midtones.",
             Self::GradingHighlights(_) => {

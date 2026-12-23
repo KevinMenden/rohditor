@@ -3,9 +3,9 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    COLOR_GRADING_RANGE, CameraProfileSelection, EditError, HSL_HUE_RANGE, HSL_LUMINANCE_RANGE,
-    HSL_SATURATION_RANGE, SATURATION_RANGE, TEMPERATURE_RANGE, TINT_RANGE, VIBRANCE_RANGE,
-    WHITE_BALANCE_MULTIPLIER_RANGE,
+    BLACK_AND_WHITE_MIX_RANGE, COLOR_GRADING_RANGE, CameraProfileSelection, EditError,
+    HSL_HUE_RANGE, HSL_LUMINANCE_RANGE, HSL_SATURATION_RANGE, SATURATION_RANGE, TEMPERATURE_RANGE,
+    TINT_RANGE, VIBRANCE_RANGE, WHITE_BALANCE_MULTIPLIER_RANGE,
 };
 
 pub const HSL_CHANNEL_COUNT: usize = 8;
@@ -97,6 +97,28 @@ impl HslAdjustments {
     }
 }
 
+/// Black and white mode: while it is on, the photo is gray, and the mixer sets how bright each
+/// color becomes. It takes the place of saturation, vibrance and the HSL mixer.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct BlackAndWhiteAdjustments {
+    /// Switching it off keeps the mixer amounts.
+    #[serde(default)]
+    pub enabled: bool,
+    /// Per color band of the HSL mixer: positive renders the band's colors brighter, negative
+    /// darker. With all at zero a pixel becomes its luminance.
+    #[serde(default = "default_black_and_white_mixer")]
+    pub mixer: [f32; HSL_CHANNEL_COUNT],
+}
+
+impl Default for BlackAndWhiteAdjustments {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            mixer: default_black_and_white_mixer(),
+        }
+    }
+}
+
 /// Three-way scene-linear RGB tint strengths. Each group is a chroma tint
 /// applied with a luminance-preserving positive multiplier; it is deliberately
 /// not a lift/gamma/gain or color-wheel grade.
@@ -142,6 +164,8 @@ pub struct ColorAdjustments {
     #[serde(default)]
     pub hsl: HslAdjustments,
     #[serde(default)]
+    pub black_and_white: BlackAndWhiteAdjustments,
+    #[serde(default)]
     pub grading: ColorGradingAdjustments,
 }
 
@@ -153,6 +177,7 @@ impl Default for ColorAdjustments {
             saturation: SATURATION_RANGE.neutral,
             vibrance: VIBRANCE_RANGE.neutral,
             hsl: HslAdjustments::default(),
+            black_and_white: BlackAndWhiteAdjustments::default(),
             grading: ColorGradingAdjustments::default(),
         }
     }
@@ -173,6 +198,9 @@ impl ColorAdjustments {
             HSL_SATURATION_RANGE.check("color.hsl.saturation", channel.saturation)?;
             HSL_LUMINANCE_RANGE.check("color.hsl.luminance", channel.luminance)?;
         }
+        for amount in self.black_and_white.mixer {
+            BLACK_AND_WHITE_MIX_RANGE.check("color.black_and_white.mixer", amount)?;
+        }
         for grade in [
             self.grading.shadows,
             self.grading.midtones,
@@ -192,4 +220,36 @@ const fn neutral_saturation() -> f32 {
 
 fn default_hsl_channels() -> [HslChannelAdjustments; HSL_CHANNEL_COUNT] {
     [HslChannelAdjustments::default(); HSL_CHANNEL_COUNT]
+}
+
+const fn default_black_and_white_mixer() -> [f32; HSL_CHANNEL_COUNT] {
+    [BLACK_AND_WHITE_MIX_RANGE.neutral; HSL_CHANNEL_COUNT]
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{EDIT_RECIPE_SCHEMA_VERSION, EditRecipe};
+
+    #[test]
+    fn a_recipe_from_before_black_and_white_loads_with_it_off() {
+        let json = r#"{"schema_version": 29, "light": {}, "color": {"saturation": 1.2}}"#;
+        let recipe: EditRecipe = serde_json::from_str(json).expect("schema 29 loads");
+        assert_eq!(recipe.schema_version, EDIT_RECIPE_SCHEMA_VERSION);
+        assert_eq!(recipe.color.saturation, 1.2);
+        assert_eq!(recipe.color.black_and_white, Default::default());
+        assert!(!recipe.color.black_and_white.enabled);
+    }
+
+    #[test]
+    fn black_and_white_keeps_its_amounts_while_off_and_checks_them() {
+        let mut recipe = EditRecipe::default();
+        recipe.color.black_and_white.mixer[6] = -0.35;
+        let json = serde_json::to_string(&recipe).expect("serialize");
+        let loaded: EditRecipe = serde_json::from_str(&json).expect("deserialize");
+        assert_eq!(loaded, recipe);
+
+        recipe.color.black_and_white.mixer[6] = 1.01;
+        let error = recipe.validate().expect_err("an amount out of range");
+        assert_eq!(error.field, "color.black_and_white.mixer");
+    }
 }

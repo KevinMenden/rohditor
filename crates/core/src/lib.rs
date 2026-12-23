@@ -67,11 +67,11 @@ pub use color::{
 #[cfg(feature = "raw")]
 pub use color::{camera_color_transform, resolve_as_shot_camera_color};
 pub use cpu::{
-    BASE_RENDERING_HUE_PRESERVATION, DisplayOutput, DitherMode, HSL_CHANNEL_CENTERS,
-    HSL_HUE_SHIFT_PER_FULL_VALUE, MaskAlphaImage, OutputSample, apply_adjustments,
-    apply_adjustments_extended, apply_effects, hsl_channel_weights, render_display,
-    render_display_srgb8, render_extended_linear_with_geometry, render_mask_overlay_preview,
-    white_balance_gains_from_calibration,
+    BASE_RENDERING_HUE_PRESERVATION, BLACK_AND_WHITE_MIX_STOPS, DisplayOutput, DitherMode,
+    HSL_CHANNEL_CENTERS, HSL_HUE_SHIFT_PER_FULL_VALUE, MaskAlphaImage, OutputSample,
+    apply_adjustments, apply_adjustments_extended, apply_effects, hsl_channel_weights,
+    render_display, render_display_srgb8, render_extended_linear_with_geometry,
+    render_mask_overlay_preview, white_balance_gains_from_calibration,
 };
 #[cfg(feature = "raw")]
 pub use cpu::{normalize_raw, normalize_raw_preview, raw_crop_dimensions, white_balance_gains};

@@ -1,4 +1,4 @@
-// CPU reference: core/src/cpu/stages.rs, adjustments module.
+// CPU reference: core/src/cpu/adjustments.rs and black_and_white.rs.
 // Operate on signed/HDR Rec.2020, preserving its range around bounded HSL math.
 fn rgb_to_hsl(rgb: vec3<f32>) -> vec3<f32> {
     let maximum = max(rgb.r, max(rgb.g, rgb.b));
@@ -38,19 +38,16 @@ fn hsl_to_rgb(hsl: vec3<f32>) -> vec3<f32> {
     return rgb + vec3<f32>(hsl.z - chroma * 0.5);
 }
 
-fn apply_hsl_adjustments(pixel: vec3<f32>) -> vec3<f32> {
-    if parameters.color_options.x == 0.0 || !finite_rgb(pixel) { return pixel; }
-    let offset = max(-min(pixel.r, min(pixel.g, pixel.b)), 0.0);
-    let shifted = pixel + vec3<f32>(offset);
-    if !finite_rgb(shifted) { return pixel; }
-    let scale = max(shifted.r, max(shifted.g, shifted.b));
-    if !finite_value(scale) || scale <= parameters.color_options.w { return pixel; }
-    let hsl = rgb_to_hsl(shifted / scale);
-    let chroma_weight = smoothstep(0.0, 0.05, hsl.y);
-    if chroma_weight <= parameters.color_options.w { return pixel; }
+// The two mixer bands around a hue, and how far the hue is from the left to the right one:
+// hsl_channel_weights on the CPU, including the Magenta/Red wraparound.
+struct HueBands {
+    left: u32,
+    right: u32,
+    fraction: f32,
+}
 
-    // Match the CPU accumulation order, including the Magenta/Red wraparound.
-    let hue = hsl.x - floor(hsl.x);
+fn hue_bands(unwrapped_hue: f32) -> HueBands {
+    let hue = unwrapped_hue - floor(unwrapped_hue);
     var left = 7u;
     var right = 0u;
     var start = parameters.hsl[7].w;
@@ -64,12 +61,27 @@ fn apply_hsl_adjustments(pixel: vec3<f32>) -> vec3<f32> {
             break;
         }
     }
-    let fraction = clamp((hue - start) / (end - start), 0.0, 1.0);
+    return HueBands(left, right, clamp((hue - start) / (end - start), 0.0, 1.0));
+}
+
+fn apply_hsl_adjustments(pixel: vec3<f32>) -> vec3<f32> {
+    if parameters.color_options.x == 0.0 || !finite_rgb(pixel) { return pixel; }
+    let offset = max(-min(pixel.r, min(pixel.g, pixel.b)), 0.0);
+    let shifted = pixel + vec3<f32>(offset);
+    if !finite_rgb(shifted) { return pixel; }
+    let scale = max(shifted.r, max(shifted.g, shifted.b));
+    if !finite_value(scale) || scale <= parameters.color_options.w { return pixel; }
+    let hsl = rgb_to_hsl(shifted / scale);
+    let chroma_weight = smoothstep(0.0, 0.05, hsl.y);
+    if chroma_weight <= parameters.color_options.w { return pixel; }
+
+    // Match the CPU accumulation order.
+    let bands = hue_bands(hsl.x);
     var shift = vec3<f32>(0.0);
     for (var i = 0u; i < 8u; i += 1u) {
         var weight = 0.0;
-        if i == left { weight = 1.0 - fraction; }
-        if i == right { weight = fraction; }
+        if i == bands.left { weight = 1.0 - bands.fraction; }
+        if i == bands.right { weight = bands.fraction; }
         weight *= chroma_weight;
         shift += parameters.hsl[i].xyz * vec3<f32>(parameters.color_options.z, 0.5, 0.25) * weight;
     }
@@ -83,6 +95,32 @@ fn apply_hsl_adjustments(pixel: vec3<f32>) -> vec3<f32> {
     let restored = converted * scale - vec3<f32>(offset);
     if finite_rgb(restored) { return restored; }
     return pixel;
+}
+
+fn black_and_white_amount(band: u32) -> f32 {
+    return parameters.black_and_white_mixer[band / 4u][band % 4u];
+}
+
+// The mixer's amount for the pixel's hue, scaled by its saturation (mix_amount on the CPU).
+fn black_and_white_mix(pixel: vec3<f32>) -> f32 {
+    if !finite_rgb(pixel) { return 0.0; }
+    let offset = max(-min(pixel.r, min(pixel.g, pixel.b)), 0.0);
+    let shifted = pixel + vec3<f32>(offset);
+    let scale = max(shifted.r, max(shifted.g, shifted.b));
+    if !finite_value(scale) || scale <= parameters.color_options.w { return 0.0; }
+    let normalized = shifted / scale;
+    let saturation = 1.0 - min(normalized.r, min(normalized.g, normalized.b));
+    let bands = hue_bands(rgb_to_hsl(normalized).x);
+    let amount = black_and_white_amount(bands.left) * (1.0 - bands.fraction)
+        + black_and_white_amount(bands.right) * bands.fraction;
+    return amount * saturation;
+}
+
+fn apply_black_and_white(pixel: vec3<f32>) -> vec3<f32> {
+    let gray = dot(pixel, vec3<f32>(0.2627, 0.6780, 0.0593));
+    let stops = parameters.black_and_white_options.y * black_and_white_mix(pixel);
+    // Exactly the luminance without a mix: exp2(0) need not be exactly 1.
+    return vec3<f32>(select(gray * exp2(stops), gray, stops == 0.0));
 }
 
 fn apply_color_grading(pixel: vec3<f32>) -> vec3<f32> {

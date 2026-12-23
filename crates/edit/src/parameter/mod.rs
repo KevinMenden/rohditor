@@ -25,16 +25,16 @@ pub use name::PARAMETER_API_VERSION;
 pub use patch::{PatchRejection, PatchedRecipe, RejectedPatchEntry, apply_parameter_patch};
 
 use crate::{
-    BLACKS_RANGE, CAPTURE_AMOUNT_RANGE, CAPTURE_NOISE_RANGE, CAPTURE_RADIUS_RANGE,
-    CHROMA_NOISE_REDUCTION_RANGE, COLOR_GRADING_RANGE, CONTRAST_RANGE, DEFRINGE_AMOUNT_RANGE,
-    DEFRINGE_HUE_RANGE_DEGREES, EXPOSURE_EV_RANGE, EditRecipe, FALSE_COLOR_MAX_STEPS,
-    GRAIN_AMOUNT_RANGE, GRAIN_ROUGHNESS_RANGE, GRAIN_SIZE_RANGE, HIGHLIGHT_THRESHOLD_RANGE,
-    HIGHLIGHTS_RANGE, HSL_CHANNEL_COUNT, HSL_HUE_RANGE, HSL_LUMINANCE_RANGE, HSL_SATURATION_RANGE,
-    HighlightMethod, LUMINANCE_DETAIL_RANGE, LUMINANCE_NOISE_REDUCTION_RANGE, NEURAL_DENOISE_RANGE,
-    PRESENCE_RANGE, ParameterRange, RecipeSection, SATURATION_RANGE, SHADOWS_RANGE,
-    TEMPERATURE_RANGE, TINT_RANGE, VIBRANCE_RANGE, VIGNETTE_AMOUNT_RANGE, VIGNETTE_FEATHER_RANGE,
-    VIGNETTE_HIGHLIGHTS_RANGE, VIGNETTE_MIDPOINT_RANGE, VIGNETTE_ROUNDNESS_RANGE, WHITES_RANGE,
-    WhiteBalance, with_hue_edge,
+    BLACK_AND_WHITE_MIX_RANGE, BLACKS_RANGE, CAPTURE_AMOUNT_RANGE, CAPTURE_NOISE_RANGE,
+    CAPTURE_RADIUS_RANGE, CHROMA_NOISE_REDUCTION_RANGE, COLOR_GRADING_RANGE, CONTRAST_RANGE,
+    DEFRINGE_AMOUNT_RANGE, DEFRINGE_HUE_RANGE_DEGREES, EXPOSURE_EV_RANGE, EditRecipe,
+    FALSE_COLOR_MAX_STEPS, GRAIN_AMOUNT_RANGE, GRAIN_ROUGHNESS_RANGE, GRAIN_SIZE_RANGE,
+    HIGHLIGHT_THRESHOLD_RANGE, HIGHLIGHTS_RANGE, HSL_CHANNEL_COUNT, HSL_HUE_RANGE,
+    HSL_LUMINANCE_RANGE, HSL_SATURATION_RANGE, HighlightMethod, LUMINANCE_DETAIL_RANGE,
+    LUMINANCE_NOISE_REDUCTION_RANGE, NEURAL_DENOISE_RANGE, PRESENCE_RANGE, ParameterRange,
+    RecipeSection, SATURATION_RANGE, SHADOWS_RANGE, TEMPERATURE_RANGE, TINT_RANGE, VIBRANCE_RANGE,
+    VIGNETTE_AMOUNT_RANGE, VIGNETTE_FEATHER_RANGE, VIGNETTE_HIGHLIGHTS_RANGE,
+    VIGNETTE_MIDPOINT_RANGE, VIGNETTE_ROUNDNESS_RANGE, WHITES_RANGE, WhiteBalance, with_hue_edge,
 };
 
 /// Values closer than this part of the range count as the same: dragging a
@@ -62,6 +62,8 @@ pub enum Parameter {
     HslHue(usize),
     HslSaturation(usize),
     HslLuminance(usize),
+    /// Of one color mixer channel, in black and white mode.
+    BlackAndWhiteMix(usize),
     /// Of red, green or blue, as the two below.
     GradingShadows(usize),
     GradingMidtones(usize),
@@ -157,7 +159,12 @@ impl Parameter {
                 Self::GradingHighlights(channel),
             ]
         });
-        Self::SINGLE.into_iter().chain(mixer).chain(grading)
+        let black_and_white = (0..HSL_CHANNEL_COUNT).map(Self::BlackAndWhiteMix);
+        Self::SINGLE
+            .into_iter()
+            .chain(mixer)
+            .chain(grading)
+            .chain(black_and_white)
     }
 
     /// The section the parameter is reset and copied with.
@@ -176,6 +183,7 @@ impl Parameter {
             Self::HslHue(_) | Self::HslSaturation(_) | Self::HslLuminance(_) => {
                 RecipeSection::ColorMixer
             }
+            Self::BlackAndWhiteMix(_) => RecipeSection::BlackAndWhite,
             Self::GradingShadows(_) | Self::GradingMidtones(_) | Self::GradingHighlights(_) => {
                 RecipeSection::ColorGrading
             }
@@ -226,6 +234,7 @@ impl Parameter {
             Self::HslHue(_) => HSL_HUE_RANGE,
             Self::HslSaturation(_) => HSL_SATURATION_RANGE,
             Self::HslLuminance(_) => HSL_LUMINANCE_RANGE,
+            Self::BlackAndWhiteMix(_) => BLACK_AND_WHITE_MIX_RANGE,
             Self::GradingShadows(_) | Self::GradingMidtones(_) | Self::GradingHighlights(_) => {
                 COLOR_GRADING_RANGE
             }
@@ -286,6 +295,7 @@ impl Parameter {
             Self::HslHue(channel) => color.hsl.channels[channel].hue,
             Self::HslSaturation(channel) => color.hsl.channels[channel].saturation,
             Self::HslLuminance(channel) => color.hsl.channels[channel].luminance,
+            Self::BlackAndWhiteMix(channel) => color.black_and_white.mixer[channel],
             Self::GradingShadows(channel) => color.grading.shadows[channel],
             Self::GradingMidtones(channel) => color.grading.midtones[channel],
             Self::GradingHighlights(channel) => color.grading.highlights[channel],
@@ -356,11 +366,18 @@ impl Parameter {
     }
 
     /// Whether this parameter has an effect in `recipe`, given its enabling
-    /// parameter (`depends_on`).
+    /// parameter (`depends_on`) and whether black and white mode is on, which
+    /// takes the place of saturation, vibrance and the color mixer.
     #[must_use]
     pub fn has_effect(self, recipe: &EditRecipe, defaults: &EditRecipe) -> bool {
-        self.depends_on()
-            .is_none_or(|amount| amount.get(recipe, defaults) > 0.0)
+        let black_and_white = recipe.color.black_and_white.enabled;
+        match self.section() {
+            RecipeSection::BlackAndWhite => black_and_white,
+            RecipeSection::Saturation | RecipeSection::ColorMixer => !black_and_white,
+            _ => self
+                .depends_on()
+                .is_none_or(|amount| amount.get(recipe, defaults) > 0.0),
+        }
     }
 
     /// Whether `recipe` has another value than `defaults`.
@@ -409,6 +426,7 @@ impl Parameter {
             Self::HslHue(channel) => color.hsl.channels[channel].hue = value,
             Self::HslSaturation(channel) => color.hsl.channels[channel].saturation = value,
             Self::HslLuminance(channel) => color.hsl.channels[channel].luminance = value,
+            Self::BlackAndWhiteMix(channel) => color.black_and_white.mixer[channel] = value,
             Self::GradingShadows(channel) => color.grading.shadows[channel] = value,
             Self::GradingMidtones(channel) => color.grading.midtones[channel] = value,
             Self::GradingHighlights(channel) => color.grading.highlights[channel] = value,

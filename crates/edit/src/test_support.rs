@@ -56,6 +56,8 @@ pub(crate) fn fully_edited() -> EditRecipe {
             luminance: 0.05 + step,
         };
     }
+    color.black_and_white.enabled = true;
+    color.black_and_white.mixer = std::array::from_fn(|index| 0.31 + index as f32 * 0.02);
     color.grading.shadows = [0.1, 0.2, 0.3];
     color.grading.midtones = [-0.1, -0.2, -0.3];
     color.grading.highlights = [0.15, -0.25, 0.35];

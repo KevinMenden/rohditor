@@ -17,8 +17,8 @@ use crate::masks::tables::{self};
 // shared chroma-compression search contract; vec4 values begin at word 24.
 // Words 52..84 hold eight HSL vec4s (controls + shared hue center), 84..96
 // hold grading vec4s, 96..100 hold flags and shared numerical constants,
-// 100..112 are unused (they held the camera chroma gains), and
-// 112..144 hold the DCP table headers and the ProPhoto matrices. Words 144..149
+// 100..110 hold the black and white mixer, its switch and its strength (110 and
+// 111 are unused), and 112..144 hold the DCP table headers and the ProPhoto matrices. Words 144..149
 // are the mask words (masks/tables.rs), 149..157 the effects words, word 157 is
 // the output gamut, padded to word 160, 160..172 hold the rows of the
 // output-to-developed homography (OutputGeometry::to_developed), and 172..208
@@ -171,6 +171,10 @@ pub(crate) fn build_parameters(
     .to_bits();
     words[98] = rohditor_core::HSL_HUE_SHIFT_PER_FULL_VALUE.to_bits();
     words[99] = f32::EPSILON.to_bits();
+    let black_and_white = &recipe.color.black_and_white;
+    words[100..108].copy_from_slice(&black_and_white.mixer.map(f32::to_bits));
+    words[108] = f32::from(u8::from(black_and_white.enabled)).to_bits();
+    words[109] = rohditor_core::BLACK_AND_WHITE_MIX_STOPS.to_bits();
     let masks = tables::parameter_words(recipe);
     words[tables::PARAMETER_WORD..tables::PARAMETER_WORD + masks.len()].copy_from_slice(&masks);
     let EffectsAdjustments { vignette, grain } = recipe.effects;
