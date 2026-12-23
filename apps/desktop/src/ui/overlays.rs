@@ -3,6 +3,7 @@
 //! The window has one [`Overlays`], which the panels share. A menu or dialog takes the focus and
 //! gives it back when it closes.
 
+use std::rc::Rc;
 use std::time::Duration;
 
 use gpui::{
@@ -15,11 +16,13 @@ use super::keys::{Cancel, FocusNext, FocusPrevious};
 use super::menu::{Menu, MenuEntry};
 use crate::assets::Icon;
 use crate::theme::{STATUS_BAR_HEIGHT, theme};
-use crate::ui::button::icon_button;
+use crate::ui::button::{button, icon_button};
 use crate::ui::test_id::TestId as _;
 
 pub const CONTEXT: &str = "Dialog";
 const TOAST_TIME: Duration = Duration::from_secs(6);
+/// A toast that offers something stays longer: it can come while the user is busy.
+const ACTION_TOAST_TIME: Duration = Duration::from_secs(30);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ToastKind {
@@ -27,10 +30,28 @@ pub enum ToastKind {
     Error,
 }
 
+type OnToastAction = Rc<dyn Fn(&mut Window, &mut App)>;
+
+/// A button in a toast, which closes it.
+pub struct ToastAction {
+    label: &'static str,
+    run: OnToastAction,
+}
+
+impl ToastAction {
+    pub fn new(label: &'static str, run: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        Self {
+            label,
+            run: Rc::new(run),
+        }
+    }
+}
+
 struct Toast {
     id: usize,
     kind: ToastKind,
     text: SharedString,
+    action: Option<ToastAction>,
     _expiry: Task<()>,
 }
 
@@ -123,17 +144,44 @@ impl Overlays {
         text: impl Into<SharedString>,
         cx: &mut Context<Self>,
     ) {
+        self.add_toast(kind, text.into(), None, cx);
+    }
+
+    /// A toast with a button.
+    pub fn toast_with_action(
+        &mut self,
+        kind: ToastKind,
+        text: impl Into<SharedString>,
+        action: ToastAction,
+        cx: &mut Context<Self>,
+    ) {
+        self.add_toast(kind, text.into(), Some(action), cx);
+    }
+
+    fn add_toast(
+        &mut self,
+        kind: ToastKind,
+        text: SharedString,
+        action: Option<ToastAction>,
+        cx: &mut Context<Self>,
+    ) {
+        let time = if action.is_some() {
+            ACTION_TOAST_TIME
+        } else {
+            TOAST_TIME
+        };
         let id = self.next_toast;
         self.next_toast += 1;
         let expiry = cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(TOAST_TIME).await;
+            cx.background_executor().timer(time).await;
             // Gone only while the application quits.
             let _ = this.update(cx, |this, cx| this.dismiss_toast(id, cx));
         });
         self.toasts.push(Toast {
             id,
             kind,
-            text: text.into(),
+            text,
+            action,
             _expiry: expiry,
         });
         cx.notify();
@@ -177,6 +225,19 @@ impl Overlays {
                         .bg(color),
                 )
                 .child(div().flex_1().min_w_0().child(toast.text.clone()))
+                .children(toast.action.as_ref().map(|action| {
+                    let run = Rc::clone(&action.run);
+                    button(
+                        "toast-action",
+                        action.label,
+                        cx.listener(move |this, _, window, cx| {
+                            this.dismiss_toast(id, cx);
+                            // It may use the overlays, which are being changed here.
+                            let run = Rc::clone(&run);
+                            window.defer(cx, move |window, cx| run(window, cx));
+                        }),
+                    )
+                }))
                 .child(icon_button(
                     "dismiss-toast",
                     Icon::Close,

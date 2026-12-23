@@ -29,6 +29,7 @@ pub mod headroom_overlay;
 pub mod index;
 pub mod library_file;
 pub mod mask_inference;
+pub mod merge_photos;
 pub mod models;
 pub mod named_files;
 pub mod noise_cache;

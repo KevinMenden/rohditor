@@ -16,6 +16,7 @@ mod export_presets;
 mod headroom;
 mod mask_tint;
 mod masks;
+mod merge;
 mod models;
 mod object_selection;
 mod optics;
@@ -66,6 +67,7 @@ pub use copy_paste::{SettingsPasted, without as without_photo};
 pub use display::Display;
 use display::DisplaySlot;
 pub use editing::EditPhase;
+pub use merge::{MergeChoices, MergeEnded, MergeProgress};
 pub use presets::PresetEntry;
 use presets::Presets;
 use renderer::Renderer;
@@ -84,7 +86,7 @@ pub struct SessionWorkers {
     saves: Saves,
     smart_previews: SmartPreviewWriter,
     woken: Woken,
-    /// Wakes the session for the batch export, which has a worker of its own.
+    /// Wakes the session for the batch export and the merge, which have workers of their own.
     wake: WakeFn,
     neural: Option<Arc<NeuralDemosaicer>>,
     /// Runs the segmentation models of the AI masks (subject, sky).
@@ -163,6 +165,8 @@ pub struct Session {
     export_presets: ExportPresetStore,
     /// The batch export that is running.
     batch: Option<batch::ActiveBatch>,
+    /// The merge that is running.
+    merge: Option<merge::ActiveMerge>,
     wake: WakeFn,
     neural: Option<Arc<NeuralDemosaicer>>,
     /// Makes the AI masks of the open document.
@@ -232,6 +236,7 @@ impl Session {
             batch_naming: last_export.choices.naming,
             export_presets,
             batch: None,
+            merge: None,
             wake: workers.wake,
             neural: workers.neural,
             masks: workers.masks,
@@ -451,6 +456,7 @@ impl Session {
         self.process_worker_events();
         self.process_mask_events();
         self.process_batch_events(cx);
+        self.process_merge_events(cx);
         self.announce_pick(cx);
         self.grab_sampled_tone(cx);
         for saved in self.saves.process_results(self.document.as_mut()) {
@@ -458,6 +464,7 @@ impl Session {
             cx.emit(SidecarSaved(saved));
         }
         self.begin_batch(cx);
+        self.begin_merge(cx);
         let mut delays = Vec::new();
         if let Some(document) = self.document.as_mut() {
             self.tool.sync(document.edits.recipe());

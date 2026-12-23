@@ -23,6 +23,7 @@ mod gallery;
 mod headroom;
 mod light;
 mod masks;
+mod merge_photos;
 mod metadata;
 mod optics;
 mod photo_pair;

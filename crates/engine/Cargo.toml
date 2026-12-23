@@ -18,6 +18,7 @@ rohditor-demosaic = { path = "../demosaic" }
 rohditor-edit = { path = "../edit" }
 rohditor-gpu = { path = "../gpu" }
 rohditor-image = { path = "../image" }
+rohditor-merge = { path = "../merge" }
 rohditor-neural = { path = "../neural" }
 rohditor-plugin = { path = "../plugin" }
 rohditor-raw = { path = "../raw" }
