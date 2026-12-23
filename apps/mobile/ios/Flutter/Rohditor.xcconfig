@@ -1,0 +1,8 @@
+// Settings of the Runner app, shared by Debug.xcconfig and Release.xcconfig.
+PRODUCT_BUNDLE_IDENTIFIER = io.github.kevinmenden.rohditorMobile
+
+// The Rust library is built for Apple Silicon simulators only.
+EXCLUDED_ARCHS[sdk=iphonesimulator*] = i386 x86_64
+
+// Your own signing team and bundle id, not checked in (apps/mobile/README.md).
+#include? "Local.xcconfig"
