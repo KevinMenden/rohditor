@@ -10,8 +10,9 @@
 use gpui::Context;
 use rohditor_engine::coordinator::WorkerEvent;
 use rohditor_engine::open_document::{BeforeBaseline, ComparisonEvent, OpenDocument};
+use rohditor_engine::preview::PreviewSource;
 use rohditor_engine::view::{
-    ComparisonMode, ComparisonView, FittedImage, PhotoSide, ViewRect, ViewState,
+    CandidateFrame, ComparisonMode, ComparisonView, FittedImage, PhotoSide, ViewRect, ViewState,
 };
 
 use super::Session;
@@ -85,14 +86,16 @@ impl Session {
     }
 
     /// Show one pixel of the unlinked candidate per device pixel, once it is rendered at source
-    /// resolution.
+    /// resolution. When it cannot be, its view stays as it is.
     pub fn show_candidate_actual_size(&mut self, cx: &mut Context<Self>) {
         self.render_candidate_at_source_scale(true);
-        let awaits = self
+        if let Some(frame) = self
             .document
             .as_ref()
-            .is_some_and(OpenDocument::candidate_awaits_source_scale);
-        self.comparison.show_candidate_actual_size(awaits);
+            .and_then(OpenDocument::candidate_source_scale)
+        {
+            self.comparison.show_candidate_actual_size(frame);
+        }
         cx.notify();
     }
 
@@ -125,7 +128,9 @@ impl Session {
         let replaces = document.candidate().is_some();
         document.set_candidate(&self.renderer.coordinator, candidate);
         self.display.clear_before();
-        if !replaces {
+        if replaces {
+            self.comparison.candidate_replaced();
+        } else {
             self.comparison.stop();
             self.comparison.toggle(ComparisonMode::SideBySide);
         }
@@ -226,8 +231,14 @@ impl Session {
             ComparisonEvent::Handled { image } => {
                 if let Some(image) = image {
                     if document.candidate().is_some() {
-                        self.comparison
-                            .candidate_frame_ready([image.width as f32, image.height as f32]);
+                        let source_scale = document
+                            .comparison()
+                            .and_then(|comparison| comparison.preview().source)
+                            .is_some_and(PreviewSource::is_source_scale);
+                        self.comparison.candidate_frame_ready(CandidateFrame {
+                            size: [image.width as f32, image.height as f32],
+                            source_scale,
+                        });
                     }
                     self.display
                         .show_before_image(image.width, image.height, &image.pixels);

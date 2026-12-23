@@ -171,6 +171,31 @@ impl ComparisonLayout {
     }
 }
 
+/// A frame of the candidate that arrived.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CandidateFrame {
+    /// In pixels.
+    pub size: Pair,
+    /// It has the photo's full resolution, not that of the fitted preview.
+    pub source_scale: bool,
+}
+
+impl CandidateFrame {
+    const fn long_edge(self) -> f32 {
+        self.size[0].max(self.size[1])
+    }
+}
+
+/// The source-scale frame of a candidate that is asked to be at Source 1:1.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SourceScaleFrame {
+    Shown,
+    /// Still to come; the fitted one may be shown meanwhile.
+    Awaited,
+    /// It cannot be rendered, so the fitted one is shown instead.
+    Refused,
+}
+
 /// Whether and how the viewport compares, and where the split divider is.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ComparisonView {
@@ -182,8 +207,13 @@ pub struct ComparisonView {
     own_view: Option<ViewState>,
     /// The unlinked candidate goes to 100% when its source-scale frame arrives.
     awaits_actual_size: bool,
-    /// The size of the last frame of a candidate, in pixels.
-    candidate_frame: Option<Pair>,
+    /// The last frame of a candidate.
+    candidate_frame: Option<CandidateFrame>,
+    /// That frame is of the candidate before this one.
+    candidate_replaced: bool,
+    /// The candidate has only a fitted frame, in place of the source-scale one of a candidate
+    /// before it: how many times as long that fitted frame's long edge was as the replaced one's.
+    fallback_factor: Option<f32>,
     /// The photo that ratings and other marks go to, when two are compared.
     active_side: PhotoSide,
 }
@@ -196,6 +226,8 @@ impl Default for ComparisonView {
             own_view: None,
             awaits_actual_size: false,
             candidate_frame: None,
+            candidate_replaced: false,
+            fallback_factor: None,
             active_side: PhotoSide::default(),
         }
     }
@@ -220,6 +252,7 @@ impl ComparisonView {
         self.mode = None;
         self.link();
         self.candidate_frame = None;
+        self.candidate_replaced = false;
         self.active_side = PhotoSide::default();
     }
 
@@ -262,40 +295,74 @@ impl ComparisonView {
     pub fn link(&mut self) {
         self.own_view = None;
         self.awaits_actual_size = false;
+        self.fallback_factor = None;
     }
 
     /// Fit the unlinked candidate into its pane.
     pub fn fit_candidate(&mut self) {
         self.awaits_actual_size = false;
+        self.fallback_factor = None;
         if let Some(view) = self.own_view.as_mut() {
             view.fit();
         }
     }
 
-    /// Show the unlinked candidate at 100%, or once its next frame arrives when its source-scale
-    /// one is still to come (`awaits_frame`).
-    pub fn show_candidate_actual_size(&mut self, awaits_frame: bool) {
-        if let Some(view) = self.own_view.as_mut() {
-            self.awaits_actual_size = awaits_frame;
-            if !awaits_frame {
-                view.actual_size();
-            }
-        }
-    }
-
-    /// A frame of the candidate of `size` pixels arrived. An unlinked view keeps showing the same
-    /// place equally large, also when a source-scale frame replaces a fitted one or the other way
-    /// round, unless it waits to go to 100%.
-    pub fn candidate_frame_ready(&mut self, size: Pair) {
-        let previous = self.candidate_frame.replace(size);
+    /// Show the unlinked candidate at 100%: at once when its source-scale frame is shown, or when
+    /// that arrives. When it cannot be rendered the view stays as it is.
+    pub fn show_candidate_actual_size(&mut self, frame: SourceScaleFrame) {
         let Some(view) = self.own_view.as_mut() else {
             return;
         };
-        if std::mem::take(&mut self.awaits_actual_size) {
+        self.awaits_actual_size = frame == SourceScaleFrame::Awaited;
+        if frame == SourceScaleFrame::Shown {
             view.actual_size();
-        } else if let Some(previous) = previous {
-            let long_edge = |[width, height]: Pair| width.max(height);
-            view.image_resized(long_edge(size) / long_edge(previous));
+        }
+    }
+
+    /// Another photo takes the candidate's place; its frames are still to come.
+    pub const fn candidate_replaced(&mut self) {
+        self.candidate_replaced = true;
+    }
+
+    /// A frame of the candidate arrived. An unlinked view that waits to go to 100% does so with
+    /// a source-scale frame; a fitted one means that there will be none.
+    ///
+    /// Otherwise it keeps showing the same place. That place stays equally large when a frame of
+    /// the other resolution arrives. Another photo at the same resolution keeps the zoom instead,
+    /// whatever its size, so that 100% stays 100%, also after photos in between that could only be
+    /// shown fitted.
+    pub fn candidate_frame_ready(&mut self, frame: CandidateFrame) {
+        let previous = self.candidate_frame.replace(frame);
+        let another_photo = std::mem::take(&mut self.candidate_replaced);
+        let awaited = std::mem::take(&mut self.awaits_actual_size);
+        let fallback = self.fallback_factor;
+        if frame.source_scale {
+            self.fallback_factor = None;
+        }
+        let Some(view) = self.own_view.as_mut() else {
+            return;
+        };
+        if awaited && frame.source_scale {
+            view.actual_size();
+            return;
+        }
+        let Some(previous) = previous else {
+            return;
+        };
+        let resized = frame.long_edge() / previous.long_edge();
+        let factor = match (previous.source_scale, frame.source_scale) {
+            _ if !another_photo => resized,
+            (true, false) => {
+                self.fallback_factor = Some(resized);
+                resized
+            }
+            // Take back what the fallback did to the zoom.
+            (false, true) => fallback.map_or(resized, f32::recip),
+            _ => 1.0,
+        };
+        view.image_resized(factor);
+        if another_photo {
+            view.scale_pan([0, 1].map(|axis| frame.size[axis] / (previous.size[axis] * factor)));
         }
     }
 
@@ -385,6 +452,20 @@ mod tests {
         origin: [100.0, 40.0],
         size: [800.0, 600.0],
     };
+
+    fn fitted_frame(size: Pair) -> CandidateFrame {
+        CandidateFrame {
+            size,
+            source_scale: false,
+        }
+    }
+
+    fn source_frame(size: Pair) -> CandidateFrame {
+        CandidateFrame {
+            size,
+            source_scale: true,
+        }
+    }
 
     fn view(mode: ComparisonMode) -> ComparisonView {
         let mut view = ComparisonView::default();
@@ -694,7 +775,7 @@ mod tests {
         edit.zoom_by(0.25, [640.0, 400.0], fitted.size, None, 700.0);
         edit.pan_by(0.25, [640.0, 400.0], fitted.size, [40.0, -25.0]);
         let mut view = ComparisonView::default();
-        view.candidate_frame_ready(fitted.size);
+        view.candidate_frame_ready(fitted_frame(fitted.size));
         view.unlink(&edit, fitted, fitted);
 
         let center = [320.0, 200.0];
@@ -703,10 +784,9 @@ mod tests {
             own.placement(fit_scale, center, size)
         };
         let before = place(&view, 0.25, fitted.size);
-        view.candidate_frame_ready([6_400.0, 4_000.0]);
+        view.candidate_frame_ready(source_frame([6_400.0, 4_000.0]));
         assert_eq!(place(&view, 0.1, [6_400.0, 4_000.0]), before);
-        // A portrait photo of the same size keeps the zoom and the pan.
-        view.candidate_frame_ready([1_600.0, 2_560.0]);
+        view.candidate_frame_ready(fitted_frame(fitted.size));
         assert_eq!(view.unlinked_view(), Some(edit));
     }
 
@@ -717,26 +797,73 @@ mod tests {
             fit_scale: 0.25,
         };
         let mut view = ComparisonView::default();
-        view.show_candidate_actual_size(false);
+        view.show_candidate_actual_size(SourceScaleFrame::Shown);
         assert_eq!(view.unlinked_view(), None, "it is linked");
-        view.candidate_frame_ready(image.size);
+        view.candidate_frame_ready(fitted_frame(image.size));
         view.unlink(&ViewState::default(), image, image);
 
         let at_100_percent =
             |view: &ComparisonView| view.unlinked_view().is_some_and(|own| own.is_actual_size());
-        view.show_candidate_actual_size(true);
+        view.show_candidate_actual_size(SourceScaleFrame::Awaited);
         assert!(!at_100_percent(&view), "the fitted frame is still shown");
-        view.candidate_frame_ready([6_400.0, 4_000.0]);
+        view.candidate_frame_ready(source_frame([6_400.0, 4_000.0]));
         assert!(at_100_percent(&view));
 
         view.fit_candidate();
-        view.show_candidate_actual_size(false);
+        view.show_candidate_actual_size(SourceScaleFrame::Refused);
+        assert!(view.unlinked_view().is_some_and(|own| own.is_fit()));
+        view.show_candidate_actual_size(SourceScaleFrame::Shown);
         assert!(at_100_percent(&view));
 
         // Fit takes the wait back.
-        view.show_candidate_actual_size(true);
+        view.show_candidate_actual_size(SourceScaleFrame::Awaited);
         view.fit_candidate();
-        view.candidate_frame_ready(image.size);
+        view.candidate_frame_ready(fitted_frame(image.size));
         assert!(view.unlinked_view().is_some_and(|own| own.is_fit()));
+
+        // So does a fitted frame, which arrives when there is no source-scale one.
+        view.show_candidate_actual_size(SourceScaleFrame::Awaited);
+        view.candidate_frame_ready(fitted_frame(image.size));
+        assert!(view.unlinked_view().is_some_and(|own| own.is_fit()));
+        view.candidate_frame_ready(source_frame([6_400.0, 4_000.0]));
+        assert!(view.unlinked_view().is_some_and(|own| own.is_fit()));
+    }
+
+    #[test]
+    fn the_next_candidate_keeps_100_percent_and_the_relative_place_at_another_size() {
+        let image = FittedImage {
+            size: [6_000.0, 4_000.0],
+            fit_scale: 0.1,
+        };
+        let mut edit = ViewState::default();
+        edit.actual_size();
+        edit.pan_by(0.1, [600.0, 400.0], image.size, [1_500.0, -400.0]);
+        let mut view = ComparisonView::default();
+        view.candidate_frame_ready(source_frame(image.size));
+        view.unlink(&edit, image, image);
+        let own = |view: &ComparisonView| view.unlinked_view().expect("unlinked");
+
+        // The same size changes nothing.
+        view.candidate_replaced();
+        view.candidate_frame_ready(source_frame(image.size));
+        assert_eq!(own(&view), edit);
+
+        view.candidate_replaced();
+        view.candidate_frame_ready(source_frame([3_000.0, 1_000.0]));
+        assert!(own(&view).is_actual_size());
+        assert_eq!(own(&view).pan(), [750.0, -100.0]);
+
+        // The next one can only be shown fitted: its enlarged preview fills the same space.
+        view.candidate_replaced();
+        view.candidate_frame_ready(fitted_frame([1_500.0, 500.0]));
+        assert_eq!(own(&view).scale(1.0), 2.0);
+        assert_eq!(own(&view).pan(), [750.0, -100.0]);
+
+        // Another one like it, and then one of a third size at 100% again.
+        view.candidate_replaced();
+        view.candidate_frame_ready(fitted_frame([1_200.0, 400.0]));
+        view.candidate_replaced();
+        view.candidate_frame_ready(source_frame([4_000.0, 2_000.0]));
+        assert!(own(&view).is_actual_size());
     }
 }

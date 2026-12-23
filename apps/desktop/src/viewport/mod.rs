@@ -27,8 +27,8 @@ use gpui::{
 };
 use rohditor_engine::open_document::OpenDocument;
 use rohditor_engine::view::{
-    ComparisonLayout, ComparisonMode, ImagePlacement, Pane, PhotoSide, ViewRect, ViewState,
-    fit_scale,
+    ComparisonLayout, ComparisonMode, ImagePlacement, Pane, PhotoSide, SourceScaleFrame, ViewRect,
+    ViewState, fit_scale,
 };
 
 use crate::library::Library;
@@ -432,16 +432,13 @@ fn candidate_note(
         Some("could not be opened")
     } else if !shown {
         Some("opening…")
-    } else if open.candidate_awaits_source_scale() {
-        // So that the enlarged fitted preview isn't taken for a photo that is out of focus.
-        Some("loading 1:1…")
-    } else if open
-        .comparison()
-        .is_some_and(|comparison| comparison.source_scale_refused())
-    {
-        Some("no 1:1 view, shown softer")
     } else {
-        None
+        match open.candidate_source_scale()? {
+            // So that the enlarged fitted preview isn't taken for a photo that is out of focus.
+            SourceScaleFrame::Awaited => Some("loading 1:1…"),
+            SourceScaleFrame::Refused => Some("no 1:1 view, shown softer"),
+            SourceScaleFrame::Shown => None,
+        }
     }
 }
 
