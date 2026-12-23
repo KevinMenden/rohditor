@@ -37,6 +37,24 @@ _Avoid_: display-encoded, output RGB
 **Extended linear RGB**:
 A linear, display-referred image whose values may exceed 1.0, used for HDR output.
 
+### Merging photos
+
+**Burst**:
+Several **Raw frames** of the same scene, taken right after each other by one camera with the same exposure (`check_compatible` in `rohditor-merge`).
+_Avoid_: series, stack (that is for focus or stars)
+
+**Merge**:
+Combining a **Burst** into one new **Raw frame** with less noise, before any editing (`BurstMerge` in `rohditor-merge`). The result is a **Mosaic** again, with its samples scaled to use 16 bits.
+_Avoid_: stack, fuse
+
+**Base photo**:
+The frame of a **Burst** that a **Merge** aligns the others to. The result shows its moment: what does not match it is left out. The sharpest frame makes the best one (`sharpness` in `rohditor-merge`).
+_Avoid_: reference frame, base (that is the pipeline's **Base**)
+
+**Site plane**:
+The samples of one of the four sites of a mosaic's 2x2 blocks, as an image of half the width and height. A **Merge** shifts frames by whole site-plane pixels, so the colors of the **Mosaic** never mix.
+_Avoid_: channel, color plane
+
 ### Pipeline
 
 **Develop**:
