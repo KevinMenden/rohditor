@@ -16,6 +16,9 @@ Flutter 3.50.4 (`.github/workflows/mobile.yml` pins the version CI uses), and fo
 For iOS, on a Mac with Apple Silicon:
 
 - Xcode with an iOS simulator (`flutter doctor`).
+- `sudo xcode-select -s /Applications/Xcode.app/Contents/Developer`. With only the Command Line Tools
+  selected, the build cannot find the iOS SDK and fails with misleading errors ("No element", or a
+  missing Development Team).
 - `rustup target add aarch64-apple-ios aarch64-apple-ios-sim`
 
 ## Build and run on Android
