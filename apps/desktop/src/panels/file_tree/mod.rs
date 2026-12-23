@@ -13,7 +13,7 @@ use rohditor_engine::catalog::folder_tree::{TreeNavigation, TreeRowKind};
 use crate::actions::{OpenFolder, RefreshFolders};
 use crate::library::Library;
 use crate::panels::photo_menu::{
-    add_to_album, export_selection, paste_settings, path_entries, sync_settings,
+    add_to_album, export_selection, merge_photos, paste_settings, path_entries, sync_settings,
 };
 use crate::session::Session;
 use crate::theme::{SMALL_FONT_SIZE, theme};
@@ -127,6 +127,9 @@ impl FileTreePanel {
             entries.push(export_selection());
             entries.push(paste_settings());
             entries.push(sync_settings());
+            if self.library.read(cx).selected_count() >= 2 {
+                entries.push(merge_photos());
+            }
         }
         entries.extend(path_entries(path));
         if matches!(kind, TreeRowKind::Folder { .. }) {

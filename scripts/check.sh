@@ -39,7 +39,7 @@ assert_no_dependencies rohditor-plugin 'rohditor-(core|gpu|engine|app-dirs|cli|d
 # The phone app reads and writes sidecars, so their format knows only the recipe types.
 assert_no_dependencies rohditor-sidecar \
     'rohditor-(core|gpu|engine|app-dirs|cli|desktop|mobile|raw|demosaic|highlight|optics|catalog|detail)'
-# Sync knows sidecars as files and leaves the network to its providers.
+# Sync knows sidecars as files, and the phone app uses it.
 assert_no_dependencies rohditor-cloud \
     'rohditor-(core|gpu|engine|app-dirs|cli|desktop|mobile|raw|demosaic|highlight|optics|catalog|detail)'
 assert_no_dependencies rohditor-catalog 'rohditor-(core|gpu|engine|app-dirs|cli|desktop)'

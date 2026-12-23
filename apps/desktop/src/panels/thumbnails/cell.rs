@@ -18,7 +18,7 @@ use crate::assets::Icon;
 use crate::library::{Library, ShownPhoto};
 use crate::panels::photo_menu::{
     add_to_album, compare_photos, create_virtual_copy, delete_virtual_copy, export_selection,
-    paste_settings, path_entries, remove_from_album, sync_settings,
+    merge_photos, paste_settings, path_entries, remove_from_album, sync_settings,
 };
 use crate::theme::{RADIUS, SMALL_FONT_SIZE, theme};
 use crate::ui::button::icon;
@@ -174,6 +174,7 @@ fn show_menu(
     }
     if library.read(cx).selected_count() >= 2 {
         entries.push(compare_photos());
+        entries.push(merge_photos());
     }
     if library.read(cx).shown_album().is_some() {
         entries.push(remove_from_album());

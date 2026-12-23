@@ -6,8 +6,9 @@ use std::time::Instant;
 use anyhow::{Context, Result, bail};
 use clap::{Args, ValueEnum};
 use rohditor_core::{paths_refer_to_same_file, write_dng_file};
-use rohditor_merge::{BurstMerge, MergeStrength, check_compatible, sharpness};
-use rohditor_raw::{RawDecoder, RawFrame, RawlerDecoder};
+use rohditor_engine::merge_photos::{BurstFiles, MergeStep, merged_path};
+use rohditor_merge::MergeStrength;
+use rohditor_raw::{RawDecoder as _, RawlerDecoder};
 
 use super::inputs::resolve_inputs;
 use super::output::write_stdout;
@@ -60,9 +61,6 @@ fn parse_strength(value: &str) -> Result<f32, String> {
 
 pub(super) fn merge(arguments: &MergeArguments) -> Result<()> {
     let photos = resolve_inputs(&arguments.photos, false)?;
-    if photos.len() < 2 {
-        bail!("merging needs at least two different photos");
-    }
     let chosen = arguments
         .base
         .as_deref()
@@ -73,16 +71,21 @@ pub(super) fn merge(arguments: &MergeArguments) -> Result<()> {
         check_output(output, &photos, arguments.force)?;
     }
     let decoder = RawlerDecoder::default();
-    check_photos(&decoder, &photos, chosen.unwrap_or(0))?;
+    let burst = BurstFiles {
+        decoder: &decoder,
+        photos: &photos,
+        is_cancelled: &|| false,
+    };
+    burst.check(chosen.unwrap_or(0))?;
 
     let base = match chosen {
         Some(base) => base,
-        None => sharpest(&decoder, &photos)?,
+        None => burst.sharpest(&mut report)?,
     };
     let output = match &arguments.output {
         Some(output) => output.clone(),
         None => {
-            let output = default_output(&photos[base])?;
+            let output = merged_path(&photos[base]);
             check_output(&output, &photos, arguments.force)?;
             output
         }
@@ -90,13 +93,9 @@ pub(super) fn merge(arguments: &MergeArguments) -> Result<()> {
     eprintln!("Base photo: {}", photos[base].display());
 
     let started = Instant::now();
+    let strength = MergeStrength::new(arguments.strength);
     let merged = match arguments.mode {
-        MergeMode::LessNoise => merge_for_less_noise(
-            &decoder,
-            &photos,
-            base,
-            MergeStrength::new(arguments.strength),
-        )?,
+        MergeMode::LessNoise => burst.merge(base, strength, &mut report)?,
     };
     // The merged photo shows the base's moment, so the base's preview stands for it.
     let preview = decoder
@@ -109,6 +108,17 @@ pub(super) fn merge(arguments: &MergeArguments) -> Result<()> {
         output.display(),
         started.elapsed().as_secs_f64()
     ))
+}
+
+fn report(step: MergeStep) {
+    match step {
+        MergeStep::MeasuringSharpness { number, total } => {
+            eprintln!("[{number}/{total}] measuring the sharpness");
+        }
+        MergeStep::Merging { number, total } => eprintln!("[{number}/{total}] merging"),
+        // Announced by the result.
+        MergeStep::Saving => {}
+    }
 }
 
 /// The place of `base` among `photos`, however its path is spelled.
@@ -146,87 +156,4 @@ fn check_output(output: &Path, photos: &[PathBuf], force: bool) -> Result<()> {
         );
     }
     Ok(())
-}
-
-/// `<name>-merged.dng` beside the base photo.
-fn default_output(base: &Path) -> Result<PathBuf> {
-    let name = base
-        .file_stem()
-        .with_context(|| format!("{} has no file name", base.display()))?;
-    let mut name = name.to_owned();
-    name.push("-merged.dng");
-    Ok(base.with_file_name(name))
-}
-
-/// Compares every photo with the one at `reference` by its metadata alone.
-fn check_photos(decoder: &RawlerDecoder, photos: &[PathBuf], reference: usize) -> Result<()> {
-    let probe = |photo: &Path| {
-        decoder
-            .probe(photo)
-            .with_context(|| format!("could not read {}", photo.display()))
-    };
-    let expected = probe(&photos[reference])?;
-    for photo in photos {
-        if let Err(mismatch) = check_compatible(&expected, &probe(photo)?) {
-            bail!(
-                "{} cannot be merged with {}: {mismatch}",
-                photo.display(),
-                photos[reference].display()
-            );
-        }
-    }
-    Ok(())
-}
-
-fn decode(decoder: &RawlerDecoder, photo: &Path) -> Result<RawFrame> {
-    decoder
-        .decode(photo)
-        .with_context(|| format!("could not decode {}", photo.display()))
-}
-
-/// The sharpest of `photos`, the first one if several are equally sharp. Photos are decoded one
-/// at a time and again for the merge, so a long burst does not have to fit in memory.
-fn sharpest(decoder: &RawlerDecoder, photos: &[PathBuf]) -> Result<usize> {
-    let mut best = (0, f64::NEG_INFINITY);
-    for (index, photo) in photos.iter().enumerate() {
-        eprintln!(
-            "[{}/{}] measuring the sharpness of {}",
-            index + 1,
-            photos.len(),
-            photo.display()
-        );
-        let score = sharpness(&decode(decoder, photo)?, &|| false)
-            .with_context(|| photo.display().to_string())?;
-        if score > best.1 {
-            best = (index, score);
-        }
-    }
-    Ok(best.0)
-}
-
-fn merge_for_less_noise(
-    decoder: &RawlerDecoder,
-    photos: &[PathBuf],
-    base: usize,
-    strength: MergeStrength,
-) -> Result<RawFrame> {
-    let frame = decode(decoder, &photos[base])?;
-    let mut burst = BurstMerge::new(frame, strength, &|| false)
-        .with_context(|| photos[base].display().to_string())?;
-    let others = photos
-        .iter()
-        .enumerate()
-        .filter(|(index, _)| *index != base);
-    for (done, (_, photo)) in others.enumerate() {
-        eprintln!(
-            "[{}/{}] merging {}",
-            done + 1,
-            photos.len() - 1,
-            photo.display()
-        );
-        burst
-            .add(&decode(decoder, photo)?, &|| false)
-            .with_context(|| photo.display().to_string())?;
-    }
-    Ok(burst.finish(&|| false)?)
 }

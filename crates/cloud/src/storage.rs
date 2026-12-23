@@ -101,10 +101,14 @@ pub enum StorageError {
         id: ItemId,
     },
 
-    #[error("the file is no longer in the cloud")]
+    #[error("the file or folder is no longer in the cloud")]
     NotFound,
 
+    /// The provider does not accept the sign-in, so nothing works until the user signs in again.
+    #[error("the sign-in to the cloud storage is no longer valid")]
+    SignInRequired,
+
     /// Anything that may work later, such as when the device is offline.
-    #[error("the cloud storage could not be reached: {0}")]
+    #[error("the cloud storage is not available: {0}")]
     Unavailable(String),
 }

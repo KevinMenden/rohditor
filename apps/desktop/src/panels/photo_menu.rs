@@ -5,7 +5,7 @@ use std::path::Path;
 use gpui::{Action, ClipboardItem};
 
 use crate::actions::{
-    AddToAlbum, ComparePhotos, CreateVirtualCopy, DeleteVirtualCopy, ExportSelection,
+    AddToAlbum, ComparePhotos, CreateVirtualCopy, DeleteVirtualCopy, ExportSelection, MergePhotos,
     PasteSettings, RemoveFromAlbum, SyncSettings,
 };
 use crate::ui::menu::MenuEntry;
@@ -38,6 +38,11 @@ pub fn delete_virtual_copy() -> MenuEntry {
 /// Exports the selected photos with one set of options.
 pub fn export_selection() -> MenuEntry {
     entry("Export Selection…", ExportSelection)
+}
+
+/// Merges the selected photos into a new one.
+pub fn merge_photos() -> MenuEntry {
+    entry("Merge Photos…", MergePhotos)
 }
 
 /// Pastes the copied settings onto the selected photos.

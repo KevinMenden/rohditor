@@ -1,9 +1,9 @@
 //! **Sync**: keeping a folder of **Sidecars** and **Smart previews** on this device the same as a
 //! folder in the cloud.
 //!
-//! This is the part that does not depend on the provider. A provider implements [`CloudStorage`]:
-//! list what changed, read a file, and write one only if nobody else has in the meantime.
-//! [`MemoryStorage`] is one for tests. [`SyncFolder`] does the rest:
+//! A provider implements [`CloudStorage`]: list what changed, read a file, and write one only if
+//! nobody else has in the meantime. [`OneDrive`] is one, and [`MemoryStorage`] is one for tests.
+//! [`SyncFolder`] does the rest, whatever the provider:
 //!
 //! - Sidecars go both ways. One that was edited on two devices is merged, with the version both
 //!   started from as the base, which [`SyncState`] keeps. When the edits conflict, the losing file
@@ -18,6 +18,7 @@
 
 mod file_kind;
 mod memory;
+mod onedrive;
 mod state;
 mod storage;
 mod sync;
@@ -25,6 +26,7 @@ mod sync;
 mod tests;
 
 pub use memory::MemoryStorage;
+pub use onedrive::{OneDrive, TokenProvider};
 pub use state::{StateError, SyncState};
 pub use storage::{
     Change, ChangeList, CloudStorage, Cursor, ItemId, RemoteFile, RemoteItem, StorageError,

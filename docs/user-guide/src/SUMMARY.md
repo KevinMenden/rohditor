@@ -25,6 +25,7 @@
 - [Ratings, labels and flags](library/ratings-labels-flags.md)
 - [Titles, captions and keywords](library/photo-metadata.md)
 - [Compare two photos](library/compare-photos.md)
+- [Merge photos](library/merge-photos.md)
 - [Export](library/export.md)
 - [Batch export](library/batch-export.md)
 

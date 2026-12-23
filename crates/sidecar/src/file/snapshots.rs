@@ -98,16 +98,25 @@ pub fn add_snapshot(
         if entries.len() >= MAX_SNAPSHOTS {
             return Err(SnapshotError::TooMany);
         }
-        let ids = entries.iter().filter_map(|entry| EntryHeader::of(entry).id);
-        let snapshot = Snapshot {
-            id: next_id(ids, unix_time_ms()),
-            name,
-            saved_at: unix_time(),
-            recipe: recipe.clone(),
-        };
-        entries.push(to_raw_value(&snapshot)?);
-        Ok(())
+        Ok(push(entries, name, recipe)?)
     })
+}
+
+/// Append `recipe` as a new snapshot, also when there are [`MAX_SNAPSHOTS`] already.
+pub(super) fn push(
+    entries: &mut Vec<Box<RawValue>>,
+    name: String,
+    recipe: &EditRecipe,
+) -> Result<(), serde_json::Error> {
+    let ids = entries.iter().filter_map(|entry| EntryHeader::of(entry).id);
+    let snapshot = Snapshot {
+        id: next_id(ids, unix_time_ms()),
+        name,
+        saved_at: unix_time(),
+        recipe: recipe.clone(),
+    };
+    entries.push(to_raw_value(&snapshot)?);
+    Ok(())
 }
 
 /// An id above those in use and not below the current time, so that the id of a snapshot that was

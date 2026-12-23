@@ -44,6 +44,7 @@ mod test_support;
 pub use burst::{BurstMerge, MergeStrength};
 pub use compatibility::{Mismatch, check_compatible};
 pub use sharpness::sharpness;
+pub use site_planes::check_supported;
 
 use rohditor_image::ImageError;
 use thiserror::Error;

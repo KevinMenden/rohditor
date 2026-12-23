@@ -20,6 +20,8 @@
 #
 # The agent in agent-panel is the scripted one of the UI tests, which needs no account.
 #
+# merge-photos needs photos of one camera: screenshots-merge.txt takes it, in the same way.
+#
 # Add the steps for a new page's screenshot at the end, and keep the window and the photo.
 
 window 1200 800
