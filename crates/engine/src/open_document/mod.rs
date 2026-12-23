@@ -50,7 +50,6 @@ use crate::disk_edit::DiskEdit;
 use crate::document::{EditSession, PreviewIntent, PreviewTicket};
 use crate::plugins::{PluginEditWarning, PluginRegistry};
 use crate::preview::{ComparisonPreview, DocumentPreview};
-use rohditor_sidecar::SnapshotList;
 
 /// An export in flight for the document.
 #[derive(Debug)]
@@ -101,7 +100,7 @@ pub struct OpenDocument {
     pub initialize_white_balance_from_metadata: bool,
     applied_preset: Option<presets::AppliedPreset>,
     /// The photo's snapshots, once [`Self::load_snapshots`] read them.
-    snapshots: SnapshotList,
+    snapshots: snapshots::Snapshots,
     camera_look: CameraLookState,
     noise: NoiseState,
     /// A picker's sample on its way from the worker.
@@ -145,7 +144,7 @@ impl OpenDocument {
             read_only: false,
             initialize_white_balance_from_metadata: false,
             applied_preset: None,
-            snapshots: SnapshotList::default(),
+            snapshots: snapshots::Snapshots::default(),
             camera_look: CameraLookState::default(),
             noise: NoiseState::default(),
             pending_pick: None,

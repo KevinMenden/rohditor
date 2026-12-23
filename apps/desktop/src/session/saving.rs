@@ -9,7 +9,8 @@ use gpui::{Context, EventEmitter};
 use rohditor_edit::EditRecipe;
 use rohditor_engine::disk_edit::DiskEdit;
 use rohditor_engine::open_document::OpenDocument;
-use rohditor_engine::persistence::{SaveJob, SaveWorker};
+use rohditor_engine::persistence::{SaveJob, SaveWorker, SnapshotChange, SnapshotResult};
+use rohditor_engine::wake::WakeFn;
 use rohditor_sidecar::PhotoId;
 
 use super::{Session, SidecarSaved};
@@ -28,6 +29,8 @@ pub struct Saves {
     worker: SaveWorker,
     /// Recipes handed to the worker and not yet confirmed, by photo identity.
     queued: HashMap<PhotoId, QueuedSave>,
+    /// The photo of each snapshot change that the worker has not finished.
+    snapshot_changes: Vec<PhotoId>,
 }
 
 struct QueuedSave {
@@ -44,10 +47,12 @@ pub struct WrittenSidecar {
 }
 
 impl Saves {
-    pub fn start() -> Result<Self> {
+    /// `wake` is called when the worker finished something.
+    pub fn start(wake: WakeFn) -> Result<Self> {
         Ok(Self {
-            worker: SaveWorker::new()?,
+            worker: SaveWorker::new(wake)?,
             queued: HashMap::new(),
+            snapshot_changes: Vec::new(),
         })
     }
 
@@ -142,10 +147,7 @@ impl Saves {
                 continue;
             };
             match result.result {
-                Ok(written) => {
-                    if written.kept_other {
-                        document.load_snapshots();
-                    }
+                Ok(_) => {
                     document
                         .edits
                         .mark_saved_if_current(result.revision, &result.recipe);
@@ -156,6 +158,30 @@ impl Saves {
         saved
     }
 
+    /// Have the stored snapshots of `photo` changed.
+    pub fn change_snapshots(
+        &mut self,
+        photo: PhotoId,
+        change: SnapshotChange,
+    ) -> Result<(), String> {
+        self.worker.change_snapshots(photo.clone(), change)?;
+        self.snapshot_changes.push(photo);
+        Ok(())
+    }
+
+    /// Whether a change to the snapshots of `photo` is still on its way to disk.
+    pub fn changing_snapshots(&self, photo: &PhotoId) -> bool {
+        self.snapshot_changes.contains(photo)
+    }
+
+    /// The snapshot changes that finished since the last call.
+    pub fn snapshot_results(&mut self) -> Vec<SnapshotResult> {
+        let results: Vec<_> = self.worker.try_snapshot_results().collect();
+        // The worker answers in order.
+        self.snapshot_changes.drain(..results.len());
+        results
+    }
+
     /// Finish the queued saves.
     pub fn shut_down(&mut self) {
         self.worker.shutdown();
@@ -163,11 +189,20 @@ impl Saves {
 }
 
 impl Session {
-    /// Mark the edits that arrived on disk as saved, and announce them.
+    /// Mark the edits that arrived on disk as saved, show the snapshot changes that did, and
+    /// announce them.
     pub(super) fn process_saves(&mut self, cx: &mut Context<Self>) {
-        for written in self.saves.process_results(self.document.as_mut()) {
+        let saved = self.saves.process_results(self.document.as_mut());
+        // Their lists can be older than the snapshots that the saves kept, so they come first.
+        self.process_snapshot_results(cx);
+        for written in saved {
             self.refresh_smart_preview(written.photo.path());
             if written.kept_other {
+                if let Some(document) = self.document.as_mut()
+                    && document.photo_id() == written.photo
+                {
+                    document.load_snapshots();
+                }
                 cx.emit(EditChangedOnDisk::KeptAsSnapshot(written.photo.clone()));
             }
             cx.emit(SidecarSaved(written.photo));

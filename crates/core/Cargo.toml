@@ -58,6 +58,7 @@ same-file.workspace = true
 [dev-dependencies]
 criterion.workspace = true
 rohditor-neural = { path = "../neural" }
+rohditor-smartpreview = { path = "../smartpreview", features = ["encode"] }
 tempfile = "3"
 
 [[bench]]

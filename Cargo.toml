@@ -6,6 +6,7 @@ members = [
     "crates/agent",
     "crates/app-dirs",
     "crates/catalog",
+    "crates/cloud",
     "crates/camera-profile",
     "crates/color",
     "crates/core",
@@ -46,8 +47,6 @@ bytemuck = "1.25"
 clap = { version = "4.5", features = ["derive"] }
 criterion = "=0.5.1"
 crc32fast = "1.5"
-# Deflate in pure Rust (the default backend), so it also builds for the phone targets.
-flate2 = "1.1"
 glob = "0.3"
 half = "=2.7.1"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
@@ -86,6 +85,16 @@ gpui_renderer_wgpu = { path = "apps/desktop/vendor/gpui_renderer_wgpu" }
 calloop = { git = "https://github.com/zed-industries/calloop", rev = "3759371fee14c40066d64777e2a36b6ffcc22590" }
 # Returns an error instead of panicking when an EGL call fails but reports EGL_SUCCESS.
 khronos-egl = { git = "https://github.com/zed-industries/khronos-egl", rev = "42214b36347b108fd9630ca6254b96dde59e04fe" }
+
+# JPEG XL: without this a debug build would take many seconds to write or read a smart preview.
+[profile.dev.package.jpegxl-sys]
+opt-level = 3
+[profile.dev.package.jxl]
+opt-level = 3
+[profile.dev.package.jxl_simd]
+opt-level = 3
+[profile.dev.package.jxl_transforms]
+opt-level = 3
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

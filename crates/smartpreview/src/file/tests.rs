@@ -8,10 +8,9 @@ use super::{
     read_smart_preview_metadata, smart_preview_path, write_smart_preview,
 };
 use crate::test_support::{metadata, synthetic_photo};
-use crate::{SmartPreview, SmartPreviewError};
+use crate::{MAX_LONG_EDGE, SmartPreview, SmartPreviewError};
 
-/// A 3x2 preview whose samples all differ and are exact half floats, so that swapped dimensions,
-/// rows or channels change it and rounding does not.
+/// A 3x2 preview whose samples all differ.
 fn small_preview() -> SmartPreview {
     let data = (0..18_u8).map(|i| f32::from(i) * 0.125 - 0.25).collect();
     let image = LinearRgbImage::new(3, 2, 9, LinearRgbSpace::CameraNative, data).unwrap();
@@ -58,7 +57,12 @@ fn a_file_round_trips_and_replaces_an_older_one() {
     let preview = small_preview();
     write_smart_preview(&path, &preview).unwrap();
 
-    assert_eq!(read_smart_preview(&path).unwrap(), preview);
+    let restored = read_smart_preview(&path).unwrap();
+    assert_eq!(restored.metadata(), preview.metadata());
+    let image = restored.image();
+    assert_eq!((image.width(), image.height()), (3, 2));
+    // The compression is lossy; `pixels` tests how close the samples stay.
+    assert!((image.pixel(2, 1).unwrap()[0] - preview.image().pixel(2, 1).unwrap()[0]).abs() < 0.1);
     assert_eq!(fs::read_dir(&directory.0).unwrap().count(), 1);
 }
 
@@ -84,10 +88,10 @@ fn a_path_without_a_file_name_has_no_smart_preview() {
 #[test]
 fn wrong_magic_and_unknown_versions_are_rejected() {
     let mut bytes = encode_smart_preview(&small_preview()).unwrap();
-    bytes[8] = 2;
+    bytes[8] = 1;
     assert!(matches!(
         decode_smart_preview(&bytes),
-        Err(SmartPreviewError::UnsupportedVersion { found: 2 })
+        Err(SmartPreviewError::UnsupportedVersion { found: 1 })
     ));
     bytes[0] = b'r';
     assert!(matches!(
@@ -134,7 +138,6 @@ fn truncated_data_is_rejected_at_every_length() {
 fn damaged_pixels_and_trailing_data_are_rejected() {
     let bytes = encode_smart_preview(&small_preview()).unwrap();
     let mut damaged = bytes.clone();
-    // The last bytes are the checksum of the pixel data.
     *damaged.last_mut().unwrap() ^= 1;
     let mut trailing = bytes;
     trailing.push(0);
@@ -172,18 +175,28 @@ fn pixel_bytes(bytes: &[u8]) -> usize {
     u64::from_le_bytes(bytes[16..24].try_into().unwrap()) as usize
 }
 
-/// The baseline for a lossy encoding (#595). Run with `--nocapture` to see the size.
+/// Large images take other paths through the decoder than small ones, and the square one is the
+/// largest that its memory limit must let through.
 #[test]
-fn size_of_a_full_size_synthetic_preview() {
-    let (width, height) = (2560, 1707);
-    let preview = SmartPreview::new(synthetic_photo(width, height), metadata()).unwrap();
+fn full_size_previews_are_small_and_can_be_read() {
+    for (width, height) in [(MAX_LONG_EDGE, 1707), (MAX_LONG_EDGE, MAX_LONG_EDGE)] {
+        let image = synthetic_photo(width, height);
+        let preview = SmartPreview::new(image, metadata()).unwrap();
 
-    let bytes = encode_smart_preview(&preview).unwrap().len();
+        let bytes = encode_smart_preview(&preview).unwrap();
+        let restored = decode_smart_preview(&bytes).unwrap();
 
-    let uncompressed = width * height * 6;
-    println!(
-        "synthetic {width}x{height} smart preview: {bytes} bytes ({:.0} % of 16-bit samples)",
-        100.0 * bytes as f64 / uncompressed as f64
-    );
-    assert!(bytes < uncompressed * 3 / 4);
+        assert!(bytes.len() < width * height, "{} bytes", bytes.len());
+        let image = restored.image();
+        assert_eq!((image.width(), image.height()), (width, height));
+        // The bright corner, far from the first group of the codestream.
+        let (x, y) = (width - 40, 20);
+        let (pixel, expected) = (
+            image.pixel(x, y).unwrap(),
+            preview.image().pixel(x, y).unwrap(),
+        );
+        for (value, expected) in pixel.iter().zip(expected) {
+            assert!((value - expected).abs() < 0.03, "{pixel:?}");
+        }
+    }
 }

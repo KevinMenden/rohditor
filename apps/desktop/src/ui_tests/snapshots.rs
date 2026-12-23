@@ -12,6 +12,12 @@ fn expose(harness: &mut Harness, pixels: f32) -> f32 {
     harness.exposure()
 }
 
+/// Lets the save worker finish the snapshot changes, and shows the list they left.
+fn changed(harness: &mut Harness) {
+    harness.wait_until("the snapshots", |session| !session.changing_snapshots());
+    harness.draw();
+}
+
 #[test]
 #[ignore = "requires a wgpu adapter and ROHDITOR_RAW"]
 fn snapshots_are_saved_applied_and_managed() {
@@ -29,7 +35,7 @@ fn snapshots_are_saved_applied_and_managed() {
     type_text(&mut harness, "bright");
     harness.capture("snapshot-form");
     harness.keys("enter");
-    harness.draw();
+    changed(&mut harness);
     harness.find("snapshot:bright");
 
     // Applying is one undo step.
@@ -37,7 +43,7 @@ fn snapshots_are_saved_applied_and_managed() {
     assert!(brighter > bright);
     harness.click("button:new-snapshot");
     harness.keys("enter");
-    harness.draw();
+    changed(&mut harness);
     harness.click("snapshot:bright");
     assert_eq!(harness.exposure(), bright);
     harness.keys("secondary-z");
@@ -47,7 +53,7 @@ fn snapshots_are_saved_applied_and_managed() {
     harness.open(second);
     harness.draw();
     assert_eq!(harness.lookup("snapshot:bright"), None);
-    harness.open(first);
+    harness.open(first.clone());
     harness.draw();
     harness.click("snapshot:bright");
     assert_eq!(harness.exposure(), bright);
@@ -59,13 +65,14 @@ fn snapshots_are_saved_applied_and_managed() {
     harness.click("menu:Rename…");
     type_text(&mut harness, "lighter");
     harness.keys("enter");
-    harness.draw();
+    changed(&mut harness);
 
     harness.click("snapshot:Snapshot 2");
     assert_eq!(harness.exposure(), brighter);
     harness.right_click("snapshot:lighter");
     harness.click("menu:Update with Current Edit…");
     harness.click("button:accept");
+    changed(&mut harness);
     harness.keys("secondary-z");
     assert_eq!(harness.exposure(), bright);
     harness.click("snapshot:lighter");
@@ -74,7 +81,21 @@ fn snapshots_are_saved_applied_and_managed() {
     harness.right_click("snapshot:lighter");
     harness.click("menu:Delete…");
     harness.click("button:accept");
+    changed(&mut harness);
     assert_eq!(harness.lookup("snapshot:lighter"), None);
     harness.find("snapshot:Snapshot 2");
     assert_eq!(harness.exposure(), brighter);
+
+    // A write that fails is told of, and the list stays what it was.
+    let sidecar = rohditor_sidecar::sidecar_path(&rohditor_sidecar::PhotoId::original(&first))
+        .expect("a path");
+    std::fs::write(sidecar, b"not json").expect("break the sidecar");
+    assert_eq!(harness.lookup("toast"), None);
+    harness.click("button:new-snapshot");
+    harness.keys("enter");
+    changed(&mut harness);
+    harness.find("toast");
+    harness.find("snapshot:Snapshot 2");
+    assert_eq!(harness.lookup("snapshot:Snapshot 3"), None);
+    harness.capture("snapshot-failed");
 }

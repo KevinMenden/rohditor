@@ -41,11 +41,11 @@ use super::controls::{Controls, FocusControls as _, drag_tracker};
 use super::metadata::MetadataPanel;
 use crate::actions::{ApplyPreset, ResetAdjustments};
 use crate::library::Library;
-use crate::session::{MixerColorPicked, PresetEntry, Session, SnapshotEntry};
+use crate::session::{MixerColorPicked, PresetEntry, Session, SnapshotChangeFailed, SnapshotEntry};
 use crate::theme::{DEVELOP_WIDTH, RADIUS, TAB_HEIGHT, theme};
 use crate::ui::button::link;
 use crate::ui::histogram::histogram;
-use crate::ui::overlays::Overlays;
+use crate::ui::overlays::{Overlays, ToastKind};
 use crate::ui::text_input::{Changed, TextInput};
 
 /// What the panel shows. Compared on every session change, so that the panel only redraws for
@@ -68,6 +68,8 @@ struct Model {
     /// The name and amount of the preset that was applied last.
     applied_preset: Option<(SharedString, f32)>,
     snapshots: Vec<SnapshotEntry>,
+    /// A change to them is being written.
+    changing_snapshots: bool,
     /// The neural demosaic develops this photo, so its denoise strength does something.
     neural: bool,
     /// The photo is linear (already demosaiced) data, so highlight
@@ -113,6 +115,7 @@ impl Model {
                 .applied_preset()
                 .map(|(name, amount)| (name.to_owned().into(), amount)),
             snapshots: session.snapshots(),
+            changing_snapshots: session.changing_snapshots(),
             neural: session.settings().demosaic() == DemosaicAlgorithm::Neural && !linear,
             linear,
         }
@@ -173,6 +176,13 @@ impl DevelopPanel {
                 panel.show_mixer_channel(picked.0, window, cx);
             },
         )
+        .detach();
+        cx.subscribe(&session, |panel, _, failed: &SnapshotChangeFailed, cx| {
+            let text = failed.0.clone();
+            panel.overlays.update(cx, |overlays, cx| {
+                overlays.toast(ToastKind::Error, text, cx);
+            });
+        })
         .detach();
         let search =
             cx.new(|cx| TextInput::new("Search adjustments", "Search…", String::new(), cx));

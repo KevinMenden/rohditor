@@ -30,6 +30,24 @@ linked into the Rohditor binaries, whose complete source is available under
 GPL-3.0-or-later. The source and license text are available at
 <https://github.com/dnglab/dnglab>.
 
+## JPEG XL (libjxl, jpegxl-rs, jxl-rs)
+
+Rohditor stores smart previews as JPEG XL. The desktop app and the command line write them with
+libjxl, copyright (c) the JPEG XL Project Authors, licensed under the BSD 3-Clause License
+(<https://github.com/libjxl/libjxl>), through the `jpegxl-rs` crate, licensed under
+GPL-3.0-or-later (<https://github.com/inflation/jpegxl-rs>). All apps read them with the `jxl`
+crate, copyright (c) the JPEG XL Project Authors, licensed under the BSD 3-Clause License
+(<https://github.com/libjxl/jxl-rs>).
+
+libjxl is linked statically, together with these libraries that its source contains:
+
+- Highway, copyright (c) the Highway Project Authors, under the Apache License 2.0 or the BSD
+  3-Clause License (<https://github.com/google/highway>)
+- Brotli, copyright (c) 2009, 2010, 2013-2016 by the Brotli Authors, under the MIT License
+  (<https://github.com/google/brotli>)
+- skcms, copyright (c) 2018 Google Inc., under the BSD 3-Clause License
+  (<https://skia.googlesource.com/skcms>)
+
 ## lensfun-rs 0.7.0
 
 Rohditor uses the pure-Rust `lensfun` crate, version 0.7.0, for Lensfun
