@@ -57,7 +57,7 @@ fn mixer_channel(
                 &job.recipe,
                 job.position,
             )
-            .ok_or_else(|| "That color is too neutral for the color mixer".to_owned())
+            .ok_or_else(|| "That color is too neutral to pick".to_owned())
         },
     )
 }

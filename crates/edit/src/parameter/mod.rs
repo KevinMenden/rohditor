@@ -371,18 +371,14 @@ impl Parameter {
     }
 
     /// Whether this parameter has an effect in `recipe`, given its enabling
-    /// parameter (`depends_on`) and whether black and white mode is on, which
-    /// takes the place of saturation, vibrance and the color mixer.
+    /// parameter (`depends_on`) and whether its section has one
+    /// ([`RecipeSection::has_effect`]).
     #[must_use]
     pub fn has_effect(self, recipe: &EditRecipe, defaults: &EditRecipe) -> bool {
-        let black_and_white = recipe.color.black_and_white.enabled;
-        match self.section() {
-            RecipeSection::BlackAndWhite => black_and_white,
-            RecipeSection::Saturation | RecipeSection::ColorMixer => !black_and_white,
-            _ => self
+        self.section().has_effect(recipe)
+            && self
                 .depends_on()
-                .is_none_or(|amount| amount.get(recipe, defaults) != 0.0),
-        }
+                .is_none_or(|amount| amount.get(recipe, defaults) != 0.0)
     }
 
     /// Whether `recipe` has another value than `defaults`.
