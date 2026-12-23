@@ -1,0 +1,23 @@
+# Test plugin that copies the built-in Saturation and Vibrance step, to qualify the plugin stage
+# against the CPU reference (not a workspace member: it builds for wasm32-wasip2). Rebuild
+# `../saturation-plugin/plugin.wasm` with `../build.sh` after changing it.
+[package]
+name = "rohditor-plugin-saturation-guest"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+rohditor-plugin-sdk = { path = "../../../../../sdk/rohditor-plugin-sdk" }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"
+
+[workspace]
