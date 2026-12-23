@@ -14,10 +14,11 @@ mod storage;
 pub mod xmp;
 
 pub use file::{
-    MAX_SNAPSHOTS, SavedEdit, SidecarError, Snapshot, SnapshotError, SnapshotList, add_snapshot,
-    create_copy, delete_copy, delete_snapshot, list_copies, load_edit, load_marks,
-    load_photo_metadata, load_recipe, load_recipe_file, load_snapshots, rename_snapshot,
-    replace_snapshot, save_recipe, sidecar_path, update_marks, update_photo_metadata,
+    CHANGED_EDIT_NAME, MAX_SNAPSHOTS, SavedEdit, SavedRecipe, SidecarError, Snapshot,
+    SnapshotError, SnapshotList, add_snapshot, create_copy, delete_copy, delete_snapshot,
+    list_copies, load_edit, load_marks, load_photo_metadata, load_recipe, load_recipe_file,
+    load_snapshots, rename_snapshot, replace_snapshot, save_recipe, save_recipe_over, sidecar_path,
+    update_marks, update_photo_metadata,
 };
 pub use label::{InvalidName, checked_label};
 pub use photo_id::{

@@ -97,16 +97,25 @@ pub fn add_snapshot(
         if entries.len() >= MAX_SNAPSHOTS {
             return Err(SnapshotError::TooMany);
         }
-        let ids = entries.iter().filter_map(|entry| EntryHeader::of(entry).id);
-        let snapshot = Snapshot {
-            id: ids.max().unwrap_or(0).saturating_add(1),
-            name,
-            saved_at: unix_time(),
-            recipe: recipe.clone(),
-        };
-        entries.push(to_raw_value(&snapshot)?);
-        Ok(())
+        Ok(push(entries, name, recipe)?)
     })
+}
+
+/// Append `recipe` as a new snapshot, also when there are [`MAX_SNAPSHOTS`] already.
+pub(super) fn push(
+    entries: &mut Vec<Box<RawValue>>,
+    name: String,
+    recipe: &EditRecipe,
+) -> Result<(), serde_json::Error> {
+    let ids = entries.iter().filter_map(|entry| EntryHeader::of(entry).id);
+    let snapshot = Snapshot {
+        id: ids.max().unwrap_or(0).saturating_add(1),
+        name,
+        saved_at: unix_time(),
+        recipe: recipe.clone(),
+    };
+    entries.push(to_raw_value(&snapshot)?);
+    Ok(())
 }
 
 pub fn rename_snapshot(

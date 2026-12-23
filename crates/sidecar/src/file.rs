@@ -15,6 +15,7 @@
 //! so a recipe saved in the background and a rating never undo each other.
 //! A sidecar that a newer version wrote is only read (`version`).
 
+mod changed_edit;
 mod photo_metadata;
 mod snapshots;
 mod version;
@@ -36,6 +37,7 @@ use crate::PhotoId;
 use crate::marks::PhotoMarks;
 use crate::photo_metadata::PhotoMetadata;
 use crate::storage;
+pub use changed_edit::{CHANGED_EDIT_NAME, SavedRecipe, save_recipe_over};
 pub use photo_metadata::{load_photo_metadata, update_photo_metadata};
 pub use snapshots::{
     MAX_SNAPSHOTS, Snapshot, SnapshotError, SnapshotList, add_snapshot, delete_snapshot,
@@ -271,31 +273,50 @@ pub fn load_recipe_file(path: &Path) -> Result<EditRecipe, SidecarError> {
 }
 
 /// Persist the current recipe without touching the source RAW file or the
-/// photo's marks, metadata and snapshots.
+/// photo's marks, metadata and snapshots. It replaces the saved recipe whatever that is;
+/// [`save_recipe_over`] keeps one that somebody else saved meanwhile.
 pub fn save_recipe(id: &PhotoId, recipe: &EditRecipe) -> Result<PathBuf, SidecarError> {
     let path = sidecar_path(id)?;
     validate_recipe(&path, recipe)?;
     let _writing = lock_sidecars();
-    if let Some(bytes) = read_sidecar(&path)? {
-        version::refuse_newer(&path, &bytes)?;
+    replace_recipe(&path, recipe, None)?;
+    Ok(path)
+}
+
+/// Write `recipe` into the sidecar at `path`, and `replaced` as a snapshot of it. The caller
+/// validated the recipe and holds the lock.
+fn replace_recipe(
+    path: &Path,
+    recipe: &EditRecipe,
+    replaced: Option<&EditRecipe>,
+) -> Result<(), SidecarError> {
+    if let Some(bytes) = read_sidecar(path)? {
+        version::refuse_newer(path, &bytes)?;
     }
     // The other parts are carried over as they are, even marks this version would
     // reject. An unreadable sidecar is replaced, as it always was, and loses them.
-    let library = read_library_data(&path).unwrap_or_else(|error| {
+    let library = read_library_data(path).unwrap_or_else(|error| {
         warn!(%error, "replacing a sidecar whose rating and metadata could not be read");
         LibraryData::default()
     });
-    let snapshots = snapshots::read_entries(&path).unwrap_or_else(|error| {
+    let mut snapshots = snapshots::read_entries(path).unwrap_or_else(|error| {
         warn!(%error, "replacing a sidecar whose snapshots could not be read");
         Vec::new()
     });
+    if let Some(replaced) = replaced {
+        snapshots::push(&mut snapshots, CHANGED_EDIT_NAME.to_owned(), replaced).map_err(
+            |source| SidecarError::Serialize {
+                path: path.to_owned(),
+                source,
+            },
+        )?;
+    }
     let parts = SidecarParts {
         recipe: Some(recipe.clone()),
         library,
         snapshots,
     };
-    write_project(&path, parts)?;
-    Ok(path)
+    write_project(path, parts)
 }
 
 /// The rating, color label and pick flag of a photo or virtual copy: those of its sidecar, or,

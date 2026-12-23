@@ -28,6 +28,12 @@ Right-click it in the list:
 
 These cannot be undone.
 
+## A snapshot you did not make
+
+A snapshot named **Changed on disk** is an edit that came from elsewhere, for example from a cloud
+folder, while you were editing the same photo. Your own edit stayed. Click the snapshot to see the
+other one, and delete it when you do not need it.
+
 ## Tips
 
 - The brighter name is the snapshot that matches the photo right now.

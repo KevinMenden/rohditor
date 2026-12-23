@@ -24,6 +24,7 @@ const TOAST_TIME: Duration = Duration::from_secs(6);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ToastKind {
     Success,
+    Warning,
     Error,
 }
 
@@ -150,6 +151,7 @@ impl Overlays {
             let id = toast.id;
             let color = match toast.kind {
                 ToastKind::Success => theme.success,
+                ToastKind::Warning => theme.warning,
                 ToastKind::Error => theme.error,
             };
             div()

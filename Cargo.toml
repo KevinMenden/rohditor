@@ -62,7 +62,8 @@ rusqlite = { version = "0.44", features = ["bundled"] }
 rustfft = "6.4"
 same-file = "1.0"
 serde = { version = "1.0", features = ["derive"] }
-serde_json = "1.0"
+# An edit read back from its sidecar is exactly the one that was saved, to the last bit.
+serde_json = { version = "1.0", features = ["float_roundtrip"] }
 sha2 = "0.10"
 thiserror = "2.0"
 tiff = { version = "0.11", default-features = false, features = ["deflate", "lzw"] }

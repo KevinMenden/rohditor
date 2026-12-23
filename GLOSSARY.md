@@ -172,6 +172,10 @@ _Avoid_: duplicate, version (say **Snapshot** for a saved state inside one sidec
 The `.rohdit` file beside the RAW that stores its **Recipe**, its **Rating**, **Color label** and **Pick flag**, its **Photo metadata** and its **Snapshots**. Each part may be missing: a photo that was only rated has no recipe yet (`rohditor-sidecar`, which the phone app can use too). It says when it was last written (`modified`). One that a newer version of Rohditor wrote is read-only: its edit is shown as far as this version understands it (`load_edit`), and every change to the file is refused, so nothing in it is lost.
 _Avoid_: project file, XMP
 
+**Changed on disk**:
+What the open photo's edit is when somebody else (a cloud drive, another program) saved another **Recipe** in its **Sidecar**. Without unsaved edits the **Document** loads it as one undo step; otherwise the user's edit is saved, and the other one is kept as a **Snapshot** with this name. A change of anything but the recipe does not count, nor does deleting the file (`DiskEdit`, `SidecarWatcher` in `rohditor-engine`, `save_recipe_over` in `rohditor-sidecar`).
+_Avoid_: conflict (that is a term of the **Sidecar merge**)
+
 **Sidecar merge**:
 Combining two versions of one photo's **Sidecar** that were edited on two devices while offline, using the version both started from (the merge base). `merge_recipes` in `rohditor-edit` merges the **Recipes**: a top-level recipe field, or a **Mask layer** matched by id, that one side changed comes from that side, and one that both changed differently is a **conflict**, which the side the caller prefers wins. The other side's recipe is returned too, for a conflict copy. Two layers added under the same id are different layers and both stay. The library marks (**Rating**, **Color label**) are not in the recipe: the last writer wins.
 _Avoid_: sync (that is the whole exchange with the cloud), Merge Photos (that combines a burst)

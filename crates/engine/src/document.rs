@@ -259,6 +259,17 @@ impl EditSession {
         self.apply_derived(update)
     }
 
+    /// Take over the recipe that somebody else saved in the sidecar: one undo step, and the new
+    /// saved recipe. Returns whether the current recipe changed.
+    pub fn load_saved(&mut self, recipe: EditRecipe) -> bool {
+        if recipe.validate().is_err() {
+            return false;
+        }
+        let changed = self.set_discrete(recipe.clone());
+        self.saved_recipe = recipe;
+        changed
+    }
+
     pub fn reset_to(&mut self, recipe: EditRecipe) -> bool {
         self.set_discrete(recipe)
     }

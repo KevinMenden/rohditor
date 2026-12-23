@@ -67,6 +67,11 @@ impl NoiseState {
         }
     }
 
+    /// The photo has a saved edit after all, which is taken as it is.
+    pub(super) fn keep_saved_edit(&mut self) {
+        self.default_applies = false;
+    }
+
     /// The profile the default recipe is derived from, once known.
     pub fn default_profile(&self) -> Option<&NoiseProfile> {
         match (&self.stage, self.default_applies) {

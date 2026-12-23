@@ -11,6 +11,7 @@
 mod ai_masks;
 mod camera_look;
 mod comparison;
+mod disk_change;
 mod headroom_overlay;
 mod lens;
 mod mask_tint;
@@ -45,6 +46,7 @@ pub use noise::{NoisePurpose, NoiseState, NoiseSuggestion};
 pub use object_selection::{ObjectClick, ObjectSelectionStatus};
 
 use crate::autosave::Autosave;
+use crate::disk_edit::DiskEdit;
 use crate::document::{EditSession, PreviewIntent, PreviewTicket};
 use crate::plugins::{PluginEditWarning, PluginRegistry};
 use crate::preview::{ComparisonPreview, DocumentPreview};
@@ -68,6 +70,9 @@ pub struct OpenDocument {
     pub info: Option<RawFileInfo>,
     pub frame: Option<Arc<RawFrame>>,
     pub edits: EditSession,
+    /// The edit in the sidecar as far as this app knows, shared with its saves and the
+    /// [`SidecarWatcher`](crate::sidecar_watcher::SidecarWatcher).
+    pub disk: DiskEdit,
     /// Preview tickets, resident GPU frame, histogram, view and diagnostics.
     pub preview: DocumentPreview,
     /// The other side of a comparison, while one is shown.
@@ -120,6 +125,7 @@ impl OpenDocument {
             info: None,
             frame: None,
             edits: EditSession::from_saved(recipe),
+            disk: DiskEdit::default(),
             preview: DocumentPreview::new(id),
             comparison: None,
             candidate: None,
@@ -150,6 +156,12 @@ impl OpenDocument {
     /// Set the virtual copy number of this document.
     pub fn with_copy(mut self, copy: Option<u32>) -> Self {
         self.copy = copy;
+        self
+    }
+
+    /// Set what is known of the edit in the sidecar.
+    pub fn with_disk_edit(mut self, disk: DiskEdit) -> Self {
+        self.disk = disk;
         self
     }
 
