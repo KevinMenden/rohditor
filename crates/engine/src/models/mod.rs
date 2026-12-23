@@ -39,6 +39,7 @@ use rohditor_neural::{
 use tracing::{info, warn};
 
 use crate::settings::AppSettings;
+use crate::staging;
 
 pub use download::{DownloadError, DownloadProgress, MODEL_DOWNLOADS, ModelDownload};
 
@@ -358,6 +359,14 @@ impl ModelRegistry {
 
     /// The directories in the models directory that may be packages, with their names.
     fn package_directories(&self) -> Vec<(String, PathBuf)> {
+        if let Err(error) = staging::recover_replacements(&self.directory) {
+            warn!(
+                "could not recover a model replacement in {}: {error}",
+                self.directory.display()
+            );
+        }
+        let lock = staging::directory_lock(&self.directory);
+        let _guard = lock.lock().unwrap_or_else(|error| error.into_inner());
         let Ok(entries) = std::fs::read_dir(&self.directory) else {
             return Vec::new();
         };

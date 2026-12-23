@@ -175,6 +175,7 @@ mod tests {
                 frame: Arc::clone(&self.frame),
                 recipe,
                 options,
+                plugins: rohditor_core::PluginSet::default(),
                 backend: PreviewBackend::Cpu,
                 resolution: PreviewResolution::Fit,
             };

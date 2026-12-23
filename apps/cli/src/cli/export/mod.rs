@@ -18,6 +18,9 @@ use rohditor_engine::WakeFn;
 use rohditor_engine::batch_export::{
     BatchEvent, BatchExport, BatchRequest, BatchSummary, FileOutcome, photo_info,
 };
+use rohditor_engine::pipeline::session_plugin_set;
+use rohditor_engine::plugins::PluginRegistry;
+use rohditor_engine::settings;
 use rohditor_raw::{RawDecoder, RawlerDecoder};
 
 use super::output::write_stdout;
@@ -27,12 +30,19 @@ use inputs::resolve_inputs;
 use report::{describe_file, write_summary};
 
 pub(super) fn export(arguments: &ExportArguments) -> Result<()> {
-    let pipeline = pipeline(arguments)?;
+    let directories = AppDirs::locate();
+    let settings = settings::load(directories.config.as_deref()).settings;
+    let plugins = PluginRegistry::discover(
+        directories.plugins().as_deref(),
+        directories.plugin_cache().as_deref(),
+        &settings,
+    );
+    let pipeline = pipeline(arguments)?.with_plugins(session_plugin_set(&plugins));
     run(
         arguments,
         pipeline,
         Arc::new(RawlerDecoder::default()),
-        AppDirs::locate().config.as_deref(),
+        directories.config.as_deref(),
         &mut io::stderr().lock(),
     )
 }

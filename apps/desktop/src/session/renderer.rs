@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use rohditor_core::PreviewOptions;
+use rohditor_core::{PluginSet, PreviewOptions};
 use rohditor_engine::coordinator::RenderCoordinator;
 use rohditor_engine::open_document::OpenDocument;
 use rohditor_engine::preview::{
@@ -16,6 +16,8 @@ use super::display::DisplaySlot;
 pub struct Renderer {
     pub coordinator: RenderCoordinator,
     pub settings: AppSettings,
+    /// Latest committed registry snapshot, cloned into each interactive request.
+    plugins: PluginSet,
     runtime: PreviewRuntime,
 }
 
@@ -25,6 +27,7 @@ impl Renderer {
     pub fn new(
         coordinator: RenderCoordinator,
         settings: AppSettings,
+        plugins: PluginSet,
         processor: ProcessorPreference,
         gpu: Option<WgpuContext>,
     ) -> Self {
@@ -44,6 +47,7 @@ impl Renderer {
         Self {
             coordinator,
             settings,
+            plugins,
             runtime,
         }
     }
@@ -59,6 +63,17 @@ impl Renderer {
 
     pub const fn runtime(&self) -> &PreviewRuntime {
         &self.runtime
+    }
+
+    /// Replace the registry snapshot after a lifecycle commit. Call this before queueing the next
+    /// preview so its new ticket rejects results rendered with the previous generations.
+    pub fn set_plugins(&mut self, plugins: PluginSet) {
+        self.plugins = plugins;
+    }
+
+    /// The latest committed snapshot, for exports and headroom requests.
+    pub const fn plugins(&self) -> &PluginSet {
+        &self.plugins
     }
 
     pub fn gpu_allowed(&self) -> bool {
@@ -99,6 +114,7 @@ impl Renderer {
             recipe: document.edits.recipe().clone(),
             revision: document.edits.revision(),
             options: self.preview_options(),
+            plugins: self.plugins.clone(),
             histogram_always: false,
         };
         let (result, outcome) = operation(
@@ -117,7 +133,11 @@ impl Renderer {
     /// Bring the comparison's before in line with the edit. Cheap while nothing it shows changed,
     /// so it follows every preview operation of the edit.
     pub fn follow_comparison(&mut self, document: &mut OpenDocument) {
-        document.follow_comparison(&self.coordinator, self.preview_options());
+        document.follow_comparison_with_plugins(
+            &self.coordinator,
+            self.preview_options(),
+            &self.plugins,
+        );
     }
 
     /// Advance the histogram readback and completion tracking of the displayed GPU frame, and

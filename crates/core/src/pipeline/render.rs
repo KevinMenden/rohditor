@@ -85,6 +85,12 @@ impl CpuPipeline {
         self
     }
 
+    /// The immutable plugin snapshot attached to this pipeline.
+    #[must_use]
+    pub const fn plugins(&self) -> &PluginSet {
+        &self.plugins
+    }
+
     /// The neural demosaic model, when one is loaded.
     #[must_use]
     pub fn neural(&self) -> Option<&NeuralDemosaicer> {

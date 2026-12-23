@@ -36,6 +36,11 @@ Models are optional and run on your computer. **Download** gets one of Rohditor'
 
 If you have several models for a task, click **Select** on the one to use.
 
+## Plugins
+
+**Install…** adds a plugin folder, `.zip` or `.tar.gz` archive after you review its capabilities.
+Each plugin card has **Update…** and **Remove** controls. See [Using plugins](../plugins/using-plugins.md).
+
 ## Editing
 
 | Setting | What it does | Default |

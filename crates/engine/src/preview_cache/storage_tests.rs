@@ -1,4 +1,5 @@
 use super::*;
+use crate::coordinator::test_support::{fixture_plugin_recipe, fixture_plugin_set};
 use crate::preview_cache::test_support::frame;
 use rohditor_camera_profile::{CalibrationIlluminant, MatrixCalibration, MatrixCameraProfile};
 use rohditor_core::{
@@ -109,6 +110,37 @@ fn retouch_spots_invalidate_the_base_but_not_the_reconstruction() {
     let brighter = PreviewCacheKeys::new(1, &frame, &recipe, options);
     assert_eq!(brighter.demosaiced, moved.demosaiced);
     assert_ne!(brighter.adjusted, moved.adjusted);
+}
+
+#[test]
+fn plugin_reload_and_removal_invalidate_only_adjusted_output() {
+    let frame = Arc::new(frame());
+    let recipe = fixture_plugin_recipe();
+    let options = PreviewOptions::default();
+    let first = PreviewCacheKeys::new_for_pipeline(
+        1,
+        &frame,
+        &recipe,
+        options,
+        &CpuPipeline::default().with_plugins(fixture_plugin_set()),
+    );
+    let reloaded = PreviewCacheKeys::new_for_pipeline(
+        1,
+        &frame,
+        &recipe,
+        options,
+        &CpuPipeline::default().with_plugins(fixture_plugin_set()),
+    );
+    let removed =
+        PreviewCacheKeys::new_for_pipeline(1, &frame, &recipe, options, &CpuPipeline::default());
+
+    for other in [&reloaded, &removed] {
+        assert_eq!(first.decoded, other.decoded);
+        assert_eq!(first.reconstructed, other.reconstructed);
+        assert_eq!(first.demosaiced, other.demosaiced);
+        assert_ne!(first.adjusted, other.adjusted);
+    }
+    assert_ne!(reloaded.adjusted, removed.adjusted);
 }
 
 #[test]

@@ -6,7 +6,7 @@
 use std::path::Path;
 
 use rohditor_image::LinearRgbSpace;
-use rohditor_plugin::{Limits, PluginHost};
+use rohditor_plugin::{COMPONENT_FILE, Limits, MANIFEST_FILE, PluginHost};
 
 use super::*;
 
@@ -17,6 +17,18 @@ const PLUGIN_ID: &str = "test.fixture";
 pub(crate) fn fixture_plugin() -> Arc<Plugin> {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../plugin/tests/fixtures/test-plugin");
     Arc::new(PluginHost::new(None).unwrap().load(&dir).unwrap())
+}
+
+fn fixture_plugin_with_id(id: &str) -> (tempfile::TempDir, Arc<Plugin>) {
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../plugin/tests/fixtures/test-plugin");
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::copy(source.join(COMPONENT_FILE), dir.path().join(COMPONENT_FILE)).unwrap();
+    let manifest = std::fs::read_to_string(source.join(MANIFEST_FILE))
+        .unwrap()
+        .replace("id = \"test.fixture\"", &format!("id = \"{id}\""));
+    std::fs::write(dir.path().join(MANIFEST_FILE), manifest).unwrap();
+    let plugin = PluginHost::new(None).unwrap().load(dir.path()).unwrap();
+    (dir, Arc::new(plugin))
 }
 
 /// A set running `plugin` in small tiles, so a frame crosses several tile borders.
@@ -159,6 +171,101 @@ fn edits_the_set_cannot_run_are_skipped() {
 }
 
 #[test]
+fn cache_provenance_tracks_reload_missing_and_unrelated_plugins() {
+    let recipe = recipe_with(vec![edit("a", "gain", Some(2.0))]);
+    let missing = PluginSet::default();
+    let first = fixture_plugin();
+    let first_set = fixture_set(&first);
+    let first_key = first_set.cache_provenance(&recipe);
+
+    assert_ne!(first_key, missing.cache_provenance(&recipe));
+    assert_eq!(first_key, first_set.clone().cache_provenance(&recipe));
+
+    let reloaded = fixture_plugin();
+    let reloaded_set = fixture_set(&reloaded);
+    assert_ne!(first_key, reloaded_set.cache_provenance(&recipe));
+    assert_ne!(
+        missing.cache_provenance(&recipe),
+        reloaded_set.cache_provenance(&recipe),
+        "remove and reinstall must not resurrect the missing key"
+    );
+
+    let (_dir, unrelated) = fixture_plugin_with_id("other.fixture");
+    let with_unrelated = first_set.clone().with_plugin(unrelated);
+    assert_eq!(first_key, with_unrelated.cache_provenance(&recipe));
+
+    let mut disabled = recipe.clone();
+    disabled.plugins[0].enabled = false;
+    assert_eq!(
+        first_set.cache_provenance(&disabled),
+        missing.cache_provenance(&disabled),
+        "switched-off recipe edits stay out of the key"
+    );
+}
+
+#[test]
+fn cache_provenance_covers_edit_identity_bit_exact_params_and_order() {
+    let plugin = fixture_plugin();
+    let set = fixture_set(&plugin);
+    let original = recipe_with(vec![edit("a", "gain", Some(2.0)), edit("b", "shift", None)]);
+    let key = set.cache_provenance(&original);
+
+    let mut changed = original.clone();
+    changed.plugins[0].instance_id = "renamed".to_owned();
+    assert_ne!(key, set.cache_provenance(&changed));
+    let mut changed = original.clone();
+    changed.plugins[0].contribution = "coords".to_owned();
+    assert_ne!(key, set.cache_provenance(&changed));
+    let mut changed = original.clone();
+    changed.plugins[0].plugin_version = "0.2.0".to_owned();
+    assert_ne!(key, set.cache_provenance(&changed));
+    let mut changed = original.clone();
+    changed.plugins.reverse();
+    assert_ne!(key, set.cache_provenance(&changed), "execution order");
+
+    let mut with_disabled = original.clone();
+    let mut off = edit("off", "gain", Some(100.0));
+    off.enabled = false;
+    with_disabled.plugins.push(off);
+    assert_eq!(key, set.cache_provenance(&with_disabled));
+
+    let number = |value| recipe_with(vec![edit("a", "gain", Some(value))]);
+    assert_ne!(
+        set.cache_provenance(&number(0.0)),
+        set.cache_provenance(&number(-0.0)),
+        "numeric parameters use their bits, not float equality"
+    );
+    let mut toggle = edit("a", "gain", None);
+    toggle
+        .params
+        .insert("toggle".to_owned(), PluginParamValue::Toggle(true));
+    let mut choice = toggle.clone();
+    choice
+        .params
+        .insert("choice".to_owned(), PluginParamValue::Choice(2));
+    assert_ne!(
+        set.cache_provenance(&recipe_with(vec![toggle.clone()])),
+        set.cache_provenance(&recipe_with(vec![choice.clone()]))
+    );
+    let mut toggled = toggle.clone();
+    toggled
+        .params
+        .insert("toggle".to_owned(), PluginParamValue::Toggle(false));
+    assert_ne!(
+        set.cache_provenance(&recipe_with(vec![toggle])),
+        set.cache_provenance(&recipe_with(vec![toggled]))
+    );
+    let mut chosen = choice.clone();
+    chosen
+        .params
+        .insert("choice".to_owned(), PluginParamValue::Choice(3));
+    assert_ne!(
+        set.cache_provenance(&recipe_with(vec![choice])),
+        set.cache_provenance(&recipe_with(vec![chosen]))
+    );
+}
+
+#[test]
 fn a_crashing_plugin_is_skipped_and_stays_off() {
     let plugin = fixture_plugin();
     let set = fixture_set(&plugin);
@@ -168,10 +275,16 @@ fn a_crashing_plugin_is_skipped_and_stays_off() {
         edit("good", "gain", Some(2.0)),
     ]);
     let mut image = before.clone();
+    let runnable_key = set.cache_provenance(&recipe);
     // The crash disables the whole plugin, so the later edit of the same plugin is skipped too.
     run(&mut image, &recipe, &set).unwrap();
     assert_eq!(image, before);
     assert!(plugin.fault().is_some());
+    assert_ne!(
+        runnable_key,
+        set.cache_provenance(&recipe),
+        "the fault changes subsequent adjusted-cache keys"
+    );
     assert!(!has_runnable_edits(&recipe, &set));
     // The next render does not try the plugin again.
     run(&mut image, &recipe, &set).unwrap();

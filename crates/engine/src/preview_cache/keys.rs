@@ -4,6 +4,8 @@
 //! (recipe sections, algorithm versions, source identity) that change that level's pixels.
 //! Parked or cosmetic settings are left out so they never invalidate the cache.
 
+#[cfg(test)]
+use rohditor_core::PluginSet;
 use rohditor_core::{
     AREA_REDUCTION_ALGORITHM_VERSION, CameraProfileKey, CorrectionComponents, CpuPipeline,
     OPPOSED_ALGORITHM_VERSION, OPTICS_ALGORITHM_VERSION, OpticsProvenance, OutputPolicy,
@@ -47,7 +49,16 @@ impl PreviewCacheKeys {
         recipe: &EditRecipe,
         options: PreviewOptions,
     ) -> Self {
-        Self::new_with_optics(document_id, frame, recipe, options, None, None, None)
+        Self::new_with_optics(
+            document_id,
+            frame,
+            recipe,
+            options,
+            None,
+            None,
+            None,
+            PluginSet::default().cache_provenance(recipe),
+        )
     }
 
     pub fn new_for_pipeline(
@@ -69,6 +80,7 @@ impl PreviewCacheKeys {
         let neural_model = pipeline
             .neural_model_id()
             .filter(|_| options.render.demosaic == DemosaicAlgorithm::Neural);
+        let plugin_provenance = pipeline.plugins().cache_provenance(recipe);
         Self::new_with_optics(
             document_id,
             frame,
@@ -77,6 +89,7 @@ impl PreviewCacheKeys {
             database_fingerprint,
             provenance.as_ref(),
             neural_model,
+            plugin_provenance,
         )
     }
 
@@ -89,6 +102,7 @@ impl PreviewCacheKeys {
         database_fingerprint: Option<u64>,
         provenance: Option<&OpticsProvenance>,
         neural_model: Option<ModelId>,
+        plugin_provenance: String,
     ) -> Self {
         let decoded = DecodedRawKey {
             document_id,
@@ -131,6 +145,7 @@ impl PreviewCacheKeys {
         };
         let adjusted = AdjustedPreviewKey {
             demosaiced: demosaiced.clone(),
+            plugin_provenance,
             rendering_profile: RenderingProfileKey::from(recipe.rendering.profile),
             camera_tone_bits: recipe.rendering.matched_tone().map(|tone| {
                 tone.knots
@@ -528,6 +543,8 @@ impl From<WhiteBalance> for WhiteBalanceKey {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct AdjustedPreviewKey {
     pub(super) demosaiced: DemosaicedBaseKey,
+    /// Enabled plugin edits and their referenced runtime generations/faults, in execution order.
+    pub(super) plugin_provenance: String,
     pub(super) rendering_profile: RenderingProfileKey,
     /// Fitted look, present only when the Matched profile will consume it.
     pub(super) camera_tone_bits: Option<Vec<u32>>,

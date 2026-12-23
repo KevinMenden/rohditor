@@ -34,8 +34,6 @@ use crate::ui::text_input::{Changed, TextInput};
 use crate::ui::toggle::switch;
 use agents::AgentInputs;
 use credits::{CreditInputs, text_field};
-#[cfg(test)]
-pub(crate) use entries::SHOW_PLUGINS_SECTION;
 use entries::{SectionId, Setting, SubsectionId};
 use sidebar::SidebarState;
 
@@ -107,8 +105,14 @@ impl SettingsDialog {
         }
     }
 
-    /// Escape clears the search first, then closes.
+    /// Escape cancels plugin confirmation/review first, then clears search, then closes.
     fn cancel(&mut self, cx: &mut Context<Self>) {
+        if self
+            .session
+            .update(cx, |session, cx| session.cancel_plugin_operation(cx))
+        {
+            return;
+        }
         if self.search.read(cx).text().is_empty() {
             cx.emit(DismissEvent);
         } else {
@@ -296,7 +300,7 @@ impl SettingsDialog {
                 },
             )),
             Setting::NeuralModel => Some(models::summary_note(session)),
-            Setting::Plugins => Some(plugins::summary_note(session.plugins())),
+            Setting::Plugins => Some(plugins::summary_note(session)),
             Setting::SearchIndex => Some(library::index_summary_note(self.library.read(cx))),
             _ => None,
         };
@@ -385,8 +389,11 @@ impl SettingsDialog {
                 &self.session,
                 session.model_install() == Some(&ModelInstall::Installing),
             ),
-            // Their controls are below the row: a switch for each plugin, the agent's fields.
-            Setting::Plugins | Setting::CustomAgent => div().into_any_element(),
+            Setting::Plugins => {
+                plugins::install_button(&self.session, session.plugin_operation_active())
+            }
+            // The agent's fields are below the row.
+            Setting::CustomAgent => div().into_any_element(),
             Setting::OutputGamut => choice_except(
                 "output-gamut",
                 setting.title(),

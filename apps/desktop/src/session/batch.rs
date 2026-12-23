@@ -121,6 +121,7 @@ impl Session {
 
         // Reading the photos' metadata, lens database, and optional upscaler takes a while.
         let neural = self.neural.clone();
+        let plugins = self.renderer.plugins().clone();
         let prepared = cx.background_spawn(async move {
             let decoder: Arc<dyn RawDecoder> = Arc::new(RawlerDecoder::default());
             let infos: Vec<_> = photos
@@ -133,7 +134,12 @@ impl Session {
                 })
                 .transpose()
                 .map_err(|error| error.to_string());
-            (infos, session_pipeline(neural), decoder, upscaler)
+            (
+                infos,
+                session_pipeline(neural).with_plugins(plugins),
+                decoder,
+                upscaler,
+            )
         });
         cx.spawn(async move |this, cx| {
             let (infos, pipeline, decoder, upscaler) = prepared.await;

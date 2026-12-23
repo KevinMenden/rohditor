@@ -42,6 +42,7 @@ pub mod preview_cache;
 pub mod settings;
 pub mod smart_collections;
 pub mod smart_previews;
+mod staging;
 pub mod style_skills;
 pub mod tabs;
 pub mod tools;

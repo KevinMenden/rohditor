@@ -1,0 +1,178 @@
+//! Immutable bundle snapshots for loaded plugins.
+//!
+//! A runtime must not read assets through a path that an update or removal can replace. Snapshots
+//! are content-addressed when a cache directory is available, and temporary with plugin-lifetime
+//! cleanup otherwise. The same traversal provides whole-bundle fingerprints for update checks.
+
+use std::fmt::Display;
+use std::fs::{self, File, OpenOptions};
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+
+use sha2::{Digest, Sha256};
+use tempfile::TempDir;
+
+use crate::LoadError;
+
+/// A loaded bundle's immutable directory. Temporary snapshots are removed when the last runtime
+/// using them is dropped; content-addressed cache entries remain for later identical loads.
+#[derive(Debug)]
+pub(crate) struct BundleSnapshot {
+    dir: PathBuf,
+    _temporary: Option<TempDir>,
+}
+
+impl BundleSnapshot {
+    pub(crate) fn path(&self) -> &Path {
+        &self.dir
+    }
+}
+
+/// Hash every relative path and file content in `bundle_dir`, rejecting links and special files.
+/// This is also the generation identity used by the engine's update and consent checks.
+pub fn fingerprint_bundle(bundle_dir: &Path) -> Result<String, LoadError> {
+    let mut hasher = Sha256::new();
+    visit(bundle_dir, Path::new(""), None, &mut hasher)?;
+    Ok(format!("{:x}", hasher.finalize()))
+}
+
+pub(crate) fn snapshot(
+    bundle_dir: &Path,
+    cache_dir: Option<&Path>,
+) -> Result<BundleSnapshot, LoadError> {
+    if let Some(cache_dir) = cache_dir {
+        let bundles = cache_dir.join("bundles");
+        fs::create_dir_all(&bundles).map_err(|error| io(&bundles, error))?;
+        let staging = tempfile::Builder::new()
+            .prefix(".staging-")
+            .tempdir_in(&bundles)
+            .map_err(|error| io(&bundles, error))?;
+        let mut hasher = Sha256::new();
+        visit(bundle_dir, Path::new(""), Some(staging.path()), &mut hasher)?;
+        let destination = bundles.join(format!("{:x}", hasher.finalize()));
+        if destination.exists() {
+            if !destination.is_dir() {
+                return Err(LoadError::Io {
+                    file: destination.display().to_string(),
+                    message: "the bundle cache entry is not a directory".to_owned(),
+                });
+            }
+            // Another load already stored these exact bytes. Its immutable entry wins.
+            drop(staging);
+        } else {
+            fs::rename(staging.path(), &destination).map_err(|error| io(&destination, error))?;
+            let _ = staging.keep();
+        }
+        return Ok(BundleSnapshot {
+            dir: destination,
+            _temporary: None,
+        });
+    }
+
+    let temporary = tempfile::Builder::new()
+        .prefix("rohditor-plugin-")
+        .tempdir()
+        .map_err(|error| io(bundle_dir, error))?;
+    let dir = temporary.path().to_owned();
+    let mut hasher = Sha256::new();
+    visit(bundle_dir, Path::new(""), Some(&dir), &mut hasher)?;
+    Ok(BundleSnapshot {
+        dir,
+        _temporary: Some(temporary),
+    })
+}
+
+/// Visit one bundle in deterministic order, hashing and optionally copying as we go. Hashing the
+/// copied bytes makes each snapshot internally consistent even if its source changes during copy.
+fn visit(
+    source: &Path,
+    relative: &Path,
+    destination: Option<&Path>,
+    hasher: &mut Sha256,
+) -> Result<(), LoadError> {
+    let metadata = fs::symlink_metadata(source).map_err(|error| io(source, error))?;
+    let file_type = metadata.file_type();
+    if file_type.is_symlink() {
+        return Err(LoadError::Io {
+            file: source.display().to_string(),
+            message: "symbolic links are not allowed in a plugin bundle".to_owned(),
+        });
+    }
+    let name = relative.as_os_str().as_encoded_bytes();
+    hasher.update((name.len() as u64).to_le_bytes());
+    hasher.update(name);
+
+    if file_type.is_dir() {
+        hasher.update(*b"D");
+        if let Some(destination) = destination {
+            fs::create_dir_all(destination).map_err(|error| io(destination, error))?;
+        }
+        let mut entries = fs::read_dir(source)
+            .map_err(|error| io(source, error))?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|error| io(source, error))?;
+        entries.sort_by_key(|entry| entry.file_name());
+        for entry in entries {
+            let name = entry.file_name();
+            let child_relative = relative.join(&name);
+            let child_destination = destination.map(|directory| directory.join(&name));
+            visit(
+                &entry.path(),
+                &child_relative,
+                child_destination.as_deref(),
+                hasher,
+            )?;
+        }
+        return Ok(());
+    }
+    if !file_type.is_file() {
+        return Err(LoadError::Io {
+            file: source.display().to_string(),
+            message: "only regular files and directories are allowed in a plugin bundle".to_owned(),
+        });
+    }
+
+    hasher.update(*b"F");
+    let mut input = File::open(source).map_err(|error| io(source, error))?;
+    let mut output = destination
+        .map(|path| {
+            OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(path)
+                .map_err(|error| io(path, error))
+        })
+        .transpose()?;
+    let mut total = 0_u64;
+    let mut buffer = [0_u8; 64 * 1024];
+    loop {
+        let count = input.read(&mut buffer).map_err(|error| io(source, error))?;
+        if count == 0 {
+            break;
+        }
+        hasher.update(&buffer[..count]);
+        if let Some(output) = &mut output {
+            output
+                .write_all(&buffer[..count])
+                .map_err(|error| io(source, error))?;
+        }
+        total = total
+            .checked_add(count as u64)
+            .ok_or_else(|| LoadError::Io {
+                file: source.display().to_string(),
+                message: "the file is too large to fingerprint".to_owned(),
+            })?;
+    }
+    hasher.update(total.to_le_bytes());
+    if let Some(output) = &mut output {
+        output.sync_all().map_err(|error| io(source, error))?;
+    }
+    Ok(())
+}
+
+fn io(path: &Path, error: impl Display) -> LoadError {
+    LoadError::Io {
+        file: path.display().to_string(),
+        message: error.to_string(),
+    }
+}

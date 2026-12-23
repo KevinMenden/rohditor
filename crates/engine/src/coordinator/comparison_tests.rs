@@ -57,6 +57,7 @@ impl Lanes {
             frame: Arc::clone(&self.frame),
             recipe: recipe.clone(),
             options: self.options,
+            plugins: self.pipeline.plugins().clone(),
             backend: PreviewBackend::Cpu,
             resolution: PreviewResolution::Fit,
         };

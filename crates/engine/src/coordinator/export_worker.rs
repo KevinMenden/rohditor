@@ -157,6 +157,8 @@ fn process_export(
     );
     let _guard = span.enter();
     let started = Instant::now();
+    // One immutable request snapshot supplies every CPU/fallback render stage of this export.
+    let pipeline = pipeline.clone().with_plugins(job.plugins.clone());
     // Read before the slow part, so a sidecar that cannot be used fails at once.
     let descriptive = match descriptive_metadata(&job.photo, &job.credits, &job.settings) {
         Ok(descriptive) => descriptive,
@@ -166,9 +168,9 @@ fn process_export(
     };
     let developed = match gain_map_headroom(&job.settings) {
         Some(headroom_stops) => {
-            develop_gain_map_export(&job, headroom_stops, reporter, pipeline, exporter)
+            develop_gain_map_export(&job, headroom_stops, reporter, &pipeline, exporter)
         }
-        None => develop_export(&job, reporter, pipeline, exporter),
+        None => develop_export(&job, reporter, &pipeline, exporter),
     };
     let (image, processor) = match developed {
         Ok(developed) => developed,

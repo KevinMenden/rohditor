@@ -11,8 +11,8 @@ use std::time::{Duration, Instant};
 use image::RgbImage;
 use rohditor_core::{
     CancellationToken, CpuPipeline, ExportReport, ExportSettings, HighlightDiagnostics, Histogram,
-    MemoryEstimate, OpticsProvenance, OpticsService, PipelineError, PreviewOptions, RenderOptions,
-    StageTimings, embedded_lens_profile, optics_query_from_info,
+    MemoryEstimate, OpticsProvenance, OpticsService, PipelineError, PluginSet, PreviewOptions,
+    RenderOptions, StageTimings, embedded_lens_profile, optics_query_from_info,
 };
 use rohditor_demosaic::DemosaicAlgorithm;
 use rohditor_edit::EditRecipe;
@@ -381,6 +381,8 @@ pub struct PreviewJob {
     pub(super) frame: Arc<RawFrame>,
     pub(super) recipe: EditRecipe,
     pub(super) options: PreviewOptions,
+    /// Immutable plugin snapshot used for both this job's adjusted key and its entire render.
+    pub(super) plugins: PluginSet,
     pub(super) backend: PreviewBackend,
     pub(super) resolution: PreviewResolution,
 }
@@ -408,6 +410,7 @@ pub struct ExportJob {
     recipe: EditRecipe,
     settings: ExportSettings,
     render_options: RenderOptions,
+    plugins: PluginSet,
     prefer_gpu: bool,
     upscaler: Option<UpscalerSource>,
     /// The photo or **Virtual copy**, whose sidecar holds what the export writes about the photo.
@@ -524,10 +527,28 @@ impl RenderCoordinator {
         Self::new_with_decoder(wake, Arc::new(RawlerDecoder::default()), neural)
     }
 
+    /// Start a worker with an already constructed optics/neural base pipeline. Interactive jobs
+    /// attach their own immutable plugin snapshots to clones of this pipeline.
+    pub fn with_pipeline(wake: WakeFn, pipeline: CpuPipeline) -> Result<Self, String> {
+        Self::new_with_decoder_and_pipeline(wake, Arc::new(RawlerDecoder::default()), pipeline)
+    }
+
     pub(crate) fn new_with_decoder(
         wake: WakeFn,
         decoder: Arc<dyn RawDecoder>,
         neural: Option<Arc<rohditor_neural::NeuralDemosaicer>>,
+    ) -> Result<Self, String> {
+        Self::new_with_decoder_and_pipeline(
+            wake,
+            decoder,
+            crate::pipeline::session_pipeline(neural),
+        )
+    }
+
+    fn new_with_decoder_and_pipeline(
+        wake: WakeFn,
+        decoder: Arc<dyn RawDecoder>,
+        pipeline: CpuPipeline,
     ) -> Result<Self, String> {
         let (request_sender, request_receiver) = mpsc::channel();
         let worker_requests = request_sender.clone();
@@ -546,7 +567,7 @@ impl RenderCoordinator {
                         sink,
                         decoder,
                         worker_previews,
-                        neural,
+                        pipeline,
                     );
                 }));
                 if let Err(payload) = result {
@@ -583,7 +604,35 @@ impl RenderCoordinator {
     ) -> Result<(), String> {
         let photo_id = ticket.document_id;
         let resolution = PreviewResolution::Fit;
-        self.cpu_preview(ticket, photo_id, frame, recipe, options, resolution)
+        self.cpu_preview(
+            ticket,
+            photo_id,
+            frame,
+            recipe,
+            options,
+            resolution,
+            PluginSet::default(),
+        )
+    }
+
+    /// Queue a fit preview with the exact plugin snapshot used for its cache key and render.
+    pub fn preview_with_plugins(
+        &self,
+        ticket: PreviewTicket,
+        frame: Arc<RawFrame>,
+        recipe: EditRecipe,
+        options: PreviewOptions,
+        plugins: PluginSet,
+    ) -> Result<(), String> {
+        self.cpu_preview(
+            ticket,
+            ticket.document_id,
+            frame,
+            recipe,
+            options,
+            PreviewResolution::Fit,
+            plugins,
+        )
     }
 
     /// A preview in the comparison lane of the ticket's document, developing the photo
@@ -597,8 +646,38 @@ impl RenderCoordinator {
         options: PreviewOptions,
         resolution: PreviewResolution,
     ) -> Result<(), String> {
+        self.comparison_preview_with_plugins(
+            ticket,
+            photo_id,
+            frame,
+            recipe,
+            options,
+            resolution,
+            PluginSet::default(),
+        )
+    }
+
+    /// Queue a comparison preview with its resolution and immutable plugin snapshot.
+    pub fn comparison_preview_with_plugins(
+        &self,
+        ticket: PreviewTicket,
+        photo_id: u64,
+        frame: Arc<RawFrame>,
+        recipe: EditRecipe,
+        options: PreviewOptions,
+        resolution: PreviewResolution,
+        plugins: PluginSet,
+    ) -> Result<(), String> {
         debug_assert_eq!(ticket.lane, PreviewLane::Comparison);
-        self.cpu_preview(ticket, photo_id, frame, recipe, options, resolution)
+        self.cpu_preview(
+            ticket,
+            photo_id,
+            frame,
+            recipe,
+            options,
+            resolution,
+            plugins,
+        )
     }
 
     fn cpu_preview(
@@ -609,6 +688,7 @@ impl RenderCoordinator {
         recipe: EditRecipe,
         options: PreviewOptions,
         resolution: PreviewResolution,
+        plugins: PluginSet,
     ) -> Result<(), String> {
         self.previews.queue(
             PreviewJob {
@@ -617,6 +697,7 @@ impl RenderCoordinator {
                 frame,
                 recipe,
                 options,
+                plugins,
                 backend: PreviewBackend::Cpu,
                 resolution,
             },
@@ -632,6 +713,26 @@ impl RenderCoordinator {
         options: PreviewOptions,
         prefer_gpu: bool,
     ) -> Result<(), String> {
+        self.source_scale_preview_with_plugins(
+            ticket,
+            frame,
+            recipe,
+            options,
+            prefer_gpu,
+            PluginSet::default(),
+        )
+    }
+
+    /// Queue a Source 1:1 preview with an immutable plugin snapshot.
+    pub fn source_scale_preview_with_plugins(
+        &self,
+        ticket: PreviewTicket,
+        frame: Arc<RawFrame>,
+        recipe: EditRecipe,
+        options: PreviewOptions,
+        prefer_gpu: bool,
+        plugins: PluginSet,
+    ) -> Result<(), String> {
         let gpu = prefer_gpu && gpu_may_render(&recipe);
         self.previews.queue(
             PreviewJob {
@@ -640,6 +741,7 @@ impl RenderCoordinator {
                 frame,
                 recipe,
                 options,
+                plugins,
                 backend: if gpu {
                     PreviewBackend::GpuBase
                 } else {
@@ -658,6 +760,18 @@ impl RenderCoordinator {
         recipe: EditRecipe,
         options: PreviewOptions,
     ) -> Result<(), String> {
+        self.prepare_gpu_base_with_plugins(ticket, frame, recipe, options, PluginSet::default())
+    }
+
+    /// Prepare a resident GPU base while retaining the request's plugin snapshot for fallback.
+    pub fn prepare_gpu_base_with_plugins(
+        &self,
+        ticket: PreviewTicket,
+        frame: Arc<RawFrame>,
+        recipe: EditRecipe,
+        options: PreviewOptions,
+        plugins: PluginSet,
+    ) -> Result<(), String> {
         self.previews.queue(
             PreviewJob {
                 ticket,
@@ -665,6 +779,7 @@ impl RenderCoordinator {
                 frame,
                 recipe,
                 options,
+                plugins,
                 backend: PreviewBackend::GpuBase,
                 resolution: PreviewResolution::Fit,
             },
@@ -831,6 +946,29 @@ impl RenderCoordinator {
         full_frame: bool,
         options: PreviewOptions,
     ) -> Result<(), String> {
+        self.render_headroom_overlay_with_plugins(
+            ticket,
+            frame,
+            recipe,
+            headroom_stops,
+            full_frame,
+            options,
+            PluginSet::default(),
+        )
+    }
+
+    /// Render a headroom overlay with the same plugin snapshot as its adjusted cache key.
+    #[allow(clippy::too_many_arguments)]
+    pub fn render_headroom_overlay_with_plugins(
+        &self,
+        ticket: PreviewTicket,
+        frame: Arc<RawFrame>,
+        recipe: EditRecipe,
+        headroom_stops: u8,
+        full_frame: bool,
+        options: PreviewOptions,
+        plugins: PluginSet,
+    ) -> Result<(), String> {
         self.send(WorkerRequest::RenderHeadroomOverlay(Box::new(
             HeadroomOverlayJob {
                 ticket,
@@ -839,6 +977,7 @@ impl RenderCoordinator {
                 headroom_stops,
                 full_frame,
                 options,
+                plugins,
                 liveness: self.headroom_jobs.request(ticket.document_id),
             },
         )))
@@ -920,6 +1059,7 @@ impl RenderCoordinator {
         upscaler: Option<UpscalerSource>,
         photo: rohditor_sidecar::PhotoId,
         credits: ExportCredits,
+        plugins: PluginSet,
     ) -> Result<(), String> {
         self.send(WorkerRequest::Export(Box::new(ExportJob {
             document_id,
@@ -930,6 +1070,7 @@ impl RenderCoordinator {
             recipe,
             settings,
             render_options,
+            plugins,
             prefer_gpu,
             upscaler,
             photo,
@@ -998,7 +1139,7 @@ fn worker_loop(
     sink: EventSink<WorkerEvent>,
     decoder: Arc<dyn RawDecoder>,
     previews: Arc<PreviewMailbox>,
-    neural_model: Option<Arc<rohditor_neural::NeuralDemosaicer>>,
+    pipeline: CpuPipeline,
 ) {
     // Every document the frontend has closed. Document ids are never reused,
     // so an id stays for the whole session (one `u64` per closed document).
@@ -1010,7 +1151,6 @@ fn worker_loop(
     // edit's cache would evict everything of the edit on every switch. It has no capture
     // device: the comparison renders on the CPU.
     let mut candidate_cache = PreviewCache::default();
-    let pipeline = crate::pipeline::session_pipeline(neural_model);
     let requests_to_self = requests.clone();
     let mut neural = neural_worker::NeuralStage::start(&pipeline, requests);
     let noise_profiles = noise_worker::start(pipeline.clone(), sink.clone());
@@ -1141,6 +1281,9 @@ fn run_scheduled_preview(
     } = scheduled;
     let candidate = job.photo_id != job.ticket.document_id;
     neural.route_job(&mut job, preview_cache, !abandoned && !candidate);
+    // The base stays shared and immutable; this job alone gets its request's plugin snapshot.
+    // The same attached pipeline supplies the adjusted key and every render stage below.
+    let pipeline = pipeline.clone().with_plugins(job.plugins.clone());
     if job.backend == PreviewBackend::Cpu {
         preview_cache.select_cpu();
     }
@@ -1152,7 +1295,7 @@ fn run_scheduled_preview(
         (PreviewBackend::Cpu, PreviewResolution::SourceScale) => process_source_scale_preview,
         (PreviewBackend::Cpu, PreviewResolution::Fit) => process_preview,
     };
-    process(job, sink, &cancellation, pipeline, preview_cache)
+    process(job, sink, &cancellation, &pipeline, preview_cache)
 }
 
 fn request_belongs_to_abandoned_document(
@@ -1870,6 +2013,7 @@ fn sample_white_balance_patch(
         frame: Arc::clone(&job.frame),
         recipe: job.recipe.clone(),
         options: job.options,
+        plugins: PluginSet::default(),
         backend: PreviewBackend::Cpu,
         resolution: PreviewResolution::Fit,
     };

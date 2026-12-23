@@ -11,11 +11,15 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use anyhow::{Context, Result, bail};
+use rohditor_app_dirs::AppDirs;
 use rohditor_core::{
     CpuPipeline, ExportFormat, ExportImage, ExportReport, ExportSettings, OpticsService,
     RenderOptions, export_image, paths_refer_to_same_file, resolve_camera_color,
 };
 use rohditor_edit::{EditRecipe, LensProfileSelection, RenderingProfileSelection, WhiteBalance};
+use rohditor_engine::pipeline::session_plugin_set;
+use rohditor_engine::plugins::PluginRegistry;
+use rohditor_engine::settings;
 use rohditor_gpu::{ExportRender, ExportRequest, FallbackExporter};
 use rohditor_raw::{RawDecoder, RawFileInfo, RawFrame, RawlerDecoder};
 
@@ -35,7 +39,14 @@ pub(super) fn develop(arguments: &DevelopArguments) -> Result<()> {
     let (file, output) = (arguments.file.as_path(), arguments.output.as_path());
     let settings = checked_export_settings(arguments)?;
     let mut recipe = recipe_from_arguments(arguments)?;
-    let pipeline = pipeline_for(&recipe, arguments)?;
+    let directories = AppDirs::locate();
+    let app_settings = settings::load(directories.config.as_deref()).settings;
+    let plugins = PluginRegistry::discover(
+        directories.plugins().as_deref(),
+        directories.plugin_cache().as_deref(),
+        &app_settings,
+    );
+    let pipeline = pipeline_for(&recipe, arguments)?.with_plugins(session_plugin_set(&plugins));
 
     let decoder = RawlerDecoder::default();
     let decode_started = Instant::now();

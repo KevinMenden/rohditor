@@ -5,7 +5,6 @@ use rohditor_demosaic::DemosaicAlgorithm;
 use super::*;
 use rohditor_engine::models::ModelRole;
 
-use crate::panels::settings::SHOW_PLUGINS_SECTION;
 use crate::session::ModelInstall;
 
 fn demosaic(harness: &mut Harness) -> DemosaicAlgorithm {
@@ -521,23 +520,25 @@ fn a_new_demosaic_renders_the_photo_again() {
 
 /// Install the test plugin of `rohditor-plugin` as `<plugins>/<folder>`, its manifest passed
 /// through `edit`.
+fn plugin_fixture() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/plugin/tests/fixtures/test-plugin")
+}
+
 fn install_test_plugin(plugins: &Path, folder: &str, edit: impl FnOnce(String) -> String) {
-    let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../crates/plugin/tests/fixtures/test-plugin");
+    let fixture = plugin_fixture();
     let dir = plugins.join(folder);
     std::fs::create_dir_all(&dir).expect("create the plugin folder");
     std::fs::copy(fixture.join("plugin.wasm"), dir.join("plugin.wasm")).expect("copy component");
     let manifest =
         std::fs::read_to_string(fixture.join("rohditor-plugin.toml")).expect("read manifest");
+    // Older status tests do not depend on consent; lifecycle tests can add it in `edit`.
+    let manifest = manifest.replace("capabilities = [\"bundle-read\"]\n", "");
     std::fs::write(dir.join("rohditor-plugin.toml"), edit(manifest)).expect("write manifest");
 }
 
 #[test]
 #[ignore = "requires a wgpu adapter"]
 fn plugins_are_listed_with_their_status_and_can_be_turned_off() {
-    if !SHOW_PLUGINS_SECTION {
-        return; // Covered by `the_plugins_section_is_hidden_until_plugins_can_run` (#374).
-    }
     let mut harness = Harness::with_plugins(|plugins| {
         install_test_plugin(plugins, "test.fixture", |manifest| manifest);
         install_test_plugin(plugins, "old.api", |manifest| {
@@ -578,9 +579,6 @@ fn plugins_are_listed_with_their_status_and_can_be_turned_off() {
 #[test]
 #[ignore = "requires a wgpu adapter"]
 fn without_plugins_the_section_shows_the_plugins_folder() {
-    if !SHOW_PLUGINS_SECTION {
-        return; // Covered by `the_plugins_section_is_hidden_until_plugins_can_run` (#374).
-    }
     let mut harness = Harness::new();
     harness.keys("secondary-,");
     harness.click("settings-section:Plugins");
@@ -590,16 +588,167 @@ fn without_plugins_the_section_shows_the_plugins_folder() {
 
 #[test]
 #[ignore = "requires a wgpu adapter"]
-fn the_plugins_section_is_hidden_until_plugins_can_run() {
-    if SHOW_PLUGINS_SECTION {
-        return;
-    }
-    // Even with a plugin installed, Settings neither lists nor finds the Plugins section.
-    let mut harness = Harness::with_plugins(|plugins| {
-        install_test_plugin(plugins, "test.fixture", |manifest| manifest);
-    });
+fn plugin_install_update_and_remove_are_reviewed() {
+    let mut harness = Harness::new();
     harness.keys("secondary-,");
-    harness.find("settings-section:Neural Models");
-    assert_eq!(harness.lookup("settings-section:Plugins"), None);
-    harness.capture("settings-without-plugins");
+    harness.click("settings-section:Plugins");
+
+    let initial = harness.config.join("initial-plugin");
+    install_test_plugin(&initial, "test.fixture", |manifest| manifest);
+    let source = initial.join("test.fixture");
+    harness.with_session(|session, cx| session.stage_plugin(source.clone(), None, cx));
+    harness.wait_until("the install review", |session| {
+        session.plugin_review().is_some()
+    });
+    harness.find("plugin-review");
+    harness.capture("settings-plugin-install-review");
+
+    // Cancelling drops the staged candidate without installing it.
+    harness.click("button:plugin-cancel");
+    harness.wait_until("the cancelled install", |session| {
+        !session.plugin_operation_active()
+    });
+    assert!(harness.with_session(|session, _| session.plugins().get("test.fixture").is_none()));
+
+    harness.with_session(|session, cx| session.stage_plugin(source, None, cx));
+    harness.wait_until("the second install review", |session| {
+        session.plugin_review().is_some()
+    });
+    harness.with_session(|session, cx| {
+        session.accept_staged_plugin(cx);
+        assert!(session.plugin_operation_active());
+        let auto_advance = session.settings().auto_advance();
+        session.change_settings(|settings| settings.set_auto_advance(!auto_advance), cx);
+        assert_eq!(
+            session.settings().auto_advance(),
+            auto_advance,
+            "an unrelated settings write must not race the commit"
+        );
+        session.accept_staged_plugin(cx);
+        assert!(
+            session.plugin_operation_active(),
+            "a stale Accept must not clear the in-flight commit"
+        );
+    });
+    harness.wait_until("the installed plugin", |session| {
+        !session.plugin_operation_active()
+            && session
+                .plugins()
+                .get("test.fixture")
+                .is_some_and(|plugin| plugin.enabled_plugin().is_some())
+    });
+    harness.find("plugin-card:test.fixture");
+    harness.capture("settings-plugin-installed");
+
+    // The update adds a capability, so its review identifies the new access.
+    let updated = harness.config.join("updated-plugin");
+    install_test_plugin(&updated, "test.fixture", |manifest| {
+        manifest
+            .replace("version = \"0.1.0\"", "version = \"0.2.0\"")
+            .replace(
+                "api_version = \"0.1\"",
+                "api_version = \"0.1\"\ncapabilities = [\"bundle-read\"]",
+            )
+    });
+    harness.with_session(|session, cx| {
+        session.stage_plugin(
+            updated.join("test.fixture"),
+            Some("test.fixture".into()),
+            cx,
+        );
+    });
+    harness.wait_until("the update review", |session| {
+        session.plugin_review().is_some()
+    });
+    assert!(harness.with_session(|session, _| {
+        session
+            .plugin_review()
+            .expect("review")
+            .added_capabilities()
+            .iter()
+            .any(|capability| capability.stable_name() == "bundle-read")
+    }));
+    harness.capture("settings-plugin-update-review");
+    harness.click("button:plugin-accept");
+    harness.wait_until("the updated plugin", |session| {
+        !session.plugin_operation_active()
+            && session.plugins().get("test.fixture").is_some_and(|plugin| {
+                plugin
+                    .manifest()
+                    .is_some_and(|manifest| manifest.version == "0.2.0")
+                    && plugin.enabled_plugin().is_some()
+            })
+    });
+    assert!(saved(&harness).contains("bundle-read"));
+
+    // Removal is a two-step inline confirmation, not a second modal over Settings.
+    harness.click("button:remove-plugin:test.fixture");
+    harness.capture("settings-plugin-remove-confirm");
+    harness.click("button:remove-plugin:test.fixture");
+    harness.wait_until("the removed plugin", |session| {
+        !session.plugin_operation_active() && session.plugins().get("test.fixture").is_none()
+    });
+    assert!(!saved(&harness).contains("test.fixture"));
+}
+
+#[test]
+#[ignore = "requires a wgpu adapter"]
+fn a_settings_save_failure_leaves_the_candidate_unapproved() {
+    let mut harness = Harness::new();
+    harness.keys("secondary-,");
+    harness.click("settings-section:Plugins");
+    let source = harness.config.join("capability-plugin");
+    install_test_plugin(&source, "test.fixture", |manifest| {
+        manifest.replace(
+            "api_version = \"0.1\"",
+            "api_version = \"0.1\"\ncapabilities = [\"bundle-read\"]",
+        )
+    });
+    harness.with_session(|session, cx| {
+        session.stage_plugin(source.join("test.fixture"), None, cx);
+    });
+    harness.wait_until("the capability review", |session| {
+        session.plugin_review().is_some()
+    });
+
+    // Keep the bundle directory usable but make the settings destination a directory, so the
+    // transactional settings rename fails after the bundle commit.
+    let settings_path = harness.config.join("settings.json");
+    if settings_path.is_file() {
+        std::fs::remove_file(&settings_path).expect("remove old settings");
+    }
+    std::fs::create_dir(&settings_path).expect("block settings rename");
+    harness.with_session(|session, cx| session.accept_staged_plugin(cx));
+    harness.wait_until("the failed consent save", |session| {
+        !session.plugin_operation_active() && session.settings_warning().is_some()
+    });
+    assert!(harness.with_session(|session, _| {
+        matches!(
+            session
+                .plugins()
+                .get("test.fixture")
+                .expect("installed candidate")
+                .status(),
+            rohditor_engine::plugins::PluginStatus::ConsentRequired(_)
+        )
+    }));
+    harness.capture("settings-plugin-consent-save-error");
+}
+
+#[test]
+#[ignore = "requires a wgpu adapter"]
+fn an_invalid_plugin_install_is_a_nonfatal_settings_error() {
+    let mut harness = Harness::new();
+    harness.keys("secondary-,");
+    harness.click("settings-section:Plugins");
+    let invalid = harness.config.join("invalid.zip");
+    std::fs::write(&invalid, b"not a zip archive").expect("write invalid archive");
+
+    harness.with_session(|session, cx| session.stage_plugin(invalid, None, cx));
+    harness.wait_until("the install error", |session| {
+        !session.plugin_operation_active() && session.settings_warning().is_some()
+    });
+    harness.find("settings-warning");
+    harness.capture("settings-plugin-install-error");
+    assert!(harness.with_session(|session, _| session.plugins().plugins().is_empty()));
 }

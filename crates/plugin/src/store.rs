@@ -11,6 +11,7 @@ use wasmtime::{ResourceLimiter, UpdateDeadline};
 
 use crate::asset;
 use crate::bindings::rohditor::plugin::{host, types};
+use crate::snapshot::BundleSnapshot;
 
 /// Default per-call time limit for one tile.
 pub const DEFAULT_CALL_TIMEOUT: Duration = Duration::from_secs(5);
@@ -63,6 +64,8 @@ pub(crate) struct Bundle {
     pub plugin_id: String,
     pub dir: PathBuf,
     pub bundle_read: bool,
+    /// Keeps temporary asset snapshots alive for every store that can read them.
+    pub _snapshot: Option<BundleSnapshot>,
 }
 
 /// The data of one Wasmtime `Store`.
@@ -195,12 +198,14 @@ mod tests {
             plugin_id: "p".to_owned(),
             dir: dir.path().to_owned(),
             bundle_read: false,
+            _snapshot: None,
         }));
         assert!(host::Host::read_asset(&mut state, "a.bin".to_owned()).is_err());
         state.bundle = Arc::new(Bundle {
             plugin_id: "p".to_owned(),
             dir: dir.path().to_owned(),
             bundle_read: true,
+            _snapshot: None,
         });
         assert_eq!(
             host::Host::read_asset(&mut state, "a.bin".to_owned()).unwrap(),
@@ -214,6 +219,7 @@ mod tests {
             plugin_id: "p".to_owned(),
             dir: PathBuf::new(),
             bundle_read: false,
+            _snapshot: None,
         });
         let mut state = StoreState::new(bundle);
         let cancelled = Arc::new(AtomicBool::new(false));

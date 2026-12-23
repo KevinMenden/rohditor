@@ -9,7 +9,7 @@ use gpui::Context;
 use rohditor_app_dirs::AppDirs;
 use rohditor_demosaic::DemosaicAlgorithm;
 use rohditor_engine::models::{InstalledModel, ModelListing, ModelRegistry, ModelRole};
-use rohditor_engine::plugins::PluginRegistry;
+use rohditor_engine::plugins::{PluginRegistry, StagedPlugin};
 use rohditor_engine::preview::ProcessorPreference;
 use rohditor_engine::settings::{self, AppSettings};
 use rohditor_neural::{ModelId, NeuralDemosaicer};
@@ -114,9 +114,24 @@ pub(super) fn join_warnings(first: Option<String>, second: Option<String>) -> Op
     }
 }
 
+/// A local plugin operation in the Settings dialog. Review owns the validated staging guard;
+/// cancelling it drops the candidate without touching the installed bundle.
+pub(super) enum PluginOperation {
+    Preparing { id: Option<String> },
+    Review(Box<StagedPlugin>),
+    Committing { id: String, update: bool },
+    Removing(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum PluginConfirmation {
+    Remove(String),
+    Capabilities(String),
+}
+
 /// What the session keeps besides the settings in use.
 pub(super) struct SettingsFile {
-    config: Option<PathBuf>,
+    pub(super) config: Option<PathBuf>,
     pub(super) data: Option<PathBuf>,
     /// The model the render worker has for this run, or why there is none.
     neural: Result<ModelId, String>,
@@ -130,6 +145,12 @@ pub(super) struct SettingsFile {
     pub(super) downloads: BTreeMap<ModelRole, ModelDownloading>,
     /// The installed plugins; they follow the settings' enable/disable choices.
     pub(super) plugins: PluginRegistry,
+    /// The local install/update/remove currently shown in Settings.
+    pub(super) plugin_operation: Option<PluginOperation>,
+    /// Identifies the latest operation so late background results can be ignored.
+    pub(super) plugin_operation_serial: u64,
+    /// Inline Remove/capability confirmation; unlike a modal, this does not replace Settings.
+    pub(super) plugin_confirmation: Option<PluginConfirmation>,
     mcp_socket: Option<PathBuf>,
     pub(super) warning: Option<String>,
 }
@@ -178,6 +199,9 @@ impl SettingsFile {
             model_install: None,
             downloads: BTreeMap::new(),
             plugins: startup.plugins,
+            plugin_operation: None,
+            plugin_operation_serial: 0,
+            plugin_confirmation: None,
             mcp_socket: startup.mcp_socket,
             warning: startup.warning,
         };
@@ -250,6 +274,9 @@ impl Session {
 
     /// Turn the installed plugin `id` on or off, and save that.
     pub fn set_plugin_enabled(&mut self, id: &str, enabled: bool, cx: &mut Context<Self>) {
+        if self.settings_file.plugin_operation.is_some() {
+            return;
+        }
         self.change_settings(|settings| settings.set_plugin_enabled(id, enabled), cx);
         self.refresh_models();
         self.masks.models_changed();
@@ -272,6 +299,11 @@ impl Session {
         change: impl FnOnce(&mut AppSettings),
         cx: &mut Context<Self>,
     ) {
+        // Lifecycle completion writes a complete settings snapshot. Do not let an unrelated
+        // change race its background saves and then get overwritten by that older snapshot.
+        if self.settings_file.plugin_operation.is_some() {
+            return;
+        }
         let mut next = self.renderer.settings.clone();
         change(&mut next);
         if next == self.renderer.settings {
@@ -295,6 +327,9 @@ impl Session {
         if changes_pixels {
             // A pick samples the pixels it was started on.
             self.stop_picking(cx);
+            self.refresh_plugin_snapshot();
+            self.refresh_headroom_overlay();
+            self.remove_retired_images(cx);
             self.queue_preview();
         }
         self.settings_file.warning = save(

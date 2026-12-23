@@ -34,6 +34,16 @@ impl PluginHost {
         Plugin::load(&self.engine, bundle_dir)
     }
 
+    /// Load a long-lived runtime from an immutable bundle snapshot. Asset reads through this
+    /// plugin cannot be changed by a later update or removal of `bundle_dir`.
+    pub fn load_snapshot(
+        &self,
+        bundle_dir: &Path,
+        cache_dir: Option<&Path>,
+    ) -> Result<Plugin, LoadError> {
+        Plugin::load_snapshot(&self.engine, bundle_dir, cache_dir)
+    }
+
     /// How often a component was found in the compilation cache so far (diagnostics).
     #[must_use]
     pub fn compile_cache_hits(&self) -> usize {

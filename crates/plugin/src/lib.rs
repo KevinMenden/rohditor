@@ -20,6 +20,7 @@ mod host;
 mod manifest;
 mod param;
 mod plugin;
+mod snapshot;
 mod store;
 mod tiles;
 
@@ -27,11 +28,12 @@ pub use asset::{DEFAULT_MAX_ASSET_BYTES, read_asset, resolve_bundle_path};
 pub use error::{HostError, LoadError, PluginFault, RunError};
 pub use host::PluginHost;
 pub use manifest::{
-    AdjustmentContribution, ApiVersion, Capability, ChoiceSpec, MANIFEST_FILE, MAX_TILE_MARGIN,
-    Manifest, ManifestError, ModelContribution, ParamKind, ParamSpec, PluginStage,
+    AdjustmentContribution, ApiVersion, Capability, ChoiceSpec, MANIFEST_FILE, MAX_MANIFEST_BYTES,
+    MAX_TILE_MARGIN, Manifest, ManifestError, ModelContribution, ParamKind, ParamSpec, PluginStage,
     PresetContribution, SliderSpec, ToggleSpec,
 };
 pub use param::{ParamError, ParamValue, resolve_params};
-pub use plugin::{COMPONENT_FILE, Plugin, RunOptions};
+pub use plugin::{COMPONENT_FILE, MAX_COMPONENT_BYTES, Plugin, RunOptions};
+pub use snapshot::fingerprint_bundle;
 pub use store::{DEFAULT_CALL_TIMEOUT, DEFAULT_MEMORY_BYTES, Limits};
 pub use tiles::DEFAULT_TILE_SIZE;

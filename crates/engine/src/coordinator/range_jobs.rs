@@ -239,6 +239,7 @@ pub(super) fn with_base<T>(
         frame: Arc::clone(frame),
         recipe: recipe.clone(),
         options,
+        plugins: rohditor_core::PluginSet::default(),
         backend: PreviewBackend::Cpu,
         resolution: PreviewResolution::Fit,
     };

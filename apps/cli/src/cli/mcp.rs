@@ -6,7 +6,7 @@ use std::sync::Arc;
 use anyhow::{Context, Result};
 use rohditor_app_dirs::AppDirs;
 use rohditor_engine::mask_inference::installed_mask_models_with_plugins;
-use rohditor_engine::pipeline::session_pipeline;
+use rohditor_engine::pipeline::session_pipeline_and_plugins;
 use rohditor_engine::plugins::PluginRegistry;
 use rohditor_engine::settings;
 use rohditor_gpu::ExportBackend;
@@ -44,7 +44,7 @@ pub(super) fn mcp(roots: Vec<PathBuf>, allow_export: bool) -> Result<()> {
     let host = HeadlessHost::new(
         roots,
         Arc::new(RawlerDecoder::default()),
-        session_pipeline(None),
+        session_pipeline_and_plugins(None, &plugins).0,
     )
     .with_presets(directories.config, plugins.preset_packs())
     // The editor's Subject and Sky models, as installed in Settings.

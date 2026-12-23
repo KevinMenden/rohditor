@@ -329,7 +329,7 @@ The part of Rohditor that loads, validates and runs **Plugins** with Wasmtime: m
 _Avoid_: plugin runtime, plugin manager
 
 **Plugin registry**:
-The installed **Plugins** the app runtime found in the plugins folder (`<data dir>/plugins/<id>/`, the folder named after the plugin's id), each with its status: enabled, disabled by the user (saved in the settings; a new plugin starts enabled), unable to load (with the reason), or off for the rest of the session after a fault (`PluginRegistry` in `rohditor-engine`).
+The installed **Plugins** the app runtime found in the plugins folder (`<data dir>/plugins/<id>/`, the folder named after the plugin's id), each with its status: enabled, disabled by the user (saved in the settings; a new plugin starts enabled), **Approval required** until its capabilities are accepted, unable to load (with the reason), or off for the rest of the session after a fault (`PluginRegistry` in `rohditor-engine`).
 _Avoid_: plugin list, plugin manager
 
 **Plugin SDK**:
@@ -349,7 +349,7 @@ Where in the pipeline a plugin adjustment runs, declared by its `stage` field. T
 _Avoid_: plugin slot, hook point
 
 **Capability**:
-Access beyond pure computation that a **Plugin** declares in its **Plugin manifest** and the user accepts at install time. The default is none; so far only `bundle-read` (read-only access to the plugin's own folder) exists.
+Access beyond pure computation that a **Plugin** declares in its **Plugin manifest** and the user accepts before installation or when an update adds it. Accepted stable names are stored per plugin in `AppSettings`; a discovered plugin with unaccepted capabilities has an **Approval required** status and none of its contributions load. The default is none; so far only `bundle-read` (read-only access to the plugin's own folder) exists.
 _Avoid_: permission, entitlement
 
 ### Library

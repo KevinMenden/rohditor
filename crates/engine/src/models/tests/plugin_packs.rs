@@ -316,7 +316,12 @@ fn mixed_plugin_keeps_valid_packs_when_one_is_broken_and_withdraws_them_after_a_
     fs::copy(fixture.join("plugin.wasm"), directory.join("plugin.wasm")).expect("component");
     let manifest = fs::read_to_string(fixture.join("rohditor-plugin.toml")).expect("manifest");
     fs::write(directory.join("rohditor-plugin.toml"), format!("{manifest}\n[[models]]\nid = \"upscale\"\npath = \"weights\"\n[[models]]\nid = \"broken\"\npath = \"missing\"\n")).expect("mixed manifest");
-    let plugins = discover(&scratch, &AppSettings::default());
+    let mut settings = AppSettings::default();
+    settings.set_accepted_plugin_capabilities(
+        "test.fixture",
+        std::collections::BTreeSet::from(["bundle-read".to_owned()]),
+    );
+    let plugins = discover(&scratch, &settings);
     let registry = scratch.registry().with_plugins(plugins.models());
     assert_eq!(registry.available().models.len(), 1);
     assert_eq!(registry.available().broken.len(), 1);

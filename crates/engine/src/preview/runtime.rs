@@ -10,7 +10,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use rohditor_core::{PreviewOptions, StageTimings, cpu_only_stage_reason};
+use rohditor_core::{PluginSet, PreviewOptions, StageTimings, cpu_only_stage_reason};
 use rohditor_edit::EditRecipe;
 use rohditor_gpu::{GpuDisplayReadback, GpuPreviewFrame};
 use rohditor_raw::RawFrame;
@@ -129,6 +129,8 @@ pub struct PreviewRequest {
     pub recipe: EditRecipe,
     pub revision: u64,
     pub options: PreviewOptions,
+    /// Immutable plugin snapshot shared by the adjusted cache key and the entire render.
+    pub plugins: PluginSet,
     /// Read the histogram back after every GPU frame, not only fit frames
     /// (the clipping overlay needs the pixels).
     pub histogram_always: bool,
@@ -288,7 +290,14 @@ impl PreviewRuntime {
                 ticket.revision,
                 "Queued full-resolution 1:1 inspection".to_owned(),
             ));
-            return match coordinator.source_scale_preview(ticket, frame, recipe, options, use_gpu) {
+            return match coordinator.source_scale_preview_with_plugins(
+                ticket,
+                frame,
+                recipe,
+                options,
+                use_gpu,
+                request.plugins.clone(),
+            ) {
                 Ok(()) => PreviewOutcome::default(),
                 Err(error) => {
                     preview.status = None;
@@ -313,7 +322,13 @@ impl PreviewRuntime {
                 ticket.revision,
                 "Preparing linear base for GPU preview".to_owned(),
             ));
-            return match coordinator.prepare_gpu_base(ticket, frame, recipe, options) {
+            return match coordinator.prepare_gpu_base_with_plugins(
+                ticket,
+                frame,
+                recipe,
+                options,
+                request.plugins.clone(),
+            ) {
                 Ok(()) => PreviewOutcome::default(),
                 Err(error) => {
                     preview.status = None;
@@ -327,7 +342,13 @@ impl PreviewRuntime {
         // The worker-event handoff releases it immediately before installing
         // the completed CPU texture in the same UI update.
         preview.status = Some((ticket.revision, "Queued CPU preview".to_owned()));
-        match coordinator.preview(ticket, frame, recipe, options) {
+        match coordinator.preview_with_plugins(
+            ticket,
+            frame,
+            recipe,
+            options,
+            request.plugins.clone(),
+        ) {
             Ok(()) => {
                 info!(
                     document_id = ticket.document_id,
@@ -755,6 +776,7 @@ fn draft_worker(algorithm: rohditor_demosaic::DemosaicAlgorithm) -> WorkerPrevie
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::coordinator::test_support::{fixture_plugin_recipe, fixture_plugin_set};
 
     fn coordinator() -> RenderCoordinator {
         RenderCoordinator::new(crate::wake::noop()).expect("worker starts")
@@ -891,6 +913,34 @@ mod tests {
     }
 
     #[test]
+    fn a_plugin_only_change_gets_a_new_ticket_and_rejects_the_old_request() {
+        let coordinator = coordinator();
+        let mut runtime = PreviewRuntime::new(ProcessorPreference::Cpu, None);
+        let mut preview = DocumentPreview::new(1);
+        let request = PreviewRequest {
+            frame: Some(Arc::new(crate::coordinator::fake_frame())),
+            recipe: fixture_plugin_recipe(),
+            revision: 4,
+            options: PreviewOptions::default(),
+            plugins: fixture_plugin_set(),
+            histogram_always: false,
+        };
+
+        drop(runtime.queue_preview(&coordinator, &mut preview, &request));
+        let old_ticket = preview.ticket(request.revision);
+        let reloaded = PreviewRequest {
+            plugins: fixture_plugin_set(),
+            ..request
+        };
+        drop(runtime.queue_preview(&coordinator, &mut preview, &reloaded));
+        let new_ticket = preview.ticket(reloaded.revision);
+
+        assert_ne!(new_ticket.sequence, old_ticket.sequence);
+        assert!(!preview.accepts(reloaded.revision, old_ticket, PreviewIntent::CommittedFit));
+        assert!(preview.accepts(reloaded.revision, new_ticket, PreviewIntent::CommittedFit));
+    }
+
+    #[test]
     fn auto_without_a_wgpu_device_starts_on_the_cpu_with_a_note() {
         let runtime = PreviewRuntime::new(ProcessorPreference::Auto, None);
         assert!(runtime.gpu().is_none());
@@ -908,6 +958,7 @@ mod tests {
             recipe: EditRecipe::default(),
             revision: 0,
             options: PreviewOptions::default(),
+            plugins: PluginSet::default(),
             histogram_always: false,
         }
     }

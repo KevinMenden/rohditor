@@ -11,8 +11,9 @@ use rohditor_neural::{ModelManifest, ModelPackage};
 use rohditor_plugin::{Manifest, Plugin, resolve_bundle_path};
 use sha2::{Digest, Sha256};
 
+use crate::staging::Scratch;
+
 use super::archive::{self, Limits};
-use super::install::Scratch;
 use super::{BrokenModel, InstalledModel, ModelListing, ModelSource, role_of};
 
 /// Attribution retained alongside the model's own manifest and model card.

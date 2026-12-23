@@ -154,6 +154,7 @@ impl Session {
             upscaler,
             document.photo_id(),
             self.renderer.settings.export_credits().clone(),
+            self.renderer.plugins().clone(),
         ) {
             document.export_status = None;
             document.error = Some(error);

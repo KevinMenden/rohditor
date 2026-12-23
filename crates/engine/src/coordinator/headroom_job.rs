@@ -10,7 +10,9 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use rohditor_core::{CancellationToken, CpuPipeline, HeadroomMap, PipelineError, PreviewOptions};
+use rohditor_core::{
+    CancellationToken, CpuPipeline, HeadroomMap, PipelineError, PluginSet, PreviewOptions,
+};
 use rohditor_edit::EditRecipe;
 use rohditor_image::RgbPrimaries;
 use rohditor_raw::RawFrame;
@@ -129,6 +131,7 @@ pub struct HeadroomOverlayJob {
     pub(super) headroom_stops: u8,
     pub(super) full_frame: bool,
     pub(super) options: PreviewOptions,
+    pub(super) plugins: PluginSet,
     pub(super) liveness: HeadroomLiveness,
 }
 
@@ -141,7 +144,8 @@ pub(super) fn process_headroom_overlay(
     if job.liveness.is_stale() {
         return;
     }
-    let result = render_from_cache(&job, pipeline, preview_cache);
+    let pipeline = pipeline.clone().with_plugins(job.plugins.clone());
+    let result = render_from_cache(&job, &pipeline, preview_cache);
     if job.liveness.is_stale() {
         return;
     }
@@ -183,6 +187,7 @@ fn render_from_cache(
         frame: Arc::clone(&job.frame),
         recipe: job.recipe.clone(),
         options: job.options,
+        plugins: job.plugins.clone(),
         backend: PreviewBackend::Cpu,
         resolution: PreviewResolution::Fit,
     };
@@ -242,6 +247,7 @@ mod tests {
             headroom_stops,
             full_frame: false,
             options: PreviewOptions::default(),
+            plugins: PluginSet::default(),
             liveness: control.request(ticket.document_id),
         }
     }

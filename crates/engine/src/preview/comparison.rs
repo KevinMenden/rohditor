@@ -17,7 +17,7 @@
 
 use std::sync::Arc;
 
-use rohditor_core::{Histogram, PreviewOptions};
+use rohditor_core::{Histogram, PluginSet, PreviewOptions};
 use rohditor_edit::EditRecipe;
 use rohditor_raw::RawFrame;
 use tracing::info;
@@ -46,6 +46,9 @@ pub struct ComparisonPreview {
     /// What the shown or pending before frame was asked for. Its revision
     /// counts the comparison's own changes.
     request: Option<PreviewRequest>,
+    /// Provenance when the current request was created. Unlike the request's `Arc<Plugin>`s,
+    /// this does not change retroactively when one of them faults.
+    plugin_provenance: String,
     /// The revision of the first request. Comparisons of one document continue
     /// each other's count, so a late result of an ended comparison never
     /// answers a new one.
@@ -72,6 +75,7 @@ impl ComparisonPreview {
             preview: DocumentPreview::for_lane(document_id, PreviewLane::Comparison),
             photo_id,
             request: None,
+            plugin_provenance: String::new(),
             first_revision,
             held_back: false,
             source_scale_refused: false,
@@ -148,6 +152,7 @@ impl ComparisonPreview {
         frame: &Arc<RawFrame>,
         recipe: &EditRecipe,
         options: PreviewOptions,
+        plugins: &PluginSet,
     ) -> bool {
         let presentation_changed = self.preview.full_frame_requested()
             != edited.full_frame_requested()
@@ -157,6 +162,7 @@ impl ComparisonPreview {
             && self.request.as_ref().is_some_and(|request| {
                 request.recipe == *recipe
                     && request.options == options
+                    && self.plugin_provenance == plugins.cache_provenance(recipe)
                     && request
                         .frame
                         .as_ref()
@@ -173,7 +179,20 @@ impl ComparisonPreview {
         recipe: &EditRecipe,
         options: PreviewOptions,
     ) {
-        self.held_back = frame.is_some_and(|frame| !self.asks_for(edited, frame, recipe, options));
+        self.hold_back_with_plugins(edited, frame, recipe, options, &PluginSet::default());
+    }
+
+    /// Hold a comparison during a drag, also noticing a changed plugin runtime snapshot.
+    pub fn hold_back_with_plugins(
+        &mut self,
+        edited: &DocumentPreview,
+        frame: Option<&Arc<RawFrame>>,
+        recipe: &EditRecipe,
+        options: PreviewOptions,
+        plugins: &PluginSet,
+    ) {
+        self.held_back =
+            frame.is_some_and(|frame| !self.asks_for(edited, frame, recipe, options, plugins));
     }
 
     /// Show `recipe` as the before, presented like `edited` (with or without
@@ -187,12 +206,25 @@ impl ComparisonPreview {
         recipe: EditRecipe,
         options: PreviewOptions,
     ) -> bool {
+        self.update_with_plugins(edited, frame, recipe, options, PluginSet::default())
+    }
+
+    /// Update the comparison with an immutable plugin snapshot. Returns whether a new request
+    /// must be queued; a reload, disable, removal or fault changes that answer even at one revision.
+    pub fn update_with_plugins(
+        &mut self,
+        edited: &DocumentPreview,
+        frame: Option<Arc<RawFrame>>,
+        recipe: EditRecipe,
+        options: PreviewOptions,
+        plugins: PluginSet,
+    ) -> bool {
         let Some(frame) = frame else {
             return false;
         };
         self.held_back = false;
         self.source_scale_refused &= edited.source_scale_requested;
-        if self.asks_for(edited, &frame, &recipe, options) {
+        if self.asks_for(edited, &frame, &recipe, options, &plugins) {
             return false;
         }
         self.preview
@@ -200,11 +232,13 @@ impl ComparisonPreview {
         self.preview.source_scale_requested = self.wants_source_scale(edited);
         self.preview.neural_ready = edited.neural_ready;
         let revision = self.next_revision();
+        self.plugin_provenance = plugins.cache_provenance(&recipe);
         self.request = Some(PreviewRequest {
             frame: Some(frame),
             recipe,
             revision,
             options,
+            plugins,
             histogram_always: false,
         });
         true
@@ -236,14 +270,16 @@ impl ComparisonPreview {
             route = ?self.route(),
             "comparison queued on the CPU worker"
         );
+        let plugins = request.plugins.clone();
         coordinator
-            .comparison_preview(
+            .comparison_preview_with_plugins(
                 ticket,
                 self.photo_id,
                 frame,
                 request.recipe,
                 request.options,
                 resolution,
+                plugins,
             )
             .inspect_err(|_| self.preview.status = None)
     }
@@ -304,6 +340,9 @@ mod tests {
 
     use super::*;
     use crate::coordinator::fake_frame;
+    use crate::coordinator::test_support::{
+        fixture_plugin, fixture_plugin_recipe, fixture_plugin_set,
+    };
 
     fn update(
         comparison: &mut ComparisonPreview,
@@ -368,6 +407,96 @@ mod tests {
         assert!(
             update(&mut comparison, &edited, &reloaded, 0.5),
             "another decoded frame"
+        );
+    }
+
+    #[test]
+    fn a_plugin_snapshot_change_requeues_an_unchanged_recipe() {
+        let frame = Arc::new(fake_frame());
+        let edited = DocumentPreview::new(3);
+        let mut comparison = ComparisonPreview::new(3, 0);
+        let recipe = fixture_plugin_recipe();
+        let options = PreviewOptions::default();
+        let first = fixture_plugin_set();
+
+        assert!(comparison.update_with_plugins(
+            &edited,
+            Some(Arc::clone(&frame)),
+            recipe.clone(),
+            options,
+            first.clone(),
+        ));
+        let first_revision = comparison.request().map(|request| request.revision);
+        assert!(!comparison.update_with_plugins(
+            &edited,
+            Some(Arc::clone(&frame)),
+            recipe.clone(),
+            options,
+            first,
+        ));
+
+        assert!(comparison.update_with_plugins(
+            &edited,
+            Some(Arc::clone(&frame)),
+            recipe.clone(),
+            options,
+            fixture_plugin_set(),
+        ));
+        assert_ne!(
+            comparison.request().map(|request| request.revision),
+            first_revision,
+            "reloading identical bytes still changes the runtime generation"
+        );
+        assert!(
+            comparison.update_with_plugins(
+                &edited,
+                Some(frame),
+                recipe,
+                options,
+                PluginSet::default(),
+            ),
+            "removing the referenced plugin has a distinct missing state"
+        );
+    }
+
+    #[test]
+    fn a_fault_requeues_even_when_the_old_request_shares_the_same_arc() {
+        let frame = Arc::new(fake_frame());
+        let edited = DocumentPreview::new(3);
+        let mut comparison = ComparisonPreview::new(3, 0);
+        let recipe = fixture_plugin_recipe();
+        let options = PreviewOptions::default();
+        let plugin = fixture_plugin();
+        let plugins = PluginSet::default().with_plugin(Arc::clone(&plugin));
+        assert!(comparison.update_with_plugins(
+            &edited,
+            Some(Arc::clone(&frame)),
+            recipe.clone(),
+            options,
+            plugins.clone(),
+        ));
+
+        let image = rohditor_image::LinearRgbImage::new(
+            1,
+            1,
+            3,
+            rohditor_image::LinearRgbSpace::Rec2020D65,
+            vec![0.5; 3],
+        )
+        .expect("image");
+        plugin
+            .run(
+                "trap",
+                &image,
+                &std::collections::BTreeMap::new(),
+                &rohditor_plugin::RunOptions::default(),
+                &|| false,
+            )
+            .expect_err("the fixture traps");
+
+        assert!(
+            comparison.update_with_plugins(&edited, Some(frame), recipe, options, plugins,),
+            "the stored runnable provenance must not be rewritten by the later fault"
         );
     }
 

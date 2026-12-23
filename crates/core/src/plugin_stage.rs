@@ -18,12 +18,12 @@
 //! slice of #372.
 
 use std::collections::BTreeMap;
-use std::fmt;
+use std::fmt::{self, Write as _};
 use std::sync::Arc;
 
 use rohditor_edit::{EditRecipe, PluginEdit, PluginParamValue};
 use rohditor_image::LinearRgbImage;
-use rohditor_plugin::{ParamValue, Plugin, RunError, RunOptions};
+use rohditor_plugin::{ParamValue, Plugin, PluginFault, RunError, RunOptions};
 
 use crate::{CancellationToken, PipelineError};
 
@@ -49,10 +49,110 @@ impl PluginSet {
         self
     }
 
+    /// Exact adjusted-cache provenance of `recipe` in this snapshot.
+    ///
+    /// Only switched-on edits contribute, in execution order. Each one records its identity,
+    /// version and bit-exact parameters, plus the referenced runtime's load generation and
+    /// runnable/fault state. A referenced plugin absent from this set (including one disabled by
+    /// the app) has a distinct `None` state. Other installed plugins do not contribute. The
+    /// returned string is opaque; callers should only store and compare it.
+    #[must_use]
+    pub fn cache_provenance(&self, recipe: &EditRecipe) -> String {
+        let mut provenance = String::new();
+        for edit in recipe.plugins.iter().filter(|edit| edit.enabled) {
+            provenance.push_str("edit;");
+            push_field(&mut provenance, "instance:", &edit.instance_id);
+            push_field(&mut provenance, "plugin-id:", &edit.plugin_id);
+            push_field(&mut provenance, "contribution:", &edit.contribution);
+            push_field(&mut provenance, "version:", &edit.plugin_version);
+            match self.plugins.get(&edit.plugin_id) {
+                None => provenance.push_str("plugin:none;"),
+                Some(plugin) => {
+                    write!(
+                        provenance,
+                        "plugin:some:generation={};",
+                        plugin.load_generation()
+                    )
+                    .expect("writing provenance to a String is infallible");
+                    match plugin.fault() {
+                        None => provenance.push_str("state:runnable;"),
+                        Some(fault) => push_fault(&mut provenance, &fault),
+                    }
+                }
+            }
+            write!(provenance, "params:{};", edit.params.len())
+                .expect("writing provenance to a String is infallible");
+            for (id, value) in &edit.params {
+                push_field(&mut provenance, "param:", id);
+                match value {
+                    PluginParamValue::Number(number) => {
+                        write!(provenance, "number:{};", number.to_bits())
+                    }
+                    PluginParamValue::Toggle(on) => write!(provenance, "toggle:{on};"),
+                    PluginParamValue::Choice(index) => write!(provenance, "choice:{index};"),
+                }
+                .expect("writing provenance to a String is infallible");
+            }
+            provenance.push_str("end;");
+        }
+        provenance
+    }
+
+    /// Identity of every loaded runtime, independent of any one recipe. Frontends use this to
+    /// replace long-lived hosts after a lifecycle change or fault.
+    #[must_use]
+    pub fn runtime_provenance(&self) -> String {
+        let mut provenance = String::new();
+        for (id, plugin) in &self.plugins {
+            push_field(&mut provenance, "plugin:", id);
+            write!(provenance, "generation:{};", plugin.load_generation())
+                .expect("writing provenance to a String is infallible");
+            match plugin.fault() {
+                None => provenance.push_str("state:runnable;"),
+                Some(fault) => push_fault(&mut provenance, &fault),
+            }
+        }
+        provenance
+    }
+
     /// The plugin that `edit` runs, when it is loaded and has not faulted.
     fn runnable(&self, edit: &PluginEdit) -> Option<&Plugin> {
         let plugin = self.plugins.get(&edit.plugin_id)?;
         plugin.fault().is_none().then_some(plugin.as_ref())
+    }
+}
+
+/// Length-prefix strings so every recipe value has an unambiguous deterministic encoding.
+fn push_field(provenance: &mut String, name: &str, value: &str) {
+    write!(provenance, "{name}{}:", value.len())
+        .expect("writing provenance to a String is infallible");
+    provenance.push_str(value);
+    provenance.push(';');
+}
+
+fn push_fault(provenance: &mut String, fault: &PluginFault) {
+    match fault {
+        PluginFault::Trap(message) => {
+            provenance.push_str("state:fault:trap;");
+            push_field(provenance, "message:", message);
+        }
+        PluginFault::TimedOut(duration) => {
+            write!(provenance, "state:fault:timed-out:{};", duration.as_nanos())
+                .expect("writing provenance to a String is infallible");
+        }
+        PluginFault::OutOfMemory(bytes) => {
+            write!(provenance, "state:fault:out-of-memory:{bytes};")
+                .expect("writing provenance to a String is infallible");
+        }
+        PluginFault::Reported(message) => {
+            provenance.push_str("state:fault:reported;");
+            push_field(provenance, "message:", message);
+        }
+        PluginFault::WrongLength { expected, actual } => {
+            write!(provenance, "state:fault:wrong-length:{expected}:{actual};")
+                .expect("writing provenance to a String is infallible");
+        }
+        PluginFault::NonFinite => provenance.push_str("state:fault:non-finite;"),
     }
 }
 

@@ -18,7 +18,9 @@ use std::time::Duration;
 use rohditor_neural::{CONFIG_FILE_NAME, check_onnx_file};
 use sha2::{Digest, Sha256};
 
-use super::install::{Scratch, check_loads, replace_directory, scratch_path};
+use crate::staging::{Scratch, replace_directory, scratch_path};
+
+use super::install::check_loads;
 use super::{InstalledModel, ModelRegistry, ModelRole, ModelSource, ROHDITOR_MODELS, open_package};
 
 /// One model that can be downloaded, pinned to a URL and checksum.
