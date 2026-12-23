@@ -8,7 +8,7 @@ mod comparison;
 
 pub use comparison::{
     CandidateFrame, ComparisonLayout, ComparisonMode, ComparisonView, Divider, Pane, PhotoSide,
-    ViewRect,
+    SourceScaleFrame, ViewRect,
 };
 
 use crate::preview::PreviewSource;

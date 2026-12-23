@@ -89,15 +89,12 @@ impl Session {
     /// resolution. When it cannot be, its view stays as it is.
     pub fn show_candidate_actual_size(&mut self, cx: &mut Context<Self>) {
         self.render_candidate_at_source_scale(true);
-        let Some(document) = self.document.as_ref() else {
-            return;
-        };
-        let refused = document
-            .comparison()
-            .is_some_and(|comparison| comparison.source_scale_refused());
-        if !refused {
-            self.comparison
-                .show_candidate_actual_size(document.candidate_awaits_source_scale());
+        if let Some(frame) = self
+            .document
+            .as_ref()
+            .and_then(OpenDocument::candidate_source_scale)
+        {
+            self.comparison.show_candidate_actual_size(frame);
         }
         cx.notify();
     }

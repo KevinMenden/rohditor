@@ -10,6 +10,7 @@ use rohditor_core::PreviewOptions;
 use super::OpenDocument;
 use crate::coordinator::{JobKind, RenderCoordinator, WorkerEvent};
 use crate::preview::{ComparisonPreview, PreviewSource};
+use crate::view::SourceScaleFrame;
 
 impl OpenDocument {
     /// The photo the comparison shows instead of the before, if any.
@@ -76,18 +77,20 @@ impl OpenDocument {
         }
     }
 
-    /// Whether the candidate is to be shown at Source 1:1 and its source-scale frame is still to
-    /// come. The fitted one may be shown meanwhile.
-    pub fn candidate_awaits_source_scale(&self) -> bool {
-        self.candidate
-            .as_ref()
-            .zip(self.comparison.as_ref())
-            .is_some_and(|(candidate, comparison)| {
-                let shown = comparison.preview().source;
-                candidate.preview.source_scale_requested
-                    && !comparison.source_scale_refused()
-                    && !shown.is_some_and(PreviewSource::is_source_scale)
-            })
+    /// Where the candidate's source-scale frame is; `None` unless it is to be shown at Source 1:1.
+    pub fn candidate_source_scale(&self) -> Option<SourceScaleFrame> {
+        let candidate = self.candidate.as_ref()?;
+        let comparison = self.comparison.as_ref()?;
+        let shown = comparison.preview().source;
+        candidate.preview.source_scale_requested.then(|| {
+            if comparison.source_scale_refused() {
+                SourceScaleFrame::Refused
+            } else if shown.is_some_and(PreviewSource::is_source_scale) {
+                SourceScaleFrame::Shown
+            } else {
+                SourceScaleFrame::Awaited
+            }
+        })
     }
 
     /// A render of the comparison failed. Returns whether it was the candidate's source-scale

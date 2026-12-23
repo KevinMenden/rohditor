@@ -7,6 +7,7 @@ use crate::coordinator::test_support::{PathDecoder, sized_frame};
 use crate::coordinator::{PreviewResolution, WorkerPreviewDiagnostics};
 use crate::document::PreviewTicket;
 use crate::preview::PreviewSource;
+use crate::view::SourceScaleFrame;
 
 const WIDE: (usize, usize) = (3_000, 6);
 const WIDE_FITTED: (usize, usize) = (2_560, 5);
@@ -45,14 +46,15 @@ fn a_linked_candidate_is_rendered_at_source_scale_with_the_edit_and_released_wit
 
     assert!(document.preview.request_actual_size());
     assert!(document.follow_comparison(&coordinator, options));
-    assert!(document.candidate_awaits_source_scale());
+    let state = |document: &OpenDocument| document.candidate_source_scale();
+    assert_eq!(state(&document), Some(SourceScaleFrame::Awaited));
     assert!(
         source(&document).is_some_and(|shown| !shown.is_source_scale()),
         "the fitted frame stays until then"
     );
     assert_eq!(show(&mut document, &coordinator).before_sizes, [WIDE]);
     assert_eq!(source(&document), Some(PreviewSource::OneToOneCpu));
-    assert!(!document.candidate_awaits_source_scale());
+    assert_eq!(state(&document), Some(SourceScaleFrame::Shown));
     assert!(!document.follow_comparison(&coordinator, options));
 
     assert!(document.preview.request_fit());
@@ -61,6 +63,7 @@ fn a_linked_candidate_is_rendered_at_source_scale_with_the_edit_and_released_wit
         [WIDE_FITTED]
     );
     assert!(source(&document).is_some_and(|shown| !shown.is_source_scale()));
+    assert_eq!(state(&document), None);
 }
 
 #[test]
@@ -162,7 +165,6 @@ fn a_candidate_that_cannot_be_rendered_at_source_scale_is_shown_fitted() {
         ComparisonEvent::Handled { image: None }
     ));
     assert!(document.comparison().unwrap().source_scale_refused());
-    assert!(!document.candidate_awaits_source_scale());
     assert!(document.error.is_none());
     let warning = document.warning.as_deref().expect("warned");
     assert!(warning.ends_with("too large"), "{warning}");
@@ -170,7 +172,13 @@ fn a_candidate_that_cannot_be_rendered_at_source_scale_is_shown_fitted() {
         show(&mut document, &coordinator).before_sizes,
         [WIDE_FITTED]
     );
+    // Asking again changes nothing until it is left.
+    document.request_candidate_source_scale(true);
     assert!(!document.follow_comparison(&coordinator, options));
+    assert_eq!(
+        document.candidate_source_scale(),
+        Some(SourceScaleFrame::Refused)
+    );
 
     // The next time Source 1:1 is asked for it is tried again.
     assert!(document.preview.request_fit());
