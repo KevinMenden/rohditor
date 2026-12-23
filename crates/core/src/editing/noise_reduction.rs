@@ -11,6 +11,7 @@
 
 use rohditor_detail::{NeverCancelled, NoiseProfile, estimate_luma_noise};
 use rohditor_edit::{EditRecipe, FalseColorSuppression, NoiseReduction, WhiteBalance};
+use rohditor_image::baseline_gain;
 use rohditor_raw::RawFrame;
 
 use rohditor_demosaic::DemosaicAlgorithm;
@@ -104,7 +105,7 @@ pub fn estimate_noise_profile(
         field: "noise_reduction",
         reason: error.to_string(),
     })?;
-    let exposure = frame.info.baseline_exposure.unwrap_or(0.0).exp2();
+    let exposure = baseline_gain(frame.info.baseline_exposure);
     Ok(profile.map(|profile| profile.scaled(exposure)))
 }
 

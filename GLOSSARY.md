@@ -60,7 +60,7 @@ The **Base photo** during an **HDR merge**, with what clips in it taken from the
 _Avoid_: reference, reference frame
 
 **Baseline exposure**:
-How many stops brighter than its samples a photo is meant to open, from the `BaselineExposure` tag of a DNG (`baseline_exposure` in `RawFileInfo`). An **HDR merge** writes it. Developing applies it with the camera color, before any edit (`resolve_camera_color` in `rohditor-core`), so highlights above the display's white stay there for the Exposure slider.
+How many stops brighter than its samples a photo is meant to open, from the `BaselineExposure` tag of a DNG (`baseline_exposure` in `RawFileInfo`). An **HDR merge** writes it. Developing applies it with the camera color, before any edit (`resolve_camera_color` in `rohditor-core`), so highlights above the display's white stay there for the Exposure slider. Negative values are ignored, since they would turn clipped highlights gray (`baseline_gain` in `rohditor-image`).
 _Avoid_: exposure compensation, Exposure (that is the user's adjustment)
 
 **Base photo**:

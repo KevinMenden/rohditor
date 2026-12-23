@@ -9,6 +9,7 @@ pub mod resample;
 
 pub use camera::{
     CameraCalibration, CameraColorMatrix, CameraMatrixOrigin, InvalidGains, WhiteBalanceGains,
+    baseline_gain,
 };
 pub use homography::{Homography, WholePixelMap};
 pub use orientation::{Orientation, OrientationMap};

@@ -88,9 +88,18 @@ pub struct CameraCalibration {
     pub xyz_to_camera: [[f32; 3]; 4],
     pub color_matrices: Vec<CameraColorMatrix>,
     /// How many stops brighter than its samples the photo is meant to open (`BaselineExposure`
-    /// of a DNG). Resolving the camera color applies it.
+    /// of a DNG). Resolving the camera color applies it as [`baseline_gain`].
     #[serde(default)]
     pub baseline_exposure: Option<f32>,
+}
+
+/// What developing multiplies a photo with a **Baseline exposure** of `stops` by.
+///
+/// Negative values are ignored. They need a curve that keeps white where it is: as a gain, they
+/// would turn clipped highlights gray.
+#[must_use]
+pub fn baseline_gain(stops: Option<f32>) -> f32 {
+    stops.unwrap_or(0.0).max(0.0).exp2()
 }
 
 impl CameraCalibration {

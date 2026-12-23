@@ -7,6 +7,7 @@ use anyhow::{Context, Result, bail};
 use clap::{Args, ValueEnum};
 use rohditor_core::{paths_refer_to_same_file, write_dng_file};
 use rohditor_engine::merge_photos::{BurstFiles, MergeStep, merged_path, middle_exposure};
+use rohditor_image::baseline_gain;
 use rohditor_merge::MergeStrength;
 use rohditor_raw::{RawDecoder as _, RawlerDecoder};
 
@@ -130,7 +131,7 @@ pub(super) fn merge(arguments: &MergeArguments) -> Result<()> {
     if matches!(arguments.mode, MergeMode::Hdr) {
         // The base photo may have a baseline exposure of its own.
         let own = decoder.probe(&photos[base])?.baseline_exposure;
-        let stops = merged.info.baseline_exposure.unwrap_or(0.0) - own.unwrap_or(0.0);
+        let stops = (baseline_gain(merged.info.baseline_exposure) / baseline_gain(own)).log2();
         write_stdout(&format!(
             "It has {stops:.1} stops more highlights than the base photo. Lower its exposure to see them"
         ))?;

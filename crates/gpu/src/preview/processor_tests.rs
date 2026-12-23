@@ -279,7 +279,7 @@ fn gpu_preview_matches_cpu_reference_for_every_exif_orientation() {
     recipe.color.saturation = 1.4;
     for orientation in all_test_orientations() {
         let mut frame = synthetic_frame(orientation);
-        frame.info.baseline_exposure = Some(-0.6);
+        frame.info.baseline_exposure = Some(0.6);
         let options = PreviewOptions {
             max_long_edge: 8,
             ..PreviewOptions::default()

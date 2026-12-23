@@ -12,7 +12,7 @@ use rohditor_edit::{CameraProfileSelection, WhiteBalance};
 use rohditor_edit::{TEMPERATURE_RANGE, TINT_RANGE};
 use rohditor_image::{
     CameraCalibration, CameraColorMatrix, CameraMatrixOrigin, DisplayColorSpace, DisplayRgbImage,
-    LinearRgbImage, LinearRgbSpace, WhiteBalanceGains, allocate_zeroed_f32,
+    LinearRgbImage, LinearRgbSpace, WhiteBalanceGains, allocate_zeroed_f32, baseline_gain,
 };
 #[cfg(feature = "raw")]
 use rohditor_raw::RawFileInfo;
@@ -386,7 +386,7 @@ pub fn resolve_camera_color(
     )?;
     let transform =
         blend_for_white_balance(calibration, selection, transform, white_balance_gains)?;
-    let exposure = calibration.baseline_exposure.unwrap_or(0.0).exp2();
+    let exposure = baseline_gain(calibration.baseline_exposure);
     let as_shot_gains = crate::cpu::white_balance_gains_from_calibration(
         calibration.as_shot_white_balance,
         transform.unbalanced_camera_to_xyz,
