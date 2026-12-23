@@ -9,6 +9,7 @@ use gpui::{
 
 use super::DevelopPanel;
 use super::control::Control;
+use super::section::section_box;
 use crate::actions::NewSnapshot;
 use crate::assets::Icon;
 use crate::panels::controls::{ControlPanel as _, FocusControls as _, Header, SectionHeaders as _};
@@ -61,7 +62,7 @@ impl DevelopPanel {
             panel.update(cx, |panel, cx| {
                 let session = panel.session.clone();
                 session.update(cx, |session, cx| session.create_snapshot(name, cx))?;
-                panel.controls.collapsed.remove(&Control::Snapshots);
+                panel.expand(Control::Snapshots);
                 cx.notify();
                 Ok(())
             })
@@ -209,12 +210,8 @@ impl DevelopPanel {
             .collect();
         let new = command_button("new-snapshot", Icon::Plus, NewSnapshot, true);
         Some(
-            div()
-                .flex()
-                .flex_col()
+            section_box(open)
                 .gap(px(3.0))
-                .px_2()
-                .pb_2()
                 .child(
                     div()
                         .flex()

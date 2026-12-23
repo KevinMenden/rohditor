@@ -35,6 +35,9 @@ pub struct AppSettings {
     /// Write ratings, labels and keywords to the XMP sidecar beside each photo, so Lightroom,
     /// Capture One and darktable show them. Off by default: it changes other editors' files.
     write_xmp_sidecars: bool,
+    /// Keep a **Smart preview** beside each photo that is opened or edited, for the phone app.
+    /// Off by default: each takes more than 10 MB.
+    write_smart_previews: bool,
     /// The creator and copyright written into exports of photos that name none.
     export_credits: ExportCredits,
     /// The model chosen for each selectable [`ModelRole`] by its registry id. A role without
@@ -107,6 +110,7 @@ impl Default for AppSettings {
             color_theme: ColorTheme::default(),
             auto_advance: true,
             write_xmp_sidecars: false,
+            write_smart_previews: false,
             export_credits: ExportCredits::default(),
             active_models: BTreeMap::new(),
             disabled_plugins: BTreeSet::new(),
@@ -173,6 +177,14 @@ impl AppSettings {
 
     pub fn set_write_xmp_sidecars(&mut self, enabled: bool) {
         self.write_xmp_sidecars = enabled;
+    }
+
+    pub const fn write_smart_previews(&self) -> bool {
+        self.write_smart_previews
+    }
+
+    pub fn set_write_smart_previews(&mut self, enabled: bool) {
+        self.write_smart_previews = enabled;
     }
 
     pub const fn export_credits(&self) -> &ExportCredits {
@@ -279,6 +291,8 @@ struct StoredSettings {
     auto_advance: Option<bool>,
     #[serde(default)]
     write_xmp_sidecars: Option<bool>,
+    #[serde(default)]
+    write_smart_previews: Option<bool>,
     #[serde(default)]
     export_credits: ExportCredits,
     /// Role stable name to model id. Unknown roles are ignored, so that a newer
@@ -417,6 +431,7 @@ fn decode(bytes: &[u8]) -> Result<AppSettings, String> {
         color_theme,
         auto_advance: stored.auto_advance.unwrap_or(true),
         write_xmp_sidecars: stored.write_xmp_sidecars.unwrap_or(false),
+        write_smart_previews: stored.write_smart_previews.unwrap_or(false),
         export_credits: stored.export_credits,
         active_models,
         disabled_plugins: stored.disabled_plugins,
@@ -448,6 +463,7 @@ fn save_to_path(path: &Path, settings: &AppSettings) -> io::Result<()> {
         color_theme: Some(settings.color_theme.stable_name().to_owned()),
         auto_advance: Some(settings.auto_advance),
         write_xmp_sidecars: Some(settings.write_xmp_sidecars),
+        write_smart_previews: Some(settings.write_smart_previews),
         export_credits: settings.export_credits.clone(),
         active_models: settings
             .active_models
@@ -619,6 +635,19 @@ mod tests {
         save_to_path(&path, &settings).expect("save XMP setting");
         let text = fs::read_to_string(&path).expect("read saved settings");
         assert!(text.contains("\"write_xmp_sidecars\": true"), "{text}");
+        assert_eq!(load_from_path(&path).settings, settings);
+    }
+
+    #[test]
+    fn writing_smart_previews_defaults_to_off_and_round_trips() {
+        let defaults = decode(br#"{"schema_version":1}"#).expect("missing field uses default");
+        assert!(!defaults.write_smart_previews());
+
+        let directory = TestDirectory::new();
+        let path = directory.path().join("settings.json");
+        let mut settings = AppSettings::default();
+        settings.set_write_smart_previews(true);
+        save_to_path(&path, &settings).expect("save smart preview setting");
         assert_eq!(load_from_path(&path).settings, settings);
     }
 

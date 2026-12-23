@@ -122,7 +122,15 @@ fn detail_sliders_change_the_photo() {
     harness.click("section:FalseColor");
     harness.click("section:Defringe");
     let before = recipe(&mut harness);
+    // What does nothing yet is listed once it does, or when it is searched.
+    const RADIUS: &str = "adjustment:CaptureRadius";
+    assert_eq!(harness.lookup(RADIUS), None);
+    harness.keys("secondary-f r a d i u s");
+    harness.find(RADIUS);
+    harness.keys("escape escape");
+    assert_eq!(harness.lookup(RADIUS), None);
     drag(&mut harness, Parameter::CaptureAmount, 100.0);
+    harness.find(RADIUS);
     drag(&mut harness, Parameter::CaptureRadius, 40.0);
     drag(&mut harness, Parameter::FalseColorSteps, 100.0);
     drag(&mut harness, Parameter::DefringePurpleAmount, 100.0);
@@ -154,4 +162,27 @@ fn detail_sliders_change_the_photo() {
     harness.keys("secondary-f m o i r e");
     harness.find("adjustment:FalseColorSteps");
     assert_eq!(harness.lookup(EXPOSURE), None);
+}
+
+#[test]
+#[ignore = "requires a wgpu adapter and ROHDITOR_RAW"]
+fn the_effects_are_listed_right_below_their_group() {
+    let Some(mut harness) = opened_tall("effects") else {
+        return;
+    };
+    const VIGNETTE: &str = "adjustment:VignetteAmount";
+    const FEATHER: &str = "adjustment:VignetteFeather";
+    assert_eq!(harness.lookup(VIGNETTE), None, "it starts collapsed");
+    harness.click("group:Effects");
+    harness.find(VIGNETTE);
+    assert_eq!(harness.lookup("section:Effects"), None);
+    assert_eq!(harness.lookup(FEATHER), None);
+    let before = recipe(&mut harness);
+    drag(&mut harness, Parameter::VignetteAmount, -60.0);
+    harness.find(FEATHER);
+    harness.wait_until("the edited preview", settled);
+    harness.capture("effects");
+    harness.click("button:reset-Effects");
+    assert_eq!(recipe(&mut harness).effects, before.effects);
+    assert_eq!(harness.lookup(FEATHER), None);
 }

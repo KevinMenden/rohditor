@@ -338,6 +338,68 @@ fn hsl_mixer_does_not_assign_a_hue_to_neutral_pixels() {
 }
 
 #[test]
+fn hsl_mixer_barely_moves_almost_gray_pixels_and_fades_in_smoothly() {
+    let almost_gray = [0.5005, 0.5, 0.4998];
+    assert!(hsl_channel_weights_from_working(almost_gray).is_none());
+    assert!(hsl_channel_weights_from_working([0.5005, 0.5, 0.5]).is_none());
+    assert!(hsl_channel_weights_from_working([0.5, 0.505, 0.501]).is_none());
+
+    for value in [-1.0_f32, 1.0] {
+        for make_adjustments in [
+            |v| {
+                let mut a = HslAdjustments::default();
+                a.channels[0].hue = v;
+                a
+            },
+            |v| {
+                let mut a = HslAdjustments::default();
+                a.channels[0].saturation = v;
+                a
+            },
+            |v| {
+                let mut a = HslAdjustments::default();
+                a.channels[0].luminance = v;
+                a
+            },
+        ] {
+            let adjustments = make_adjustments(value);
+            let mut pixel = almost_gray;
+            apply_hsl_adjustments(&mut pixel, &adjustments);
+            let max_delta = pixel
+                .into_iter()
+                .zip(almost_gray)
+                .map(|(after, before)| (after - before).abs())
+                .fold(0.0_f32, f32::max);
+            assert!(
+                max_delta < 0.002,
+                "almost gray pixel moved by {max_delta} for value {value}: {pixel:?}"
+            );
+        }
+    }
+
+    // Check that luminance -1 on Red grows monotonically without a jump as chroma increases.
+    let mut adjustments = HslAdjustments::default();
+    adjustments.channels[0].luminance = -1.0;
+    let offsets = [0.0_f32, 0.0005, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5];
+    let mut previous_delta = 0.0_f32;
+    for offset in offsets {
+        let source = [0.5 + offset, 0.5, 0.5];
+        let mut pixel = source;
+        apply_hsl_adjustments(&mut pixel, &adjustments);
+        let delta = (source[1] - pixel[1]).abs();
+        assert!(
+            delta >= previous_delta,
+            "change dropped at offset {offset}: {delta} < {previous_delta}"
+        );
+        previous_delta = delta;
+    }
+    assert!(
+        previous_delta > 0.2,
+        "strong red should still move strongly"
+    );
+}
+
+#[test]
 fn working_colors_map_to_the_expected_mixer_bands() {
     for (sample, expected) in [
         ([1.0, 0.0, 0.0], 0),

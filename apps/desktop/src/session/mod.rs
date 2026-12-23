@@ -55,6 +55,7 @@ use rohditor_engine::noise_cache::NoiseCache;
 use rohditor_engine::open_document::{BeforeBaseline, OpenDocument};
 use rohditor_engine::presets::PresetStore;
 use rohditor_engine::preview::WgpuContext;
+use rohditor_engine::smart_previews::SmartPreviewWriter;
 use rohditor_engine::tabs::OpenTabs;
 use rohditor_engine::tools::{ActiveTool, ToneTargetDrag};
 use rohditor_engine::view::ComparisonView;
@@ -81,6 +82,7 @@ use crate::wake::{self, Woken};
 pub struct SessionWorkers {
     coordinator: RenderCoordinator,
     saves: Saves,
+    smart_previews: SmartPreviewWriter,
     woken: Woken,
     /// Wakes the session for the batch export, which has a worker of its own.
     wake: WakeFn,
@@ -115,6 +117,7 @@ impl SessionWorkers {
             )?,
             mask_models,
             saves: Saves::start()?,
+            smart_previews: SmartPreviewWriter::start(neural.clone())?,
             woken,
             wake,
             neural,
@@ -131,6 +134,7 @@ pub struct Session {
     tabs: OpenTabs,
     display: DisplaySlot,
     saves: Saves,
+    smart_previews: SmartPreviewWriter,
     profiles: CameraProfileRegistry,
     presets: Presets,
     /// The settings that a paste applies.
@@ -210,6 +214,7 @@ impl Session {
             tabs: OpenTabs::default(),
             display: DisplaySlot::new(copies),
             saves: workers.saves,
+            smart_previews: workers.smart_previews,
             profiles,
             presets: Presets::new(presets, packs),
             copied: None,
@@ -427,6 +432,7 @@ impl Session {
     pub fn shut_down(&mut self, cx: &mut Context<Self>) {
         self.close_document(cx);
         self.saves.shut_down();
+        self.smart_previews.shut_down();
         self.renderer.release_gpu();
     }
 
@@ -444,6 +450,7 @@ impl Session {
         self.announce_pick(cx);
         self.grab_sampled_tone(cx);
         for saved in self.saves.process_results(self.document.as_mut()) {
+            self.refresh_smart_preview(saved.path());
             cx.emit(SidecarSaved(saved));
         }
         self.begin_batch(cx);

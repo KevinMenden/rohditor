@@ -32,6 +32,7 @@ tracing-subscriber.workspace = true
 
 [dev-dependencies]
 image.workspace = true
+rohditor-smartpreview = { path = "../../crates/smartpreview" }
 tempfile = "3"
 zip.workspace = true
 

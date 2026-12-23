@@ -15,6 +15,15 @@ pub struct ImageRect {
     pub height: usize,
 }
 
+impl ImageRect {
+    pub(crate) fn contains(self, inner: Self) -> bool {
+        inner.x >= self.x
+            && inner.y >= self.y
+            && inner.x.saturating_add(inner.width) <= self.x.saturating_add(self.width)
+            && inner.y.saturating_add(inner.height) <= self.y.saturating_add(self.height)
+    }
+}
+
 /// A repeating color-filter-array pattern.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CfaPattern {
@@ -39,6 +48,26 @@ pub struct LevelPattern {
     pub repeat_width: usize,
     pub repeat_height: usize,
     pub components_per_pixel: usize,
+}
+
+impl LevelPattern {
+    /// The same levels with the pattern beginning at the pixel (`x`, `y`) of this one.
+    pub(crate) fn starting_at(&self, x: usize, y: usize) -> Self {
+        let (width, height) = (self.repeat_width, self.repeat_height);
+        let values = (0..width * height)
+            .flat_map(|site| {
+                let column = (x + site % width) % width;
+                let row = (y + site / width) % height;
+                let start = (row * width + column) * self.components_per_pixel;
+                &self.values[start..start + self.components_per_pixel]
+            })
+            .copied()
+            .collect();
+        Self {
+            values,
+            ..self.clone()
+        }
+    }
 }
 
 /// A rational value retained exactly as stored in EXIF.

@@ -7,7 +7,7 @@ A Linux-first RAW photo editor: a deterministic CPU development pipeline, option
 ### Image states
 
 **Raw frame**:
-The decoded sensor data and its metadata, immutable once decoded.
+The decoded sensor data and its metadata, immutable once decoded. One that holds a **Mosaic** can be saved as a DNG that develops like its source (`write_dng` in `rohditor-raw`, `write_dng_file` in `rohditor-core`).
 _Avoid_: RAW image, raw buffer
 
 **Mosaic**:
@@ -275,7 +275,7 @@ Optional 2× or 4× neural spatial upscaling applied to sRGB **Display RGB** dur
 A small stand-in image, such as the one fed to a segmentation model: a neutral (unedited), upright render of the **Developed frame** of at most 1024 px on the long edge (`MaskProxy` in `rohditor-core`).
 
 **Smart preview**:
-A small developed copy of a photo that the phone app edits instead of the RAW: the photo after **Highlight handling**, **Demosaic**, **Optics** and **Area reduction** to at most 2560 px on the long edge, as **Camera-native RGB**, with the camera color data and as-shot **White balance** a **Render** needs (`SmartPreview` in `rohditor-smartpreview`). It is stored without loss, as half floats, in `<raw name>.rohsmart` beside the RAW and its **Sidecar**. The desktop develops it with the **CPU reference** (`CpuPipeline::develop_smart_preview` in `rohditor-core`). An edit is **Rendered** from it by the same stages as from a **Base** (`render_from_smart_preview`), also in a build of `rohditor-core` without its `raw` feature, as the phone app uses. It holds no edits, only the name of its **Demosaic** and a hash of that and the recipe settings that ran before this stage (`upstream_hash`), which tells when it is out of date. It is not called a proxy because a **Proxy** is a throwaway input for a model, already rendered for viewing; a smart preview is a file to keep editing from.
+A small developed copy of a photo that the phone app edits instead of the RAW: the photo after **Highlight handling**, **Demosaic**, **Optics** and **Area reduction** to at most 2560 px on the long edge, as **Camera-native RGB**, with the camera color data and as-shot **White balance** a **Render** needs (`SmartPreview` in `rohditor-smartpreview`). It is stored without loss, as half floats, in `<raw name>.rohsmart` beside the RAW and its **Sidecar**. The desktop develops it with the **CPU reference** (`CpuPipeline::develop_smart_preview` in `rohditor-core`) from the edit saved in the photo's own **Sidecar**, which its **Virtual copies** share: in the background for each photo that is opened or edited, when the setting "Write smart previews" is on (`SmartPreviewWriter` in `rohditor-engine`), or for a folder with `rohditor-cli smart-preview`. An edit is **Rendered** from it by the same stages as from a **Base** (`render_from_smart_preview`), also in a build of `rohditor-core` without its `raw` feature, as the phone app uses. It holds no edits, only the name of its **Demosaic** and a hash of that and the recipe settings that ran before this stage (`upstream_hash`), which tells when it is out of date. It is not called a proxy because a **Proxy** is a throwaway input for a model, already rendered for viewing; a smart preview is a file to keep editing from.
 _Avoid_: proxy, small copy, preview (alone, that is the **Preview** on screen)
 
 **Model package**:

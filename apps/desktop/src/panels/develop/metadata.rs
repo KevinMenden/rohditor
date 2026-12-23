@@ -4,6 +4,7 @@ use gpui::{Context, IntoElement, div, prelude::*};
 
 use super::DevelopPanel;
 use super::control::Control;
+use super::section::section_box;
 use crate::panels::controls::{ControlPanel as _, Header, SectionHeaders as _};
 use crate::panels::metadata::SEARCH_TEXT;
 use crate::ui::matching;
@@ -17,11 +18,7 @@ impl DevelopPanel {
         }
         let open = self.is_open(Control::Metadata, cx);
         Some(
-            div()
-                .flex()
-                .flex_col()
-                .px_2()
-                .pb_2()
+            section_box(open)
                 .child(
                     div()
                         .flex()

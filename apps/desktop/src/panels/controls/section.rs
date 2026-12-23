@@ -7,7 +7,7 @@ use gpui::{
 use super::row::ResetValue;
 use super::{ControlPanel, FocusControls as _};
 use crate::assets::Icon;
-use crate::theme::{RADIUS, SMALL_FONT_SIZE, theme};
+use crate::theme::{RADIUS, theme};
 use crate::ui::button::{icon, icon_button};
 use crate::ui::test_id::TestId as _;
 
@@ -53,7 +53,19 @@ pub trait SectionHeaders: ControlPanel {
         cx.notify();
     }
 
+    /// The title of a section.
     fn title(&self, header: Header<Self::Control>, cx: &mut Context<Self>) -> Stateful<Div> {
+        let test_id = format!("section:{}", header.id);
+        self.collapsing_title(header, None, cx).test_id(test_id)
+    }
+
+    /// A title that collapses what is below it, with a glyph before its text.
+    fn collapsing_title(
+        &self,
+        header: Header<Self::Control>,
+        glyph: Option<Icon>,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
         let theme = theme();
         let Header {
             control,
@@ -95,16 +107,15 @@ pub trait SectionHeaders: ControlPanel {
             .border_color(gpui::transparent_black())
             .focus_visible(move |style| style.border_color(theme.accent))
             .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
-            .test_id(format!("section:{id}"))
             .flex()
             .flex_1()
             .items_center()
             .gap_1()
             .h(px(28.0))
             .cursor_pointer()
-            .text_size(SMALL_FONT_SIZE)
-            .text_color(if changed { theme.text } else { theme.muted })
+            .text_color(theme.text)
             .child(icon(chevron, theme.faint))
+            .children(glyph.map(|glyph| icon(glyph, theme.muted)))
             .child(title)
             .children(dot)
             .on_click(cx.listener(move |this, _, _, cx| this.toggle_section(control, cx)))

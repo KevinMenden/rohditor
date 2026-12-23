@@ -29,6 +29,7 @@ pub enum SubsectionId {
     SearchIndex,
     Culling,
     OtherEditors,
+    PhoneApp,
     Exports,
     Hardware,
 }
@@ -48,6 +49,7 @@ pub enum Setting {
     SearchIndex,
     AutoAdvance,
     WriteXmpSidecars,
+    WriteSmartPreviews,
     DefaultCreator,
     DefaultCopyright,
     CpuOnly,
@@ -153,6 +155,11 @@ pub const SECTIONS: &[SectionDef] = &[
                 id: SubsectionId::OtherEditors,
                 title: "Other editors",
                 settings: &[Setting::WriteXmpSidecars],
+            },
+            SubsectionDef {
+                id: SubsectionId::PhoneApp,
+                title: "Phone app",
+                settings: &[Setting::WriteSmartPreviews],
             },
             SubsectionDef {
                 id: SubsectionId::Exports,
@@ -277,6 +284,7 @@ impl Setting {
             Self::SearchIndex => "Search index",
             Self::AutoAdvance => "Auto-advance",
             Self::WriteXmpSidecars => "Write ratings, labels and keywords to XMP sidecars",
+            Self::WriteSmartPreviews => "Write smart previews",
             Self::DefaultCreator => "Default creator",
             Self::DefaultCopyright => "Default copyright",
             Self::CpuOnly => "CPU only",
@@ -338,6 +346,11 @@ impl Setting {
                  changed; the rest of the file stays as it is. Marks already in an .xmp file are \
                  always read."
             }
+            Self::WriteSmartPreviews => {
+                "Keep a small copy of each photo you open or edit beside the RAW (.rohsmart), for \
+                 the phone app to edit instead of the RAW. Each takes about 10 to 20 MB. They are \
+                 written in the background."
+            }
             Self::DefaultCreator => {
                 "Written into exported files as who took the photo, unless the photo names \
                  someone itself."
@@ -362,6 +375,7 @@ impl Setting {
             Self::LibraryFolders => " roots directories watch scan folders",
             Self::SearchIndex => " sqlite database rebuild rescan metadata smart collection",
             Self::WriteXmpSidecars => " lightroom capture one darktable interoperability metadata",
+            Self::WriteSmartPreviews => " mobile android rohsmart sync onedrive",
             Self::DefaultCreator | Self::DefaultCopyright => {
                 " artist author photographer rights metadata credits"
             }

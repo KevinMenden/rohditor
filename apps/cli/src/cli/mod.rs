@@ -19,6 +19,7 @@ mod output;
 mod plugin;
 mod qualify;
 mod quality_crops;
+mod smart_preview;
 mod values;
 mod verify_libraw;
 
@@ -46,6 +47,7 @@ use neural_input::neural_input_npy;
 use plugin::plugin;
 use qualify::qualify_format;
 use quality_crops::quality_crops;
+use smart_preview::smart_preview;
 use values::CliDemosaic;
 use verify_libraw::verify_libraw;
 
@@ -66,6 +68,7 @@ pub(crate) fn run() -> Result<()> {
         } => extract_preview(&file, &output, force),
         Command::Develop(arguments) => develop(&arguments),
         Command::Export(arguments) => export(&arguments),
+        Command::SmartPreview(arguments) => smart_preview(&arguments),
         Command::QualityCrops {
             manifest,
             corpus,

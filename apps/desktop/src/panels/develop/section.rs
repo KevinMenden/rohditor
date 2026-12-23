@@ -9,7 +9,7 @@ use super::DevelopPanel;
 use super::choices::Choice;
 use super::control::Control;
 use crate::actions::{
-    AutoNoiseReduction, AutoWhiteBalance, PickMixerColor, PickWhiteBalance, TargetTone,
+    AutoNoiseReduction, AutoTone, AutoWhiteBalance, PickMixerColor, PickWhiteBalance, TargetTone,
     TargetToneSliders,
 };
 use crate::assets::Icon;
@@ -19,9 +19,17 @@ use crate::panels::controls::{
     SliderRows as _,
 };
 use crate::theme::theme;
-use crate::ui::button::{command_button, icon, link};
-use crate::ui::test_id::TestId as _;
+use crate::ui::button::{command_button, link};
 use crate::ui::tooltip::tooltip;
+
+/// Holds a section. Collapsed ones are listed closer together.
+pub(super) fn section_box(open: bool) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .px_2()
+        .when(open, |section| section.pb_2())
+}
 
 impl DevelopPanel {
     /// Restore the photo's defaults in this section.
@@ -41,50 +49,8 @@ impl DevelopPanel {
             .update(cx, |session, cx| session.reset_section(section, cx));
     }
 
-    /// The group's title and sections, or `None` when the filter hides all of them.
-    pub(super) fn group(
-        &self,
-        group: &Group,
-        recipe: &EditRecipe,
-        defaults: &EditRecipe,
-        cx: &mut Context<Self>,
-    ) -> Option<impl IntoElement + use<>> {
-        let sections: Vec<_> = group
-            .sections
-            .iter()
-            .filter_map(|section| self.section(group, section, recipe, defaults, cx))
-            .collect();
-        if sections.is_empty() {
-            return None;
-        }
-        let theme = theme();
-        let title = div()
-            .test_id(format!("group:{}", group.title))
-            .relative()
-            .mx_2()
-            .mb_1()
-            .px_1()
-            .pb_1()
-            .border_b_1()
-            .border_color(theme.border)
-            .flex()
-            .items_center()
-            .gap_1p5()
-            .text_color(theme.text)
-            .child(icon(group.icon, theme.muted))
-            .child(group.title);
-        Some(
-            div()
-                .id(group.title)
-                .role(Role::Group)
-                .aria_label(group.title)
-                .pt_2()
-                .child(title)
-                .children(sections),
-        )
-    }
-
-    /// The header and the visible rows, or `None` when the filter hides all of them.
+    /// The visible rows, below a header unless the section has its group for itself, or `None`
+    /// when the filter hides all of them.
     pub(super) fn section(
         &self,
         group: &Group,
@@ -115,7 +81,8 @@ impl DevelopPanel {
         if nothing && !wheels && !curve && !found {
             return None;
         }
-        let open = self.is_open(Control::Section(section.section), cx);
+        let alone = group.only_section().is_some();
+        let open = alone || self.is_open(Control::Section(section.section), cx);
         let curve = open && curve;
         let curve_rows = if curve {
             self.tone_curve_rows(self.curve_of(recipe), cx)
@@ -150,18 +117,14 @@ impl DevelopPanel {
             .filter(|_| open)
             .map(|correction| self.correction(correction, recipe, cx))
             .collect();
-        let header = self.section_header(section.section, changed, cx);
+        let header = (!alone).then(|| self.section_header(section.section, changed, cx));
         Some(
-            div()
+            section_box(open)
                 .id(SharedString::from(format!("{:?}", section.section)))
                 .role(Role::Group)
                 .aria_label(section.section.label())
-                .flex()
-                .flex_col()
                 .gap(px(3.0))
-                .px_2()
-                .pb_2()
-                .child(header)
+                .children(header)
                 .children(curve)
                 .children(curve_rows)
                 .children(choices)
@@ -173,25 +136,31 @@ impl DevelopPanel {
         )
     }
 
-    fn section_header(
-        &self,
-        section: RecipeSection,
-        changed: bool,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
+    fn section_header(&self, section: RecipeSection, changed: bool, cx: &mut Context<Self>) -> Div {
         let header = Header {
             control: Control::Section(section),
             title: section.label(),
             id: format!("{section:?}").into(),
             changed,
         };
+        let title = self.title(header.clone(), cx);
+        self.header_row(section, &header, title, cx)
+    }
+
+    /// The title together with what acts on the section as a whole.
+    pub(super) fn header_row(
+        &self,
+        section: RecipeSection,
+        header: &Header<Control>,
+        title: Stateful<Div>,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let reset = self.reset_button(
-            &header,
+            header,
             move |this, window, cx| this.reset_section(section, window, cx),
             cx,
         );
-        let title = self
-            .title(header, cx)
+        let title = title
             .when_some(section_hint(section), |title, hint| {
                 title.tooltip(tooltip(hint, None))
             })
@@ -257,10 +226,11 @@ impl DevelopPanel {
         Some(button.when(active, |button| button.bg(theme().selected)))
     }
 
-    /// Sets the section's values from the photo itself, if it has an **Auto** link: the white
-    /// balance from the scene's neutral, the color noise reduction from the photo's noise.
+    /// Sets the section's values from the photo itself, if it has an **Auto** link: the tone
+    /// from the histogram, the white balance from the scene's neutral, the color noise reduction from the photo's noise.
     fn auto_button(&self, section: RecipeSection) -> Option<Stateful<Div>> {
         match section {
+            RecipeSection::Tone => Some(link("auto-tone", "Auto", AutoTone, true)),
             RecipeSection::WhiteBalance => {
                 Some(link("auto-white-balance", "Auto", AutoWhiteBalance, true))
             }

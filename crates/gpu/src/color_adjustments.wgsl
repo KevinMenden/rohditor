@@ -71,8 +71,12 @@ fn apply_hsl_adjustments(pixel: vec3<f32>) -> vec3<f32> {
     if !finite_rgb(shifted) { return pixel; }
     let scale = max(shifted.r, max(shifted.g, shifted.b));
     if !finite_value(scale) || scale <= parameters.color_options.w { return pixel; }
-    let hsl = rgb_to_hsl(shifted / scale);
-    let chroma_weight = smoothstep(0.0, 0.05, hsl.y);
+    let normalized = shifted / scale;
+    let hsl = rgb_to_hsl(normalized);
+    // The brightest channel is 1 now, so HSL saturation is 1 for every color but gray.
+    // Must match `HSL_CHROMA_FADE_END` in `crates/core/src/cpu/adjustments.rs`.
+    let chroma = 1.0 - min(normalized.r, min(normalized.g, normalized.b));
+    let chroma_weight = smoothstep(0.0, 0.1, chroma);
     if chroma_weight <= parameters.color_options.w { return pixel; }
 
     // Match the CPU accumulation order.

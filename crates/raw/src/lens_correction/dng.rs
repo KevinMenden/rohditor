@@ -14,8 +14,8 @@ use super::{
 const OPCODE_LIST_2: u16 = 51009;
 const OPCODE_LIST_3: u16 = 51022;
 
-const WARP_RECTILINEAR: u32 = 1;
-const FIX_VIGNETTE_RADIAL: u32 = 3;
+pub(super) const WARP_RECTILINEAR: u32 = 1;
+pub(super) const FIX_VIGNETTE_RADIAL: u32 = 3;
 
 /// Knots the polynomials are sampled at, from radius 0 to 1.
 const SAMPLED_KNOTS: usize = 65;

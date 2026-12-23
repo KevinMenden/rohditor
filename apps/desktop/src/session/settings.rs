@@ -284,6 +284,11 @@ impl Session {
             cx.refresh_windows();
         }
         self.renderer.settings = next;
+        if !self.renderer.settings.write_smart_previews() {
+            self.smart_previews.cancel_all();
+        } else if let Some(document) = self.document.as_ref().filter(|open| open.frame.is_some()) {
+            self.refresh_smart_preview(&document.path);
+        }
         // Load a plugin that was turned on before anything renders with it.
         self.settings_file.plugins.apply(&self.renderer.settings);
         self.plugin_presets_changed();

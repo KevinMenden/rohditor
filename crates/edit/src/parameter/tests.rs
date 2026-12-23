@@ -186,6 +186,13 @@ fn details_need_their_amount() {
     assert!(!green.has_effect(&recipe, &defaults));
     recipe.defringe.green_amount = 0.3;
     assert!(green.has_effect(&recipe, &defaults));
+
+    // A vignette darkens with a negative amount.
+    let feather = Parameter::VignetteFeather;
+    assert!(!feather.has_effect(&recipe, &defaults));
+    recipe.effects.vignette.amount = -0.3;
+    assert!(feather.has_effect(&recipe, &defaults));
+    assert!(!Parameter::GrainSize.has_effect(&recipe, &defaults));
 }
 
 #[test]

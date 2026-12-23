@@ -426,6 +426,12 @@ impl SettingsDialog {
                 settings.write_xmp_sidecars(),
                 AppSettings::set_write_xmp_sidecars,
             ),
+            Setting::WriteSmartPreviews => self.switch(
+                "write-smart-previews",
+                setting,
+                settings.write_smart_previews(),
+                AppSettings::set_write_smart_previews,
+            ),
             Setting::DefaultCreator => text_field(&self.credits.creator, "default-creator"),
             Setting::DefaultCopyright => text_field(&self.credits.copyright, "default-copyright"),
             Setting::CpuOnly => self.switch(

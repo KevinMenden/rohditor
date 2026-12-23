@@ -32,6 +32,11 @@ pub const HSL_CHANNEL_CENTERS: [f32; HSL_CHANNEL_COUNT] = [
 ];
 /// A full HSL hue control value shifts a fully selected color band by 45°.
 pub const HSL_HUE_SHIFT_PER_FULL_VALUE: f32 = 0.125;
+// Saturation distance (1 - min / max after offset) over which the HSL mixer fades in from gray.
+// Wider than 0.05 so noisy grays or faint casts in linear Rec.2020 are not shifted strongly.
+const HSL_CHROMA_FADE_END: f32 = 0.1;
+// Minimum saturation distance for the mixer's color picker to assign a hue band.
+const HSL_PICKER_MIN_CHROMA: f32 = 0.02;
 // Blend into additive luminance changes near black instead of allowing a
 // ratio to magnify tiny numerical differences. The continuous transition also
 // keeps half-float source quantization from changing the visible result.
@@ -552,12 +557,15 @@ pub(super) fn apply_hsl_adjustments(pixel: &mut [f32], adjustments: &HslAdjustme
     if !scale.is_finite() || scale <= f32::EPSILON {
         return;
     }
-    let [mut hue, mut saturation, mut lightness] =
-        rgb_to_hsl([shifted[0] / scale, shifted[1] / scale, shifted[2] / scale]);
+    let normalized = [shifted[0] / scale, shifted[1] / scale, shifted[2] / scale];
+    let [mut hue, mut saturation, mut lightness] = rgb_to_hsl(normalized);
     // Hue is undefined for a neutral pixel. Fade the mixer in over the first
     // small amount of chroma so luminance edits cannot accidentally target
     // gray pixels through the arbitrary red/zero hue returned by rgb_to_hsl.
-    let chroma_weight = smoothstep(0.0, 0.05, saturation);
+    // The brightest channel is 1 now, which makes HSL saturation 1 for every
+    // color but gray; measure saturation as 1 - min instead.
+    let chroma = 1.0 - normalized[0].min(normalized[1]).min(normalized[2]);
+    let chroma_weight = smoothstep(0.0, HSL_CHROMA_FADE_END, chroma);
     if chroma_weight <= f32::EPSILON {
         return;
     }
@@ -630,8 +638,13 @@ pub(crate) fn hsl_channel_weights_from_working(
     if !scale.is_finite() || scale <= f32::EPSILON {
         return None;
     }
-    let [hue, saturation, _] = rgb_to_hsl(shifted.map(|value| value / scale));
-    (saturation >= 0.02).then(|| hsl_channel_weights(hue))
+    let normalized = shifted.map(|value| value / scale);
+    let chroma = 1.0 - normalized[0].min(normalized[1]).min(normalized[2]);
+    if chroma < HSL_PICKER_MIN_CHROMA {
+        return None;
+    }
+    let [hue, ..] = rgb_to_hsl(normalized);
+    Some(hsl_channel_weights(hue))
 }
 
 fn apply_color_grading(pixel: &mut [f32], grading: &ColorGradingAdjustments) {
