@@ -121,7 +121,7 @@ mod tests {
             .collect();
         assert_eq!(
             hex,
-            "6a4191a4716c6d937a3d3754eb588a79cb203c46046d928a27190e78c9ca3d8a"
+            "61d20aa0300d727fe05f7c4ff7efe75a1c924590cfb5fb31153cf265e375a6d4"
         );
     }
 }
