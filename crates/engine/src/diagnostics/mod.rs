@@ -279,7 +279,7 @@ impl HighlightDiagnosticsSummary {
                     "Fallback: {fallback_sites} · fully unsupported: {fully_unsupported_sites} · \
                      suspected CFA sites: R {red} · G {green} · B {blue}"
                 ),
-                format!("Neutralised to the as-shot WB ceiling: {neutralised_sites}"),
+                format!("Fully blown sites set to neutral white: {neutralised_sites}"),
             ],
         }
     }

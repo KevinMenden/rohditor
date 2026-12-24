@@ -48,3 +48,46 @@ fn fully_blown_cores_are_neutral_and_never_darker_than_the_clip_level() {
         }
     }
 }
+
+/// `(max - min) / sum` of a site's balanced color: the sampled channel from a
+/// method's output, the two others from the truth.
+fn site_chroma(truth: [f32; 3], channel: usize, value: f32) -> f32 {
+    let mut color = truth;
+    color[channel] = value;
+    let balanced = [0, 1, 2].map(|c| color[c] * METRIC_WB[c]);
+    let max = balanced[0].max(balanced[1]).max(balanced[2]);
+    let min = balanced[0].min(balanced[1]).min(balanced[2]);
+    (max - min) / (balanced[0] + balanced[1] + balanced[2])
+}
+
+/// Clipped sites that reconstruction could not raise keep their sample, so
+/// they can be more colored than Clip's (tiny speculars stay slightly pink).
+/// This pins how much, measured 2026-12-24.
+#[test]
+fn sites_that_were_not_raised_stay_close_to_the_chroma_of_clip() {
+    for (spec, limit) in [(scenes::SPECULARS, 0.26), (scenes::BORDER_CLIP, 0.001)] {
+        for sat in scenes::SAT_LEVELS {
+            let scene = generator::generate(&spec, sat);
+            let mask = rohditor_highlight::detect_opposed(&scene.mosaic, detection_levels(sat))
+                .expect("harness mosaic and levels are valid");
+            let ceilings = shared_ceilings(sat);
+            let clip = run(Method::Clip, sat, ceilings, &scene.mosaic);
+            let opposed = run(Method::Opposed, sat, ceilings, &scene.mosaic);
+            let mut excess = f32::NEG_INFINITY;
+            for (index, _) in mask.data().iter().enumerate().filter(|(_, hit)| **hit) {
+                let value = opposed.mosaic.data()[index];
+                if value > scene.mosaic.data()[index] {
+                    continue;
+                }
+                let channel = BayerPattern::Rggb
+                    .color_at(index % spec.width, index / spec.width)
+                    .channel_index();
+                let chroma = |value| site_chroma(scene.truth[index], channel, value);
+                excess = excess.max(chroma(value) - chroma(clip.mosaic.data()[index]));
+            }
+            println!("{}@{sat}: chroma excess {excess}", spec.name);
+            assert!(excess.is_finite(), "{}@{sat}: no such sites", spec.name);
+            assert!(excess <= limit, "{}@{sat}: {excess} > {limit}", spec.name);
+        }
+    }
+}

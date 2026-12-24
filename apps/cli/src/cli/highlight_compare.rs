@@ -106,7 +106,7 @@ struct SiteCounts {
     changed: Option<usize>,
     fallback: Option<usize>,
     fully_unsupported: Option<usize>,
-    /// Sites lowered to the WB-aware neutral ceiling (issue #65); only
+    /// Sites of fully blown cells set to the neutral white; only
     /// Opposed neutralises.
     neutralised: Option<usize>,
 }

@@ -286,3 +286,44 @@ fn a_neutral_glow_stays_neutral_through_every_clipping_stage() {
         }
     }
 }
+
+/// The same sky in front of which branches end: around it, the border has
+/// more red and less blue. Green fits both, so the band where only green is
+/// clipped comes out right, but the border's own ratios to red do not
+/// describe the sky.
+const BRANCH: [f32; 3] = [0.5 * 0.8, 0.8, 0.48 * 0.8];
+
+fn sky_behind_branches(clipped: bool) -> MosaicImage<f32> {
+    mosaic_from_cells(41, 33, move |cx, cy| {
+        let depth = [cx.checked_sub(5), cy.checked_sub(9)];
+        let depth = [
+            depth[0],
+            depth[1],
+            28_usize.checked_sub(cx),
+            25_usize.checked_sub(cy),
+        ];
+        let Some(depth) = depth.into_iter().min().flatten() else {
+            return BRANCH;
+        };
+        // Green alone clips in the outer five cells, blue as well inside.
+        let brightness = if depth < 5 { 1.4 } else { 1.9 };
+        SENSITIVITY.map(|channel| {
+            let value = channel * brightness;
+            if clipped { value.min(1.0) } else { value }
+        })
+    })
+}
+
+#[test]
+fn a_two_channel_core_takes_its_color_from_inside_the_region() {
+    let truth = sky_behind_branches(false);
+    let output = reconstruct_opposed(sky_behind_branches(true), options()).expect("sky");
+    assert_eq!(output.stats.fallback_sites, 0);
+    assert!(output.stats.suspected_by_channel[2] > 0, "blue must clip");
+    for y in 0..truth.height() {
+        for x in 0..truth.width() {
+            let error = output.mosaic.sample(x, y) / truth.sample(x, y) - 1.0;
+            assert!(error.abs() < 0.02, "({x}, {y}) is off by {error}");
+        }
+    }
+}
