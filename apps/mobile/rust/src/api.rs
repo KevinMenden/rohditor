@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use flutter_rust_bridge::DartFnFuture;
 use rohditor_cloud::{ItemId, OneDrive};
-use rohditor_sidecar::{delete_conflict_copies, use_conflict_copy};
+use rohditor_sidecar::use_conflict_copy;
 
 pub use crate::cloud_sync::CloudSync;
 pub use crate::open_photo::OpenPhoto;
@@ -229,11 +229,6 @@ pub fn use_other_version(
         .map_err(|error| error.to_string())
 }
 
-/// Delete the other versions of a photo.
-pub fn keep_this_version(raw_file: String, copy: Option<u32>) -> Result<(), String> {
-    delete_conflict_copies(&library::photo_id(raw_file, copy)).map_err(|error| error.to_string())
-}
-
 /// The path of a JPEG of the edited photo, rendered into `cache_folder` unless it is there from
 /// before. Its long edge is about `long_edge` pixels.
 pub fn thumbnail(
@@ -349,6 +344,15 @@ impl OpenPhoto {
     #[flutter_rust_bridge::frb(sync, getter)]
     pub fn edit_lock(&self) -> Option<EditLock> {
         self.lock_reason()
+    }
+
+    /// Delete the other versions of the photo, of which the user knows `other_versions`. Nothing is
+    /// deleted if this version is no longer the one on disk or there are more: open the photo again
+    /// to show what there is.
+    pub fn keep_this_version(&self, other_versions: u32) -> Result<(), String> {
+        self.delete_other_versions(other_versions as usize)
+            .map(drop)
+            .map_err(|error| error.to_string())
     }
 
     /// Whether somebody else, such as a sync, changed the edit or the smart preview on disk, so

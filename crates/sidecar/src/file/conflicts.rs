@@ -5,7 +5,12 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use super::{SidecarError, SidecarParts, lock_sidecars, read_parts, sidecar_path, write_project};
+use rohditor_edit::EditRecipe;
+
+use super::{
+    SidecarError, SidecarParts, lock_sidecars, read_parts, sidecar_path, validate_recipe,
+    write_project,
+};
 use crate::{PhotoId, conflict_copy_path, parse_conflict_copy_name, storage};
 
 /// The conflict copies beside the sidecar of a photo or virtual copy, the oldest file first.
@@ -51,6 +56,9 @@ pub fn use_conflict_copy(id: &PhotoId, device: &str) -> Result<bool, SidecarErro
     };
     let current = read_parts(&sidecar)?;
     let other = read_parts(&copy)?;
+    if let Some(recipe) = &other.recipe {
+        validate_recipe(&copy, recipe)?;
+    }
     let mut library = current.library.clone();
     library.metadata = other.library.metadata;
     let used = SidecarParts {
@@ -74,9 +82,23 @@ pub fn use_conflict_copy(id: &PhotoId, device: &str) -> Result<bool, SidecarErro
 }
 
 /// Delete the conflict copies of a photo, because the user keeps the version in its sidecar.
-pub fn delete_conflict_copies(id: &PhotoId) -> Result<(), SidecarError> {
+///
+/// Somebody else, such as a sync, may have changed the files since the user saw them. So nothing is
+/// deleted unless there are `known` conflict copies and `is_shown` says that the recipe in the
+/// sidecar is the one the user sees. Returns whether they were deleted.
+pub fn delete_conflict_copies(
+    id: &PhotoId,
+    known: usize,
+    is_shown: impl FnOnce(Option<&EditRecipe>) -> bool,
+) -> Result<bool, SidecarError> {
+    let sidecar = sidecar_path(id)?;
     let _writing = lock_sidecars();
-    list_conflict_copies(id)?.iter().try_for_each(|p| remove(p))
+    let copies = list_conflict_copies(id)?;
+    if copies.len() != known || !is_shown(read_parts(&sidecar)?.recipe.as_ref()) {
+        return Ok(false);
+    }
+    copies.iter().try_for_each(|path| remove(path))?;
+    Ok(true)
 }
 
 /// Write a new conflict copy under the first free name.
@@ -112,8 +134,6 @@ fn remove(path: &Path) -> Result<(), SidecarError> {
 #[cfg(test)]
 mod tests {
     use std::time::Duration;
-
-    use rohditor_edit::EditRecipe;
 
     use super::super::{
         add_snapshot, load_marks, load_recipe, load_snapshots, save_recipe, update_marks,
@@ -171,7 +191,14 @@ mod tests {
         }
         assert_eq!(seen, [2.0, 3.0, 1.0]);
 
-        delete_conflict_copies(&photo).expect("delete");
+        let shown = exposed(1.0);
+        let delete = |known, shown: &EditRecipe| {
+            delete_conflict_copies(&photo, known, |recipe| recipe == Some(shown)).expect("delete")
+        };
+        assert!(!delete(1, &shown), "there is one more than the user knows");
+        assert!(!delete(2, &exposed(2.0)), "the sidecar holds another edit");
+        assert_eq!(list_conflict_copies(&photo).expect("list").len(), 2);
+        assert!(delete(2, &shown));
         assert!(list_conflict_copies(&photo).expect("list").is_empty());
         assert_eq!(exposure(&photo), 1.0);
         assert_eq!(list_conflict_copies(&copy).expect("list").len(), 1);
@@ -204,7 +231,10 @@ mod tests {
         let photo = PhotoId::original(folder.path().join("a.ARW"));
         let path = save_recipe(&photo, &exposed(1.0)).expect("save");
         let copy = conflict_copy_path(&path, "laptop", 1).expect("path");
-        for damaged in ["half a file", r#"{"format_version":9999}"#] {
+        let invalid = (fs::read_to_string(&path).expect("read"))
+            .replace("\"exposure_ev\": 1.0", "\"exposure_ev\": 99.0");
+        assert!(invalid.contains("99.0"));
+        for damaged in ["half a file", r#"{"format_version":9999}"#, &invalid] {
             fs::write(&copy, damaged).expect("write");
             assert!(use_conflict_copy(&photo, "phone").is_err());
             assert_eq!(exposure(&photo), 1.0);

@@ -1258,34 +1258,6 @@ class RustLibWire implements BaseWire {
   late final _store_dart_post_cobject = _store_dart_post_cobjectPtr
       .asFunction<void Function(DartPostCObjectFnType)>();
 
-  void wire__crate__api__keep_this_version(
-    int port_,
-    ffi.Pointer<wire_cst_list_prim_u_8_strict> raw_file,
-    ffi.Pointer<ffi.Uint32> copy,
-  ) {
-    return _wire__crate__api__keep_this_version(port_, raw_file, copy);
-  }
-
-  late final _wire__crate__api__keep_this_versionPtr =
-      _lookup<
-        ffi.NativeFunction<
-          ffi.Void Function(
-            ffi.Int64,
-            ffi.Pointer<wire_cst_list_prim_u_8_strict>,
-            ffi.Pointer<ffi.Uint32>,
-          )
-        >
-      >('frbgen_rohditor_mobile_wire__crate__api__keep_this_version');
-  late final _wire__crate__api__keep_this_version =
-      _wire__crate__api__keep_this_versionPtr
-          .asFunction<
-            void Function(
-              int,
-              ffi.Pointer<wire_cst_list_prim_u_8_strict>,
-              ffi.Pointer<ffi.Uint32>,
-            )
-          >();
-
   void wire__crate__api__list_cloud_folder(
     int port_,
     ffi.Pointer<wire_cst_list_prim_u_8_strict> id,
@@ -1727,6 +1699,30 @@ class RustLibWire implements BaseWire {
   late final _wire__crate__open_photo__OpenPhoto_is_outdated =
       _wire__crate__open_photo__OpenPhoto_is_outdatedPtr
           .asFunction<void Function(int, int)>();
+
+  void wire__crate__open_photo__OpenPhoto_keep_this_version(
+    int port_,
+    int that,
+    int other_versions,
+  ) {
+    return _wire__crate__open_photo__OpenPhoto_keep_this_version(
+      port_,
+      that,
+      other_versions,
+    );
+  }
+
+  late final _wire__crate__open_photo__OpenPhoto_keep_this_versionPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Void Function(ffi.Int64, ffi.UintPtr, ffi.Uint32)
+        >
+      >(
+        'frbgen_rohditor_mobile_wire__crate__open_photo__OpenPhoto_keep_this_version',
+      );
+  late final _wire__crate__open_photo__OpenPhoto_keep_this_version =
+      _wire__crate__open_photo__OpenPhoto_keep_this_versionPtr
+          .asFunction<void Function(int, int, int)>();
 
   WireSyncRust2DartDco wire__crate__open_photo__OpenPhoto_redo(int that) {
     return _wire__crate__open_photo__OpenPhoto_redo(that);

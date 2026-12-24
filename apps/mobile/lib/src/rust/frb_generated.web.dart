@@ -1016,6 +1016,16 @@ class RustLibWire implements BaseWire {
     int that,
   ) => wasmModule.wire__crate__open_photo__OpenPhoto_is_outdated(port_, that);
 
+  void wire__crate__open_photo__OpenPhoto_keep_this_version(
+    NativePortType port_,
+    int that,
+    int other_versions,
+  ) => wasmModule.wire__crate__open_photo__OpenPhoto_keep_this_version(
+    port_,
+    that,
+    other_versions,
+  );
+
   JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
   wire__crate__open_photo__OpenPhoto_redo(int that) =>
       wasmModule.wire__crate__open_photo__OpenPhoto_redo(that);
@@ -1055,12 +1065,6 @@ class RustLibWire implements BaseWire {
   JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
   wire__crate__open_photo__OpenPhoto_width(int that) =>
       wasmModule.wire__crate__open_photo__OpenPhoto_width(that);
-
-  void wire__crate__api__keep_this_version(
-    NativePortType port_,
-    String raw_file,
-    int? copy,
-  ) => wasmModule.wire__crate__api__keep_this_version(port_, raw_file, copy);
 
   void wire__crate__api__list_cloud_folder(
     NativePortType port_,
@@ -1228,6 +1232,12 @@ extension type RustLibWasmModule._(JSObject _) implements JSObject {
     int that,
   );
 
+  external void wire__crate__open_photo__OpenPhoto_keep_this_version(
+    NativePortType port_,
+    int that,
+    int other_versions,
+  );
+
   external JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
   wire__crate__open_photo__OpenPhoto_redo(int that);
 
@@ -1253,12 +1263,6 @@ extension type RustLibWasmModule._(JSObject _) implements JSObject {
 
   external JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
   wire__crate__open_photo__OpenPhoto_width(int that);
-
-  external void wire__crate__api__keep_this_version(
-    NativePortType port_,
-    String raw_file,
-    int? copy,
-  );
 
   external void wire__crate__api__list_cloud_folder(
     NativePortType port_,

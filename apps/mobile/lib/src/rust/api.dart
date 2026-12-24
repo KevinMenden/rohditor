@@ -40,10 +40,6 @@ Future<void> useOtherVersion({
   device: device,
 );
 
-/// Delete the other versions of a photo.
-Future<void> keepThisVersion({required String rawFile, int? copy}) =>
-    RustLib.instance.api.crateApiKeepThisVersion(rawFile: rawFile, copy: copy);
-
 /// The path of a JPEG of the edited photo, rendered into `cache_folder` unless it is there from
 /// before. Its long edge is about `long_edge` pixels.
 Future<String> thumbnail({

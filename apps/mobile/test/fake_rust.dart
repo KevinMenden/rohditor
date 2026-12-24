@@ -143,12 +143,6 @@ class FakeRust implements RustLibApi {
   }) async => write('other version, as $device');
 
   @override
-  Future<void> crateApiKeepThisVersion({
-    required String rawFile,
-    int? copy,
-  }) async => write('this version');
-
-  @override
   Future<CloudSync> crateApiPrepareCloudSync({
     required CloudSyncSettings settings,
     required FutureOr<String?> Function() accessToken,
@@ -260,6 +254,11 @@ class FakePhoto implements OpenPhoto {
       canUndo: _undo.isNotEmpty,
       canRedo: _redo.isNotEmpty,
     );
+  }
+
+  @override
+  Future<void> keepThisVersion({required int otherVersions}) async {
+    if (!_rust.outdated) _rust.write('this version, not $otherVersions');
   }
 
   @override

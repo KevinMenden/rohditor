@@ -345,7 +345,9 @@ mod tests {
 
         rohditor_sidecar::use_conflict_copy(&phone.photo(), "Pixel 9").expect("use");
         assert_eq!(phone.exposure(), -winner);
-        rohditor_sidecar::delete_conflict_copies(&phone.photo()).expect("keep");
+        assert!(
+            rohditor_sidecar::delete_conflict_copies(&phone.photo(), 1, |_| true).expect("keep")
+        );
         assert!(phone.sync().conflict_copies.is_empty());
         assert_eq!(phone.cloud.names(), [SIDECAR]);
         assert_eq!(

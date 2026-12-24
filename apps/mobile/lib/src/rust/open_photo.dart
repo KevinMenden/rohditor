@@ -29,6 +29,11 @@ abstract class OpenPhoto implements RustOpaqueInterface {
   /// that the photo should be opened again.
   Future<bool> isOutdated();
 
+  /// Delete the other versions of the photo, of which the user knows `other_versions`. Nothing is
+  /// deleted if this version is no longer the one on disk or there are more: open the photo again
+  /// to show what there is.
+  Future<void> keepThisVersion({required int otherVersions});
+
   void redo();
 
   /// Render the photo with its edits, about `long_edge` pixels long or as large as it gets.

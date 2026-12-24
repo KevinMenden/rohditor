@@ -365,10 +365,12 @@ void main() {
     await waitForVersion(tester);
     expect(rust.opened.last.rendered, isNotEmpty);
 
-    rust.photoNow = _photo;
+    rust
+      ..photoNow = _photo
+      ..outdated = false;
     await tester.tap(find.text('Keep this version'));
     await tester.pumpAndSettle();
-    expect(rust.written.last, 'this version');
+    expect(rust.written.last, 'this version, not 1');
     expect(find.textContaining('two devices'), findsNothing);
     await tester.pumpWidget(const SizedBox());
     await tester.pump();
@@ -391,9 +393,25 @@ void main() {
 
     hold.complete();
     await waitForVersion(tester);
+    rust.outdated = false;
     await tester.tap(find.text('Keep this version'));
     await tester.pumpAndSettle();
-    expect(rust.written.last, 'this version');
+    expect(rust.written.last, 'this version, not 1');
+  });
+
+  testWidgets('a version that a sync replaced is not kept but shown anew', (
+    tester,
+  ) async {
+    rust.photoNow = _changedPhoto(otherVersions: 1);
+    await show(tester, photo: rust.photoNow);
+    await waitForRender(tester, _fitted);
+    // The viewer hears of it only when the whole sync has ended.
+    rust.outdated = true;
+    await tester.tap(find.text('Keep this version'));
+    await tester.pumpAndSettle();
+    expect(rust.written, isEmpty);
+    expect(rust.opened, hasLength(2));
+    expect(find.text('Keep this version'), findsOneWidget);
   });
 
   testWidgets('a version that cannot be opened cannot be kept', (tester) async {

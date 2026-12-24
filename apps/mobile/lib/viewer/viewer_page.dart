@@ -229,10 +229,15 @@ class _ViewerPageState extends State<ViewerPage> with WidgetsBindingObserver {
   }
 
   void _keepThisVersion() {
-    final photo = widget.photo;
+    final open = _open!;
+    final others = _photo.otherVersions;
     _changed = true;
-    _write(() => keepThisVersion(rawFile: photo.rawFile, copy: photo.copy));
-    unawaited(_readPhoto());
+    _write(() async {
+      // Rust keeps only what is still on disk, and here only what is still on the screen.
+      if (mounted && open != _open) return;
+      await open.keepThisVersion(otherVersions: others);
+    });
+    unawaited(_refresh());
   }
 
   /// Write to the sidecar after the writes before, and say so when it fails.

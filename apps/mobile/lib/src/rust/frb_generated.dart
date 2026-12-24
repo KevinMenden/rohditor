@@ -69,7 +69,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => 1029230326;
+  int get rustContentHash => -2107375248;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -110,6 +110,11 @@ abstract class RustLibApi extends BaseApi {
 
   Future<bool> crateOpenPhotoOpenPhotoIsOutdated({required OpenPhoto that});
 
+  Future<void> crateOpenPhotoOpenPhotoKeepThisVersion({
+    required OpenPhoto that,
+    required int otherVersions,
+  });
+
   void crateOpenPhotoOpenPhotoRedo({required OpenPhoto that});
 
   Future<RenderedPhoto> crateOpenPhotoOpenPhotoRender({
@@ -129,8 +134,6 @@ abstract class RustLibApi extends BaseApi {
   void crateOpenPhotoOpenPhotoUndo({required OpenPhoto that});
 
   int crateOpenPhotoOpenPhotoWidth({required OpenPhoto that});
-
-  Future<void> crateApiKeepThisVersion({required String rawFile, int? copy});
 
   Future<CloudFolderContents> crateApiListCloudFolder({
     String? id,
@@ -515,6 +518,42 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<void> crateOpenPhotoOpenPhotoKeepThisVersion({
+    required OpenPhoto that,
+    required int otherVersions,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          var arg0 =
+              cst_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhoto(
+                that,
+              );
+          var arg1 = cst_encode_u_32(otherVersions);
+          return wire.wire__crate__open_photo__OpenPhoto_keep_this_version(
+            port_,
+            arg0,
+            arg1,
+          );
+        },
+        codec: DcoCodec(
+          decodeSuccessData: dco_decode_unit,
+          decodeErrorData: dco_decode_String,
+        ),
+        constMeta: kCrateOpenPhotoOpenPhotoKeepThisVersionConstMeta,
+        argValues: [that, otherVersions],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateOpenPhotoOpenPhotoKeepThisVersionConstMeta =>
+      const TaskConstMeta(
+        debugName: "OpenPhoto_keep_this_version",
+        argNames: ["that", "otherVersions"],
+      );
+
+  @override
   void crateOpenPhotoOpenPhotoRedo({required OpenPhoto that}) {
     return handler.executeSync(
       SyncTask(
@@ -714,31 +753,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
   TaskConstMeta get kCrateOpenPhotoOpenPhotoWidthConstMeta =>
       const TaskConstMeta(debugName: "OpenPhoto_width", argNames: ["that"]);
-
-  @override
-  Future<void> crateApiKeepThisVersion({required String rawFile, int? copy}) {
-    return handler.executeNormal(
-      NormalTask(
-        callFfi: (port_) {
-          var arg0 = cst_encode_String(rawFile);
-          var arg1 = cst_encode_opt_box_autoadd_u_32(copy);
-          return wire.wire__crate__api__keep_this_version(port_, arg0, arg1);
-        },
-        codec: DcoCodec(
-          decodeSuccessData: dco_decode_unit,
-          decodeErrorData: dco_decode_String,
-        ),
-        constMeta: kCrateApiKeepThisVersionConstMeta,
-        argValues: [rawFile, copy],
-        apiImpl: this,
-      ),
-    );
-  }
-
-  TaskConstMeta get kCrateApiKeepThisVersionConstMeta => const TaskConstMeta(
-    debugName: "keep_this_version",
-    argNames: ["rawFile", "copy"],
-  );
 
   @override
   Future<CloudFolderContents> crateApiListCloudFolder({
@@ -2742,6 +2756,15 @@ class OpenPhotoImpl extends RustOpaque implements OpenPhoto {
   /// that the photo should be opened again.
   Future<bool> isOutdated() =>
       RustLib.instance.api.crateOpenPhotoOpenPhotoIsOutdated(that: this);
+
+  /// Delete the other versions of the photo, of which the user knows `other_versions`. Nothing is
+  /// deleted if this version is no longer the one on disk or there are more: open the photo again
+  /// to show what there is.
+  Future<void> keepThisVersion({required int otherVersions}) =>
+      RustLib.instance.api.crateOpenPhotoOpenPhotoKeepThisVersion(
+        that: this,
+        otherVersions: otherVersions,
+      );
 
   void redo() => RustLib.instance.api.crateOpenPhotoOpenPhotoRedo(that: this);
 
