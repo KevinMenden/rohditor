@@ -238,7 +238,10 @@ impl Session {
             if preview.histogram_revision != Some(document.edits.revision()) {
                 return None;
             }
-            auto_tone(document.edits.recipe(), preview.histogram.as_ref()?)
+            let recipe = document.edits.recipe();
+            // Read already for the preview the histogram is from.
+            let (luts, _) = self.renderer.coordinator.luts().load_for(recipe);
+            auto_tone(recipe, preview.histogram.as_ref()?, &luts)
         });
         if let Some(next) = next {
             self.change_history(|_, edits| edits.set_discrete(next), cx);

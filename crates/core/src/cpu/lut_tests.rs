@@ -204,3 +204,13 @@ fn values_beyond_every_range_stay_finite() -> Result<(), PipelineError> {
     }
     Ok(())
 }
+
+/// Auto tone reads this, so the amount has to count here as it does in a photo.
+#[test]
+fn the_look_of_a_gray_mixes_the_amount_in_linear_light() {
+    let black_and_red = cube(2, |red, _, _| [red, 0.0, 0.0]);
+    let looks = super::lut::looks_of_grays(&black_and_red, 0.5).expect("valid matrices");
+    assert_eq!(looks[0], [0; 3]);
+    // Half of linear 1.0 is code 188, where mixing the codes would give 128.
+    assert_eq!(looks[255], [255, 188, 188]);
+}

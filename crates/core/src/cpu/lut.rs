@@ -69,3 +69,15 @@ impl<'a> LutStage<'a> {
         }
     }
 }
+
+/// The display color, in 8-bit sRGB codes, that a LUT makes of each gray from black to white.
+pub(crate) fn looks_of_grays(lut: &CubeLut, amount: f32) -> Option<[[u8; 3]; 256]> {
+    let stage = LutStage::new(lut, amount, Rendition::Sdr).ok()?;
+    Some(std::array::from_fn(|code| {
+        // Every channel of a gray is the same in the working space and in sRGB.
+        let mut pixel = [srgb_to_linear_srgb(code as f32 / 255.0); 3];
+        stage.apply(&mut pixel);
+        (stage.to_srgb.transform(pixel))
+            .map(|value| (linear_srgb_to_srgb(value.clamp(0.0, 1.0)) * 255.0).round() as u8)
+    }))
+}

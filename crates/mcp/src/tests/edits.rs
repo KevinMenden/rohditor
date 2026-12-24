@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use rmcp::model::ReadResourceRequestParams;
 use rohditor_camera_profile::{CalibrationIlluminant, MatrixCalibration, MatrixCameraProfile};
-use rohditor_core::CancellationToken;
+use rohditor_core::{CancellationToken, LutSet};
 use rohditor_edit::{CameraProfileSelection, EditRecipe, RecipeSection, WhiteBalance};
 use rohditor_engine::batch_export::BatchSummary;
 use rohditor_engine::presets::Preset;
@@ -422,6 +422,10 @@ impl PhotoHost for ChangingHost {
 
     fn photo(&self, photo: &Path) -> Result<PhotoRecord, HostError> {
         self.0.photo(photo)
+    }
+
+    fn luts(&self, recipe: &EditRecipe) -> LutSet {
+        self.0.luts(recipe)
     }
 
     fn render(

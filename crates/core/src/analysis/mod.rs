@@ -11,3 +11,4 @@ pub use clipping::{ClipFlags, ClippingMask};
 pub(crate) use headroom::encode_headroom_pixel;
 pub use headroom::{HEADROOM_STOP_SCALE, HeadroomMap};
 pub use histogram::Histogram;
+pub(crate) use histogram::luminance;

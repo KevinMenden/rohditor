@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use rohditor_core::{CancellationToken, CpuPipeline, RenderOptions};
+use rohditor_core::{CancellationToken, CpuPipeline, LutSet, RenderOptions};
 use rohditor_edit::{AiMaskKind, EditRecipe, RasterMask, WhiteBalance};
 use rohditor_engine::mask_inference::MaskModelProvider;
 use rohditor_engine::presets::Preset;
@@ -274,6 +274,10 @@ impl PhotoHost for LiveHost {
             });
         }
         self.disk.photo_record(&path)
+    }
+
+    fn luts(&self, recipe: &EditRecipe) -> LutSet {
+        self.disk.luts(recipe)
     }
 
     fn render(

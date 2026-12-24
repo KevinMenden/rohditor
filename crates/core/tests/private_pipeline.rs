@@ -3,7 +3,7 @@ use std::error::Error;
 use std::path::{Path, PathBuf};
 
 use rohditor_core::{
-    CancellationToken, CpuPipeline, Histogram, OutputPolicy, PreviewOptions, RenderOptions,
+    CancellationToken, CpuPipeline, Histogram, LutSet, OutputPolicy, PreviewOptions, RenderOptions,
     auto_tone, decode_camera_preview, estimate_noise_profile, match_camera_look,
     with_default_noise_reduction,
 };
@@ -257,9 +257,9 @@ fn auto_tone_refines_the_camera_rendering_of_every_private_sample() -> Result<()
                 .map(|result| result.histogram)
         };
         let start = histogram(&recipe)?;
-        let first = auto_tone(&recipe, &start).ok_or("no usable midtone")?;
+        let first = auto_tone(&recipe, &start, &LutSet::default()).ok_or("no usable midtone")?;
         let end = histogram(&first)?;
-        let second = auto_tone(&first, &end).ok_or("no usable midtone")?;
+        let second = auto_tone(&first, &end, &LutSet::default()).ok_or("no usable midtone")?;
 
         let start_median = i32::from(start.luminance_percentile(0.5));
         let end_median = i32::from(end.luminance_percentile(0.5));

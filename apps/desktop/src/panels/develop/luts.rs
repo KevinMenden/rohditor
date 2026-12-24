@@ -29,11 +29,17 @@ pub(super) fn lut_amount_slider() -> Slider {
     }
 }
 
-pub(super) fn lut_label(recipe: &EditRecipe) -> SharedString {
-    (recipe.lut.as_ref()).map_or("None".into(), |look| look.name.clone().into())
-}
-
 impl DevelopPanel {
+    /// The LUT of `recipe` as the list names it, or as the recipe does when it is not installed.
+    pub(super) fn lut_label(&self, recipe: &EditRecipe) -> SharedString {
+        let Some(look) = &recipe.lut else {
+            return "None".into();
+        };
+        let store = self.model.luts.as_ref();
+        let installed = store.and_then(|store| store.find(&look.content_hash));
+        installed.map_or(&look.name, |lut| &lut.name).clone().into()
+    }
+
     /// The entries of the LUT dropdown.
     pub(super) fn lut_entries(
         &self,

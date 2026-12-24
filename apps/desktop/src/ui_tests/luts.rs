@@ -142,11 +142,23 @@ fn a_lut_is_imported_chosen_mixed_and_removed() {
     let missing = warmth(&mut harness, "lut-missing");
     assert!((missing - plain).abs() < 2.0, "{plain} -> {missing}");
 
+    // Another file does not take its place.
+    let other = cube(downloads.path(), "Other.cube", |color| {
+        color.map(|value| value * 0.5)
+    });
+    import(&mut harness, vec![other]);
+    wait_for_luts(&mut harness, &["Faded", "Other"]);
+    assert_eq!(
+        lut(&mut harness).expect("the edit keeps it").name,
+        "Warm Film"
+    );
+    harness.find("lut-problem");
+
     // Importing the same file brings it back, whatever it is called.
     let renamed = downloads.path().join("Other name.cube");
     std::fs::rename(&warm, &renamed).expect("the file is renamed");
     import(&mut harness, vec![renamed]);
-    wait_for_luts(&mut harness, &["Faded", "Other name"]);
+    wait_for_luts(&mut harness, &["Faded", "Other", "Other name"]);
     assert_eq!(harness.lookup("lut-problem"), None);
     assert_eq!(lut(&mut harness).expect("it was never gone").amount, amount);
     let back = warmth(&mut harness, "lut-back");

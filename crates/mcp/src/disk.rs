@@ -8,9 +8,9 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use rohditor_catalog::list_folder;
 use rohditor_core::{
-    CancellationToken, CpuPipeline, NoiseProfile, PipelineError, PreviewOptions, RenderOptions,
-    StartingWhiteBalance, auto_white_balance, decode_camera_preview, estimate_noise_profile,
-    noise_estimate_options, resolve_as_shot_camera_color, starting_recipe,
+    CancellationToken, CpuPipeline, LutSet, NoiseProfile, PipelineError, PreviewOptions,
+    RenderOptions, StartingWhiteBalance, auto_white_balance, decode_camera_preview,
+    estimate_noise_profile, noise_estimate_options, resolve_as_shot_camera_color, starting_recipe,
 };
 use rohditor_edit::{AiMaskKind, CameraProfileSelection, EditRecipe, RasterMask, WhiteBalance};
 use rohditor_engine::luts::LutStore;
@@ -275,7 +275,7 @@ impl DiskStore {
             max_long_edge,
         };
         let develop_failed = pipeline_error("could not develop", path);
-        let pipeline = self.pipeline_for(recipe);
+        let pipeline = self.pipeline.clone().with_luts(self.luts(recipe));
         let PreviewVariant::Mask { layer } = variant else {
             let rendered =
                 (pipeline.render_preview(frame, recipe, options)).map_err(develop_failed)?;
@@ -289,15 +289,14 @@ impl DiskStore {
             })
     }
 
-    /// The pipeline with the LUT of `recipe`, if it is installed now: the editor may have
-    /// installed or removed LUTs since the last call.
-    fn pipeline_for(&self, recipe: &EditRecipe) -> CpuPipeline {
-        let pipeline = self.pipeline.clone();
+    /// The LUT of `recipe`, if it is installed now: the editor may have installed or removed
+    /// LUTs since the last call.
+    pub(crate) fn luts(&self, recipe: &EditRecipe) -> LutSet {
         if recipe.lut.is_none() {
-            return pipeline;
+            return LutSet::default();
         }
         let store = LutStore::open(self.config_directory.as_deref());
-        pipeline.with_luts(store.load_for(recipe).0)
+        store.load_for(recipe).0
     }
 
     /// Hand `work` the open photo's `frame` and `recipe_override` when both are given, else
