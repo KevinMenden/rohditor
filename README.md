@@ -72,12 +72,20 @@ attestation from CI. To check a download, run `grep <file> SHA256SUMS | sha256su
 
 ### Linux
 
-Rohditor runs on Wayland and X11. Release builds for x86_64 come as a tarball laid out like an
-install prefix. Extract it into `~/.local` (or `/usr/local`), which puts the app on the desktop menu:
+Rohditor runs on Wayland and X11. Release builds for x86_64 need glibc 2.39 or newer (Ubuntu 24.04,
+Debian 13, Fedora 40 or later), `libxkbcommon-x11` and, for the file dialogs, a desktop portal
+(`xdg-desktop-portal`). Most desktops have the last two.
+
+The tarball is laid out like an install prefix. Extract it into `~/.local` (or `/usr/local`), which
+puts the app on the desktop menu:
 
 ```console
+mkdir -p ~/.local
 tar -xzf rohditor-<version>-linux-x86_64.tar.gz -C ~/.local --strip-components=1
 ```
+
+If Rohditor is not in the menu, `~/.local/bin` is not on your `PATH` yet. Many systems add it at the
+next login once the folder exists.
 
 To install a local build instead, run `./scripts/install-desktop.sh`.
 
