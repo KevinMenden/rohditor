@@ -9,8 +9,8 @@
 //!
 //! Each image runs through the same stages as the pipeline: demosaic with the
 //! gains as channel balance, then chroma and luminance noise reduction on
-//! camera-native RGB (profiled on the image itself, with the default Clip
-//! highlight ceilings), and finally the white balance.
+//! camera-native RGB (profiled on the image itself, with Clip's
+//! highlight ceilings at its default threshold), and finally the white balance.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -146,7 +146,7 @@ fn reconstruct(
     Ok(rgb)
 }
 
-/// Camera-native highlight ceilings of the default recipe (Clip at its default threshold).
+/// Camera-native highlight ceilings of Clip at its default threshold.
 fn clip_ceilings(gains: WhiteBalanceGains) -> [f32; 3] {
     let threshold = EditRecipe::default().raw.highlights.clip.threshold;
     let ceiling = threshold * gains.red.min(gains.green).min(gains.blue);

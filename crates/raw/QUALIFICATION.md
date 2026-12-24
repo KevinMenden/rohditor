@@ -28,7 +28,7 @@ Each item is a column of the report.
 | color matrix | The automatic camera color resolves; white-balanced neutral stays neutral. | No matrix, or neutral input comes out tinted. WARN when only the decoder's legacy fallback matrix exists. |
 | white balance | As Shot gains to Temperature/Tint and back, unchanged and after a 1000 K, +0.1 tint edit. | The round trip changes the gains or the edit. WARN when As Shot has no coordinates. |
 | camera match | The default render (Matched, camera look fitted) against the embedded JPEG on a coarse proxy: mean color error, the mean offset of the red-minus-green and blue-minus-green differences (a cast), and whether those differences follow the JPEG's red and blue or each other's. | Red and blue correlate crosswise (wrong CFA phase), a cast above 0.2 (white balance, matrix or black level), or a mean color error above 0.3. WARN for a cast above 0.15, an error above 0.2, or a monochrome camera JPEG (nothing to compare colors with). |
-| highlights | Clip's affected sites per channel in the default develop. | A channel the saturation check found clipped has no affected sites. |
+| highlights | Sites per channel that Opposed detects as clipped in the default develop. | A channel the saturation check found clipped has no affected sites. |
 | optics | The lens name as decoded, matched against the bundled Lensfun database. | Never; WARN when the camera or lens is missing or ambiguous. |
 | orientation | The orientation tag is read. | Never; WARN when it is missing. |
 | preview | The embedded preview decodes and its upright aspect ratio matches the develop's (within 3%). | The aspects differ: the preview's or the RAW's orientation or crop is wrong. WARN when there is no preview (thumbnails then develop the RAW). |

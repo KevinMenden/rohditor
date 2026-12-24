@@ -66,7 +66,7 @@ fn site_chroma(truth: [f32; 3], channel: usize, value: f32) -> f32 {
 #[test]
 fn sites_that_were_not_raised_stay_close_to_the_chroma_of_clip() {
     // In the order of `scenes::ALL`.
-    let limits = [0.005, 0.006, 0.001, 0.23, 0.22, 0.27, 0.001, 0.26];
+    let limits: [f32; scenes::ALL.len()] = [0.005, 0.006, 0.001, 0.23, 0.22, 0.27, 0.001, 0.26];
     for (spec, limit) in scenes::ALL.into_iter().zip(limits) {
         for sat in scenes::SAT_LEVELS {
             let scene = generator::generate(&spec, sat);
