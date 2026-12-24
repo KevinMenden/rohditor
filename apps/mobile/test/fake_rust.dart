@@ -12,6 +12,9 @@ class FakeRust implements RustLibApi {
   /// What the folder holds; `null` for one that cannot be read.
   List<Photo>? photos = [];
 
+  /// Holds back the answers to the reads of the folder that start while it is set.
+  Future<void>? photosHold;
+
   /// The RAW files that thumbnails were asked for.
   final thumbnails = <String>[];
   String thumbnailPath = '/nowhere.png';
@@ -25,6 +28,9 @@ class FakeRust implements RustLibApi {
   /// What was written to sidecars, in order.
   final written = <String>[];
   bool writes = true;
+
+  /// Holds back the ratings while it is set.
+  Future<void>? writeHold;
 
   /// The subfolders of each folder in the cloud, by its id. The top one is `root`.
   Map<String, List<CloudFolder>> cloudFolders = {};
@@ -46,7 +52,10 @@ class FakeRust implements RustLibApi {
     required String rawFile,
     int? copy,
     required int rating,
-  }) async => write('$rating stars');
+  }) async {
+    await writeHold;
+    write('$rating stars');
+  }
 
   @override
   Future<void> crateApiSetLabel({
@@ -56,8 +65,11 @@ class FakeRust implements RustLibApi {
   }) async => write('${label?.name} label');
 
   @override
-  Future<List<Photo>> crateApiListPhotos({required String folder}) async =>
-      photos ?? (throw 'Could not read $folder');
+  Future<List<Photo>> crateApiListPhotos({required String folder}) async {
+    final found = photos;
+    await photosHold;
+    return found ?? (throw 'Could not read $folder');
+  }
 
   @override
   Future<String> crateApiThumbnail({

@@ -35,6 +35,9 @@ class _LibraryPageState extends State<LibraryPage> {
   /// gets a new thumbnail.
   int _generation = 0;
 
+  /// Counts the reads, to drop the answer of one that a later one has overtaken.
+  int _reads = 0;
+
   /// Counts the changes to single photos in the viewer, for the same reason.
   final _changes = <(String, int?), int>{};
 
@@ -52,6 +55,7 @@ class _LibraryPageState extends State<LibraryPage> {
 
   /// Read the folder, and the thumbnails of [all] photos again.
   Future<void> _read({bool all = true}) async {
+    final read = ++_reads;
     List<Photo>? photos;
     String? error;
     try {
@@ -61,9 +65,10 @@ class _LibraryPageState extends State<LibraryPage> {
     }
     if (!mounted) return;
     setState(() {
+      if (all) _generation++;
+      if (read != _reads) return;
       _photos = photos;
       _error = error;
-      if (all) _generation++;
     });
   }
 
