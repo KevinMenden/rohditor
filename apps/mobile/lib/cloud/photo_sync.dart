@@ -52,7 +52,8 @@ class PhotoSync extends ChangeNotifier {
   int _photosVersion = 0;
   int _cacheMegabytes = _defaultCacheMegabytes;
 
-  /// Ends with the last download for a photo that is being opened. Syncs wait for it.
+  /// Ends with the last download for a photo that is being opened, null when there is none. Syncs
+  /// wait for it.
   Future<void>? _fetching;
 
   /// The sync that runs, to cancel it.
@@ -156,6 +157,7 @@ class PhotoSync extends ChangeNotifier {
       throw error.message;
     } finally {
       cloud?.dispose();
+      if (_fetching == done.future) _fetching = null;
       done.complete();
       if (!isHere) unawaited(sync());
     }
@@ -191,8 +193,6 @@ class PhotoSync extends ChangeNotifier {
     await _loaded;
     do {
       _again = false;
-      final fetching = _fetching;
-      if (fetching != null) await fetching;
       final cloudFolder = _cloudFolder;
       if (cloudFolder == null || _disposed) break;
       failed = await _syncOnce(cloudFolder);
@@ -221,6 +221,10 @@ class PhotoSync extends ChangeNotifier {
     CloudSync? cloud;
     try {
       cloud = await _prepare(cloudFolder);
+      // Also those that begin meanwhile. From here on they cancel [_current].
+      while (_fetching != null) {
+        await _fetching;
+      }
       if (left()) return false;
       _current = cloud;
       if (_syncedFolder == null) {

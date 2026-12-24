@@ -189,6 +189,29 @@ void main() {
     expect(sync.syncing, isFalse);
   });
 
+  testWidgets('a sync waits for all downloads, also later ones', (
+    tester,
+  ) async {
+    await start(tester);
+    final downloads = [Completer<void>(), Completer<void>()];
+    rust.onFetch = () => downloads[rust.fetched.length - 1].future;
+    final first = sync.openPreview(photo(SmartPreviewStatus.inCloud));
+    await tester.pump();
+    unawaited(sync.sync());
+    await tester.pump();
+    final second = sync.openPreview(photo(SmartPreviewStatus.inCloud));
+    downloads[0].complete();
+    await first;
+    await tester.pump();
+    expect(rust.fetched, hasLength(2));
+    expect(rust.syncs, hasLength(1), reason: 'the second one still runs');
+    downloads[1].complete();
+    await second;
+    await tester.pump();
+    expect(rust.syncs.length, greaterThan(1));
+    expect(sync.syncing, isFalse);
+  });
+
   testWidgets('a download that fails says why and lets syncs go on', (
     tester,
   ) async {
