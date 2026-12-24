@@ -48,7 +48,6 @@ impl ExportChoices {
     /// becomes the safe `Skip`. For callers, such as an agent, that must not destroy files.
     #[must_use]
     pub fn without_overwriting(mut self) -> Self {
-        self.options.overwrite = false;
         if self.naming.collision == CollisionPolicy::Overwrite {
             self.naming.collision = CollisionPolicy::Skip;
         }
