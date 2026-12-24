@@ -13,16 +13,19 @@ use crate::storage::{Cursor, ItemId, VersionTag};
 
 /// The state of one folder's sync, stored as JSON outside the folder.
 ///
-/// It belongs to one cloud folder of one account. Start with a new one when either changes: to the old
-/// state, every file of the other folder would look new and every known one deleted, so the
-/// sidecars on this device would be removed.
+/// It belongs to one cloud folder of one account, because to the state of another, every known file
+/// would look deleted, so the sidecars on this device would be removed.
 ///
 /// Files are known by their id in the cloud, so a renamed one stays the same file. Without its
 /// state a folder still syncs and loses nothing, but photos that were edited on both sides
 /// then get conflict copies, because the version both started from is unknown.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SyncState {
+    /// The cloud folder's id, which no folder of another account has.
+    pub(crate) cloud_folder: ItemId,
+    /// When a sync last came to its end, in Unix seconds.
+    pub(crate) last_success: Option<u64>,
     /// Where the last list of changes ended. `None` lists the whole folder.
     pub(crate) cursor: Option<Cursor>,
     /// The sidecars and conflict copies that are in the cloud.
@@ -82,12 +85,26 @@ pub enum StateError {
 }
 
 impl SyncState {
-    /// Load the state stored at `path`; the default one, of a folder never synced, if there is no
-    /// file.
-    pub fn load(path: &Path) -> Result<Self, StateError> {
+    /// The state of a folder that was never synced with `cloud_folder`.
+    pub fn new(cloud_folder: ItemId) -> Self {
+        Self {
+            cloud_folder,
+            last_success: None,
+            cursor: None,
+            sidecars: BTreeMap::new(),
+            previews: BTreeMap::new(),
+            preview_uses: 0,
+        }
+    }
+
+    /// Load the state stored at `path`; a new one if there is no file, or one of another cloud
+    /// folder.
+    pub fn load(path: &Path, cloud_folder: ItemId) -> Result<Self, StateError> {
         let bytes = match fs::read(path) {
             Ok(bytes) => bytes,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Self::default()),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                return Ok(Self::new(cloud_folder));
+            }
             Err(source) => {
                 return Err(StateError::Io {
                     path: path.to_owned(),
@@ -95,9 +112,14 @@ impl SyncState {
                 });
             }
         };
-        serde_json::from_slice(&bytes).map_err(|source| StateError::Json {
+        let stored: Self = serde_json::from_slice(&bytes).map_err(|source| StateError::Json {
             path: path.to_owned(),
             source,
+        })?;
+        Ok(if stored.cloud_folder == cloud_folder {
+            stored
+        } else {
+            Self::new(cloud_folder)
         })
     }
 
@@ -110,6 +132,12 @@ impl SyncState {
             path: path.to_owned(),
             source,
         })
+    }
+
+    /// When a sync last came to its end, in seconds since the Unix epoch. One that left files out
+    /// counts too, but not one that failed or was cancelled.
+    pub fn last_success(&self) -> Option<u64> {
+        self.last_success
     }
 
     pub(crate) fn sidecar_named(&self, name: &str) -> Option<(&ItemId, &SyncedSidecar)> {
@@ -133,5 +161,25 @@ mod base64_bytes {
     ) -> Result<Vec<u8>, D::Error> {
         let text = String::deserialize(deserializer)?;
         STANDARD.decode(text).map_err(D::Error::custom)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_state_is_only_loaded_for_its_own_cloud_folder() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("state.json");
+        let (photos, other) = (ItemId("photos".to_owned()), ItemId("other".to_owned()));
+        let mut state = SyncState::new(photos.clone());
+        state.last_success = Some(10);
+        state.save(&path).unwrap();
+        assert_eq!(SyncState::load(&path, photos).unwrap(), state);
+        assert_eq!(
+            SyncState::load(&path, other.clone()).unwrap(),
+            SyncState::new(other)
+        );
     }
 }

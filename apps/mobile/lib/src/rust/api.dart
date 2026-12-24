@@ -3,12 +3,13 @@
 
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
+import 'cloud_sync.dart';
 import 'frb_generated.dart';
 import 'open_photo.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// The Rohditor version the Rust library was built from.
 String version() => RustLib.instance.api.crateApiVersion();
@@ -62,6 +63,17 @@ Future<CloudFolderContents> listCloudFolder({
   required FutureOr<String?> Function() accessToken,
 }) => RustLib.instance.api.crateApiListCloudFolder(
   id: id,
+  accessToken: accessToken,
+);
+
+/// Prepare one sync with a folder of the user's OneDrive. Nothing happens until [`CloudSync::run`].
+///
+/// `access_token` is asked as in [`list_cloud_folder`].
+Future<CloudSync> prepareCloudSync({
+  required CloudSyncSettings settings,
+  required FutureOr<String?> Function() accessToken,
+}) => RustLib.instance.api.crateApiPrepareCloudSync(
+  settings: settings,
   accessToken: accessToken,
 );
 
@@ -188,6 +200,51 @@ class CloudFolderContents {
           subfolders == other.subfolders;
 }
 
+/// What to sync with what.
+class CloudSyncSettings {
+  /// The id of the folder in the cloud.
+  final String cloudFolder;
+
+  /// The folder on the phone. It need not exist yet.
+  final String folder;
+
+  /// Where to remember what was synced: a file outside `folder`, which need not exist yet.
+  final String stateFile;
+
+  /// The phone's name, for the names of conflict copies.
+  final String device;
+
+  /// How much space downloaded smart previews may take.
+  final int previewCacheMegabytes;
+
+  const CloudSyncSettings({
+    required this.cloudFolder,
+    required this.folder,
+    required this.stateFile,
+    required this.device,
+    required this.previewCacheMegabytes,
+  });
+
+  @override
+  int get hashCode =>
+      cloudFolder.hashCode ^
+      folder.hashCode ^
+      stateFile.hashCode ^
+      device.hashCode ^
+      previewCacheMegabytes.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CloudSyncSettings &&
+          runtimeType == other.runtimeType &&
+          cloudFolder == other.cloudFolder &&
+          folder == other.folder &&
+          stateFile == other.stateFile &&
+          device == other.device &&
+          previewCacheMegabytes == other.previewCacheMegabytes;
+}
+
 /// Why a photo can be shown but not edited, rated or labelled.
 enum EditLock {
   /// A newer version wrote its sidecar, which this one would damage.
@@ -308,6 +365,25 @@ class RenderedPhoto {
           renderMicros == other.renderMicros;
 }
 
+/// A sidecar that a sync left as it was on both sides.
+class SkippedSidecar {
+  final String name;
+  final SyncSkipReason reason;
+
+  const SkippedSidecar({required this.name, required this.reason});
+
+  @override
+  int get hashCode => name.hashCode ^ reason.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SkippedSidecar &&
+          runtimeType == other.runtimeType &&
+          name == other.name &&
+          reason == other.reason;
+}
+
 /// Whether a photo can be shown.
 enum SmartPreviewStatus {
   /// Developed with the settings of the photo's recipe.
@@ -321,4 +397,103 @@ enum SmartPreviewStatus {
 
   /// Damaged, or written by a newer version.
   unreadable,
+}
+
+/// How a sync ended.
+enum SyncEnd {
+  finished,
+  cancelled,
+
+  /// The cloud does not accept the sign-in.
+  signInRequired,
+
+  /// Trying again may help, for example when the phone was offline.
+  failed,
+}
+
+/// What a sync did, by file name. It may have done something also when it was cancelled or failed;
+/// the next sync does the rest.
+class SyncOutcome {
+  /// Sidecars that were changed on the phone.
+  final List<String> pulled;
+
+  /// Sidecars that were changed in the cloud.
+  final List<String> pushed;
+
+  /// New files with the losing version of an edit that two devices changed.
+  final List<String> conflictCopies;
+
+  /// Smart previews that were downloaded.
+  final List<String> smartPreviews;
+  final List<SkippedSidecar> skipped;
+  final SyncEnd end;
+
+  /// Text to show if the sync failed or the user has to sign in.
+  final String? error;
+
+  const SyncOutcome({
+    required this.pulled,
+    required this.pushed,
+    required this.conflictCopies,
+    required this.smartPreviews,
+    required this.skipped,
+    required this.end,
+    this.error,
+  });
+
+  @override
+  int get hashCode =>
+      pulled.hashCode ^
+      pushed.hashCode ^
+      conflictCopies.hashCode ^
+      smartPreviews.hashCode ^
+      skipped.hashCode ^
+      end.hashCode ^
+      error.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SyncOutcome &&
+          runtimeType == other.runtimeType &&
+          pulled == other.pulled &&
+          pushed == other.pushed &&
+          conflictCopies == other.conflictCopies &&
+          smartPreviews == other.smartPreviews &&
+          skipped == other.skipped &&
+          end == other.end &&
+          error == other.error;
+}
+
+enum SyncSkipReason {
+  /// The file in the cloud cannot be read, perhaps because it is still being uploaded.
+  damagedInCloud,
+
+  /// The file on the phone cannot be read.
+  damagedHere,
+
+  /// Other devices kept changing it. The next sync tries again.
+  tooManyChanges,
+}
+
+/// What is left to sync.
+class SyncStatus {
+  /// The names of the sidecars that were changed on the phone since they were last synced.
+  final List<String> pending;
+
+  /// When a sync last came to its end, in seconds since 1970 (UTC).
+  final PlatformInt64? lastSuccess;
+
+  const SyncStatus({required this.pending, this.lastSuccess});
+
+  @override
+  int get hashCode => pending.hashCode ^ lastSuccess.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SyncStatus &&
+          runtimeType == other.runtimeType &&
+          pending == other.pending &&
+          lastSuccess == other.lastSuccess;
 }

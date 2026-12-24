@@ -8,6 +8,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use rohditor_sidecar::{
     SidecarError, is_removed_when_cleared, parse_copy_sidecar_name, replace_sidecar,
@@ -93,19 +94,21 @@ impl SyncFolder<'_> {
     ///
     /// Save `state` afterwards, also when this fails or is cancelled: it then holds what was done
     /// until there, and the next sync does the rest. A state that was not saved only costs the
-    /// work again. The app may change sidecars meanwhile, through `rohditor-sidecar`.
+    /// work again. What was done is added to `report`, in the same way. The app may change sidecars
+    /// meanwhile, through `rohditor-sidecar`.
     ///
     /// `cancelled` is checked before every file.
     pub fn sync(
         &self,
         state: &mut SyncState,
+        report: &mut SyncReport,
         cancelled: &AtomicBool,
-    ) -> Result<SyncReport, SyncError> {
+    ) -> Result<(), SyncError> {
         let mut run = Run {
             target: self,
             state,
             cancelled,
-            report: SyncReport::default(),
+            report,
         };
         run.restore_lost_folder()?;
         let changes = run.remote_changes()?;
@@ -115,7 +118,8 @@ impl SyncFolder<'_> {
         run.state.cursor = Some(changes.cursor);
         run.push_sidecars()?;
         run.fill_preview_cache()?;
-        Ok(run.report)
+        run.state.last_success = Some(unix_time());
+        Ok(())
     }
 
     /// The names of the sidecars that were changed or removed on this device since they were last
@@ -167,7 +171,7 @@ struct Run<'a> {
     target: &'a SyncFolder<'a>,
     state: &'a mut SyncState,
     cancelled: &'a AtomicBool,
-    report: SyncReport,
+    report: &'a mut SyncReport,
 }
 
 /// What changed in the cloud since the last sync.
@@ -240,6 +244,14 @@ impl Run<'_> {
     fn path(&self, name: &str) -> PathBuf {
         self.target.folder.join(name)
     }
+}
+
+/// Now, in seconds since the Unix epoch.
+fn unix_time() -> u64 {
+    // A clock before 1970 is not worth failing for.
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_secs())
 }
 
 /// The names of the sidecars and conflict copies in a folder, which need not exist yet.

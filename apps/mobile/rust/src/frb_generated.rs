@@ -27,6 +27,7 @@
 
 // Section: imports
 
+use crate::cloud_sync::*;
 use crate::open_photo::*;
 use flutter_rust_bridge::for_generated::byteorder::{NativeEndian, ReadBytesExt, WriteBytesExt};
 use flutter_rust_bridge::for_generated::{Lifetimeable, Lockable, transform_result_dco};
@@ -40,7 +41,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueNom,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1504195436;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 2121270230;
 
 // Section: executor
 
@@ -48,6 +49,117 @@ flutter_rust_bridge::frb_generated_default_handler!();
 
 // Section: wire_funcs
 
+fn wire__crate__cloud_sync__CloudSync_cancel_impl(
+    that: impl CstDecode<
+        RustOpaqueNom<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<CloudSync>>,
+    >,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartDco {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::DcoCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "CloudSync_cancel",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let api_that = that.cst_decode();
+            transform_result_dco::<_, _, ()>((move || {
+                let mut api_that_guard = None;
+                let decode_indices_ =
+                    flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                        flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                            &api_that, 0, false,
+                        ),
+                    ]);
+                for i in decode_indices_ {
+                    match i {
+                        0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                        _ => unreachable!(),
+                    }
+                }
+                let api_that_guard = api_that_guard.unwrap();
+                let output_ok = Ok::<_, ()>({
+                    crate::cloud_sync::CloudSync::cancel(&*api_that_guard);
+                })?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__cloud_sync__CloudSync_run_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    that: impl CstDecode<
+        RustOpaqueNom<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<CloudSync>>,
+    >,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::DcoCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "CloudSync_run",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let api_that = that.cst_decode();
+            move |context| {
+                transform_result_dco::<_, _, ()>((move || {
+                    let mut api_that_guard = None;
+                    let decode_indices_ =
+                        flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                            flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                &api_that, 0, false,
+                            ),
+                        ]);
+                    for i in decode_indices_ {
+                        match i {
+                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                            _ => unreachable!(),
+                        }
+                    }
+                    let api_that_guard = api_that_guard.unwrap();
+                    let output_ok =
+                        Ok::<_, ()>(crate::cloud_sync::CloudSync::run(&*api_that_guard))?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__cloud_sync__CloudSync_status_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    that: impl CstDecode<
+        RustOpaqueNom<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<CloudSync>>,
+    >,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::DcoCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "CloudSync_status",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let api_that = that.cst_decode();
+            move |context| {
+                transform_result_dco::<_, _, String>((move || {
+                    let mut api_that_guard = None;
+                    let decode_indices_ =
+                        flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                            flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                &api_that, 0, false,
+                            ),
+                        ]);
+                    for i in decode_indices_ {
+                        match i {
+                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                            _ => unreachable!(),
+                        }
+                    }
+                    let api_that_guard = api_that_guard.unwrap();
+                    let output_ok = crate::cloud_sync::CloudSync::status(&*api_that_guard)?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
 fn wire__crate__open_photo__OpenPhoto_drag_adjustment_impl(
     that: impl CstDecode<
         RustOpaqueNom<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<OpenPhoto>>,
@@ -561,6 +673,33 @@ fn wire__crate__api__open_photo_impl(
         },
     )
 }
+fn wire__crate__api__prepare_cloud_sync_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    settings: impl CstDecode<crate::api::CloudSyncSettings>,
+    access_token: impl CstDecode<flutter_rust_bridge::DartOpaque>,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::DcoCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "prepare_cloud_sync",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let api_settings = settings.cst_decode();
+            let api_access_token =
+                decode_DartFn_Inputs__Output_opt_String_AnyhowException(access_token.cst_decode());
+            move |context| {
+                transform_result_dco::<_, _, ()>((move || {
+                    let output_ok = Ok::<_, ()>(crate::api::prepare_cloud_sync(
+                        api_settings,
+                        api_access_token,
+                    ))?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
 fn wire__crate__api__set_label_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     raw_file: impl CstDecode<String>,
@@ -740,6 +879,12 @@ impl CstDecode<i32> for i32 {
         self
     }
 }
+impl CstDecode<i64> for i64 {
+    // Codec=Cst (C-struct based), see doc to use other codecs
+    fn cst_decode(self) -> i64 {
+        self
+    }
+}
 impl CstDecode<isize> for isize {
     // Codec=Cst (C-struct based), see doc to use other codecs
     fn cst_decode(self) -> isize {
@@ -771,6 +916,29 @@ impl CstDecode<crate::api::SmartPreviewStatus> for i32 {
         }
     }
 }
+impl CstDecode<crate::api::SyncEnd> for i32 {
+    // Codec=Cst (C-struct based), see doc to use other codecs
+    fn cst_decode(self) -> crate::api::SyncEnd {
+        match self {
+            0 => crate::api::SyncEnd::Finished,
+            1 => crate::api::SyncEnd::Cancelled,
+            2 => crate::api::SyncEnd::SignInRequired,
+            3 => crate::api::SyncEnd::Failed,
+            _ => unreachable!("Invalid variant for SyncEnd: {}", self),
+        }
+    }
+}
+impl CstDecode<crate::api::SyncSkipReason> for i32 {
+    // Codec=Cst (C-struct based), see doc to use other codecs
+    fn cst_decode(self) -> crate::api::SyncSkipReason {
+        match self {
+            0 => crate::api::SyncSkipReason::DamagedInCloud,
+            1 => crate::api::SyncSkipReason::DamagedHere,
+            2 => crate::api::SyncSkipReason::TooManyChanges,
+            _ => unreachable!("Invalid variant for SyncSkipReason: {}", self),
+        }
+    }
+}
 impl CstDecode<u32> for u32 {
     // Codec=Cst (C-struct based), see doc to use other codecs
     fn cst_decode(self) -> u32 {
@@ -797,6 +965,16 @@ impl SseDecode for flutter_rust_bridge::for_generated::anyhow::Error {
     }
 }
 
+impl SseDecode for CloudSync {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <RustOpaqueNom<
+            flutter_rust_bridge::for_generated::RustAutoOpaqueInner<CloudSync>,
+        >>::sse_decode(deserializer);
+        return flutter_rust_bridge::for_generated::rust_auto_opaque_decode_owned(inner);
+    }
+}
+
 impl SseDecode for OpenPhoto {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -812,6 +990,16 @@ impl SseDecode for flutter_rust_bridge::DartOpaque {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut inner = <usize>::sse_decode(deserializer);
         return unsafe { flutter_rust_bridge::for_generated::sse_decode_dart_opaque(inner) };
+    }
+}
+
+impl SseDecode
+    for RustOpaqueNom<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<CloudSync>>
+{
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <usize>::sse_decode(deserializer);
+        return unsafe { decode_rust_opaque_nom(inner) };
     }
 }
 
@@ -913,6 +1101,24 @@ impl SseDecode for crate::api::CloudFolderContents {
     }
 }
 
+impl SseDecode for crate::api::CloudSyncSettings {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_cloudFolder = <String>::sse_decode(deserializer);
+        let mut var_folder = <String>::sse_decode(deserializer);
+        let mut var_stateFile = <String>::sse_decode(deserializer);
+        let mut var_device = <String>::sse_decode(deserializer);
+        let mut var_previewCacheMegabytes = <u32>::sse_decode(deserializer);
+        return crate::api::CloudSyncSettings {
+            cloud_folder: var_cloudFolder,
+            folder: var_folder,
+            state_file: var_stateFile,
+            device: var_device,
+            preview_cache_megabytes: var_previewCacheMegabytes,
+        };
+    }
+}
+
 impl SseDecode for crate::api::EditLock {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -953,10 +1159,29 @@ impl SseDecode for i32 {
     }
 }
 
+impl SseDecode for i64 {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        deserializer.cursor.read_i64::<NativeEndian>().unwrap()
+    }
+}
+
 impl SseDecode for isize {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         deserializer.cursor.read_i64::<NativeEndian>().unwrap() as _
+    }
+}
+
+impl SseDecode for Vec<String> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<String>::sse_decode(deserializer));
+        }
+        return ans_;
     }
 }
 
@@ -1008,6 +1233,18 @@ impl SseDecode for Vec<u8> {
     }
 }
 
+impl SseDecode for Vec<crate::api::SkippedSidecar> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::SkippedSidecar>::sse_decode(deserializer));
+        }
+        return ans_;
+    }
+}
+
 impl SseDecode for Option<String> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -1024,6 +1261,17 @@ impl SseDecode for Option<crate::api::EditLock> {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         if (<bool>::sse_decode(deserializer)) {
             return Some(<crate::api::EditLock>::sse_decode(deserializer));
+        } else {
+            return None;
+        }
+    }
+}
+
+impl SseDecode for Option<i64> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<i64>::sse_decode(deserializer));
         } else {
             return None;
         }
@@ -1103,6 +1351,18 @@ impl SseDecode for crate::api::RenderedPhoto {
     }
 }
 
+impl SseDecode for crate::api::SkippedSidecar {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_name = <String>::sse_decode(deserializer);
+        let mut var_reason = <crate::api::SyncSkipReason>::sse_decode(deserializer);
+        return crate::api::SkippedSidecar {
+            name: var_name,
+            reason: var_reason,
+        };
+    }
+}
+
 impl SseDecode for crate::api::SmartPreviewStatus {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -1113,6 +1373,67 @@ impl SseDecode for crate::api::SmartPreviewStatus {
             2 => crate::api::SmartPreviewStatus::Missing,
             3 => crate::api::SmartPreviewStatus::Unreadable,
             _ => unreachable!("Invalid variant for SmartPreviewStatus: {}", inner),
+        };
+    }
+}
+
+impl SseDecode for crate::api::SyncEnd {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::SyncEnd::Finished,
+            1 => crate::api::SyncEnd::Cancelled,
+            2 => crate::api::SyncEnd::SignInRequired,
+            3 => crate::api::SyncEnd::Failed,
+            _ => unreachable!("Invalid variant for SyncEnd: {}", inner),
+        };
+    }
+}
+
+impl SseDecode for crate::api::SyncOutcome {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_pulled = <Vec<String>>::sse_decode(deserializer);
+        let mut var_pushed = <Vec<String>>::sse_decode(deserializer);
+        let mut var_conflictCopies = <Vec<String>>::sse_decode(deserializer);
+        let mut var_smartPreviews = <Vec<String>>::sse_decode(deserializer);
+        let mut var_skipped = <Vec<crate::api::SkippedSidecar>>::sse_decode(deserializer);
+        let mut var_end = <crate::api::SyncEnd>::sse_decode(deserializer);
+        let mut var_error = <Option<String>>::sse_decode(deserializer);
+        return crate::api::SyncOutcome {
+            pulled: var_pulled,
+            pushed: var_pushed,
+            conflict_copies: var_conflictCopies,
+            smart_previews: var_smartPreviews,
+            skipped: var_skipped,
+            end: var_end,
+            error: var_error,
+        };
+    }
+}
+
+impl SseDecode for crate::api::SyncSkipReason {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::SyncSkipReason::DamagedInCloud,
+            1 => crate::api::SyncSkipReason::DamagedHere,
+            2 => crate::api::SyncSkipReason::TooManyChanges,
+            _ => unreachable!("Invalid variant for SyncSkipReason: {}", inner),
+        };
+    }
+}
+
+impl SseDecode for crate::api::SyncStatus {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_pending = <Vec<String>>::sse_decode(deserializer);
+        let mut var_lastSuccess = <Option<i64>>::sse_decode(deserializer);
+        return crate::api::SyncStatus {
+            pending: var_pending,
+            last_success: var_lastSuccess,
         };
     }
 }
@@ -1169,6 +1490,21 @@ fn pde_ffi_dispatcher_sync_impl(
 }
 
 // Section: rust2dart
+
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for FrbWrapper<CloudSync> {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        flutter_rust_bridge::for_generated::rust_auto_opaque_encode::<_, StdArc<_>>(self.0)
+            .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for FrbWrapper<CloudSync> {}
+
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<CloudSync>> for CloudSync {
+    fn into_into_dart(self) -> FrbWrapper<CloudSync> {
+        self.into()
+    }
+}
 
 // Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for FrbWrapper<OpenPhoto> {
@@ -1282,6 +1618,27 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::CloudFolderContents>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::CloudSyncSettings {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.cloud_folder.into_into_dart().into_dart(),
+            self.folder.into_into_dart().into_dart(),
+            self.state_file.into_into_dart().into_dart(),
+            self.device.into_into_dart().into_dart(),
+            self.preview_cache_megabytes.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::CloudSyncSettings {}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::CloudSyncSettings>
+    for crate::api::CloudSyncSettings
+{
+    fn into_into_dart(self) -> crate::api::CloudSyncSettings {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::EditLock {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         match self {
@@ -1372,6 +1729,22 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::RenderedPhoto> for crate::api
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::SkippedSidecar {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.name.into_into_dart().into_dart(),
+            self.reason.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::SkippedSidecar {}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::SkippedSidecar> for crate::api::SkippedSidecar {
+    fn into_into_dart(self) -> crate::api::SkippedSidecar {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::SmartPreviewStatus {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         match self {
@@ -1394,11 +1767,90 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::SmartPreviewStatus>
         self
     }
 }
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::SyncEnd {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::Finished => 0.into_dart(),
+            Self::Cancelled => 1.into_dart(),
+            Self::SignInRequired => 2.into_dart(),
+            Self::Failed => 3.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::SyncEnd {}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::SyncEnd> for crate::api::SyncEnd {
+    fn into_into_dart(self) -> crate::api::SyncEnd {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::SyncOutcome {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.pulled.into_into_dart().into_dart(),
+            self.pushed.into_into_dart().into_dart(),
+            self.conflict_copies.into_into_dart().into_dart(),
+            self.smart_previews.into_into_dart().into_dart(),
+            self.skipped.into_into_dart().into_dart(),
+            self.end.into_into_dart().into_dart(),
+            self.error.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::SyncOutcome {}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::SyncOutcome> for crate::api::SyncOutcome {
+    fn into_into_dart(self) -> crate::api::SyncOutcome {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::SyncSkipReason {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::DamagedInCloud => 0.into_dart(),
+            Self::DamagedHere => 1.into_dart(),
+            Self::TooManyChanges => 2.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::SyncSkipReason {}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::SyncSkipReason> for crate::api::SyncSkipReason {
+    fn into_into_dart(self) -> crate::api::SyncSkipReason {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::SyncStatus {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.pending.into_into_dart().into_dart(),
+            self.last_success.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::SyncStatus {}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::SyncStatus> for crate::api::SyncStatus {
+    fn into_into_dart(self) -> crate::api::SyncStatus {
+        self
+    }
+}
 
 impl SseEncode for flutter_rust_bridge::for_generated::anyhow::Error {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <String>::sse_encode(format!("{:?}", self), serializer);
+    }
+}
+
+impl SseEncode for CloudSync {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <RustOpaqueNom<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<CloudSync>>>::sse_encode(flutter_rust_bridge::for_generated::rust_auto_opaque_encode::<_, StdArc<_>>(self), serializer);
     }
 }
 
@@ -1413,6 +1865,17 @@ impl SseEncode for flutter_rust_bridge::DartOpaque {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <usize>::sse_encode(self.encode(), serializer);
+    }
+}
+
+impl SseEncode
+    for RustOpaqueNom<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<CloudSync>>
+{
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        let (ptr, size) = self.sse_encode_raw();
+        <usize>::sse_encode(ptr, serializer);
+        <i32>::sse_encode(size, serializer);
     }
 }
 
@@ -1498,6 +1961,17 @@ impl SseEncode for crate::api::CloudFolderContents {
     }
 }
 
+impl SseEncode for crate::api::CloudSyncSettings {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.cloud_folder, serializer);
+        <String>::sse_encode(self.folder, serializer);
+        <String>::sse_encode(self.state_file, serializer);
+        <String>::sse_encode(self.device, serializer);
+        <u32>::sse_encode(self.preview_cache_megabytes, serializer);
+    }
+}
+
 impl SseEncode for crate::api::EditLock {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -1537,6 +2011,13 @@ impl SseEncode for i32 {
     }
 }
 
+impl SseEncode for i64 {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        serializer.cursor.write_i64::<NativeEndian>(self).unwrap();
+    }
+}
+
 impl SseEncode for isize {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -1544,6 +2025,16 @@ impl SseEncode for isize {
             .cursor
             .write_i64::<NativeEndian>(self as _)
             .unwrap();
+    }
+}
+
+impl SseEncode for Vec<String> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <String>::sse_encode(item, serializer);
+        }
     }
 }
 
@@ -1587,6 +2078,16 @@ impl SseEncode for Vec<u8> {
     }
 }
 
+impl SseEncode for Vec<crate::api::SkippedSidecar> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::SkippedSidecar>::sse_encode(item, serializer);
+        }
+    }
+}
+
 impl SseEncode for Option<String> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -1603,6 +2104,16 @@ impl SseEncode for Option<crate::api::EditLock> {
         <bool>::sse_encode(self.is_some(), serializer);
         if let Some(value) = self {
             <crate::api::EditLock>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode for Option<i64> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <i64>::sse_encode(value, serializer);
         }
     }
 }
@@ -1668,6 +2179,14 @@ impl SseEncode for crate::api::RenderedPhoto {
     }
 }
 
+impl SseEncode for crate::api::SkippedSidecar {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.name, serializer);
+        <crate::api::SyncSkipReason>::sse_encode(self.reason, serializer);
+    }
+}
+
 impl SseEncode for crate::api::SmartPreviewStatus {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -1683,6 +2202,62 @@ impl SseEncode for crate::api::SmartPreviewStatus {
             },
             serializer,
         );
+    }
+}
+
+impl SseEncode for crate::api::SyncEnd {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::SyncEnd::Finished => 0,
+                crate::api::SyncEnd::Cancelled => 1,
+                crate::api::SyncEnd::SignInRequired => 2,
+                crate::api::SyncEnd::Failed => 3,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
+    }
+}
+
+impl SseEncode for crate::api::SyncOutcome {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Vec<String>>::sse_encode(self.pulled, serializer);
+        <Vec<String>>::sse_encode(self.pushed, serializer);
+        <Vec<String>>::sse_encode(self.conflict_copies, serializer);
+        <Vec<String>>::sse_encode(self.smart_previews, serializer);
+        <Vec<crate::api::SkippedSidecar>>::sse_encode(self.skipped, serializer);
+        <crate::api::SyncEnd>::sse_encode(self.end, serializer);
+        <Option<String>>::sse_encode(self.error, serializer);
+    }
+}
+
+impl SseEncode for crate::api::SyncSkipReason {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::SyncSkipReason::DamagedInCloud => 0,
+                crate::api::SyncSkipReason::DamagedHere => 1,
+                crate::api::SyncSkipReason::TooManyChanges => 2,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
+    }
+}
+
+impl SseEncode for crate::api::SyncStatus {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Vec<String>>::sse_encode(self.pending, serializer);
+        <Option<i64>>::sse_encode(self.last_success, serializer);
     }
 }
 
@@ -1723,6 +2298,7 @@ mod io {
     // Section: imports
 
     use super::*;
+    use crate::cloud_sync::*;
     use crate::open_photo::*;
     use flutter_rust_bridge::for_generated::byteorder::{
         NativeEndian, ReadBytesExt, WriteBytesExt,
@@ -1744,6 +2320,16 @@ mod io {
             unimplemented!()
         }
     }
+    impl CstDecode<CloudSync> for usize {
+        // Codec=Cst (C-struct based), see doc to use other codecs
+        fn cst_decode(self) -> CloudSync {
+            flutter_rust_bridge::for_generated::rust_auto_opaque_decode_owned(CstDecode::<
+                RustOpaqueNom<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<CloudSync>>,
+            >::cst_decode(
+                self
+            ))
+        }
+    }
     impl CstDecode<OpenPhoto> for usize {
         // Codec=Cst (C-struct based), see doc to use other codecs
         fn cst_decode(self) -> OpenPhoto {
@@ -1758,6 +2344,18 @@ mod io {
         // Codec=Cst (C-struct based), see doc to use other codecs
         fn cst_decode(self) -> flutter_rust_bridge::DartOpaque {
             unsafe { flutter_rust_bridge::for_generated::cst_decode_dart_opaque(self as _) }
+        }
+    }
+    impl
+        CstDecode<RustOpaqueNom<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<CloudSync>>>
+        for usize
+    {
+        // Codec=Cst (C-struct based), see doc to use other codecs
+        fn cst_decode(
+            self,
+        ) -> RustOpaqueNom<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<CloudSync>>
+        {
+            unsafe { decode_rust_opaque_nom(self as _) }
         }
     }
     impl
@@ -1792,11 +2390,24 @@ mod io {
             }
         }
     }
+    impl CstDecode<crate::api::CloudSyncSettings> for *mut wire_cst_cloud_sync_settings {
+        // Codec=Cst (C-struct based), see doc to use other codecs
+        fn cst_decode(self) -> crate::api::CloudSyncSettings {
+            let wrap = unsafe { flutter_rust_bridge::for_generated::box_from_leak_ptr(self) };
+            CstDecode::<crate::api::CloudSyncSettings>::cst_decode(*wrap).into()
+        }
+    }
     impl CstDecode<crate::api::EditLock> for *mut i32 {
         // Codec=Cst (C-struct based), see doc to use other codecs
         fn cst_decode(self) -> crate::api::EditLock {
             let wrap = unsafe { flutter_rust_bridge::for_generated::box_from_leak_ptr(self) };
             CstDecode::<crate::api::EditLock>::cst_decode(*wrap).into()
+        }
+    }
+    impl CstDecode<i64> for *mut i64 {
+        // Codec=Cst (C-struct based), see doc to use other codecs
+        fn cst_decode(self) -> i64 {
+            unsafe { *flutter_rust_bridge::for_generated::box_from_leak_ptr(self) }
         }
     }
     impl CstDecode<crate::api::PhotoLabel> for *mut i32 {
@@ -1839,6 +2450,18 @@ mod io {
             }
         }
     }
+    impl CstDecode<crate::api::CloudSyncSettings> for wire_cst_cloud_sync_settings {
+        // Codec=Cst (C-struct based), see doc to use other codecs
+        fn cst_decode(self) -> crate::api::CloudSyncSettings {
+            crate::api::CloudSyncSettings {
+                cloud_folder: self.cloud_folder.cst_decode(),
+                folder: self.folder.cst_decode(),
+                state_file: self.state_file.cst_decode(),
+                device: self.device.cst_decode(),
+                preview_cache_megabytes: self.preview_cache_megabytes.cst_decode(),
+            }
+        }
+    }
     impl CstDecode<crate::api::EditState> for wire_cst_edit_state {
         // Codec=Cst (C-struct based), see doc to use other codecs
         fn cst_decode(self) -> crate::api::EditState {
@@ -1847,6 +2470,16 @@ mod io {
                 can_undo: self.can_undo.cst_decode(),
                 can_redo: self.can_redo.cst_decode(),
             }
+        }
+    }
+    impl CstDecode<Vec<String>> for *mut wire_cst_list_String {
+        // Codec=Cst (C-struct based), see doc to use other codecs
+        fn cst_decode(self) -> Vec<String> {
+            let vec = unsafe {
+                let wrap = flutter_rust_bridge::for_generated::box_from_leak_ptr(self);
+                flutter_rust_bridge::for_generated::vec_from_leak_ptr(wrap.ptr, wrap.len)
+            };
+            vec.into_iter().map(CstDecode::cst_decode).collect()
         }
     }
     impl CstDecode<Vec<crate::api::AdjustmentState>> for *mut wire_cst_list_adjustment_state {
@@ -1888,6 +2521,16 @@ mod io {
             }
         }
     }
+    impl CstDecode<Vec<crate::api::SkippedSidecar>> for *mut wire_cst_list_skipped_sidecar {
+        // Codec=Cst (C-struct based), see doc to use other codecs
+        fn cst_decode(self) -> Vec<crate::api::SkippedSidecar> {
+            let vec = unsafe {
+                let wrap = flutter_rust_bridge::for_generated::box_from_leak_ptr(self);
+                flutter_rust_bridge::for_generated::vec_from_leak_ptr(wrap.ptr, wrap.len)
+            };
+            vec.into_iter().map(CstDecode::cst_decode).collect()
+        }
+    }
     impl CstDecode<crate::api::Photo> for wire_cst_photo {
         // Codec=Cst (C-struct based), see doc to use other codecs
         fn cst_decode(self) -> crate::api::Photo {
@@ -1909,6 +2552,38 @@ mod io {
                 height: self.height.cst_decode(),
                 rgba: self.rgba.cst_decode(),
                 render_micros: self.render_micros.cst_decode(),
+            }
+        }
+    }
+    impl CstDecode<crate::api::SkippedSidecar> for wire_cst_skipped_sidecar {
+        // Codec=Cst (C-struct based), see doc to use other codecs
+        fn cst_decode(self) -> crate::api::SkippedSidecar {
+            crate::api::SkippedSidecar {
+                name: self.name.cst_decode(),
+                reason: self.reason.cst_decode(),
+            }
+        }
+    }
+    impl CstDecode<crate::api::SyncOutcome> for wire_cst_sync_outcome {
+        // Codec=Cst (C-struct based), see doc to use other codecs
+        fn cst_decode(self) -> crate::api::SyncOutcome {
+            crate::api::SyncOutcome {
+                pulled: self.pulled.cst_decode(),
+                pushed: self.pushed.cst_decode(),
+                conflict_copies: self.conflict_copies.cst_decode(),
+                smart_previews: self.smart_previews.cst_decode(),
+                skipped: self.skipped.cst_decode(),
+                end: self.end.cst_decode(),
+                error: self.error.cst_decode(),
+            }
+        }
+    }
+    impl CstDecode<crate::api::SyncStatus> for wire_cst_sync_status {
+        // Codec=Cst (C-struct based), see doc to use other codecs
+        fn cst_decode(self) -> crate::api::SyncStatus {
+            crate::api::SyncStatus {
+                pending: self.pending.cst_decode(),
+                last_success: self.last_success.cst_decode(),
             }
         }
     }
@@ -1968,6 +2643,22 @@ mod io {
             Self::new_with_null_ptr()
         }
     }
+    impl NewWithNullPtr for wire_cst_cloud_sync_settings {
+        fn new_with_null_ptr() -> Self {
+            Self {
+                cloud_folder: core::ptr::null_mut(),
+                folder: core::ptr::null_mut(),
+                state_file: core::ptr::null_mut(),
+                device: core::ptr::null_mut(),
+                preview_cache_megabytes: Default::default(),
+            }
+        }
+    }
+    impl Default for wire_cst_cloud_sync_settings {
+        fn default() -> Self {
+            Self::new_with_null_ptr()
+        }
+    }
     impl NewWithNullPtr for wire_cst_edit_state {
         fn new_with_null_ptr() -> Self {
             Self {
@@ -2013,6 +2704,73 @@ mod io {
         fn default() -> Self {
             Self::new_with_null_ptr()
         }
+    }
+    impl NewWithNullPtr for wire_cst_skipped_sidecar {
+        fn new_with_null_ptr() -> Self {
+            Self {
+                name: core::ptr::null_mut(),
+                reason: Default::default(),
+            }
+        }
+    }
+    impl Default for wire_cst_skipped_sidecar {
+        fn default() -> Self {
+            Self::new_with_null_ptr()
+        }
+    }
+    impl NewWithNullPtr for wire_cst_sync_outcome {
+        fn new_with_null_ptr() -> Self {
+            Self {
+                pulled: core::ptr::null_mut(),
+                pushed: core::ptr::null_mut(),
+                conflict_copies: core::ptr::null_mut(),
+                smart_previews: core::ptr::null_mut(),
+                skipped: core::ptr::null_mut(),
+                end: Default::default(),
+                error: core::ptr::null_mut(),
+            }
+        }
+    }
+    impl Default for wire_cst_sync_outcome {
+        fn default() -> Self {
+            Self::new_with_null_ptr()
+        }
+    }
+    impl NewWithNullPtr for wire_cst_sync_status {
+        fn new_with_null_ptr() -> Self {
+            Self {
+                pending: core::ptr::null_mut(),
+                last_success: core::ptr::null_mut(),
+            }
+        }
+    }
+    impl Default for wire_cst_sync_status {
+        fn default() -> Self {
+            Self::new_with_null_ptr()
+        }
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn frbgen_rohditor_mobile_wire__crate__cloud_sync__CloudSync_cancel(
+        that: usize,
+    ) -> flutter_rust_bridge::for_generated::WireSyncRust2DartDco {
+        wire__crate__cloud_sync__CloudSync_cancel_impl(that)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn frbgen_rohditor_mobile_wire__crate__cloud_sync__CloudSync_run(
+        port_: i64,
+        that: usize,
+    ) {
+        wire__crate__cloud_sync__CloudSync_run_impl(port_, that)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn frbgen_rohditor_mobile_wire__crate__cloud_sync__CloudSync_status(
+        port_: i64,
+        that: usize,
+    ) {
+        wire__crate__cloud_sync__CloudSync_status_impl(port_, that)
     }
 
     #[unsafe(no_mangle)]
@@ -2132,6 +2890,15 @@ mod io {
     }
 
     #[unsafe(no_mangle)]
+    pub extern "C" fn frbgen_rohditor_mobile_wire__crate__api__prepare_cloud_sync(
+        port_: i64,
+        settings: *mut wire_cst_cloud_sync_settings,
+        access_token: *const std::ffi::c_void,
+    ) {
+        wire__crate__api__prepare_cloud_sync_impl(port_, settings, access_token)
+    }
+
+    #[unsafe(no_mangle)]
     pub extern "C" fn frbgen_rohditor_mobile_wire__crate__api__set_label(
         port_: i64,
         raw_file: *mut wire_cst_list_prim_u_8_strict,
@@ -2169,6 +2936,24 @@ mod io {
     }
 
     #[unsafe(no_mangle)]
+    pub extern "C" fn frbgen_rohditor_mobile_rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCloudSync(
+        ptr: *const std::ffi::c_void,
+    ) {
+        unsafe {
+            StdArc::<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<CloudSync>>::increment_strong_count(ptr as _);
+        }
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn frbgen_rohditor_mobile_rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCloudSync(
+        ptr: *const std::ffi::c_void,
+    ) {
+        unsafe {
+            StdArc::<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<CloudSync>>::decrement_strong_count(ptr as _);
+        }
+    }
+
+    #[unsafe(no_mangle)]
     pub extern "C" fn frbgen_rohditor_mobile_rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhoto(
         ptr: *const std::ffi::c_void,
     ) {
@@ -2187,7 +2972,20 @@ mod io {
     }
 
     #[unsafe(no_mangle)]
+    pub extern "C" fn frbgen_rohditor_mobile_cst_new_box_autoadd_cloud_sync_settings()
+    -> *mut wire_cst_cloud_sync_settings {
+        flutter_rust_bridge::for_generated::new_leak_box_ptr(
+            wire_cst_cloud_sync_settings::new_with_null_ptr(),
+        )
+    }
+
+    #[unsafe(no_mangle)]
     pub extern "C" fn frbgen_rohditor_mobile_cst_new_box_autoadd_edit_lock(value: i32) -> *mut i32 {
+        flutter_rust_bridge::for_generated::new_leak_box_ptr(value)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn frbgen_rohditor_mobile_cst_new_box_autoadd_i_64(value: i64) -> *mut i64 {
         flutter_rust_bridge::for_generated::new_leak_box_ptr(value)
     }
 
@@ -2201,6 +2999,20 @@ mod io {
     #[unsafe(no_mangle)]
     pub extern "C" fn frbgen_rohditor_mobile_cst_new_box_autoadd_u_32(value: u32) -> *mut u32 {
         flutter_rust_bridge::for_generated::new_leak_box_ptr(value)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn frbgen_rohditor_mobile_cst_new_list_String(
+        len: i32,
+    ) -> *mut wire_cst_list_String {
+        let wrap = wire_cst_list_String {
+            ptr: flutter_rust_bridge::for_generated::new_leak_vec_ptr(
+                <*mut wire_cst_list_prim_u_8_strict>::new_with_null_ptr(),
+                len,
+            ),
+            len,
+        };
+        flutter_rust_bridge::for_generated::new_leak_box_ptr(wrap)
     }
 
     #[unsafe(no_mangle)]
@@ -2256,6 +3068,20 @@ mod io {
         flutter_rust_bridge::for_generated::new_leak_box_ptr(ans)
     }
 
+    #[unsafe(no_mangle)]
+    pub extern "C" fn frbgen_rohditor_mobile_cst_new_list_skipped_sidecar(
+        len: i32,
+    ) -> *mut wire_cst_list_skipped_sidecar {
+        let wrap = wire_cst_list_skipped_sidecar {
+            ptr: flutter_rust_bridge::for_generated::new_leak_vec_ptr(
+                <wire_cst_skipped_sidecar>::new_with_null_ptr(),
+                len,
+            ),
+            len,
+        };
+        flutter_rust_bridge::for_generated::new_leak_box_ptr(wrap)
+    }
+
     #[repr(C)]
     #[derive(Clone, Copy)]
     pub struct wire_cst_adjustment_state {
@@ -2286,10 +3112,25 @@ mod io {
     }
     #[repr(C)]
     #[derive(Clone, Copy)]
+    pub struct wire_cst_cloud_sync_settings {
+        cloud_folder: *mut wire_cst_list_prim_u_8_strict,
+        folder: *mut wire_cst_list_prim_u_8_strict,
+        state_file: *mut wire_cst_list_prim_u_8_strict,
+        device: *mut wire_cst_list_prim_u_8_strict,
+        preview_cache_megabytes: u32,
+    }
+    #[repr(C)]
+    #[derive(Clone, Copy)]
     pub struct wire_cst_edit_state {
         adjustments: *mut wire_cst_list_adjustment_state,
         can_undo: bool,
         can_redo: bool,
+    }
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    pub struct wire_cst_list_String {
+        ptr: *mut *mut wire_cst_list_prim_u_8_strict,
+        len: i32,
     }
     #[repr(C)]
     #[derive(Clone, Copy)]
@@ -2317,6 +3158,12 @@ mod io {
     }
     #[repr(C)]
     #[derive(Clone, Copy)]
+    pub struct wire_cst_list_skipped_sidecar {
+        ptr: *mut wire_cst_skipped_sidecar,
+        len: i32,
+    }
+    #[repr(C)]
+    #[derive(Clone, Copy)]
     pub struct wire_cst_photo {
         raw_file: *mut wire_cst_list_prim_u_8_strict,
         copy: *mut u32,
@@ -2333,6 +3180,29 @@ mod io {
         rgba: *mut wire_cst_list_prim_u_8_strict,
         render_micros: u32,
     }
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    pub struct wire_cst_skipped_sidecar {
+        name: *mut wire_cst_list_prim_u_8_strict,
+        reason: i32,
+    }
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    pub struct wire_cst_sync_outcome {
+        pulled: *mut wire_cst_list_String,
+        pushed: *mut wire_cst_list_String,
+        conflict_copies: *mut wire_cst_list_String,
+        smart_previews: *mut wire_cst_list_String,
+        skipped: *mut wire_cst_list_skipped_sidecar,
+        end: i32,
+        error: *mut wire_cst_list_prim_u_8_strict,
+    }
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    pub struct wire_cst_sync_status {
+        pending: *mut wire_cst_list_String,
+        last_success: *mut i64,
+    }
 }
 #[cfg(not(target_family = "wasm"))]
 pub use io::*;
@@ -2346,6 +3216,7 @@ mod web {
     // Section: imports
 
     use super::*;
+    use crate::cloud_sync::*;
     use crate::open_photo::*;
     use flutter_rust_bridge::for_generated::byteorder::{
         NativeEndian, ReadBytesExt, WriteBytesExt,
@@ -2465,6 +3336,29 @@ mod web {
             }
         }
     }
+    impl CstDecode<crate::api::CloudSyncSettings>
+        for flutter_rust_bridge::for_generated::wasm_bindgen::JsValue
+    {
+        // Codec=Cst (C-struct based), see doc to use other codecs
+        fn cst_decode(self) -> crate::api::CloudSyncSettings {
+            let self_ = self
+                .dyn_into::<flutter_rust_bridge::for_generated::js_sys::Array>()
+                .unwrap();
+            assert_eq!(
+                self_.length(),
+                5,
+                "Expected 5 elements, got {}",
+                self_.length()
+            );
+            crate::api::CloudSyncSettings {
+                cloud_folder: self_.get(0).cst_decode(),
+                folder: self_.get(1).cst_decode(),
+                state_file: self_.get(2).cst_decode(),
+                device: self_.get(3).cst_decode(),
+                preview_cache_megabytes: self_.get(4).cst_decode(),
+            }
+        }
+    }
     impl CstDecode<crate::api::EditState>
         for flutter_rust_bridge::for_generated::wasm_bindgen::JsValue
     {
@@ -2484,6 +3378,16 @@ mod web {
                 can_undo: self_.get(1).cst_decode(),
                 can_redo: self_.get(2).cst_decode(),
             }
+        }
+    }
+    impl CstDecode<Vec<String>> for flutter_rust_bridge::for_generated::wasm_bindgen::JsValue {
+        // Codec=Cst (C-struct based), see doc to use other codecs
+        fn cst_decode(self) -> Vec<String> {
+            self.dyn_into::<flutter_rust_bridge::for_generated::js_sys::Array>()
+                .unwrap()
+                .iter()
+                .map(CstDecode::cst_decode)
+                .collect()
         }
     }
     impl CstDecode<Vec<crate::api::AdjustmentState>>
@@ -2526,6 +3430,18 @@ mod web {
         // Codec=Cst (C-struct based), see doc to use other codecs
         fn cst_decode(self) -> Vec<u8> {
             self.into_vec()
+        }
+    }
+    impl CstDecode<Vec<crate::api::SkippedSidecar>>
+        for flutter_rust_bridge::for_generated::wasm_bindgen::JsValue
+    {
+        // Codec=Cst (C-struct based), see doc to use other codecs
+        fn cst_decode(self) -> Vec<crate::api::SkippedSidecar> {
+            self.dyn_into::<flutter_rust_bridge::for_generated::js_sys::Array>()
+                .unwrap()
+                .iter()
+                .map(CstDecode::cst_decode)
+                .collect()
         }
     }
     impl CstDecode<Option<String>> for Option<String> {
@@ -2578,12 +3494,87 @@ mod web {
             }
         }
     }
+    impl CstDecode<crate::api::SkippedSidecar>
+        for flutter_rust_bridge::for_generated::wasm_bindgen::JsValue
+    {
+        // Codec=Cst (C-struct based), see doc to use other codecs
+        fn cst_decode(self) -> crate::api::SkippedSidecar {
+            let self_ = self
+                .dyn_into::<flutter_rust_bridge::for_generated::js_sys::Array>()
+                .unwrap();
+            assert_eq!(
+                self_.length(),
+                2,
+                "Expected 2 elements, got {}",
+                self_.length()
+            );
+            crate::api::SkippedSidecar {
+                name: self_.get(0).cst_decode(),
+                reason: self_.get(1).cst_decode(),
+            }
+        }
+    }
+    impl CstDecode<crate::api::SyncOutcome>
+        for flutter_rust_bridge::for_generated::wasm_bindgen::JsValue
+    {
+        // Codec=Cst (C-struct based), see doc to use other codecs
+        fn cst_decode(self) -> crate::api::SyncOutcome {
+            let self_ = self
+                .dyn_into::<flutter_rust_bridge::for_generated::js_sys::Array>()
+                .unwrap();
+            assert_eq!(
+                self_.length(),
+                7,
+                "Expected 7 elements, got {}",
+                self_.length()
+            );
+            crate::api::SyncOutcome {
+                pulled: self_.get(0).cst_decode(),
+                pushed: self_.get(1).cst_decode(),
+                conflict_copies: self_.get(2).cst_decode(),
+                smart_previews: self_.get(3).cst_decode(),
+                skipped: self_.get(4).cst_decode(),
+                end: self_.get(5).cst_decode(),
+                error: self_.get(6).cst_decode(),
+            }
+        }
+    }
+    impl CstDecode<crate::api::SyncStatus>
+        for flutter_rust_bridge::for_generated::wasm_bindgen::JsValue
+    {
+        // Codec=Cst (C-struct based), see doc to use other codecs
+        fn cst_decode(self) -> crate::api::SyncStatus {
+            let self_ = self
+                .dyn_into::<flutter_rust_bridge::for_generated::js_sys::Array>()
+                .unwrap();
+            assert_eq!(
+                self_.length(),
+                2,
+                "Expected 2 elements, got {}",
+                self_.length()
+            );
+            crate::api::SyncStatus {
+                pending: self_.get(0).cst_decode(),
+                last_success: self_.get(1).cst_decode(),
+            }
+        }
+    }
     impl CstDecode<flutter_rust_bridge::for_generated::anyhow::Error>
         for flutter_rust_bridge::for_generated::wasm_bindgen::JsValue
     {
         // Codec=Cst (C-struct based), see doc to use other codecs
         fn cst_decode(self) -> flutter_rust_bridge::for_generated::anyhow::Error {
             unimplemented!()
+        }
+    }
+    impl CstDecode<CloudSync> for flutter_rust_bridge::for_generated::wasm_bindgen::JsValue {
+        // Codec=Cst (C-struct based), see doc to use other codecs
+        fn cst_decode(self) -> CloudSync {
+            flutter_rust_bridge::for_generated::rust_auto_opaque_decode_owned(CstDecode::<
+                RustOpaqueNom<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<CloudSync>>,
+            >::cst_decode(
+                self
+            ))
         }
     }
     impl CstDecode<OpenPhoto> for flutter_rust_bridge::for_generated::wasm_bindgen::JsValue {
@@ -2594,6 +3585,22 @@ mod web {
             >::cst_decode(
                 self
             ))
+        }
+    }
+    impl
+        CstDecode<RustOpaqueNom<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<CloudSync>>>
+        for flutter_rust_bridge::for_generated::wasm_bindgen::JsValue
+    {
+        // Codec=Cst (C-struct based), see doc to use other codecs
+        fn cst_decode(
+            self,
+        ) -> RustOpaqueNom<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<CloudSync>>
+        {
+            #[cfg(target_pointer_width = "64")]
+            {
+                compile_error!("64-bit pointers are not supported.");
+            }
+            unsafe { decode_rust_opaque_nom((self.as_f64().unwrap() as usize) as _) }
         }
     }
     impl
@@ -2650,6 +3657,12 @@ mod web {
             self.unchecked_into_f64() as _
         }
     }
+    impl CstDecode<i64> for flutter_rust_bridge::for_generated::wasm_bindgen::JsValue {
+        // Codec=Cst (C-struct based), see doc to use other codecs
+        fn cst_decode(self) -> i64 {
+            ::std::convert::TryInto::<i64>::try_into(self).unwrap() as _
+        }
+    }
     impl CstDecode<isize> for flutter_rust_bridge::for_generated::wasm_bindgen::JsValue {
         // Codec=Cst (C-struct based), see doc to use other codecs
         fn cst_decode(self) -> isize {
@@ -2680,6 +3693,20 @@ mod web {
             (self.unchecked_into_f64() as i32).cst_decode()
         }
     }
+    impl CstDecode<crate::api::SyncEnd> for flutter_rust_bridge::for_generated::wasm_bindgen::JsValue {
+        // Codec=Cst (C-struct based), see doc to use other codecs
+        fn cst_decode(self) -> crate::api::SyncEnd {
+            (self.unchecked_into_f64() as i32).cst_decode()
+        }
+    }
+    impl CstDecode<crate::api::SyncSkipReason>
+        for flutter_rust_bridge::for_generated::wasm_bindgen::JsValue
+    {
+        // Codec=Cst (C-struct based), see doc to use other codecs
+        fn cst_decode(self) -> crate::api::SyncSkipReason {
+            (self.unchecked_into_f64() as i32).cst_decode()
+        }
+    }
     impl CstDecode<u32> for flutter_rust_bridge::for_generated::wasm_bindgen::JsValue {
         // Codec=Cst (C-struct based), see doc to use other codecs
         fn cst_decode(self) -> u32 {
@@ -2697,6 +3724,29 @@ mod web {
         fn cst_decode(self) -> usize {
             ::std::convert::TryInto::<u64>::try_into(self).unwrap() as _
         }
+    }
+
+    #[wasm_bindgen]
+    pub fn wire__crate__cloud_sync__CloudSync_cancel(
+        that: flutter_rust_bridge::for_generated::wasm_bindgen::JsValue,
+    ) -> flutter_rust_bridge::for_generated::WireSyncRust2DartDco {
+        wire__crate__cloud_sync__CloudSync_cancel_impl(that)
+    }
+
+    #[wasm_bindgen]
+    pub fn wire__crate__cloud_sync__CloudSync_run(
+        port_: flutter_rust_bridge::for_generated::MessagePort,
+        that: flutter_rust_bridge::for_generated::wasm_bindgen::JsValue,
+    ) {
+        wire__crate__cloud_sync__CloudSync_run_impl(port_, that)
+    }
+
+    #[wasm_bindgen]
+    pub fn wire__crate__cloud_sync__CloudSync_status(
+        port_: flutter_rust_bridge::for_generated::MessagePort,
+        that: flutter_rust_bridge::for_generated::wasm_bindgen::JsValue,
+    ) {
+        wire__crate__cloud_sync__CloudSync_status_impl(port_, that)
     }
 
     #[wasm_bindgen]
@@ -2816,6 +3866,15 @@ mod web {
     }
 
     #[wasm_bindgen]
+    pub fn wire__crate__api__prepare_cloud_sync(
+        port_: flutter_rust_bridge::for_generated::MessagePort,
+        settings: flutter_rust_bridge::for_generated::wasm_bindgen::JsValue,
+        access_token: flutter_rust_bridge::for_generated::wasm_bindgen::JsValue,
+    ) {
+        wire__crate__api__prepare_cloud_sync_impl(port_, settings, access_token)
+    }
+
+    #[wasm_bindgen]
     pub fn wire__crate__api__set_label(
         port_: flutter_rust_bridge::for_generated::MessagePort,
         raw_file: String,
@@ -2849,6 +3908,24 @@ mod web {
     #[wasm_bindgen]
     pub fn wire__crate__api__version() -> flutter_rust_bridge::for_generated::WireSyncRust2DartDco {
         wire__crate__api__version_impl()
+    }
+
+    #[wasm_bindgen]
+    pub fn rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCloudSync(
+        ptr: *const std::ffi::c_void,
+    ) {
+        unsafe {
+            StdArc::<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<CloudSync>>::increment_strong_count(ptr as _);
+        }
+    }
+
+    #[wasm_bindgen]
+    pub fn rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCloudSync(
+        ptr: *const std::ffi::c_void,
+    ) {
+        unsafe {
+            StdArc::<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<CloudSync>>::decrement_strong_count(ptr as _);
+        }
     }
 
     #[wasm_bindgen]

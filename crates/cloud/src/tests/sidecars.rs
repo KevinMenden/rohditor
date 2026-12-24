@@ -376,7 +376,7 @@ fn work_that_was_done_but_not_remembered_is_done_again_without_harm() {
     phone.sync(&cloud);
     assert_eq!((phone.names(), phone.read(SIDECAR)), (names, contents));
     // The state was lost altogether.
-    phone.state = SyncState::default();
+    phone.state = never_synced();
     let report = phone.sync(&cloud);
     assert_eq!(report, SyncReport::default());
 }
