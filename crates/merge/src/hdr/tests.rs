@@ -421,10 +421,11 @@ fn highlights_come_back_on_an_offset_active_area() {
 }
 
 #[test]
-fn the_darkest_photo_as_base_is_not_noisier_for_the_others() {
+fn the_darkest_photo_as_base_cleans_the_shadows() {
     // Nothing clips in the darkest photo, so the merge only has to add the light of the others.
-    // The noise falls much less than the ideal here, so this only checks that the shadows do not
-    // get noisier than in the base.
+    // The shadows, below a tenth of what the base clips at, get the most from the brighter frames.
+    // The noise there falls to about 0.55 of the base's own (the ideal is lower, see #700), so the
+    // limit is set above that to leave a margin: a merge that adds nothing gives 1.
     let scene = bright();
     let layout = offset_layout();
     let [dark, base, light] = bracket_in(scene, layout);
@@ -433,10 +434,11 @@ fn the_darkest_photo_as_base_is_not_noisier_for_the_others() {
     assert_base_kept_outside(&merged, &dark);
     // The merge shows the moment of the base, which is the darkest photo's hand position.
     let moment = handheld(scene, 1.0);
+    let shadows = |s: &Sample| s.truth < 0.1;
     let truth = |frame: &RawFrame| in_base_units(samples(frame, &moment), 0.25);
-    let [_, own] = errors(&truth(&dark), |_| true);
+    let [_, own] = errors(&truth(&dark), shadows);
     let merged = truth(&merged);
-    let [shift, left] = errors(&merged, |_| true);
+    let [shift, left] = errors(&merged, shadows);
     assert!(shift.abs() < 0.002, "brighter by {shift}");
-    assert!(left < own, "{left} of {own}");
+    assert!(left / own < 0.7, "{left} of {own}");
 }
