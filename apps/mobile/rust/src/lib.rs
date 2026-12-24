@@ -5,6 +5,7 @@
 
 mod adjustments;
 pub mod api;
+mod cloud_folders;
 mod edit_history;
 #[allow(unsafe_code, clippy::all, clippy::unimplemented, clippy::unwrap_used)]
 mod frb_generated;

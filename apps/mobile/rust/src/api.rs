@@ -5,8 +5,10 @@
 
 use std::path::Path;
 
+use flutter_rust_bridge::DartFnFuture;
+
 pub use crate::open_photo::OpenPhoto;
-use crate::{library, marking, thumbnail};
+use crate::{cloud_folders, library, marking, thumbnail};
 
 /// The Rohditor version the Rust library was built from.
 #[flutter_rust_bridge::frb(sync)]
@@ -105,6 +107,29 @@ pub struct RenderedPhoto {
     pub render_micros: u32,
 }
 
+/// A folder in the cloud.
+pub struct CloudFolder {
+    pub id: String,
+    pub name: String,
+}
+
+/// What the folder picker shows of a folder.
+pub struct CloudFolderContents {
+    /// The folder's own id, which the top folder is only known by after it was listed.
+    pub id: String,
+    /// By name.
+    pub subfolders: Vec<CloudFolder>,
+}
+
+/// Why the cloud did not answer.
+#[derive(Debug)]
+pub struct CloudError {
+    /// The cloud does not accept the sign-in. Otherwise trying again may help.
+    pub sign_in_required: bool,
+    /// Text to show.
+    pub message: String,
+}
+
 /// The photos and virtual copies of `folder` that have a smart preview or a sidecar, by name.
 pub fn list_photos(folder: String) -> Result<Vec<Photo>, String> {
     library::list(Path::new(&folder)).map_err(|error| format!("Could not read {folder}: {error}"))
@@ -137,6 +162,18 @@ pub fn set_label(
     label: Option<PhotoLabel>,
 ) -> Result<(), String> {
     marking::set_label(&library::photo_id(raw_file, copy), label).map_err(|error| error.to_string())
+}
+
+/// List a folder of the user's OneDrive, or the top folder without an id.
+///
+/// `access_token` is asked before every request. It returns null when the user has to sign in, and
+/// throws when it cannot get a token for now.
+pub fn list_cloud_folder(
+    id: Option<String>,
+    access_token: impl Fn() -> DartFnFuture<anyhow::Result<Option<String>>> + Send + Sync + 'static,
+) -> Result<CloudFolderContents, CloudError> {
+    let token = cloud_folders::token_provider(move || pollster::block_on(access_token()));
+    cloud_folders::list(id, token)
 }
 
 /// Load a photo or virtual copy into memory to render it. It holds up to 53 MB until Dart

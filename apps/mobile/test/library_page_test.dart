@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:rohditor_mobile/cloud/onedrive_account.dart';
 import 'package:rohditor_mobile/main.dart';
 import 'package:rohditor_mobile/src/rust/api.dart';
 import 'package:rohditor_mobile/src/rust/frb_generated.dart';
@@ -39,7 +40,11 @@ void main() {
 
   Future<void> show(WidgetTester tester) async {
     await tester.pumpWidget(
-      const PhoneApp(photoFolder: '/photos', thumbnailFolder: '/thumbs'),
+      PhoneApp(
+        photoFolder: '/photos',
+        thumbnailFolder: '/thumbs',
+        account: OneDriveAccount(),
+      ),
     );
     await tester.pumpAndSettle();
   }
