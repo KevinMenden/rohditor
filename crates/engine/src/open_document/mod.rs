@@ -296,6 +296,13 @@ impl OpenDocument {
         self.edits.set_discrete(next)
     }
 
+    /// The geometry of the photo as edited, at its full size: its output dimensions are those of
+    /// an export at original size. `None` until the file's metadata is known.
+    pub fn output_geometry(&self, policy: RawCropPolicy) -> Option<OutputGeometry> {
+        let geometry = &self.edits.recipe().geometry;
+        OutputGeometry::of_photo(self.info.as_ref()?, policy, geometry).ok()
+    }
+
     /// Straighten the photo by `degrees`, keeping its keystone correction (see
     /// [`Self::transform`]).
     pub fn straighten(&mut self, degrees: f64, policy: RawCropPolicy, dragging: bool) -> bool {
@@ -350,9 +357,43 @@ pub fn file_name(path: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use rohditor_core::default_recipe;
+    use rohditor_edit::NormalizedCropRect;
+    use rohditor_raw::ImageRect;
 
     use super::*;
-    use crate::coordinator::test_support::fake_frame;
+    use crate::coordinator::test_support::{fake_frame, sized_frame};
+
+    #[test]
+    fn the_output_size_leaves_out_the_sensor_border_and_follows_the_edit() {
+        let mut document =
+            OpenDocument::opening(1, PathBuf::from("a.cr2"), default_recipe(None), None);
+        let size = |document: &OpenDocument| {
+            let geometry = document.output_geometry(RawCropPolicy::default())?;
+            Some(geometry.output_dimensions())
+        };
+        assert_eq!(size(&document), None, "the size is not known yet");
+
+        let mut info = sized_frame(72, 50).info;
+        info.crop_area = Some(ImageRect {
+            x: 8,
+            y: 6,
+            width: 60,
+            height: 40,
+        });
+        info.orientation = Orientation::Rotate90;
+        document.info = Some(info);
+        assert_eq!(size(&document), Some((40, 60)));
+
+        let mut recipe = document.edits.recipe().clone();
+        recipe.geometry.crop = Some(NormalizedCropRect {
+            left: 0.25,
+            top: 0.1,
+            right: 1.0,
+            bottom: 0.6,
+        });
+        assert!(document.edits.set_discrete(recipe));
+        assert_eq!(size(&document), Some((30, 30)));
+    }
 
     #[test]
     fn each_turn_is_one_undo_step_and_waits_for_the_photo() {

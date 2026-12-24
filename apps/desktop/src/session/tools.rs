@@ -42,9 +42,8 @@ impl Session {
         {
             return None;
         }
-        let policy = self.renderer.settings.render_options().raw_crop_policy;
-        let info = &document.frame.as_ref()?.info;
-        OutputGeometry::of_photo(info, policy, &document.edits.recipe().geometry).ok()
+        document.frame.as_ref()?;
+        self.output_geometry(document)
     }
 
     /// Whether the active tool drafts something to apply or cancel.

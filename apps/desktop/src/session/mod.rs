@@ -40,7 +40,7 @@ use std::sync::Arc;
 
 use anyhow::{Result, anyhow};
 use gpui::{App, Context, EventEmitter, Task};
-use rohditor_core::{PluginSet, default_recipe};
+use rohditor_core::{OutputGeometry, PluginSet, default_recipe};
 use rohditor_engine::WakeFn;
 use rohditor_engine::batch_export::BatchNaming;
 use rohditor_engine::camera_profiles::CameraProfileRegistry;
@@ -305,6 +305,12 @@ impl Session {
 
     pub fn display(&self) -> Option<&Display> {
         self.display.get()
+    }
+
+    /// The geometry an export of `document` at original size has (the open photo or the
+    /// candidate).
+    pub fn output_geometry(&self, document: &OpenDocument) -> Option<OutputGeometry> {
+        document.output_geometry(self.renderer.settings.render_options().raw_crop_policy)
     }
 
     /// The adapter previews render on, or that the CPU does.

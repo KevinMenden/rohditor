@@ -27,6 +27,7 @@ use crate::ui::button::{command_button, icon_button};
 use crate::ui::dropdown::dropdown;
 use crate::ui::menu::MenuEntry;
 use crate::ui::test_id::TestId as _;
+use crate::viewport::Zoom;
 
 const RESIZE_MARGIN: gpui::Pixels = px(5.0);
 
@@ -216,10 +217,10 @@ impl Workspace {
         let session = self.session.read(cx);
         let (message, color) = self.status_message(cx);
         let details = session.document().and_then(|document| {
-            let info = document.info.as_ref()?;
-            Some(format!("{} × {}", info.width, info.height))
+            let (width, height) = session.output_geometry(document)?.output_dimensions();
+            Some(format!("{width} × {height}"))
         });
-        let zoom = self.viewport.read(cx).zoom_label(window, cx);
+        let zoom = self.viewport.read(cx).zoom(window, cx);
         let editor = self.view == MainView::Editor;
         let text = |text: String| div().text_color(theme.muted).child(text);
         div()
@@ -273,7 +274,7 @@ impl Workspace {
                     .when(editor, |bar| {
                         bar.children(self.rating_control(cx))
                             .children(details.map(text))
-                            .children(zoom.map(|zoom| self.zoom_dropdown(zoom)))
+                            .children(zoom.map(|zoom| self.zoom_dropdown(zoom.label())))
                             .when(session.document().is_some(), |bar| {
                                 bar.child(self.comparison_dropdown(session))
                             })
@@ -374,14 +375,20 @@ impl Workspace {
 
     fn zoom_dropdown(&self, zoom: String) -> impl IntoElement + use<> {
         let viewport = self.viewport.clone();
-        dropdown("zoom", "Zoom", zoom, self.overlays.clone(), move |_, cx| {
-            let view = viewport.read(cx).view(cx);
-            vec![
-                MenuEntry::command(ZoomToFit).checked(view.is_some_and(|view| view.is_fit())),
-                MenuEntry::command(ActualPixels)
-                    .checked(view.is_some_and(|view| view.is_actual_size())),
-            ]
-        })
+        dropdown(
+            "zoom",
+            "Zoom",
+            zoom,
+            self.overlays.clone(),
+            move |window, cx| {
+                let zoom = viewport.read(cx).zoom(window, cx);
+                vec![
+                    MenuEntry::command(ZoomToFit).checked(zoom.is_some_and(|zoom| zoom.fit)),
+                    MenuEntry::command(ActualPixels)
+                        .checked(zoom.is_some_and(Zoom::is_actual_size)),
+                ]
+            },
+        )
     }
 
     /// The most important thing to say about the open photo.

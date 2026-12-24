@@ -127,19 +127,16 @@ impl ViewState {
         !self.fit && (self.zoom - 1.0).abs() <= f32::EPSILON * 4.0
     }
 
-    pub fn zoom_label(&self) -> String {
-        if self.fit {
-            "FIT".to_owned()
-        } else if self.is_actual_size() {
-            "SOURCE 100%".to_owned()
-        } else {
-            format!("{:.0}%", self.zoom * 100.0)
-        }
-    }
-
     /// The scale to draw at: the fit scale in fit mode, the explicit zoom otherwise.
     pub const fn scale(&self, fit_scale: f32) -> f32 {
         if self.fit { fit_scale } else { self.zoom }
+    }
+
+    /// How large the photo is shown, as a share of its own pixels: at 1, one photo pixel covers
+    /// one device pixel. The shown image may be a smaller preview of the photo; `image_long_edge`
+    /// is its long edge and `photo_long_edge` that of the photo, both in pixels.
+    pub fn photo_scale(&self, fit_scale: f32, image_long_edge: f32, photo_long_edge: f32) -> f32 {
+        self.scale(fit_scale) * (image_long_edge / photo_long_edge)
     }
 
     /// Offset of the image center from the viewport center.
@@ -317,10 +314,27 @@ mod tests {
         view.fit();
         assert!(view.is_fit());
         assert_eq!(view.pan(), [0.0, 0.0]);
-        assert_eq!(view.zoom_label(), "FIT");
         view.actual_size();
         assert!(!view.is_fit());
-        assert_eq!(view.zoom_label(), "SOURCE 100%");
+        assert!(view.is_actual_size());
+    }
+
+    #[test]
+    fn the_photo_scale_is_the_same_for_a_preview_and_the_full_resolution() {
+        let (preview, photo) = ([2_560.0, 1_707.0], [6_000.0, 4_000.0]);
+        let viewport = [3_379.0, 2_400.0];
+        let mut view = ViewState::default();
+        let share = |view: &ViewState, image: Pair| {
+            view.photo_scale(fit_scale(viewport, image), image[0], photo[0])
+        };
+        // The preview is enlarged to 132%, but the photo is still shown smaller than it is.
+        assert!((fit_scale(viewport, preview) - 1.32).abs() < 1.0e-3);
+        assert!((share(&view, preview) - 0.563).abs() < 1.0e-3);
+        assert!((share(&view, photo) - 0.563).abs() < 1.0e-3);
+
+        view.actual_size();
+        assert_eq!(share(&view, photo), 1.0);
+        assert!((share(&view, preview) - 0.427).abs() < 1.0e-3);
     }
 
     #[test]

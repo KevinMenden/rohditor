@@ -426,6 +426,7 @@ fn both_photos_are_equally_sharp_at_source_scale() {
         candidate_at_source_scale(session, true)
     });
     assert!(own(&mut harness).expect("unlinked").is_actual_size());
+    assert_eq!(zoom_label(&mut harness), "100%");
     let again = equally_sharp(&mut harness, "photo-pair-1to1-unlinked");
     assert_eq!(again, sharp, "the open photo stayed");
 

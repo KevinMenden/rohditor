@@ -580,6 +580,19 @@ fn shown(harness: &mut Harness) -> (u32, u32) {
     })
 }
 
+/// The zoom the status bar shows.
+fn zoom_label(harness: &mut Harness) -> String {
+    let window = harness.window;
+    let zoom = harness.cx.update(|cx| {
+        window.update(cx, |workspace, window, cx| {
+            workspace.viewport().read(cx).zoom(window, cx)
+        })
+    });
+    zoom.expect("window is open")
+        .expect("a photo is shown")
+        .label()
+}
+
 /// Where the fitted photo is on screen.
 fn photo(harness: &mut Harness) -> Bounds<Pixels> {
     let area = harness.find("viewport");
@@ -792,6 +805,16 @@ fn actual_pixels_renders_the_source_resolution_and_fit_returns() {
         })
     };
     let fitted = shown(&mut harness);
+    // A share of the photo's own pixels, not of the smaller preview's.
+    let photo_width = harness.with_session(|session, _| {
+        let geometry = session.output_geometry(session.document()?)?;
+        Some(geometry.output_dimensions().0 as f32)
+    });
+    let device_pixels = harness.screenshot().width() as f32 / WINDOW.width.as_f32();
+    let on_screen = photo(&mut harness).size.width.as_f32() * device_pixels;
+    let share = on_screen / photo_width.expect("the size is known") * 100.0;
+    let fit_label = format!("Fit {share:.0}%");
+    assert_eq!(zoom_label(&mut harness), fit_label);
 
     harness.keys("secondary-1");
     harness.wait_until("the source-resolution frame", |session| {
@@ -815,11 +838,13 @@ fn actual_pixels_renders_the_source_resolution_and_fit_returns() {
             .is_some_and(|document| document.preview.view.is_actual_size())
     });
     assert!(at_100, "one photo pixel per device pixel");
+    assert_eq!(zoom_label(&mut harness), "100%");
     harness.capture("source-scale");
 
     harness.keys("secondary-0");
     harness.wait_until("the fitted frame again", settled);
     assert_eq!(shown(&mut harness), fitted);
+    assert_eq!(zoom_label(&mut harness), fit_label);
     let fit = harness.with_session(|session, _| {
         session
             .document()
