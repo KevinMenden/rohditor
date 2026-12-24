@@ -23,6 +23,8 @@ const DEPTHS: [(OutputBitDepth, &str); 2] = [
 pub struct OfferedFormat {
     plugin_id: String,
     export: ExportContribution,
+    /// The format's label, with the plugin named when another format has the same one.
+    name: String,
 }
 
 /// The formats the enabled plugins offer, and the typed numbers of the chosen one.
@@ -33,12 +35,17 @@ pub struct PluginFormats {
 }
 
 impl PluginFormats {
-    pub(super) fn new(plugins: &PluginSet) -> Self {
+    /// The formats of `plugins`, shown beside the formats named `built_in`.
+    pub(super) fn new<const N: usize>(plugins: &PluginSet, built_in: [&str; N]) -> Self {
+        let labels: Vec<&str> = (built_in.into_iter())
+            .chain(plugins.export_formats().map(|(_, export)| &*export.label))
+            .collect();
         let offered = plugins
             .export_formats()
             .map(|(plugin_id, export)| OfferedFormat {
                 plugin_id: plugin_id.to_owned(),
                 export: export.clone(),
+                name: distinct_name(plugin_id, export, &labels),
             })
             .collect();
         Self {
@@ -47,8 +54,8 @@ impl PluginFormats {
         }
     }
 
-    pub(super) fn labels(&self) -> impl Iterator<Item = &str> {
-        self.offered.iter().map(|offer| offer.export.label.as_str())
+    pub(super) fn names(&self) -> impl Iterator<Item = &str> {
+        self.offered.iter().map(|offer| offer.name.as_str())
     }
 
     /// Where `format` is in the list.
@@ -86,6 +93,16 @@ impl PluginFormats {
             }
         }
         Ok(())
+    }
+}
+
+/// The label of `export`, followed by its plugin and id if it is not the only one in `labels`.
+fn distinct_name(plugin_id: &str, export: &ExportContribution, labels: &[&str]) -> String {
+    let label = &export.label;
+    if labels.iter().filter(|other| *other == label).count() > 1 {
+        format!("{label} ({plugin_id}:{})", export.id)
+    } else {
+        label.clone()
     }
 }
 
@@ -235,6 +252,22 @@ impl ExportDialog {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn formats_with_the_same_label_name_their_plugin() {
+        let export = ExportContribution {
+            id: "webp".to_owned(),
+            label: "WebP".to_owned(),
+            extensions: vec!["webp".to_owned()],
+            bit_depths: Vec::new(),
+            params: Vec::new(),
+        };
+        assert_eq!(distinct_name("a.plugin", &export, &["PNG", "WebP"]), "WebP");
+        assert_eq!(
+            distinct_name("a.plugin", &export, &["PNG", "WebP", "WebP"]),
+            "WebP (a.plugin:webp)"
+        );
+    }
 
     #[test]
     fn a_typed_number_must_be_in_the_declared_range() {

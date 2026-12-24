@@ -212,6 +212,9 @@ impl PhotoHost for HeadlessHost {
             .settings
             .validate()
             .map_err(|error| refused(error.to_string()))?;
+        (self.disk.pipeline().plugins())
+            .check_format(&request.settings.format)
+            .map_err(|error| refused(error.to_string()))?;
         // No upscaler model is loaded here.
         if request.settings.upscale.is_some() {
             return Err(refused("AI upscaling is not available here".to_owned()));

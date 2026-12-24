@@ -133,7 +133,7 @@ fn a_plugin_format_is_offered_with_its_declared_options() {
         std::fs::copy(fixture.join(file), plugin.join(file)).expect("fixture");
     }
     let mut harness = Harness::start_in(
-        config,
+        config.clone(),
         size(px(1440.0), px(1000.0)),
         device::engine_context,
         None,
@@ -173,6 +173,26 @@ fn a_plugin_format_is_offered_with_its_declared_options() {
             ("level".to_owned(), PluginParamValue::Number(2.5)),
         ]
     );
+    assert_eq!(harness.lookup("export-error"), None);
+
+    // Without the plugin, a dialog that would start with its format says why it does not.
+    let options = harness.with_session(|session, _| session.export_presets()[0].choices().clone());
+    drop(harness);
+    std::fs::remove_dir_all(&plugin).expect("plugin removed");
+    rohditor_engine::export_choices::save_last(Some(&config), &options).expect("last export");
+    let mut harness = Harness::start_in(
+        config,
+        size(px(1440.0), px(1000.0)),
+        device::engine_context,
+        None,
+        None,
+    );
+    harness.open_folder(&super::files::scratch_tree("export-plugin"));
+    harness.click_secondary("file:a.arw");
+    harness.keys("secondary-shift-e");
+    harness.find("export-error");
+    harness.click("choice:format:PNG");
+    assert_eq!(harness.lookup("export-error"), None);
 }
 
 #[test]

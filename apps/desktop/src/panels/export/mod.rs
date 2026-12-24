@@ -105,9 +105,7 @@ impl ExportDialog {
     ) -> Self {
         Self::without_unsupported_upscale(&session, &mut options, cx);
         let plugins = session.read(cx).plugin_set();
-        if let Err(error) = options.replace_unavailable_format(&plugins) {
-            log::info!("the export starts with a JPEG: {error}");
-        }
+        let unavailable = options.replace_unavailable_format(&plugins).err();
         let fields = Fields::new(
             &options,
             |this: &mut Self, cx| {
@@ -121,7 +119,7 @@ impl ExportDialog {
             focus: cx.focus_handle(),
             options,
             fields,
-            plugin_formats: PluginFormats::new(&plugins),
+            plugin_formats: PluginFormats::new(&plugins, KINDS.map(|(_, name)| name)),
             batch: None,
             presets: PresetPane::new(
                 |this: &mut Self, cx| {
@@ -131,7 +129,7 @@ impl ExportDialog {
                 },
                 cx,
             ),
-            error: None,
+            error: unavailable.map(|error| format!("{error}.")),
         };
         dialog.show_plugin_numbers(cx);
         dialog
@@ -216,7 +214,7 @@ impl ExportDialog {
         let kind = &self.options.kind;
         // The built-in formats, then those of the plugins.
         let names: Vec<(usize, &str)> = (KINDS.iter().map(|(_, name)| *name))
-            .chain(self.plugin_formats.labels())
+            .chain(self.plugin_formats.names())
             .enumerate()
             .collect();
         let current = match kind {
