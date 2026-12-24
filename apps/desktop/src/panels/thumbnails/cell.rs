@@ -32,6 +32,7 @@ const MISSING_OPACITY: f32 = 0.4;
 const REJECTED_OPACITY: f32 = 0.35;
 
 /// A photo dragged from the filmstrip or gallery (for example into the agent message box).
+/// Named as an agent knows it ([`ShownPhoto::mention`]).
 #[derive(Debug, Clone)]
 pub struct DraggedPhoto {
     pub path: PathBuf,
@@ -98,8 +99,7 @@ pub fn thumbnail_cell(
     };
     let (library, overlays) = (library.clone(), overlays.clone());
     let menu_id = photo.id.clone();
-    let drag_path = photo.path.to_path_buf();
-    let drag_name = photo.name.to_owned();
+    let (drag_name, drag_path) = photo.mention();
     let cell = div()
         .id(id)
         .role(Role::ListItem)

@@ -8,18 +8,18 @@ use rohditor_engine::pipeline::session_pipeline;
 use rohditor_engine::presets::{PackListing, Preset, PresetStore};
 use rohditor_engine::style_skills::{StyleSkill, StyleSkills};
 use rohditor_raw::RawDecoder as _;
-use rohditor_sidecar::load_recipe;
+use rohditor_sidecar::{PhotoId, load_recipe};
 
 use super::*;
 use crate::{
     HistoryOutcome, ListedPreset, LiveApp, LiveAppState, LiveApplyOutcome, LiveDocumentSnapshot,
-    LiveHost, PhotoEdits, PresetListing, is_agent_step,
+    LiveHost, PhotoEdits, PresetListing, is_agent_step, photo_path,
 };
 
 pub(super) struct TestLiveApp {
     state: Mutex<LiveAppState>,
     document: Mutex<Option<OpenDocument>>,
-    sidecars_notified: Mutex<Vec<PathBuf>>,
+    sidecars_notified: Mutex<Vec<PhotoId>>,
     config_dir: PathBuf,
     packed_styles: Mutex<Vec<StyleSkill>>,
     /// How many more `apply_recipe` calls report a `RevisionConflict` before one succeeds.
@@ -29,14 +29,13 @@ pub(super) struct TestLiveApp {
 }
 
 impl TestLiveApp {
-    fn new(shoot: &Shoot) -> Self {
-        let active = shoot.root.join("a.ARW");
+    /// The app with `active` open.
+    fn new(shoot: &Shoot, active: PhotoId) -> Self {
         let decoder = FixtureDecoder;
-        let frame = Arc::new(decoder.decode(&active).unwrap());
-        let saved = load_recipe(&rohditor_sidecar::PhotoId::original(&active))
-            .unwrap()
-            .unwrap_or_default();
-        let mut doc = OpenDocument::opening(1, active.clone(), saved, None);
+        let frame = Arc::new(decoder.decode(active.path()).unwrap());
+        let saved = load_recipe(&active).unwrap().unwrap_or_default();
+        let mut doc =
+            OpenDocument::opening(1, active.path.clone(), saved, None).with_copy(active.copy());
         doc.info = Some(frame.info.clone());
         doc.frame = Some(frame);
 
@@ -45,7 +44,7 @@ impl TestLiveApp {
             library_roots: vec![shoot.root.clone()],
             open_tabs: vec![active.clone()],
             active_photo: Some(active.clone()),
-            selection: vec![active, shoot.root.join("b.ARW")],
+            selection: vec![active, PhotoId::original(shoot.root.join("b.ARW"))],
         };
         Self {
             state: Mutex::new(state),
@@ -56,6 +55,19 @@ impl TestLiveApp {
             conflicts_to_report: Mutex::new(0),
             report_not_open: Mutex::new(false),
         }
+    }
+}
+
+impl TestLiveApp {
+    /// The exposure of the open document, with unsaved edits.
+    pub(super) fn open_exposure(&self) -> f32 {
+        let document = self.document.lock().unwrap();
+        document.as_ref().unwrap().edits.recipe().light.exposure_ev
+    }
+
+    /// The photos whose sidecars the host said it wrote.
+    pub(super) fn notified(&self) -> Vec<PhotoId> {
+        self.sidecars_notified.lock().unwrap().clone()
     }
 }
 
@@ -70,7 +82,7 @@ impl LiveApp for TestLiveApp {
             let defaults = doc.default_recipe();
             let has_edits = doc.is_dirty() || doc.edits.recipe() != &defaults;
             LiveDocumentSnapshot {
-                path: doc.path.clone(),
+                id: doc.photo_id(),
                 revision: doc.edits.revision(),
                 recipe: doc.edits.recipe().clone(),
                 defaults,
@@ -84,7 +96,7 @@ impl LiveApp for TestLiveApp {
 
     fn apply_recipe(
         &self,
-        path: &Path,
+        photo: &PhotoId,
         expected_revision: u64,
         recipe: EditRecipe,
         label: &str,
@@ -103,7 +115,7 @@ impl LiveApp for TestLiveApp {
         let Some(doc) = guard.as_mut() else {
             return Ok(LiveApplyOutcome::NotOpen);
         };
-        if doc.path != path {
+        if doc.photo_id() != *photo {
             return Ok(LiveApplyOutcome::NotOpen);
         }
         if doc.edits.revision() != expected_revision {
@@ -113,27 +125,27 @@ impl LiveApp for TestLiveApp {
         let defaults = doc.default_recipe();
         let has_edits = doc.is_dirty() || doc.edits.recipe() != &defaults;
         let edits = Box::new(PhotoEdits {
-            path: doc.path.clone(),
+            id: doc.photo_id(),
             saved: has_edits.then(|| doc.edits.recipe().clone()),
             defaults,
         });
         Ok(LiveApplyOutcome::Applied { changed, edits })
     }
 
-    fn undo(&self, photo: Option<&Path>) -> Result<HistoryOutcome, HostError> {
+    fn undo(&self, photo: Option<&PhotoId>) -> Result<HistoryOutcome, HostError> {
         let mut guard = self.document.lock().unwrap();
         let Some(doc) = guard.as_mut() else {
             return Err(HostError::Unsupported("no open photo"));
         };
         if let Some(requested) = photo
-            && requested != doc.path
+            && *requested != doc.photo_id()
         {
             return Err(HostError::Unsupported("not the active photo"));
         }
         let label = doc.edits.undo_label().map(str::to_owned);
         if !is_agent_step(label.as_deref()) {
             return Ok(HistoryOutcome {
-                path: doc.path.display().to_string(),
+                path: photo_path(&doc.photo_id()).display().to_string(),
                 changed: false,
                 label: None,
                 can_undo: doc.edits.can_undo(),
@@ -142,7 +154,7 @@ impl LiveApp for TestLiveApp {
         }
         let changed = doc.edits.undo();
         Ok(HistoryOutcome {
-            path: doc.path.display().to_string(),
+            path: photo_path(&doc.photo_id()).display().to_string(),
             changed,
             label: changed.then_some(label).flatten(),
             can_undo: doc.edits.can_undo(),
@@ -150,20 +162,20 @@ impl LiveApp for TestLiveApp {
         })
     }
 
-    fn redo(&self, photo: Option<&Path>) -> Result<HistoryOutcome, HostError> {
+    fn redo(&self, photo: Option<&PhotoId>) -> Result<HistoryOutcome, HostError> {
         let mut guard = self.document.lock().unwrap();
         let Some(doc) = guard.as_mut() else {
             return Err(HostError::Unsupported("no open photo"));
         };
         if let Some(requested) = photo
-            && requested != doc.path
+            && *requested != doc.photo_id()
         {
             return Err(HostError::Unsupported("not the active photo"));
         }
         let label = doc.edits.redo_label().map(str::to_owned);
         if !is_agent_step(label.as_deref()) {
             return Ok(HistoryOutcome {
-                path: doc.path.display().to_string(),
+                path: photo_path(&doc.photo_id()).display().to_string(),
                 changed: false,
                 label: None,
                 can_undo: doc.edits.can_undo(),
@@ -172,7 +184,7 @@ impl LiveApp for TestLiveApp {
         }
         let changed = doc.edits.redo();
         Ok(HistoryOutcome {
-            path: doc.path.display().to_string(),
+            path: photo_path(&doc.photo_id()).display().to_string(),
             changed,
             label: changed.then_some(label).flatten(),
             can_undo: doc.edits.can_undo(),
@@ -211,13 +223,21 @@ impl LiveApp for TestLiveApp {
         Ok(self.packed_styles.lock().unwrap().clone())
     }
 
-    fn notify_sidecar_saved(&self, path: &Path) {
-        self.sidecars_notified.lock().unwrap().push(path.to_owned());
+    fn notify_sidecar_saved(&self, photo: &PhotoId) {
+        self.sidecars_notified.lock().unwrap().push(photo.clone());
     }
 }
 
 pub(super) fn live_host(shoot: &Shoot) -> (Arc<TestLiveApp>, Arc<LiveHost>) {
-    let app = Arc::new(TestLiveApp::new(shoot));
+    live_host_showing(shoot, PhotoId::original(shoot.root.join("a.ARW")))
+}
+
+/// Like [`live_host`], with `active` as the open photo.
+pub(super) fn live_host_showing(
+    shoot: &Shoot,
+    active: PhotoId,
+) -> (Arc<TestLiveApp>, Arc<LiveHost>) {
+    let app = Arc::new(TestLiveApp::new(shoot, active));
     let host = Arc::new(LiveHost::new(
         Arc::clone(&app) as Arc<dyn LiveApp>,
         Arc::new(FixtureDecoder),
@@ -257,7 +277,7 @@ async fn live_edits_update_open_document_with_undo_labels_without_writing_sideca
     let (app, host) = live_host(&shoot);
     let client = connect(host).await;
     let active_path = shoot.root.join("a.ARW");
-    let sidecar_before = load_recipe(&rohditor_sidecar::PhotoId::original(&active_path)).unwrap();
+    let sidecar_before = load_recipe(&PhotoId::original(&active_path)).unwrap();
 
     // Edit the open photo: updates in-memory document, sets undo label, does NOT write sidecar.
     let res = structured(
@@ -273,7 +293,7 @@ async fn live_edits_update_open_document_with_undo_labels_without_writing_sideca
     );
     assert_eq!(res["photos"][0]["changed"], true);
     assert_eq!(
-        load_recipe(&rohditor_sidecar::PhotoId::original(&active_path)).unwrap(),
+        load_recipe(&PhotoId::original(&active_path)).unwrap(),
         sidecar_before,
         "live edit must not bypass the app to write the sidecar"
     );
@@ -340,13 +360,13 @@ async fn live_edits_update_open_document_with_undo_labels_without_writing_sideca
     );
     assert_eq!(res["photos"][0]["changed"], true);
     assert_eq!(res["photos"][0]["values"]["light.contrast"], 0.25);
-    let saved_other = load_recipe(&rohditor_sidecar::PhotoId::original(&other_path))
+    let saved_other = load_recipe(&PhotoId::original(&other_path))
         .unwrap()
         .unwrap();
     assert!((saved_other.light.contrast - 0.25).abs() < 1e-3);
     assert_eq!(
         app.sidecars_notified.lock().unwrap().as_slice(),
-        &[other_path]
+        &[PhotoId::original(other_path)]
     );
 }
 
@@ -465,17 +485,17 @@ async fn socket_server_drop_does_not_wait_for_blocked_handler() {
         }
         fn apply_recipe(
             &self,
-            _: &Path,
+            _: &PhotoId,
             _: u64,
             _: EditRecipe,
             _: &str,
         ) -> Result<LiveApplyOutcome, HostError> {
             Ok(LiveApplyOutcome::NotOpen)
         }
-        fn undo(&self, _: Option<&Path>) -> Result<HistoryOutcome, HostError> {
+        fn undo(&self, _: Option<&PhotoId>) -> Result<HistoryOutcome, HostError> {
             Err(HostError::Unsupported("unused"))
         }
-        fn redo(&self, _: Option<&Path>) -> Result<HistoryOutcome, HostError> {
+        fn redo(&self, _: Option<&PhotoId>) -> Result<HistoryOutcome, HostError> {
             Err(HostError::Unsupported("unused"))
         }
         fn presets(&self) -> Result<PresetListing, HostError> {
@@ -487,7 +507,7 @@ async fn socket_server_drop_does_not_wait_for_blocked_handler() {
         fn packed_style_skills(&self) -> Result<Vec<StyleSkill>, HostError> {
             Ok(Vec::new())
         }
-        fn notify_sidecar_saved(&self, _: &Path) {}
+        fn notify_sidecar_saved(&self, _: &PhotoId) {}
     }
 
     let (entered_tx, entered_rx) = mpsc::channel();
@@ -559,7 +579,7 @@ async fn the_open_photo_with_a_newer_versions_edit_is_not_copied_from() {
     let shoot = Shoot::new();
     let (app, host) = live_host(&shoot);
     let active = shoot.root.join("a.ARW");
-    let photo = rohditor_sidecar::PhotoId::original(&active);
+    let photo = PhotoId::original(&active);
     let sidecar = rohditor_sidecar::save_recipe(&photo, &EditRecipe::default()).unwrap();
     let ours = std::fs::read_to_string(&sidecar).unwrap();
     let newer = ours.replacen("\"format_version\": ", "\"format_version\": 9", 1);
@@ -628,13 +648,13 @@ async fn live_edit_falls_back_to_sidecar_when_photo_closes_mid_call() {
     *app.report_not_open.lock().unwrap() = true;
     let result = set_exposure(&client, &active_path, 0.75).await;
     assert_ne!(result.is_error, Some(true));
-    let saved = load_recipe(&rohditor_sidecar::PhotoId::original(&active_path))
+    let saved = load_recipe(&PhotoId::original(&active_path))
         .unwrap()
         .unwrap();
     assert!((saved.light.exposure_ev - 0.75).abs() < 1e-4);
     assert_eq!(
         app.sidecars_notified.lock().unwrap().as_slice(),
-        &[active_path]
+        &[PhotoId::original(active_path)]
     );
 }
 
@@ -680,7 +700,10 @@ async fn forwarding_stops_when_the_app_closes_first() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_mask_added_to_the_open_photo_is_one_undo_step() {
     let shoot = Shoot::new();
-    let app = Arc::new(TestLiveApp::new(&shoot));
+    let app = Arc::new(TestLiveApp::new(
+        &shoot,
+        PhotoId::original(shoot.root.join("a.ARW")),
+    ));
     let host = LiveHost::new(
         Arc::clone(&app) as Arc<dyn LiveApp>,
         Arc::new(FixtureDecoder),
@@ -689,7 +712,7 @@ async fn a_mask_added_to_the_open_photo_is_one_undo_step() {
     .with_mask_models(Arc::new(super::masks::StubMasks::default()));
     let client = connect(Arc::new(host)).await;
     let active_path = shoot.root.join("a.ARW");
-    let sidecar_before = load_recipe(&rohditor_sidecar::PhotoId::original(&active_path)).unwrap();
+    let sidecar_before = load_recipe(&PhotoId::original(&active_path)).unwrap();
 
     let added = structured(
         call(
@@ -707,7 +730,7 @@ async fn a_mask_added_to_the_open_photo_is_one_undo_step() {
         assert_eq!(doc.edits.undo_label(), Some("Agent: add sky mask"));
     }
     assert_eq!(
-        load_recipe(&rohditor_sidecar::PhotoId::original(&active_path)).unwrap(),
+        load_recipe(&PhotoId::original(&active_path)).unwrap(),
         sidecar_before
     );
 
@@ -736,7 +759,10 @@ async fn neural_demosaic_and_masks_work_with_shared_render_options() {
     }
 
     let shoot = Shoot::new();
-    let app = Arc::new(TestLiveApp::new(&shoot));
+    let app = Arc::new(TestLiveApp::new(
+        &shoot,
+        PhotoId::original(shoot.root.join("a.ARW")),
+    ));
     let render_options = Arc::new(Mutex::new(RenderOptions::default()));
     let model = Arc::new(
         NeuralDemosaicer::new(
@@ -813,7 +839,10 @@ async fn neural_demosaic_and_masks_work_with_shared_render_options() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_style_skill_is_made_from_the_open_photos_unsaved_edits_and_listed_beside_packed_ones() {
     let shoot = Shoot::new();
-    let app = Arc::new(TestLiveApp::new(&shoot));
+    let app = Arc::new(TestLiveApp::new(
+        &shoot,
+        PhotoId::original(shoot.root.join("a.ARW")),
+    ));
     let host = LiveHost::new(
         Arc::clone(&app) as Arc<dyn LiveApp>,
         Arc::new(FixtureDecoder),

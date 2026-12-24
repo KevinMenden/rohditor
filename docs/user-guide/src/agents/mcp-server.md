@@ -38,6 +38,8 @@ of this.
 - See photos, their metadata and their histograms
 - Change adjustments, add, adjust and remove mask layers, copy edits, and use presets and
   [style skills](style-skills.md)
+- Edit a photo or one of its [virtual copies](../editing/virtual-copies.md): each is listed on its
+  own, and changing one leaves the other as it is
 - Export, but only after you confirm. Existing files are never replaced.
 
 Rohditor also brings a skill, `edit-photos`, that teaches the agent how to approach an edit. You do

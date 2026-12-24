@@ -3,7 +3,10 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
+use rohditor_sidecar::PhotoId;
+
 use crate::host::HostError;
+use crate::photo_path::parse_copy_path;
 
 /// The root folders, resolved once. A path is inside when, with links and `..` resolved, it is
 /// a root or lies below one, so neither a symlink nor `../` leads out.
@@ -62,6 +65,35 @@ impl Roots {
         }
     }
 
+    /// The photo or **Virtual copy** that `path` names (see [`crate::photo_path`]), with the RAW
+    /// file's path resolved like [`Self::resolve`]. A copy exists while its sidecar does.
+    pub(crate) fn resolve_photo(&self, path: &Path) -> Result<PhotoId, HostError> {
+        let not_found = || HostError::NotFound {
+            path: path.to_owned(),
+        };
+        let id = match self.resolve(path) {
+            Err(HostError::NotFound { .. }) => {
+                let named = parse_copy_path(path).ok_or_else(not_found)?;
+                let source = self.resolve(&named.path).map_err(|error| match error {
+                    HostError::NotFound { .. } => not_found(),
+                    other => other,
+                })?;
+                PhotoId {
+                    path: source,
+                    copy: named.copy,
+                }
+            }
+            resolved => PhotoId::original(resolved?),
+        };
+        if !id.path.is_file() {
+            return Err(HostError::NotAPhoto { path: id.path });
+        }
+        if !copy_exists(&id) {
+            return Err(not_found());
+        }
+        Ok(id)
+    }
+
     fn describe(&self) -> String {
         let names: Vec<_> = self
             .folders
@@ -70,6 +102,12 @@ impl Roots {
             .collect();
         names.join(", ")
     }
+}
+
+/// Whether a virtual copy still has its sidecar, without which there is no such copy. Always
+/// true for an original photo.
+pub(crate) fn copy_exists(id: &PhotoId) -> bool {
+    id.is_original() || id.sidecar_path().is_some_and(|sidecar| sidecar.is_file())
 }
 
 #[cfg(test)]

@@ -10,6 +10,7 @@ use schemars::JsonSchema;
 use serde::Serialize;
 
 use crate::host::{PhotoListing, PhotoRecord};
+use crate::photo_path::photo_path;
 
 #[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
 pub struct PhotoList {
@@ -17,7 +18,7 @@ pub struct PhotoList {
     pub folder: String,
     /// Its subfolders, to list in turn.
     pub folders: Vec<String>,
-    /// Its RAW photos in name order.
+    /// Its RAW photos in name order, each followed by its virtual copies.
     pub photos: Vec<PhotoSummary>,
     /// The photo currently open in the desktop editor, if any.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -31,6 +32,10 @@ pub struct PhotoList {
 pub struct PhotoSummary {
     /// The path to pass to the other tools.
     pub path: String,
+    /// For a virtual copy, the path of its original photo: the same RAW file with edits and
+    /// marks of its own. Changing one leaves the other as it is.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub copy_of: Option<String>,
     #[serde(flatten)]
     pub marks: Marks,
     /// Whether the photo has saved Rohditor edits.
@@ -104,13 +109,16 @@ impl PhotoList {
                 .photos
                 .iter()
                 .map(|photo| PhotoSummary {
-                    path: display(&photo.path),
+                    path: display(&photo_path(&photo.id)),
+                    copy_of: photo.id.is_copy().then(|| display(photo.id.path())),
                     marks: Marks::new(photo.marks),
                     edited: photo.edited,
                 })
                 .collect(),
-            active: listing.active.as_deref().map(display),
-            selection: listing.selection.iter().map(|path| display(path)).collect(),
+            active: (listing.active.as_ref()).map(|id| display(&photo_path(id))),
+            selection: (listing.selection.iter())
+                .map(|id| display(&photo_path(id)))
+                .collect(),
         }
     }
 }
@@ -144,7 +152,7 @@ impl PhotoInfo {
         let geometry = OutputGeometry::of_photo(info, RawCropPolicy::default(), &recipe.geometry)?;
         let (width, height) = geometry.output_dimensions();
         Ok(Self {
-            path: display(&record.path),
+            path: display(&photo_path(&record.id)),
             format: info.format.clone(),
             camera: join_words(&info.clean_make, &info.clean_model),
             lens: lens_name(capture.lens_make.as_deref(), capture.lens_model.as_deref()),

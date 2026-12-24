@@ -151,7 +151,7 @@ impl EditsReport {
     pub fn new(edits: &PhotoEdits) -> Self {
         let (recipe, defaults) = (edits.recipe(), &edits.defaults);
         Self {
-            path: edits.path.display().to_string(),
+            path: edits.path().display().to_string(),
             edited: edits.saved.is_some(),
             changed_sections: changed_sections(recipe, defaults),
             parameters: Parameter::all()

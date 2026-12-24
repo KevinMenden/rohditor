@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use rohditor_catalog::list_folder;
+use rohditor_catalog::{list_folder, scan_folder};
 use rohditor_core::{
     CancellationToken, CpuPipeline, LutSet, NoiseProfile, PipelineError, PreviewOptions,
     RenderOptions, StartingWhiteBalance, auto_white_balance, decode_camera_preview,
@@ -17,13 +17,14 @@ use rohditor_engine::luts::LutStore;
 use rohditor_engine::mask_inference::MaskModelProvider;
 use rohditor_image::DisplayRgbImage;
 use rohditor_raw::{RawDecoder, RawFileInfo, RawFrame};
-use rohditor_sidecar::{load_marks, load_recipe, save_recipe};
+use rohditor_sidecar::{PhotoId, SidecarError, load_marks, load_recipe, save_recipe};
 
 use crate::host::{
     ChangedEdits, HostError, PhotoEdits, PhotoEntry, PhotoListing, PhotoRecord, PreviewVariant,
 };
 use crate::masks::{MaskModels, mask_proxy, render_with_mask, segment};
-use crate::roots::Roots;
+use crate::photo_path::photo_path;
+use crate::roots::{Roots, copy_exists};
 
 /// Disk-backed decoding, rendering, defaults cache, and sidecar persistence shared by
 /// [`crate::HeadlessHost`] and [`crate::LiveHost`].
@@ -142,24 +143,24 @@ impl DiskStore {
         lock(&self.developing)
     }
 
-    /// List one folder, filtering subfolders through `roots`.
+    /// List one folder with its virtual copies, filtering subfolders through `roots`.
     pub(crate) fn list_folder_filtered(
         folder: &Path,
         roots: &Roots,
     ) -> Result<PhotoListing, HostError> {
         let listing = list_folder(folder)
             .map_err(|error| HostError::failed("could not list", folder, error))?;
-        let photos = listing
-            .files
-            .into_iter()
-            .map(|path| {
-                let id = rohditor_sidecar::PhotoId::original(&path);
+        let photos = scan_folder(folder)
+            .map_err(|error| HostError::failed("could not list", folder, error))?
+            .iter()
+            .map(|entry| {
+                let id = entry.id();
                 PhotoEntry {
                     // A sidecar that cannot be read shows as unmarked and unedited here; reading
                     // the photo itself reports why.
                     marks: load_marks(&id).unwrap_or_default(),
                     edited: load_recipe(&id).is_ok_and(|recipe| recipe.is_some()),
-                    path,
+                    id,
                 }
             })
             .collect();
@@ -182,15 +183,12 @@ impl DiskStore {
             .map_err(|error| HostError::failed("could not read", path, error))
     }
 
-    pub(crate) fn photo_record(&self, path: &Path) -> Result<PhotoRecord, HostError> {
-        let info = self.probe(path)?;
-        let id = rohditor_sidecar::PhotoId::original(path);
-        let marks = load_marks(&id)
-            .map_err(|error| HostError::failed("could not read the sidecar of", path, error))?;
-        let recipe = load_recipe(&id)
-            .map_err(|error| HostError::failed("could not read the sidecar of", path, error))?;
+    pub(crate) fn photo_record(&self, id: &PhotoId) -> Result<PhotoRecord, HostError> {
+        let info = self.probe(id.path())?;
+        let marks = load_marks(id).map_err(sidecar_unreadable(id))?;
+        let recipe = load_recipe(id).map_err(sidecar_unreadable(id))?;
         Ok(PhotoRecord {
-            path: path.to_owned(),
+            id: id.clone(),
             info,
             marks,
             recipe,
@@ -213,14 +211,14 @@ impl DiskStore {
     /// `Mask`), or its default recipe.
     pub(crate) fn develop(
         &self,
-        path: &Path,
+        id: &PhotoId,
         variant: PreviewVariant,
         recipe_override: Option<EditRecipe>,
         max_long_edge: usize,
         cancel: &CancellationToken,
     ) -> Result<DisplayRgbImage<u8>, HostError> {
-        self.develop_with(path, variant, recipe_override, cancel, |frame, recipe| {
-            self.render_frame(path, frame, recipe, variant, max_long_edge, cancel)
+        self.develop_with(id, variant, recipe_override, cancel, |frame, recipe| {
+            self.render_frame(id, frame, recipe, variant, max_long_edge, cancel)
         })
     }
 
@@ -228,7 +226,7 @@ impl DiskStore {
     /// Holds the develop lock throughout.
     fn develop_with<T>(
         &self,
-        path: &Path,
+        id: &PhotoId,
         variant: PreviewVariant,
         recipe_override: Option<EditRecipe>,
         cancel: &CancellationToken,
@@ -238,16 +236,14 @@ impl DiskStore {
         // A request given up while it waited for the lock never decodes. The develop itself
         // runs to its end once started.
         checkpoint(cancel)?;
-        let saved =
-            match variant {
-                PreviewVariant::Edited | PreviewVariant::Mask { .. } => match recipe_override {
-                    Some(recipe) => Some(recipe),
-                    None => load_recipe(&rohditor_sidecar::PhotoId::original(path)).map_err(
-                        |error| HostError::failed("could not read the sidecar of", path, error),
-                    )?,
-                },
-                PreviewVariant::Unedited | PreviewVariant::Camera => recipe_override,
-            };
+        let path = id.path();
+        let saved = match variant {
+            PreviewVariant::Edited | PreviewVariant::Mask { .. } => match recipe_override {
+                Some(recipe) => Some(recipe),
+                None => load_recipe(id).map_err(sidecar_unreadable(id))?,
+            },
+            PreviewVariant::Unedited | PreviewVariant::Camera => recipe_override,
+        };
         let frame = (self.decoder.decode(path))
             .map_err(|error| HostError::failed("could not decode", path, error))?;
         checkpoint(cancel)?;
@@ -263,7 +259,7 @@ impl DiskStore {
     /// Render a decoded photo with `recipe`, with the mask overlay that `variant` asks for.
     pub(crate) fn render_frame(
         &self,
-        path: &Path,
+        id: &PhotoId,
         frame: &RawFrame,
         recipe: &EditRecipe,
         variant: PreviewVariant,
@@ -274,7 +270,7 @@ impl DiskStore {
             render: self.render_options(),
             max_long_edge,
         };
-        let develop_failed = pipeline_error("could not develop", path);
+        let develop_failed = pipeline_error("could not develop", id.path());
         let pipeline = self.pipeline.clone().with_luts(self.luts(recipe));
         let PreviewVariant::Mask { layer } = variant else {
             let rendered =
@@ -284,7 +280,7 @@ impl DiskStore {
         render_with_mask(&pipeline, frame, recipe, options, layer, cancel)
             .map_err(develop_failed)?
             .ok_or_else(|| HostError::NoMaskLayer {
-                path: path.to_owned(),
+                path: photo_path(id),
                 layer,
             })
     }
@@ -304,7 +300,7 @@ impl DiskStore {
     /// [`Self::develop_with`]).
     fn with_frame<T>(
         &self,
-        path: &Path,
+        id: &PhotoId,
         frame: Option<&RawFrame>,
         recipe_override: Option<EditRecipe>,
         cancel: &CancellationToken,
@@ -316,7 +312,7 @@ impl DiskStore {
                 work(frame, &recipe)
             }
             (_, recipe_override) => {
-                self.develop_with(path, PreviewVariant::Edited, recipe_override, cancel, work)
+                self.develop_with(id, PreviewVariant::Edited, recipe_override, cancel, work)
             }
         }
     }
@@ -325,16 +321,16 @@ impl DiskStore {
     /// white balance from `recipe_override` or else the saved recipe.
     pub(crate) fn find_ai_mask(
         &self,
-        path: &Path,
+        id: &PhotoId,
         frame: Option<&RawFrame>,
         recipe_override: Option<EditRecipe>,
         kind: AiMaskKind,
         cancel: &CancellationToken,
     ) -> Result<RasterMask, HostError> {
         let render_options = self.render_options();
-        let proxy = self.with_frame(path, frame, recipe_override, cancel, |frame, recipe| {
+        let proxy = self.with_frame(id, frame, recipe_override, cancel, |frame, recipe| {
             mask_proxy(&self.pipeline, frame, recipe, render_options, cancel)
-                .map_err(pipeline_error("could not render the proxy of", path))
+                .map_err(pipeline_error("could not render the proxy of", id.path()))
         })?;
         // The model runs outside the develop lock: previews need not wait for it.
         checkpoint(cancel)?;
@@ -346,7 +342,7 @@ impl DiskStore {
     /// or else the saved recipe.
     pub(crate) fn auto_white_balance(
         &self,
-        path: &Path,
+        id: &PhotoId,
         frame: Option<&RawFrame>,
         recipe_override: Option<EditRecipe>,
         cancel: &CancellationToken,
@@ -358,13 +354,13 @@ impl DiskStore {
         let estimate = |frame: &RawFrame, recipe: &EditRecipe| {
             let reconstructed = (self.pipeline)
                 .prepare_preview_reconstruction(frame, recipe, options, cancel)
-                .map_err(pipeline_error("could not develop", path))?;
+                .map_err(pipeline_error("could not develop", id.path()))?;
             Ok(auto_white_balance(
                 &reconstructed,
                 &recipe.color.camera_profile,
             ))
         };
-        self.with_frame(path, frame, recipe_override, cancel, estimate)
+        self.with_frame(id, frame, recipe_override, cancel, estimate)
     }
 
     /// What the photo's default recipe is made from, developing it the first time.
@@ -414,18 +410,17 @@ impl DiskStore {
 
     /// The photo's saved recipe with the defaults for its camera profile.
     pub(crate) fn load_edits(
-        path: &Path,
+        id: &PhotoId,
         defaults: &PhotoDefaults,
     ) -> Result<PhotoEdits, HostError> {
-        let saved = load_recipe(&rohditor_sidecar::PhotoId::original(path))
-            .map_err(|error| HostError::failed("could not read the sidecar of", path, error))?;
+        let saved = load_recipe(id).map_err(sidecar_unreadable(id))?;
         let camera_profile = saved
             .as_ref()
             .map_or(CameraProfileSelection::Automatic, |recipe| {
                 recipe.color.camera_profile.clone()
             });
         Ok(PhotoEdits {
-            path: path.to_owned(),
+            id: id.clone(),
             saved,
             defaults: defaults.recipe(&camera_profile),
         })
@@ -433,24 +428,30 @@ impl DiskStore {
 
     pub(crate) fn edits(
         &self,
-        path: &Path,
+        id: &PhotoId,
         cancel: &CancellationToken,
     ) -> Result<PhotoEdits, HostError> {
-        let defaults = self.photo_defaults(path, cancel)?;
-        Self::load_edits(path, &defaults)
+        let defaults = self.photo_defaults(id.path(), cancel)?;
+        Self::load_edits(id, &defaults)
     }
 
     pub(crate) fn change_recipe_on_disk(
         &self,
-        path: &Path,
+        id: &PhotoId,
         change: &mut dyn FnMut(&PhotoEdits) -> EditRecipe,
         cancel: &CancellationToken,
     ) -> Result<ChangedEdits, HostError> {
         // Before taking the write lock: the first time, this develops the photo.
-        let defaults = self.photo_defaults(path, cancel)?;
+        let defaults = self.photo_defaults(id.path(), cancel)?;
         checkpoint(cancel)?;
         let _writing = lock(&self.writing);
-        let current = Self::load_edits(path, &defaults)?;
+        // A copy deleted meanwhile must not come back: saving would write its sidecar again.
+        if !copy_exists(id) {
+            return Err(HostError::NotFound {
+                path: photo_path(id),
+            });
+        }
+        let current = Self::load_edits(id, &defaults)?;
         let next = defaults.follow_camera_profile(current.recipe(), change(&current));
         if next == *current.recipe() {
             return Ok(ChangedEdits {
@@ -459,16 +460,17 @@ impl DiskStore {
             });
         }
         next.validate().map_err(|error| HostError::InvalidRecipe {
-            path: path.to_owned(),
+            path: photo_path(id),
             reason: error.to_string(),
         })?;
         // The save is transactional: when it fails, the old sidecar stays as it was.
-        save_recipe(&rohditor_sidecar::PhotoId::original(path), &next)
-            .map_err(|error| HostError::failed("could not save the sidecar of", path, error))?;
+        save_recipe(id, &next).map_err(|error| {
+            HostError::failed("could not save the sidecar of", &photo_path(id), error)
+        })?;
         let edits = PhotoEdits {
             defaults: defaults.recipe(&next.color.camera_profile),
             saved: Some(next),
-            path: path.to_owned(),
+            id: id.clone(),
         };
         Ok(ChangedEdits {
             edits,
@@ -480,6 +482,11 @@ impl DiskStore {
 /// Lock `mutex`. A panic in another call leaves nothing behind that this one depends on.
 pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Maps a failure to read the sidecar of `id` to the host's error.
+pub(crate) fn sidecar_unreadable(id: &PhotoId) -> impl Fn(SidecarError) -> HostError + '_ {
+    move |error| HostError::failed("could not read the sidecar of", &photo_path(id), error)
 }
 
 /// Maps a pipeline failure on `path` to the host's error: a cancel stays a cancel.

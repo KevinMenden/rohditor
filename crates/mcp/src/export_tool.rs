@@ -188,9 +188,11 @@ pub struct ExportedPhoto {
 }
 
 impl ExportResults {
-    fn new(summary: &BatchSummary) -> Self {
-        let photos = (summary.files.iter())
-            .map(|report| {
+    /// `photos` are the paths of the exported request, which the summary follows in order. A
+    /// report names only the RAW file, not which virtual copy of it.
+    fn new(photos: &[PathBuf], summary: &BatchSummary) -> Self {
+        let photos = (photos.iter().zip(&summary.files))
+            .map(|(photo, report)| {
                 let (outcome, file, error) = match &report.outcome {
                     FileOutcome::Exported { destination, .. } => {
                         ("exported", Some(destination), None)
@@ -206,7 +208,7 @@ impl ExportResults {
                     _ => None,
                 };
                 ExportedPhoto {
-                    path: report.source.display().to_string(),
+                    path: photo.display().to_string(),
                     outcome,
                     file: file.map(|file| file.display().to_string()),
                     error,
@@ -258,8 +260,9 @@ impl PhotoServer {
             return Ok(question.into());
         }
         let host = Arc::clone(&self.host);
+        let photos = export.photos.clone();
         let summary = blocking(move |cancel| host.export(&export, cancel)).await?;
-        let results = serde_json::to_value(ExportResults::new(&summary))
+        let results = serde_json::to_value(ExportResults::new(&photos, &summary))
             .map_err(|error| error.to_string())?;
         Ok(CallToolResult::structured(results).into())
     }

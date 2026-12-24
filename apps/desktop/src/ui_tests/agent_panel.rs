@@ -564,6 +564,53 @@ fn dragging_thumbnails_from_filmstrip_and_gallery_adds_mention_chips() {
 
 #[test]
 #[ignore = "requires a wgpu adapter"]
+fn a_mentioned_virtual_copy_is_sent_apart_from_its_original() {
+    use rohditor_agent::{Content, ThreadEntry};
+
+    let folder = scratch_photos("copy-mentions", &["A.ARW"]);
+    let original = rohditor_sidecar::PhotoId::original(folder.join("A.ARW"));
+    rohditor_sidecar::create_copy(&original).expect("copy");
+    let mut harness = Harness::with_fake_agent();
+    harness.open_folder(&folder);
+    harness.keys("secondary-?");
+    harness.wait_for_agent("the first thread", |state| {
+        first_status(state) == Some(ThreadStatus::Idle)
+    });
+
+    for thumbnail in ["thumbnail:A.ARW", "thumbnail:A.ARW:copy-2"] {
+        let from = harness.find(thumbnail).center();
+        let to = harness.find("agent-composer").center();
+        harness.press(from, 1);
+        harness.drag_to(point(from.x + px(10.0), from.y - px(10.0)));
+        harness.drag_to(to);
+        harness.release(to);
+    }
+    harness.find("mention-chip:A.ARW");
+    harness.find("mention-chip:A.ARW.copy-2");
+    type_with_spaces(&mut harness, " @copy");
+    harness.find("mention-option:A.ARW.copy-2");
+    harness.keys("escape enter");
+
+    harness.wait_for_agent("the sent message", |state| {
+        (state.threads.first()).is_some_and(|thread| !thread.entries.is_empty())
+    });
+    let content = harness.agent_state(|state| match &state.threads[0].entries[0] {
+        ThreadEntry::User(user) => user.content.clone(),
+        other => panic!("expected user message, got {other:?}"),
+    });
+    let content = content.expect("user message content");
+    for file in ["/A.ARW", "/A.ARW.copy-2"] {
+        assert!(
+            content
+                .iter()
+                .any(|item| matches!(item, Content::Link { uri, .. } if uri.ends_with(file))),
+            "{file}: {content:?}"
+        );
+    }
+}
+
+#[test]
+#[ignore = "requires a wgpu adapter"]
 fn clicking_the_message_box_takes_the_focus_back() {
     let mut harness = Harness::with_fake_agent();
     harness.keys("secondary-?");
