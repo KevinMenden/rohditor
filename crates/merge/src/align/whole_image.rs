@@ -2,7 +2,7 @@
 
 use rayon::prelude::*;
 
-use super::matching::{Shift, Tile, difference_noise};
+use super::matching::{PairNoise, Shift, Tile};
 use crate::noise::NoiseModel;
 use crate::pyramid::{Image, Pyramid};
 use crate::{IsCancelled, MergeError, checkpoint};
@@ -116,9 +116,11 @@ fn whole_shift((base, other): (&Image, &Image), noise: &NoiseModel, level: usize
         .flat_map_iter(|dy| (-reach[0]..=reach[0]).map(move |dx| [dx, dy]))
         .map(|shift| (difference(shift), shift))
         .min_by(|a, b| a.0.total_cmp(&b.0));
-    let samples = base.data().len() as f32;
-    let mean = base.data().iter().sum::<f32>() / samples;
-    let needed = MIN_WHOLE_GAIN * difference_noise(noise, level, mean, samples);
+    let mut pairs = PairNoise::default();
+    for y in 0..base.height() {
+        pairs.add_row(base, [0, y], other, [0, y], base.width());
+    }
+    let needed = MIN_WHOLE_GAIN * pairs.deviation(noise, level);
     match best {
         Some((least, shift)) if difference([0, 0]) - least > f64::from(needed) => shift,
         _ => [0, 0],
@@ -158,7 +160,7 @@ fn match_tiles(
             if (0..2).any(|axis| (shift[axis] - predicted[axis]).abs() == radius) {
                 return None;
             }
-            let texture = MIN_TEXTURE * tile.difference_noise(noise, level);
+            let texture = MIN_TEXTURE * tile.difference_noise(shift, noise, level);
             let shift = subpixel(&tile, shift, difference, texture)?;
             Some(Match {
                 position: [

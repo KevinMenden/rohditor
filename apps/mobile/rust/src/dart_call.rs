@@ -1,6 +1,5 @@
 //! Waiting for an answer from Dart.
 
-use std::pin::pin;
 use std::sync::Arc;
 use std::task::{Context, Poll, Wake, Waker};
 use std::thread::{self, Thread};
@@ -20,8 +19,11 @@ pub(crate) fn wait<T>(answer: DartFnFuture<anyhow::Result<T>>) -> anyhow::Result
     wait_for(answer, TIMEOUT)
 }
 
-fn wait_for<T>(answer: DartFnFuture<anyhow::Result<T>>, timeout: Duration) -> anyhow::Result<T> {
-    let mut answer = pin!(answer);
+// Not with `pin!`: the bridge's code generator cannot read what it expands to.
+fn wait_for<T>(
+    mut answer: DartFnFuture<anyhow::Result<T>>,
+    timeout: Duration,
+) -> anyhow::Result<T> {
     let waker = Waker::from(Arc::new(Unpark(thread::current())));
     let mut context = Context::from_waker(&waker);
     let start = Instant::now();

@@ -500,6 +500,25 @@ void main() {
     expect(find.textContaining('older than the edit'), findsNothing);
   });
 
+  testWidgets(
+    'a LUT that is not on the phone is named until a sync brings it',
+    (tester) async {
+      rust
+        ..photoNow = _photo
+        ..missingLut = 'Film';
+      await show(tester);
+      await waitForRender(tester, _fitted);
+      expect(find.textContaining('The LUT "Film" is not'), findsOneWidget);
+
+      rust
+        ..missingLut = null
+        ..outdated = true;
+      sync.bringPhotos();
+      await tester.pumpAndSettle();
+      expect(find.textContaining('LUT'), findsNothing);
+    },
+  );
+
   testWidgets('says when a change could not be saved', (tester) async {
     await show(tester);
     await waitForRender(tester, _fitted);

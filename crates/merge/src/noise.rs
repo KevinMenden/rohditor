@@ -1,9 +1,10 @@
 //! How much two frames of the same thing differ by noise alone.
 //!
 //! The noise is measured on the base: what is left of its flattest tiles after a filter that
-//! removes everything smooth. Too high a value would let frames that do not match be averaged, so
-//! the measurement must hold for photos that are texture nearly everywhere. The estimate for
-//! noise reduction (`estimate_noise` in `rohditor-detail`) reads the flattest quarter of a photo
+//! removes everything smooth. The other frames of a bracket stand in for a base that clips nearly
+//! everywhere. Too high a value would let frames that do not match be averaged, so the
+//! measurement must hold for photos that are texture nearly everywhere. The estimate for noise
+//! reduction (`estimate_noise` in `rohditor-detail`) reads the flattest quarter of a photo
 //! and says when that was texture; it gives up to 20 times the noise then. This one reads the
 //! flattest fiftieth, and trusts the darkest and brightest areas only as far as they agree on the
 //! lowest noise.
@@ -18,6 +19,8 @@ const TILE: usize = 16;
 /// Tiles are sorted into this many groups of similar brightness, or fewer in a small photo.
 const GROUPS: usize = 16;
 const MIN_TILES_PER_GROUP: usize = 50;
+/// Fewer tiles than this, two groups, do not show how the noise grows with the light.
+const MIN_TILES: usize = 2 * MIN_TILES_PER_GROUP;
 /// One in this many tiles of a group is read: the flattest ones.
 const FLATTEST: usize = 50;
 /// The mean filtered variance of those tiles in pure noise, as a fraction of the noise variance:
@@ -51,6 +54,21 @@ impl NoiseModel {
         }
     }
 
+    /// The same noise at every brightness.
+    #[cfg(test)]
+    pub(crate) fn even(floor: f32) -> Self {
+        Self { slope: 0.0, floor }
+    }
+
+    /// The noise of the mean of the four sites of a block.
+    fn of_mean(sites: &[Self; 4]) -> Self {
+        let sum = |value: fn(&Self) -> f32| sites.iter().map(value).sum::<f32>();
+        Self {
+            slope: sum(|site| site.slope) / 16.0,
+            floor: sum(|site| site.floor) / 16.0,
+        }
+    }
+
     /// The mean of the noise of two frames.
     pub(crate) fn mean(&self, other: &Self) -> Self {
         Self {
@@ -60,13 +78,18 @@ impl NoiseModel {
     }
 }
 
-/// The noise of a burst, measured on its base.
+/// The noise of a burst or bracket on the scale of its base.
+#[derive(Clone)]
 pub(crate) struct BurstNoise {
     /// Per site plane.
     pub(crate) sites: [NoiseModel; 4],
     /// Of the brightness image at pyramid level 0. Each further level has a quarter of its
     /// variance.
     pub(crate) brightness: NoiseModel,
+    /// How many tiles each site plane was measured on.
+    tiles: [usize; 4],
+    /// Whether the brightness image had enough tiles of its own.
+    is_brightness_measured: bool,
 }
 
 impl BurstNoise {
@@ -77,16 +100,63 @@ impl BurstNoise {
     ) -> Result<Self, MergeError> {
         let (width, height) = (base.width(), base.height());
         let mut sites = [NoiseModel::default(); 4];
-        for (site, model) in sites.iter_mut().enumerate() {
+        let mut tiles = [0; 4];
+        for site in 0..4 {
             checkpoint(is_cancelled)?;
-            *model = measure(width, height, |y| base.row(site, 0, y, width).collect());
+            (sites[site], tiles[site]) = measure_site(base, site);
         }
         checkpoint(is_cancelled)?;
+        let (brightness, brightness_tiles) = measure(width, height, |y| brightness.row(y).to_vec());
         Ok(Self {
             sites,
-            brightness: measure(width, height, |y| brightness.row(y).to_vec()),
+            brightness,
+            tiles,
+            is_brightness_measured: brightness_tiles >= MIN_TILES,
         })
     }
+
+    /// Measures on `frame` what the base has too few tiles for, as when it clips nearly
+    /// everywhere. `frame` is on the scale of the base, and its ISO is `iso` times that of the
+    /// base.
+    pub(crate) fn complete(
+        &mut self,
+        frame: &SitePlanes,
+        iso: f32,
+        is_cancelled: IsCancelled,
+    ) -> Result<(), MergeError> {
+        for site in 0..4 {
+            if self.tiles[site] >= MIN_TILES {
+                continue;
+            }
+            checkpoint(is_cancelled)?;
+            let (noise, tiles) = measure_site(frame, site);
+            if tiles > self.tiles[site] {
+                // The same sample has the same noise at any exposure time and aperture, so only
+                // the ISO makes a difference.
+                self.sites[site] = noise.exposed(1.0, 1.0 / iso);
+                self.tiles[site] = tiles;
+            }
+        }
+        // The sites of one sensor hardly differ, so one that has no tiles at all takes the noise
+        // of the one with the most.
+        let best = (0..4).max_by_key(|site| self.tiles[*site]).unwrap_or(0);
+        for site in 0..4 {
+            if self.tiles[site] == 0 {
+                self.sites[site] = self.sites[best];
+            }
+        }
+        if !self.is_brightness_measured {
+            self.brightness = NoiseModel::of_mean(&self.sites);
+        }
+        Ok(())
+    }
+}
+
+fn measure_site(planes: &SitePlanes, site: usize) -> (NoiseModel, usize) {
+    let width = planes.width();
+    measure(width, planes.height(), |y| {
+        planes.row(site, 0, y, width).collect()
+    })
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -96,8 +166,12 @@ struct Tile {
     variance: f32,
 }
 
-/// The noise of an image whose rows are given by `row`.
-fn measure(width: usize, height: usize, row: impl Fn(usize) -> Vec<f32> + Sync) -> NoiseModel {
+/// The noise of an image whose rows are given by `row`, and the number of tiles that show it.
+fn measure(
+    width: usize,
+    height: usize,
+    row: impl Fn(usize) -> Vec<f32> + Sync,
+) -> (NoiseModel, usize) {
     let highest = (0..height)
         .into_par_iter()
         .map(|y| row(y).into_iter().fold(f32::MIN, f32::max))
@@ -114,13 +188,13 @@ fn measure(width: usize, height: usize, row: impl Fn(usize) -> Vec<f32> + Sync) 
         .collect();
     if tiles.is_empty() {
         // Nothing but clipped or even tiles, which have nothing to merge.
-        return NoiseModel::default();
+        return (NoiseModel::default(), 0);
     }
     tiles.sort_by(|a, b| a.brightness.total_cmp(&b.brightness));
     let groups = (tiles.len() / MIN_TILES_PER_GROUP).clamp(1, GROUPS);
     let group_size = tiles.len().div_ceil(groups);
     let points: Vec<Tile> = tiles.chunks_mut(group_size).map(flattest).collect();
-    lower_line(&points)
+    (lower_line(&points), tiles.len())
 }
 
 /// Measures the tile whose samples start at `left` in the second of `rows`. `None` if it does not
@@ -182,13 +256,16 @@ fn lower_line(points: &[Tile]) -> NoiseModel {
             sxy += weight * x * y;
         }
         let determinant = n * sxx - sx * sx;
-        let slope = if determinant > 1e-9 * n * sxx {
+        // Points of one brightness do not tell the slope from the floor. It is then all taken for
+        // the noise of the light, which is most of it except in the shadows.
+        let is_known = determinant > 1e-9 * n * sxx;
+        let slope = if is_known {
             ((n * sxy - sx * sy) / determinant).max(0.0)
         } else {
             0.0
         };
         let floor = (sy - slope * sx) / n;
-        line = if floor >= 0.0 {
+        line = if (is_known && floor >= 0.0) || sxy <= 0.0 {
             NoiseModel {
                 slope: slope as f32,
                 floor: floor as f32,
@@ -207,7 +284,8 @@ fn lower_line(points: &[Tile]) -> NoiseModel {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::Gauss;
+    use crate::pyramid::Pyramid;
+    use crate::test_support::{Gauss, Scene};
 
     const SIDE: usize = 800;
 
@@ -231,7 +309,7 @@ mod tests {
                 light + texture + (slope * light + floor).sqrt() * gauss.next()
             })
             .collect();
-        measure(SIDE, SIDE, |y| samples[y * SIDE..][..SIDE].to_vec())
+        measure(SIDE, SIDE, |y| samples[y * SIDE..][..SIDE].to_vec()).0
     }
 
     fn assert_close(found: NoiseModel, slope: f32, floor: f32) {
@@ -270,14 +348,124 @@ mod tests {
                     (light + (slope * light + floor).sqrt() * gauss.next()).min(clip)
                 })
                 .collect();
-            let found = measure(SIDE, SIDE, |y| samples[y * SIDE..][..SIDE].to_vec());
+            let (found, _) = measure(SIDE, SIDE, |y| samples[y * SIDE..][..SIDE].to_vec());
             assert_close(found, slope, floor);
         }
     }
 
     #[test]
     fn an_even_image_has_no_noise() {
-        let found = measure(64, 64, |_| vec![0.25; 64]);
+        let (found, _) = measure(64, 64, |_| vec![0.25; 64]);
         assert!(found.variance(0.5) < 1e-12, "{found:?}");
+    }
+
+    #[test]
+    fn a_clipped_base_takes_its_noise_from_another_frame() {
+        let never = || false;
+        let photo = |light: f32| {
+            let scene = Scene {
+                light,
+                noise: 0.02,
+                ..Scene::default()
+            };
+            scene.frame(900, 640)
+        };
+        let measure = |planes: &SitePlanes| {
+            let pyramid = Pyramid::with_ceiling(planes, 1.0, 0.9, &never).unwrap();
+            BurstNoise::measure(planes, &pyramid.levels()[0], &never).unwrap()
+        };
+        // Everything clips in the base.
+        let (base, frame) = (photo(40.0), photo(1.0));
+        let planes = SitePlanes::new(&base).unwrap();
+        let frame = SitePlanes::new(&frame).unwrap().scaled_like(&planes);
+        let mut noise = measure(&planes);
+        assert_eq!(noise.sites, [NoiseModel::default(); 4]);
+
+        // The other frame has twice the ISO of the base.
+        noise.complete(&frame, 2.0, &never).unwrap();
+
+        let own = measure(&frame);
+        for (found, own) in noise.sites.iter().zip(own.sites) {
+            assert!(own.slope > 0.0);
+            assert_eq!(
+                (found.slope, found.floor),
+                (own.slope / 2.0, own.floor / 4.0)
+            );
+        }
+        // The mean of four samples has a quarter of their noise.
+        let mean = noise
+            .sites
+            .map(|site| site.variance(0.4))
+            .iter()
+            .sum::<f32>()
+            / 4.0;
+        let ratio = noise.brightness.variance(0.4) / mean;
+        assert!((ratio - 0.25).abs() < 1e-3, "{ratio}");
+    }
+
+    #[test]
+    fn a_measured_base_keeps_its_noise() {
+        let never = || false;
+        let [base, frame] = [0.02, 0.1].map(|noise| {
+            let scene = Scene {
+                noise,
+                ..Scene::default()
+            };
+            scene.frame(900, 640)
+        });
+        let planes = SitePlanes::new(&base).unwrap();
+        let pyramid = Pyramid::new(&planes, &never).unwrap();
+        let mut noise = BurstNoise::measure(&planes, &pyramid.levels()[0], &never).unwrap();
+        let (sites, brightness) = (noise.sites, noise.brightness);
+
+        let frame = SitePlanes::new(&frame).unwrap();
+        noise.complete(&frame, 1.0, &never).unwrap();
+
+        assert_eq!((noise.sites, noise.brightness), (sites, brightness));
+    }
+
+    #[test]
+    fn a_site_that_clips_in_every_frame_takes_the_noise_of_another() {
+        let never = || false;
+        let scene = Scene {
+            noise: 0.02,
+            ..Scene::default()
+        };
+        let mut frame = scene.frame(900, 640);
+        // Site 1 clips everywhere.
+        let white = frame.info.white_levels[0] as u16;
+        frame.mosaic = (frame.mosaic.iter().enumerate())
+            .map(|(i, sample)| {
+                let (x, y) = (i % 900, i / 900);
+                if (x % 2, y % 2) == (1, 0) {
+                    white
+                } else {
+                    *sample
+                }
+            })
+            .collect();
+        let planes = SitePlanes::new(&frame).unwrap();
+        let pyramid = Pyramid::new(&planes, &never).unwrap();
+        let mut noise = BurstNoise::measure(&planes, &pyramid.levels()[0], &never).unwrap();
+        assert_eq!(noise.sites[1], NoiseModel::default());
+
+        noise.complete(&planes, 1.0, &never).unwrap();
+
+        assert!(noise.sites[1].variance(0.5) > 0.0);
+        assert!(
+            [0, 2, 3]
+                .iter()
+                .any(|site| noise.sites[*site] == noise.sites[1])
+        );
+    }
+
+    #[test]
+    fn noise_at_one_brightness_is_taken_for_that_of_the_light() {
+        let line = lower_line(&[Tile {
+            brightness: 0.5,
+            variance: 1e-4,
+        }]);
+        assert!((line.variance(0.25) / 5e-5 - 1.0).abs() < 1e-3, "{line:?}");
+        assert!(line.variance(0.0) < 1e-12, "{line:?}");
     }
 }

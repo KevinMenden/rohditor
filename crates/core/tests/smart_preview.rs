@@ -4,17 +4,18 @@
 use std::sync::Arc;
 
 use rohditor_core::{
-    CAMERA_PROFILE_EVALUATOR_VERSION, CancellationToken, CpuPipeline, OutputPolicy, PipelineError,
-    PreviewOptions, render_from_smart_preview, upstream_hash,
+    CAMERA_PROFILE_EVALUATOR_VERSION, CancellationToken, CpuPipeline, LutSet, OutputPolicy,
+    PipelineError, PreviewOptions, render_from_smart_preview, upstream_hash,
 };
 use rohditor_demosaic::DemosaicAlgorithm;
 use rohditor_edit::{
-    EditRecipe, HighlightMethod, LinearGradient, LocalSettings, MaskComponent, MaskLayer, MaskMode,
-    MaskPoint, MaskShape, NormalizedCropRect, RetouchMode, RetouchSpot, WhiteBalance,
+    EditRecipe, HighlightMethod, LinearGradient, LocalSettings, LutLook, MaskComponent, MaskLayer,
+    MaskMode, MaskPoint, MaskShape, NormalizedCropRect, RetouchMode, RetouchSpot, WhiteBalance,
 };
 use rohditor_image::{
     CameraColorMatrix, CameraMatrixOrigin, DisplayRgbImage, LinearRgbSpace, Orientation,
 };
+use rohditor_lut::CubeLut;
 use rohditor_raw::{
     CaptureMetadata, CfaPattern, ImageRect, LevelPattern, PhotometricInterpretation, RawFileInfo,
     RawFrame,
@@ -275,6 +276,11 @@ fn edits() -> [(&'static str, EditRecipe); 4] {
             ..LocalSettings::default()
         },
     });
+    combined.lut = Some(LutLook {
+        name: "Swapped".to_owned(),
+        content_hash: LUT_HASH.to_owned(),
+        amount: 0.7,
+    });
     [
         ("no edit", EditRecipe::default()),
         ("exposure", exposure),
@@ -283,12 +289,25 @@ fn edits() -> [(&'static str, EditRecipe); 4] {
     ]
 }
 
+const LUT_HASH: &str = "abababababababababababababababababababababababababababababababab";
+
+/// The LUT of the combined edit, which swaps red and blue.
+fn luts() -> LutSet {
+    let mut cube = "LUT_3D_SIZE 2\n".to_owned();
+    for index in 0..8 {
+        cube += &format!("{} {} {}\n", index / 4, index / 2 % 2, index % 2);
+    }
+    let lut = CubeLut::parse(cube.as_bytes()).expect("cube");
+    LutSet::default().with_lut(LUT_HASH.to_owned(), Arc::new(lut))
+}
+
 fn render(preview: &SmartPreview, recipe: &EditRecipe, long_edge: usize) -> DisplayRgbImage<u8> {
     render_from_smart_preview(
         preview,
         recipe,
         long_edge,
         OutputPolicy::default(),
+        &luts(),
         &CancellationToken::new(),
     )
     .expect("render smart preview")
@@ -308,6 +327,7 @@ fn a_render_from_the_smart_preview_matches_the_one_from_the_raw() {
     options.render.demosaic = DemosaicAlgorithm::Bilinear;
     for (name, recipe) in edits() {
         let expected = CpuPipeline::default()
+            .with_luts(luts())
             .render_preview(&frame, &recipe, options)
             .expect("render from RAW")
             .image;
@@ -320,6 +340,26 @@ fn a_render_from_the_smart_preview_matches_the_one_from_the_raw() {
         let average = f64::from(total) / expected.data().len() as f64;
         assert!(average < 0.25, "{name}: {average}");
     }
+}
+
+/// So that the LUT of the combined edit above is not one that changes nothing.
+#[test]
+fn a_lut_changes_the_render_and_one_that_is_not_there_is_left_out() {
+    let preview = develop(&gradient(60, 40), &EditRecipe::default());
+    let [.., (_, with_lut)] = edits();
+    let mut without_lut = with_lut.clone();
+    without_lut.lut = None;
+    let plain = render(&preview, &without_lut, 60);
+    assert_ne!(render(&preview, &with_lut, 60), plain);
+    let missing = render_from_smart_preview(
+        &preview,
+        &with_lut,
+        60,
+        OutputPolicy::default(),
+        &LutSet::default(),
+        &CancellationToken::new(),
+    );
+    assert_eq!(missing.expect("render"), plain);
 }
 
 /// The baseline exposure of a DNG brightens the photo as the Exposure slider would, from the RAW and

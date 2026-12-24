@@ -10,14 +10,13 @@ mod library;
 
 use std::fmt;
 use std::fs;
-use std::io::{self, Read as _};
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use rohditor_core::LutSet;
 use rohditor_edit::{EditRecipe, LUT_AMOUNT_RANGE, LutLook};
-use rohditor_lut::{CUBE_MAX_FILE_BYTES, CubeLut};
-use sha2::{Digest as _, Sha256};
+use rohditor_lut::{CubeLut, content_hash, read_cube_file, shared_lut_path};
 use tracing::warn;
 
 pub use library::LutLibrary;
@@ -187,7 +186,9 @@ impl LutStore {
         let failed = |error: io::Error| format!("Could not remove {}: {error}", installed.name);
         // By contents, so that a file which was replaced since is left alone.
         for path in cube_files(fs::read_dir(directory).map_err(failed)?) {
-            if read_limited(&path).is_ok_and(|bytes| self::content_hash(&bytes) == content_hash) {
+            if read_limited(&path)
+                .is_ok_and(|bytes| rohditor_lut::content_hash(&bytes) == content_hash)
+            {
                 fs::remove_file(&path).map_err(failed)?;
             }
         }
@@ -216,6 +217,27 @@ impl LutStore {
                 Some(LutWarning::Unreadable { name, reason }),
             ),
         }
+    }
+
+    /// Copy the LUT of `look` into `folder` for the phone app, unless it is there already. One that
+    /// is not installed here is left out.
+    ///
+    /// # Errors
+    ///
+    /// Returns the reason, for the user, when the file cannot be read or copied.
+    pub fn share(&self, look: &LutLook, folder: &Path) -> Result<(), String> {
+        let hash = &look.content_hash;
+        let destination = shared_lut_path(folder, hash);
+        let is_intact = |bytes: &Vec<u8>| content_hash(bytes) == *hash;
+        if read_limited(&destination).as_ref().is_ok_and(is_intact) {
+            return Ok(());
+        }
+        let Some(installed) = self.find(hash) else {
+            return Ok(());
+        };
+        let bytes = read_installed(installed)?;
+        rohditor_sidecar::write_transactionally(&destination, &bytes)
+            .map_err(|error| error.to_string())
     }
 
     /// The installed LUT with these contents.
@@ -261,32 +283,20 @@ impl LutStore {
 
 /// Read and parse an installed file, which may have changed since the store was opened.
 fn load(installed: &InstalledLut) -> Result<CubeLut, String> {
+    CubeLut::parse(&read_installed(installed)?).map_err(|error| error.to_string())
+}
+
+fn read_installed(installed: &InstalledLut) -> Result<Vec<u8>, String> {
     let bytes = read_limited(&installed.path)?;
     if content_hash(&bytes) != installed.content_hash {
         return Err("the file has changed".to_owned());
     }
-    CubeLut::parse(&bytes).map_err(|error| error.to_string())
-}
-
-/// The contents of `path`, unless it is larger than any LUT may be.
-fn read_limited(path: &Path) -> Result<Vec<u8>, String> {
-    let read = || -> io::Result<Vec<u8>> {
-        let mut bytes = Vec::new();
-        // One byte more than allowed, so that a file which is too large shows.
-        fs::File::open(path)?
-            .take(CUBE_MAX_FILE_BYTES as u64 + 1)
-            .read_to_end(&mut bytes)?;
-        Ok(bytes)
-    };
-    let bytes = read().map_err(|error| error.to_string())?;
-    if bytes.len() > CUBE_MAX_FILE_BYTES {
-        return Err(rohditor_lut::CubeError::TooLarge.to_string());
-    }
     Ok(bytes)
 }
 
-fn content_hash(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
+/// The contents of `path`, or why they cannot be used, for the user.
+fn read_limited(path: &Path) -> Result<Vec<u8>, String> {
+    read_cube_file(path).map_err(|error| error.to_string())
 }
 
 /// The `.cube` files among the entries of a folder.

@@ -68,8 +68,8 @@ a free account can use up to 3 devices.
 
 ## Photos to look at
 
-Until you choose a OneDrive folder in the app, it reads smart previews (`.rohsmart`) and sidecars (`.rohdit`) from its own
-`photos` folder, which it creates on the first start. Copy them there, then pull the grid down:
+Until you choose a OneDrive folder in the app, it reads smart previews (`.rohsmart`), sidecars (`.rohdit`)
+and LUTs (`.rohlut`) from its own `photos` folder, which it creates on the first start. Copy them there, then pull the grid down:
 
 ```sh
 # Android

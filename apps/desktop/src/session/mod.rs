@@ -132,8 +132,9 @@ impl SessionWorkers {
         let (pipeline, plugins) =
             rohditor_engine::pipeline::session_pipeline_and_plugins(neural.clone(), registry);
         let (wake, woken) = wake::channel();
-        let mut coordinator = RenderCoordinator::with_pipeline(wake.clone(), pipeline, luts)
-            .map_err(|e| anyhow!(e))?;
+        let mut coordinator =
+            RenderCoordinator::with_pipeline(wake.clone(), pipeline, luts.clone())
+                .map_err(|e| anyhow!(e))?;
         let noise_cache = noise_cache.map(NoiseCache::new);
         if let Some(noise_cache) = &noise_cache {
             coordinator.use_noise_cache(noise_cache.clone());
@@ -149,7 +150,7 @@ impl SessionWorkers {
             mask_models,
             saves: Saves::start(wake.clone())?,
             sidecar_watcher: SidecarWatcher::start(wake.clone())?,
-            smart_previews: SmartPreviewWriter::start(neural.clone(), noise_cache)?,
+            smart_previews: SmartPreviewWriter::start(neural.clone(), noise_cache, luts)?,
             woken,
             wake,
             neural,

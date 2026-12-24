@@ -4,6 +4,9 @@
 //! [`SmartPreviewWriter`] runs it in the background for the photos an interactive frontend opens
 //! and edits.
 //!
+//! The LUTs of those photos are copied beside them too (**Shared LUTs**), because the phone has no
+//! other way to get them.
+//!
 //! A photo has one smart preview, which follows the edit saved in its own sidecar, because that is
 //! what the phone reads. **Virtual copies** share it.
 
@@ -18,13 +21,14 @@ use rohditor_core::{
 };
 use rohditor_edit::EditRecipe;
 use rohditor_raw::{RawDecoder, RawError, RawFrame};
-use rohditor_sidecar::{PhotoId, SidecarError, load_recipe};
+use rohditor_sidecar::{PhotoId, SidecarError, list_copies, load_recipe};
 use rohditor_smartpreview::{
     SmartPreview, SmartPreviewError, encode_smart_preview, read_smart_preview_metadata,
     smart_preview_path, write_smart_preview_bytes,
 };
 use thiserror::Error;
 
+use crate::luts::LutLibrary;
 use crate::noise_cache::{NoiseCache, noise_profile};
 
 pub use writer::SmartPreviewWriter;
@@ -40,6 +44,8 @@ pub enum RefreshError {
     Decode(#[from] RawError),
     #[error("could not develop the photo: {0}")]
     Develop(#[from] PipelineError),
+    #[error("could not copy the LUT \"{name}\": {reason}")]
+    Lut { name: String, reason: String },
     #[error(transparent)]
     File(#[from] SmartPreviewError),
 }
@@ -54,9 +60,38 @@ pub struct SmartPreviews {
     /// Whether a photo without a saved edit starts with automatic noise reduction, as in the editor.
     pub automatic_noise_reduction: bool,
     pub noise_cache: Option<NoiseCache>,
+    /// Where the LUTs of the photos come from.
+    pub luts: LutLibrary,
 }
 
 impl SmartPreviews {
+    /// Copy the LUTs that the saved edits of `raw_file` and its **Virtual copies** apply beside it,
+    /// unless they are there. LUTs that are not installed and sidecars that cannot be read are left
+    /// out.
+    ///
+    /// # Errors
+    ///
+    /// The first failure, when a LUT cannot be read or copied. The others are copied all the same.
+    pub fn share_luts(&self, raw_file: &Path) -> Result<(), RefreshError> {
+        let folder = raw_file.parent().unwrap_or(Path::new(""));
+        let photos = std::iter::once(PhotoId::original(raw_file)).chain(list_copies(raw_file));
+        let mut result = Ok(());
+        for photo in photos {
+            let recipe = load_recipe(&photo).ok().flatten();
+            let Some(look) = recipe.and_then(|recipe| recipe.lut) else {
+                continue;
+            };
+            if look.is_active() {
+                let shared = self.luts.open().share(&look, folder);
+                result = result.and(shared.map_err(|reason| RefreshError::Lut {
+                    name: look.name,
+                    reason,
+                }));
+            }
+        }
+        result
+    }
+
     /// Whether `raw_file` has a smart preview that matches its saved edit. One that cannot be read
     /// does not count.
     ///

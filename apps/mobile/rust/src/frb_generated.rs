@@ -41,7 +41,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueNom,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -2107375248;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 507408747;
 
 // Section: executor
 
@@ -499,6 +499,41 @@ fn wire__crate__open_photo__OpenPhoto_keep_this_version_impl(
                     std::result::Result::Ok(output_ok)
                 })())
             }
+        },
+    )
+}
+fn wire__crate__open_photo__OpenPhoto_missing_lut_impl(
+    that: impl CstDecode<
+        RustOpaqueNom<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<OpenPhoto>>,
+    >,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartDco {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::DcoCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "OpenPhoto_missing_lut",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let api_that = that.cst_decode();
+            transform_result_dco::<_, _, ()>((move || {
+                let mut api_that_guard = None;
+                let decode_indices_ =
+                    flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                        flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                            &api_that, 0, false,
+                        ),
+                    ]);
+                for i in decode_indices_ {
+                    match i {
+                        0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                        _ => unreachable!(),
+                    }
+                }
+                let api_that_guard = api_that_guard.unwrap();
+                let output_ok =
+                    Ok::<_, ()>(crate::open_photo::OpenPhoto::missing_lut(&*api_that_guard))?;
+                std::result::Result::Ok(output_ok)
+            })())
         },
     )
 }
@@ -1608,6 +1643,7 @@ impl SseDecode for crate::api::SyncOutcome {
         let mut var_pushed = <Vec<String>>::sse_decode(deserializer);
         let mut var_conflictCopies = <Vec<String>>::sse_decode(deserializer);
         let mut var_smartPreviews = <Vec<String>>::sse_decode(deserializer);
+        let mut var_luts = <Vec<String>>::sse_decode(deserializer);
         let mut var_skipped = <Vec<crate::api::SkippedSidecar>>::sse_decode(deserializer);
         let mut var_end = <crate::api::SyncEnd>::sse_decode(deserializer);
         let mut var_error = <Option<String>>::sse_decode(deserializer);
@@ -1616,6 +1652,7 @@ impl SseDecode for crate::api::SyncOutcome {
             pushed: var_pushed,
             conflict_copies: var_conflictCopies,
             smart_previews: var_smartPreviews,
+            luts: var_luts,
             skipped: var_skipped,
             end: var_end,
             error: var_error,
@@ -2006,6 +2043,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::SyncOutcome {
             self.pushed.into_into_dart().into_dart(),
             self.conflict_copies.into_into_dart().into_dart(),
             self.smart_previews.into_into_dart().into_dart(),
+            self.luts.into_into_dart().into_dart(),
             self.skipped.into_into_dart().into_dart(),
             self.end.into_into_dart().into_dart(),
             self.error.into_into_dart().into_dart(),
@@ -2445,6 +2483,7 @@ impl SseEncode for crate::api::SyncOutcome {
         <Vec<String>>::sse_encode(self.pushed, serializer);
         <Vec<String>>::sse_encode(self.conflict_copies, serializer);
         <Vec<String>>::sse_encode(self.smart_previews, serializer);
+        <Vec<String>>::sse_encode(self.luts, serializer);
         <Vec<crate::api::SkippedSidecar>>::sse_encode(self.skipped, serializer);
         <crate::api::SyncEnd>::sse_encode(self.end, serializer);
         <Option<String>>::sse_encode(self.error, serializer);
@@ -2788,6 +2827,7 @@ mod io {
                 pushed: self.pushed.cst_decode(),
                 conflict_copies: self.conflict_copies.cst_decode(),
                 smart_previews: self.smart_previews.cst_decode(),
+                luts: self.luts.cst_decode(),
                 skipped: self.skipped.cst_decode(),
                 end: self.end.cst_decode(),
                 error: self.error.cst_decode(),
@@ -2942,6 +2982,7 @@ mod io {
                 pushed: core::ptr::null_mut(),
                 conflict_copies: core::ptr::null_mut(),
                 smart_previews: core::ptr::null_mut(),
+                luts: core::ptr::null_mut(),
                 skipped: core::ptr::null_mut(),
                 end: Default::default(),
                 error: core::ptr::null_mut(),
@@ -3059,6 +3100,13 @@ mod io {
         other_versions: u32,
     ) {
         wire__crate__open_photo__OpenPhoto_keep_this_version_impl(port_, that, other_versions)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn frbgen_rohditor_mobile_wire__crate__open_photo__OpenPhoto_missing_lut(
+        that: usize,
+    ) -> flutter_rust_bridge::for_generated::WireSyncRust2DartDco {
+        wire__crate__open_photo__OpenPhoto_missing_lut_impl(that)
     }
 
     #[unsafe(no_mangle)]
@@ -3464,6 +3512,7 @@ mod io {
         pushed: *mut wire_cst_list_String,
         conflict_copies: *mut wire_cst_list_String,
         smart_previews: *mut wire_cst_list_String,
+        luts: *mut wire_cst_list_String,
         skipped: *mut wire_cst_list_skipped_sidecar,
         end: i32,
         error: *mut wire_cst_list_prim_u_8_strict,
@@ -3796,8 +3845,8 @@ mod web {
                 .unwrap();
             assert_eq!(
                 self_.length(),
-                7,
-                "Expected 7 elements, got {}",
+                8,
+                "Expected 8 elements, got {}",
                 self_.length()
             );
             crate::api::SyncOutcome {
@@ -3805,9 +3854,10 @@ mod web {
                 pushed: self_.get(1).cst_decode(),
                 conflict_copies: self_.get(2).cst_decode(),
                 smart_previews: self_.get(3).cst_decode(),
-                skipped: self_.get(4).cst_decode(),
-                end: self_.get(5).cst_decode(),
-                error: self_.get(6).cst_decode(),
+                luts: self_.get(4).cst_decode(),
+                skipped: self_.get(5).cst_decode(),
+                end: self_.get(6).cst_decode(),
+                error: self_.get(7).cst_decode(),
             }
         }
     }
@@ -4090,6 +4140,13 @@ mod web {
         other_versions: u32,
     ) {
         wire__crate__open_photo__OpenPhoto_keep_this_version_impl(port_, that, other_versions)
+    }
+
+    #[wasm_bindgen]
+    pub fn wire__crate__open_photo__OpenPhoto_missing_lut(
+        that: flutter_rust_bridge::for_generated::wasm_bindgen::JsValue,
+    ) -> flutter_rust_bridge::for_generated::WireSyncRust2DartDco {
+        wire__crate__open_photo__OpenPhoto_missing_lut_impl(that)
     }
 
     #[wasm_bindgen]
