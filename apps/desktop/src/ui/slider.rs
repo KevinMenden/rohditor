@@ -108,6 +108,11 @@ impl Format {
         };
         let position = (f64::from(value) - start) / self.step();
         let next = (position + f64::from(steps)).round() * self.step() + start;
+        // Counted from the start, a neutral value such as 0 can be missed by a rounding error.
+        let neutral = decimal(range.neutral);
+        if (next - neutral).abs() < self.step() * 1e-6 {
+            return range.neutral;
+        }
         (next as f32).clamp(range.minimum, range.maximum)
     }
 
@@ -296,6 +301,14 @@ mod tests {
         };
         assert_eq!(Format::Step(1.0).label(1.5, from_half), "1.5");
         assert_eq!(Format::Step(1.0).stepped(from_half, 1.5, 1), 2.5);
+
+        let around_zero = ParameterRange {
+            minimum: -0.3,
+            maximum: 0.3,
+            neutral: 0.0,
+        };
+        assert_eq!(Format::Step(0.1).stepped(around_zero, 0.1, -1), 0.0);
+        assert_eq!(Format::Step(0.1).stepped(around_zero, 0.02, 0), 0.0);
     }
 
     #[test]
