@@ -349,6 +349,7 @@ fn without_gpuis_device_frames_and_the_mask_tint_go_through_the_atlas() {
 fn the_mask_tint_in_the_atlas_has_no_line_at_the_opposite_edge_of_the_photo() {
     device::ignore_gpuis_device();
     let folder = std::env::temp_dir().join("rohditor-desktop-tint-edges");
+    drop(std::fs::remove_dir_all(&folder));
     std::fs::create_dir_all(&folder).expect("scratch folder");
     let first = folder.join("A.dng");
     // So large that the photo itself gets a texture of its own.
