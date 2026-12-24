@@ -320,6 +320,13 @@ impl OpenDocument {
         OutputGeometry::of_photo(self.info.as_ref()?, policy, geometry).ok()
     }
 
+    /// Whether the preview of a finished gesture still has to be rendered exactly, because its
+    /// last one ran the plugin edits at a reduced size. Ask once the gesture may have ended and
+    /// queue a preview then. Cheap enough to run every frame.
+    pub const fn exact_preview_due(&self) -> bool {
+        self.preview.plugins_reduced() && !self.edits.gesture_active()
+    }
+
     /// Straighten the photo by `degrees`, keeping its keystone correction (see
     /// [`Self::transform`]).
     pub fn straighten(&mut self, degrees: f64, policy: RawCropPolicy, dragging: bool) -> bool {
@@ -373,12 +380,15 @@ pub fn file_name(path: &Path) -> String {
 
 #[cfg(test)]
 mod tests {
-    use rohditor_core::default_recipe;
+    use rohditor_core::{PreviewOptions, default_recipe};
     use rohditor_edit::NormalizedCropRect;
     use rohditor_raw::ImageRect;
 
     use super::*;
-    use crate::coordinator::test_support::{fake_frame, sized_frame};
+    use crate::coordinator::test_support::{
+        fake_frame, fixture_plugin_recipe, fixture_plugin_set, sized_frame,
+    };
+    use crate::preview::{PreviewRequest, PreviewRuntime, ProcessorPreference};
 
     #[test]
     fn the_output_size_leaves_out_the_sensor_border_and_follows_the_edit() {
@@ -431,6 +441,44 @@ mod tests {
         }
         assert_eq!(document.edits.recipe(), &opened);
         assert!(!document.edits.can_undo());
+    }
+
+    #[test]
+    fn a_drag_over_stacked_plugins_leaves_an_exact_preview_due_when_it_ends() {
+        let coordinator = RenderCoordinator::new(crate::wake::noop()).expect("worker starts");
+        let mut runtime = PreviewRuntime::new(ProcessorPreference::Cpu, None);
+        let mut stacked = fixture_plugin_recipe();
+        stacked.plugins.push(rohditor_edit::PluginEdit {
+            instance_id: "gain-2".to_owned(),
+            ..stacked.plugins[0].clone()
+        });
+        let mut document =
+            OpenDocument::opening(1, PathBuf::from("a.arw"), default_recipe(None), None);
+        document.frame = Some(Arc::new(fake_frame()));
+        assert!(document.edits.set_discrete(stacked.clone()));
+        let mut queue = |document: &mut OpenDocument| {
+            let request = PreviewRequest {
+                frame: document.frame.clone(),
+                recipe: document.edits.recipe().clone(),
+                revision: document.edits.revision(),
+                options: PreviewOptions::default(),
+                plugins: fixture_plugin_set(),
+                dragging: document.edits.gesture_active(),
+                histogram_always: false,
+            };
+            drop(runtime.queue_preview(&coordinator, &mut document.preview, &request));
+        };
+        queue(&mut document);
+        assert!(!document.exact_preview_due());
+
+        stacked.light.exposure_ev = 0.5;
+        assert!(document.edits.set_during_gesture(stacked));
+        queue(&mut document);
+        assert!(!document.exact_preview_due(), "still dragging");
+        document.edits.finish_gesture();
+        assert!(document.exact_preview_due());
+        queue(&mut document);
+        assert!(!document.exact_preview_due(), "queued");
     }
 
     #[test]

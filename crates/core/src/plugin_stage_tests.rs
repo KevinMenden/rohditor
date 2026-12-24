@@ -66,7 +66,10 @@ fn recipe_with(edits: Vec<PluginEdit>) -> EditRecipe {
 /// A frame of 13 x 7 pixels in rows of 50 samples (padding after each row), every sample
 /// different, so a misplaced row, tile or channel shows.
 fn frame() -> LinearRgbImage<f32> {
-    let (width, height, stride) = (13, 7, 50);
+    ramp(13, 7, 50)
+}
+
+fn ramp(width: usize, height: usize, stride: usize) -> LinearRgbImage<f32> {
     let mut data = vec![-9.0; stride * height];
     for y in 0..height {
         for x in 0..width * 3 {
@@ -316,4 +319,90 @@ fn the_stage_budgets_one_frame_for_the_result() {
         plugin_stage_bytes(&recipe, &fixture_set(&plugin), 1_000, 500),
         1_000 * 500 * 12
     );
+}
+
+/// Two edits that together multiply by 6.
+fn stacked_gains() -> EditRecipe {
+    recipe_with(vec![
+        edit("a", "gain", Some(2.0)),
+        edit("b", "gain", Some(3.0)),
+    ])
+}
+
+#[test]
+fn only_a_stacked_chain_is_reduced_and_only_while_dragging() {
+    let plugin = fixture_plugin();
+    let exact = fixture_set(&plugin);
+    let dragging = exact.clone().for_dragging();
+    let one = recipe_with(vec![edit("a", "gain", Some(2.0))]);
+    assert!(!exact.reduces(&stacked_gains()));
+    assert!(dragging.reduces(&stacked_gains()));
+    assert!(!dragging.reduces(&one));
+
+    // An edit that does not run costs nothing, so it does not count.
+    let mut switched_off = stacked_gains();
+    switched_off.plugins[1].enabled = false;
+    assert!(!dragging.reduces(&switched_off));
+    let mut missing = stacked_gains();
+    missing.plugins[1].plugin_id = "not.installed".to_owned();
+    assert!(!dragging.reduces(&missing));
+
+    // A reduced frame must never be served from the cache as the exact one. One that was not
+    // reduced is the same frame.
+    assert_ne!(
+        exact.cache_provenance(&stacked_gains()),
+        dragging.cache_provenance(&stacked_gains())
+    );
+    assert_eq!(
+        exact.cache_provenance(&one),
+        dragging.cache_provenance(&one)
+    );
+}
+
+#[test]
+fn a_reduced_chain_keeps_the_frame_size_and_where_things_are() {
+    let plugin = fixture_plugin();
+    let set = fixture_set(&plugin).for_dragging();
+    // An odd size works too, with rows and columns that do not pair up.
+    let mut odd = frame();
+    run(&mut odd, &stacked_gains(), &set).unwrap();
+    assert_eq!((odd.width(), odd.height()), (13, 7));
+
+    let before = ramp(14, 8, 50);
+    let mut image = before.clone();
+    run(&mut image, &stacked_gains(), &set).unwrap();
+    assert_eq!((image.width(), image.height()), (14, 8));
+    assert_eq!(image.data()[14 * 3], -9.0, "row padding");
+    // The frame is a ramp in both directions, which halving and enlarging keeps away from the
+    // edges. A shift by half a pixel would be off by 3.0 vertically and 0.09 horizontally.
+    for (x, y) in [(3, 2), (6, 3), (9, 4)] {
+        for (value, before) in pixel(&image, x, y).into_iter().zip(pixel(&before, x, y)) {
+            let expected = before * 6.0;
+            assert!(
+                (value - expected).abs() < 0.01,
+                "pixel ({x}, {y}): {value} instead of {expected}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_reduced_chain_runs_on_a_frame_of_one_pixel() {
+    let plugin = fixture_plugin();
+    let data = vec![0.25, -0.5, 2.0];
+    let mut image = LinearRgbImage::new(1, 1, 3, LinearRgbSpace::Rec2020D65, data).unwrap();
+    let set = fixture_set(&plugin).for_dragging();
+    run(&mut image, &stacked_gains(), &set).unwrap();
+    assert_eq!(image.data(), [1.5, -3.0, 12.0]);
+}
+
+#[test]
+fn a_fault_in_a_reduced_chain_leaves_the_frame_alone() {
+    let plugin = fixture_plugin();
+    let recipe = recipe_with(vec![edit("a", "gain", Some(2.0)), edit("t", "trap", None)]);
+    let before = frame();
+    let mut image = before.clone();
+    let result = run(&mut image, &recipe, &fixture_set(&plugin).for_dragging());
+    assert!(matches!(result, Err(PipelineError::PluginFault { .. })));
+    assert_eq!(image.data(), before.data());
 }

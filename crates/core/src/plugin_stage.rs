@@ -14,8 +14,11 @@
 //! A plugin runs on the frame the render path hands the stage, in pixels of that frame. A preview
 //! from a base reduced below the source (`max_long_edge`) therefore runs a spatial plugin (one
 //! with a tile margin, such as a blur) at the reduced scale and can differ from the export; a
-//! point operation does not. Making the preview match at any zoom is left to the app-runtime
-//! slice of #372.
+//! point operation does not.
+//!
+//! While a slider is dragged, a chain of several edits runs at half the preview's size
+//! ([`PluginSet::for_dragging`]), and the app runtime renders the exact preview on release. A
+//! spatial plugin therefore also looks stronger while dragging.
 
 use std::collections::BTreeMap;
 use std::fmt::{self, Write as _};
@@ -27,11 +30,18 @@ use rohditor_plugin::{ParamValue, Plugin, PluginFault, RunError, RunOptions};
 
 use crate::{CancellationToken, PipelineError};
 
+mod reduced;
+
+/// From this many edits on, the chain is too slow to follow a drag at the full preview size:
+/// one plugin stays within about 100 ms per change on a 4-core machine (measured in #366).
+const REDUCED_CHAIN_MIN_EDITS: usize = 2;
+
 /// The loaded plugins a pipeline can run, by plugin id, and how it runs them.
 #[derive(Clone, Default)]
 pub struct PluginSet {
     plugins: BTreeMap<String, Arc<Plugin>>,
     options: RunOptions,
+    dragging: bool,
 }
 
 impl PluginSet {
@@ -49,16 +59,35 @@ impl PluginSet {
         self
     }
 
+    /// This set for a preview while a slider is dragged: a chain of several edits runs on a
+    /// smaller copy of the frame, which is faster and softer. Not for an export.
+    #[must_use]
+    pub fn for_dragging(mut self) -> Self {
+        self.dragging = true;
+        self
+    }
+
+    /// Whether this set runs the plugin edits of `recipe` at a reduced size, so that an exact
+    /// render has to follow.
+    #[must_use]
+    pub fn reduces(&self, recipe: &EditRecipe) -> bool {
+        self.dragging && self.runnable_edits(recipe).count() >= REDUCED_CHAIN_MIN_EDITS
+    }
+
     /// Exact adjusted-cache provenance of `recipe` in this snapshot.
     ///
     /// Only switched-on edits contribute, in execution order. Each one records its identity,
     /// version and bit-exact parameters, plus the referenced runtime's load generation and
     /// runnable/fault state. A referenced plugin absent from this set (including one disabled by
-    /// the app) has a distinct `None` state. Other installed plugins do not contribute. The
-    /// returned string is opaque; callers should only store and compare it.
+    /// the app) has a distinct `None` state. Other installed plugins do not contribute. A chain
+    /// that runs at a reduced size ([`Self::reduces`]) is marked as such. The returned string is
+    /// opaque; callers should only store and compare it.
     #[must_use]
     pub fn cache_provenance(&self, recipe: &EditRecipe) -> String {
         let mut provenance = String::new();
+        if self.reduces(recipe) {
+            provenance.push_str("reduced;");
+        }
         for edit in recipe.plugins.iter().filter(|edit| edit.enabled) {
             provenance.push_str("edit;");
             push_field(&mut provenance, "instance:", &edit.instance_id);
@@ -120,6 +149,17 @@ impl PluginSet {
         let plugin = self.plugins.get(&edit.plugin_id)?;
         plugin.fault().is_none().then_some(plugin.as_ref())
     }
+
+    /// The switched-on edits of `recipe` that this set can run, in recipe order.
+    fn runnable_edits<'a>(
+        &'a self,
+        recipe: &'a EditRecipe,
+    ) -> impl Iterator<Item = &'a PluginEdit> {
+        recipe
+            .plugins
+            .iter()
+            .filter(|edit| edit.enabled && self.runnable(edit).is_some())
+    }
 }
 
 /// Length-prefix strings so every recipe value has an unambiguous deterministic encoding.
@@ -161,16 +201,14 @@ impl fmt::Debug for PluginSet {
         f.debug_struct("PluginSet")
             .field("plugins", &self.plugins.keys().collect::<Vec<_>>())
             .field("options", &self.options)
+            .field("dragging", &self.dragging)
             .finish()
     }
 }
 
 /// Whether `recipe` has a switched-on **Plugin edit** that `plugins` can run.
 pub(crate) fn has_runnable_edits(recipe: &EditRecipe, plugins: &PluginSet) -> bool {
-    recipe
-        .plugins
-        .iter()
-        .any(|edit| edit.enabled && plugins.runnable(edit).is_some())
+    plugins.runnable_edits(recipe).next().is_some()
 }
 
 /// Bytes the stage holds beyond the image: the frame a plugin writes its result into. 0 when no
@@ -190,13 +228,29 @@ pub(crate) fn plugin_stage_bytes(
     }
 }
 
-/// Run the switched-on plugin edits of `recipe` over `image` (Working space) in recipe order.
+/// Run the switched-on plugin edits of `recipe` over `image` (Working space) in recipe order, at
+/// a reduced size when [`PluginSet::reduces`] says so.
 ///
 /// # Errors
 ///
 /// [`PipelineError::Cancelled`], or [`PipelineError::PluginFault`] for the first render that
 /// encounters a fault. See the module documentation for the subsequent skip behavior.
 pub(crate) fn apply_plugin_edits(
+    image: &mut LinearRgbImage<f32>,
+    recipe: &EditRecipe,
+    plugins: &PluginSet,
+    cancellation: &CancellationToken,
+) -> Result<(), PipelineError> {
+    if plugins.reduces(recipe) {
+        return reduced::run_reduced(image, cancellation, |reduced| {
+            run_chain(reduced, recipe, plugins, cancellation)
+        });
+    }
+    run_chain(image, recipe, plugins, cancellation)
+}
+
+/// Run the edits one after the other, each on the result of the one before.
+fn run_chain(
     image: &mut LinearRgbImage<f32>,
     recipe: &EditRecipe,
     plugins: &PluginSet,
