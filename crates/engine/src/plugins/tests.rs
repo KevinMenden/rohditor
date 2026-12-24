@@ -392,6 +392,8 @@ fn a_recipe_is_warned_about_missing_and_other_version_plugins() {
             },
         ]
     );
+    assert!(warnings[0].still_applies());
+    assert!(!warnings[1].still_applies());
     assert!(warnings[0].to_string().contains("0.0.9"));
     assert!(warnings[1].to_string().contains("not installed"));
     // `check_edit` also answers for a switched-off adjustment.

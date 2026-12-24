@@ -34,6 +34,16 @@ pub enum PluginEditWarning {
     },
 }
 
+impl PluginEditWarning {
+    /// Whether the adjustment renders all the same.
+    pub const fn still_applies(&self) -> bool {
+        match self {
+            Self::VersionMismatch { .. } => true,
+            Self::Missing { .. } | Self::Unavailable { .. } | Self::Incompatible { .. } => false,
+        }
+    }
+}
+
 impl fmt::Display for PluginEditWarning {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {

@@ -19,13 +19,13 @@ fn install_gain(plugins: &Path) {
         gain + r#"
 [[adjustment.param]]
 id = "protect"
-label = "Protect highlights"
+label = "Protect highlights and other bright areas of the photo from clipping"
 kind = "toggle"
 default = true
 
 [[adjustment.param]]
 id = "mode"
-label = "Mode"
+label = "How the highlight protection rolls off in bright areas"
 kind = "choice"
 options = ["Linear", "Film"]
 "#
@@ -127,6 +127,9 @@ fn a_plugin_adjustment_is_edited_like_a_section() {
     harness.keys("right right");
     assert_eq!(gain(&mut harness), PluginParamValue::Number(1.02));
 
+    // Long labels leave room for the controls.
+    let mode = harness.find("dropdown:plugin:gain:mode");
+    assert!(mode.size.width > px(50.0), "{mode:?}");
     harness.click("toggle:plugin:gain:protect");
     harness.click("dropdown:plugin:gain:mode");
     harness.click("menu:Film");

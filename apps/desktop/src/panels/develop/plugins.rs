@@ -101,11 +101,8 @@ fn on_grid(slider: &Slider, value: f32) -> f32 {
 
 /// Whether the edit changes the photo.
 fn is_applied(used: &UsedPlugin) -> bool {
-    used.edit.enabled
-        && matches!(
-            used.warning,
-            None | Some(PluginEditWarning::VersionMismatch { .. })
-        )
+    let warning = used.warning.as_ref();
+    used.edit.enabled && warning.is_none_or(PluginEditWarning::still_applies)
 }
 
 /// Whether there is something to reset: a value, or edits made for another version.

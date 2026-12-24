@@ -1,6 +1,6 @@
 //! Choices from a list: rows with a dropdown.
 
-use gpui::{Context, Div, IntoElement, SharedString, Stateful, div, prelude::*, px};
+use gpui::{Context, Div, IntoElement, SharedString, Stateful, div, prelude::*, px, relative};
 use rohditor_edit::{
     CameraProfileSelection, EditRecipe, RecipeSection, RenderingProfileSelection,
     WhiteBalancePreset,
@@ -174,7 +174,14 @@ impl DevelopPanel {
             .h(px(24.0))
             .pl_2()
             .text_color(if changed { theme.text } else { theme.muted })
-            .child(div().flex_none().child(label))
+            // A plugin's label can be long: it leaves room for the dropdown.
+            .child(
+                div()
+                    .flex_none()
+                    .max_w(relative(0.6))
+                    .truncate()
+                    .child(label),
+            )
             .child(
                 list.min_w_0()
                     .track_focus(self.controls.focus.control(control))

@@ -16,7 +16,7 @@ pub fn toggle(
     switch(id, label.clone(), on, on_click)
         .gap_2()
         .px_1()
-        .child(label)
+        .child(div().min_w_0().truncate().child(label))
 }
 
 /// An on/off switch alone, for where its label is shown elsewhere. `label` is what screen

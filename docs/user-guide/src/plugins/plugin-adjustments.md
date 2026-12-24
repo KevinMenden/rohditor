@@ -32,5 +32,5 @@ Your edits are always kept. The warning says why the photo does not look as you 
 - Undo, [copy and paste, presets](../editing/presets-and-copy-paste.md) and
   [compare](../editing/undo-and-compare.md) work as for every other adjustment.
 - The search and **Edited only** find plugin adjustments too.
-- Photos with a plugin adjustment are rendered on the processor, not the graphics card, so previews
-  can take longer.
+- Photos with a switched-on plugin adjustment are rendered on the processor, not the graphics card,
+  so previews can take longer.
