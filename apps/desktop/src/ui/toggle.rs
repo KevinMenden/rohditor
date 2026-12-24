@@ -7,7 +7,7 @@ use crate::ui::test_id::TestId as _;
 
 /// A switch followed by its label.
 pub fn toggle(
-    id: &'static str,
+    id: impl Into<SharedString>,
     label: impl Into<SharedString>,
     on: bool,
     on_click: impl Fn(&mut Window, &mut App) + 'static,
@@ -16,7 +16,7 @@ pub fn toggle(
     switch(id, label.clone(), on, on_click)
         .gap_2()
         .px_1()
-        .child(label)
+        .child(div().min_w_0().truncate().child(label))
 }
 
 /// An on/off switch alone, for where its label is shown elsewhere. `label` is what screen

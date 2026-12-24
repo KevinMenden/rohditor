@@ -61,7 +61,7 @@ impl MasksPanel {
         let control = Control::Section(section);
         let header = Header {
             control,
-            title: section.label(),
+            title: section.label().into(),
             id: format!("local-{section:?}").into(),
             changed: section
                 .sliders()

@@ -392,6 +392,8 @@ fn a_recipe_is_warned_about_missing_and_other_version_plugins() {
             },
         ]
     );
+    assert!(warnings[0].still_applies());
+    assert!(!warnings[1].still_applies());
     assert!(warnings[0].to_string().contains("0.0.9"));
     assert!(warnings[1].to_string().contains("not installed"));
     // `check_edit` also answers for a switched-off adjustment.
@@ -420,4 +422,59 @@ fn a_recipe_is_warned_about_a_plugin_that_is_turned_off() {
         }]
     );
     assert!(warnings[0].to_string().contains("turned off"));
+}
+
+#[test]
+fn the_adjustments_of_running_plugins_are_offered_with_their_defaults() {
+    use rohditor_edit::PluginParamValue;
+
+    let plugins = tempfile::tempdir().expect("temporary directory");
+    install(plugins.path(), "test.fixture", |manifest| manifest);
+    let mut settings = AppSettings::default();
+    let mut registry = discover(plugins.path(), &settings);
+    let adjustments = registry.adjustments();
+    let gain = &adjustments[0];
+    assert_eq!(gain.contribution.id, "gain");
+    let mut edit = gain.new_edit();
+    assert_eq!(edit.params["gain"], PluginParamValue::Number(1.0));
+    assert!(!gain.is_changed(&edit));
+
+    // A value of the wrong kind counts as the default; reset puts a real one there.
+    let changed = PluginParamValue::Number(2.0);
+    edit.params.insert("gain".to_owned(), changed);
+    assert!(gain.is_changed(&edit));
+    let wrong = PluginParamValue::Toggle(true);
+    edit.params.insert("gain".to_owned(), wrong);
+    assert!(!gain.is_changed(&edit));
+    edit.plugin_version = "0.0.9".to_owned();
+    gain.reset(&mut edit);
+    assert_eq!(edit, gain.new_edit());
+
+    // Turned off, it is not offered, but the edits that use it still show their controls.
+    settings.set_plugin_enabled("test.fixture", false);
+    registry.apply(&settings);
+    assert!(registry.adjustments().is_empty());
+    assert_eq!(registry.adjustment_of(&edit).as_ref(), Some(gain));
+    edit.contribution = "gone".to_owned();
+    assert_eq!(registry.adjustment_of(&edit), None);
+}
+
+#[test]
+fn a_recipe_is_warned_about_edits_the_installed_plugin_cannot_use() {
+    use rohditor_edit::PluginParamValue;
+
+    let plugins = tempfile::tempdir().expect("temporary directory");
+    install(plugins.path(), "test.fixture", |manifest| manifest);
+    let registry = discover(plugins.path(), &AppSettings::default());
+    let reason = |edit: &PluginEdit| match registry.check_edit(edit) {
+        Some(PluginEditWarning::Incompatible { reason, .. }) => reason,
+        other => panic!("expected incompatible edits, got {other:?}"),
+    };
+    // Whatever the version: the host skips such an edit.
+    let mut edit = plugin_edit("one", "test.fixture", "0.0.9");
+    let outside = PluginParamValue::Number(9.0);
+    edit.params.insert("gain".to_owned(), outside);
+    assert!(reason(&edit).contains("gain"));
+    edit.contribution = "gone".to_owned();
+    assert!(reason(&edit).contains("gone"));
 }

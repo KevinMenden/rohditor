@@ -524,7 +524,11 @@ fn plugin_fixture() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/plugin/tests/fixtures/test-plugin")
 }
 
-fn install_test_plugin(plugins: &Path, folder: &str, edit: impl FnOnce(String) -> String) {
+pub(super) fn install_test_plugin(
+    plugins: &Path,
+    folder: &str,
+    edit: impl FnOnce(String) -> String,
+) {
     let fixture = plugin_fixture();
     let dir = plugins.join(folder);
     std::fs::create_dir_all(&dir).expect("create the plugin folder");

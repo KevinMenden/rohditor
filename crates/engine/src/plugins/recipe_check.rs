@@ -7,7 +7,9 @@
 
 use std::fmt;
 
+use rohditor_core::plugin_host_params;
 use rohditor_edit::{EditRecipe, PluginEdit};
+use rohditor_plugin::{Manifest, resolve_params};
 
 use super::{PluginRegistry, PluginStatus};
 
@@ -21,12 +23,25 @@ pub enum PluginEditWarning {
         plugin_id: String,
         status: PluginStatus,
     },
+    /// Running, but it does not take the adjustment as it is stored: it lacks the adjustment, or
+    /// one of the values does not fit its controls.
+    Incompatible { plugin_id: String, reason: String },
     /// The installed version is not the one the adjustment was made with.
     VersionMismatch {
         plugin_id: String,
         recipe_version: String,
         installed_version: String,
     },
+}
+
+impl PluginEditWarning {
+    /// Whether the adjustment renders all the same.
+    pub const fn still_applies(&self) -> bool {
+        match self {
+            Self::VersionMismatch { .. } => true,
+            Self::Missing { .. } | Self::Unavailable { .. } | Self::Incompatible { .. } => false,
+        }
+    }
 }
 
 impl fmt::Display for PluginEditWarning {
@@ -50,6 +65,11 @@ impl fmt::Display for PluginEditWarning {
                     "The plugin {plugin_id} {why}; its adjustments are kept but not applied."
                 )
             }
+            Self::Incompatible { plugin_id, reason } => write!(
+                f,
+                "The installed plugin {plugin_id} cannot use these edits ({reason}); they are kept \
+                 but not applied."
+            ),
             Self::VersionMismatch {
                 plugin_id,
                 recipe_version,
@@ -61,6 +81,17 @@ impl fmt::Display for PluginEditWarning {
             ),
         }
     }
+}
+
+/// Whether the host runs `edit` with the plugin of `manifest`, or why it skips it.
+fn check_values(manifest: &Manifest, edit: &PluginEdit) -> Result<(), String> {
+    let mut adjustments = manifest.adjustments.iter();
+    let adjustment = adjustments
+        .find(|adjustment| adjustment.id == edit.contribution)
+        .ok_or_else(|| format!("it has no adjustment {:?}", edit.contribution))?;
+    resolve_params(adjustment, &plugin_host_params(edit))
+        .map(|_| ())
+        .map_err(|error| error.to_string())
 }
 
 impl PluginRegistry {
@@ -76,7 +107,11 @@ impl PluginRegistry {
             let status = installed.status();
             return Some(PluginEditWarning::Unavailable { plugin_id, status });
         }
-        let installed_version = &installed.manifest()?.version;
+        let manifest = installed.manifest()?;
+        if let Err(reason) = check_values(manifest, edit) {
+            return Some(PluginEditWarning::Incompatible { plugin_id, reason });
+        }
+        let installed_version = &manifest.version;
         (installed_version != &edit.plugin_version).then(|| PluginEditWarning::VersionMismatch {
             plugin_id,
             recipe_version: edit.plugin_version.clone(),

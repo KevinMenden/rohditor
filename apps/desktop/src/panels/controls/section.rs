@@ -25,7 +25,7 @@ pub(super) fn bind_keys(cx: &mut App) {
 #[derive(Debug, Clone)]
 pub struct Header<C> {
     pub control: C,
-    pub title: &'static str,
+    pub title: SharedString,
     /// For the elements' names.
     pub id: SharedString,
     /// Whether what is below it is edited.
@@ -37,7 +37,7 @@ impl<C> Header<C> {
     pub fn plain(control: C, title: &'static str) -> Self {
         Self {
             control,
-            title,
+            title: title.into(),
             id: title.into(),
             changed: false,
         }
@@ -91,10 +91,10 @@ pub trait SectionHeaders: ControlPanel {
         let described = if changed {
             format!("{title}, edited")
         } else {
-            title.to_owned()
+            title.to_string()
         };
         div()
-            .id(title)
+            .id(title.clone())
             .role(Role::Button)
             .aria_label(described)
             .aria_expanded(!collapsed)
@@ -109,6 +109,7 @@ pub trait SectionHeaders: ControlPanel {
             .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
             .flex()
             .flex_1()
+            .min_w_0()
             .items_center()
             .gap_1()
             .h(px(28.0))
@@ -116,7 +117,7 @@ pub trait SectionHeaders: ControlPanel {
             .text_color(theme.text)
             .child(icon(chevron, theme.faint))
             .children(glyph.map(|glyph| icon(glyph, theme.muted)))
-            .child(title)
+            .child(div().min_w_0().truncate().child(title))
             .children(dot)
             .on_click(cx.listener(move |this, _, _, cx| this.toggle_section(control, cx)))
     }

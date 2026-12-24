@@ -270,11 +270,7 @@ fn run_chain(
             height = image.height()
         );
         let _guard = span.enter();
-        let params = edit
-            .params
-            .iter()
-            .map(|(id, value)| (id.clone(), host_value(*value)))
-            .collect();
+        let params = plugin_host_params(edit);
         match plugin.run(
             &edit.contribution,
             image,
@@ -300,6 +296,15 @@ fn run_chain(
         }
     }
     Ok(())
+}
+
+/// The values of `edit` as the plugin host takes them.
+#[must_use]
+pub fn plugin_host_params(edit: &PluginEdit) -> BTreeMap<String, ParamValue> {
+    let params = edit.params.iter();
+    params
+        .map(|(id, value)| (id.clone(), host_value(*value)))
+        .collect()
 }
 
 fn host_value(value: PluginParamValue) -> ParamValue {

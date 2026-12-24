@@ -22,6 +22,7 @@ mod noise_reduction;
 mod optics;
 mod parameter;
 mod plugin_edit;
+mod plugin_editing;
 mod presence;
 mod profile;
 mod raw;
@@ -63,6 +64,9 @@ pub use parameter::{
     RejectedPatchEntry, apply_local_parameter_patch, apply_parameter_patch,
 };
 pub use plugin_edit::{PluginEdit, PluginParamValue};
+pub use plugin_editing::{
+    PluginMove, add_plugin_edit, change_plugin_edit, move_plugin_edit, remove_plugin_edit,
+};
 pub use presence::*;
 pub use profile::*;
 pub use raw::*;
