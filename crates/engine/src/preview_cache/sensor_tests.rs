@@ -49,6 +49,7 @@ pub(super) fn prepare(
 fn editor_sensor_cache_reuses_camera_pixels_and_invalidates_upstream_dependencies() {
     let (mut cache, mut frame) = setup();
     let mut recipe = EditRecipe::default();
+    recipe.raw.highlights.method = rohditor_edit::HighlightMethod::Clip;
     let mut options = PreviewOptions {
         max_long_edge: 7,
         ..Default::default()
