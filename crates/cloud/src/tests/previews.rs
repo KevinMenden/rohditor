@@ -152,8 +152,9 @@ fn smart_previews_of_a_lost_state_stay_until_their_update_has_come() {
     phone.state = SyncState::default();
     cloud.put(NAMES[0], &[2; 700]);
 
-    // Stopped after the cloud's list, before the download.
+    // Stopped after the cloud's list, before the second push and the download.
     phone.write(SIDECAR, &rated(10, 1));
+    phone.write("b.ARW.rohdit", &rated(10, 2));
     let cancelled = Arc::new(AtomicBool::new(false));
     let cancel = cancelled.clone();
     cloud.before_next_write(move |_| cancel.store(true, Ordering::Relaxed));
