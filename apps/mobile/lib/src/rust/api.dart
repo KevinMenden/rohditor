@@ -205,11 +205,9 @@ class CloudSyncSettings {
   /// The id of the folder in the cloud.
   final String cloudFolder;
 
-  /// The folder on the phone. It need not exist yet.
-  final String folder;
-
-  /// Where to remember what was synced: a file outside `folder`, which need not exist yet.
-  final String stateFile;
+  /// Where the app keeps what it syncs. Each cloud folder gets a folder of its own in it
+  /// ([`CloudSync::folder`]), so that photos with the same name never mix. It need not exist yet.
+  final String root;
 
   /// The phone's name, for the names of conflict copies.
   final String device;
@@ -219,8 +217,7 @@ class CloudSyncSettings {
 
   const CloudSyncSettings({
     required this.cloudFolder,
-    required this.folder,
-    required this.stateFile,
+    required this.root,
     required this.device,
     required this.previewCacheMegabytes,
   });
@@ -228,8 +225,7 @@ class CloudSyncSettings {
   @override
   int get hashCode =>
       cloudFolder.hashCode ^
-      folder.hashCode ^
-      stateFile.hashCode ^
+      root.hashCode ^
       device.hashCode ^
       previewCacheMegabytes.hashCode;
 
@@ -239,8 +235,7 @@ class CloudSyncSettings {
       other is CloudSyncSettings &&
           runtimeType == other.runtimeType &&
           cloudFolder == other.cloudFolder &&
-          folder == other.folder &&
-          stateFile == other.stateFile &&
+          root == other.root &&
           device == other.device &&
           previewCacheMegabytes == other.previewCacheMegabytes;
 }

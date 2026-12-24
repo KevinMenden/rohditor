@@ -363,6 +363,20 @@ fn a_cancelled_sync_is_finished_by_the_next_one() {
 }
 
 #[test]
+fn only_a_sync_that_comes_to_its_end_counts_as_a_success() {
+    let (mut phone, cloud) = Phone::synced(&sidecar(10, 0.0, 1.0));
+    // No clock gives this time.
+    phone.state.last_success = Some(1);
+    assert!(phone.sync_unless(&cloud, true).is_err());
+    cloud.set_offline(true);
+    assert!(phone.try_sync(&cloud).is_err());
+    assert_eq!(phone.state.last_success(), Some(1));
+    cloud.set_offline(false);
+    phone.sync(&cloud);
+    assert!(phone.state.last_success() > Some(1));
+}
+
+#[test]
 fn work_that_was_done_but_not_remembered_is_done_again_without_harm() {
     let (mut phone, cloud) = Phone::synced(&sidecar(10, 0.0, 1.0));
     let before = phone.state.clone();
@@ -376,7 +390,7 @@ fn work_that_was_done_but_not_remembered_is_done_again_without_harm() {
     phone.sync(&cloud);
     assert_eq!((phone.names(), phone.read(SIDECAR)), (names, contents));
     // The state was lost altogether.
-    phone.state = never_synced();
+    phone.state = SyncState::default();
     let report = phone.sync(&cloud);
     assert_eq!(report, SyncReport::default());
 }

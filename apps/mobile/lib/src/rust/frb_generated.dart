@@ -69,7 +69,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => 2121270230;
+  int get rustContentHash => -259059585;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -82,6 +82,8 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
 
 abstract class RustLibApi extends BaseApi {
   void crateCloudSyncCloudSyncCancel({required CloudSync that});
+
+  String crateCloudSyncCloudSyncFolder({required CloudSync that});
 
   Future<SyncOutcome> crateCloudSyncCloudSyncRun({required CloudSync that});
 
@@ -205,6 +207,31 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
   TaskConstMeta get kCrateCloudSyncCloudSyncCancelConstMeta =>
       const TaskConstMeta(debugName: "CloudSync_cancel", argNames: ["that"]);
+
+  @override
+  String crateCloudSyncCloudSyncFolder({required CloudSync that}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          var arg0 =
+              cst_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCloudSync(
+                that,
+              );
+          return wire.wire__crate__cloud_sync__CloudSync_folder(arg0);
+        },
+        codec: DcoCodec(
+          decodeSuccessData: dco_decode_String,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateCloudSyncCloudSyncFolderConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateCloudSyncCloudSyncFolderConstMeta =>
+      const TaskConstMeta(debugName: "CloudSync_folder", argNames: ["that"]);
 
   @override
   Future<SyncOutcome> crateCloudSyncCloudSyncRun({required CloudSync that}) {
@@ -1057,14 +1084,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   CloudSyncSettings dco_decode_cloud_sync_settings(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 5)
-      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
     return CloudSyncSettings(
       cloudFolder: dco_decode_String(arr[0]),
-      folder: dco_decode_String(arr[1]),
-      stateFile: dco_decode_String(arr[2]),
-      device: dco_decode_String(arr[3]),
-      previewCacheMegabytes: dco_decode_u_32(arr[4]),
+      root: dco_decode_String(arr[1]),
+      device: dco_decode_String(arr[2]),
+      previewCacheMegabytes: dco_decode_u_32(arr[3]),
     );
   }
 
@@ -1485,14 +1511,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_cloudFolder = sse_decode_String(deserializer);
-    var var_folder = sse_decode_String(deserializer);
-    var var_stateFile = sse_decode_String(deserializer);
+    var var_root = sse_decode_String(deserializer);
     var var_device = sse_decode_String(deserializer);
     var var_previewCacheMegabytes = sse_decode_u_32(deserializer);
     return CloudSyncSettings(
       cloudFolder: var_cloudFolder,
-      folder: var_folder,
-      stateFile: var_stateFile,
+      root: var_root,
       device: var_device,
       previewCacheMegabytes: var_previewCacheMegabytes,
     );
@@ -2165,8 +2189,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_String(self.cloudFolder, serializer);
-    sse_encode_String(self.folder, serializer);
-    sse_encode_String(self.stateFile, serializer);
+    sse_encode_String(self.root, serializer);
     sse_encode_String(self.device, serializer);
     sse_encode_u_32(self.previewCacheMegabytes, serializer);
   }
@@ -2458,6 +2481,10 @@ class CloudSyncImpl extends RustOpaque implements CloudSync {
   /// again: prepare a new one.
   void cancel() =>
       RustLib.instance.api.crateCloudSyncCloudSyncCancel(that: this);
+
+  /// The folder on the phone with the synced photos, which the first sync creates.
+  String get folder =>
+      RustLib.instance.api.crateCloudSyncCloudSyncFolder(that: this);
 
   /// Sync the sidecars, then the smart previews. If another sync is running, this one waits for
   /// it first.

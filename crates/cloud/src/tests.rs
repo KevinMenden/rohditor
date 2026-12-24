@@ -14,7 +14,7 @@ use rohditor_sidecar::{PhotoId, load_marks, load_recipe, save_recipe, update_mar
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
-use crate::{ItemId, MemoryStorage, SyncError, SyncFolder, SyncReport, SyncState};
+use crate::{MemoryStorage, SyncError, SyncFolder, SyncReport, SyncState};
 
 const SIDECAR: &str = "a.ARW.rohdit";
 const CONFLICT_COPY: &str = "a.ARW.conflict-phone.rohdit";
@@ -30,7 +30,7 @@ impl Phone {
     fn new() -> Self {
         Self {
             folder: tempfile::tempdir().unwrap(),
-            state: never_synced(),
+            state: SyncState::default(),
             preview_cache_bytes: 1000,
         }
     }
@@ -64,7 +64,7 @@ impl Phone {
         // The state is stored between any two syncs.
         let path = self.folder.path().join("state.json");
         self.state.save(&path).unwrap();
-        let stored = SyncState::load(&path, cloud_folder()).unwrap();
+        let stored = SyncState::load(&path).unwrap();
         assert_eq!(stored, self.state);
         fs::remove_file(path).unwrap();
         result.map(|()| report)
@@ -140,14 +140,6 @@ impl Phone {
     fn look(&self) -> (f32, f32) {
         look(&self.read(SIDECAR).unwrap())
     }
-}
-
-fn cloud_folder() -> ItemId {
-    ItemId("photos".to_owned())
-}
-
-fn never_synced() -> SyncState {
-    SyncState::new(cloud_folder())
 }
 
 /// A sidecar with an exposure and a saturation, written at `modified`.

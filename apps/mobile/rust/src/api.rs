@@ -137,10 +137,9 @@ pub struct CloudError {
 pub struct CloudSyncSettings {
     /// The id of the folder in the cloud.
     pub cloud_folder: String,
-    /// The folder on the phone. It need not exist yet.
-    pub folder: String,
-    /// Where to remember what was synced: a file outside `folder`, which need not exist yet.
-    pub state_file: String,
+    /// Where the app keeps what it syncs. Each cloud folder gets a folder of its own in it
+    /// ([`CloudSync::folder`]), so that photos with the same name never mix. It need not exist yet.
+    pub root: String,
     /// The phone's name, for the names of conflict copies.
     pub device: String,
     /// How much space downloaded smart previews may take.
@@ -258,6 +257,12 @@ pub fn prepare_cloud_sync(
 }
 
 impl CloudSync {
+    /// The folder on the phone with the synced photos, which the first sync creates.
+    #[flutter_rust_bridge::frb(sync, getter)]
+    pub fn folder(&self) -> String {
+        self.photo_folder().to_string_lossy().into_owned()
+    }
+
     /// Sync the sidecars, then the smart previews. If another sync is running, this one waits for
     /// it first.
     pub fn run(&self) -> SyncOutcome {

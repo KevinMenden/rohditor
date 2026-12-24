@@ -41,7 +41,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueNom,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 2121270230;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -259059585;
 
 // Section: executor
 
@@ -80,6 +80,41 @@ fn wire__crate__cloud_sync__CloudSync_cancel_impl(
                 let output_ok = Ok::<_, ()>({
                     crate::cloud_sync::CloudSync::cancel(&*api_that_guard);
                 })?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__cloud_sync__CloudSync_folder_impl(
+    that: impl CstDecode<
+        RustOpaqueNom<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<CloudSync>>,
+    >,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartDco {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::DcoCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "CloudSync_folder",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let api_that = that.cst_decode();
+            transform_result_dco::<_, _, ()>((move || {
+                let mut api_that_guard = None;
+                let decode_indices_ =
+                    flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                        flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                            &api_that, 0, false,
+                        ),
+                    ]);
+                for i in decode_indices_ {
+                    match i {
+                        0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                        _ => unreachable!(),
+                    }
+                }
+                let api_that_guard = api_that_guard.unwrap();
+                let output_ok =
+                    Ok::<_, ()>(crate::cloud_sync::CloudSync::folder(&*api_that_guard))?;
                 std::result::Result::Ok(output_ok)
             })())
         },
@@ -1105,14 +1140,12 @@ impl SseDecode for crate::api::CloudSyncSettings {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_cloudFolder = <String>::sse_decode(deserializer);
-        let mut var_folder = <String>::sse_decode(deserializer);
-        let mut var_stateFile = <String>::sse_decode(deserializer);
+        let mut var_root = <String>::sse_decode(deserializer);
         let mut var_device = <String>::sse_decode(deserializer);
         let mut var_previewCacheMegabytes = <u32>::sse_decode(deserializer);
         return crate::api::CloudSyncSettings {
             cloud_folder: var_cloudFolder,
-            folder: var_folder,
-            state_file: var_stateFile,
+            root: var_root,
             device: var_device,
             preview_cache_megabytes: var_previewCacheMegabytes,
         };
@@ -1622,8 +1655,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::CloudSyncSettings {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
             self.cloud_folder.into_into_dart().into_dart(),
-            self.folder.into_into_dart().into_dart(),
-            self.state_file.into_into_dart().into_dart(),
+            self.root.into_into_dart().into_dart(),
             self.device.into_into_dart().into_dart(),
             self.preview_cache_megabytes.into_into_dart().into_dart(),
         ]
@@ -1965,8 +1997,7 @@ impl SseEncode for crate::api::CloudSyncSettings {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <String>::sse_encode(self.cloud_folder, serializer);
-        <String>::sse_encode(self.folder, serializer);
-        <String>::sse_encode(self.state_file, serializer);
+        <String>::sse_encode(self.root, serializer);
         <String>::sse_encode(self.device, serializer);
         <u32>::sse_encode(self.preview_cache_megabytes, serializer);
     }
@@ -2455,8 +2486,7 @@ mod io {
         fn cst_decode(self) -> crate::api::CloudSyncSettings {
             crate::api::CloudSyncSettings {
                 cloud_folder: self.cloud_folder.cst_decode(),
-                folder: self.folder.cst_decode(),
-                state_file: self.state_file.cst_decode(),
+                root: self.root.cst_decode(),
                 device: self.device.cst_decode(),
                 preview_cache_megabytes: self.preview_cache_megabytes.cst_decode(),
             }
@@ -2647,8 +2677,7 @@ mod io {
         fn new_with_null_ptr() -> Self {
             Self {
                 cloud_folder: core::ptr::null_mut(),
-                folder: core::ptr::null_mut(),
-                state_file: core::ptr::null_mut(),
+                root: core::ptr::null_mut(),
                 device: core::ptr::null_mut(),
                 preview_cache_megabytes: Default::default(),
             }
@@ -2755,6 +2784,13 @@ mod io {
         that: usize,
     ) -> flutter_rust_bridge::for_generated::WireSyncRust2DartDco {
         wire__crate__cloud_sync__CloudSync_cancel_impl(that)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn frbgen_rohditor_mobile_wire__crate__cloud_sync__CloudSync_folder(
+        that: usize,
+    ) -> flutter_rust_bridge::for_generated::WireSyncRust2DartDco {
+        wire__crate__cloud_sync__CloudSync_folder_impl(that)
     }
 
     #[unsafe(no_mangle)]
@@ -3114,8 +3150,7 @@ mod io {
     #[derive(Clone, Copy)]
     pub struct wire_cst_cloud_sync_settings {
         cloud_folder: *mut wire_cst_list_prim_u_8_strict,
-        folder: *mut wire_cst_list_prim_u_8_strict,
-        state_file: *mut wire_cst_list_prim_u_8_strict,
+        root: *mut wire_cst_list_prim_u_8_strict,
         device: *mut wire_cst_list_prim_u_8_strict,
         preview_cache_megabytes: u32,
     }
@@ -3346,16 +3381,15 @@ mod web {
                 .unwrap();
             assert_eq!(
                 self_.length(),
-                5,
-                "Expected 5 elements, got {}",
+                4,
+                "Expected 4 elements, got {}",
                 self_.length()
             );
             crate::api::CloudSyncSettings {
                 cloud_folder: self_.get(0).cst_decode(),
-                folder: self_.get(1).cst_decode(),
-                state_file: self_.get(2).cst_decode(),
-                device: self_.get(3).cst_decode(),
-                preview_cache_megabytes: self_.get(4).cst_decode(),
+                root: self_.get(1).cst_decode(),
+                device: self_.get(2).cst_decode(),
+                preview_cache_megabytes: self_.get(3).cst_decode(),
             }
         }
     }
@@ -3731,6 +3765,13 @@ mod web {
         that: flutter_rust_bridge::for_generated::wasm_bindgen::JsValue,
     ) -> flutter_rust_bridge::for_generated::WireSyncRust2DartDco {
         wire__crate__cloud_sync__CloudSync_cancel_impl(that)
+    }
+
+    #[wasm_bindgen]
+    pub fn wire__crate__cloud_sync__CloudSync_folder(
+        that: flutter_rust_bridge::for_generated::wasm_bindgen::JsValue,
+    ) -> flutter_rust_bridge::for_generated::WireSyncRust2DartDco {
+        wire__crate__cloud_sync__CloudSync_folder_impl(that)
     }
 
     #[wasm_bindgen]

@@ -610,8 +610,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     wire_cst_cloud_sync_settings wireObj,
   ) {
     wireObj.cloud_folder = cst_encode_String(apiObj.cloudFolder);
-    wireObj.folder = cst_encode_String(apiObj.folder);
-    wireObj.state_file = cst_encode_String(apiObj.stateFile);
+    wireObj.root = cst_encode_String(apiObj.root);
     wireObj.device = cst_encode_String(apiObj.device);
     wireObj.preview_cache_megabytes = cst_encode_u_32(
       apiObj.previewCacheMegabytes,
@@ -1483,6 +1482,18 @@ class RustLibWire implements BaseWire {
       _wire__crate__cloud_sync__CloudSync_cancelPtr
           .asFunction<WireSyncRust2DartDco Function(int)>();
 
+  WireSyncRust2DartDco wire__crate__cloud_sync__CloudSync_folder(int that) {
+    return _wire__crate__cloud_sync__CloudSync_folder(that);
+  }
+
+  late final _wire__crate__cloud_sync__CloudSync_folderPtr =
+      _lookup<ffi.NativeFunction<WireSyncRust2DartDco Function(ffi.UintPtr)>>(
+        'frbgen_rohditor_mobile_wire__crate__cloud_sync__CloudSync_folder',
+      );
+  late final _wire__crate__cloud_sync__CloudSync_folder =
+      _wire__crate__cloud_sync__CloudSync_folderPtr
+          .asFunction<WireSyncRust2DartDco Function(int)>();
+
   void wire__crate__cloud_sync__CloudSync_run(int port_, int that) {
     return _wire__crate__cloud_sync__CloudSync_run(port_, that);
   }
@@ -1779,9 +1790,7 @@ final class wire_cst_cloud_folder_contents extends ffi.Struct {
 final class wire_cst_cloud_sync_settings extends ffi.Struct {
   external ffi.Pointer<wire_cst_list_prim_u_8_strict> cloud_folder;
 
-  external ffi.Pointer<wire_cst_list_prim_u_8_strict> folder;
-
-  external ffi.Pointer<wire_cst_list_prim_u_8_strict> state_file;
+  external ffi.Pointer<wire_cst_list_prim_u_8_strict> root;
 
   external ffi.Pointer<wire_cst_list_prim_u_8_strict> device;
 
@@ -1791,14 +1800,12 @@ final class wire_cst_cloud_sync_settings extends ffi.Struct {
   static ffi.Pointer<wire_cst_cloud_sync_settings> $allocate(
     ffi.Allocator $allocator, {
     required ffi.Pointer<wire_cst_list_prim_u_8_strict> cloud_folder,
-    required ffi.Pointer<wire_cst_list_prim_u_8_strict> folder,
-    required ffi.Pointer<wire_cst_list_prim_u_8_strict> state_file,
+    required ffi.Pointer<wire_cst_list_prim_u_8_strict> root,
     required ffi.Pointer<wire_cst_list_prim_u_8_strict> device,
     required int preview_cache_megabytes,
   }) => $allocator<wire_cst_cloud_sync_settings>()
     ..ref.cloud_folder = cloud_folder
-    ..ref.folder = folder
-    ..ref.state_file = state_file
+    ..ref.root = root
     ..ref.device = device
     ..ref.preview_cache_megabytes = preview_cache_megabytes;
 }

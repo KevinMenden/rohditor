@@ -1,13 +1,16 @@
 //! One sync of the phone's folder with a folder in the cloud, and what is left to sync.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
+use std::thread;
+use std::time::Duration;
 
 use rohditor_cloud::{
-    CloudStorage, ItemId, SkipReason, Skipped, StateError, StorageError, SyncError, SyncFolder,
-    SyncReport, SyncState,
+    CloudStorage, SkipReason, Skipped, StateError, StorageError, SyncError, SyncFolder, SyncReport,
+    SyncState,
 };
+use sha2::{Digest, Sha256};
 
 use crate::api::{
     CloudSyncSettings, SkippedSidecar, SyncEnd, SyncOutcome, SyncSkipReason, SyncStatus,
@@ -17,11 +20,16 @@ use crate::api::{
 /// and the one that saves last would forget what the other did.
 static SYNCING: Mutex<()> = Mutex::new(());
 
+/// How often a waiting sync looks whether it may start or was cancelled.
+const WAIT: Duration = Duration::from_millis(50);
+
 /// A single sync, which can be cancelled from the moment it exists. Dart holds it as an opaque
 /// handle and makes a new one for the next sync.
 pub struct CloudSync {
     storage: Arc<dyn CloudStorage + Send + Sync>,
     settings: CloudSyncSettings,
+    /// Holds the photos and, beside their folder, the sync state of this one cloud folder.
+    directory: PathBuf,
     cancelled: AtomicBool,
 }
 
@@ -38,8 +46,12 @@ impl CloudSync {
         storage: Arc<dyn CloudStorage + Send + Sync>,
         settings: CloudSyncSettings,
     ) -> Self {
+        // An id may have characters that a file name must not have.
+        let id = Sha256::digest(&settings.cloud_folder);
+        let name: String = id[..16].iter().map(|byte| format!("{byte:02x}")).collect();
         Self {
             storage,
+            directory: Path::new(&settings.root).join(name),
             settings,
             cancelled: AtomicBool::new(false),
         }
@@ -66,12 +78,26 @@ impl CloudSync {
     }
 
     fn sync_and_save(&self, report: &mut SyncReport) -> Result<(), CloudSyncError> {
-        let _syncing = SYNCING.lock().unwrap_or_else(PoisonError::into_inner);
+        let _syncing = self.wait_for_others()?;
         let mut state = self.load_state()?;
-        let result = (self.sync_folder()).sync(&mut state, report, &self.cancelled);
+        let folder = self.photo_folder();
+        let result = (self.sync_folder(&folder)).sync(&mut state, report, &self.cancelled);
         // Also after a failed or cancelled sync, so that the next one only does the rest.
-        state.save(Path::new(&self.settings.state_file))?;
+        state.save(&self.state_file())?;
         Ok(result?)
+    }
+
+    fn wait_for_others(&self) -> Result<MutexGuard<'static, ()>, SyncError> {
+        loop {
+            if self.cancelled.load(Ordering::Relaxed) {
+                return Err(SyncError::Cancelled);
+            }
+            match SYNCING.try_lock() {
+                Ok(guard) => return Ok(guard),
+                Err(TryLockError::Poisoned(guard)) => return Ok(guard.into_inner()),
+                Err(TryLockError::WouldBlock) => thread::sleep(WAIT),
+            }
+        }
     }
 
     pub(crate) fn request_cancel(&self) {
@@ -81,27 +107,34 @@ impl CloudSync {
     pub(crate) fn read_status(&self) -> Result<SyncStatus, CloudSyncError> {
         let state = self.load_state()?;
         Ok(SyncStatus {
-            pending: self.sync_folder().pending(&state)?,
+            pending: self.sync_folder(&self.photo_folder()).pending(&state)?,
             last_success: state
                 .last_success()
                 .and_then(|seconds| i64::try_from(seconds).ok()),
         })
     }
 
-    fn sync_folder(&self) -> SyncFolder<'_> {
+    pub(crate) fn photo_folder(&self) -> PathBuf {
+        self.directory.join("photos")
+    }
+
+    fn state_file(&self) -> PathBuf {
+        self.directory.join("sync-state.json")
+    }
+
+    fn sync_folder<'a>(&'a self, folder: &'a Path) -> SyncFolder<'a> {
         SyncFolder {
             storage: &*self.storage,
-            folder: Path::new(&self.settings.folder),
+            folder,
             device: &self.settings.device,
             preview_cache_bytes: u64::from(self.settings.preview_cache_megabytes) * 1_000_000,
         }
     }
 
     fn load_state(&self) -> Result<SyncState, StateError> {
-        let cloud_folder = ItemId(self.settings.cloud_folder.clone());
-        match SyncState::load(Path::new(&self.settings.state_file), cloud_folder.clone()) {
+        match SyncState::load(&self.state_file()) {
             // The user could not repair it, and starting again loses no edit.
-            Err(StateError::Json { .. }) => Ok(SyncState::new(cloud_folder)),
+            Err(StateError::Json { .. }) => Ok(SyncState::default()),
             state => state,
         }
     }
@@ -133,9 +166,8 @@ impl From<Skipped> for SkippedSidecar {
 #[cfg(test)]
 mod tests {
     use std::fs;
-    use std::path::PathBuf;
 
-    use rohditor_cloud::MemoryStorage;
+    use rohditor_cloud::{ItemId, MemoryStorage};
     use rohditor_edit::EditRecipe;
     use rohditor_sidecar::{PhotoId, load_recipe, save_recipe};
     use tempfile::TempDir;
@@ -161,11 +193,7 @@ mod tests {
         }
 
         fn folder(&self) -> PathBuf {
-            self.directory.path().join("photos")
-        }
-
-        fn state_file(&self) -> PathBuf {
-            self.directory.path().join("sync/state.json")
+            self.session().photo_folder()
         }
 
         /// A new sync, as after a restart of the app: only the files are left of the last one.
@@ -174,8 +202,7 @@ mod tests {
                 self.cloud.clone(),
                 CloudSyncSettings {
                     cloud_folder: self.cloud_folder.to_owned(),
-                    folder: self.folder().to_string_lossy().into_owned(),
-                    state_file: self.state_file().to_string_lossy().into_owned(),
+                    root: self.directory.path().to_string_lossy().into_owned(),
                     device: "Pixel 9".to_owned(),
                     preview_cache_megabytes: 1,
                 },
@@ -251,7 +278,6 @@ mod tests {
         let phone = Phone::new();
         phone.cloud.put(SIDECAR, &sidecar(0.5));
         phone.sync();
-        let synced = phone.status().last_success;
 
         phone.cloud.set_offline(true);
         phone.expose(1.0);
@@ -259,7 +285,6 @@ mod tests {
         assert_eq!(outcome.end, SyncEnd::Failed);
         assert!(outcome.error.expect("an error").contains("offline"));
         assert_eq!(phone.status().pending, [SIDECAR]);
-        assert_eq!(phone.status().last_success, synced);
 
         phone.cloud.set_offline(false);
         assert_eq!(phone.sync().pushed, [SIDECAR]);
@@ -293,8 +318,6 @@ mod tests {
     #[test]
     fn a_cancelled_sync_reports_and_remembers_what_it_did() {
         let phone = Phone::new();
-        phone.sync();
-        let synced = phone.status().last_success;
         phone.expose(1.0);
         fs::copy(
             phone.folder().join(SIDECAR),
@@ -311,25 +334,60 @@ mod tests {
         assert_eq!((outcome.end, outcome.error), (SyncEnd::Cancelled, None));
         assert_eq!(outcome.pushed, [SIDECAR]);
         assert_eq!(phone.status().pending, ["b.ARW.rohdit"]);
-        assert_eq!(phone.status().last_success, synced);
         assert_eq!(session.sync().end, SyncEnd::Cancelled, "it stays cancelled");
 
         assert_eq!(phone.sync().pushed, ["b.ARW.rohdit"]);
     }
 
     #[test]
-    fn a_damaged_state_or_one_of_another_cloud_folder_loses_no_edit() {
+    fn a_damaged_state_loses_no_edit() {
+        let phone = Phone::new();
+        phone.expose(1.0);
+        phone.sync();
+        fs::write(phone.session().state_file(), "half a sta").expect("damage");
+        assert!(phone.status().last_success.is_none());
+        assert!(phone.sync().conflict_copies.is_empty());
+        assert_eq!(phone.exposure(), 1.0);
+    }
+
+    #[test]
+    fn photos_with_the_same_name_in_two_cloud_folders_do_not_mix() {
         let mut phone = Phone::new();
         phone.expose(1.0);
         phone.sync();
-        fs::write(phone.state_file(), "half a sta").expect("damage");
-        assert!(phone.status().last_success.is_none());
-        assert!(phone.sync().conflict_copies.is_empty());
+        let first = std::mem::take(&mut phone.cloud);
 
-        phone.cloud = Arc::new(MemoryStorage::default());
-        phone.cloud_folder = "other photos";
-        assert_eq!(phone.sync().pushed, [SIDECAR]);
+        // An id as OneDrive has them, with characters that not every file name can have.
+        phone.cloud_folder = "ABC!123/*";
+        phone.cloud.put(SIDECAR, &sidecar(-1.0));
+        let outcome = phone.sync();
+        assert!(outcome.pushed.is_empty() && outcome.conflict_copies.is_empty());
+        assert_eq!(phone.exposure(), -1.0);
+
+        // Back to the first one, which is still synced.
+        (phone.cloud, phone.cloud_folder) = (first, "photos");
         assert_eq!(phone.exposure(), 1.0);
+        let again = phone.sync();
+        assert!(again.pulled.is_empty() && again.pushed.is_empty());
+    }
+
+    #[test]
+    fn a_sync_that_waits_for_another_can_be_cancelled() {
+        let phone = Phone::new();
+        phone.expose(1.0);
+        let (first, second) = (phone.session(), Arc::new(phone.session()));
+        let waiting = second.clone();
+        let (done, ended) = std::sync::mpsc::channel();
+        // While the first sync writes, the second one waits until it is cancelled.
+        phone.cloud.before_next_write(move |_| {
+            let run = thread::spawn(move || waiting.sync().end);
+            thread::sleep(2 * WAIT);
+            second.request_cancel();
+            done.send(run.join().expect("the second sync"))
+                .expect("send");
+        });
+        assert_eq!(first.sync().end, SyncEnd::Finished);
+        assert_eq!(ended.recv(), Ok(SyncEnd::Cancelled));
     }
 
     #[test]

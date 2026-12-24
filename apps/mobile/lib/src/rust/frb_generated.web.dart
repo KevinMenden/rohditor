@@ -477,8 +477,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     // Codec=Cst (C-struct based), see doc to use other codecs
     return [
       cst_encode_String(raw.cloudFolder),
-      cst_encode_String(raw.folder),
-      cst_encode_String(raw.stateFile),
+      cst_encode_String(raw.root),
       cst_encode_String(raw.device),
       cst_encode_u_32(raw.previewCacheMegabytes),
     ].jsify()!;
@@ -961,6 +960,10 @@ class RustLibWire implements BaseWire {
   wire__crate__cloud_sync__CloudSync_cancel(int that) =>
       wasmModule.wire__crate__cloud_sync__CloudSync_cancel(that);
 
+  JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
+  wire__crate__cloud_sync__CloudSync_folder(int that) =>
+      wasmModule.wire__crate__cloud_sync__CloudSync_folder(that);
+
   void wire__crate__cloud_sync__CloudSync_run(NativePortType port_, int that) =>
       wasmModule.wire__crate__cloud_sync__CloudSync_run(port_, that);
 
@@ -1133,6 +1136,9 @@ external RustLibWasmModule get wasmModule;
 extension type RustLibWasmModule._(JSObject _) implements JSObject {
   external JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
   wire__crate__cloud_sync__CloudSync_cancel(int that);
+
+  external JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
+  wire__crate__cloud_sync__CloudSync_folder(int that);
 
   external void wire__crate__cloud_sync__CloudSync_run(
     NativePortType port_,

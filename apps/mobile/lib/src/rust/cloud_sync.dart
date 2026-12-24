@@ -14,6 +14,9 @@ abstract class CloudSync implements RustOpaqueInterface {
   /// again: prepare a new one.
   void cancel();
 
+  /// The folder on the phone with the synced photos, which the first sync creates.
+  String get folder;
+
   /// Sync the sidecars, then the smart previews. If another sync is running, this one waits for
   /// it first.
   Future<SyncOutcome> run();
