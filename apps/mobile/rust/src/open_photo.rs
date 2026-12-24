@@ -9,7 +9,7 @@ use rohditor_core::{
 };
 use rohditor_edit::EditRecipe;
 use rohditor_image::{DisplayRgbImage, ImageError, allocate_zeroed_u8};
-use rohditor_sidecar::{PhotoId, SidecarError, save_recipe};
+use rohditor_sidecar::{PhotoId, SidecarError, save_recipe_over};
 use rohditor_smartpreview::{
     SmartPreview, SmartPreviewError, read_smart_preview, smart_preview_path,
 };
@@ -43,7 +43,7 @@ pub struct OpenPhoto {
     defaults: EditRecipe,
     edit_lock: Option<EditLock>,
     history: Mutex<EditHistory>,
-    /// The edit in the sidecar. Held while writing, so that a later save never ends up below an
+    /// The edit in the sidecar, as this photo last read or wrote it. Held while writing, so that a later save never ends up below an
     /// earlier one.
     saved: Mutex<EditRecipe>,
     /// The phone cannot change the crop, so these stay.
@@ -127,11 +127,13 @@ impl OpenPhoto {
         });
     }
 
+    /// Save the edit if it changed. An edit that somebody else wrote to the sidecar since, such as
+    /// a sync, stays in it as a snapshot.
     pub(crate) fn write_sidecar(&self) -> Result<(), SidecarError> {
         let mut saved = locked(&self.saved);
         let recipe = locked(&self.history).recipe().clone();
         if recipe != *saved {
-            save_recipe(&self.id, &recipe)?;
+            save_recipe_over(&self.id, &recipe, Some(&*saved))?;
             *saved = recipe;
         }
         Ok(())
@@ -165,7 +167,9 @@ mod tests {
         EdgeRefinement, LocalAdjustments, LocalSettings, MaskLayer, NormalizedCropRect,
         WhiteBalance,
     };
-    use rohditor_sidecar::{load_edit, load_recipe, sidecar_path};
+    use rohditor_sidecar::{
+        CHANGED_EDIT_NAME, load_edit, load_recipe, load_snapshots, save_recipe, sidecar_path,
+    };
 
     use super::*;
     use crate::api::AdjustmentState;
@@ -372,6 +376,34 @@ mod tests {
         let saved = load_recipe(&id).expect("load").expect("an edit");
         assert_eq!(saved.light.shadows, 0.5);
         assert_eq!(saved.color.white_balance, WhiteBalance::AsShot);
+    }
+
+    #[test]
+    fn an_edit_that_arrives_while_the_photo_is_open_is_kept_as_a_snapshot() {
+        let folder = tempfile::tempdir().expect("scratch folder");
+        let edited = PhotoId::original(folder.path().join("a.ARW"));
+        let unedited = PhotoId::original(folder.path().join("b.ARW"));
+        save_recipe(&edited, &EditRecipe::default()).expect("save");
+        for id in [&edited, &unedited] {
+            write_smart_preview(id);
+            let photo = OpenPhoto::load(id).expect("open");
+            photo.drag(Adjustment::Exposure, 1.0);
+            photo.write_sidecar().expect("save");
+            let snapshots = || load_snapshots(id).expect("snapshots").snapshots;
+            assert!(snapshots().is_empty(), "our own edits need none");
+
+            save_recipe(id, &desktop_edit()).expect("save on the desktop");
+            photo.write_sidecar().expect("nothing to save");
+            assert_eq!(load_recipe(id).expect("load"), Some(desktop_edit()));
+            photo.drag(Adjustment::Exposure, 2.0);
+            photo.write_sidecar().expect("save");
+            let saved = load_recipe(id).expect("load").expect("an edit");
+            assert_eq!(saved.light.exposure_ev, 2.0);
+            let kept = snapshots();
+            assert_eq!(kept.len(), 1);
+            assert_eq!(kept[0].name, CHANGED_EDIT_NAME);
+            assert_eq!(kept[0].recipe, desktop_edit());
+        }
     }
 
     #[test]

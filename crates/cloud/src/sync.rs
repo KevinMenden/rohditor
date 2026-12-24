@@ -112,6 +112,7 @@ impl SyncFolder<'_> {
             report,
         };
         run.restore_lost_folder()?;
+        run.remove_partial_previews()?;
         let changes = run.remote_changes()?;
         run.apply_sidecar_changes(&changes.latest)?;
         run.apply_preview_changes(&changes.latest)?;

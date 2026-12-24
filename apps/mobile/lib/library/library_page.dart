@@ -41,6 +41,12 @@ class _LibraryPageState extends State<LibraryPage> {
   /// gets a new thumbnail.
   int _generation = 0;
 
+  /// Counts the reads, to drop the answer of one that a later one has overtaken.
+  int _reads = 0;
+
+  /// Whether the latest read is still running.
+  bool _reading = false;
+
   /// Counts the changes to single photos in the viewer, for the same reason.
   final _changes = <(String, int?), int>{};
 
@@ -75,10 +81,10 @@ class _LibraryPageState extends State<LibraryPage> {
       _rereads?.cancel();
       _rereads = null;
     } else {
-      _rereads ??= Timer.periodic(
-        _rereadInterval,
-        (_) => unawaited(_read(all: false)),
-      );
+      _rereads ??= Timer.periodic(_rereadInterval, (_) {
+        // A read that takes longer than the interval would be overtaken each time.
+        if (!_reading) unawaited(_read(all: false));
+      });
     }
     final (folder, version) = (sync.photoFolder, sync.photosVersion);
     if (_shown == (folder, version)) return;
@@ -109,6 +115,8 @@ class _LibraryPageState extends State<LibraryPage> {
   Future<void> _read({bool all = true}) async {
     final folder = widget.sync.photoFolder;
     if (folder == null) return;
+    final read = ++_reads;
+    _reading = true;
     List<Photo>? photos;
     String? error;
     try {
@@ -116,11 +124,13 @@ class _LibraryPageState extends State<LibraryPage> {
     } catch (caught) {
       error = '$caught';
     }
+    if (read == _reads) _reading = false;
     if (!mounted || folder != widget.sync.photoFolder) return;
     setState(() {
+      if (all) _generation++;
+      if (read != _reads) return;
       _photos = photos;
       _error = error;
-      if (all) _generation++;
     });
   }
 

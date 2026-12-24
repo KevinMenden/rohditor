@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:rohditor_mobile/cloud/onedrive_account.dart';
 import 'package:rohditor_mobile/cloud/photo_sync.dart';
+import 'package:rohditor_mobile/library/photo_tile.dart';
 import 'package:rohditor_mobile/main.dart';
 import 'package:rohditor_mobile/src/rust/api.dart';
 import 'package:rohditor_mobile/src/rust/frb_generated.dart';
@@ -45,6 +46,11 @@ void main() {
       ..syncs.clear()
       ..syncStatus = const SyncStatus(pending: [])
       ..syncRoot = folder;
+    rust.photosHold = null;
+    rust.writes = true;
+    rust.writeHold = null;
+    rust.written.clear();
+    rust.thumbnails.clear();
   });
 
   /// Start the app, with a chosen cloud folder if [synced].
@@ -131,6 +137,46 @@ void main() {
     expect(find.text('a.ARW'), findsOneWidget);
   });
 
+  testWidgets('a slow read does not undo a later one', (tester) async {
+    rust.photos = [_photo('a.ARW')];
+    await show(tester);
+    final slow = Completer<void>();
+    rust.photosHold = slow.future;
+    final refresh = tester.widget<RefreshIndicator>(
+      find.byType(RefreshIndicator),
+    );
+    final first = refresh.onRefresh();
+    rust.photosHold = null;
+    rust.photos = [_photo('a.ARW', rating: 5)];
+    await refresh.onRefresh();
+    slow.complete();
+    await first;
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.star), findsNWidgets(5));
+  });
+
+  testWidgets(
+    'a change that is not saved is reported after the viewer closed',
+    (tester) async {
+      rust.photos = [_photo('a.ARW')];
+      await show(tester);
+      await tester.tap(find.byType(Image));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      final hold = Completer<void>();
+      rust.writeHold = hold.future;
+      rust.writes = false;
+      await tester.tap(find.byIcon(Icons.star_border).first);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.byType(ViewerPage), findsNothing);
+      hold.complete();
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('Could not save: The disk is full'), findsOneWidget);
+    },
+  );
+
   testWidgets('a photo changed in the viewer is read again, the others stay', (
     tester,
   ) async {
@@ -174,6 +220,22 @@ void main() {
     await tester.pumpAndSettle();
     expect(rust.thumbnails, ['/photos/a.ARW', '/photos/a.ARW']);
     expect(find.text('Not synced yet'), findsOneWidget);
+  });
+
+  testWidgets('a slow read is not overtaken while a sync runs', (tester) async {
+    rust
+      ..photos = [_photo('a.ARW')]
+      ..onSync = ((_) => Completer<SyncOutcome>().future);
+    await show(tester, synced: true);
+    final hold = Completer<void>();
+    rust.photosHold = hold.future;
+    rust.photos = [_photo('a.ARW'), _photo('b.ARW')];
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pump(const Duration(seconds: 3));
+    hold.complete();
+    await tester.pump();
+    await tester.pump();
+    expect(find.byType(PhotoTile), findsNWidgets(2));
   });
 
   testWidgets('an empty grid says how the first sync ended', (tester) async {
