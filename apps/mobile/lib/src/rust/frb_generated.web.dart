@@ -613,6 +613,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       cst_encode_list_String(raw.pushed),
       cst_encode_list_String(raw.conflictCopies),
       cst_encode_list_String(raw.smartPreviews),
+      cst_encode_list_String(raw.luts),
       cst_encode_list_skipped_sidecar(raw.skipped),
       cst_encode_sync_end(raw.end),
       cst_encode_opt_String(raw.error),
@@ -1027,6 +1028,10 @@ class RustLibWire implements BaseWire {
   );
 
   JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
+  wire__crate__open_photo__OpenPhoto_missing_lut(int that) =>
+      wasmModule.wire__crate__open_photo__OpenPhoto_missing_lut(that);
+
+  JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
   wire__crate__open_photo__OpenPhoto_redo(int that) =>
       wasmModule.wire__crate__open_photo__OpenPhoto_redo(that);
 
@@ -1237,6 +1242,9 @@ extension type RustLibWasmModule._(JSObject _) implements JSObject {
     int that,
     int other_versions,
   );
+
+  external JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
+  wire__crate__open_photo__OpenPhoto_missing_lut(int that);
 
   external JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
   wire__crate__open_photo__OpenPhoto_redo(int that);

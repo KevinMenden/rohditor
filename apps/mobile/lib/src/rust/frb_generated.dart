@@ -69,7 +69,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => -2107375248;
+  int get rustContentHash => 507408747;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -114,6 +114,8 @@ abstract class RustLibApi extends BaseApi {
     required OpenPhoto that,
     required int otherVersions,
   });
+
+  String? crateOpenPhotoOpenPhotoMissingLut({required OpenPhoto that});
 
   void crateOpenPhotoOpenPhotoRedo({required OpenPhoto that});
 
@@ -551,6 +553,34 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(
         debugName: "OpenPhoto_keep_this_version",
         argNames: ["that", "otherVersions"],
+      );
+
+  @override
+  String? crateOpenPhotoOpenPhotoMissingLut({required OpenPhoto that}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          var arg0 =
+              cst_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhoto(
+                that,
+              );
+          return wire.wire__crate__open_photo__OpenPhoto_missing_lut(arg0);
+        },
+        codec: DcoCodec(
+          decodeSuccessData: dco_decode_opt_String,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateOpenPhotoOpenPhotoMissingLutConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateOpenPhotoOpenPhotoMissingLutConstMeta =>
+      const TaskConstMeta(
+        debugName: "OpenPhoto_missing_lut",
+        argNames: ["that"],
       );
 
   @override
@@ -1460,16 +1490,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   SyncOutcome dco_decode_sync_outcome(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 7)
-      throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
+    if (arr.length != 8)
+      throw Exception('unexpected arr length: expect 8 but see ${arr.length}');
     return SyncOutcome(
       pulled: dco_decode_list_String(arr[0]),
       pushed: dco_decode_list_String(arr[1]),
       conflictCopies: dco_decode_list_String(arr[2]),
       smartPreviews: dco_decode_list_String(arr[3]),
-      skipped: dco_decode_list_skipped_sidecar(arr[4]),
-      end: dco_decode_sync_end(arr[5]),
-      error: dco_decode_opt_String(arr[6]),
+      luts: dco_decode_list_String(arr[4]),
+      skipped: dco_decode_list_skipped_sidecar(arr[5]),
+      end: dco_decode_sync_end(arr[6]),
+      error: dco_decode_opt_String(arr[7]),
     );
   }
 
@@ -1962,6 +1993,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_pushed = sse_decode_list_String(deserializer);
     var var_conflictCopies = sse_decode_list_String(deserializer);
     var var_smartPreviews = sse_decode_list_String(deserializer);
+    var var_luts = sse_decode_list_String(deserializer);
     var var_skipped = sse_decode_list_skipped_sidecar(deserializer);
     var var_end = sse_decode_sync_end(deserializer);
     var var_error = sse_decode_opt_String(deserializer);
@@ -1970,6 +2002,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       pushed: var_pushed,
       conflictCopies: var_conflictCopies,
       smartPreviews: var_smartPreviews,
+      luts: var_luts,
       skipped: var_skipped,
       end: var_end,
       error: var_error,
@@ -2615,6 +2648,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_list_String(self.pushed, serializer);
     sse_encode_list_String(self.conflictCopies, serializer);
     sse_encode_list_String(self.smartPreviews, serializer);
+    sse_encode_list_String(self.luts, serializer);
     sse_encode_list_skipped_sidecar(self.skipped, serializer);
     sse_encode_sync_end(self.end, serializer);
     sse_encode_opt_String(self.error, serializer);
@@ -2697,7 +2731,7 @@ class CloudSyncImpl extends RustOpaque implements CloudSync {
   String get folder =>
       RustLib.instance.api.crateCloudSyncCloudSyncFolder(that: this);
 
-  /// Sync the sidecars, then the smart previews. If another sync is running, this one waits for
+  /// Sync the sidecars, then the LUTs and the smart previews. If another sync is running, this one waits for
   /// it first.
   Future<SyncOutcome> run() =>
       RustLib.instance.api.crateCloudSyncCloudSyncRun(that: this);
@@ -2752,8 +2786,8 @@ class OpenPhotoImpl extends RustOpaque implements OpenPhoto {
   int get height =>
       RustLib.instance.api.crateOpenPhotoOpenPhotoHeight(that: this);
 
-  /// Whether somebody else, such as a sync, changed the edit or the smart preview on disk, so
-  /// that the photo should be opened again.
+  /// Whether somebody else, such as a sync, changed the edit or the smart preview on disk
+  /// or brought the missing LUT, so that the photo should be opened again.
   Future<bool> isOutdated() =>
       RustLib.instance.api.crateOpenPhotoOpenPhotoIsOutdated(that: this);
 
@@ -2765,6 +2799,10 @@ class OpenPhotoImpl extends RustOpaque implements OpenPhoto {
         that: this,
         otherVersions: otherVersions,
       );
+
+  /// The name of the LUT of the edit if it is not on the phone. The photo is then shown without it.
+  String? get missingLut =>
+      RustLib.instance.api.crateOpenPhotoOpenPhotoMissingLut(that: this);
 
   void redo() => RustLib.instance.api.crateOpenPhotoOpenPhotoRedo(that: this);
 

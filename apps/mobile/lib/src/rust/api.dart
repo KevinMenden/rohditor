@@ -451,6 +451,9 @@ class SyncOutcome {
 
   /// Smart previews that were downloaded.
   final List<String> smartPreviews;
+
+  /// LUTs that were downloaded.
+  final List<String> luts;
   final List<SkippedSidecar> skipped;
   final SyncEnd end;
 
@@ -462,6 +465,7 @@ class SyncOutcome {
     required this.pushed,
     required this.conflictCopies,
     required this.smartPreviews,
+    required this.luts,
     required this.skipped,
     required this.end,
     this.error,
@@ -473,6 +477,7 @@ class SyncOutcome {
       pushed.hashCode ^
       conflictCopies.hashCode ^
       smartPreviews.hashCode ^
+      luts.hashCode ^
       skipped.hashCode ^
       end.hashCode ^
       error.hashCode;
@@ -486,6 +491,7 @@ class SyncOutcome {
           pushed == other.pushed &&
           conflictCopies == other.conflictCopies &&
           smartPreviews == other.smartPreviews &&
+          luts == other.luts &&
           skipped == other.skipped &&
           end == other.end &&
           error == other.error;

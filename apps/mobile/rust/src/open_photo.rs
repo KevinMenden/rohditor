@@ -19,6 +19,7 @@ use crate::adjustments;
 use crate::api::{Adjustment, EditLock, EditState, RenderedPhoto};
 use crate::edit_history::EditHistory;
 use crate::library::{StoredEdit, stored_edit};
+use crate::lut::PhotoLut;
 
 /// Why a photo cannot be shown.
 #[derive(Debug, thiserror::Error)]
@@ -43,6 +44,8 @@ pub struct OpenPhoto {
     /// What a reset goes back to. Only the settings the phone can change matter.
     defaults: EditRecipe,
     edit_lock: Option<EditLock>,
+    /// The phone cannot change the LUT, so this stays the one of the edit.
+    lut: PhotoLut,
     history: Mutex<EditHistory>,
     /// The edit in the sidecar, as this photo last read or wrote it. Held while writing, so that a later save never ends up below an
     /// earlier one.
@@ -62,6 +65,7 @@ impl OpenPhoto {
             defaults: adjustments::defaults(&preview.metadata().camera, &recipe),
             preview,
             edit_lock: lock,
+            lut: PhotoLut::load(id, &recipe),
             saved: Mutex::new(recipe.clone()),
             history: Mutex::new(EditHistory::new(recipe)),
             // A smart preview is at most 2560 pixels long.
@@ -70,7 +74,7 @@ impl OpenPhoto {
     }
 
     /// Whether the edit or the smart preview on disk is no longer the one this photo last read or
-    /// wrote.
+    /// wrote, or its LUT has arrived.
     pub(crate) fn differs_from_disk(&self) -> bool {
         let metadata = smart_preview_path(self.id.path())
             .and_then(|path| read_smart_preview_metadata(&path).ok());
@@ -83,6 +87,7 @@ impl OpenPhoto {
         metadata != *self.preview.metadata()
             || stored.recipe != *saved
             || stored.lock != self.edit_lock
+            || (self.lut.missing.is_some() && PhotoLut::load(&self.id, &saved).missing.is_none())
     }
 
     /// Returns whether they were deleted, which needs that this edit is still the one on disk.
@@ -105,6 +110,7 @@ impl OpenPhoto {
             &recipe,
             long_edge as usize,
             OutputPolicy::default(),
+            &self.lut.set,
             &CancellationToken::new(),
         )?)
     }
@@ -123,6 +129,10 @@ impl OpenPhoto {
 
     pub(crate) const fn lock_reason(&self) -> Option<EditLock> {
         self.edit_lock
+    }
+
+    pub(crate) fn missing_lut_name(&self) -> Option<&str> {
+        self.lut.missing.as_deref()
     }
 
     pub(crate) fn current_edit_state(&self) -> EditState {
@@ -190,9 +200,10 @@ fn to_rgba(image: &DisplayRgbImage<u8>) -> Result<Vec<u8>, ImageError> {
 mod tests {
     use rohditor_core::default_recipe;
     use rohditor_edit::{
-        EdgeRefinement, LocalAdjustments, LocalSettings, MaskLayer, NormalizedCropRect,
+        EdgeRefinement, LocalAdjustments, LocalSettings, LutLook, MaskLayer, NormalizedCropRect,
         WhiteBalance,
     };
+    use rohditor_lut::{content_hash, shared_lut_path};
     use rohditor_sidecar::{
         CHANGED_EDIT_NAME, load_edit, load_recipe, load_snapshots, save_recipe, sidecar_path,
     };
@@ -360,6 +371,50 @@ mod tests {
         let reopened = OpenPhoto::load(&id).expect("open");
         for (adjustment, value) in values {
             assert_eq!(state(&reopened, adjustment).value, value);
+        }
+    }
+
+    #[test]
+    fn a_photo_shows_its_lut_once_it_is_here_and_keeps_it_when_it_is_edited() {
+        let folder = tempfile::tempdir().expect("scratch folder");
+        let id = PhotoId::original(folder.path().join("a.ARW"));
+        write_smart_preview(&id);
+        let plain = OpenPhoto::load(&id).expect("open");
+        assert_eq!(plain.missing_lut_name(), None);
+
+        let black = format!("LUT_3D_SIZE 2\n{}", "0 0 0\n".repeat(8));
+        let look = LutLook {
+            name: "Night".to_owned(),
+            content_hash: content_hash(black.as_bytes()),
+            amount: 1.0,
+        };
+        let recipe = EditRecipe {
+            lut: Some(look.clone()),
+            ..default_recipe(None)
+        };
+        save_recipe(&id, &recipe).expect("save");
+        let without = OpenPhoto::load(&id).expect("open");
+        assert_eq!(without.missing_lut_name(), Some("Night"));
+        assert!(mean(&without.render_rgba(100).expect("render")) > 64.0);
+
+        let file = shared_lut_path(folder.path(), &look.content_hash);
+        std::fs::write(&file, &black[..20]).expect("half a file");
+        assert!(!without.differs_from_disk());
+        std::fs::write(&file, &black).expect("the whole file");
+        assert!(without.differs_from_disk());
+        let with = OpenPhoto::load(&id).expect("open");
+        assert_eq!(with.missing_lut_name(), None);
+        assert!(!with.differs_from_disk());
+        // Only the opacity is left.
+        assert_eq!(mean(&with.render_rgba(100).expect("render")), 63.75);
+
+        for (photo, exposure) in [(without, 1.0), (with, 2.0)] {
+            photo.drag(Adjustment::Exposure, exposure);
+            photo.reset(&[Adjustment::Contrast]);
+            photo.write_sidecar().expect("save");
+            let saved = load_recipe(&id).expect("load").expect("an edit");
+            assert_eq!(saved.light.exposure_ev, exposure as f32);
+            assert_eq!(saved.lut.as_ref(), Some(&look));
         }
     }
 
