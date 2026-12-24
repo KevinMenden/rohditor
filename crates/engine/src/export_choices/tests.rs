@@ -106,10 +106,8 @@ fn a_preset_is_the_starting_point_and_without_one_the_last_choices_are() {
 #[test]
 fn never_replacing_files_turns_overwrite_into_skip() {
     let mut choices = ExportChoices::default();
-    choices.options.overwrite = true;
     choices.naming.collision = CollisionPolicy::Overwrite;
     let safe = choices.without_overwriting();
-    assert!(!safe.options.overwrite);
     assert_eq!(safe.naming.collision, CollisionPolicy::Skip);
 
     let mut renaming = ExportChoices::default();

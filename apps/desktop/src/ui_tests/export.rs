@@ -6,10 +6,10 @@ use rohditor_engine::export_options::{ExportKind, SizeMode};
 
 use super::*;
 
-fn options(harness: &mut Harness) -> (ExportKind, SizeMode, bool) {
+fn options(harness: &mut Harness) -> (ExportKind, SizeMode) {
     harness.with_session(|session, _| {
         let options = session.export_options();
-        (options.kind, options.size_mode, options.overwrite)
+        (options.kind, options.size_mode)
     })
 }
 
@@ -40,7 +40,6 @@ fn the_export_dialog_offers_the_options_of_the_format() {
     harness.click("choice:sharpening:Matte");
     harness.click("choice:sharpening-strength:High");
     harness.click("choice:size:Long edge");
-    harness.click("toggle:overwrite");
     harness.capture("export-dialog");
 
     // Closing without exporting keeps the options of the last export.

@@ -78,7 +78,6 @@ pub struct ExportOptions {
     pub safe_metadata: bool,
     /// The photo's title, caption, keywords, creator and copyright.
     pub descriptive_metadata: bool,
-    pub overwrite: bool,
 }
 
 /// The JPEG quality a new export dialog starts with.
@@ -109,7 +108,6 @@ impl ExportOptions {
             dither: false,
             safe_metadata: true,
             descriptive_metadata: true,
-            overwrite: false,
         }
     }
 
@@ -152,7 +150,9 @@ impl ExportOptions {
                 ExportMetadataPolicy::None
             },
             descriptive_metadata: self.descriptive_metadata,
-            collision: CollisionPolicy::overwrite_if(self.overwrite),
+            // Never replaces by itself. The single export replaces a file only when the system's
+            // file chooser confirmed its name (`Session::export_to`); batches use their naming.
+            collision: CollisionPolicy::Skip,
             size: match self.size_mode {
                 SizeMode::Original => OutputSize::Original,
                 SizeMode::LongEdge => OutputSize::LongEdge {
@@ -207,7 +207,6 @@ mod tests {
             dither: true,
             safe_metadata: false,
             descriptive_metadata: false,
-            overwrite: true,
         }
         .core();
 
@@ -222,7 +221,7 @@ mod tests {
         assert_eq!(settings.dithering, DitherMode::Ordered8x8);
         assert_eq!(settings.metadata, ExportMetadataPolicy::None);
         assert!(!settings.descriptive_metadata);
-        assert_eq!(settings.collision, CollisionPolicy::Overwrite);
+        assert_eq!(settings.collision, CollisionPolicy::Skip);
         assert_eq!(
             settings.size,
             OutputSize::Fit {
@@ -292,5 +291,15 @@ mod tests {
             options.suggested_file_name(Path::new(".hidden")),
             ".hidden-edited.jpg"
         );
+    }
+
+    #[test]
+    fn choices_saved_with_the_removed_replace_switch_still_load() {
+        // Export settings and presets written before the switch was removed carry an
+        // `overwrite` flag, which is ignored and never replaces a file.
+        let saved = r#"{"kind":"png","overwrite":true}"#;
+        let options: ExportOptions = serde_json::from_str(saved).expect("old settings load");
+        assert_eq!(options.kind, ExportKind::Png);
+        assert_eq!(options.core().collision, CollisionPolicy::Skip);
     }
 }
