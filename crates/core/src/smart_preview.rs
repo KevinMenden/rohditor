@@ -15,7 +15,7 @@ use crate::default_recipe;
 ///
 /// One number instead of the algorithm versions themselves: those live in crates that the phone
 /// does not have. A test in `pipeline::smart_preview` fails when one of them changes without it.
-pub const SMART_PREVIEW_PIPELINE_VERSION: u32 = 2;
+pub const SMART_PREVIEW_PIPELINE_VERSION: u32 = 3;
 
 /// Hash of everything that decides a smart preview's pixels besides the RAW: the recipe sections
 /// that run before area reduction, the demosaic and [`SMART_PREVIEW_PIPELINE_VERSION`]. When it
@@ -121,7 +121,7 @@ mod tests {
             .collect();
         assert_eq!(
             hex,
-            "6a4191a4716c6d937a3d3754eb588a79cb203c46046d928a27190e78c9ca3d8a"
+            "61d20aa0300d727fe05f7c4ff7efe75a1c924590cfb5fb31153cf265e375a6d4"
         );
     }
 }

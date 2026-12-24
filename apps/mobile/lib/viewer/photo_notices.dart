@@ -8,6 +8,7 @@ class PhotoNotices extends StatelessWidget {
     super.key,
     required this.photo,
     required this.lock,
+    required this.missingLut,
     required this.enabled,
     required this.onUseOther,
     required this.onKeep,
@@ -15,6 +16,9 @@ class PhotoNotices extends StatelessWidget {
 
   final Photo photo;
   final EditLock? lock;
+
+  /// The name of the LUT that the photo is shown without.
+  final String? missingLut;
 
   /// Whether the versions can be changed now.
   final bool enabled;
@@ -28,6 +32,7 @@ class PhotoNotices extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final lock = this.lock;
+    final missingLut = this.missingLut;
     return Column(
       children: [
         if (lock != null)
@@ -37,6 +42,11 @@ class PhotoNotices extends StatelessWidget {
           })
         else if (photo.otherVersions > 0)
           _versions(photo.otherVersions),
+        if (missingLut != null)
+          _Notice(
+            'The LUT "$missingLut" is not on this phone, so the photo looks different on the '
+            'computer. Open the photo there to send the LUT.',
+          ),
         if (photo.smartPreview == SmartPreviewStatus.outOfDate)
           const _Notice(
             'This preview is older than the edit, so the photo may look different on the '

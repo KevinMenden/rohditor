@@ -1,9 +1,9 @@
-//! Robust chroma corrections measured on the clean border ring of each
+//! Robust channel ratios measured on the clean border ring of each
 //! clipped region, plus an image-wide pool for regions without enough
 //! border evidence.
 //!
-//! The Opposed model is `estimate = reference(target) + correction`. A
-//! border cell supplies one correction sample per `(channel, support set)`
+//! The Opposed model is `estimate = reference(target) * ratio`. A
+//! border cell supplies one ratio sample per `(channel, support set)`
 //! pair (see [`crate::support`]); the support set must match the target's
 //! because the reference differs by set. Samples are reduced with a trimmed
 //! mean using fixed-size accumulators per region, so memory stays bounded
@@ -13,107 +13,29 @@
 //! floating-point accumulation order never depends on the thread count.
 
 use crate::cells::{CellSummaries, allocation_error};
+use crate::interior_evidence;
 use crate::regions::Regions;
 use crate::support::{self, ChannelMask};
+use crate::trimmed_mean::{Pass, Slot};
 use crate::{CancellationCheck, ChannelDetectionLevels, HighlightError, checkpoint};
 
 /// Non-empty subsets of the two opposing channels, per target channel.
 pub(crate) const PATTERNS_PER_CHANNEL: usize = 3;
 /// Accumulators per region: 3 target channels x 3 support sets.
 pub(crate) const SLOTS_PER_REGION: usize = 3 * PATTERNS_PER_CHANNEL;
-/// A region (or the global pool) needs this many border samples to be used.
-const MIN_BORDER_CELLS: u32 = 3;
-/// Samples further than this many standard deviations from the mean are
-/// dropped from the trimmed mean (edge pollution from a differently colored
-/// neighbour, noise outliers).
-const TRIM_DEVIATIONS: f64 = 2.0;
-/// Absolute floor on the trimming tolerance so identical samples all survive
-/// f32 rounding.
-const TRIM_FLOOR: f32 = 1e-5;
 /// A border cell only describes the clipped object if its own value in the
 /// corrected channel is near the clip level: right outside a continuous
 /// shoulder the channel has only just dropped below clipping. A much darker
 /// ring cell sits across a sharp edge in the background, where the
-/// chromatic offset says nothing about the blown interior.
-const BORDER_MIN_FRACTION: f32 = 0.5;
-const CHECKPOINT_ROWS: usize = 64;
-
-/// The two scans over the ring: moments first, then the trimmed sums.
-#[derive(Clone, Copy)]
-enum Pass {
-    Moments,
-    Trim,
-}
-
-/// Fixed-size accumulator for one `(region, channel, support set)` trimmed
-/// mean. `accum` is reused by each pass (sum, then sum of the kept samples)
-/// and so is `second_accum` (sum of squares, then the sum of the kept
-/// samples' support-channel log ratios).
-#[derive(Debug, Clone, Copy, Default)]
-struct Slot {
-    count: u32,
-    kept: u32,
-    accum: f64,
-    /// Pass 1: sum of squares. Pass 2: sum of the kept samples' log ratios
-    /// of the two support channels (two-channel support only), so the target
-    /// can check that the border is the same color.
-    second_accum: f64,
-    mean: f32,
-    tolerance: f32,
-}
-
-impl Slot {
-    fn add(&mut self, pass: Pass, value: f32, log_ratio: Option<f32>) {
-        let wide = f64::from(value);
-        match pass {
-            Pass::Moments => {
-                self.count += 1;
-                self.accum += wide;
-                self.second_accum += wide * wide;
-            }
-            Pass::Trim => {
-                if (value - self.mean).abs() <= self.tolerance {
-                    self.kept += 1;
-                    self.accum += wide;
-                    self.second_accum += f64::from(log_ratio.unwrap_or(0.0));
-                }
-            }
-        }
-    }
-
-    /// Turn the pass-1 moments into the trimming window and clear the
-    /// accumulators for pass 2.
-    fn finish_moments(&mut self) {
-        if self.count != 0 {
-            let count = f64::from(self.count);
-            let mean = self.accum / count;
-            let variance = (self.second_accum / count - mean * mean).max(0.0);
-            self.mean = mean as f32;
-            self.tolerance = (TRIM_DEVIATIONS * variance.sqrt()) as f32 + TRIM_FLOOR;
-        }
-        self.accum = 0.0;
-        self.second_accum = 0.0;
-    }
-
-    /// The trimmed mean (and mean support ratio), if there were enough
-    /// samples.
-    fn value(&self, has_ratio: bool) -> Option<BorderCorrection> {
-        if self.count < MIN_BORDER_CELLS || self.kept == 0 {
-            return None;
-        }
-        let kept = f64::from(self.kept);
-        Some(BorderCorrection {
-            offset: (self.accum / kept) as f32,
-            support_log_ratio: has_ratio.then(|| (self.second_accum / kept) as f32),
-        })
-    }
-}
+/// color says nothing about the blown interior.
+pub(crate) const BORDER_MIN_FRACTION: f32 = 0.5;
+pub(crate) const CHECKPOINT_ROWS: usize = 64;
 
 /// A region's (or the pool's) robust border estimate for one target.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BorderCorrection {
-    /// Trimmed-mean offset of the target channel above its opposing reference.
-    pub offset: f32,
+    /// Trimmed-mean ratio of the target channel to its opposing reference.
+    pub ratio: f32,
     /// Mean `log2` ratio of the two support channels over the same border
     /// samples; `None` unless the support set has two channels.
     pub support_log_ratio: Option<f32>,
@@ -189,7 +111,11 @@ impl WantedSlots {
 /// Border corrections for every region plus the global pool (group 0).
 #[derive(Debug)]
 pub(crate) struct RegionCorrections {
+    /// Evidence from the clean border rings.
     slots: Vec<Slot>,
+    /// Better evidence for single-channel support, from inside the regions;
+    /// `None` when no site needs it (see [`crate::interior_evidence`]).
+    interior: Option<Vec<Slot>>,
 }
 
 impl RegionCorrections {
@@ -202,11 +128,7 @@ impl RegionCorrections {
         let slot_count = (regions.count() as usize + 1)
             .checked_mul(SLOTS_PER_REGION)
             .ok_or_else(|| allocation_error(usize::MAX))?;
-        let mut slots = Vec::new();
-        slots
-            .try_reserve_exact(slot_count)
-            .map_err(|_| allocation_error(slot_count))?;
-        slots.resize(slot_count, Slot::default());
+        let mut slots = empty_slots(slot_count)?;
         let wanted = WantedSlots::scan(summaries, regions, levels, cancellation)?;
 
         for pass in [Pass::Moments, Pass::Trim] {
@@ -235,16 +157,16 @@ impl RegionCorrections {
                             if !for_region && !for_pool {
                                 continue;
                             }
-                            let Some(value) = support::correction(cell, channel, support, levels)
+                            let Some(value) = support::target_ratio(cell, channel, support, levels)
                             else {
                                 continue;
                             };
-                            let ratio = support::support_log_ratio(cell, support);
+                            let log_ratio = support::support_log_ratio(cell, support);
                             if for_region {
-                                slots[region_base + offset].add(pass, value, ratio);
+                                slots[region_base + offset].add(pass, value, log_ratio);
                             }
                             if for_pool {
-                                slots[offset].add(pass, value, ratio);
+                                slots[offset].add(pass, value, log_ratio);
                             }
                         }
                     }
@@ -257,12 +179,29 @@ impl RegionCorrections {
             }
         }
         checkpoint(cancellation)?;
-        Ok(Self { slots })
+        let mut corrections = Self {
+            slots,
+            interior: None,
+        };
+        if (0..SLOTS_PER_REGION).any(|offset| !is_two_channel(offset) && wanted.pool_wants(offset))
+        {
+            let interior = interior_evidence::measure(
+                summaries,
+                regions,
+                levels,
+                &corrections,
+                empty_slots(slot_count)?,
+                cancellation,
+            )?;
+            corrections.interior = Some(interior);
+        }
+        Ok(corrections)
     }
 
     /// Correction for a target of `channel` with opposing `support` inside
-    /// region `label`: the region's own border estimate, else the global
-    /// pool, else `None`.
+    /// region `label`: the region's own evidence, else the global pool, else
+    /// `None`. For single-channel support, evidence from inside regions comes
+    /// before evidence from their borders.
     pub(crate) fn lookup(
         &self,
         label: u32,
@@ -276,17 +215,36 @@ impl RegionCorrections {
     /// [`Self::lookup`] by slot index `channel * 3 + pattern`, where
     /// `pattern` follows [`support_patterns`].
     pub(crate) fn lookup_slot(&self, label: u32, offset: usize) -> Option<BorderCorrection> {
-        // Only the two-channel pattern (the last one) carries a ratio.
-        let has_ratio = offset % PATTERNS_PER_CHANNEL == PATTERNS_PER_CHANNEL - 1;
-        self.slots[label as usize * SLOTS_PER_REGION + offset]
-            .value(has_ratio)
-            .or_else(|| self.slots[offset].value(has_ratio))
+        let has_ratio = is_two_channel(offset);
+        [label as usize, 0].into_iter().find_map(|group| {
+            let index = group * SLOTS_PER_REGION + offset;
+            self.interior
+                .as_ref()
+                .and_then(|interior| interior[index].value(has_ratio))
+                .or_else(|| self.slots[index].value(has_ratio))
+        })
     }
 }
 
-/// Logical bytes of the accumulators for the worst-case region count.
+fn empty_slots(count: usize) -> Result<Vec<Slot>, HighlightError> {
+    let mut slots = Vec::new();
+    slots
+        .try_reserve_exact(count)
+        .map_err(|_| allocation_error(count))?;
+    slots.resize(count, Slot::default());
+    Ok(slots)
+}
+
+/// True for the slots whose support set has two channels: the last pattern of
+/// each target channel, the only one that carries a support ratio.
+fn is_two_channel(offset: usize) -> bool {
+    offset % PATTERNS_PER_CHANNEL == PATTERNS_PER_CHANNEL - 1
+}
+
+/// Logical bytes of the accumulators (border and interior) for the worst-case
+/// region count.
 pub(crate) fn scratch_bytes(cell_width: usize, cell_height: usize) -> Option<usize> {
-    let per_region = SLOTS_PER_REGION
+    let per_region = (2 * SLOTS_PER_REGION)
         .checked_mul(std::mem::size_of::<Slot>())?
         .checked_add(std::mem::size_of::<u16>())?;
     crate::regions::max_regions(cell_width, cell_height)?.checked_mul(per_region)
@@ -300,7 +258,7 @@ fn support_patterns(channel: usize) -> [ChannelMask; PATTERNS_PER_CHANNEL] {
     [1 << first, 1 << second, (1 << first) | (1 << second)]
 }
 
-fn pattern_position(channel: usize, support: ChannelMask) -> Option<usize> {
+pub(crate) fn pattern_position(channel: usize, support: ChannelMask) -> Option<usize> {
     support_patterns(channel)
         .iter()
         .position(|&pattern| pattern == support)

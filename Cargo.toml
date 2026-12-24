@@ -38,6 +38,7 @@ resolver = "3"
 version = "0.16.0"
 edition = "2024"
 rust-version = "1.100"
+# The phone app and the crates it uses are MPL-2.0 and say so in their own manifests.
 license = "GPL-3.0-or-later"
 publish = false
 

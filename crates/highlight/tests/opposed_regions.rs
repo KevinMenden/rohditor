@@ -21,7 +21,7 @@ fn options() -> OpposedOptions {
             green: LEVEL,
             blue: LEVEL,
         },
-        neutral_ceiling: None,
+        neutral_white: None,
     }
 }
 
@@ -66,9 +66,9 @@ fn large_region_color(cx: usize, cy: usize) -> [f32; 3] {
     }
 }
 
-/// `reference(target support) + border correction` for the fixtures above.
+/// `reference(target support) * border ratio` for the fixtures above.
 fn expected_green() -> f32 {
-    reference(INTERIOR[0], INTERIOR[2]) + (SHOULDER[1] - reference(SHOULDER[0], SHOULDER[2]))
+    reference(INTERIOR[0], INTERIOR[2]) * (SHOULDER[1] / reference(SHOULDER[0], SHOULDER[2]))
 }
 
 #[test]
@@ -246,4 +246,84 @@ fn scratch_bytes_cover_the_region_state_and_fail_checked() {
     // At least one `u32` label per cell on top of the cell summaries.
     assert!(opposed >= 4 * cells, "{opposed} labels-only floor");
     assert_eq!(opposed_scratch_bytes(usize::MAX, usize::MAX), None);
+}
+
+/// A neutral object seen by a sensor with these channel sensitivities: green
+/// clips first, then blue, and red last.
+const SENSITIVITY: [f32; 3] = [0.4, 1.0, 0.6];
+
+/// A square neutral glow whose brightness rises by 10% per cell towards the
+/// middle, on a background of another color. `clipped` limits it to the sensor
+/// range.
+fn neutral_glow(clipped: bool) -> MosaicImage<f32> {
+    mosaic_from_cells(41, 41, move |cx, cy| {
+        let distance = cx.abs_diff(20).max(cy.abs_diff(20));
+        if distance > 14 {
+            return [0.3, 0.2, 0.05];
+        }
+        let brightness = 0.55 * 1.1_f32.powi(14 - distance as i32);
+        SENSITIVITY.map(|channel| {
+            let value = channel * brightness;
+            if clipped { value.min(1.0) } else { value }
+        })
+    })
+}
+
+/// Issue #408: the estimates must follow the brightness of the object. Green
+/// that stays too low turns into a magenta ring after white balance.
+#[test]
+fn a_neutral_glow_stays_neutral_through_every_clipping_stage() {
+    let truth = neutral_glow(false);
+    let output = reconstruct_opposed(neutral_glow(true), options()).expect("reconstruction");
+    assert_eq!(output.stats.fully_unsupported_sites, 0, "red must survive");
+    // Both the green-only band and the core, where blue is clipped as well.
+    assert!(output.stats.suspected_by_channel[1] > 2 * output.stats.suspected_by_channel[2]);
+    assert!(output.stats.suspected_by_channel[2] > 0);
+    for y in 0..truth.height() {
+        for x in 0..truth.width() {
+            let error = output.mosaic.sample(x, y) / truth.sample(x, y) - 1.0;
+            assert!(error.abs() < 0.01, "({x}, {y}) is off by {error}");
+        }
+    }
+}
+
+/// The same sky in front of which branches end: around it, the border has
+/// more red and less blue. Green fits both, so the band where only green is
+/// clipped comes out right, but the border's own ratios to red do not
+/// describe the sky.
+const BRANCH: [f32; 3] = [0.5 * 0.8, 0.8, 0.48 * 0.8];
+
+fn sky_behind_branches(clipped: bool) -> MosaicImage<f32> {
+    mosaic_from_cells(41, 33, move |cx, cy| {
+        let depth = [cx.checked_sub(5), cy.checked_sub(9)];
+        let depth = [
+            depth[0],
+            depth[1],
+            28_usize.checked_sub(cx),
+            25_usize.checked_sub(cy),
+        ];
+        let Some(depth) = depth.into_iter().min().flatten() else {
+            return BRANCH;
+        };
+        // Green alone clips in the outer five cells, blue as well inside.
+        let brightness = if depth < 5 { 1.4 } else { 1.9 };
+        SENSITIVITY.map(|channel| {
+            let value = channel * brightness;
+            if clipped { value.min(1.0) } else { value }
+        })
+    })
+}
+
+#[test]
+fn a_two_channel_core_takes_its_color_from_inside_the_region() {
+    let truth = sky_behind_branches(false);
+    let output = reconstruct_opposed(sky_behind_branches(true), options()).expect("sky");
+    assert_eq!(output.stats.fallback_sites, 0);
+    assert!(output.stats.suspected_by_channel[2] > 0, "blue must clip");
+    for y in 0..truth.height() {
+        for x in 0..truth.width() {
+            let error = output.mosaic.sample(x, y) / truth.sample(x, y) - 1.0;
+            assert!(error.abs() < 0.02, "({x}, {y}) is off by {error}");
+        }
+    }
 }

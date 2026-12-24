@@ -178,6 +178,8 @@ impl Session {
                 self.queue_preview();
             }
         }
+        // The phone app may be waiting for a copy of it.
+        self.refresh_open_smart_preview();
         self.tick(cx);
     }
 }

@@ -48,8 +48,8 @@ allow = [
 ]
 confidence-threshold = 0.9
 
-# The workspace crates are not published (`publish = false`); only the root package
-# declares GPL-3.0-or-later.
+# The workspace crates are not published (`publish = false`). They are GPL-3.0-or-later, except
+# the phone app and the crates it uses, which are MPL-2.0 (scripts/check.sh checks those).
 [licenses.private]
 ignore = true
 

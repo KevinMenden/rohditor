@@ -24,6 +24,13 @@ Rohditor reads 3D LUTs in the `.cube` format. If it cannot use a file, a message
 Choose **Remove LUT…** next to **Look**, then the LUT. Photos that use it keep it in their edit, but
 are shown and exported without it. Import the same file again to get the look back.
 
+## In the phone app
+
+With **Write smart previews** on in the [settings](../reference/settings.md), Rohditor also copies
+the LUT of each photo you open next to it, as a `.rohlut` file. The phone app downloads and applies
+it. Until it arrives, a note under the photo names it. You cannot change the LUT on the phone.
+Removing a LUT on the computer leaves these copies, so the phone keeps applying it.
+
 ## Tips
 
 - The look comes after the other color settings, so **Exposure** and **White balance** still work as

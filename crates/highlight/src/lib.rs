@@ -7,11 +7,13 @@
 mod cells;
 mod clip;
 mod detect;
+mod interior_evidence;
 mod opposed;
 mod region_correction;
 mod region_tables;
 mod regions;
 mod support;
+mod trimmed_mean;
 
 pub use clip::{ClipOutput, clip, clip_cancellable};
 pub use detect::{
@@ -33,12 +35,14 @@ pub const DETECTION_SAFETY_MARGIN: f32 = 0.987;
 
 /// Version of the deterministic Opposed estimator used in recipe/cache
 /// identities. Numerical contract changes must increment this value.
-/// v2: suspected sites that reconstruction did not raise are lowered to the
-/// optional WB-aware `neutral_ceiling` (issue #65).
+/// v2: suspected sites that reconstruction did not raise are lowered to an
+/// optional WB-aware neutral ceiling (issue #65).
 /// v3: region-aware correction from clipped-region border rings with an
 /// image-wide fallback, blended with the local search (issue #66).
 /// v4: detection levels carry the fixed [`DETECTION_SAFETY_MARGIN`] (issue #64).
-pub const OPPOSED_ALGORITHM_VERSION: u8 = 4;
+/// v5: channel ratios instead of additive offsets, estimates below the sample
+/// keep the sample, and fully blown cells become `neutral_white` (issue #408).
+pub const OPPOSED_ALGORITHM_VERSION: u8 = 5;
 
 /// Version of the deterministic Clip operation used in backend/cache identities.
 /// Numerical contract changes must increment this value.
@@ -199,17 +203,17 @@ impl HighlightExecution {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct OpposedOptions {
     pub detection_levels: ChannelDetectionLevels,
-    /// WB-aware neutral ceiling per channel, computed from the as-shot white
-    /// balance by the caller; `None` disables neutralisation. Values are
-    /// camera-native (pre-WB) — suspected sites that reconstruction did not
-    /// raise are lowered to this ceiling so they land neutral after the
-    /// as-shot balance, mirroring Clip's common-ceiling rule (issue #65).
+    /// Camera-native (pre-WB) samples of the white that fully blown cells are
+    /// set to, computed from the as-shot white balance by the caller;
+    /// `None` leaves them as they are. After the as-shot balance all three
+    /// channels are equal, at the level where the last channel of a neutral
+    /// object clips. No channel is below its detection level.
     ///
-    /// Because the ceiling derives from as-shot metadata (constant per file)
+    /// Because the white derives from as-shot metadata (constant per file)
     /// and never from the recipe, a big user white-balance change can leave a
     /// slight tint in fully blown areas — the same trade-off the demosaic
     /// stage documents for `demosaic_balance` in `rohditor-core`.
-    pub neutral_ceiling: Option<ChannelClipLevels>,
+    pub neutral_white: Option<ChannelClipLevels>,
 }
 
 /// Counts produced by Opposed / local-inpainting reconstruction.
@@ -222,8 +226,8 @@ pub struct OpposedStats {
     pub changed_sites: usize,
     pub fallback_sites: usize,
     pub fully_unsupported_sites: usize,
-    /// Sites the neutraliser lowered strictly below their input to the
-    /// `neutral_ceiling`; zero when the option is `None`.
+    /// Fully unsupported sites moved to the `neutral_white`; zero when the
+    /// option is `None`.
     pub neutralised_sites: usize,
     pub suspected_by_channel: [usize; 3],
 }

@@ -13,6 +13,7 @@ on:
       - "crates/detail/**"
       - "crates/edit/**"
       - "crates/image/**"
+      - "crates/lut/**"
       - "crates/mask/**"
       - "crates/neural/**"
       - "crates/plugin/**"

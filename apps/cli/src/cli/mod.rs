@@ -112,6 +112,7 @@ pub(crate) fn run() -> Result<()> {
             corpus,
             output,
             demosaic,
+            exposure,
             full_exports,
             force,
         } => highlight_compare(
@@ -119,6 +120,7 @@ pub(crate) fn run() -> Result<()> {
             &corpus,
             &output,
             demosaic.into(),
+            exposure,
             full_exports,
             force,
         ),

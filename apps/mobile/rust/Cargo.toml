@@ -3,6 +3,7 @@ name = "rohditor-mobile"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license = "MPL-2.0"
 publish.workspace = true
 
 [lib]
@@ -19,6 +20,7 @@ rohditor-cloud = { path = "../../../crates/cloud" }
 rohditor-core = { path = "../../../crates/core", default-features = false }
 rohditor-edit = { path = "../../../crates/edit" }
 rohditor-image = { path = "../../../crates/image" }
+rohditor-lut = { path = "../../../crates/lut" }
 rohditor-sidecar = { path = "../../../crates/sidecar" }
 rohditor-smartpreview = { path = "../../../crates/smartpreview" }
 serde_json.workspace = true

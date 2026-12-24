@@ -1,6 +1,6 @@
 // GPU port of Opposed highlight handling (rohditor-highlight `opposed.rs`,
-// algorithm version 4). The cell and per-site steps run here; the region
-// labels and border corrections between them are computed on the CPU from
+// algorithm version 5). The cell and per-site steps run here; the region
+// labels and border ratios between them are computed on the CPU from
 // the downloaded cell grid and uploaded as `labels` and `corrections`.
 // Constants and decision rules mirror `opposed.rs` and `support.rs` exactly.
 
@@ -19,13 +19,13 @@ struct OpposedParameters {
     tile_layer: u32,
     tile_extent_x: u32,
     tile_extent_y: u32,
-    has_neutral_ceiling: u32,
+    has_neutral_white: u32,
     _padding0: u32,
     _padding1: u32,
     // Bit patterns of the red, green and blue detection levels.
     detection_bits: vec4<u32>,
-    // Bit patterns of the red, green and blue neutral ceilings.
-    ceiling_bits: vec4<u32>,
+    // Bit patterns of the red, green and blue neutral white samples.
+    white_bits: vec4<u32>,
 };
 
 // Means of the unclipped positive samples per channel; flags bits 0..3 mark
@@ -63,7 +63,7 @@ const CROSS_CHANNEL_TOLERANCE_EV: f32 = 0.75;
 @group(0) @binding(4) var reconstructed_output: texture_storage_2d_array<r32float, write>;
 @group(0) @binding(5) var<storage, read> cells: array<Cell>;
 @group(0) @binding(6) var<storage, read> labels: array<u32>;
-// Per (label, slot): offset, support log ratio, has value, has ratio.
+// Per (label, slot): channel ratio, support log ratio, has value, has ratio.
 @group(0) @binding(7) var<storage, read> corrections: array<vec4<f32>>;
 
 fn bayer_channel(pattern: u32, x: u32, y: u32) -> u32 {
@@ -221,7 +221,7 @@ fn reference(cell: Cell, support: u32) -> Maybe {
     return Maybe(root * root * root, true);
 }
 
-fn correction(cell: Cell, target_channel: u32, support: u32) -> Maybe {
+fn target_ratio(cell: Cell, target_channel: u32, support: u32) -> Maybe {
     if !is_bright_clean(cell, target_channel) {
         return Maybe(0.0, false);
     }
@@ -234,7 +234,7 @@ fn correction(cell: Cell, target_channel: u32, support: u32) -> Maybe {
     if !base.ok {
         return Maybe(0.0, false);
     }
-    let value = cell.means[target_channel] - base.value;
+    let value = cell.means[target_channel] / base.value;
     return Maybe(value, is_finite(value));
 }
 
@@ -249,27 +249,27 @@ fn support_log_ratio(cell: Cell, support: u32) -> Maybe {
     return Maybe(log2(ratio), true);
 }
 
-fn chromaticity_agrees(support: u32, target_ratio: Maybe, evidence: Maybe) -> bool {
+fn chromaticity_agrees(support: u32, support_ratio: Maybe, evidence: Maybe) -> bool {
     if countOneBits(support) < 2u {
         return true;
     }
-    return target_ratio.ok && evidence.ok
-        && abs(target_ratio.value - evidence.value) <= CROSS_CHANNEL_TOLERANCE_EV;
+    return support_ratio.ok && evidence.ok
+        && abs(support_ratio.value - evidence.value) <= CROSS_CHANNEL_TOLERANCE_EV;
 }
 
-struct LocalCorrection {
+struct LocalRatio {
     value: f32,
     radius: u32,
     ok: bool,
 };
 
-fn local_correction(
+fn local_ratio(
     target_channel: u32,
     support: u32,
-    target_ratio: Maybe,
+    support_ratio: Maybe,
     target_x: u32,
     target_y: u32,
-) -> LocalCorrection {
+) -> LocalRatio {
     var values: array<f32, 48>;
     var count = 0u;
     for (var radius = FIRST_RADIUS; radius <= LAST_RADIUS; radius++) {
@@ -290,12 +290,12 @@ fn local_correction(
                 if !is_usable(candidate, target_channel) || !is_clean(candidate, target_channel) {
                     continue;
                 }
-                let value = correction(candidate, target_channel, support);
+                let value = target_ratio(candidate, target_channel, support);
                 if !value.ok {
                     continue;
                 }
                 let ratio = support_log_ratio(candidate, support);
-                if !chromaticity_agrees(support, target_ratio, ratio) {
+                if !chromaticity_agrees(support, support_ratio, ratio) {
                     continue;
                 }
                 if count < MAX_CANDIDATES {
@@ -320,10 +320,10 @@ fn local_correction(
             if count % 2u == 0u {
                 median = (values[middle - 1u] + values[middle]) * 0.5;
             }
-            return LocalCorrection(median, radius, true);
+            return LocalRatio(median, radius, true);
         }
     }
-    return LocalCorrection(0.0, 0u, false);
+    return LocalRatio(0.0, 0u, false);
 }
 
 /// `local_weight`: 1 at the border, falling towards the region estimate.
@@ -350,13 +350,13 @@ fn estimate_site(target_cell: Cell, channel: u32, target_x: u32, target_y: u32) 
     if !target_reference.ok {
         return Maybe(0.0, false);
     }
-    let target_ratio = support_log_ratio(target_cell, support);
-    let local = local_correction(channel, support, target_ratio, target_x, target_y);
+    let support_ratio = support_log_ratio(target_cell, support);
+    let local = local_ratio(channel, support, support_ratio, target_x, target_y);
 
     let label = labels[target_y * parameters.cell_width + target_x];
     let entry = corrections[label * 9u + channel * 3u + support_pattern(channel, support)];
     let border_ratio = Maybe(entry.y, entry.w != 0.0);
-    let has_region = entry.z != 0.0 && chromaticity_agrees(support, target_ratio, border_ratio);
+    let has_region = entry.z != 0.0 && chromaticity_agrees(support, support_ratio, border_ratio);
 
     var value = 0.0;
     if local.ok && has_region {
@@ -369,20 +369,20 @@ fn estimate_site(target_cell: Cell, channel: u32, target_x: u32, target_y: u32) 
     } else {
         return Maybe(0.0, false);
     }
-    let estimate = target_reference.value + value;
+    let estimate = target_reference.value * value;
     return Maybe(estimate, is_finite(estimate) && estimate > 0.0);
 }
 
-fn neutralise(sample: f32, channel: u32) -> f32 {
-    if parameters.has_neutral_ceiling == 0u {
+/// `set_to_white`: the neutral white of a fully blown cell.
+fn neutral_white(sample: f32, channel: u32) -> f32 {
+    if parameters.has_neutral_white == 0u {
         return sample;
     }
-    let limit = bitcast<f32>(parameters.ceiling_bits[channel]);
-    if sample > limit {
+    let white = bitcast<f32>(parameters.white_bits[channel]);
+    if sample != white {
         atomicAdd(&counters[NEUTRALISED], 1u);
-        return limit;
     }
-    return sample;
+    return white;
 }
 
 fn reconstructed_sample(sample: f32, x: u32, y: u32) -> f32 {
@@ -408,8 +408,9 @@ fn reconstructed_sample(sample: f32, x: u32, y: u32) -> f32 {
         atomicAdd(&counters[FALLBACK], 1u);
         if support_count == 0u {
             atomicAdd(&counters[FULLY_UNSUPPORTED], 1u);
+            return neutral_white(sample, channel);
         }
-        return neutralise(sample, channel);
+        return sample;
     }
     atomicAdd(&counters[RECONSTRUCTED], 1u);
     let bounded = min(estimate.value, MAXIMUM_ESTIMATE_MULTIPLIER * level);
@@ -417,7 +418,7 @@ fn reconstructed_sample(sample: f32, x: u32, y: u32) -> f32 {
         atomicAdd(&counters[CHANGED], 1u);
         return bounded;
     }
-    return neutralise(sample, channel);
+    return sample;
 }
 
 @compute @workgroup_size(8, 8, 1)

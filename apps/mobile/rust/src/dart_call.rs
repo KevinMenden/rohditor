@@ -19,6 +19,7 @@ pub(crate) fn wait<T>(answer: DartFnFuture<anyhow::Result<T>>) -> anyhow::Result
     wait_for(answer, TIMEOUT)
 }
 
+// Not with `pin!`: the bridge's code generator cannot read what it expands to.
 fn wait_for<T>(
     mut answer: DartFnFuture<anyhow::Result<T>>,
     timeout: Duration,

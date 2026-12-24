@@ -166,6 +166,8 @@ pub struct SyncOutcome {
     pub conflict_copies: Vec<String>,
     /// Smart previews that were downloaded.
     pub smart_previews: Vec<String>,
+    /// LUTs that were downloaded.
+    pub luts: Vec<String>,
     pub skipped: Vec<SkippedSidecar>,
     pub end: SyncEnd,
     /// Text to show if the sync failed or the user has to sign in.
@@ -293,7 +295,7 @@ impl CloudSync {
         self.photo_folder().to_string_lossy().into_owned()
     }
 
-    /// Sync the sidecars, then the smart previews. If another sync is running, this one waits for
+    /// Sync the sidecars, then the LUTs and the smart previews. If another sync is running, this one waits for
     /// it first.
     pub fn run(&self) -> SyncOutcome {
         self.sync()
@@ -350,6 +352,12 @@ impl OpenPhoto {
         self.lock_reason()
     }
 
+    /// The name of the LUT of the edit if it is not on the phone. The photo is then shown without it.
+    #[flutter_rust_bridge::frb(sync, getter)]
+    pub fn missing_lut(&self) -> Option<String> {
+        self.missing_lut_name().map(str::to_owned)
+    }
+
     /// Delete the other versions of the photo, of which the user knows `other_versions`. Nothing is
     /// deleted if this version is no longer the one on disk or there are more: open the photo again
     /// to show what there is.
@@ -359,8 +367,8 @@ impl OpenPhoto {
             .map_err(|error| error.to_string())
     }
 
-    /// Whether somebody else, such as a sync, changed the edit or the smart preview on disk, so
-    /// that the photo should be opened again.
+    /// Whether somebody else, such as a sync, changed the edit or the smart preview on disk
+    /// or brought the missing LUT, so that the photo should be opened again.
     pub fn is_outdated(&self) -> bool {
         self.differs_from_disk()
     }

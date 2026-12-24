@@ -1,7 +1,7 @@
 //! Comparing a square tile of the base with places in another frame.
 
 use crate::noise::NoiseModel;
-use crate::pyramid::Image;
+use crate::pyramid::{Image, WHOLE};
 
 /// A whole-pixel shift, x before y.
 pub(crate) type Shift = [i32; 2];
@@ -44,19 +44,31 @@ impl Tile<'_> {
         best
     }
 
-    /// [`difference_noise`] of this tile, with the base at pyramid level `level`.
-    pub(super) fn difference_noise(&self, noise: &NoiseModel, level: usize) -> f32 {
-        difference_noise(noise, level, self.mean(), (self.size * self.size) as f32)
-    }
-
-    fn mean(&self) -> f32 {
-        let mut sum = 0.0;
-        for y in 0..self.size as i32 {
-            for x in 0..self.size as i32 {
-                sum += clamped(self.base, self.x + x, self.y + y);
+    /// The [`PairNoise`] of this tile and the place `shift` away, at pyramid level `level`.
+    pub(super) fn difference_noise(&self, shift: Shift, noise: &NoiseModel, level: usize) -> f32 {
+        let (x, y) = (self.x + shift[0], self.y + shift[1]);
+        let mut pairs = PairNoise::default();
+        if self.is_inside(self.x, self.y) && self.is_inside(x, y) {
+            for row in 0..self.size {
+                let own = [self.x as usize, self.y as usize + row];
+                pairs.add_row(
+                    self.base,
+                    own,
+                    self.other,
+                    [x as usize, y as usize + row],
+                    self.size,
+                );
+            }
+        } else {
+            for dy in 0..self.size as i32 {
+                for dx in 0..self.size as i32 {
+                    let own = nearest(self.base, self.x + dx, self.y + dy);
+                    let other = nearest(self.other, x + dx, y + dy);
+                    pairs.add_row(self.base, own, self.other, other, 1);
+                }
             }
         }
-        sum / (self.size * self.size) as f32
+        pairs.deviation(noise, level)
     }
 
     fn is_inside(&self, x: i32, y: i32) -> bool {
@@ -100,22 +112,106 @@ impl Tile<'_> {
     }
 }
 
-/// By how much noise alone makes the mean squared difference of `samples` samples vary between
-/// two shifts: its standard deviation, at pyramid level `level` for samples around `brightness`.
-pub(super) fn difference_noise(
-    noise: &NoiseModel,
-    level: usize,
+/// By how much noise alone makes the mean squared difference of pairs of pixels, one in each
+/// image, vary between two shifts.
+///
+/// What was cut off at the ceiling has no noise. In a photo that clips nearly everywhere,
+/// counting it would hide the little texture that is left.
+#[derive(Default)]
+pub(super) struct PairNoise {
+    samples: usize,
+    /// The sums of the share of each pair that was recorded, and of its square.
+    shares: f32,
+    squares: f32,
+    /// The sum of the base's brightness times that share.
     brightness: f32,
-    samples: f32,
-) -> f32 {
-    // Each level averages four samples of the one before.
-    let variance = noise.variance(brightness) / (1_u32 << (2 * level)) as f32;
-    // The squared difference of two noisy samples has mean 2v and standard deviation √8 v.
-    8.0_f32.sqrt() * variance / samples.sqrt()
+}
+
+impl PairNoise {
+    /// Adds `count` pairs in a row, from a position in each image on.
+    pub(super) fn add_row(
+        &mut self,
+        base: &Image,
+        own: [usize; 2],
+        other: &Image,
+        others: [usize; 2],
+        count: usize,
+    ) {
+        self.samples += count;
+        let brightness = &base.row(own[1])[own[0]..][..count];
+        let recorded = (base.recorded(own, count)).zip(other.recorded(others, count));
+        let Some((own, others)) = recorded else {
+            self.shares += count as f32;
+            self.squares += count as f32;
+            self.brightness += brightness.iter().sum::<f32>();
+            return;
+        };
+        for (brightness, (own, others)) in brightness.iter().zip(own.iter().zip(others)) {
+            let share = (f32::from(*own) + f32::from(*others)) / (2.0 * f32::from(WHOLE));
+            self.shares += share;
+            self.squares += share * share;
+            self.brightness += share * brightness;
+        }
+    }
+
+    /// The standard deviation of the mean squared difference at pyramid level `level`.
+    pub(super) fn deviation(&self, noise: &NoiseModel, level: usize) -> f32 {
+        if self.shares <= 0.0 {
+            return 0.0;
+        }
+        // Each level averages four samples of the one before.
+        let variance =
+            noise.variance(self.brightness / self.shares) / (1_u32 << (2 * level)) as f32;
+        // The squared difference of two noisy samples has mean 2v and standard deviation √8 v.
+        8.0_f32.sqrt() * variance * self.squares.sqrt() / self.samples as f32
+    }
 }
 
 fn clamped(image: &Image, x: i32, y: i32) -> f32 {
-    let x = x.clamp(0, image.width() as i32 - 1) as usize;
-    let y = y.clamp(0, image.height() as i32 - 1) as usize;
+    let [x, y] = nearest(image, x, y);
     image.data()[y * image.width() + x]
+}
+
+/// The pixel of the image that is nearest to a position.
+fn nearest(image: &Image, x: i32, y: i32) -> [usize; 2] {
+    [
+        x.clamp(0, image.width() as i32 - 1) as usize,
+        y.clamp(0, image.height() as i32 - 1) as usize,
+    ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::pyramid::Pyramid;
+    use crate::site_planes::SitePlanes;
+    use crate::test_support::{Scene, WHITE};
+
+    #[test]
+    fn pairs_that_are_cut_off_have_no_noise() {
+        // An even gray whose left half clips.
+        let mut frame = Scene {
+            contrast: 0.0,
+            ..Scene::default()
+        }
+        .frame(160, 80);
+        frame.mosaic = (frame.mosaic.iter().enumerate())
+            .map(|(i, sample)| if i % 160 < 80 { WHITE as u16 } else { *sample })
+            .collect();
+        let planes = SitePlanes::new(&frame).unwrap();
+        let pyramid = Pyramid::with_ceiling(&planes, 1.0, 0.9, &|| false).unwrap();
+        let image = &pyramid.levels()[0];
+        let noise = NoiseModel::even(1e-4);
+        let deviation = |x: usize, count: usize| {
+            let mut pairs = PairNoise::default();
+            pairs.add_row(image, [x, 0], image, [x, 0], count);
+            pairs.deviation(&noise, 0)
+        };
+
+        assert_eq!(deviation(0, 40), 0.0);
+        // √8 v / √n for 32 pairs with noise.
+        assert!((deviation(40, 32) / 5e-5 - 1.0).abs() < 1e-3);
+        // As many without noise halve the mean.
+        assert!((deviation(8, 64) / 2.5e-5 - 1.0).abs() < 1e-3);
+    }
 }

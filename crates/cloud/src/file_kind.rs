@@ -6,11 +6,15 @@ use rohditor_sidecar::{SIDECAR_SUFFIX, parse_conflict_copy_name, temporary_file_
 /// because it never looks into one.
 const SMART_PREVIEW_SUFFIX: &str = ".rohsmart";
 
+/// The suffix of a **Shared LUT**, as in `rohditor-lut`.
+const SHARED_LUT_SUFFIX: &str = ".rohlut";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum FileKind {
     Sidecar,
     ConflictCopy,
     SmartPreview,
+    SharedLut,
 }
 
 impl FileKind {
@@ -22,6 +26,8 @@ impl FileKind {
         }
         if name.ends_with(SMART_PREVIEW_SUFFIX) {
             Some(Self::SmartPreview)
+        } else if name.ends_with(SHARED_LUT_SUFFIX) {
+            Some(Self::SharedLut)
         } else if parse_conflict_copy_name(name).is_some() {
             Some(Self::ConflictCopy)
         } else if name.ends_with(SIDECAR_SUFFIX) {
@@ -37,10 +43,12 @@ impl FileKind {
     }
 }
 
-/// Whether this is what a download of a smart preview leaves behind when the app is stopped in the
-/// middle of it: the temporary file of `rohditor_sidecar::write_transactionally`.
-pub(crate) fn is_partial_preview(name: &str) -> bool {
-    temporary_file_target(name).is_some_and(|name| name.ends_with(SMART_PREVIEW_SUFFIX))
+/// Whether this is what a download of a smart preview or LUT leaves behind when the app is stopped in
+/// the middle of it: the temporary file of `rohditor_sidecar::write_transactionally`.
+pub(crate) fn is_partial_download(name: &str) -> bool {
+    temporary_file_target(name).is_some_and(|name| {
+        name.ends_with(SMART_PREVIEW_SUFFIX) || name.ends_with(SHARED_LUT_SUFFIX)
+    })
 }
 
 #[cfg(test)]
@@ -48,12 +56,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_sidecars_and_smart_previews_directly_in_the_folder_are_synced() {
+    fn only_our_files_directly_in_the_folder_are_synced() {
         for (name, kind) in [
             ("a.ARW.rohdit", Some(FileKind::Sidecar)),
             ("a.ARW.copy-2.rohdit", Some(FileKind::Sidecar)),
             ("a.ARW.conflict-phone.rohdit", Some(FileKind::ConflictCopy)),
             ("a.ARW.rohsmart", Some(FileKind::SmartPreview)),
+            ("0a1b.rohlut", Some(FileKind::SharedLut)),
+            ("a.cube", None),
             ("a.ARW", None),
             ("a.ARW.rohdit.unreadable", None),
             ("a.ARW.copy-2.rohdit.2.unreadable", None),
@@ -68,8 +78,9 @@ mod tests {
     }
 
     #[test]
-    fn only_the_temporary_files_of_smart_previews_are_partial_previews() {
-        assert!(is_partial_preview(".a.ARW.rohsmart.12.0.tmp"));
+    fn only_the_temporary_files_of_downloads_are_partial_downloads() {
+        assert!(is_partial_download(".a.ARW.rohsmart.12.0.tmp"));
+        assert!(is_partial_download(".0a1b.rohlut.12.0.tmp"));
         for name in [
             "a.ARW.rohsmart",
             "a.ARW.rohsmart.12.0.tmp",
@@ -78,7 +89,7 @@ mod tests {
             ".a.ARW.rohdit.12.0.tmp",
             ".rohsmart.tmp",
         ] {
-            assert!(!is_partial_preview(name), "{name}");
+            assert!(!is_partial_download(name), "{name}");
         }
     }
 }

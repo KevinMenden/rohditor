@@ -1,5 +1,5 @@
-//! **Sync**: keeping a folder of **Sidecars** and **Smart previews** on this device the same as a
-//! folder in the cloud.
+//! **Sync**: keeping a folder of **Sidecars**, **Smart previews** and **Shared LUTs** on this device
+//! the same as a folder in the cloud.
 //!
 //! A provider implements [`CloudStorage`]: list what changed, read a file, and write one only if
 //! nobody else has in the meantime. [`OneDrive`] is one, and [`MemoryStorage`] is one for tests.
@@ -9,6 +9,7 @@
 //!   started from as the base, which [`SyncState`] keeps. When the edits conflict, the losing file
 //!   stays beside the winner as a **Conflict copy**, so no edit is lost.
 //! - Smart previews are only downloaded, into a cache with a size limit.
+//! - Shared LUTs are only downloaded too, all of them, because there are few.
 //!
 //! There is no list of changes waiting to be uploaded that could get lost: a sidecar waits as long
 //! as it differs from the version synced last ([`SyncFolder::pending`]), however it was changed and

@@ -6416,6 +6416,8 @@ dependencies = [
 name = "rohditor-lut"
 version = "0.16.0"
 dependencies = [
+ "sha2 0.10.9",
+ "tempfile",
  "thiserror 2.0.21",
 ]
 
@@ -6483,6 +6485,7 @@ dependencies = [
  "rohditor-core",
  "rohditor-edit",
  "rohditor-image",
+ "rohditor-lut",
  "rohditor-sidecar",
  "rohditor-smartpreview",
  "serde_json",

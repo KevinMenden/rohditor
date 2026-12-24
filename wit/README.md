@@ -206,4 +206,4 @@ Each `rohditor-plugin.toml` declares `api_version = "<major>.<minor>"` (in v0.1:
 
 The WIT definitions and documentation in `wit/` are dual-licensed under **MIT OR Apache-2.0** (see [LICENSE-MIT](LICENSE-MIT) and [LICENSE-APACHE](LICENSE-APACHE)), as decided in [ADR 0001](../docs/decisions/0001-plugin-architecture.md).
 
-Rohditor itself remains licensed under `GPL-3.0-or-later` without a GPL plugin exception; see [ADR 0001](../docs/decisions/0001-plugin-architecture.md) for details on third-party plugin licensing considerations.
+The desktop app and the command line remain licensed under `GPL-3.0-or-later` as a whole, without a GPL plugin exception. The plugin host and the other crates shared with the phone app are MPL-2.0 (see the License section of the [main README](../README.md)). See [ADR 0001](../docs/decisions/0001-plugin-architecture.md) for details on third-party plugin licensing considerations.

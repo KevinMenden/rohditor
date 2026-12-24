@@ -71,62 +71,47 @@ pub fn apply_delta_table(table: &DeltaTable<'_>, rgb: [f32; 3]) -> [f32; 3] {
     }
 }
 
+/// The two neighbouring grid points of one table axis around a position, with their weights.
+type AxisWeights = [(usize, f32); 2];
+
+/// Neighbours on an axis whose first and last grid points lie at 0 and 1 (saturation, value).
+fn bounded_axis(position: f32, divisions: usize) -> AxisWeights {
+    let last = divisions - 1;
+    let on_grid = position * last as f32;
+    let below = (on_grid as usize).min(last);
+    let weight = on_grid - below as f32;
+    [(below, 1.0 - weight), ((below + 1).min(last), weight)]
+}
+
+/// Neighbours on an axis that closes on itself after a full `turn` of 1 (hue).
+fn cyclic_axis(turn: f32, divisions: usize) -> AxisWeights {
+    let on_grid = turn * divisions as f32;
+    let weight = on_grid.fract();
+    let below = on_grid as usize % divisions;
+    [(below, 1.0 - weight), ((below + 1) % divisions, weight)]
+}
+
 /// Interpolated `[hue shift, saturation scale, value scale]` at an HSV point
-/// (hue in `0..6`, saturation and value in `0..=1`).
+/// (hue in `0..6`, saturation and value in `0..=1`): the mean of the grid points around it,
+/// each weighted by the product of its weights along the three axes.
 fn interpolate(table: &DeltaTable<'_>, h: f32, s: f32, v: f32) -> [f32; 3] {
-    let hue_scale = if table.hue_divisions < 2 {
-        0.0
-    } else {
-        table.hue_divisions as f32 / 6.0
-    };
-    let hue_scaled = h * hue_scale;
-    let sat_scaled = s * (table.sat_divisions - 1) as f32;
-    let max_hue = table.hue_divisions - 1;
-    let max_sat = table.sat_divisions - 2;
+    let hues = cyclic_axis(h / 6.0, table.hue_divisions);
+    let saturations = bounded_axis(s, table.sat_divisions);
+    let values = bounded_axis(v, table.val_divisions);
 
-    let mut hue0 = hue_scaled as usize;
-    let sat0 = (sat_scaled as usize).min(max_sat);
-    let mut hue1 = hue0 + 1;
-    if hue0 >= max_hue {
-        // The hue axis wraps: past the last division, blend back to the first.
-        hue0 = max_hue;
-        hue1 = 0;
+    let mut mean = [0.0; 3];
+    for (value, value_weight) in values {
+        for (hue, hue_weight) in hues {
+            let row = (value * table.hue_divisions + hue) * table.sat_divisions;
+            for (saturation, saturation_weight) in saturations {
+                let weight = value_weight * hue_weight * saturation_weight;
+                for (sum, delta) in mean.iter_mut().zip(table.deltas[row + saturation]) {
+                    *sum += weight * delta;
+                }
+            }
+        }
     }
-    let hue_fraction = hue_scaled - hue0 as f32;
-    let sat_fraction = sat_scaled - sat0 as f32;
-
-    let (val0, val1, val_fraction) = if table.val_divisions < 2 {
-        (0, 0, 0.0)
-    } else {
-        let scaled = v * (table.val_divisions - 1) as f32;
-        let max_val = table.val_divisions - 1;
-        let val0 = (scaled as usize).min(max_val);
-        let val1 = if val0 < max_val { val0 + 1 } else { val0 };
-        (val0, val1, scaled - val0 as f32)
-    };
-
-    let hue_step = table.sat_divisions;
-    let val_step = table.sat_divisions * table.hue_divisions;
-    let entry =
-        |val: usize, hue: usize, sat: usize| table.deltas[val * val_step + hue * hue_step + sat];
-    let plane = |val: usize| -> [f32; 3] {
-        let blend = |first: [f32; 3], second: [f32; 3], fraction: f32| {
-            [0, 1, 2].map(|channel| first[channel] * (1.0 - fraction) + second[channel] * fraction)
-        };
-        let low = blend(
-            entry(val, hue0, sat0),
-            entry(val, hue0, sat0 + 1),
-            sat_fraction,
-        );
-        let high = blend(
-            entry(val, hue1, sat0),
-            entry(val, hue1, sat0 + 1),
-            sat_fraction,
-        );
-        blend(low, high, hue_fraction)
-    };
-    let (lower, upper) = (plane(val0), plane(val1));
-    [0, 1, 2].map(|channel| lower[channel] * (1.0 - val_fraction) + upper[channel] * val_fraction)
+    mean
 }
 
 /// RGB to HSV with hue in `0..6`.

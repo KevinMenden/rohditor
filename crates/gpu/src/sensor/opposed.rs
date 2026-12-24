@@ -30,7 +30,7 @@ use crate::{GpuPreviewError, memory::Reservation};
 
 // The shader mirrors this exact numerical contract; a version bump means
 // `opposed.wgsl` has to be revisited before this compiles again.
-const _: () = assert!(rohditor_highlight::OPPOSED_ALGORITHM_VERSION == 4);
+const _: () = assert!(rohditor_highlight::OPPOSED_ALGORITHM_VERSION == 5);
 
 const PARAMETER_WORDS: usize = 24;
 const PARAMETER_BYTES: u64 = (PARAMETER_WORDS * std::mem::size_of::<u32>()) as u64;
@@ -38,7 +38,7 @@ const COUNTER_WORDS: usize = 12;
 const COUNTER_BYTES: u64 = (COUNTER_WORDS * std::mem::size_of::<u32>()) as u64;
 /// One `Cell` in `opposed.wgsl`: three f32 means and the u32 flags.
 const CELL_BYTES: u64 = 16;
-/// One correction entry: offset, log ratio, has value, has ratio.
+/// One correction entry: channel ratio, log ratio, has value, has ratio.
 const CORRECTION_BYTES: u64 = 16;
 
 /// Compute pipelines for the two GPU passes of Opposed.
@@ -508,11 +508,8 @@ fn publish_input(
 fn validate_levels(options: OpposedOptions) -> Result<(), GpuPreviewError> {
     let ChannelDetectionLevels { red, green, blue } = options.detection_levels;
     let mut levels = vec![("detection", [red, green, blue])];
-    if let Some(ceiling) = options.neutral_ceiling {
-        levels.push((
-            "neutral ceiling",
-            [ceiling.red, ceiling.green, ceiling.blue],
-        ));
+    if let Some(white) = options.neutral_white {
+        levels.push(("neutral white", [white.red, white.green, white.blue]));
     }
     for (name, values) in levels {
         if values
@@ -530,8 +527,8 @@ fn validate_levels(options: OpposedOptions) -> Result<(), GpuPreviewError> {
 /// The `OpposedParameters` uniform of `opposed.wgsl`, field by field in its
 /// declaration order: crop width/height, tile width/height, columns, Bayer
 /// pattern, cell width/height, tile left/top/layer/extent x/extent y, the
-/// neutral-ceiling flag, two padding words, then the detection levels and
-/// the neutral ceilings as `vec4<u32>` bit patterns (fourth lane unused).
+/// neutral-white flag, two padding words, then the detection levels and
+/// the neutral white as `vec4<u32>` bit patterns (fourth lane unused).
 fn parameter_words(
     geometry: Geometry,
     options: OpposedOptions,
@@ -539,12 +536,12 @@ fn parameter_words(
 ) -> [u32; PARAMETER_WORDS] {
     let layout = geometry.layout;
     let levels = options.detection_levels;
-    let ceiling = options.neutral_ceiling;
-    let ceiling_bits = ceiling.map_or([0; 3], |ceiling| {
+    let white = options.neutral_white;
+    let white_bits = white.map_or([0; 3], |white| {
         [
-            ceiling.red.to_bits(),
-            ceiling.green.to_bits(),
-            ceiling.blue.to_bits(),
+            white.red.to_bits(),
+            white.green.to_bits(),
+            white.blue.to_bits(),
         ]
     });
     [
@@ -561,16 +558,16 @@ fn parameter_words(
         tile.layer,
         tile.width,
         tile.height,
-        u32::from(ceiling.is_some()),
+        u32::from(white.is_some()),
         0,
         0,
         levels.red.to_bits(),
         levels.green.to_bits(),
         levels.blue.to_bits(),
         0,
-        ceiling_bits[0],
-        ceiling_bits[1],
-        ceiling_bits[2],
+        white_bits[0],
+        white_bits[1],
+        white_bits[2],
         0,
     ]
 }
@@ -609,7 +606,7 @@ fn correction_entries(
         })?;
     entries.extend(tables.corrections.iter().map(|entry| match entry {
         Some(border) => [
-            border.offset,
+            border.ratio,
             border.support_log_ratio.unwrap_or(0.0),
             1.0,
             if border.support_log_ratio.is_some() {

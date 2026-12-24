@@ -106,7 +106,7 @@ mod tests {
         ];
         assert_eq!(
             (SMART_PREVIEW_PIPELINE_VERSION, algorithms),
-            (2, [2, 4, 1, 1, 1, 3, 2, 1])
+            (3, [2, 5, 1, 1, 1, 3, 2, 1])
         );
     }
 }
