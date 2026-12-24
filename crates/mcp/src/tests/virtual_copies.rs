@@ -3,12 +3,10 @@
 
 use rohditor_sidecar::{PhotoId, create_copy, delete_copy, load_recipe};
 
-use rohditor_core::{ExportSettings, RenderOptions};
-use rohditor_engine::batch_export::BatchNaming;
+use rohditor_core::RenderOptions;
 
 use super::live::live_host_showing;
 use super::*;
-use crate::ExportRequest;
 use crate::disk::DiskStore;
 
 /// Virtual copy 2 of `a.ARW`, which starts with the photo's edits (+1 EV) and marks, and is
@@ -130,20 +128,23 @@ fn a_copy_deleted_during_an_edit_stays_deleted() {
     assert!(!copy.sidecar_path().unwrap().exists());
 }
 
-#[test]
-fn a_photo_and_its_copy_are_exported_to_files_of_their_own() {
+#[tokio::test(flavor = "multi_thread")]
+async fn a_photo_and_its_copy_are_exported_to_files_of_their_own() {
     let shoot = Shoot::new();
     copy_of_a(&shoot);
-    let request = ExportRequest {
-        photos: vec![shoot.root.join("a.ARW"), shoot.root.join("a.ARW.copy-2")],
-        settings: ExportSettings::default(),
-        naming: BatchNaming::default(),
-    };
-    let host = shoot.host();
-    let checked = host.check_export(&request).unwrap();
-    assert_eq!(checked.photos, request.photos);
-    let summary = host.export(&request, &CancellationToken::new()).unwrap();
-    assert_eq!(summary.exported(), 2, "{summary:?}");
+    let server = PhotoServer::new(Arc::new(shoot.host())).allow_export(true);
+    let (server_side, client_side) = tokio::io::duplex(1 << 20);
+    tokio::spawn(async move { server.serve(server_side).await.unwrap().waiting().await });
+    let client = ().serve(client_side).await.unwrap();
+
+    let paths = [shoot.path("a.ARW"), shoot.path("a.ARW.copy-2")];
+    let results = structured(call(&client, "export", json!({"paths": paths})).await);
+    assert_eq!(results["exported"], 2);
+    let photos = results["photos"].as_array().unwrap();
+    for (photo, path) in photos.iter().zip(&paths) {
+        assert_eq!(photo["path"], json!(path));
+    }
+    assert_ne!(photos[0]["file"], photos[1]["file"]);
 }
 
 #[tokio::test(flavor = "multi_thread")]
