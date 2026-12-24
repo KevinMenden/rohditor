@@ -7,7 +7,7 @@ use crate::ui::test_id::TestId as _;
 
 /// A switch followed by its label.
 pub fn toggle(
-    id: &'static str,
+    id: impl Into<SharedString>,
     label: impl Into<SharedString>,
     on: bool,
     on_click: impl Fn(&mut Window, &mut App) + 'static,

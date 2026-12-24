@@ -6275,6 +6275,7 @@ dependencies = [
  "rohditor-mcp",
  "rohditor-merge",
  "rohditor-neural",
+ "rohditor-plugin",
  "rohditor-raw",
  "rohditor-sidecar",
  "serde_json",

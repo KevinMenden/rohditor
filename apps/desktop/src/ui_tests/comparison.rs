@@ -37,7 +37,7 @@ fn no_before_left(harness: &mut Harness) -> bool {
 }
 
 /// The points a quarter of the viewport's width left and right of its center.
-fn quarters(harness: &mut Harness) -> (Point<Pixels>, Point<Pixels>) {
+pub(super) fn quarters(harness: &mut Harness) -> (Point<Pixels>, Point<Pixels>) {
     let viewport = harness.find("viewport");
     let offset = point(viewport.size.width / 4.0, px(0.0));
     (viewport.center() - offset, viewport.center() + offset)

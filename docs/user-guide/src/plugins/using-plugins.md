@@ -11,7 +11,7 @@ Plugins add adjustments, **Model packs** and **Preset packs** without changing R
 3. To replace an installed plugin, click **Update…** on its card. Review the version change and any new capabilities, then click **Accept Update**.
 4. To uninstall, click **Remove** and then **Remove?**. This does not delete edits in your photos.
 
-New installs start enabled. An update keeps the plugin's current enabled choice.
+New installs start enabled. Their adjustments are in the Develop panel: see [Plugin adjustments](plugin-adjustments.md). An update keeps the plugin's current enabled choice.
 
 ## Capabilities
 

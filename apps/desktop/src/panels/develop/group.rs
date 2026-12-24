@@ -44,7 +44,7 @@ impl DevelopPanel {
             Some(section) => {
                 let header = Header {
                     control: Control::Group(group.id),
-                    title: group.id.title(),
+                    title: group.id.title().into(),
                     id: format!("{:?}", section.section).into(),
                     changed,
                 };
@@ -87,7 +87,7 @@ impl DevelopPanel {
         )
     }
 
-    fn plain_group_title(
+    pub(super) fn plain_group_title(
         &self,
         group: GroupId,
         changed: bool,
@@ -95,7 +95,7 @@ impl DevelopPanel {
     ) -> AnyElement {
         let header = Header {
             control: Control::Group(group),
-            title: group.title(),
+            title: group.title().into(),
             id: format!("group-{group:?}").into(),
             changed,
         };
@@ -114,7 +114,7 @@ impl DevelopPanel {
     }
 
     /// The title above the sections while the group is open, or `None` without any.
-    fn titled(
+    pub(super) fn titled(
         &self,
         group: GroupId,
         title: AnyElement,

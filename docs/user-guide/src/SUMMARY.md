@@ -41,6 +41,7 @@
 # Plugins
 
 - [Using plugins](plugins/using-plugins.md)
+- [Plugin adjustments](plugins/plugin-adjustments.md)
 
 # Reference
 
