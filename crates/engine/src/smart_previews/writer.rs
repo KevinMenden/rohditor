@@ -13,6 +13,7 @@ use rohditor_raw::{RawDecoder, RawFrame, RawlerDecoder};
 use rohditor_smartpreview::encode_smart_preview;
 
 use super::{RefreshError, SmartPreviews, store};
+use crate::luts::LutLibrary;
 use crate::noise_cache::NoiseCache;
 use crate::pipeline::session_pipeline;
 
@@ -47,6 +48,16 @@ impl Shared {
         self.queue.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// Hold off the end of the app while a file is written.
+    fn start_writing(
+        &self,
+        cancellation: &CancellationToken,
+    ) -> Result<MutexGuard<'_, ()>, PipelineError> {
+        let writing = (self.writing.lock()).unwrap_or_else(PoisonError::into_inner);
+        cancellation.checkpoint()?;
+        Ok(writing)
+    }
+
     /// Wait for the next photo; `None` once the writer is gone.
     fn next(&self) -> Option<(Request, CancellationToken)> {
         let mut queue = self
@@ -75,7 +86,7 @@ pub struct SmartPreviewWriter {
 
 impl SmartPreviewWriter {
     /// `neural` is the model of the neural demosaic, if one is installed. `noise_cache` is the one
-    /// the editor uses, so that a photo is not profiled twice.
+    /// the editor uses, so that a photo is not profiled twice. `luts` are the installed LUTs.
     ///
     /// # Errors
     ///
@@ -83,15 +94,17 @@ impl SmartPreviewWriter {
     pub fn start(
         neural: Option<Arc<NeuralDemosaicer>>,
         noise_cache: Option<NoiseCache>,
+        luts: LutLibrary,
     ) -> std::io::Result<Self> {
         let decoder = Arc::new(RawlerDecoder::default());
-        Self::start_with(decoder, noise_cache, move || session_pipeline(neural))
+        Self::start_with(decoder, noise_cache, luts, move || session_pipeline(neural))
     }
 
     /// `pipeline` runs on the worker for the first photo, because it loads the lens database.
     pub(super) fn start_with(
         decoder: Arc<dyn RawDecoder>,
         noise_cache: Option<NoiseCache>,
+        luts: LutLibrary,
         pipeline: impl FnOnce() -> CpuPipeline + Send + 'static,
     ) -> std::io::Result<Self> {
         let shared = Arc::new(Shared::default());
@@ -99,13 +112,14 @@ impl SmartPreviewWriter {
         let threads = background_pool()?;
         thread::Builder::new()
             .name("rohditor-smart-previews".to_owned())
-            .spawn(move || run(&worker, &threads, decoder, noise_cache, pipeline))?;
+            .spawn(move || run(&worker, &threads, decoder, noise_cache, luts, pipeline))?;
         Ok(Self { shared })
     }
 
     /// Check the smart preview of `raw_file` against its saved edit, and write it if it is missing
-    /// or out of date. Call it after the photo is opened and after its edit is saved. `frame` is
-    /// the decoded photo, if it is open. The last two are the editor's settings.
+    /// or out of date. The LUTs of the photo are copied beside it too. Call it after the photo is
+    /// opened and after its edit is saved. `frame` is the decoded photo, if it is open. The last
+    /// two are the editor's settings.
     pub fn refresh(
         &self,
         raw_file: PathBuf,
@@ -167,6 +181,7 @@ fn run(
     threads: &ThreadPool,
     decoder: Arc<dyn RawDecoder>,
     noise_cache: Option<NoiseCache>,
+    luts: LutLibrary,
     pipeline: impl FnOnce() -> CpuPipeline,
 ) {
     let Some(mut next) = shared.next() else {
@@ -178,6 +193,7 @@ fn run(
         render_options: next.0.render_options,
         automatic_noise_reduction: next.0.automatic_noise_reduction,
         noise_cache,
+        luts,
     };
     loop {
         let (request, cancellation) = next;
@@ -207,18 +223,28 @@ fn refresh(
     request: &Request,
     cancellation: &CancellationToken,
 ) -> Result<(), RefreshError> {
+    share_luts(shared, previews, request, cancellation)?;
     if previews.is_current(&request.raw_file)? {
         return Ok(());
     }
     let preview = previews.develop(&request.raw_file, request.frame.upgrade(), cancellation)?;
     // Before taking the lock, which closing the app waits for: this takes seconds.
     let bytes = encode_smart_preview(&preview)?;
-    let _writing = shared
-        .writing
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner);
-    if cancellation.is_cancelled() {
-        return Err(PipelineError::Cancelled.into());
-    }
+    let _writing = shared.start_writing(cancellation)?;
     store(&request.raw_file, &bytes)
+}
+
+/// Copy the LUTs of the photo. One that cannot be copied is no reason to go without the smart
+/// preview.
+fn share_luts(
+    shared: &Shared,
+    previews: &SmartPreviews,
+    request: &Request,
+    cancellation: &CancellationToken,
+) -> Result<(), PipelineError> {
+    let _writing = shared.start_writing(cancellation)?;
+    if let Err(error) = previews.share_luts(&request.raw_file) {
+        tracing::warn!(file = %request.raw_file.display(), %error, "could not share a LUT");
+    }
+    Ok(())
 }

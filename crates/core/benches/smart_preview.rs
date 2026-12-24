@@ -9,7 +9,9 @@ use std::time::Duration;
 
 use common::{lensed_frame, must};
 use criterion::{Criterion, criterion_group, criterion_main};
-use rohditor_core::{CancellationToken, CpuPipeline, OutputPolicy, render_from_smart_preview};
+use rohditor_core::{
+    CancellationToken, CpuPipeline, LutSet, OutputPolicy, render_from_smart_preview,
+};
 use rohditor_demosaic::DemosaicAlgorithm;
 use rohditor_edit::{EditRecipe, LensProfileSelection};
 use rohditor_optics::OpticsService;
@@ -73,6 +75,7 @@ fn benchmark_render(criterion: &mut Criterion) {
                                 black_box(recipe),
                                 long_edge,
                                 OutputPolicy::default(),
+                                &LutSet::default(),
                                 &CancellationToken::new(),
                             ))
                         })

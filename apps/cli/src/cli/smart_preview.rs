@@ -9,6 +9,7 @@ use rohditor_app_dirs::AppDirs;
 use rohditor_catalog::list_folder;
 use rohditor_core::{CancellationToken, RenderOptions};
 use rohditor_demosaic::DemosaicAlgorithm;
+use rohditor_engine::luts::LutLibrary;
 use rohditor_engine::noise_cache::NoiseCache;
 use rohditor_engine::pipeline::session_pipeline;
 use rohditor_engine::settings::{self, AppSettings};
@@ -22,6 +23,8 @@ use super::values::CliDemosaic;
 
 /// Write a smart preview (`<name>.rohsmart`) beside every RAW file of a folder that has none, or
 /// whose saved edit changed in a way that needs a new one. Subfolders are left out.
+///
+/// The LUTs of the photos are copied into the folder too, for the phone app.
 ///
 /// Files are replaced whole, so the command can be interrupted and run again.
 #[derive(Debug, Clone, Args)]
@@ -60,6 +63,7 @@ pub(super) fn smart_preview(arguments: &SmartPreviewArguments) -> Result<()> {
         // As in the editor, so that it does not write the files again.
         automatic_noise_reduction: settings.auto_noise_reduction(),
         noise_cache: directories.noise_cache().map(NoiseCache::new),
+        luts: LutLibrary::new(directories.config.as_deref()),
     };
 
     let (mut written, mut current, mut failed) = (0, 0, 0);
@@ -88,8 +92,9 @@ pub(super) fn smart_preview(arguments: &SmartPreviewArguments) -> Result<()> {
     Ok(())
 }
 
-/// Returns whether a file was written.
+/// Returns whether a smart preview was written.
 fn refresh(previews: &SmartPreviews, file: &Path, force: bool) -> Result<bool, RefreshError> {
+    previews.share_luts(file)?;
     if !force && previews.is_current(file)? {
         return Ok(false);
     }

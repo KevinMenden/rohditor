@@ -29,6 +29,9 @@ class FakeRust implements RustLibApi {
   /// The lock of the photos opened from now on.
   EditLock? editLock;
 
+  /// The missing LUT of the photos opened from now on.
+  String? missingLut;
+
   /// What was written to sidecars, in order.
   final written = <String>[];
   bool writes = true;
@@ -203,6 +206,7 @@ class FakeCloudSync implements CloudSync {
 SyncOutcome syncOutcome({
   List<String> pulled = const [],
   List<String> conflictCopies = const [],
+  List<String> luts = const [],
   List<SkippedSidecar> skipped = const [],
   SyncEnd end = SyncEnd.finished,
   String? error,
@@ -211,6 +215,7 @@ SyncOutcome syncOutcome({
   pushed: const [],
   conflictCopies: conflictCopies,
   smartPreviews: const [],
+  luts: luts,
   skipped: skipped,
   end: end,
   error: error,
@@ -219,7 +224,9 @@ SyncOutcome syncOutcome({
 /// A photo of 2560 x 1280 pixels that remembers the sizes it was rendered in. Its edit is the
 /// exposure and the contrast.
 class FakePhoto implements OpenPhoto {
-  FakePhoto(this._rust) : editLock = _rust.editLock;
+  FakePhoto(this._rust)
+    : editLock = _rust.editLock,
+      missingLut = _rust.missingLut;
 
   final FakeRust _rust;
   final rendered = <int>[];
@@ -234,6 +241,9 @@ class FakePhoto implements OpenPhoto {
 
   @override
   final EditLock? editLock;
+
+  @override
+  final String? missingLut;
 
   @override
   EditState get editState {

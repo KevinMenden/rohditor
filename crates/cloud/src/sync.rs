@@ -1,5 +1,6 @@
 //! Syncing one folder with the cloud.
 
+mod luts;
 mod previews;
 mod sidecars;
 
@@ -51,6 +52,8 @@ pub struct SyncReport {
     pub conflict_copies: Vec<String>,
     /// Smart previews that were downloaded.
     pub previews: Vec<String>,
+    /// Shared LUTs that were downloaded.
+    pub luts: Vec<String>,
     pub skipped: Vec<Skipped>,
 }
 
@@ -94,8 +97,8 @@ pub enum SyncError {
 }
 
 impl SyncFolder<'_> {
-    /// Bring the folder and the cloud up to date with each other: sidecars first, then smart
-    /// previews, as far as they fit into the cache.
+    /// Bring the folder and the cloud up to date with each other: sidecars first, then the
+    /// LUTs, then smart previews, as far as they fit into the cache.
     ///
     /// Save `state` afterwards, also when this fails or is cancelled: it then holds what was done
     /// until there, and the next sync does the rest. What was done is added to `report`, in the same
@@ -123,7 +126,7 @@ impl SyncFolder<'_> {
             report,
         };
         run.restore_lost_folder()?;
-        run.remove_partial_previews()?;
+        run.remove_partial_downloads()?;
         let changes = run.remote_changes()?;
         run.apply_sidecar_changes(&changes.latest)?;
         // Before the downloads, which can take long.
@@ -132,9 +135,12 @@ impl SyncFolder<'_> {
         }
         run.apply_preview_changes(&changes.latest)?;
         run.sort_out_unknown_previews()?;
+        run.apply_lut_changes(&changes.latest)?;
+        run.remove_unknown_luts()?;
         // Everything the list says is done, or in the state to be done.
         run.state.cursor = Some(changes.cursor);
         run.push_sidecars()?;
+        run.download_luts()?;
         run.fill_preview_cache()?;
         run.state.last_success = Some(unix_time());
         Ok(())
@@ -237,7 +243,9 @@ impl Run<'_> {
         let mut latest = LatestChanges::new();
         if full {
             // What the whole list does not name is gone.
-            let known = self.state.sidecars.keys().chain(self.state.previews.keys());
+            let known = (self.state.sidecars.keys())
+                .chain(self.state.previews.keys())
+                .chain(self.state.luts.keys());
             latest.extend(known.map(|id| (id.clone(), None)));
         }
         for change in list.changes {
@@ -309,6 +317,17 @@ fn local_sidecars(folder: &Path) -> Result<BTreeSet<String>, SyncError> {
         }
     }
     Ok(names)
+}
+
+/// Delete a file that may be gone already.
+fn remove_file(path: &Path) -> Result<(), SyncError> {
+    match fs::remove_file(path) {
+        Err(source) if source.kind() != io::ErrorKind::NotFound => Err(SyncError::Io {
+            path: path.to_owned(),
+            source,
+        }),
+        _ => Ok(()),
+    }
 }
 
 /// The contents of a file; `None` if it does not exist.

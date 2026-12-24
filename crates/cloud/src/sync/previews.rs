@@ -5,13 +5,12 @@
 //! place of the ones that were not used for longest.
 
 use std::fs;
-use std::io;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use rohditor_sidecar::write_transactionally;
 
-use super::{LatestChanges, Run, SyncError, SyncFolder};
-use crate::file_kind::{FileKind, is_partial_preview};
+use super::{LatestChanges, Run, SyncError, SyncFolder, remove_file};
+use crate::file_kind::{FileKind, is_partial_download};
 use crate::state::{DownloadedPreview, KnownPreview, SyncState};
 use crate::storage::{ItemId, RemoteItem, StorageError, VersionTag};
 
@@ -99,7 +98,7 @@ impl KnownPreview {
 impl Run<'_> {
     /// Delete what downloads left behind when the app was stopped in the middle of them. Only a sync
     /// or [`SyncFolder::fetch_preview`] writes such files, and both hold the state, so none is in use.
-    pub(super) fn remove_partial_previews(&self) -> Result<(), SyncError> {
+    pub(super) fn remove_partial_downloads(&self) -> Result<(), SyncError> {
         let folder = self.target.folder;
         let failed = |source| SyncError::Io {
             path: folder.to_owned(),
@@ -107,7 +106,7 @@ impl Run<'_> {
         };
         for entry in fs::read_dir(folder).map_err(failed)? {
             let entry = entry.map_err(failed)?;
-            if entry.file_name().to_str().is_some_and(is_partial_preview) {
+            if entry.file_name().to_str().is_some_and(is_partial_download) {
                 remove_file(&entry.path())?;
             }
         }
@@ -221,16 +220,5 @@ impl Run<'_> {
             }
         }
         Ok(())
-    }
-}
-
-/// Delete a file that may be gone already.
-fn remove_file(path: &Path) -> Result<(), SyncError> {
-    match fs::remove_file(path) {
-        Err(source) if source.kind() != io::ErrorKind::NotFound => Err(SyncError::Io {
-            path: path.to_owned(),
-            source,
-        }),
-        _ => Ok(()),
     }
 }

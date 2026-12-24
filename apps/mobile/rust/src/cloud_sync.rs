@@ -67,6 +67,7 @@ impl CloudSync {
             pushed: report.pushed,
             conflict_copies: report.conflict_copies,
             smart_previews: report.previews,
+            luts: report.luts,
             skipped: report.skipped.into_iter().map(Into::into).collect(),
             end: match &result {
                 Ok(()) => SyncEnd::Finished,
@@ -299,6 +300,7 @@ mod tests {
         phone.cloud.put("a.ARW.rohsmart", &[1; 600_000]);
         phone.cloud.put("b.ARW.rohsmart", &[2; 600_000]);
         phone.cloud.put("b.ARW.rohdit", b"half a file");
+        phone.cloud.put("0a.rohlut", b"a LUT");
         let before = phone.status();
         assert_eq!((before.pending.len(), before.last_success), (0, None));
 
@@ -307,6 +309,7 @@ mod tests {
         assert!(outcome.pushed.is_empty());
         // The second one does not fit into the megabyte.
         assert_eq!(outcome.smart_previews, ["a.ARW.rohsmart"]);
+        assert_eq!(outcome.luts, ["0a.rohlut"]);
         assert_eq!(outcome.skipped.len(), 1);
         assert_eq!(outcome.skipped[0].name, "b.ARW.rohdit");
         assert_eq!(outcome.skipped[0].reason, SyncSkipReason::DamagedInCloud);

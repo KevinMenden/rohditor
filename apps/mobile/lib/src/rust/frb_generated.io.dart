@@ -669,6 +669,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     wireObj.pushed = cst_encode_list_String(apiObj.pushed);
     wireObj.conflict_copies = cst_encode_list_String(apiObj.conflictCopies);
     wireObj.smart_previews = cst_encode_list_String(apiObj.smartPreviews);
+    wireObj.luts = cst_encode_list_String(apiObj.luts);
     wireObj.skipped = cst_encode_list_skipped_sidecar(apiObj.skipped);
     wireObj.end = cst_encode_sync_end(apiObj.end);
     wireObj.error = cst_encode_opt_String(apiObj.error);
@@ -1724,6 +1725,20 @@ class RustLibWire implements BaseWire {
       _wire__crate__open_photo__OpenPhoto_keep_this_versionPtr
           .asFunction<void Function(int, int, int)>();
 
+  WireSyncRust2DartDco wire__crate__open_photo__OpenPhoto_missing_lut(
+    int that,
+  ) {
+    return _wire__crate__open_photo__OpenPhoto_missing_lut(that);
+  }
+
+  late final _wire__crate__open_photo__OpenPhoto_missing_lutPtr =
+      _lookup<ffi.NativeFunction<WireSyncRust2DartDco Function(ffi.UintPtr)>>(
+        'frbgen_rohditor_mobile_wire__crate__open_photo__OpenPhoto_missing_lut',
+      );
+  late final _wire__crate__open_photo__OpenPhoto_missing_lut =
+      _wire__crate__open_photo__OpenPhoto_missing_lutPtr
+          .asFunction<WireSyncRust2DartDco Function(int)>();
+
   WireSyncRust2DartDco wire__crate__open_photo__OpenPhoto_redo(int that) {
     return _wire__crate__open_photo__OpenPhoto_redo(that);
   }
@@ -2138,6 +2153,8 @@ final class wire_cst_sync_outcome extends ffi.Struct {
 
   external ffi.Pointer<wire_cst_list_String> smart_previews;
 
+  external ffi.Pointer<wire_cst_list_String> luts;
+
   external ffi.Pointer<wire_cst_list_skipped_sidecar> skipped;
 
   @ffi.Int32()
@@ -2151,6 +2168,7 @@ final class wire_cst_sync_outcome extends ffi.Struct {
     required ffi.Pointer<wire_cst_list_String> pushed,
     required ffi.Pointer<wire_cst_list_String> conflict_copies,
     required ffi.Pointer<wire_cst_list_String> smart_previews,
+    required ffi.Pointer<wire_cst_list_String> luts,
     required ffi.Pointer<wire_cst_list_skipped_sidecar> skipped,
     required int end,
     required ffi.Pointer<wire_cst_list_prim_u_8_strict> error,
@@ -2159,6 +2177,7 @@ final class wire_cst_sync_outcome extends ffi.Struct {
     ..ref.pushed = pushed
     ..ref.conflict_copies = conflict_copies
     ..ref.smart_previews = smart_previews
+    ..ref.luts = luts
     ..ref.skipped = skipped
     ..ref.end = end
     ..ref.error = error;

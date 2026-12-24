@@ -33,6 +33,9 @@ pub struct SyncState {
     pub(crate) previews: BTreeMap<ItemId, KnownPreview>,
     /// Counts the uses of smart previews, to tell which was used last.
     pub(crate) preview_uses: u64,
+    /// The shared LUTs that are in the cloud, downloaded or not. Not optional: a state from before
+    /// them does not know about those it was told of, so it has to start again.
+    pub(crate) luts: BTreeMap<ItemId, KnownLut>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -54,6 +57,15 @@ pub(crate) struct KnownPreview {
     pub(crate) size: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) downloaded: Option<DownloadedPreview>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct KnownLut {
+    pub(crate) name: String,
+    pub(crate) version: VersionTag,
+    /// The version that is on this device, if there is one.
+    pub(crate) downloaded: Option<VersionTag>,
 }
 
 /// The copy of a smart preview on this device, which can be older than the one in the cloud.

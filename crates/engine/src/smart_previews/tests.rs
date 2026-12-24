@@ -10,14 +10,16 @@ use rohditor_core::{
 };
 use rohditor_demosaic::DemosaicAlgorithm;
 use rohditor_edit::EditRecipe;
+use rohditor_lut::shared_lut_path;
 use rohditor_raw::{RawDecoder, RawError, RawFrame, RawSession, SourceIdentity};
-use rohditor_sidecar::{PhotoId, save_recipe};
+use rohditor_sidecar::{PhotoId, create_copy, save_recipe};
 use rohditor_smartpreview::{read_smart_preview_metadata, smart_preview_path};
 
 use super::{SmartPreviewWriter, SmartPreviews};
 use crate::coordinator::test_support::{PathDecoder, sized_frame};
 use crate::coordinator::{RenderCoordinator, WorkerEvent};
 use crate::document::PreviewTicket;
+use crate::luts::LutLibrary;
 use crate::noise_cache::NoiseCache;
 
 const DEMOSAIC: DemosaicAlgorithm = DemosaicAlgorithm::Rcd;
@@ -28,8 +30,13 @@ fn frame() -> RawFrame {
 }
 
 fn writer(decoder: impl RawDecoder + 'static) -> SmartPreviewWriter {
-    SmartPreviewWriter::start_with(Arc::new(decoder), None, CpuPipeline::default)
-        .expect("start writer")
+    SmartPreviewWriter::start_with(
+        Arc::new(decoder),
+        None,
+        LutLibrary::default(),
+        CpuPipeline::default,
+    )
+    .expect("start writer")
 }
 
 /// Not the default output, which must not matter for finding a photo in the noise cache.
@@ -48,6 +55,7 @@ fn previews() -> SmartPreviews {
         render_options: options(),
         automatic_noise_reduction: true,
         noise_cache: None,
+        luts: LutLibrary::default(),
     }
 }
 
@@ -115,6 +123,68 @@ fn an_edit_that_changes_the_pixels_before_the_smart_preview_rewrites_it() {
     wait_until_current(&raw_file);
     let second = read_smart_preview_metadata(&file).expect("metadata");
     assert_ne!(first.upstream_hash, second.upstream_hash);
+}
+
+#[test]
+fn the_luts_of_a_photo_and_its_virtual_copies_are_copied_beside_it() {
+    let folder = tempfile::tempdir().expect("scratch folder");
+    let (config, photos) = (folder.path().join("config"), folder.path().join("photos"));
+    std::fs::create_dir(&photos).expect("photo folder");
+    let luts = LutLibrary::new(Some(&config));
+    let mut import = |name: &str, red: &str| {
+        let path = folder.path().join(name);
+        let cube = format!("LUT_3D_SIZE 2\n{}", format!("{red} 0 0\n").repeat(8));
+        std::fs::write(&path, cube).expect("write");
+        luts.import(&[path]).remove(0).expect("import")
+    };
+    let (film, warm) = (import("Film.cube", "0.1"), import("Warm.cube", "0.2"));
+    let unused = import("Unused.cube", "0.3");
+    let mut gone = unused.look();
+    gone.content_hash = "0".repeat(64);
+
+    let raw_file = photos.join("a.ARW");
+    let photo = PhotoId::original(&raw_file);
+    let save = |id: &PhotoId, lut| {
+        let recipe = EditRecipe {
+            lut: Some(lut),
+            ..EditRecipe::default()
+        };
+        save_recipe(id, &recipe).expect("save");
+    };
+    let mut off = unused.look();
+    off.amount = 0.0;
+    save(&photo, film.look());
+    for lut in [warm.look(), gone, off] {
+        save(&create_copy(&photo).expect("copy"), lut);
+    }
+
+    let open = Arc::new(frame());
+    let decoder = Arc::new(PathDecoder::default());
+    let writer = SmartPreviewWriter::start_with(decoder, None, luts, CpuPipeline::default)
+        .expect("start writer");
+    let shared = shared_lut_path(&photos, &film.content_hash);
+    // The second time it repairs a damaged copy.
+    for _ in 0..2 {
+        writer.refresh(raw_file.clone(), Some(&open), options(), true);
+        let deadline = Instant::now() + TIMEOUT;
+        while std::fs::read(&shared).ok() != std::fs::read(&film.path).ok() {
+            assert!(Instant::now() < deadline, "the LUT was not copied");
+            thread::sleep(Duration::from_millis(5));
+        }
+        wait_until_current(&raw_file);
+        std::fs::write(&shared, "damaged").expect("damage");
+    }
+    let mut copied: Vec<_> = (std::fs::read_dir(&photos).expect("list"))
+        .map(|entry| entry.expect("entry").path())
+        .filter(|path| {
+            path.extension()
+                .is_some_and(|extension| extension == "rohlut")
+        })
+        .collect();
+    copied.sort();
+    let mut expected = [shared, shared_lut_path(&photos, &warm.content_hash)];
+    expected.sort();
+    assert_eq!(copied, expected);
 }
 
 #[test]

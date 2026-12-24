@@ -25,14 +25,17 @@ abstract class OpenPhoto implements RustOpaqueInterface {
   /// Height of the upright, cropped photo at the largest size it can be rendered in.
   int get height;
 
-  /// Whether somebody else, such as a sync, changed the edit or the smart preview on disk, so
-  /// that the photo should be opened again.
+  /// Whether somebody else, such as a sync, changed the edit or the smart preview on disk
+  /// or brought the missing LUT, so that the photo should be opened again.
   Future<bool> isOutdated();
 
   /// Delete the other versions of the photo, of which the user knows `other_versions`. Nothing is
   /// deleted if this version is no longer the one on disk or there are more: open the photo again
   /// to show what there is.
   Future<void> keepThisVersion({required int otherVersions});
+
+  /// The name of the LUT of the edit if it is not on the phone. The photo is then shown without it.
+  String? get missingLut;
 
   void redo();
 

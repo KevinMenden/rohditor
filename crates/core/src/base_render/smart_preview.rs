@@ -13,7 +13,7 @@ use crate::cpu::{
     RefinedMaskCache, apply_camera_color_transform_cancellable, apply_white_balance_cancellable,
     preview_dimensions,
 };
-use crate::loaded_assets::LoadedAssets;
+use crate::loaded_assets::{LoadedAssets, LutSet};
 use crate::resample::resize_area_borrowed_cancellable;
 use crate::{AreaReductionPlan, CancellationToken, OutputGeometry, OutputPolicy, PipelineError};
 
@@ -24,7 +24,7 @@ use crate::{AreaReductionPlan, CancellationToken, OutputGeometry, OutputPolicy, 
 /// The settings that ran before the smart preview was stored are taken as they are in its pixels;
 /// compare [`upstream_hash`](crate::upstream_hash) to know whether they are the recipe's. Noise
 /// reduction, moiré suppression and sharpening of single mask layers need the full-size image,
-/// so the render leaves them out, and the LUT and plugin edits too.
+/// so the render leaves them out, and the plugin edits too. The LUT is applied if it is in `luts`.
 ///
 /// # Errors
 ///
@@ -35,6 +35,7 @@ pub fn render_from_smart_preview(
     recipe: &EditRecipe,
     max_long_edge: usize,
     output_policy: OutputPolicy,
+    luts: &LutSet,
     cancellation: &CancellationToken,
 ) -> Result<DisplayRgbImage<u8>, PipelineError> {
     cancellation.checkpoint()?;
@@ -58,7 +59,10 @@ pub fn render_from_smart_preview(
     apply_retouch(&mut image, recipe, stored_bytes, cancellation)?;
 
     let geometry = output_geometry(&image, metadata.source_orientation, recipe)?;
-    let assets = LoadedAssets::default();
+    let assets = LoadedAssets {
+        luts: luts.clone(),
+        ..LoadedAssets::default()
+    };
     let refined_masks = RefinedMaskCache::default();
     let local = LocalWork::prepare(
         &image,

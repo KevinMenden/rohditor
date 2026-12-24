@@ -95,15 +95,20 @@ void main() {
     expect(rust.syncs, hasLength(2), reason: 'it worked');
   });
 
-  testWidgets('a sync that only made a conflict copy changed the photos', (
-    tester,
-  ) async {
-    await start(
-      tester,
-      (_) async => syncOutcome(conflictCopies: ['a.ARW.conflict-x.rohdit']),
-    );
-    expect(sync.photosVersion, 1);
-  });
+  testWidgets(
+    'a sync that only brought a conflict copy or a LUT changed the photos',
+    (tester) async {
+      await start(
+        tester,
+        (_) async => syncOutcome(conflictCopies: ['a.ARW.conflict-x.rohdit']),
+      );
+      expect(sync.photosVersion, 1);
+      rust.onSync = (_) async => syncOutcome(luts: ['0a.rohlut']);
+      unawaited(sync.sync());
+      await tester.pump();
+      expect(sync.photosVersion, 2, reason: 'photos look different with a LUT');
+    },
+  );
 
   testWidgets('what changes during a sync gets one more', (tester) async {
     final done = Completer<SyncOutcome>();

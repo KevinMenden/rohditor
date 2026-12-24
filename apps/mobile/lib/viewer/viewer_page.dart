@@ -384,6 +384,7 @@ class _ViewerPageState extends State<ViewerPage> with WidgetsBindingObserver {
               PhotoNotices(
                 photo: _photo,
                 lock: lock,
+                missingLut: open.missingLut,
                 // Only about the version that is on the screen.
                 enabled: !_switching && _renderedRevision == _revision,
                 onUseOther: _useOtherVersion,
