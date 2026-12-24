@@ -488,24 +488,22 @@ fn highlight_execution(
                 // the user WB: white-balance edits keep this execution (and
                 // its cache identity) bit-equal, exactly like the
                 // `demosaic_balance` trade-off documented on the field above.
-                neutral_ceiling: Some(neutral_ceiling(level, demosaic_balance)),
+                neutral_white: Some(neutral_white(level, demosaic_balance)),
             })
         }
     }
 }
 
-/// WB-aware neutral ceiling for highlight sites a reconstruction method did
-/// not raise (issue #65): mirrors Clip's common-ceiling formula but with the
-/// method's own detection level (threshold x `DETECTION_SAFETY_MARGIN`,
-/// issue #64) and the file's as-shot gains, so a neutralised site lands at
-/// `threshold * margin * min(gains)` after white balance — neutral, like
-/// Clip, just below nominal white.
-fn neutral_ceiling(threshold: f32, balance: WhiteBalanceGains) -> ChannelClipLevels {
-    let common_ceiling = threshold * balance.red.min(balance.green).min(balance.blue);
+/// The white that Opposed sets fully blown cells to: neutral after the
+/// file's as-shot balance, at the level where the last channel of a neutral
+/// object clips (issue #408). Clip lowers every channel to the first one's
+/// level instead, because it does not rebuild the channels that clip earlier.
+fn neutral_white(level: f32, balance: WhiteBalanceGains) -> ChannelClipLevels {
+    let white = level * balance.red.max(balance.green).max(balance.blue);
     ChannelClipLevels {
-        red: common_ceiling / balance.red,
-        green: common_ceiling / balance.green,
-        blue: common_ceiling / balance.blue,
+        red: white / balance.red,
+        green: white / balance.green,
+        blue: white / balance.blue,
     }
 }
 
@@ -905,13 +903,13 @@ pub(super) mod tests {
         assert_eq!(description.highlight_algorithm_version(), Some(2));
     }
 
-    /// Issue #65: the LR/Opposed neutral ceiling is derived from the
+    /// Issue #65: the neutral white of Opposed is derived from the
     /// file's as-shot balance, never from the recipe-resolved user gains.
     /// The fixture's as-shot `[2.0, 1.0, 1.55]` normalises to gains
     /// `{2.0, 1.0, 1.55}`; the manual multipliers below push the user gains
-    /// to `{2.6, 1.0, 1.395}`, which must NOT show up in the ceilings.
+    /// to `{2.6, 1.0, 1.395}`, which must NOT show up in the white.
     #[test]
-    fn reconstruction_neutral_ceiling_uses_as_shot_not_user_white_balance() {
+    fn opposed_neutral_white_uses_as_shot_not_user_white_balance() {
         let mut frame = frame("RGGB");
         frame.info.as_shot_white_balance = [Some(2.0), Some(1.0), Some(1.55), None];
         let options = RenderOptions {
@@ -938,18 +936,18 @@ pub(super) mod tests {
             description.demosaic_balance(),
             "fixture must actually differ user WB from as-shot"
         );
-        let ceiling = match description.highlight_execution() {
-            HighlightExecution::Opposed(options) => options.neutral_ceiling,
+        let white = match description.highlight_execution() {
+            HighlightExecution::Opposed(options) => options.neutral_white,
             other => panic!("expected a reconstruction execution, got {other:?}"),
         }
-        .expect("core always fills the neutral ceiling");
-        // threshold * DETECTION_SAFETY_MARGIN * min(as-shot gains) / gain
-        // per channel, the same arithmetic shape as the Clip branch.
+        .expect("core always fills the neutral white");
+        // threshold * DETECTION_SAFETY_MARGIN * max(as-shot gains) / gain
+        // per channel.
         // Exact equality holds: identical mul/mul/div in the same order.
-        let common = (level * DETECTION_SAFETY_MARGIN) * 1.0_f32.min(2.0).min(1.55);
-        assert_eq!(ceiling.red, common / 2.0);
-        assert_eq!(ceiling.green, common / 1.0);
-        assert_eq!(ceiling.blue, common / 1.55);
+        let common = (level * DETECTION_SAFETY_MARGIN) * 1.0_f32.max(2.0).max(1.55);
+        assert_eq!(white.red, common / 2.0);
+        assert_eq!(white.green, common / 1.0);
+        assert_eq!(white.blue, common / 1.55);
     }
 
     /// Issue #65 cache identity: two recipes differing only in the user

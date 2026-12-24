@@ -170,6 +170,16 @@ pub(super) enum Command {
         #[arg(long, value_enum, default_value_t = CliDemosaic::Amaze)]
         demosaic: CliDemosaic,
 
+        /// Exposure in EV applied to every method. A negative value shows what
+        /// a method leaves above display white.
+        #[arg(
+            long,
+            value_name = "EV",
+            default_value_t = 0.0,
+            allow_negative_numbers = true
+        )]
+        exposure: f32,
+
         /// Also write each method's full-resolution PNG export.
         #[arg(long)]
         full_exports: bool,

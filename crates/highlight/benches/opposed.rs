@@ -93,7 +93,7 @@ fn bench_opposed(c: &mut Criterion) {
             green: 0.9,
             blue: 0.9,
         },
-        neutral_ceiling: None,
+        neutral_white: None,
     };
     let fixtures = [
         Fixture {
