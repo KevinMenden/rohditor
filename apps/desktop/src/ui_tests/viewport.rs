@@ -340,6 +340,73 @@ fn without_gpuis_device_frames_and_the_mask_tint_go_through_the_atlas() {
     assert!(change(&mut harness, (0.3, 0.9)).abs() < 3.0);
 }
 
+/// The sprite atlas packs small images side by side and is sampled smoothly, so the tint must not
+/// pick up a line from the image beside it. While painting that is the tint of a moment earlier,
+/// every second time on its left, so a mask at the right edge of the photo would show at the
+/// left one.
+#[test]
+#[ignore = "requires a wgpu adapter"]
+fn the_mask_tint_in_the_atlas_has_no_line_at_the_opposite_edge_of_the_photo() {
+    device::ignore_gpuis_device();
+    let folder = std::env::temp_dir().join("rohditor-desktop-tint-edges");
+    drop(std::fs::remove_dir_all(&folder));
+    std::fs::create_dir_all(&folder).expect("scratch folder");
+    let first = folder.join("A.dng");
+    // Larger than 512 pixels, so the photo gets a texture of its own in the atlas.
+    super::headroom::write_ramp_dng(&first, 1024, 768, 1.0);
+    let mut harness = Harness::start(WINDOW, || None);
+    harness.with_session(|session, cx| session.open_file(first, cx));
+    harness.wait_until("the developed preview", super::headroom::ready);
+    // Square, which makes the tint so small that it is packed beside others with its border too.
+    super::crop::enter(&mut harness);
+    super::crop::draft_square(&mut harness);
+    harness.keys("m");
+    harness.wait_until("the cropped preview", |session| {
+        session.tool_geometry().is_some() && super::headroom::ready(session)
+    });
+    let brush = crate::panels::masks::Shape::Brush.button_id();
+    harness.click(&format!("button:{brush}"));
+    let before = harness.capture("tint-edges-before");
+    let area = photo(&mut harness);
+    let at = |x: f32, y: f32| area.origin + point(area.size.width * x, area.size.height * y);
+    let scale = before.width() as f32 / WINDOW.width.as_f32();
+    let change = |after: &image::RgbaImage, position: Point<Pixels>| {
+        let pixel = [position.x, position.y].map(|value| (value.as_f32() * scale) as u32);
+        let (old, new) = (
+            before.get_pixel(pixel[0], pixel[1]),
+            after.get_pixel(pixel[0], pixel[1]),
+        );
+        (0..3)
+            .map(|channel| old[channel].abs_diff(new[channel]))
+            .max()
+            .expect("three channels")
+    };
+
+    harness.press(at(0.99, 0.2), 1);
+    for step in 1..=4_u8 {
+        harness.drag_to(at(0.99, 0.2 + 0.1 * f32::from(step)));
+        let after = harness.capture(&format!("tint-edges-{step}"));
+        let [width, height] =
+            harness.with_session(|session, _| session.mask_tint().expect("a tint").size);
+        assert!(width.max(height) < 500, "{width} × {height} is not packed");
+        let inset = point(px(0.5), px(0.0));
+        let at_edge = change(&after, at(1.0, 0.2) - inset);
+        assert!(at_edge > 40, "the mask is at the right edge");
+        // The border repeats the edge, so the tint does not fade there.
+        let beside = change(&after, at(1.0, 0.2) - point(px(4.0), px(0.0)));
+        assert!(
+            at_edge.abs_diff(beside) <= 5,
+            "{at_edge} at the right edge, {beside} beside it"
+        );
+        assert_eq!(
+            change(&after, at(0.0, 0.2) + inset),
+            0,
+            "a line at the left edge in step {step}"
+        );
+    }
+    harness.release(at(0.99, 0.6));
+}
+
 /// Where GPUI doesn't render with wgpu, the engine renders on a device of its own and the
 /// viewport shows copies of its frames through the atlas. They look like the frames GPUI draws
 /// without a copy. (Where GPUI has no wgpu device, both runs take the copy path.)

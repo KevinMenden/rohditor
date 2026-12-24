@@ -14,10 +14,26 @@ use super::upload::upload_rgba;
 use crate::atlas_image::{AtlasImage, RetiredImages};
 use crate::device;
 
+/// Pixels around the tint that repeat its edge.
+pub const TINT_BORDER: usize = 1;
+
+/// The tint to draw over the photo.
+pub struct ShownTint<'a> {
+    pub image: &'a Arc<RenderImage>,
+    /// The size of the tint in pixels, without its border of [`TINT_BORDER`].
+    pub size: [usize; 2],
+}
+
 /// On GPUI's device, or else in its sprite atlas.
+///
+/// The image is the tint with a border of [`TINT_BORDER`] pixels around it, to draw outside of
+/// the photo. The atlas packs small images side by side and is sampled smoothly, so without one
+/// the edges of the tint would mix with the images beside it.
 #[derive(Default)]
 pub(super) struct MaskTint {
     picture: Option<Picture>,
+    /// Of the tint in the picture, without its border.
+    size: [usize; 2],
     retired: RetiredImages,
 }
 
@@ -33,11 +49,12 @@ impl MaskTint {
     fn show(&mut self, alpha: &MaskAlphaImage) {
         let (width, height) = (alpha.width(), alpha.height());
         let previous = self.picture.take();
+        self.size = [width, height];
         self.picture = Self::picture(
             previous,
-            width,
-            height,
-            &tint_pixels(alpha.data()),
+            width + 2 * TINT_BORDER,
+            height + 2 * TINT_BORDER,
+            &with_border(width, height, &tint_pixels(alpha.data())),
             &self.retired,
         );
         if self.picture.is_none() {
@@ -70,14 +87,28 @@ impl MaskTint {
     }
 }
 
+/// These rows of `width` pixels with [`TINT_BORDER`] pixels around them that repeat the edge.
+fn with_border(width: usize, height: usize, pixels: &[[u8; 4]]) -> Vec<[u8; 4]> {
+    let inside = |at: usize, length: usize| at.saturating_sub(TINT_BORDER).min(length - 1);
+    (0..height + 2 * TINT_BORDER)
+        .flat_map(|y| {
+            let row = &pixels[inside(y, height) * width..][..width];
+            (0..width + 2 * TINT_BORDER).map(move |x| row[inside(x, width)])
+        })
+        .collect()
+}
+
 impl Session {
     /// The tint to draw over the photo.
-    pub fn mask_tint(&self) -> Option<&Arc<RenderImage>> {
+    pub fn mask_tint(&self) -> Option<ShownTint<'_>> {
         // Not while the photo is shown without its crop, which the tint has.
         self.tool_geometry()?;
         let shown = self.document()?.shows_mask_tint(self.masks()?);
         let picture = self.mask_tint.picture.as_ref().filter(|_| shown)?;
-        Some(picture.image())
+        Some(ShownTint {
+            image: picture.image(),
+            size: self.mask_tint.size,
+        })
     }
 
     /// Follow the recipe and the selected mask. Cheap when nothing changed.
@@ -111,5 +142,23 @@ impl Session {
             None => document.mask_overlay_failed(ticket),
         };
         self.mask_tint.update(update);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_border_repeats_the_edge() {
+        let [a, b, c, d, e, f] = [1, 2, 3, 4, 5, 6].map(|value| [255, 0, 0, value]);
+        #[rustfmt::skip]
+        let expected = [
+            a, a, b, c, c,
+            a, a, b, c, c,
+            d, d, e, f, f,
+            d, d, e, f, f,
+        ];
+        assert_eq!(with_border(3, 2, &[a, b, c, d, e, f]), expected);
     }
 }

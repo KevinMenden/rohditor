@@ -185,7 +185,7 @@ fn scratch_dngs(name: &str) -> (PathBuf, PathBuf) {
     (first, second)
 }
 
-fn ready(session: &Session) -> bool {
+pub(super) fn ready(session: &Session) -> bool {
     session.display().is_some_and(Display::is_developed)
         && frame_shown(session)
         && session.preview_settled()
