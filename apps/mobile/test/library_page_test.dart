@@ -112,6 +112,27 @@ void main() {
     expect(find.byType(Image), findsNWidgets(2));
   });
 
+  testWidgets('a photo that cannot be shown says what helps', (tester) async {
+    rust.photos = [
+      _photo('a.ARW', smartPreview: SmartPreviewStatus.tooOld),
+      _photo('b.ARW', smartPreview: SmartPreviewStatus.tooNew),
+      _photo('c.ARW', smartPreview: SmartPreviewStatus.unreadable),
+      _photo('d.ARW', smartPreview: SmartPreviewStatus.missing),
+    ];
+    await show(tester);
+    for (final (badge, text) in [
+      ('Preview too old', 'by an older Rohditor. To write it again, open'),
+      ('Preview too new', 'Update this app'),
+      ('Damaged preview', 'is damaged'),
+      ('No preview', 'no smart preview yet'),
+    ]) {
+      await tester.tap(find.text(badge));
+      await tester.pumpAndSettle();
+      expect(find.textContaining(text), findsOneWidget);
+    }
+    expect(rust.thumbnails, isEmpty);
+  });
+
   testWidgets('pulling the grid down reads the folder again', (tester) async {
     rust.photos = [_photo('a.ARW')];
     await show(tester);

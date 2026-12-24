@@ -16,7 +16,8 @@ use rohditor_sidecar::{
     parse_copy_sidecar_name,
 };
 use rohditor_smartpreview::{
-    SMART_PREVIEW_SUFFIX, SmartPreviewMetadata, read_smart_preview_metadata, smart_preview_path,
+    FORMAT_VERSION, SMART_PREVIEW_SUFFIX, SmartPreviewError, SmartPreviewMetadata,
+    read_smart_preview_metadata, smart_preview_path,
 };
 
 use crate::api::{EditLock, Photo, SmartPreviewStatus};
@@ -103,8 +104,13 @@ fn smart_preview_status(id: &PhotoId) -> SmartPreviewStatus {
     let Some(path) = smart_preview_path(id.path()).filter(|path| path.exists()) else {
         return SmartPreviewStatus::Missing;
     };
-    let Ok(metadata) = read_smart_preview_metadata(&path) else {
-        return SmartPreviewStatus::Unreadable;
+    let metadata = match read_smart_preview_metadata(&path) {
+        Ok(metadata) => metadata,
+        Err(SmartPreviewError::UnsupportedVersion { found }) if found < FORMAT_VERSION => {
+            return SmartPreviewStatus::TooOld;
+        }
+        Err(SmartPreviewError::UnsupportedVersion { .. }) => return SmartPreviewStatus::TooNew,
+        Err(_) => return SmartPreviewStatus::Unreadable,
     };
     if upstream_hash(&stored_edit(id, &metadata).recipe, &metadata.demosaic)
         == metadata.upstream_hash
@@ -206,7 +212,7 @@ mod tests {
     }
 
     #[test]
-    fn a_smart_preview_is_out_of_date_once_a_setting_before_it_changes() {
+    fn the_status_says_why_a_smart_preview_is_not_current() {
         let folder = tempfile::tempdir().expect("scratch folder");
         let id = PhotoId::original(folder.path().join("a.ARW"));
         write_smart_preview(&id);
@@ -221,6 +227,16 @@ mod tests {
         assert_eq!(smart_preview_status(&id), SmartPreviewStatus::OutOfDate);
 
         let path = smart_preview_path(id.path()).expect("path");
+        // The version comes after the eight bytes that mark the format.
+        let mut bytes = fs::read(&path).expect("read");
+        for (version, status) in [
+            (FORMAT_VERSION - 1, SmartPreviewStatus::TooOld),
+            (FORMAT_VERSION + 1, SmartPreviewStatus::TooNew),
+        ] {
+            bytes[8..12].copy_from_slice(&version.to_le_bytes());
+            fs::write(&path, &bytes).expect("write");
+            assert_eq!(smart_preview_status(&id), status);
+        }
         fs::write(path, "not a smart preview").expect("damage");
         assert_eq!(smart_preview_status(&id), SmartPreviewStatus::Unreadable);
     }
