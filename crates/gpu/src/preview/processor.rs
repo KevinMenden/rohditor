@@ -10,7 +10,6 @@ use rohditor_core::{
 use rohditor_edit::{
     ChannelCurveLuts, CurveChannel, EditRecipe, LightToneLut, TONE_CURVE_LUT_SIZE, ToneCurveLut,
 };
-use wgpu::util::DeviceExt;
 
 use super::frame::GpuPreviewFrame;
 use super::parameters::{
@@ -25,6 +24,8 @@ use crate::histogram::{GpuHistogramCounter, GpuHistogramPending};
 use crate::lut::LutTable;
 use crate::masks::coverage::{self, BandCoverage, FitCoverage};
 use crate::masks::tables::{self, MaskTables};
+use crate::presence::{PresenceSource, PresenceStage, PresenceViews};
+use crate::shaders::color_shader;
 use crate::spatial::working_base::WorkingBase;
 use crate::{GpuCapabilities, GpuPreviewError};
 use rohditor_image::{DisplayColorSpace, Orientation};
@@ -42,7 +43,7 @@ const FULL_OUTPUT_BAND_ROWS: u32 = 128;
 pub struct GpuPreviewProcessor {
     _memory: crate::memory::Reservation,
     /// What images, planes and tables may reserve.
-    budget: MemoryBudget,
+    pub(crate) budget: MemoryBudget,
     pub(crate) device: wgpu::Device,
     pub(crate) queue: wgpu::Queue,
     pub(crate) capabilities: GpuCapabilities,
@@ -62,6 +63,7 @@ pub struct GpuPreviewProcessor {
     luts: LutSet,
     /// The table of the last LUT applied, kept between renders like `fit_coverage`.
     lut_table: Mutex<LutTable>,
+    pub(crate) presence: PresenceStage,
     histogram: GpuHistogramCounter,
 }
 
@@ -93,14 +95,7 @@ impl GpuPreviewProcessor {
         let bind_group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("rohditor GPU preview bindings"),
             entries: &[
-                compute_entry(
-                    0,
-                    wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                ),
+                compute_entry(0, sampled_plane()),
                 compute_entry(1, write_only_texture(wgpu::TextureFormat::Rgba16Float)),
                 compute_entry(2, write_only_texture(wgpu::TextureFormat::Rgba8Unorm)),
                 compute_entry(3, buffer_binding(wgpu::BufferBindingType::Uniform)),
@@ -123,6 +118,9 @@ impl GpuPreviewProcessor {
                         multisampled: false,
                     },
                 ),
+                compute_entry(9, sampled_plane()),
+                compute_entry(10, sampled_plane()),
+                compute_entry(11, sampled_plane()),
             ],
         });
         let (pipeline, spatial_pipeline) = create_pipelines(device, &bind_group_layout);
@@ -172,6 +170,7 @@ impl GpuPreviewProcessor {
             fit_coverage: Mutex::default(),
             luts: LutSet::default(),
             lut_table: Mutex::new(LutTable::new(device)),
+            presence: PresenceStage::new(device),
             histogram: GpuHistogramCounter::new(device, queue),
         })
     }
@@ -558,6 +557,13 @@ impl GpuPreviewProcessor {
             output_policy,
             &color,
         )?;
+        let presence = self.prepare_presence(
+            PresenceSource::Full(source),
+            source_dimensions,
+            recipe,
+            &planes,
+            cancellation,
+        )?;
         let mut coverage = BandCoverage::new(
             &self.device,
             &planes,
@@ -566,7 +572,12 @@ impl GpuPreviewProcessor {
             FULL_OUTPUT_BAND_ROWS,
             self.budget,
         )?;
-        let bands = self.full_band_bindings(source, coverage.view(), &frame.display_view);
+        let bands = self.full_band_bindings(
+            source,
+            coverage.view(),
+            &presence.views,
+            &frame.display_view,
+        );
         let submitted = Instant::now();
         self.run_full_bands(&bands, &mut coverage, output_dimensions, cancellation)?;
         frame.submission_time = submitted.elapsed();
@@ -615,31 +626,10 @@ impl GpuPreviewProcessor {
         &self,
         source: &crate::GpuSpatialFullSource,
         coverage: Option<&wgpu::TextureView>,
+        presence: &PresenceViews,
         display: &wgpu::TextureView,
     ) -> FullBandBindings {
-        let optics = self
-            .device
-            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("full-resolution GPU optics parameters"),
-                contents: bytemuck::cast_slice(&crate::spatial::reduction::pack_optics_parameters(
-                    &source.planes.layout,
-                    source.description.optics().execution(),
-                )),
-                usage: wgpu::BufferUsages::UNIFORM,
-            });
-        let failure = self
-            .device
-            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("full-resolution GPU spatial failure flag"),
-                contents: &[0; 4],
-                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
-            });
-        let failure_staging = self.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("full-resolution GPU spatial failure readback"),
-            size: 4,
-            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+        let camera = self.camera_bindings(&self.spatial_pipeline.get_bind_group_layout(2), source);
         let band = self.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("full-resolution GPU display band"),
             size: 8,
@@ -650,17 +640,62 @@ impl GpuPreviewProcessor {
         let color = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("full-resolution GPU color bindings"),
             layout: &self.spatial_pipeline.get_bind_group_layout(0),
-            entries: &self.color_entries(coverage, &lut),
+            entries: &self.color_entries(coverage, &lut, presence),
         });
         let output = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("full-resolution GPU display binding"),
             layout: &self.spatial_pipeline.get_bind_group_layout(1),
             entries: &[view_entry(7, display), buffer_entry(8, &band)],
         });
+        FullBandBindings {
+            band,
+            color,
+            output,
+            camera,
+        }
+    }
+
+    /// The resident planes of `source` with their optics, for group 2 (`layout`) of a pipeline
+    /// that samples them.
+    pub(crate) fn camera_bindings(
+        &self,
+        layout: &wgpu::BindGroupLayout,
+        source: &crate::GpuSpatialFullSource,
+    ) -> CameraBindings {
+        let buffer = |label, contents: &[u8], usage| {
+            crate::memory::initialized_buffer(
+                &self.device,
+                &self.queue,
+                &wgpu::util::BufferInitDescriptor {
+                    label: Some(label),
+                    contents,
+                    usage,
+                },
+            )
+        };
+        let optics = buffer(
+            "full-resolution GPU optics parameters",
+            bytemuck::cast_slice(&crate::spatial::reduction::pack_optics_parameters(
+                &source.planes.layout,
+                source.description.optics().execution(),
+            )),
+            wgpu::BufferUsages::UNIFORM,
+        );
+        let failure = buffer(
+            "full-resolution GPU spatial failure flag",
+            &[0; 4],
+            wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+        );
+        let failure_staging = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("full-resolution GPU spatial failure readback"),
+            size: 4,
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
         let [red, green, blue] = source.planes.sampled_entries();
-        let spatial = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+        let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("full-resolution resident camera bindings"),
-            layout: &self.spatial_pipeline.get_bind_group_layout(2),
+            layout,
             entries: &[
                 red,
                 green,
@@ -669,13 +704,10 @@ impl GpuPreviewProcessor {
                 buffer_entry(4, &failure),
             ],
         });
-        FullBandBindings {
-            band,
+        CameraBindings {
+            group,
             failure,
             failure_staging,
-            color,
-            output,
-            spatial,
         }
     }
 
@@ -713,14 +745,20 @@ impl GpuPreviewProcessor {
                 pass.set_pipeline(&self.spatial_pipeline);
                 pass.set_bind_group(0, &bands.color, &[]);
                 pass.set_bind_group(1, &bands.output, &[]);
-                pass.set_bind_group(2, &bands.spatial, &[]);
+                pass.set_bind_group(2, &bands.camera.group, &[]);
                 pass.dispatch_workgroups(workgroups_x, row_count.div_ceil(WORKGROUP_EDGE), 1);
             }
-            encoder.copy_buffer_to_buffer(&bands.failure, 0, &bands.failure_staging, 0, 4);
+            encoder.copy_buffer_to_buffer(
+                &bands.camera.failure,
+                0,
+                &bands.camera.failure_staging,
+                0,
+                4,
+            );
             self.queue.submit([encoder.finish()]);
             crate::spatial::reduction::read_failure(
                 &self.device,
-                &bands.failure_staging,
+                &bands.camera.failure_staging,
                 cancellation,
             )?;
         }
@@ -794,23 +832,19 @@ impl GpuPreviewProcessor {
             .working_view
             .as_ref()
             .expect("reduced preview frame has a linear working texture");
+        let presence =
+            self.prepare_fit_presence(&source.view, source_dimensions, recipe, coverage.as_ref())?;
         let lut = self.lut_view();
-        let [parameters, tables, base_lut, profile, coverage, lut] =
-            self.color_entries(coverage.as_ref(), &lut);
+        let mut entries = vec![
+            view_entry(0, &source.view),
+            view_entry(1, working),
+            view_entry(2, &frame.display_view),
+        ];
+        entries.extend(self.color_entries(coverage.as_ref(), &lut, &presence));
         let bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("rohditor GPU preview bind group"),
             layout: &self.bind_group_layout,
-            entries: &[
-                view_entry(0, &source.view),
-                view_entry(1, working),
-                view_entry(2, &frame.display_view),
-                parameters,
-                tables,
-                base_lut,
-                profile,
-                coverage,
-                lut,
-            ],
+            entries: &entries,
         });
         let submitted = Instant::now();
         let mut encoder = self
@@ -909,14 +943,16 @@ impl GpuPreviewProcessor {
         self.upload_recipe_tables(recipe, color.profile_look.as_ref(), source_dimensions)
     }
 
-    /// Bindings 3 to 8, shared by every pipeline that develops color: parameters, the adjustment,
-    /// base-rendering and profile tables, the mask coverage planes, and the LUT
-    /// ([`Self::lut_view`]).
+    /// Bindings 3 to 11, shared by every pipeline that develops color: parameters, the adjustment,
+    /// base-rendering and profile tables, the mask coverage planes, the LUT ([`Self::lut_view`])
+    /// and the presence textures.
     pub(crate) fn color_entries<'a>(
         &'a self,
         coverage: Option<&'a wgpu::TextureView>,
         lut: &'a wgpu::TextureView,
-    ) -> [wgpu::BindGroupEntry<'a>; 6] {
+        presence: &'a PresenceViews,
+    ) -> [wgpu::BindGroupEntry<'a>; 9] {
+        let [haze, clarity, texture] = presence.entries();
         [
             buffer_entry(3, &self.parameters),
             buffer_entry(4, &self.adjustment_tables),
@@ -924,6 +960,9 @@ impl GpuPreviewProcessor {
             buffer_entry(6, &self.profile_tables),
             view_entry(7, coverage.unwrap_or(&self.empty_coverage)),
             view_entry(8, lut),
+            haze,
+            clarity,
+            texture,
         ]
     }
 
@@ -1085,11 +1124,17 @@ pub(crate) fn extent((width, height): (u32, u32)) -> wgpu::Extent3d {
 struct FullBandBindings {
     /// First row and row count of the band being developed.
     band: wgpu::Buffer,
-    failure: wgpu::Buffer,
-    failure_staging: wgpu::Buffer,
     color: wgpu::BindGroup,
     output: wgpu::BindGroup,
-    spatial: wgpu::BindGroup,
+    camera: CameraBindings,
+}
+
+/// Resident planes as a pipeline binds them, and the flag their optics raise on an invalid
+/// footprint or sample.
+pub(crate) struct CameraBindings {
+    pub(crate) group: wgpu::BindGroup,
+    pub(crate) failure: wgpu::Buffer,
+    pub(crate) failure_staging: wgpu::Buffer,
 }
 
 /// The two preview pipelines: the downstream pass over a reduced source, and
@@ -1105,22 +1150,7 @@ fn create_pipelines(
     });
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("rohditor GPU preview shader"),
-        source: wgpu::ShaderSource::Wgsl(
-            concat!(
-                include_str!("../preview.wgsl"),
-                "\n",
-                include_str!("../color_adjustments.wgsl"),
-                "\n",
-                include_str!("../lut/lut.wgsl"),
-                "\n",
-                include_str!("../effects.wgsl"),
-                "\n",
-                include_str!("../masks/masks.wgsl"),
-                "\n",
-                include_str!("../preview_output.wgsl")
-            )
-            .into(),
-        ),
+        source: wgpu::ShaderSource::Wgsl(color_shader!("preview_output.wgsl").into()),
     });
     let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
         label: Some("rohditor GPU downstream preview"),
@@ -1133,22 +1163,10 @@ fn create_pipelines(
     let spatial_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("rohditor direct spatial display shader"),
         source: wgpu::ShaderSource::Wgsl(
-            concat!(
-                include_str!("../preview.wgsl"),
-                "\n",
-                include_str!("../color_adjustments.wgsl"),
-                "\n",
-                include_str!("../lut/lut.wgsl"),
-                "\n",
-                include_str!("../effects.wgsl"),
-                "\n",
-                include_str!("../masks/masks.wgsl"),
-                "\n",
-                include_str!("../spatial/spatial.wgsl"),
-                "\n",
-                include_str!("../spatial/developed_sample.wgsl"),
-                "\n",
-                include_str!("../spatial/full_output.wgsl")
+            color_shader!(
+                "spatial/spatial.wgsl",
+                "spatial/developed_sample.wgsl",
+                "spatial/full_output.wgsl"
             )
             .into(),
         ),
@@ -1171,6 +1189,14 @@ const fn compute_entry(binding: u32, ty: wgpu::BindingType) -> wgpu::BindGroupLa
         visibility: wgpu::ShaderStages::COMPUTE,
         ty,
         count: None,
+    }
+}
+
+const fn sampled_plane() -> wgpu::BindingType {
+    wgpu::BindingType::Texture {
+        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+        view_dimension: wgpu::TextureViewDimension::D2,
+        multisampled: false,
     }
 }
 
@@ -1224,7 +1250,7 @@ fn elapsed_nanos(started: Instant) -> u64 {
 mod color_tests;
 #[cfg(test)]
 #[path = "mask_tests.rs"]
-mod mask_tests;
+pub(crate) mod mask_tests;
 
 #[cfg(test)]
 #[path = "processor_tests.rs"]

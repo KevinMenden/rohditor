@@ -151,7 +151,7 @@ A 3D lookup table from a `.cube` file, applied as a creative look: the last per-
 _Avoid_: 3D look, color lookup, film profile, DCP look table (part of a **Camera profile**)
 
 **Presence**:
-Texture, clarity and dehaze: the spatial sliders that run on the whole image after the per-pixel adjustments. A **Mask layer** adds its own amounts to the global ones where it covers the photo.
+Texture, clarity and dehaze: the spatial sliders that run on the whole image after the per-pixel adjustments. A **Mask layer** adds its own amounts to the global ones where it covers the photo. The **GPU path** never stores the adjusted image for them: it keeps a coarse haze grid for dehaze and one blurred luma plane each for clarity and texture (`crates/gpu/src/presence/`).
 
 **Effects**:
 The post-crop vignette and film grain: applied after every other adjustment, just before output conversion, in output coordinates (after crop and any export resize), so the vignette is centred on the crop and the grain looks the same in the preview, at 1:1 and in a downscaled export (`EffectsAdjustments`, `EffectsField` in `rohditor-edit`). The lens vignetting correction of **Optics** is a different thing.

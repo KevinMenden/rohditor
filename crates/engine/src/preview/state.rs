@@ -494,6 +494,14 @@ mod tests {
         preview.gpu_refusal = Some((GpuRefusal::new(&brushed, false), "too big".to_owned()));
         assert_eq!(preview.gpu_refusal_reason(&brushed), Some("too big"));
         assert_eq!(preview.gpu_refusal_reason(&recipe), None);
+
+        // Moving a presence slider changes nothing, clearing it frees its plane.
+        let mut clearer = recipe.clone();
+        clearer.presence.clarity = 0.5;
+        preview.gpu_refusal = Some((GpuRefusal::new(&clearer, false), "too big".to_owned()));
+        clearer.presence.clarity = 0.7;
+        assert_eq!(preview.gpu_refusal_reason(&clearer), Some("too big"));
+        assert_eq!(preview.gpu_refusal_reason(&recipe), None);
     }
 
     #[test]

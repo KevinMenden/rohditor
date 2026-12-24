@@ -11,7 +11,7 @@ use rohditor_mask::{MaskFrame, ResolvedShape, reads_coverage_plane, resolve_comp
 use crate::GpuPreviewError;
 
 const LAYERS_OFFSET: usize = LIGHT_TONE_LUT_SIZE * (1 + MAX_MASK_LAYERS);
-const LAYER_WORDS: usize = 8;
+const LAYER_WORDS: usize = 10;
 const COMPONENTS_OFFSET: usize = LAYERS_OFFSET + MAX_MASK_LAYERS * LAYER_WORDS;
 /// Parameter words come after the shape, combine mode and invert words.
 const PARAMETERS: usize = 3;
@@ -115,7 +115,7 @@ impl<'recipe> MaskTables<'recipe> {
             });
         }
         let record = index * LAYER_WORDS;
-        self.records[record..record + 7].copy_from_slice(&[
+        self.records[record..record + LAYER_WORDS].copy_from_slice(&[
             layer.opacity.clamp(0.0, 1.0),
             settings.exposure_ev,
             settings.temperature,
@@ -123,6 +123,9 @@ impl<'recipe> MaskTables<'recipe> {
             1.0 + settings.saturation,
             f32::from(u8::from(has_tone)),
             layer.components.len() as f32,
+            settings.presence.texture,
+            settings.presence.clarity,
+            settings.presence.dehaze,
         ]);
         for (position, component) in layer.components.iter().enumerate() {
             let resolved = resolve_component(component, frame).map_err(|error| {

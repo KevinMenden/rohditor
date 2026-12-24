@@ -26,6 +26,8 @@ pub(super) struct GpuRefusal {
     retouch: RetouchAdjustments,
     /// Each holds a plane as large as the frame.
     coverage_planes: usize,
+    /// Texture and clarity each hold a plane too, and dehaze a small grid.
+    presence: [bool; 3],
     /// Content hash of the LUT, whose table is on the GPU.
     lut: Option<String>,
 }
@@ -40,6 +42,7 @@ impl GpuRefusal {
             optics: recipe.optics.clone(),
             retouch: recipe.retouch.clone(),
             coverage_planes: coverage_plane_components(recipe),
+            presence: recipe.presence_sliders_set(),
             lut: recipe.lut.as_ref().map(|look| look.content_hash.clone()),
         }
     }

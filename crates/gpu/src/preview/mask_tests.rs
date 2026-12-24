@@ -45,7 +45,7 @@ fn fixture(width: usize, height: usize) -> Vec<f32> {
     pixels
 }
 
-fn upload_fixture(
+pub(crate) fn upload_fixture(
     processor: &GpuPreviewProcessor,
     width: usize,
     height: usize,
@@ -72,7 +72,7 @@ fn upload_fixture(
     processor.upload_prepared(upload).expect("fixture uploads")
 }
 
-fn fixture_image(width: usize, height: usize) -> LinearRgbImage<f32> {
+pub(crate) fn fixture_image(width: usize, height: usize) -> LinearRgbImage<f32> {
     LinearRgbImage::new(
         width,
         height,

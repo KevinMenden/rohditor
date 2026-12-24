@@ -103,13 +103,23 @@ fn check(cancellation: &dyn CancellationCheck) -> Result<(), DetailError> {
     }
 }
 
+/// Edge of the square blocks an image with this long edge is reduced by.
+pub(super) fn reduction_factor(long_edge: usize) -> usize {
+    long_edge.div_ceil(ESTIMATE_LONG_EDGE).max(1)
+}
+
+/// How many of the reduced image's `cells` define the atmospheric light (more on a tie).
+pub(super) fn airlight_cells(cells: usize) -> usize {
+    ((cells as f32 * AIRLIGHT_FRACTION) as usize).max(1)
+}
+
 /// Block-reduce the image so that its long edge is at most [`ESTIMATE_LONG_EDGE`].
 fn reduce(
     image: &LinearRgbImage<f32>,
     cancellation: &dyn CancellationCheck,
 ) -> Result<Reduced, DetailError> {
     let (width, height, stride) = (image.width(), image.height(), image.row_stride());
-    let factor = width.max(height).div_ceil(ESTIMATE_LONG_EDGE).max(1);
+    let factor = reduction_factor(width.max(height));
     let (reduced_width, reduced_height) = (width.div_ceil(factor), height.div_ceil(factor));
     let cells = reduced_width * reduced_height;
     // One reduced row per task, writing the mean r, g, b of each cell. Means rather than
@@ -167,7 +177,7 @@ fn estimate_airlight(reduced: &Reduced) -> [f32; 3] {
     let darkest: Vec<f32> = (0..reduced.mean[0].len())
         .map(|i| reduced.mean.iter().map(|c| c[i]).fold(f32::MAX, f32::min))
         .collect();
-    let count = ((darkest.len() as f32 * AIRLIGHT_FRACTION) as usize).max(1);
+    let count = airlight_cells(darkest.len());
     let mut sorted = darkest.clone();
     let (_, &mut threshold, _) =
         sorted.select_nth_unstable_by(darkest.len() - count, f32::total_cmp);

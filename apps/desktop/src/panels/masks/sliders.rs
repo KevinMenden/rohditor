@@ -87,9 +87,7 @@ impl MasksPanel {
             })
             .when(section == LocalSection::Presence, |title| {
                 title.tooltip(tooltip(
-                    "Added to the global texture, clarity and dehaze where the mask is. They use \
-                     the CPU."
-                        .to_owned(),
+                    "Added to the global texture, clarity and dehaze where the mask is.".to_owned(),
                     None,
                 ))
             })

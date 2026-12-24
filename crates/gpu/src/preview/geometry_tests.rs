@@ -5,6 +5,7 @@ use rohditor_image::{Homography, resample};
 use wgpu::util::DeviceExt;
 
 use super::super::parameters::{PARAMETER_WORDS, TO_DEVELOPED_WORD};
+use crate::shaders::color_shader;
 use crate::test_support::Comparison;
 use crate::test_support::tolerances::GEOMETRY_RESAMPLE;
 
@@ -44,18 +45,7 @@ fn gpu_samples(homography: Homography, outputs: &[[u32; 2]]) -> Vec<[f32; 3]> {
     let (device, queue) =
         pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))
             .expect("device");
-    let source = concat!(
-        include_str!("../preview.wgsl"),
-        "\n",
-        include_str!("../color_adjustments.wgsl"),
-        "\n",
-        include_str!("../lut/lut.wgsl"),
-        "\n",
-        include_str!("../masks/masks.wgsl"),
-        "\n",
-    )
-    .to_owned()
-        + ENTRY;
+    let source = color_shader!().to_owned() + ENTRY;
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("geometry seam test"),
         source: wgpu::ShaderSource::Wgsl(source.into()),

@@ -408,18 +408,8 @@ mod tests {
         }
     }
 
-    /// A CPU-only stage (here presence) must route to the CPU without touching a GPU device,
-    /// and must fail a GPU-required export instead of silently rendering it on the CPU.
-    #[test]
-    fn a_cpu_only_stage_never_reaches_the_gpu() {
-        let mut recipe = EditRecipe::default();
-        recipe.presence.clarity = 0.5;
-        assert_cpu_only_routing(&recipe, "clarity");
-    }
-
-    /// A plugin edit is such a stage too: an export never renders without it unnoticed.
-    #[test]
-    fn a_plugin_edit_never_reaches_the_gpu() {
+    /// A switched-on plugin edit, which has no GPU path.
+    fn cpu_only_recipe() -> EditRecipe {
         let mut recipe = EditRecipe::default();
         recipe.plugins.push(rohditor_edit::PluginEdit {
             instance_id: "mix".to_owned(),
@@ -429,7 +419,14 @@ mod tests {
             enabled: true,
             params: Default::default(),
         });
-        assert_cpu_only_routing(&recipe, "plugin");
+        recipe
+    }
+
+    /// A CPU-only stage must route to the CPU without touching a GPU device, and must fail a
+    /// GPU-required export instead of silently rendering it on the CPU.
+    #[test]
+    fn a_cpu_only_stage_never_reaches_the_gpu() {
+        assert_cpu_only_routing(&cpu_only_recipe(), "plugin");
     }
 
     fn assert_cpu_only_routing(recipe: &EditRecipe, reason_word: &str) {
@@ -469,8 +466,7 @@ mod tests {
     #[test]
     fn a_gain_map_export_with_a_cpu_only_stage_falls_back_to_the_cpu() {
         let frame = synthetic_frame(Orientation::Normal);
-        let mut recipe = EditRecipe::default();
-        recipe.presence.clarity = 0.5;
+        let recipe = cpu_only_recipe();
         let pipeline = CpuPipeline::default();
         let settings = ExportSettings {
             color_space: ExportColorSpace::DisplayP3,
@@ -498,7 +494,7 @@ mod tests {
             (result.image.base.width(), result.image.gain_map.width()),
             (frame.info.width, frame.info.width.div_ceil(2))
         );
-        assert!(reported.is_some_and(|reason| reason.contains("clarity")));
+        assert!(reported.is_some_and(|reason| reason.contains("plugin")));
 
         let (result, _) = render(ExportBackend::RequireGpu);
         assert!(matches!(result, Err(ExportRenderError::GpuRequired(_))));

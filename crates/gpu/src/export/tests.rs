@@ -14,7 +14,7 @@ use std::sync::Arc;
 use crate::test_support::Comparison;
 use crate::test_support::tolerances::{self, CAPTURE, PREVIEW_MATCHES_EXPORT};
 
-pub(super) fn processor(hardware: bool) -> Option<GpuExportProcessor> {
+pub(crate) fn processor(hardware: bool) -> Option<GpuExportProcessor> {
     let adapter = crate::request_hardware_adapter().expect("GPU adapter");
     let info = adapter.get_info();
     eprintln!(

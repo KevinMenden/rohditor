@@ -133,7 +133,7 @@ fn source_upload_rejects_non_finite_values_and_preserves_near_neutral_hue() {
 }
 
 #[test]
-fn gpu_capability_predicate_supports_hsl_and_grading() {
+fn gpu_capability_predicate_supports_hsl_grading_and_presence() {
     let mut recipe = EditRecipe::default();
     assert!(GpuPreviewProcessor::supports_recipe(&recipe));
 
@@ -143,14 +143,9 @@ fn gpu_capability_predicate_supports_hsl_and_grading() {
     recipe = EditRecipe::default();
     recipe.color.grading.highlights[2] = 0.1;
     assert!(GpuPreviewProcessor::supports_recipe(&recipe));
-}
 
-#[test]
-fn gpu_capability_predicate_refuses_presence() {
-    let mut recipe = EditRecipe::default();
+    recipe = EditRecipe::default();
     recipe.presence.texture = 0.1;
-    assert!(!GpuPreviewProcessor::supports_recipe(&recipe));
-    recipe.presence.texture = 0.0;
     assert!(GpuPreviewProcessor::supports_recipe(&recipe));
 }
 
