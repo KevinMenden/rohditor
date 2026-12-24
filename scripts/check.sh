@@ -65,6 +65,18 @@ assert_no_dependencies rohditor-cli 'rohditor-desktop'
 # an app store may not accept, and no desktop runtime.
 assert_no_dependencies rohditor-mobile \
     'rohditor-(raw|demosaic|highlight|optics|gpu|engine|cli|desktop)'
+# The phone app and every workspace crate it uses are MPL-2.0, and so can go into an app store.
+phone_tree=$(cargo tree --locked --target all --edges normal,build --prefix none --format '{p}|{l}' \
+    --package rohditor-mobile)
+if grep '^rohditor-' <<<"$phone_tree" | grep -Ev '\|MPL-2\.0( \(\*\))?$'; then
+    echo "the phone app uses a workspace crate that is not MPL-2.0 (see AGENTS.md)" >&2
+    exit 1
+fi
+# Nor does it use a library that is only available under the GPL, LGPL or AGPL.
+if grep 'GPL' <<<"$phone_tree" | grep -v ' OR '; then
+    echo "the phone app uses a library under a GNU license" >&2
+    exit 1
+fi
 # It only reads smart previews: writing them needs libjxl, which is C++.
 assert_no_dependencies rohditor-mobile 'jpegxl-(rs|sys|src)'
 # It renders with core without the `raw` feature, which must leave those crates out as well.

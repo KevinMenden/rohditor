@@ -111,6 +111,11 @@ the rest. Name the branch after the issue, starting with its number: `<N>-<short
 
 ## Rules
 
+- The phone app (`apps/mobile`) and the crates it uses are MPL-2.0; the rest is GPL-3.0-or-later
+  (see the License section of the README). Never copy, port or move GPL code (RawTherapee,
+  darktable, or our own GPL crates) into an MPL-2.0 directory. A crate the phone app starts to use
+  needs `license = "MPL-2.0"`, a `LICENSE` file like the others, a mention in the README, and the
+  agreement of everyone who wrote it.
 -  Lower layers must not depend on the desktop UI. We want to be able to essentialy replace the UI if we wish to do so, still using the processing functionalities
    of Rohditor
 - Keep RAW data immutable. Represent edits as a validated, versioned recipe

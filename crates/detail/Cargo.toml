@@ -3,6 +3,7 @@ name = "rohditor-detail"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license = "MPL-2.0"
 publish.workspace = true
 description = "Shared detail filters (a-trous wavelets, median, Gaussian, noise estimate) for noise reduction, false-color suppression, defringe, sharpening and presence (texture, clarity, dehaze)"
 
