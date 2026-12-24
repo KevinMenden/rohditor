@@ -9,9 +9,8 @@ use std::time::Instant;
 
 use rohditor_core::{
     CpuPipeline, DescriptiveMetadata, ExportError, ExportReport, ExportSettings, ExportSource,
-    PipelineError, PlannedExport, RenderOptions, StartingWhiteBalance, estimate_noise_profile,
-    export_gain_map_image, export_image_with_plugins, noise_estimate_options,
-    paths_refer_to_same_file, starting_recipe,
+    PipelineError, PlannedExport, RenderOptions, StartingWhiteBalance, export_gain_map_image,
+    export_image_with_plugins, paths_refer_to_same_file, starting_recipe,
 };
 use rohditor_edit::EditRecipe;
 use rohditor_gpu::{ExportBackend, ExportRenderError, ExportRequest, FallbackExporter};
@@ -25,7 +24,7 @@ use super::{
 use crate::export_metadata::{ExportCredits, descriptive_metadata};
 use crate::gain_map_export::{gain_map_headroom, render_gain_map};
 use crate::luts::{LutStore, LutWarning};
-use crate::noise_cache::{NoiseCache, NoiseCacheEntry};
+use crate::noise_cache::{NoiseCache, noise_profile};
 
 /// Why one photo did not produce a file.
 enum Stop {
@@ -338,27 +337,13 @@ impl BatchRunner {
         source: &Path,
         frame: &rohditor_raw::RawFrame,
     ) -> EditRecipe {
-        let cache = (self.noise_cache.as_ref())
-            .and_then(|cache| cache.entry(source, &frame.info, self.render_options));
-        let profile = match cache.as_ref().and_then(NoiseCacheEntry::load) {
-            Some(profile) => profile,
-            None => {
-                let options = noise_estimate_options(self.render_options);
-                match estimate_noise_profile(&self.pipeline, frame, &EditRecipe::default(), options)
-                {
-                    Ok(profile) => {
-                        if let Some(cache) = &cache {
-                            cache.store(profile.as_ref());
-                        }
-                        profile
-                    }
-                    Err(error) => {
-                        tracing::warn!(%error, "noise estimate failed; noise reduction stays off");
-                        None
-                    }
-                }
-            }
-        };
+        let profile = noise_profile(
+            self.noise_cache.as_ref(),
+            &self.pipeline,
+            source,
+            frame,
+            self.render_options,
+        );
         starting_recipe(StartingWhiteBalance::AsShot, profile.as_ref())
     }
 }

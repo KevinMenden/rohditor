@@ -37,6 +37,15 @@ impl FileKind {
     }
 }
 
+/// Whether this is what a download of a smart preview leaves behind when the app is stopped in the
+/// middle of it: the temporary file of `rohditor_sidecar::write_transactionally`.
+pub(crate) fn is_partial_preview(name: &str) -> bool {
+    let target = || name.strip_prefix('.')?.strip_suffix(".tmp");
+    // After the target's name come the process and a number.
+    let target = target().and_then(|name| name.rsplitn(3, '.').nth(2));
+    target.is_some_and(|name| name.ends_with(SMART_PREVIEW_SUFFIX))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -58,6 +67,21 @@ mod tests {
             ("..\\a.ARW.rohdit", None),
         ] {
             assert_eq!(FileKind::of(name), kind, "{name}");
+        }
+    }
+
+    #[test]
+    fn only_the_temporary_files_of_smart_previews_are_partial_previews() {
+        assert!(is_partial_preview(".a.ARW.rohsmart.12.0.tmp"));
+        for name in [
+            "a.ARW.rohsmart",
+            "a.ARW.rohsmart.12.0.tmp",
+            ".a.ARW.rohsmart",
+            // The app may be writing it now.
+            ".a.ARW.rohdit.12.0.tmp",
+            ".rohsmart.tmp",
+        ] {
+            assert!(!is_partial_preview(name), "{name}");
         }
     }
 }

@@ -131,6 +131,9 @@ pub struct PreviewRequest {
     pub options: PreviewOptions,
     /// Immutable plugin snapshot shared by the adjusted cache key and the entire render.
     pub plugins: PluginSet,
+    /// A gesture is changing the recipe. A fit preview may then run several plugin edits at a
+    /// reduced size; [`DocumentPreview::plugins_reduced`] tells that an exact one has to follow.
+    pub dragging: bool,
     /// Read the histogram back after every GPU frame, not only fit frames
     /// (the clipping overlay needs the pixels).
     pub histogram_always: bool,
@@ -245,6 +248,7 @@ impl PreviewRuntime {
         request: &PreviewRequest,
     ) -> PreviewOutcome {
         let request = &*preview.presented(request);
+        preview.plugins_reduced = false;
         if self.gpu_required_but_unavailable() {
             preview.status = None;
             return PreviewOutcome {
@@ -342,13 +346,12 @@ impl PreviewRuntime {
         // The worker-event handoff releases it immediately before installing
         // the completed CPU texture in the same UI update.
         preview.status = Some((ticket.revision, "Queued CPU preview".to_owned()));
-        match coordinator.preview_with_plugins(
-            ticket,
-            frame,
-            recipe,
-            options,
-            request.plugins.clone(),
-        ) {
+        let mut plugins = request.plugins.clone();
+        if request.dragging {
+            plugins = plugins.for_dragging();
+        }
+        preview.plugins_reduced = plugins.reduces(&recipe);
+        match coordinator.preview_with_plugins(ticket, frame, recipe, options, plugins) {
             Ok(()) => {
                 info!(
                     document_id = ticket.document_id,
@@ -961,6 +964,7 @@ mod tests {
             revision: 4,
             options: PreviewOptions::default(),
             plugins: fixture_plugin_set(),
+            dragging: false,
             histogram_always: false,
         };
 
@@ -976,6 +980,39 @@ mod tests {
         assert_ne!(new_ticket.sequence, old_ticket.sequence);
         assert!(!preview.accepts(reloaded.revision, old_ticket, PreviewIntent::CommittedFit));
         assert!(preview.accepts(reloaded.revision, new_ticket, PreviewIntent::CommittedFit));
+    }
+
+    #[test]
+    fn a_dragged_chain_is_reduced_until_an_exact_fit_or_source_scale_request() {
+        let coordinator = coordinator();
+        let mut runtime = PreviewRuntime::new(ProcessorPreference::Cpu, None);
+        let mut preview = DocumentPreview::new(1);
+        let one = fixture_plugin_recipe();
+        let mut two = one.clone();
+        two.plugins.push(rohditor_edit::PluginEdit {
+            instance_id: "gain-2".to_owned(),
+            ..one.plugins[0].clone()
+        });
+        let request = |recipe: &EditRecipe, dragging| PreviewRequest {
+            frame: Some(Arc::new(crate::coordinator::fake_frame())),
+            recipe: recipe.clone(),
+            plugins: fixture_plugin_set(),
+            dragging,
+            ..request_without_frame()
+        };
+        let mut reduced = |preview: &mut DocumentPreview, recipe, dragging| {
+            drop(runtime.queue_preview(&coordinator, preview, &request(recipe, dragging)));
+            preview.plugins_reduced()
+        };
+
+        assert!(
+            !reduced(&mut preview, &one, true),
+            "one plugin is fast enough"
+        );
+        assert!(reduced(&mut preview, &two, true));
+        assert!(!reduced(&mut preview, &two, false), "the exact one follows");
+        preview.source_scale_requested = true;
+        assert!(!reduced(&mut preview, &two, true), "1:1 shows real pixels");
     }
 
     #[test]
@@ -997,6 +1034,7 @@ mod tests {
             revision: 0,
             options: PreviewOptions::default(),
             plugins: PluginSet::default(),
+            dragging: false,
             histogram_always: false,
         }
     }

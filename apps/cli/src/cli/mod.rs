@@ -49,7 +49,7 @@ use mcp::mcp;
 use merge::merge;
 use model::model;
 use neural_input::neural_input_npy;
-use plugin::plugin;
+use plugin::{PluginsDirArgs, plugin};
 use qualify::qualify_format;
 use quality_crops::quality_crops;
 use smart_preview::smart_preview;
@@ -154,7 +154,7 @@ pub(crate) fn run() -> Result<()> {
             output: &output,
             algorithm: demosaic.into(),
             neural: match demosaic {
-                CliDemosaic::Neural => Some(neural.load()?),
+                CliDemosaic::Neural => Some(neural.load(&PluginsDirArgs::default().discover()?)?),
                 _ => None,
             },
             noise_reduction: NoiseReduction {
