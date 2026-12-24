@@ -597,6 +597,28 @@ pub(crate) const GAIN_MAP: Tolerance = Tolerance {
     ..Tolerance::BASE
 };
 
+/// 16-bit exports with a LUT.
+pub(crate) const EXPORT_LUT_16_BIT: Tolerance = Tolerance {
+    name: "EXPORT_LUT_16_BIT",
+    mean: Some(0.5),
+    reason: "The same tetrahedral lookup in the same f32 table; the sRGB curve before and after \
+             it uses the GPU's own pow. The LUT passes on the differences of EXPORT_16_BIT, \
+             scaled by its slope. On lavapipe at most 1 code, mean 6e-3; trilinear filtering \
+             would be off by hundreds.",
+    source: "#563",
+    ..EXPORT_16_BIT
+};
+
+/// The extended-range (HDR) rendition with a LUT, read back as linear f32.
+pub(crate) const EXPORT_LUT_EXTENDED: Tolerance = Tolerance {
+    name: "EXPORT_LUT_EXTENDED",
+    reason: "As EXPORT_LUT_16_BIT, without its quantization, and scaled into the table's range and \
+             back above 1.0. On lavapipe the worst sample is 0.005 of this bound (|GPU - CPU| \
+             2.4e-6); it stays as wide as EXPORT_EXTENDED_LINEAR for the stages before the LUT.",
+    source: "#563",
+    ..EXPORT_EXTENDED_LINEAR
+};
+
 /// 8-bit full-resolution exports of the private photographs.
 pub(crate) const EXPORT_PHOTO_8_BIT: Tolerance = Tolerance {
     name: "EXPORT_PHOTO_8_BIT",

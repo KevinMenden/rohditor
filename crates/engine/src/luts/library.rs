@@ -15,7 +15,8 @@ const PARSED: usize = 4;
 /// One [`LutStore`] for the interface and every worker that renders; clones share it.
 ///
 /// The store is opened when it is first needed, which reads every file. Only
-/// [`Self::installed`] never waits, so it is what an interface thread asks.
+/// [`Self::installed`] never waits, so it is what an interface thread asks. The exception is the
+/// resident GPU preview, which loads the table of a newly chosen LUT there: 30 ms at most.
 #[derive(Clone, Default)]
 pub struct LutLibrary(Arc<Shared>);
 

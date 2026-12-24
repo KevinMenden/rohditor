@@ -1774,6 +1774,7 @@ fn process_gpu_base(
             )
             .and_then(|(source, metrics)| {
                 let frame = preview_cache.render_gpu_full(
+                    pipeline,
                     &source,
                     &job.recipe,
                     job.options.render.output_policy,

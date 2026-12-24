@@ -34,6 +34,7 @@ pub use memory::{GpuMemoryReservations, gpu_memory_reservations};
 mod capture;
 mod clipping;
 mod histogram;
+mod lut;
 mod masks;
 pub use capture::{CaptureMetrics, GpuCaptureProcessor, GpuCaptureResult};
 pub use clipping::{ClippingTints, GpuClippingOverlay};

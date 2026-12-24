@@ -147,6 +147,7 @@ mod tests {
     use rohditor_core::ClippingMask;
 
     use super::*;
+    use crate::preview::test_support::gpu_test_guard;
 
     const TINTS: ClippingTints = ClippingTints {
         highlight: [1.0, 0.0, 0.0, 1.0],
@@ -229,6 +230,7 @@ mod tests {
     #[test]
     #[ignore = "requires a GPU adapter"]
     fn tints_exactly_the_pixels_of_the_core_mask() {
+        let _guard = gpu_test_guard();
         let (device, queue) = device();
         let mut overlay = GpuClippingOverlay::new(&device, &queue, TINTS);
         // The levels around both ends in every channel, in sizes that do not fill workgroups.
@@ -264,6 +266,7 @@ mod tests {
     #[test]
     #[ignore = "requires a GPU adapter"]
     fn the_readback_for_copies_strips_the_row_padding() {
+        let _guard = gpu_test_guard();
         let (device, queue) = device();
         let mut overlay = GpuClippingOverlay::new(&device, &queue, TINTS);
         let levels = [0, 1, 2, 128, 253, 254, 255];

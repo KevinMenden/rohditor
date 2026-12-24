@@ -52,6 +52,7 @@ fn shader_parameters_match_the_cpu_orientation_and_transform_contract() {
         OutputPolicy::ChromaCompressToSrgb,
         DisplayColorSpace::SRGB,
         &identity_color(),
+        None,
     );
     assert_eq!(parameters[8], 1, "luminance curve is active");
     assert_eq!(parameters[9], 0b101, "red and blue curves are active");
@@ -98,6 +99,7 @@ fn shader_parameters_match_the_cpu_orientation_and_transform_contract() {
         OutputPolicy::ClipToSrgb,
         DisplayColorSpace::SRGB,
         &identity_color(),
+        None,
     );
     assert_eq!(neutral_parameters[1], 0);
     assert_eq!(neutral_parameters[20], 0);
@@ -424,6 +426,7 @@ fn effects_shader_constants_and_words_match_the_cpu_stage() {
         OutputPolicy::ClipToSrgb,
         DisplayColorSpace::SRGB,
         &identity_color(),
+        None,
     );
     assert_eq!(f32::from_bits(parameters[149]), -0.5);
     assert_eq!(f32::from_bits(parameters[156]), 0.75);

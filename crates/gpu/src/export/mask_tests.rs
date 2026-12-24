@@ -204,6 +204,7 @@ fn slow_prepared_export_masks_match_cpu_without_sensor_differences() {
                     .expect("CPU export");
                 let actual = gpu
                     .render_prepared(
+                        cpu.luts(),
                         &prepared,
                         &recipe,
                         options.output_policy,

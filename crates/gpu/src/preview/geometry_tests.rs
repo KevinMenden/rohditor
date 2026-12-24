@@ -49,6 +49,8 @@ fn gpu_samples(homography: Homography, outputs: &[[u32; 2]]) -> Vec<[f32; 3]> {
         "\n",
         include_str!("../color_adjustments.wgsl"),
         "\n",
+        include_str!("../lut/lut.wgsl"),
+        "\n",
         include_str!("../masks/masks.wgsl"),
         "\n",
     )
@@ -176,6 +178,7 @@ fn gpu_samples(homography: Homography, outputs: &[[u32; 2]]) -> Vec<[f32; 3]> {
 #[test]
 #[ignore = "requires a GPU adapter"]
 fn fractional_homographies_sample_like_the_cpu_reference() {
+    let _guard = crate::preview::test_support::gpu_test_guard();
     let rgba = base();
     let rgb: Vec<f32> = rgba
         .chunks(4)

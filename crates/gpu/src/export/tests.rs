@@ -414,6 +414,7 @@ fn slow_export_bands_precision_geometry_and_cancellation() {
                 for dither in [DitherMode::None, DitherMode::Ordered8x8] {
                     let actual = gpu
                         .render_prepared(
+                            cpu.luts(),
                             &prepared,
                             &recipe,
                             OutputPolicy::ClipToSrgb,

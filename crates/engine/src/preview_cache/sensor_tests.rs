@@ -89,6 +89,7 @@ fn editor_sensor_cache_reuses_camera_pixels_and_invalidates_upstream_dependencie
     assert_eq!(full.dimensions(), (13, 9));
     cache
         .render_gpu_full(
+            &CpuPipeline::default(),
             &full,
             &recipe,
             options.render.output_policy,
@@ -348,7 +349,13 @@ fn source_one_to_one_retouches_once_and_reuses_it_until_the_base_changes() {
             )
             .expect("retouched Source 1:1");
         cache
-            .render_gpu_full(&source, recipe, options.render.output_policy, &token)
+            .render_gpu_full(
+                &CpuPipeline::default(),
+                &source,
+                recipe,
+                options.render.output_policy,
+                &token,
+            )
             .expect("retouched Source 1:1 frame");
         assert!(metrics.sensor_gpu);
         metrics

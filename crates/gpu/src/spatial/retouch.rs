@@ -56,6 +56,8 @@ impl RetouchStage {
                     "\n",
                     include_str!("../color_adjustments.wgsl"),
                     "\n",
+                    include_str!("../lut/lut.wgsl"),
+                    "\n",
                     include_str!("../effects.wgsl"),
                     "\n",
                     include_str!("../masks/masks.wgsl"),

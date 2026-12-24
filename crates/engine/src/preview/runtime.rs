@@ -451,7 +451,7 @@ impl PreviewRuntime {
             frame,
             ..
         } = resident;
-        let frame = match self.run_resident_render(&source, frame, request, render) {
+        let frame = match self.run_resident_render(coordinator, &source, frame, request, render) {
             Ok(frame) => frame,
             Err(error) => {
                 // The old frame was consumed by the failed render.
@@ -485,16 +485,19 @@ impl PreviewRuntime {
     /// Render `frame` again from the resident `source` with `request`'s recipe. A
     /// full-resolution source cannot be re-rendered here; the worker rebuilds it.
     fn run_resident_render(
-        &self,
+        &mut self,
+        coordinator: &RenderCoordinator,
         source: &GpuDocumentSource,
         frame: GpuPreviewFrame,
         request: &PreviewRequest,
         render: ResidentRender,
     ) -> Result<GpuPreviewFrame, String> {
-        let runtime = self.gpu.as_ref().ok_or_else(|| {
+        let runtime = self.gpu.as_mut().ok_or_else(|| {
             "the GPU processor is no longer active while applying edits".to_owned()
         })?;
-        let processor = runtime.processor();
+        // Loaded for every render: a LUT can be installed or removed without a new recipe.
+        let (luts, _) = coordinator.luts().load_for(&request.recipe);
+        let processor = runtime.processor_with_luts(luts);
         let output_policy = request.options.render.output_policy;
         let source = match source {
             GpuDocumentSource::Reduced(source) => source,
@@ -562,14 +565,15 @@ impl PreviewRuntime {
         let output_policy = request.options.render.output_policy;
         let result = self
             .gpu
-            .as_ref()
+            .as_mut()
             .ok_or_else(|| {
                 "the GPU processor is no longer active while its preview base was prepared"
                     .to_owned()
             })
             .and_then(|runtime| match prepared {
                 PreparedGpuSource::Reduced(prepared) => {
-                    let processor = runtime.processor();
+                    let (luts, _) = coordinator.luts().load_for(&request.recipe);
+                    let processor = runtime.processor_with_luts(luts);
                     let source = processor
                         .adopt_spatial_preview(prepared, &request.recipe)
                         .map_err(|error| error.to_string())?;

@@ -73,6 +73,11 @@ struct PreviewParameters {
     rec2020_to_output: array<vec4<f32>, 3>,
     output_to_srgb: array<vec4<f32>, 3>,
     srgb_to_output: array<vec4<f32>, 3>,
+    // The LUT (lut.wgsl): the first input value of each axis and the amount, which is 0 without
+    // a LUT, then the last input value of each axis.
+    lut_domain_min: vec4<f32>,
+    lut_domain_max: vec4<f32>,
+    srgb_to_rec2020: array<vec4<f32>, 3>,
 };
 
 @group(0) @binding(0)
@@ -646,9 +651,9 @@ fn develop_camera_color(camera_native: vec3<f32>, source: vec2<u32>) -> vec3<f32
     let look = camera_to_working(camera_native);
     if parameters.mask_layer_count == 0u {
         let rendered = apply_base_rendering(look * parameters.exposure_gain);
-        return apply_color_controls(apply_tone_curves(apply_light_tone(rendered)));
+        return apply_lut(apply_color_controls(apply_tone_curves(apply_light_tone(rendered))));
     }
-    return apply_color_controls(develop_masked(look, source));
+    return apply_lut(apply_color_controls(develop_masked(look, source)));
 }
 
 fn apply_color_controls(toned: vec3<f32>) -> vec3<f32> {

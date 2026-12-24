@@ -282,13 +282,14 @@ impl PreviewCache {
 
     pub fn render_gpu_full(
         &mut self,
+        pipeline: &CpuPipeline,
         source: &rohditor_gpu::GpuSpatialFullSource,
         recipe: &EditRecipe,
         output_policy: rohditor_core::OutputPolicy,
         cancellation: &rohditor_core::CancellationToken,
     ) -> Result<rohditor_gpu::GpuPreviewFrame, rohditor_gpu::GpuPreviewError> {
         self.spatial
-            .render_gpu_full(source, recipe, output_policy, cancellation)
+            .render_gpu_full(pipeline, source, recipe, output_policy, cancellation)
     }
 
     pub fn select_cpu(&mut self) {
