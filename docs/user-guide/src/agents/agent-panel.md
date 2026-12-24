@@ -33,7 +33,7 @@ lists your threads. Earlier ones are there too if the agent keeps them.
 - <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes the agent's edits to the open photo. Edits to photos that are
   not open are saved right away, without undo.
 - To point at a photo, type <kbd>@</kbd> and its name, or drag it from the filmstrip into the
-  message box.
+  message box. A virtual copy is listed as `photo.ARW.copy-2`.
 - <kbd>Shift</kbd>+<kbd>Enter</kbd> starts a new line. <kbd>Esc</kbd> stops the agent.
 - You use your own account with the agent, and it gets to see previews of your photos.
 - Ask for a look you can use again: see [Style skills](style-skills.md).

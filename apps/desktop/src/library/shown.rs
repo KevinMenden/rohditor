@@ -6,8 +6,8 @@ use gpui::{Context, Modifiers};
 use rohditor_engine::catalog::grid::GridStep;
 use rohditor_engine::catalog::library::LibrarySort;
 use rohditor_engine::catalog::{CatalogSource, ThumbnailSlot};
-use rohditor_sidecar::PhotoId;
 use rohditor_sidecar::marks::PhotoMarks;
+use rohditor_sidecar::{COPY_MARKER, PhotoId};
 
 use super::Library;
 use crate::atlas_image::AtlasImage;
@@ -27,6 +27,18 @@ pub struct ShownPhoto<'a> {
     pub selected: bool,
     /// Its rating and color label.
     pub marks: PhotoMarks,
+}
+
+impl ShownPhoto<'_> {
+    /// The name and path that tell an agent which photo is meant: a virtual copy has its own
+    /// (`photo.ARW.copy-2`), since the plain path means the original.
+    pub fn mention(&self) -> (String, PathBuf) {
+        let name = match self.copy {
+            Some(copy) => format!("{}{COPY_MARKER}{copy}", self.name),
+            None => self.name.to_owned(),
+        };
+        (name, rohditor_mcp::photo_path(&self.id))
+    }
 }
 
 impl Library {
@@ -68,13 +80,13 @@ impl Library {
         })
     }
 
-    /// All non-missing photos currently shown, as `(name, path)` in display order.
+    /// All non-missing photos and virtual copies currently shown, as `(name, path)` in display order, both as
+    /// [`ShownPhoto::mention`] gives them.
     pub fn mentionable_photos(&self) -> Vec<(String, PathBuf)> {
         (0..self.len())
             .filter_map(|position| {
                 let photo = self.photo(position)?;
-                (!photo.missing && photo.copy.is_none())
-                    .then(|| (photo.name.to_owned(), photo.path.to_path_buf()))
+                (!photo.missing).then(|| photo.mention())
             })
             .collect()
     }
