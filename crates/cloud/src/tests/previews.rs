@@ -25,11 +25,12 @@ fn smart_previews_are_downloaded_updated_and_removed_but_never_uploaded() {
     phone.write(NAMES[1], b"only here");
     assert_eq!(phone.sync(&cloud).previews, [NAMES[0]]);
     assert_eq!(phone.read(NAMES[0]).unwrap(), b"second");
+    assert_eq!(phone.names(), [NAMES[0]]);
     assert_eq!(cloud.names(), [NAMES[0]]);
 
     cloud.rename(&id, NAMES[2]);
     phone.sync(&cloud);
-    assert_eq!(phone.names(), [NAMES[1], NAMES[2]]);
+    assert_eq!(phone.names(), [NAMES[2]]);
     cloud.remove(&id);
     cloud.put(NAMES[2], b"another file");
     phone.sync(&cloud);
@@ -123,4 +124,19 @@ fn smart_previews_that_a_lost_state_does_not_know_are_removed() {
     cloud.set_offline(false);
     phone.sync(&cloud);
     assert_eq!(phone.names(), ["b.ARW.rohsmart", "c.ARW.rohsmart"]);
+}
+
+#[test]
+fn a_smart_preview_downloaded_just_before_the_app_was_killed_does_not_stay_for_good() {
+    let (mut phone, cloud) = (Phone::new(), MemoryStorage::default());
+    cloud.put(NAMES[0], b"first");
+    phone.sync(&cloud);
+    let saved = phone.state.clone();
+    let id = cloud.put(NAMES[1], b"second");
+    phone.sync(&cloud);
+    // The state of the last sync was not saved.
+    phone.state = saved;
+    cloud.remove(&id);
+    phone.sync(&cloud);
+    assert_eq!(phone.names(), [NAMES[0]]);
 }
