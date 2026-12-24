@@ -26,6 +26,11 @@ pub struct SmartPreviewMetadata {
     /// Hash of the demosaic and the recipe sections that ran before this stage. When the photo's
     /// recipe hashes to something else, the smart preview is out of date. Opaque to this crate.
     pub upstream_hash: [u8; 32],
+    /// The strength of the color noise reduction that an open photo without a saved edit starts
+    /// with, which is in no sidecar. The first edit starts from it too. `None` when the photo had an
+    /// edit, or when automatic noise reduction was off. Opaque to this crate.
+    #[serde(default)]
+    pub starting_chroma: Option<f32>,
 }
 
 /// A small developed copy of a photo in camera-native RGB, before white balance.
@@ -60,6 +65,13 @@ impl SmartPreview {
             return Err(invalid("the camera color data is not finite"));
         }
         Ok(Self { image, metadata })
+    }
+
+    /// The same smart preview with another [`SmartPreviewMetadata::starting_chroma`].
+    #[must_use]
+    pub const fn with_starting_chroma(mut self, chroma: Option<f32>) -> Self {
+        self.metadata.starting_chroma = chroma;
+        self
     }
 
     #[must_use]
