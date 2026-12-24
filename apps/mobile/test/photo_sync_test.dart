@@ -128,10 +128,15 @@ void main() {
     await start(tester, (s) async {
       tokens.add(await s.accessToken());
       return tokens.length == 1
-          ? syncOutcome(end: SyncEnd.signInRequired, error: 'Refused')
+          ? syncOutcome(
+              end: SyncEnd.signInRequired,
+              error: 'Refused',
+              pulled: ['a.ARW.rohdit'],
+            )
           : syncOutcome();
     });
     expect(tokens, ['access 1', 'access 2']);
+    expect(sync.photosVersion, 1, reason: 'the refused run brought one');
     expect(sync.error, isNull);
   });
 

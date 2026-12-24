@@ -176,6 +176,29 @@ void main() {
     expect(find.text('Not synced yet'), findsOneWidget);
   });
 
+  testWidgets('an empty grid says how the first sync ended', (tester) async {
+    final done = Completer<SyncOutcome>();
+    rust.onSync = (_) => done.future;
+    await show(tester, synced: true);
+    expect(find.text('Getting your photos…'), findsOneWidget);
+    done.complete(syncOutcome(end: SyncEnd.failed, error: 'No connection'));
+    await tester.pumpAndSettle();
+    expect(find.text('No connection'), findsOneWidget);
+  });
+
+  testWidgets('a photo that a sync removed leaves the grid', (tester) async {
+    final done = Completer<SyncOutcome>();
+    rust
+      ..photos = [_photo('a.ARW')]
+      ..onSync = (_) => done.future;
+    await show(tester, synced: true);
+    expect(find.byType(Image), findsOneWidget);
+    rust.photos = [];
+    done.complete(syncOutcome());
+    await tester.pumpAndSettle();
+    expect(find.byType(Image), findsNothing);
+  });
+
   testWidgets('a sync follows a change in the viewer and a return to the app', (
     tester,
   ) async {

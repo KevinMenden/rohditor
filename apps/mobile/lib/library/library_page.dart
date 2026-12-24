@@ -70,6 +70,8 @@ class _LibraryPageState extends State<LibraryPage> {
   void _syncChanged() {
     final sync = widget.sync;
     if (!sync.syncing) {
+      // The sync does not say what it removed, and the text of an empty grid is about its end.
+      if (_rereads != null) unawaited(_read(all: false));
       _rereads?.cancel();
       _rereads = null;
     } else {

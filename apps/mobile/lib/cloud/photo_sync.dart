@@ -188,16 +188,15 @@ class PhotoSync extends ChangeNotifier {
         notifyListeners();
       }
       var outcome = await cloud.run();
+      if (_changedPhotos(outcome) && !left()) _photosVersion++;
       if (outcome.end == SyncEnd.signInRequired) {
         // Only the access token may be too old. If not, the account signs out by itself.
         _account.rejectAccessToken();
         if (left()) return false;
         outcome = await cloud.run();
+        if (_changedPhotos(outcome) && !left()) _photosVersion++;
       }
       if (left()) return false;
-      if (outcome.pulled.isNotEmpty || outcome.smartPreviews.isNotEmpty) {
-        _photosVersion++;
-      }
       _error = outcome.error;
       _skipped = outcome.skipped;
       final status = await cloud.status();
@@ -214,3 +213,6 @@ class PhotoSync extends ChangeNotifier {
     }
   }
 }
+
+bool _changedPhotos(SyncOutcome outcome) =>
+    outcome.pulled.isNotEmpty || outcome.smartPreviews.isNotEmpty;
