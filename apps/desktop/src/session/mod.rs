@@ -73,6 +73,7 @@ pub use display::Display;
 use display::DisplaySlot;
 pub use editing::EditPhase;
 pub use luts::{LutMessage, LutsChanged};
+pub use mask_tint::TINT_BORDER;
 pub use merge::{MergeChoices, MergeEnded, MergeProgress};
 pub use presets::PresetEntry;
 use presets::Presets;

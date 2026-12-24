@@ -4,8 +4,8 @@
 use std::sync::Arc;
 
 use gpui::{
-    App, Context, Corners, CursorStyle, Entity, Modifiers, MouseDownEvent, MouseMoveEvent, Pixels,
-    Point, Window, black, point, white,
+    App, Bounds, Context, Corners, CursorStyle, Entity, Modifiers, MouseDownEvent, MouseMoveEvent,
+    Pixels, Point, Window, black, point, size, white,
 };
 use rohditor_engine::tools::{
     BrushKeySteps, ColorPick, MaskAction, MaskEditMode, MaskHandle, MaskOutline, MaskPointerEvents,
@@ -17,7 +17,7 @@ use rohditor_neural::PromptLabel;
 use super::draw::{HANDLE_RADIUS, dot, halo, handle, ring, screen};
 use super::overlay::{Overlay, WheelSteps, pair};
 use super::{Viewport, bounds_of};
-use crate::session::Session;
+use crate::session::{Session, TINT_BORDER};
 use crate::theme::theme;
 
 const PIN_RADIUS: f32 = 4.5;
@@ -59,12 +59,13 @@ impl MaskOverlay {
     }
 
     fn paint_tint(&self, photo: ImagePlacement, window: &mut Window, cx: &App) {
-        let Some(image) = self.session.read(cx).mask_tint().map(Arc::clone) else {
+        let Some(tint) = self.session.read(cx).mask_tint() else {
             return;
         };
         let target = bounds_of(photo);
-        if let Err(error) = window.paint_image(target, target, Corners::default(), image, 0, false)
-        {
+        let whole = with_tint_border(target, tint.size);
+        let image = Arc::clone(tint.image);
+        if let Err(error) = window.paint_image(target, whole, Corners::default(), image, 0, false) {
             log::error!("could not paint the mask: {error:#}");
         }
     }
@@ -119,6 +120,20 @@ impl MaskOverlay {
             }
         });
     }
+}
+
+/// Where the image of a tint of `width` × `height` pixels goes, so that the tint covers `photo`
+/// and its border is outside.
+fn with_tint_border(photo: Bounds<Pixels>, [width, height]: [usize; 2]) -> Bounds<Pixels> {
+    let border = |extent: Pixels, pixels: usize| extent * (TINT_BORDER as f32 / pixels as f32);
+    let (x, y) = (
+        border(photo.size.width, width),
+        border(photo.size.height, height),
+    );
+    Bounds::new(
+        photo.origin - point(x, y),
+        photo.size + size(x * 2.0, y * 2.0),
+    )
 }
 
 fn view(session: &Session, photo: ImagePlacement) -> Option<ToolView> {
