@@ -1,13 +1,15 @@
-//! `plugin`: list the installed **Plugins** with their status.
+//! `plugin`: list the installed **Plugins** with their status, and find the plugins that the
+//! other commands run (`--plugins-dir`).
 //!
 //! Plugins live in the `plugins` folder of the Rohditor data directory and their on/off state
 //! in the settings of the configuration directory (see [`AppDirs`]), both shared with the
 //! desktop app, where they are turned on and off.
 
 use std::fmt::Write as _;
+use std::path::PathBuf;
 
-use anyhow::Result;
-use clap::Subcommand;
+use anyhow::{Result, bail};
+use clap::{Args, Subcommand};
 use rohditor_app_dirs::AppDirs;
 use rohditor_engine::plugins::{PluginRegistry, PluginStatus};
 use rohditor_engine::settings;
@@ -17,21 +19,46 @@ use super::output::write_stdout;
 #[derive(Debug, Subcommand)]
 pub(super) enum PluginCommand {
     /// List the installed plugins, whether they are enabled, and why any cannot be loaded.
-    List,
+    List {
+        #[command(flatten)]
+        plugins: PluginsDirArgs,
+    },
+}
+
+/// Where a command finds its plugins.
+#[derive(Debug, Clone, Default, Args)]
+pub(super) struct PluginsDirArgs {
+    /// Use the plugins in this folder, which holds one folder per plugin named after its id,
+    /// instead of the installed ones. The editor's settings still decide which are turned on and
+    /// which capabilities are accepted.
+    #[arg(long, value_name = "DIR")]
+    plugins_dir: Option<PathBuf>,
+}
+
+impl PluginsDirArgs {
+    /// Load the plugins of `--plugins-dir`, or the installed ones that the desktop app uses.
+    pub(super) fn discover(&self) -> Result<PluginRegistry> {
+        if let Some(directory) = &self.plugins_dir
+            && !directory.is_dir()
+        {
+            bail!("--plugins-dir {} is not a folder", directory.display());
+        }
+        let directories = AppDirs::locate();
+        let settings = settings::load(directories.config.as_deref()).settings;
+        Ok(PluginRegistry::discover(
+            self.plugins_dir
+                .clone()
+                .or_else(|| directories.plugins())
+                .as_deref(),
+            directories.plugin_cache().as_deref(),
+            &settings,
+        ))
+    }
 }
 
 pub(super) fn plugin(command: &PluginCommand) -> Result<()> {
     match command {
-        PluginCommand::List => {
-            let directories = AppDirs::locate();
-            let settings = settings::load(directories.config.as_deref()).settings;
-            let registry = PluginRegistry::discover(
-                directories.plugins().as_deref(),
-                directories.plugin_cache().as_deref(),
-                &settings,
-            );
-            write_stdout(&list(&registry))
-        }
+        PluginCommand::List { plugins } => write_stdout(&list(&plugins.discover()?)),
     }
 }
 
@@ -49,18 +76,20 @@ fn list(registry: &PluginRegistry) -> String {
         if let Some(manifest) = plugin.manifest() {
             let _ = write!(text, " ({}, version {})", manifest.name, manifest.version);
         }
-        let _ = match plugin.status() {
-            PluginStatus::Enabled => writeln!(text, ": enabled"),
-            PluginStatus::Disabled => writeln!(text, ": disabled"),
-            PluginStatus::ConsentRequired(reason) => {
-                writeln!(text, ": approval required: {reason}")
-            }
-            PluginStatus::LoadError(reason) => writeln!(text, ": cannot load: {reason}"),
-            PluginStatus::RuntimeDisabled(reason) => writeln!(text, ": faulted: {reason}"),
-        };
+        let _ = writeln!(text, ": {}", describe_status(&plugin.status()));
     }
     text.pop();
     text
+}
+
+pub(super) fn describe_status(status: &PluginStatus) -> String {
+    match status {
+        PluginStatus::Enabled => "enabled".to_owned(),
+        PluginStatus::Disabled => "disabled".to_owned(),
+        PluginStatus::ConsentRequired(reason) => format!("approval required: {reason}"),
+        PluginStatus::LoadError(reason) => format!("cannot load: {reason}"),
+        PluginStatus::RuntimeDisabled(reason) => format!("faulted: {reason}"),
+    }
 }
 
 #[cfg(test)]

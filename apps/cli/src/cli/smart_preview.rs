@@ -17,6 +17,7 @@ use rohditor_neural::NeuralDemosaicer;
 use rohditor_raw::RawlerDecoder;
 
 use super::model::NeuralArgs;
+use super::plugin::PluginsDirArgs;
 use super::values::CliDemosaic;
 
 /// Write a smart preview (`<name>.rohsmart`) beside every RAW file of a folder that has none, or
@@ -93,6 +94,12 @@ fn refresh(previews: &SmartPreviews, file: &Path, force: bool) -> Result<bool, R
     Ok(true)
 }
 
+fn load_neural(arguments: &SmartPreviewArguments) -> Result<Arc<NeuralDemosaicer>> {
+    arguments
+        .neural
+        .load(&PluginsDirArgs::default().discover()?)
+}
+
 /// The demosaic asked for, or the editor's. Like in the editor, a saved neural choice without a
 /// usable model falls back to a classic one.
 fn demosaic(
@@ -101,7 +108,7 @@ fn demosaic(
 ) -> Result<(DemosaicAlgorithm, Option<Arc<NeuralDemosaicer>>)> {
     if let Some(demosaic) = arguments.demosaic {
         let neural = match demosaic {
-            CliDemosaic::Neural => Some(arguments.neural.load()?),
+            CliDemosaic::Neural => Some(load_neural(arguments)?),
             _ => None,
         };
         return Ok((demosaic.into(), neural));
@@ -109,7 +116,7 @@ fn demosaic(
     if settings.demosaic() != DemosaicAlgorithm::Neural {
         return Ok((settings.demosaic(), None));
     }
-    match arguments.neural.load() {
+    match load_neural(arguments) {
         Ok(model) => Ok((DemosaicAlgorithm::Neural, Some(model))),
         Err(error) => {
             let (settings, warning) = settings::without_neural(settings, &format!("{error:#}"));
