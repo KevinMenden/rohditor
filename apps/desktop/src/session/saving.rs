@@ -308,7 +308,7 @@ impl Session {
         self.smart_previews.refresh(
             raw_file.to_owned(),
             frame,
-            settings.demosaic(),
+            settings.render_options(),
             settings.auto_noise_reduction(),
         );
     }

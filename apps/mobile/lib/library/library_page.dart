@@ -127,6 +127,7 @@ class _LibraryPageState extends State<LibraryPage> {
     if (read == _reads) _reading = false;
     if (!mounted || folder != widget.sync.photoFolder) return;
     setState(() {
+      // Also when overtaken, because the later read may be for one photo only.
       if (all) _generation++;
       if (read != _reads) return;
       _photos = photos;

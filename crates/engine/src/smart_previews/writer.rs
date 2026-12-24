@@ -7,8 +7,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
 use std::thread;
 
 use rayon::{ThreadPool, ThreadPoolBuilder};
-use rohditor_core::{CancellationToken, CpuPipeline, PipelineError};
-use rohditor_demosaic::DemosaicAlgorithm;
+use rohditor_core::{CancellationToken, CpuPipeline, PipelineError, RenderOptions};
 use rohditor_neural::NeuralDemosaicer;
 use rohditor_raw::{RawDecoder, RawFrame, RawlerDecoder};
 use rohditor_smartpreview::encode_smart_preview;
@@ -23,7 +22,7 @@ struct Request {
     /// The decoded photo while the frontend still has it open. Not kept alive by the queue, which
     /// would otherwise hold every photo the user pages through.
     frame: Weak<RawFrame>,
-    demosaic: DemosaicAlgorithm,
+    render_options: RenderOptions,
     automatic_noise_reduction: bool,
 }
 
@@ -111,7 +110,7 @@ impl SmartPreviewWriter {
         &self,
         raw_file: PathBuf,
         frame: Option<&Arc<RawFrame>>,
-        demosaic: DemosaicAlgorithm,
+        render_options: RenderOptions,
         automatic_noise_reduction: bool,
     ) {
         let mut queue = self.shared.lock();
@@ -120,7 +119,7 @@ impl SmartPreviewWriter {
         queue.waiting.push_back(Request {
             raw_file,
             frame: frame.map_or_else(Weak::new, Arc::downgrade),
-            demosaic,
+            render_options,
             automatic_noise_reduction,
         });
         drop(queue);
@@ -176,13 +175,13 @@ fn run(
     let mut previews = SmartPreviews {
         pipeline: pipeline(),
         decoder,
-        demosaic: next.0.demosaic,
+        render_options: next.0.render_options,
         automatic_noise_reduction: next.0.automatic_noise_reduction,
         noise_cache,
     };
     loop {
         let (request, cancellation) = next;
-        previews.demosaic = request.demosaic;
+        previews.render_options = request.render_options;
         previews.automatic_noise_reduction = request.automatic_noise_reduction;
         let result = catch_unwind(AssertUnwindSafe(|| {
             threads.install(|| refresh(shared, &previews, &request, &cancellation))

@@ -1,6 +1,6 @@
 //! Which files of a folder are synced, by their names.
 
-use rohditor_sidecar::{SIDECAR_SUFFIX, parse_conflict_copy_name};
+use rohditor_sidecar::{SIDECAR_SUFFIX, parse_conflict_copy_name, temporary_file_target};
 
 /// The suffix of a smart preview, as in `rohditor-smartpreview`, which this crate does without
 /// because it never looks into one.
@@ -40,10 +40,7 @@ impl FileKind {
 /// Whether this is what a download of a smart preview leaves behind when the app is stopped in the
 /// middle of it: the temporary file of `rohditor_sidecar::write_transactionally`.
 pub(crate) fn is_partial_preview(name: &str) -> bool {
-    let target = || name.strip_prefix('.')?.strip_suffix(".tmp");
-    // After the target's name come the process and a number.
-    let target = target().and_then(|name| name.rsplitn(3, '.').nth(2));
-    target.is_some_and(|name| name.ends_with(SMART_PREVIEW_SUFFIX))
+    temporary_file_target(name).is_some_and(|name| name.ends_with(SMART_PREVIEW_SUFFIX))
 }
 
 #[cfg(test)]
