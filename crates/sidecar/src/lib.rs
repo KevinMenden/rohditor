@@ -28,4 +28,4 @@ pub use photo_id::{
     COPY_MARKER, MIN_COPY_NUMBER, PhotoId, SIDECAR_SUFFIX, list_copy_numbers, next_copy_number,
     parse_copy_sidecar_name,
 };
-pub use storage::write_transactionally;
+pub use storage::{temporary_file_target, write_transactionally};

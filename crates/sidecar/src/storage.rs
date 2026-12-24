@@ -18,6 +18,17 @@ pub fn write_transactionally(path: &Path, contents: &[u8]) -> io::Result<()> {
     write_transactionally_with(path, contents, |from, to| fs::rename(from, to))
 }
 
+/// The name of the file that the hidden temporary file `name` was to become, or `None` if it is not
+/// one of [`write_transactionally`]. One stays behind when the process ends in the middle of a write.
+#[must_use]
+pub fn temporary_file_target(name: &str) -> Option<&str> {
+    let name = name.strip_prefix('.')?.strip_suffix(".tmp")?;
+    let (name, sequence) = name.rsplit_once('.')?;
+    let (target, process) = name.rsplit_once('.')?;
+    let is_number = |text: &str| !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit());
+    (is_number(process) && is_number(sequence) && !target.is_empty()).then_some(target)
+}
+
 /// Write a file that must not exist yet ([`io::ErrorKind::AlreadyExists`]). It is removed again if
 /// it cannot be written completely.
 pub(crate) fn write_new(path: &Path, contents: &[u8]) -> io::Result<()> {
@@ -101,6 +112,27 @@ mod tests {
     impl Drop for TestDirectory {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn a_temporary_file_names_its_target() {
+        let directory = TestDirectory::new();
+        let path = directory.path().join("a.ARW.rohdit");
+        write_transactionally_with(&path, b"contents", |temporary, target| {
+            let name = temporary.file_name().and_then(OsStr::to_str).expect("name");
+            assert_eq!(temporary_file_target(name), Some("a.ARW.rohdit"));
+            fs::rename(temporary, target)
+        })
+        .expect("write");
+        for name in [
+            "a.ARW.rohdit",
+            ".a.ARW.rohdit",
+            ".tmp",
+            ".a.ARW.tmp",
+            "a.1.2.tmp",
+        ] {
+            assert_eq!(temporary_file_target(name), None, "{name}");
         }
     }
 
