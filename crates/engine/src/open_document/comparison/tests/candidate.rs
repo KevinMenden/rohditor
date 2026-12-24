@@ -156,6 +156,7 @@ fn rendering_a_candidate_leaves_the_edits_cache_alone() {
             decoded: true,
             reconstructed: true,
             demosaiced: true,
+            plugin_input: false,
             adjusted: true,
         })
     );

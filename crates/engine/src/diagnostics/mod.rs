@@ -135,6 +135,7 @@ pub struct CacheDiagnostics {
     pub decoded: bool,
     pub reconstructed: bool,
     pub demosaiced: bool,
+    pub plugin_input: bool,
     pub adjusted: bool,
     pub workspace_reused: bool,
 }
@@ -150,6 +151,7 @@ impl CacheDiagnostics {
             ("DecodedRaw", cache_result(self.decoded).to_owned()),
             ("CameraRgbBase", cache_result(self.reconstructed).to_owned()),
             ("DemosaicedBase", cache_result(self.demosaiced).to_owned()),
+            ("PluginInput", cache_result(self.plugin_input).to_owned()),
             ("AdjustedPreview", cache_result(self.adjusted).to_owned()),
             ("CPU working buffer", workspace.to_owned()),
         ]

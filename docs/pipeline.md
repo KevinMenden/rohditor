@@ -45,4 +45,5 @@ steps from "Edit adjustments" onwards on the small image.
 The cache is layered (`crates/engine/src/preview_cache/`) so an edit re-runs only
 what its recipe fields invalidate: changing exposure keeps the demosaiced base;
 changing the highlight method or demosaic algorithm rebuilds from the decoded
-mosaic.
+mosaic. While plugin edits run, the frame before the plugins is kept too, so a plugin's slider
+skips the per-pixel adjustments.

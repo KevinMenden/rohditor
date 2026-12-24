@@ -57,10 +57,11 @@ pub use white_balance::white_balance_gains;
 pub use white_balance::white_balance_gains_from_calibration;
 
 pub(crate) use adjustments::{
-    ReferenceChain, apply_adjustments_with_local, hsl_channel_weights_from_working,
+    ReferenceChain, apply_adjustments_cached, apply_adjustments_with_local,
+    hsl_channel_weights_from_working,
 };
 pub(crate) use common::preview_dimensions;
-pub(crate) use local_stage::LocalStage;
+pub(crate) use local_stage::{LocalStage, PresenceOffsets};
 pub(crate) use lut::looks_of_grays;
 pub(crate) use mask_overlay::render_mask_overlay_from_image;
 pub use mask_overlay::{MaskAlphaImage, render_mask_overlay_preview};

@@ -11,10 +11,13 @@ use std::sync::Arc;
 
 use rohditor_core::{
     CancellationToken, CpuPipeline, CpuPreviewWorkspace, DitherMode, ExportColorSpace, ExportImage,
-    OutputBitDepth, OutputPolicy, OutputSize, PipelineError, PluginSet, PreviewOptions,
-    RenderOptions,
+    OutputBitDepth, OutputPolicy, OutputSize, PipelineError, PluginSet, PluginStageCache,
+    PreviewOptions, RenderOptions,
 };
-use rohditor_edit::{EditRecipe, PluginEdit, PluginParamValue};
+use rohditor_edit::{
+    EditRecipe, LinearGradient, LocalSettings, MaskComponent, MaskLayer, MaskMode, MaskPoint,
+    MaskShape, NormalizedCropRect, PluginEdit, PluginParamValue,
+};
 use rohditor_image::{CameraColorMatrix, CameraMatrixOrigin, Orientation};
 use rohditor_plugin::{COMPONENT_FILE, MANIFEST_FILE, PluginHost};
 use rohditor_raw::{
@@ -235,6 +238,104 @@ fn cancelling_a_preview_stops_it_and_keeps_the_plugin() -> Result<(), Box<dyn Er
     ));
     let plain = export(&CpuPipeline::default(), &frame, &recipe)?;
     assert_ne!(export(&pipeline, &frame, &recipe)?, plain);
+    Ok(())
+}
+
+/// A mask layer with exposure and **Presence**, which run before and after the plugins.
+fn masked_presence() -> MaskLayer {
+    let mut settings = LocalSettings {
+        exposure_ev: -0.5,
+        ..LocalSettings::default()
+    };
+    settings.presence.clarity = 0.8;
+    MaskLayer {
+        refine: Default::default(),
+        id: 1,
+        name: String::new(),
+        enabled: true,
+        opacity: 1.0,
+        components: vec![MaskComponent {
+            mode: MaskMode::Add,
+            invert: false,
+            shape: MaskShape::Linear(LinearGradient {
+                start: MaskPoint { x: 0.3, y: 0.4 },
+                end: MaskPoint { x: 0.7, y: 0.6 },
+            }),
+        }],
+        settings,
+    }
+}
+
+#[test]
+fn a_preview_from_kept_frames_is_the_one_from_the_base() -> Result<(), Box<dyn Error>> {
+    let frame = striped_frame();
+    let pipeline = CpuPipeline::default().with_plugins(plugin_set()?);
+    let token = CancellationToken::new();
+    let options = PreviewOptions {
+        render: RenderOptions::default(),
+        max_long_edge: WIDTH,
+    };
+    let mut recipe = recipe_with(edit("gain", 0.8));
+    recipe.local.layers.push(masked_presence());
+    recipe.presence.texture = 0.3;
+    let base = pipeline.prepare_preview_base(&frame, &recipe, options, &token)?;
+    let mut workspace = CpuPreviewWorkspace::default();
+    let mut cache = PluginStageCache::default();
+    let mut previous = Vec::new();
+    // The plugin's own slider, then settings after the plugins. None changes the kept input.
+    let changes: [fn(&mut EditRecipe); 6] = [
+        |_| {},
+        |recipe| recipe.plugins = vec![edit("gain", 1.3)],
+        |recipe| recipe.presence.texture = -0.6,
+        |recipe| {
+            recipe.geometry.crop = Some(NormalizedCropRect {
+                left: 0.1,
+                top: 0.2,
+                right: 0.8,
+                bottom: 0.9,
+            });
+        },
+        // Effects on a straightened photo replace the workspace by one of another size.
+        |recipe| {
+            recipe.geometry.straighten_degrees = 3.0;
+            recipe.effects.vignette.amount = -0.8;
+        },
+        |recipe| recipe.plugins = vec![edit("gain", 0.6)],
+    ];
+    for (step, change) in changes.into_iter().enumerate() {
+        change(&mut recipe);
+        assert_eq!(cache.has_input(), step > 0);
+        let kept = pipeline.render_preview_with_plugin_cache(
+            &base,
+            &recipe,
+            OutputPolicy::default(),
+            &mut workspace,
+            &mut cache,
+            &token,
+        )?;
+        let from_base = pipeline.render_preview_from_base(
+            &base,
+            &recipe,
+            OutputPolicy::default(),
+            &mut CpuPreviewWorkspace::default(),
+            &token,
+        )?;
+        assert_eq!(kept.image, from_base.image, "step {step}");
+        assert_ne!(kept.image.data(), previous, "step {step} changes the photo");
+        previous = kept.image.into_data();
+    }
+
+    // Without a plugin edit nothing is kept.
+    recipe.plugins[0].enabled = false;
+    pipeline.render_preview_with_plugin_cache(
+        &base,
+        &recipe,
+        OutputPolicy::default(),
+        &mut workspace,
+        &mut cache,
+        &token,
+    )?;
+    assert_eq!(cache.buffer_bytes(), 0);
     Ok(())
 }
 

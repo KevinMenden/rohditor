@@ -121,6 +121,7 @@ mod tests {
                 decoded: true,
                 reconstructed: false,
                 demosaiced: false,
+                plugin_input: false,
                 adjusted: false,
                 workspace_reused: false,
             },

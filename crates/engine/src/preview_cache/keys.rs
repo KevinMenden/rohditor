@@ -23,7 +23,7 @@ use rohditor_raw::{RawFrame, SourceIdentity};
 
 use crate::document::PreviewLane;
 
-/// Explicit keys for the four preview cache levels defined in the roadmap.
+/// Explicit keys for the preview cache levels.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PreviewCacheKeys {
     /// The lane whose levels these keys address; see [`PreviewCache`].
@@ -31,6 +31,7 @@ pub struct PreviewCacheKeys {
     pub(super) decoded: DecodedRawKey,
     pub(super) reconstructed: ReconstructedCameraRgbKey,
     pub(super) demosaiced: DemosaicedBaseKey,
+    pub(super) plugin_input: PluginInputKey,
     pub(super) adjusted: AdjustedPreviewKey,
 }
 
@@ -146,9 +147,8 @@ impl PreviewCacheKeys {
                 version: rohditor_retouch::RETOUCH_ALGORITHM_VERSION,
             },
         };
-        let adjusted = AdjustedPreviewKey {
+        let plugin_input = PluginInputKey {
             demosaiced: demosaiced.clone(),
-            plugin_provenance,
             rendering_profile: RenderingProfileKey::from(recipe.rendering.profile),
             camera_tone_bits: recipe.rendering.matched_tone().map(|tone| {
                 tone.knots
@@ -193,12 +193,6 @@ impl PreviewCacheKeys {
                 .enabled
                 .then(|| recipe.color.black_and_white.mixer.map(f32::to_bits)),
             lut,
-            presence_bits: [
-                recipe.presence.texture.to_bits(),
-                recipe.presence.clarity.to_bits(),
-                recipe.presence.dehaze.to_bits(),
-            ],
-            effects_bits: effects_bits(&recipe.effects),
             local: LocalKey::from_local(&recipe.local),
             grading_bits: recipe
                 .color
@@ -209,6 +203,16 @@ impl PreviewCacheKeys {
                 .chain(recipe.color.grading.highlights)
                 .map(f32::to_bits)
                 .collect(),
+        };
+        let adjusted = AdjustedPreviewKey {
+            plugin_input: plugin_input.clone(),
+            plugin_provenance,
+            presence_bits: [
+                recipe.presence.texture.to_bits(),
+                recipe.presence.clarity.to_bits(),
+                recipe.presence.dehaze.to_bits(),
+            ],
+            effects_bits: effects_bits(&recipe.effects),
             orientation: recipe
                 .geometry
                 .orientation_override
@@ -234,6 +238,7 @@ impl PreviewCacheKeys {
             decoded,
             reconstructed,
             demosaiced,
+            plugin_input,
             adjusted,
         }
     }
@@ -562,11 +567,11 @@ impl From<WhiteBalance> for WhiteBalanceKey {
     }
 }
 
+/// The frame before the **Plugin stage**: the base with all per-pixel global and local adjustments.
+/// Nothing here says which plugins run; the level follows them itself (`PluginStageCache`).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct AdjustedPreviewKey {
+pub(super) struct PluginInputKey {
     pub(super) demosaiced: DemosaicedBaseKey,
-    /// Enabled plugin edits and their referenced runtime generations/faults, in execution order.
-    pub(super) plugin_provenance: String,
     pub(super) rendering_profile: RenderingProfileKey,
     /// Fitted look, present only when the Matched profile will consume it.
     pub(super) camera_tone_bits: Option<Vec<u32>>,
@@ -586,11 +591,19 @@ pub(super) struct AdjustedPreviewKey {
     pub(super) black_and_white: Option<[u32; HSL_CHANNEL_COUNT]>,
     pub(super) grading_bits: Vec<u32>,
     pub(super) lut: Option<LutKey>,
+    pub(super) local: LocalKey,
+}
+
+/// The display image: everything after the per-pixel adjustments.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct AdjustedPreviewKey {
+    pub(super) plugin_input: PluginInputKey,
+    /// Enabled plugin edits and their referenced runtime generations/faults, in execution order.
+    pub(super) plugin_provenance: String,
     /// Texture, clarity and dehaze.
     pub(super) presence_bits: [u32; 3],
     /// Vignette and grain; `None` when neither changes a pixel.
     pub(super) effects_bits: Option<[u32; 8]>,
-    pub(super) local: LocalKey,
     pub(super) orientation: Orientation,
     pub(super) keystone_bits: [u64; 2],
     pub(super) straighten_bits: u64,
@@ -634,7 +647,6 @@ impl LocalKey {
                 .iter()
                 .filter(|layer| layer.is_active())
                 .map(|layer| MaskLayer {
-                    refine: Default::default(),
                     id: 0,
                     name: String::new(),
                     ..layer.clone()

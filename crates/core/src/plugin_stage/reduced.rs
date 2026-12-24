@@ -19,6 +19,16 @@ pub(super) fn run_reduced(
     cancellation: &CancellationToken,
     chain: impl FnOnce(&mut LinearRgbImage<f32>) -> Result<(), PipelineError>,
 ) -> Result<(), PipelineError> {
+    let mut reduced = reduce(image, cancellation)?;
+    chain(&mut reduced)?;
+    enlarge_into(image, &reduced, cancellation)
+}
+
+/// The smaller copy of `image` the chain runs on.
+pub(super) fn reduce(
+    image: &LinearRgbImage<f32>,
+    cancellation: &CancellationToken,
+) -> Result<LinearRgbImage<f32>, PipelineError> {
     let (width, height) = (image.width(), image.height());
     let plan = AreaReductionPlan::new(
         width,
@@ -26,9 +36,7 @@ pub(super) fn run_reduced(
         width.div_ceil(EDGE_DIVISOR),
         height.div_ceil(EDGE_DIVISOR),
     )?;
-    let mut reduced = resize_area_borrowed_cancellable(image, &plan, cancellation)?;
-    chain(&mut reduced)?;
-    enlarge_into(image, &reduced, cancellation)
+    resize_area_borrowed_cancellable(image, &plan, cancellation)
 }
 
 /// The two source samples around a destination sample, and the weight of the second.
@@ -56,7 +64,7 @@ fn axis_taps(source: usize, target: usize) -> Vec<Tap> {
 }
 
 /// Overwrite the pixels of `image` with `reduced` enlarged to its size. Row padding stays.
-fn enlarge_into(
+pub(super) fn enlarge_into(
     image: &mut LinearRgbImage<f32>,
     reduced: &LinearRgbImage<f32>,
     cancellation: &CancellationToken,

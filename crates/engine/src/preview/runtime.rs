@@ -746,6 +746,7 @@ fn resident_worker_diagnostics(
         decoded: true,
         reconstructed: true,
         demosaiced: false,
+        plugin_input: false,
         adjusted: false,
     };
     worker.timings = StageTimings {

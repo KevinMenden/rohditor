@@ -43,6 +43,12 @@ impl PresenceOffsets {
             dehaze,
         }
     }
+
+    /// Bytes of the offset planes.
+    pub(crate) fn bytes(&self) -> usize {
+        let planes = self.planes.iter().flatten();
+        planes.map(|plane| size_of_val(plane.as_slice())).sum()
+    }
 }
 
 impl LocalStage {

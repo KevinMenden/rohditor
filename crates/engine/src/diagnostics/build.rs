@@ -146,6 +146,7 @@ fn preview(
             decoded: worker.cache_hits.decoded,
             reconstructed: worker.cache_hits.reconstructed,
             demosaiced: worker.cache_hits.demosaiced,
+            plugin_input: worker.cache_hits.plugin_input,
             adjusted: worker.cache_hits.adjusted,
             workspace_reused: worker.workspace_reused,
         },

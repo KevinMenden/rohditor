@@ -81,6 +81,7 @@ pub fn render_from_smart_preview(
         &local,
         &assets,
         output_policy,
+        None,
         cancellation,
     )?;
     Ok(rendered.image)
