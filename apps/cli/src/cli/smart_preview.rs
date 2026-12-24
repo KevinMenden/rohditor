@@ -9,6 +9,7 @@ use rohditor_app_dirs::AppDirs;
 use rohditor_catalog::list_folder;
 use rohditor_core::CancellationToken;
 use rohditor_demosaic::DemosaicAlgorithm;
+use rohditor_engine::noise_cache::NoiseCache;
 use rohditor_engine::pipeline::session_pipeline;
 use rohditor_engine::settings::{self, AppSettings};
 use rohditor_engine::smart_previews::{RefreshError, SmartPreviews};
@@ -45,11 +46,16 @@ pub(super) fn smart_preview(arguments: &SmartPreviewArguments) -> Result<()> {
     if files.is_empty() {
         bail!("no supported RAW files in {}", arguments.folder.display());
     }
-    let (demosaic, neural) = demosaic(arguments)?;
+    let directories = AppDirs::locate();
+    let settings = settings::load(directories.config.as_deref()).settings;
+    let (demosaic, neural) = demosaic(arguments, &settings)?;
     let previews = SmartPreviews {
         pipeline: session_pipeline(neural),
         decoder: Arc::new(RawlerDecoder::default()),
         demosaic,
+        // As in the editor, so that it does not write the files again.
+        automatic_noise_reduction: settings.auto_noise_reduction(),
+        noise_cache: directories.noise_cache().map(NoiseCache::new),
     };
 
     let (mut written, mut current, mut failed) = (0, 0, 0);
@@ -91,6 +97,7 @@ fn refresh(previews: &SmartPreviews, file: &Path, force: bool) -> Result<bool, R
 /// usable model falls back to a classic one.
 fn demosaic(
     arguments: &SmartPreviewArguments,
+    settings: &AppSettings,
 ) -> Result<(DemosaicAlgorithm, Option<Arc<NeuralDemosaicer>>)> {
     if let Some(demosaic) = arguments.demosaic {
         let neural = match demosaic {
@@ -99,14 +106,13 @@ fn demosaic(
         };
         return Ok((demosaic.into(), neural));
     }
-    let settings: AppSettings = settings::load(AppDirs::locate().config.as_deref()).settings;
     if settings.demosaic() != DemosaicAlgorithm::Neural {
         return Ok((settings.demosaic(), None));
     }
     match arguments.neural.load() {
         Ok(model) => Ok((DemosaicAlgorithm::Neural, Some(model))),
         Err(error) => {
-            let (settings, warning) = settings::without_neural(&settings, &format!("{error:#}"));
+            let (settings, warning) = settings::without_neural(settings, &format!("{error:#}"));
             if let Some(warning) = warning {
                 eprintln!("{warning}");
             }

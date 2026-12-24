@@ -48,6 +48,14 @@ impl Drop for TestDirectory {
 }
 
 #[test]
+fn a_file_from_before_the_starting_noise_reduction_still_opens() {
+    let bytes = encode_smart_preview(&small_preview()).unwrap();
+    let older = with_metadata(&bytes, ",\"starting_chroma\":0.35", "");
+    let restored = decode_smart_preview(&older).unwrap();
+    assert_eq!(restored.metadata().starting_chroma, None);
+}
+
+#[test]
 fn a_file_round_trips_and_replaces_an_older_one() {
     let directory = TestDirectory::new("round-trip");
     let path = smart_preview_path(&directory.0.join("DSC01.ARW")).unwrap();

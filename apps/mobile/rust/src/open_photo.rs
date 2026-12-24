@@ -54,7 +54,7 @@ impl OpenPhoto {
     pub(crate) fn load(id: &PhotoId) -> Result<Self, PhotoError> {
         let path = smart_preview_path(id.path()).ok_or(PhotoError::NoFileName)?;
         let preview = read_smart_preview(&path)?;
-        let StoredEdit { recipe, lock } = stored_edit(id);
+        let StoredEdit { recipe, lock } = stored_edit(id, preview.metadata());
         let (width, height) = smart_preview_dimensions(&preview, &recipe)?;
         Ok(Self {
             id: id.clone(),
@@ -172,8 +172,9 @@ mod tests {
     };
 
     use super::*;
-    use crate::api::AdjustmentState;
-    use crate::test_support::{HEIGHT, WIDTH, write_smart_preview};
+    use crate::api::{AdjustmentState, SmartPreviewStatus};
+    use crate::library::list;
+    use crate::test_support::{HEIGHT, WIDTH, write_smart_preview, write_unedited_smart_preview};
 
     fn mean(photo: &RenderedPhoto) -> f64 {
         let sum: u64 = photo.rgba.iter().map(|&byte| u64::from(byte)).sum();
@@ -226,6 +227,24 @@ mod tests {
             unedited.rgba,
             as_shot.render_rgba(4000).expect("render").rgba
         );
+    }
+
+    #[test]
+    fn the_first_edit_keeps_the_automatic_noise_reduction() {
+        let folder = tempfile::tempdir().expect("scratch folder");
+        let id = PhotoId::original(folder.path().join("a.ARW"));
+        write_unedited_smart_preview(&id, Some(0.25));
+        let status = || list(folder.path()).expect("list")[0].smart_preview;
+        assert_eq!(status(), SmartPreviewStatus::Current);
+
+        let photo = OpenPhoto::load(&id).expect("open");
+        photo.drag(Adjustment::Exposure, 1.0);
+        photo.reset(&Adjustment::ALL);
+        photo.drag(Adjustment::Exposure, 2.0);
+        photo.write_sidecar().expect("save");
+        let saved = load_recipe(&id).expect("load").expect("an edit");
+        assert_eq!(saved.noise_reduction.chroma, 0.25);
+        assert_eq!(status(), SmartPreviewStatus::Current);
     }
 
     #[test]

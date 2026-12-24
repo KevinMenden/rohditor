@@ -11,7 +11,7 @@ use std::time::UNIX_EPOCH;
 use image::codecs::jpeg::JpegEncoder;
 use image::{ExtendedColorType, ImageError};
 use rohditor_sidecar::{PhotoId, write_transactionally};
-use rohditor_smartpreview::smart_preview_path;
+use rohditor_smartpreview::{read_smart_preview_metadata, smart_preview_path};
 use sha2::{Digest, Sha256};
 
 use crate::library::stored_edit;
@@ -92,7 +92,11 @@ fn file_name(id: &PhotoId, long_edge: u32) -> Result<String, ThumbnailError> {
         file.len(),
         modified.unwrap_or_default().as_nanos() as u64,
         long_edge,
-        stored_edit(id).recipe,
+        stored_edit(
+            id,
+            &read_smart_preview_metadata(&source).map_err(PhotoError::from)?,
+        )
+        .recipe,
     ))?;
     let hash = Sha256::digest(key);
     let hex: String = hash.iter().map(|byte| format!("{byte:02x}")).collect();
