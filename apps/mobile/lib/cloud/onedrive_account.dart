@@ -117,11 +117,7 @@ class OneDriveAccount extends ChangeNotifier {
   }
 
   /// Forget the account and the folder. What the browser knows about the account stays there.
-  Future<void> signOut() async {
-    _folder = null;
-    await _endSession();
-    await _storage.delete(key: _folderKey);
-  }
+  Future<void> signOut() => _endSession();
 
   Future<void> chooseFolder(CloudFolder folder) async {
     _folder = folder;
@@ -177,7 +173,6 @@ class OneDriveAccount extends ChangeNotifier {
       if (session != _session) return null;
       if (error is FlutterAppAuthPlatformException &&
           _signInErrors.contains(error.platformErrorDetails.error)) {
-        // The folder stays chosen for when the user signs in again.
         await _endSession();
         return null;
       }
@@ -198,13 +193,16 @@ class OneDriveAccount extends ChangeNotifier {
     await _storage.write(key: _refreshTokenKey, value: refreshToken);
   }
 
+  /// The folder goes too, because the next sign-in may be to another account.
   Future<void> _endSession() async {
     _session++;
     _refreshing = null;
     _refreshToken = null;
+    _folder = null;
     rejectAccessToken();
     notifyListeners();
     await _storage.delete(key: _refreshTokenKey);
+    await _storage.delete(key: _folderKey);
   }
 }
 

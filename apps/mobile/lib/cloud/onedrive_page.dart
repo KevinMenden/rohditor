@@ -38,7 +38,7 @@ class _OneDrivePageState extends State<OneDrivePage> {
       _signingIn = false;
       _error = error;
     });
-    if (signedIn && widget.account.folder == null) await _chooseFolder();
+    if (signedIn) await _chooseFolder();
   }
 
   Future<void> _chooseFolder() async {

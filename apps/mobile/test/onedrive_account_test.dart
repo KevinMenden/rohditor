@@ -116,7 +116,7 @@ void main() {
   });
 
   test(
-    'a refused refresh asks for a new sign-in and keeps the folder',
+    'a refused refresh asks for a new sign-in, maybe to another account',
     () async {
       final account = await signedIn();
       await account.chooseFolder(const CloudFolder(id: 'A!1', name: 'Photos'));
@@ -125,7 +125,10 @@ void main() {
       expect(await account.accessToken(), isNull);
       final restarted = await start();
       expect(restarted.signedIn, isFalse);
-      expect(restarted.folder?.id, 'A!1');
+      expect(restarted.folder, isNull);
+      appAuth.error = null;
+      await account.signIn();
+      expect(account.folder, isNull);
     },
   );
 
