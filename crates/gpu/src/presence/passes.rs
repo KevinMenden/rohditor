@@ -155,7 +155,7 @@ enum FrameCoverage<'a> {
     /// Planes of the whole frame, so that one dispatch can develop it.
     Whole(Option<&'a wgpu::TextureView>),
     /// Planes that are uploaded for a band of rows at a time.
-    Bands(BandCoverage),
+    Bands(&'a mut BandCoverage),
 }
 
 /// Records passes into one submission, or, for a cancellable render, submits each unit of work
@@ -287,7 +287,7 @@ impl GpuPreviewProcessor {
                 .map_err(|error| GpuPreviewError::InvalidInput {
                     reason: error.to_string(),
                 })?;
-        let coverage = BandCoverage::new(
+        let mut coverage = BandCoverage::new(
             &self.device,
             shapes,
             planes.frame,
@@ -301,7 +301,7 @@ impl GpuPreviewProcessor {
             &mut recorder,
             source,
             planes,
-            FrameCoverage::Bands(coverage),
+            FrameCoverage::Bands(&mut coverage),
         )
     }
 
