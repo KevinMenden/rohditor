@@ -414,16 +414,16 @@ impl Workspace {
             (error.clone(), theme.error)
         } else if let Some(busy) = busy {
             (format!("{busy}…"), theme.muted)
-        } else if !plugin_warnings.is_empty() {
-            let warning = match &document.warning {
-                Some(warning) => format!("{warning} {plugin_warnings}"),
-                None => plugin_warnings,
-            };
-            (warning, theme.warning)
-        } else if let Some(warning) = &document.warning {
-            (warning.clone(), theme.warning)
         } else {
-            (String::new(), theme.muted)
+            let warnings: Vec<_> = [
+                document.edit_warning(),
+                document.warning.as_deref(),
+                Some(plugin_warnings.as_str()).filter(|warnings| !warnings.is_empty()),
+            ]
+            .into_iter()
+            .flatten()
+            .collect();
+            (warnings.join(" "), theme.warning)
         }
     }
 }

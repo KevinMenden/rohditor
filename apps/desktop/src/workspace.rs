@@ -66,7 +66,7 @@ use crate::panels::masks::MasksPanel;
 use crate::panels::retouch::RetouchPanel;
 use crate::panels::settings::SettingsDialog;
 use crate::session::{
-    BatchEnded, EditChangedOnDisk, MergeEnded, ModelInstall, Session, SettingsPasted,
+    BatchEnded, EditChangedOnDisk, MergeEnded, ModelInstall, SaveFailed, Session, SettingsPasted,
 };
 use crate::theme::{
     AGENT_MAX_WIDTH, AGENT_MIN_WIDTH, AGENT_WIDTH, FILMSTRIP_HEIGHT, UI_FONT_SIZE, theme,
@@ -178,6 +178,10 @@ impl Workspace {
         .detach();
         cx.subscribe(&session, |this, _, change: &EditChangedOnDisk, cx| {
             this.announce_disk_change(change, cx);
+        })
+        .detach();
+        cx.subscribe(&session, |this, _, SaveFailed(text), cx| {
+            this.toast_failure(Err(text.clone()), cx);
         })
         .detach();
         let album_commands = AlbumCommands {
@@ -361,17 +365,14 @@ impl Workspace {
                 "The virtual copy and its edits are removed. The RAW file stays.",
                 "Delete",
                 move |_, cx| {
-                    if let Err(error) = rohditor_sidecar::delete_copy(&target) {
+                    let deleted =
+                        session.update(cx, |session, cx| session.delete_copy(&target, cx));
+                    if let Err(error) = deleted {
                         overlays.update(cx, |overlays, cx| {
-                            overlays.toast(ToastKind::Error, error.to_string(), cx);
+                            overlays.toast(ToastKind::Error, error, cx);
                         });
                         return;
                     }
-                    session.update(cx, |session, cx| {
-                        if session.tabs().ids().contains(&target) {
-                            session.close_tab(&target, cx);
-                        }
-                    });
                     library.update(cx, |library, cx| library.refresh(cx));
                     overlays.update(cx, |overlays, cx| {
                         overlays.toast(ToastKind::Success, format!("Deleted {label}."), cx);

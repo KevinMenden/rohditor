@@ -6,7 +6,7 @@ use gpui::Context;
 use rohditor_core::{CollisionPolicy, paths_refer_to_same_file};
 use rohditor_engine::export_choices::{self, ExportChoices};
 use rohditor_engine::export_options::ExportOptions;
-use rohditor_engine::open_document::ExportActivity;
+use rohditor_engine::open_document::{ExportActivity, OpenDocument};
 
 use super::Session;
 
@@ -51,6 +51,9 @@ impl Session {
         let Some(document) = self.document.as_ref() else {
             return;
         };
+        if let Err(reason) = document.check_whole_edit() {
+            return self.fail_export(reason);
+        }
         let id = document.id;
         let directory = document
             .path
@@ -88,6 +91,10 @@ impl Session {
         // The photo may have changed while the dialog was open.
         if !self.export_ready() || self.document.as_ref().is_none_or(|d| d.id != document_id) {
             return;
+        }
+        let whole = (self.document.as_ref()).map_or(Ok(()), OpenDocument::check_whole_edit);
+        if let Err(reason) = whole {
+            return self.fail_export(reason);
         }
         let mut settings = self.export_options.core();
         if destination.extension().is_none() {

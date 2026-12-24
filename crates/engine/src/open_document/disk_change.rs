@@ -59,13 +59,7 @@ impl OpenDocument {
     /// Take back what [`Self::mark_read_only`] did, and any other warning about the edit that was
     /// on disk before.
     fn mark_writable(&mut self) {
-        if self
-            .edit_warning
-            .take()
-            .is_some_and(|old| self.warning.as_ref() == Some(&old))
-        {
-            self.warning = None;
-        }
+        self.edit_warning = None;
         self.read_only = false;
     }
 }
@@ -225,12 +219,15 @@ mod tests {
         let photo = rohditor_sidecar::PhotoId::original(folder.path().join("photo.ARW"));
         fs::write(sidecar_path(&photo).unwrap(), "{\"format_version\":").unwrap();
         let (mut document, mut sidecar) = open(folder.path());
-        assert!(document.warning.is_some(), "the edit could not be loaded");
+        assert!(
+            document.edit_warning().is_some(),
+            "the edit could not be loaded"
+        );
         assert!(!sidecar.check());
         save_recipe(&photo, &exposed(0.75)).unwrap();
         assert!(sidecar.check());
         assert!(document.load_disk_change(&mut ActiveTool::default()));
-        assert_eq!(document.warning, None);
+        assert_eq!(document.edit_warning(), None);
     }
 
     #[test]
@@ -251,13 +248,13 @@ mod tests {
         fs::write(&path, newer).unwrap();
         assert!(sidecar.check());
         assert!(!document.load_disk_change(&mut tool), "the same recipe");
-        assert!(document.read_only && document.warning.is_some());
+        assert!(document.read_only && document.edit_warning().is_some());
 
         // And back, with the recipe still the same.
         fs::write(&path, ours).unwrap();
         assert!(sidecar.check());
         assert!(!document.load_disk_change(&mut tool));
-        assert!(!document.read_only && document.warning.is_none());
+        assert!(!document.read_only && document.edit_warning().is_none());
     }
 
     #[test]
@@ -276,13 +273,13 @@ mod tests {
         fs::write(&path, newer).unwrap();
         assert!(sidecar.check());
         assert!(!document.load_disk_change(&mut tool));
-        assert!(document.read_only && document.warning.is_some());
+        assert!(document.read_only && document.edit_warning().is_some());
         assert_eq!(document.edits.recipe(), &exposed(0.5));
 
         fs::write(&path, ours).unwrap();
         assert!(sidecar.check());
         assert!(!document.load_disk_change(&mut tool));
-        assert!(!document.read_only && document.warning.is_none());
+        assert!(!document.read_only && document.edit_warning().is_none());
     }
 
     #[test]
@@ -311,13 +308,13 @@ mod tests {
         fs::write(&path, newer).unwrap();
         assert!(sidecar.check());
         assert!(document.load_disk_change(&mut tool));
-        assert!(document.read_only && document.warning.is_some());
+        assert!(document.read_only && document.edit_warning().is_some());
 
         fs::remove_file(&path).unwrap();
         save_recipe(&photo, &exposed(0.75)).unwrap();
         assert!(sidecar.check());
         assert!(document.load_disk_change(&mut tool));
-        assert!(!document.read_only && document.warning.is_none());
+        assert!(!document.read_only && document.edit_warning().is_none());
     }
 
     #[test]
@@ -339,7 +336,7 @@ mod tests {
         assert!(!document.load_disk_change(&mut tool));
         let unsaved = document.edits.recipe().clone();
         assert!(document.disk.save(&photo, &unsaved).is_err());
-        assert!(document.read_only && document.warning.is_some());
+        assert!(document.read_only && document.edit_warning().is_some());
         assert_eq!(unsaved, exposed(0.2));
         let (now, revision) = (Instant::now(), document.edits.revision());
         document.autosave.observe(revision, false, now);
@@ -348,7 +345,7 @@ mod tests {
         fs::write(&path, ours).unwrap();
         assert!(sidecar.check(), "the document has to be told");
         assert!(!document.load_disk_change(&mut tool));
-        assert!(!document.read_only && document.warning.is_none());
+        assert!(!document.read_only && document.edit_warning().is_none());
         assert!(document.autosave.observe(revision, false, now));
         assert!(!save(&mut document));
         assert_eq!(load_recipe(&photo).unwrap(), Some(exposed(0.2)));
@@ -375,7 +372,7 @@ mod tests {
         fs::remove_file(&path).unwrap();
         assert!(sidecar.check(), "the document has to be told");
         assert!(!document.load_disk_change(&mut tool));
-        assert!(!document.read_only && document.warning.is_none());
+        assert!(!document.read_only && document.edit_warning().is_none());
         assert!(!save(&mut document));
         assert_eq!(load_recipe(&photo).unwrap(), Some(exposed(0.2)));
     }

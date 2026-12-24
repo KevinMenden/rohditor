@@ -61,7 +61,7 @@ impl OpenDocument {
             warnings: vec![error.to_string()],
             ..SnapshotList::default()
         });
-        if self.warning.is_none() && !list.warnings.is_empty() {
+        if self.edit_warning.is_none() && self.warning.is_none() && !list.warnings.is_empty() {
             self.warning = Some(format!("Snapshots: {}", list.warnings.join("; ")));
         }
         self.set_snapshots(list);

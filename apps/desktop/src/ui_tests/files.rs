@@ -230,8 +230,28 @@ fn a_photo_edited_in_a_newer_version_opens_with_a_notice_and_is_not_saved() {
     harness.open(first);
     assert_eq!(harness.exposure(), 0.5);
     harness.capture("newer-sidecar");
-    let warning = harness.with_session(|session, _| session.document()?.warning.clone());
+    let warning =
+        harness.with_session(|session, _| Some(session.document()?.edit_warning()?.to_owned()));
     assert!(warning.expect("a notice").contains("newer Rohditor"));
+
+    // Half of the newer edit goes nowhere else.
+    let exported = sidecar.with_file_name("exported.jpg");
+    harness.with_session(|session, cx| {
+        let sections = [rohditor_edit::RecipeSection::Tone];
+        assert!(session.copy_settings(&sections, cx).is_err());
+        assert!(session.save_preset("Half", &sections, cx).is_err());
+        let document = session.document().expect("a photo is open").id;
+        session.export_to(document, exported.clone());
+        let document = session.document().expect("a photo is open");
+        assert!(document.export_status.is_none());
+        assert!(
+            document
+                .error
+                .as_ref()
+                .is_some_and(|error| error.contains("newer Rohditor"))
+        );
+    });
+    assert!(!exported.exists());
 
     let start = harness.find(EXPOSURE).center();
     harness.press(start, 1);
@@ -243,4 +263,27 @@ fn a_photo_edited_in_a_newer_version_opens_with_a_notice_and_is_not_saved() {
     let error = harness.with_session(|session, _| session.document()?.error.clone());
     assert_eq!(error, None);
     assert_eq!(std::fs::read_to_string(&sidecar).expect("read"), newer);
+}
+
+#[test]
+#[ignore = "requires a wgpu adapter and ROHDITOR_RAW"]
+fn a_deleted_virtual_copy_does_not_come_back_with_its_unsaved_edits() {
+    let Some((first, _)) = scratch_photos("delete-copy") else {
+        return;
+    };
+    let original = rohditor_sidecar::PhotoId::original(&first);
+    let copy = rohditor_sidecar::create_copy(&original).expect("copy");
+    let sidecar = rohditor_sidecar::sidecar_path(&copy).expect("path");
+    let mut harness = Harness::new();
+    harness.with_session(|session, cx| session.open_photo(copy.clone(), cx));
+    harness.wait_until("the photo", frame_shown);
+    harness.with_session(|session, cx| {
+        session.toggle_black_and_white(cx);
+        assert!(session.document().is_some_and(|open| open.is_dirty()));
+        session.delete_copy(&copy, cx).expect("delete");
+        assert!(session.document().is_none() && session.tabs().ids().is_empty());
+        // Everything that is still to be saved is written now.
+        session.shut_down(cx);
+    });
+    assert!(!sidecar.exists());
 }

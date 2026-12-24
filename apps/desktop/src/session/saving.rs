@@ -8,7 +8,7 @@ use anyhow::Result;
 use gpui::{Context, EventEmitter};
 use rohditor_edit::EditRecipe;
 use rohditor_engine::disk_edit::DiskEdit;
-use rohditor_engine::open_document::OpenDocument;
+use rohditor_engine::open_document::{OpenDocument, file_name};
 use rohditor_engine::persistence::{SaveJob, SaveWorker, SnapshotChange, SnapshotResult};
 use rohditor_engine::wake::WakeFn;
 use rohditor_sidecar::PhotoId;
@@ -25,18 +25,32 @@ pub enum EditChangedOnDisk {
 
 impl EventEmitter<EditChangedOnDisk> for Session {}
 
+/// The edits of a photo that is not open any more could not be saved, with what to tell the user.
+pub struct SaveFailed(pub String);
+
+impl EventEmitter<SaveFailed> for Session {}
+
 pub struct Saves {
     worker: SaveWorker,
-    /// Recipes handed to the worker and not yet confirmed, by photo identity.
+    /// Edits handed to the worker that are not on disk yet, by photo identity.
     queued: HashMap<PhotoId, QueuedSave>,
     /// The photo of each snapshot change that the worker has not finished.
     snapshot_changes: Vec<PhotoId>,
 }
 
 struct QueuedSave {
-    revision: u64,
-    recipe: EditRecipe,
-    disk: DiskEdit,
+    job: SaveJob,
+    /// Why the worker could not write it. The edits are kept, because only the app has them: the
+    /// photo opens with them again, and they are tried again when it is closed.
+    error: Option<String>,
+}
+
+/// What became of the saves that the worker finished.
+#[derive(Default)]
+pub struct SaveOutcome {
+    pub written: Vec<WrittenSidecar>,
+    /// The photos that are not open any more and could not be saved, with the reason.
+    pub failed: Vec<(PhotoId, String)>,
 }
 
 /// A sidecar that the worker wrote.
@@ -56,18 +70,54 @@ impl Saves {
         })
     }
 
-    /// Edits of `id` still on their way to disk.
+    /// Edits of `id` that are not on disk yet, also when they could not be written.
     pub fn queued_recipe(&self, id: &PhotoId) -> Option<&EditRecipe> {
-        self.queued.get(id).map(|save| &save.recipe)
+        self.queued.get(id).map(|save| &save.job.recipe)
     }
 
     /// What the queued save of `id` knows of the sidecar, for a document that starts from it.
     pub fn queued_disk_edit(&self, id: &PhotoId) -> Option<&DiskEdit> {
-        self.queued.get(id).map(|save| &save.disk)
+        self.queued.get(id).map(|save| &save.job.disk)
     }
 
+    /// Whether saves are still on their way to disk. Failed ones are not: nothing is to be
+    /// waited for.
     pub fn pending(&self) -> bool {
-        !self.queued.is_empty()
+        self.queued.values().any(|save| save.error.is_none())
+    }
+
+    /// Why the edits of `id` could not be saved.
+    pub fn failure(&self, id: &PhotoId) -> Option<&str> {
+        self.queued.get(id)?.error.as_deref()
+    }
+
+    /// Says why `photos` cannot be read from their sidecars, if those lack edits that could not
+    /// be saved.
+    pub fn check_saved<'a>(
+        &self,
+        mut photos: impl Iterator<Item = &'a PhotoId>,
+    ) -> Result<(), String> {
+        let unsaved = photos.find_map(|photo| Some((photo, self.failure(photo)?)));
+        unsaved.map_or(Ok(()), |(photo, reason)| Err(save_failure(photo, reason)))
+    }
+
+    /// Try the saves that failed again.
+    pub fn retry(&mut self) {
+        for save in self.queued.values_mut() {
+            if save.error.is_some() && self.worker.enqueue(save.job.clone(), true).is_ok() {
+                save.error = None;
+            }
+        }
+    }
+
+    /// Forget the edits of `id`, which is deleted, or say why that has to wait.
+    pub fn forget(&mut self, id: &PhotoId) -> Result<(), String> {
+        let saving = self.queued.get(id).is_some_and(|save| save.error.is_none());
+        if saving || self.changing_snapshots(id) {
+            return Err("Its edits are still being saved, try again.".to_owned());
+        }
+        self.queued.remove(id);
+        Ok(())
     }
 
     /// Save when the debounce elapsed; returns when to ask again.
@@ -91,11 +141,12 @@ impl Saves {
             return;
         }
         let id = document.photo_id();
-        // Undoing to the saved recipe while a save is in flight must still be written.
-        let queued_differs = self
-            .queued_recipe(&id)
-            .is_some_and(|recipe| recipe != document.edits.recipe());
-        if !document.is_dirty() && !queued_differs {
+        // Undoing to the saved recipe while a save is in flight must still be written, and so
+        // must edits that could not be, which a photo that is opened again starts from.
+        let queued_needs_save = (self.queued.get(&id)).is_some_and(|save| {
+            save.error.is_some() || save.job.recipe != *document.edits.recipe()
+        });
+        if !document.is_dirty() && !queued_needs_save {
             return;
         }
         let job = SaveJob {
@@ -107,9 +158,8 @@ impl Saves {
             disk: document.disk.clone(),
         };
         let queued = QueuedSave {
-            revision: job.revision,
-            recipe: job.recipe.clone(),
-            disk: job.disk.clone(),
+            job: job.clone(),
+            error: None,
         };
         match self.worker.enqueue(job, true) {
             Ok(()) => {
@@ -120,42 +170,42 @@ impl Saves {
     }
 
     /// `document` is the open photo, which may not be the one that was saved.
-    /// Returns the sidecars that were written successfully.
-    pub fn process_results(
-        &mut self,
-        mut document: Option<&mut OpenDocument>,
-    ) -> Vec<WrittenSidecar> {
-        let mut saved = Vec::new();
+    pub fn process_results(&mut self, mut document: Option<&mut OpenDocument>) -> SaveOutcome {
+        let mut outcome = SaveOutcome::default();
         for result in self.worker.try_results() {
             let id = result.photo_id();
-            let confirmed = self.queued.get(&id).is_some_and(|queued| {
-                queued.revision == result.revision && queued.recipe == result.recipe
+            let latest = self.queued.get_mut(&id).filter(|queued| {
+                queued.job.revision == result.revision && queued.job.recipe == result.recipe
             });
-            if confirmed {
-                self.queued.remove(&id);
-            }
-            if let Ok(written) = &result.result {
-                saved.push(WrittenSidecar {
-                    photo: id,
-                    kept_other: written.kept_other,
-                });
-            }
-            let Some(document) = document
+            let open = document
                 .as_deref_mut()
-                .filter(|open| open.id == result.document_id)
-            else {
-                continue;
-            };
+                .filter(|open| open.id == result.document_id);
             match result.result {
-                Ok(_) => {
-                    document
-                        .edits
-                        .mark_saved_if_current(result.revision, &result.recipe);
+                Ok(written) => {
+                    if latest.is_some() {
+                        self.queued.remove(&id);
+                    }
+                    if let Some(open) = open {
+                        open.edits
+                            .mark_saved_if_current(result.revision, &result.recipe);
+                    }
+                    outcome.written.push(WrittenSidecar {
+                        photo: id,
+                        kept_other: written.kept_other,
+                    });
                 }
-                Err(error) => document.error = Some(format!("Could not save edits: {error}")),
+                Err(error) => {
+                    if let Some(latest) = latest {
+                        latest.error = Some(error.clone());
+                    }
+                    match open {
+                        Some(open) => open.error = Some(format!("Could not save edits: {error}")),
+                        None => outcome.failed.push((id, error)),
+                    }
+                }
             }
         }
-        saved
+        outcome
     }
 
     /// Have the stored snapshots of `photo` changed.
@@ -182,20 +232,30 @@ impl Saves {
         results
     }
 
-    /// Finish the queued saves.
+    /// Finish the queued saves, and give those that failed a last try.
     pub fn shut_down(&mut self) {
+        self.retry();
         self.worker.shutdown();
     }
+}
+
+/// What to tell the user about edits of `photo` that could not be saved.
+fn save_failure(photo: &PhotoId, reason: &str) -> String {
+    let name = file_name(photo.path());
+    format!("The edits of {name} could not be saved: {reason}")
 }
 
 impl Session {
     /// Mark the edits that arrived on disk as saved, show the snapshot changes that did, and
     /// announce them.
     pub(super) fn process_saves(&mut self, cx: &mut Context<Self>) {
-        let saved = self.saves.process_results(self.document.as_mut());
+        let SaveOutcome { written, failed } = self.saves.process_results(self.document.as_mut());
+        for (photo, reason) in failed {
+            cx.emit(SaveFailed(save_failure(&photo, &reason)));
+        }
         // Their lists can be older than the snapshots that the saves kept, so they come first.
         self.process_snapshot_results(cx);
-        for written in saved {
+        for written in written {
             self.refresh_smart_preview(written.photo.path());
             if written.kept_other {
                 if let Some(document) = self.document.as_mut()
@@ -239,5 +299,91 @@ impl Session {
             .and_then(|document| document.frame.as_ref());
         self.smart_previews
             .refresh(raw_file.to_owned(), frame, settings.demosaic());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+    use std::sync::Arc;
+    use std::thread;
+
+    use rohditor_core::default_recipe;
+    use rohditor_sidecar::load_recipe;
+
+    use super::*;
+
+    fn document(id: u64, path: PathBuf, recipe: EditRecipe) -> OpenDocument {
+        OpenDocument::opening(id, path, recipe, None)
+    }
+
+    fn expose(document: &mut OpenDocument, exposure_ev: f32) {
+        let mut recipe = document.edits.recipe().clone();
+        recipe.light.exposure_ev = exposure_ev;
+        assert!(document.edits.set_discrete(recipe));
+    }
+
+    /// What became of the save that is in flight.
+    fn finish(saves: &mut Saves, mut document: Option<&mut OpenDocument>) -> SaveOutcome {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            let outcome = saves.process_results(document.as_deref_mut());
+            if !outcome.written.is_empty() || !saves.pending() {
+                return outcome;
+            }
+            assert!(Instant::now() < deadline, "the save did not finish");
+            thread::sleep(Duration::from_millis(2));
+        }
+    }
+
+    #[test]
+    fn a_failed_save_is_reported_holds_nothing_up_and_is_tried_again() {
+        let scratch = tempfile::tempdir().expect("scratch folder");
+        // A file in place of the folder, so nothing can be written there.
+        let folder = scratch.path().join("card");
+        std::fs::write(&folder, b"").expect("file");
+        let mut saves = Saves::start(Arc::new(|| ())).expect("start saving");
+        let mut edited = document(1, folder.join("a.ARW"), default_recipe(None));
+        let photo = edited.photo_id();
+        expose(&mut edited, 0.5);
+
+        saves.save(&mut edited);
+        finish(&mut saves, Some(&mut edited));
+        assert!(edited.error.is_some() && edited.is_dirty());
+        assert!(!saves.pending(), "an export would wait forever");
+        assert!(saves.check_saved([&photo].into_iter()).is_err());
+        let other = PhotoId::original(folder.join("b.ARW"));
+        assert!(saves.check_saved([&other].into_iter()).is_ok());
+
+        // Closing the photo tries again. Nothing else would tell that it failed.
+        saves.save(&mut edited);
+        let outcome = finish(&mut saves, None);
+        assert_eq!(outcome.failed.len(), 1);
+
+        // Opened again, the photo has its edits and nothing to change.
+        let recipe = saves.queued_recipe(&photo).expect("kept").clone();
+        assert_eq!(recipe.light.exposure_ev, 0.5);
+        let mut reopened = document(2, folder.join("a.ARW"), recipe.clone());
+        assert!(!reopened.is_dirty());
+        std::fs::remove_file(&folder).expect("remove the file");
+        saves.save(&mut reopened);
+        assert_eq!(finish(&mut saves, Some(&mut reopened)).written.len(), 1);
+        assert!(saves.queued_recipe(&photo).is_none());
+        assert_eq!(load_recipe(&photo).expect("load"), Some(recipe));
+    }
+
+    #[test]
+    fn a_photo_can_be_forgotten_once_nothing_is_written_for_it() {
+        let scratch = tempfile::tempdir().expect("scratch folder");
+        let folder = scratch.path().join("card");
+        let mut saves = Saves::start(Arc::new(|| ())).expect("start saving");
+        let mut edited = document(1, folder.join("a.ARW"), default_recipe(None));
+        let photo = edited.photo_id();
+        expose(&mut edited, 0.5);
+        saves.save(&mut edited);
+        assert!(saves.forget(&photo).is_err(), "the save would follow");
+        finish(&mut saves, None);
+        assert!(saves.forget(&photo).is_ok());
+        assert!(saves.queued_recipe(&photo).is_none());
     }
 }

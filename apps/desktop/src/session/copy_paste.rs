@@ -30,6 +30,7 @@ impl Session {
         // The crop being drawn is part of the photo's settings.
         self.apply_tool(cx);
         let document = self.document.as_ref().ok_or("There is no open photo")?;
+        document.check_whole_edit()?;
         let copied = CopiedSettings::new(&document.path, document.edits.recipe(), sections)
             .map_err(|error| error.to_string())?;
         self.copied = Some(copied);
@@ -50,6 +51,8 @@ impl Session {
             .map(|photo| {
                 let outcome = if open.as_ref() == Some(photo) {
                     self.paste_onto_open(&copied)
+                } else if self.saves.failure(photo).is_some() {
+                    PasteOutcome::Failed("its edits could not be saved".to_owned())
                 } else if self.saves.queued_recipe(photo).is_some() {
                     // The sidecar on disk is older than the photo's edits, and the save would
                     // overwrite the paste.

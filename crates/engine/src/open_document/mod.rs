@@ -89,7 +89,7 @@ pub struct OpenDocument {
     pub export_status: Option<ExportActivity>,
     pub lens_profiles: Arc<LensProfiles>,
     pub warning: Option<String>,
-    /// The warning about the saved edit, to take back when another one is loaded.
+    /// See [`Self::edit_warning`].
     edit_warning: Option<String>,
     pub error: Option<String>,
     pub notice: Option<String>,
@@ -138,8 +138,8 @@ impl OpenDocument {
             open_status: Some("Opening RAW file".to_owned()),
             export_status: None,
             lens_profiles: Arc::default(),
-            edit_warning: warning.clone(),
-            warning,
+            edit_warning: warning,
+            warning: None,
             error: None,
             notice: None,
             read_only: false,
@@ -175,13 +175,30 @@ impl OpenDocument {
     }
 
     /// Mark a photo whose sidecar a newer version wrote. It can be looked at and tried things on,
-    /// but nothing is saved, and the document's warning says so.
+    /// but nothing is saved, and [`Self::edit_warning`] says so.
     pub fn mark_read_only(&mut self) {
         self.read_only = true;
         self.edit_warning = Some(
             "This photo was edited in a newer Rohditor. Changes here are not saved.".to_owned(),
         );
-        self.warning.clone_from(&self.edit_warning);
+    }
+
+    /// What is wrong with the saved edit, until another one is loaded: it could not be read, or a
+    /// newer version wrote it. It is no [`Self::warning`], which every rendered preview replaces.
+    pub fn edit_warning(&self) -> Option<&str> {
+        self.edit_warning.as_deref()
+    }
+
+    /// Fails when a newer version wrote the edit. The document then has only the part of it that
+    /// this version understands, which must not end up in an export, a preset or another photo.
+    pub fn check_whole_edit(&self) -> Result<(), String> {
+        if self.read_only {
+            return Err(
+                "This photo was edited in a newer Rohditor, so its edit is not used here."
+                    .to_owned(),
+            );
+        }
+        Ok(())
     }
 
     /// Mark a photo that has no saved edits: its default recipe follows the

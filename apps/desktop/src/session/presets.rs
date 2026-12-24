@@ -118,6 +118,7 @@ impl Session {
         let Some(document) = self.document.as_ref() else {
             return Err("There is no open photo".to_owned());
         };
+        document.check_whole_edit()?;
         let result = Preset::new(name, document.edits.recipe(), sections)
             .and_then(|preset| Ok(self.presets.store.save(preset)?));
         self.presets_changed(result, cx)

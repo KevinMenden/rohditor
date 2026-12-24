@@ -106,6 +106,7 @@ impl Session {
         // The open photo's latest edits must be in its sidecar when the batch gets to it.
         self.apply_tool(cx);
         self.save_now();
+        self.saves.retry();
         self.export_options = options.clone();
         self.refresh_headroom_overlay();
         self.batch_naming = naming.clone();
@@ -207,6 +208,12 @@ impl Session {
                 cancelled: true,
             };
             return self.end_batch(Ok(summary), cx);
+        }
+        let ids: Vec<_> = (photos.iter())
+            .map(|photo| PhotoId::from_copy(photo.source.clone(), photo.copy))
+            .collect();
+        if let Err(reason) = self.saves.check_saved(ids.iter()) {
+            return self.end_batch(Err(reason), cx);
         }
         let request = naming
             .naming()
