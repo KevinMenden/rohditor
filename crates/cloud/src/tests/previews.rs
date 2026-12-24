@@ -1,5 +1,8 @@
 //! Smart previews and their cache.
 
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+
 use super::*;
 
 const NAMES: [&str; 3] = ["a.ARW.rohsmart", "b.ARW.rohsmart", "c.ARW.rohsmart"];
@@ -139,4 +142,34 @@ fn a_smart_preview_downloaded_just_before_the_app_was_killed_does_not_stay_for_g
     cloud.remove(&id);
     phone.sync(&cloud);
     assert_eq!(phone.names(), [NAMES[0]]);
+}
+
+#[test]
+fn smart_previews_of_a_lost_state_stay_until_their_update_has_come() {
+    let (mut phone, cloud) = (Phone::new(), MemoryStorage::default());
+    cloud.put(NAMES[0], &[1; 600]);
+    phone.sync(&cloud);
+    phone.state = SyncState::default();
+    cloud.put(NAMES[0], &[2; 700]);
+
+    // Stopped after the cloud's list, before the download.
+    phone.write(SIDECAR, &rated(10, 1));
+    let cancelled = Arc::new(AtomicBool::new(false));
+    let cancel = cancelled.clone();
+    cloud.before_next_write(move |_| cancel.store(true, Ordering::Relaxed));
+    let target = SyncFolder {
+        storage: &cloud,
+        folder: phone.folder.path(),
+        device: "phone",
+        preview_cache_bytes: phone.preview_cache_bytes,
+    };
+    let result = target.sync(&mut phone.state, &mut SyncReport::default(), &cancelled);
+    assert!(matches!(result, Err(SyncError::Cancelled)));
+    cloud.set_offline(true);
+    let path = phone.fetch(&cloud, NAMES[0]).unwrap();
+    assert_eq!(fs::read(path).unwrap(), [1; 600]);
+
+    cloud.set_offline(false);
+    assert_eq!(phone.sync(&cloud).previews, [NAMES[0]]);
+    assert_eq!(phone.read(NAMES[0]).unwrap(), [2; 700]);
 }

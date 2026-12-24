@@ -13,7 +13,7 @@ use rohditor_sidecar::write_transactionally;
 use super::{LatestChanges, Run, SyncError, SyncFolder};
 use crate::file_kind::FileKind;
 use crate::state::{DownloadedPreview, KnownPreview, SyncState};
-use crate::storage::{ItemId, RemoteItem, StorageError};
+use crate::storage::{ItemId, RemoteItem, StorageError, VersionTag};
 
 impl SyncFolder<'_> {
     /// The path of the smart preview called `name`, which is downloaded if it is not on this
@@ -172,23 +172,34 @@ impl Run<'_> {
         Ok(())
     }
 
-    /// Delete the smart previews that the state does not know as downloaded. They are left when it
-    /// was lost, or when the app was stopped before it saved the state, and would otherwise never
-    /// be updated or count toward the limit.
-    pub(super) fn remove_unknown_previews(&self) -> Result<(), SyncError> {
+    /// Take account of the smart previews here that the state does not know as downloaded. They are
+    /// left when it was lost, or when the app was stopped before it saved the state. One that is
+    /// still in the cloud can be opened until its update has come; the others are deleted.
+    pub(super) fn sort_out_unknown_previews(&mut self) -> Result<(), SyncError> {
         let folder = self.target.folder;
         let failed = |source| SyncError::Io {
             path: folder.to_owned(),
             source,
         };
         for entry in fs::read_dir(folder).map_err(failed)? {
-            let name = entry.map_err(failed)?.file_name();
+            let entry = entry.map_err(failed)?;
+            let name = entry.file_name();
             let Some(name) = name.to_str() else { continue };
-            let mut known = self.state.previews.values();
-            if FileKind::of(name) == Some(FileKind::SmartPreview)
-                && !known.any(|known| known.name == name && known.downloaded.is_some())
-            {
-                remove_file(&self.path(name))?;
+            if FileKind::of(name) != Some(FileKind::SmartPreview) {
+                continue;
+            }
+            let mut previews = self.state.previews.values_mut();
+            match previews.find(|known| known.name == name) {
+                None => remove_file(&entry.path())?,
+                Some(known) if known.downloaded.is_none() => {
+                    known.downloaded = Some(DownloadedPreview {
+                        // No version in the cloud, so the file counts as out of date.
+                        version: VersionTag(String::new()),
+                        size: entry.metadata().map_err(failed)?.len(),
+                        last_use: 0,
+                    });
+                }
+                Some(_) => {}
             }
         }
         Ok(())
