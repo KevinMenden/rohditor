@@ -236,6 +236,7 @@ impl Run<'_> {
                 base: remote.contents,
             },
         );
+        self.file_came();
         Ok(Pulled::Done)
     }
 
@@ -277,6 +278,7 @@ impl Run<'_> {
                 Err(error) => return Err(error.into()),
             }
             self.state.sidecars.remove(&id);
+            self.save_state();
             self.report.pushed.push(name.to_owned());
             return Ok(None);
         };
@@ -325,6 +327,7 @@ impl Run<'_> {
             base,
         };
         self.state.sidecars.insert(id, synced);
+        self.save_state();
     }
 
     /// Keep the losing version of the file `name` beside it, before the winner is written there. The

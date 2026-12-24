@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:path_provider/path_provider.dart';
 
 import '../src/rust/api.dart';
 import '../src/rust/cloud_sync.dart';
@@ -11,7 +12,12 @@ import 'onedrive_account.dart';
 /// This phone in the names of the conflict copies it makes.
 final deviceName = Platform.isIOS ? 'iPhone' : 'Android phone';
 
-/// Keeps the photos on the phone the same as the chosen OneDrive folder while the app is open.
+/// Where the synced photos of all cloud folders are.
+Future<String> syncRoot() async =>
+    '${(await getApplicationSupportDirectory()).path}/cloud';
+
+/// Keeps the photos on the phone the same as the chosen OneDrive folder while the app is open. While
+/// it is not, [SyncWorker] does so with one of these.
 ///
 /// It syncs by itself when the folder is chosen, and again some time after a sync failed. The rest
 /// of the app asks for a sync with [sync], such as after an edit. Listeners hear when any of the
@@ -126,6 +132,9 @@ class PhotoSync extends ChangeNotifier {
     notifyListeners();
     return run;
   }
+
+  /// Ends when no sync runs. Unlike [sync] it starts none.
+  Future<void> settled() => _running ?? Future.value();
 
   /// Make sure that the smart preview of a photo that is opened is here, and stays here longer than
   /// those of others. A sync that runs makes way for a download, and goes on after it. Throws a

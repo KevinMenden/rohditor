@@ -82,7 +82,11 @@ impl CloudSync {
         let _syncing = self.wait_for_others()?;
         let mut state = self.load_state()?;
         let folder = self.photo_folder();
-        let result = (self.sync_folder(&folder)).sync(&mut state, report, &self.cancelled);
+        let save = |state: &SyncState| {
+            // If this fails, so does the last save below, which says so.
+            let _ = state.save(&self.state_file());
+        };
+        let result = (self.sync_folder(&folder)).sync(&mut state, report, &save, &self.cancelled);
         // Also after a failed or cancelled sync, so that the next one only does the rest.
         state.save(&self.state_file())?;
         Ok(result?)
