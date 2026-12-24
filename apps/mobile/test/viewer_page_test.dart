@@ -380,6 +380,9 @@ void main() {
   testWidgets('only the version on the screen can be kept', (tester) async {
     rust.photoNow = _changedPhoto(otherVersions: 1);
     await show(tester, photo: rust.photoNow);
+    await tester.pump();
+    final keep = find.widgetWithText(TextButton, 'Keep this version');
+    expect(tester.widget<TextButton>(keep).enabled, isFalse);
     await waitForRender(tester, _fitted);
     final hold = Completer<void>();
     rust

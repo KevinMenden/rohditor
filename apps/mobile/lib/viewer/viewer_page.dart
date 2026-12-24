@@ -50,9 +50,9 @@ class _ViewerPageState extends State<ViewerPage> with WidgetsBindingObserver {
   /// Long edge that [_image] was asked for, 0 without one.
   int _renderedEdge = 0;
 
-  /// Counts the changes to the edit, and which of them [_image] shows.
+  /// Counts the changes to the edit, and which of them [_image] shows; -1 before the first render.
   int _revision = 0;
-  int _renderedRevision = 0;
+  int _renderedRevision = -1;
   bool _dragging = false;
   bool _showsSliders = false;
 
