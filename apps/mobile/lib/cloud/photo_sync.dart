@@ -1,0 +1,216 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+
+import '../src/rust/api.dart';
+import '../src/rust/cloud_sync.dart';
+import 'onedrive_account.dart';
+
+/// Keeps the photos on the phone the same as the chosen OneDrive folder while the app is open.
+///
+/// It syncs by itself when the folder is chosen, and again some time after a sync failed. The rest
+/// of the app asks for a sync with [sync], such as after an edit. Listeners hear when any of the
+/// getters changes.
+class PhotoSync extends ChangeNotifier {
+  PhotoSync({
+    required this._account,
+    required this._root,
+    required this._localFolder,
+    this._storage = const FlutterSecureStorage(),
+  }) {
+    _account.addListener(_accountChanged);
+  }
+
+  static const _cacheKey = 'smart_preview_megabytes';
+
+  /// How long to wait after a failed sync, perhaps until there is a connection again.
+  static const retryDelay = Duration(minutes: 1);
+
+  /// About a thousand smart previews.
+  static const _defaultCacheMegabytes = 2000;
+
+  final OneDriveAccount _account;
+
+  /// Holds a folder of its own for each cloud folder.
+  final String _root;
+
+  /// Holds the photos while no cloud folder is chosen.
+  final String _localFolder;
+  final FlutterSecureStorage _storage;
+
+  /// The id of the cloud folder that the state below is about.
+  String? _cloudFolder;
+  String? _syncedFolder;
+  SyncStatus? _status;
+  String? _error;
+  List<SkippedSidecar> _skipped = const [];
+  int _photosVersion = 0;
+  int _cacheMegabytes = _defaultCacheMegabytes;
+
+  /// The sync that runs, to cancel it.
+  CloudSync? _current;
+
+  /// Ends when no sync runs any more.
+  Future<void>? _running;
+
+  /// Whether to sync once more, because something changed after the running one started.
+  bool _again = false;
+  Timer? _retry;
+  bool _disposed = false;
+
+  /// The folder on the phone with the photos to show, null while it is not known yet.
+  String? get photoFolder {
+    if (!_account.loaded) return null;
+    return _account.folder == null ? _localFolder : _syncedFolder;
+  }
+
+  /// Rises when a sync changed the photos in [photoFolder].
+  int get photosVersion => _photosVersion;
+
+  bool get syncing => _running != null;
+
+  /// What was left to sync and when the last sync came to its end; null when not known.
+  SyncStatus? get status => _status;
+
+  /// Why the last sync failed, as text to show.
+  String? get error => _error;
+
+  /// The sidecars that the last sync could not bring to the other side.
+  List<SkippedSidecar> get skipped => _skipped;
+
+  /// How much space downloaded smart previews may take.
+  int get cacheMegabytes => _cacheMegabytes;
+
+  /// Read the setting. Syncs wait for it, so that they never delete smart previews by mistake.
+  Future<void> load() => _loaded;
+
+  late final Future<void> _loaded = () async {
+    String? stored;
+    try {
+      stored = await _storage.read(key: _cacheKey);
+    } catch (error) {
+      debugPrint('sync: reading the setting: $error');
+    }
+    _cacheMegabytes = int.tryParse(stored ?? '') ?? _cacheMegabytes;
+  }();
+
+  Future<void> setCacheMegabytes(int megabytes) async {
+    _cacheMegabytes = megabytes;
+    notifyListeners();
+    // The sync downloads more, or deletes what no longer fits.
+    unawaited(sync());
+    await _storage.write(key: _cacheKey, value: '$megabytes');
+  }
+
+  /// Sync, and once more if a sync is running already. Ends when all is done; how it went is in
+  /// [error] and [status]. Without a cloud folder it does nothing.
+  Future<void> sync() {
+    final running = _running;
+    if (running != null) {
+      _again = true;
+      return running;
+    }
+    if (_cloudFolder == null || _disposed) return Future.value();
+    _retry?.cancel();
+    final run = _run();
+    _running = run;
+    notifyListeners();
+    return run;
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _account.removeListener(_accountChanged);
+    _retry?.cancel();
+    _current?.cancel();
+    super.dispose();
+  }
+
+  void _accountChanged() {
+    final cloudFolder = _account.folder?.id;
+    if (cloudFolder != _cloudFolder) {
+      _cloudFolder = cloudFolder;
+      _syncedFolder = null;
+      _status = null;
+      _error = null;
+      _skipped = const [];
+      _retry?.cancel();
+      _current?.cancel();
+      unawaited(sync());
+    }
+    // [photoFolder] depends on the account too.
+    notifyListeners();
+  }
+
+  Future<void> _run() async {
+    var failed = false;
+    await _loaded;
+    do {
+      _again = false;
+      final cloudFolder = _cloudFolder;
+      if (cloudFolder == null || _disposed) break;
+      failed = await _syncOnce(cloudFolder);
+    } while (_again);
+    _running = null;
+    if (_disposed) return;
+    if (failed) _retry = Timer(retryDelay, () => unawaited(sync()));
+    notifyListeners();
+  }
+
+  /// Returns whether to try again later.
+  Future<bool> _syncOnce(String cloudFolder) async {
+    /// Whether the user chose another folder meanwhile, so that nothing here matters any more.
+    bool left() => _disposed || cloudFolder != _cloudFolder;
+
+    CloudSync? cloud;
+    try {
+      cloud = await prepareCloudSync(
+        settings: CloudSyncSettings(
+          cloudFolder: cloudFolder,
+          root: _root,
+          device: Platform.isIOS ? 'iPhone' : 'Android phone',
+          previewCacheMegabytes: _cacheMegabytes,
+        ),
+        accessToken: _account.accessToken,
+      );
+      if (left()) return false;
+      _current = cloud;
+      if (_syncedFolder == null) {
+        // The library reads it before the first sync has created it.
+        Directory(cloud.folder).createSync(recursive: true);
+        _syncedFolder = cloud.folder;
+        final status = await cloud.status();
+        if (left()) return false;
+        _status = status;
+        notifyListeners();
+      }
+      var outcome = await cloud.run();
+      if (outcome.end == SyncEnd.signInRequired) {
+        // Only the access token may be too old. If not, the account signs out by itself.
+        _account.rejectAccessToken();
+        if (left()) return false;
+        outcome = await cloud.run();
+      }
+      if (left()) return false;
+      if (outcome.pulled.isNotEmpty || outcome.smartPreviews.isNotEmpty) {
+        _photosVersion++;
+      }
+      _error = outcome.error;
+      _skipped = outcome.skipped;
+      final status = await cloud.status();
+      if (left()) return false;
+      _status = status;
+      return outcome.end == SyncEnd.failed;
+    } catch (error) {
+      if (left()) return false;
+      _error = '$error';
+      return true;
+    } finally {
+      _current = null;
+      cloud?.dispose();
+    }
+  }
+}

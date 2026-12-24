@@ -1,8 +1,11 @@
+import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:rohditor_mobile/cloud/onedrive_account.dart';
+import 'package:rohditor_mobile/cloud/photo_sync.dart';
 import 'package:rohditor_mobile/main.dart';
 import 'package:rohditor_mobile/src/rust/api.dart';
 import 'package:rohditor_mobile/src/rust/frb_generated.dart';
@@ -35,18 +38,36 @@ void main() {
   tearDownAll(() => folder.deleteSync(recursive: true));
   setUp(() {
     rust.photos = [];
-    rust.thumbnails.clear();
+    rust
+      ..thumbnails.clear()
+      ..written.clear()
+      ..onSync = null
+      ..syncs.clear()
+      ..syncStatus = const SyncStatus(pending: [])
+      ..syncRoot = folder;
   });
 
-  Future<void> show(WidgetTester tester) async {
-    await tester.pumpWidget(
-      PhoneApp(
-        photoFolder: '/photos',
-        thumbnailFolder: '/thumbs',
-        account: OneDriveAccount(),
-      ),
+  /// Start the app, with a chosen cloud folder if [synced].
+  Future<void> show(WidgetTester tester, {bool synced = false}) async {
+    FlutterSecureStorage.setMockInitialValues({
+      if (synced) ...{
+        'onedrive_refresh_token': 'refresh',
+        'onedrive_folder': '{"id": "year", "name": "OneDrive/2026"}',
+      },
+    });
+    final account = OneDriveAccount();
+    final sync = PhotoSync(
+      account: account,
+      root: '/cloud',
+      localFolder: '/photos',
     );
-    await tester.pumpAndSettle();
+    addTearDown(sync.dispose);
+    await tester.pumpWidget(
+      PhoneApp(thumbnailFolder: '/thumbs', account: account, sync: sync),
+    );
+    await account.load();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
   }
 
   testWidgets('an empty folder says where to copy photos', (tester) async {
@@ -126,5 +147,66 @@ void main() {
     expect(rust.written, ['4 stars']);
     expect(find.byIcon(Icons.star), findsNWidgets(4));
     expect(rust.thumbnails, ['/photos/a.ARW']);
+  });
+
+  testWidgets('the photos of the cloud folder are synced and shown', (
+    tester,
+  ) async {
+    final done = Completer<SyncOutcome>();
+    rust.onSync = (_) => done.future;
+    await show(tester, synced: true);
+    expect(rust.syncs.single.settings.cloudFolder, 'year');
+    expect(find.text('Getting your photos…'), findsOneWidget);
+    expect(find.text('Syncing…'), findsOneWidget);
+
+    // The grid fills while the sync still runs.
+    rust.photos = [_photo('a.ARW', smartPreview: SmartPreviewStatus.missing)];
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pump();
+    expect(find.text('No preview'), findsOneWidget);
+    rust.photos = [_photo('a.ARW')];
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pump();
+    expect(rust.thumbnails, ['/photos/a.ARW']);
+
+    // A pulled edit can change any thumbnail.
+    done.complete(syncOutcome(pulled: ['a.ARW.rohdit']));
+    await tester.pumpAndSettle();
+    expect(rust.thumbnails, ['/photos/a.ARW', '/photos/a.ARW']);
+    expect(find.text('Not synced yet'), findsOneWidget);
+  });
+
+  testWidgets('a sync follows a change in the viewer and a return to the app', (
+    tester,
+  ) async {
+    rust.photos = [_photo('a.ARW')];
+    await show(tester, synced: true);
+    await tester.pumpAndSettle();
+    expect(rust.syncs, hasLength(1));
+    await tester.tap(find.byType(Image));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    await tester.tap(find.byIcon(Icons.star_border).first);
+    rust.syncStatus = const SyncStatus(pending: ['a.ARW.rohdit']);
+    rust.onSync = (_) async =>
+        syncOutcome(end: SyncEnd.failed, error: 'No connection');
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(rust.syncs, hasLength(2));
+    expect(find.text('1 photo waiting to sync'), findsOneWidget);
+
+    rust.syncStatus = const SyncStatus(pending: []);
+    rust.onSync = null;
+    for (final state in [
+      AppLifecycleState.inactive,
+      AppLifecycleState.hidden,
+      AppLifecycleState.inactive,
+      AppLifecycleState.resumed,
+    ]) {
+      tester.binding.handleAppLifecycleStateChanged(state);
+    }
+    await tester.pumpAndSettle();
+    expect(rust.syncs, hasLength(3));
+    expect(find.textContaining('waiting'), findsNothing);
   });
 }
