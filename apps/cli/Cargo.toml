@@ -17,6 +17,7 @@ rohditor-gpu = { path = "../../crates/gpu" }
 rohditor-demosaic = { path = "../../crates/demosaic" }
 rohditor-detail = { path = "../../crates/detail" }
 rohditor-edit = { path = "../../crates/edit" }
+rohditor-plugin = { path = "../../crates/plugin" }
 rohditor-engine = { path = "../../crates/engine" }
 rohditor-image = { path = "../../crates/image" }
 rohditor-look = { path = "../../crates/look" }

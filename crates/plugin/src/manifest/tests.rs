@@ -309,3 +309,70 @@ fn manifest_reads_are_bounded() {
     let error = Manifest::read(directory.path()).unwrap_err();
     assert!(error.to_string().contains("exceeds"), "{error}");
 }
+
+const EXPORT: &str = r#"
+id = "example.webp"
+name = "WebP"
+version = "1"
+api_version = "0.1"
+
+[[export]]
+id = "webp"
+label = "WebP"
+extensions = ["webp", "wp2"]
+bit_depths = [16, 8]
+
+[[export.param]]
+id = "quality"
+label = "Quality"
+kind = "slider"
+min = 0.0
+max = 100.0
+step = 1.0
+default = 80.0
+"#;
+
+#[test]
+fn export_formats_declare_extensions_depths_and_options() {
+    let manifest = Manifest::parse(EXPORT).unwrap();
+    assert!(manifest.has_code());
+    let export = manifest.export("webp").unwrap();
+    assert_eq!(export.extensions, ["webp", "wp2"]);
+    assert_eq!(
+        export.bit_depths,
+        [SampleDepth::Sixteen, SampleDepth::Eight]
+    );
+    assert_eq!(export.params[0].id, "quality");
+    assert_eq!(manifest.export("other"), None);
+}
+
+#[test]
+fn unusable_export_formats_are_rejected_with_the_field() {
+    let rejected = |from: &str, to: &str| {
+        let text = EXPORT.replace(from, to);
+        assert_ne!(text, EXPORT, "{from} is in the manifest");
+        Manifest::parse(&text).unwrap_err().to_string()
+    };
+    let extensions = r#"["webp", "wp2"]"#;
+    for bad in [
+        "[]",
+        r#"[""]"#,
+        r#"[".webp"]"#,
+        r#"["WEBP"]"#,
+        r#"["a/b"]"#,
+        r#"["abcdefghijklmnopq"]"#,
+    ] {
+        let error = rejected(extensions, bad);
+        assert!(error.starts_with("export[0].extensions"), "{error}");
+    }
+    for bad in ["[]", "[12]", "[8, 8]"] {
+        let error = rejected("[16, 8]", bad);
+        assert!(error.starts_with("export[0].bit_depths"), "{error}");
+    }
+    let error = rejected("step = 1.0", "step = 0.0");
+    assert!(error.starts_with("export[0].param[0].step"), "{error}");
+
+    let twice = format!("{EXPORT}\n[[presets]]\nid = \"webp\"\npath = \"p\"\n");
+    let error = Manifest::parse(&twice).unwrap_err().to_string();
+    assert!(error.contains("used twice"), "{error}");
+}

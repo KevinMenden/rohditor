@@ -200,7 +200,7 @@ impl ExportDialog {
             ));
         let example = match batch.read(cx) {
             Ok(naming) => naming
-                .example(&batch.first, self.options.extension())
+                .example(&batch.first, &self.options.extension())
                 .map_err(|error| error.to_string()),
             Err(error) => Err(error),
         };

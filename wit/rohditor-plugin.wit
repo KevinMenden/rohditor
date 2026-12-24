@@ -73,6 +73,43 @@ interface host {
     read-asset: func(name: string) -> result<list<u8>, string>;
 }
 
+/// Data types of the `export-format` world.
+interface export-types {
+    /// Display color space the pixels are encoded in; `icc-profile` describes the same space.
+    enum color-space {
+        srgb,
+        display-p3,
+    }
+
+    /// Interleaved, transfer-encoded Display RGB samples, row-major and tightly packed, with
+    /// exact length `width * height * 3`. The variant is the bit depth the user chose among the
+    /// `bit_depths` the contribution declares.
+    variant samples {
+        rgb8(list<u8>),
+        rgb16(list<u16>),
+    }
+
+    /// The finished photo: oriented, cropped, resized, sharpened and quantized.
+    record image {
+        /// Width in pixels (>= 1).
+        width: u32,
+        /// Height in pixels (>= 1).
+        height: u32,
+        color-space: color-space,
+        /// ICC profile to embed, so that other programs show the colors correctly.
+        icc-profile: list<u8>,
+        samples: samples,
+    }
+
+    /// What the user lets the file say about the photo. A part they left out is `none`.
+    record metadata {
+        /// A TIFF-structured EXIF blob, without an `Exif\0\0` prefix.
+        exif: option<list<u8>>,
+        /// An XMP packet (UTF-8 RDF/XML).
+        xmp: option<list<u8>>,
+    }
+}
+
 /// Contract for pixel adjustment plugins (`[[adjustment]]` contributions).
 ///
 /// No WASI interfaces are part of this world; plugins remain pure and deterministic
@@ -90,4 +127,25 @@ world adjustment {
         input: tile,
         params: list<param>,
     ) -> result<list<f32>, string>;
+}
+
+/// Contract for export format plugins (`[[export]]` contributions).
+///
+/// The plugin only encodes: the host writes the returned bytes to the file the user chose.
+world export-format {
+    use types.{param};
+    use export-types.{image, metadata};
+
+    import host;
+
+    /// Encode one photo as the named `[[export]]` contribution and return the complete file.
+    ///
+    /// `err(message)` refuses this photo (for example, one too large for the format): the export
+    /// fails with the message, no file is written, and the plugin stays enabled.
+    export encode: func(
+        contribution: string,
+        input: image,
+        metadata: metadata,
+        params: list<param>,
+    ) -> result<list<u8>, string>;
 }

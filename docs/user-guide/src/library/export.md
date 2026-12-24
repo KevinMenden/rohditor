@@ -22,6 +22,8 @@ To export several photos at once, see [Batch export](batch-export.md).
 | **TIFF** | Printing, or more editing in another program, 8 or 16 bit |
 | **HDR (gain map)** | A JPEG with brighter highlights on HDR displays; others show it as usual |
 
+[Plugins](../plugins/using-plugins.md) can add more formats, each with its own options.
+
 ## Tips
 
 - Keep **sRGB** unless you know the photo will be seen on wide-gamut displays; then choose

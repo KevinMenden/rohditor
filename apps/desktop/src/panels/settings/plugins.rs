@@ -303,6 +303,12 @@ pub(super) fn plugin_card(
         if !adjustments.is_empty() {
             contributions.push(format!("Adjustments: {}", adjustments.join(", ")));
         }
+        if !manifest.exports.is_empty() {
+            let formats: Vec<_> = (manifest.exports.iter())
+                .map(|export| export.label.as_str())
+                .collect();
+            contributions.push(format!("Export formats: {}", formats.join(", ")));
+        }
         if !manifest.models.is_empty() {
             let models: Vec<_> = manifest
                 .models

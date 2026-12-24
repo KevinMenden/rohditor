@@ -9,7 +9,7 @@ use super::*;
 fn options(harness: &mut Harness) -> (ExportKind, SizeMode, bool) {
     harness.with_session(|session, _| {
         let options = session.export_options();
-        (options.kind, options.size_mode, options.overwrite)
+        (options.kind.clone(), options.size_mode, options.overwrite)
     })
 }
 
@@ -114,6 +114,65 @@ fn the_hdr_format_offers_a_headroom_and_hides_what_it_cannot_do() {
     harness.click("choice:format:JPEG");
     harness.find("choice:upscale:Off");
     assert_eq!(harness.lookup("choice:hdr-headroom:3 stops"), None);
+}
+
+/// An installed plugin's format is offered with the controls its manifest declares.
+#[test]
+#[ignore = "requires a wgpu adapter"]
+fn a_plugin_format_is_offered_with_its_declared_options() {
+    use super::presets::type_text;
+    use rohditor_core::OutputBitDepth;
+    use rohditor_edit::PluginParamValue;
+
+    let config = scratch_config();
+    let plugin = config.join("data/plugins/test.export");
+    std::fs::create_dir_all(&plugin).expect("plugin folder");
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../crates/plugin/tests/fixtures/export-plugin");
+    for file in ["rohditor-plugin.toml", "plugin.wasm"] {
+        std::fs::copy(fixture.join(file), plugin.join(file)).expect("fixture");
+    }
+    let mut harness = Harness::start_in(
+        config,
+        size(px(1440.0), px(1000.0)),
+        device::engine_context,
+        None,
+        None,
+    );
+    harness.open_folder(&super::files::scratch_tree("export-plugin"));
+    harness.click_secondary("file:a.arw");
+    harness.keys("secondary-shift-e");
+    harness.find("export-dialog");
+    assert_eq!(harness.lookup("toggle:plugin-fast"), None);
+
+    harness.click("choice:format:Dump");
+    harness.click("choice:depth:16-bit");
+    harness.click("toggle:plugin-fast");
+    harness.click("choice:plugin-mode:Plain");
+    harness.capture("export-plugin-format");
+
+    // What the dialog shows is what a preset keeps, typed numbers included.
+    harness.keys("escape");
+    harness.draw();
+    harness.keys("secondary-shift-e");
+    harness.click("choice:format:Dump");
+    harness.click("toggle:plugin-fast");
+    harness.keys("tab");
+    type_text(&mut harness, "dump");
+    harness.click("button:preset-save");
+    let kind = harness
+        .with_session(|session, _| session.export_presets()[0].choices().options.kind.clone());
+    let ExportKind::Plugin(format) = kind else {
+        panic!("a plugin format, not {kind:?}");
+    };
+    assert_eq!(format.bit_depth, OutputBitDepth::Eight);
+    assert_eq!(
+        format.params.into_iter().collect::<Vec<_>>(),
+        [
+            ("fast".to_owned(), PluginParamValue::Toggle(true)),
+            ("level".to_owned(), PluginParamValue::Number(2.5)),
+        ]
+    );
 }
 
 #[test]
@@ -265,7 +324,12 @@ fn export_presets_are_saved_chosen_and_managed_in_the_dialog() {
         session
             .export_presets()
             .iter()
-            .map(|preset| (preset.name().to_owned(), preset.choices().options.kind))
+            .map(|preset| {
+                (
+                    preset.name().to_owned(),
+                    preset.choices().options.kind.clone(),
+                )
+            })
             .collect::<Vec<_>>()
     });
     assert_eq!(saved, [("archive".to_owned(), ExportKind::Png)]);
@@ -282,7 +346,7 @@ fn export_presets_are_saved_chosen_and_managed_in_the_dialog() {
     harness.click("button:preset-save");
     let replaced = harness.with_session(|session, _| {
         let presets = session.export_presets();
-        (presets.len(), presets[0].choices().options.kind)
+        (presets.len(), presets[0].choices().options.kind.clone())
     });
     assert_eq!(replaced, (1, ExportKind::Tiff));
     // The Save button was pressed; the name field is the stop before it.

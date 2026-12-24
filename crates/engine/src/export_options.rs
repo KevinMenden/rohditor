@@ -5,13 +5,13 @@
 use std::path::Path;
 
 use rohditor_core::{
-    CollisionPolicy, DitherMode, ExportColorSpace, ExportFormat, ExportMetadataPolicy,
+    CollisionPolicy, DitherMode, ExportColorSpace, ExportError, ExportFormat, ExportMetadataPolicy,
     ExportSettings, FileNameTemplate, OutputBitDepth, OutputSharpening, OutputSize, PhotoNameInfo,
-    PngBitDepth, TiffCompression, UpscaleFactor,
+    PluginFormat, PluginSet, PngBitDepth, TiffCompression, UpscaleFactor,
 };
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ExportKind {
     #[default]
@@ -20,11 +20,13 @@ pub enum ExportKind {
     Tiff,
     /// An HDR gain-map JPEG; it has no output sharpening or AI upscaling.
     GainMapJpeg,
+    /// A format of an installed plugin, with the choices made for it.
+    Plugin(PluginFormat),
 }
 
 impl ExportKind {
     /// Whether the format is a JPEG with a quality setting.
-    pub const fn has_jpeg_quality(self) -> bool {
+    pub const fn has_jpeg_quality(&self) -> bool {
         matches!(self, Self::Jpeg | Self::GainMapJpeg)
     }
 }
@@ -53,7 +55,7 @@ pub enum SizeMode {
 
 /// The export dialog's editable state. It is stored as the user's last choices and in export
 /// presets ([`crate::export_choices`]); a field a stored file lacks takes the default.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ExportOptions {
     pub kind: ExportKind,
@@ -119,7 +121,7 @@ impl ExportOptions {
         // user goes back to another format.
         let hdr = self.kind == ExportKind::GainMapJpeg;
         ExportSettings {
-            format: match self.kind {
+            format: match &self.kind {
                 ExportKind::Jpeg => ExportFormat::Jpeg {
                     quality: self.jpeg_quality,
                 },
@@ -140,6 +142,7 @@ impl ExportOptions {
                     },
                     compression: self.tiff_compression,
                 },
+                ExportKind::Plugin(format) => ExportFormat::Plugin(format.clone()),
             },
             dithering: if self.dither {
                 DitherMode::Ordered8x8
@@ -169,8 +172,18 @@ impl ExportOptions {
         }
     }
 
-    pub fn extension(&self) -> &'static str {
-        self.core().format.file_extension()
+    /// Go back to a JPEG when the chosen plugin format cannot be exported with `plugins`, as
+    /// after the plugin was removed, turned off or updated. The error says why.
+    pub fn replace_unavailable_format(&mut self, plugins: &PluginSet) -> Result<(), ExportError> {
+        let available = plugins.check_format(&self.core().format);
+        if available.is_err() {
+            self.kind = ExportKind::Jpeg;
+        }
+        available
+    }
+
+    pub fn extension(&self) -> String {
+        self.core().format.file_extension().to_owned()
     }
 
     /// A file name for exporting `source`: only its stem is used, so a private
@@ -292,5 +305,30 @@ mod tests {
             options.suggested_file_name(Path::new(".hidden")),
             ".hidden-edited.jpg"
         );
+    }
+
+    #[test]
+    fn a_plugin_format_is_saved_with_its_choices_and_replaced_when_unavailable() {
+        use rohditor_edit::PluginParamValue;
+
+        let (plugins, mut format) = crate::coordinator::test_support::fixture_export_format("dump");
+        (format.params).insert("level".to_owned(), PluginParamValue::Number(4.5));
+        let options = ExportOptions {
+            kind: ExportKind::Plugin(format.clone()),
+            ..ExportOptions::default()
+        };
+        assert_eq!(options.core().format, ExportFormat::Plugin(format));
+        assert_eq!(options.extension(), "dump");
+        let json = serde_json::to_string(&options).expect("saved");
+        let mut loaded: ExportOptions = serde_json::from_str(&json).expect("loaded");
+        assert_eq!(loaded, options);
+
+        assert!(loaded.replace_unavailable_format(&plugins).is_ok());
+        assert_eq!(loaded, options);
+        let error = loaded
+            .replace_unavailable_format(&PluginSet::default())
+            .expect_err("no such plugin");
+        assert!(error.to_string().contains("test.export"), "{error}");
+        assert_eq!(loaded.kind, ExportKind::Jpeg);
     }
 }

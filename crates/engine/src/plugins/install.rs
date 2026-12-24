@@ -141,9 +141,9 @@ impl StagedPlugin {
         }
         let target = plugin_target(plugins_dir, &manifest.id)?;
         check_destination(&target, update.as_ref())?;
-        if !manifest.adjustments.is_empty() {
+        if manifest.has_code() {
             // Loading checks compilation, imports, linking and WIT compatibility. It does not run
-            // an adjustment; the loaded value is discarded because its bundle path is staging.
+            // any contribution; the loaded value is discarded because its bundle path is staging.
             PluginHost::new(cache_dir)
                 .map_err(|error| error.to_string())?
                 .load(bundle.root())

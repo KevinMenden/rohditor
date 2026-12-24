@@ -107,7 +107,7 @@ fn write_jpeg(path: &Path, image: &ExportImage, frame: &RawFrame, force: bool) -
         color_space: ExportColorSpace::Srgb,
         upscale: None,
     };
-    export_image(path, image, &frame.info, settings)
+    export_image(path, image, &frame.info, &settings)
         .with_context(|| format!("could not write {}", path.display()))?;
     Ok(())
 }

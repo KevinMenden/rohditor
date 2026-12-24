@@ -232,7 +232,7 @@ pub(super) fn highlight_compare(
             let method_name = method_name(method);
             let full_export = if full_exports {
                 let name = format!("{stem}--full--{method_name}.png");
-                export_image(&output.join(&name), &rendered.image, &frame.info, png)?;
+                export_image(&output.join(&name), &rendered.image, &frame.info, &png)?;
                 Some(name)
             } else {
                 None
@@ -267,7 +267,7 @@ pub(super) fn highlight_compare(
                     &output.join(&name),
                     &ExportImage::Rgb8(rendered.cropped[index].clone()),
                     &frame.info,
-                    png,
+                    &png,
                 )?;
                 let (mean, max) = difference(&rendered.cropped[index], &clip_crops[index]);
                 crop_reports.push(CropReport {

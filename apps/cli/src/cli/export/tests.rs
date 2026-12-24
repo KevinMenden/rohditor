@@ -13,6 +13,7 @@ use clap::Parser;
 use rohditor_core::CpuPipeline;
 use rohditor_edit::{EditRecipe, PluginEdit};
 use rohditor_engine::plugins::PluginRegistry;
+use rohditor_engine::settings::AppSettings;
 use rohditor_image::{CameraColorMatrix, CameraMatrixOrigin, Orientation};
 use rohditor_raw::{
     CaptureMetadata, CfaPattern, EncodedPreview, LevelPattern, PhotometricInterpretation,
@@ -23,7 +24,7 @@ use rohditor_engine::export_choices::ExportChoices;
 use rohditor_engine::export_options::ExportKind;
 use rohditor_engine::export_presets::{ExportPreset, ExportPresetStore};
 
-use super::{ExportArguments, run};
+use super::{ExportArguments, run, session_plugin_set};
 use crate::cli::args::{Cli, Command};
 
 static NEXT_DIRECTORY: AtomicU64 = AtomicU64::new(0);
@@ -182,12 +183,19 @@ fn export(arguments: &[&str]) -> (anyhow::Result<()>, String) {
 
 /// Like [`export`], with the export presets of the configuration folder `config`.
 fn export_with_presets(config: Option<&Path>, arguments: &[&str]) -> (anyhow::Result<()>, String) {
+    export_with_plugins(&PluginRegistry::default(), config, arguments)
+}
+
+fn export_with_plugins(
+    plugins: &PluginRegistry,
+    config: Option<&Path>,
+    arguments: &[&str],
+) -> (anyhow::Result<()>, String) {
     let mut log = Vec::new();
-    let plugins = PluginRegistry::default();
     let result = run(
         &parse(arguments),
-        CpuPipeline::default(),
-        &plugins,
+        CpuPipeline::default().with_plugins(session_plugin_set(plugins)),
+        plugins,
         Arc::new(FakeDecoder),
         config,
         &mut log,
@@ -640,4 +648,81 @@ fn resize_onnx(tile_size: usize, scale: usize) -> Vec<u8> {
     field_bytes(&mut model, 7, &graph);
     field_bytes(&mut model, 8, &opset);
     model
+}
+
+/// The installed plugins: the fixture with export formats.
+fn export_plugins(folder: &Shoot) -> PluginRegistry {
+    let installed = folder.path("plugins/test.export");
+    fs::create_dir_all(&installed).unwrap();
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../crates/plugin/tests/fixtures/export-plugin");
+    for file in ["rohditor-plugin.toml", "plugin.wasm"] {
+        fs::copy(fixture.join(file), installed.join(file)).unwrap();
+    }
+    PluginRegistry::discover(Some(&folder.path("plugins")), None, &AppSettings::default())
+}
+
+#[test]
+fn a_plugins_format_takes_its_options_from_the_command_line() {
+    let folder = Shoot::new(&["a.arw"]);
+    let photo = folder.path("a.arw");
+    let plugins = export_plugins(&folder);
+    let run = |arguments: &[&str]| {
+        let photo = ["--on-collision", "overwrite", photo.to_str().unwrap()];
+        export_with_plugins(&plugins, None, &[arguments, &photo].concat()).0
+    };
+    run(&["--format", "test.export:dump"]).unwrap();
+    let file = fs::read(folder.path("a-edited.dump")).unwrap();
+    let text = String::from_utf8_lossy(&file);
+    assert!(text.starts_with("DUMP 4x4 8 srgb "), "{text}");
+    assert!(text.contains(" level=2.5 fast=false mode=1\n"), "{text}");
+
+    run(&[
+        "--format",
+        "test.export:dump",
+        "--bit-depth",
+        "16",
+        "--format-option",
+        "level=4",
+        "--format-option",
+        "fast=true",
+        "--format-option",
+        "mode=plain",
+    ])
+    .unwrap();
+    let file = fs::read(folder.path("a-edited.dump")).unwrap();
+    let text = String::from_utf8_lossy(&file);
+    assert!(text.starts_with("DUMP 4x4 16 srgb "), "{text}");
+    assert!(text.contains(" level=4 fast=true mode=0\n"), "{text}");
+}
+
+#[test]
+fn a_format_the_plugins_cannot_provide_names_the_problem() {
+    let folder = Shoot::new(&["a.arw"]);
+    let photo = folder.path("a.arw");
+    let plugins = export_plugins(&folder);
+    for (arguments, problem) in [
+        (&["--format", "other:dump"][..], "other"),
+        (&["--format", "test.export:other"], "other"),
+        (
+            &["--format", "test.export:dump", "--format-option", "speed=1"],
+            "speed",
+        ),
+        (
+            &["--format", "test.export:dump", "--format-option", "fast=7"],
+            "fast",
+        ),
+        (
+            &["--format", "test.export:refuse", "--bit-depth", "16"],
+            "bit",
+        ),
+        (&["--format", "png", "--format-option", "level=1"], "format"),
+    ] {
+        let arguments = [arguments, &[photo.to_str().unwrap()]].concat();
+        let error = export_with_plugins(&plugins, None, &arguments)
+            .0
+            .unwrap_err();
+        assert!(format!("{error:#}").contains(problem), "{error:#}");
+    }
+    assert_eq!(folder.files("dump"), [""; 0]);
 }

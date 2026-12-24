@@ -1,0 +1,18 @@
+# Reference plugin: lossless WebP as an export format.
+id = "rohditor.webp-export"
+name = "WebP Export"
+version = "0.1.0"
+api_version = "0.1"
+
+[[export]]
+id = "webp"
+label = "WebP (lossless)"
+# Generated file names get the first one.
+extensions = ["webp"]
+bit_depths = [8]
+
+[[export.param]]
+id = "smaller"
+label = "Smaller file"
+kind = "toggle"
+default = true

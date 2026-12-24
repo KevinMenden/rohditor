@@ -23,7 +23,7 @@ const LAST_CHOICES_FILE_NAME: &str = "export.json";
 const MAX_FILE_BYTES: u64 = 64 * 1024;
 
 /// What an export is run with, besides the photos.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ExportChoices {
     pub options: ExportOptions,

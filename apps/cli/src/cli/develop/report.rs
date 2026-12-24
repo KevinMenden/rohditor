@@ -15,7 +15,7 @@ use super::DevelopArguments;
 /// The written file every summary starts from, and how long decoding and encoding took.
 pub(super) struct Written<'a> {
     pub(super) output: &'a Path,
-    pub(super) settings: ExportSettings,
+    pub(super) settings: &'a ExportSettings,
     pub(super) report: &'a ExportReport,
     pub(super) decode_time: Duration,
     pub(super) encode_time: Duration,
@@ -90,7 +90,7 @@ pub(super) fn cpu_report(
         report.bit_depth.bits(),
         settings.color_space.description(),
         settings.format.description(),
-        format_quality(settings.format),
+        format_quality(&settings.format),
         arguments.demosaic.label(),
         output.display(),
         report.bytes_written,
@@ -204,14 +204,16 @@ fn format_components(components: rohditor_core::CorrectionComponents) -> String 
     )
 }
 
-pub(super) fn format_quality(format: ExportFormat) -> String {
+pub(super) fn format_quality(format: &ExportFormat) -> String {
     match format {
         ExportFormat::Jpeg { quality } => format!(" (quality {quality})"),
         ExportFormat::GainMapJpeg {
             quality,
             headroom_stops,
         } => format!(" (quality {quality}, {headroom_stops} stops of headroom)"),
-        ExportFormat::Png { .. } | ExportFormat::Tiff { .. } => String::new(),
+        ExportFormat::Png { .. } | ExportFormat::Tiff { .. } | ExportFormat::Plugin(_) => {
+            String::new()
+        }
     }
 }
 

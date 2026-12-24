@@ -1473,3 +1473,52 @@ fn export_worker_upscales_and_reports_progress() -> Result<(), Box<dyn Error>> {
     drop(fs::remove_file(destination));
     Ok(())
 }
+
+#[test]
+fn export_worker_writes_a_plugins_format() -> Result<(), Box<dyn Error>> {
+    let folder = tempfile::tempdir()?;
+    let destination = folder.path().join("photo.dump");
+    let (plugins, format) = crate::coordinator::test_support::fixture_export_format("dump");
+    let coordinator = RenderCoordinator::new(Arc::new(|| {}))?;
+    let export = |id: u64, plugins: PluginSet| -> Result<Result<(), String>, Box<dyn Error>> {
+        coordinator
+            .export(
+                6,
+                id,
+                0,
+                destination.clone(),
+                Arc::new(fake_frame()),
+                EditRecipe::default(),
+                ExportSettings {
+                    format: rohditor_core::ExportFormat::Plugin(format.clone()),
+                    ..ExportSettings::default()
+                },
+                RenderOptions::default(),
+                false,
+                None,
+                rohditor_sidecar::PhotoId::original("photo.arw"),
+                ExportCredits::default(),
+                plugins,
+            )
+            .map_err(std::io::Error::other)?;
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while Instant::now() < deadline {
+            for event in coordinator.try_events() {
+                match event {
+                    WorkerEvent::ExportReady { .. } => return Ok(Ok(())),
+                    WorkerEvent::Failed { message, .. } => return Ok(Err(message)),
+                    _ => {}
+                }
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+        Err("timed out waiting for the export".into())
+    };
+
+    let message = export(1, PluginSet::default())?.expect_err("the plugin is not there");
+    assert!(message.contains("not available"), "{message}");
+    assert!(!destination.exists());
+    export(2, plugins)?.map_err(std::io::Error::other)?;
+    assert!(fs::read(&destination)?.starts_with(b"DUMP 4x4 8 srgb "));
+    Ok(())
+}
