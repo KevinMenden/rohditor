@@ -128,7 +128,10 @@ impl LevelSearch<'_> {
                 tile.search(start.0, RADIUS)
             }
         };
-        let needed = MIN_GAIN * tile.difference_noise(self.noise, self.level);
+        if shift == whole {
+            return whole;
+        }
+        let needed = MIN_GAIN * tile.difference_noise(whole, self.noise, self.level);
         if whole_difference - difference > needed {
             shift
         } else {
