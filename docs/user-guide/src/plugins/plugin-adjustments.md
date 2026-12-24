@@ -7,8 +7,8 @@ An installed plugin can add adjustments of its own. They are in the **Plugins** 
 
 1. [Install the plugin](using-plugins.md) and open a photo.
 2. In the **Plugins** group, click **Add adjustment** and choose one. It gets a section of its own.
-3. Set its controls. Double-click a slider to reset it, or click the arrow in the section's title to
-   reset them all.
+3. Set its controls. Double-click a slider to reset it, or click the circular arrow in the section's
+   title to reset them all.
 4. Use the switch in the title to see the photo without it, and the cross to remove it.
 
 ## Several adjustments
@@ -24,7 +24,8 @@ Your edits are always kept. The warning says why the photo does not look as you 
 - The plugin is not installed, turned off, or stopped after a fault: the adjustment is not applied.
 - Another version of the plugin is installed: the photo may look different. Reset the section to
   start over with the installed version.
-- The installed version cannot use the saved values: reset the section to apply it again.
+- The installed version cannot use the saved values: reset the section to apply it again. If that
+  version no longer has the adjustment, there is nothing to reset; you can only remove it.
 
 ## Tips
 

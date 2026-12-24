@@ -26,7 +26,7 @@ pub enum Format {
     /// `2`
     Count,
     /// A plain number on a grid of this step from the start of the range, with the decimals the
-    /// step has: `0.35`
+    /// step and the start need: `0.35`
     Step(f32),
 }
 
@@ -44,7 +44,7 @@ impl Format {
             Self::Angle => format!("{:.2}°", (value * 100.0).round() / 100.0 + 0.0),
             Self::Count => format!("{value:.0}"),
             Self::Step(step) => {
-                let decimals = decimals(step);
+                let decimals = decimals(step).max(decimals(range.minimum));
                 let scale = 10_f64.powi(decimals as i32);
                 // As for the angle.
                 let rounded = (f64::from(value) * scale).round() / scale + 0.0;
@@ -288,6 +288,14 @@ mod tests {
         assert_eq!(Format::Step(1.0).label(34.6, range), "35");
         assert_eq!(Format::Step(0.25).label(0.5, range), "0.50");
         assert_eq!(Format::Step(1.0 / 3.0).label(1.0, range), "1.0000");
+
+        let from_half = ParameterRange {
+            minimum: 0.5,
+            maximum: 3.5,
+            neutral: 1.5,
+        };
+        assert_eq!(Format::Step(1.0).label(1.5, from_half), "1.5");
+        assert_eq!(Format::Step(1.0).stepped(from_half, 1.5, 1), 2.5);
     }
 
     #[test]
