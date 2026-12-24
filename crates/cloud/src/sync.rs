@@ -25,6 +25,10 @@ use crate::storage::{Change, CloudStorage, Cursor, ItemId, RemoteItem, StorageEr
 /// missing sidecars do not mean that the user removed them.
 const FOLDER_MARKER: &str = ".rohditor-sync";
 
+/// How many new files a sync brings here before it has the state saved again. It holds the last content
+/// of every sidecar, so saving it for each file would make the first sync of a big folder slow.
+const FILES_PER_SAVE: usize = 20;
+
 /// A folder on this device and the cloud folder it is kept the same as.
 pub struct SyncFolder<'a> {
     pub storage: &'a dyn CloudStorage,
@@ -94,20 +98,27 @@ impl SyncFolder<'_> {
     /// previews, as far as they fit into the cache.
     ///
     /// Save `state` afterwards, also when this fails or is cancelled: it then holds what was done
-    /// until there, and the next sync does the rest. A state that was not saved only costs the
-    /// work again. What was done is added to `report`, in the same way. The app may change sidecars
-    /// meanwhile, through `rohditor-sidecar`.
+    /// until there, and the next sync does the rest. What was done is added to `report`, in the same
+    /// way. The app may change sidecars meanwhile, through `rohditor-sidecar`.
+    ///
+    /// `save` is called with the state in between, for an app that may be stopped at any moment:
+    /// after every change to the cloud and every new version of a known sidecar, and now and then
+    /// while new files are brought here. If one of the first two were forgotten, the next edit of
+    /// the same photo would conflict with it.
     ///
     /// `cancelled` is checked before every file.
     pub fn sync(
         &self,
         state: &mut SyncState,
         report: &mut SyncReport,
+        save: &dyn Fn(&SyncState),
         cancelled: &AtomicBool,
     ) -> Result<(), SyncError> {
         let mut run = Run {
             target: self,
             state,
+            save,
+            unsaved_files: 0,
             cancelled,
             report,
         };
@@ -115,6 +126,10 @@ impl SyncFolder<'_> {
         run.remove_partial_previews()?;
         let changes = run.remote_changes()?;
         run.apply_sidecar_changes(&changes.latest)?;
+        // Before the downloads, which can take long.
+        if run.unsaved_files > 0 {
+            run.save_state();
+        }
         run.apply_preview_changes(&changes.latest)?;
         run.sort_out_unknown_previews()?;
         // Everything the list says is done, or in the state to be done.
@@ -173,6 +188,9 @@ fn is_virtual_copy(name: &str) -> bool {
 struct Run<'a> {
     target: &'a SyncFolder<'a>,
     state: &'a mut SyncState,
+    save: &'a dyn Fn(&SyncState),
+    /// How many files were brought here since the state was last saved.
+    unsaved_files: usize,
     cancelled: &'a AtomicBool,
     report: &'a mut SyncReport,
 }
@@ -242,6 +260,19 @@ impl Run<'_> {
             return Err(SyncError::Cancelled);
         }
         Ok(())
+    }
+
+    fn save_state(&mut self) {
+        (self.save)(self.state);
+        self.unsaved_files = 0;
+    }
+
+    /// Note that a file was brought here, and that the state knows it.
+    fn file_came(&mut self) {
+        self.unsaved_files += 1;
+        if self.unsaved_files >= FILES_PER_SAVE {
+            self.save_state();
+        }
     }
 
     fn path(&self, name: &str) -> PathBuf {

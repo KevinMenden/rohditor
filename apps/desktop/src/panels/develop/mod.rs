@@ -14,6 +14,7 @@ mod luts;
 mod metadata;
 mod mixer;
 mod optics;
+mod plugins;
 mod preset_form;
 mod presets;
 mod section;
@@ -33,11 +34,13 @@ use rohditor_demosaic::DemosaicAlgorithm;
 use rohditor_edit::{CurveChannel, EditRecipe, RecipeSection};
 use rohditor_engine::luts::{LutStore, LutWarning};
 use rohditor_engine::open_document::{LensProfiles, NoiseSuggestion};
+use rohditor_engine::plugins::PluginAdjustment;
 use rohditor_engine::tools::Picker;
 use rohditor_raw::PhotometricInterpretation;
 
 use control::Control;
 use info::PhotoInfo;
+use plugins::PluginKeys;
 
 use super::adjustments::{GROUPS, GroupId};
 use super::controls::{Controls, FocusControls as _, drag_tracker};
@@ -46,6 +49,7 @@ use crate::actions::{ApplyPreset, ResetAdjustments};
 use crate::library::Library;
 use crate::session::{
     LutMessage, MixerColorPicked, PresetEntry, Session, SnapshotChangeFailed, SnapshotEntry,
+    UsedPlugin,
 };
 use crate::theme::{DEVELOP_WIDTH, RADIUS, TAB_HEIGHT, theme};
 use crate::ui::button::link;
@@ -77,6 +81,10 @@ struct Model {
     luts: Option<Arc<LutStore>>,
     /// Why the photo's LUT is not applied.
     lut_problem: Option<LutWarning>,
+    /// The plugin edits, in the order they run.
+    plugins: Vec<UsedPlugin>,
+    /// The plugin adjustments that can be added.
+    plugin_adjustments: Vec<PluginAdjustment>,
     /// A change to them is being written.
     changing_snapshots: bool,
     /// The neural demosaic develops this photo, so its denoise strength does something.
@@ -126,6 +134,8 @@ impl Model {
             snapshots: session.snapshots(),
             luts: session.luts(),
             lut_problem: session.lut_problem(),
+            plugins: session.used_plugins(),
+            plugin_adjustments: session.plugins().adjustments(),
             changing_snapshots: session.changing_snapshots(),
             neural: session.settings().demosaic() == DemosaicAlgorithm::Neural && !linear,
             linear,
@@ -145,6 +155,7 @@ pub struct DevelopPanel {
     #[cfg(test)]
     pub renders: usize,
     controls: Controls<Control>,
+    plugin_keys: PluginKeys,
     search: Entity<TextInput>,
     metadata: Entity<MetadataPanel>,
     /// Hide what is at its default.
@@ -176,6 +187,7 @@ impl DevelopPanel {
                 panel.model = model;
                 panel.list_preset_focus(cx);
                 panel.list_snapshot_focus(cx);
+                panel.list_plugin_controls(cx);
                 cx.notify();
             }
         })
@@ -234,6 +246,7 @@ impl DevelopPanel {
             #[cfg(test)]
             renders: 0,
             controls,
+            plugin_keys: PluginKeys::default(),
             search,
             metadata,
             edited_only: false,
@@ -292,8 +305,9 @@ impl Render for DevelopPanel {
                     .iter()
                     .filter_map(|group| self.group(group, recipe, defaults, cx))
                     .collect();
+                let plugins = self.plugin_group(cx);
                 let photo = self.photo_group(true, cx);
-                let empty = groups.is_empty() && photo.is_none();
+                let empty = groups.is_empty() && plugins.is_none() && photo.is_none();
                 let nothing = if self.searching(cx) {
                     "Nothing found."
                 } else {
@@ -303,6 +317,7 @@ impl Render for DevelopPanel {
                     .pt_1()
                     .pb_2()
                     .children(groups)
+                    .children(plugins)
                     .children(photo)
                     .when(empty, |body| body.child(hint(nothing)))
             }

@@ -5,8 +5,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use rohditor_core::{
-    CancellationToken, CpuPipeline, NoiseProfile, PreviewOptions, RenderOptions, unedited_recipe,
-    upstream_hash,
+    CancellationToken, CpuPipeline, NoiseProfile, OutputPolicy, PreviewOptions, RenderOptions,
+    unedited_recipe, upstream_hash,
 };
 use rohditor_demosaic::DemosaicAlgorithm;
 use rohditor_edit::EditRecipe;
@@ -32,11 +32,20 @@ fn writer(decoder: impl RawDecoder + 'static) -> SmartPreviewWriter {
         .expect("start writer")
 }
 
+/// Not the default output, which must not matter for finding a photo in the noise cache.
+fn options() -> RenderOptions {
+    RenderOptions {
+        demosaic: DEMOSAIC,
+        output_policy: OutputPolicy::ChromaCompressToSrgb,
+        ..RenderOptions::default()
+    }
+}
+
 fn previews() -> SmartPreviews {
     SmartPreviews {
         pipeline: CpuPipeline::default(),
         decoder: Arc::new(PathDecoder::default()),
-        demosaic: DEMOSAIC,
+        render_options: options(),
         automatic_noise_reduction: true,
         noise_cache: None,
     }
@@ -84,7 +93,7 @@ fn an_edit_that_changes_the_pixels_before_the_smart_preview_rewrites_it() {
     // The open photo is not decoded again: this decoder knows no photo.
     let writer = writer(PathDecoder::default());
 
-    writer.refresh(raw_file.clone(), Some(&open), DEMOSAIC, true);
+    writer.refresh(raw_file.clone(), Some(&open), options(), true);
     wait_until_current(&raw_file);
     let first = read_smart_preview_metadata(&file).expect("metadata");
     // The phone compares an unedited photo with this recipe.
@@ -102,7 +111,7 @@ fn an_edit_that_changes_the_pixels_before_the_smart_preview_rewrites_it() {
     recipe.noise_reduction.luminance = 0.5;
     save_recipe(&PhotoId::original(&raw_file), &recipe).expect("save");
     assert!(!previews().is_current(&raw_file).expect("readable edit"));
-    writer.refresh(raw_file.clone(), Some(&open), DEMOSAIC, true);
+    writer.refresh(raw_file.clone(), Some(&open), options(), true);
     wait_until_current(&raw_file);
     let second = read_smart_preview_metadata(&file).expect("metadata");
     assert_ne!(first.upstream_hash, second.upstream_hash);
@@ -122,17 +131,13 @@ fn an_unedited_photo_is_developed_with_its_automatic_noise_reduction() {
     });
     // The frame is too small to profile, so its noise comes from the cache.
     let cache = NoiseCache::new(folder.path().join("noise"));
-    let options = RenderOptions {
-        demosaic: DEMOSAIC,
-        ..RenderOptions::default()
-    };
     let noisy = NoiseProfile {
         a: 2.2e-4,
         b: 0.0,
         bins: 16,
         confident: true,
     };
-    (cache.entry(&raw_file, &photo.info, options))
+    (cache.entry(&raw_file, &photo.info, options()))
         .expect("identity is known")
         .store(Some(&noisy));
     let photo = Arc::new(photo);
@@ -172,7 +177,7 @@ fn a_preview_does_not_wait_for_a_smart_preview() {
     let raw_file = folder.path().join("a.ARW");
     let (decoder, starts, release) = gated_decoder();
     let writer = writer(decoder);
-    writer.refresh(raw_file.clone(), None, DEMOSAIC, true);
+    writer.refresh(raw_file.clone(), None, options(), true);
     starts.recv_timeout(TIMEOUT).expect("the job started");
 
     // The job is held, so this preview can only arrive if it does not wait for it.
@@ -205,13 +210,13 @@ fn waiting_photos_are_checked_once_and_cancelling_drops_them() {
     let photo = |name: &str| folder.path().join(name);
     let (decoder, starts, release) = gated_decoder();
     let writer = writer(decoder);
-    writer.refresh(photo("a.ARW"), None, DEMOSAIC, true);
+    writer.refresh(photo("a.ARW"), None, options(), true);
     assert_eq!(starts.recv_timeout(TIMEOUT), Ok(photo("a.ARW")));
 
-    writer.refresh(photo("b.ARW"), None, DEMOSAIC, true);
+    writer.refresh(photo("b.ARW"), None, options(), true);
     writer.cancel_all();
     for name in ["c.ARW", "d.ARW", "c.ARW"] {
-        writer.refresh(photo(name), None, DEMOSAIC, true);
+        writer.refresh(photo(name), None, options(), true);
     }
     for _ in 0..3 {
         release.send(()).expect("release a job");

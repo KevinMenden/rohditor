@@ -161,6 +161,13 @@ impl OpenDocument {
             && self.request_noise_estimate(coordinator, render_options, NoisePurpose::Default)
     }
 
+    /// Whether the estimate for this new photo's default is still under way. Whoever else needs
+    /// it, such as the **Smart preview** writer, should wait and find it in the noise cache,
+    /// instead of measuring the photo again.
+    pub const fn awaits_default_noise(&self) -> bool {
+        self.noise.default_applies && matches!(self.noise.stage, NoiseStage::Pending(_))
+    }
+
     /// Apply the stored estimate for `purpose`, as if it had just arrived. `None` when there is
     /// none; otherwise whether the recipe changed.
     fn use_stored_noise_estimate(
@@ -401,6 +408,35 @@ mod tests {
         assert!(document.start_default_noise_estimate(&coordinator, options));
         assert!(document.edits.recipe().noise_reduction.chroma_active());
         drop(std::fs::remove_dir_all(root));
+    }
+
+    #[test]
+    fn only_a_new_photo_awaits_its_default_noise_until_the_estimate_ends() {
+        let (coordinator, root, mut document) = cached_session("awaits");
+        let options = RenderOptions::default();
+        document.start_default_noise_estimate(&coordinator, options);
+        assert!(document.awaits_default_noise());
+        // Auto changes what the estimate is for, not that it is awaited.
+        document.apply_noise_suggestion(&coordinator, options);
+        assert!(document.awaits_default_noise());
+        document.noise_profile_ready(Err("the demosaic failed".to_owned()));
+        assert!(!document.awaits_default_noise());
+
+        let (coordinator, stored_root, mut stored) = cached_session("awaits-stored");
+        store(&coordinator, &stored, noisy());
+        stored.use_cached_noise_estimate(&coordinator, options);
+        stored.start_default_noise_estimate(&coordinator, options);
+        assert!(!stored.awaits_default_noise());
+
+        // Saved edits or the setting off: nothing is estimated, except for Auto.
+        let mut without_default = self::document(false, NoiseStage::Idle);
+        without_default.raw_ready(std::sync::Arc::new(identified_frame()));
+        without_default.start_default_noise_estimate(&coordinator, options);
+        assert!(!without_default.awaits_default_noise());
+        without_default.noise.stage = NoiseStage::Pending(NoisePurpose::Suggestion);
+        assert!(!without_default.awaits_default_noise());
+        drop(std::fs::remove_dir_all(root));
+        drop(std::fs::remove_dir_all(stored_root));
     }
 
     #[test]

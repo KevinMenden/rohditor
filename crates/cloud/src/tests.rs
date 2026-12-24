@@ -1,9 +1,11 @@
 //! Tests of the sync against a cloud folder in memory.
 
 mod conflicts;
+mod killed;
 mod previews;
 mod sidecars;
 
+use std::cell::RefCell;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
@@ -23,6 +25,8 @@ const CONFLICT_COPY: &str = "a.ARW.conflict-phone.rohdit";
 struct Phone {
     folder: TempDir,
     state: SyncState,
+    /// The state as it was last saved during a sync.
+    saved: RefCell<SyncState>,
     preview_cache_bytes: u64,
 }
 
@@ -31,6 +35,7 @@ impl Phone {
         Self {
             folder: tempfile::tempdir().unwrap(),
             state: SyncState::default(),
+            saved: RefCell::default(),
             preview_cache_bytes: 1000,
         }
     }
@@ -60,7 +65,12 @@ impl Phone {
             preview_cache_bytes: self.preview_cache_bytes,
         };
         let mut report = SyncReport::default();
-        let result = target.sync(&mut self.state, &mut report, &AtomicBool::new(cancelled));
+        let result = target.sync(
+            &mut self.state,
+            &mut report,
+            &|state| *self.saved.borrow_mut() = state.clone(),
+            &AtomicBool::new(cancelled),
+        );
         // The state is stored between any two syncs.
         let path = self.folder.path().join("state.json");
         self.state.save(&path).unwrap();

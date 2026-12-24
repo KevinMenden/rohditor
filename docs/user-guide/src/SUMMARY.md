@@ -41,6 +41,7 @@
 # Plugins
 
 - [Using plugins](plugins/using-plugins.md)
+- [Plugin adjustments](plugins/plugin-adjustments.md)
 - [Plugins on the command line](plugins/command-line.md)
 
 # Reference

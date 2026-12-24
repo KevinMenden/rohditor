@@ -15,8 +15,30 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 String version() => RustLib.instance.api.crateApiVersion();
 
 /// The photos and virtual copies of `folder` that have a smart preview or a sidecar, by name.
-Future<List<Photo>> listPhotos({required String folder}) =>
-    RustLib.instance.api.crateApiListPhotos(folder: folder);
+/// `previews_in_cloud` is that of the [`SyncStatus`].
+Future<List<Photo>> listPhotos({
+  required String folder,
+  required List<String> previewsInCloud,
+}) => RustLib.instance.api.crateApiListPhotos(
+  folder: folder,
+  previewsInCloud: previewsInCloud,
+);
+
+/// A photo of [`list_photos`] as it is now.
+Future<Photo> readPhoto({required String rawFile, int? copy}) =>
+    RustLib.instance.api.crateApiReadPhoto(rawFile: rawFile, copy: copy);
+
+/// Let the photo and its other version trade places, so that doing it again leads back. With
+/// several others they take turns. `device` is that of the [`CloudSyncSettings`].
+Future<void> useOtherVersion({
+  required String rawFile,
+  int? copy,
+  required String device,
+}) => RustLib.instance.api.crateApiUseOtherVersion(
+  rawFile: rawFile,
+  copy: copy,
+  device: device,
+);
 
 /// The path of a JPEG of the edited photo, rendered into `cache_folder` unless it is there from
 /// before. Its long edge is about `long_edge` pixels.
@@ -293,6 +315,9 @@ class Photo {
   final PhotoLabel? label;
   final SmartPreviewStatus smartPreview;
 
+  /// How many other versions there are, from edits on two devices that could not be merged.
+  final int otherVersions;
+
   const Photo({
     required this.rawFile,
     this.copy,
@@ -300,6 +325,7 @@ class Photo {
     required this.rating,
     this.label,
     required this.smartPreview,
+    required this.otherVersions,
   });
 
   @override
@@ -309,7 +335,8 @@ class Photo {
       name.hashCode ^
       rating.hashCode ^
       label.hashCode ^
-      smartPreview.hashCode;
+      smartPreview.hashCode ^
+      otherVersions.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -321,7 +348,8 @@ class Photo {
           name == other.name &&
           rating == other.rating &&
           label == other.label &&
-          smartPreview == other.smartPreview;
+          smartPreview == other.smartPreview &&
+          otherVersions == other.otherVersions;
 }
 
 /// The color label of a photo.
@@ -386,6 +414,9 @@ enum SmartPreviewStatus {
 
   /// Usable, but the recipe's settings from before the smart preview changed since.
   outOfDate,
+
+  /// Only in the cloud, for lack of space here. [`CloudSync::fetch_smart_preview`] gets it.
+  inCloud,
 
   /// The desktop has written none yet.
   missing,
@@ -479,10 +510,18 @@ class SyncStatus {
   /// When a sync last came to its end, in seconds since 1970 (UTC).
   final PlatformInt64? lastSuccess;
 
-  const SyncStatus({required this.pending, this.lastSuccess});
+  /// The names of the smart previews that are only in the cloud, for lack of space here.
+  final List<String> previewsInCloud;
+
+  const SyncStatus({
+    required this.pending,
+    this.lastSuccess,
+    required this.previewsInCloud,
+  });
 
   @override
-  int get hashCode => pending.hashCode ^ lastSuccess.hashCode;
+  int get hashCode =>
+      pending.hashCode ^ lastSuccess.hashCode ^ previewsInCloud.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -490,5 +529,6 @@ class SyncStatus {
       other is SyncStatus &&
           runtimeType == other.runtimeType &&
           pending == other.pending &&
-          lastSuccess == other.lastSuccess;
+          lastSuccess == other.lastSuccess &&
+          previewsInCloud == other.previewsInCloud;
 }

@@ -23,6 +23,7 @@ camera and lens.
 | **Detail** | Noise reduction, sharpening and false color |
 | **Effects** | Vignette and film grain |
 | **Camera & lens** | Color profile, highlight reconstruction, lens corrections and color fringes |
+| **Plugins** | The [adjustments of plugins](../plugins/plugin-adjustments.md), once one is installed |
 | **Photo** | [Presets](presets-and-copy-paste.md), [snapshots](snapshots.md), [metadata](../library/photo-metadata.md) and how the photo was taken |
 
 ## Tips

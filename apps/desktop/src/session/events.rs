@@ -95,9 +95,8 @@ impl Session {
                         self.queue_preview();
                     }
                 }
-                if let Some(document) = self.current(document_id) {
-                    let path = document.path.clone();
-                    self.refresh_smart_preview(&path);
+                if self.current(document_id).is_some() {
+                    self.refresh_open_smart_preview();
                 }
             }
             WorkerEvent::PreviewReady {
@@ -204,12 +203,14 @@ impl Session {
                 document_id,
                 result,
             } => {
-                if self
-                    .current(document_id)
-                    .is_some_and(|document| document.noise_profile_ready(result))
-                {
+                let Some(document) = self.current(document_id) else {
+                    return;
+                };
+                if document.noise_profile_ready(result) {
                     self.queue_preview();
                 }
+                // It waited for the estimate, which is in the noise cache now unless it failed.
+                self.refresh_open_smart_preview();
             }
             WorkerEvent::CameraLookReady {
                 document_id,

@@ -35,7 +35,12 @@ impl DevelopPanel {
         cx: &Context<Self>,
     ) -> bool {
         let text = format!("{} {} {label}", group.id.title(), section.section.label());
-        matching::words(&text, &self.query(cx))
+        self.finds_text(&text, cx)
+    }
+
+    /// Whether the search finds what is described by `text`.
+    pub(super) fn finds_text(&self, text: &str, cx: &Context<Self>) -> bool {
+        matching::words(text, &self.query(cx))
     }
 
     /// Whether the panel shows this adjustment.

@@ -1,8 +1,8 @@
 # Phone app
 
 A Flutter app whose image work happens in Rust (`rohditor-mobile` in `rust/`). It shows the photos
-of a folder with their edits, and one of them to zoom into, rate, label and edit lightly. While it
-is open, it syncs them with a folder in OneDrive.
+of a folder with their edits, and one of them to zoom into, rate, label and edit lightly. It
+syncs them with a folder in OneDrive, on Android also while it is not open.
 
 ## Set up
 
@@ -89,9 +89,19 @@ The viewer logs how long each render took (`viewer: ...` in the output of `flutt
 ## Sign in to OneDrive
 
 The cloud button above the grid leads to the sign-in and the folder that holds the photos. The app
-does not sync that folder yet. The client ID and the other settings of the app registration are in
+syncs that folder. The client ID and the other settings of the app registration are in
 `lib/cloud/onedrive_config.dart`; the redirect URI's scheme is also in
 `android/app/build.gradle.kts`. The iOS side is not tried yet (#607).
+
+On Android, WorkManager also syncs after the app was left, as soon as there is a connection, and
+every few hours on Wi-Fi (`lib/cloud/background_sync.dart`). To run that work at once, look up the
+job's number with `adb shell dumpsys jobscheduler | grep rohditor_mobile`, then:
+
+```sh
+# Before Android 14 without `-n ...`.
+adb shell cmd jobscheduler run -f -n androidx.work.systemjobscheduler \
+    io.github.kevinmenden.rohditor_mobile <number>
+```
 
 ## Change the Rust API
 

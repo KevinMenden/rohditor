@@ -14,6 +14,7 @@ dependencies:
   flutter_secure_storage: ^11.2.0
   material_ui: ^1.1.0
   path_provider: ^2.1.7
+  workmanager: ^0.10.11
 
 dev_dependencies:
   flutter_test:

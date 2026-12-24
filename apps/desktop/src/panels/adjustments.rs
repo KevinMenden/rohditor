@@ -32,17 +32,20 @@ pub enum GroupId {
     Detail,
     Effects,
     CameraLens,
+    /// The adjustments of plugins, which are not known here, so without a [`Group`].
+    Plugins,
     /// About the photo and its versions rather than its look, so without a [`Group`].
     Photo,
 }
 
 impl GroupId {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Light,
         Self::Color,
         Self::Detail,
         Self::Effects,
         Self::CameraLens,
+        Self::Plugins,
         Self::Photo,
     ];
 
@@ -53,6 +56,7 @@ impl GroupId {
             Self::Detail => "Detail",
             Self::Effects => "Effects",
             Self::CameraLens => "Camera & lens",
+            Self::Plugins => "Plugins",
             Self::Photo => "Photo",
         }
     }
@@ -65,6 +69,7 @@ impl GroupId {
             Self::Detail => Icon::Detail,
             Self::Effects => Icon::Effects,
             Self::CameraLens => Icon::Lens,
+            Self::Plugins => Icon::Tool,
             Self::Photo => Icon::Image,
         }
     }

@@ -41,7 +41,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueNom,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -259059585;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -2107375248;
 
 // Section: executor
 
@@ -82,6 +82,48 @@ fn wire__crate__cloud_sync__CloudSync_cancel_impl(
                 })?;
                 std::result::Result::Ok(output_ok)
             })())
+        },
+    )
+}
+fn wire__crate__cloud_sync__CloudSync_fetch_smart_preview_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    that: impl CstDecode<
+        RustOpaqueNom<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<CloudSync>>,
+    >,
+    raw_file: impl CstDecode<String>,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::DcoCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "CloudSync_fetch_smart_preview",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let api_that = that.cst_decode();
+            let api_raw_file = raw_file.cst_decode();
+            move |context| {
+                transform_result_dco::<_, _, crate::api::CloudError>((move || {
+                    let mut api_that_guard = None;
+                    let decode_indices_ =
+                        flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                            flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                &api_that, 0, false,
+                            ),
+                        ]);
+                    for i in decode_indices_ {
+                        match i {
+                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                            _ => unreachable!(),
+                        }
+                    }
+                    let api_that_guard = api_that_guard.unwrap();
+                    let output_ok = crate::cloud_sync::CloudSync::fetch_smart_preview(
+                        &*api_that_guard,
+                        api_raw_file,
+                    )?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
         },
     )
 }
@@ -380,6 +422,86 @@ fn wire__crate__open_photo__OpenPhoto_height_impl(
         },
     )
 }
+fn wire__crate__open_photo__OpenPhoto_is_outdated_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    that: impl CstDecode<
+        RustOpaqueNom<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<OpenPhoto>>,
+    >,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::DcoCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "OpenPhoto_is_outdated",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let api_that = that.cst_decode();
+            move |context| {
+                transform_result_dco::<_, _, ()>((move || {
+                    let mut api_that_guard = None;
+                    let decode_indices_ =
+                        flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                            flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                &api_that, 0, false,
+                            ),
+                        ]);
+                    for i in decode_indices_ {
+                        match i {
+                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                            _ => unreachable!(),
+                        }
+                    }
+                    let api_that_guard = api_that_guard.unwrap();
+                    let output_ok =
+                        Ok::<_, ()>(crate::open_photo::OpenPhoto::is_outdated(&*api_that_guard))?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__open_photo__OpenPhoto_keep_this_version_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    that: impl CstDecode<
+        RustOpaqueNom<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<OpenPhoto>>,
+    >,
+    other_versions: impl CstDecode<u32>,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::DcoCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "OpenPhoto_keep_this_version",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let api_that = that.cst_decode();
+            let api_other_versions = other_versions.cst_decode();
+            move |context| {
+                transform_result_dco::<_, _, String>((move || {
+                    let mut api_that_guard = None;
+                    let decode_indices_ =
+                        flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                            flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                &api_that, 0, false,
+                            ),
+                        ]);
+                    for i in decode_indices_ {
+                        match i {
+                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                            _ => unreachable!(),
+                        }
+                    }
+                    let api_that_guard = api_that_guard.unwrap();
+                    let output_ok = crate::open_photo::OpenPhoto::keep_this_version(
+                        &*api_that_guard,
+                        api_other_versions,
+                    )?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
 fn wire__crate__open_photo__OpenPhoto_redo_impl(
     that: impl CstDecode<
         RustOpaqueNom<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<OpenPhoto>>,
@@ -667,6 +789,7 @@ fn wire__crate__api__list_cloud_folder_impl(
 fn wire__crate__api__list_photos_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     folder: impl CstDecode<String>,
+    previews_in_cloud: impl CstDecode<Vec<String>>,
 ) {
     FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::DcoCodec, _, _>(
         flutter_rust_bridge::for_generated::TaskInfo {
@@ -676,9 +799,10 @@ fn wire__crate__api__list_photos_impl(
         },
         move || {
             let api_folder = folder.cst_decode();
+            let api_previews_in_cloud = previews_in_cloud.cst_decode();
             move |context| {
                 transform_result_dco::<_, _, String>((move || {
-                    let output_ok = crate::api::list_photos(api_folder)?;
+                    let output_ok = crate::api::list_photos(api_folder, api_previews_in_cloud)?;
                     std::result::Result::Ok(output_ok)
                 })())
             }
@@ -729,6 +853,29 @@ fn wire__crate__api__prepare_cloud_sync_impl(
                         api_settings,
                         api_access_token,
                     ))?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__read_photo_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    raw_file: impl CstDecode<String>,
+    copy: impl CstDecode<Option<u32>>,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::DcoCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "read_photo",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let api_raw_file = raw_file.cst_decode();
+            let api_copy = copy.cst_decode();
+            move |context| {
+                transform_result_dco::<_, _, ()>((move || {
+                    let output_ok = Ok::<_, ()>(crate::api::read_photo(api_raw_file, api_copy))?;
                     std::result::Result::Ok(output_ok)
                 })())
             }
@@ -811,6 +958,32 @@ fn wire__crate__api__thumbnail_impl(
                         api_long_edge,
                         api_cache_folder,
                     )?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__use_other_version_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    raw_file: impl CstDecode<String>,
+    copy: impl CstDecode<Option<u32>>,
+    device: impl CstDecode<String>,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::DcoCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "use_other_version",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let api_raw_file = raw_file.cst_decode();
+            let api_copy = copy.cst_decode();
+            let api_device = device.cst_decode();
+            move |context| {
+                transform_result_dco::<_, _, String>((move || {
+                    let output_ok =
+                        crate::api::use_other_version(api_raw_file, api_copy, api_device)?;
                     std::result::Result::Ok(output_ok)
                 })())
             }
@@ -945,8 +1118,9 @@ impl CstDecode<crate::api::SmartPreviewStatus> for i32 {
         match self {
             0 => crate::api::SmartPreviewStatus::Current,
             1 => crate::api::SmartPreviewStatus::OutOfDate,
-            2 => crate::api::SmartPreviewStatus::Missing,
-            3 => crate::api::SmartPreviewStatus::Unreadable,
+            2 => crate::api::SmartPreviewStatus::InCloud,
+            3 => crate::api::SmartPreviewStatus::Missing,
+            4 => crate::api::SmartPreviewStatus::Unreadable,
             _ => unreachable!("Invalid variant for SmartPreviewStatus: {}", self),
         }
     }
@@ -1342,6 +1516,7 @@ impl SseDecode for crate::api::Photo {
         let mut var_rating = <u8>::sse_decode(deserializer);
         let mut var_label = <Option<crate::api::PhotoLabel>>::sse_decode(deserializer);
         let mut var_smartPreview = <crate::api::SmartPreviewStatus>::sse_decode(deserializer);
+        let mut var_otherVersions = <u32>::sse_decode(deserializer);
         return crate::api::Photo {
             raw_file: var_rawFile,
             copy: var_copy,
@@ -1349,6 +1524,7 @@ impl SseDecode for crate::api::Photo {
             rating: var_rating,
             label: var_label,
             smart_preview: var_smartPreview,
+            other_versions: var_otherVersions,
         };
     }
 }
@@ -1403,8 +1579,9 @@ impl SseDecode for crate::api::SmartPreviewStatus {
         return match inner {
             0 => crate::api::SmartPreviewStatus::Current,
             1 => crate::api::SmartPreviewStatus::OutOfDate,
-            2 => crate::api::SmartPreviewStatus::Missing,
-            3 => crate::api::SmartPreviewStatus::Unreadable,
+            2 => crate::api::SmartPreviewStatus::InCloud,
+            3 => crate::api::SmartPreviewStatus::Missing,
+            4 => crate::api::SmartPreviewStatus::Unreadable,
             _ => unreachable!("Invalid variant for SmartPreviewStatus: {}", inner),
         };
     }
@@ -1464,9 +1641,11 @@ impl SseDecode for crate::api::SyncStatus {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_pending = <Vec<String>>::sse_decode(deserializer);
         let mut var_lastSuccess = <Option<i64>>::sse_decode(deserializer);
+        let mut var_previewsInCloud = <Vec<String>>::sse_decode(deserializer);
         return crate::api::SyncStatus {
             pending: var_pending,
             last_success: var_lastSuccess,
+            previews_in_cloud: var_previewsInCloud,
         };
     }
 }
@@ -1713,6 +1892,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::Photo {
             self.rating.into_into_dart().into_dart(),
             self.label.into_into_dart().into_dart(),
             self.smart_preview.into_into_dart().into_dart(),
+            self.other_versions.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -1782,8 +1962,9 @@ impl flutter_rust_bridge::IntoDart for crate::api::SmartPreviewStatus {
         match self {
             Self::Current => 0.into_dart(),
             Self::OutOfDate => 1.into_dart(),
-            Self::Missing => 2.into_dart(),
-            Self::Unreadable => 3.into_dart(),
+            Self::InCloud => 2.into_dart(),
+            Self::Missing => 3.into_dart(),
+            Self::Unreadable => 4.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -1861,6 +2042,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::SyncStatus {
         [
             self.pending.into_into_dart().into_dart(),
             self.last_success.into_into_dart().into_dart(),
+            self.previews_in_cloud.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -2178,6 +2360,7 @@ impl SseEncode for crate::api::Photo {
         <u8>::sse_encode(self.rating, serializer);
         <Option<crate::api::PhotoLabel>>::sse_encode(self.label, serializer);
         <crate::api::SmartPreviewStatus>::sse_encode(self.smart_preview, serializer);
+        <u32>::sse_encode(self.other_versions, serializer);
     }
 }
 
@@ -2225,8 +2408,9 @@ impl SseEncode for crate::api::SmartPreviewStatus {
             match self {
                 crate::api::SmartPreviewStatus::Current => 0,
                 crate::api::SmartPreviewStatus::OutOfDate => 1,
-                crate::api::SmartPreviewStatus::Missing => 2,
-                crate::api::SmartPreviewStatus::Unreadable => 3,
+                crate::api::SmartPreviewStatus::InCloud => 2,
+                crate::api::SmartPreviewStatus::Missing => 3,
+                crate::api::SmartPreviewStatus::Unreadable => 4,
                 _ => {
                     unimplemented!("");
                 }
@@ -2289,6 +2473,7 @@ impl SseEncode for crate::api::SyncStatus {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <Vec<String>>::sse_encode(self.pending, serializer);
         <Option<i64>>::sse_encode(self.last_success, serializer);
+        <Vec<String>>::sse_encode(self.previews_in_cloud, serializer);
     }
 }
 
@@ -2571,6 +2756,7 @@ mod io {
                 rating: self.rating.cst_decode(),
                 label: self.label.cst_decode(),
                 smart_preview: self.smart_preview.cst_decode(),
+                other_versions: self.other_versions.cst_decode(),
             }
         }
     }
@@ -2614,6 +2800,7 @@ mod io {
             crate::api::SyncStatus {
                 pending: self.pending.cst_decode(),
                 last_success: self.last_success.cst_decode(),
+                previews_in_cloud: self.previews_in_cloud.cst_decode(),
             }
         }
     }
@@ -2711,6 +2898,7 @@ mod io {
                 rating: Default::default(),
                 label: core::ptr::null_mut(),
                 smart_preview: Default::default(),
+                other_versions: Default::default(),
             }
         }
     }
@@ -2770,6 +2958,7 @@ mod io {
             Self {
                 pending: core::ptr::null_mut(),
                 last_success: core::ptr::null_mut(),
+                previews_in_cloud: core::ptr::null_mut(),
             }
         }
     }
@@ -2784,6 +2973,15 @@ mod io {
         that: usize,
     ) -> flutter_rust_bridge::for_generated::WireSyncRust2DartDco {
         wire__crate__cloud_sync__CloudSync_cancel_impl(that)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn frbgen_rohditor_mobile_wire__crate__cloud_sync__CloudSync_fetch_smart_preview(
+        port_: i64,
+        that: usize,
+        raw_file: *mut wire_cst_list_prim_u_8_strict,
+    ) {
+        wire__crate__cloud_sync__CloudSync_fetch_smart_preview_impl(port_, that, raw_file)
     }
 
     #[unsafe(no_mangle)]
@@ -2844,6 +3042,23 @@ mod io {
         that: usize,
     ) -> flutter_rust_bridge::for_generated::WireSyncRust2DartDco {
         wire__crate__open_photo__OpenPhoto_height_impl(that)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn frbgen_rohditor_mobile_wire__crate__open_photo__OpenPhoto_is_outdated(
+        port_: i64,
+        that: usize,
+    ) {
+        wire__crate__open_photo__OpenPhoto_is_outdated_impl(port_, that)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn frbgen_rohditor_mobile_wire__crate__open_photo__OpenPhoto_keep_this_version(
+        port_: i64,
+        that: usize,
+        other_versions: u32,
+    ) {
+        wire__crate__open_photo__OpenPhoto_keep_this_version_impl(port_, that, other_versions)
     }
 
     #[unsafe(no_mangle)]
@@ -2912,8 +3127,9 @@ mod io {
     pub extern "C" fn frbgen_rohditor_mobile_wire__crate__api__list_photos(
         port_: i64,
         folder: *mut wire_cst_list_prim_u_8_strict,
+        previews_in_cloud: *mut wire_cst_list_String,
     ) {
-        wire__crate__api__list_photos_impl(port_, folder)
+        wire__crate__api__list_photos_impl(port_, folder, previews_in_cloud)
     }
 
     #[unsafe(no_mangle)]
@@ -2932,6 +3148,15 @@ mod io {
         access_token: *const std::ffi::c_void,
     ) {
         wire__crate__api__prepare_cloud_sync_impl(port_, settings, access_token)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn frbgen_rohditor_mobile_wire__crate__api__read_photo(
+        port_: i64,
+        raw_file: *mut wire_cst_list_prim_u_8_strict,
+        copy: *mut u32,
+    ) {
+        wire__crate__api__read_photo_impl(port_, raw_file, copy)
     }
 
     #[unsafe(no_mangle)]
@@ -2963,6 +3188,16 @@ mod io {
         cache_folder: *mut wire_cst_list_prim_u_8_strict,
     ) {
         wire__crate__api__thumbnail_impl(port_, raw_file, copy, long_edge, cache_folder)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn frbgen_rohditor_mobile_wire__crate__api__use_other_version(
+        port_: i64,
+        raw_file: *mut wire_cst_list_prim_u_8_strict,
+        copy: *mut u32,
+        device: *mut wire_cst_list_prim_u_8_strict,
+    ) {
+        wire__crate__api__use_other_version_impl(port_, raw_file, copy, device)
     }
 
     #[unsafe(no_mangle)]
@@ -3206,6 +3441,7 @@ mod io {
         rating: u8,
         label: *mut i32,
         smart_preview: i32,
+        other_versions: u32,
     }
     #[repr(C)]
     #[derive(Clone, Copy)]
@@ -3237,6 +3473,7 @@ mod io {
     pub struct wire_cst_sync_status {
         pending: *mut wire_cst_list_String,
         last_success: *mut i64,
+        previews_in_cloud: *mut wire_cst_list_String,
     }
 }
 #[cfg(not(target_family = "wasm"))]
@@ -3492,8 +3729,8 @@ mod web {
                 .unwrap();
             assert_eq!(
                 self_.length(),
-                6,
-                "Expected 6 elements, got {}",
+                7,
+                "Expected 7 elements, got {}",
                 self_.length()
             );
             crate::api::Photo {
@@ -3503,6 +3740,7 @@ mod web {
                 rating: self_.get(3).cst_decode(),
                 label: self_.get(4).cst_decode(),
                 smart_preview: self_.get(5).cst_decode(),
+                other_versions: self_.get(6).cst_decode(),
             }
         }
     }
@@ -3583,13 +3821,14 @@ mod web {
                 .unwrap();
             assert_eq!(
                 self_.length(),
-                2,
-                "Expected 2 elements, got {}",
+                3,
+                "Expected 3 elements, got {}",
                 self_.length()
             );
             crate::api::SyncStatus {
                 pending: self_.get(0).cst_decode(),
                 last_success: self_.get(1).cst_decode(),
+                previews_in_cloud: self_.get(2).cst_decode(),
             }
         }
     }
@@ -3768,6 +4007,15 @@ mod web {
     }
 
     #[wasm_bindgen]
+    pub fn wire__crate__cloud_sync__CloudSync_fetch_smart_preview(
+        port_: flutter_rust_bridge::for_generated::MessagePort,
+        that: flutter_rust_bridge::for_generated::wasm_bindgen::JsValue,
+        raw_file: String,
+    ) {
+        wire__crate__cloud_sync__CloudSync_fetch_smart_preview_impl(port_, that, raw_file)
+    }
+
+    #[wasm_bindgen]
     pub fn wire__crate__cloud_sync__CloudSync_folder(
         that: flutter_rust_bridge::for_generated::wasm_bindgen::JsValue,
     ) -> flutter_rust_bridge::for_generated::WireSyncRust2DartDco {
@@ -3825,6 +4073,23 @@ mod web {
         that: flutter_rust_bridge::for_generated::wasm_bindgen::JsValue,
     ) -> flutter_rust_bridge::for_generated::WireSyncRust2DartDco {
         wire__crate__open_photo__OpenPhoto_height_impl(that)
+    }
+
+    #[wasm_bindgen]
+    pub fn wire__crate__open_photo__OpenPhoto_is_outdated(
+        port_: flutter_rust_bridge::for_generated::MessagePort,
+        that: flutter_rust_bridge::for_generated::wasm_bindgen::JsValue,
+    ) {
+        wire__crate__open_photo__OpenPhoto_is_outdated_impl(port_, that)
+    }
+
+    #[wasm_bindgen]
+    pub fn wire__crate__open_photo__OpenPhoto_keep_this_version(
+        port_: flutter_rust_bridge::for_generated::MessagePort,
+        that: flutter_rust_bridge::for_generated::wasm_bindgen::JsValue,
+        other_versions: u32,
+    ) {
+        wire__crate__open_photo__OpenPhoto_keep_this_version_impl(port_, that, other_versions)
     }
 
     #[wasm_bindgen]
@@ -3893,8 +4158,9 @@ mod web {
     pub fn wire__crate__api__list_photos(
         port_: flutter_rust_bridge::for_generated::MessagePort,
         folder: String,
+        previews_in_cloud: flutter_rust_bridge::for_generated::wasm_bindgen::JsValue,
     ) {
-        wire__crate__api__list_photos_impl(port_, folder)
+        wire__crate__api__list_photos_impl(port_, folder, previews_in_cloud)
     }
 
     #[wasm_bindgen]
@@ -3913,6 +4179,15 @@ mod web {
         access_token: flutter_rust_bridge::for_generated::wasm_bindgen::JsValue,
     ) {
         wire__crate__api__prepare_cloud_sync_impl(port_, settings, access_token)
+    }
+
+    #[wasm_bindgen]
+    pub fn wire__crate__api__read_photo(
+        port_: flutter_rust_bridge::for_generated::MessagePort,
+        raw_file: String,
+        copy: flutter_rust_bridge::for_generated::wasm_bindgen::JsValue,
+    ) {
+        wire__crate__api__read_photo_impl(port_, raw_file, copy)
     }
 
     #[wasm_bindgen]
@@ -3944,6 +4219,16 @@ mod web {
         cache_folder: String,
     ) {
         wire__crate__api__thumbnail_impl(port_, raw_file, copy, long_edge, cache_folder)
+    }
+
+    #[wasm_bindgen]
+    pub fn wire__crate__api__use_other_version(
+        port_: flutter_rust_bridge::for_generated::MessagePort,
+        raw_file: String,
+        copy: flutter_rust_bridge::for_generated::wasm_bindgen::JsValue,
+        device: String,
+    ) {
+        wire__crate__api__use_other_version_impl(port_, raw_file, copy, device)
     }
 
     #[wasm_bindgen]
