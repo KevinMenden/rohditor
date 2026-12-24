@@ -16,9 +16,9 @@
 //! with a tile margin, such as a blur) at the reduced scale and can differ from the export; a
 //! point operation does not.
 //!
-//! While a slider is dragged, a chain of several edits runs at half the preview's size
-//! ([`PluginSet::for_dragging`]), and the app runtime renders the exact preview on release. A
-//! spatial plugin therefore also looks stronger while dragging.
+//! During a gesture (dragging a slider, mask or brush), a chain of several edits runs at half the
+//! preview's size ([`PluginSet::for_dragging`]), and the app runtime renders the exact preview
+//! when it ends. A spatial plugin therefore also looks stronger while dragging.
 
 use std::collections::BTreeMap;
 use std::fmt::{self, Write as _};
@@ -59,7 +59,7 @@ impl PluginSet {
         self
     }
 
-    /// This set for a preview while a slider is dragged: a chain of several edits runs on a
+    /// This set for a preview during a gesture: a chain of several edits runs on a
     /// smaller copy of the frame, which is faster and softer. Not for an export.
     #[must_use]
     pub fn for_dragging(mut self) -> Self {
