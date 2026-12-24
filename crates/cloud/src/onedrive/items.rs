@@ -3,6 +3,7 @@
 use serde::Deserialize;
 use serde::de::IgnoredAny;
 
+use super::folders::RemoteFolder;
 use crate::storage::{Change, ItemId, RemoteItem, StorageError, VersionTag};
 
 /// A page of the list of changes. The last one has the `delta_link`.
@@ -15,6 +16,14 @@ pub(super) struct DeltaPage {
     pub delta_link: Option<String>,
 }
 
+/// A page of the items in a folder. The last one has no `next_link`.
+#[derive(Deserialize)]
+pub(super) struct ChildrenPage {
+    pub value: Vec<DriveItem>,
+    #[serde(rename = "@odata.nextLink")]
+    pub next_link: Option<String>,
+}
+
 /// A file or folder. A deleted one may come with only its id.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -25,6 +34,10 @@ pub(super) struct DriveItem {
     size: Option<u64>,
     /// Only files have it.
     file: Option<IgnoredAny>,
+    /// Only folders have it.
+    folder: Option<IgnoredAny>,
+    /// Only items that are in another drive have it, such as a folder shared by somebody else.
+    remote_item: Option<IgnoredAny>,
     /// Only deleted items have it.
     deleted: Option<IgnoredAny>,
     parent_reference: Option<ParentReference>,
@@ -47,6 +60,15 @@ impl DriveItem {
             name: self.name.clone().ok_or_else(|| self.lacks("name"))?,
             id: self.id,
         })
+    }
+
+    /// The folder this is, or `None` for a file and for a folder in another drive.
+    pub(super) fn into_folder(self) -> Result<Option<RemoteFolder>, StorageError> {
+        if self.folder.is_none() || self.remote_item.is_some() {
+            return Ok(None);
+        }
+        let name = self.name.clone().ok_or_else(|| self.lacks("name"))?;
+        Ok(Some(RemoteFolder { id: self.id, name }))
     }
 
     /// What an entry in the list of changes of `folder` means for its files. The list also has the

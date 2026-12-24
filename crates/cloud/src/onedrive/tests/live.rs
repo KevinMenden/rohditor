@@ -26,8 +26,9 @@ fn live_onedrive_does_what_sync_needs() {
         eprintln!("skipped: ROHDITOR_ONEDRIVE_TOKEN and ROHDITOR_ONEDRIVE_FOLDER are not set");
         return;
     };
-    let mut drive = OneDrive::new(id(""), Box::new(move || Ok(token.clone())));
-    drive.folder = folder_id(&drive, &folder);
+    let provider = |token: String| -> TokenProvider { Box::new(move || Ok(token.clone())) };
+    let folder = folder_id(&OneDriveFolders::new(provider(token.clone())), &folder);
+    let drive = OneDrive::new(folder, provider(token));
 
     let cursor = drive.changes(None).unwrap().cursor;
     let name = format!("rohditor live test #{} ü.rohdit", process::id());
@@ -51,12 +52,14 @@ fn live_onedrive_does_what_sync_needs() {
     check_large_upload(&drive);
 }
 
-fn folder_id(drive: &OneDrive, path: &str) -> ItemId {
-    let path: Vec<_> = (path.split('/'))
-        .map(|part| utf8_percent_encode(part, ESCAPED).to_string())
-        .collect();
-    let url = format!("{GRAPH}/me/drive/root:/{}:", path.join("/"));
-    drive.get(&url).unwrap().json::<DriveItem>().unwrap().id
+/// Goes down from the root, as a folder picker does.
+fn folder_id(folders: &OneDriveFolders, path: &str) -> ItemId {
+    (path.split('/')).fold(folders.root().unwrap(), |parent, name| {
+        let subfolders = folders.subfolders(&parent).unwrap();
+        let folder = subfolders.iter().find(|folder| folder.name == name);
+        let folder = folder.unwrap_or_else(|| panic!("no {name:?} in {subfolders:?}"));
+        folder.id.clone()
+    })
 }
 
 fn check_writes(drive: &OneDrive, first: &RemoteItem, cursor: &Cursor) {

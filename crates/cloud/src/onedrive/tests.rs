@@ -1,5 +1,6 @@
 //! Tests against a local server that plays Graph, and one against the real OneDrive.
 
+mod folders;
 mod live;
 mod mock_server;
 

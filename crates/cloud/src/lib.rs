@@ -26,7 +26,7 @@ mod sync;
 mod tests;
 
 pub use memory::MemoryStorage;
-pub use onedrive::{OneDrive, TokenProvider};
+pub use onedrive::{OneDrive, OneDriveFolders, RemoteFolder, TokenProvider};
 pub use state::{StateError, SyncState};
 pub use storage::{
     Change, ChangeList, CloudStorage, Cursor, ItemId, RemoteFile, RemoteItem, StorageError,

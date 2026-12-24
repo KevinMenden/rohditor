@@ -6,6 +6,7 @@
 //! - The cursor is the `@odata.deltaLink` of the last list of changes.
 //! - Calls block, and wait when OneDrive asks to slow down.
 
+mod folders;
 mod http;
 mod items;
 #[cfg(test)]
@@ -18,6 +19,7 @@ use ureq::http::{Method, StatusCode};
 use crate::storage::{
     ChangeList, CloudStorage, Cursor, ItemId, RemoteFile, RemoteItem, StorageError, VersionTag,
 };
+pub use folders::{OneDriveFolders, RemoteFolder};
 use http::{Call, Http, Reply};
 use items::{DeltaPage, DriveItem};
 
@@ -45,7 +47,7 @@ pub struct OneDrive {
 
 impl OneDrive {
     /// `folder` is the folder's real id, not an alias such as `root`, because files name their
-    /// folder by it.
+    /// folder by it. [`OneDriveFolders`] finds it.
     pub fn new(folder: ItemId, token: TokenProvider) -> Self {
         Self {
             http: Http::new(token),
