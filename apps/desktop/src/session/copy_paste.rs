@@ -67,6 +67,8 @@ impl Session {
             })
             .collect();
         let to_write: Vec<PhotoId> = unsettled(&photos, &slots);
+        // Pasting again works once what kept the edits from being saved is gone.
+        self.saves.retry();
         self.tick(cx);
         if to_write.is_empty() {
             return cx.emit(SettingsPasted(fill_in_order(&photos, slots, Vec::new())));

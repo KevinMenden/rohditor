@@ -31,6 +31,9 @@ including how to get past the first-launch warning on macOS and Windows.
   change the photo, Rohditor keeps the damaged file next to it, with `.unreadable` added to its name.
 - Thumbnails show your edits too, a moment after they are saved. Photos you have not edited show the
   camera's own picture.
+- If your edits cannot be saved, for example because the disk is full, Rohditor tells you and keeps
+  them while it is running. Free some space, then open the photo and close it again to save them.
+  Quitting before that loses them.
 - When a cloud folder or another program changes the open photo's sidecar, Rohditor loads that edit
   and tells you, and undo brings yours back. If you had unsaved changes, yours stay and the other
   edit becomes a [snapshot](editing/snapshots.md).
