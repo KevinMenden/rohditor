@@ -440,8 +440,8 @@ fn the_darkest_photo_as_base_cleans_the_shadows() {
     // limit is set above that to leave a margin: a merge that adds nothing gives 1.
     let scene = bright();
     let layout = offset_layout();
-    let [dark, base, light] = bracket_in(scene, layout);
-    let merged = merge(&dark, &[light, base]);
+    let [dark, middle, light] = bracket_in(scene, layout);
+    let merged = merge(&dark, &[light, middle]);
 
     assert_base_kept_outside(&merged, &dark);
     // The merge shows the moment of the base, which is the darkest photo's hand position.
