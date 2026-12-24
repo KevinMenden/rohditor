@@ -28,6 +28,7 @@ const FOLDER_MARKER: &str = ".rohditor-sync";
 /// A folder on this device and the cloud folder it is kept the same as.
 pub struct SyncFolder<'a> {
     pub storage: &'a dyn CloudStorage,
+    /// Its smart previews are the cache: every sync deletes those that are not in the cloud.
     pub folder: &'a Path,
     /// This device's name, for the names of the conflict copies it makes.
     pub device: &'a str,
@@ -117,6 +118,7 @@ impl SyncFolder<'_> {
         // Everything the list says is done, or in the state to be done.
         run.state.cursor = Some(changes.cursor);
         run.push_sidecars()?;
+        run.sort_out_unknown_previews()?;
         run.fill_preview_cache()?;
         run.state.last_success = Some(unix_time());
         Ok(())
