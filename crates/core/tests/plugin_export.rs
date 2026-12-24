@@ -172,7 +172,7 @@ fn no_format_can_have_the_extension_of_a_raw_file_or_a_sidecar() {
     let raw = SUPPORTED_EXTENSIONS
         .iter()
         .chain(UNSUPPORTED_RAW_EXTENSIONS);
-    for extension in raw.chain(&["rohdit", "xmp"]) {
+    for extension in raw.chain(&["rohdit", "rohsmart", "xmp"]) {
         let error = manifest(extension).unwrap_err().to_string();
         assert!(error.contains("reserved"), "{extension}: {error}");
     }

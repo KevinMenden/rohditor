@@ -34,12 +34,12 @@ const MAX_LABEL_LEN: usize = 80;
 const MAX_EXTENSION_LEN: usize = 16;
 
 /// Extensions no export format may have, because an export that replaces files could then destroy
-/// a RAW file or its saved edits: every camera RAW extension (a test in `rohditor-core` compares
-/// them with `rohditor-raw`, which this crate must not depend on) and those of sidecars.
+/// a RAW file, its saved edits or its smart preview: every camera RAW extension (a test in `rohditor-core` compares
+/// them with `rohditor-raw`, which this crate must not depend on), those of sidecars and `rohsmart`.
 const RESERVED_EXTENSIONS: &[&str] = &[
     "3fr", "arw", "cr2", "cr3", "crw", "dcr", "dng", "erf", "fff", "iiq", "kdc", "mef", "mos",
-    "mrw", "nef", "nrw", "orf", "pef", "raf", "rohdit", "rw2", "rwl", "sr2", "srf", "srw", "x3f",
-    "xmp",
+    "mrw", "nef", "nrw", "orf", "pef", "raf", "rohdit", "rohsmart", "rw2", "rwl", "sr2", "srf",
+    "srw", "x3f", "xmp",
 ];
 /// Longest plugin `version` string in bytes.
 const MAX_VERSION_LEN: usize = 32;
@@ -531,7 +531,7 @@ fn check_extensions(field: &str, extensions: &[String]) -> Result<(), ManifestEr
     {
         return Err(invalid(
             field,
-            format!("{extension:?} is reserved for RAW files and saved edits"),
+            format!("{extension:?} is reserved for RAW files, saved edits and smart previews"),
         ));
     }
     match extensions.iter().find(|extension| !valid(extension)) {
