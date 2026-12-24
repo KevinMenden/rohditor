@@ -352,13 +352,18 @@ fn the_mask_tint_in_the_atlas_has_no_line_at_the_opposite_edge_of_the_photo() {
     drop(std::fs::remove_dir_all(&folder));
     std::fs::create_dir_all(&folder).expect("scratch folder");
     let first = folder.join("A.dng");
-    // So large that the photo itself gets a texture of its own.
+    // Larger than 512 pixels, so the photo gets a texture of its own in the atlas.
     super::headroom::write_ramp_dng(&first, 1024, 768, 1.0);
     let mut harness = Harness::start(WINDOW, || None);
     harness.with_session(|session, cx| session.open_file(first, cx));
     harness.wait_until("the developed preview", super::headroom::ready);
-
+    // Square, which makes the tint so small that it is packed beside others with its border too.
+    super::crop::enter(&mut harness);
+    super::crop::draft_square(&mut harness);
     harness.keys("m");
+    harness.wait_until("the cropped preview", |session| {
+        session.tool_geometry().is_some() && super::headroom::ready(session)
+    });
     let brush = crate::panels::masks::Shape::Brush.button_id();
     harness.click(&format!("button:{brush}"));
     let before = harness.capture("tint-edges-before");
@@ -374,20 +379,28 @@ fn the_mask_tint_in_the_atlas_has_no_line_at_the_opposite_edge_of_the_photo() {
         (0..3)
             .map(|channel| old[channel].abs_diff(new[channel]))
             .max()
+            .expect("three channels")
     };
 
     harness.press(at(0.99, 0.2), 1);
     for step in 1..=4_u8 {
         harness.drag_to(at(0.99, 0.2 + 0.1 * f32::from(step)));
         let after = harness.capture(&format!("tint-edges-{step}"));
+        let [width, height] =
+            harness.with_session(|session, _| session.mask_tint().expect("a tint").size);
+        assert!(width.max(height) < 500, "{width} × {height} is not packed");
         let inset = point(px(0.5), px(0.0));
+        let at_edge = change(&after, at(1.0, 0.2) - inset);
+        assert!(at_edge > 40, "the mask is at the right edge");
+        // The border repeats the edge, so the tint does not fade there.
+        let beside = change(&after, at(1.0, 0.2) - point(px(4.0), px(0.0)));
         assert!(
-            change(&after, at(1.0, 0.2) - inset) > Some(40),
-            "the mask is at the right edge"
+            at_edge.abs_diff(beside) <= 5,
+            "{at_edge} at the right edge, {beside} beside it"
         );
         assert_eq!(
             change(&after, at(0.0, 0.2) + inset),
-            Some(0),
+            0,
             "a line at the left edge in step {step}"
         );
     }

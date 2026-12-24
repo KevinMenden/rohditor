@@ -16,13 +16,13 @@ fn crop(harness: &mut Harness) -> Option<NormalizedCropRect> {
     })
 }
 
-fn draft_square(harness: &mut Harness) {
+pub(super) fn draft_square(harness: &mut Harness) {
     harness.with_session(|session, cx| {
         session.edit_crop(|crop| crop.set_aspect(CropAspect::Square), cx)
     });
 }
 
-fn enter(harness: &mut Harness) {
+pub(super) fn enter(harness: &mut Harness) {
     harness.keys("c");
     harness.wait_until("the photo without its crop", |session| {
         session.tool().crop().is_some()
