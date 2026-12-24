@@ -13,12 +13,14 @@
 //! even when they are empty (`xmp_imported`).
 //! Each writer replaces only its own part and keeps the others, under one lock,
 //! so a recipe saved in the background and a rating never undo each other.
-//! A sidecar that a newer version wrote is only read (`version`).
+//! A sidecar that a newer version wrote is only read (`version`), and one that cannot be read is
+//! kept as a copy before an edit is saved over it (`unreadable`).
 
 mod changed_edit;
 mod merge;
 mod photo_metadata;
 mod snapshots;
+mod unreadable;
 mod version;
 mod virtual_copies;
 mod whole;
@@ -46,6 +48,7 @@ pub use snapshots::{
     MAX_SNAPSHOTS, Snapshot, SnapshotError, SnapshotList, add_snapshot, delete_snapshot,
     load_snapshots, rename_snapshot, replace_snapshot,
 };
+pub use unreadable::UNREADABLE_SUFFIX;
 pub use virtual_copies::{create_copy, delete_copy, list_copies};
 pub use whole::{EMPTY_SIDECAR, is_removed_when_cleared, is_sidecar, replace_sidecar};
 
@@ -212,11 +215,32 @@ pub enum SidecarError {
         source: io::Error,
     },
 
+    #[error(
+        "could not keep a copy of the unreadable sidecar {path}, so it is not replaced: {source}"
+    )]
+    KeepUnreadable {
+        path: PathBuf,
+        #[source]
+        source: io::Error,
+    },
+
     #[error("could not update XMP sidecar {path}: {message}")]
     Xmp { path: PathBuf, message: String },
 
     #[error("cannot delete {id} as a virtual copy because it is the original photo")]
     NotAVirtualCopy { id: PhotoId },
+}
+
+impl SidecarError {
+    /// Whether loading an edit failed because of what the sidecar holds. Saving an edit then
+    /// replaces the file and keeps a copy of it, whose name ends in [`UNREADABLE_SUFFIX`].
+    #[must_use]
+    pub const fn is_unreadable_edit(&self) -> bool {
+        matches!(
+            self,
+            Self::Parse { .. } | Self::UnsupportedFormat { .. } | Self::InvalidRecipe { .. }
+        )
+    }
 }
 
 /// Return the recipe sidecar path for one photo or **Virtual copy**.
@@ -237,10 +261,7 @@ pub fn load_edit(id: &PhotoId) -> Result<SavedEdit, SidecarError> {
     if version::is_newer(&bytes) {
         return Ok(version::understood_edit(&bytes));
     }
-    let project = parse_project(&path, &bytes)?;
-    if let Some(recipe) = &project.recipe {
-        validate_recipe(&path, recipe)?;
-    }
+    let project = parse_valid_project(&path, &bytes)?;
     Ok(SavedEdit {
         recipe: project.recipe,
         modified: project.modified,
@@ -278,27 +299,43 @@ pub fn load_recipe_file(path: &Path) -> Result<EditRecipe, SidecarError> {
 
 /// Persist the current recipe without touching the source RAW file or the
 /// photo's marks, metadata and snapshots. It replaces the saved recipe whatever that is;
-/// [`save_recipe_over`] keeps one that somebody else saved meanwhile.
+/// [`save_recipe_over`] keeps one that somebody else saved meanwhile. Both keep a copy of a
+/// sidecar that cannot be read, and fail if they cannot.
 pub fn save_recipe(id: &PhotoId, recipe: &EditRecipe) -> Result<PathBuf, SidecarError> {
     let path = sidecar_path(id)?;
     validate_recipe(&path, recipe)?;
     let _writing = lock_sidecars();
+    recipe_to_replace(&path)?;
     replace_recipe(&path, recipe, None)?;
     Ok(path)
 }
 
+/// The recipe that a save is about to replace, if there is one. A sidecar that cannot be read is
+/// first kept as a copy, and one that a newer version wrote is refused. The caller holds the lock.
+fn recipe_to_replace(path: &Path) -> Result<Option<EditRecipe>, SidecarError> {
+    let Some(bytes) = read_sidecar(path)? else {
+        return Ok(None);
+    };
+    version::refuse_newer(path, &bytes)?;
+    match parse_valid_project(path, &bytes) {
+        Ok(project) => Ok(project.recipe),
+        Err(error) => {
+            let kept = unreadable::keep_copy(path, &bytes)?;
+            warn!(%error, kept = %kept.display(), "replacing a sidecar that could not be read");
+            Ok(None)
+        }
+    }
+}
+
 /// Write `recipe` into the sidecar at `path`, and `replaced` as a snapshot of it. The caller
-/// validated the recipe and holds the lock.
+/// validated the recipe, holds the lock and called [`recipe_to_replace`].
 fn replace_recipe(
     path: &Path,
     recipe: &EditRecipe,
     replaced: Option<&EditRecipe>,
 ) -> Result<(), SidecarError> {
-    if let Some(bytes) = read_sidecar(path)? {
-        version::refuse_newer(path, &bytes)?;
-    }
     // The other parts are carried over as they are, even marks this version would
-    // reject. An unreadable sidecar is replaced, as it always was, and loses them.
+    // reject. Those that cannot be read are then only in the copy of the sidecar.
     let library = read_library_data(path).unwrap_or_else(|error| {
         warn!(%error, "replacing a sidecar whose rating and metadata could not be read");
         LibraryData::default()
@@ -454,6 +491,15 @@ fn parse_project(path: &Path, bytes: &[u8]) -> Result<ProjectFile, SidecarError>
     check_format(path, project.format_version)?;
     // The marks are not checked: a bad rating must not keep the recipe from
     // loading. Whoever uses the marks checks them.
+    Ok(project)
+}
+
+/// Like [`parse_project`], but the recipe has to be valid too.
+fn parse_valid_project(path: &Path, bytes: &[u8]) -> Result<ProjectFile, SidecarError> {
+    let project = parse_project(path, bytes)?;
+    if let Some(recipe) = &project.recipe {
+        validate_recipe(path, recipe)?;
+    }
     Ok(project)
 }
 

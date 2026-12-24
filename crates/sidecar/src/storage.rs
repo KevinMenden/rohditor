@@ -18,6 +18,18 @@ pub fn write_transactionally(path: &Path, contents: &[u8]) -> io::Result<()> {
     write_transactionally_with(path, contents, |from, to| fs::rename(from, to))
 }
 
+/// Write a file that must not exist yet ([`io::ErrorKind::AlreadyExists`]). It is removed again if
+/// it cannot be written completely.
+pub(crate) fn write_new(path: &Path, contents: &[u8]) -> io::Result<()> {
+    let mut file = OpenOptions::new().write(true).create_new(true).open(path)?;
+    let written = file.write_all(contents).and_then(|()| file.sync_all());
+    drop(file);
+    if written.is_err() {
+        let _ = fs::remove_file(path);
+    }
+    written
+}
+
 fn write_transactionally_with(
     path: &Path,
     contents: &[u8],

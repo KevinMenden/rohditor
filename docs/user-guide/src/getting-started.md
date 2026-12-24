@@ -27,6 +27,8 @@ including how to get past the first-launch warning on macOS and Windows.
 
 - Rohditor never changes your RAW files. Your edits are saved automatically in a small `.rohdit`
   file, the sidecar, next to each photo. Move it along with the photo.
+- If a sidecar is damaged, its photo opens without your edits and a notice says so. When you then
+  change the photo, Rohditor keeps the damaged file next to it, with `.unreadable` added to its name.
 - Thumbnails show your edits too, a moment after they are saved. Photos you have not edited show the
   camera's own picture.
 - When a cloud folder or another program changes the open photo's sidecar, Rohditor loads that edit

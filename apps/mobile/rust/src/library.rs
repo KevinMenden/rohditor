@@ -150,6 +150,7 @@ mod tests {
             ".d.ARW.rohsmart",
             "b.ARW.conflict-phone.rohdit",
             "b.ARW.copy-2.conflict-phone.rohdit",
+            "b.ARW.rohdit.unreadable",
         ] {
             fs::write(folder.path().join(other), "x").expect("write");
         }

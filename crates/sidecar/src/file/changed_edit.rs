@@ -4,10 +4,9 @@
 use std::path::PathBuf;
 
 use rohditor_edit::EditRecipe;
-use tracing::warn;
 
 use super::{
-    SidecarError, lock_sidecars, read_project, replace_recipe, sidecar_path, validate_recipe,
+    SidecarError, lock_sidecars, recipe_to_replace, replace_recipe, sidecar_path, validate_recipe,
 };
 use crate::PhotoId;
 
@@ -35,19 +34,8 @@ pub fn save_recipe_over(
     let path = sidecar_path(id)?;
     validate_recipe(&path, recipe)?;
     let _writing = lock_sidecars();
-    let on_disk = match read_project(&path) {
-        Ok(project) => project.and_then(|project| project.recipe),
-        Err(error @ (SidecarError::Read { .. } | SidecarError::NewerVersion { .. })) => {
-            return Err(error);
-        }
-        Err(error) => {
-            warn!(%error, "replacing a sidecar whose edit could not be read");
-            None
-        }
-    };
-    let other = on_disk
-        .filter(|on_disk| on_disk != recipe && Some(on_disk) != known)
-        .filter(|on_disk| on_disk.validate().is_ok());
+    let other =
+        recipe_to_replace(&path)?.filter(|on_disk| on_disk != recipe && Some(on_disk) != known);
     replace_recipe(&path, recipe, other.as_ref())?;
     Ok(SavedRecipe {
         path,
