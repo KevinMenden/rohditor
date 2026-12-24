@@ -1,6 +1,6 @@
 //! The photos of the folder or album shown, by position in the order they are shown in.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use gpui::{Context, Modifiers};
 use rohditor_engine::catalog::grid::GridStep;
@@ -15,7 +15,6 @@ use crate::atlas_image::AtlasImage;
 /// One of the photos (or **Virtual copies**) shown.
 pub struct ShownPhoto<'a> {
     pub id: PhotoId,
-    pub path: &'a Path,
     pub copy: Option<u32>,
     pub name: &'a str,
     /// `None` until it is ready, and for photos that have none.
@@ -65,14 +64,12 @@ impl Library {
     pub fn photo(&self, position: usize) -> Option<ShownPhoto<'_>> {
         let index = self.state.catalog_index(position)?;
         let id = self.catalog.entry_id(index)?;
-        let path = self.catalog.entry_path(index)?;
         let slot = self.catalog.slot(index)?;
         Some(ShownPhoto {
             copy: id.copy(),
             thumbnail: self.state.texture(&id),
             selected: self.state.selection.contains(&id),
             id,
-            path,
             name: self.catalog.entry_name(index)?,
             pending: matches!(slot, ThumbnailSlot::Pending),
             missing: matches!(slot, ThumbnailSlot::Missing),
