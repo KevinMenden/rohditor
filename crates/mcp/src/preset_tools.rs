@@ -135,9 +135,10 @@ impl PhotoServer {
         let host = Arc::clone(&self.host);
         let applied = blocking(move |cancel| {
             let source = host.edits(Path::new(&request.from), cancel)?;
+            let from = source.path();
             let copied =
-                CopiedSettings::new(&source.path, source.recipe(), &sections).map_err(|error| {
-                    HostError::failed("could not copy the settings of", &source.path, error)
+                CopiedSettings::new(&from, source.recipe(), &sections).map_err(|error| {
+                    HostError::failed("could not copy the settings of", &from, error)
                 })?;
             let photos = each_photo(&request.to, cancel, |path| {
                 let options = ApplyOptions::default();

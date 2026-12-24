@@ -167,7 +167,9 @@ impl PhotoServer {
     }
 
     /// List the RAW photos and subfolders of a folder. Each photo comes with its path, star
-    /// rating (0 to 5), color label, pick flag and whether it has edits.
+    /// rating (0 to 5), color label, pick flag and whether it has edits. A virtual copy, another
+    /// version of a photo with its own edits, is listed as a photo of its own with its own
+    /// path; `copy_of` names its original.
     #[tool(annotations(read_only_hint = true))]
     async fn list_photos(
         &self,

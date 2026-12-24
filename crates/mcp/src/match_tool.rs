@@ -97,7 +97,7 @@ fn match_photo(
         |reason: &dyn std::fmt::Display| HostError::failed("could not match", path, reason);
     // As for auto tone, the curve belongs to the recipe it was measured with.
     let measured = host.edits(path, cancel)?;
-    if measured.path == reference.edits.path {
+    if measured.id == reference.edits.id {
         return Err(refused(&"it is the reference"));
     }
     let before = tones(host, path, cancel)?;

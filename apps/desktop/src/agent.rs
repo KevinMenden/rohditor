@@ -1,6 +1,6 @@
 //! Live MCP bridge: connects the background [`SocketServer`] to GPUI's [`Session`] and [`Library`].
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError, mpsc};
 use std::time::Duration;
 
@@ -8,6 +8,7 @@ use gpui::{App, Context, Entity, Task};
 use rohditor_core::RenderOptions;
 use rohditor_edit::EditRecipe;
 use rohditor_engine::WakeFn;
+use rohditor_engine::open_document::OpenDocument;
 use rohditor_engine::pipeline::session_pipeline;
 use rohditor_engine::presets::Preset;
 use rohditor_engine::style_skills::StyleSkill;
@@ -16,6 +17,7 @@ use rohditor_mcp::{
     LiveHost, PresetListing, SocketServer,
 };
 use rohditor_raw::RawlerDecoder;
+use rohditor_sidecar::PhotoId;
 
 use crate::library::Library;
 use crate::session::Session;
@@ -31,18 +33,18 @@ enum AgentRequest {
     State(mpsc::SyncSender<LiveAppState>),
     ActiveDocument(mpsc::SyncSender<Option<LiveDocumentSnapshot>>),
     ApplyRecipe {
-        path: PathBuf,
+        photo: PhotoId,
         expected_revision: u64,
         recipe: EditRecipe,
         label: String,
         reply: mpsc::SyncSender<LiveApplyOutcome>,
     },
     Undo {
-        path: Option<PathBuf>,
+        photo: Option<PhotoId>,
         reply: mpsc::SyncSender<Result<HistoryOutcome, HostError>>,
     },
     Redo {
-        path: Option<PathBuf>,
+        photo: Option<PhotoId>,
         reply: mpsc::SyncSender<Result<HistoryOutcome, HostError>>,
     },
     Presets(mpsc::SyncSender<PresetListing>),
@@ -51,7 +53,7 @@ enum AgentRequest {
         reply: mpsc::SyncSender<Result<(), HostError>>,
     },
     PackedStyleSkills(mpsc::SyncSender<Vec<StyleSkill>>),
-    SidecarSaved(PathBuf),
+    SidecarSaved(PhotoId),
 }
 
 struct DesktopLiveApp {
@@ -93,13 +95,13 @@ impl LiveApp for DesktopLiveApp {
 
     fn apply_recipe(
         &self,
-        path: &Path,
+        photo: &PhotoId,
         expected_revision: u64,
         recipe: EditRecipe,
         label: &str,
     ) -> Result<LiveApplyOutcome, HostError> {
         self.call(|reply| AgentRequest::ApplyRecipe {
-            path: path.to_path_buf(),
+            photo: photo.clone(),
             expected_revision,
             recipe,
             label: label.to_owned(),
@@ -107,16 +109,16 @@ impl LiveApp for DesktopLiveApp {
         })
     }
 
-    fn undo(&self, path: Option<&Path>) -> Result<HistoryOutcome, HostError> {
+    fn undo(&self, photo: Option<&PhotoId>) -> Result<HistoryOutcome, HostError> {
         self.call(|reply| AgentRequest::Undo {
-            path: path.map(Path::to_path_buf),
+            photo: photo.cloned(),
             reply,
         })?
     }
 
-    fn redo(&self, path: Option<&Path>) -> Result<HistoryOutcome, HostError> {
+    fn redo(&self, photo: Option<&PhotoId>) -> Result<HistoryOutcome, HostError> {
         self.call(|reply| AgentRequest::Redo {
-            path: path.map(Path::to_path_buf),
+            photo: photo.cloned(),
             reply,
         })?
     }
@@ -133,10 +135,10 @@ impl LiveApp for DesktopLiveApp {
         self.call(AgentRequest::PackedStyleSkills)
     }
 
-    fn notify_sidecar_saved(&self, path: &Path) {
+    fn notify_sidecar_saved(&self, photo: &PhotoId) {
         if self
             .sender
-            .send(AgentRequest::SidecarSaved(path.to_path_buf()))
+            .send(AgentRequest::SidecarSaved(photo.clone()))
             .is_ok()
         {
             (self.wake)();
@@ -234,18 +236,9 @@ impl AgentBridge {
                     let state = LiveAppState {
                         current_folder: library.folder().map(Path::to_path_buf),
                         library_roots: library.library_roots().to_vec(),
-                        open_tabs: session
-                            .tabs()
-                            .ids()
-                            .iter()
-                            .map(|id| id.path.clone())
-                            .collect(),
-                        active_photo: session.document().map(|doc| doc.path.clone()),
-                        selection: library
-                            .selected_photos()
-                            .into_iter()
-                            .map(|id| id.path)
-                            .collect(),
+                        open_tabs: session.tabs().ids().to_vec(),
+                        active_photo: session.document().map(OpenDocument::photo_id),
+                        selection: library.selected_photos(),
                     };
                     let _ = reply.send(state);
                 }
@@ -255,7 +248,7 @@ impl AgentBridge {
                         let defaults = doc.default_recipe();
                         let has_edits = doc.is_dirty() || doc.edits.recipe() != &defaults;
                         LiveDocumentSnapshot {
-                            path: doc.path.clone(),
+                            id: doc.photo_id(),
                             revision: doc.edits.revision(),
                             recipe: doc.edits.recipe().clone(),
                             defaults,
@@ -268,27 +261,27 @@ impl AgentBridge {
                     let _ = reply.send(snapshot);
                 }
                 AgentRequest::ApplyRecipe {
-                    path,
+                    photo,
                     expected_revision,
                     recipe,
                     label,
                     reply,
                 } => {
                     let outcome = self.session.update(cx, |session, cx| {
-                        session.apply_agent_recipe(&path, expected_revision, recipe, &label, cx)
+                        session.apply_agent_recipe(&photo, expected_revision, recipe, &label, cx)
                     });
                     let _ = reply.send(outcome);
                 }
-                AgentRequest::Undo { path, reply } => {
+                AgentRequest::Undo { photo, reply } => {
                     let outcome = self
                         .session
-                        .update(cx, |session, cx| session.agent_undo(path.as_deref(), cx));
+                        .update(cx, |session, cx| session.agent_undo(photo.as_ref(), cx));
                     let _ = reply.send(outcome);
                 }
-                AgentRequest::Redo { path, reply } => {
+                AgentRequest::Redo { photo, reply } => {
                     let outcome = self
                         .session
-                        .update(cx, |session, cx| session.agent_redo(path.as_deref(), cx));
+                        .update(cx, |session, cx| session.agent_redo(photo.as_ref(), cx));
                     let _ = reply.send(outcome);
                 }
                 AgentRequest::Presets(reply) => {
@@ -305,10 +298,9 @@ impl AgentBridge {
                     let styles = self.session.read(cx).packed_style_skills().to_vec();
                     let _ = reply.send(styles);
                 }
-                AgentRequest::SidecarSaved(path) => {
-                    self.library.update(cx, |library, _| {
-                        library.notify_sidecar_saved(rohditor_sidecar::PhotoId::original(path))
-                    });
+                AgentRequest::SidecarSaved(photo) => {
+                    self.library
+                        .update(cx, |library, _| library.notify_sidecar_saved(photo));
                 }
             }
         }

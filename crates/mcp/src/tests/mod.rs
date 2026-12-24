@@ -13,6 +13,7 @@ mod presets;
 mod save_style;
 mod skills;
 mod style;
+mod virtual_copies;
 
 use std::fs;
 use std::path::{Path, PathBuf};

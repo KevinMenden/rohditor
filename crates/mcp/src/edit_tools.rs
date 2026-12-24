@@ -532,5 +532,5 @@ fn auto_tone_photo(
 }
 
 pub(crate) fn display(edits: &PhotoEdits) -> String {
-    edits.path.display().to_string()
+    edits.path().display().to_string()
 }

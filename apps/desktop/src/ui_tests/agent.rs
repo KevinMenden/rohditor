@@ -219,3 +219,44 @@ fn agent_history_refuses_an_unfinished_tool_modification() {
     });
     assert_eq!(after, before, "agent history changed the user's work");
 }
+
+#[test]
+#[ignore = "requires a wgpu adapter and ROHDITOR_RAW"]
+fn an_agent_edit_of_the_original_leaves_its_open_virtual_copy_alone() {
+    let Some((first, _)) = scratch_photos("agent-copy") else {
+        return;
+    };
+    let original = rohditor_sidecar::PhotoId::original(first);
+    let copy = rohditor_sidecar::create_copy(&original).expect("copy");
+    let mut harness = Harness::new();
+    harness.with_session(|session, cx| session.open_photo(copy.clone(), cx));
+    harness.wait_until("the copy", |session| session.document().is_some());
+
+    let mut apply = |photo: &rohditor_sidecar::PhotoId| {
+        harness.with_session(|session, cx| {
+            let edits = &session.document().expect("open").edits;
+            let mut recipe = edits.recipe().clone();
+            recipe.light.exposure_ev = 1.25;
+            let revision = edits.revision();
+            session.apply_agent_recipe(photo, revision, recipe, "Agent: test", cx)
+        })
+    };
+    assert!(matches!(
+        apply(&original),
+        rohditor_mcp::LiveApplyOutcome::NotOpen
+    ));
+    let rohditor_mcp::LiveApplyOutcome::Applied { changed, edits } = apply(&copy) else {
+        panic!("the copy is open");
+    };
+    assert!(changed);
+    assert_eq!(edits.id, copy);
+
+    harness
+        .with_session(|session, cx| session.agent_undo(Some(&original), cx))
+        .expect_err("the original is not open");
+    let undone = harness
+        .with_session(|session, cx| session.agent_undo(Some(&copy), cx))
+        .expect("the copy is open");
+    assert!(undone.changed);
+    assert!(undone.path.ends_with(".copy-2"), "{}", undone.path);
+}

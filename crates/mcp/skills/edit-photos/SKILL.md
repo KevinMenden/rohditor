@@ -16,6 +16,9 @@ not by its numbers.
   natural unless the user asks for a strong look.
 - "This photo" and "these photos" usually mean the `active` photo and the `selection` that
   `list_photos` returns when the app is open.
+- An entry with `copy_of` is a virtual copy: another version of that photo, with its own path and
+  edits. Change only the version the user means. "All photos" means the originals unless they say
+  otherwise.
 
 ## 2. Look before you change anything
 

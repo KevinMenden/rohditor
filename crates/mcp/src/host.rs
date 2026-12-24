@@ -29,10 +29,13 @@ use rohditor_engine::presets::Preset;
 use rohditor_engine::style_skills::{NewStyleSkill, StyleSkill, StyleSkills};
 use rohditor_image::DisplayRgbImage;
 use rohditor_raw::RawFileInfo;
+use rohditor_sidecar::PhotoId;
 use rohditor_sidecar::marks::PhotoMarks;
 use schemars::JsonSchema;
 use serde::Serialize;
 use thiserror::Error;
+
+use crate::photo_path::photo_path;
 
 /// The prefix of an undo label for a step made by an MCP agent.
 pub const AGENT_LABEL_PREFIX: &str = "Agent: ";
@@ -44,6 +47,10 @@ pub fn is_agent_step(label: Option<&str>) -> bool {
 }
 
 /// Photos and serves their metadata, **Recipes** and renders to the tools.
+///
+/// The `photo` a method takes is the path an agent names it by: that of the RAW file, or for a
+/// **Virtual copy** the one [`photo_path`] gives it. A copy is a photo of its own, and never
+/// stands in for its original.
 ///
 /// Every method blocks (decoding and rendering take a while), so the server
 /// calls them off its async threads.
@@ -191,6 +198,7 @@ pub struct HistoryOutcome {
 /// Photos to export, and how.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ExportRequest {
+    /// The paths that name the photos in the tools.
     pub photos: Vec<PathBuf>,
     pub settings: ExportSettings,
     /// File names, folder (next to each photo when `None`) and collision policy.
@@ -227,7 +235,7 @@ pub struct ListedPreset {
 /// A photo's recipe, with the defaults that "changed" and a reset are measured against.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PhotoEdits {
-    pub path: PathBuf,
+    pub id: PhotoId,
     /// The saved recipe; `None` for a photo that was never edited.
     pub saved: Option<EditRecipe>,
     /// The recipe a newly opened photo starts from: its As Shot white balance and the noise
@@ -236,6 +244,12 @@ pub struct PhotoEdits {
 }
 
 impl PhotoEdits {
+    /// The path that names the photo in the tools.
+    #[must_use]
+    pub fn path(&self) -> PathBuf {
+        photo_path(&self.id)
+    }
+
     /// The recipe the photo renders with: the saved one, else the defaults.
     #[must_use]
     pub fn recipe(&self) -> &EditRecipe {
@@ -258,15 +272,15 @@ pub struct PhotoListing {
     pub folders: Vec<PathBuf>,
     pub photos: Vec<PhotoEntry>,
     /// The photo currently open in the editor, if any.
-    pub active: Option<PathBuf>,
+    pub active: Option<PhotoId>,
     /// The photos currently selected in the editor, if any.
-    pub selection: Vec<PathBuf>,
+    pub selection: Vec<PhotoId>,
 }
 
-/// One photo of a listing.
+/// One photo or virtual copy of a listing.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PhotoEntry {
-    pub path: PathBuf,
+    pub id: PhotoId,
     pub marks: PhotoMarks,
     /// Whether the photo has a saved recipe.
     pub edited: bool,
@@ -275,7 +289,7 @@ pub struct PhotoEntry {
 /// What a host knows about one photo without rendering it.
 #[derive(Debug, Clone)]
 pub struct PhotoRecord {
-    pub path: PathBuf,
+    pub id: PhotoId,
     pub info: RawFileInfo,
     pub marks: PhotoMarks,
     /// The saved recipe; `None` for a photo that was never edited.

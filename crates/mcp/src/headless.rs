@@ -7,7 +7,7 @@ use std::time::Duration;
 use rohditor_core::{CancellationToken, CpuPipeline, LutSet, RenderOptions};
 use rohditor_edit::{AiMaskKind, EditRecipe, RasterMask, WhiteBalance};
 use rohditor_engine::batch_export::{
-    BatchEvent, BatchExport, BatchRequest, BatchSummary, RecipeSource, photo_info,
+    BatchEvent, BatchExport, BatchRequest, BatchSummary, RecipeSource, photo_info_for,
 };
 use rohditor_engine::export_choices::ExportChoices;
 use rohditor_engine::luts::LutStore;
@@ -25,12 +25,11 @@ use crate::host::{
     PhotoRecord, PresetListing, PreviewVariant,
 };
 use crate::jpeg::fit_long_edge;
+use crate::photo_path::photo_path;
 use crate::roots::Roots;
 
 /// Serves the RAW files below its root folders. Edits are saved to the photos' sidecars; the
 /// RAW files are never written.
-///
-/// Works on the original photo itself; **Virtual copies** can be added later.
 pub struct HeadlessHost {
     roots: Roots,
     disk: DiskStore,
@@ -89,15 +88,6 @@ impl HeadlessHost {
     fn preset_store(&self) -> PresetStore {
         PresetStore::load(self.config_directory.as_deref())
     }
-
-    /// The resolved path of a photo, which must be a file inside the roots.
-    fn photo_path(&self, photo: &Path) -> Result<PathBuf, HostError> {
-        let path = self.roots.resolve(photo)?;
-        if !path.is_file() {
-            return Err(HostError::NotAPhoto { path });
-        }
-        Ok(path)
-    }
 }
 
 impl PhotoHost for HeadlessHost {
@@ -110,8 +100,8 @@ impl PhotoHost for HeadlessHost {
     }
 
     fn photo(&self, photo: &Path) -> Result<PhotoRecord, HostError> {
-        let path = self.photo_path(photo)?;
-        self.disk.photo_record(&path)
+        let id = self.roots.resolve_photo(photo)?;
+        self.disk.photo_record(&id)
     }
 
     fn luts(&self, recipe: &EditRecipe) -> LutSet {
@@ -125,21 +115,21 @@ impl PhotoHost for HeadlessHost {
         max_long_edge: usize,
         cancel: &CancellationToken,
     ) -> Result<DisplayRgbImage<u8>, HostError> {
-        let path = self.photo_path(photo)?;
+        let id = self.roots.resolve_photo(photo)?;
         let image = match variant {
-            PreviewVariant::Camera => self.disk.camera_preview(&path)?,
+            PreviewVariant::Camera => self.disk.camera_preview(id.path())?,
             PreviewVariant::Edited | PreviewVariant::Unedited | PreviewVariant::Mask { .. } => self
                 .disk
-                .develop(&path, variant, None, max_long_edge, cancel)?,
+                .develop(&id, variant, None, max_long_edge, cancel)?,
         };
         // The develop already fits; the camera JPEG and a render that rounds up may not.
         fit_long_edge(image, max_long_edge)
-            .map_err(|error| HostError::failed("could not scale the preview of", &path, error))
+            .map_err(|error| HostError::failed("could not scale the preview of", id.path(), error))
     }
 
     fn edits(&self, photo: &Path, cancel: &CancellationToken) -> Result<PhotoEdits, HostError> {
-        let path = self.photo_path(photo)?;
-        self.disk.edits(&path, cancel)
+        let id = self.roots.resolve_photo(photo)?;
+        self.disk.edits(&id, cancel)
     }
 
     fn change_recipe(
@@ -149,8 +139,8 @@ impl PhotoHost for HeadlessHost {
         change: &mut dyn FnMut(&PhotoEdits) -> EditRecipe,
         cancel: &CancellationToken,
     ) -> Result<ChangedEdits, HostError> {
-        let path = self.photo_path(photo)?;
-        self.disk.change_recipe_on_disk(&path, change, cancel)
+        let id = self.roots.resolve_photo(photo)?;
+        self.disk.change_recipe_on_disk(&id, change, cancel)
     }
 
     fn find_ai_mask(
@@ -159,8 +149,8 @@ impl PhotoHost for HeadlessHost {
         kind: AiMaskKind,
         cancel: &CancellationToken,
     ) -> Result<RasterMask, HostError> {
-        let path = self.photo_path(photo)?;
-        self.disk.find_ai_mask(&path, None, None, kind, cancel)
+        let id = self.roots.resolve_photo(photo)?;
+        self.disk.find_ai_mask(&id, None, None, kind, cancel)
     }
 
     fn auto_white_balance(
@@ -168,8 +158,8 @@ impl PhotoHost for HeadlessHost {
         photo: &Path,
         cancel: &CancellationToken,
     ) -> Result<Option<WhiteBalance>, HostError> {
-        let path = self.photo_path(photo)?;
-        self.disk.auto_white_balance(&path, None, None, cancel)
+        let id = self.roots.resolve_photo(photo)?;
+        self.disk.auto_white_balance(&id, None, None, cancel)
     }
 
     fn presets(&self) -> Result<PresetListing, HostError> {
@@ -231,7 +221,7 @@ impl PhotoHost for HeadlessHost {
             .naming()
             .map_err(|error| refused(error.to_string()))?;
         let photos = (request.photos.iter())
-            .map(|photo| self.photo_path(photo))
+            .map(|photo| Ok(photo_path(&self.roots.resolve_photo(photo)?)))
             .collect::<Result<_, _>>()?;
         let folder = match &request.naming.folder {
             Some(folder) => {
@@ -261,10 +251,14 @@ impl PhotoHost for HeadlessHost {
         let naming = (request.naming.naming()).map_err(|error| HostError::Export {
             reason: error.to_string(),
         })?;
+        let photos = (request.photos.iter())
+            .map(|photo| {
+                let id = self.roots.resolve_photo(photo)?;
+                Ok(photo_info_for(self.disk.decoder().as_ref(), &id))
+            })
+            .collect::<Result<_, HostError>>()?;
         let batch = BatchRequest {
-            photos: (request.photos.iter())
-                .map(|photo| photo_info(self.disk.decoder().as_ref(), photo))
-                .collect(),
+            photos,
             settings: request.settings,
             naming,
             render_options: self.disk.render_options(),

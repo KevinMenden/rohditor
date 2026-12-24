@@ -210,7 +210,7 @@ fn add_mask_to(
     // Checked first, so that the model does not run for a mask that would not fit.
     let edits = host.edits(path, cancel)?;
     let refused = |reason: String| HostError::InvalidRecipe {
-        path: edits.path.clone(),
+        path: edits.path(),
         reason,
     };
     ai_mask_room(edits.recipe()).map_err(|limit| refused(limit.to_string()))?;
@@ -283,7 +283,7 @@ fn set_layer_parameters(
     };
     let result = host.change_recipe(path, &label(&request.parameters), &mut change, cancel)?;
     let no_layer = || HostError::NoMaskLayer {
-        path: result.edits.path.clone(),
+        path: result.edits.path(),
         layer: id,
     };
     let patch = patched.ok_or_else(no_layer)?;
@@ -380,7 +380,7 @@ fn invert_layer(
         let recipe = edits.recipe();
         let Some(layer) = recipe.local.layer(id) else {
             failure = Some(HostError::NoMaskLayer {
-                path: edits.path.clone(),
+                path: edits.path(),
                 layer: id,
             });
             return recipe.clone();
@@ -389,7 +389,7 @@ fn invert_layer(
             Some(index) if index < layer.components.len() => index,
             Some(index) => {
                 failure = Some(HostError::InvalidRecipe {
-                    path: edits.path.clone(),
+                    path: edits.path(),
                     reason: format!(
                         "mask layer {id} has {} component(s), no component {index}",
                         layer.components.len()
@@ -400,7 +400,7 @@ fn invert_layer(
             None if layer.components.len() == 1 => 0,
             None => {
                 failure = Some(HostError::InvalidRecipe {
-                    path: edits.path.clone(),
+                    path: edits.path(),
                     reason: format!(
                         "mask layer {id} has {} components; pass the 0-based component index to invert",
                         layer.components.len()
@@ -426,7 +426,7 @@ fn invert_layer(
         return Err(error);
     }
     let component = target_component.ok_or_else(|| HostError::NoMaskLayer {
-        path: result.edits.path.clone(),
+        path: result.edits.path(),
         layer: id,
     })?;
     Ok(MaskInverted {
@@ -461,7 +461,7 @@ fn remove_layer(
     let label = format!("{AGENT_LABEL_PREFIX}remove mask");
     let result = host.change_recipe(path, &label, &mut change, cancel)?;
     let no_layer = || HostError::NoMaskLayer {
-        path: result.edits.path.clone(),
+        path: result.edits.path(),
         layer: id,
     };
     let layer = removed.ok_or_else(no_layer)?;

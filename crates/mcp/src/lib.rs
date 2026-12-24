@@ -29,6 +29,7 @@ mod mask_tools;
 mod masks;
 mod match_tool;
 mod parameters;
+mod photo_path;
 mod preset_tools;
 mod prompts;
 mod report;
@@ -58,9 +59,7 @@ pub use host::{
     is_agent_step,
 };
 pub use info::{Marks, PhotoInfo, PhotoList, PhotoSummary};
-pub use live::{
-    LiveApp, LiveAppState, LiveApplyOutcome, LiveDocumentSnapshot, LiveHost, same_path,
-};
+pub use live::{LiveApp, LiveAppState, LiveApplyOutcome, LiveDocumentSnapshot, LiveHost};
 pub use mask_tools::{
     AddMaskRequest, AddedMask, MaskInverted, MaskKind, MaskParametersSet, RemoveMaskRequest,
     RemovedMask, SetMaskInvertedRequest, SetMaskParametersRequest,
@@ -70,6 +69,7 @@ pub use parameters::{
     MaskParameterDescription, PARAMETERS_URI, ParameterCatalogue, ParameterDescription,
     SectionDescription,
 };
+pub use photo_path::{photo_path, same_photo};
 pub use preset_tools::{Applied, PresetList, PresetSummary, SettingsApplied};
 pub use report::{
     CropSummary, EditsReport, GeometrySummary, LensSummary, MaskSummary, OtherEdits,
