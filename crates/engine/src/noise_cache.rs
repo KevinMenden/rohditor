@@ -15,10 +15,11 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use rohditor_core::{
-    NOISE_ESTIMATOR_VERSION, NoiseProfile, OutputPolicy, RawCropPolicy, RenderOptions,
-    noise_estimate_options,
+    CpuPipeline, NOISE_ESTIMATOR_VERSION, NoiseProfile, OutputPolicy, RawCropPolicy, RenderOptions,
+    estimate_noise_profile, noise_estimate_options,
 };
-use rohditor_raw::{RawFileInfo, SourceIdentity};
+use rohditor_edit::EditRecipe;
+use rohditor_raw::{RawFileInfo, RawFrame, SourceIdentity};
 use serde::{Deserialize, Serialize};
 
 use rohditor_sidecar::write_transactionally;
@@ -50,6 +51,34 @@ impl NoiseCache {
             file: self.root.join(format!("{}.json", inputs.hash())),
             inputs,
         })
+    }
+}
+
+/// The noise profile of a photo: the one in `cache`, or a new estimate, which goes into it. `None`
+/// for a frame that is too small to profile, and when the estimate fails.
+pub(crate) fn noise_profile(
+    cache: Option<&NoiseCache>,
+    pipeline: &CpuPipeline,
+    source: &Path,
+    frame: &RawFrame,
+    options: RenderOptions,
+) -> Option<NoiseProfile> {
+    let entry = cache.and_then(|cache| cache.entry(source, &frame.info, options));
+    if let Some(stored) = entry.as_ref().and_then(NoiseCacheEntry::load) {
+        return stored;
+    }
+    let options = noise_estimate_options(options);
+    match estimate_noise_profile(pipeline, frame, &EditRecipe::default(), options) {
+        Ok(profile) => {
+            if let Some(entry) = &entry {
+                entry.store(profile.as_ref());
+            }
+            profile
+        }
+        Err(error) => {
+            tracing::warn!(%error, "noise estimate failed; noise reduction stays off");
+            None
+        }
     }
 }
 

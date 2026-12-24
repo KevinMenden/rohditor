@@ -55,6 +55,9 @@ class _ViewerPageState extends State<ViewerPage> with WidgetsBindingObserver {
   Future<void> _written = Future.value();
   bool _changed = false;
 
+  /// Outlives the page, so that a change that fails to be saved after it closed is reported too.
+  late ScaffoldMessengerState _messenger;
+
   /// Long edge in device pixels of the photo fitted to the screen.
   int _fittedEdge = 0;
 
@@ -64,6 +67,12 @@ class _ViewerPageState extends State<ViewerPage> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     _transform.addListener(_renderIfNeeded);
     unawaited(_load());
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _messenger = ScaffoldMessenger.of(context);
   }
 
   @override
@@ -118,9 +127,10 @@ class _ViewerPageState extends State<ViewerPage> with WidgetsBindingObserver {
         await write();
       } catch (error) {
         debugPrint('viewer: saving ${widget.photo.name}: $error');
-        if (!mounted) return;
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('Could not save: $error')));
+        if (!_messenger.mounted) return;
+        _messenger.showSnackBar(
+          SnackBar(content: Text('Could not save: $error')),
+        );
       }
     });
   }

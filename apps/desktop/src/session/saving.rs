@@ -305,8 +305,12 @@ impl Session {
             .as_ref()
             .filter(|document| document.path == raw_file)
             .and_then(|document| document.frame.as_ref());
-        self.smart_previews
-            .refresh(raw_file.to_owned(), frame, settings.demosaic());
+        self.smart_previews.refresh(
+            raw_file.to_owned(),
+            frame,
+            settings.demosaic(),
+            settings.auto_noise_reduction(),
+        );
     }
 }
 

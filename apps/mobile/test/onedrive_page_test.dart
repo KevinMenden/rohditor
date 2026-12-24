@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -6,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:rohditor_mobile/cloud/folder_picker.dart';
 import 'package:rohditor_mobile/cloud/onedrive_account.dart';
 import 'package:rohditor_mobile/cloud/onedrive_page.dart';
+import 'package:rohditor_mobile/cloud/photo_sync.dart';
 import 'package:rohditor_mobile/src/rust/api.dart';
 import 'package:rohditor_mobile/src/rust/frb_generated.dart';
 
@@ -20,6 +22,7 @@ void main() {
   final rust = FakeRust();
   late FakeAppAuth appAuth;
   late OneDriveAccount account;
+  late PhotoSync sync;
 
   setUpAll(() => RustLib.initMock(api: rust));
   setUp(() {
@@ -35,11 +38,25 @@ void main() {
       };
     appAuth = FakeAppAuth();
     account = OneDriveAccount(appAuth: appAuth, now: () => appAuth.now);
+    rust
+      ..syncRoot = Directory.systemTemp.createTempSync('rohditor')
+      ..onSync = null
+      ..syncs.clear()
+      ..syncStatus = const SyncStatus(pending: []);
+    sync = PhotoSync(account: account, root: '/cloud', localFolder: '/photos');
+  });
+  tearDown(() {
+    sync.dispose();
+    rust.syncRoot!.deleteSync(recursive: true);
   });
 
   Future<void> show(WidgetTester tester) async {
     await account.load();
-    await tester.pumpWidget(MaterialApp(home: OneDrivePage(account: account)));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: OneDrivePage(account: account, sync: sync),
+      ),
+    );
   }
 
   Future<void> tap(WidgetTester tester, String text) async {
@@ -150,6 +167,68 @@ void main() {
     await tap(tester, 'Sign in');
     expect(find.textContaining('Could not sign in'), findsNothing);
     expect(find.text('Sign in'), findsOneWidget);
+  });
+
+  testWidgets('a chosen folder is synced, and the page says how it went', (
+    tester,
+  ) async {
+    rust.onSync = (_) async => syncOutcome(
+      skipped: [
+        const SkippedSidecar(
+          name: 'a.ARW.rohdit',
+          reason: SyncSkipReason.damagedInCloud,
+        ),
+      ],
+    );
+    await openPicker(tester);
+    expect(find.text('Sync now'), findsNothing);
+    await tap(tester, 'Use this folder');
+    expect(rust.syncs.single.settings.cloudFolder, 'root');
+    expect(find.text('Not synced yet'), findsOneWidget);
+    expect(find.text('a.ARW.rohdit'), findsOneWidget);
+    expect(find.text('The file in OneDrive cannot be read'), findsOneWidget);
+
+    final today = DateTime.now();
+    rust
+      ..onSync = null
+      ..syncStatus = SyncStatus(
+        pending: const [],
+        lastSuccess: today.millisecondsSinceEpoch ~/ 1000,
+      );
+    await tap(tester, 'Sync now');
+    final time = TimeOfDay.fromDateTime(today);
+    expect(
+      find.text(
+        'Last synced ${const DefaultMaterialLocalizations().formatTimeOfDay(time)}',
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('a.ARW.rohdit'), findsNothing);
+
+    rust
+      ..onSync = ((_) async =>
+          syncOutcome(end: SyncEnd.failed, error: 'No connection'))
+      ..syncStatus = const SyncStatus(pending: ['a.ARW.rohdit']);
+    await tap(tester, 'Sync now');
+    expect(find.text('1 photo waiting to sync'), findsOneWidget);
+    expect(find.textContaining('No connection'), findsOneWidget);
+    // Stops trying again.
+    await tap(tester, 'Sign out');
+  });
+
+  testWidgets('the space for photos can be changed', (tester) async {
+    await openPicker(tester);
+    await tap(tester, 'Use this folder');
+    await tap(tester, '2 GB');
+    await tester.tap(find.text('5 GB').last);
+    await tester.pumpAndSettle();
+    final limits = rust.syncs.map((s) => s.settings.previewCacheMegabytes);
+    expect(limits, [2000, 5000]);
+
+    final restarted = PhotoSync(account: account, root: '', localFolder: '');
+    await restarted.load();
+    expect(restarted.cacheMegabytes, 5000);
+    restarted.dispose();
   });
 
   testWidgets('signing out brings the sign-in button back', (tester) async {

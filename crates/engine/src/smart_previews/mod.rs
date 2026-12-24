@@ -13,8 +13,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use rohditor_core::{
-    CancellationToken, CpuPipeline, PipelineError, StartingWhiteBalance, starting_recipe,
-    upstream_hash,
+    CancellationToken, CpuPipeline, PipelineError, RenderOptions, unedited_recipe, upstream_hash,
+    with_default_noise_reduction,
 };
 use rohditor_demosaic::DemosaicAlgorithm;
 use rohditor_edit::EditRecipe;
@@ -25,6 +25,8 @@ use rohditor_smartpreview::{
     smart_preview_path, write_smart_preview_bytes,
 };
 use thiserror::Error;
+
+use crate::noise_cache::{NoiseCache, noise_profile};
 
 pub use writer::SmartPreviewWriter;
 
@@ -43,11 +45,14 @@ pub enum RefreshError {
     File(#[from] SmartPreviewError),
 }
 
-/// Checks and writes smart previews with one demosaic, which is not part of a recipe.
+/// Checks and writes smart previews with settings that are not part of a recipe.
 pub struct SmartPreviews {
     pub pipeline: CpuPipeline,
     pub decoder: Arc<dyn RawDecoder>,
     pub demosaic: DemosaicAlgorithm,
+    /// Whether a photo without a saved edit starts with automatic noise reduction, as in the editor.
+    pub automatic_noise_reduction: bool,
+    pub noise_cache: Option<NoiseCache>,
 }
 
 impl SmartPreviews {
@@ -58,10 +63,20 @@ impl SmartPreviews {
     ///
     /// When the saved edit cannot be read.
     pub fn is_current(&self, raw_file: &Path) -> Result<bool, RefreshError> {
-        let recipe = saved_recipe(raw_file)?;
+        let saved = saved_recipe(raw_file)?;
+        let Ok(metadata) = read_smart_preview_metadata(&destination(raw_file)?) else {
+            return Ok(false);
+        };
+        let recipe = match saved {
+            Some(recipe) => recipe,
+            // Written for an edit, or with the other setting.
+            None if metadata.starting_chroma.is_some() != self.automatic_noise_reduction => {
+                return Ok(false);
+            }
+            None => unedited_recipe(metadata.starting_chroma),
+        };
         let expected = upstream_hash(&recipe, &self.pipeline.demosaic_key(self.demosaic));
-        Ok(read_smart_preview_metadata(&destination(raw_file)?)
-            .is_ok_and(|metadata| metadata.upstream_hash == expected))
+        Ok(metadata.upstream_hash == expected)
     }
 
     /// Develop `raw_file` with its saved edit and write its smart preview, replacing an older one.
@@ -89,14 +104,30 @@ impl SmartPreviews {
         frame: Option<Arc<RawFrame>>,
         cancellation: &CancellationToken,
     ) -> Result<SmartPreview, RefreshError> {
-        let recipe = saved_recipe(raw_file)?;
+        let saved = saved_recipe(raw_file)?;
         let frame = match frame {
             Some(frame) => frame,
             None => Arc::new(self.decoder.decode(raw_file)?),
         };
-        Ok(self
-            .pipeline
-            .develop_smart_preview(&frame, &recipe, self.demosaic, cancellation)?)
+        let starting_chroma = (saved.is_none() && self.automatic_noise_reduction)
+            .then(|| self.automatic_chroma(raw_file, &frame));
+        let recipe = saved.unwrap_or_else(|| unedited_recipe(starting_chroma));
+        let preview =
+            (self.pipeline).develop_smart_preview(&frame, &recipe, self.demosaic, cancellation)?;
+        Ok(preview.with_starting_chroma(starting_chroma))
+    }
+
+    /// The color noise reduction that the editor starts this photo with.
+    fn automatic_chroma(&self, raw_file: &Path, frame: &RawFrame) -> f32 {
+        let options = RenderOptions {
+            demosaic: self.demosaic,
+            ..RenderOptions::default()
+        };
+        let cache = self.noise_cache.as_ref();
+        let profile = noise_profile(cache, &self.pipeline, raw_file, frame, options);
+        with_default_noise_reduction(EditRecipe::default(), profile.as_ref())
+            .noise_reduction
+            .chroma
     }
 }
 
@@ -109,12 +140,8 @@ fn destination(raw_file: &Path) -> Result<PathBuf, RefreshError> {
     smart_preview_path(raw_file).ok_or_else(|| RefreshError::NoFileName(raw_file.to_owned()))
 }
 
-/// The photo's saved edit, or the one the phone shows an unedited photo with. That one leaves out
-/// the automatic noise reduction an open photo may start with: it is in no sidecar, so with it the
-/// phone would take the smart preview for an outdated one.
-fn saved_recipe(raw_file: &Path) -> Result<EditRecipe, SidecarError> {
-    let saved = load_recipe(&PhotoId::original(raw_file))?;
-    Ok(saved.unwrap_or_else(|| starting_recipe(StartingWhiteBalance::AsShot, None)))
+fn saved_recipe(raw_file: &Path) -> Result<Option<EditRecipe>, SidecarError> {
+    load_recipe(&PhotoId::original(raw_file))
 }
 
 #[cfg(test)]

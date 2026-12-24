@@ -112,13 +112,14 @@ impl SyncFolder<'_> {
             report,
         };
         run.restore_lost_folder()?;
+        run.remove_partial_previews()?;
         let changes = run.remote_changes()?;
         run.apply_sidecar_changes(&changes.latest)?;
         run.apply_preview_changes(&changes.latest)?;
+        run.sort_out_unknown_previews()?;
         // Everything the list says is done, or in the state to be done.
         run.state.cursor = Some(changes.cursor);
         run.push_sidecars()?;
-        run.sort_out_unknown_previews()?;
         run.fill_preview_cache()?;
         run.state.last_success = Some(unix_time());
         Ok(())

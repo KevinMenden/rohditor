@@ -119,7 +119,9 @@ class OneDriveAccount extends ChangeNotifier {
   /// Forget the account and the folder. What the browser knows about the account stays there.
   Future<void> signOut() => _endSession();
 
+  /// Does nothing when nobody is signed in any more: the folder belongs to the account that was.
   Future<void> chooseFolder(CloudFolder folder) async {
+    if (!signedIn) return;
     _folder = folder;
     notifyListeners();
     await _storage.write(

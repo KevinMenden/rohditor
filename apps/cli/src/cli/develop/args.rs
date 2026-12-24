@@ -13,7 +13,9 @@ use rohditor_edit::{
 };
 
 use crate::cli::args::{parse_fit_box, parse_output_sharpening};
+use crate::cli::develop::plugin_edits::PluginRequest;
 use crate::cli::model::NeuralArgs;
+use crate::cli::plugin::PluginsDirArgs;
 use crate::cli::values::{
     CliBitDepth, CliColorSpace, CliCropPolicy, CliDemosaic, CliHighlightMethod, CliMetadata,
     CliOrientation, CliOutputGamut, CliRenderingProfile, CliTiffCompression, ExportProcessor,
@@ -31,6 +33,39 @@ pub(in crate::cli) struct DevelopArguments {
     /// sRGB destination (`.jpg`, `.jpeg`, or `.png`).
     #[arg(value_name = "OUTPUT")]
     pub(in crate::cli) output: PathBuf,
+
+    /// Develop with a saved recipe instead of the edit options below, which cannot be combined
+    /// with it. Any `.rohdit` sidecar can serve as one, and it is used as saved, like
+    /// `rohditor-cli export` does. `--plugin` adds to its plugin edits.
+    #[arg(
+        long,
+        value_name = "FILE.rohdit",
+        conflicts_with_all = [
+            "exposure", "contrast", "highlights", "shadows", "whites", "blacks", "tone_points",
+            "saturation", "vibrance", "lut", "lut_amount", "highlight_reconstruction",
+            "highlight_clip_threshold", "highlight_detection_threshold", "white_balance",
+            "camera_profile", "false_color_steps", "defringe_purple", "defringe_purple_hue",
+            "defringe_green", "defringe_green_hue", "chroma_nr", "luma_nr", "luma_nr_detail",
+            "neural_denoise", "capture_sharpening", "capture_amount", "capture_radius",
+            "capture_noise_protection", "rendering_profile", "temperature", "tint",
+            "lens_profile", "no_lens_distortion", "no_lens_vignetting", "no_lens_tca",
+            "orientation",
+        ]
+    )]
+    pub(in crate::cli) recipe: Option<PathBuf>,
+
+    /// Apply an adjustment of a plugin, for example
+    /// `rohditor.bw-mixer:red=0.6,normalize=false`. Repeat for more; they run in this order.
+    ///
+    /// ID is the plugin's id (see `rohditor-cli plugin list`), followed by `/ADJUSTMENT` when the
+    /// plugin has more than one adjustment. A slider takes a number, a toggle `true` or `false`,
+    /// and a choice the name of an option or its position, counted from 0. Controls left out keep
+    /// their defaults. Runs on the CPU.
+    #[arg(long = "plugin", value_name = "ID[/ADJUSTMENT][:KEY=VALUE,...]")]
+    pub(in crate::cli) plugin_edits: Vec<PluginRequest>,
+
+    #[command(flatten)]
+    pub(in crate::cli) plugins: PluginsDirArgs,
 
     /// Exposure compensation in stops (-5 to +5).
     #[arg(long, default_value_t = EXPOSURE_EV_RANGE.neutral, allow_hyphen_values = true)]
@@ -282,4 +317,70 @@ fn parse_pair(value: &str, expected: &str) -> Result<[f32; 2], String> {
             .map_err(|error| error.to_string())
     };
     Ok([parse(start)?, parse(end)?])
+}
+
+#[cfg(test)]
+mod tests {
+    use clap::{CommandFactory, Parser};
+
+    use crate::cli::args::Cli;
+
+    #[test]
+    fn a_saved_recipe_is_not_mixed_with_edit_options_but_takes_plugins() {
+        let parse = |extra: &[&str]| {
+            let develop = ["rohditor-cli", "develop", "a.arw", "a.jpg"];
+            Cli::try_parse_from([&develop[..], &["--recipe", "a.arw.rohdit"], extra].concat())
+        };
+        assert!(parse(&["--plugin", "p:gain=1", "--demosaic", "rcd"]).is_ok());
+        for edit in [
+            &["--exposure", "1"][..],
+            &["--lut", "Film"],
+            &["--rendering-profile", "neutral"],
+            &["--no-lens-tca"],
+        ] {
+            assert!(parse(edit).is_err(), "{edit:?}");
+        }
+    }
+
+    /// `--recipe` replaces the edit options, so one that did not conflict would be ignored. A new
+    /// option either conflicts or, when it does not edit the recipe, is listed here.
+    #[test]
+    fn every_option_conflicts_with_a_saved_recipe_or_is_not_an_edit() {
+        let not_edits = [
+            "file",
+            "output",
+            "recipe",
+            "plugin_edits",
+            "plugins_dir",
+            "output_gamut",
+            "color_space",
+            "processor",
+            "crop",
+            "demosaic",
+            "model",
+            "cpu",
+            "jpeg_quality",
+            "hdr_headroom",
+            "bit_depth",
+            "tiff_compression",
+            "long_edge",
+            "fit",
+            "output_sharpen",
+            "dither",
+            "metadata",
+            "force",
+        ];
+        let cli = Cli::command();
+        let develop = cli.find_subcommand("develop").expect("develop command");
+        let recipe = (develop.get_arguments())
+            .find(|argument| argument.get_id() == "recipe")
+            .expect("--recipe");
+        let conflicts = develop.get_arg_conflicts_with(recipe);
+        for argument in develop.get_arguments() {
+            let id = argument.get_id();
+            let conflicts = conflicts.iter().any(|other| other.get_id() == id);
+            let not_edit = not_edits.iter().any(|other| id == other);
+            assert!(conflicts != not_edit, "classify the option {id}");
+        }
+    }
 }

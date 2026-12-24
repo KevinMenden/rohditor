@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'cloud/onedrive_account.dart';
+import 'cloud/photo_sync.dart';
 import 'library/library_page.dart';
 import 'src/rust/frb_generated.dart';
 
@@ -13,19 +14,26 @@ Future<void> main() async {
   await RustLib.init();
   final photos = await _photoFolder();
   final cache = await getApplicationCacheDirectory();
+  final support = await getApplicationSupportDirectory();
   final account = OneDriveAccount();
+  final sync = PhotoSync(
+    account: account,
+    root: '${support.path}/cloud',
+    localFolder: photos.path,
+  );
+  unawaited(sync.load());
   unawaited(account.load());
   runApp(
     PhoneApp(
-      photoFolder: photos.path,
       thumbnailFolder: '${cache.path}/thumbs',
       account: account,
+      sync: sync,
     ),
   );
 }
 
-/// Where smart previews and sidecars are read from until the app can sync: a folder that a
-/// computer can write to over USB (`README.md` says how).
+/// Where smart previews and sidecars are read from while no OneDrive folder is chosen: a folder
+/// that a computer can write to over USB (`README.md` says how).
 Future<Directory> _photoFolder() async {
   final shared = Platform.isAndroid
       ? await getExternalStorageDirectory()
@@ -37,14 +45,14 @@ Future<Directory> _photoFolder() async {
 class PhoneApp extends StatelessWidget {
   const PhoneApp({
     super.key,
-    required this.photoFolder,
     required this.thumbnailFolder,
     required this.account,
+    required this.sync,
   });
 
-  final String photoFolder;
   final String thumbnailFolder;
   final OneDriveAccount account;
+  final PhotoSync sync;
 
   @override
   Widget build(BuildContext context) {
@@ -52,9 +60,9 @@ class PhoneApp extends StatelessWidget {
       title: 'Rohditor',
       theme: ThemeData.dark(),
       home: LibraryPage(
-        photoFolder: photoFolder,
         thumbnailFolder: thumbnailFolder,
         account: account,
+        sync: sync,
       ),
     );
   }

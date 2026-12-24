@@ -115,6 +115,7 @@ impl Renderer {
             revision: document.edits.revision(),
             options: self.preview_options(),
             plugins: self.plugins.clone(),
+            dragging: document.edits.gesture_active(),
             histogram_always: false,
         };
         let (result, outcome) = operation(

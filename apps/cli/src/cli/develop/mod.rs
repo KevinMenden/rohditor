@@ -1,8 +1,10 @@
-//! The `develop` subcommand: build a recipe from the arguments, render and export.
+//! The `develop` subcommand: build a recipe from the arguments or load a saved one, render and
+//! export.
 
 mod args;
 mod arguments;
 mod gain_map;
+mod plugin_edits;
 mod recipe;
 mod report;
 
@@ -11,7 +13,6 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use anyhow::{Context, Result, bail};
-use rohditor_app_dirs::AppDirs;
 use rohditor_core::{
     CpuPipeline, ExportFormat, ExportImage, ExportReport, ExportSettings, LutSet, OpticsService,
     RenderOptions, export_image, paths_refer_to_same_file, resolve_camera_color,
@@ -21,9 +22,9 @@ use rohditor_edit::{
 };
 use rohditor_engine::pipeline::session_plugin_set;
 use rohditor_engine::plugins::PluginRegistry;
-use rohditor_engine::settings;
 use rohditor_gpu::{ExportRender, ExportRequest, FallbackExporter};
 use rohditor_raw::{RawDecoder, RawFileInfo, RawFrame, RawlerDecoder};
+use rohditor_sidecar::load_recipe_file;
 
 use super::look_report::fit_recipe_camera_tone;
 use super::lut;
@@ -41,18 +42,22 @@ use report::{Written, cpu_report, gpu_report};
 pub(super) fn develop(arguments: &DevelopArguments) -> Result<()> {
     let (file, output) = (arguments.file.as_path(), arguments.output.as_path());
     let settings = checked_export_settings(arguments)?;
-    let mut recipe = recipe_from_arguments(arguments)?;
-    let directories = AppDirs::locate();
-    let app_settings = settings::load(directories.config.as_deref()).settings;
-    let plugins = PluginRegistry::discover(
-        directories.plugins().as_deref(),
-        directories.plugin_cache().as_deref(),
-        &app_settings,
-    );
-    let mut pipeline = pipeline_for(&recipe, arguments)?.with_plugins(session_plugin_set(&plugins));
-    if let Some(name) = &arguments.lut {
-        pipeline = pipeline.with_luts(choose_lut(&mut recipe, name, arguments.lut_amount)?);
+    let mut recipe = match &arguments.recipe {
+        Some(path) => load_recipe_file(path).context("could not load --recipe")?,
+        None => recipe_from_arguments(arguments)?,
+    };
+    let plugins = arguments.plugins.discover()?;
+    plugin_edits::append(&mut recipe, &arguments.plugin_edits, &plugins)?;
+    for warning in plugins.check_recipe(&recipe) {
+        eprintln!("warning: {warning}");
     }
+    let luts = match &arguments.lut {
+        Some(name) => choose_lut(&mut recipe, name, arguments.lut_amount)?,
+        None => saved_lut(&recipe),
+    };
+    let pipeline = pipeline_for(&recipe, arguments, &plugins)?
+        .with_plugins(session_plugin_set(&plugins))
+        .with_luts(luts);
 
     let decoder = RawlerDecoder::default();
     let decode_started = Instant::now();
@@ -60,9 +65,12 @@ pub(super) fn develop(arguments: &DevelopArguments) -> Result<()> {
         .decode(file)
         .with_context(|| format!("could not decode {} for development", file.display()))?;
     let decode_time = decode_started.elapsed();
-    resolve_white_balance(&mut recipe, arguments, &frame)?;
-    if recipe.rendering.profile == RenderingProfileSelection::MATCHED {
-        fit_recipe_camera_tone(&decoder, &pipeline, file, &frame, &mut recipe)?;
+    // A saved recipe already holds its white balance and camera look.
+    if arguments.recipe.is_none() {
+        resolve_white_balance(&mut recipe, arguments, &frame)?;
+        if recipe.rendering.profile == RenderingProfileSelection::MATCHED {
+            fit_recipe_camera_tone(&decoder, &pipeline, file, &frame, &mut recipe)?;
+        }
     }
 
     let request = ExportRequest {
@@ -151,7 +159,11 @@ fn checked_export_settings(arguments: &DevelopArguments) -> Result<ExportSetting
 
 /// The pipeline `recipe` needs: with the bundled Lensfun database when it asks for a Lensfun
 /// profile, and with the neural demosaic model when the arguments select it.
-fn pipeline_for(recipe: &EditRecipe, arguments: &DevelopArguments) -> Result<CpuPipeline> {
+fn pipeline_for(
+    recipe: &EditRecipe,
+    arguments: &DevelopArguments,
+    plugins: &PluginRegistry,
+) -> Result<CpuPipeline> {
     let pipeline = match recipe.optics.profile {
         // Embedded corrections need no profile database.
         LensProfileSelection::Off | LensProfileSelection::Embedded => CpuPipeline::default(),
@@ -162,7 +174,7 @@ fn pipeline_for(recipe: &EditRecipe, arguments: &DevelopArguments) -> Result<Cpu
         }
     };
     Ok(match arguments.demosaic {
-        CliDemosaic::Neural => pipeline.with_neural(arguments.neural.load()?),
+        CliDemosaic::Neural => pipeline.with_neural(arguments.neural.load(plugins)?),
         _ => pipeline,
     })
 }
@@ -181,6 +193,15 @@ fn choose_lut(recipe: &mut EditRecipe, name: &str, amount: f32) -> Result<LutSet
         (luts, None) => Ok(luts),
         (_, Some(warning)) => bail!("{warning}"),
     }
+}
+
+/// The LUT a saved `recipe` uses. As in every export, a missing one is only a warning.
+fn saved_lut(recipe: &EditRecipe) -> LutSet {
+    let (luts, warning) = lut::installed().load_for(recipe);
+    if let Some(warning) = warning {
+        eprintln!("warning: {warning}");
+    }
+    luts
 }
 
 /// Set the white balance of `recipe` from the arguments, relative to the as-shot balance of

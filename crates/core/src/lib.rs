@@ -146,7 +146,7 @@ pub use sharpening::{
     CAPTURE_SHARPENING_ALGORITHM_VERSION, CAPTURE_SHARPENING_FLOOR, CAPTURE_SHARPENING_ITERATIONS,
     CaptureReferencePlanes, CaptureSharpeningContract,
 };
-pub use smart_preview::{SMART_PREVIEW_PIPELINE_VERSION, upstream_hash};
+pub use smart_preview::{SMART_PREVIEW_PIPELINE_VERSION, unedited_recipe, upstream_hash};
 pub use white_balance::{
     WHITE_BALANCE_ALGORITHM_VERSION, WhiteBalanceCoordinates,
     camera_gains_from_as_shot_coordinates, coordinates_from_camera_gains_relative_to_as_shot,

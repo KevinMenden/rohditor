@@ -5,12 +5,16 @@ import 'package:material_ui/material_ui.dart';
 import '../src/rust/api.dart';
 import 'folder_picker.dart';
 import 'onedrive_account.dart';
+import 'photo_sync.dart';
+import 'sync_section.dart';
 
-/// Signing in to OneDrive and out again, and choosing the folder that holds the photos.
+/// Signing in to OneDrive and out again, choosing the folder that holds the photos, and how their
+/// sync is going.
 class OneDrivePage extends StatefulWidget {
-  const OneDrivePage({super.key, required this.account});
+  const OneDrivePage({super.key, required this.account, required this.sync});
 
   final OneDriveAccount account;
+  final PhotoSync sync;
 
   @override
   State<OneDrivePage> createState() => _OneDrivePageState();
@@ -74,7 +78,7 @@ class _OneDrivePageState extends State<OneDrivePage> {
       children: [
         const Text(
           'Sign in to your personal Microsoft account and choose the folder that holds your '
-          'photos. Rohditor cannot sync them yet.',
+          'photos. Your edits are synced with it while the app is open.',
         ),
         const SizedBox(height: 16),
         if (error != null) ...[
@@ -93,6 +97,7 @@ class _OneDrivePageState extends State<OneDrivePage> {
             trailing: const Icon(Icons.chevron_right),
             onTap: () => unawaited(_chooseFolder()),
           ),
+          if (account.folder != null) SyncSection(sync: widget.sync),
           const SizedBox(height: 16),
           OutlinedButton(
             onPressed: () => unawaited(account.signOut()),
