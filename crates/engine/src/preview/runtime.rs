@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use rohditor_core::{PluginSet, PreviewOptions, StageTimings, cpu_only_stage_reason};
 use rohditor_edit::EditRecipe;
-use rohditor_gpu::{GpuDisplayReadback, GpuPreviewFrame};
+use rohditor_gpu::{GpuDisplayReadback, GpuPreviewError, GpuPreviewFrame};
 use rohditor_raw::RawFrame;
 use tracing::{info, warn};
 
@@ -491,10 +491,8 @@ impl PreviewRuntime {
         frame: GpuPreviewFrame,
         request: &PreviewRequest,
         render: ResidentRender,
-    ) -> Result<GpuPreviewFrame, String> {
-        let runtime = self.gpu.as_mut().ok_or_else(|| {
-            "the GPU processor is no longer active while applying edits".to_owned()
-        })?;
+    ) -> Result<GpuPreviewFrame, GpuPreviewError> {
+        let runtime = (self.gpu.as_mut()).ok_or_else(|| processor_gone("applying edits"))?;
         // Loaded for every render: a LUT can be installed or removed without a new recipe.
         let (luts, _) = coordinator.luts().load_for(&request.recipe);
         let processor = runtime.processor_with_luts(luts);
@@ -502,15 +500,17 @@ impl PreviewRuntime {
         let source = match source {
             GpuDocumentSource::Reduced(source) => source,
             GpuDocumentSource::Full(_) => {
-                return Err(match render {
-                    ResidentRender::Exact => {
-                        "full-resolution GPU inspection must be rebuilt by the worker"
+                return Err(GpuPreviewError::InvalidInput {
+                    reason: match render {
+                        ResidentRender::Exact => {
+                            "full-resolution GPU inspection must be rebuilt by the worker"
+                        }
+                        ResidentRender::WhiteBalanceDraft => {
+                            "full-resolution GPU inspection requires an exact white-balance rebuild"
+                        }
                     }
-                    ResidentRender::WhiteBalanceDraft => {
-                        "full-resolution GPU inspection requires an exact white-balance rebuild"
-                    }
-                }
-                .to_owned());
+                    .to_owned(),
+                });
             }
         };
         match render {
@@ -524,20 +524,25 @@ impl PreviewRuntime {
                 Some(frame),
             ),
         }
-        .map_err(|error| error.to_string())
     }
 
-    /// A GPU render failed after taking the resident frame: drop what is left of it and
-    /// fall back (see [`Self::handle_gpu_failure`]).
+    /// A GPU render failed after taking the resident frame: drop what is left of it and render
+    /// on the CPU. Only a device failure switches the GPU off (see [`Self::handle_gpu_failure`]);
+    /// a recipe that does not fit is refused (see [`Self::handle_gpu_refusal`]).
     fn fail_gpu_frame(
         &mut self,
         coordinator: &RenderCoordinator,
         preview: &mut DocumentPreview,
         request: &PreviewRequest,
-        error: String,
+        error: GpuPreviewError,
     ) -> PreviewOutcome {
         preview.release_gpu();
-        self.handle_gpu_failure(coordinator, preview, request, error)
+        let reason = error.to_string();
+        if error.is_routing() {
+            self.handle_gpu_refusal(coordinator, preview, request, reason)
+        } else {
+            self.handle_gpu_failure(coordinator, preview, request, reason)
+        }
     }
 
     /// Adopt a GPU base the worker prepared and render it.
@@ -566,20 +571,18 @@ impl PreviewRuntime {
         let result = self
             .gpu
             .as_mut()
-            .ok_or_else(|| {
-                "the GPU processor is no longer active while its preview base was prepared"
-                    .to_owned()
-            })
+            .ok_or_else(|| processor_gone("its preview base was prepared"))
             .and_then(|runtime| match prepared {
                 PreparedGpuSource::Reduced(prepared) => {
                     let (luts, _) = coordinator.luts().load_for(&request.recipe);
                     let processor = runtime.processor_with_luts(luts);
-                    let source = processor
-                        .adopt_spatial_preview(prepared, &request.recipe)
-                        .map_err(|error| error.to_string())?;
-                    let frame = processor
-                        .render(&source, &request.recipe, output_policy, reusable_frame)
-                        .map_err(|error| error.to_string())?;
+                    let source = processor.adopt_spatial_preview(prepared, &request.recipe)?;
+                    let frame = processor.render(
+                        &source,
+                        &request.recipe,
+                        output_policy,
+                        reusable_frame,
+                    )?;
                     Ok((GpuDocumentSource::Reduced(Box::new(source)), frame))
                 }
                 // Source 1:1 development completed on the worker in
@@ -715,6 +718,13 @@ impl PreviewRuntime {
             .processor()
             .readback_display(&resident.frame)
             .ok()
+    }
+}
+
+/// The error of a GPU frame whose processor was dropped while `doing` something with it.
+fn processor_gone(doing: &str) -> GpuPreviewError {
+    GpuPreviewError::Unsupported {
+        reason: format!("the GPU processor is no longer active while {doing}"),
     }
 }
 
@@ -880,6 +890,30 @@ mod tests {
                 Some("does not fit")
             );
         }
+    }
+
+    #[test]
+    fn a_failed_frame_switches_the_gpu_off_only_for_a_device_failure() {
+        let failed = |error: GpuPreviewError| {
+            let mut runtime = PreviewRuntime::new(ProcessorPreference::Auto, None);
+            let mut preview = DocumentPreview::new(1);
+            let request = request_without_frame();
+            drop(runtime.fail_gpu_frame(&coordinator(), &mut preview, &request, error));
+            let refused = preview.gpu_refusal_reason(&request.recipe).is_some();
+            let switched_off =
+                (runtime.note()).is_some_and(|note| note.starts_with("GPU fallback: "));
+            (refused, switched_off)
+        };
+        let reason = || "a ninth brush".to_owned();
+
+        assert_eq!(
+            failed(GpuPreviewError::OverBudget { reason: reason() }),
+            (true, false)
+        );
+        assert_eq!(
+            failed(GpuPreviewError::Synchronization { reason: reason() }),
+            (false, true)
+        );
     }
 
     #[test]

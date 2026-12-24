@@ -23,7 +23,10 @@ use crate::preview::parameters::{
     PARAMETER_WORDS, PROFILE_LOOK_TABLE_OFFSET_FLOATS, RenderColor, camera_color_parameters,
     create_profile_tables, write_profile_tables,
 };
-use crate::{GpuPreviewError, GpuRetouchProcessor, memory::Reservation};
+use crate::{
+    GpuPreviewError, GpuRetouchProcessor,
+    memory::{MemoryBudget, Reservation},
+};
 
 /// Edge of the regions the full-resolution source is converted in, in pixels. Every region is
 /// one submission, the unit of cancellation.
@@ -44,7 +47,7 @@ impl RetouchStage {
     fn new(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
-        budget: u64,
+        budget: MemoryBudget,
     ) -> Result<Self, GpuPreviewError> {
         let table_bytes = 2 * PROFILE_LOOK_TABLE_OFFSET_FLOATS * size_of::<f32>();
         let memory = Reservation::try_new(table_bytes as u64, budget)?;
@@ -93,7 +96,7 @@ impl RetouchStage {
                 mapped_at_creation: false,
             }),
             profile_tables: create_profile_tables(device),
-            spots: GpuRetouchProcessor::new(device, queue)?,
+            spots: GpuRetouchProcessor::new(device, queue)?.with_budget(budget.whole_pool()),
             _memory: memory,
         })
     }

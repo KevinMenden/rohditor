@@ -262,7 +262,7 @@ fn retouch_stops_when_cancelled_and_refuses_other_formats() {
 fn retouch_over_the_budget_is_left_to_the_cpu() {
     let _guard = gpu_test_guard();
     let mut processor = processor();
-    processor.budget = 1024;
+    processor.budget = processor.budget.with_limit(1024);
     let input = photo(97, 61);
     let texture = texture(&processor, &input);
     let error = processor

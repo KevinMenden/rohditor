@@ -40,11 +40,13 @@ mod staged;
 #[cfg(test)]
 mod tests;
 
+use crate::memory::{MemoryBudget, MemoryPool};
+
 pub use gain_map::GpuGainMapResult;
 
 const BAND_ROWS: u32 = 64;
-/// Conservative per-export GPU allocation budget, including upload staging.
-const MEMORY_BUDGET: u64 = 768 * 1024 * 1024;
+/// Conservative GPU allocation budget of the running exports, including upload staging.
+const MEMORY_BUDGET: MemoryBudget = MemoryPool::Export.budget();
 
 /// Completed export pixels and separately measured preparation/GPU costs.
 /// `I` is the image: the export's, or `()` once it has moved elsewhere.
@@ -162,8 +164,13 @@ impl GpuExportProcessor {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
     ) -> Result<Self, GpuPreviewError> {
-        let processor =
-            GpuPreviewProcessor::new(adapter, device, queue, wgpu::TextureFormat::Rgba8Unorm)?;
+        let processor = GpuPreviewProcessor::in_pool(
+            adapter,
+            device,
+            queue,
+            wgpu::TextureFormat::Rgba8Unorm,
+            MemoryPool::Export,
+        )?;
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("rohditor shared color export shader"),
             source: wgpu::ShaderSource::Wgsl(
@@ -254,7 +261,7 @@ impl GpuExportProcessor {
             compilation_options: Default::default(),
             cache: None,
         });
-        let spatial = crate::GpuSpatialProcessor::new(device, queue)?;
+        let spatial = crate::GpuSpatialProcessor::new(device, queue)?.in_pool(MemoryPool::Export);
         Ok(Self {
             sensor: None,
             adapter: adapter.clone(),
@@ -296,16 +303,16 @@ impl GpuExportProcessor {
             ));
         }
         if self.capture.is_none() {
-            self.capture = Some(crate::GpuCaptureProcessor::new(
-                &self.processor.device,
-                &self.processor.queue,
-            )?);
+            self.capture = Some(
+                crate::GpuCaptureProcessor::new(&self.processor.device, &self.processor.queue)?
+                    .in_pool(MemoryPool::Export),
+            );
         }
         let processor = self
             .capture
             .as_mut()
             .expect("capture processor initialized");
-        processor.set_remaining_budget(MEMORY_BUDGET - 64 * 1024);
+        processor.set_remaining_budget(MEMORY_BUDGET.limit() - 64 * 1024);
         processor.capture_source(source, cancellation)
     }
 
@@ -365,11 +372,14 @@ impl GpuExportProcessor {
             .capabilities
             .validate_dimensions(width, height)?;
         if self.sensor.is_none() {
-            self.sensor = Some(crate::GpuSensorProcessor::new(
-                &self.adapter,
-                &self.processor.device,
-                &self.processor.queue,
-            )?);
+            self.sensor = Some(
+                crate::GpuSensorProcessor::new(
+                    &self.adapter,
+                    &self.processor.device,
+                    &self.processor.queue,
+                )?
+                .in_pool(MemoryPool::Export),
+            );
         }
         let (resident, mut metrics) = self.sensor.as_ref().expect("sensor initialized").develop(
             cpu,
@@ -558,10 +568,11 @@ impl GpuExportProcessor {
             .saturating_add(coverage.reserved_bytes())
             .max(spatial_metrics.estimated_gpu_bytes)
             .max(spatial_metrics.capture.estimated_gpu_bytes);
-        if estimated_gpu_bytes > MEMORY_BUDGET {
+        if estimated_gpu_bytes > MEMORY_BUDGET.limit() {
             return Err(GpuPreviewError::OverBudget {
                 reason: format!(
-                    "resident export needs an estimated {estimated_gpu_bytes} GPU bytes; budget is {MEMORY_BUDGET}"
+                    "resident export needs an estimated {estimated_gpu_bytes} GPU bytes; budget is {}",
+                    MEMORY_BUDGET.limit()
                 ),
             });
         }
@@ -746,14 +757,15 @@ impl GpuExportProcessor {
         let band = u64::from(w.max(h)) * u64::from(BAND_ROWS) * 12;
         // Source + upload staging + output/readback band + uniforms/LUTs.
         let bytes = u64::from(w) * u64::from(h) * 32 + band * 2 + 64 * 1024;
-        if bytes > MEMORY_BUDGET
+        if bytes > MEMORY_BUDGET.limit()
             || band > limits.max_buffer_size
             || band > limits.max_storage_buffer_binding_size
             || w.max(h).div_ceil(WORKGROUP_EDGE) > limits.max_compute_workgroups_per_dimension
         {
             return Err(GpuPreviewError::OverBudget {
                 reason: format!(
-                    "export {w}x{h} needs an estimated {bytes} GPU bytes; budget is {MEMORY_BUDGET}, or a buffer/dispatch limit was exceeded"
+                    "export {w}x{h} needs an estimated {bytes} GPU bytes; budget is {}, or a buffer/dispatch limit was exceeded",
+                    MEMORY_BUDGET.limit()
                 ),
             });
         }

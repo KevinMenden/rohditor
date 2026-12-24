@@ -76,7 +76,7 @@ impl super::GpuSpatialProcessor {
             if source
                 .estimated_bytes()
                 .checked_add(estimated_bytes)
-                .is_none_or(|value| value > self.budget)
+                .is_none_or(|value| value > self.budget.limit())
             {
                 return Err(GpuPreviewError::OverBudget {
                     reason: "resident source plus direct optics output exceeds the GPU budget"
@@ -149,12 +149,12 @@ impl super::GpuSpatialProcessor {
         if source
             .estimated_bytes()
             .checked_add(estimated_bytes)
-            .is_none_or(|value| value > self.budget)
+            .is_none_or(|value| value > self.budget.limit())
         {
             return Err(GpuPreviewError::OverBudget {
                 reason: format!(
                     "resident source plus exact preview reduction needs more than the {}-byte GPU budget",
-                    self.budget
+                    self.budget.limit()
                 ),
             });
         }

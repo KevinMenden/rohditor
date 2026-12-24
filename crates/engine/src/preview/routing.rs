@@ -1,6 +1,6 @@
 //! Pure decisions about which backend and base can serve a preview request.
 
-use rohditor_core::NEURAL_FALLBACK_DEMOSAIC;
+use rohditor_core::{NEURAL_FALLBACK_DEMOSAIC, coverage_plane_components};
 use rohditor_demosaic::DemosaicAlgorithm;
 use rohditor_edit::{EditRecipe, GeometryAdjustments, OpticsAdjustments, RetouchAdjustments};
 
@@ -24,6 +24,10 @@ pub(super) struct GpuRefusal {
     defringe: bool,
     optics: OpticsAdjustments,
     retouch: RetouchAdjustments,
+    /// Each holds a plane as large as the frame.
+    coverage_planes: usize,
+    /// Content hash of the LUT, whose table is on the GPU.
+    lut: Option<String>,
 }
 
 impl GpuRefusal {
@@ -35,6 +39,8 @@ impl GpuRefusal {
             defringe: recipe.defringe.is_active(),
             optics: recipe.optics.clone(),
             retouch: recipe.retouch.clone(),
+            coverage_planes: coverage_plane_components(recipe),
+            lut: recipe.lut.as_ref().map(|look| look.content_hash.clone()),
         }
     }
 }

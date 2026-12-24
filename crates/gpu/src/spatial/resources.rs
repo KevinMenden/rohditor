@@ -1,6 +1,5 @@
 use crate::GpuPreviewError;
 
-pub(crate) const DEFAULT_BUDGET: u64 = 768 * 1024 * 1024;
 const RESOURCE_OVERHEAD: u64 = 64 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -169,6 +168,7 @@ fn dimensions(width: usize, height: usize, reason: &str) -> GpuPreviewError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::memory::POOL_BYTES;
 
     #[test]
     fn generated_rgb_accounts_for_retained_mosaic_without_upload_staging() {
@@ -180,7 +180,7 @@ mod tests {
             6000,
             mosaic_bytes,
             work_bytes,
-            DEFAULT_BUDGET,
+            POOL_BYTES,
             &limits,
             limits.max_texture_dimension_2d,
         )
@@ -212,7 +212,7 @@ mod tests {
             4000,
             0,
             24 * 1024 * 1024,
-            DEFAULT_BUDGET,
+            POOL_BYTES,
             &limits,
             limits.max_texture_dimension_2d,
         )
@@ -229,7 +229,7 @@ mod tests {
                 4,
                 0,
                 0,
-                DEFAULT_BUDGET,
+                POOL_BYTES,
                 &limits,
                 limits.max_texture_dimension_2d,
             )

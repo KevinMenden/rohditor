@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 use rohditor_core::{CancellationToken, CpuPipeline, DemosaicedCameraSource};
 
 use crate::GpuPreviewError;
+use crate::memory::{MemoryBudget, MemoryPool};
 
 mod defringe;
 #[cfg(test)]
@@ -47,7 +48,7 @@ pub struct GpuSpatialProcessor {
     scatter: CaptureScatter,
     defringe: defringe::DefringePipelines,
     retouch: Option<retouch::RetouchStage>,
-    budget: u64,
+    budget: MemoryBudget,
     maximum_tile_edge: u32,
 }
 
@@ -102,13 +103,20 @@ impl GpuSpatialProcessor {
             scatter,
             defringe,
             retouch: None,
-            budget: resources::DEFAULT_BUDGET,
+            budget: MemoryPool::Preview.budget(),
             maximum_tile_edge: device.limits().max_texture_dimension_2d,
         })
     }
 
+    /// Count this processor's memory in `pool`.
+    pub(crate) fn in_pool(mut self, pool: MemoryPool) -> Self {
+        self.budget = pool.budget();
+        self.capture = self.capture.in_pool(pool);
+        self
+    }
+
     pub fn set_budget(&mut self, bytes: u64) {
-        self.budget = bytes.min(resources::DEFAULT_BUDGET);
+        self.budget = self.budget.with_limit(bytes);
     }
 
     #[cfg(test)]
@@ -148,18 +156,22 @@ impl GpuSpatialProcessor {
             } else {
                 0
             },
-            self.budget,
+            self.budget.limit(),
             &self.device.limits(),
             self.maximum_tile_edge,
         )?;
         let scopes = crate::error_scopes::ErrorScopes::push(&self.device);
         let started = Instant::now();
         let operation = (|| {
-            let planes =
-                std::sync::Arc::new(source::ResidentCameraPlanes::new(&self.device, layout)?);
+            let planes = std::sync::Arc::new(source::ResidentCameraPlanes::with_budget(
+                &self.device,
+                layout,
+                self.budget.whole_pool(),
+            )?);
             let (uploaded_bytes, capture, upload) = if contract.is_active() {
                 let remaining = self
                     .budget
+                    .limit()
                     .saturating_sub(layout.resident_bytes)
                     .saturating_sub(retained);
                 self.capture.set_remaining_budget(remaining);

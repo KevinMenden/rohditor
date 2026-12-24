@@ -65,10 +65,7 @@ impl GpuCaptureProcessor {
         let started = Instant::now();
         let _reservation = match reservation {
             Some(held) => held,
-            None => crate::memory::Reservation::try_new(
-                plan.gpu_bytes,
-                crate::spatial::resources::DEFAULT_BUDGET,
-            )?,
+            None => crate::memory::Reservation::try_new(plan.gpu_bytes, self.budget.whole_pool())?,
         };
         let resources = Resources::new_resident(&self.device, &self.queue, plan.pixels, contract);
         let halo = contract.halo();
@@ -164,7 +161,7 @@ impl GpuCaptureProcessor {
             dimensions.0,
             dimensions.1,
             contract,
-            self.budget,
+            self.budget.limit(),
             &self.device.limits(),
             self.maximum_tile_edge,
         )?;
@@ -192,14 +189,11 @@ impl GpuCaptureProcessor {
             dimensions.0,
             dimensions.1,
             contract,
-            self.budget,
+            self.budget.limit(),
             &self.device.limits(),
             self.maximum_tile_edge,
         )?;
-        crate::memory::Reservation::try_new(
-            plan.gpu_bytes,
-            crate::spatial::resources::DEFAULT_BUDGET,
-        )
+        crate::memory::Reservation::try_new(plan.gpu_bytes, self.budget.whole_pool())
     }
 
     /// Load each halo-expanded input tile from resident demosaic planes.
@@ -217,7 +211,7 @@ impl GpuCaptureProcessor {
             dimensions.0,
             dimensions.1,
             contract,
-            self.budget,
+            self.budget.limit(),
             &self.device.limits(),
             self.maximum_tile_edge,
         )?;
@@ -256,10 +250,8 @@ impl GpuCaptureProcessor {
         cancellation: &CancellationToken,
     ) -> Result<GpuCaptureResult, GpuPreviewError> {
         let started = Instant::now();
-        let _reservation = crate::memory::Reservation::try_new(
-            plan.gpu_bytes,
-            crate::spatial::resources::DEFAULT_BUDGET,
-        )?;
+        let _reservation =
+            crate::memory::Reservation::try_new(plan.gpu_bytes, self.budget.whole_pool())?;
         let mut data = Vec::new();
         data.try_reserve_exact(image.data().len()).map_err(error)?;
         data.extend_from_slice(image.data());

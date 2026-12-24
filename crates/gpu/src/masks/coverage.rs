@@ -12,7 +12,7 @@ use rohditor_edit::MaskShape;
 use rohditor_mask::{MaskArea, MaskFrame, PlaneCoverage};
 
 use crate::GpuPreviewError;
-use crate::memory::Reservation;
+use crate::memory::{MemoryBudget, Reservation};
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R16Uint;
 const BYTES_PER_TEXEL: u64 = 2;
@@ -122,7 +122,7 @@ impl Planes {
         device: &wgpu::Device,
         size: (u32, u32),
         count: u32,
-        budget: u64,
+        budget: MemoryBudget,
     ) -> Result<Self, GpuPreviewError> {
         let bytes = u64::from(size.0) * u64::from(size.1) * u64::from(count) * BYTES_PER_TEXEL;
         let memory = Reservation::try_new(bytes * 2, budget)?;
@@ -233,7 +233,7 @@ impl FitCoverage {
         queue: &wgpu::Queue,
         shapes: &[&MaskShape],
         frame: (u32, u32),
-        budget: u64,
+        budget: MemoryBudget,
     ) -> Result<Option<wgpu::TextureView>, GpuPreviewError> {
         if shapes.is_empty() {
             self.0 = None;
@@ -311,7 +311,7 @@ impl BandCoverage {
         frame: (u32, u32),
         geometry: OutputGeometry,
         max_rows: u32,
-        budget: u64,
+        budget: MemoryBudget,
     ) -> Result<Self, GpuPreviewError> {
         let mut coverage = Self {
             geometry,

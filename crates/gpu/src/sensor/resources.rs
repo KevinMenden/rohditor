@@ -1,6 +1,5 @@
 use crate::GpuPreviewError;
 
-pub(super) const DEFAULT_BUDGET: u64 = 768 * 1024 * 1024;
 const RESOURCE_OVERHEAD: u64 = 64 * 1024;
 
 /// Tiled backing for one crop-local R32Float Bayer mosaic.
@@ -176,6 +175,7 @@ fn dimensions(width: usize, height: usize, reason: &str) -> GpuPreviewError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::memory::POOL_BYTES;
 
     #[test]
     fn layout_tiles_and_accounts_for_one_u16_upload() {
@@ -184,7 +184,7 @@ mod tests {
             6000,
             4000,
             64,
-            DEFAULT_BUDGET,
+            POOL_BYTES,
             &limits,
             limits.max_texture_dimension_2d,
         )
@@ -198,7 +198,7 @@ mod tests {
                 usize::MAX,
                 2,
                 64,
-                DEFAULT_BUDGET,
+                POOL_BYTES,
                 &limits,
                 limits.max_texture_dimension_2d,
             )

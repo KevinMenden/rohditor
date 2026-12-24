@@ -383,7 +383,7 @@ fn rcd_intermediate_stages_match_signed_partial_tile_cpu_snapshot() {
         31,
         mosaic.estimated_bytes(),
         RcdExecutor::scratch_bytes() + 64 * 1024,
-        gpu.budget,
+        gpu.budget.limit(),
         &gpu.device.limits(),
         gpu.maximum_tile_edge,
     )
@@ -585,7 +585,7 @@ fn rcd_cancellation_between_tiles_keeps_immutable_raw_for_recovery() {
         200,
         mosaic.estimated_bytes(),
         RcdExecutor::scratch_bytes() + 64 * 1024,
-        gpu.budget,
+        gpu.budget.limit(),
         &gpu.device.limits(),
         gpu.maximum_tile_edge,
     )
@@ -863,7 +863,7 @@ fn demosaic_capture_budget_counts_overlapping_lifetimes() {
         Err(crate::GpuPreviewError::OverBudget { .. })
     ));
     assert_eq!(crate::gpu_memory_reservations().current_bytes, before);
-    gpu.set_budget(super::resources::DEFAULT_BUDGET);
+    gpu.set_budget(crate::memory::POOL_BYTES);
     let input = highlighted(&gpu, &frame, &desc);
     let (source, _) = gpu
         .demosaic(input, &desc, &capture, &CancellationToken::new())

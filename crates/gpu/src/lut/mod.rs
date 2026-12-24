@@ -9,7 +9,7 @@ use rohditor_lut::CubeLut;
 
 use crate::GpuPreviewError;
 use crate::error_scopes::ErrorScopes;
-use crate::memory::Reservation;
+use crate::memory::{MemoryBudget, Reservation};
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32Float;
 const TEXEL_BYTES: u32 = 16;
@@ -53,7 +53,7 @@ impl LutTable {
         queue: &wgpu::Queue,
         luts: &LutSet,
         recipe: &EditRecipe,
-        budget: u64,
+        budget: MemoryBudget,
     ) -> Result<(), GpuPreviewError> {
         let (Some((lut, _)), Some(look)) = (luts.active(recipe), &recipe.lut) else {
             return Ok(());

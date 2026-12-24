@@ -296,7 +296,7 @@ fn slow_asymmetric_tiled_camera_rgb_parity_and_bypass() {
             .expect("capture fixture")
             .is_none()
         );
-        gpu.set_remaining_budget(resources::DEFAULT_BUDGET);
+        gpu.set_remaining_budget(crate::memory::POOL_BYTES);
     }
     let contract = CaptureSharpeningContract::new(
         CaptureSharpening {

@@ -11,7 +11,7 @@ use rohditor_mask::reads_coverage_plane;
 
 /// Most brush and raster mask components the GPU color pass takes. Each is a coverage plane as large as the
 /// fit preview (17 MiB reserved at the default size, with its upload staging), so many more
-/// could exhaust the GPU budget, which ends GPU rendering for the session. They render on the
+/// could exhaust the GPU budget. They render on the
 /// CPU instead.
 const GPU_MAX_PLANE_COMPONENTS: usize = 16;
 
@@ -38,16 +38,22 @@ pub fn cpu_only_stage_reason(recipe: &EditRecipe) -> Option<&'static str> {
     if recipe.presence.is_active() || recipe.local.has_presence() {
         return Some("texture, clarity and dehaze are not available on the GPU");
     }
-    let planes = recipe
+    (coverage_plane_components(recipe) > GPU_MAX_PLANE_COMPONENTS)
+        .then_some("more than 16 brush and raster mask components are not available on the GPU")
+}
+
+/// How many active brush and raster mask components `recipe` has. The GPU color pass holds a
+/// coverage plane for each.
+#[must_use]
+pub fn coverage_plane_components(recipe: &EditRecipe) -> usize {
+    recipe
         .local
         .layers
         .iter()
         .filter(|layer| layer.is_active())
         .flat_map(|layer| &layer.components)
         .filter(|component| reads_coverage_plane(&component.shape))
-        .count();
-    (planes > GPU_MAX_PLANE_COMPONENTS)
-        .then_some("more than 16 brush and raster mask components are not available on the GPU")
+        .count()
 }
 
 #[cfg(test)]
