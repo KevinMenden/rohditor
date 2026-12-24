@@ -12,11 +12,13 @@ use rohditor_core::{
 use rohditor_engine::batch_export::{BatchRequest, RecipeSource};
 use rohditor_engine::export_choices::ExportChoices;
 use rohditor_engine::luts::LutStore;
+use rohditor_engine::plugins::PluginRegistry;
 use rohditor_engine::settings;
 use rohditor_sidecar::load_recipe_file;
 
 use crate::cli::args::{parse_fit_box, parse_output_sharpening};
 use crate::cli::model::{NeuralArgs, load_upscaler};
+use crate::cli::plugin::PluginsDirArgs;
 use crate::cli::values::{
     CliBitDepth, CliColorSpace, CliCropPolicy, CliDemosaic, CliMetadata, CliOutputGamut,
     CliTiffCompression, CliUpscale, ExportProcessor,
@@ -166,6 +168,9 @@ pub(in crate::cli) struct ExportArguments {
     #[command(flatten)]
     pub(super) neural: NeuralArgs,
 
+    #[command(flatten)]
+    pub(super) plugins: PluginsDirArgs,
+
     /// RAW sensor crop policy, applied before normalization.
     #[arg(long, value_enum, default_value_t = CliCropPolicy::Recommended)]
     crop: CliCropPolicy,
@@ -198,6 +203,7 @@ impl ExportArguments {
         &self,
         photos: Vec<PhotoNameInfo>,
         config_directory: Option<&Path>,
+        plugins: &PluginRegistry,
     ) -> Result<BatchRequest> {
         let (settings, naming) = match &self.preset {
             Some(name) => self.preset_settings(name, config_directory)?,
@@ -214,6 +220,7 @@ impl ExportArguments {
                 self.upscale_model.as_deref(),
                 factor,
                 self.neural.backend(),
+                plugins,
             )?),
             None => None,
         };

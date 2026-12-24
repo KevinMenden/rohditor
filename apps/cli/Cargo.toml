@@ -23,6 +23,7 @@ rohditor-look = { path = "../../crates/look" }
 rohditor-mcp = { path = "../../crates/mcp" }
 rohditor-merge = { path = "../../crates/merge" }
 rohditor-neural = { path = "../../crates/neural" }
+rohditor-plugin = { path = "../../crates/plugin" }
 rohditor-raw = { path = "../../crates/raw" }
 rohditor-sidecar = { path = "../../crates/sidecar" }
 rohditor-reference = { path = "../../crates/reference" }
