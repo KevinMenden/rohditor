@@ -35,9 +35,6 @@ pub fn cpu_only_stage_reason(recipe: &EditRecipe) -> Option<&'static str> {
     {
         return Some("edge refinement of masks is not available on the GPU");
     }
-    if recipe.presence.is_active() || recipe.local.has_presence() {
-        return Some("texture, clarity and dehaze are not available on the GPU");
-    }
     (coverage_plane_components(recipe) > GPU_MAX_PLANE_COMPONENTS)
         .then_some("more than 16 brush and raster mask components are not available on the GPU")
 }
@@ -71,6 +68,7 @@ mod tests {
         recipe.false_color.steps = 1;
         recipe.noise_reduction.chroma = 0.3;
         recipe.defringe.green_amount = 0.2;
+        recipe.presence.dehaze = -0.2;
         recipe.retouch.spots.push(RetouchSpot {
             mode: RetouchMode::Heal,
             points: vec![MaskPoint { x: 0.3, y: 0.6 }],
@@ -114,19 +112,9 @@ mod tests {
     }
 
     #[test]
-    fn presence_runs_on_the_cpu_only_when_a_slider_is_set() {
-        let mut recipe = EditRecipe::default();
-        assert_eq!(cpu_only_stage_reason(&recipe), None);
-        recipe.presence.dehaze = -0.2;
-        assert!(cpu_only_stage_reason(&recipe).is_some());
-    }
-
-    #[test]
-    fn local_presence_runs_on_the_cpu_only_for_an_active_layer() {
+    fn presence_in_a_mask_has_a_gpu_path() {
         let mut recipe = recipe_with_brushes(1);
         recipe.local.layers[0].settings.presence.clarity = 0.4;
-        assert!(cpu_only_stage_reason(&recipe).is_some_and(|r| r.contains("clarity")));
-        recipe.local.layers[0].enabled = false;
         assert_eq!(cpu_only_stage_reason(&recipe), None);
     }
 

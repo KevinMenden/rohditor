@@ -23,6 +23,7 @@ use crate::preview::parameters::{
     PARAMETER_WORDS, PROFILE_LOOK_TABLE_OFFSET_FLOATS, RenderColor, camera_color_parameters,
     create_profile_tables, write_profile_tables,
 };
+use crate::shaders::color_shader;
 use crate::{
     GpuPreviewError, GpuRetouchProcessor,
     memory::{MemoryBudget, Reservation},
@@ -54,24 +55,11 @@ impl RetouchStage {
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("conversion to the working space"),
             source: wgpu::ShaderSource::Wgsl(
-                concat!(
-                    include_str!("../preview.wgsl"),
-                    "\n",
-                    include_str!("../color_adjustments.wgsl"),
-                    "\n",
-                    include_str!("../lut/lut.wgsl"),
-                    "\n",
-                    include_str!("../effects.wgsl"),
-                    "\n",
-                    include_str!("../masks/masks.wgsl"),
-                    "\n",
-                    include_str!("spatial.wgsl"),
-                    "\n",
-                    include_str!("developed_sample.wgsl"),
-                    "\n",
-                    include_str!("bake_region.wgsl"),
-                    "\n",
-                    include_str!("working_space.wgsl")
+                color_shader!(
+                    "spatial/spatial.wgsl",
+                    "spatial/developed_sample.wgsl",
+                    "spatial/bake_region.wgsl",
+                    "spatial/working_space.wgsl"
                 )
                 .into(),
             ),

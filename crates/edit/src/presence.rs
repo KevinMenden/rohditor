@@ -34,6 +34,12 @@ impl PresenceAdjustments {
         *self != Self::default()
     }
 
+    /// Whether texture, clarity and dehaze, in this order, are set.
+    #[must_use]
+    pub fn sliders_set(&self) -> [bool; 3] {
+        [self.texture, self.clarity, self.dehaze].map(|value| value != 0.0)
+    }
+
     pub(crate) fn validate(&self) -> Result<(), EditError> {
         for (field, value) in [
             ("presence.texture", self.texture),

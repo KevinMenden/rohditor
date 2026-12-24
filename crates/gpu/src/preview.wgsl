@@ -78,6 +78,15 @@ struct PreviewParameters {
     lut_domain_min: vec4<f32>,
     lut_domain_max: vec4<f32>,
     srgb_to_rec2020: array<vec4<f32>, 3>,
+    // recipe.presence (presence/presence.wgsl): texture, clarity, dehaze, then the edge of a cell
+    // of the haze grid in pixels.
+    presence_amounts: vec4<f32>,
+    // The factors on the texture and clarity amounts at this image size.
+    presence_texture_scale: f32,
+    presence_clarity_scale: f32,
+    // PRESENCE_* bits of the sliders the recipe or a mask layer sets.
+    presence_active: u32,
+    unused_presence: u32,
 };
 
 @group(0) @binding(0)
@@ -415,9 +424,9 @@ fn apply_base_rendering_table(pixel: vec3<f32>, table: u32) -> vec3<f32> {
 }
 
 // First word of the tone curve LUT in adjustment_tables (masks/tables.rs).
-const TONE_CURVE_OFFSET: u32 = 151296u;
+const TONE_CURVE_OFFSET: u32 = 151360u;
 // First word of the red channel curve LUT; green and blue follow, one LUT apart.
-const CHANNEL_CURVE_OFFSET: u32 = 155392u;
+const CHANNEL_CURVE_OFFSET: u32 = 155456u;
 const TONE_CURVE_LUT_SIZE: u32 = 4096u;
 
 // rohditor_edit::ToneCurveLut::sample: 4096 entries over linear 0..=1, with
@@ -646,14 +655,33 @@ fn camera_to_working(camera_native: vec3<f32>) -> vec3<f32> {
     return apply_profile_look(base);
 }
 
-// `source` is the pixel's position in the developed frame, which masks live in.
-fn develop_camera_color(camera_native: vec3<f32>, source: vec2<u32>) -> vec3<f32> {
+// A pixel after some of the per-pixel adjustments, and what the mask layers add to its texture,
+// clarity and dehaze amounts.
+struct DevelopedPixel {
+    color: vec3<f32>,
+    presence: vec3<f32>,
+};
+
+// Every per-pixel adjustment. `source` is the pixel's position in the developed frame, which
+// masks live in.
+fn develop_adjustments(camera_native: vec3<f32>, source: vec2<u32>) -> DevelopedPixel {
     let look = camera_to_working(camera_native);
+    var developed: DevelopedPixel;
     if parameters.mask_layer_count == 0u {
         let rendered = apply_base_rendering(look * parameters.exposure_gain);
-        return apply_lut(apply_color_controls(apply_tone_curves(apply_light_tone(rendered))));
+        developed = DevelopedPixel(apply_tone_curves(apply_light_tone(rendered)), vec3<f32>(0.0));
+    } else {
+        developed = develop_masked(look, source);
     }
-    return apply_lut(apply_color_controls(develop_masked(look, source)));
+    developed.color = apply_lut(apply_color_controls(developed.color));
+    return developed;
+}
+
+// The camera-native color sampled at a developed-frame point, with every adjustment before
+// Effects.
+fn develop_camera_color(camera_native: vec3<f32>, point: vec2<f32>) -> vec3<f32> {
+    let developed = develop_adjustments(camera_native, nearest_developed_pixel(point));
+    return apply_presence(developed.color, developed.presence, point, PRESENCE_ALL);
 }
 
 fn apply_color_controls(toned: vec3<f32>) -> vec3<f32> {
@@ -668,7 +696,7 @@ fn apply_color_controls(toned: vec3<f32>) -> vec3<f32> {
 }
 
 fn develop_color(point: vec2<f32>) -> vec3<f32> {
-    return develop_camera_color(sample_base(point), nearest_developed_pixel(point));
+    return develop_camera_color(sample_base(point), point);
 }
 
 // Linear Rec.2020 to the output primaries, gamut-mapped and sRGB-transfer encoded

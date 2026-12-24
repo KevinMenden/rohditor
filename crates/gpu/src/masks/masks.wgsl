@@ -7,7 +7,8 @@
 //   4096 * (1 + layer)      that layer's Light tone LUT
 //   MASK_LAYERS_OFFSET      one record per layer, MASK_LAYER_WORDS each:
 //                           opacity, exposure, temperature, tint,
-//                           saturation scale, has tone, component count
+//                           saturation scale, has tone, component count,
+//                           texture, clarity, dehaze
 //   MASK_COMPONENTS_OFFSET  MASK_COMPONENTS_PER_LAYER records per layer,
 //                           MASK_COMPONENT_WORDS each:
 //                           shape, combine mode, invert, then the shape's
@@ -17,8 +18,8 @@
 // The storage buffer is shared because the staged export already uses every
 // storage binding a shader stage is guaranteed.
 const MASK_LAYERS_OFFSET: u32 = 135168u;
-const MASK_LAYER_WORDS: u32 = 8u;
-const MASK_COMPONENTS_OFFSET: u32 = 135424u;
+const MASK_LAYER_WORDS: u32 = 10u;
+const MASK_COMPONENTS_OFFSET: u32 = 135488u;
 const MASK_COMPONENT_WORDS: u32 = 31u;
 const MASK_COMPONENTS_PER_LAYER: u32 = 16u;
 const MASK_MAX_LAYERS: u32 = 32u;
@@ -253,10 +254,24 @@ fn apply_mask_display(
     return pixel;
 }
 
+// What the layers add to the global texture, clarity and dehaze (cpu/local_presence.rs).
+fn mask_presence(alphas: ptr<function, array<f32, MASK_MAX_LAYERS>>) -> vec3<f32> {
+    var offsets = vec3<f32>(0.0);
+    for (var layer = 0u; layer < parameters.mask_layer_count; layer += 1u) {
+        let alpha = (*alphas)[layer];
+        if alpha > 0.0 {
+            let record = MASK_LAYERS_OFFSET + layer * MASK_LAYER_WORDS;
+            offsets += alpha
+                * vec3<f32>(mask_word(record + 7u), mask_word(record + 8u), mask_word(record + 9u));
+        }
+    }
+    return offsets;
+}
+
 // The color chain up to the global color controls, with every local term. Its
 // state lives in this function, not in private variables: those are initialized
 // for every invocation, which would slow recipes without masks.
-fn develop_masked(look: vec3<f32>, source: vec2<u32>) -> vec3<f32> {
+fn develop_masked(look: vec3<f32>, source: vec2<u32>) -> DevelopedPixel {
     let reference = measure_mask_reference(look);
     var alphas: array<f32, MASK_MAX_LAYERS>;
     for (var layer = 0u; layer < parameters.mask_layer_count; layer += 1u) {
@@ -264,5 +279,9 @@ fn develop_masked(look: vec3<f32>, source: vec2<u32>) -> vec3<f32> {
             * mask_word(MASK_LAYERS_OFFSET + layer * MASK_LAYER_WORDS);
     }
     let rendered = apply_base_rendering(apply_mask_exposure(look, &alphas));
-    return apply_mask_display(apply_tone_curves(apply_light_tone(rendered)), &alphas);
+    let color = apply_mask_display(apply_tone_curves(apply_light_tone(rendered)), &alphas);
+    if parameters.presence_active == 0u {
+        return DevelopedPixel(color, vec3<f32>(0.0));
+    }
+    return DevelopedPixel(color, mask_presence(&alphas));
 }

@@ -128,6 +128,20 @@ impl EditRecipe {
         self.local.validate()?;
         validate_plugin_edits(&self.plugins)
     }
+
+    /// Which of texture, clarity and dehaze, in this order, the global sliders or an active mask
+    /// layer set.
+    #[must_use]
+    pub fn presence_sliders_set(&self) -> [bool; 3] {
+        let layers = self.local.layers.iter().filter(|layer| layer.is_active());
+        layers
+            .map(|layer| layer.settings.presence)
+            .chain([self.presence])
+            .map(|presence| presence.sliders_set())
+            .fold([false; 3], |set, more| {
+                std::array::from_fn(|slider| set[slider] || more[slider])
+            })
+    }
 }
 
 #[derive(Deserialize)]

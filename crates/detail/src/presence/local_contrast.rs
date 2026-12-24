@@ -21,7 +21,7 @@ const ENCODING_FLOOR: f32 = 1.0e-4;
 const GAIN_FLOOR: f32 = 1.0e-3;
 /// Never blur with less than this sigma: smaller kernels collapse to the identity. Where the
 /// band's own sigma is smaller (previews below ~1400 px for texture), the amount is scaled
-/// down instead; see [`apply_band`].
+/// down instead; see [`Band::sigma_and_amount_scale`].
 const MIN_SIGMA: f32 = 1.0;
 /// Lowest factor the amount is scaled down to, so tiny images still show the effect.
 const MIN_AMOUNT_SCALE: f32 = 0.5;
@@ -41,6 +41,20 @@ pub(super) struct Band {
     pub edge_tolerance: f32,
     /// Concentrate the effect in the mid-tones.
     pub favour_midtones: bool,
+}
+
+impl Band {
+    /// The blur sigma for an image with this long edge, and the factor on the amount.
+    ///
+    /// The detail a blur removes from smooth structure grows with sigma squared, so when the
+    /// floor makes the blur wider than intended the amount shrinks by the same ratio. A small
+    /// preview then still looks like the export.
+    pub(super) fn sigma_and_amount_scale(self, long_edge: usize) -> (f32, f32) {
+        let ideal_sigma = self.sigma_fraction * long_edge as f32;
+        let sigma = ideal_sigma.max(MIN_SIGMA);
+        let scale = (ideal_sigma / sigma).powi(2).clamp(MIN_AMOUNT_SCALE, 1.0);
+        (sigma, scale)
+    }
 }
 
 /// Fine detail: a few pixels at preview size.
@@ -75,12 +89,7 @@ pub(super) fn apply_band(
     cancellation: &dyn CancellationCheck,
 ) -> Result<(), DetailError> {
     let (width, height, stride) = (image.width(), image.height(), image.row_stride());
-    let ideal_sigma = band.sigma_fraction * width.max(height) as f32;
-    let sigma = ideal_sigma.max(MIN_SIGMA);
-    // The detail a blur removes from smooth structure grows with sigma squared, so when the
-    // floor makes the blur wider than intended the amount shrinks by the same ratio. A small
-    // preview then still looks like the export.
-    let scale = (ideal_sigma / sigma).powi(2).clamp(MIN_AMOUNT_SCALE, 1.0);
+    let (sigma, scale) = band.sigma_and_amount_scale(width.max(height));
     let encoded = luma_of(image, luma_weights, encode)?;
     let base = fast_gaussian(&encoded, sigma, cancellation)?;
 

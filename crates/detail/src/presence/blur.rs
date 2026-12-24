@@ -8,7 +8,7 @@
 use crate::{CancellationCheck, DetailError, Plane, for_each_row, mirror};
 
 /// Number of box passes that make up the Gaussian approximation.
-const GAUSSIAN_PASSES: usize = 3;
+pub(super) const GAUSSIAN_PASSES: usize = 3;
 
 /// Blur `plane` with three box blurs that together approximate a Gaussian of `sigma` pixels.
 /// Borders are mirrored, like [`crate::gaussian_blur`].
@@ -37,7 +37,7 @@ pub(super) fn box_mean(
 
 /// Radii of the successive boxes whose combined variance matches a Gaussian of `sigma`
 /// ("Fast Almost-Gaussian Filtering", Kovesi; the formulation popularised by Ivan Kutskir).
-fn gaussian_box_radii(sigma: f32) -> [usize; GAUSSIAN_PASSES] {
+pub(super) fn gaussian_box_radii(sigma: f32) -> [usize; GAUSSIAN_PASSES] {
     let passes = GAUSSIAN_PASSES as f32;
     let ideal_width = (12.0 * sigma * sigma / passes + 1.0).sqrt();
     // Largest odd width not above the ideal one; the remaining passes use the next odd width.

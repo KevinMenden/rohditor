@@ -42,7 +42,10 @@ pub use median::{median3, median5};
 pub use noise::{NoiseProfile, estimate_noise};
 pub use output_sharpen::{OutputSharpen, output_sharpen_scratch_bytes, sharpen_output};
 pub use planes::{OpponentPlanes, Plane, luma_plane, merge_opponent, split_opponent};
-pub use presence::{LocalPresence, Presence, apply_presence, presence_scratch_bytes};
+pub use presence::{
+    BandBlur, HazeGrid, LocalPresence, Presence, PresenceSizes, apply_presence,
+    presence_scratch_bytes,
+};
 
 use rohditor_image::ImageError;
 use thiserror::Error;

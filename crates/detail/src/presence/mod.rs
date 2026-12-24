@@ -11,6 +11,7 @@ mod amount;
 mod blur;
 mod dehaze;
 mod local_contrast;
+mod sizes;
 
 use rayon::prelude::*;
 use rohditor_image::LinearRgbImage;
@@ -18,6 +19,7 @@ use rohditor_image::LinearRgbImage;
 use crate::{CancellationCheck, DetailError, Plane};
 use amount::Amount;
 pub use amount::LocalPresence;
+pub use sizes::{BandBlur, HazeGrid, PresenceSizes};
 
 /// The three sliders, each from -1 (soften / add haze) to +1, with 0 a no-op.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]

@@ -19,8 +19,10 @@ use rohditor_image::{DisplayColorSpace, DisplayRgbImage, ExtendedLinearRgbImage}
 use rohditor_raw::RawFrame;
 
 use crate::masks::coverage::BandCoverage;
+use crate::presence::{PresencePlanes, PresenceSource, PresenceViews};
 use crate::preview::parameters::{build_parameters, set_extended_rendition};
-use crate::preview::processor::{GpuPreviewProcessor, WORKGROUP_EDGE};
+use crate::preview::processor::{CameraBindings, GpuPreviewProcessor, WORKGROUP_EDGE};
+use crate::shaders::color_shader;
 use crate::{GpuCapabilities, GpuPreviewError, GpuPreviewUpload};
 use readback::{BandImage, BandOutput};
 
@@ -38,7 +40,7 @@ mod readback;
 mod retouch_tests;
 mod staged;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 use crate::memory::{MemoryBudget, MemoryPool};
 
@@ -150,7 +152,7 @@ pub struct GpuExportProcessor {
     adapter: wgpu::Adapter,
     capture: Option<crate::GpuCaptureProcessor>,
     spatial: crate::GpuSpatialProcessor,
-    processor: GpuPreviewProcessor,
+    pub(crate) processor: GpuPreviewProcessor,
     pipeline: wgpu::ComputePipeline,
     layout: wgpu::BindGroupLayout,
     spatial_pipeline: wgpu::ComputePipeline,
@@ -173,22 +175,7 @@ impl GpuExportProcessor {
         )?;
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("rohditor shared color export shader"),
-            source: wgpu::ShaderSource::Wgsl(
-                concat!(
-                    include_str!("../preview.wgsl"),
-                    "\n",
-                    include_str!("../color_adjustments.wgsl"),
-                    "\n",
-                    include_str!("../lut/lut.wgsl"),
-                    "\n",
-                    include_str!("../effects.wgsl"),
-                    "\n",
-                    include_str!("../masks/masks.wgsl"),
-                    "\n",
-                    include_str!("output.wgsl")
-                )
-                .into(),
-            ),
+            source: wgpu::ShaderSource::Wgsl(color_shader!("export/output.wgsl").into()),
         });
         let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
             label: Some("rohditor full-quality GPU color export"),
@@ -202,22 +189,10 @@ impl GpuExportProcessor {
         let spatial_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("rohditor direct spatial export shader"),
             source: wgpu::ShaderSource::Wgsl(
-                concat!(
-                    include_str!("../preview.wgsl"),
-                    "\n",
-                    include_str!("../color_adjustments.wgsl"),
-                    "\n",
-                    include_str!("../lut/lut.wgsl"),
-                    "\n",
-                    include_str!("../effects.wgsl"),
-                    "\n",
-                    include_str!("../masks/masks.wgsl"),
-                    "\n",
-                    include_str!("../spatial/spatial.wgsl"),
-                    "\n",
-                    include_str!("../spatial/developed_sample.wgsl"),
-                    "\n",
-                    include_str!("spatial_output.wgsl")
+                color_shader!(
+                    "spatial/spatial.wgsl",
+                    "spatial/developed_sample.wgsl",
+                    "export/spatial_output.wgsl"
                 )
                 .into(),
             ),
@@ -233,22 +208,10 @@ impl GpuExportProcessor {
         let staged_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("rohditor staged resize and sharpening export shader"),
             source: wgpu::ShaderSource::Wgsl(
-                concat!(
-                    include_str!("../preview.wgsl"),
-                    "\n",
-                    include_str!("../color_adjustments.wgsl"),
-                    "\n",
-                    include_str!("../lut/lut.wgsl"),
-                    "\n",
-                    include_str!("../effects.wgsl"),
-                    "\n",
-                    include_str!("../masks/masks.wgsl"),
-                    "\n",
-                    include_str!("../spatial/spatial.wgsl"),
-                    "\n",
-                    include_str!("../spatial/developed_sample.wgsl"),
-                    "\n",
-                    include_str!("staged_output.wgsl")
+                color_shader!(
+                    "spatial/spatial.wgsl",
+                    "spatial/developed_sample.wgsl",
+                    "export/staged_output.wgsl"
                 )
                 .into(),
             ),
@@ -350,7 +313,7 @@ impl GpuExportProcessor {
 
     /// Develop `frame` into the resident full-resolution source that every
     /// export pass of `recipe` renders from. Those passes apply the LUTs of `cpu`.
-    fn develop_full_source(
+    pub(crate) fn develop_full_source(
         &mut self,
         cpu: &CpuPipeline,
         frame: &RawFrame,
@@ -535,12 +498,20 @@ impl GpuExportProcessor {
         if let BandOutput::Extended { headroom } = band_output {
             self.processor.upload_extended_rendering(recipe, headroom)?;
         }
+        let presence = self.processor.prepare_presence(
+            PresenceSource::Full(source),
+            (source_width, source_height),
+            recipe,
+            &planes,
+            cancellation,
+        )?;
         let target = size.resolve(width, height);
         if target != (width, height) || sharpening.is_some() {
             return self.render_staged(
                 source,
                 geometry,
                 &planes,
+                &presence,
                 target,
                 band_output,
                 color_space,
@@ -566,6 +537,7 @@ impl GpuExportProcessor {
             .saturating_add(64 * 1024);
         let estimated_gpu_bytes = output_peak
             .saturating_add(coverage.reserved_bytes())
+            .saturating_add(presence.reserved_bytes())
             .max(spatial_metrics.estimated_gpu_bytes)
             .max(spatial_metrics.capture.estimated_gpu_bytes);
         if estimated_gpu_bytes > MEMORY_BUDGET.limit() {
@@ -622,7 +594,12 @@ impl GpuExportProcessor {
                 usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             },
         );
-        let shared = self.shared_bindings(&self.spatial_pipeline, source, coverage.view());
+        let shared = self.shared_bindings(
+            &self.spatial_pipeline,
+            source,
+            coverage.view(),
+            &presence.views,
+        );
         let output_bindings = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("resident export output bindings"),
             layout: &self.spatial_pipeline.get_bind_group_layout(1),
@@ -652,16 +629,17 @@ impl GpuExportProcessor {
             &[
                 (0, &shared.color),
                 (1, &output_bindings),
-                (2, &shared.camera),
+                (2, &shared.camera.group),
             ],
             &mut coverage,
         )?;
+        let camera = &shared.camera;
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("resident export failure readback"),
         });
-        encoder.copy_buffer_to_buffer(&shared.failure, 0, &shared.failure_staging, 0, 4);
+        encoder.copy_buffer_to_buffer(&camera.failure, 0, &camera.failure_staging, 0, 4);
         queue.submit([encoder.finish()]);
-        crate::spatial::reduction::read_failure(device, &shared.failure_staging, cancellation)?;
+        crate::spatial::reduction::read_failure(device, &camera.failure_staging, cancellation)?;
         Ok(GpuExportResult {
             sensor_gpu: spatial_metrics.sensor_gpu,
             combined_gpu_reservations: crate::gpu_memory_reservations(),
@@ -685,67 +663,17 @@ impl GpuExportProcessor {
         pipeline: &wgpu::ComputePipeline,
         source: &crate::GpuSpatialFullSource,
         coverage: Option<&wgpu::TextureView>,
+        presence: &PresenceViews,
     ) -> SharedBindings {
         let device = &self.processor.device;
-        let queue = &self.processor.queue;
-        let optics = crate::memory::initialized_buffer(
-            device,
-            queue,
-            &wgpu::util::BufferInitDescriptor {
-                label: Some("resident export optics parameters"),
-                contents: bytemuck::cast_slice(&crate::spatial::reduction::pack_optics_parameters(
-                    &source.planes.layout,
-                    source.description.optics().execution(),
-                )),
-                usage: wgpu::BufferUsages::UNIFORM,
-            },
-        );
-        let failure = crate::memory::initialized_buffer(
-            device,
-            queue,
-            &wgpu::util::BufferInitDescriptor {
-                label: Some("resident export spatial failure"),
-                contents: &[0; 4],
-                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
-            },
-        );
-        let failure_staging = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("resident export spatial failure readback"),
-            size: 4,
-            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
         let lut = self.processor.lut_view();
         let color = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("resident export color bindings"),
             layout: &pipeline.get_bind_group_layout(0),
-            entries: &self.processor.color_entries(coverage, &lut),
+            entries: &self.processor.color_entries(coverage, &lut, presence),
         });
-        let plane_entries = source.planes.sampled_entries();
-        let camera = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("resident export camera bindings"),
-            layout: &pipeline.get_bind_group_layout(2),
-            entries: &[
-                plane_entries[0].clone(),
-                plane_entries[1].clone(),
-                plane_entries[2].clone(),
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: optics.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 4,
-                    resource: failure.as_entire_binding(),
-                },
-            ],
-        });
-        SharedBindings {
-            color,
-            camera,
-            failure,
-            failure_staging,
-            _optics: optics,
-        }
+        let camera = (self.processor).camera_bindings(&pipeline.get_bind_group_layout(2), source);
+        SharedBindings { color, camera }
     }
 
     fn validate_memory(&self, width: usize, height: usize) -> Result<u64, GpuPreviewError> {
@@ -849,6 +777,13 @@ impl GpuExportProcessor {
             color.profile_look.as_ref(),
             source.source_dimensions(),
         )?;
+        let presence = self.processor.prepare_presence(
+            PresenceSource::Reduced(&source.view),
+            source.source_dimensions(),
+            recipe,
+            &planes,
+            cancellation,
+        )?;
         let mut coverage = BandCoverage::new(
             &self.processor.device,
             &planes,
@@ -880,31 +815,25 @@ impl GpuExportProcessor {
             },
         );
         let lut = self.processor.lut_view();
-        let [parameters, tables, base_lut, profile, planes, lut] =
-            self.processor.color_entries(coverage.view(), &lut);
+        let mut entries = vec![
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(&source.view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: output.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 2,
+                resource: band_parameters.as_entire_binding(),
+            },
+        ];
+        entries.extend((self.processor).color_entries(coverage.view(), &lut, &presence.views));
         let bindings = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("rohditor export bindings"),
             layout: &self.layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&source.view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: output.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: band_parameters.as_entire_binding(),
-                },
-                parameters,
-                tables,
-                base_lut,
-                profile,
-                planes,
-                lut,
-            ],
+            entries: &entries,
         });
         let image = self.read_bands(
             width,
@@ -927,7 +856,9 @@ impl GpuExportProcessor {
             preparation: prepared.timings(),
             upload_time,
             color_and_readback_time: started.elapsed(),
-            estimated_gpu_bytes: estimated_gpu_bytes + coverage.reserved_bytes(),
+            estimated_gpu_bytes: estimated_gpu_bytes
+                + coverage.reserved_bytes()
+                + presence.reserved_bytes(),
             estimated_cpu_bytes: estimated_cpu_bytes + coverage.cpu_bytes(),
             uploaded_bytes: u64::from(source.width) * u64::from(source.height) * 16
                 + coverage.uploaded_bytes(),
@@ -937,14 +868,11 @@ impl GpuExportProcessor {
     }
 }
 
-/// Bind groups of the color and camera-source groups, plus the failure flag
-/// the optics sampling raises.
+/// Bind groups of the color and camera-source groups, as every
+/// resident export pipeline binds them.
 struct SharedBindings {
     color: wgpu::BindGroup,
-    camera: wgpu::BindGroup,
-    failure: wgpu::Buffer,
-    failure_staging: wgpu::Buffer,
-    _optics: wgpu::Buffer,
+    camera: CameraBindings,
 }
 
 fn input_error(error: impl std::fmt::Display) -> GpuPreviewError {

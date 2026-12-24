@@ -139,7 +139,7 @@ impl LocalSlider {
 pub enum LocalSection {
     Light,
     Color,
-    /// Texture, clarity and dehaze. They use the CPU.
+    /// Texture, clarity and dehaze.
     Presence,
     Detail,
     /// Edge-aware refinement of the mask itself. It uses the CPU.

@@ -107,6 +107,7 @@ impl GpuExportProcessor {
         source: &crate::GpuSpatialFullSource,
         geometry: OutputGeometry,
         planes: &[&rohditor_edit::MaskShape],
+        presence: &PresencePlanes,
         target: (usize, usize),
         band_output: BandOutput,
         color_space: DisplayColorSpace,
@@ -202,6 +203,7 @@ impl GpuExportProcessor {
             .estimated_bytes()
             .saturating_add(working_bytes)
             .saturating_add(coverage.reserved_bytes())
+            .saturating_add(presence.reserved_bytes())
             .max(spatial_metrics.estimated_gpu_bytes)
             .max(spatial_metrics.capture.estimated_gpu_bytes);
         if estimated_gpu_bytes > MEMORY_BUDGET.limit() {
@@ -282,7 +284,12 @@ impl GpuExportProcessor {
             vertical_weights: tables.vertical_weights,
             gaussian: tables.gaussian,
         };
-        let shared = self.shared_bindings(&self.staged_pipeline, source, coverage.view());
+        let shared = self.shared_bindings(
+            &self.staged_pipeline,
+            source,
+            coverage.view(),
+            &presence.views,
+        );
         let layout = self.staged_pipeline.get_bind_group_layout(1);
         let params = sharpen.as_ref().map(|(params, _)| *params);
 
@@ -347,7 +354,7 @@ impl GpuExportProcessor {
                 });
                 compute.set_pipeline(&self.staged_pipeline);
                 compute.set_bind_group(0, &shared.color, &[]);
-                compute.set_bind_group(2, &shared.camera, &[]);
+                compute.set_bind_group(2, &shared.camera.group, &[]);
                 for (pass, group) in passes.iter().zip(&groups) {
                     compute.set_bind_group(1, group, &[]);
                     compute.dispatch_workgroups(
@@ -359,12 +366,13 @@ impl GpuExportProcessor {
                 Ok(())
             },
         )?;
+        let camera = &shared.camera;
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("staged export failure readback"),
         });
-        encoder.copy_buffer_to_buffer(&shared.failure, 0, &shared.failure_staging, 0, 4);
+        encoder.copy_buffer_to_buffer(&camera.failure, 0, &camera.failure_staging, 0, 4);
         queue.submit([encoder.finish()]);
-        crate::spatial::reduction::read_failure(device, &shared.failure_staging, cancellation)?;
+        crate::spatial::reduction::read_failure(device, &camera.failure_staging, cancellation)?;
 
         Ok(GpuExportResult {
             sensor_gpu: spatial_metrics.sensor_gpu,

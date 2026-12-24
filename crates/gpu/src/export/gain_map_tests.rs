@@ -59,7 +59,12 @@ fn hdr_recipes() -> Vec<(&'static str, EditRecipe)> {
     effects.effects.grain.amount = 0.3;
     let mut retouched = standard.clone();
     retouched.retouch.spots = retouch_spots();
+    let mut presence = standard.clone();
+    presence.presence.texture = 0.4;
+    presence.presence.clarity = 0.7;
+    presence.presence.dehaze = 0.5;
     vec![
+        ("presence", presence),
         ("retouched", retouched),
         ("standard", standard),
         ("light", light),

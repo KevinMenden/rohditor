@@ -5,11 +5,13 @@ use rohditor_core::{
     LINEAR_REC2020_TO_XYZ_D65, Matrix3, OutputGeometry, OutputPolicy, ProfileLook,
     ResolvedCameraColor, XYZ_D65_TO_LINEAR_SRGB,
 };
+use rohditor_detail::PresenceSizes;
 use rohditor_edit::{CurveChannel, EditRecipe, EffectsAdjustments, RenderingProfileSelection};
 use rohditor_image::{DisplayColorSpace, Homography, RgbPrimaries, WhiteBalanceGains};
 use rohditor_lut::CubeLut;
 
 use crate::masks::tables::{self};
+use crate::presence::PresenceSliders;
 
 // Keep this in sync with PreviewParameters in preview.wgsl. Words 10 and 11 hold the
 // rendition (`set_extended_rendition`). Words 12, 18 and
@@ -24,14 +26,16 @@ use crate::masks::tables::{self};
 // the output gamut, padded to word 160, 160..172 hold the rows of the
 // output-to-developed homography (OutputGeometry::to_developed), and 172..208
 // hold the output matrices (Rec.2020 to output, output to sRGB, sRGB to output). Words
-// 208..228 are the LUT's (`write_lut`).
-pub(crate) const PARAMETER_WORDS: usize = 228;
+// 208..228 are the LUT's (`write_lut`), and 228..235 the presence words (`write_presence`),
+// padded to word 236.
+pub(crate) const PARAMETER_WORDS: usize = 236;
 const RENDITION_WORD: usize = 10;
 const EFFECTS_WORD: usize = 149;
 const OUTPUT_GAMUT_WORD: usize = 157;
 pub(crate) const TO_DEVELOPED_WORD: usize = 160;
 const OUTPUT_MATRICES_WORD: usize = 172;
 const LUT_WORD: usize = 208;
+const PRESENCE_WORD: usize = 228;
 
 /// Float capacity of one DCP table in the shared table buffer: the largest
 /// table the profile parser accepts, three floats per entry. The shader
@@ -203,7 +207,23 @@ pub(crate) fn build_parameters(
     if let Some((lut, amount)) = lut {
         write_lut(&mut words, lut, amount, rec2020_to_srgb);
     }
+    write_presence(&mut words, recipe, source_dimensions);
     words
+}
+
+/// The global texture, clarity and dehaze, and what they derive from the size of the image.
+fn write_presence(words: &mut [u32; PARAMETER_WORDS], recipe: &EditRecipe, source: (u32, u32)) {
+    let sizes = PresenceSizes::new(source.0 as usize, source.1 as usize);
+    let presence = [
+        recipe.presence.texture.to_bits(),
+        recipe.presence.clarity.to_bits(),
+        recipe.presence.dehaze.to_bits(),
+        (sizes.haze.cell as f32).to_bits(),
+        sizes.texture.amount_scale.to_bits(),
+        sizes.clarity.amount_scale.to_bits(),
+        PresenceSliders::of(recipe).bits(),
+    ];
+    words[PRESENCE_WORD..PRESENCE_WORD + presence.len()].copy_from_slice(&presence);
 }
 
 /// The LUT's input range and amount, and the way back from the sRGB it works in, the inverse of

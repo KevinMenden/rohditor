@@ -39,9 +39,11 @@ mod masks;
 pub use capture::{CaptureMetrics, GpuCaptureProcessor, GpuCaptureResult};
 pub use clipping::{ClippingTints, GpuClippingOverlay};
 pub use histogram::GpuHistogramPending;
+mod presence;
 mod preview;
 mod retouch;
 mod sensor;
+mod shaders;
 mod spatial;
 
 pub use retouch::GpuRetouchProcessor;

@@ -26,11 +26,10 @@ fn develop_spatial_export(@builtin(global_invocation_id) invocation: vec3<u32>) 
         invocation.y + spatial_export_parameters.first_row,
     );
     let point = developed_point(output);
-    let source = nearest_developed_pixel(point);
     let camera_native = sample_corrected(point);
     let size = vec2<u32>(parameters.output_width, parameters.output_height);
     let rendered = rendition_output(
-        apply_effects(develop_camera_color(camera_native, source), output, size),
+        apply_effects(develop_camera_color(camera_native, point), output, size),
     );
     let offset = (invocation.y * parameters.output_width + invocation.x) * 3u;
     // The HDR rendition is read back as the f32 values themselves.
