@@ -84,13 +84,13 @@ impl BurstFiles<'_> {
         self.check_each(reference, check_compatible).map(drop)
     }
 
-    /// Checks by the metadata alone that the photos are a **Bracket**, and returns their
-    /// positions by their exposure, the darkest first.
+    /// Checks by the metadata alone that the photos are a **Bracket** that the one at `reference`
+    /// belongs to, and returns their positions by their exposure, the darkest first.
     ///
     /// # Errors
     /// The first problem found.
-    pub fn check_bracket(&self) -> Result<Vec<usize>, MergePhotosError> {
-        let infos = self.check_each(0, check_bracket)?;
+    pub fn check_bracket(&self, reference: usize) -> Result<Vec<usize>, MergePhotosError> {
+        let infos = self.check_each(reference, check_bracket)?;
         let captures: Vec<_> = infos.iter().map(|info| &info.capture).collect();
         // Every photo states its exposure, or the check would have failed.
         bracket_order(&captures).ok_or(MergePhotosError::SameExposure)

@@ -67,7 +67,7 @@ impl Checks {
         };
         Self {
             less_noise: burst.check(0),
-            hdr: burst.check_bracket().map(drop),
+            hdr: burst.check_bracket(0).map(drop),
         }
     }
 
