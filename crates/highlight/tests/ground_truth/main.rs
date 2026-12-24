@@ -21,8 +21,7 @@
 //! production-shaped WB-aware ceilings
 //! (`effective_level(sat) * min(METRIC_WB) / gain`,
 //! the METRIC_WB vector standing in for as-shot balance) and the
-//! Opposed rows receive the same vector as `neutral_ceiling`,
-//! so clause A/B of #65 compare like-for-like. Off rows are unchanged.
+//! Opposed rows get the matching neutral white (`neutral_white`). Off rows are unchanged.
 
 mod baseline;
 mod generator;
@@ -76,26 +75,27 @@ fn detection_levels(sat: f32) -> ChannelDetectionLevels {
     }
 }
 
-/// WB-aware per-channel ceilings used by BOTH the Clip rows (as Clip
-/// limits) and the reconstruction rows (as `neutral_ceiling`):
+/// WB-aware per-channel ceilings of the Clip rows:
 /// `effective_level(sat) * min(METRIC_WB) / METRIC_WB_c`, mirroring
 /// production `sensor.rs` Clip resolution (threshold x margin x min,
 /// per #64) with the metric vector standing in for the as-shot balance
 /// (issue #65: the harness as-shot *is* `METRIC_WB`, so "neutral under
-/// the ceilings" and the hue metric agree). Computed ONCE per
-/// (scene, sat) section and shared, so the Clip↔neutraliser bit-parity
-/// claim never depends on recomputation.
+/// the ceilings" and the hue metric agree).
 fn shared_ceilings(sat: f32) -> [f32; 3] {
     let min = METRIC_WB[0].min(METRIC_WB[1]).min(METRIC_WB[2]);
     let common = effective_level(sat) * min;
     METRIC_WB.map(|gain| common / gain)
 }
 
-fn execution(
-    method: Method,
-    ceilings: [f32; 3],
-    detection: ChannelDetectionLevels,
-) -> HighlightExecution {
+/// The white fully blown cells get from Opposed, mirroring production
+/// `sensor.rs`: `effective_level(sat) * max(METRIC_WB) / METRIC_WB_c`.
+fn neutral_white(sat: f32) -> [f32; 3] {
+    let max = METRIC_WB[0].max(METRIC_WB[1]).max(METRIC_WB[2]);
+    let common = effective_level(sat) * max;
+    METRIC_WB.map(|gain| common / gain)
+}
+
+fn execution(method: Method, ceilings: [f32; 3], sat: f32) -> HighlightExecution {
     match method {
         Method::Off => HighlightExecution::Off,
         // WB-aware Clip (issue #65): limits below sat on R and B, a
@@ -107,11 +107,10 @@ fn execution(
             blue: ceilings[2],
         }),
         Method::Opposed => HighlightExecution::Opposed(rohditor_highlight::OpposedOptions {
-            detection_levels: detection,
-            neutral_ceiling: Some(ChannelClipLevels {
-                red: ceilings[0],
-                green: ceilings[1],
-                blue: ceilings[2],
+            detection_levels: detection_levels(sat),
+            neutral_white: Some({
+                let [red, green, blue] = neutral_white(sat);
+                ChannelClipLevels { red, green, blue }
             }),
         }),
     }
@@ -140,8 +139,7 @@ fn run(
     ceilings: [f32; 3],
     input: &rohditor_image::MosaicImage<f32>,
 ) -> RunResult {
-    let detection = detection_levels(sat);
-    let output = execution(method, ceilings, detection)
+    let output = execution(method, ceilings, sat)
         .apply_cancellable(input.clone(), &|| false)
         .expect("harness mosaic and levels are valid");
     match output {
@@ -354,7 +352,7 @@ fn ground_truth_matrix() {
                 "hue_med",
             );
             for method in METHODS {
-                let method_name = execution(method, ceilings, detection_levels(sat)).stable_name();
+                let method_name = execution(method, ceilings, sat).stable_name();
                 let out = run(method, sat, ceilings, &scene.mosaic);
                 let sites = SiteSet {
                     width: spec.width,
@@ -366,10 +364,10 @@ fn ground_truth_matrix() {
                 // Invariants, asserted for every run — per-method matrix
                 // from the #65 contract (the pre-#65 "no method ever
                 // lowers" asserts encoded exactly what #65 overturns).
-                let floors = if matches!(method, Method::Off) {
-                    [sat; 3]
-                } else {
-                    ceilings
+                let floors = match method {
+                    Method::Off => [sat; 3],
+                    Method::Clip => ceilings,
+                    Method::Opposed => neutral_white(sat),
                 };
                 if let Some((index, before, after)) = metrics::below_floor(&sites, floors) {
                     panic!(
@@ -417,17 +415,15 @@ fn ground_truth_matrix() {
                         }
                     }
                     Method::Opposed => {
+                        // Every moved site is either a raised estimate or a
+                        // site of a fully blown cell set to the neutral white.
                         assert_eq!(
-                            raised, out.changed_sites,
-                            "{}@{} {}: raised != stats.changed_sites",
-                            spec.name, sat, method_name
-                        );
-                        // Neutralisation is the only lowering pass here
-                        // Backstop: the neutralisation pass must be asserted, never print-only.
-                        assert_eq!(
-                            lowered, out.neutralised_sites,
-                            "{}@{} {}: neutralised != stats.neutralised_sites",
-                            spec.name, sat, method_name
+                            raised + lowered,
+                            out.changed_sites + out.neutralised_sites,
+                            "{}@{} {}: moved sites != stats",
+                            spec.name,
+                            sat,
+                            method_name
                         );
                         assert_eq!(
                             out.stats_suspected.expect("recon reports suspected"),
@@ -450,14 +446,6 @@ fn ground_truth_matrix() {
                         if let Some(index) = metrics::moves_outside(&sites, suspected) {
                             panic!(
                                 "{}@{} {}: unsuspected site {index} moved",
-                                spec.name, sat, method_name
-                            );
-                        }
-                        if let Some((index, before, after)) =
-                            metrics::neutral_landing_violations(&sites, ceilings)
-                        {
-                            panic!(
-                                "{}@{} {}: fallback site {index} above the ceiling did not land exactly on it ({before} -> {after})",
                                 spec.name, sat, method_name
                             );
                         }
@@ -554,11 +542,5 @@ fn ground_truth_matrix() {
     println!(
         "note: AtMost ceilings on the disk and speculars rows track known #62 (estimates \
          produced, none applied) — see the BASELINES comment blocks in baseline.rs"
-    );
-    println!(
-        "note: 2026-11-09 — WB-aware Clip + neutral fallback (#65) landed. The raised \
-         ceilings stay valid for RAISED only; the lowering-side signal is asserted \
-         per run (lowered==clip changed, neutralised==stats) and floored in the \
-         lowered/neutralised baseline columns."
     );
 }

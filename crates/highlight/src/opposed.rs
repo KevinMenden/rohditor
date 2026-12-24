@@ -3,9 +3,9 @@
 //! This is an original Bayer-domain implementation informed by the opposed
 //! recovery family, rather than a port of a demosaiced RGB implementation.
 //! Every clipped site is estimated as
-//! `opposing_reference(target) + correction`: the target cell's surviving
-//! channels provide the reference, and a chrominance offset measured on clean
-//! cells provides the correction. The correction comes from two sources:
+//! `opposing_reference(target) * ratio`: the target cell's surviving channels
+//! provide the reference, and clean cells provide the ratio of the clipped
+//! channel to that reference. The ratio comes from two sources:
 //!
 //! - **local**: clean candidate cells within [`LAST_RADIUS`] cells of the
 //!   site, accurate near the edge of a clipped region;
@@ -16,6 +16,12 @@
 //! Near the border the local value dominates; deeper inside, where the local
 //! search runs out of candidates, the region value takes over, with a
 //! distance-weighted blend in between.
+//!
+//! An estimate below the clipped sample is ignored: the true value is at least
+//! the sample. A fully blown cell has no surviving channel, so it is set to
+//! one common white, the level at which the last channel of a neutral object
+//! clips. That is also where the estimates of a neutral object arrive when they
+//! reach the blown core, so the brightness continues across its edge.
 
 use rayon::prelude::*;
 use rohditor_image::MosaicImage;
@@ -66,10 +72,10 @@ pub fn reconstruct_opposed_cancellable(
     cancellation: &dyn crate::CancellationCheck,
 ) -> Result<OpposedOutput, HighlightError> {
     options.detection_levels.validate()?;
-    if let Some(ceiling) = options.neutral_ceiling {
-        // Validate before any pixel write: a NaN/zero ceiling would sail past
+    if let Some(white) = options.neutral_white {
+        // Validate before any pixel write: a NaN/zero white would sail past
         // the input-only non-finite sample scans below.
-        ceiling.validate()?;
+        white.validate()?;
     }
     checkpoint(cancellation)?;
     let validation = validate_visible_samples(&mosaic, options.detection_levels, cancellation)?;
@@ -123,13 +129,9 @@ pub fn reconstruct_opposed_cancellable(
                         row_stats.fallback_sites += 1;
                         if support_count == 0 {
                             row_stats.fully_unsupported_sites += 1;
+                            row_stats.neutralised_sites +=
+                                usize::from(set_to_white(sample, options.neutral_white, channel));
                         }
-                        neutralise_to_ceiling(
-                            sample,
-                            options.neutral_ceiling,
-                            channel,
-                            &mut row_stats.neutralised_sites,
-                        );
                         continue;
                     };
 
@@ -138,16 +140,6 @@ pub fn reconstruct_opposed_cancellable(
                     if bounded > *sample {
                         *sample = bounded;
                         row_stats.changed_sites += 1;
-                    } else {
-                        // Estimate produced but not applied: the site keeps
-                        // its raw value, so for the neutraliser it is a
-                        // fallback like a `None` estimate (issue #65).
-                        neutralise_to_ceiling(
-                            sample,
-                            options.neutral_ceiling,
-                            channel,
-                            &mut row_stats.neutralised_sites,
-                        );
                     }
                 }
                 Ok(row_stats)
@@ -168,10 +160,7 @@ pub fn reconstruct_opposed_cancellable(
     );
     debug_assert!(reconstruction.changed_sites <= reconstruction.reconstructed_sites);
     debug_assert!(reconstruction.fully_unsupported_sites <= reconstruction.fallback_sites);
-    debug_assert!(
-        reconstruction.neutralised_sites
-            <= reconstruction.suspected_clipped_sites - reconstruction.changed_sites
-    );
+    debug_assert!(reconstruction.neutralised_sites <= reconstruction.fully_unsupported_sites);
     checkpoint(cancellation)?;
     Ok(OpposedOutput {
         mosaic,
@@ -244,9 +233,8 @@ impl EstimateContext<'_> {
     ) -> Option<f32> {
         let support = support::support_mask(target, target_channel, self.levels);
         let target_reference = support::reference(target, support)?;
-        let target_ratio = support::support_log_ratio(target, support);
-        let local =
-            self.local_correction(target_channel, support, target_ratio, target_x, target_y);
+        let support_ratio = support::support_log_ratio(target, support);
+        let local = self.local_ratio(target_channel, support, support_ratio, target_x, target_y);
         let label = self.regions.label(target_x, target_y);
         debug_assert_ne!(label, 0, "a suspected site always lies inside a region");
         // A border whose color differs from the target's belongs to a
@@ -255,11 +243,11 @@ impl EstimateContext<'_> {
             .corrections
             .lookup(label, target_channel, support)
             .filter(|border| {
-                support::chromaticity_agrees(support, target_ratio, border.support_log_ratio)
+                support::chromaticity_agrees(support, support_ratio, border.support_log_ratio)
             })
-            .map(|border| border.offset);
+            .map(|border| border.ratio);
 
-        let correction = match (local, region) {
+        let ratio = match (local, region) {
             (Some((local, radius)), Some(region)) => {
                 let weight = local_weight(radius);
                 weight * local + (1.0 - weight) * region
@@ -268,22 +256,22 @@ impl EstimateContext<'_> {
             (None, Some(region)) => region,
             (None, None) => return None,
         };
-        let estimate = target_reference + correction;
+        let estimate = target_reference * ratio;
         (estimate.is_finite() && estimate > 0.0).then_some(estimate)
     }
 
-    /// Median correction of the clean candidates nearest to the target, and
+    /// Median channel ratio of the clean candidates nearest to the target, and
     /// the search radius (in cells) that supplied them.
-    fn local_correction(
+    fn local_ratio(
         &self,
         target_channel: usize,
         support: ChannelMask,
-        target_ratio: Option<f32>,
+        support_ratio: Option<f32>,
         target_x: usize,
         target_y: usize,
     ) -> Option<(f32, usize)> {
         let summaries = self.summaries;
-        let mut corrections = [0.0_f32; MAX_CANDIDATES];
+        let mut ratios = [0.0_f32; MAX_CANDIDATES];
         let mut count = 0;
 
         for radius in FIRST_RADIUS..=LAST_RADIUS {
@@ -302,31 +290,31 @@ impl EstimateContext<'_> {
                         continue;
                     }
                     let candidate = summaries.get(cell_x, cell_y);
-                    let Some(correction) =
-                        support::correction(candidate, target_channel, support, self.levels)
+                    let Some(ratio) =
+                        support::target_ratio(candidate, target_channel, support, self.levels)
                     else {
                         continue;
                     };
-                    let candidate_ratio = support::support_log_ratio(candidate, support);
-                    if !support::chromaticity_agrees(support, target_ratio, candidate_ratio) {
+                    let candidate_support = support::support_log_ratio(candidate, support);
+                    if !support::chromaticity_agrees(support, support_ratio, candidate_support) {
                         continue;
                     }
-                    if count < corrections.len() {
-                        corrections[count] = correction;
+                    if count < ratios.len() {
+                        ratios[count] = ratio;
                         count += 1;
                     }
                 }
             }
             if count >= MIN_CANDIDATES {
-                corrections[..count].sort_by(|left, right| left.total_cmp(right));
-                return Some((median(&corrections[..count]), radius));
+                ratios[..count].sort_by(|left, right| left.total_cmp(right));
+                return Some((median(&ratios[..count]), radius));
             }
         }
         None
     }
 }
 
-/// Weight of the local correction when it was found at `radius` cells:
+/// Weight of the local ratio when it was found at `radius` cells:
 /// 1 right at the border, falling linearly towards the region estimate as
 /// the nearest evidence gets further away.
 fn local_weight(radius: usize) -> f32 {
@@ -342,23 +330,15 @@ fn median(values: &[f32]) -> f32 {
     }
 }
 
-/// Lower a suspected, not-raised site to its neutral ceiling with a strict
-/// `>` (mirroring Clip's `is_changed`), so the site lands neutral after the
-/// as-shot white balance instead of keeping its clipped chroma (issue #65).
-/// Raised sites are deliberately excluded in v1: the estimator output above
-/// the ceiling is still information, not raw clipping.
-fn neutralise_to_ceiling(
-    sample: &mut f32,
-    ceiling: Option<ChannelClipLevels>,
-    channel: usize,
-    neutralised_sites: &mut usize,
-) {
-    let Some(ceiling) = ceiling else {
-        return;
+/// Set a site of a fully blown cell to the neutral white, so the cell is
+/// neutral after the as-shot white balance (issue #65). This can also lower
+/// a sample a little: sensors may saturate above their nominal white. Returns
+/// whether the sample changed.
+fn set_to_white(sample: &mut f32, white: Option<ChannelClipLevels>, channel: usize) -> bool {
+    let Some(white) = white.map(|white| white.for_channel(channel)) else {
+        return false;
     };
-    let limit = ceiling.for_channel(channel);
-    if *sample > limit {
-        *sample = limit;
-        *neutralised_sites += 1;
-    }
+    let changed = *sample != white;
+    *sample = white;
+    changed
 }

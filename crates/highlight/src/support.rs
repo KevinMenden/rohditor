@@ -1,10 +1,15 @@
 //! Shared "opposing support" helpers for the Opposed estimator.
 //!
 //! A clipped site of channel `c` is estimated as
-//! `reference(cell, support) + correction`, where `support` is the set of
+//! `reference(cell, support) * ratio`, where `support` is the set of
 //! *other* channels in the same cell that survived clipping and are bright
 //! enough to be trusted. Local candidates and region border cells measure the
-//! `correction` with exactly the same support set, so the reference cancels.
+//! `ratio` with exactly the same support set.
+//!
+//! A ratio describes a color at any brightness, and it absorbs the camera's
+//! white balance. An additive offset does neither: measured in the darker
+//! surroundings of a highlight, it is too small for the brighter clipped site,
+//! which left green too low and drew a magenta ring (issue #408).
 
 use crate::ChannelDetectionLevels;
 use crate::cells::CellSummary;
@@ -71,11 +76,11 @@ pub(crate) fn reference(cell: CellSummary, support: ChannelMask) -> Option<f32> 
     })
 }
 
-/// Offset of `target_channel` above the opposing reference of a clean cell,
+/// Ratio of `target_channel` to the opposing reference of a clean cell,
 /// using `support` as the reference set. `None` if `cell` cannot provide
 /// every channel involved.
 #[inline]
-pub(crate) fn correction(
+pub(crate) fn target_ratio(
     cell: CellSummary,
     target_channel: usize,
     support: ChannelMask,
@@ -89,7 +94,7 @@ pub(crate) fn correction(
             return None;
         }
     }
-    let value = cell.means[target_channel] - reference(cell, support)?;
+    let value = cell.means[target_channel] / reference(cell, support)?;
     value.is_finite().then_some(value)
 }
 

@@ -54,16 +54,11 @@ pub struct BaselineRow {
 /// the date of the measurement pass that set it (the date is part of the
 /// meaning: it says which capture the ceiling tracks).
 const RAISED_SLACK: usize = 2;
-const RAISED_SLACK_DATE: &str = "2026-11-17";
+const RAISED_SLACK_DATE: &str = "2026-12-24";
 
 /// Baseline bound for the `raised` column:
 /// - Off/Clip: `Exact(0)` — raises nothing; WB-aware Clip only *lowers*
-///   strictly-above samples to the ceiling, and the #63 bit-exact no-op
-///   wording is superseded (2026-11-09: WB-aware Clip + neutral fallback
-///   landed, issue #65). The lowering side is bounded by `lowered`.
-/// - Single-channel disc scenes: `AtMost(measured + RAISED_SLACK)` — the
-///   #62 known failure (estimates are produced but never applied on large
-///   single-channel regions); stays a ceiling even if measurements grow.
+///   strictly-above samples to the ceiling. The lowering side is bounded by `lowered`.
 /// - Acting scenes (measured raised >= 5): `AtLeast(measured / 2)` floor.
 /// - Anything else measured below the acting threshold: `AtMost(measured +
 ///   RAISED_SLACK)` (never a vacuous 0-floor).
@@ -73,12 +68,9 @@ const RAISED_SLACK_DATE: &str = "2026-11-17";
 /// another machine must not break the ceiling. `AtLeast` floors keep no
 /// slack (under-acting is a real regression).
 #[must_use]
-pub fn raised_policy(scene: &str, method: &str, measured: usize) -> Bound {
+pub fn raised_policy(method: &str, measured: usize) -> Bound {
     if matches!(method, "off" | "clip") {
         return Bound::Exact(0);
-    }
-    if scene == "disk_small" || scene == "disk_large" {
-        return Bound::AtMost(measured + RAISED_SLACK);
     }
     if measured >= 5 {
         Bound::AtLeast(measured / 2)
@@ -131,11 +123,6 @@ pub fn bound_holds(bound: Bound, measured: usize) -> bool {
 
 // Per-scene rationale for a ceiling (rather than floor) raised bound, kept
 // as data so `render_baseline_row` stays one function that only formats.
-const DISC_KNOWN_62_COMMENT: &[&str] = &[
-    "Not recoverable from chroma: truth G is ~6.0 against R/B of ~0.5 behind a",
-    "~2 px edge, so estimates stay below the clip level and are never applied",
-    "(see disk_soft for the region-aware Opposed regime, #66).",
-];
 const SPECULARS_KNOWN_62_COMMENT: &[&str] = &[
     "Known #62 shape: estimates produced, none applied on isolated tiny",
     "speculars; flip to AtLeast when methods act here.",
@@ -148,7 +135,6 @@ const BELOW_ACTING_COMMENT: &[&str] = &[
 /// The explanation lines printed above one scene's `AtMost` rows.
 fn ceiling_comment(scene: &str) -> &'static [&'static str] {
     match scene {
-        "disk_small" | "disk_large" => DISC_KNOWN_62_COMMENT,
         "speculars" => SPECULARS_KNOWN_62_COMMENT,
         _ => BELOW_ACTING_COMMENT,
     }
@@ -175,7 +161,7 @@ fn bound_literal(bound: Bound) -> String {
 /// `neutralised_policy` and the scene's rationale data.
 #[must_use]
 pub fn render_baseline_row(row: &MeasuredRow) -> String {
-    let bound = raised_policy(row.scene, row.method, row.raised);
+    let bound = raised_policy(row.method, row.raised);
     let lowered_bound = lowered_policy(row.method, row.lowered);
     let neutralised_bound = neutralised_policy(row.method, row.neutralised);
     let mut out = String::new();
@@ -191,13 +177,6 @@ pub fn render_baseline_row(row: &MeasuredRow) -> String {
                  estimator-bit drift across codegen\n",
                 row.raised
             ));
-        }
-        // #65 sibling note: the raised AtMost stays valid for RAISED only;
-        // the lowering side progress signal lives in `neutralised`.
-        if matches!(row.method, "opposed") {
-            out.push_str(
-                "    // #65: this raised ceiling is unaffected by neutralisation; see the\n    // neutralised floor on the same row for the lowering-side signal.\n",
-            );
         }
     }
     out.push_str(&format!(
@@ -280,13 +259,8 @@ pub fn check_baseline(row: &BaselineRow, measured: &MeasuredRow) -> Vec<String> 
     violations
 }
 
-// Measured 2026-11-11 on this branch (base b744145 + issue #66), release,
-// x86-64, default rayon threads. Opposed rows re-baselined for region-aware
-// Opposed (v3) and the new `disk_soft` scene; the Off and Clip rows are
-// unchanged except for the new scene. LocalRatios rows removed with the
-// method (issue #67). Earlier note (2026-11-09, issue #65): Clip rows run
-// with WB-aware ceilings (sat * min(METRIC_WB) /
-// gain) and the reconstruction rows share that vector as `neutral_ceiling`.
+// Opposed rows measured 2026-12-24 for channel ratios (v5, issue #408),
+// release, x86-64. The Off and Clip rows date from 2026-11-11.
 // Suspected counts are bit-derived (see generator margin guard); the med,
 // p95 and hue-max ceilings are all 1.5x measured per issue #63 "assert
 // today's numbers loosely", `raised` ceilings carry RAISED_SLACK units of
@@ -300,116 +274,65 @@ use Bound::{AtLeast, AtMost, Exact};
 pub const BASELINES: &[BaselineRow] = &[
     BaselineRow { scene: "disk_small", sat: 1.00, method: "off", suspected: 9, raised: Exact(0), lowered: Exact(0), neutralised: Exact(0), med_abs_logerr_max: 0.754080, p95_abs_logerr_max: 1.028429, hue_max_at_most: 1.526664 },
     BaselineRow { scene: "disk_small", sat: 1.00, method: "clip", suspected: 9, raised: Exact(0), lowered: AtLeast(5), neutralised: Exact(0), med_abs_logerr_max: 0.773707, p95_abs_logerr_max: 1.048057, hue_max_at_most: 1.567528 },
-    // Not recoverable from chroma: truth G is ~6.0 against R/B of ~0.5 behind a
-    // ~2 px edge, so estimates stay below the clip level and are never applied
-    // (see disk_soft for the region-aware Opposed regime, #66).
-    // #65: this raised ceiling is unaffected by neutralisation; see the
-    // neutralised floor on the same row for the lowering-side signal.
-    // Not recoverable from chroma: truth G is ~6.0 against R/B of ~0.5 behind a
-    // ~2 px edge, so estimates stay below the clip level and are never applied
-    // (see disk_soft for the region-aware Opposed regime, #66).
-    // #65: this raised ceiling is unaffected by neutralisation; see the
-    // neutralised floor on the same row for the lowering-side signal.
-    BaselineRow { scene: "disk_small", sat: 1.00, method: "opposed", suspected: 9, raised: AtMost(2), lowered: AtLeast(4), neutralised: AtLeast(4), med_abs_logerr_max: 0.773707, p95_abs_logerr_max: 1.048057, hue_max_at_most: 1.567528 },
+    // raised below the acting threshold (5) at baseline; flip to AtLeast when
+    // methods act here.
+    // 2026-12-24: measured 2 + slack 2 for estimator-bit drift across codegen
+    BaselineRow { scene: "disk_small", sat: 1.00, method: "opposed", suspected: 9, raised: AtMost(4), lowered: Exact(0), neutralised: Exact(0), med_abs_logerr_max: 0.648111, p95_abs_logerr_max: 0.899822, hue_max_at_most: 1.255898 },
     BaselineRow { scene: "disk_small", sat: 0.98, method: "off", suspected: 9, raised: Exact(0), lowered: Exact(0), neutralised: Exact(0), med_abs_logerr_max: 0.784384, p95_abs_logerr_max: 1.058733, hue_max_at_most: 1.589631 },
     BaselineRow { scene: "disk_small", sat: 0.98, method: "clip", suspected: 9, raised: Exact(0), lowered: AtLeast(5), neutralised: Exact(0), med_abs_logerr_max: 0.788783, p95_abs_logerr_max: 1.063132, hue_max_at_most: 1.598711 },
-    // Not recoverable from chroma: truth G is ~6.0 against R/B of ~0.5 behind a
-    // ~2 px edge, so estimates stay below the clip level and are never applied
-    // (see disk_soft for the region-aware Opposed regime, #66).
-    // #65: this raised ceiling is unaffected by neutralisation; see the
-    // neutralised floor on the same row for the lowering-side signal.
-    // Not recoverable from chroma: truth G is ~6.0 against R/B of ~0.5 behind a
-    // ~2 px edge, so estimates stay below the clip level and are never applied
-    // (see disk_soft for the region-aware Opposed regime, #66).
-    // #65: this raised ceiling is unaffected by neutralisation; see the
-    // neutralised floor on the same row for the lowering-side signal.
-    BaselineRow { scene: "disk_small", sat: 0.98, method: "opposed", suspected: 9, raised: AtMost(2), lowered: AtLeast(4), neutralised: AtLeast(4), med_abs_logerr_max: 0.788783, p95_abs_logerr_max: 1.063132, hue_max_at_most: 1.598711 },
+    // raised below the acting threshold (5) at baseline; flip to AtLeast when
+    // methods act here.
+    // 2026-12-24: measured 2 + slack 2 for estimator-bit drift across codegen
+    BaselineRow { scene: "disk_small", sat: 0.98, method: "opposed", suspected: 9, raised: AtMost(4), lowered: Exact(0), neutralised: Exact(0), med_abs_logerr_max: 0.648111, p95_abs_logerr_max: 0.899822, hue_max_at_most: 1.255898 },
     BaselineRow { scene: "disk_large", sat: 1.00, method: "off", suspected: 8081, raised: Exact(0), lowered: Exact(0), neutralised: Exact(0), med_abs_logerr_max: 2.403117, p95_abs_logerr_max: 2.753460, hue_max_at_most: 2.086022 },
     BaselineRow { scene: "disk_large", sat: 1.00, method: "clip", suspected: 8081, raised: Exact(0), lowered: AtLeast(5322), neutralised: Exact(0), med_abs_logerr_max: 2.422745, p95_abs_logerr_max: 2.773088, hue_max_at_most: 2.127875 },
-    // Not recoverable from chroma: truth G is ~6.0 against R/B of ~0.5 behind a
-    // ~2 px edge, so estimates stay below the clip level and are never applied
-    // (see disk_soft for the region-aware Opposed regime, #66).
-    // 2026-11-17: measured 4 + slack 2 for estimator-bit drift across codegen
-    // #65: this raised ceiling is unaffected by neutralisation; see the
-    // neutralised floor on the same row for the lowering-side signal.
-    // Not recoverable from chroma: truth G is ~6.0 against R/B of ~0.5 behind a
-    // ~2 px edge, so estimates stay below the clip level and are never applied
-    // (see disk_soft for the region-aware Opposed regime, #66).
-    // #65: this raised ceiling is unaffected by neutralisation; see the
-    // neutralised floor on the same row for the lowering-side signal.
-    BaselineRow { scene: "disk_large", sat: 1.00, method: "opposed", suspected: 8081, raised: AtMost(2), lowered: AtLeast(4040), neutralised: AtLeast(4040), med_abs_logerr_max: 2.422745, p95_abs_logerr_max: 2.773088, hue_max_at_most: 2.127875 },
+    BaselineRow { scene: "disk_large", sat: 1.00, method: "opposed", suspected: 8081, raised: AtLeast(2418), lowered: Exact(0), neutralised: Exact(0), med_abs_logerr_max: 2.304876, p95_abs_logerr_max: 2.547102, hue_max_at_most: 1.598059 },
     BaselineRow { scene: "disk_large", sat: 0.98, method: "off", suspected: 8087, raised: Exact(0), lowered: Exact(0), neutralised: Exact(0), med_abs_logerr_max: 2.432811, p95_abs_logerr_max: 2.783764, hue_max_at_most: 2.150477 },
     BaselineRow { scene: "disk_large", sat: 0.98, method: "clip", suspected: 8087, raised: Exact(0), lowered: AtLeast(5360), neutralised: Exact(0), med_abs_logerr_max: 2.437210, p95_abs_logerr_max: 2.788164, hue_max_at_most: 2.159755 },
-    // Not recoverable from chroma: truth G is ~6.0 against R/B of ~0.5 behind a
-    // ~2 px edge, so estimates stay below the clip level and are never applied
-    // (see disk_soft for the region-aware Opposed regime, #66).
-    // 2026-11-17: measured 2 + slack 2 for estimator-bit drift across codegen
-    // #65: this raised ceiling is unaffected by neutralisation; see the
-    // neutralised floor on the same row for the lowering-side signal.
-    // Not recoverable from chroma: truth G is ~6.0 against R/B of ~0.5 behind a
-    // ~2 px edge, so estimates stay below the clip level and are never applied
-    // (see disk_soft for the region-aware Opposed regime, #66).
-    // #65: this raised ceiling is unaffected by neutralisation; see the
-    // neutralised floor on the same row for the lowering-side signal.
-    BaselineRow { scene: "disk_large", sat: 0.98, method: "opposed", suspected: 8087, raised: AtMost(2), lowered: AtLeast(4043), neutralised: AtLeast(4043), med_abs_logerr_max: 2.437210, p95_abs_logerr_max: 2.788164, hue_max_at_most: 2.159755 },
+    BaselineRow { scene: "disk_large", sat: 0.98, method: "opposed", suspected: 8087, raised: AtLeast(2536), lowered: Exact(0), neutralised: Exact(0), med_abs_logerr_max: 2.314874, p95_abs_logerr_max: 2.552847, hue_max_at_most: 1.609374 },
     BaselineRow { scene: "disk_soft", sat: 1.00, method: "off", suspected: 1084, raised: Exact(0), lowered: Exact(0), neutralised: Exact(0), med_abs_logerr_max: 0.153737, p95_abs_logerr_max: 0.302463, hue_max_at_most: 0.450014 },
     BaselineRow { scene: "disk_soft", sat: 1.00, method: "clip", suspected: 1084, raised: Exact(0), lowered: AtLeast(1719), neutralised: Exact(0), med_abs_logerr_max: 0.173365, p95_abs_logerr_max: 0.322091, hue_max_at_most: 0.468321 },
-    BaselineRow { scene: "disk_soft", sat: 1.00, method: "opposed", suspected: 1084, raised: AtLeast(447), lowered: AtLeast(94), neutralised: AtLeast(94), med_abs_logerr_max: 0.080777, p95_abs_logerr_max: 0.137917, hue_max_at_most: 0.257274 },
+    BaselineRow { scene: "disk_soft", sat: 1.00, method: "opposed", suspected: 1084, raised: AtLeast(498), lowered: Exact(0), neutralised: Exact(0), med_abs_logerr_max: 0.025414, p95_abs_logerr_max: 0.069589, hue_max_at_most: 0.168691 },
     BaselineRow { scene: "disk_soft", sat: 0.98, method: "off", suspected: 1137, raised: Exact(0), lowered: Exact(0), neutralised: Exact(0), med_abs_logerr_max: 0.174228, p95_abs_logerr_max: 0.331650, hue_max_at_most: 0.477948 },
     BaselineRow { scene: "disk_soft", sat: 0.98, method: "clip", suspected: 1137, raised: Exact(0), lowered: AtLeast(1769), neutralised: Exact(0), med_abs_logerr_max: 0.178628, p95_abs_logerr_max: 0.336049, hue_max_at_most: 0.481849 },
-    BaselineRow { scene: "disk_soft", sat: 0.98, method: "opposed", suspected: 1137, raised: AtLeast(510), lowered: AtLeast(58), neutralised: AtLeast(58), med_abs_logerr_max: 0.086489, p95_abs_logerr_max: 0.145369, hue_max_at_most: 0.268872 },
+    BaselineRow { scene: "disk_soft", sat: 0.98, method: "opposed", suspected: 1137, raised: AtLeast(543), lowered: Exact(0), neutralised: Exact(0), med_abs_logerr_max: 0.028930, p95_abs_logerr_max: 0.075077, hue_max_at_most: 0.176379 },
     BaselineRow { scene: "two_channel", sat: 1.00, method: "off", suspected: 43, raised: Exact(0), lowered: Exact(0), neutralised: Exact(0), med_abs_logerr_max: 0.446749, p95_abs_logerr_max: 0.828959, hue_max_at_most: 0.612795 },
     BaselineRow { scene: "two_channel", sat: 1.00, method: "clip", suspected: 43, raised: Exact(0), lowered: AtLeast(35), neutralised: Exact(0), med_abs_logerr_max: 0.726657, p95_abs_logerr_max: 1.819908, hue_max_at_most: 3.675017 },
-    BaselineRow { scene: "two_channel", sat: 1.00, method: "opposed", suspected: 43, raised: AtLeast(4), lowered: AtLeast(17), neutralised: AtLeast(17), med_abs_logerr_max: 0.672514, p95_abs_logerr_max: 1.809028, hue_max_at_most: 3.648338 },
+    BaselineRow { scene: "two_channel", sat: 1.00, method: "opposed", suspected: 43, raised: AtLeast(14), lowered: Exact(0), neutralised: Exact(0), med_abs_logerr_max: 0.290351, p95_abs_logerr_max: 0.507181, hue_max_at_most: 0.313299 },
     BaselineRow { scene: "two_channel", sat: 0.98, method: "off", suspected: 43, raised: Exact(0), lowered: Exact(0), neutralised: Exact(0), med_abs_logerr_max: 0.477053, p95_abs_logerr_max: 0.859263, hue_max_at_most: 0.668729 },
     BaselineRow { scene: "two_channel", sat: 0.98, method: "clip", suspected: 43, raised: Exact(0), lowered: AtLeast(36), neutralised: Exact(0), med_abs_logerr_max: 0.741733, p95_abs_logerr_max: 1.834984, hue_max_at_most: 3.687919 },
-    BaselineRow { scene: "two_channel", sat: 0.98, method: "opposed", suspected: 43, raised: AtLeast(4), lowered: AtLeast(17), neutralised: AtLeast(17), med_abs_logerr_max: 0.672514, p95_abs_logerr_max: 1.824103, hue_max_at_most: 3.665340 },
+    BaselineRow { scene: "two_channel", sat: 0.98, method: "opposed", suspected: 43, raised: AtLeast(15), lowered: Exact(0), neutralised: Exact(0), med_abs_logerr_max: 0.310437, p95_abs_logerr_max: 0.511088, hue_max_at_most: 0.318905 },
     BaselineRow { scene: "sun_core_halo", sat: 1.00, method: "off", suspected: 271, raised: Exact(0), lowered: Exact(0), neutralised: Exact(0), med_abs_logerr_max: 0.699836, p95_abs_logerr_max: 1.989775, hue_max_at_most: 2.697371 },
     BaselineRow { scene: "sun_core_halo", sat: 1.00, method: "clip", suspected: 271, raised: Exact(0), lowered: AtLeast(449), neutralised: Exact(0), med_abs_logerr_max: 1.256255, p95_abs_logerr_max: 3.049124, hue_max_at_most: 3.091249 },
-    BaselineRow { scene: "sun_core_halo", sat: 1.00, method: "opposed", suspected: 271, raised: AtLeast(35), lowered: AtLeast(100), neutralised: AtLeast(100), med_abs_logerr_max: 1.086346, p95_abs_logerr_max: 3.049124, hue_max_at_most: 3.091249 },
+    BaselineRow { scene: "sun_core_halo", sat: 1.00, method: "opposed", suspected: 271, raised: AtLeast(111), lowered: AtLeast(23), neutralised: AtLeast(89), med_abs_logerr_max: 0.193641, p95_abs_logerr_max: 2.009403, hue_max_at_most: 2.709952 },
     BaselineRow { scene: "sun_core_halo", sat: 0.98, method: "off", suspected: 279, raised: Exact(0), lowered: Exact(0), neutralised: Exact(0), med_abs_logerr_max: 0.680555, p95_abs_logerr_max: 2.020079, hue_max_at_most: 2.716664 },
     BaselineRow { scene: "sun_core_halo", sat: 0.98, method: "clip", suspected: 279, raised: Exact(0), lowered: AtLeast(456), neutralised: Exact(0), med_abs_logerr_max: 1.264783, p95_abs_logerr_max: 3.064199, hue_max_at_most: 3.094226 },
-    BaselineRow { scene: "sun_core_halo", sat: 0.98, method: "opposed", suspected: 279, raised: AtLeast(36), lowered: AtLeast(103), neutralised: AtLeast(103), med_abs_logerr_max: 1.038861, p95_abs_logerr_max: 3.064199, hue_max_at_most: 3.094226 },
+    BaselineRow { scene: "sun_core_halo", sat: 0.98, method: "opposed", suspected: 279, raised: AtLeast(114), lowered: AtLeast(24), neutralised: AtLeast(93), med_abs_logerr_max: 0.212053, p95_abs_logerr_max: 2.024478, hue_max_at_most: 2.719403 },
     BaselineRow { scene: "warm_cool_adjacent", sat: 1.00, method: "off", suspected: 33, raised: Exact(0), lowered: Exact(0), neutralised: Exact(0), med_abs_logerr_max: 0.469849, p95_abs_logerr_max: 0.921391, hue_max_at_most: 0.720534 },
     BaselineRow { scene: "warm_cool_adjacent", sat: 1.00, method: "clip", suspected: 33, raised: Exact(0), lowered: AtLeast(38), neutralised: Exact(0), med_abs_logerr_max: 1.357854, p95_abs_logerr_max: 1.980739, hue_max_at_most: 1.943537 },
-    BaselineRow { scene: "warm_cool_adjacent", sat: 1.00, method: "opposed", suspected: 33, raised: AtLeast(4), lowered: AtLeast(12), neutralised: AtLeast(12), med_abs_logerr_max: 1.045970, p95_abs_logerr_max: 1.840646, hue_max_at_most: 1.943537 },
+    BaselineRow { scene: "warm_cool_adjacent", sat: 1.00, method: "opposed", suspected: 33, raised: AtLeast(7), lowered: Exact(0), neutralised: Exact(0), med_abs_logerr_max: 0.317666, p95_abs_logerr_max: 0.653466, hue_max_at_most: 0.535308 },
     BaselineRow { scene: "warm_cool_adjacent", sat: 0.98, method: "off", suspected: 35, raised: Exact(0), lowered: Exact(0), neutralised: Exact(0), med_abs_logerr_max: 0.492658, p95_abs_logerr_max: 0.951695, hue_max_at_most: 0.765011 },
     BaselineRow { scene: "warm_cool_adjacent", sat: 0.98, method: "clip", suspected: 35, raised: Exact(0), lowered: AtLeast(38), neutralised: Exact(0), med_abs_logerr_max: 1.370133, p95_abs_logerr_max: 1.995815, hue_max_at_most: 1.970680 },
-    BaselineRow { scene: "warm_cool_adjacent", sat: 0.98, method: "opposed", suspected: 35, raised: AtLeast(3), lowered: AtLeast(14), neutralised: AtLeast(14), med_abs_logerr_max: 1.120506, p95_abs_logerr_max: 1.855721, hue_max_at_most: 1.970680 },
+    BaselineRow { scene: "warm_cool_adjacent", sat: 0.98, method: "opposed", suspected: 35, raised: AtLeast(7), lowered: Exact(0), neutralised: Exact(0), med_abs_logerr_max: 0.345334, p95_abs_logerr_max: 0.664316, hue_max_at_most: 0.574164 },
     BaselineRow { scene: "border_clip", sat: 1.00, method: "off", suspected: 157, raised: Exact(0), lowered: Exact(0), neutralised: Exact(0), med_abs_logerr_max: 0.861791, p95_abs_logerr_max: 0.892948, hue_max_at_most: 1.971580 },
     BaselineRow { scene: "border_clip", sat: 1.00, method: "clip", suspected: 157, raised: Exact(0), lowered: AtLeast(138), neutralised: Exact(0), med_abs_logerr_max: 0.881419, p95_abs_logerr_max: 0.912575, hue_max_at_most: 2.002160 },
     // raised below the acting threshold (5) at baseline; flip to AtLeast when
     // methods act here.
-    // #65: this raised ceiling is unaffected by neutralisation; see the
-    // neutralised floor on the same row for the lowering-side signal.
-    BaselineRow { scene: "border_clip", sat: 1.00, method: "opposed", suspected: 157, raised: AtMost(2), lowered: AtLeast(78), neutralised: AtLeast(78), med_abs_logerr_max: 0.881419, p95_abs_logerr_max: 0.912575, hue_max_at_most: 2.002160 },
+    BaselineRow { scene: "border_clip", sat: 1.00, method: "opposed", suspected: 157, raised: AtMost(2), lowered: Exact(0), neutralised: Exact(0), med_abs_logerr_max: 0.861791, p95_abs_logerr_max: 0.892948, hue_max_at_most: 1.971580 },
     BaselineRow { scene: "border_clip", sat: 0.98, method: "off", suspected: 157, raised: Exact(0), lowered: Exact(0), neutralised: Exact(0), med_abs_logerr_max: 0.892095, p95_abs_logerr_max: 0.923252, hue_max_at_most: 2.018326 },
     BaselineRow { scene: "border_clip", sat: 0.98, method: "clip", suspected: 157, raised: Exact(0), lowered: AtLeast(143), neutralised: Exact(0), med_abs_logerr_max: 0.896495, p95_abs_logerr_max: 0.927651, hue_max_at_most: 2.024893 },
     // raised below the acting threshold (5) at baseline; flip to AtLeast when
     // methods act here.
-    // #65: this raised ceiling is unaffected by neutralisation; see the
-    // neutralised floor on the same row for the lowering-side signal.
-    BaselineRow { scene: "border_clip", sat: 0.98, method: "opposed", suspected: 157, raised: AtMost(2), lowered: AtLeast(78), neutralised: AtLeast(78), med_abs_logerr_max: 0.896495, p95_abs_logerr_max: 0.927651, hue_max_at_most: 2.024893 },
+    // 2026-12-24: measured 2 + slack 2 for estimator-bit drift across codegen
+    BaselineRow { scene: "border_clip", sat: 0.98, method: "opposed", suspected: 157, raised: AtMost(4), lowered: Exact(0), neutralised: Exact(0), med_abs_logerr_max: 0.892095, p95_abs_logerr_max: 0.922640, hue_max_at_most: 2.018326 },
     BaselineRow { scene: "speculars", sat: 1.00, method: "off", suspected: 14, raised: Exact(0), lowered: Exact(0), neutralised: Exact(0), med_abs_logerr_max: 1.132601, p95_abs_logerr_max: 1.472744, hue_max_at_most: 1.880613 },
     BaselineRow { scene: "speculars", sat: 1.00, method: "clip", suspected: 14, raised: Exact(0), lowered: AtLeast(16), neutralised: Exact(0), med_abs_logerr_max: 1.809611, p95_abs_logerr_max: 2.532092, hue_max_at_most: 2.302189 },
     // Known #62 shape: estimates produced, none applied on isolated tiny
     // speculars; flip to AtLeast when methods act here.
-    // #65: this raised ceiling is unaffected by neutralisation; see the
-    // neutralised floor on the same row for the lowering-side signal.
-    // Known #62 shape: estimates produced, none applied on isolated tiny
-    // speculars; flip to AtLeast when methods act here.
-    // #65: this raised ceiling is unaffected by neutralisation; see the
-    // neutralised floor on the same row for the lowering-side signal.
-    BaselineRow { scene: "speculars", sat: 1.00, method: "opposed", suspected: 14, raised: AtMost(2), lowered: AtLeast(7), neutralised: AtLeast(7), med_abs_logerr_max: 1.809611, p95_abs_logerr_max: 2.532092, hue_max_at_most: 2.302189 },
+    BaselineRow { scene: "speculars", sat: 1.00, method: "opposed", suspected: 14, raised: AtMost(2), lowered: Exact(0), neutralised: Exact(0), med_abs_logerr_max: 1.132601, p95_abs_logerr_max: 1.472744, hue_max_at_most: 1.880613 },
     BaselineRow { scene: "speculars", sat: 0.98, method: "off", suspected: 14, raised: Exact(0), lowered: Exact(0), neutralised: Exact(0), med_abs_logerr_max: 1.162905, p95_abs_logerr_max: 1.503048, hue_max_at_most: 1.910010 },
     BaselineRow { scene: "speculars", sat: 0.98, method: "clip", suspected: 14, raised: Exact(0), lowered: AtLeast(17), neutralised: Exact(0), med_abs_logerr_max: 1.824686, p95_abs_logerr_max: 2.547168, hue_max_at_most: 2.320809 },
     // Known #62 shape: estimates produced, none applied on isolated tiny
     // speculars; flip to AtLeast when methods act here.
-    // #65: this raised ceiling is unaffected by neutralisation; see the
-    // neutralised floor on the same row for the lowering-side signal.
-    // Known #62 shape: estimates produced, none applied on isolated tiny
-    // speculars; flip to AtLeast when methods act here.
-    // #65: this raised ceiling is unaffected by neutralisation; see the
-    // neutralised floor on the same row for the lowering-side signal.
-    BaselineRow { scene: "speculars", sat: 0.98, method: "opposed", suspected: 14, raised: AtMost(2), lowered: AtLeast(7), neutralised: AtLeast(7), med_abs_logerr_max: 1.824686, p95_abs_logerr_max: 2.547168, hue_max_at_most: 2.320809 },
+    BaselineRow { scene: "speculars", sat: 0.98, method: "opposed", suspected: 14, raised: AtMost(2), lowered: Exact(0), neutralised: Exact(0), med_abs_logerr_max: 1.162905, p95_abs_logerr_max: 1.503048, hue_max_at_most: 1.910010 },
 ];
