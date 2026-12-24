@@ -1,7 +1,7 @@
 //! Brightness images of a frame at falling sizes, on which it is aligned.
 
 use rayon::prelude::*;
-use rohditor_image::allocate_zeroed_f32;
+use rohditor_image::{allocate_zeroed_f32, allocate_zeroed_u8};
 
 use crate::site_planes::SitePlanes;
 use crate::{IsCancelled, MergeError, checkpoint};
@@ -11,11 +11,18 @@ const COARSEST_LONG_SIDE: usize = 256;
 /// No level gets smaller than this, so that tiles still fit.
 const MIN_SIDE: usize = 32;
 
+/// The stored share of a pixel none of whose photosites was cut off.
+pub(crate) const WHOLE: u8 = 252;
+
 /// A single-channel image without padding between its rows.
 pub(crate) struct Image {
     width: usize,
     height: usize,
     data: Vec<f32>,
+    /// The share of the photosites in each pixel that were not cut off at the ceiling, of
+    /// [`WHOLE`].
+    /// `None` when there is no ceiling.
+    recorded: Option<Vec<u8>>,
 }
 
 impl Image {
@@ -29,6 +36,13 @@ impl Image {
 
     pub(crate) fn data(&self) -> &[f32] {
         &self.data
+    }
+
+    /// The shares of the photosites in `count` pixels from (`x`, `y`) on that were not cut off at
+    /// the ceiling, of [`WHOLE`]. The others show no noise. `None` when there is no ceiling.
+    pub(crate) fn recorded(&self, [x, y]: [usize; 2], count: usize) -> Option<&[u8]> {
+        let recorded = self.recorded.as_ref()?;
+        Some(&recorded[y * self.width + x..][..count])
     }
 
     pub(crate) fn row(&self, y: usize) -> &[f32] {
@@ -90,7 +104,24 @@ fn brightness(planes: &SitePlanes, gain: f32, ceiling: f32) -> Result<Image, Mer
         width,
         height: planes.height(),
         data,
+        recorded: (ceiling.is_finite().then(|| recorded(planes, gain, ceiling))).transpose()?,
     })
+}
+
+/// [`Image::recorded`] of the brightness image.
+fn recorded(planes: &SitePlanes, gain: f32, ceiling: f32) -> Result<Vec<u8>, MergeError> {
+    let width = planes.width();
+    let mut shares = allocate_zeroed_u8(width * planes.height())?;
+    (shares.par_chunks_mut(width).enumerate()).for_each(|(y, row)| {
+        for site in 0..4 {
+            for (share, sample) in row.iter_mut().zip(planes.row(site, 0, y, width)) {
+                if gain * sample < ceiling {
+                    *share += WHOLE / 4;
+                }
+            }
+        }
+    });
+    Ok(shares)
 }
 
 fn halved(image: &Image) -> Result<Image, MergeError> {
@@ -112,5 +143,30 @@ fn halved(image: &Image) -> Result<Image, MergeError> {
         width,
         height,
         data,
+        recorded: (image.recorded.as_ref())
+            .map(|recorded| halved_shares(recorded, image.width(), [width, height]))
+            .transpose()?,
     })
+}
+
+/// [`Image::recorded`] of half the size, from that of an image `source_width` wide.
+fn halved_shares(
+    source: &[u8],
+    source_width: usize,
+    [width, height]: [usize; 2],
+) -> Result<Vec<u8>, MergeError> {
+    let mut shares = allocate_zeroed_u8(width * height)?;
+    (shares.par_chunks_mut(width).enumerate()).for_each(|(y, row)| {
+        let (upper, lower) = source[2 * y * source_width..].split_at(source_width);
+        let pairs = (upper.as_chunks::<2>().0.iter()).zip(lower.as_chunks::<2>().0);
+        for (share, (upper, lower)) in row.iter_mut().zip(pairs) {
+            let sum: u16 = upper
+                .iter()
+                .chain(lower)
+                .map(|share| u16::from(*share))
+                .sum();
+            *share = (sum / 4) as u8;
+        }
+    });
+    Ok(shares)
 }

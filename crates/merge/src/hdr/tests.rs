@@ -454,3 +454,41 @@ fn the_darkest_photo_as_base_cleans_the_shadows() {
     assert!(shift.abs() < 0.002, "brighter by {shift}");
     assert!(left / own < 0.7, "{left} of {own}");
 }
+
+#[test]
+fn the_brightest_photo_as_base_gets_its_highlights_back() {
+    // Less than 2% of the base is not clipped: it shows no noise, and little to align by.
+    let scene = bright();
+    let [dark, middle, base] = bracket_in(scene, Layout::default());
+    let merged = merge(&base, &[middle, dark]);
+
+    let merged = in_base_units(samples(&merged, &handheld(scene, 2.0)), 4.0);
+    for (band, limit) in [
+        // Shifts by whole site-plane pixels leave the texture up to a photosite off, which alone
+        // is 3.4% and 2.1% here. The test without movement checks the noise of these two.
+        ([1.0, 2.0], None),
+        ([2.0, 4.0], None),
+        ([4.0, 8.0], Some(0.045)),
+        ([8.0, 16.0], Some(0.045)),
+    ] {
+        let [shift, error] = errors(&merged, |s| (band[0]..band[1]).contains(&s.truth));
+        assert!(shift.abs() < 0.003, "{band:?}: brighter by {shift}");
+        assert!(limit.is_none_or(|limit| error < limit), "{band:?}: {error}");
+    }
+}
+
+#[test]
+fn the_brightest_photo_as_base_adds_no_noise() {
+    // From a tripod. The noise of the best frame for each block is 3.6 to 4.3% up to 4.
+    let scene = bright();
+    let [dark, middle, base] = [(51, 0.25), (50, 1.0), (52, 4.0)]
+        .map(|(seed, exposure)| photo(Scene { seed, ..scene }, exposure));
+    let merged = merge(&base, &[middle, dark]);
+
+    let merged = in_base_units(samples(&merged, &scene), 4.0);
+    for band in [[0.5, 1.0], [1.0, 2.0], [2.0, 4.0], [4.0, 8.0], [8.0, 16.0]] {
+        let [shift, error] = errors(&merged, |s| (band[0]..band[1]).contains(&s.truth));
+        assert!(shift.abs() < 0.003, "{band:?}: brighter by {shift}");
+        assert!(error < 0.045, "{band:?}: {error}");
+    }
+}

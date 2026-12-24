@@ -47,7 +47,7 @@ const WHITE: f32 = 65_535.0;
 /// Merges a bracket into one frame that shows the highlights of its darkest and the shadows of
 /// its brightest one. See the module's documentation.
 ///
-/// Besides the base's own samples it holds three `f32` per photosite, and a third of one for the
+/// Besides the base's own samples it holds three `f32` per photosite, and less than half of one for the
 /// base's pyramid. [`Self::add`] needs up to two more while it runs.
 pub struct HdrMerge {
     base: RawFrame,
@@ -92,7 +92,10 @@ impl HdrMerge {
         let planes = SitePlanes::new(frame)?.scaled_like(&base);
         let iso = |frame: &RawFrame| frame.info.capture.iso.unwrap_or(1) as f32;
         let iso = iso(frame) / iso(&self.base);
-        let (exposure, shifts) = self.align(&base, frame, &planes, iso, is_cancelled)?;
+        let stated = exposure_ratio(&self.base.info.capture, &frame.info.capture)? as f32;
+        // A base that clips nearly everywhere does not show its noise, but the other frames do.
+        self.noise.complete(&planes, iso, is_cancelled)?;
+        let (exposure, shifts) = self.align(&base, &planes, stated, iso, is_cancelled)?;
         let exposed = Exposed {
             planes: &planes,
             exposure,
@@ -113,16 +116,16 @@ impl HdrMerge {
         Ok(())
     }
 
-    /// How many times brighter than the base `frame` is, and where its tiles are.
+    /// How many times brighter than the base the frame with `planes` is, and where its tiles are.
+    /// `stated` is how much brighter its metadata says it is.
     fn align(
         &self,
         base: &SitePlanes,
-        frame: &RawFrame,
         planes: &SitePlanes,
+        stated: f32,
         iso: f32,
         is_cancelled: IsCancelled,
     ) -> Result<(f32, TileShifts), MergeError> {
-        let stated = exposure_ratio(&self.base.info.capture, &frame.info.capture)? as f32;
         // What clips in a brighter frame has to be cut off in the base too.
         let ceiling = ALIGNED_WHITE * (planes.white_on_scale_of(base) / stated).min(1.0);
         let cut;
