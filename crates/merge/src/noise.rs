@@ -54,6 +54,12 @@ impl NoiseModel {
         }
     }
 
+    /// The same noise at every brightness.
+    #[cfg(test)]
+    pub(crate) fn even(floor: f32) -> Self {
+        Self { slope: 0.0, floor }
+    }
+
     /// The noise of the mean of the four sites of a block.
     fn of_mean(sites: &[Self; 4]) -> Self {
         let sum = |value: fn(&Self) -> f32| sites.iter().map(value).sum::<f32>();
@@ -73,6 +79,7 @@ impl NoiseModel {
 }
 
 /// The noise of a burst or bracket on the scale of its base.
+#[derive(Clone)]
 pub(crate) struct BurstNoise {
     /// Per site plane.
     pub(crate) sites: [NoiseModel; 4],
@@ -415,5 +422,50 @@ mod tests {
         noise.complete(&frame, 1.0, &never).unwrap();
 
         assert_eq!((noise.sites, noise.brightness), (sites, brightness));
+    }
+
+    #[test]
+    fn a_site_that_clips_in_every_frame_takes_the_noise_of_another() {
+        let never = || false;
+        let scene = Scene {
+            noise: 0.02,
+            ..Scene::default()
+        };
+        let mut frame = scene.frame(900, 640);
+        // Site 1 clips everywhere.
+        let white = frame.info.white_levels[0] as u16;
+        frame.mosaic = (frame.mosaic.iter().enumerate())
+            .map(|(i, sample)| {
+                let (x, y) = (i % 900, i / 900);
+                if (x % 2, y % 2) == (1, 0) {
+                    white
+                } else {
+                    *sample
+                }
+            })
+            .collect();
+        let planes = SitePlanes::new(&frame).unwrap();
+        let pyramid = Pyramid::new(&planes, &never).unwrap();
+        let mut noise = BurstNoise::measure(&planes, &pyramid.levels()[0], &never).unwrap();
+        assert_eq!(noise.sites[1], NoiseModel::default());
+
+        noise.complete(&planes, 1.0, &never).unwrap();
+
+        assert!(noise.sites[1].variance(0.5) > 0.0);
+        assert!(
+            [0, 2, 3]
+                .iter()
+                .any(|site| noise.sites[*site] == noise.sites[1])
+        );
+    }
+
+    #[test]
+    fn noise_at_one_brightness_is_taken_for_that_of_the_light() {
+        let line = lower_line(&[Tile {
+            brightness: 0.5,
+            variance: 1e-4,
+        }]);
+        assert!((line.variance(0.25) / 5e-5 - 1.0).abs() < 1e-3, "{line:?}");
+        assert!(line.variance(0.0) < 1e-12, "{line:?}");
     }
 }

@@ -94,8 +94,12 @@ impl HdrMerge {
         let iso = iso(frame) / iso(&self.base);
         let stated = exposure_ratio(&self.base.info.capture, &frame.info.capture)? as f32;
         // A base that clips nearly everywhere does not show its noise, but the other frames do.
+        let previous = self.noise.clone();
         self.noise.complete(&planes, iso, is_cancelled)?;
-        let (exposure, shifts) = self.align(&base, &planes, stated, iso, is_cancelled)?;
+        let (exposure, shifts) = self
+            .align(&base, &planes, stated, iso, is_cancelled)
+            // A frame that is refused leaves nothing behind.
+            .inspect_err(|_| self.noise = previous)?;
         let exposed = Exposed {
             planes: &planes,
             exposure,

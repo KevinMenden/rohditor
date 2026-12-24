@@ -465,15 +465,16 @@ fn the_brightest_photo_as_base_gets_its_highlights_back() {
     let merged = in_base_units(samples(&merged, &handheld(scene, 2.0)), 4.0);
     for (band, limit) in [
         // Shifts by whole site-plane pixels leave the texture up to a photosite off, which alone
-        // is 3.4% and 2.1% here. The test without movement checks the noise of these two.
-        ([1.0, 2.0], None),
-        ([2.0, 4.0], None),
-        ([4.0, 8.0], Some(0.045)),
-        ([8.0, 16.0], Some(0.045)),
+        // is 3.4% and 2.1% in the first two bands. Their limits only guard what is reached (4.8%
+        // and 4.5%); the test without movement checks their noise.
+        ([1.0, 2.0], 0.052),
+        ([2.0, 4.0], 0.049),
+        ([4.0, 8.0], 0.045),
+        ([8.0, 16.0], 0.045),
     ] {
         let [shift, error] = errors(&merged, |s| (band[0]..band[1]).contains(&s.truth));
         assert!(shift.abs() < 0.003, "{band:?}: brighter by {shift}");
-        assert!(limit.is_none_or(|limit| error < limit), "{band:?}: {error}");
+        assert!(error < limit, "{band:?}: {error}");
     }
 }
 
@@ -491,4 +492,27 @@ fn the_brightest_photo_as_base_adds_no_noise() {
         assert!(shift.abs() < 0.003, "{band:?}: brighter by {shift}");
         assert!(error < 0.045, "{band:?}: {error}");
     }
+}
+
+#[test]
+fn a_refused_frame_leaves_no_noise_estimate() {
+    let never = || false;
+    // The green sites of the base clip too much to show their own noise.
+    let scene = Scene {
+        light: 0.75,
+        ..bright()
+    };
+    let mut merge = HdrMerge::new(photo(scene, 4.0), &never).unwrap();
+    let own = merge.noise.sites;
+
+    // Two stops darker than it says.
+    let error = merge.add(&photo_stating(scene, 0.25, 1.0), &never);
+    assert!(matches!(
+        error,
+        Err(MergeError::Mismatch(Mismatch::Brightness { .. }))
+    ));
+    assert_eq!(merge.noise.sites, own);
+
+    merge.add(&photo(scene, 1.0), &never).unwrap();
+    assert_ne!(merge.noise.sites, own);
 }

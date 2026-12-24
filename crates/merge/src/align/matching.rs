@@ -179,3 +179,39 @@ fn nearest(image: &Image, x: i32, y: i32) -> [usize; 2] {
         y.clamp(0, image.height() as i32 - 1) as usize,
     ]
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::pyramid::Pyramid;
+    use crate::site_planes::SitePlanes;
+    use crate::test_support::{Scene, WHITE};
+
+    #[test]
+    fn pairs_that_are_cut_off_have_no_noise() {
+        // An even gray whose left half clips.
+        let mut frame = Scene {
+            contrast: 0.0,
+            ..Scene::default()
+        }
+        .frame(160, 80);
+        frame.mosaic = (frame.mosaic.iter().enumerate())
+            .map(|(i, sample)| if i % 160 < 80 { WHITE as u16 } else { *sample })
+            .collect();
+        let planes = SitePlanes::new(&frame).unwrap();
+        let pyramid = Pyramid::with_ceiling(&planes, 1.0, 0.9, &|| false).unwrap();
+        let image = &pyramid.levels()[0];
+        let noise = NoiseModel::even(1e-4);
+        let deviation = |x: usize, count: usize| {
+            let mut pairs = PairNoise::default();
+            pairs.add_row(image, [x, 0], image, [x, 0], count);
+            pairs.deviation(&noise, 0)
+        };
+
+        assert_eq!(deviation(0, 40), 0.0);
+        // √8 v / √n for 32 pairs with noise.
+        assert!((deviation(40, 32) / 5e-5 - 1.0).abs() < 1e-3);
+        // As many without noise halve the mean.
+        assert!((deviation(8, 64) / 2.5e-5 - 1.0).abs() < 1e-3);
+    }
+}

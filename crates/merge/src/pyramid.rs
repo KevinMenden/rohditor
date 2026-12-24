@@ -170,3 +170,42 @@ fn halved_shares(
     });
     Ok(shares)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::{Scene, WHITE};
+
+    #[test]
+    fn the_share_that_was_not_cut_off_is_known_at_every_level() {
+        let (width, height) = (600, 200);
+        let mut frame = Scene {
+            light: 0.5,
+            ..Scene::default()
+        }
+        .frame(width, height);
+        // Everything clips in the left 8 columns of the top 4 rows, and one site of the block
+        // beside them.
+        frame.mosaic = (frame.mosaic.iter().enumerate())
+            .map(|(i, sample)| {
+                let (x, y) = (i % width, i / width);
+                let is_clipped = (x < 8 && y < 4) || (x, y) == (8, 0);
+                if is_clipped { WHITE as u16 } else { *sample }
+            })
+            .collect();
+        let planes = SitePlanes::new(&frame).unwrap();
+        let never = || false;
+
+        let pyramid = Pyramid::with_ceiling(&planes, 1.0, 0.9, &never).unwrap();
+        let shares = |level: usize, y: usize| pyramid.levels()[level].recorded([0, y], 6).unwrap();
+        assert_eq!(shares(0, 0), [0, 0, 0, 0, 189, 252]);
+        assert_eq!(shares(0, 1), [0, 0, 0, 0, 252, 252]);
+        assert_eq!(shares(0, 2), [252; 6]);
+        // (189 + 3 * 252) / 4, rounded down.
+        assert_eq!(shares(1, 0), [0, 0, 236, 252, 252, 252]);
+        assert_eq!(shares(1, 1), [252; 6]);
+
+        let without_ceiling = Pyramid::new(&planes, &never).unwrap();
+        assert!(without_ceiling.levels()[0].recorded([0, 0], 6).is_none());
+    }
+}
