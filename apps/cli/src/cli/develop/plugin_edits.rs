@@ -36,7 +36,7 @@ impl FromStr for PluginRequest {
             None => (target, None),
         };
         if plugin_id.is_empty() {
-            return Err("expected ID[:KEY=VALUE,...]".to_owned());
+            return Err("expected ID[/ADJUSTMENT][:KEY=VALUE,...]".to_owned());
         }
         let mut values = BTreeMap::new();
         for assignment in assignments.into_iter().flat_map(|list| list.split(',')) {

@@ -142,7 +142,7 @@ impl Shoot {
     }
 }
 
-/// The recipe of a plain `develop --rendering-profile neutral` with a mix that no default gives.
+/// A mix, a rendering and a white balance that no default gives.
 fn mixed_recipe() -> EditRecipe {
     let mut recipe = EditRecipe {
         plugins: vec![PluginEdit {
@@ -160,7 +160,11 @@ fn mixed_recipe() -> EditRecipe {
         ..EditRecipe::default()
     };
     recipe.rendering.profile = RenderingProfileSelection::NEUTRAL;
-    recipe.color.white_balance = WhiteBalance::AsShot;
+    recipe.color.white_balance = WhiteBalance::ManualMultipliers {
+        red: 1.2,
+        green: 1.0,
+        blue: 0.9,
+    };
     recipe
 }
 
@@ -185,17 +189,23 @@ fn the_reference_mixer_gives_the_pixels_of_a_desktop_export() -> TestResult {
     assert!(shoot.pixels("saved.png")? == desktop, "develop --recipe");
 
     // With the plugin edit from the command line.
-    let neutral = ["--rendering-profile", "neutral"];
+    let edits = [
+        "--rendering-profile",
+        "neutral",
+        "--white-balance",
+        "1.2,1,0.9",
+    ];
     let typed = [
         "typed.png",
         "--plugin",
         "rohditor.bw-mixer:red=0.8,tint_amount=0.25",
     ];
-    shoot.run(&[&develop[..], &typed, &neutral].concat())?;
+    shoot.run(&[&develop[..], &typed, &edits].concat())?;
     assert!(shoot.pixels("typed.png")? == desktop, "develop --plugin");
 
-    // The plugin did change the picture.
-    shoot.run(&[&develop[..], &["plain.png"], &neutral].concat())?;
+    // The plugin did change the picture. Both are CPU renders, so nothing else differs.
+    let plain = ["plain.png", "--processor", "cpu"];
+    shoot.run(&[&develop[..], &plain, &edits].concat())?;
     assert!(shoot.pixels("plain.png")? != desktop);
     Ok(())
 }

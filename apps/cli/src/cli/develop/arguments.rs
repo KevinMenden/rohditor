@@ -161,7 +161,7 @@ pub(super) fn develop_export_settings(
             DitherMode::None
         },
         metadata: arguments.metadata.into(),
-        // This command reads no sidecar, so there is nothing to write.
+        // `--recipe` takes only the recipe of a sidecar, not its title or keywords.
         descriptive_metadata: false,
         collision: CollisionPolicy::overwrite_if(arguments.force),
         size: match (arguments.long_edge, arguments.fit) {

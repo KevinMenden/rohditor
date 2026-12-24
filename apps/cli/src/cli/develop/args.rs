@@ -61,7 +61,7 @@ pub(in crate::cli) struct DevelopArguments {
     /// plugin has more than one adjustment. A slider takes a number, a toggle `true` or `false`,
     /// and a choice the name of an option or its position, counted from 0. Controls left out keep
     /// their defaults. Runs on the CPU.
-    #[arg(long = "plugin", value_name = "ID[:KEY=VALUE,...]")]
+    #[arg(long = "plugin", value_name = "ID[/ADJUSTMENT][:KEY=VALUE,...]")]
     pub(in crate::cli) plugin_edits: Vec<PluginRequest>,
 
     #[command(flatten)]
@@ -321,7 +321,7 @@ fn parse_pair(value: &str, expected: &str) -> Result<[f32; 2], String> {
 
 #[cfg(test)]
 mod tests {
-    use clap::Parser;
+    use clap::{CommandFactory, Parser};
 
     use crate::cli::args::Cli;
 
@@ -339,6 +339,48 @@ mod tests {
             &["--no-lens-tca"],
         ] {
             assert!(parse(edit).is_err(), "{edit:?}");
+        }
+    }
+
+    /// `--recipe` replaces the edit options, so one that did not conflict would be ignored. A new
+    /// option either conflicts or, when it does not edit the recipe, is listed here.
+    #[test]
+    fn every_option_conflicts_with_a_saved_recipe_or_is_not_an_edit() {
+        let not_edits = [
+            "file",
+            "output",
+            "recipe",
+            "plugin_edits",
+            "plugins_dir",
+            "output_gamut",
+            "color_space",
+            "processor",
+            "crop",
+            "demosaic",
+            "model",
+            "cpu",
+            "jpeg_quality",
+            "hdr_headroom",
+            "bit_depth",
+            "tiff_compression",
+            "long_edge",
+            "fit",
+            "output_sharpen",
+            "dither",
+            "metadata",
+            "force",
+        ];
+        let cli = Cli::command();
+        let develop = cli.find_subcommand("develop").expect("develop command");
+        let recipe = (develop.get_arguments())
+            .find(|argument| argument.get_id() == "recipe")
+            .expect("--recipe");
+        let conflicts = develop.get_arg_conflicts_with(recipe);
+        for argument in develop.get_arguments() {
+            let id = argument.get_id();
+            let conflicts = conflicts.iter().any(|other| other.get_id() == id);
+            let not_edit = not_edits.iter().any(|other| id == other);
+            assert!(conflicts != not_edit, "classify the option {id}");
         }
     }
 }
