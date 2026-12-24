@@ -1056,7 +1056,8 @@ impl RenderCoordinator {
     }
 
     /// Profile the noise of the photo at `path` in the background, and store the estimate in
-    /// the noise cache. The result arrives as [`WorkerEvent::NoiseProfileReady`].
+    /// the noise cache. The result arrives as [`WorkerEvent::NoiseProfileReady`], unless the
+    /// document is abandoned before its turn comes.
     pub fn estimate_noise(
         &self,
         document_id: u64,
@@ -1071,6 +1072,7 @@ impl RenderCoordinator {
             frame,
             render_options,
             cache,
+            liveness: self.range_jobs.sample(document_id),
         })))
     }
 
