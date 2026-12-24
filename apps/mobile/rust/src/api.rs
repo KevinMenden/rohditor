@@ -12,7 +12,7 @@ use rohditor_sidecar::use_conflict_copy;
 
 pub use crate::cloud_sync::CloudSync;
 pub use crate::open_photo::OpenPhoto;
-use crate::{cloud_folders, library, marking, thumbnail};
+use crate::{cloud_folders, dart_call, library, marking, thumbnail};
 
 /// The Rohditor version the Rust library was built from.
 #[flutter_rust_bridge::frb(sync)]
@@ -266,7 +266,7 @@ pub fn list_cloud_folder(
     id: Option<String>,
     access_token: impl Fn() -> DartFnFuture<anyhow::Result<Option<String>>> + Send + Sync + 'static,
 ) -> Result<CloudFolderContents, CloudError> {
-    let token = cloud_folders::token_provider(move || pollster::block_on(access_token()));
+    let token = cloud_folders::token_provider(move || dart_call::wait(access_token()));
     cloud_folders::list(id, token)
 }
 
@@ -277,7 +277,7 @@ pub fn prepare_cloud_sync(
     settings: CloudSyncSettings,
     access_token: impl Fn() -> DartFnFuture<anyhow::Result<Option<String>>> + Send + Sync + 'static,
 ) -> CloudSync {
-    let token = cloud_folders::token_provider(move || pollster::block_on(access_token()));
+    let token = cloud_folders::token_provider(move || dart_call::wait(access_token()));
     let storage = OneDrive::new(ItemId(settings.cloud_folder.clone()), token);
     CloudSync::new(Arc::new(storage), settings)
 }

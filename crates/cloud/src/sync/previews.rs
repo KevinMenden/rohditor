@@ -184,6 +184,7 @@ impl Run<'_> {
                 let room = limit.saturating_sub(size);
                 self.target.shrink_cache(self.state, room, &id)?;
                 self.report.previews.push(name);
+                self.file_came();
             }
         }
         Ok(())

@@ -7,6 +7,7 @@ mod adjustments;
 pub mod api;
 mod cloud_folders;
 mod cloud_sync;
+mod dart_call;
 mod edit_history;
 #[allow(unsafe_code, clippy::all, clippy::unimplemented, clippy::unwrap_used)]
 mod frb_generated;

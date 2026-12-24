@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 
+import 'cloud/background_sync.dart';
 import 'cloud/onedrive_account.dart';
 import 'cloud/photo_sync.dart';
 import 'library/library_page.dart';
@@ -14,14 +15,17 @@ Future<void> main() async {
   await RustLib.init();
   final photos = await _photoFolder();
   final cache = await getApplicationCacheDirectory();
-  final support = await getApplicationSupportDirectory();
   final account = OneDriveAccount();
   final sync = PhotoSync(
     account: account,
-    root: '${support.path}/cloud',
+    root: await syncRoot(),
     localFolder: photos.path,
   );
   unawaited(sync.load());
+  // Before the account, whose folder starts a sync, so that one in the background makes way.
+  if (Platform.isAndroid) {
+    BackgroundSync(account: account, sync: sync).start();
+  }
   unawaited(account.load());
   runApp(
     PhoneApp(

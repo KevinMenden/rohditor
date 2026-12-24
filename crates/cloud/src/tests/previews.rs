@@ -164,7 +164,12 @@ fn smart_previews_of_a_lost_state_stay_until_their_update_has_come() {
         device: "phone",
         preview_cache_bytes: phone.preview_cache_bytes,
     };
-    let result = target.sync(&mut phone.state, &mut SyncReport::default(), &cancelled);
+    let result = target.sync(
+        &mut phone.state,
+        &mut SyncReport::default(),
+        &|_| (),
+        &cancelled,
+    );
     assert!(matches!(result, Err(SyncError::Cancelled)));
     cloud.set_offline(true);
     let path = phone.fetch(&cloud, NAMES[0]).unwrap();
