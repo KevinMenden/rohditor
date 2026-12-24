@@ -637,6 +637,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     wireObj.smart_preview = cst_encode_smart_preview_status(
       apiObj.smartPreview,
     );
+    wireObj.other_versions = cst_encode_u_32(apiObj.otherVersions);
   }
 
   @protected
@@ -680,6 +681,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ) {
     wireObj.pending = cst_encode_list_String(apiObj.pending);
     wireObj.last_success = cst_encode_opt_box_autoadd_i_64(apiObj.lastSuccess);
+    wireObj.previews_in_cloud = cst_encode_list_String(apiObj.previewsInCloud);
   }
 
   @protected
@@ -1256,6 +1258,34 @@ class RustLibWire implements BaseWire {
   late final _store_dart_post_cobject = _store_dart_post_cobjectPtr
       .asFunction<void Function(DartPostCObjectFnType)>();
 
+  void wire__crate__api__keep_this_version(
+    int port_,
+    ffi.Pointer<wire_cst_list_prim_u_8_strict> raw_file,
+    ffi.Pointer<ffi.Uint32> copy,
+  ) {
+    return _wire__crate__api__keep_this_version(port_, raw_file, copy);
+  }
+
+  late final _wire__crate__api__keep_this_versionPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Void Function(
+            ffi.Int64,
+            ffi.Pointer<wire_cst_list_prim_u_8_strict>,
+            ffi.Pointer<ffi.Uint32>,
+          )
+        >
+      >('frbgen_rohditor_mobile_wire__crate__api__keep_this_version');
+  late final _wire__crate__api__keep_this_version =
+      _wire__crate__api__keep_this_versionPtr
+          .asFunction<
+            void Function(
+              int,
+              ffi.Pointer<wire_cst_list_prim_u_8_strict>,
+              ffi.Pointer<ffi.Uint32>,
+            )
+          >();
+
   void wire__crate__api__list_cloud_folder(
     int port_,
     ffi.Pointer<wire_cst_list_prim_u_8_strict> id,
@@ -1287,8 +1317,9 @@ class RustLibWire implements BaseWire {
   void wire__crate__api__list_photos(
     int port_,
     ffi.Pointer<wire_cst_list_prim_u_8_strict> folder,
+    ffi.Pointer<wire_cst_list_String> previews_in_cloud,
   ) {
-    return _wire__crate__api__list_photos(port_, folder);
+    return _wire__crate__api__list_photos(port_, folder, previews_in_cloud);
   }
 
   late final _wire__crate__api__list_photosPtr =
@@ -1297,12 +1328,17 @@ class RustLibWire implements BaseWire {
           ffi.Void Function(
             ffi.Int64,
             ffi.Pointer<wire_cst_list_prim_u_8_strict>,
+            ffi.Pointer<wire_cst_list_String>,
           )
         >
       >('frbgen_rohditor_mobile_wire__crate__api__list_photos');
   late final _wire__crate__api__list_photos = _wire__crate__api__list_photosPtr
       .asFunction<
-        void Function(int, ffi.Pointer<wire_cst_list_prim_u_8_strict>)
+        void Function(
+          int,
+          ffi.Pointer<wire_cst_list_prim_u_8_strict>,
+          ffi.Pointer<wire_cst_list_String>,
+        )
       >();
 
   void wire__crate__api__open_photo(
@@ -1359,6 +1395,33 @@ class RustLibWire implements BaseWire {
               ffi.Pointer<ffi.Void>,
             )
           >();
+
+  void wire__crate__api__read_photo(
+    int port_,
+    ffi.Pointer<wire_cst_list_prim_u_8_strict> raw_file,
+    ffi.Pointer<ffi.Uint32> copy,
+  ) {
+    return _wire__crate__api__read_photo(port_, raw_file, copy);
+  }
+
+  late final _wire__crate__api__read_photoPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Void Function(
+            ffi.Int64,
+            ffi.Pointer<wire_cst_list_prim_u_8_strict>,
+            ffi.Pointer<ffi.Uint32>,
+          )
+        >
+      >('frbgen_rohditor_mobile_wire__crate__api__read_photo');
+  late final _wire__crate__api__read_photo = _wire__crate__api__read_photoPtr
+      .asFunction<
+        void Function(
+          int,
+          ffi.Pointer<wire_cst_list_prim_u_8_strict>,
+          ffi.Pointer<ffi.Uint32>,
+        )
+      >();
 
   void wire__crate__api__set_label(
     int port_,
@@ -1459,6 +1522,37 @@ class RustLibWire implements BaseWire {
         )
       >();
 
+  void wire__crate__api__use_other_version(
+    int port_,
+    ffi.Pointer<wire_cst_list_prim_u_8_strict> raw_file,
+    ffi.Pointer<ffi.Uint32> copy,
+    ffi.Pointer<wire_cst_list_prim_u_8_strict> device,
+  ) {
+    return _wire__crate__api__use_other_version(port_, raw_file, copy, device);
+  }
+
+  late final _wire__crate__api__use_other_versionPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Void Function(
+            ffi.Int64,
+            ffi.Pointer<wire_cst_list_prim_u_8_strict>,
+            ffi.Pointer<ffi.Uint32>,
+            ffi.Pointer<wire_cst_list_prim_u_8_strict>,
+          )
+        >
+      >('frbgen_rohditor_mobile_wire__crate__api__use_other_version');
+  late final _wire__crate__api__use_other_version =
+      _wire__crate__api__use_other_versionPtr
+          .asFunction<
+            void Function(
+              int,
+              ffi.Pointer<wire_cst_list_prim_u_8_strict>,
+              ffi.Pointer<ffi.Uint32>,
+              ffi.Pointer<wire_cst_list_prim_u_8_strict>,
+            )
+          >();
+
   WireSyncRust2DartDco wire__crate__api__version() {
     return _wire__crate__api__version();
   }
@@ -1481,6 +1575,36 @@ class RustLibWire implements BaseWire {
   late final _wire__crate__cloud_sync__CloudSync_cancel =
       _wire__crate__cloud_sync__CloudSync_cancelPtr
           .asFunction<WireSyncRust2DartDco Function(int)>();
+
+  void wire__crate__cloud_sync__CloudSync_fetch_smart_preview(
+    int port_,
+    int that,
+    ffi.Pointer<wire_cst_list_prim_u_8_strict> raw_file,
+  ) {
+    return _wire__crate__cloud_sync__CloudSync_fetch_smart_preview(
+      port_,
+      that,
+      raw_file,
+    );
+  }
+
+  late final _wire__crate__cloud_sync__CloudSync_fetch_smart_previewPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Void Function(
+            ffi.Int64,
+            ffi.UintPtr,
+            ffi.Pointer<wire_cst_list_prim_u_8_strict>,
+          )
+        >
+      >(
+        'frbgen_rohditor_mobile_wire__crate__cloud_sync__CloudSync_fetch_smart_preview',
+      );
+  late final _wire__crate__cloud_sync__CloudSync_fetch_smart_preview =
+      _wire__crate__cloud_sync__CloudSync_fetch_smart_previewPtr
+          .asFunction<
+            void Function(int, int, ffi.Pointer<wire_cst_list_prim_u_8_strict>)
+          >();
 
   WireSyncRust2DartDco wire__crate__cloud_sync__CloudSync_folder(int that) {
     return _wire__crate__cloud_sync__CloudSync_folder(that);
@@ -1591,6 +1715,18 @@ class RustLibWire implements BaseWire {
   late final _wire__crate__open_photo__OpenPhoto_height =
       _wire__crate__open_photo__OpenPhoto_heightPtr
           .asFunction<WireSyncRust2DartDco Function(int)>();
+
+  void wire__crate__open_photo__OpenPhoto_is_outdated(int port_, int that) {
+    return _wire__crate__open_photo__OpenPhoto_is_outdated(port_, that);
+  }
+
+  late final _wire__crate__open_photo__OpenPhoto_is_outdatedPtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Int64, ffi.UintPtr)>>(
+        'frbgen_rohditor_mobile_wire__crate__open_photo__OpenPhoto_is_outdated',
+      );
+  late final _wire__crate__open_photo__OpenPhoto_is_outdated =
+      _wire__crate__open_photo__OpenPhoto_is_outdatedPtr
+          .asFunction<void Function(int, int)>();
 
   WireSyncRust2DartDco wire__crate__open_photo__OpenPhoto_redo(int that) {
     return _wire__crate__open_photo__OpenPhoto_redo(that);
@@ -1935,6 +2071,9 @@ final class wire_cst_photo extends ffi.Struct {
   @ffi.Int32()
   external int smart_preview;
 
+  @ffi.Uint32()
+  external int other_versions;
+
   static ffi.Pointer<wire_cst_photo> $allocate(
     ffi.Allocator $allocator, {
     required ffi.Pointer<wire_cst_list_prim_u_8_strict> raw_file,
@@ -1943,13 +2082,15 @@ final class wire_cst_photo extends ffi.Struct {
     required int rating,
     required ffi.Pointer<ffi.Int32> label,
     required int smart_preview,
+    required int other_versions,
   }) => $allocator<wire_cst_photo>()
     ..ref.raw_file = raw_file
     ..ref.copy = copy
     ..ref.name = name
     ..ref.rating = rating
     ..ref.label = label
-    ..ref.smart_preview = smart_preview;
+    ..ref.smart_preview = smart_preview
+    ..ref.other_versions = other_versions;
 }
 
 final class wire_cst_rendered_photo extends ffi.Struct {
@@ -2032,11 +2173,15 @@ final class wire_cst_sync_status extends ffi.Struct {
 
   external ffi.Pointer<ffi.Int64> last_success;
 
+  external ffi.Pointer<wire_cst_list_String> previews_in_cloud;
+
   static ffi.Pointer<wire_cst_sync_status> $allocate(
     ffi.Allocator $allocator, {
     required ffi.Pointer<wire_cst_list_String> pending,
     required ffi.Pointer<ffi.Int64> last_success,
+    required ffi.Pointer<wire_cst_list_String> previews_in_cloud,
   }) => $allocator<wire_cst_sync_status>()
     ..ref.pending = pending
-    ..ref.last_success = last_success;
+    ..ref.last_success = last_success
+    ..ref.previews_in_cloud = previews_in_cloud;
 }

@@ -120,7 +120,10 @@ class _LibraryPageState extends State<LibraryPage> {
     List<Photo>? photos;
     String? error;
     try {
-      photos = await listPhotos(folder: folder);
+      photos = await listPhotos(
+        folder: folder,
+        previewsInCloud: widget.sync.status?.previewsInCloud ?? const [],
+      );
     } catch (caught) {
       error = '$caught';
     }
@@ -140,6 +143,7 @@ class _LibraryPageState extends State<LibraryPage> {
         MaterialPageRoute<void>(
           builder: (_) => ViewerPage(
             photo: photo,
+            sync: widget.sync,
             onChanged: () {
               if (mounted) _photoChanged(photo);
             },

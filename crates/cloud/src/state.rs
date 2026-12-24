@@ -103,6 +103,13 @@ impl SyncState {
         })
     }
 
+    /// The names of the smart previews that are in the cloud but not on this device.
+    pub fn previews_not_here(&self) -> impl Iterator<Item = &str> {
+        (self.previews.values())
+            .filter(|known| known.downloaded.is_none())
+            .map(|known| known.name.as_str())
+    }
+
     pub fn save(&self, path: &Path) -> Result<(), StateError> {
         let bytes = serde_json::to_vec(self).map_err(|source| StateError::Json {
             path: path.to_owned(),

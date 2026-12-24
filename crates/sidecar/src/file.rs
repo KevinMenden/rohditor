@@ -17,6 +17,7 @@
 //! kept as a copy before an edit is saved over it (`unreadable`).
 
 mod changed_edit;
+mod conflicts;
 mod merge;
 mod photo_metadata;
 mod snapshots;
@@ -42,6 +43,7 @@ use crate::marks::PhotoMarks;
 use crate::photo_metadata::PhotoMetadata;
 use crate::storage;
 pub use changed_edit::{CHANGED_EDIT_NAME, SavedRecipe, save_recipe_over};
+pub use conflicts::{delete_conflict_copies, list_conflict_copies, use_conflict_copy};
 pub use merge::{MergedSidecar, merge_sidecars};
 pub use photo_metadata::{load_photo_metadata, update_photo_metadata};
 pub use snapshots::{

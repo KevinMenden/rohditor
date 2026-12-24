@@ -1,0 +1,190 @@
+//! The **Conflict copies** of a photo: finding them, trading places with one, and deleting them.
+
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
+
+use super::{SidecarError, SidecarParts, lock_sidecars, read_parts, sidecar_path, write_project};
+use crate::{PhotoId, conflict_copy_path, parse_conflict_copy_name, storage};
+
+/// The conflict copies beside the sidecar of a photo or virtual copy, the oldest file first.
+pub fn list_conflict_copies(id: &PhotoId) -> Result<Vec<PathBuf>, SidecarError> {
+    let sidecar = sidecar_path(id)?;
+    let read_error = |source| SidecarError::Read {
+        path: sidecar.clone(),
+        source,
+    };
+    let (Some(folder), Some(name)) = (sidecar.parent(), sidecar.file_name()) else {
+        return Ok(Vec::new());
+    };
+    let mut copies = Vec::new();
+    for entry in fs::read_dir(folder).map_err(read_error)? {
+        let entry = entry.map_err(read_error)?;
+        let source = entry
+            .file_name()
+            .to_str()
+            .and_then(parse_conflict_copy_name);
+        if source.is_some_and(|source| source.as_str() == name) {
+            let modified = (entry.metadata())
+                .and_then(|metadata| metadata.modified())
+                .unwrap_or(SystemTime::UNIX_EPOCH);
+            copies.push((modified, entry.path()));
+        }
+    }
+    copies.sort();
+    Ok(copies.into_iter().map(|(_, path)| path).collect())
+}
+
+/// Let the oldest conflict copy of a photo and its sidecar trade places, so that doing it again
+/// leads back, by way of the other copies if there are several. The former sidecar becomes a
+/// conflict copy of `device`. Returns whether there was a conflict copy.
+///
+/// The marks and snapshots of the sidecar stay: a **Sidecar merge** has already brought those of
+/// both sides together.
+pub fn use_conflict_copy(id: &PhotoId, device: &str) -> Result<bool, SidecarError> {
+    let sidecar = sidecar_path(id)?;
+    let _writing = lock_sidecars();
+    let Some(copy) = list_conflict_copies(id)?.into_iter().next() else {
+        return Ok(false);
+    };
+    let current = read_parts(&sidecar)?;
+    let other = read_parts(&copy)?;
+    let mut library = current.library.clone();
+    library.metadata = other.library.metadata;
+    let used = SidecarParts {
+        recipe: other.recipe,
+        library,
+        snapshots: current.snapshots.clone(),
+    };
+    // In this order, so that both versions are always in some file.
+    let kept = write_conflict_copy(&sidecar, device, current)?;
+    if let Err(error) = write_project(&sidecar, used) {
+        let _ = fs::remove_file(kept);
+        return Err(error);
+    }
+    remove(&copy)?;
+    Ok(true)
+}
+
+/// Delete the conflict copies of a photo, because the user keeps the version in its sidecar.
+pub fn delete_conflict_copies(id: &PhotoId) -> Result<(), SidecarError> {
+    let _writing = lock_sidecars();
+    list_conflict_copies(id)?.iter().try_for_each(|p| remove(p))
+}
+
+/// Write a new conflict copy under the first free name.
+fn write_conflict_copy(
+    sidecar: &Path,
+    device: &str,
+    parts: SidecarParts,
+) -> Result<PathBuf, SidecarError> {
+    let bytes = parts.into_json(sidecar)?;
+    let paths = (1..).map_while(|number| conflict_copy_path(sidecar, device, number));
+    for path in paths {
+        match storage::write_new(&path, &bytes) {
+            Ok(()) => return Ok(path),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(source) => return Err(SidecarError::Write { path, source }),
+        }
+    }
+    Err(SidecarError::InvalidSourcePath {
+        raw_file: sidecar.to_owned(),
+    })
+}
+
+fn remove(path: &Path) -> Result<(), SidecarError> {
+    match fs::remove_file(path) {
+        Err(source) if source.kind() != io::ErrorKind::NotFound => Err(SidecarError::Write {
+            path: path.to_owned(),
+            source,
+        }),
+        _ => Ok(()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use rohditor_edit::EditRecipe;
+
+    use super::super::{
+        add_snapshot, load_marks, load_recipe, load_snapshots, save_recipe, update_marks,
+    };
+    use super::*;
+    use crate::marks::MarksChange;
+
+    fn exposed(exposure_ev: f32) -> EditRecipe {
+        let mut recipe = EditRecipe::default();
+        recipe.light.exposure_ev = exposure_ev;
+        recipe
+    }
+
+    /// Give `photo` a conflict copy that is `age` seconds old.
+    fn add_copy(photo: &PhotoId, device: &str, exposure_ev: f32, age: u64) {
+        let folder = tempfile::tempdir().expect("scratch folder");
+        let other = PhotoId::original(folder.path().join("a.ARW"));
+        let written = save_recipe(&other, &exposed(exposure_ev)).expect("save");
+        let sidecar = sidecar_path(photo).expect("path");
+        let copy = conflict_copy_path(&sidecar, device, 1).expect("path");
+        fs::copy(written, &copy).expect("copy");
+        let file = fs::File::options().write(true).open(copy).expect("open");
+        file.set_modified(SystemTime::now() - Duration::from_secs(age))
+            .expect("set the time");
+    }
+
+    fn exposure(photo: &PhotoId) -> f32 {
+        let recipe = load_recipe(photo).expect("load").expect("an edit");
+        recipe.light.exposure_ev
+    }
+
+    #[test]
+    fn the_versions_trade_places_until_one_is_kept() {
+        let folder = tempfile::tempdir().expect("scratch folder");
+        let photo = PhotoId::original(folder.path().join("a.ARW"));
+        let copy = PhotoId::virtual_copy(folder.path().join("a.ARW"), 2);
+        save_recipe(&photo, &exposed(1.0)).expect("save");
+        save_recipe(&copy, &exposed(5.0)).expect("save");
+        assert!(!use_conflict_copy(&photo, "phone").expect("no conflict"));
+        add_copy(&copy, "laptop", 4.0, 90);
+        add_copy(&photo, "laptop", 2.0, 60);
+        add_copy(&photo, "tablet", 3.0, 30);
+        update_marks(&photo, |marks| marks.with(MarksChange::Rating(4))).expect("rate");
+        add_snapshot(&photo, "Mine", &exposed(0.5)).expect("snapshot");
+
+        let mut seen = Vec::new();
+        for _ in 0..3 {
+            // File times can be too coarse to order quick writes.
+            std::thread::sleep(Duration::from_millis(20));
+            assert!(use_conflict_copy(&photo, "phone").expect("use"));
+            seen.push(exposure(&photo));
+            assert_eq!(list_conflict_copies(&photo).expect("list").len(), 2);
+            assert_eq!(load_marks(&photo).expect("marks").rating, 4);
+            assert_eq!(load_snapshots(&photo).expect("load").snapshots.len(), 1);
+        }
+        assert_eq!(seen, [2.0, 3.0, 1.0]);
+
+        delete_conflict_copies(&photo).expect("delete");
+        assert!(list_conflict_copies(&photo).expect("list").is_empty());
+        assert_eq!(exposure(&photo), 1.0);
+        assert_eq!(list_conflict_copies(&copy).expect("list").len(), 1);
+    }
+
+    #[test]
+    fn nothing_changes_when_a_version_cannot_be_read() {
+        let folder = tempfile::tempdir().expect("scratch folder");
+        let photo = PhotoId::original(folder.path().join("a.ARW"));
+        let path = save_recipe(&photo, &exposed(1.0)).expect("save");
+        let copy = conflict_copy_path(&path, "laptop", 1).expect("path");
+        for damaged in ["half a file", r#"{"format_version":9999}"#] {
+            fs::write(&copy, damaged).expect("write");
+            assert!(use_conflict_copy(&photo, "phone").is_err());
+            assert_eq!(exposure(&photo), 1.0);
+            assert_eq!(
+                list_conflict_copies(&photo).expect("list"),
+                std::slice::from_ref(&copy)
+            );
+        }
+    }
+}

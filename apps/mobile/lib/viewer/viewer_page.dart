@@ -4,10 +4,12 @@ import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../cloud/photo_sync.dart';
 import '../edit/edit_panel.dart';
 import '../edit/marks_bar.dart';
 import '../src/rust/api.dart';
 import '../src/rust/open_photo.dart';
+import 'photo_notices.dart';
 import 'photo_transform.dart';
 
 /// Long edge of the renders while a slider is dragged: small enough to follow the finger.
@@ -18,11 +20,18 @@ const dragLongEdge = 720;
 ///
 /// It is rendered at the size of the screen first, at the full size of its smart preview once the
 /// user zooms in, and smaller while a slider moves. The smart preview is in memory only while this
-/// page is open. Changes are saved as soon as they are made.
+/// page is open. Changes are saved as soon as they are made. When a sync brings another edit of the
+/// photo, that one is shown.
 class ViewerPage extends StatefulWidget {
-  const ViewerPage({super.key, required this.photo, required this.onChanged});
+  const ViewerPage({
+    super.key,
+    required this.photo,
+    required this.sync,
+    required this.onChanged,
+  });
 
   final Photo photo;
+  final PhotoSync sync;
 
   /// Called after the page closed and everything is saved, if the photo was changed.
   final VoidCallback onChanged;
@@ -47,8 +56,13 @@ class _ViewerPageState extends State<ViewerPage> with WidgetsBindingObserver {
   bool _dragging = false;
   bool _showsSliders = false;
 
-  late int _rating = widget.photo.rating;
-  late PhotoLabel? _label = widget.photo.label;
+  /// The photo as it was read last, and the marks as they were set last.
+  late Photo _photo = widget.photo;
+  late int _rating = _photo.rating;
+  late PhotoLabel? _label = _photo.label;
+
+  /// The version of the photos on the phone that [_photo] is from.
+  late int _photosVersion;
 
   /// Completes when everything is written to the sidecar. Writes run one after the other, so that
   /// the last change wins.
@@ -66,6 +80,8 @@ class _ViewerPageState extends State<ViewerPage> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _transform.addListener(_renderIfNeeded);
+    _photosVersion = widget.sync.photosVersion;
+    widget.sync.addListener(_syncChanged);
     unawaited(_load());
   }
 
@@ -78,6 +94,7 @@ class _ViewerPageState extends State<ViewerPage> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    widget.sync.removeListener(_syncChanged);
     _transform.dispose();
     _image?.dispose();
     // The page can close in the middle of a drag. Everything else is on its way already.
@@ -112,12 +129,94 @@ class _ViewerPageState extends State<ViewerPage> with WidgetsBindingObserver {
   Future<void> _load() async {
     final photo = widget.photo;
     try {
+      if (photo.smartPreview == SmartPreviewStatus.inCloud) {
+        await widget.sync.openPreview(photo);
+        // The grid has a photo to show now.
+        _changed = true;
+        if (!mounted) return widget.onChanged();
+        await _readPhoto();
+      } else {
+        unawaited(
+          widget.sync.openPreview(photo).catchError((Object error) {
+            debugPrint('viewer: noting the use of ${photo.name}: $error');
+          }),
+        );
+      }
       final open = await openPhoto(rawFile: photo.rawFile, copy: photo.copy);
       if (!mounted) return open.dispose();
       setState(() => _open = open);
     } catch (error) {
       if (mounted) setState(() => _error = '$error');
     }
+  }
+
+  void _syncChanged() {
+    final version = widget.sync.photosVersion;
+    if (version == _photosVersion) return;
+    _photosVersion = version;
+    if (_open != null) unawaited(_refresh());
+  }
+
+  /// Read the photo again, unless the user changes its marks meanwhile.
+  Future<void> _readPhoto() async {
+    await _written;
+    final written = _written;
+    final photo = await readPhoto(
+      rawFile: widget.photo.rawFile,
+      copy: widget.photo.copy,
+    );
+    if (!mounted || written != _written) return;
+    setState(() {
+      _photo = photo;
+      _rating = photo.rating;
+      _label = photo.label;
+    });
+  }
+
+  /// Show the photo as it is on disk now. A change that the user makes meanwhile goes first; saving
+  /// it keeps the other edit as a snapshot.
+  Future<void> _refresh() async {
+    try {
+      await _readPhoto();
+      final before = _open;
+      final revision = _revision;
+      if (!mounted || before == null || !await before.isOutdated()) return;
+      final photo = widget.photo;
+      final open = await openPhoto(rawFile: photo.rawFile, copy: photo.copy);
+      if (!mounted || revision != _revision || before != _open) {
+        return open.dispose();
+      }
+      setState(() {
+        _open = open;
+        _error = null;
+        _revision++;
+      });
+      // A render that still runs keeps the old one alive in Rust until it is done.
+      before.dispose();
+      unawaited(_renderIfNeeded());
+    } catch (error) {
+      debugPrint('viewer: reading ${widget.photo.name} again: $error');
+    }
+  }
+
+  void _useOtherVersion() {
+    final photo = widget.photo;
+    _changed = true;
+    _write(
+      () => useOtherVersion(
+        rawFile: photo.rawFile,
+        copy: photo.copy,
+        device: deviceName,
+      ),
+    );
+    unawaited(_refresh());
+  }
+
+  void _keepThisVersion() {
+    final photo = widget.photo;
+    _changed = true;
+    _write(() => keepThisVersion(rawFile: photo.rawFile, copy: photo.copy));
+    unawaited(_readPhoto());
   }
 
   /// Write to the sidecar after the writes before, and say so when it fails.
@@ -251,11 +350,20 @@ class _ViewerPageState extends State<ViewerPage> with WidgetsBindingObserver {
         child: Column(
           children: [
             Expanded(
-              child: _withSliders(_photo(context), _showsSliders ? edit : null),
+              child: _withSliders(
+                _picture(context),
+                _showsSliders ? edit : null,
+              ),
             ),
-            if (lock != null)
-              _LockNotice(lock)
-            else if (edit != null)
+            // The sliders leave no room for them.
+            if (open != null && (lock != null || !_showsSliders))
+              PhotoNotices(
+                photo: _photo,
+                lock: lock,
+                onUseOther: _useOtherVersion,
+                onKeep: _keepThisVersion,
+              ),
+            if (edit != null)
               MarksBar(
                 rating: _rating,
                 label: _label,
@@ -296,7 +404,7 @@ class _ViewerPageState extends State<ViewerPage> with WidgetsBindingObserver {
     );
   }
 
-  Widget _photo(BuildContext context) {
+  Widget _picture(BuildContext context) {
     final open = _open;
     final error = _error;
     if (error != null) {
@@ -345,24 +453,6 @@ class _ViewerPageState extends State<ViewerPage> with WidgetsBindingObserver {
           ),
         );
       },
-    );
-  }
-}
-
-/// Says why there are no controls.
-class _LockNotice extends StatelessWidget {
-  const _LockNotice(this.lock);
-
-  final EditLock lock;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.all(16),
-      child: Text(switch (lock) {
-        EditLock.newerVersion => 'This photo was edited in a newer Rohditor. Update the app to change it.',
-        EditLock.unreadable => 'The edits of this photo cannot be read, so it cannot be changed here.',
-      }, textAlign: TextAlign.center),
     );
   }
 }
