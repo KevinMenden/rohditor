@@ -23,6 +23,9 @@ class FakeRust implements RustLibApi {
   final opened = <FakePhoto>[];
   bool opens = true;
 
+  /// Holds back the photos opened while it is set.
+  Future<void>? openHold;
+
   /// The lock of the photos opened from now on.
   EditLock? editLock;
 
@@ -49,9 +52,22 @@ class FakeRust implements RustLibApi {
   /// Plays a sync. Without it, a sync finishes and changes nothing.
   Future<SyncOutcome> Function(FakeCloudSync sync)? onSync;
 
+  /// The smart previews in the cloud that the last read of the folder was told of.
+  List<String> listedInCloud = const [];
+
+  /// The photo as it is read again while it is open.
+  late Photo photoNow;
+
+  /// Whether the open photo is not as on disk any more.
+  bool outdated = false;
+
+  /// The smart previews that opened photos asked for, and what happens then.
+  final fetched = <String>[];
+  Future<void> Function()? onFetch;
+
   /// The syncs that ran, in order.
   final syncs = <FakeCloudSync>[];
-  SyncStatus syncStatus = const SyncStatus(pending: []);
+  SyncStatus syncStatus = const SyncStatus(pending: [], previewsInCloud: []);
 
   void write(String what) {
     if (!writes) throw 'The disk is full';
@@ -76,7 +92,11 @@ class FakeRust implements RustLibApi {
   }) async => write('${label?.name} label');
 
   @override
-  Future<List<Photo>> crateApiListPhotos({required String folder}) async {
+  Future<List<Photo>> crateApiListPhotos({
+    required String folder,
+    required List<String> previewsInCloud,
+  }) async {
+    listedInCloud = previewsInCloud;
     final found = photos;
     await photosHold;
     return found ?? (throw 'Could not read $folder');
@@ -112,6 +132,17 @@ class FakeRust implements RustLibApi {
   }
 
   @override
+  Future<Photo> crateApiReadPhoto({required String rawFile, int? copy}) async =>
+      photoNow;
+
+  @override
+  Future<void> crateApiUseOtherVersion({
+    required String rawFile,
+    int? copy,
+    required String device,
+  }) async => write('other version, as $device');
+
+  @override
   Future<CloudSync> crateApiPrepareCloudSync({
     required CloudSyncSettings settings,
     required FutureOr<String?> Function() accessToken,
@@ -122,6 +153,7 @@ class FakeRust implements RustLibApi {
     required String rawFile,
     int? copy,
   }) async {
+    await openHold;
     if (!opens) throw 'The smart preview is damaged';
     final photo = FakePhoto(this);
     opened.add(photo);
@@ -153,6 +185,12 @@ class FakeCloudSync implements CloudSync {
   }
 
   @override
+  Future<void> fetchSmartPreview({required String rawFile}) async {
+    _rust.fetched.add(rawFile);
+    await _rust.onFetch?.call();
+  }
+
+  @override
   Future<SyncStatus> status() async => _rust.syncStatus;
 
   @override
@@ -164,13 +202,14 @@ class FakeCloudSync implements CloudSync {
 
 SyncOutcome syncOutcome({
   List<String> pulled = const [],
+  List<String> conflictCopies = const [],
   List<SkippedSidecar> skipped = const [],
   SyncEnd end = SyncEnd.finished,
   String? error,
 }) => SyncOutcome(
   pulled: pulled,
   pushed: const [],
-  conflictCopies: const [],
+  conflictCopies: conflictCopies,
   smartPreviews: const [],
   skipped: skipped,
   end: end,
@@ -216,6 +255,14 @@ class FakePhoto implements OpenPhoto {
       canRedo: _redo.isNotEmpty,
     );
   }
+
+  @override
+  Future<void> keepThisVersion({required int otherVersions}) async {
+    if (!_rust.outdated) _rust.write('this version, not $otherVersions');
+  }
+
+  @override
+  Future<bool> isOutdated() async => _rust.outdated;
 
   @override
   void dragAdjustment({required Adjustment adjustment, required double value}) {

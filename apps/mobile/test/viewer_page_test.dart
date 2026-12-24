@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:rohditor_mobile/cloud/onedrive_account.dart';
+import 'package:rohditor_mobile/cloud/photo_sync.dart';
 import 'package:rohditor_mobile/edit/adjustment_format.dart';
 import 'package:rohditor_mobile/src/rust/api.dart';
 import 'package:rohditor_mobile/src/rust/frb_generated.dart';
@@ -14,7 +16,33 @@ const _photo = Photo(
   name: 'a.ARW',
   rating: 0,
   smartPreview: SmartPreviewStatus.current,
+  otherVersions: 0,
 );
+
+Photo _changedPhoto({
+  int rating = 0,
+  int otherVersions = 0,
+  SmartPreviewStatus smartPreview = SmartPreviewStatus.current,
+}) => Photo(
+  rawFile: _photo.rawFile,
+  name: _photo.name,
+  rating: rating,
+  smartPreview: smartPreview,
+  otherVersions: otherVersions,
+);
+
+/// A sync whose results the test makes up.
+class _Sync extends PhotoSync {
+  _Sync() : super(account: OneDriveAccount(), root: '', localFolder: '');
+
+  @override
+  int photosVersion = 0;
+
+  void bringPhotos() {
+    photosVersion++;
+    notifyListeners();
+  }
+}
 
 /// The photo's width on the test screen in device pixels.
 const _fitted = 800;
@@ -22,6 +50,7 @@ const _fitted = 800;
 void main() {
   final rust = FakeRust();
   var changes = 0;
+  late _Sync sync;
 
   setUpAll(() => RustLib.initMock(api: rust));
   setUp(() {
@@ -31,15 +60,19 @@ void main() {
     rust.written.clear();
     rust.writes = true;
     changes = 0;
+    rust.outdated = false;
+    rust.openHold = null;
+    rust.photoNow = _photo;
+    sync = _Sync();
   });
 
-  Future<void> show(WidgetTester tester) async {
+  Future<void> show(WidgetTester tester, {Photo photo = _photo}) async {
     tester.view.devicePixelRatio = 2;
     tester.view.physicalSize = const Size(800, 1800);
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
       MaterialApp(
-        home: ViewerPage(photo: _photo, onChanged: () => changes++),
+        home: ViewerPage(photo: photo, sync: sync, onChanged: () => changes++),
       ),
     );
   }
@@ -55,6 +88,19 @@ void main() {
         await Future<void>.delayed(const Duration(milliseconds: 10));
       }
       fail('no render of $longEdge pixels was shown');
+    });
+  }
+
+  /// Wait until the version of the edit on the screen is the one on disk, which can be kept.
+  Future<void> waitForVersion(WidgetTester tester) async {
+    await tester.runAsync(() async {
+      for (var tries = 0; tries < 200; tries++) {
+        await tester.pump();
+        final keep = find.widgetWithText(TextButton, 'Keep this version');
+        if (tester.widget<TextButton>(keep).enabled) return;
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      fail('the version was not shown');
     });
   }
 
@@ -304,6 +350,154 @@ void main() {
     expect(find.byIcon(Icons.star_border), findsNothing);
     await tester.pumpWidget(const SizedBox());
     expect(changes, 0);
+  });
+
+  testWidgets('the other version can be used, and one is kept', (tester) async {
+    rust.photoNow = _changedPhoto(otherVersions: 1);
+    await show(tester, photo: rust.photoNow);
+    await waitForRender(tester, _fitted);
+    rust.outdated = true;
+    await tester.tap(find.text('Use the other version'));
+    await tester.pumpAndSettle();
+    expect(rust.written.single, startsWith('other version, as '));
+    expect(rust.opened, hasLength(2));
+    expect(rust.opened.first.isDisposed, isTrue);
+    await waitForVersion(tester);
+    expect(rust.opened.last.rendered, isNotEmpty);
+
+    rust
+      ..photoNow = _photo
+      ..outdated = false;
+    await tester.tap(find.text('Keep this version'));
+    await tester.pumpAndSettle();
+    expect(rust.written.last, 'this version, not 1');
+    expect(find.textContaining('two devices'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump();
+    expect(changes, 1);
+  });
+
+  testWidgets('only the version on the screen can be kept', (tester) async {
+    rust.photoNow = _changedPhoto(otherVersions: 1);
+    await show(tester, photo: rust.photoNow);
+    await tester.pump();
+    final keep = find.widgetWithText(TextButton, 'Keep this version');
+    expect(tester.widget<TextButton>(keep).enabled, isFalse);
+    await waitForRender(tester, _fitted);
+    final hold = Completer<void>();
+    rust
+      ..outdated = true
+      ..openHold = hold.future;
+    await tester.tap(find.text('Use the other version'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Keep this version'));
+    await tester.pumpAndSettle();
+    expect(rust.written, hasLength(1), reason: 'the other one is not shown');
+
+    hold.complete();
+    await waitForVersion(tester);
+    rust.outdated = false;
+    await tester.tap(find.text('Keep this version'));
+    await tester.pumpAndSettle();
+    expect(rust.written.last, 'this version, not 1');
+  });
+
+  testWidgets('a version that a sync replaced is not kept but shown anew', (
+    tester,
+  ) async {
+    rust.photoNow = _changedPhoto(otherVersions: 1);
+    await show(tester, photo: rust.photoNow);
+    await waitForRender(tester, _fitted);
+    // The viewer hears of it only when the whole sync has ended.
+    rust.outdated = true;
+    await tester.tap(find.text('Keep this version'));
+    await tester.pumpAndSettle();
+    expect(rust.written, isEmpty);
+    expect(rust.opened, hasLength(2));
+    expect(find.text('Keep this version'), findsOneWidget);
+  });
+
+  testWidgets('a version that cannot be opened cannot be kept', (tester) async {
+    rust.photoNow = _changedPhoto(otherVersions: 1);
+    await show(tester, photo: rust.photoNow);
+    await waitForRender(tester, _fitted);
+    rust
+      ..outdated = true
+      ..opens = false;
+    await tester.tap(find.text('Use the other version'));
+    await tester.pumpAndSettle();
+    expect(find.text('The smart preview is damaged'), findsOneWidget);
+    expect(find.text('Keep this version'), findsNothing);
+  });
+
+  testWidgets('a photo that a sync changed is shown anew', (tester) async {
+    await show(tester);
+    await waitForRender(tester, _fitted);
+    rust.photoNow = _changedPhoto(rating: 3);
+    sync.bringPhotos();
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.star), findsNWidgets(3));
+    expect(rust.opened, hasLength(1), reason: 'only its rating changed');
+
+    rust.outdated = true;
+    sync.bringPhotos();
+    await tester.pumpAndSettle();
+    expect(rust.opened, hasLength(2));
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump();
+    expect(rust.opened.every((photo) => photo.isDisposed), isTrue);
+    expect(changes, 0);
+  });
+
+  testWidgets('a photo that a sync changes while it opens is shown anew', (
+    tester,
+  ) async {
+    final hold = Completer<void>();
+    rust.openHold = hold.future;
+    await show(tester);
+    await tester.pump();
+    rust
+      ..photoNow = _changedPhoto(otherVersions: 1)
+      ..outdated = true;
+    sync.bringPhotos();
+    await tester.pump();
+
+    hold.complete();
+    await waitForRender(tester, _fitted);
+    expect(rust.opened, hasLength(2));
+    expect(find.text('Keep this version'), findsOneWidget);
+  });
+
+  testWidgets('a sync does not take the value of a slider that is held still', (
+    tester,
+  ) async {
+    final photo = await showSliders(tester);
+    final slider = tester.getCenter(find.byType(Slider));
+    final finger = await tester.startGesture(slider);
+    await finger.moveBy(const Offset(40, 0));
+    await finger.moveBy(const Offset(40, 0));
+    await tester.pumpAndSettle();
+
+    rust.outdated = true;
+    sync.bringPhotos();
+    await tester.pumpAndSettle();
+    expect(photo.isDisposed, isFalse);
+
+    await finger.up();
+    await tester.pumpAndSettle();
+    expect(photo.exposure, greaterThan(0));
+    final exposure = photo.exposure.toStringAsFixed(1);
+    expect(rust.written, ['exposure $exposure, contrast 0.0']);
+  });
+
+  testWidgets('a preview that is out of date is pointed out', (tester) async {
+    rust.photoNow = _changedPhoto(smartPreview: SmartPreviewStatus.outOfDate);
+    await show(tester, photo: rust.photoNow);
+    await waitForRender(tester, _fitted);
+    expect(find.textContaining('older than the edit'), findsOneWidget);
+    await tester.tap(find.byTooltip('Edit'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('older than the edit'), findsNothing);
   });
 
   testWidgets('says when a change could not be saved', (tester) async {

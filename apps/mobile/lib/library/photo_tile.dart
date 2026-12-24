@@ -10,7 +10,7 @@ import 'thumbnail_queue.dart';
 const thumbnailLongEdge = 512;
 
 /// A photo in the grid: its thumbnail with rating, color label and a badge when its smart preview
-/// is not up to date.
+/// is not up to date or there is another version of its edit.
 class PhotoTile extends StatefulWidget {
   const PhotoTile({
     super.key,
@@ -36,8 +36,15 @@ class _PhotoTileState extends State<PhotoTile> {
 
   bool get _hasSmartPreview => switch (widget.photo.smartPreview) {
     SmartPreviewStatus.current || SmartPreviewStatus.outOfDate => true,
-    SmartPreviewStatus.missing || SmartPreviewStatus.unreadable => false,
+    SmartPreviewStatus.inCloud ||
+    SmartPreviewStatus.missing ||
+    SmartPreviewStatus.unreadable => false,
   };
+
+  /// Opening one that is in the cloud downloads it.
+  bool get _opens =>
+      _hasSmartPreview ||
+      widget.photo.smartPreview == SmartPreviewStatus.inCloud;
 
   @override
   void initState() {
@@ -78,16 +85,20 @@ class _PhotoTileState extends State<PhotoTile> {
     final badge = _failed
         ? 'Damaged preview'
         : switch (photo.smartPreview) {
+            SmartPreviewStatus.current || SmartPreviewStatus.outOfDate
+                when photo.otherVersions > 0 =>
+              '${photo.otherVersions + 1} versions',
             SmartPreviewStatus.current => null,
             SmartPreviewStatus.outOfDate => 'Out of date',
+            SmartPreviewStatus.inCloud => 'In OneDrive',
             SmartPreviewStatus.missing => 'No preview',
             SmartPreviewStatus.unreadable => 'Damaged preview',
           };
     return Semantics(
       label: photo.name,
-      button: _hasSmartPreview,
+      button: _opens,
       child: InkWell(
-        onTap: _hasSmartPreview ? widget.onOpen : null,
+        onTap: _opens ? widget.onOpen : null,
         child: Column(
           children: [
             Expanded(
@@ -98,6 +109,8 @@ class _PhotoTileState extends State<PhotoTile> {
                     Image.file(File(path), fit: BoxFit.contain)
                   else if (_hasSmartPreview && !_failed)
                     const ColoredBox(color: Colors.white10)
+                  else if (photo.smartPreview == SmartPreviewStatus.inCloud)
+                    const Icon(Icons.cloud_download_outlined)
                   else
                     const Icon(Icons.image_not_supported_outlined),
                   if (badge != null)

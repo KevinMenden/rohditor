@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use flutter_rust_bridge::DartFnFuture;
 use rohditor_cloud::{ItemId, OneDrive};
+use rohditor_sidecar::use_conflict_copy;
 
 pub use crate::cloud_sync::CloudSync;
 pub use crate::open_photo::OpenPhoto;
@@ -32,6 +33,8 @@ pub struct Photo {
     pub rating: u8,
     pub label: Option<PhotoLabel>,
     pub smart_preview: SmartPreviewStatus,
+    /// How many other versions there are, from edits on two devices that could not be merged.
+    pub other_versions: u32,
 }
 
 /// The color label of a photo.
@@ -51,6 +54,8 @@ pub enum SmartPreviewStatus {
     Current,
     /// Usable, but the recipe's settings from before the smart preview changed since.
     OutOfDate,
+    /// Only in the cloud, for lack of space here. [`CloudSync::fetch_smart_preview`] gets it.
+    InCloud,
     /// The desktop has written none yet.
     Missing,
     /// Damaged, or written by a newer version.
@@ -196,11 +201,32 @@ pub struct SyncStatus {
     pub pending: Vec<String>,
     /// When a sync last came to its end, in seconds since 1970 (UTC).
     pub last_success: Option<i64>,
+    /// The names of the smart previews that are only in the cloud, for lack of space here.
+    pub previews_in_cloud: Vec<String>,
 }
 
 /// The photos and virtual copies of `folder` that have a smart preview or a sidecar, by name.
-pub fn list_photos(folder: String) -> Result<Vec<Photo>, String> {
-    library::list(Path::new(&folder)).map_err(|error| format!("Could not read {folder}: {error}"))
+/// `previews_in_cloud` is that of the [`SyncStatus`].
+pub fn list_photos(folder: String, previews_in_cloud: Vec<String>) -> Result<Vec<Photo>, String> {
+    library::list(Path::new(&folder), &previews_in_cloud)
+        .map_err(|error| format!("Could not read {folder}: {error}"))
+}
+
+/// A photo of [`list_photos`] as it is now.
+pub fn read_photo(raw_file: String, copy: Option<u32>) -> Photo {
+    library::read(&library::photo_id(raw_file, copy))
+}
+
+/// Let the photo and its other version trade places, so that doing it again leads back. With
+/// several others they take turns. `device` is that of the [`CloudSyncSettings`].
+pub fn use_other_version(
+    raw_file: String,
+    copy: Option<u32>,
+    device: String,
+) -> Result<(), String> {
+    use_conflict_copy(&library::photo_id(raw_file, copy), &device)
+        .map(drop)
+        .map_err(|error| error.to_string())
 }
 
 /// The path of a JPEG of the edited photo, rendered into `cache_folder` unless it is there from
@@ -269,6 +295,13 @@ impl CloudSync {
         self.sync()
     }
 
+    /// Get the smart preview of a photo from the cloud if it is not here, in place of those that
+    /// were not used for longest. Call it whenever a photo is opened. It waits for a running sync,
+    /// unless the smart preview is here.
+    pub fn fetch_smart_preview(&self, raw_file: String) -> Result<(), CloudError> {
+        Ok(self.fetch(Path::new(&raw_file))?)
+    }
+
     /// Stop before the next file, also if [`Self::run`] has not started yet. It cannot be started
     /// again: prepare a new one.
     #[flutter_rust_bridge::frb(sync)]
@@ -311,6 +344,21 @@ impl OpenPhoto {
     #[flutter_rust_bridge::frb(sync, getter)]
     pub fn edit_lock(&self) -> Option<EditLock> {
         self.lock_reason()
+    }
+
+    /// Delete the other versions of the photo, of which the user knows `other_versions`. Nothing is
+    /// deleted if this version is no longer the one on disk or there are more: open the photo again
+    /// to show what there is.
+    pub fn keep_this_version(&self, other_versions: u32) -> Result<(), String> {
+        self.delete_other_versions(other_versions as usize)
+            .map(drop)
+            .map_err(|error| error.to_string())
+    }
+
+    /// Whether somebody else, such as a sync, changed the edit or the smart preview on disk, so
+    /// that the photo should be opened again.
+    pub fn is_outdated(&self) -> bool {
+        self.differs_from_disk()
     }
 
     /// What the edit controls show. Ask again after every change.

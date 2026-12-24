@@ -19,12 +19,14 @@ Photo _photo(
   int rating = 0,
   PhotoLabel? label,
   SmartPreviewStatus smartPreview = SmartPreviewStatus.current,
+  int otherVersions = 0,
 }) => Photo(
   rawFile: '/photos/$name',
   name: name,
   rating: rating,
   label: label,
   smartPreview: smartPreview,
+  otherVersions: otherVersions,
 );
 
 void main() {
@@ -44,7 +46,9 @@ void main() {
       ..written.clear()
       ..onSync = null
       ..syncs.clear()
-      ..syncStatus = const SyncStatus(pending: [])
+      ..fetched.clear()
+      ..opened.clear()
+      ..syncStatus = const SyncStatus(pending: [], previewsInCloud: [])
       ..syncRoot = folder;
     rust.photosHold = null;
     rust.writes = true;
@@ -238,6 +242,47 @@ void main() {
     expect(find.byType(PhotoTile), findsNWidgets(2));
   });
 
+  testWidgets('a photo with two versions of its edit has a badge', (
+    tester,
+  ) async {
+    rust.photos = [
+      _photo('a.ARW', otherVersions: 1),
+      _photo('b.ARW', smartPreview: SmartPreviewStatus.outOfDate),
+      _photo(
+        'c.ARW',
+        smartPreview: SmartPreviewStatus.outOfDate,
+        otherVersions: 1,
+      ),
+    ];
+    await show(tester);
+    expect(find.text('2 versions'), findsNWidgets(2));
+    expect(find.text('Out of date'), findsOneWidget);
+  });
+
+  testWidgets('a photo that is only in the cloud is downloaded when opened', (
+    tester,
+  ) async {
+    rust
+      ..photos = [_photo('a.ARW', smartPreview: SmartPreviewStatus.inCloud)]
+      ..photoNow = _photo('a.ARW')
+      ..syncStatus = const SyncStatus(
+        pending: [],
+        previewsInCloud: ['a.ARW.rohsmart'],
+      );
+    await show(tester, synced: true);
+    await tester.pumpAndSettle();
+    expect(rust.listedInCloud, ['a.ARW.rohsmart']);
+    rust.photos = [_photo('a.ARW')];
+    await tester.tap(find.text('In OneDrive'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(rust.fetched, ['/photos/a.ARW']);
+    expect(rust.opened, hasLength(1));
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.byType(Image), findsOneWidget);
+  });
+
   testWidgets('an empty grid says how the first sync ended', (tester) async {
     final done = Completer<SyncOutcome>();
     rust.onSync = (_) => done.future;
@@ -272,7 +317,10 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
     await tester.tap(find.byIcon(Icons.star_border).first);
-    rust.syncStatus = const SyncStatus(pending: ['a.ARW.rohdit']);
+    rust.syncStatus = const SyncStatus(
+      pending: ['a.ARW.rohdit'],
+      previewsInCloud: [],
+    );
     rust.onSync = (_) async =>
         syncOutcome(end: SyncEnd.failed, error: 'No connection');
     await tester.pageBack();
@@ -280,7 +328,7 @@ void main() {
     expect(rust.syncs, hasLength(2));
     expect(find.text('1 photo waiting to sync'), findsOneWidget);
 
-    rust.syncStatus = const SyncStatus(pending: []);
+    rust.syncStatus = const SyncStatus(pending: [], previewsInCloud: []);
     rust.onSync = null;
     for (final state in [
       AppLifecycleState.inactive,

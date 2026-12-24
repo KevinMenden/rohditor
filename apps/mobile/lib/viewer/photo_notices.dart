@@ -1,0 +1,88 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../src/rust/api.dart';
+
+/// What the user should know about the open photo, below it; nothing for most photos.
+class PhotoNotices extends StatelessWidget {
+  const PhotoNotices({
+    super.key,
+    required this.photo,
+    required this.lock,
+    required this.enabled,
+    required this.onUseOther,
+    required this.onKeep,
+  });
+
+  final Photo photo;
+  final EditLock? lock;
+
+  /// Whether the versions can be changed now.
+  final bool enabled;
+
+  /// Shows the other version of the edit in place of this one.
+  final VoidCallback onUseOther;
+
+  /// Deletes the other version.
+  final VoidCallback onKeep;
+
+  @override
+  Widget build(BuildContext context) {
+    final lock = this.lock;
+    return Column(
+      children: [
+        if (lock != null)
+          _Notice(switch (lock) {
+            EditLock.newerVersion => 'This photo was edited in a newer Rohditor. Update the app to change it.',
+            EditLock.unreadable => 'The edits of this photo cannot be read, so it cannot be changed here.',
+          })
+        else if (photo.otherVersions > 0)
+          _versions(photo.otherVersions),
+        if (photo.smartPreview == SmartPreviewStatus.outOfDate)
+          const _Notice(
+            'This preview is older than the edit, so the photo may look different on the '
+            'computer. Open it there to update the preview.',
+          ),
+      ],
+    );
+  }
+
+  Widget _versions(int others) {
+    return Column(
+      children: [
+        _Notice(
+          others == 1
+              ? 'Edited on two devices. Compare the versions and keep one; the other is deleted.'
+              : 'There are ${others + 1} versions of this edit. Compare them and keep one; the '
+                    'others are deleted.',
+        ),
+        Wrap(
+          spacing: 8,
+          children: [
+            TextButton(
+              onPressed: enabled ? onUseOther : null,
+              child: const Text('Use the other version'),
+            ),
+            TextButton(
+              onPressed: enabled ? onKeep : null,
+              child: const Text('Keep this version'),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class _Notice extends StatelessWidget {
+  const _Notice(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      child: Text(text, textAlign: TextAlign.center),
+    );
+  }
+}

@@ -3,7 +3,7 @@
 //! The folder looks like the one on the desktop without its RAW files, so a photo is known by the
 //! name of a RAW file that is not there.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
 use std::fs;
 use std::io;
@@ -12,7 +12,7 @@ use std::path::Path;
 use rohditor_core::{unedited_recipe, upstream_hash};
 use rohditor_edit::EditRecipe;
 use rohditor_sidecar::{
-    PhotoId, SIDECAR_SUFFIX, load_edit, load_marks, parse_conflict_copy_name,
+    PhotoId, SIDECAR_SUFFIX, list_conflict_copies, load_edit, load_marks, parse_conflict_copy_name,
     parse_copy_sidecar_name,
 };
 use rohditor_smartpreview::{
@@ -26,8 +26,14 @@ pub(crate) fn photo_id(raw_file: String, copy: Option<u32>) -> PhotoId {
 }
 
 /// Every photo and virtual copy with a smart preview or a sidecar, copies after their photo.
-pub(crate) fn list(folder: &Path) -> io::Result<Vec<Photo>> {
-    let mut found = BTreeSet::new();
+/// `in_cloud` names smart previews that are only in the cloud.
+pub(crate) fn list(folder: &Path, in_cloud: &[String]) -> io::Result<Vec<Photo>> {
+    let in_cloud: BTreeSet<_> = (in_cloud.iter())
+        .filter_map(|name| raw_name(OsStr::new(name)))
+        .collect();
+    let mut found: BTreeSet<_> = in_cloud.iter().map(|name| (name.clone(), None)).collect();
+    // By the name of the sidecar.
+    let mut conflict_copies = BTreeMap::<String, u32>::new();
     for entry in fs::read_dir(folder)? {
         let name = entry?.file_name();
         // A copy has only a sidecar of its own; its photo comes from other files.
@@ -35,12 +41,31 @@ pub(crate) fn list(folder: &Path) -> io::Result<Vec<Photo>> {
             found.insert((raw_name, Some(copy)));
         } else if let Some(raw_name) = raw_name(&name) {
             found.insert((raw_name, None));
+        } else if let Some(sidecar) = name.to_str().and_then(parse_conflict_copy_name) {
+            *conflict_copies.entry(sidecar).or_default() += 1;
         }
     }
     Ok(found
         .into_iter()
-        .map(|(raw_name, copy)| describe(&PhotoId::from_copy(folder.join(&raw_name), copy)))
+        .map(|(raw_name, copy)| {
+            let id = PhotoId::from_copy(folder.join(&raw_name), copy);
+            let sidecar = id.sidecar_path();
+            let sidecar = sidecar.as_ref().and_then(|path| path.file_name()?.to_str());
+            let others = sidecar.and_then(|name| conflict_copies.get(name));
+            let mut photo = describe(&id, others.copied().unwrap_or(0));
+            if photo.smart_preview == SmartPreviewStatus::Missing && in_cloud.contains(&raw_name) {
+                photo.smart_preview = SmartPreviewStatus::InCloud;
+            }
+            photo
+        })
         .collect())
+}
+
+/// One photo or virtual copy as it is now.
+pub(crate) fn read(id: &PhotoId) -> Photo {
+    // As if there were none, when the folder cannot be read.
+    let others = list_conflict_copies(id).unwrap_or_default().len();
+    describe(id, u32::try_from(others).unwrap_or(u32::MAX))
 }
 
 /// The RAW file name that a smart preview or sidecar belongs to. `None` for other files, conflict
@@ -56,7 +81,7 @@ fn raw_name(name: &OsStr) -> Option<String> {
         .map(str::to_owned)
 }
 
-fn describe(id: &PhotoId) -> Photo {
+fn describe(id: &PhotoId, other_versions: u32) -> Photo {
     // Like on the desktop, a sidecar that cannot be read shows its photo unmarked.
     let marks = load_marks(id).unwrap_or_default();
     let file_name = id.path().file_name().unwrap_or_default().to_string_lossy();
@@ -70,6 +95,7 @@ fn describe(id: &PhotoId) -> Photo {
         rating: marks.rating,
         label: marks.label.map(Into::into),
         smart_preview: smart_preview_status(id),
+        other_versions,
     }
 }
 
@@ -150,7 +176,8 @@ mod tests {
             fs::write(folder.path().join(other), "x").expect("write");
         }
 
-        let photos = list(folder.path()).expect("list");
+        let in_cloud = ["a.ARW.rohsmart", "b.ARW.rohsmart", "z.ARW.rohsmart"];
+        let photos = list(folder.path(), &in_cloud.map(str::to_owned)).expect("list");
         let seen: Vec<_> = photos
             .iter()
             .map(|photo| (photo.name.as_str(), photo.rating, photo.label))
@@ -161,10 +188,21 @@ mod tests {
                 ("a.ARW", 0, None),
                 ("b.ARW", 4, Some(PhotoLabel::Green)),
                 ("b.ARW, Copy 2", 1, Some(PhotoLabel::Green)),
+                ("z.ARW", 0, None),
             ]
         );
-        assert_eq!(photos[0].smart_preview, SmartPreviewStatus::Missing);
-        assert!(list(&folder.path().join("absent")).is_err());
+        let statuses: Vec<_> = photos.iter().map(|photo| photo.smart_preview).collect();
+        assert_eq!(statuses[0], SmartPreviewStatus::InCloud);
+        assert_ne!(statuses[1], SmartPreviewStatus::InCloud, "it is here too");
+        assert_eq!(statuses[3], SmartPreviewStatus::InCloud);
+        let others: Vec<_> = photos.iter().map(|photo| photo.other_versions).collect();
+        assert_eq!(others, [0, 1, 1, 0]);
+        assert_eq!(read(&copy).other_versions, 1);
+        assert_eq!(
+            list(folder.path(), &[]).expect("list")[0].smart_preview,
+            SmartPreviewStatus::Missing
+        );
+        assert!(list(&folder.path().join("absent"), &[]).is_err());
     }
 
     #[test]
@@ -200,6 +238,6 @@ mod tests {
             lock: Some(EditLock::Unreadable),
         };
         assert_eq!(stored_edit(&id, &metadata), shown);
-        assert_eq!(list(folder.path()).expect("list")[0].rating, 0);
+        assert_eq!(list(folder.path(), &[]).expect("list")[0].rating, 0);
     }
 }

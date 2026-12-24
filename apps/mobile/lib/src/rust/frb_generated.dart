@@ -69,7 +69,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => -259059585;
+  int get rustContentHash => -2107375248;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -82,6 +82,11 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
 
 abstract class RustLibApi extends BaseApi {
   void crateCloudSyncCloudSyncCancel({required CloudSync that});
+
+  Future<void> crateCloudSyncCloudSyncFetchSmartPreview({
+    required CloudSync that,
+    required String rawFile,
+  });
 
   String crateCloudSyncCloudSyncFolder({required CloudSync that});
 
@@ -102,6 +107,13 @@ abstract class RustLibApi extends BaseApi {
   void crateOpenPhotoOpenPhotoFinishDrag({required OpenPhoto that});
 
   int crateOpenPhotoOpenPhotoHeight({required OpenPhoto that});
+
+  Future<bool> crateOpenPhotoOpenPhotoIsOutdated({required OpenPhoto that});
+
+  Future<void> crateOpenPhotoOpenPhotoKeepThisVersion({
+    required OpenPhoto that,
+    required int otherVersions,
+  });
 
   void crateOpenPhotoOpenPhotoRedo({required OpenPhoto that});
 
@@ -128,7 +140,10 @@ abstract class RustLibApi extends BaseApi {
     required FutureOr<String?> Function() accessToken,
   });
 
-  Future<List<Photo>> crateApiListPhotos({required String folder});
+  Future<List<Photo>> crateApiListPhotos({
+    required String folder,
+    required List<String> previewsInCloud,
+  });
 
   Future<OpenPhoto> crateApiOpenPhoto({required String rawFile, int? copy});
 
@@ -136,6 +151,8 @@ abstract class RustLibApi extends BaseApi {
     required CloudSyncSettings settings,
     required FutureOr<String?> Function() accessToken,
   });
+
+  Future<Photo> crateApiReadPhoto({required String rawFile, int? copy});
 
   Future<void> crateApiSetLabel({
     required String rawFile,
@@ -154,6 +171,12 @@ abstract class RustLibApi extends BaseApi {
     int? copy,
     required int longEdge,
     required String cacheFolder,
+  });
+
+  Future<void> crateApiUseOtherVersion({
+    required String rawFile,
+    int? copy,
+    required String device,
   });
 
   String crateApiVersion();
@@ -207,6 +230,42 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
   TaskConstMeta get kCrateCloudSyncCloudSyncCancelConstMeta =>
       const TaskConstMeta(debugName: "CloudSync_cancel", argNames: ["that"]);
+
+  @override
+  Future<void> crateCloudSyncCloudSyncFetchSmartPreview({
+    required CloudSync that,
+    required String rawFile,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          var arg0 =
+              cst_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCloudSync(
+                that,
+              );
+          var arg1 = cst_encode_String(rawFile);
+          return wire.wire__crate__cloud_sync__CloudSync_fetch_smart_preview(
+            port_,
+            arg0,
+            arg1,
+          );
+        },
+        codec: DcoCodec(
+          decodeSuccessData: dco_decode_unit,
+          decodeErrorData: dco_decode_cloud_error,
+        ),
+        constMeta: kCrateCloudSyncCloudSyncFetchSmartPreviewConstMeta,
+        argValues: [that, rawFile],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateCloudSyncCloudSyncFetchSmartPreviewConstMeta =>
+      const TaskConstMeta(
+        debugName: "CloudSync_fetch_smart_preview",
+        argNames: ["that", "rawFile"],
+      );
 
   @override
   String crateCloudSyncCloudSyncFolder({required CloudSync that}) {
@@ -426,6 +485,73 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
   TaskConstMeta get kCrateOpenPhotoOpenPhotoHeightConstMeta =>
       const TaskConstMeta(debugName: "OpenPhoto_height", argNames: ["that"]);
+
+  @override
+  Future<bool> crateOpenPhotoOpenPhotoIsOutdated({required OpenPhoto that}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          var arg0 =
+              cst_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhoto(
+                that,
+              );
+          return wire.wire__crate__open_photo__OpenPhoto_is_outdated(
+            port_,
+            arg0,
+          );
+        },
+        codec: DcoCodec(
+          decodeSuccessData: dco_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateOpenPhotoOpenPhotoIsOutdatedConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateOpenPhotoOpenPhotoIsOutdatedConstMeta =>
+      const TaskConstMeta(
+        debugName: "OpenPhoto_is_outdated",
+        argNames: ["that"],
+      );
+
+  @override
+  Future<void> crateOpenPhotoOpenPhotoKeepThisVersion({
+    required OpenPhoto that,
+    required int otherVersions,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          var arg0 =
+              cst_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhoto(
+                that,
+              );
+          var arg1 = cst_encode_u_32(otherVersions);
+          return wire.wire__crate__open_photo__OpenPhoto_keep_this_version(
+            port_,
+            arg0,
+            arg1,
+          );
+        },
+        codec: DcoCodec(
+          decodeSuccessData: dco_decode_unit,
+          decodeErrorData: dco_decode_String,
+        ),
+        constMeta: kCrateOpenPhotoOpenPhotoKeepThisVersionConstMeta,
+        argValues: [that, otherVersions],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateOpenPhotoOpenPhotoKeepThisVersionConstMeta =>
+      const TaskConstMeta(
+        debugName: "OpenPhoto_keep_this_version",
+        argNames: ["that", "otherVersions"],
+      );
 
   @override
   void crateOpenPhotoOpenPhotoRedo({required OpenPhoto that}) {
@@ -660,26 +786,32 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   );
 
   @override
-  Future<List<Photo>> crateApiListPhotos({required String folder}) {
+  Future<List<Photo>> crateApiListPhotos({
+    required String folder,
+    required List<String> previewsInCloud,
+  }) {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
           var arg0 = cst_encode_String(folder);
-          return wire.wire__crate__api__list_photos(port_, arg0);
+          var arg1 = cst_encode_list_String(previewsInCloud);
+          return wire.wire__crate__api__list_photos(port_, arg0, arg1);
         },
         codec: DcoCodec(
           decodeSuccessData: dco_decode_list_photo,
           decodeErrorData: dco_decode_String,
         ),
         constMeta: kCrateApiListPhotosConstMeta,
-        argValues: [folder],
+        argValues: [folder, previewsInCloud],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateApiListPhotosConstMeta =>
-      const TaskConstMeta(debugName: "list_photos", argNames: ["folder"]);
+  TaskConstMeta get kCrateApiListPhotosConstMeta => const TaskConstMeta(
+    debugName: "list_photos",
+    argNames: ["folder", "previewsInCloud"],
+  );
 
   @override
   Future<OpenPhoto> crateApiOpenPhoto({required String rawFile, int? copy}) {
@@ -737,6 +869,31 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiPrepareCloudSyncConstMeta => const TaskConstMeta(
     debugName: "prepare_cloud_sync",
     argNames: ["settings", "accessToken"],
+  );
+
+  @override
+  Future<Photo> crateApiReadPhoto({required String rawFile, int? copy}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          var arg0 = cst_encode_String(rawFile);
+          var arg1 = cst_encode_opt_box_autoadd_u_32(copy);
+          return wire.wire__crate__api__read_photo(port_, arg0, arg1);
+        },
+        codec: DcoCodec(
+          decodeSuccessData: dco_decode_photo,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiReadPhotoConstMeta,
+        argValues: [rawFile, copy],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiReadPhotoConstMeta => const TaskConstMeta(
+    debugName: "read_photo",
+    argNames: ["rawFile", "copy"],
   );
 
   @override
@@ -835,6 +992,41 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiThumbnailConstMeta => const TaskConstMeta(
     debugName: "thumbnail",
     argNames: ["rawFile", "copy", "longEdge", "cacheFolder"],
+  );
+
+  @override
+  Future<void> crateApiUseOtherVersion({
+    required String rawFile,
+    int? copy,
+    required String device,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          var arg0 = cst_encode_String(rawFile);
+          var arg1 = cst_encode_opt_box_autoadd_u_32(copy);
+          var arg2 = cst_encode_String(device);
+          return wire.wire__crate__api__use_other_version(
+            port_,
+            arg0,
+            arg1,
+            arg2,
+          );
+        },
+        codec: DcoCodec(
+          decodeSuccessData: dco_decode_unit,
+          decodeErrorData: dco_decode_String,
+        ),
+        constMeta: kCrateApiUseOtherVersionConstMeta,
+        argValues: [rawFile, copy, device],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiUseOtherVersionConstMeta => const TaskConstMeta(
+    debugName: "use_other_version",
+    argNames: ["rawFile", "copy", "device"],
   );
 
   @override
@@ -1207,8 +1399,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   Photo dco_decode_photo(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 6)
-      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
+    if (arr.length != 7)
+      throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
     return Photo(
       rawFile: dco_decode_String(arr[0]),
       copy: dco_decode_opt_box_autoadd_u_32(arr[1]),
@@ -1216,6 +1408,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       rating: dco_decode_u_8(arr[3]),
       label: dco_decode_opt_box_autoadd_photo_label(arr[4]),
       smartPreview: dco_decode_smart_preview_status(arr[5]),
+      otherVersions: dco_decode_u_32(arr[6]),
     );
   }
 
@@ -1290,11 +1483,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   SyncStatus dco_decode_sync_status(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 2)
-      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
     return SyncStatus(
       pending: dco_decode_list_String(arr[0]),
       lastSuccess: dco_decode_opt_box_autoadd_i_64(arr[1]),
+      previewsInCloud: dco_decode_list_String(arr[2]),
     );
   }
 
@@ -1703,6 +1897,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_rating = sse_decode_u_8(deserializer);
     var var_label = sse_decode_opt_box_autoadd_photo_label(deserializer);
     var var_smartPreview = sse_decode_smart_preview_status(deserializer);
+    var var_otherVersions = sse_decode_u_32(deserializer);
     return Photo(
       rawFile: var_rawFile,
       copy: var_copy,
@@ -1710,6 +1905,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       rating: var_rating,
       label: var_label,
       smartPreview: var_smartPreview,
+      otherVersions: var_otherVersions,
     );
   }
 
@@ -1792,7 +1988,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_pending = sse_decode_list_String(deserializer);
     var var_lastSuccess = sse_decode_opt_box_autoadd_i_64(deserializer);
-    return SyncStatus(pending: var_pending, lastSuccess: var_lastSuccess);
+    var var_previewsInCloud = sse_decode_list_String(deserializer);
+    return SyncStatus(
+      pending: var_pending,
+      lastSuccess: var_lastSuccess,
+      previewsInCloud: var_previewsInCloud,
+    );
   }
 
   @protected
@@ -2364,6 +2565,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_u_8(self.rating, serializer);
     sse_encode_opt_box_autoadd_photo_label(self.label, serializer);
     sse_encode_smart_preview_status(self.smartPreview, serializer);
+    sse_encode_u_32(self.otherVersions, serializer);
   }
 
   @protected
@@ -2432,6 +2634,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_list_String(self.pending, serializer);
     sse_encode_opt_box_autoadd_i_64(self.lastSuccess, serializer);
+    sse_encode_list_String(self.previewsInCloud, serializer);
   }
 
   @protected
@@ -2481,6 +2684,14 @@ class CloudSyncImpl extends RustOpaque implements CloudSync {
   /// again: prepare a new one.
   void cancel() =>
       RustLib.instance.api.crateCloudSyncCloudSyncCancel(that: this);
+
+  /// Get the smart preview of a photo from the cloud if it is not here, in place of those that
+  /// were not used for longest. Call it whenever a photo is opened. It waits for a running sync,
+  /// unless the smart preview is here.
+  Future<void> fetchSmartPreview({required String rawFile}) => RustLib
+      .instance
+      .api
+      .crateCloudSyncCloudSyncFetchSmartPreview(that: this, rawFile: rawFile);
 
   /// The folder on the phone with the synced photos, which the first sync creates.
   String get folder =>
@@ -2540,6 +2751,20 @@ class OpenPhotoImpl extends RustOpaque implements OpenPhoto {
   /// Height of the upright, cropped photo at the largest size it can be rendered in.
   int get height =>
       RustLib.instance.api.crateOpenPhotoOpenPhotoHeight(that: this);
+
+  /// Whether somebody else, such as a sync, changed the edit or the smart preview on disk, so
+  /// that the photo should be opened again.
+  Future<bool> isOutdated() =>
+      RustLib.instance.api.crateOpenPhotoOpenPhotoIsOutdated(that: this);
+
+  /// Delete the other versions of the photo, of which the user knows `other_versions`. Nothing is
+  /// deleted if this version is no longer the one on disk or there are more: open the photo again
+  /// to show what there is.
+  Future<void> keepThisVersion({required int otherVersions}) =>
+      RustLib.instance.api.crateOpenPhotoOpenPhotoKeepThisVersion(
+        that: this,
+        otherVersions: otherVersions,
+      );
 
   void redo() => RustLib.instance.api.crateOpenPhotoOpenPhotoRedo(that: this);
 

@@ -8,6 +8,9 @@ import '../src/rust/api.dart';
 import '../src/rust/cloud_sync.dart';
 import 'onedrive_account.dart';
 
+/// This phone in the names of the conflict copies it makes.
+final deviceName = Platform.isIOS ? 'iPhone' : 'Android phone';
+
 /// Keeps the photos on the phone the same as the chosen OneDrive folder while the app is open.
 ///
 /// It syncs by itself when the folder is chosen, and again some time after a sync failed. The rest
@@ -48,6 +51,10 @@ class PhotoSync extends ChangeNotifier {
   List<SkippedSidecar> _skipped = const [];
   int _photosVersion = 0;
   int _cacheMegabytes = _defaultCacheMegabytes;
+
+  /// Ends with the last download for a photo that is being opened, null when there is none. Syncs
+  /// wait for it.
+  Future<void>? _fetching;
 
   /// The sync that runs, to cancel it.
   CloudSync? _current;
@@ -120,6 +127,42 @@ class PhotoSync extends ChangeNotifier {
     return run;
   }
 
+  /// Make sure that the smart preview of a photo that is opened is here, and stays here longer than
+  /// those of others. A sync that runs makes way for a download, and goes on after it. Throws a
+  /// text to show if the photo cannot be downloaded.
+  Future<void> openPreview(Photo photo) async {
+    final cloudFolder = _cloudFolder;
+    if (cloudFolder == null) return;
+    final isHere = photo.smartPreview != SmartPreviewStatus.inCloud;
+    final before = _fetching;
+    final done = Completer<void>();
+    if (!isHere) {
+      _fetching = done.future;
+      _current?.cancel();
+    }
+    CloudSync? cloud;
+    try {
+      if (!isHere && before != null) await before;
+      cloud = await _prepare(cloudFolder);
+      try {
+        await cloud.fetchSmartPreview(rawFile: photo.rawFile);
+      } on CloudError catch (error) {
+        if (!error.signInRequired) rethrow;
+        _account.rejectAccessToken();
+        await cloud.fetchSmartPreview(rawFile: photo.rawFile);
+      }
+      final status = isHere ? null : await cloud.status();
+      if (status != null && cloudFolder == _cloudFolder) _status = status;
+    } on CloudError catch (error) {
+      throw error.message;
+    } finally {
+      cloud?.dispose();
+      if (_fetching == done.future) _fetching = null;
+      done.complete();
+      if (!isHere) unawaited(sync());
+    }
+  }
+
   @override
   void dispose() {
     _disposed = true;
@@ -160,6 +203,16 @@ class PhotoSync extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<CloudSync> _prepare(String cloudFolder) => prepareCloudSync(
+    settings: CloudSyncSettings(
+      cloudFolder: cloudFolder,
+      root: _root,
+      device: deviceName,
+      previewCacheMegabytes: _cacheMegabytes,
+    ),
+    accessToken: _account.accessToken,
+  );
+
   /// Returns whether to try again later.
   Future<bool> _syncOnce(String cloudFolder) async {
     /// Whether the user chose another folder meanwhile, so that nothing here matters any more.
@@ -167,15 +220,11 @@ class PhotoSync extends ChangeNotifier {
 
     CloudSync? cloud;
     try {
-      cloud = await prepareCloudSync(
-        settings: CloudSyncSettings(
-          cloudFolder: cloudFolder,
-          root: _root,
-          device: Platform.isIOS ? 'iPhone' : 'Android phone',
-          previewCacheMegabytes: _cacheMegabytes,
-        ),
-        accessToken: _account.accessToken,
-      );
+      cloud = await _prepare(cloudFolder);
+      // Also those that begin meanwhile. From here on they cancel [_current].
+      while (_fetching != null) {
+        await _fetching;
+      }
       if (left()) return false;
       _current = cloud;
       if (_syncedFolder == null) {
@@ -215,4 +264,6 @@ class PhotoSync extends ChangeNotifier {
 }
 
 bool _changedPhotos(SyncOutcome outcome) =>
-    outcome.pulled.isNotEmpty || outcome.smartPreviews.isNotEmpty;
+    outcome.pulled.isNotEmpty ||
+    outcome.conflictCopies.isNotEmpty ||
+    outcome.smartPreviews.isNotEmpty;
