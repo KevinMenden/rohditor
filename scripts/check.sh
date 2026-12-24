@@ -73,8 +73,15 @@ if grep '^rohditor-' <<<"$phone_tree" | grep -Ev '\|MPL-2\.0( \(\*\))?$'; then
     exit 1
 fi
 # Nor does it use a library that is only available under the GPL, LGPL or AGPL.
-if grep 'GPL' <<<"$phone_tree" | grep -v ' OR '; then
+# A GNU license that is one side of an "OR" is taken out first, because the other side can be chosen.
+if sed -E 's/ OR [AL]?GPL-[A-Za-z0-9.+-]+//g; s/[AL]?GPL-[A-Za-z0-9.+-]+ OR //g' <<<"$phone_tree" \
+    | grep 'GPL'; then
     echo "the phone app uses a library under a GNU license" >&2
+    exit 1
+fi
+# A library that names no license has to be looked at by hand. allo-isolate ships the Apache 2.0 text.
+if grep -E '\|( \(\*\))?$' <<<"$phone_tree" | grep -v '^allo-isolate '; then
+    echo "the phone app uses a library that names no license" >&2
     exit 1
 fi
 # It only reads smart previews: writing them needs libjxl, which is C++.
