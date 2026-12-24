@@ -231,7 +231,8 @@ impl ExportResults {
 
 #[tool_router(router = export_tools, vis = "pub(crate)")]
 impl PhotoServer {
-    /// Export photos with their edits to JPEG, PNG or TIFF files. The user is asked to confirm
+    /// Export photos with their edits to JPEG, PNG or TIFF files, or to a plugin's format that
+    /// the preset or the last export chose. The user is asked to confirm
     /// first; nothing is written when they decline. Existing files are never replaced. What
     /// you leave out is taken from the user's export preset `preset`, or else from their last
     /// export. A full-size export takes a few seconds per photo.
