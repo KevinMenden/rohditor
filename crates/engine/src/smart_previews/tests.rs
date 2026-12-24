@@ -131,7 +131,7 @@ fn the_luts_of_a_photo_and_its_virtual_copies_are_copied_beside_it() {
     let (config, photos) = (folder.path().join("config"), folder.path().join("photos"));
     std::fs::create_dir(&photos).expect("photo folder");
     let luts = LutLibrary::new(Some(&config));
-    let mut import = |name: &str, red: &str| {
+    let import = |name: &str, red: &str| {
         let path = folder.path().join(name);
         let cube = format!("LUT_3D_SIZE 2\n{}", format!("{red} 0 0\n").repeat(8));
         std::fs::write(&path, cube).expect("write");
