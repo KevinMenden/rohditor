@@ -152,6 +152,8 @@ class _ViewerPageState extends State<ViewerPage> with WidgetsBindingObserver {
       final open = await openPhoto(rawFile: photo.rawFile, copy: photo.copy);
       if (!mounted) return open.dispose();
       setState(() => _open = open);
+      // A sync may have changed the photo meanwhile, which [_syncChanged] skips until now.
+      unawaited(_refresh());
     } catch (error) {
       if (mounted) setState(() => _error = '$error');
     }

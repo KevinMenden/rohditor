@@ -446,6 +446,25 @@ void main() {
     expect(changes, 0);
   });
 
+  testWidgets('a photo that a sync changes while it opens is shown anew', (
+    tester,
+  ) async {
+    final hold = Completer<void>();
+    rust.openHold = hold.future;
+    await show(tester);
+    await tester.pump();
+    rust
+      ..photoNow = _changedPhoto(otherVersions: 1)
+      ..outdated = true;
+    sync.bringPhotos();
+    await tester.pump();
+
+    hold.complete();
+    await waitForRender(tester, _fitted);
+    expect(rust.opened, hasLength(2));
+    expect(find.text('Keep this version'), findsOneWidget);
+  });
+
   testWidgets('a sync does not take the value of a slider that is held still', (
     tester,
   ) async {
@@ -469,10 +488,8 @@ void main() {
   });
 
   testWidgets('a preview that is out of date is pointed out', (tester) async {
-    await show(
-      tester,
-      photo: _changedPhoto(smartPreview: SmartPreviewStatus.outOfDate),
-    );
+    rust.photoNow = _changedPhoto(smartPreview: SmartPreviewStatus.outOfDate);
+    await show(tester, photo: rust.photoNow);
     await waitForRender(tester, _fitted);
     expect(find.textContaining('older than the edit'), findsOneWidget);
     await tester.tap(find.byTooltip('Edit'));
