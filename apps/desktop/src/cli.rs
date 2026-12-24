@@ -14,7 +14,7 @@ use crate::session::StartupChoices;
 #[derive(Debug, Parser)]
 #[command(
     version,
-    about = "Linux-first Sony RAW photo editor",
+    about = "A fast, modern RAW photo editor",
     args_conflicts_with_subcommands = true
 )]
 pub struct Arguments {

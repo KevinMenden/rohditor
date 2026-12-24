@@ -2,11 +2,11 @@
 Type=Application
 Version=1.0
 Name=Rohditor
-Comment=Linux-first Sony RAW photo editor
+Comment=A fast, modern RAW photo editor
 Exec=rohditor-desktop %f
 Icon=io.github.kevin.rohditor
 Terminal=false
 Categories=Graphics;Photography;
-MimeType=image/x-sony-arw;image/x-raw;
+MimeType=image/x-sony-arw;image/x-canon-cr2;image/x-canon-cr3;image/x-nikon-nef;image/x-panasonic-rw2;image/x-adobe-dng;
 StartupNotify=true
 StartupWMClass=io.github.kevin.rohditor
