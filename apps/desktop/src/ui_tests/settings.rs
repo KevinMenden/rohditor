@@ -196,6 +196,52 @@ fn a_smart_preview_is_written_for_the_open_photo_and_again_when_its_edit_needs_i
 
 #[test]
 #[ignore = "requires a wgpu adapter"]
+fn the_first_open_with_smart_previews_on_measures_the_noise_once() {
+    let folder = std::env::temp_dir().join("rohditor-desktop-smart-preview-noise");
+    drop(std::fs::remove_dir_all(&folder));
+    std::fs::create_dir_all(&folder).expect("scratch folder");
+    let photo = folder.join("A.dng");
+    super::headroom::write_ramp_dng(&photo, 256, 192, 1.0);
+    let file = folder.join("A.dng.rohsmart");
+
+    let mut harness = Harness::new();
+    let noise = harness.config.join("noise");
+    // Every measurement writes the photo's entry anew.
+    let estimates = || -> Vec<_> {
+        std::fs::read_dir(&noise)
+            .into_iter()
+            .flatten()
+            .map(|entry| {
+                let entry = entry.expect("noise estimate");
+                let written = entry.metadata().and_then(|metadata| metadata.modified());
+                (entry.path(), written.expect("modification time"))
+            })
+            .collect()
+    };
+    harness.with_session(|session, cx| {
+        session.change_settings(|settings| settings.set_write_smart_previews(true), cx);
+        session.open_file(photo, cx);
+    });
+    // Only the session's own ticks, so that it does not hear of the estimate yet.
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while !harness.with_session(|session, cx| {
+        session.tick(cx);
+        (session.document()).is_some_and(|document| document.awaits_default_noise())
+    }) {
+        assert!(Instant::now() < deadline, "no estimate was started");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    // Long enough for the writer, had it been asked already.
+    std::thread::sleep(Duration::from_secs(2));
+    assert!(!file.exists(), "the smart preview did not wait");
+    let first = estimates();
+    assert_eq!(first.len(), 1);
+    harness.wait_until("the smart preview", |_| file.exists());
+    assert_eq!(estimates(), first, "the noise was measured again");
+}
+
+#[test]
+#[ignore = "requires a wgpu adapter"]
 fn the_default_creator_and_copyright_are_typed_and_saved() {
     let mut harness = Harness::new();
     harness.keys("secondary-,");

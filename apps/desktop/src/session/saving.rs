@@ -293,6 +293,18 @@ impl Session {
         cx.emit(SidecarSaved(photo));
     }
 
+    /// [`Self::refresh_smart_preview`] for the open photo, once it is decoded. While the noise
+    /// estimate of a new photo is under way this does nothing, because the writer would measure the
+    /// noise a second time; the end of the estimate calls it again.
+    pub(super) fn refresh_open_smart_preview(&self) {
+        if let Some(document) = &self.document
+            && document.frame.is_some()
+            && !document.awaits_default_noise()
+        {
+            self.refresh_smart_preview(&document.path);
+        }
+    }
+
     /// Have the smart preview of `raw_file` written if the user wants them and it is missing or
     /// out of date. Called when a photo was opened, its edit was saved or a setting changed.
     pub(super) fn refresh_smart_preview(&self, raw_file: &Path) {
