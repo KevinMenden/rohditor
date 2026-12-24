@@ -1,11 +1,13 @@
 //! What a smart preview shares with the recipe it was developed for: the hash that tells when it
-//! is out of date.
+//! is out of date, and the recipe of a photo without an edit.
 //!
 //! This module names no RAW-side crate, because the phone compares the hash too. Developing a
 //! smart preview is `pipeline::smart_preview`.
 
-use rohditor_edit::EditRecipe;
+use rohditor_edit::{EditRecipe, WhiteBalance};
 use sha2::{Digest, Sha256};
+
+use crate::default_recipe;
 
 /// Version of the stages that run before a smart preview is stored. Raise it when one of them
 /// changes its pixels, or the camera facts stored with them, so that existing smart previews count
@@ -43,6 +45,19 @@ pub fn upstream_hash(recipe: &EditRecipe, demosaic: &str) -> [u8; 32] {
     ))
     .expect("recipe sections always serialize");
     Sha256::digest(settings).into()
+}
+
+/// The edit that a photo without a saved one is developed with for its smart preview, and that the
+/// phone shows and starts the first edit from. `starting_chroma` is the one in the smart preview.
+///
+/// It is the edit the desktop starts such a photo with, but with the camera's white balance by
+/// name. The desktop spells it out as a temperature and tint.
+#[must_use]
+pub fn unedited_recipe(starting_chroma: Option<f32>) -> EditRecipe {
+    let mut recipe = default_recipe(None);
+    recipe.color.white_balance = WhiteBalance::AsShot;
+    recipe.noise_reduction.chroma = starting_chroma.unwrap_or(0.0);
+    recipe
 }
 
 #[cfg(test)]

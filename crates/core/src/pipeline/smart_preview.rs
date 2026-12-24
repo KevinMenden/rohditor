@@ -51,6 +51,7 @@ impl CpuPipeline {
             camera_profile_key: camera_profile_text(&recipe.color.camera_profile),
             upstream_hash: upstream_hash(recipe, &demosaic),
             demosaic,
+            starting_chroma: None,
         };
         Ok(SmartPreview::new(developed.image, metadata)?)
     }

@@ -12,12 +12,14 @@ use rohditor_core::{
 use rohditor_engine::batch_export::{BatchRequest, RecipeSource};
 use rohditor_engine::export_choices::ExportChoices;
 use rohditor_engine::luts::LutStore;
+use rohditor_engine::plugins::PluginRegistry;
 use rohditor_engine::settings;
 use rohditor_sidecar::load_recipe_file;
 
 use super::format::{CliFormat, parse_format, plugin_format};
 use crate::cli::args::{parse_fit_box, parse_output_sharpening};
 use crate::cli::model::{NeuralArgs, load_upscaler};
+use crate::cli::plugin::PluginsDirArgs;
 use crate::cli::values::{
     CliBitDepth, CliColorSpace, CliCropPolicy, CliDemosaic, CliMetadata, CliOutputGamut,
     CliTiffCompression, CliUpscale, ExportProcessor,
@@ -166,6 +168,9 @@ pub(in crate::cli) struct ExportArguments {
     #[command(flatten)]
     pub(super) neural: NeuralArgs,
 
+    #[command(flatten)]
+    pub(super) plugins: PluginsDirArgs,
+
     /// RAW sensor crop policy, applied before normalization.
     #[arg(long, value_enum, default_value_t = CliCropPolicy::Recommended)]
     crop: CliCropPolicy,
@@ -193,17 +198,18 @@ pub(in crate::cli) struct ExportArguments {
 impl ExportArguments {
     /// Everything but the photos: format and size, naming, recipe and render
     /// choices. Rejects inconsistent options before any file is touched. `config_directory`
-    /// is where the desktop app keeps its settings and export presets, and `plugins` provide
-    /// more formats.
+    /// is where the desktop app keeps its settings and export presets, `plugins` provide models,
+    /// and `formats` is their loaded set, which provides more formats.
     pub(super) fn request(
         &self,
         photos: Vec<PhotoNameInfo>,
         config_directory: Option<&Path>,
-        plugins: &PluginSet,
+        plugins: &PluginRegistry,
+        formats: &PluginSet,
     ) -> Result<BatchRequest> {
         let (settings, naming) = match &self.preset {
             Some(name) => self.preset_settings(name, config_directory)?,
-            None => (self.export_settings(plugins)?, self.export_naming()?),
+            None => (self.export_settings(formats)?, self.export_naming()?),
         };
         let recipe = match &self.recipe {
             Some(path) => RecipeSource::Fixed(Box::new(
@@ -216,6 +222,7 @@ impl ExportArguments {
                 self.upscale_model.as_deref(),
                 factor,
                 self.neural.backend(),
+                plugins,
             )?),
             None => None,
         };

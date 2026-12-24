@@ -1,7 +1,8 @@
 # Phone app
 
 A Flutter app whose image work happens in Rust (`rohditor-mobile` in `rust/`). It shows the photos
-of a folder with their edits, and one of them to zoom into, rate, label and edit lightly.
+of a folder with their edits, and one of them to zoom into, rate, label and edit lightly. While it
+is open, it syncs them with a folder in OneDrive.
 
 ## Set up
 
@@ -67,7 +68,7 @@ a free account can use up to 3 devices.
 
 ## Photos to look at
 
-Until the app can sync, it reads smart previews (`.rohsmart`) and sidecars (`.rohdit`) from its own
+Until you choose a OneDrive folder in the app, it reads smart previews (`.rohsmart`) and sidecars (`.rohdit`) from its own
 `photos` folder, which it creates on the first start. Copy them there, then pull the grid down:
 
 ```sh

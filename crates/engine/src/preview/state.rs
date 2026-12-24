@@ -60,6 +60,8 @@ pub struct DocumentPreview {
     /// The background neural demosaic has finished, so a classic stand-in
     /// base no longer counts as current.
     pub neural_ready: bool,
+    /// The last request ran the plugin edits at a reduced size.
+    pub(super) plugins_reduced: bool,
     /// While editing this may be a few frames older than the displayed one.
     pub histogram: Option<Histogram>,
     /// The recipe revision `histogram` belongs to. Cleared while a newer
@@ -100,6 +102,7 @@ impl DocumentPreview {
             full_frame_requested: false,
             full_frame_shown: false,
             neural_ready: false,
+            plugins_reduced: false,
             histogram: None,
             histogram_revision: None,
             status: None,
@@ -197,6 +200,12 @@ impl DocumentPreview {
     /// Whether the photo is to be shown without its crop.
     pub const fn full_frame_requested(&self) -> bool {
         self.full_frame_requested
+    }
+
+    /// Whether the last request ran the plugin edits at a reduced size, so that an exact preview
+    /// has to follow once the gesture ends.
+    pub const fn plugins_reduced(&self) -> bool {
+        self.plugins_reduced
     }
 
     /// Whether the displayed frame is the whole photo, without its crop.
@@ -609,6 +618,7 @@ mod tests {
             revision: 4,
             options: Default::default(),
             plugins: rohditor_core::PluginSet::default(),
+            dragging: false,
             histogram_always: false,
         };
         let mut preview = DocumentPreview::new(1);

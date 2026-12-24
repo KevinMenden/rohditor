@@ -102,6 +102,14 @@ void main() {
     }
   });
 
+  test('a folder cannot be chosen after the sign-out', () async {
+    final account = await signedIn();
+    await account.signOut();
+    await account.chooseFolder(const CloudFolder(id: 'A!1', name: 'Photos'));
+    expect(account.folder, isNull);
+    expect((await start()).folder, isNull);
+  });
+
   test('a refresh that ends after the sign-out is dropped', () async {
     final account = await signedIn();
     account.rejectAccessToken();

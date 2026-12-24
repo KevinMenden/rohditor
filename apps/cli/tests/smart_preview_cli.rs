@@ -5,7 +5,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-use rohditor_edit::{EditRecipe, HighlightMethod};
+use rohditor_core::unedited_recipe;
+use rohditor_edit::HighlightMethod;
 use rohditor_image::{BayerPattern, MosaicImage};
 use rohditor_reference::dng;
 use rohditor_sidecar::{PhotoId, save_recipe};
@@ -68,7 +69,7 @@ fn only_missing_and_outdated_smart_previews_are_written() -> TestResult {
     assert_eq!(preview.metadata().demosaic, "amaze");
 
     // The phone applies the exposure itself.
-    let mut recipe = EditRecipe::default();
+    let mut recipe = unedited_recipe(preview.metadata().starting_chroma);
     recipe.light.exposure_ev = 1.0;
     save_recipe(&id, &recipe)?;
     assert_summary(&run(folder.path(), "amaze", &[])?, "Wrote 0, up to date 1");

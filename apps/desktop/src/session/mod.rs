@@ -132,8 +132,9 @@ impl SessionWorkers {
         let (wake, woken) = wake::channel();
         let mut coordinator = RenderCoordinator::with_pipeline(wake.clone(), pipeline, luts)
             .map_err(|e| anyhow!(e))?;
-        if let Some(noise_cache) = noise_cache {
-            coordinator.use_noise_cache(NoiseCache::new(noise_cache));
+        let noise_cache = noise_cache.map(NoiseCache::new);
+        if let Some(noise_cache) = &noise_cache {
+            coordinator.use_noise_cache(noise_cache.clone());
         }
         Ok(Self {
             coordinator,
@@ -146,7 +147,7 @@ impl SessionWorkers {
             mask_models,
             saves: Saves::start(wake.clone())?,
             sidecar_watcher: SidecarWatcher::start(wake.clone())?,
-            smart_previews: SmartPreviewWriter::start(neural.clone())?,
+            smart_previews: SmartPreviewWriter::start(neural.clone(), noise_cache)?,
             woken,
             wake,
             neural,
@@ -557,6 +558,9 @@ impl Session {
         if let Some(document) = self.document.as_mut() {
             self.tool.sync(document.edits.recipe());
             if document.sync_camera_look(&self.renderer.coordinator) {
+                self.renderer.queue_preview(document, &mut self.display);
+            }
+            if document.exact_preview_due() {
                 self.renderer.queue_preview(document, &mut self.display);
             }
             // A mask that waited for a slider gesture to end joins the recipe now.

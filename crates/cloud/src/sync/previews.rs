@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use rohditor_sidecar::write_transactionally;
 
 use super::{LatestChanges, Run, SyncError, SyncFolder};
-use crate::file_kind::FileKind;
+use crate::file_kind::{FileKind, is_partial_preview};
 use crate::state::{DownloadedPreview, KnownPreview, SyncState};
 use crate::storage::{ItemId, RemoteItem, StorageError, VersionTag};
 
@@ -97,6 +97,23 @@ impl KnownPreview {
 }
 
 impl Run<'_> {
+    /// Delete what downloads left behind when the app was stopped in the middle of them. Only a sync
+    /// or [`SyncFolder::fetch_preview`] writes such files, and both hold the state, so none is in use.
+    pub(super) fn remove_partial_previews(&self) -> Result<(), SyncError> {
+        let folder = self.target.folder;
+        let failed = |source| SyncError::Io {
+            path: folder.to_owned(),
+            source,
+        };
+        for entry in fs::read_dir(folder).map_err(failed)? {
+            let entry = entry.map_err(failed)?;
+            if entry.file_name().to_str().is_some_and(is_partial_preview) {
+                remove_file(&entry.path())?;
+            }
+        }
+        Ok(())
+    }
+
     /// Note which smart previews are in the cloud, and remove those here that no longer are.
     pub(super) fn apply_preview_changes(
         &mut self,

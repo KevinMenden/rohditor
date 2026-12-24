@@ -152,8 +152,9 @@ fn smart_previews_of_a_lost_state_stay_until_their_update_has_come() {
     phone.state = SyncState::default();
     cloud.put(NAMES[0], &[2; 700]);
 
-    // Stopped after the cloud's list, before the download.
+    // Stopped after the cloud's list, before the second push and the download.
     phone.write(SIDECAR, &rated(10, 1));
+    phone.write("b.ARW.rohdit", &rated(10, 2));
     let cancelled = Arc::new(AtomicBool::new(false));
     let cancel = cancelled.clone();
     cloud.before_next_write(move |_| cancel.store(true, Ordering::Relaxed));
@@ -172,4 +173,15 @@ fn smart_previews_of_a_lost_state_stay_until_their_update_has_come() {
     cloud.set_offline(false);
     assert_eq!(phone.sync(&cloud).previews, [NAMES[0]]);
     assert_eq!(phone.read(NAMES[0]).unwrap(), [2; 700]);
+}
+
+#[test]
+fn a_download_that_was_stopped_halfway_leaves_nothing_behind() {
+    let (mut phone, cloud) = (Phone::new(), MemoryStorage::default());
+    let (partial, sidecar) = (".b.ARW.rohsmart.12.0.tmp", ".b.ARW.rohdit.12.1.tmp");
+    phone.write(partial, b"half a smart preview");
+    phone.write(sidecar, b"being written by the app");
+    phone.sync(&cloud);
+    assert_eq!(phone.read(partial), None);
+    assert!(phone.read(sidecar).is_some());
 }

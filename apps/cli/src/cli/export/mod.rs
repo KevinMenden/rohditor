@@ -20,7 +20,6 @@ use rohditor_engine::batch_export::{
 };
 use rohditor_engine::pipeline::session_plugin_set;
 use rohditor_engine::plugins::PluginRegistry;
-use rohditor_engine::settings;
 use rohditor_raw::{RawDecoder, RawlerDecoder};
 
 use super::inputs::resolve_inputs;
@@ -31,13 +30,8 @@ use report::{describe_file, write_summary};
 
 pub(super) fn export(arguments: &ExportArguments) -> Result<()> {
     let directories = AppDirs::locate();
-    let settings = settings::load(directories.config.as_deref()).settings;
-    let plugins = PluginRegistry::discover(
-        directories.plugins().as_deref(),
-        directories.plugin_cache().as_deref(),
-        &settings,
-    );
-    let pipeline = pipeline(arguments)?.with_plugins(session_plugin_set(&plugins));
+    let plugins = arguments.plugins.discover()?;
+    let pipeline = pipeline(arguments, &plugins)?.with_plugins(session_plugin_set(&plugins));
     run(
         arguments,
         pipeline,
@@ -49,7 +43,7 @@ pub(super) fn export(arguments: &ExportArguments) -> Result<()> {
 }
 
 /// The lens database and, when asked for, the neural demosaicer.
-fn pipeline(arguments: &ExportArguments) -> Result<CpuPipeline> {
+fn pipeline(arguments: &ExportArguments, plugins: &PluginRegistry) -> Result<CpuPipeline> {
     let pipeline = match OpticsService::load_bundled() {
         Ok(service) => CpuPipeline::new(Arc::new(service)),
         Err(error) => {
@@ -58,7 +52,7 @@ fn pipeline(arguments: &ExportArguments) -> Result<CpuPipeline> {
         }
     };
     Ok(match arguments.demosaic {
-        CliDemosaic::Neural => pipeline.with_neural(arguments.neural.load()?),
+        CliDemosaic::Neural => pipeline.with_neural(arguments.neural.load(plugins)?),
         _ => pipeline,
     })
 }
@@ -78,7 +72,7 @@ fn run(
         .iter()
         .map(|file| photo_info(decoder.as_ref(), file))
         .collect();
-    let request = arguments.request(photos, config_directory, pipeline.plugins())?;
+    let request = arguments.request(photos, config_directory, plugins, pipeline.plugins())?;
     let summary = run_batch(request, pipeline, plugins, decoder, log)?;
     write_summary(log, &summary).context("could not write the summary")?;
     if summary.failed() > 0 {

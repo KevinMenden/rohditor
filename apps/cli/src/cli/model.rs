@@ -14,10 +14,12 @@ use anyhow::{Context, Result, anyhow, bail};
 use clap::{Args, Subcommand};
 use rohditor_app_dirs::AppDirs;
 use rohditor_engine::models::{InstalledModel, ModelListing, ModelRegistry, ModelRole};
+use rohditor_engine::plugins::PluginRegistry;
 use rohditor_engine::settings::{self, AppSettings};
 use rohditor_neural::{Backend, NeuralDemosaicer, UpscaleFactor, Upscaler};
 
 use super::output::write_stdout;
+use super::plugin::PluginsDirArgs;
 
 #[derive(Debug, Subcommand)]
 pub(super) enum ModelCommand {
@@ -42,7 +44,7 @@ pub(super) enum ModelCommand {
 }
 
 pub(super) fn model(command: &ModelCommand) -> Result<()> {
-    let registry = registry()?;
+    let registry = registry(&PluginsDirArgs::default().discover()?)?;
     match command {
         ModelCommand::List => {
             let settings = settings::load(config_directory().as_deref()).settings;
@@ -156,15 +158,16 @@ impl NeuralArgs {
         if self.cpu { Backend::Cpu } else { Backend::Gpu }
     }
 
-    /// The `--neural-model` file if given, otherwise the active installed model.
-    pub(super) fn load(&self) -> Result<Arc<NeuralDemosaicer>> {
+    /// The `--neural-model` file if given, otherwise the active model, which is an installed one
+    /// or from a **Model pack** of `plugins`.
+    pub(super) fn load(&self, plugins: &PluginRegistry) -> Result<Arc<NeuralDemosaicer>> {
         let backend = self.backend();
         if let Some(path) = &self.model {
             return NeuralDemosaicer::load(path, backend)
                 .map(Arc::new)
                 .with_context(|| format!("could not load the neural model {}", path.display()));
         }
-        let registry = registry()?;
+        let registry = registry(plugins)?;
         let settings = settings::load(config_directory().as_deref()).settings;
         let model = registry.active(ModelRole::Demosaic, &settings).context(
             "no neural demosaic model is installed; install one with `rohditor-cli model install <FILE>` or pass --neural-model",
@@ -175,11 +178,12 @@ impl NeuralArgs {
 }
 
 /// Load the upscale `.dtmodel` directory for `factor` from `--upscale-model`,
-/// or the active installed upscale model from the registry.
+/// or the active upscale model, which is an installed one or from a **Model pack** of `plugins`.
 pub(super) fn load_upscaler(
     model_dir: Option<&Path>,
     factor: UpscaleFactor,
     backend: Backend,
+    plugins: &PluginRegistry,
 ) -> Result<Arc<Upscaler>> {
     if let Some(dir) = model_dir {
         return Upscaler::load_package(dir, factor, backend)
@@ -191,7 +195,7 @@ pub(super) fn load_upscaler(
                 )
             });
     }
-    let registry = registry()?;
+    let registry = registry(plugins)?;
     let settings = settings::load(config_directory().as_deref()).settings;
     let model = registry.active(ModelRole::Upscale, &settings).context(
         "no upscale model is installed; install one with `rohditor-cli model install <FILE.dtmodel>` or pass --upscale-model",
@@ -204,18 +208,12 @@ pub(super) fn load_upscaler(
     })
 }
 
-fn registry() -> Result<ModelRegistry> {
+fn registry(plugins: &PluginRegistry) -> Result<ModelRegistry> {
     let directories = AppDirs::locate();
     let directory = directories
         .data
         .as_deref()
         .context("could not determine the Rohditor data directory (no home directory)")?;
-    let settings = settings::load(directories.config.as_deref()).settings;
-    let plugins = rohditor_engine::plugins::PluginRegistry::discover(
-        directories.plugins().as_deref(),
-        directories.plugin_cache().as_deref(),
-        &settings,
-    );
     Ok(ModelRegistry::new(directory).with_plugins(plugins.models()))
 }
 

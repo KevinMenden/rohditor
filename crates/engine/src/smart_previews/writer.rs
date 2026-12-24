@@ -14,6 +14,7 @@ use rohditor_raw::{RawDecoder, RawFrame, RawlerDecoder};
 use rohditor_smartpreview::encode_smart_preview;
 
 use super::{RefreshError, SmartPreviews, store};
+use crate::noise_cache::NoiseCache;
 use crate::pipeline::session_pipeline;
 
 /// A photo whose smart preview may be missing or out of date.
@@ -23,6 +24,7 @@ struct Request {
     /// would otherwise hold every photo the user pages through.
     frame: Weak<RawFrame>,
     demosaic: DemosaicAlgorithm,
+    automatic_noise_reduction: bool,
 }
 
 #[derive(Default)]
@@ -73,20 +75,24 @@ pub struct SmartPreviewWriter {
 }
 
 impl SmartPreviewWriter {
-    /// `neural` is the model of the neural demosaic, if one is installed.
+    /// `neural` is the model of the neural demosaic, if one is installed. `noise_cache` is the one
+    /// the editor uses, so that a photo is not profiled twice.
     ///
     /// # Errors
     ///
     /// When the thread cannot be started.
-    pub fn start(neural: Option<Arc<NeuralDemosaicer>>) -> std::io::Result<Self> {
-        Self::start_with(Arc::new(RawlerDecoder::default()), move || {
-            session_pipeline(neural)
-        })
+    pub fn start(
+        neural: Option<Arc<NeuralDemosaicer>>,
+        noise_cache: Option<NoiseCache>,
+    ) -> std::io::Result<Self> {
+        let decoder = Arc::new(RawlerDecoder::default());
+        Self::start_with(decoder, noise_cache, move || session_pipeline(neural))
     }
 
     /// `pipeline` runs on the worker for the first photo, because it loads the lens database.
     pub(super) fn start_with(
         decoder: Arc<dyn RawDecoder>,
+        noise_cache: Option<NoiseCache>,
         pipeline: impl FnOnce() -> CpuPipeline + Send + 'static,
     ) -> std::io::Result<Self> {
         let shared = Arc::new(Shared::default());
@@ -94,18 +100,19 @@ impl SmartPreviewWriter {
         let threads = background_pool()?;
         thread::Builder::new()
             .name("rohditor-smart-previews".to_owned())
-            .spawn(move || run(&worker, &threads, decoder, pipeline))?;
+            .spawn(move || run(&worker, &threads, decoder, noise_cache, pipeline))?;
         Ok(Self { shared })
     }
 
     /// Check the smart preview of `raw_file` against its saved edit, and write it if it is missing
     /// or out of date. Call it after the photo is opened and after its edit is saved. `frame` is
-    /// the decoded photo, if it is open.
+    /// the decoded photo, if it is open. The last two are the editor's settings.
     pub fn refresh(
         &self,
         raw_file: PathBuf,
         frame: Option<&Arc<RawFrame>>,
         demosaic: DemosaicAlgorithm,
+        automatic_noise_reduction: bool,
     ) {
         let mut queue = self.shared.lock();
         // One check per photo is enough: it reads the edit when its turn comes.
@@ -114,6 +121,7 @@ impl SmartPreviewWriter {
             raw_file,
             frame: frame.map_or_else(Weak::new, Arc::downgrade),
             demosaic,
+            automatic_noise_reduction,
         });
         drop(queue);
         self.shared.changed.notify_one();
@@ -159,6 +167,7 @@ fn run(
     shared: &Shared,
     threads: &ThreadPool,
     decoder: Arc<dyn RawDecoder>,
+    noise_cache: Option<NoiseCache>,
     pipeline: impl FnOnce() -> CpuPipeline,
 ) {
     let Some(mut next) = shared.next() else {
@@ -168,10 +177,13 @@ fn run(
         pipeline: pipeline(),
         decoder,
         demosaic: next.0.demosaic,
+        automatic_noise_reduction: next.0.automatic_noise_reduction,
+        noise_cache,
     };
     loop {
         let (request, cancellation) = next;
         previews.demosaic = request.demosaic;
+        previews.automatic_noise_reduction = request.automatic_noise_reduction;
         let result = catch_unwind(AssertUnwindSafe(|| {
             threads.install(|| refresh(shared, &previews, &request, &cancellation))
         }));

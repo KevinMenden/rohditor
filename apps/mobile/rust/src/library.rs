@@ -9,14 +9,14 @@ use std::fs;
 use std::io;
 use std::path::Path;
 
-use rohditor_core::{default_recipe, upstream_hash};
-use rohditor_edit::{EditRecipe, WhiteBalance};
+use rohditor_core::{unedited_recipe, upstream_hash};
+use rohditor_edit::EditRecipe;
 use rohditor_sidecar::{
     PhotoId, SIDECAR_SUFFIX, load_edit, load_marks, parse_conflict_copy_name,
     parse_copy_sidecar_name,
 };
 use rohditor_smartpreview::{
-    SMART_PREVIEW_SUFFIX, read_smart_preview_metadata, smart_preview_path,
+    SMART_PREVIEW_SUFFIX, SmartPreviewMetadata, read_smart_preview_metadata, smart_preview_path,
 };
 
 use crate::api::{EditLock, Photo, SmartPreviewStatus};
@@ -80,7 +80,9 @@ fn smart_preview_status(id: &PhotoId) -> SmartPreviewStatus {
     let Ok(metadata) = read_smart_preview_metadata(&path) else {
         return SmartPreviewStatus::Unreadable;
     };
-    if upstream_hash(&stored_edit(id).recipe, &metadata.demosaic) == metadata.upstream_hash {
+    if upstream_hash(&stored_edit(id, &metadata).recipe, &metadata.demosaic)
+        == metadata.upstream_hash
+    {
         SmartPreviewStatus::Current
     } else {
         SmartPreviewStatus::OutOfDate
@@ -95,10 +97,11 @@ pub(crate) struct StoredEdit {
     pub(crate) lock: Option<EditLock>,
 }
 
-/// The saved edit of a photo or virtual copy, or the one the desktop starts it with. Like on the
+/// The saved edit of a photo or virtual copy, or the one the desktop starts it with, whose noise
+/// reduction the smart preview's `metadata` holds. Like on the
 /// desktop, a sidecar that cannot be read shows its photo unedited. But the phone then does not
 /// replace the file, because the damage may only be that of an interrupted copy or sync.
-pub(crate) fn stored_edit(id: &PhotoId) -> StoredEdit {
+pub(crate) fn stored_edit(id: &PhotoId, metadata: &SmartPreviewMetadata) -> StoredEdit {
     let (saved, lock) = match load_edit(id) {
         Ok(edit) => (
             edit.recipe,
@@ -107,17 +110,9 @@ pub(crate) fn stored_edit(id: &PhotoId) -> StoredEdit {
         Err(_) => (None, Some(EditLock::Unreadable)),
     };
     StoredEdit {
-        recipe: saved.unwrap_or_else(unedited_recipe),
+        recipe: saved.unwrap_or_else(|| unedited_recipe(metadata.starting_chroma)),
         lock,
     }
-}
-
-/// The edit the desktop starts a photo with, but with the camera's white balance by name. The
-/// desktop spells it out as a temperature and tint; without them `default_recipe` holds 6500 K.
-fn unedited_recipe() -> EditRecipe {
-    let mut recipe = default_recipe(None);
-    recipe.color.white_balance = WhiteBalance::AsShot;
-    recipe
 }
 
 #[cfg(test)]
@@ -127,7 +122,7 @@ mod tests {
 
     use super::*;
     use crate::api::PhotoLabel;
-    use crate::test_support::write_smart_preview;
+    use crate::test_support::{write_smart_preview, write_unedited_smart_preview};
 
     #[test]
     fn a_folder_lists_photos_and_copies_with_their_marks() {
@@ -196,12 +191,15 @@ mod tests {
     fn an_unreadable_sidecar_shows_the_photo_unedited() {
         let folder = tempfile::tempdir().expect("scratch folder");
         let id = PhotoId::original(folder.path().join("a.ARW"));
+        write_unedited_smart_preview(&id, Some(0.25));
+        let path = smart_preview_path(id.path()).expect("path");
+        let metadata = read_smart_preview_metadata(&path).expect("metadata");
         fs::write(sidecar_path(&id).expect("path"), "not json").expect("write");
         let shown = StoredEdit {
-            recipe: unedited_recipe(),
+            recipe: unedited_recipe(Some(0.25)),
             lock: Some(EditLock::Unreadable),
         };
-        assert_eq!(stored_edit(&id), shown);
+        assert_eq!(stored_edit(&id, &metadata), shown);
         assert_eq!(list(folder.path()).expect("list")[0].rating, 0);
     }
 }

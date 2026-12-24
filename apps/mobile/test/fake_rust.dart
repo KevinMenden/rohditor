@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:rohditor_mobile/src/rust/api.dart';
+import 'package:rohditor_mobile/src/rust/cloud_sync.dart';
 import 'package:rohditor_mobile/src/rust/frb_generated.dart';
 import 'package:rohditor_mobile/src/rust/open_photo.dart';
 
@@ -11,6 +12,9 @@ import 'package:rohditor_mobile/src/rust/open_photo.dart';
 class FakeRust implements RustLibApi {
   /// What the folder holds; `null` for one that cannot be read.
   List<Photo>? photos = [];
+
+  /// Holds back the answers to the reads of the folder that start while it is set.
+  Future<void>? photosHold;
 
   /// The RAW files that thumbnails were asked for.
   final thumbnails = <String>[];
@@ -26,6 +30,9 @@ class FakeRust implements RustLibApi {
   final written = <String>[];
   bool writes = true;
 
+  /// Holds back the ratings while it is set.
+  Future<void>? writeHold;
+
   /// The subfolders of each folder in the cloud, by its id. The top one is `root`.
   Map<String, List<CloudFolder>> cloudFolders = {};
   CloudError? cloudError;
@@ -35,6 +42,16 @@ class FakeRust implements RustLibApi {
 
   /// The access tokens that lists were asked with.
   final cloudTokens = <String?>[];
+
+  /// Holds the synced photos of all cloud folders.
+  Directory? syncRoot;
+
+  /// Plays a sync. Without it, a sync finishes and changes nothing.
+  Future<SyncOutcome> Function(FakeCloudSync sync)? onSync;
+
+  /// The syncs that ran, in order.
+  final syncs = <FakeCloudSync>[];
+  SyncStatus syncStatus = const SyncStatus(pending: []);
 
   void write(String what) {
     if (!writes) throw 'The disk is full';
@@ -46,7 +63,10 @@ class FakeRust implements RustLibApi {
     required String rawFile,
     int? copy,
     required int rating,
-  }) async => write('$rating stars');
+  }) async {
+    await writeHold;
+    write('$rating stars');
+  }
 
   @override
   Future<void> crateApiSetLabel({
@@ -56,8 +76,11 @@ class FakeRust implements RustLibApi {
   }) async => write('${label?.name} label');
 
   @override
-  Future<List<Photo>> crateApiListPhotos({required String folder}) async =>
-      photos ?? (throw 'Could not read $folder');
+  Future<List<Photo>> crateApiListPhotos({required String folder}) async {
+    final found = photos;
+    await photosHold;
+    return found ?? (throw 'Could not read $folder');
+  }
 
   @override
   Future<String> crateApiThumbnail({
@@ -89,6 +112,12 @@ class FakeRust implements RustLibApi {
   }
 
   @override
+  Future<CloudSync> crateApiPrepareCloudSync({
+    required CloudSyncSettings settings,
+    required FutureOr<String?> Function() accessToken,
+  }) async => FakeCloudSync(this, settings, accessToken);
+
+  @override
   Future<OpenPhoto> crateApiOpenPhoto({
     required String rawFile,
     int? copy,
@@ -102,6 +131,51 @@ class FakeRust implements RustLibApi {
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
+
+class FakeCloudSync implements CloudSync {
+  FakeCloudSync(this._rust, this.settings, this.accessToken);
+
+  final FakeRust _rust;
+  final CloudSyncSettings settings;
+  final FutureOr<String?> Function() accessToken;
+  bool cancelled = false;
+
+  @override
+  bool isDisposed = false;
+
+  @override
+  String get folder => '${_rust.syncRoot!.path}/${settings.cloudFolder}/photos';
+
+  @override
+  Future<SyncOutcome> run() async {
+    _rust.syncs.add(this);
+    return await _rust.onSync?.call(this) ?? syncOutcome();
+  }
+
+  @override
+  Future<SyncStatus> status() async => _rust.syncStatus;
+
+  @override
+  void cancel() => cancelled = true;
+
+  @override
+  void dispose() => isDisposed = true;
+}
+
+SyncOutcome syncOutcome({
+  List<String> pulled = const [],
+  List<SkippedSidecar> skipped = const [],
+  SyncEnd end = SyncEnd.finished,
+  String? error,
+}) => SyncOutcome(
+  pulled: pulled,
+  pushed: const [],
+  conflictCopies: const [],
+  smartPreviews: const [],
+  skipped: skipped,
+  end: end,
+  error: error,
+);
 
 /// A photo of 2560 x 1280 pixels that remembers the sizes it was rendered in. Its edit is the
 /// exposure and the contrast.
