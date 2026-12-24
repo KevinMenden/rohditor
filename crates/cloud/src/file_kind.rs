@@ -49,6 +49,8 @@ mod tests {
             ("a.ARW.conflict-phone.rohdit", Some(FileKind::ConflictCopy)),
             ("a.ARW.rohsmart", Some(FileKind::SmartPreview)),
             ("a.ARW", None),
+            ("a.ARW.rohdit.unreadable", None),
+            ("a.ARW.copy-2.rohdit.2.unreadable", None),
             ("a.xmp", None),
             (".a.ARW.rohdit", None),
             (".a.ARW.rohdit.12.0.tmp", None),

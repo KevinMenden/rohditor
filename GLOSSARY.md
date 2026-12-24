@@ -192,6 +192,10 @@ _Avoid_: duplicate, version (say **Snapshot** for a saved state inside one sidec
 The `.rohdit` file beside the RAW that stores its **Recipe**, its **Rating**, **Color label** and **Pick flag**, its **Photo metadata** and its **Snapshots**. Each part may be missing: a photo that was only rated has no recipe yet (`rohditor-sidecar`, which the phone app can use too). It says when it was last written (`modified`). One that a newer version of Rohditor wrote is read-only: its edit is shown as far as this version understands it (`load_edit`), and every change to the file is refused, so nothing in it is lost.
 _Avoid_: project file, XMP
 
+**Unreadable copy**:
+A **Sidecar** that could not be read (damaged, half copied, or with an invalid **Recipe**), kept unchanged beside the photo when an edit is saved over it, as `photo.ARW.rohdit.unreadable`, or `photo.ARW.rohdit.2.unreadable` if there is one with other contents (`UNREADABLE_SUFFIX` in `rohditor-sidecar`). If it cannot be written, the save fails. Rohditor never reads it again, and **Sync** leaves it on the device.
+_Avoid_: backup, conflict copy
+
 **Changed on disk**:
 What the open photo's edit is when somebody else (a cloud drive, another program) saved another **Recipe** in its **Sidecar**. Without unsaved edits the **Document** loads it as one undo step; otherwise the user's edit is saved, and the other one is kept as a **Snapshot** with this name. Over one that a newer version wrote nothing is saved: the photo is read-only at once and unsaved edits only stay on screen. A change of anything but the recipe does not count, nor does deleting the file (`DiskEdit`, `SidecarWatcher` in `rohditor-engine`, `save_recipe_over` in `rohditor-sidecar`).
 _Avoid_: conflict (that is a term of the **Sidecar merge**)

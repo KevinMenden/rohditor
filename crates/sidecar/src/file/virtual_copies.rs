@@ -3,11 +3,11 @@
 //! Each copy has its own `.copy-<n>.rohdit` sidecar beside the RAW file. The
 //! copy sidecars are the source of truth: a copy exists while its file does.
 
-use std::fs::{self, OpenOptions};
-use std::io::{self, Write};
+use std::fs;
+use std::io;
 use std::path::Path;
 
-use crate::{PhotoId, list_copy_numbers, next_copy_number};
+use crate::{PhotoId, list_copy_numbers, next_copy_number, storage};
 
 use super::photo_metadata::with_xmp_keywords;
 use super::{
@@ -87,23 +87,10 @@ pub fn delete_copy(id: &PhotoId) -> Result<(), SidecarError> {
 
 fn write_new_project(path: &Path, parts: SidecarParts) -> Result<(), SidecarError> {
     let bytes = parts.into_json(path)?;
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(path)
-        .map_err(|source| SidecarError::Write {
-            path: path.to_owned(),
-            source,
-        })?;
-    if let Err(source) = file.write_all(&bytes).and_then(|()| file.sync_all()) {
-        drop(file);
-        let _ = fs::remove_file(path);
-        return Err(SidecarError::Write {
-            path: path.to_owned(),
-            source,
-        });
-    }
-    Ok(())
+    storage::write_new(path, &bytes).map_err(|source| SidecarError::Write {
+        path: path.to_owned(),
+        source,
+    })
 }
 
 #[cfg(test)]

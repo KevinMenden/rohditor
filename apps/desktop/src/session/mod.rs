@@ -430,12 +430,7 @@ impl Session {
         }
         match rohditor_sidecar::load_edit(photo) {
             Ok(edit) => (edit, None),
-            Err(error) => (
-                SavedEdit::default(),
-                Some(format!(
-                    "Could not load saved edits: {error}; using the defaults."
-                )),
-            ),
+            Err(error) => (SavedEdit::default(), Some(unreadable_edit_warning(&error))),
         }
     }
 
@@ -599,6 +594,19 @@ impl Session {
         self.mask_tint.remove_retired(cx);
         self.headroom.remove_retired(cx);
     }
+}
+
+/// What to tell about a saved edit that cannot be loaded. The status bar cuts off what does not fit,
+/// so the details come last.
+fn unreadable_edit_warning(error: &rohditor_sidecar::SidecarError) -> String {
+    if !error.is_unreadable_edit() {
+        return format!("Could not load saved edits: {error}; using the defaults.");
+    }
+    format!(
+        "The saved edits are damaged. When you change the photo, their file is kept with “{}” \
+         added to its name. ({error})",
+        rohditor_sidecar::UNREADABLE_SUFFIX
+    )
 }
 
 #[cfg(test)]

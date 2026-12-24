@@ -739,6 +739,8 @@ mod tests {
         directory.create_file("a.ARW.copy-1.rohdit");
         directory.create_file("orphan.ARW.copy-2.rohdit");
         directory.create_file(".hidden.ARW.copy-2.rohdit");
+        directory.create_file("a.ARW.rohdit.unreadable");
+        directory.create_file("a.ARW.copy-3.rohdit.2.unreadable");
 
         let entries = scan_folder(directory.path()).expect("scan test directory");
         let summary: Vec<_> = entries
