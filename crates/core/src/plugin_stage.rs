@@ -19,6 +19,10 @@
 //! During a gesture (dragging a slider, mask or brush), a chain of several edits runs at half the
 //! preview's size ([`PluginSet::for_dragging`]), and the app runtime renders the exact preview
 //! when it ends. A spatial plugin therefore also looks stronger while dragging.
+//!
+//! An interactive preview keeps the frame before the stage and one frame inside the chain between
+//! renders ([`PluginStageCache`]), so moving a plugin's slider runs only that plugin and the ones
+//! after it.
 
 use std::collections::BTreeMap;
 use std::fmt::{self, Write as _};
@@ -30,7 +34,10 @@ use rohditor_plugin::{ParamValue, Plugin, PluginFault, RunError, RunOptions};
 
 use crate::{CancellationToken, PipelineError};
 
+mod cache;
 mod reduced;
+
+pub use cache::PluginStageCache;
 
 /// From this many edits on, the chain is too slow to follow a drag at the full preview size:
 /// one plugin stays within about 100 ms per change on a 4-core machine (measured in #366).
@@ -89,42 +96,47 @@ impl PluginSet {
             provenance.push_str("reduced;");
         }
         for edit in recipe.plugins.iter().filter(|edit| edit.enabled) {
-            provenance.push_str("edit;");
-            push_field(&mut provenance, "instance:", &edit.instance_id);
-            push_field(&mut provenance, "plugin-id:", &edit.plugin_id);
-            push_field(&mut provenance, "contribution:", &edit.contribution);
-            push_field(&mut provenance, "version:", &edit.plugin_version);
-            match self.plugins.get(&edit.plugin_id) {
-                None => provenance.push_str("plugin:none;"),
-                Some(plugin) => {
-                    write!(
-                        provenance,
-                        "plugin:some:generation={};",
-                        plugin.load_generation()
-                    )
-                    .expect("writing provenance to a String is infallible");
-                    match plugin.fault() {
-                        None => provenance.push_str("state:runnable;"),
-                        Some(fault) => push_fault(&mut provenance, &fault),
-                    }
-                }
-            }
-            write!(provenance, "params:{};", edit.params.len())
-                .expect("writing provenance to a String is infallible");
-            for (id, value) in &edit.params {
-                push_field(&mut provenance, "param:", id);
-                match value {
-                    PluginParamValue::Number(number) => {
-                        write!(provenance, "number:{};", number.to_bits())
-                    }
-                    PluginParamValue::Toggle(on) => write!(provenance, "toggle:{on};"),
-                    PluginParamValue::Choice(index) => write!(provenance, "choice:{index};"),
-                }
-                .expect("writing provenance to a String is infallible");
-            }
-            provenance.push_str("end;");
+            self.push_edit(&mut provenance, edit);
         }
         provenance
+    }
+
+    /// Append everything the output of `edit` depends on beside its input frame.
+    fn push_edit(&self, provenance: &mut String, edit: &PluginEdit) {
+        provenance.push_str("edit;");
+        push_field(provenance, "instance:", &edit.instance_id);
+        push_field(provenance, "plugin-id:", &edit.plugin_id);
+        push_field(provenance, "contribution:", &edit.contribution);
+        push_field(provenance, "version:", &edit.plugin_version);
+        match self.plugins.get(&edit.plugin_id) {
+            None => provenance.push_str("plugin:none;"),
+            Some(plugin) => {
+                write!(
+                    provenance,
+                    "plugin:some:generation={};",
+                    plugin.load_generation()
+                )
+                .expect("writing provenance to a String is infallible");
+                match plugin.fault() {
+                    None => provenance.push_str("state:runnable;"),
+                    Some(fault) => push_fault(provenance, &fault),
+                }
+            }
+        }
+        write!(provenance, "params:{};", edit.params.len())
+            .expect("writing provenance to a String is infallible");
+        for (id, value) in &edit.params {
+            push_field(provenance, "param:", id);
+            match value {
+                PluginParamValue::Number(number) => {
+                    write!(provenance, "number:{};", number.to_bits())
+                }
+                PluginParamValue::Toggle(on) => write!(provenance, "toggle:{on};"),
+                PluginParamValue::Choice(index) => write!(provenance, "choice:{index};"),
+            }
+            .expect("writing provenance to a String is infallible");
+        }
+        provenance.push_str("end;");
     }
 
     /// Identity of every loaded runtime, independent of any one recipe. Frontends use this to
@@ -257,46 +269,57 @@ fn run_chain(
     cancellation: &CancellationToken,
 ) -> Result<(), PipelineError> {
     for edit in recipe.plugins.iter().filter(|edit| edit.enabled) {
-        cancellation.checkpoint()?;
-        // Not installed, turned off or faulted: kept in the recipe, skipped here.
-        let Some(plugin) = plugins.runnable(edit) else {
-            continue;
-        };
-        let span = tracing::info_span!(
-            "cpu.plugin",
-            plugin = %edit.plugin_id,
-            contribution = %edit.contribution,
-            width = image.width(),
-            height = image.height()
-        );
-        let _guard = span.enter();
-        let params = edit
-            .params
-            .iter()
-            .map(|(id, value)| (id.clone(), host_value(*value)))
-            .collect();
-        match plugin.run(
-            &edit.contribution,
-            image,
-            &params,
-            &plugins.options,
-            &|| cancellation.is_cancelled(),
-        ) {
-            Ok(output) => copy_into(image, &output),
-            Err(RunError::Cancelled) => return Err(PipelineError::Cancelled),
-            // Do not publish a frame containing only the edits before a new fault. The plugin is
-            // now disabled, so the caller can retry and follow the documented skip behavior.
-            Err(RunError::Fault(fault)) => {
-                return Err(PipelineError::PluginFault {
-                    plugin_id: edit.plugin_id.clone(),
-                    message: fault.to_string(),
-                });
-            }
-            // Caller/recipe mistakes and an earlier fault do not fail this render. The plugin's
-            // own error type deliberately keeps those cases distinct from RunError::Fault.
-            Err(error) => {
-                tracing::warn!(instance = %edit.instance_id, "plugin edit skipped: {error}");
-            }
+        run_edit(image, edit, plugins, cancellation)?;
+    }
+    Ok(())
+}
+
+/// Replace `image` by what `edit` makes of it.
+fn run_edit(
+    image: &mut LinearRgbImage<f32>,
+    edit: &PluginEdit,
+    plugins: &PluginSet,
+    cancellation: &CancellationToken,
+) -> Result<(), PipelineError> {
+    cancellation.checkpoint()?;
+    // Not installed, turned off or faulted: kept in the recipe, skipped here.
+    let Some(plugin) = plugins.runnable(edit) else {
+        return Ok(());
+    };
+    let span = tracing::info_span!(
+        "cpu.plugin",
+        plugin = %edit.plugin_id,
+        contribution = %edit.contribution,
+        width = image.width(),
+        height = image.height()
+    );
+    let _guard = span.enter();
+    let params = edit
+        .params
+        .iter()
+        .map(|(id, value)| (id.clone(), host_value(*value)))
+        .collect();
+    match plugin.run(
+        &edit.contribution,
+        image,
+        &params,
+        &plugins.options,
+        &|| cancellation.is_cancelled(),
+    ) {
+        Ok(output) => copy_into(image, &output),
+        Err(RunError::Cancelled) => return Err(PipelineError::Cancelled),
+        // Do not publish a frame containing only the edits before a new fault. The plugin is
+        // now disabled, so the caller can retry and follow the documented skip behavior.
+        Err(RunError::Fault(fault)) => {
+            return Err(PipelineError::PluginFault {
+                plugin_id: edit.plugin_id.clone(),
+                message: fault.to_string(),
+            });
+        }
+        // Caller/recipe mistakes and an earlier fault do not fail this render. The plugin's
+        // own error type deliberately keeps those cases distinct from RunError::Fault.
+        Err(error) => {
+            tracing::warn!(instance = %edit.instance_id, "plugin edit skipped: {error}");
         }
     }
     Ok(())
@@ -310,7 +333,7 @@ fn host_value(value: PluginParamValue) -> ParamValue {
     }
 }
 
-/// Write `output` (same size, tightly packed) into `image`, keeping its allocation and stride.
+/// Write `output` (same size) into `image`, keeping its allocation and stride.
 fn copy_into(image: &mut LinearRgbImage<f32>, output: &LinearRgbImage<f32>) {
     let row_samples = image.width() * 3;
     let stride = image.row_stride();

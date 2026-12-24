@@ -5,18 +5,20 @@ use criterion::{BatchSize, Criterion, Throughput, criterion_group, criterion_mai
 use rayon::prelude::*;
 use rohditor_core::{
     CancellationToken, CpuPipeline, CpuPreviewWorkspace, DisplayOutput, HeadroomMap, LutSet,
-    OutputGeometry, OutputPolicy, PreviewOptions, RawCropPolicy, apply_adjustments,
-    apply_adjustments_extended, normalize_raw_preview, render_display, render_display_srgb8,
-    render_extended_linear_with_geometry, render_mask_proxy,
+    OutputGeometry, OutputPolicy, PluginSet, PluginStageCache, PreviewOptions, RawCropPolicy,
+    apply_adjustments, apply_adjustments_extended, normalize_raw_preview, render_display,
+    render_display_srgb8, render_extended_linear_with_geometry, render_mask_proxy,
 };
 use rohditor_edit::{
     AiMaskKind, BrushMask, BrushStroke, ColorRange, ColorSample, EditRecipe, LinearGradient,
     LocalSettings, LuminanceRange, LutLook, MaskComponent, MaskLayer, MaskMode, MaskPoint,
-    MaskShape, PresenceAdjustments, RenderingProfileSelection, ToneCurve,
+    MaskShape, PluginEdit, PluginParamValue, PresenceAdjustments, RenderingProfileSelection,
+    ToneCurve,
 };
 use rohditor_image::{LinearRgbImage, LinearRgbSpace, Orientation, RgbPrimaries};
 use rohditor_lut::CubeLut;
 use rohditor_neural::MaskMap;
+use rohditor_plugin::PluginHost;
 
 mod common;
 
@@ -231,6 +233,78 @@ fn benchmark_lut(criterion: &mut Criterion) {
                 ))
             });
         });
+    }
+    group.finish();
+}
+
+/// Moving the slider of the last of three plugins, with and without the frames a preview keeps
+/// ([`PluginStageCache`]), under a recipe with masks and color work before the plugins.
+fn benchmark_plugin_slider(criterion: &mut Criterion) {
+    let fixture = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../plugin/tests/fixtures/test-plugin"
+    );
+    let plugin = must(must(PluginHost::new(None)).load(fixture.as_ref()));
+    let plugins = PluginSet::default().with_plugin(Arc::new(plugin));
+    let frame = common::raw_frame(PREVIEW_WIDTH, PREVIEW_HEIGHT);
+    let token = CancellationToken::new();
+    let options = PreviewOptions::default();
+    let mut recipe = gradient_layers(3);
+    recipe.plugins = (0..3)
+        .map(|index| PluginEdit {
+            instance_id: index.to_string(),
+            plugin_id: "test.fixture".to_owned(),
+            contribution: "gain".to_owned(),
+            plugin_version: "0.1.0".to_owned(),
+            enabled: true,
+            params: [("gain".to_owned(), PluginParamValue::Number(1.0))].into(),
+        })
+        .collect();
+    let mut group = criterion.benchmark_group("plugin_slider");
+    group.throughput(Throughput::Elements(
+        (PREVIEW_WIDTH * PREVIEW_HEIGHT) as u64,
+    ));
+    for (speed, plugins) in [
+        ("exact", plugins.clone()),
+        ("dragging", plugins.for_dragging()),
+    ] {
+        let pipeline = CpuPipeline::default().with_plugins(plugins);
+        let base = must(pipeline.prepare_preview_base(&frame, &recipe, options, &token));
+        // From the base each time, as after a change before the plugins, which fills the cache
+        // again, and from the kept frames.
+        for name in ["from_base", "filling_the_cache", "from_kept_frames"] {
+            let mut workspace = CpuPreviewWorkspace::default();
+            let mut cache = PluginStageCache::default();
+            let mut gain = 1.0;
+            group.bench_function(format!("{speed}_{name}_2560x1703"), |bencher| {
+                bencher.iter(|| {
+                    gain = if gain > 1.5 { 1.0 } else { gain + 0.01 };
+                    let params = &mut recipe.plugins[2].params;
+                    params.insert("gain".to_owned(), PluginParamValue::Number(gain));
+                    let policy = options.render.output_policy;
+                    if name == "from_base" {
+                        return must(pipeline.render_preview_from_base(
+                            &base,
+                            black_box(&recipe),
+                            policy,
+                            &mut workspace,
+                            &token,
+                        ));
+                    }
+                    if name == "filling_the_cache" {
+                        cache = PluginStageCache::default();
+                    }
+                    must(pipeline.render_preview_with_plugin_cache(
+                        &base,
+                        black_box(&recipe),
+                        policy,
+                        &mut workspace,
+                        &mut cache,
+                        &token,
+                    ))
+                });
+            });
+        }
     }
     group.finish();
 }
@@ -600,6 +674,7 @@ criterion_group!(
     benchmark_normalization,
     benchmark_adjustments,
     benchmark_lut,
+    benchmark_plugin_slider,
     benchmark_local_adjustments,
     benchmark_output_conversion,
     benchmark_hdr_rendition,

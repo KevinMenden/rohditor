@@ -7,9 +7,11 @@ use rohditor_image::{DisplayRgbImage, LinearRgbImage, Orientation};
 
 use super::LocalWork;
 use crate::cpu::{
-    DisplayOutput, Rendition, apply_adjustments_with_local, apply_effects, render_display,
+    DisplayOutput, Rendition, apply_adjustments_cached, apply_adjustments_with_local,
+    apply_effects, render_display,
 };
 use crate::loaded_assets::LoadedAssets;
+use crate::plugin_stage::PluginStageCache;
 use crate::{
     CancellationToken, GamutMappingDiagnostics, OutputGeometry, OutputPolicy, PipelineError,
 };
@@ -23,6 +25,9 @@ pub(crate) struct RenderedOutput {
 }
 
 /// Turn a base into display RGB, using `working` (which holds the base's pixels) as scratch.
+/// With a `plugin_cache`, the adjustments start from what it keeps, see
+/// [`apply_adjustments_cached`].
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn render_output(
     working: &mut LinearRgbImage<f32>,
     mut geometry: OutputGeometry,
@@ -30,17 +35,24 @@ pub(crate) fn render_output(
     local: &LocalWork,
     assets: &LoadedAssets,
     output_policy: OutputPolicy,
+    plugin_cache: Option<&mut PluginStageCache>,
     cancellation: &CancellationToken,
 ) -> Result<RenderedOutput, PipelineError> {
     let adjustments_started = Instant::now();
-    apply_adjustments_with_local(
-        working,
-        recipe,
-        local.stage.as_ref(),
-        Rendition::Sdr,
-        assets,
-        cancellation,
-    )?;
+    let layers = local.stage.as_ref();
+    match plugin_cache {
+        Some(cache) => {
+            apply_adjustments_cached(working, recipe, layers, assets, cache, cancellation)?;
+        }
+        None => apply_adjustments_with_local(
+            working,
+            recipe,
+            layers,
+            Rendition::Sdr,
+            assets,
+            cancellation,
+        )?,
+    }
     apply_effects(working, &mut geometry, &recipe.effects, cancellation)?;
     let adjustments = adjustments_started.elapsed();
 

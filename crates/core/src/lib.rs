@@ -118,7 +118,7 @@ pub use pipeline::{
     SpatialCompletionDescription, SpatialOptics, StageTimings, gain_map_export_image,
     linear_headroom, neural_denoise_matches, render_mask_overlay_from_base, thumbnail_recipe,
 };
-pub use plugin_stage::PluginSet;
+pub use plugin_stage::{PluginSet, PluginStageCache};
 pub use rendering::{
     BASE_RENDERING_LUT_SIZE, BaseRenderingLut, HDR_SHOULDER_KNEE, base_rendering_lut,
     standard_base_rendering_lut,

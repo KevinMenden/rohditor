@@ -11,7 +11,7 @@ use super::timings::StageTimings;
 use super::types::{ExportRenderResult, PreviewOptions, RenderOptions, RenderResult};
 use crate::analysis::Histogram;
 use crate::base_render::{
-    dimension_overflow, output_geometry, render_output, validate_working_set,
+    LocalWork, dimension_overflow, output_geometry, render_output, validate_working_set,
 };
 use crate::cpu::{
     DisplayOutput, Rendition, apply_adjustments_with_local, apply_effects, render_display,
@@ -19,7 +19,7 @@ use crate::cpu::{
 };
 use crate::export_resize::crop_and_resize;
 use crate::loaded_assets::{LoadedAssets, LutSet};
-use crate::plugin_stage::PluginSet;
+use crate::plugin_stage::{PluginSet, PluginStageCache, has_runnable_edits};
 use crate::{
     CancellationToken, DitherMode, ExportColorSpace, ExportImage, OutputBitDepth, OutputGeometry,
     OutputPolicy, OutputSharpening, OutputSize, PipelineError, local_detail_variants,
@@ -225,6 +225,53 @@ impl CpuPipeline {
         workspace: &mut CpuPreviewWorkspace,
         cancellation: &CancellationToken,
     ) -> Result<RenderResult, PipelineError> {
+        self.render_from_base(base, recipe, output_policy, workspace, None, cancellation)
+    }
+
+    /// [`Self::render_preview_from_base`] that keeps the frame before the **Plugin stage** and a
+    /// frame inside it in `plugin_cache`, so a changed plugin edit runs again only from there on.
+    ///
+    /// `plugin_cache` is empty or was filled from this `base` with the same per-pixel global and
+    /// local adjustments. It ends up empty when no plugin edit runs, and a cancelled or failed
+    /// render leaves it usable.
+    ///
+    /// # Errors
+    ///
+    /// Like [`Self::render_preview_from_base`].
+    pub fn render_preview_with_plugin_cache(
+        &self,
+        base: &DemosaicedBase,
+        recipe: &EditRecipe,
+        output_policy: OutputPolicy,
+        workspace: &mut CpuPreviewWorkspace,
+        plugin_cache: &mut PluginStageCache,
+        cancellation: &CancellationToken,
+    ) -> Result<RenderResult, PipelineError> {
+        let plugin_cache = if has_runnable_edits(recipe, &self.assets.plugins) {
+            Some(plugin_cache)
+        } else {
+            *plugin_cache = PluginStageCache::default();
+            None
+        };
+        self.render_from_base(
+            base,
+            recipe,
+            output_policy,
+            workspace,
+            plugin_cache,
+            cancellation,
+        )
+    }
+
+    fn render_from_base(
+        &self,
+        base: &DemosaicedBase,
+        recipe: &EditRecipe,
+        output_policy: OutputPolicy,
+        workspace: &mut CpuPreviewWorkspace,
+        plugin_cache: Option<&mut PluginStageCache>,
+        cancellation: &CancellationToken,
+    ) -> Result<RenderResult, PipelineError> {
         let total_started = Instant::now();
         cancellation.checkpoint()?;
         validate_base_recipe(base, recipe)?;
@@ -235,14 +282,25 @@ impl CpuPipeline {
             .checked_mul(size_of::<f32>())
             .ok_or_else(|| dimension_overflow(base.image.width(), base.image.height()))?;
         let geometry = output_geometry(base.image(), base.source_orientation, recipe)?;
-        let local = base.local_work(recipe, &self.assets.plugins, cancellation)?;
+        let from_plugins = plugin_cache.as_ref().is_some_and(|cache| cache.has_input());
+        let local = if from_plugins {
+            let (width, height) = (base.image.width(), base.image.height());
+            LocalWork::after_per_pixel(recipe, &self.assets.plugins, width, height)
+        } else {
+            base.local_work(recipe, &self.assets.plugins, cancellation)?
+        };
+        // The two frames a plugin cache can hold.
+        let kept_bytes = match plugin_cache {
+            Some(_) => retained_base_bytes.saturating_mul(2),
+            None => 0,
+        };
         let mut memory = memory_estimate(
             base,
             size_of::<u8>(),
             geometry,
             geometry.output_dimensions(),
             false,
-            local.bytes(),
+            local.bytes().saturating_add(kept_bytes),
         )?;
         let retained_peak = base
             .decoded_raw_bytes
@@ -254,7 +312,11 @@ impl CpuPipeline {
         memory.estimated_peak_bytes = memory.estimated_peak_bytes.max(retained_peak);
         validate_working_set(memory.estimated_peak_bytes)?;
 
-        let working = workspace.reset_from(base);
+        let working = if from_plugins {
+            workspace.sized_like(base)
+        } else {
+            workspace.reset_from(base)
+        };
         cancellation.checkpoint()?;
         let rendered = render_output(
             working,
@@ -263,6 +325,7 @@ impl CpuPipeline {
             &local,
             &self.assets,
             output_policy,
+            plugin_cache,
             cancellation,
         )?;
         let histogram = Histogram::from_display_rgb8(&rendered.image);
@@ -334,6 +397,7 @@ impl CpuPipeline {
             &local,
             &self.assets,
             options.output_policy,
+            None,
             cancellation,
         )?;
         let histogram = Histogram::from_display_rgb8(&rendered.image);
@@ -508,6 +572,7 @@ fn render_base(
         &local,
         assets,
         options.output_policy,
+        None,
         &CancellationToken::new(),
     )?;
     base.timings.adjustments = rendered.adjustments;

@@ -443,9 +443,18 @@ impl CpuPreviewWorkspace {
         } else {
             self.image = Some(base.image.clone());
         }
+        self.sized_like(base)
+    }
+
+    /// The working buffer with the size of `base` and whatever pixels it holds, for a render that
+    /// overwrites them all.
+    pub(super) fn sized_like(&mut self, base: &DemosaicedBase) -> &mut LinearRgbImage<f32> {
+        if !self.can_reuse(base) {
+            self.image = Some(base.image.clone());
+        }
         match self.image.as_mut() {
             Some(image) => image,
-            None => unreachable!("the workspace always contains an image after reset"),
+            None => unreachable!("the workspace has an image of this size now"),
         }
     }
 }

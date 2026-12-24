@@ -138,9 +138,41 @@ fn plugin_reload_and_removal_invalidate_only_adjusted_output() {
         assert_eq!(first.decoded, other.decoded);
         assert_eq!(first.reconstructed, other.reconstructed);
         assert_eq!(first.demosaiced, other.demosaiced);
+        assert_eq!(first.plugin_input, other.plugin_input);
         assert_ne!(first.adjusted, other.adjusted);
     }
     assert_ne!(reloaded.adjusted, removed.adjusted);
+}
+
+#[test]
+fn edge_refinement_of_a_mask_invalidates_the_adjusted_output() {
+    let frame = frame();
+    let options = PreviewOptions::default();
+    let mut recipe = EditRecipe::default();
+    recipe.local.layers.push(rohditor_edit::MaskLayer {
+        refine: Default::default(),
+        id: 1,
+        name: String::new(),
+        enabled: true,
+        opacity: 1.0,
+        components: vec![rohditor_edit::MaskComponent {
+            mode: rohditor_edit::MaskMode::Add,
+            invert: false,
+            shape: rohditor_edit::MaskShape::Linear(rohditor_edit::LinearGradient {
+                start: rohditor_edit::MaskPoint { x: 0.2, y: 0.5 },
+                end: rohditor_edit::MaskPoint { x: 0.8, y: 0.5 },
+            }),
+        }],
+        settings: rohditor_edit::LocalSettings {
+            exposure_ev: 1.0,
+            ..Default::default()
+        },
+    });
+    let plain = PreviewCacheKeys::new(1, &frame, &recipe, options);
+    recipe.local.layers[0].refine.strength = 0.5;
+    let refined = PreviewCacheKeys::new(1, &frame, &recipe, options);
+    assert_eq!(plain.demosaiced, refined.demosaiced);
+    assert_ne!(plain.adjusted, refined.adjusted);
 }
 
 #[test]

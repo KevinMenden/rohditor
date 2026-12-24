@@ -63,6 +63,22 @@ impl LocalWork {
         })
     }
 
+    /// The work left for a render that starts from a kept frame before the plugins: the mask
+    /// layers are already applied to it.
+    pub(crate) fn after_per_pixel(
+        recipe: &EditRecipe,
+        plugins: &PluginSet,
+        width: usize,
+        height: usize,
+    ) -> Self {
+        Self {
+            stage: None,
+            detail_bytes: 0,
+            presence_bytes: presence_stage_bytes(recipe, width, height),
+            plugin_bytes: plugin_stage_bytes(recipe, plugins, width, height),
+        }
+    }
+
     /// Bytes held beyond the image buffers while this work renders.
     pub(crate) fn bytes(&self) -> usize {
         self.stage

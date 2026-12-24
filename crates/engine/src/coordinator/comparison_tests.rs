@@ -12,15 +12,15 @@ use crate::coordinator::fake_frame;
 const DOCUMENT: u64 = 9;
 
 /// Renders both lanes of one document through the worker's own `develop_preview`.
-struct Lanes {
+pub(super) struct Lanes {
     frame: Arc<RawFrame>,
     options: PreviewOptions,
-    pipeline: CpuPipeline,
-    cache: PreviewCache,
+    pub(super) pipeline: CpuPipeline,
+    pub(super) cache: PreviewCache,
 }
 
 impl Lanes {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         Self::with_frame(fake_frame())
     }
 
@@ -33,7 +33,7 @@ impl Lanes {
         }
     }
 
-    fn keys(&self, lane: PreviewLane, recipe: &EditRecipe) -> PreviewCacheKeys {
+    pub(super) fn keys(&self, lane: PreviewLane, recipe: &EditRecipe) -> PreviewCacheKeys {
         PreviewCacheKeys::new_for_pipeline(
             DOCUMENT,
             &self.frame,
@@ -74,11 +74,11 @@ impl Lanes {
         hits
     }
 
-    fn edit(&mut self, recipe: &EditRecipe) -> PreviewCacheHits {
+    pub(super) fn edit(&mut self, recipe: &EditRecipe) -> PreviewCacheHits {
         self.render(PreviewLane::Edited, recipe)
     }
 
-    fn before(&mut self, edit: &EditRecipe) -> PreviewCacheHits {
+    pub(super) fn before(&mut self, edit: &EditRecipe) -> PreviewCacheHits {
         let before = before_recipe(edit, default_recipe(None));
         self.render(PreviewLane::Comparison, &before)
     }
@@ -89,6 +89,7 @@ fn all_levels() -> PreviewCacheHits {
         decoded: true,
         reconstructed: true,
         demosaiced: true,
+        plugin_input: false,
         adjusted: true,
     }
 }

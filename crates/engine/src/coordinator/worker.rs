@@ -1923,18 +1923,23 @@ fn develop_preview(
         preview_cache,
     )?;
     let workspace_reused = preview_cache.workspace_reusable(keys);
+    let mut plugin_stage = preview_cache.take_plugin_stage(keys);
     let Some((base, workspace)) = preview_cache.base_and_workspace(keys) else {
         return Err(cache_invariant(
             "demosaiced base was unavailable after preparation",
         ));
     };
-    let mut result = pipeline.render_preview_from_base(
+    let rendered = pipeline.render_preview_with_plugin_cache(
         base,
         &job.recipe,
         options.render.output_policy,
         workspace,
+        &mut plugin_stage,
         cancellation,
-    )?;
+    );
+    // A drag cancels renders all the time; the next one still starts from these frames.
+    preview_cache.insert_plugin_stage(keys, plugin_stage);
+    let mut result = rendered?;
     result.timings += base_timings;
     preview_cache.insert_adjusted(
         keys,
@@ -2327,6 +2332,10 @@ mod tests;
 #[cfg(test)]
 #[path = "comparison_tests.rs"]
 mod comparison_tests;
+
+#[cfg(test)]
+#[path = "plugin_cache_tests.rs"]
+mod plugin_cache_tests;
 
 #[cfg(test)]
 #[path = "lut_tests.rs"]

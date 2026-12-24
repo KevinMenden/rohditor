@@ -6,7 +6,8 @@ use std::sync::Arc;
 
 use rohditor_core::{
     CameraProfileKey, CpuPipeline, CpuPreviewWorkspace, DemosaicedBase, GamutMappingDiagnostics,
-    MemoryEstimate, PreviewOptions, RawCropPolicy, ReconstructedPreview, camera_profile_key,
+    MemoryEstimate, PluginStageCache, PreviewOptions, RawCropPolicy, ReconstructedPreview,
+    camera_profile_key,
 };
 #[cfg(test)]
 use rohditor_core::{DatabaseProvenance, LensProfileSummary};
@@ -22,7 +23,7 @@ mod spatial;
 pub use spatial::NeuralKey;
 
 use super::keys::{
-    AdjustedPreviewKey, DecodedRawKey, DemosaicedBaseKey, DetailKey, HighlightKey,
+    AdjustedPreviewKey, DecodedRawKey, DemosaicedBaseKey, DetailKey, HighlightKey, PluginInputKey,
     PreviewCacheKeys, ReconstructedCameraRgbKey,
 };
 
@@ -31,6 +32,8 @@ pub struct PreviewCacheHits {
     pub decoded: bool,
     pub reconstructed: bool,
     pub demosaiced: bool,
+    /// The frame before the **Plugin stage**; only kept while plugin edits run.
+    pub plugin_input: bool,
     pub adjusted: bool,
 }
 
@@ -58,6 +61,13 @@ struct DemosaicedEntry {
     base: DemosaicedBase,
 }
 
+/// The frame before the plugins and one inside their chain, see [`PluginStageCache`].
+#[derive(Debug)]
+struct PluginStageEntry {
+    key: PluginInputKey,
+    frames: PluginStageCache,
+}
+
 #[derive(Debug)]
 pub struct AdjustedPreviewEntry {
     key: AdjustedPreviewKey,
@@ -71,6 +81,7 @@ pub struct AdjustedPreviewEntry {
 struct LaneLevels {
     reconstructed: Option<ReconstructedEntry>,
     demosaiced: Option<DemosaicedEntry>,
+    plugin_stage: Option<PluginStageEntry>,
     adjusted: Option<AdjustedPreviewEntry>,
 }
 
@@ -84,6 +95,9 @@ struct LaneLevels {
 /// round). A lookup tries the lane's own level first and then the other
 /// lane's: when both renders need the same reconstruction, base or picture, it
 /// is computed once. A level is only ever stored in the lane that built it.
+///
+/// The frames around the plugins are the exception: a render changes them, so each lane uses only
+/// its own.
 #[derive(Debug, Default)]
 pub struct PreviewCache {
     spatial: spatial::SpatialCache,
@@ -138,6 +152,7 @@ impl PreviewCache {
             decoded,
             reconstructed: self.reconstructed(keys).is_some(),
             demosaiced: self.demosaiced(keys).is_some(),
+            plugin_input: self.has_plugin_input(keys),
             adjusted: self.adjusted(keys).is_some(),
         };
 
@@ -157,6 +172,15 @@ impl PreviewCache {
             .is_some_and(|entry| entry.key != keys.demosaiced)
         {
             own.demosaiced = None;
+            own.plugin_stage = None;
+            own.adjusted = None;
+        }
+        if own
+            .plugin_stage
+            .as_ref()
+            .is_some_and(|entry| entry.key != keys.plugin_input)
+        {
+            own.plugin_stage = None;
             own.adjusted = None;
         }
         if own
@@ -371,7 +395,33 @@ impl PreviewCache {
             key: keys.demosaiced.clone(),
             base,
         });
+        own.plugin_stage = None;
         own.adjusted = None;
+    }
+
+    fn has_plugin_input(&self, keys: &PreviewCacheKeys) -> bool {
+        self.lanes[keys.lane.index()]
+            .plugin_stage
+            .as_ref()
+            .is_some_and(|entry| entry.key == keys.plugin_input)
+    }
+
+    /// Take the frames around the plugins out for a render, or an empty cache to fill. Give them
+    /// back with [`Self::insert_plugin_stage`], also after a cancelled render.
+    pub fn take_plugin_stage(&mut self, keys: &PreviewCacheKeys) -> PluginStageCache {
+        self.lanes[keys.lane.index()]
+            .plugin_stage
+            .take_if(|entry| entry.key == keys.plugin_input)
+            .map(|entry| entry.frames)
+            .unwrap_or_default()
+    }
+
+    /// Keep `frames` for the next render, unless there is nothing in them (no plugin ran).
+    pub fn insert_plugin_stage(&mut self, keys: &PreviewCacheKeys, frames: PluginStageCache) {
+        self.lanes[keys.lane.index()].plugin_stage = frames.has_input().then(|| PluginStageEntry {
+            key: keys.plugin_input.clone(),
+            frames,
+        });
     }
 
     pub fn adjusted(&self, keys: &PreviewCacheKeys) -> Option<&AdjustedPreviewEntry> {
@@ -455,6 +505,10 @@ impl PreviewCache {
                 .demosaiced
                 .as_ref()
                 .map_or(0, |entry| entry.base.buffer_bytes());
+            let plugin_stage = lane
+                .plugin_stage
+                .as_ref()
+                .map_or(0, |entry| entry.frames.buffer_bytes());
             let adjusted = lane
                 .adjusted
                 .as_ref()
@@ -462,6 +516,7 @@ impl PreviewCache {
             bytes
                 .saturating_add(reconstructed)
                 .saturating_add(demosaiced)
+                .saturating_add(plugin_stage)
                 .saturating_add(adjusted)
         });
         decoded
