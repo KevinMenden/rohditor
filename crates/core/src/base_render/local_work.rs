@@ -64,16 +64,17 @@ impl LocalWork {
     }
 
     /// The work left for a render that starts from a kept frame before the plugins: the mask
-    /// layers are already applied to it.
+    /// layers are already applied to it. `retained_bytes` is what the base still holds for them.
     pub(crate) fn after_per_pixel(
         recipe: &EditRecipe,
         plugins: &PluginSet,
         width: usize,
         height: usize,
+        retained_bytes: usize,
     ) -> Self {
         Self {
             stage: None,
-            detail_bytes: 0,
+            detail_bytes: retained_bytes,
             presence_bytes: presence_stage_bytes(recipe, width, height),
             plugin_bytes: plugin_stage_bytes(recipe, plugins, width, height),
         }

@@ -285,7 +285,8 @@ impl CpuPipeline {
         let from_plugins = plugin_cache.as_ref().is_some_and(|cache| cache.has_input());
         let local = if from_plugins {
             let (width, height) = (base.image.width(), base.image.height());
-            LocalWork::after_per_pixel(recipe, &self.assets.plugins, width, height)
+            let retained = base.buffer_bytes().saturating_sub(retained_base_bytes);
+            LocalWork::after_per_pixel(recipe, &self.assets.plugins, width, height, retained)
         } else {
             base.local_work(recipe, &self.assets.plugins, cancellation)?
         };
