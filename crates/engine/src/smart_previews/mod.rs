@@ -71,23 +71,25 @@ impl SmartPreviews {
     ///
     /// # Errors
     ///
-    /// When a LUT cannot be read or copied.
+    /// The first failure, when a LUT cannot be read or copied. The others are copied all the same.
     pub fn share_luts(&self, raw_file: &Path) -> Result<(), RefreshError> {
         let folder = raw_file.parent().unwrap_or(Path::new(""));
         let photos = std::iter::once(PhotoId::original(raw_file)).chain(list_copies(raw_file));
+        let mut result = Ok(());
         for photo in photos {
             let recipe = load_recipe(&photo).ok().flatten();
             let Some(look) = recipe.and_then(|recipe| recipe.lut) else {
                 continue;
             };
             if look.is_active() {
-                (self.luts.open().share(&look, folder)).map_err(|reason| RefreshError::Lut {
+                let shared = self.luts.open().share(&look, folder);
+                result = result.and(shared.map_err(|reason| RefreshError::Lut {
                     name: look.name,
                     reason,
-                })?;
+                }));
             }
         }
-        Ok(())
+        result
     }
 
     /// Whether `raw_file` has a smart preview that matches its saved edit. One that cannot be read

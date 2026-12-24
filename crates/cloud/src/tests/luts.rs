@@ -51,3 +51,24 @@ fn luts_that_a_lost_state_does_not_know_are_removed() {
     phone.sync(&cloud);
     assert_eq!(phone.names(), [WARM]);
 }
+
+#[test]
+fn a_state_from_before_luts_finds_them_and_keeps_its_sidecars() {
+    let (mut phone, cloud) = Phone::synced(&sidecar(10, 0.0, 1.0));
+    cloud.put(FILM, b"film");
+    phone.sync(&cloud);
+    // As an older app left it, which was told of the LUT and skipped it.
+    let mut state = serde_json::to_value(&phone.state).unwrap();
+    let fields = state.as_object_mut().unwrap();
+    fields.remove("luts").unwrap();
+    fields.remove("lists_luts").unwrap();
+    phone.state = serde_json::from_value(state).unwrap();
+    fs::remove_file(phone.path(FILM)).unwrap();
+
+    cloud.put(SIDECAR, &sidecar(20, 1.0, 1.0));
+    let report = phone.sync(&cloud);
+    assert_eq!(report.luts, [FILM]);
+    assert_eq!(report.pulled, [SIDECAR]);
+    assert!(report.conflict_copies.is_empty() && report.pushed.is_empty());
+    assert_eq!(phone.look(), (1.0, 1.0));
+}

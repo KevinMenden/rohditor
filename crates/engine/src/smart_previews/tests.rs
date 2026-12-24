@@ -160,7 +160,7 @@ fn the_luts_of_a_photo_and_its_virtual_copies_are_copied_beside_it() {
 
     let open = Arc::new(frame());
     let decoder = Arc::new(PathDecoder::default());
-    let writer = SmartPreviewWriter::start_with(decoder, None, luts, CpuPipeline::default)
+    let writer = SmartPreviewWriter::start_with(decoder, None, luts.clone(), CpuPipeline::default)
         .expect("start writer");
     let shared = shared_lut_path(&photos, &film.content_hash);
     // The second time it repairs a damaged copy.
@@ -185,6 +185,17 @@ fn the_luts_of_a_photo_and_its_virtual_copies_are_copied_beside_it() {
     let mut expected = [shared, shared_lut_path(&photos, &warm.content_hash)];
     expected.sort();
     assert_eq!(copied, expected);
+
+    // One that cannot be replaced does not hold back the others.
+    let [first, second] = [&film, &warm].map(|lut| shared_lut_path(&photos, &lut.content_hash));
+    for file in [&first, &second] {
+        std::fs::remove_file(file).expect("remove");
+    }
+    std::fs::create_dir(&first).expect("block");
+    let previews = SmartPreviews { luts, ..previews() };
+    let error = previews.share_luts(&raw_file).expect_err("blocked");
+    assert!(error.to_string().contains("\"Film\""), "{error}");
+    assert!(second.exists());
 }
 
 #[test]

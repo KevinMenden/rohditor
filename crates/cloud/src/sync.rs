@@ -127,6 +127,10 @@ impl SyncFolder<'_> {
         };
         run.restore_lost_folder()?;
         run.remove_partial_downloads()?;
+        if !run.state.lists_luts {
+            run.state.cursor = None;
+            run.state.lists_luts = true;
+        }
         let changes = run.remote_changes()?;
         run.apply_sidecar_changes(&changes.latest)?;
         // Before the downloads, which can take long.

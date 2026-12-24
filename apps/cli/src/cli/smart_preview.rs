@@ -94,12 +94,14 @@ pub(super) fn smart_preview(arguments: &SmartPreviewArguments) -> Result<()> {
 
 /// Returns whether a smart preview was written.
 fn refresh(previews: &SmartPreviews, file: &Path, force: bool) -> Result<bool, RefreshError> {
-    previews.share_luts(file)?;
-    if !force && previews.is_current(file)? {
-        return Ok(false);
+    // A LUT that cannot be copied is no reason to go without the smart preview.
+    let shared = previews.share_luts(file);
+    let needed = force || !previews.is_current(file)?;
+    if needed {
+        previews.write(file, None, &CancellationToken::new())?;
     }
-    previews.write(file, None, &CancellationToken::new())?;
-    Ok(true)
+    shared?;
+    Ok(needed)
 }
 
 fn load_neural(arguments: &SmartPreviewArguments) -> Result<Arc<NeuralDemosaicer>> {

@@ -33,8 +33,12 @@ pub struct SyncState {
     pub(crate) previews: BTreeMap<ItemId, KnownPreview>,
     /// Counts the uses of smart previews, to tell which was used last.
     pub(crate) preview_uses: u64,
-    /// The shared LUTs that are in the cloud, downloaded or not. Not optional: a state from before
-    /// them does not know about those it was told of, so it has to start again.
+    /// Whether the cursor is from a sync that knew shared LUTs. An older one skipped those it was
+    /// told of, so the folder has to be listed again.
+    #[serde(default)]
+    pub(crate) lists_luts: bool,
+    /// The shared LUTs that are in the cloud, downloaded or not.
+    #[serde(default)]
     pub(crate) luts: BTreeMap<ItemId, KnownLut>,
 }
 
