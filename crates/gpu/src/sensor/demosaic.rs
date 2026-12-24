@@ -154,12 +154,13 @@ impl GpuSensorProcessor {
         };
         let remaining = self
             .budget
-            .checked_sub(crate::gpu_memory_reservations().current_bytes)
+            .remaining()
             .ok_or_else(|| GpuPreviewError::OverBudget {
                 reason: "sensor camera planes exceed the operation budget".into(),
             })?;
         let mut prepared_capture = if captured_planes.is_some() {
-            let mut processor = GpuCaptureProcessor::new(&self.device, &self.queue)?;
+            let mut processor =
+                GpuCaptureProcessor::new(&self.device, &self.queue)?.in_pool(self.budget.pool());
             processor.set_remaining_budget(remaining);
             #[cfg(test)]
             processor.force_maximum_tile_edge(self.maximum_tile_edge as usize);
@@ -197,7 +198,8 @@ impl GpuSensorProcessor {
                 metrics.tiles += 1;
             };
             if capture.is_active() && !resident_executor {
-                let mut processor = GpuCaptureProcessor::new(&self.device, &self.queue)?;
+                let mut processor = GpuCaptureProcessor::new(&self.device, &self.queue)?
+                    .in_pool(self.budget.pool());
                 processor.set_remaining_budget(remaining);
                 #[cfg(test)]
                 processor.force_maximum_tile_edge(self.maximum_tile_edge as usize);
@@ -316,7 +318,7 @@ impl GpuSensorProcessor {
                 height,
                 mosaic.estimated_bytes(),
                 WORK_BYTES + scratch_bytes,
-                self.budget,
+                self.budget.limit(),
                 limits,
                 self.maximum_tile_edge,
             )

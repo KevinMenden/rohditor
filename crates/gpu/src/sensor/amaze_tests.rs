@@ -163,7 +163,7 @@ impl ExecutorFixture {
             height,
             mosaic.estimated_bytes(),
             AmazeExecutor::reserved_bytes(batch) + 64 * 1024,
-            gpu.budget,
+            gpu.budget.limit(),
             &gpu.device.limits(),
             gpu.maximum_tile_edge,
         )

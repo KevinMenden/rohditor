@@ -34,6 +34,35 @@ pub(super) fn processor(hardware: bool) -> Option<GpuExportProcessor> {
 }
 
 #[test]
+#[ignore = "requires a GPU adapter; an export beside a preview that fills its memory budget"]
+fn a_full_preview_budget_does_not_push_an_export_off_the_gpu() {
+    let _guard = gpu_test_guard();
+    let mut gpu = processor(false).expect("export device");
+    let preview = crate::memory::MemoryPool::Preview.budget();
+    let free = preview.remaining().expect("the pool is within its budget");
+    let _open_photo =
+        crate::memory::Reservation::try_new(free, preview).expect("the rest of the preview budget");
+    let mut recipe = neutral_recipe();
+    recipe.noise_reduction.luminance = 0.5;
+    recipe.retouch.spots = crate::preview::test_support::retouch_spots();
+    for size in [OutputSize::Original, OutputSize::LongEdge { pixels: 120 }] {
+        gpu.render(
+            &CpuPipeline::default(),
+            &textured_frame(301, 197, Orientation::Normal),
+            &recipe,
+            RenderOptions::default(),
+            OutputBitDepth::Eight,
+            DitherMode::None,
+            size,
+            None,
+            ExportColorSpace::Srgb,
+            &CancellationToken::new(),
+        )
+        .unwrap_or_else(|error| panic!("{size:?}: {error}"));
+    }
+}
+
+#[test]
 #[ignore = "requires a GPU adapter; software validates the resident export path only"]
 fn optics_export_reads_back_only_final_integer_bands() {
     let _guard = gpu_test_guard();

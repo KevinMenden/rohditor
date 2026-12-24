@@ -29,6 +29,8 @@ use crate::spatial::working_base::WorkingBase;
 use crate::{GpuCapabilities, GpuPreviewError};
 use rohditor_image::{DisplayColorSpace, Orientation};
 
+use crate::memory::{MemoryBudget, MemoryPool};
+
 pub(crate) const WORKGROUP_EDGE: u32 = 16;
 /// A completed Source 1:1 band is the cancellation boundary. It is intentionally
 /// small enough to keep the UI's shared queue responsive without adding a
@@ -39,6 +41,8 @@ const FULL_OUTPUT_BAND_ROWS: u32 = 128;
 /// frontend. It intentionally never creates a second adapter or device.
 pub struct GpuPreviewProcessor {
     _memory: crate::memory::Reservation,
+    /// What images, planes and tables may reserve.
+    budget: MemoryBudget,
     pub(crate) device: wgpu::Device,
     pub(crate) queue: wgpu::Queue,
     pub(crate) capabilities: GpuCapabilities,
@@ -71,6 +75,17 @@ impl GpuPreviewProcessor {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         target_format: wgpu::TextureFormat,
+    ) -> Result<Self, GpuPreviewError> {
+        Self::in_pool(adapter, device, queue, target_format, MemoryPool::Preview)
+    }
+
+    /// [`Self::new`], counting the processor's memory in `pool`.
+    pub(crate) fn in_pool(
+        adapter: &wgpu::Adapter,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        target_format: wgpu::TextureFormat,
+        pool: MemoryPool,
     ) -> Result<Self, GpuPreviewError> {
         let capabilities = GpuCapabilities::detect(adapter, device, target_format);
         capabilities.validate_preview_support()?;
@@ -141,8 +156,9 @@ impl GpuPreviewProcessor {
             device: device.clone(),
             _memory: crate::memory::Reservation::try_new(
                 64 * 1024 + tables::TABLE_BYTES,
-                crate::spatial::resources::DEFAULT_BUDGET,
+                pool.budget(),
             )?,
+            budget: pool.budget(),
             queue: queue.clone(),
             capabilities,
             pipeline,
@@ -197,13 +213,7 @@ impl GpuPreviewProcessor {
         self.lut_table
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .update(
-                &self.device,
-                &self.queue,
-                &self.luts,
-                recipe,
-                crate::spatial::resources::DEFAULT_BUDGET,
-            )?;
+            .update(&self.device, &self.queue, &self.luts, recipe, self.budget)?;
         if let Some(look) = look {
             write_profile_tables(&self.queue, &self.profile_tables, look);
         }
@@ -332,7 +342,7 @@ impl GpuPreviewProcessor {
                 })?;
         let memory = crate::memory::Reservation::try_new(
             u64::from(width) * u64::from(height) * 32,
-            crate::spatial::resources::DEFAULT_BUDGET,
+            self.budget,
         )?;
         let texture = self.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("rohditor camera-native preview source"),
@@ -554,7 +564,7 @@ impl GpuPreviewProcessor {
             source_dimensions,
             output_geometry,
             FULL_OUTPUT_BAND_ROWS,
-            crate::spatial::resources::DEFAULT_BUDGET,
+            self.budget,
         )?;
         let bands = self.full_band_bindings(source, coverage.view(), &frame.display_view);
         let submitted = Instant::now();
@@ -590,7 +600,7 @@ impl GpuPreviewProcessor {
             .layout
             .resident_bytes
             .saturating_add(output_bytes)
-            > crate::spatial::resources::DEFAULT_BUDGET.saturating_sub(64 * 1024)
+            > self.budget.limit().saturating_sub(64 * 1024)
         {
             return Err(GpuPreviewError::OverBudget {
                 reason: "resident camera source and Source 1:1 display exceed the GPU budget"
@@ -778,7 +788,7 @@ impl GpuPreviewProcessor {
                 &self.queue,
                 &planes,
                 source_dimensions,
-                crate::spatial::resources::DEFAULT_BUDGET,
+                self.budget,
             )?;
         let working = frame
             .working_view
@@ -977,7 +987,7 @@ impl GpuPreviewProcessor {
         let memory = crate::memory::Reservation::try_new(
             u64::from(source_dimensions.0) * u64::from(source_dimensions.1) * 8
                 + u64::from(output_dimensions.0) * u64::from(output_dimensions.1) * 4,
-            crate::spatial::resources::DEFAULT_BUDGET,
+            self.budget,
         )?;
         let working_texture = self.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("rohditor GPU linear working preview"),
@@ -1032,7 +1042,7 @@ impl GpuPreviewProcessor {
     ) -> Result<GpuPreviewFrame, GpuPreviewError> {
         let memory = crate::memory::Reservation::try_new(
             u64::from(output_dimensions.0) * u64::from(output_dimensions.1) * 4,
-            crate::spatial::resources::DEFAULT_BUDGET,
+            self.budget,
         )?;
         let display_texture = self.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("rohditor direct full-resolution GPU display"),

@@ -106,14 +106,14 @@ fn a_table_over_budget_is_a_routing_answer_and_leaves_no_table() {
     let empty = table.view().clone();
     let luts = test_luts();
     let [small, large] = LUT_SIZES.map(|size| with_lut(EditRecipe::default(), size, 1.0));
-    let budget = crate::spatial::resources::DEFAULT_BUDGET;
+    let budget = crate::memory::MemoryPool::Preview.budget();
 
     table
         .update(device, queue, &luts, &small, budget)
         .expect("the small table fits");
     assert_ne!(*table.view(), empty);
     let error = table
-        .update(device, queue, &luts, &large, 1024)
+        .update(device, queue, &luts, &large, budget.with_limit(1024))
         .expect_err("a table of megabytes in a budget of 1 KiB");
     assert!(error.is_routing(), "{error}");
     // Not the small table: a later render must not take it for the large one.

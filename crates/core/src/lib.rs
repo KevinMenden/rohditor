@@ -76,7 +76,7 @@ pub use cpu::{
 };
 #[cfg(feature = "raw")]
 pub use cpu::{normalize_raw, normalize_raw_preview, raw_crop_dimensions, white_balance_gains};
-pub use cpu_only::cpu_only_stage_reason;
+pub use cpu_only::{coverage_plane_components, cpu_only_stage_reason};
 pub use editing::{
     MaskProxy, WhiteBalanceMode, WhiteBalanceModeMemory, auto_tone, before_recipe,
     color_sample_srgb, default_recipe, developed_patch, is_effectively_empty, render_mask_proxy,

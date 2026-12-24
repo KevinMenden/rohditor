@@ -465,6 +465,35 @@ mod tests {
         assert_eq!(preview.gpu_refusal_reason(&smaller), None);
         preview.source_scale_requested = false;
         assert_eq!(preview.gpu_refusal_reason(&edited), None);
+
+        let mut brushed = recipe.clone();
+        brushed.local.layers.push(rohditor_edit::MaskLayer {
+            id: 1,
+            name: "Sky".to_owned(),
+            enabled: true,
+            opacity: 1.0,
+            components: vec![rohditor_edit::MaskComponent {
+                mode: rohditor_edit::MaskMode::Add,
+                invert: false,
+                shape: rohditor_edit::MaskShape::Brush(rohditor_edit::BrushMask {
+                    strokes: vec![rohditor_edit::BrushStroke {
+                        points: vec![rohditor_edit::MaskPoint { x: 0.5, y: 0.5 }],
+                        radius: 0.1,
+                        feather: 0.5,
+                        flow: 1.0,
+                        erase: false,
+                    }],
+                }),
+            }],
+            refine: Default::default(),
+            settings: rohditor_edit::LocalSettings {
+                exposure_ev: 1.0,
+                ..Default::default()
+            },
+        });
+        preview.gpu_refusal = Some((GpuRefusal::new(&brushed, false), "too big".to_owned()));
+        assert_eq!(preview.gpu_refusal_reason(&brushed), Some("too big"));
+        assert_eq!(preview.gpu_refusal_reason(&recipe), None);
     }
 
     #[test]

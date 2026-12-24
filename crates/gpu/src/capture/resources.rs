@@ -1,6 +1,5 @@
 use super::*;
 
-pub(super) const DEFAULT_BUDGET: u64 = 768 * 1024 * 1024;
 const OVERHEAD: u64 = 64 * 1024;
 
 pub(super) struct TilePlan {
@@ -190,6 +189,7 @@ impl Resources {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::memory::POOL_BYTES;
     use rohditor_edit::EditRecipe;
     use rohditor_image::WhiteBalanceGains;
 
@@ -197,7 +197,7 @@ mod tests {
     fn budgets_and_limits_bound_tiles() {
         let limits = wgpu::Limits::default();
         let contract = sharpening_contract(true);
-        let full = TilePlan::new(6000, 4000, &contract, DEFAULT_BUDGET, &limits, 512)
+        let full = TilePlan::new(6000, 4000, &contract, POOL_BYTES, &limits, 512)
             .expect("capture fixture");
         assert_eq!(full.edge, 512);
         assert!(full.gpu_bytes < 26 * 1024 * 1024);
@@ -205,10 +205,10 @@ mod tests {
             .expect("capture fixture");
         assert!(small.edge < full.edge);
         assert!(TilePlan::new(6000, 4000, &contract, 64 * 1024, &limits, 512).is_err());
-        assert!(TilePlan::new(usize::MAX, 2, &contract, DEFAULT_BUDGET, &limits, 512).is_err());
+        assert!(TilePlan::new(usize::MAX, 2, &contract, POOL_BYTES, &limits, 512).is_err());
         let mut limits = limits;
         limits.max_storage_buffer_binding_size = 4;
-        assert!(TilePlan::new(100, 100, &contract, DEFAULT_BUDGET, &limits, 512).is_err());
+        assert!(TilePlan::new(100, 100, &contract, POOL_BYTES, &limits, 512).is_err());
     }
 
     #[test]
@@ -221,8 +221,8 @@ mod tests {
         let denoised = DetailContract::new(&recipe, one, one).expect("contract");
         assert_eq!(sharpened.scratch_planes(), 6);
         assert_eq!(denoised.scratch_planes(), 7);
-        let a = TilePlan::new(6000, 4000, &denoised, DEFAULT_BUDGET, &limits, 512).expect("plan");
-        let b = TilePlan::new(6000, 4000, &sharpened, DEFAULT_BUDGET, &limits, 512).expect("plan");
+        let a = TilePlan::new(6000, 4000, &denoised, POOL_BYTES, &limits, 512).expect("plan");
+        let b = TilePlan::new(6000, 4000, &sharpened, POOL_BYTES, &limits, 512).expect("plan");
         assert!(a.gpu_bytes > b.gpu_bytes);
     }
 

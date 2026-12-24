@@ -248,7 +248,7 @@ fn a_retouch_over_the_budget_is_left_to_the_cpu_and_the_next_one_works() {
         .retouch_full(full.clone(), &case.recipe, &mut metrics, &token)
         .expect_err("no room for a second set of planes");
     assert!(error.is_routing(), "{error}");
-    processor.set_budget(resources::DEFAULT_BUDGET);
+    processor.set_budget(crate::memory::POOL_BYTES);
     let cancelled = CancellationToken::new();
     cancelled.cancel();
     assert!(matches!(

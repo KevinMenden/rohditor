@@ -2,6 +2,7 @@
 //! sharpening on camera RGB. Scratch is local to one operation and reused
 //! across tiles, then released before color export allocates its source.
 use crate::GpuPreviewError;
+use crate::memory::{MemoryBudget, MemoryPool};
 use rohditor_core::{
     CAPTURE_SHARPENING_FLOOR, CAPTURE_SHARPENING_ITERATIONS, CPU_WORKING_SET_LIMIT_BYTES,
     CancellationToken, CaptureSharpeningContract, CpuPipeline, DemosaicedCameraSource,
@@ -56,7 +57,7 @@ pub struct GpuCaptureProcessor {
     queue: wgpu::Queue,
     pipeline: wgpu::ComputePipeline,
     detail: detail::DetailPasses,
-    budget: u64,
+    budget: MemoryBudget,
     maximum_tile_edge: usize,
 }
 
@@ -85,14 +86,20 @@ impl GpuCaptureProcessor {
             queue: queue.clone(),
             pipeline,
             detail,
-            budget: resources::DEFAULT_BUDGET,
+            budget: MemoryPool::Preview.budget(),
             maximum_tile_edge: 512,
         })
     }
 
+    /// Count this processor's memory in `pool`.
+    pub(crate) fn in_pool(mut self, pool: MemoryPool) -> Self {
+        self.budget = pool.budget();
+        self
+    }
+
     /// Account for other allocations on this device before choosing tile size.
     pub fn set_remaining_budget(&mut self, bytes: u64) {
-        self.budget = bytes.min(resources::DEFAULT_BUDGET);
+        self.budget = self.budget.with_limit(bytes);
     }
 
     #[cfg(test)]
@@ -178,7 +185,7 @@ impl GpuCaptureProcessor {
             image.width(),
             image.height(),
             contract,
-            self.budget,
+            self.budget.limit(),
             &self.device.limits(),
             self.maximum_tile_edge,
         )?;
@@ -240,7 +247,7 @@ impl GpuCaptureProcessor {
             image.width(),
             image.height(),
             contract,
-            self.budget,
+            self.budget.limit(),
             &self.device.limits(),
             self.maximum_tile_edge,
         )?;

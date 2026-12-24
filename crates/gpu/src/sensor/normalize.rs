@@ -5,8 +5,11 @@ use rohditor_core::{CancellationToken, NormalizationContract};
 use rohditor_image::BayerPattern;
 use rohditor_raw::RawFrame;
 
-use super::resources::{DEFAULT_BUDGET, MosaicLayout};
-use crate::{GpuMemoryReservations, GpuPreviewError, memory::Reservation};
+use super::resources::MosaicLayout;
+use crate::{
+    GpuMemoryReservations, GpuPreviewError,
+    memory::{MemoryBudget, MemoryPool, Reservation},
+};
 
 pub(super) const WORKGROUP_EDGE: u32 = 8;
 const PARAMETER_WORDS: usize = 12;
@@ -80,7 +83,7 @@ pub struct GpuSensorProcessor {
     pub(super) opposed_pipelines: super::opposed::OpposedPipelines,
     pub(super) demosaic_planes_pipeline: wgpu::ComputePipeline,
     pub(super) demosaic_tile_pipeline: wgpu::ComputePipeline,
-    pub(super) budget: u64,
+    pub(super) budget: MemoryBudget,
     pub(super) maximum_tile_edge: u32,
 }
 
@@ -151,14 +154,20 @@ impl GpuSensorProcessor {
             opposed_pipelines,
             demosaic_planes_pipeline,
             demosaic_tile_pipeline,
-            budget: DEFAULT_BUDGET,
+            budget: MemoryPool::Preview.budget(),
             maximum_tile_edge: device.limits().max_texture_dimension_2d,
         })
     }
 
+    /// Count this processor's memory in `pool`.
+    pub(crate) fn in_pool(mut self, pool: MemoryPool) -> Self {
+        self.budget = pool.budget();
+        self
+    }
+
     /// Set a conservative operation budget, never above the global policy.
     pub fn set_budget(&mut self, bytes: u64) {
-        self.budget = bytes.min(DEFAULT_BUDGET);
+        self.budget = self.budget.with_limit(bytes);
     }
 
     #[cfg(test)]
@@ -186,7 +195,7 @@ impl GpuSensorProcessor {
             width,
             height,
             level_bytes,
-            self.budget,
+            self.budget.limit(),
             &self.device.limits(),
             self.maximum_tile_edge,
         )?;

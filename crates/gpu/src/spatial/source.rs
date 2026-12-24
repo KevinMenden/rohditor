@@ -7,7 +7,10 @@ use rohditor_core::{
 use super::resources::ResidentLayout;
 use super::working_base::WorkingBase;
 use crate::preview::parameters::RenderColor;
-use crate::{GpuPreviewError, memory::Reservation};
+use crate::{
+    GpuPreviewError,
+    memory::{MemoryBudget, Reservation},
+};
 
 pub(crate) struct ResidentCameraPlanes {
     _memory: Reservation,
@@ -17,14 +20,10 @@ pub(crate) struct ResidentCameraPlanes {
 }
 
 impl ResidentCameraPlanes {
-    pub fn new(device: &wgpu::Device, layout: ResidentLayout) -> Result<Self, GpuPreviewError> {
-        Self::with_budget(device, layout, super::resources::DEFAULT_BUDGET)
-    }
-
     pub(crate) fn with_budget(
         device: &wgpu::Device,
         layout: ResidentLayout,
-        budget: u64,
+        budget: MemoryBudget,
     ) -> Result<Self, GpuPreviewError> {
         // Reserve before touching the driver. This includes display frames
         // retained by the UI while the worker prepares a replacement.

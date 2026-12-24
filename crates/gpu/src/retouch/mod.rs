@@ -16,7 +16,7 @@ use rohditor_edit::{RetouchMode, RetouchSpot};
 use rohditor_retouch::{HEAL_LOG_OFFSET, PlacedSpot, place_spots};
 
 use crate::GpuPreviewError;
-use crate::memory::{Reservation, initialized_buffer};
+use crate::memory::{MemoryBudget, MemoryPool, Reservation, initialized_buffer};
 use crate::spatial::reduction::wait_submitted;
 use crate::spatial::source::ResidentCameraPlanes;
 
@@ -46,7 +46,7 @@ pub struct GpuRetouchProcessor {
     pull_window: Pass,
     pull_level: Pass,
     push_level: Pass,
-    budget: u64,
+    budget: MemoryBudget,
 }
 
 /// One entry point and the bindings its (derived) layout holds in group 0.
@@ -178,12 +178,18 @@ impl GpuRetouchProcessor {
             ),
             pull_level: pass(&texture, "pull_level", &[PARAMETERS, PYRAMID]),
             push_level: pass(&texture, "push_level", &[PARAMETERS, PYRAMID]),
-            budget: crate::spatial::resources::DEFAULT_BUDGET,
+            budget: MemoryPool::Preview.budget(),
         };
         if let Some(error) = scopes.finish() {
             return Err(invalid(&error.to_string()));
         }
         Ok(processor)
+    }
+
+    /// Reserve scratch within `budget`.
+    pub(crate) fn with_budget(mut self, budget: MemoryBudget) -> Self {
+        self.budget = budget;
+        self
     }
 
     /// Applies the active `spots` to `texture` in place. The texture must be
@@ -462,7 +468,7 @@ impl Scratch {
     fn new(
         device: &wgpu::Device,
         placed: &[PlacedSpot],
-        budget: u64,
+        budget: MemoryBudget,
     ) -> Result<Self, GpuPreviewError> {
         let limit = device.limits().max_storage_buffer_binding_size;
         let mut window_texels = 1u64;
