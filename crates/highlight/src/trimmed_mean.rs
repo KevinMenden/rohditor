@@ -1,7 +1,7 @@
 //! Robust mean of one `(region, channel, support set)` group, computed in two
 //! scans with constant memory: samples far from the mean are left out.
 
-use crate::region_correction::BorderCorrection;
+use crate::region_correction::RegionRatio;
 
 /// A region (or the global pool) needs this many border samples to be used.
 const MIN_BORDER_CELLS: u32 = 3;
@@ -72,12 +72,12 @@ impl Slot {
 
     /// The trimmed mean (and mean support ratio), if there were enough
     /// samples.
-    pub(crate) fn value(&self, has_ratio: bool) -> Option<BorderCorrection> {
+    pub(crate) fn value(&self, has_ratio: bool) -> Option<RegionRatio> {
         if self.count < MIN_BORDER_CELLS || self.kept == 0 {
             return None;
         }
         let kept = f64::from(self.kept);
-        Some(BorderCorrection {
+        Some(RegionRatio {
             ratio: (self.accum / kept) as f32,
             support_log_ratio: has_ratio.then(|| (self.second_accum / kept) as f32),
         })

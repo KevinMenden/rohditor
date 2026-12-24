@@ -79,7 +79,7 @@ mod tests {
         let mut hashes = vec![
             hash_after(|_| {}),
             upstream_hash(&EditRecipe::default(), "rcd"),
-            hash_after(|recipe| recipe.raw.highlights.method = HighlightMethod::Opposed),
+            hash_after(|recipe| recipe.raw.highlights.method = HighlightMethod::Clip),
             hash_after(|recipe| recipe.optics.profile = LensProfileSelection::Automatic),
             hash_after(|recipe| recipe.false_color.steps = 2),
             hash_after(|recipe| recipe.noise_reduction.luminance = 0.25),
@@ -121,7 +121,7 @@ mod tests {
             .collect();
         assert_eq!(
             hex,
-            "61d20aa0300d727fe05f7c4ff7efe75a1c924590cfb5fb31153cf265e375a6d4"
+            "43005c71dd6b010eb93df9e3c29030470aeffb08cb9a1eaa341cc28d77c59073"
         );
     }
 }

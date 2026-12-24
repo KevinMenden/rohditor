@@ -787,7 +787,8 @@ fn clipped_gpu_source_renders_an_interactive_white_balance_draft() {
         max_long_edge: 8,
         ..PreviewOptions::default()
     };
-    let initial_recipe = EditRecipe::default();
+    let mut initial_recipe = EditRecipe::default();
+    initial_recipe.raw.highlights.method = HighlightMethod::Clip;
     let reconstructed = CpuPipeline::default()
         .prepare_preview_reconstruction(&frame, &initial_recipe, options, &CancellationToken::new())
         .expect("synthetic clipped reconstruction should develop");

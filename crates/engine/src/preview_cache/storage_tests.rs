@@ -23,6 +23,7 @@ fn spatial_cache_reuses_demosaic_capture_and_recomputes_after_eviction() {
     let pipeline = CpuPipeline::default();
     let token = rohditor_core::CancellationToken::new();
     let mut recipe = EditRecipe::default();
+    recipe.raw.highlights.method = HighlightMethod::Clip;
     recipe.capture_sharpening.enabled = true;
     let mut options = PreviewOptions::default();
     let mut cache = PreviewCache::default();

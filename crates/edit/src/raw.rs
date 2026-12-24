@@ -1,7 +1,7 @@
 //! Destructive RAW-stage highlight handling recipe settings.
 //!
-//! Clip is the default so the initial developed image has a useful treatment
-//! for clipped highlights.
+//! Opposed is the default so a newly opened photo keeps the detail and color
+//! around its blown highlights.
 
 use serde::{Deserialize, Deserializer, Serialize};
 
@@ -10,9 +10,9 @@ use crate::{EditError, HIGHLIGHT_THRESHOLD_RANGE};
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum HighlightMethod {
-    #[default]
     Clip,
     Off,
+    #[default]
     Opposed,
 }
 
@@ -44,7 +44,7 @@ impl Default for OpposedAdjustments {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize)]
 pub struct HighlightAdjustments {
     #[serde(default)]
     pub method: HighlightMethod,
@@ -54,16 +54,6 @@ pub struct HighlightAdjustments {
     pub opposed: OpposedAdjustments,
 }
 
-impl Default for HighlightAdjustments {
-    fn default() -> Self {
-        Self {
-            method: HighlightMethod::Clip,
-            clip: ClipAdjustments::default(),
-            opposed: OpposedAdjustments::default(),
-        }
-    }
-}
-
 /// Highlight method as recorded in serialized recipes. `local_ratios` was
 /// removed in schema 19 (superseded by Opposed); old sidecars keep
 /// loading it and map onto `Opposed`, mirroring how schema 4 stored
@@ -71,10 +61,10 @@ impl Default for HighlightAdjustments {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum WireHighlightMethod {
-    #[default]
     Clip,
     Off,
     LocalRatios,
+    #[default]
     Opposed,
 }
 

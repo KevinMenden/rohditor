@@ -1,8 +1,8 @@
 //! `highlight-compare`: render every RAW highlight method on identical crops.
 //!
-//! This produces the evidence required before the highlight default can change:
+//! This produces the evidence for choosing the default highlight method:
 //! per-method reconstruction counts, scratch bytes, wall time, and 100% crops
-//! with their difference from Clip, which stays the reference default.
+//! with their difference from Clip, the reference.
 
 use std::fs;
 use std::path::Path;

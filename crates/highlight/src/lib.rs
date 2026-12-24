@@ -21,8 +21,8 @@ pub use detect::{
 };
 pub use opposed::{opposed_scratch_bytes, reconstruct_opposed, reconstruct_opposed_cancellable};
 pub use region_tables::{
-    BorderCorrection, OPPOSED_SLOTS_PER_REGION, OpposedCellGrid, OpposedRegionTables,
-    opposed_cell_grid, opposed_region_tables,
+    OPPOSED_SLOTS_PER_REGION, OpposedCellGrid, OpposedRegionTables, RegionRatio, opposed_cell_grid,
+    opposed_region_tables,
 };
 
 /// Fixed safety margin between nominal white and the highest level the

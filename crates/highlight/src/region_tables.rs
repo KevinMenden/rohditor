@@ -11,7 +11,7 @@ use crate::region_correction::{RegionCorrections, SLOTS_PER_REGION};
 use crate::regions::Regions;
 use crate::{CancellationCheck, ChannelDetectionLevels, HighlightError};
 
-pub use crate::region_correction::BorderCorrection;
+pub use crate::region_correction::RegionRatio;
 
 /// Number of border-correction slots per region label in
 /// [`OpposedRegionTables::corrections`]: 3 target channels x 3 support sets.
@@ -41,12 +41,12 @@ pub struct OpposedRegionTables {
     /// Number of regions; labels run `1..=region_count`.
     pub region_count: u32,
     /// `(region_count + 1) * OPPOSED_SLOTS_PER_REGION` entries; entry
-    /// `label * 9 + channel * 3 + pattern` is the border correction for a
-    /// `channel` target in region `label` (already falling back to the
-    /// image-wide pool), where `pattern` 0 and 1 are the single lower and
+    /// `label * 9 + channel * 3 + pattern` is the ratio for a
+    /// `channel` target in region `label` (from interior evidence, the border
+    /// ring or the image-wide pool, in that order), where `pattern` 0 and 1 are the single lower and
     /// higher opposing channel and 2 is both. Entries for label 0 are
     /// never looked up.
-    pub corrections: Vec<Option<BorderCorrection>>,
+    pub corrections: Vec<Option<RegionRatio>>,
 }
 
 /// Segment the clipped cells of `grid` into regions and measure each

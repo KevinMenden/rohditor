@@ -31,12 +31,13 @@ pub(crate) const SLOTS_PER_REGION: usize = 3 * PATTERNS_PER_CHANNEL;
 pub(crate) const BORDER_MIN_FRACTION: f32 = 0.5;
 pub(crate) const CHECKPOINT_ROWS: usize = 64;
 
-/// A region's (or the pool's) robust border estimate for one target.
+/// A region's ratio for one target: from its interior evidence, its border
+/// ring or the image-wide pool.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct BorderCorrection {
+pub struct RegionRatio {
     /// Trimmed-mean ratio of the target channel to its opposing reference.
     pub ratio: f32,
-    /// Mean `log2` ratio of the two support channels over the same border
+    /// Mean `log2` ratio of the two support channels over the same
     /// samples; `None` unless the support set has two channels.
     pub support_log_ratio: Option<f32>,
 }
@@ -198,7 +199,7 @@ impl RegionCorrections {
         Ok(corrections)
     }
 
-    /// Correction for a target of `channel` with opposing `support` inside
+    /// Ratio for a target of `channel` with opposing `support` inside
     /// region `label`: the region's own evidence, else the global pool, else
     /// `None`. For single-channel support, evidence from inside regions comes
     /// before evidence from their borders.
@@ -207,14 +208,14 @@ impl RegionCorrections {
         label: u32,
         channel: usize,
         support: ChannelMask,
-    ) -> Option<BorderCorrection> {
+    ) -> Option<RegionRatio> {
         let offset = channel * PATTERNS_PER_CHANNEL + pattern_position(channel, support)?;
         self.lookup_slot(label, offset)
     }
 
     /// [`Self::lookup`] by slot index `channel * 3 + pattern`, where
     /// `pattern` follows [`support_patterns`].
-    pub(crate) fn lookup_slot(&self, label: u32, offset: usize) -> Option<BorderCorrection> {
+    pub(crate) fn lookup_slot(&self, label: u32, offset: usize) -> Option<RegionRatio> {
         let has_ratio = is_two_channel(offset);
         [label as usize, 0].into_iter().find_map(|group| {
             let index = group * SLOTS_PER_REGION + offset;

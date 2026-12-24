@@ -331,7 +331,7 @@ mod tests {
         assert_eq!(recipe.light.exposure_ev, 0.0);
         assert_eq!(recipe.light.contrast, 0.0);
         assert_eq!(recipe.color.saturation, 1.0);
-        assert_eq!(recipe.raw.highlights.method, HighlightMethod::Clip);
+        assert_eq!(recipe.raw.highlights.method, HighlightMethod::Opposed);
         assert_eq!(
             recipe.raw.highlights.clip.threshold,
             HIGHLIGHT_THRESHOLD_RANGE.neutral
@@ -536,7 +536,7 @@ mod tests {
             "geometry": {}
         }"#;
         let recipe = serde_json::from_str::<EditRecipe>(json).expect("current default fields");
-        assert_eq!(recipe.raw.highlights.method, HighlightMethod::Clip);
+        assert_eq!(recipe.raw.highlights.method, HighlightMethod::Opposed);
         assert_eq!(recipe.color.white_balance, WhiteBalance::default());
         assert_eq!(recipe.raw.highlights.clip.threshold, 1.0);
         assert_eq!(recipe.raw.highlights.opposed.detection_threshold, 1.0);
@@ -801,11 +801,10 @@ mod tests {
     }
 
     #[test]
-    fn highlights_without_method_still_default_to_clip() {
-        // The wire `method` keeps its serde default: a missing method loads
-        // as Clip, like the typed default before the alias existed.
+    fn highlights_without_method_load_the_default() {
+        // The default of the wire `method` must match the typed default.
         let recipe = parse_with_highlights(18, "{}").expect("empty highlights");
-        assert_eq!(recipe.raw.highlights.method, HighlightMethod::Clip);
+        assert_eq!(recipe.raw.highlights.method, HighlightMethod::Opposed);
     }
 
     #[test]

@@ -74,7 +74,7 @@ fn only_missing_and_outdated_smart_previews_are_written() -> TestResult {
     save_recipe(&id, &recipe)?;
     assert_summary(&run(folder.path(), "amaze", &[])?, "Wrote 0, up to date 1");
 
-    recipe.raw.highlights.method = HighlightMethod::Opposed;
+    recipe.raw.highlights.method = HighlightMethod::Clip;
     save_recipe(&id, &recipe)?;
     assert_summary(&run(folder.path(), "amaze", &[])?, "Wrote 1");
     assert_summary(&run(folder.path(), "amaze", &[])?, "Wrote 0, up to date 1");

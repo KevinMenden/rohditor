@@ -59,7 +59,7 @@ fn a_crop_is_one_undo_step_and_shows_the_whole_photo_while_open() {
     });
     // Anything that renders meanwhile keeps the whole photo.
     harness.with_session(|session, cx| {
-        session.set_highlight_method(rohditor_edit::HighlightMethod::Opposed, cx);
+        session.set_highlight_method(rohditor_edit::HighlightMethod::Clip, cx);
     });
     harness.wait_until("the edited preview", |session| {
         session

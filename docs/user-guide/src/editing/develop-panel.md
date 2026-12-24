@@ -36,5 +36,7 @@ camera and lens.
 - Some sliders and switches only appear once they do something, such as the sharpening **Radius**
   when **Amount** is above 0. The search finds them before that too.
 - <kbd>Ctrl</kbd>+<kbd>F</kbd> searches the adjustments by name.
+- Blown highlights are rebuilt from the colors around them. **Highlight reconstruction** can turn
+  that off (**Clip**).
 - Judge noise reduction and sharpening at full size (<kbd>Ctrl</kbd>+<kbd>1</kbd>).
 - To change only a part of the photo, use [local adjustments](local-adjustments.md).
