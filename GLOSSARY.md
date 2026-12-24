@@ -205,7 +205,7 @@ Combining two versions of one photo's **Sidecar** that were edited on two device
 _Avoid_: sync (that is the whole exchange with the cloud), Merge Photos (that combines a burst)
 
 **Conflict copy**:
-The losing version of a **Sidecar** after a **Sidecar merge** with a conflict, kept whole beside the winner as `<name>.conflict-<device>.rohdit`, where the device is the one that merged (`conflict_copy_path` in `rohditor-sidecar`). **Sync** brings it to the other devices too and never changes it. It is not a photo or a **Virtual copy**, so the library does not list it. The **Phone app** marks its photo with a badge and lets the user compare the versions, which trade places (`use_conflict_copy`), and keep one, which deletes the others (`delete_conflict_copies`). The **Rating**, **Color label**, **Pick flag** and **Snapshots** stay with the photo then.
+The losing version of a **Sidecar** after a **Sidecar merge** with a conflict, kept whole beside the winner as `<name>.conflict-<device>.rohdit`, where the device is the one that merged (`conflict_copy_path` in `rohditor-sidecar`). **Sync** brings it to the other devices too and never changes it. It is not a photo or a **Virtual copy**, so the library does not list it. The **Phone app** marks its photo with a badge and lets the user compare the versions, which trade places (`use_conflict_copy`), and keep one, which deletes the others (`delete_conflict_copies`). The **Rating**, **Color label**, **Pick flag** and **Snapshots** of the photo stay then.
 _Avoid_: duplicate, backup, virtual copy
 
 **Sync**:

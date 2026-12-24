@@ -260,4 +260,6 @@ class PhotoSync extends ChangeNotifier {
 }
 
 bool _changedPhotos(SyncOutcome outcome) =>
-    outcome.pulled.isNotEmpty || outcome.smartPreviews.isNotEmpty;
+    outcome.pulled.isNotEmpty ||
+    outcome.conflictCopies.isNotEmpty ||
+    outcome.smartPreviews.isNotEmpty;

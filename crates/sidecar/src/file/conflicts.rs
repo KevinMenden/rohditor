@@ -40,8 +40,9 @@ pub fn list_conflict_copies(id: &PhotoId) -> Result<Vec<PathBuf>, SidecarError> 
 /// leads back, by way of the other copies if there are several. The former sidecar becomes a
 /// conflict copy of `device`. Returns whether there was a conflict copy.
 ///
-/// The marks and snapshots of the sidecar stay: a **Sidecar merge** has already brought those of
-/// both sides together.
+/// The marks and snapshots of each file stay where they are: a **Sidecar merge** has already
+/// brought those of both sides together in the sidecar. Only the conflict copy has the other
+/// version of a snapshot that both sides changed.
 pub fn use_conflict_copy(id: &PhotoId, device: &str) -> Result<bool, SidecarError> {
     let sidecar = sidecar_path(id)?;
     let _writing = lock_sidecars();
@@ -55,10 +56,15 @@ pub fn use_conflict_copy(id: &PhotoId, device: &str) -> Result<bool, SidecarErro
     let used = SidecarParts {
         recipe: other.recipe,
         library,
-        snapshots: current.snapshots.clone(),
+        snapshots: current.snapshots,
+    };
+    let former = SidecarParts {
+        recipe: current.recipe,
+        library: current.library,
+        snapshots: other.snapshots,
     };
     // In this order, so that both versions are always in some file.
-    let kept = write_conflict_copy(&sidecar, device, current)?;
+    let kept = write_conflict_copy(&sidecar, device, former)?;
     if let Err(error) = write_project(&sidecar, used) {
         let _ = fs::remove_file(kept);
         return Err(error);
@@ -169,6 +175,27 @@ mod tests {
         assert!(list_conflict_copies(&photo).expect("list").is_empty());
         assert_eq!(exposure(&photo), 1.0);
         assert_eq!(list_conflict_copies(&copy).expect("list").len(), 1);
+    }
+
+    #[test]
+    fn a_snapshot_that_only_the_other_version_has_is_never_lost() {
+        let folder = tempfile::tempdir().expect("scratch folder");
+        let photo = PhotoId::original(folder.path().join("a.ARW"));
+        // Both have the id 1.
+        add_snapshot(&photo, "Theirs", &exposed(2.0)).expect("snapshot");
+        let sidecar = sidecar_path(&photo).expect("path");
+        let copy = conflict_copy_path(&sidecar, "laptop", 1).expect("path");
+        fs::rename(&sidecar, copy).expect("make it a conflict copy");
+        add_snapshot(&photo, "Ours", &exposed(1.0)).expect("snapshot");
+
+        for _ in 0..2 {
+            assert!(use_conflict_copy(&photo, "phone").expect("use"));
+            let ours = load_snapshots(&photo).expect("load").snapshots;
+            assert_eq!(ours[0].name, "Ours");
+            let copies = list_conflict_copies(&photo).expect("list");
+            let text = fs::read_to_string(&copies[0]).expect("read");
+            assert!(text.contains("Theirs"));
+        }
     }
 
     #[test]

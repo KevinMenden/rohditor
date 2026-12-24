@@ -23,6 +23,9 @@ class FakeRust implements RustLibApi {
   final opened = <FakePhoto>[];
   bool opens = true;
 
+  /// Holds back the photos opened while it is set.
+  Future<void>? openHold;
+
   /// The lock of the photos opened from now on.
   EditLock? editLock;
 
@@ -156,6 +159,7 @@ class FakeRust implements RustLibApi {
     required String rawFile,
     int? copy,
   }) async {
+    await openHold;
     if (!opens) throw 'The smart preview is damaged';
     final photo = FakePhoto(this);
     opened.add(photo);
@@ -204,13 +208,14 @@ class FakeCloudSync implements CloudSync {
 
 SyncOutcome syncOutcome({
   List<String> pulled = const [],
+  List<String> conflictCopies = const [],
   List<SkippedSidecar> skipped = const [],
   SyncEnd end = SyncEnd.finished,
   String? error,
 }) => SyncOutcome(
   pulled: pulled,
   pushed: const [],
-  conflictCopies: const [],
+  conflictCopies: conflictCopies,
   smartPreviews: const [],
   skipped: skipped,
   end: end,

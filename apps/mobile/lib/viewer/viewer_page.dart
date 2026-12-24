@@ -72,6 +72,13 @@ class _ViewerPageState extends State<ViewerPage> with WidgetsBindingObserver {
   /// Outlives the page, so that a change that fails to be saved after it closed is reported too.
   late ScaffoldMessengerState _messenger;
 
+  /// Whether the other version was asked for and is not open yet.
+  bool _switching = false;
+
+  /// Completes when the photo is read again. One runs after the other, so that the last one shows
+  /// what is on disk.
+  Future<void> _refreshed = Future.value();
+
   /// Long edge in device pixels of the photo fitted to the screen.
   int _fittedEdge = 0;
 
@@ -175,7 +182,9 @@ class _ViewerPageState extends State<ViewerPage> with WidgetsBindingObserver {
 
   /// Show the photo as it is on disk now. A change that the user makes meanwhile goes first; saving
   /// it keeps the other edit as a snapshot.
-  Future<void> _refresh() async {
+  Future<void> _refresh() => _refreshed = _refreshed.then((_) => _reopen());
+
+  Future<void> _reopen() async {
     try {
       await _readPhoto();
       final before = _open;
@@ -196,12 +205,15 @@ class _ViewerPageState extends State<ViewerPage> with WidgetsBindingObserver {
       unawaited(_renderIfNeeded());
     } catch (error) {
       debugPrint('viewer: reading ${widget.photo.name} again: $error');
+      // What is shown may not be the version on disk, so do not let the user keep it.
+      if (mounted && _switching) setState(() => _error = '$error');
     }
   }
 
   void _useOtherVersion() {
     final photo = widget.photo;
     _changed = true;
+    setState(() => _switching = true);
     _write(
       () => useOtherVersion(
         rawFile: photo.rawFile,
@@ -209,7 +221,11 @@ class _ViewerPageState extends State<ViewerPage> with WidgetsBindingObserver {
         device: deviceName,
       ),
     );
-    unawaited(_refresh());
+    unawaited(
+      _refresh().then((_) {
+        if (mounted) setState(() => _switching = false);
+      }),
+    );
   }
 
   void _keepThisVersion() {
@@ -360,6 +376,8 @@ class _ViewerPageState extends State<ViewerPage> with WidgetsBindingObserver {
               PhotoNotices(
                 photo: _photo,
                 lock: lock,
+                // Only about the version that is on the screen.
+                enabled: !_switching && _renderedRevision == _revision,
                 onUseOther: _useOtherVersion,
                 onKeep: _keepThisVersion,
               ),

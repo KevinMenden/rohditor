@@ -8,12 +8,16 @@ class PhotoNotices extends StatelessWidget {
     super.key,
     required this.photo,
     required this.lock,
+    required this.enabled,
     required this.onUseOther,
     required this.onKeep,
   });
 
   final Photo photo;
   final EditLock? lock;
+
+  /// Whether the versions can be changed now.
+  final bool enabled;
 
   /// Shows the other version of the edit in place of this one.
   final VoidCallback onUseOther;
@@ -55,11 +59,11 @@ class PhotoNotices extends StatelessWidget {
           spacing: 8,
           children: [
             TextButton(
-              onPressed: onUseOther,
+              onPressed: enabled ? onUseOther : null,
               child: const Text('Use the other version'),
             ),
             TextButton(
-              onPressed: onKeep,
+              onPressed: enabled ? onKeep : null,
               child: const Text('Keep this version'),
             ),
           ],

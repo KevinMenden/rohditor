@@ -95,6 +95,16 @@ void main() {
     expect(rust.syncs, hasLength(2), reason: 'it worked');
   });
 
+  testWidgets('a sync that only made a conflict copy changed the photos', (
+    tester,
+  ) async {
+    await start(
+      tester,
+      (_) async => syncOutcome(conflictCopies: ['a.ARW.conflict-x.rohdit']),
+    );
+    expect(sync.photosVersion, 1);
+  });
+
   testWidgets('what changes during a sync gets one more', (tester) async {
     final done = Completer<SyncOutcome>();
     await start(tester, (_) => done.future);
