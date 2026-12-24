@@ -87,7 +87,7 @@ class _PhotoTileState extends State<PhotoTile> {
         : switch (photo.smartPreview) {
             SmartPreviewStatus.current || SmartPreviewStatus.outOfDate
                 when photo.otherVersions > 0 =>
-              'Two versions',
+              '${photo.otherVersions + 1} versions',
             SmartPreviewStatus.current => null,
             SmartPreviewStatus.outOfDate => 'Out of date',
             SmartPreviewStatus.inCloud => 'In OneDrive',

@@ -255,7 +255,7 @@ void main() {
       ),
     ];
     await show(tester);
-    expect(find.text('Two versions'), findsNWidgets(2));
+    expect(find.text('2 versions'), findsNWidgets(2));
     expect(find.text('Out of date'), findsOneWidget);
   });
 
