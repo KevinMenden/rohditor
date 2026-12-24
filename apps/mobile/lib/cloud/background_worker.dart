@@ -10,10 +10,11 @@ import 'onedrive_account.dart';
 import 'photo_sync.dart';
 
 /// The names under which the isolates of one process find each other. The app's takes ports, to
-/// which it answers twice: that it is there, and whether the sync worked. The worker's takes
-/// anything, and stops.
+/// which it sends null every [appSignal] while it syncs, and then whether that worked. The worker's
+/// takes anything, and stops.
 const appPortName = 'rohditor-app-sync';
 const workerPortName = 'rohditor-background-sync';
+const appSignal = Duration(seconds: 1);
 
 /// Where Android starts the background work.
 @pragma('vm:entry-point')
@@ -48,10 +49,13 @@ class SyncWorker {
   /// Prepares the account, not loaded yet, and its sync.
   final Future<(OneDriveAccount, PhotoSync)> Function() _open;
 
-  /// How long the app may take to say that it is there.
+  /// How long the app may be silent before it counts as gone.
   final Duration _appTimeout;
   final _stops = ReceivePort();
   PhotoSync? _sync;
+
+  /// Where the app answers.
+  ReceivePort? _answers;
   bool _stopped = false;
 
   /// Returns whether it is done; if not, Android tries again later.
@@ -74,6 +78,7 @@ class SyncWorker {
   /// Stop before the next file. Ends when nothing runs any more.
   Future<void> stop() async {
     _stopped = true;
+    _answers?.close();
     final sync = _sync;
     _sync = null;
     final settled = sync?.settled();
@@ -81,22 +86,23 @@ class SyncWorker {
     await settled;
   }
 
-  /// Let the app sync, if it is there: null if not.
+  /// Let the app sync, if it is there: null if not, or not until the end.
   Future<bool?> _askApp() async {
     final app = IsolateNameServer.lookupPortByName(appPortName);
     if (app == null) return null;
-    final port = ReceivePort();
+    final port = _answers = ReceivePort();
     final answers = StreamIterator(port);
     try {
       app.send(port.sendPort);
-      // Android may have closed the app and kept the process, and with it the name.
-      final isThere = await answers.moveNext().timeout(
+      // Android can close the app at any time and keep the process, and with it the name.
+      while (await answers.moveNext().timeout(
         _appTimeout,
         onTimeout: () => false,
-      );
-      if (!isThere) return null;
-      await answers.moveNext();
-      return answers.current as bool;
+      )) {
+        final answer = answers.current;
+        if (answer is bool) return answer;
+      }
+      return null;
     } finally {
       port.close();
     }

@@ -228,7 +228,7 @@ impl Run<'_> {
                 break;
             }
         }
-        self.state.sidecars.insert(
+        let known = self.state.sidecars.insert(
             id.clone(),
             SyncedSidecar {
                 name: name.to_owned(),
@@ -236,7 +236,11 @@ impl Run<'_> {
                 base: remote.contents,
             },
         );
-        self.file_came();
+        if known.is_some() {
+            self.save_state();
+        } else {
+            self.file_came();
+        }
         Ok(Pulled::Done)
     }
 

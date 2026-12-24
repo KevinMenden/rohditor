@@ -25,7 +25,7 @@ use crate::storage::{Change, CloudStorage, Cursor, ItemId, RemoteItem, StorageEr
 /// missing sidecars do not mean that the user removed them.
 const FOLDER_MARKER: &str = ".rohditor-sync";
 
-/// How many files a sync brings here before it has the state saved again. It holds the last content
+/// How many new files a sync brings here before it has the state saved again. It holds the last content
 /// of every sidecar, so saving it for each file would make the first sync of a big folder slow.
 const FILES_PER_SAVE: usize = 20;
 
@@ -102,8 +102,9 @@ impl SyncFolder<'_> {
     /// way. The app may change sidecars meanwhile, through `rohditor-sidecar`.
     ///
     /// `save` is called with the state in between, for an app that may be stopped at any moment:
-    /// after every change to the cloud, and now and then while files are brought here. If a push
-    /// were forgotten, the next edit of the same photo would conflict with it.
+    /// after every change to the cloud and every new version of a known sidecar, and now and then
+    /// while new files are brought here. If one of the first two were forgotten, the next edit of
+    /// the same photo would conflict with it.
     ///
     /// `cancelled` is checked before every file.
     pub fn sync(
@@ -125,6 +126,10 @@ impl SyncFolder<'_> {
         run.remove_partial_previews()?;
         let changes = run.remote_changes()?;
         run.apply_sidecar_changes(&changes.latest)?;
+        // Before the downloads, which can take long.
+        if run.unsaved_files > 0 {
+            run.save_state();
+        }
         run.apply_preview_changes(&changes.latest)?;
         run.sort_out_unknown_previews()?;
         // Everything the list says is done, or in the state to be done.

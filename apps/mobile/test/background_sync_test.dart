@@ -176,6 +176,48 @@ void main() {
     expect(rust.syncs, hasLength(1));
   });
 
+  /// An app that says that it syncs, and then nothing more.
+  void openSilentApp() {
+    final app = ReceivePort();
+    replacePort(appPortName, app.sendPort);
+    addTearDown(() {
+      removePort(appPortName, app.sendPort);
+      app.close();
+    });
+    app.listen((answer) => (answer as SendPort).send(null));
+  }
+
+  test('the worker syncs when the app is closed during its sync', () async {
+    await chooseFolder();
+    openSilentApp();
+    expect(await worker().run(), isTrue);
+    expect(rust.syncs, hasLength(1));
+  });
+
+  test('the worker can be stopped while the app syncs', () async {
+    openSilentApp();
+    final waiting = SyncWorker(open: () => fail('it was stopped'));
+    final result = waiting.run();
+    await pumpEventQueue();
+    await waiting.stop();
+    expect(await result, isTrue);
+  });
+
+  test('an app that syncs for long keeps the worker waiting', () async {
+    await chooseFolder();
+    final (_, sync) = await openApp();
+    await sync.settled();
+    final done = Completer<SyncOutcome>();
+    rust.onSync = (_) => done.future;
+    final result = SyncWorker(
+      open: () => fail('the app is there'),
+      appTimeout: appSignal * 1.5,
+    ).run();
+    await Future<void>.delayed(appSignal * 2.5);
+    done.complete(syncOutcome());
+    expect(await result, isTrue);
+  });
+
   test('the worker stops when the app is opened', () async {
     await chooseFolder();
     final done = Completer<SyncOutcome>();

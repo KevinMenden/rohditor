@@ -54,10 +54,12 @@ class BackgroundSync {
     _account.removeListener(_accountChanged);
   }
 
-  /// Sync for the worker: first say that this isolate is there, then whether it worked.
+  /// Sync for the worker: say that this isolate is there until it is done, then whether it worked.
   Future<void> _syncFor(SendPort answer) async {
-    answer.send(true);
+    answer.send(null);
+    final signals = Timer.periodic(appSignal, (_) => answer.send(null));
     await _sync.sync();
+    signals.cancel();
     answer.send(_sync.error == null);
   }
 
