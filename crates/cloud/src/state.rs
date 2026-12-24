@@ -23,6 +23,8 @@ use crate::storage::{Cursor, ItemId, VersionTag};
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SyncState {
+    /// When a sync last came to its end, in Unix seconds.
+    pub(crate) last_success: Option<u64>,
     /// Where the last list of changes ended. `None` lists the whole folder.
     pub(crate) cursor: Option<Cursor>,
     /// The sidecars and conflict copies that are in the cloud.
@@ -110,6 +112,12 @@ impl SyncState {
             path: path.to_owned(),
             source,
         })
+    }
+
+    /// When a sync last came to its end, in seconds since the Unix epoch. One that left files out
+    /// counts too, but not one that failed or was cancelled.
+    pub fn last_success(&self) -> Option<u64> {
+        self.last_success
     }
 
     pub(crate) fn sidecar_named(&self, name: &str) -> Option<(&ItemId, &SyncedSidecar)> {

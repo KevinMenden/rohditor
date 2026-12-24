@@ -59,14 +59,15 @@ impl Phone {
             device: "phone",
             preview_cache_bytes: self.preview_cache_bytes,
         };
-        let result = target.sync(&mut self.state, &AtomicBool::new(cancelled));
+        let mut report = SyncReport::default();
+        let result = target.sync(&mut self.state, &mut report, &AtomicBool::new(cancelled));
         // The state is stored between any two syncs.
         let path = self.folder.path().join("state.json");
         self.state.save(&path).unwrap();
         let stored = SyncState::load(&path).unwrap();
         assert_eq!(stored, self.state);
         fs::remove_file(path).unwrap();
-        result
+        result.map(|()| report)
     }
 
     /// Sync, and check that everything is settled: another sync has nothing to do.

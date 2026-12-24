@@ -76,11 +76,10 @@ impl Run<'_> {
             self.push(name)?;
         }
         // Those that a lost race has just made.
-        let new = self.report.conflict_copies.split_off(first_new);
+        let new = self.report.conflict_copies[first_new..].to_vec();
         for name in &new {
             self.push(name)?;
         }
-        self.report.conflict_copies.extend(new);
         Ok(())
     }
 

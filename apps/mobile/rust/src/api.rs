@@ -4,9 +4,12 @@
 //! the UI. Errors reach Dart as text to show.
 
 use std::path::Path;
+use std::sync::Arc;
 
 use flutter_rust_bridge::DartFnFuture;
+use rohditor_cloud::{ItemId, OneDrive};
 
+pub use crate::cloud_sync::CloudSync;
 pub use crate::open_photo::OpenPhoto;
 use crate::{cloud_folders, library, marking, thumbnail};
 
@@ -130,6 +133,71 @@ pub struct CloudError {
     pub message: String,
 }
 
+/// What to sync with what.
+pub struct CloudSyncSettings {
+    /// The id of the folder in the cloud.
+    pub cloud_folder: String,
+    /// Where the app keeps what it syncs. Each cloud folder gets a folder of its own in it
+    /// ([`CloudSync::folder`]), so that photos with the same name never mix. It need not exist yet.
+    pub root: String,
+    /// The phone's name, for the names of conflict copies.
+    pub device: String,
+    /// How much space downloaded smart previews may take.
+    pub preview_cache_megabytes: u32,
+}
+
+/// What a sync did, by file name. It may have done something also when it was cancelled or failed;
+/// the next sync does the rest.
+pub struct SyncOutcome {
+    /// Sidecars that were changed on the phone.
+    pub pulled: Vec<String>,
+    /// Sidecars that were changed in the cloud.
+    pub pushed: Vec<String>,
+    /// New files with the losing version of an edit that two devices changed.
+    pub conflict_copies: Vec<String>,
+    /// Smart previews that were downloaded.
+    pub smart_previews: Vec<String>,
+    pub skipped: Vec<SkippedSidecar>,
+    pub end: SyncEnd,
+    /// Text to show if the sync failed or the user has to sign in.
+    pub error: Option<String>,
+}
+
+/// How a sync ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SyncEnd {
+    Finished,
+    Cancelled,
+    /// The cloud does not accept the sign-in.
+    SignInRequired,
+    /// Trying again may help, for example when the phone was offline.
+    Failed,
+}
+
+/// A sidecar that a sync left as it was on both sides.
+pub struct SkippedSidecar {
+    pub name: String,
+    pub reason: SyncSkipReason,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SyncSkipReason {
+    /// The file in the cloud cannot be read, perhaps because it is still being uploaded.
+    DamagedInCloud,
+    /// The file on the phone cannot be read.
+    DamagedHere,
+    /// Other devices kept changing it. The next sync tries again.
+    TooManyChanges,
+}
+
+/// What is left to sync.
+pub struct SyncStatus {
+    /// The names of the sidecars that were changed on the phone since they were last synced.
+    pub pending: Vec<String>,
+    /// When a sync last came to its end, in seconds since 1970 (UTC).
+    pub last_success: Option<i64>,
+}
+
 /// The photos and virtual copies of `folder` that have a smart preview or a sidecar, by name.
 pub fn list_photos(folder: String) -> Result<Vec<Photo>, String> {
     library::list(Path::new(&folder)).map_err(|error| format!("Could not read {folder}: {error}"))
@@ -174,6 +242,44 @@ pub fn list_cloud_folder(
 ) -> Result<CloudFolderContents, CloudError> {
     let token = cloud_folders::token_provider(move || pollster::block_on(access_token()));
     cloud_folders::list(id, token)
+}
+
+/// Prepare one sync with a folder of the user's OneDrive. Nothing happens until [`CloudSync::run`].
+///
+/// `access_token` is asked as in [`list_cloud_folder`].
+pub fn prepare_cloud_sync(
+    settings: CloudSyncSettings,
+    access_token: impl Fn() -> DartFnFuture<anyhow::Result<Option<String>>> + Send + Sync + 'static,
+) -> CloudSync {
+    let token = cloud_folders::token_provider(move || pollster::block_on(access_token()));
+    let storage = OneDrive::new(ItemId(settings.cloud_folder.clone()), token);
+    CloudSync::new(Arc::new(storage), settings)
+}
+
+impl CloudSync {
+    /// The folder on the phone with the synced photos, which the first sync creates.
+    #[flutter_rust_bridge::frb(sync, getter)]
+    pub fn folder(&self) -> String {
+        self.photo_folder().to_string_lossy().into_owned()
+    }
+
+    /// Sync the sidecars, then the smart previews. If another sync is running, this one waits for
+    /// it first.
+    pub fn run(&self) -> SyncOutcome {
+        self.sync()
+    }
+
+    /// Stop before the next file, also if [`Self::run`] has not started yet. It cannot be started
+    /// again: prepare a new one.
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn cancel(&self) {
+        self.request_cancel();
+    }
+
+    /// What is left to sync. It needs no connection and no sign-in.
+    pub fn status(&self) -> Result<SyncStatus, String> {
+        self.read_status().map_err(|error| error.to_string())
+    }
 }
 
 /// Load a photo or virtual copy into memory to render it. It holds up to 53 MB until Dart

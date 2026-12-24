@@ -4,6 +4,7 @@
 // ignore_for_file: unused_import, unused_element, unnecessary_import, duplicate_ignore, invalid_use_of_internal_member, annotate_overrides, non_constant_identifier_names, curly_braces_in_flow_control_structures, prefer_const_literals_to_create_immutables, unused_field
 
 import 'api.dart';
+import 'cloud_sync.dart';
 
 import 'dart:async';
 import 'dart:convert';
@@ -68,7 +69,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => 1504195436;
+  int get rustContentHash => -259059585;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -80,6 +81,14 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
 }
 
 abstract class RustLibApi extends BaseApi {
+  void crateCloudSyncCloudSyncCancel({required CloudSync that});
+
+  String crateCloudSyncCloudSyncFolder({required CloudSync that});
+
+  Future<SyncOutcome> crateCloudSyncCloudSyncRun({required CloudSync that});
+
+  Future<SyncStatus> crateCloudSyncCloudSyncStatus({required CloudSync that});
+
   void crateOpenPhotoOpenPhotoDragAdjustment({
     required OpenPhoto that,
     required Adjustment adjustment,
@@ -123,6 +132,11 @@ abstract class RustLibApi extends BaseApi {
 
   Future<OpenPhoto> crateApiOpenPhoto({required String rawFile, int? copy});
 
+  Future<CloudSync> crateApiPrepareCloudSync({
+    required CloudSyncSettings settings,
+    required FutureOr<String?> Function() accessToken,
+  });
+
   Future<void> crateApiSetLabel({
     required String rawFile,
     int? copy,
@@ -145,6 +159,14 @@ abstract class RustLibApi extends BaseApi {
   String crateApiVersion();
 
   RustArcIncrementStrongCountFnType
+  get rust_arc_increment_strong_count_CloudSync;
+
+  RustArcDecrementStrongCountFnType
+  get rust_arc_decrement_strong_count_CloudSync;
+
+  CrossPlatformFinalizerArg get rust_arc_decrement_strong_count_CloudSyncPtr;
+
+  RustArcIncrementStrongCountFnType
   get rust_arc_increment_strong_count_OpenPhoto;
 
   RustArcDecrementStrongCountFnType
@@ -160,6 +182,106 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     required super.generalizedFrbRustBinding,
     required super.portManager,
   });
+
+  @override
+  void crateCloudSyncCloudSyncCancel({required CloudSync that}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          var arg0 =
+              cst_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCloudSync(
+                that,
+              );
+          return wire.wire__crate__cloud_sync__CloudSync_cancel(arg0);
+        },
+        codec: DcoCodec(
+          decodeSuccessData: dco_decode_unit,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateCloudSyncCloudSyncCancelConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateCloudSyncCloudSyncCancelConstMeta =>
+      const TaskConstMeta(debugName: "CloudSync_cancel", argNames: ["that"]);
+
+  @override
+  String crateCloudSyncCloudSyncFolder({required CloudSync that}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          var arg0 =
+              cst_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCloudSync(
+                that,
+              );
+          return wire.wire__crate__cloud_sync__CloudSync_folder(arg0);
+        },
+        codec: DcoCodec(
+          decodeSuccessData: dco_decode_String,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateCloudSyncCloudSyncFolderConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateCloudSyncCloudSyncFolderConstMeta =>
+      const TaskConstMeta(debugName: "CloudSync_folder", argNames: ["that"]);
+
+  @override
+  Future<SyncOutcome> crateCloudSyncCloudSyncRun({required CloudSync that}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          var arg0 =
+              cst_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCloudSync(
+                that,
+              );
+          return wire.wire__crate__cloud_sync__CloudSync_run(port_, arg0);
+        },
+        codec: DcoCodec(
+          decodeSuccessData: dco_decode_sync_outcome,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateCloudSyncCloudSyncRunConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateCloudSyncCloudSyncRunConstMeta =>
+      const TaskConstMeta(debugName: "CloudSync_run", argNames: ["that"]);
+
+  @override
+  Future<SyncStatus> crateCloudSyncCloudSyncStatus({required CloudSync that}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          var arg0 =
+              cst_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCloudSync(
+                that,
+              );
+          return wire.wire__crate__cloud_sync__CloudSync_status(port_, arg0);
+        },
+        codec: DcoCodec(
+          decodeSuccessData: dco_decode_sync_status,
+          decodeErrorData: dco_decode_String,
+        ),
+        constMeta: kCrateCloudSyncCloudSyncStatusConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateCloudSyncCloudSyncStatusConstMeta =>
+      const TaskConstMeta(debugName: "CloudSync_status", argNames: ["that"]);
 
   @override
   void crateOpenPhotoOpenPhotoDragAdjustment({
@@ -586,6 +708,38 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   );
 
   @override
+  Future<CloudSync> crateApiPrepareCloudSync({
+    required CloudSyncSettings settings,
+    required FutureOr<String?> Function() accessToken,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          var arg0 = cst_encode_box_autoadd_cloud_sync_settings(settings);
+          var arg1 =
+              cst_encode_DartFn_Inputs__Output_opt_String_AnyhowException(
+                accessToken,
+              );
+          return wire.wire__crate__api__prepare_cloud_sync(port_, arg0, arg1);
+        },
+        codec: DcoCodec(
+          decodeSuccessData:
+              dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCloudSync,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiPrepareCloudSyncConstMeta,
+        argValues: [settings, accessToken],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiPrepareCloudSyncConstMeta => const TaskConstMeta(
+    debugName: "prepare_cloud_sync",
+    argNames: ["settings", "accessToken"],
+  );
+
+  @override
   Future<void> crateApiSetLabel({
     required String rawFile,
     int? copy,
@@ -738,6 +892,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   RustArcIncrementStrongCountFnType
+  get rust_arc_increment_strong_count_CloudSync => wire
+      .rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCloudSync;
+
+  RustArcDecrementStrongCountFnType
+  get rust_arc_decrement_strong_count_CloudSync => wire
+      .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCloudSync;
+
+  RustArcIncrementStrongCountFnType
   get rust_arc_increment_strong_count_OpenPhoto => wire
       .rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhoto;
 
@@ -752,12 +914,30 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  CloudSync
+  dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCloudSync(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return CloudSyncImpl.frbInternalDcoDecode(raw as List<dynamic>);
+  }
+
+  @protected
   OpenPhoto
   dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhoto(
     dynamic raw,
   ) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return OpenPhotoImpl.frbInternalDcoDecode(raw as List<dynamic>);
+  }
+
+  @protected
+  CloudSync
+  dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCloudSync(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return CloudSyncImpl.frbInternalDcoDecode(raw as List<dynamic>);
   }
 
   @protected
@@ -780,6 +960,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   Object dco_decode_DartOpaque(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return decodeDartOpaque(raw, generalizedFrbRustBinding);
+  }
+
+  @protected
+  CloudSync
+  dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCloudSync(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return CloudSyncImpl.frbInternalDcoDecode(raw as List<dynamic>);
   }
 
   @protected
@@ -826,9 +1015,21 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  CloudSyncSettings dco_decode_box_autoadd_cloud_sync_settings(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_cloud_sync_settings(raw);
+  }
+
+  @protected
   EditLock dco_decode_box_autoadd_edit_lock(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_edit_lock(raw);
+  }
+
+  @protected
+  PlatformInt64 dco_decode_box_autoadd_i_64(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_i_64(raw);
   }
 
   @protected
@@ -880,6 +1081,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  CloudSyncSettings dco_decode_cloud_sync_settings(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    return CloudSyncSettings(
+      cloudFolder: dco_decode_String(arr[0]),
+      root: dco_decode_String(arr[1]),
+      device: dco_decode_String(arr[2]),
+      previewCacheMegabytes: dco_decode_u_32(arr[3]),
+    );
+  }
+
+  @protected
   EditLock dco_decode_edit_lock(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return EditLock.values[raw as int];
@@ -911,9 +1126,21 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  PlatformInt64 dco_decode_i_64(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dcoDecodeI64(raw);
+  }
+
+  @protected
   PlatformInt64 dco_decode_isize(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dcoDecodeI64(raw);
+  }
+
+  @protected
+  List<String> dco_decode_list_String(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_String).toList();
   }
 
   @protected
@@ -941,6 +1168,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<SkippedSidecar> dco_decode_list_skipped_sidecar(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_skipped_sidecar).toList();
+  }
+
+  @protected
   String? dco_decode_opt_String(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_String(raw);
@@ -950,6 +1183,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   EditLock? dco_decode_opt_box_autoadd_edit_lock(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_box_autoadd_edit_lock(raw);
+  }
+
+  @protected
+  PlatformInt64? dco_decode_opt_box_autoadd_i_64(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_i_64(raw);
   }
 
   @protected
@@ -1001,9 +1240,62 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  SkippedSidecar dco_decode_skipped_sidecar(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return SkippedSidecar(
+      name: dco_decode_String(arr[0]),
+      reason: dco_decode_sync_skip_reason(arr[1]),
+    );
+  }
+
+  @protected
   SmartPreviewStatus dco_decode_smart_preview_status(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return SmartPreviewStatus.values[raw as int];
+  }
+
+  @protected
+  SyncEnd dco_decode_sync_end(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return SyncEnd.values[raw as int];
+  }
+
+  @protected
+  SyncOutcome dco_decode_sync_outcome(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 7)
+      throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
+    return SyncOutcome(
+      pulled: dco_decode_list_String(arr[0]),
+      pushed: dco_decode_list_String(arr[1]),
+      conflictCopies: dco_decode_list_String(arr[2]),
+      smartPreviews: dco_decode_list_String(arr[3]),
+      skipped: dco_decode_list_skipped_sidecar(arr[4]),
+      end: dco_decode_sync_end(arr[5]),
+      error: dco_decode_opt_String(arr[6]),
+    );
+  }
+
+  @protected
+  SyncSkipReason dco_decode_sync_skip_reason(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return SyncSkipReason.values[raw as int];
+  }
+
+  @protected
+  SyncStatus dco_decode_sync_status(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return SyncStatus(
+      pending: dco_decode_list_String(arr[0]),
+      lastSuccess: dco_decode_opt_box_autoadd_i_64(arr[1]),
+    );
   }
 
   @protected
@@ -1038,12 +1330,36 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  CloudSync
+  sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCloudSync(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return CloudSyncImpl.frbInternalSseDecode(
+      sse_decode_usize(deserializer),
+      sse_decode_i_32(deserializer),
+    );
+  }
+
+  @protected
   OpenPhoto
   sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhoto(
     SseDeserializer deserializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return OpenPhotoImpl.frbInternalSseDecode(
+      sse_decode_usize(deserializer),
+      sse_decode_i_32(deserializer),
+    );
+  }
+
+  @protected
+  CloudSync
+  sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCloudSync(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return CloudSyncImpl.frbInternalSseDecode(
       sse_decode_usize(deserializer),
       sse_decode_i_32(deserializer),
     );
@@ -1066,6 +1382,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var inner = sse_decode_isize(deserializer);
     return decodeDartOpaque(inner, generalizedFrbRustBinding);
+  }
+
+  @protected
+  CloudSync
+  sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCloudSync(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return CloudSyncImpl.frbInternalSseDecode(
+      sse_decode_usize(deserializer),
+      sse_decode_i_32(deserializer),
+    );
   }
 
   @protected
@@ -1120,9 +1448,23 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  CloudSyncSettings sse_decode_box_autoadd_cloud_sync_settings(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_cloud_sync_settings(deserializer));
+  }
+
+  @protected
   EditLock sse_decode_box_autoadd_edit_lock(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_edit_lock(deserializer));
+  }
+
+  @protected
+  PlatformInt64 sse_decode_box_autoadd_i_64(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_i_64(deserializer));
   }
 
   @protected
@@ -1164,6 +1506,23 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  CloudSyncSettings sse_decode_cloud_sync_settings(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_cloudFolder = sse_decode_String(deserializer);
+    var var_root = sse_decode_String(deserializer);
+    var var_device = sse_decode_String(deserializer);
+    var var_previewCacheMegabytes = sse_decode_u_32(deserializer);
+    return CloudSyncSettings(
+      cloudFolder: var_cloudFolder,
+      root: var_root,
+      device: var_device,
+      previewCacheMegabytes: var_previewCacheMegabytes,
+    );
+  }
+
+  @protected
   EditLock sse_decode_edit_lock(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var inner = sse_decode_i_32(deserializer);
@@ -1196,9 +1555,27 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  PlatformInt64 sse_decode_i_64(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return deserializer.buffer.getPlatformInt64();
+  }
+
+  @protected
   PlatformInt64 sse_decode_isize(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return deserializer.buffer.getPlatformInt64();
+  }
+
+  @protected
+  List<String> sse_decode_list_String(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <String>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_String(deserializer));
+    }
+    return ans_;
   }
 
   @protected
@@ -1247,6 +1624,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<SkippedSidecar> sse_decode_list_skipped_sidecar(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <SkippedSidecar>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_skipped_sidecar(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
   String? sse_decode_opt_String(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
@@ -1263,6 +1654,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
     if (sse_decode_bool(deserializer)) {
       return (sse_decode_box_autoadd_edit_lock(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  PlatformInt64? sse_decode_opt_box_autoadd_i_64(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_i_64(deserializer));
     } else {
       return null;
     }
@@ -1334,12 +1736,63 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  SkippedSidecar sse_decode_skipped_sidecar(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_name = sse_decode_String(deserializer);
+    var var_reason = sse_decode_sync_skip_reason(deserializer);
+    return SkippedSidecar(name: var_name, reason: var_reason);
+  }
+
+  @protected
   SmartPreviewStatus sse_decode_smart_preview_status(
     SseDeserializer deserializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var inner = sse_decode_i_32(deserializer);
     return SmartPreviewStatus.values[inner];
+  }
+
+  @protected
+  SyncEnd sse_decode_sync_end(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return SyncEnd.values[inner];
+  }
+
+  @protected
+  SyncOutcome sse_decode_sync_outcome(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_pulled = sse_decode_list_String(deserializer);
+    var var_pushed = sse_decode_list_String(deserializer);
+    var var_conflictCopies = sse_decode_list_String(deserializer);
+    var var_smartPreviews = sse_decode_list_String(deserializer);
+    var var_skipped = sse_decode_list_skipped_sidecar(deserializer);
+    var var_end = sse_decode_sync_end(deserializer);
+    var var_error = sse_decode_opt_String(deserializer);
+    return SyncOutcome(
+      pulled: var_pulled,
+      pushed: var_pushed,
+      conflictCopies: var_conflictCopies,
+      smartPreviews: var_smartPreviews,
+      skipped: var_skipped,
+      end: var_end,
+      error: var_error,
+    );
+  }
+
+  @protected
+  SyncSkipReason sse_decode_sync_skip_reason(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return SyncSkipReason.values[inner];
+  }
+
+  @protected
+  SyncStatus sse_decode_sync_status(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_pending = sse_decode_list_String(deserializer);
+    var var_lastSuccess = sse_decode_opt_box_autoadd_i_64(deserializer);
+    return SyncStatus(pending: var_pending, lastSuccess: var_lastSuccess);
   }
 
   @protected
@@ -1367,12 +1820,32 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
   @protected
   int
+  cst_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCloudSync(
+    CloudSync raw,
+  ) {
+    // Codec=Cst (C-struct based), see doc to use other codecs
+    // ignore: invalid_use_of_internal_member
+    return (raw as CloudSyncImpl).frbInternalCstEncode(move: true);
+  }
+
+  @protected
+  int
   cst_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhoto(
     OpenPhoto raw,
   ) {
     // Codec=Cst (C-struct based), see doc to use other codecs
     // ignore: invalid_use_of_internal_member
     return (raw as OpenPhotoImpl).frbInternalCstEncode(move: true);
+  }
+
+  @protected
+  int
+  cst_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCloudSync(
+    CloudSync raw,
+  ) {
+    // Codec=Cst (C-struct based), see doc to use other codecs
+    // ignore: invalid_use_of_internal_member
+    return (raw as CloudSyncImpl).frbInternalCstEncode(move: false);
   }
 
   @protected
@@ -1403,6 +1876,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       portManager.dartHandlerPort,
       generalizedFrbRustBinding,
     );
+  }
+
+  @protected
+  int
+  cst_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCloudSync(
+    CloudSync raw,
+  ) {
+    // Codec=Cst (C-struct based), see doc to use other codecs
+    // ignore: invalid_use_of_internal_member
+    return (raw as CloudSyncImpl).frbInternalCstEncode();
   }
 
   @protected
@@ -1458,6 +1941,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  int cst_encode_sync_end(SyncEnd raw) {
+    // Codec=Cst (C-struct based), see doc to use other codecs
+    return cst_encode_i_32(raw.index);
+  }
+
+  @protected
+  int cst_encode_sync_skip_reason(SyncSkipReason raw) {
+    // Codec=Cst (C-struct based), see doc to use other codecs
+    return cst_encode_i_32(raw.index);
+  }
+
+  @protected
   int cst_encode_u_32(int raw) {
     // Codec=Cst (C-struct based), see doc to use other codecs
     return raw;
@@ -1486,6 +1981,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
   @protected
   void
+  sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCloudSync(
+    CloudSync self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_usize(
+      (self as CloudSyncImpl).frbInternalSseEncode(move: true),
+      serializer,
+    );
+  }
+
+  @protected
+  void
   sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhoto(
     OpenPhoto self,
     SseSerializer serializer,
@@ -1493,6 +2001,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_usize(
       (self as OpenPhotoImpl).frbInternalSseEncode(move: true),
+      serializer,
+    );
+  }
+
+  @protected
+  void
+  sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCloudSync(
+    CloudSync self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_usize(
+      (self as CloudSyncImpl).frbInternalSseEncode(move: false),
       serializer,
     );
   }
@@ -1533,6 +2054,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           generalizedFrbRustBinding,
         ),
       ),
+      serializer,
+    );
+  }
+
+  @protected
+  void
+  sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCloudSync(
+    CloudSync self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_usize(
+      (self as CloudSyncImpl).frbInternalSseEncode(move: null),
       serializer,
     );
   }
@@ -1583,12 +2117,30 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_box_autoadd_cloud_sync_settings(
+    CloudSyncSettings self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_cloud_sync_settings(self, serializer);
+  }
+
+  @protected
   void sse_encode_box_autoadd_edit_lock(
     EditLock self,
     SseSerializer serializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_edit_lock(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_i_64(
+    PlatformInt64 self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_64(self, serializer);
   }
 
   @protected
@@ -1631,6 +2183,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_cloud_sync_settings(
+    CloudSyncSettings self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.cloudFolder, serializer);
+    sse_encode_String(self.root, serializer);
+    sse_encode_String(self.device, serializer);
+    sse_encode_u_32(self.previewCacheMegabytes, serializer);
+  }
+
+  @protected
   void sse_encode_edit_lock(EditLock self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_i_32(self.index, serializer);
@@ -1657,9 +2221,24 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_i_64(PlatformInt64 self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    serializer.buffer.putPlatformInt64(self);
+  }
+
+  @protected
   void sse_encode_isize(PlatformInt64 self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     serializer.buffer.putPlatformInt64(self);
+  }
+
+  @protected
+  void sse_encode_list_String(List<String> self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_String(item, serializer);
+    }
   }
 
   @protected
@@ -1706,6 +2285,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_list_skipped_sidecar(
+    List<SkippedSidecar> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_skipped_sidecar(item, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_opt_String(String? self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
@@ -1725,6 +2316,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_bool(self != null, serializer);
     if (self != null) {
       sse_encode_box_autoadd_edit_lock(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_i_64(
+    PlatformInt64? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_i_64(self, serializer);
     }
   }
 
@@ -1778,12 +2382,56 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_skipped_sidecar(
+    SkippedSidecar self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.name, serializer);
+    sse_encode_sync_skip_reason(self.reason, serializer);
+  }
+
+  @protected
   void sse_encode_smart_preview_status(
     SmartPreviewStatus self,
     SseSerializer serializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_sync_end(SyncEnd self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_sync_outcome(SyncOutcome self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_list_String(self.pulled, serializer);
+    sse_encode_list_String(self.pushed, serializer);
+    sse_encode_list_String(self.conflictCopies, serializer);
+    sse_encode_list_String(self.smartPreviews, serializer);
+    sse_encode_list_skipped_sidecar(self.skipped, serializer);
+    sse_encode_sync_end(self.end, serializer);
+    sse_encode_opt_String(self.error, serializer);
+  }
+
+  @protected
+  void sse_encode_sync_skip_reason(
+    SyncSkipReason self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_sync_status(SyncStatus self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_list_String(self.pending, serializer);
+    sse_encode_opt_box_autoadd_i_64(self.lastSuccess, serializer);
   }
 
   @protected
@@ -1808,6 +2456,44 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     serializer.buffer.putBigUint64(self);
   }
+}
+
+@sealed
+class CloudSyncImpl extends RustOpaque implements CloudSync {
+  // Not to be used by end users
+  CloudSyncImpl.frbInternalDcoDecode(List<dynamic> wire)
+    : super.frbInternalDcoDecode(wire, _kStaticData);
+
+  // Not to be used by end users
+  CloudSyncImpl.frbInternalSseDecode(BigInt ptr, int externalSizeOnNative)
+    : super.frbInternalSseDecode(ptr, externalSizeOnNative, _kStaticData);
+
+  static final _kStaticData = RustArcStaticData(
+    rustArcIncrementStrongCount:
+        RustLib.instance.api.rust_arc_increment_strong_count_CloudSync,
+    rustArcDecrementStrongCount:
+        RustLib.instance.api.rust_arc_decrement_strong_count_CloudSync,
+    rustArcDecrementStrongCountPtr:
+        RustLib.instance.api.rust_arc_decrement_strong_count_CloudSyncPtr,
+  );
+
+  /// Stop before the next file, also if [`Self::run`] has not started yet. It cannot be started
+  /// again: prepare a new one.
+  void cancel() =>
+      RustLib.instance.api.crateCloudSyncCloudSyncCancel(that: this);
+
+  /// The folder on the phone with the synced photos, which the first sync creates.
+  String get folder =>
+      RustLib.instance.api.crateCloudSyncCloudSyncFolder(that: this);
+
+  /// Sync the sidecars, then the smart previews. If another sync is running, this one waits for
+  /// it first.
+  Future<SyncOutcome> run() =>
+      RustLib.instance.api.crateCloudSyncCloudSyncRun(that: this);
+
+  /// What is left to sync. It needs no connection and no sign-in.
+  Future<SyncStatus> status() =>
+      RustLib.instance.api.crateCloudSyncCloudSyncStatus(that: this);
 }
 
 @sealed
