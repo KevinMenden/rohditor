@@ -21,7 +21,7 @@ mod light;
 mod tile_sum;
 
 use rayon::prelude::*;
-use rohditor_image::{BayerPattern, allocate_zeroed_u16};
+use rohditor_image::{BayerPattern, allocate_zeroed_u16, baseline_gain};
 use rohditor_raw::RawFrame;
 
 use crate::align::{TileShifts, find_movement, find_shifts};
@@ -202,7 +202,7 @@ impl HdrMerge {
         info.white_levels = vec![WHITE];
         info.source_bits_per_sample = Some(16);
         info.decoded_bits_per_sample = 16;
-        info.baseline_exposure = Some(info.baseline_exposure.unwrap_or(0.0) + self.white.log2());
+        info.baseline_exposure = Some((baseline_gain(info.baseline_exposure) * self.white).log2());
         Ok(RawFrame {
             info,
             row_stride: stride,

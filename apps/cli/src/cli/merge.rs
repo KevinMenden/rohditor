@@ -6,7 +6,8 @@ use std::time::Instant;
 use anyhow::{Context, Result, bail};
 use clap::{Args, ValueEnum};
 use rohditor_core::{paths_refer_to_same_file, write_dng_file};
-use rohditor_engine::merge_photos::{BurstFiles, MergeStep, merged_path};
+use rohditor_engine::merge_photos::{BurstFiles, MergeStep, merged_path, middle_exposure};
+use rohditor_image::baseline_gain;
 use rohditor_merge::MergeStrength;
 use rohditor_raw::{RawDecoder as _, RawlerDecoder};
 
@@ -51,8 +52,8 @@ pub(super) struct MergeArguments {
 enum MergeMode {
     /// Average photos of the same exposure.
     LessNoise,
-    /// Combine photos of different exposures into one that shows both the highlights and the
-    /// shadows. It opens darker than the base photo, by the number of stops that is printed.
+    /// Combine photos of different exposures into one with both their highlights and their
+    /// shadows. It opens as bright as the base photo: lower its exposure to see the highlights.
     Hdr,
 }
 
@@ -95,8 +96,7 @@ pub(super) fn merge(arguments: &MergeArguments) -> Result<()> {
     let base = match (chosen, arguments.mode) {
         (Some(base), _) => base,
         (None, MergeMode::LessNoise) => burst.sharpest(&mut report)?,
-        // Of two in the middle the darker one, in which less clips.
-        (None, MergeMode::Hdr) => order[(order.len() - 1) / 2],
+        (None, MergeMode::Hdr) => middle_exposure(&order),
     };
     let output = match &arguments.output {
         Some(output) => output.clone(),
@@ -129,11 +129,11 @@ pub(super) fn merge(arguments: &MergeArguments) -> Result<()> {
         started.elapsed().as_secs_f64()
     ))?;
     if matches!(arguments.mode, MergeMode::Hdr) {
-        // Developing ignores the baseline exposure, so only what the merge added counts.
+        // The base photo may have a baseline exposure of its own.
         let own = decoder.probe(&photos[base])?.baseline_exposure;
-        let stops = merged.info.baseline_exposure.unwrap_or(0.0) - own.unwrap_or(0.0);
+        let stops = (baseline_gain(merged.info.baseline_exposure) / baseline_gain(own)).log2();
         write_stdout(&format!(
-            "It has {stops:.1} stops more highlights. Raise its exposure by as much to see it as bright as the base photo"
+            "It has {stops:.1} stops more highlights than the base photo. Lower its exposure to see them"
         ))?;
     }
     Ok(())

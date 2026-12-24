@@ -9,7 +9,7 @@ use rohditor_core::{
     CancellationToken, CpuPipeline, DitherMode, ExportColorSpace, ExportImage,
     HighlightDiagnostics, OpticsService, OutputBitDepth, OutputMedium, OutputSharpening,
     OutputSharpeningStrength, OutputSize, PipelineError, PreviewOptions, RawCropPolicy,
-    RenderOptions, camera_color_transform,
+    RenderOptions, camera_color_transform, estimate_noise_profile,
 };
 use rohditor_edit::{
     CameraProfileSelection, EditRecipe, HighlightMethod, NormalizedCropRect, WhiteBalance,
@@ -940,6 +940,55 @@ fn camera_matrix_direction_maps_a_balanced_neutral_to_rec2020_white() {
     for channel in neutral {
         assert!((channel - 1.0).abs() < 2.0e-5, "{neutral:?}");
     }
+}
+
+#[test]
+fn clipped_highlights_stay_white_with_a_negative_baseline_exposure() -> Result<(), Box<dyn Error>> {
+    let mut frame = constant_normalized_frame(1.0);
+    let render = |frame: &RawFrame| {
+        CpuPipeline::default().render_preview(
+            frame,
+            &EditRecipe::default(),
+            PreviewOptions::default(),
+        )
+    };
+    let without = render(&frame)?.image;
+    frame.info.baseline_exposure = Some(-0.8);
+    assert_eq!(render(&frame)?.image, without);
+    Ok(())
+}
+
+#[test]
+fn the_noise_estimate_follows_the_baseline_exposure() -> Result<(), Box<dyn Error>> {
+    let mut frame = synthetic_rggb_frame();
+    let size = 256;
+    frame.info.width = size;
+    frame.info.height = size;
+    frame.info.active_area = None;
+    frame.info.crop_area = None;
+    frame.row_stride = size;
+    // Even gray that gets brighter to the right, with noise.
+    let mut state = 1_u32;
+    frame.mosaic = (0..size * size)
+        .map(|index| {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (200 + index % size + (state >> 27) as usize) as u16
+        })
+        .collect();
+    let estimate = |frame: &RawFrame| {
+        estimate_noise_profile(
+            &CpuPipeline::default(),
+            frame,
+            &EditRecipe::default(),
+            RenderOptions::default(),
+        )
+    };
+    let plain = estimate(&frame)?.ok_or("no estimate")?;
+    frame.info.baseline_exposure = Some(2.0);
+    let brighter = estimate(&frame)?.ok_or("no estimate")?;
+    assert!(plain.b > 0.0);
+    assert_eq!((brighter.a, brighter.b), (4.0 * plain.a, 16.0 * plain.b));
+    Ok(())
 }
 
 fn synthetic_rggb_frame() -> RawFrame {

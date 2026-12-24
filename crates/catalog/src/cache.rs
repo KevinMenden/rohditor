@@ -12,7 +12,7 @@ use thiserror::Error;
 
 use crate::{CatalogEntry, Thumbnail, ThumbnailOptions};
 
-const CACHE_VERSION: u32 = 2;
+const CACHE_VERSION: u32 = 3;
 /// Thumbnails of earlier edits kept per photo, so that going back to one is instant.
 const EDITS_KEPT_PER_PHOTO: usize = 4;
 static NEXT_TEMP_FILE: AtomicU64 = AtomicU64::new(0);

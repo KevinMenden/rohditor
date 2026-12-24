@@ -39,6 +39,12 @@ impl Matrix3 {
         Self::from_shared(self.inner.then(next.inner))
     }
 
+    /// This transform with its result multiplied by `gain`.
+    #[must_use]
+    pub fn scaled(self, gain: f32) -> Self {
+        Self::from_shared(self.inner.scaled(gain))
+    }
+
     pub fn inverse(self) -> Result<Self, PipelineError> {
         self.inner
             .inverse()

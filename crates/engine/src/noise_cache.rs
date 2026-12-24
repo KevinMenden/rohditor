@@ -451,6 +451,6 @@ mod tests {
         );
         // Changing this changes where every estimate is stored: bump NOISE_ESTIMATOR_VERSION
         // or accept the re-estimate on purpose.
-        assert_eq!(inputs.hash(), "495a7ece9fb91f19");
+        assert_eq!(inputs.hash(), "3c6aee64d2f2fde4");
     }
 }

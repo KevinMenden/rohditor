@@ -27,6 +27,7 @@ pub(crate) fn metadata() -> SmartPreviewMetadata {
                 values: vec![0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9],
                 origin: CameraMatrixOrigin::EmbeddedDng,
             }],
+            baseline_exposure: None,
         },
         source_orientation: Orientation::Rotate90,
         source_width: 6000,

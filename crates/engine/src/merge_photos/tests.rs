@@ -49,8 +49,7 @@ impl Burst {
                 .map(|name| PhotoId::original(self.path(name)))
                 .collect(),
             base: Some(1),
-            mode: MergeMode::LessNoise,
-            strength: MergeStrength::default(),
+            mode: MergeMode::LessNoise(MergeStrength::default()),
             render_options: RenderOptions::default(),
         }
     }
@@ -218,6 +217,46 @@ fn a_virtual_copy_as_the_base_gives_its_own_edits() {
     let path = merge(&request);
     let recipe = load_recipe(&PhotoId::original(path)).unwrap().unwrap();
     assert_eq!(recipe.light.exposure_ev, 0.75);
+}
+
+#[test]
+fn a_bracket_becomes_an_hdr_photo_on_its_middle_exposure() {
+    let burst = Burst::new(0);
+    // Not in the order of their exposures.
+    for (name, seed, exposure, time) in [
+        ("bright.dng", 1, 2.0, ratio(1, 25)),
+        ("dark.dng", 2, 0.5, ratio(1, 100)),
+        ("middle.dng", 3, 1.0, ratio(1, 50)),
+    ] {
+        let mut photo = frame(seed);
+        let expose = |sample: &u16| {
+            let light = (f32::from(*sample) - 512.0) * 2.0 * exposure;
+            (512.0 + light).min(16_383.0) as u16
+        };
+        photo.mosaic = photo.mosaic.iter().map(expose).collect();
+        photo.info.capture.exposure_time = Some(time);
+        burst.write(name, &photo);
+    }
+    save_recipe(&PhotoId::original(burst.path("middle.dng")), &edits()).unwrap();
+    let mut request = burst.request(&["bright.dng", "dark.dng", "middle.dng"]);
+    request.base = None;
+    request.mode = MergeMode::Hdr;
+
+    let path = merge(&request);
+
+    assert_eq!(path, burst.path("middle-merged.dng"));
+    let merged = RawlerDecoder::default().decode(&path).unwrap();
+    let stops = merged.info.baseline_exposure.unwrap();
+    assert!((stops - 1.0).abs() < 0.05, "{stops}");
+    let recipe = load_recipe(&PhotoId::original(&path)).unwrap().unwrap();
+    assert_eq!(recipe.light.exposure_ev, 0.75);
+
+    // Photos of one exposure are no bracket.
+    let burst = Burst::new(2);
+    let mut request = burst.request(&["a.dng", "b.dng"]);
+    request.mode = MergeMode::Hdr;
+    let error = run_with(&request, &|| false, |_| {}).unwrap_err();
+    assert!(matches!(error, MergePhotosError::SameExposure), "{error}");
 }
 
 #[test]

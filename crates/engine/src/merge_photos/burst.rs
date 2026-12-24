@@ -1,5 +1,5 @@
-//! The steps of merging the files of a burst or a bracket, free of threads. The background job runs them, and
-//! so does the command line app.
+//! The steps of merging the files of a burst or a bracket, free of threads. The background job runs
+//! them, and so does the command line app.
 
 use std::path::{Path, PathBuf};
 
@@ -66,8 +66,8 @@ pub enum MergeStep {
     Saving,
 }
 
-/// The files of a burst or a bracket. Photos are decoded one at a time, and again for the merge after their
-/// sharpness was measured, so a long burst does not have to fit in memory.
+/// The files of a burst or a bracket. Photos are decoded one at a time, and again for the merge
+/// after their sharpness was measured, so a long burst does not have to fit in memory.
 pub struct BurstFiles<'a> {
     pub decoder: &'a dyn RawDecoder,
     pub photos: &'a [PathBuf],
@@ -220,6 +220,14 @@ impl BurstFiles<'_> {
             Ok(())
         }
     }
+}
+
+/// The best **Base photo** of a bracket, the one in the middle of its exposures. Of two in the
+/// middle it is the darker one, in which less clips. `order` comes from
+/// [`BurstFiles::check_bracket`].
+#[must_use]
+pub fn middle_exposure(order: &[usize]) -> usize {
+    order[(order.len() - 1) / 2]
 }
 
 fn in_photo(photo: &Path, source: MergeError) -> MergePhotosError {

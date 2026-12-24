@@ -48,7 +48,7 @@ Several **Raw frames** of the same scene by one camera with different exposures 
 _Avoid_: exposure series, burst (that has one exposure)
 
 **Merge**:
-Combining a **Burst** into one new **Raw frame** with less noise, before any editing (`BurstMerge` in `rohditor-merge`). The result is a **Mosaic** again, with its samples scaled to use 16 bits. The app saves it as a DNG beside the **Base photo**, with that photo's edits except for the noise reduction (`PhotoMerge` in `rohditor-engine`). A **Bracket** is combined by an **HDR merge** instead.
+Combining a **Burst** into one new **Raw frame** with less noise, before any editing (`BurstMerge` in `rohditor-merge`). The result is a **Mosaic** again, with its samples scaled to use 16 bits. The app saves it as a DNG beside the **Base photo**, with that photo's edits except for the noise reduction (`PhotoMerge` in `rohditor-engine`). A **Bracket** is combined by an **HDR merge** instead (`MergeMode` in `rohditor-engine`).
 _Avoid_: stack, fuse
 
 **HDR merge**:
@@ -60,7 +60,7 @@ The **Base photo** during an **HDR merge**, with what clips in it taken from the
 _Avoid_: reference, reference frame
 
 **Baseline exposure**:
-How many stops brighter than its samples a photo is meant to open, from the `BaselineExposure` tag of a DNG (`baseline_exposure` in `RawFileInfo`). An **HDR merge** writes it. Developing does not apply it yet.
+How many stops brighter than its samples a photo is meant to open, from the `BaselineExposure` tag of a DNG (`baseline_exposure` in `RawFileInfo`). An **HDR merge** writes it. Developing applies it with the camera color, before any edit (`resolve_camera_color` in `rohditor-core`), so highlights above the display's white stay there for the Exposure slider. Negative values are ignored, since they would turn clipped highlights gray (`baseline_gain` in `rohditor-image`).
 _Avoid_: exposure compensation, Exposure (that is the user's adjustment)
 
 **Base photo**:

@@ -8,11 +8,12 @@ use rohditor_edit::EditRecipe;
 use sha2::{Digest, Sha256};
 
 /// Version of the stages that run before a smart preview is stored. Raise it when one of them
-/// changes its pixels, so that existing smart previews count as out of date.
+/// changes its pixels, or the camera facts stored with them, so that existing smart previews count
+/// as out of date.
 ///
 /// One number instead of the algorithm versions themselves: those live in crates that the phone
 /// does not have. A test in `pipeline::smart_preview` fails when one of them changes without it.
-pub const SMART_PREVIEW_PIPELINE_VERSION: u32 = 1;
+pub const SMART_PREVIEW_PIPELINE_VERSION: u32 = 2;
 
 /// Hash of everything that decides a smart preview's pixels besides the RAW: the recipe sections
 /// that run before area reduction, the demosaic and [`SMART_PREVIEW_PIPELINE_VERSION`]. When it
@@ -105,7 +106,7 @@ mod tests {
             .collect();
         assert_eq!(
             hex,
-            "8b18a6484dcb1d1bc0d0e1315f19e8ba85389212b21e0ad616663901de739b61"
+            "6a4191a4716c6d937a3d3754eb588a79cb203c46046d928a27190e78c9ca3d8a"
         );
     }
 }

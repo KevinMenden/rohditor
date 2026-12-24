@@ -322,6 +322,40 @@ fn a_render_from_the_smart_preview_matches_the_one_from_the_raw() {
     }
 }
 
+/// The baseline exposure of a DNG brightens the photo as the Exposure slider would, from the RAW and
+/// from its smart preview file.
+#[test]
+fn the_baseline_exposure_is_applied_from_the_raw_and_from_the_smart_preview() {
+    let mut frame = gradient(300, 200);
+    let mut options = PreviewOptions::default();
+    options.render.demosaic = DemosaicAlgorithm::Bilinear;
+    let mut exposure = EditRecipe::default();
+    exposure.light.exposure_ev = 1.5;
+    let from_raw = |frame: &RawFrame, recipe: &EditRecipe| {
+        CpuPipeline::default()
+            .render_preview(frame, recipe, options)
+            .expect("render from RAW")
+            .image
+    };
+    let largest_difference = |left: &DisplayRgbImage<u8>, right: &DisplayRgbImage<u8>| {
+        (left.data().iter().zip(right.data()))
+            .map(|(left, right)| left.abs_diff(*right))
+            .max()
+    };
+    let expected = from_raw(&frame, &exposure);
+
+    frame.info.baseline_exposure = Some(1.5);
+    let recipe = EditRecipe::default();
+    let raw = from_raw(&frame, &recipe);
+    assert!(largest_difference(&raw, &expected) <= Some(1));
+
+    let developed = develop(&frame, &recipe);
+    assert_eq!(render(&developed, &recipe, 300), raw);
+    let bytes = encode_smart_preview(&developed).expect("encode");
+    let stored = decode_smart_preview(&bytes).expect("decode");
+    assert_eq!(stored.metadata().camera.baseline_exposure, Some(1.5));
+}
+
 #[test]
 fn a_smaller_render_has_the_requested_size() {
     let developed = develop(&gradient(300, 200), &EditRecipe::default());

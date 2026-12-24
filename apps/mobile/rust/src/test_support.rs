@@ -33,6 +33,7 @@ pub(crate) fn write_smart_preview(id: &PhotoId) {
                 values: vec![1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
                 origin: CameraMatrixOrigin::EmbeddedDng,
             }],
+            baseline_exposure: None,
         },
         source_orientation: Orientation::Rotate90,
         source_width: WIDTH * 2,

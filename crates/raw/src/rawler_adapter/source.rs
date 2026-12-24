@@ -142,11 +142,16 @@ pub(super) fn embedded_lens_correction(source: &RawSource) -> Option<EmbeddedLen
     lens_correction::read(&tiff)
 }
 
+/// No camera is this many stops off; a file that says so is wrong.
+const MAX_BASELINE_EXPOSURE: f32 = 16.0;
+
 /// The `BaselineExposure` of a DNG.
 pub(super) fn baseline_exposure(decoder: &dyn Decoder) -> Option<f32> {
     let root = decoder.ifd(WellKnownIFD::Root).ok()??;
     let stops = root.get_entry(DngTag::BaselineExposure)?.value.get_f32(0);
-    stops.ok()?.filter(|stops| stops.is_finite())
+    stops
+        .ok()?
+        .filter(|stops| stops.abs() <= MAX_BASELINE_EXPOSURE)
 }
 
 pub(super) fn tiff_ascii_tag(tiff: &GenericTiffReader, tag: ExifTag) -> Option<String> {

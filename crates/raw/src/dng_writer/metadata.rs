@@ -141,7 +141,7 @@ pub(super) fn add_color(ifd: &mut DirectoryWriter, info: &RawFileInfo) {
 }
 
 pub(super) fn add_baseline_exposure(ifd: &mut DirectoryWriter, info: &RawFileInfo) {
-    // Anything beyond this is no exposure, and would not fit the fraction.
+    // More would not fit the fraction.
     if let Some(stops) = info.baseline_exposure.filter(|stops| stops.abs() < 100.0) {
         ifd.add_tag(DngTag::BaselineExposure, signed_fraction(stops));
     }

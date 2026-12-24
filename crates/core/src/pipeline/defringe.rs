@@ -225,6 +225,7 @@ mod tests {
                 ],
                 origin: CameraMatrixOrigin::DecoderDatabase,
             }],
+            baseline_exposure: None,
         };
         let balance = WhiteBalanceGains {
             red: 2.5,
