@@ -128,6 +128,8 @@ rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$app/Contents/Frameworks"
 cp "$build_dir/$executable" "$app/Contents/MacOS/"
 cp "$project_root/assets/app-icons/violet.icns" "$app/Contents/Resources/Rohditor.icns"
+cp "$project_root/LICENSE" "$project_root/LICENSE-MPL-2.0" "$project_root/THIRD_PARTY_NOTICES.md" \
+    "$app/Contents/Resources/"
 copy_frameworks
 write_info_plist "$version"
 sign_app
