@@ -96,6 +96,12 @@ impl DiskEdit {
         )
     }
 
+    /// The recipe last read from or written to the sidecar. Never waits: `None` also while the
+    /// sidecar is being read or written.
+    pub(crate) fn known(&self) -> Option<EditRecipe> {
+        self.try_lock()?.known.clone()
+    }
+
     /// The edit that somebody else saved, once. From then on it is the known one. Never waits:
     /// while the sidecar is being read or written there is none yet.
     pub(crate) fn take_found(&self) -> Option<SavedEdit> {

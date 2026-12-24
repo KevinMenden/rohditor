@@ -62,7 +62,11 @@ pub fn build(sources: &DiagnosticsSources<'_>) -> Diagnostics {
         messages: DiagnosticsMessages {
             processor_note: sources.runtime.note().map(str::to_owned),
             startup_error: sources.runtime.startup_error().map(str::to_owned),
-            warning: document.and_then(|document| document.warning.clone()),
+            warning: document.and_then(|document| {
+                let warnings = [document.edit_warning(), document.warning.as_deref()];
+                let warnings: Vec<_> = warnings.into_iter().flatten().collect();
+                (!warnings.is_empty()).then(|| warnings.join(" "))
+            }),
             error: document.and_then(|document| document.error.clone()),
         },
     }

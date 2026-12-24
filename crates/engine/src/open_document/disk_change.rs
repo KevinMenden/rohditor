@@ -1,5 +1,7 @@
 //! Taking over an edit that somebody else saved in the open photo's sidecar.
 
+use rohditor_core::default_recipe;
+
 use super::OpenDocument;
 use crate::autosave::Autosave;
 use crate::tools::ActiveTool;
@@ -43,6 +45,14 @@ impl OpenDocument {
         changed
     }
 
+    /// The document was opened with an edit that could not be saved. It counts as unsaved work, so
+    /// that an edit found on disk does not replace it.
+    pub fn mark_unsaved(&mut self) {
+        let on_disk = self.disk.known().unwrap_or_else(|| default_recipe(None));
+        self.edits.mark_unsaved(on_disk);
+        self.follow_read_only();
+    }
+
     /// Stop or resume saving the unsaved work, depending on who wrote the edit on disk.
     fn follow_read_only(&mut self) {
         match self.disk.read_only() {
@@ -72,7 +82,6 @@ mod tests {
     use std::path::Path;
     use std::time::Instant;
 
-    use rohditor_core::default_recipe;
     use rohditor_edit::EditRecipe;
     use rohditor_sidecar::marks::MarksChange;
     use rohditor_sidecar::{
@@ -177,6 +186,41 @@ mod tests {
         assert!(document.edits.undo());
         assert!(document.load_disk_change(&mut tool));
         assert_eq!(document.edits.recipe(), &exposed(0.75));
+    }
+
+    #[test]
+    fn an_edit_that_could_not_be_saved_is_not_replaced_when_the_photo_is_opened_again() {
+        let folder = tempfile::tempdir().unwrap();
+        let (mut document, _) = open(folder.path());
+        document.edits.set_discrete(exposed(0.1));
+        save(&mut document);
+        let reopen = || {
+            let mut reopened = OpenDocument::opening(2, document.path.clone(), exposed(0.2), None)
+                .with_disk_edit(document.disk.clone());
+            reopened.mark_unsaved();
+            reopened
+        };
+        let mut reopened = reopen();
+        assert!(reopened.is_dirty());
+
+        let photo = document.photo_id();
+        let mut sidecar = WatchedSidecar::new(photo.clone(), document.disk.clone());
+        let path = save_recipe(&photo, &exposed(0.75)).unwrap();
+        assert!(sidecar.check());
+        assert!(!reopened.load_disk_change(&mut ActiveTool::default()));
+        assert_eq!(reopened.edits.recipe(), &exposed(0.2));
+        assert!(save(&mut reopened), "the other edit is a snapshot");
+
+        // A newer version's edit that the closed document already took.
+        let newer = fs::read_to_string(&path).unwrap().replacen(
+            "\"format_version\": ",
+            "\"format_version\": 9",
+            1,
+        );
+        fs::write(&path, newer).unwrap();
+        assert!(sidecar.check());
+        assert!(document.disk.take_found().is_some());
+        assert!(reopen().read_only);
     }
 
     #[test]

@@ -110,14 +110,18 @@ impl Saves {
         }
     }
 
-    /// Forget the edits of `id`, which is deleted, or say why that has to wait.
-    pub fn forget(&mut self, id: &PhotoId) -> Result<(), String> {
+    /// Says why `id` cannot be deleted yet, if something is still being written for it.
+    pub fn check_idle(&self, id: &PhotoId) -> Result<(), String> {
         let saving = self.queued.get(id).is_some_and(|save| save.error.is_none());
         if saving || self.changing_snapshots(id) {
             return Err("Its edits are still being saved, try again.".to_owned());
         }
-        self.queued.remove(id);
         Ok(())
+    }
+
+    /// Forget the edits of `id`, which is deleted.
+    pub fn forget(&mut self, id: &PhotoId) {
+        self.queued.remove(id);
     }
 
     /// Save when the debounce elapsed; returns when to ask again.
@@ -177,9 +181,7 @@ impl Saves {
             let latest = self.queued.get_mut(&id).filter(|queued| {
                 queued.job.revision == result.revision && queued.job.recipe == result.recipe
             });
-            let open = document
-                .as_deref_mut()
-                .filter(|open| open.id == result.document_id);
+            let open = document.as_deref_mut().filter(|open| open.photo_id() == id);
             match result.result {
                 Ok(written) => {
                     if latest.is_some() {
@@ -195,10 +197,16 @@ impl Saves {
                     });
                 }
                 Err(error) => {
+                    let is_latest = latest.is_some();
                     if let Some(latest) = latest {
                         latest.error = Some(error.clone());
                     }
                     match open {
+                        // It was closed and opened again before this save failed.
+                        Some(open) if is_latest && open.id != result.document_id => {
+                            open.mark_unsaved();
+                            open.error = Some(format!("Could not save edits: {error}"));
+                        }
                         Some(open) => open.error = Some(format!("Could not save edits: {error}")),
                         None => outcome.failed.push((id, error)),
                     }
@@ -364,7 +372,15 @@ mod tests {
         let recipe = saves.queued_recipe(&photo).expect("kept").clone();
         assert_eq!(recipe.light.exposure_ev, 0.5);
         let mut reopened = document(2, folder.join("a.ARW"), recipe.clone());
-        assert!(!reopened.is_dirty());
+        saves.save(&mut reopened);
+        finish(
+            &mut saves,
+            Some(&mut document(3, folder.join("b.ARW"), recipe.clone())),
+        );
+        let mut reopened = document(4, folder.join("a.ARW"), recipe.clone());
+        saves.retry();
+        finish(&mut saves, Some(&mut reopened));
+        assert!(reopened.is_dirty() && reopened.error.is_some());
         std::fs::remove_file(&folder).expect("remove the file");
         saves.save(&mut reopened);
         assert_eq!(finish(&mut saves, Some(&mut reopened)).written.len(), 1);
@@ -373,7 +389,7 @@ mod tests {
     }
 
     #[test]
-    fn a_photo_can_be_forgotten_once_nothing_is_written_for_it() {
+    fn a_photo_can_be_deleted_once_nothing_is_written_for_it() {
         let scratch = tempfile::tempdir().expect("scratch folder");
         let folder = scratch.path().join("card");
         let mut saves = Saves::start(Arc::new(|| ())).expect("start saving");
@@ -381,9 +397,8 @@ mod tests {
         let photo = edited.photo_id();
         expose(&mut edited, 0.5);
         saves.save(&mut edited);
-        assert!(saves.forget(&photo).is_err(), "the save would follow");
+        assert!(saves.check_idle(&photo).is_err(), "the save would follow");
         finish(&mut saves, None);
-        assert!(saves.forget(&photo).is_ok());
-        assert!(saves.queued_recipe(&photo).is_none());
+        assert!(saves.check_idle(&photo).is_ok());
     }
 }

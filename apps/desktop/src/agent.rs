@@ -261,6 +261,7 @@ impl AgentBridge {
                             defaults,
                             has_edits,
                             info: doc.info.clone(),
+                            read_only: doc.read_only,
                             frame: doc.frame.clone(),
                         }
                     });

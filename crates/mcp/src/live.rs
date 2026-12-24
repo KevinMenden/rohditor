@@ -54,6 +54,8 @@ pub struct LiveDocumentSnapshot {
     pub has_edits: bool,
     /// The RAW file's metadata, once the document has read it.
     pub info: Option<RawFileInfo>,
+    /// A newer version wrote the photo's sidecar, so `recipe` lacks what this one does not know.
+    pub read_only: bool,
     /// The decoded RAW, once the document has decoded it; renders reuse it instead of
     /// decoding the file again.
     pub frame: Option<Arc<RawFrame>>,
@@ -221,6 +223,12 @@ impl LiveHost {
             Ok(None)
         }
     }
+
+    /// The open document of `path`, for reading and changing its edits. There is none for a
+    /// photo edited in a newer version: the sidecar then says why it is refused.
+    fn active_editable(&self, path: &Path) -> Result<Option<LiveDocumentSnapshot>, HostError> {
+        Ok(self.active_matching(path)?.filter(|doc| !doc.read_only))
+    }
 }
 
 impl PhotoHost for LiveHost {
@@ -322,7 +330,7 @@ impl PhotoHost for LiveHost {
 
     fn edits(&self, photo: &Path, cancel: &CancellationToken) -> Result<PhotoEdits, HostError> {
         let path = self.resolve_photo(photo)?;
-        if let Some(doc) = self.active_matching(&path)? {
+        if let Some(doc) = self.active_editable(&path)? {
             return Ok(doc.edits());
         }
         self.disk.edits(&path, cancel)
@@ -338,7 +346,7 @@ impl PhotoHost for LiveHost {
         let path = self.resolve_photo(photo)?;
         for _ in 0..MAX_REVISION_RETRIES {
             checkpoint(cancel)?;
-            let Some(doc) = self.active_matching(&path)? else {
+            let Some(doc) = self.active_editable(&path)? else {
                 // Not open in the app: write sidecar on disk and notify the library.
                 let result = self.disk.change_recipe_on_disk(&path, change, cancel)?;
                 if result.changed {

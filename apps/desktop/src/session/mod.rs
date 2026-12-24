@@ -412,6 +412,9 @@ impl Session {
         if edit.read_only {
             document.mark_read_only();
         }
+        if self.saves.failure(&document.photo_id()).is_some() {
+            document.mark_unsaved();
+        }
         document
     }
 
@@ -463,8 +466,9 @@ impl Session {
         id: &rohditor_sidecar::PhotoId,
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
-        self.saves.forget(id)?;
+        self.saves.check_idle(id)?;
         rohditor_sidecar::delete_copy(id).map_err(|error| error.to_string())?;
+        self.saves.forget(id);
         if (self.document.as_ref()).is_some_and(|open| open.photo_id() == *id) {
             self.unload_document(cx);
         }
