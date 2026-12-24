@@ -48,7 +48,7 @@ dlls=("$build_dir"/*.dll)
 ((${#dlls[@]} > 0)) || fail "Expected ONNX Runtime's DLLs in $build_dir (copied there by the build)"
 [[ -e "$build_dir/webgpu_dawn.dll" ]] || fail "Expected webgpu_dawn.dll in $build_dir"
 cp "${dlls[@]}" "$stage/"
-cp LICENSE THIRD_PARTY_NOTICES.md README.md "$stage/"
+cp LICENSE LICENSE-MPL-2.0 THIRD_PARTY_NOTICES.md README.md "$stage/"
 
 # Run from the package directory so the archive holds `<name>/...` and no absolute path.
 (cd "$package_dir" && 7z a -tzip -bso0 -bsp0 "$name.zip" "$name")
