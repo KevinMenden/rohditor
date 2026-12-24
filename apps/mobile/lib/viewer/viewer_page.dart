@@ -192,7 +192,8 @@ class _ViewerPageState extends State<ViewerPage> with WidgetsBindingObserver {
       if (!mounted || before == null || !await before.isOutdated()) return;
       final photo = widget.photo;
       final open = await openPhoto(rawFile: photo.rawFile, copy: photo.copy);
-      if (!mounted || revision != _revision || before != _open) {
+      // A slider that is held still has a value that only [before] knows, in the same revision.
+      if (!mounted || _dragging || revision != _revision || before != _open) {
         return open.dispose();
       }
       setState(() {

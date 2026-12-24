@@ -446,6 +446,28 @@ void main() {
     expect(changes, 0);
   });
 
+  testWidgets('a sync does not take the value of a slider that is held still', (
+    tester,
+  ) async {
+    final photo = await showSliders(tester);
+    final slider = tester.getCenter(find.byType(Slider));
+    final finger = await tester.startGesture(slider);
+    await finger.moveBy(const Offset(40, 0));
+    await finger.moveBy(const Offset(40, 0));
+    await tester.pumpAndSettle();
+
+    rust.outdated = true;
+    sync.bringPhotos();
+    await tester.pumpAndSettle();
+    expect(photo.isDisposed, isFalse);
+
+    await finger.up();
+    await tester.pumpAndSettle();
+    expect(photo.exposure, greaterThan(0));
+    final exposure = photo.exposure.toStringAsFixed(1);
+    expect(rust.written, ['exposure $exposure, contrast 0.0']);
+  });
+
   testWidgets('a preview that is out of date is pointed out', (tester) async {
     await show(
       tester,
