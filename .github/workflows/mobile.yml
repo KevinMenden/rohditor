@@ -7,6 +7,7 @@ on:
     paths: &paths
       - "apps/mobile/**"
       - "crates/camera-profile/**"
+      - "crates/cloud/**"
       - "crates/color/**"
       - "crates/core/**"
       - "crates/detail/**"

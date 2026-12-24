@@ -27,6 +27,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       ._rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhotoPtr;
 
   @protected
+  AnyhowException dco_decode_AnyhowException(dynamic raw);
+
+  @protected
   OpenPhoto
   dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhoto(
     dynamic raw,
@@ -37,6 +40,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhoto(
     dynamic raw,
   );
+
+  @protected
+  FutureOr<String?> Function()
+  dco_decode_DartFn_Inputs__Output_opt_String_AnyhowException(dynamic raw);
+
+  @protected
+  Object dco_decode_DartOpaque(dynamic raw);
 
   @protected
   OpenPhoto
@@ -66,6 +76,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   int dco_decode_box_autoadd_u_32(dynamic raw);
 
   @protected
+  CloudError dco_decode_cloud_error(dynamic raw);
+
+  @protected
+  CloudFolder dco_decode_cloud_folder(dynamic raw);
+
+  @protected
+  CloudFolderContents dco_decode_cloud_folder_contents(dynamic raw);
+
+  @protected
   EditLock dco_decode_edit_lock(dynamic raw);
 
   @protected
@@ -78,13 +97,22 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   int dco_decode_i_32(dynamic raw);
 
   @protected
+  PlatformInt64 dco_decode_isize(dynamic raw);
+
+  @protected
   List<AdjustmentState> dco_decode_list_adjustment_state(dynamic raw);
+
+  @protected
+  List<CloudFolder> dco_decode_list_cloud_folder(dynamic raw);
 
   @protected
   List<Photo> dco_decode_list_photo(dynamic raw);
 
   @protected
   Uint8List dco_decode_list_prim_u_8_strict(dynamic raw);
+
+  @protected
+  String? dco_decode_opt_String(dynamic raw);
 
   @protected
   EditLock? dco_decode_opt_box_autoadd_edit_lock(dynamic raw);
@@ -120,6 +148,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BigInt dco_decode_usize(dynamic raw);
 
   @protected
+  AnyhowException sse_decode_AnyhowException(SseDeserializer deserializer);
+
+  @protected
   OpenPhoto
   sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhoto(
     SseDeserializer deserializer,
@@ -130,6 +161,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhoto(
     SseDeserializer deserializer,
   );
+
+  @protected
+  Object sse_decode_DartOpaque(SseDeserializer deserializer);
 
   @protected
   OpenPhoto
@@ -159,6 +193,17 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   int sse_decode_box_autoadd_u_32(SseDeserializer deserializer);
 
   @protected
+  CloudError sse_decode_cloud_error(SseDeserializer deserializer);
+
+  @protected
+  CloudFolder sse_decode_cloud_folder(SseDeserializer deserializer);
+
+  @protected
+  CloudFolderContents sse_decode_cloud_folder_contents(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   EditLock sse_decode_edit_lock(SseDeserializer deserializer);
 
   @protected
@@ -171,15 +216,24 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   int sse_decode_i_32(SseDeserializer deserializer);
 
   @protected
+  PlatformInt64 sse_decode_isize(SseDeserializer deserializer);
+
+  @protected
   List<AdjustmentState> sse_decode_list_adjustment_state(
     SseDeserializer deserializer,
   );
+
+  @protected
+  List<CloudFolder> sse_decode_list_cloud_folder(SseDeserializer deserializer);
 
   @protected
   List<Photo> sse_decode_list_photo(SseDeserializer deserializer);
 
   @protected
   Uint8List sse_decode_list_prim_u_8_strict(SseDeserializer deserializer);
+
+  @protected
+  String? sse_decode_opt_String(SseDeserializer deserializer);
 
   @protected
   EditLock? sse_decode_opt_box_autoadd_edit_lock(SseDeserializer deserializer);
@@ -219,6 +273,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BigInt sse_decode_usize(SseDeserializer deserializer);
 
   @protected
+  ffi.Pointer<wire_cst_list_prim_u_8_strict> cst_encode_AnyhowException(
+    AnyhowException raw,
+  ) {
+    // Codec=Cst (C-struct based), see doc to use other codecs
+    throw UnimplementedError();
+  }
+
+  @protected
   ffi.Pointer<wire_cst_list_prim_u_8_strict> cst_encode_String(String raw) {
     // Codec=Cst (C-struct based), see doc to use other codecs
     return cst_encode_list_prim_u_8_strict(utf8.encoder.convert(raw));
@@ -243,6 +305,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   }
 
   @protected
+  int cst_encode_isize(PlatformInt64 raw) {
+    // Codec=Cst (C-struct based), see doc to use other codecs
+    return raw.toInt();
+  }
+
+  @protected
   ffi.Pointer<wire_cst_list_adjustment_state> cst_encode_list_adjustment_state(
     List<AdjustmentState> raw,
   ) {
@@ -250,6 +318,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     final ans = wire.cst_new_list_adjustment_state(raw.length);
     for (var i = 0; i < raw.length; ++i) {
       cst_api_fill_to_wire_adjustment_state(raw[i], ans.ref.ptr[i]);
+    }
+    return ans;
+  }
+
+  @protected
+  ffi.Pointer<wire_cst_list_cloud_folder> cst_encode_list_cloud_folder(
+    List<CloudFolder> raw,
+  ) {
+    // Codec=Cst (C-struct based), see doc to use other codecs
+    final ans = wire.cst_new_list_cloud_folder(raw.length);
+    for (var i = 0; i < raw.length; ++i) {
+      cst_api_fill_to_wire_cloud_folder(raw[i], ans.ref.ptr[i]);
     }
     return ans;
   }
@@ -272,6 +352,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     final ans = wire.cst_new_list_prim_u_8_strict(raw.length);
     ans.ref.ptr.asTypedList(raw.length).setAll(0, raw);
     return ans;
+  }
+
+  @protected
+  ffi.Pointer<wire_cst_list_prim_u_8_strict> cst_encode_opt_String(
+    String? raw,
+  ) {
+    // Codec=Cst (C-struct based), see doc to use other codecs
+    return raw == null ? ffi.nullptr : cst_encode_String(raw);
   }
 
   @protected
@@ -311,6 +399,33 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     wireObj.maximum = cst_encode_f_64(apiObj.maximum);
     wireObj.neutral = cst_encode_f_64(apiObj.neutral);
     wireObj.changed = cst_encode_bool(apiObj.changed);
+  }
+
+  @protected
+  void cst_api_fill_to_wire_cloud_error(
+    CloudError apiObj,
+    wire_cst_cloud_error wireObj,
+  ) {
+    wireObj.sign_in_required = cst_encode_bool(apiObj.signInRequired);
+    wireObj.message = cst_encode_String(apiObj.message);
+  }
+
+  @protected
+  void cst_api_fill_to_wire_cloud_folder(
+    CloudFolder apiObj,
+    wire_cst_cloud_folder wireObj,
+  ) {
+    wireObj.id = cst_encode_String(apiObj.id);
+    wireObj.name = cst_encode_String(apiObj.name);
+  }
+
+  @protected
+  void cst_api_fill_to_wire_cloud_folder_contents(
+    CloudFolderContents apiObj,
+    wire_cst_cloud_folder_contents wireObj,
+  ) {
+    wireObj.id = cst_encode_String(apiObj.id);
+    wireObj.subfolders = cst_encode_list_cloud_folder(apiObj.subfolders);
   }
 
   @protected
@@ -359,6 +474,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  PlatformPointer cst_encode_DartFn_Inputs__Output_opt_String_AnyhowException(
+    FutureOr<String?> Function() raw,
+  );
+
+  @protected
+  PlatformPointer cst_encode_DartOpaque(Object raw);
+
+  @protected
   int
   cst_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhoto(
     OpenPhoto raw,
@@ -395,6 +518,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void cst_encode_unit(void raw);
 
   @protected
+  void sse_encode_AnyhowException(
+    AnyhowException self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void
   sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhoto(
     OpenPhoto self,
@@ -407,6 +536,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     OpenPhoto self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_DartFn_Inputs__Output_opt_String_AnyhowException(
+    FutureOr<String?> Function() self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_DartOpaque(Object self, SseSerializer serializer);
 
   @protected
   void
@@ -446,6 +584,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_box_autoadd_u_32(int self, SseSerializer serializer);
 
   @protected
+  void sse_encode_cloud_error(CloudError self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_cloud_folder(CloudFolder self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_cloud_folder_contents(
+    CloudFolderContents self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_edit_lock(EditLock self, SseSerializer serializer);
 
   @protected
@@ -458,8 +608,17 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_i_32(int self, SseSerializer serializer);
 
   @protected
+  void sse_encode_isize(PlatformInt64 self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_adjustment_state(
     List<AdjustmentState> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_cloud_folder(
+    List<CloudFolder> self,
     SseSerializer serializer,
   );
 
@@ -471,6 +630,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     Uint8List self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_opt_String(String? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_box_autoadd_edit_lock(
@@ -590,6 +752,19 @@ class RustLibWire implements BaseWire {
   late final _cst_new_list_adjustment_state = _cst_new_list_adjustment_statePtr
       .asFunction<ffi.Pointer<wire_cst_list_adjustment_state> Function(int)>();
 
+  ffi.Pointer<wire_cst_list_cloud_folder> cst_new_list_cloud_folder(int len) {
+    return _cst_new_list_cloud_folder(len);
+  }
+
+  late final _cst_new_list_cloud_folderPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Pointer<wire_cst_list_cloud_folder> Function(ffi.Int32)
+        >
+      >('frbgen_rohditor_mobile_cst_new_list_cloud_folder');
+  late final _cst_new_list_cloud_folder = _cst_new_list_cloud_folderPtr
+      .asFunction<ffi.Pointer<wire_cst_list_cloud_folder> Function(int)>();
+
   ffi.Pointer<wire_cst_list_photo> cst_new_list_photo(int len) {
     return _cst_new_list_photo(len);
   }
@@ -671,6 +846,34 @@ class RustLibWire implements BaseWire {
       );
   late final _store_dart_post_cobject = _store_dart_post_cobjectPtr
       .asFunction<void Function(DartPostCObjectFnType)>();
+
+  void wire__crate__api__list_cloud_folder(
+    int port_,
+    ffi.Pointer<wire_cst_list_prim_u_8_strict> id,
+    ffi.Pointer<ffi.Void> access_token,
+  ) {
+    return _wire__crate__api__list_cloud_folder(port_, id, access_token);
+  }
+
+  late final _wire__crate__api__list_cloud_folderPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Void Function(
+            ffi.Int64,
+            ffi.Pointer<wire_cst_list_prim_u_8_strict>,
+            ffi.Pointer<ffi.Void>,
+          )
+        >
+      >('frbgen_rohditor_mobile_wire__crate__api__list_cloud_folder');
+  late final _wire__crate__api__list_cloud_folder =
+      _wire__crate__api__list_cloud_folderPtr
+          .asFunction<
+            void Function(
+              int,
+              ffi.Pointer<wire_cst_list_prim_u_8_strict>,
+              ffi.Pointer<ffi.Void>,
+            )
+          >();
 
   void wire__crate__api__list_photos(
     int port_,
@@ -1056,6 +1259,49 @@ final class wire_cst_adjustment_state extends ffi.Struct {
     ..ref.changed = changed;
 }
 
+final class wire_cst_cloud_error extends ffi.Struct {
+  @ffi.Bool()
+  external bool sign_in_required;
+
+  external ffi.Pointer<wire_cst_list_prim_u_8_strict> message;
+
+  static ffi.Pointer<wire_cst_cloud_error> $allocate(
+    ffi.Allocator $allocator, {
+    required bool sign_in_required,
+    required ffi.Pointer<wire_cst_list_prim_u_8_strict> message,
+  }) => $allocator<wire_cst_cloud_error>()
+    ..ref.sign_in_required = sign_in_required
+    ..ref.message = message;
+}
+
+final class wire_cst_cloud_folder extends ffi.Struct {
+  external ffi.Pointer<wire_cst_list_prim_u_8_strict> id;
+
+  external ffi.Pointer<wire_cst_list_prim_u_8_strict> name;
+
+  static ffi.Pointer<wire_cst_cloud_folder> $allocate(
+    ffi.Allocator $allocator, {
+    required ffi.Pointer<wire_cst_list_prim_u_8_strict> id,
+    required ffi.Pointer<wire_cst_list_prim_u_8_strict> name,
+  }) => $allocator<wire_cst_cloud_folder>()
+    ..ref.id = id
+    ..ref.name = name;
+}
+
+final class wire_cst_cloud_folder_contents extends ffi.Struct {
+  external ffi.Pointer<wire_cst_list_prim_u_8_strict> id;
+
+  external ffi.Pointer<wire_cst_list_cloud_folder> subfolders;
+
+  static ffi.Pointer<wire_cst_cloud_folder_contents> $allocate(
+    ffi.Allocator $allocator, {
+    required ffi.Pointer<wire_cst_list_prim_u_8_strict> id,
+    required ffi.Pointer<wire_cst_list_cloud_folder> subfolders,
+  }) => $allocator<wire_cst_cloud_folder_contents>()
+    ..ref.id = id
+    ..ref.subfolders = subfolders;
+}
+
 final class wire_cst_edit_state extends ffi.Struct {
   external ffi.Pointer<wire_cst_list_adjustment_state> adjustments;
 
@@ -1087,6 +1333,21 @@ final class wire_cst_list_adjustment_state extends ffi.Struct {
     required ffi.Pointer<wire_cst_adjustment_state> ptr,
     required int len,
   }) => $allocator<wire_cst_list_adjustment_state>()
+    ..ref.ptr = ptr
+    ..ref.len = len;
+}
+
+final class wire_cst_list_cloud_folder extends ffi.Struct {
+  external ffi.Pointer<wire_cst_cloud_folder> ptr;
+
+  @ffi.Int32()
+  external int len;
+
+  static ffi.Pointer<wire_cst_list_cloud_folder> $allocate(
+    ffi.Allocator $allocator, {
+    required ffi.Pointer<wire_cst_cloud_folder> ptr,
+    required int len,
+  }) => $allocator<wire_cst_list_cloud_folder>()
     ..ref.ptr = ptr
     ..ref.len = len;
 }

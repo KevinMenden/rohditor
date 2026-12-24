@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../cloud/onedrive_account.dart';
+import '../cloud/onedrive_page.dart';
 import '../src/rust/api.dart';
 import '../viewer/viewer_page.dart';
 import 'photo_tile.dart';
@@ -13,10 +15,12 @@ class LibraryPage extends StatefulWidget {
     super.key,
     required this.photoFolder,
     required this.thumbnailFolder,
+    required this.account,
   });
 
   final String photoFolder;
   final String thumbnailFolder;
+  final OneDriveAccount account;
 
   @override
   State<LibraryPage> createState() => _LibraryPageState();
@@ -78,10 +82,29 @@ class _LibraryPageState extends State<LibraryPage> {
     );
   }
 
+  void _openOneDrive() {
+    unawaited(
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => OneDrivePage(account: widget.account),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Rohditor')),
+      appBar: AppBar(
+        title: const Text('Rohditor'),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.cloud_outlined),
+            tooltip: 'OneDrive',
+            onPressed: _openOneDrive,
+          ),
+        ],
+      ),
       body: SafeArea(
         child: RefreshIndicator(onRefresh: _read, child: _body()),
       ),

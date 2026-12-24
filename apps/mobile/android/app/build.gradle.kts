@@ -26,6 +26,8 @@ android {
         // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        // Opens the app again after the sign-in to OneDrive (lib/cloud/onedrive_config.dart).
+        manifestPlaceholders["appAuthRedirectScheme"] = "io.github.kevinmenden.rohditor"
     }
 
     buildTypes {

@@ -85,6 +85,13 @@ to get them, on Android with `adb pull`.
 
 The viewer logs how long each render took (`viewer: ...` in the output of `flutter run`).
 
+## Sign in to OneDrive
+
+The cloud button above the grid leads to the sign-in and the folder that holds the photos. The app
+does not sync that folder yet. The client ID and the other settings of the app registration are in
+`lib/cloud/onedrive_config.dart`; the redirect URI's scheme is also in
+`android/app/build.gradle.kts`. The iOS side is not tried yet (#607).
+
 ## Change the Rust API
 
 Dart sees the functions in `rust/src/api.rs`. After changing them, regenerate the bridge (it is

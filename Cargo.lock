@@ -6474,8 +6474,11 @@ dependencies = [
 name = "rohditor-mobile"
 version = "0.16.0"
 dependencies = [
+ "anyhow",
  "flutter_rust_bridge",
  "image",
+ "pollster 0.4.0",
+ "rohditor-cloud",
  "rohditor-core",
  "rohditor-edit",
  "rohditor-image",

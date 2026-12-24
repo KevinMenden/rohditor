@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 
+import 'cloud/onedrive_account.dart';
 import 'library/library_page.dart';
 import 'src/rust/frb_generated.dart';
 
@@ -11,8 +13,14 @@ Future<void> main() async {
   await RustLib.init();
   final photos = await _photoFolder();
   final cache = await getApplicationCacheDirectory();
+  final account = OneDriveAccount();
+  unawaited(account.load());
   runApp(
-    PhoneApp(photoFolder: photos.path, thumbnailFolder: '${cache.path}/thumbs'),
+    PhoneApp(
+      photoFolder: photos.path,
+      thumbnailFolder: '${cache.path}/thumbs',
+      account: account,
+    ),
   );
 }
 
@@ -31,10 +39,12 @@ class PhoneApp extends StatelessWidget {
     super.key,
     required this.photoFolder,
     required this.thumbnailFolder,
+    required this.account,
   });
 
   final String photoFolder;
   final String thumbnailFolder;
+  final OneDriveAccount account;
 
   @override
   Widget build(BuildContext context) {
@@ -44,6 +54,7 @@ class PhoneApp extends StatelessWidget {
       home: LibraryPage(
         photoFolder: photoFolder,
         thumbnailFolder: thumbnailFolder,
+        account: account,
       ),
     );
   }

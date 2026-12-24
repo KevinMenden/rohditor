@@ -10,9 +10,12 @@ publish.workspace = true
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+anyhow.workspace = true
 # Pinned exactly: the Dart package and the code generator must have the same version.
 flutter_rust_bridge = "=2.13.0"
 image.workspace = true
+pollster.workspace = true
+rohditor-cloud = { path = "../../../crates/cloud" }
 # Without `raw`, core has none of the RAW-side code the phone app must not contain.
 rohditor-core = { path = "../../../crates/core", default-features = false }
 rohditor-edit = { path = "../../../crates/edit" }

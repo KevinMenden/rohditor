@@ -26,6 +26,16 @@ class FakeRust implements RustLibApi {
   final written = <String>[];
   bool writes = true;
 
+  /// The subfolders of each folder in the cloud, by its id. The top one is `root`.
+  Map<String, List<CloudFolder>> cloudFolders = {};
+  CloudError? cloudError;
+
+  /// Holds back the lists asked for while it is set.
+  Future<void>? cloudHold;
+
+  /// The access tokens that lists were asked with.
+  final cloudTokens = <String?>[];
+
   void write(String what) {
     if (!writes) throw 'The disk is full';
     written.add(what);
@@ -58,6 +68,24 @@ class FakeRust implements RustLibApi {
   }) async {
     thumbnails.add(rawFile);
     return thumbnailPath;
+  }
+
+  @override
+  Future<CloudFolderContents> crateApiListCloudFolder({
+    String? id,
+    required FutureOr<String?> Function() accessToken,
+  }) async {
+    final hold = cloudHold;
+    final token = await accessToken();
+    if (token == null) {
+      throw const CloudError(signInRequired: true, message: 'Not signed in');
+    }
+    cloudTokens.add(token);
+    await hold;
+    final error = cloudError;
+    if (error != null) throw error;
+    final folder = id ?? 'root';
+    return CloudFolderContents(id: folder, subfolders: cloudFolders[folder]!);
   }
 
   @override

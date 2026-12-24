@@ -8,7 +8,7 @@ import 'open_photo.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// The Rohditor version the Rust library was built from.
 String version() => RustLib.instance.api.crateApiVersion();
@@ -51,6 +51,18 @@ Future<void> setLabel({
   rawFile: rawFile,
   copy: copy,
   label: label,
+);
+
+/// List a folder of the user's OneDrive, or the top folder without an id.
+///
+/// `access_token` is asked before every request. It returns null when the user has to sign in, and
+/// throws when it cannot get a token for now.
+Future<CloudFolderContents> listCloudFolder({
+  String? id,
+  required FutureOr<String?> Function() accessToken,
+}) => RustLib.instance.api.crateApiListCloudFolder(
+  id: id,
+  accessToken: accessToken,
 );
 
 /// Load a photo or virtual copy into memory to render it. It holds up to 53 MB until Dart
@@ -111,6 +123,69 @@ class AdjustmentState {
           maximum == other.maximum &&
           neutral == other.neutral &&
           changed == other.changed;
+}
+
+/// Why the cloud did not answer.
+class CloudError implements FrbException {
+  /// The cloud does not accept the sign-in. Otherwise trying again may help.
+  final bool signInRequired;
+
+  /// Text to show.
+  final String message;
+
+  const CloudError({required this.signInRequired, required this.message});
+
+  @override
+  int get hashCode => signInRequired.hashCode ^ message.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CloudError &&
+          runtimeType == other.runtimeType &&
+          signInRequired == other.signInRequired &&
+          message == other.message;
+}
+
+/// A folder in the cloud.
+class CloudFolder {
+  final String id;
+  final String name;
+
+  const CloudFolder({required this.id, required this.name});
+
+  @override
+  int get hashCode => id.hashCode ^ name.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CloudFolder &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          name == other.name;
+}
+
+/// What the folder picker shows of a folder.
+class CloudFolderContents {
+  /// The folder's own id, which the top folder is only known by after it was listed.
+  final String id;
+
+  /// By name.
+  final List<CloudFolder> subfolders;
+
+  const CloudFolderContents({required this.id, required this.subfolders});
+
+  @override
+  int get hashCode => id.hashCode ^ subfolders.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CloudFolderContents &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          subfolders == other.subfolders;
 }
 
 /// Why a photo can be shown but not edited, rated or labelled.
