@@ -3,6 +3,7 @@ name = "rohditor-plugin"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license = "MPL-2.0"
 publish.workspace = true
 
 [dependencies]

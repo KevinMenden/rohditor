@@ -3,6 +3,7 @@ name = "rohditor-retouch"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license = "MPL-2.0"
 publish.workspace = true
 description = "Spot heal and clone on scene-linear RGB images, and the choice of a source patch for a spot"
 
