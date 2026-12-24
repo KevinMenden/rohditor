@@ -171,6 +171,28 @@ impl Run<'_> {
         }
         Ok(())
     }
+
+    /// Delete the smart previews that the state does not know as downloaded. They are left when it
+    /// was lost, or when the app was stopped before it saved the state, and would otherwise never
+    /// be updated or count toward the limit.
+    pub(super) fn remove_unknown_previews(&self) -> Result<(), SyncError> {
+        let folder = self.target.folder;
+        let failed = |source| SyncError::Io {
+            path: folder.to_owned(),
+            source,
+        };
+        for entry in fs::read_dir(folder).map_err(failed)? {
+            let name = entry.map_err(failed)?.file_name();
+            let Some(name) = name.to_str() else { continue };
+            let mut known = self.state.previews.values();
+            if FileKind::of(name) == Some(FileKind::SmartPreview)
+                && !known.any(|known| known.name == name && known.downloaded.is_some())
+            {
+                remove_file(&self.path(name))?;
+            }
+        }
+        Ok(())
+    }
 }
 
 /// Delete a file that may be gone already.

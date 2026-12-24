@@ -105,3 +105,22 @@ fn a_smart_preview_that_was_deleted_here_is_downloaded_again() {
     phone.fetch(&cloud, NAMES[0]).unwrap();
     assert_eq!(phone.read(NAMES[0]).unwrap(), b"first");
 }
+
+#[test]
+fn smart_previews_that_a_lost_state_does_not_know_are_removed() {
+    let (mut phone, cloud) = (Phone::new(), MemoryStorage::default());
+    let gone = cloud.put("a.ARW.rohsmart", &[1; 600]);
+    cloud.put("b.ARW.rohsmart", &[2; 300]);
+    phone.sync(&cloud);
+    phone.state = SyncState::default();
+    cloud.remove(&gone);
+    cloud.put("c.ARW.rohsmart", &[3; 600]);
+
+    // Until the cloud can be reached, they can still be opened.
+    cloud.set_offline(true);
+    assert!(phone.try_sync(&cloud).is_err());
+    assert_eq!(phone.names(), ["a.ARW.rohsmart", "b.ARW.rohsmart"]);
+    cloud.set_offline(false);
+    phone.sync(&cloud);
+    assert_eq!(phone.names(), ["b.ARW.rohsmart", "c.ARW.rohsmart"]);
+}
