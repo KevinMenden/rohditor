@@ -18,6 +18,7 @@
 - [Snapshots](editing/snapshots.md)
 - [Virtual copies](editing/virtual-copies.md)
 - [Undo and compare](editing/undo-and-compare.md)
+- [How edits are saved](editing/saving.md)
 
 # Library and export
 

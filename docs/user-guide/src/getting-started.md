@@ -26,18 +26,10 @@ including how to get past the first-launch warning on macOS and Windows.
 ## Tips
 
 - Rohditor never changes your RAW files. Your edits are saved automatically in a small `.rohdit`
-  file, the sidecar, next to each photo. Move it along with the photo.
-- If a sidecar is damaged, its photo opens without your edits and a notice says so. When you then
-  change the photo, Rohditor keeps the damaged file next to it, with `.unreadable` added to its name.
+  file, the sidecar, next to each photo. Move it along with the photo. See
+  [How edits are saved](editing/saving.md).
 - Thumbnails show your edits too, a moment after they are saved. Photos you have not edited show the
   camera's own picture.
-- When a cloud folder or another program changes the open photo's sidecar, Rohditor loads that edit
-  and tells you, and undo brings yours back. If you had unsaved changes, yours stay and the other
-  edit becomes a [snapshot](editing/snapshots.md).
-- A photo that was last edited in a newer Rohditor opens with a notice at the bottom, and your
-  changes to it are not saved. Update Rohditor to go on editing it. The same happens when a newer
-  Rohditor saves the photo while you have unsaved changes: they stay on screen, but are not saved.
-  Until you update, you also cannot export the photo, copy its settings or save them as a preset.
 - <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes a step, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> redoes
   it.
 - Scroll over the photo to zoom and drag to move it. Double-click to fit it to the window again.
