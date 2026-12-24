@@ -164,7 +164,7 @@ impl DevelopPanel {
     fn section_header(&self, section: RecipeSection, changed: bool, cx: &mut Context<Self>) -> Div {
         let header = Header {
             control: Control::Section(section),
-            title: section.label(),
+            title: section.label().into(),
             id: format!("{section:?}").into(),
             changed,
         };

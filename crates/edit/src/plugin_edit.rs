@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use crate::EditError;
 
 /// Longest id (instance, plugin, contribution or parameter) in bytes; the manifest's limit.
-const MAX_ID_LEN: usize = 64;
+pub(crate) const MAX_ID_LEN: usize = 64;
 /// Longest plugin version in bytes; the manifest's limit.
 const MAX_VERSION_LEN: usize = 32;
 

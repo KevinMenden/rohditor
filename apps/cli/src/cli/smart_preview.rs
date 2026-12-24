@@ -7,7 +7,7 @@ use anyhow::{Result, bail};
 use clap::Args;
 use rohditor_app_dirs::AppDirs;
 use rohditor_catalog::list_folder;
-use rohditor_core::CancellationToken;
+use rohditor_core::{CancellationToken, RenderOptions};
 use rohditor_demosaic::DemosaicAlgorithm;
 use rohditor_engine::noise_cache::NoiseCache;
 use rohditor_engine::pipeline::session_pipeline;
@@ -53,7 +53,10 @@ pub(super) fn smart_preview(arguments: &SmartPreviewArguments) -> Result<()> {
     let previews = SmartPreviews {
         pipeline: session_pipeline(neural),
         decoder: Arc::new(RawlerDecoder::default()),
-        demosaic,
+        render_options: RenderOptions {
+            demosaic,
+            ..settings.render_options()
+        },
         // As in the editor, so that it does not write the files again.
         automatic_noise_reduction: settings.auto_noise_reduction(),
         noise_cache: directories.noise_cache().map(NoiseCache::new),

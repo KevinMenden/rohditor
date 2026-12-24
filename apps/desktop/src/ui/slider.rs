@@ -3,7 +3,7 @@
 use rohditor_edit::ParameterRange;
 
 /// How a value is written next to its label.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Format {
     /// `+0.35 EV`
     Stops,
@@ -25,6 +25,9 @@ pub enum Format {
     Angle,
     /// `2`
     Count,
+    /// A plain number on a grid of this step from the start of the range, with the decimals the
+    /// step and the start need: `0.35`
+    Step(f32),
 }
 
 impl Format {
@@ -40,6 +43,13 @@ impl Format {
             // `+ 0.0` turns a negative zero, which would read "-0.00°", positive.
             Self::Angle => format!("{:.2}°", (value * 100.0).round() / 100.0 + 0.0),
             Self::Count => format!("{value:.0}"),
+            Self::Step(step) => {
+                let decimals = decimals(step).max(decimals(range.minimum));
+                let scale = 10_f64.powi(decimals as i32);
+                // As for the angle.
+                let rounded = (f64::from(value) * scale).round() / scale + 0.0;
+                format!("{rounded:.decimals$}")
+            }
             Self::Percent => {
                 let percent = ((value - range.neutral) * 100.0).round();
                 // Avoid "-0".
@@ -69,7 +79,8 @@ impl Format {
             | Self::Factor
             | Self::Pixels
             | Self::Degrees
-            | Self::Angle => number,
+            | Self::Angle
+            | Self::Step(_) => number,
             Self::Count => number.round(),
             Self::Amount | Self::Size => number / 100.0,
             Self::Percent => number / 100.0 + range.neutral,
@@ -78,21 +89,30 @@ impl Format {
     }
 
     /// What an arrow key changes.
-    pub const fn step(self) -> f64 {
+    pub fn step(self) -> f64 {
         match self {
             Self::Stops => 0.05,
             Self::Kelvin => 50.0,
             Self::Percent | Self::Amount | Self::Factor | Self::Pixels | Self::Angle => 0.01,
             Self::Size => 0.001,
             Self::Degrees | Self::Count => 1.0,
+            Self::Step(step) => decimal(step),
         }
     }
 
     /// The value `steps` away, on a multiple of the step.
     pub fn stepped(self, range: ParameterRange, value: f32, steps: i8) -> f32 {
-        let neutral = f64::from(range.neutral);
-        let position = (f64::from(value) - neutral) / self.step();
-        let next = (position + f64::from(steps)).round() * self.step() + neutral;
+        let start = match self {
+            Self::Step(_) => decimal(range.minimum),
+            _ => f64::from(range.neutral),
+        };
+        let position = (f64::from(value) - start) / self.step();
+        let next = (position + f64::from(steps)).round() * self.step() + start;
+        // Counted from the start, a neutral value such as 0 can be missed by a rounding error.
+        let neutral = decimal(range.neutral);
+        if (next - neutral).abs() < self.step() * 1e-6 {
+            return range.neutral;
+        }
         (next as f32).clamp(range.minimum, range.maximum)
     }
 
@@ -112,6 +132,18 @@ impl Format {
             _ => track,
         }
     }
+}
+
+/// The decimal number that `value` was written as, such as 0.01 rather than the nearest `f32`.
+fn decimal(value: f32) -> f64 {
+    value.to_string().parse().unwrap_or(f64::from(value))
+}
+
+/// How many decimals `step` is written with, up to four.
+fn decimals(step: f32) -> usize {
+    let written = step.to_string();
+    let decimals = written.split_once('.').map_or(0, |(_, after)| after.len());
+    decimals.min(4)
 }
 
 /// Colors along a track.
@@ -242,6 +274,41 @@ mod tests {
         let kelvin = |value, steps| Format::Kelvin.stepped(TEMPERATURE_RANGE, value, steps);
         assert_eq!(kelvin(kelvin(5_500.0, 1), -1), 5_500.0);
         assert!(kelvin(4_918.0, 1) > 4_918.0 && kelvin(4_918.0, -1) < 4_918.0);
+    }
+
+    #[test]
+    fn declared_steps_count_from_the_start_and_set_the_decimals() {
+        let range = ParameterRange {
+            minimum: -2.0,
+            maximum: 3.0,
+            neutral: 0.2627,
+        };
+        let format = Format::Step(0.01);
+        assert_eq!(format.label(0.2627, range), "0.26");
+        assert_eq!(format.label(-0.001, range), "0.00");
+        assert_eq!(format.stepped(range, 0.2627, 1), 0.27);
+        assert_eq!(format.stepped(range, 0.27, 1), 0.28);
+        assert_eq!(format.stepped(range, 2.999, 10), 3.0);
+        assert_eq!(format.parse("0,5", range), Some(0.5));
+        assert_eq!(Format::Step(1.0).label(34.6, range), "35");
+        assert_eq!(Format::Step(0.25).label(0.5, range), "0.50");
+        assert_eq!(Format::Step(1.0 / 3.0).label(1.0, range), "1.0000");
+
+        let from_half = ParameterRange {
+            minimum: 0.5,
+            maximum: 3.5,
+            neutral: 1.5,
+        };
+        assert_eq!(Format::Step(1.0).label(1.5, from_half), "1.5");
+        assert_eq!(Format::Step(1.0).stepped(from_half, 1.5, 1), 2.5);
+
+        let around_zero = ParameterRange {
+            minimum: -0.3,
+            maximum: 0.3,
+            neutral: 0.0,
+        };
+        assert_eq!(Format::Step(0.1).stepped(around_zero, 0.1, -1), 0.0);
+        assert_eq!(Format::Step(0.1).stepped(around_zero, 0.02, 0), 0.0);
     }
 
     #[test]

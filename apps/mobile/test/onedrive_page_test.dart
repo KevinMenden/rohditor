@@ -42,7 +42,7 @@ void main() {
       ..syncRoot = Directory.systemTemp.createTempSync('rohditor')
       ..onSync = null
       ..syncs.clear()
-      ..syncStatus = const SyncStatus(pending: []);
+      ..syncStatus = const SyncStatus(pending: [], previewsInCloud: []);
     sync = PhotoSync(account: account, root: '/cloud', localFolder: '/photos');
   });
   tearDown(() {
@@ -193,6 +193,7 @@ void main() {
       ..onSync = null
       ..syncStatus = SyncStatus(
         pending: const [],
+        previewsInCloud: const [],
         lastSuccess: today.millisecondsSinceEpoch ~/ 1000,
       );
     await tap(tester, 'Sync now');
@@ -208,7 +209,10 @@ void main() {
     rust
       ..onSync = ((_) async =>
           syncOutcome(end: SyncEnd.failed, error: 'No connection'))
-      ..syncStatus = const SyncStatus(pending: ['a.ARW.rohdit']);
+      ..syncStatus = const SyncStatus(
+        pending: ['a.ARW.rohdit'],
+        previewsInCloud: [],
+      );
     await tap(tester, 'Sync now');
     expect(find.text('1 photo waiting to sync'), findsOneWidget);
     expect(find.textContaining('No connection'), findsOneWidget);

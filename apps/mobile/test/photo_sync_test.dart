@@ -27,7 +27,9 @@ void main() {
       ..syncRoot = Directory.systemTemp.createTempSync('rohditor')
       ..onSync = null
       ..syncs.clear()
-      ..syncStatus = const SyncStatus(pending: []);
+      ..fetched.clear()
+      ..onFetch = null
+      ..syncStatus = const SyncStatus(pending: [], previewsInCloud: []);
     appAuth = FakeAppAuth();
     account = OneDriveAccount(appAuth: appAuth, now: () => appAuth.now);
     sync = PhotoSync(account: account, root: '/cloud', localFolder: '/photos');
@@ -93,6 +95,16 @@ void main() {
     expect(rust.syncs, hasLength(2), reason: 'it worked');
   });
 
+  testWidgets('a sync that only made a conflict copy changed the photos', (
+    tester,
+  ) async {
+    await start(
+      tester,
+      (_) async => syncOutcome(conflictCopies: ['a.ARW.conflict-x.rohdit']),
+    );
+    expect(sync.photosVersion, 1);
+  });
+
   testWidgets('what changes during a sync gets one more', (tester) async {
     final done = Completer<SyncOutcome>();
     await start(tester, (_) => done.future);
@@ -138,6 +150,87 @@ void main() {
     expect(tokens, ['access 1', 'access 2']);
     expect(sync.photosVersion, 1, reason: 'the refused run brought one');
     expect(sync.error, isNull);
+  });
+
+  Photo photo(SmartPreviewStatus status) => Photo(
+    rawFile: '/photos/a.ARW',
+    name: 'a.ARW',
+    rating: 0,
+    smartPreview: status,
+    otherVersions: 0,
+  );
+
+  testWidgets('a sync makes way for a download and goes on after it', (
+    tester,
+  ) async {
+    await start(tester, (s) async {
+      while (!s.cancelled && rust.fetched.isEmpty) {
+        await Future<void>.delayed(const Duration(milliseconds: 1));
+      }
+      return syncOutcome(
+        end: s.cancelled ? SyncEnd.cancelled : SyncEnd.finished,
+      );
+    });
+    final download = Completer<void>();
+    rust.onFetch = () => download.future;
+    final opened = sync.openPreview(photo(SmartPreviewStatus.inCloud));
+    await tester.pump(const Duration(milliseconds: 5));
+    expect(rust.syncs.single.cancelled, isTrue);
+    unawaited(sync.sync());
+    await tester.pump(const Duration(milliseconds: 5));
+    expect(rust.syncs, hasLength(1), reason: 'it waits for the download');
+
+    rust.syncStatus = const SyncStatus(pending: ['b'], previewsInCloud: []);
+    download.complete();
+    await opened;
+    expect(sync.status?.pending, ['b']);
+    await tester.pump(const Duration(milliseconds: 5));
+    expect(rust.syncs.length, greaterThan(1));
+    expect(sync.syncing, isFalse);
+  });
+
+  testWidgets('a sync waits for all downloads, also later ones', (
+    tester,
+  ) async {
+    await start(tester);
+    final downloads = [Completer<void>(), Completer<void>()];
+    rust.onFetch = () => downloads[rust.fetched.length - 1].future;
+    final first = sync.openPreview(photo(SmartPreviewStatus.inCloud));
+    await tester.pump();
+    unawaited(sync.sync());
+    await tester.pump();
+    final second = sync.openPreview(photo(SmartPreviewStatus.inCloud));
+    downloads[0].complete();
+    await first;
+    await tester.pump();
+    expect(rust.fetched, hasLength(2));
+    expect(rust.syncs, hasLength(1), reason: 'the second one still runs');
+    downloads[1].complete();
+    await second;
+    await tester.pump();
+    expect(rust.syncs.length, greaterThan(1));
+    expect(sync.syncing, isFalse);
+  });
+
+  testWidgets('a download that fails says why and lets syncs go on', (
+    tester,
+  ) async {
+    await start(tester);
+    rust.onFetch = () async =>
+        throw const CloudError(signInRequired: false, message: 'Offline');
+    await expectLater(
+      sync.openPreview(photo(SmartPreviewStatus.inCloud)),
+      throwsA('Offline'),
+    );
+    await tester.pump();
+    expect(rust.syncs, hasLength(2));
+  });
+
+  testWidgets('a photo that is here is only noted as used', (tester) async {
+    await start(tester);
+    await sync.openPreview(photo(SmartPreviewStatus.current));
+    expect(rust.fetched, ['/photos/a.ARW']);
+    expect(rust.syncs, hasLength(1));
   });
 
   testWidgets('a lost sign-in leads back to the local folder', (tester) async {

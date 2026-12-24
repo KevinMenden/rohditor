@@ -10,10 +10,11 @@ use rohditor_cloud::{
     CloudStorage, SkipReason, Skipped, StateError, StorageError, SyncError, SyncFolder, SyncReport,
     SyncState,
 };
+use rohditor_smartpreview::smart_preview_path;
 use sha2::{Digest, Sha256};
 
 use crate::api::{
-    CloudSyncSettings, SkippedSidecar, SyncEnd, SyncOutcome, SyncSkipReason, SyncStatus,
+    CloudError, CloudSyncSettings, SkippedSidecar, SyncEnd, SyncOutcome, SyncSkipReason, SyncStatus,
 };
 
 /// Held from loading the state to saving it. The app and its background work may both want to sync,
@@ -81,10 +82,43 @@ impl CloudSync {
         let _syncing = self.wait_for_others()?;
         let mut state = self.load_state()?;
         let folder = self.photo_folder();
-        let result = (self.sync_folder(&folder)).sync(&mut state, report, &self.cancelled);
+        let save = |state: &SyncState| {
+            // If this fails, so does the last save below, which says so.
+            let _ = state.save(&self.state_file());
+        };
+        let result = (self.sync_folder(&folder)).sync(&mut state, report, &save, &self.cancelled);
         // Also after a failed or cancelled sync, so that the next one only does the rest.
         state.save(&self.state_file())?;
         Ok(result?)
+    }
+
+    /// Get the smart preview of `raw_file` from the cloud if it is not here, and note that it is
+    /// used, so that others make room first.
+    pub(crate) fn fetch(&self, raw_file: &Path) -> Result<(), CloudSyncError> {
+        let Some(path) = smart_preview_path(raw_file) else {
+            return Ok(());
+        };
+        let is_here = path.exists();
+        let _syncing = if is_here {
+            // Not worth waiting for only to note the use.
+            match SYNCING.try_lock() {
+                Ok(guard) => guard,
+                Err(TryLockError::Poisoned(guard)) => guard.into_inner(),
+                Err(TryLockError::WouldBlock) => return Ok(()),
+            }
+        } else {
+            self.wait_for_others()?
+        };
+        let mut state = self.load_state()?;
+        let folder = self.photo_folder();
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        let result = self.sync_folder(&folder).fetch_preview(&mut state, &name);
+        state.save(&self.state_file())?;
+        match result {
+            // The state was lost. The next sync finds the file.
+            Err(SyncError::UnknownPreview(_)) if is_here => Ok(()),
+            result => Ok(result.map(drop)?),
+        }
     }
 
     fn wait_for_others(&self) -> Result<MutexGuard<'static, ()>, SyncError> {
@@ -111,6 +145,7 @@ impl CloudSync {
             last_success: state
                 .last_success()
                 .and_then(|seconds| i64::try_from(seconds).ok()),
+            previews_in_cloud: state.previews_not_here().map(str::to_owned).collect(),
         })
     }
 
@@ -146,6 +181,15 @@ impl CloudSyncError {
             Self::Sync(SyncError::Cancelled) => SyncEnd::Cancelled,
             Self::Sync(SyncError::Storage(StorageError::SignInRequired)) => SyncEnd::SignInRequired,
             _ => SyncEnd::Failed,
+        }
+    }
+}
+
+impl From<CloudSyncError> for CloudError {
+    fn from(error: CloudSyncError) -> Self {
+        Self {
+            sign_in_required: error.end() == SyncEnd::SignInRequired,
+            message: error.to_string(),
         }
     }
 }
@@ -271,6 +315,49 @@ mod tests {
 
         let again = phone.sync();
         assert!(again.pulled.is_empty() && again.smart_previews.is_empty());
+    }
+
+    #[test]
+    fn a_smart_preview_beyond_the_limit_comes_when_its_photo_is_opened() {
+        let phone = Phone::new();
+        phone.cloud.put("a.ARW.rohsmart", &[1; 600_000]);
+        phone.cloud.put("b.ARW.rohsmart", &[2; 600_000]);
+        phone.sync();
+        assert_eq!(phone.status().previews_in_cloud, ["b.ARW.rohsmart"]);
+
+        let (a, b) = (phone.folder().join("a.ARW"), phone.folder().join("b.ARW"));
+        phone.cloud.set_offline(true);
+        phone.session().fetch(&a).expect("it is here");
+        phone.session().fetch(&b).expect_err("offline");
+        phone.cloud.set_offline(false);
+        phone.session().fetch(&b).expect("fetch");
+        assert!(phone.folder().join("b.ARW.rohsmart").exists());
+        // It made room, and a sync does not undo that.
+        phone.sync();
+        assert_eq!(phone.status().previews_in_cloud, ["a.ARW.rohsmart"]);
+    }
+
+    #[test]
+    fn using_the_other_version_of_a_conflict_reaches_the_cloud() {
+        let phone = Phone::new();
+        phone.cloud.put(SIDECAR, &sidecar(0.0));
+        phone.sync();
+        phone.expose(1.0);
+        phone.cloud.put(SIDECAR, &sidecar(-1.0));
+        phone.sync();
+        let winner = phone.exposure();
+
+        rohditor_sidecar::use_conflict_copy(&phone.photo(), "Pixel 9").expect("use");
+        assert_eq!(phone.exposure(), -winner);
+        assert!(
+            rohditor_sidecar::delete_conflict_copies(&phone.photo(), 1, |_| true).expect("keep")
+        );
+        assert!(phone.sync().conflict_copies.is_empty());
+        assert_eq!(phone.cloud.names(), [SIDECAR]);
+        assert_eq!(
+            phone.cloud.contents(SIDECAR),
+            fs::read(phone.folder().join(SIDECAR)).ok()
+        );
     }
 
     #[test]

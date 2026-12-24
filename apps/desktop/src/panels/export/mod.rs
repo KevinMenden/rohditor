@@ -479,16 +479,6 @@ impl ExportDialog {
 
     fn switches(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let options = &self.options;
-        // A batch chooses what to do about existing files with its own control.
-        let overwrite = self.batch.is_none().then(|| {
-            self.flag(
-                cx,
-                "overwrite",
-                "Allow replacing an existing file",
-                options.overwrite,
-                |options| options.overwrite ^= true,
-            )
-        });
         div()
             .flex()
             .flex_col()
@@ -513,7 +503,6 @@ impl ExportDialog {
                 options.descriptive_metadata,
                 |options| options.descriptive_metadata ^= true,
             ))
-            .children(overwrite)
     }
 }
 

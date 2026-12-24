@@ -26,9 +26,11 @@ use crate::presets::{self, PackListing};
 use crate::settings::AppSettings;
 use crate::staging;
 
+mod adjustments;
 mod install;
 mod recipe_check;
 
+pub use adjustments::{PluginAdjustment, default_value, param_value};
 pub use install::{PluginUpdate, StagedPlugin, remove_plugin, remove_plugin_if_unchanged};
 pub use recipe_check::PluginEditWarning;
 

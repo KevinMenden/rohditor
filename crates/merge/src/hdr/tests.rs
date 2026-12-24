@@ -1,9 +1,9 @@
 //! Merges of synthetic brackets, compared with the light of the scene.
 
-use rohditor_raw::{RationalValue, RawFrame};
+use rohditor_raw::{ImageRect, RationalValue, RawFileInfo, RawFrame};
 
 use super::HdrMerge;
-use crate::test_support::{BLACK, DISC_RADIUS, Scene, WHITE};
+use crate::test_support::{BLACK, DISC_RADIUS, Layout, Scene, WHITE};
 use crate::{MergeError, Mismatch, bracket_order};
 
 const WIDTH: usize = 900;
@@ -26,11 +26,20 @@ fn photo(scene: Scene, exposure: f32) -> RawFrame {
 }
 
 fn photo_stating(scene: Scene, exposure: f32, stated: f32) -> RawFrame {
+    photo_stating_in(scene, exposure, stated, Layout::default())
+}
+
+/// `scene` with `exposure` times the light of the base, on a sensor with `layout`.
+fn photo_in(scene: Scene, exposure: f32, layout: Layout) -> RawFrame {
+    photo_stating_in(scene, exposure, exposure, layout)
+}
+
+fn photo_stating_in(scene: Scene, exposure: f32, stated: f32, layout: Layout) -> RawFrame {
     let mut frame = Scene {
         light: scene.light * exposure,
         ..scene
     }
-    .frame(WIDTH, HEIGHT);
+    .frame_with(WIDTH, HEIGHT, layout);
     frame.info.capture.iso = Some(100);
     frame.info.capture.exposure_time = Some(RationalValue {
         numerator: (stated * 10_000.0).round() as u32,
@@ -60,9 +69,7 @@ fn merge(base: &RawFrame, frames: &[RawFrame]) -> RawFrame {
 
 /// The base with 2 stops less and 2 stops more.
 fn merged_bracket(scene: Scene) -> (RawFrame, RawFrame) {
-    let base = photo(handheld(scene, 0.0), 1.0);
-    let dark = photo(handheld(scene, 1.0), 0.25);
-    let light = photo(handheld(scene, 2.0), 4.0);
+    let [dark, base, light] = bracket_in(scene, Layout::default());
     let merged = merge(&base, &[dark, light]);
     (base, merged)
 }
@@ -75,23 +82,89 @@ struct Sample {
     light: f32,
 }
 
+/// The black level of the photosite at (`x`, `y`), from the levels in the metadata.
+fn black_at(info: &RawFileInfo, x: usize, y: usize) -> f32 {
+    let levels = &info.black_levels;
+    levels.values[y % levels.repeat_height * levels.repeat_width + x % levels.repeat_width]
+}
+
 /// The samples of `frame` with the light of `scene`, without the rim that not all frames show.
 fn samples(frame: &RawFrame, scene: &Scene) -> Vec<Sample> {
-    let black = frame.info.black_levels.values[0];
     let white = frame.info.baseline_exposure.unwrap_or(0.0).exp2();
-    let scale = white / (frame.info.white_levels[0] - black);
     let rim = 40;
     let truth = scene.samples(WIDTH, HEIGHT);
     (truth.zip(frame.mosaic.iter()).enumerate())
-        .map(|(i, (truth, &sample))| Sample {
-            at: [i % WIDTH, i / WIDTH],
-            truth,
-            light: (f32::from(sample) - black) * scale,
+        .map(|(i, (truth, &sample))| {
+            let at = [i % WIDTH, i / WIDTH];
+            let black = black_at(&frame.info, at[0], at[1]);
+            let scale = white / (frame.info.white_levels[0] - black);
+            Sample {
+                at,
+                truth,
+                light: (f32::from(sample) - black) * scale,
+            }
         })
         .filter(|Sample { at: [x, y], .. }| {
             (rim..WIDTH - rim).contains(x) && (rim..HEIGHT - rim).contains(y)
         })
         .collect()
+}
+
+/// The same samples with their truth in the units of a base exposed `exposure` times as much.
+fn in_base_units(mut samples: Vec<Sample>, exposure: f32) -> Vec<Sample> {
+    for sample in &mut samples {
+        sample.truth *= exposure;
+    }
+    samples
+}
+
+/// The active area of [`offset_layout`]: it starts on an odd row and column and ends on an odd
+/// one, so the merge has to trim it to whole 2x2 blocks.
+fn offset_layout() -> Layout {
+    Layout {
+        active: Some(ImageRect {
+            x: 1,
+            y: 3,
+            width: WIDTH - 7,
+            height: HEIGHT - 9,
+        }),
+        black: [500.0, 520.0, 540.0, 560.0],
+    }
+}
+
+/// The part of the sensor that the merge computes from: the active area with even sides.
+fn planes_area(info: &RawFileInfo) -> ImageRect {
+    let area = info.active_area.unwrap();
+    ImageRect {
+        width: area.width / 2 * 2,
+        height: area.height / 2 * 2,
+        ..area
+    }
+}
+
+/// Outside the planes of the merge, the merged frame is the base as it was, on its new scale.
+fn assert_base_kept_outside(merged: &RawFrame, base: &RawFrame) {
+    let area = planes_area(&base.info);
+    let white = merged.info.baseline_exposure.unwrap_or(0.0).exp2();
+    let mut checked = 0;
+    for (i, (merged, sample)) in merged.mosaic.iter().zip(base.mosaic.iter()).enumerate() {
+        let (x, y) = (i % WIDTH, i / WIDTH);
+        let inside = (area.x..area.x + area.width).contains(&x)
+            && (area.y..area.y + area.height).contains(&y);
+        if inside {
+            continue;
+        }
+        let black = black_at(&base.info, x, y);
+        let light = (f32::from(*sample) - black) / (WHITE - black);
+        // The merged levels are 1024 and 65535; the result saturates at 0 and 65535.
+        let expected = (1024.0 + light / white * 64_511.0).clamp(0.0, 65_535.0);
+        assert!(
+            (f32::from(*merged) - expected).abs() <= 1.0,
+            "({x}, {y}): {merged} instead of {expected}"
+        );
+        checked += 1;
+    }
+    assert!(checked > 2 * WIDTH, "only {checked} samples outside");
 }
 
 /// The mean and the root mean square of the relative errors where `chosen`.
@@ -225,7 +298,18 @@ fn a_moving_object_leaves_no_ghost() {
 
 #[test]
 fn a_dark_object_does_not_cover_what_clips_in_the_base() {
-    // All colors clip in the base, and none in the dark frame.
+    check_dark_object(Layout::default());
+}
+
+#[test]
+fn a_dark_object_does_not_cover_what_clips_in_the_base_on_an_offset_active_area() {
+    // With an odd offset the colors of the clipped samples are only right if the color filter's
+    // phase is counted from the active area's corner.
+    check_dark_object(offset_layout());
+}
+
+/// All colors clip in the base, and none in the dark frame, which has a dark object in front.
+fn check_dark_object(layout: Layout) {
     let scene = Scene {
         contrast: 0.0,
         light: 8.0,
@@ -238,7 +322,10 @@ fn a_dark_object_does_not_cover_what_clips_in_the_base() {
         disc_light: 0.05,
         ..scene
     };
-    let merged = merge(&photo(scene, 1.0), &[photo(covered, 0.25)]);
+    let merged = merge(
+        &photo_in(scene, 1.0, layout),
+        &[photo_in(covered, 0.25, layout)],
+    );
     let merged = samples(&merged, &scene);
 
     let inside = |s: &Sample| {
@@ -315,4 +402,55 @@ fn every_step_can_be_cancelled() {
         merge.finish(&cancelled),
         Err(MergeError::Cancelled)
     ));
+}
+
+/// The three photos of a bracket on a sensor with `layout`: `(dark, middle, light)`, each with its
+/// own hand movement. The middle one is the usual base.
+fn bracket_in(scene: Scene, layout: Layout) -> [RawFrame; 3] {
+    [
+        photo_in(handheld(scene, 1.0), 0.25, layout),
+        photo_in(handheld(scene, 0.0), 1.0, layout),
+        photo_in(handheld(scene, 2.0), 4.0, layout),
+    ]
+}
+
+#[test]
+fn highlights_come_back_on_an_offset_active_area() {
+    let scene = bright();
+    let layout = offset_layout();
+    let [dark, base, light] = bracket_in(scene, layout);
+    let merged = merge(&base, &[dark, light]);
+
+    let stops = merged.info.baseline_exposure.unwrap();
+    assert!((stops - 2.0).abs() < 0.01, "{stops}");
+    assert_base_kept_outside(&merged, &base);
+    let merged = samples(&merged, &scene);
+    for band in [[1.0, 1.2], [1.2, 1.6], [1.6, 4.0]] {
+        let [shift, error] = errors(&merged, |s| (band[0]..band[1]).contains(&s.truth));
+        assert!(shift.abs() < 0.003, "{band:?}: brighter by {shift}");
+        assert!(error < 0.045, "{band:?}: {error}");
+    }
+}
+
+#[test]
+fn the_darkest_photo_as_base_cleans_the_shadows() {
+    // Nothing clips in the darkest photo, so the merge only has to add the light of the others.
+    // The shadows, below a tenth of what the base clips at, get the most from the brighter frames.
+    // The noise there falls to about 0.55 of the base's own (the ideal is lower, see #700), so the
+    // limit is set above that to leave a margin: a merge that adds nothing gives 1.
+    let scene = bright();
+    let layout = offset_layout();
+    let [dark, middle, light] = bracket_in(scene, layout);
+    let merged = merge(&dark, &[light, middle]);
+
+    assert_base_kept_outside(&merged, &dark);
+    // The merge shows the moment of the base, which is the darkest photo's hand position.
+    let moment = handheld(scene, 1.0);
+    let shadows = |s: &Sample| s.truth < 0.1;
+    let truth = |frame: &RawFrame| in_base_units(samples(frame, &moment), 0.25);
+    let [_, own] = errors(&truth(&dark), shadows);
+    let merged = truth(&merged);
+    let [shift, left] = errors(&merged, shadows);
+    assert!(shift.abs() < 0.002, "brighter by {shift}");
+    assert!(left / own < 0.7, "{left} of {own}");
 }

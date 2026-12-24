@@ -9,6 +9,7 @@ use rohditor_edit::{
 use super::DevelopPanel;
 use super::choices::Choice;
 use super::luts::lut_amount_slider;
+use super::plugins::PluginKey;
 use super::tone_curve::curve_point_slider;
 use crate::panels::adjustments::{GroupId, adjustment, group_of, sections};
 use crate::panels::controls::{ControlPanel, Controls, Gestures as _, Slider};
@@ -42,6 +43,11 @@ pub enum Control {
     Info,
     PresetAmount,
     LutAmount,
+    /// The header of a plugin edit.
+    PluginSection(PluginKey),
+    /// A declared control of a plugin edit, by its place in the manifest.
+    PluginParam(PluginKey, usize),
+    AddPlugin,
 }
 
 const PRESET_AMOUNT_RANGE: ParameterRange = ParameterRange {
@@ -51,7 +57,7 @@ const PRESET_AMOUNT_RANGE: ParameterRange = ParameterRange {
 };
 
 impl Control {
-    /// Those that can have the focus.
+    /// Those that can have the focus. The plugin edits of a photo add theirs when it is shown.
     pub fn focusable() -> impl Iterator<Item = Self> {
         let rows = sections().flat_map(|section| {
             let rows = section.adjustments.iter();
@@ -70,6 +76,7 @@ impl Control {
                 Self::Info,
                 Self::PresetAmount,
                 Self::LutAmount,
+                Self::AddPlugin,
             ])
             .chain(GroupId::ALL.map(Self::Group))
             .chain(GradingTones::ALL.map(Self::Wheel))
@@ -81,6 +88,7 @@ impl Control {
         match self {
             Self::Section(section) => group_of(section),
             Self::Presets | Self::Snapshots | Self::Metadata | Self::Info => Some(GroupId::Photo),
+            Self::PluginSection(_) => Some(GroupId::Plugins),
             _ => None,
         }
     }
@@ -138,6 +146,7 @@ impl ControlPanel for DevelopPanel {
             Control::CurveInput | Control::CurveOutput => curve_point_slider(control),
             Control::Parameter(parameter) => Some(adjustment(parameter).slider()),
             Control::LutAmount => Some(lut_amount_slider()),
+            Control::PluginParam(key, index) => self.plugin_slider(key, index),
             Control::PresetAmount => {
                 let (name, _) = self.model.applied_preset.as_ref()?;
                 Some(Slider {
@@ -158,6 +167,9 @@ impl ControlPanel for DevelopPanel {
         if control.is_curve() {
             return self.curve_point_value(control, cx);
         }
+        if let Control::PluginParam(key, index) = control {
+            return self.plugin_slider_value(key, index, cx);
+        }
         let session = self.session.read(cx);
         let document = session.document().filter(|open| open.frame.is_some())?;
         if control == Control::LutAmount {
@@ -173,6 +185,10 @@ impl ControlPanel for DevelopPanel {
         }
         if control == Control::LutAmount {
             return Some(LUT_AMOUNT_RANGE.neutral);
+        }
+        if let Control::PluginParam(key, index) = control {
+            let slider = self.plugin_slider(key, index)?;
+            return Some(slider.range.neutral);
         }
         // Back on the diagonal, where the point changes nothing.
         if control == Control::CurveOutput {
@@ -191,6 +207,9 @@ impl ControlPanel for DevelopPanel {
     ) {
         if control.is_curve() {
             return self.set_curve_point_value(control, value, phase, cx);
+        }
+        if let Control::PluginParam(key, index) = control {
+            return self.set_plugin_slider(key, index, value, phase, cx);
         }
         self.session.update(cx, |session, cx| match control {
             Control::LutAmount => session.set_lut_amount(value, phase, cx),

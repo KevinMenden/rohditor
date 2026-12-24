@@ -1,6 +1,6 @@
 //! Choices from a list: rows with a dropdown.
 
-use gpui::{Context, IntoElement, SharedString, div, prelude::*, px};
+use gpui::{Context, Div, IntoElement, SharedString, Stateful, div, prelude::*, px, relative};
 use rohditor_edit::{
     CameraProfileSelection, EditRecipe, RecipeSection, RenderingProfileSelection,
     WhiteBalancePreset,
@@ -142,7 +142,6 @@ impl DevelopPanel {
             // Profiles are only looked up once the list opens.
             move |_, cx| panel.update(cx, |panel, cx| panel.entries(choice, cx)),
         );
-        let control = Control::Choice(choice);
         let hint = (choice == Choice::Rendering).then(|| {
             div()
                 .pl_2()
@@ -153,23 +152,41 @@ impl DevelopPanel {
         div()
             .flex()
             .flex_col()
+            .child(self.dropdown_row(Control::Choice(choice), choice.label(), changed, list, cx))
+            .children(hint)
+    }
+
+    /// A choice's label and the dropdown that is the control.
+    pub(super) fn dropdown_row(
+        &self,
+        control: Control,
+        label: impl IntoElement,
+        changed: bool,
+        list: Stateful<Div>,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let theme = theme();
+        div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .h(px(24.0))
+            .pl_2()
+            .text_color(if changed { theme.text } else { theme.muted })
+            // A plugin's label can be long: it leaves room for the dropdown.
             .child(
                 div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap_2()
-                    .h(px(24.0))
-                    .pl_2()
-                    .text_color(if changed { theme.text } else { theme.muted })
-                    .child(div().flex_none().child(choice.label()))
-                    .child(
-                        list.min_w_0()
-                            .track_focus(self.controls.focus.control(control))
-                            .child(self.revealer(control, cx)),
-                    ),
+                    .flex_none()
+                    .max_w(relative(0.6))
+                    .truncate()
+                    .child(label),
             )
-            .children(hint)
+            .child(
+                list.min_w_0()
+                    .track_focus(self.controls.focus.control(control))
+                    .child(self.revealer(control, cx)),
+            )
     }
 
     fn entries(&mut self, choice: Choice, cx: &mut Context<Self>) -> Vec<MenuEntry> {

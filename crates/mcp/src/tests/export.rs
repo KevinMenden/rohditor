@@ -402,7 +402,6 @@ async fn an_export_starts_from_the_users_last_settings_and_what_the_agent_passes
     last.options.kind = ExportKind::Png;
     // Neither of these may reach an agent: it never replaces files or upscales.
     last.options.upscale = Some(UpscaleFactor::X2);
-    last.options.overwrite = true;
     last.naming.template = "{name}-web".to_owned();
     last.naming.collision = CollisionPolicy::Overwrite;
     save_last(Some(&shoot.config()), &last).unwrap();

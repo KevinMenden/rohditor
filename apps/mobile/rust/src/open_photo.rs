@@ -5,13 +5,14 @@ use std::time::Instant;
 
 use rohditor_core::{
     CancellationToken, OutputPolicy, PipelineError, render_from_smart_preview,
-    smart_preview_dimensions,
+    smart_preview_dimensions, unedited_recipe,
 };
 use rohditor_edit::EditRecipe;
 use rohditor_image::{DisplayRgbImage, ImageError, allocate_zeroed_u8};
-use rohditor_sidecar::{PhotoId, SidecarError, save_recipe_over};
+use rohditor_sidecar::{PhotoId, SidecarError, delete_conflict_copies, save_recipe_over};
 use rohditor_smartpreview::{
-    SmartPreview, SmartPreviewError, read_smart_preview, smart_preview_path,
+    SmartPreview, SmartPreviewError, read_smart_preview, read_smart_preview_metadata,
+    smart_preview_path,
 };
 
 use crate::adjustments;
@@ -65,6 +66,31 @@ impl OpenPhoto {
             history: Mutex::new(EditHistory::new(recipe)),
             // A smart preview is at most 2560 pixels long.
             dimensions: (width as u32, height as u32),
+        })
+    }
+
+    /// Whether the edit or the smart preview on disk is no longer the one this photo last read or
+    /// wrote.
+    pub(crate) fn differs_from_disk(&self) -> bool {
+        let metadata = smart_preview_path(self.id.path())
+            .and_then(|path| read_smart_preview_metadata(&path).ok());
+        // One that is gone or damaged is no reason to stop showing this one.
+        let Some(metadata) = metadata else {
+            return false;
+        };
+        let saved = locked(&self.saved);
+        let stored = stored_edit(&self.id, &metadata);
+        metadata != *self.preview.metadata()
+            || stored.recipe != *saved
+            || stored.lock != self.edit_lock
+    }
+
+    /// Returns whether they were deleted, which needs that this edit is still the one on disk.
+    pub(crate) fn delete_other_versions(&self, known: usize) -> Result<bool, SidecarError> {
+        let saved = locked(&self.saved);
+        delete_conflict_copies(&self.id, known, |stored| match stored {
+            Some(recipe) => *recipe == *saved,
+            None => unedited_recipe(self.preview.metadata().starting_chroma) == *saved,
         })
     }
 
@@ -234,7 +260,7 @@ mod tests {
         let folder = tempfile::tempdir().expect("scratch folder");
         let id = PhotoId::original(folder.path().join("a.ARW"));
         write_unedited_smart_preview(&id, Some(0.25));
-        let status = || list(folder.path()).expect("list")[0].smart_preview;
+        let status = || list(folder.path(), &[]).expect("list")[0].smart_preview;
         assert_eq!(status(), SmartPreviewStatus::Current);
 
         let photo = OpenPhoto::load(&id).expect("open");
@@ -411,7 +437,9 @@ mod tests {
             let snapshots = || load_snapshots(id).expect("snapshots").snapshots;
             assert!(snapshots().is_empty(), "our own edits need none");
 
+            assert!(!photo.differs_from_disk());
             save_recipe(id, &desktop_edit()).expect("save on the desktop");
+            assert!(photo.differs_from_disk());
             photo.write_sidecar().expect("nothing to save");
             assert_eq!(load_recipe(id).expect("load"), Some(desktop_edit()));
             photo.drag(Adjustment::Exposure, 2.0);
@@ -422,6 +450,29 @@ mod tests {
             assert_eq!(kept.len(), 1);
             assert_eq!(kept[0].name, CHANGED_EDIT_NAME);
             assert_eq!(kept[0].recipe, desktop_edit());
+        }
+    }
+
+    #[test]
+    fn only_the_version_that_is_shown_can_be_kept() {
+        let folder = tempfile::tempdir().expect("scratch folder");
+        for name in ["unedited.ARW", "edited.ARW"] {
+            let id = PhotoId::original(folder.path().join(name));
+            write_smart_preview(&id);
+            if name == "edited.ARW" {
+                save_recipe(&id, &desktop_edit()).expect("save");
+            }
+            let copy = folder.path().join(format!("{name}.conflict-x.rohdit"));
+            std::fs::write(&copy, "{}").expect("write");
+            let shown = OpenPhoto::load(&id).expect("open");
+            assert!(!shown.delete_other_versions(2).expect("one is new"));
+            assert!(shown.delete_other_versions(1).expect("delete"));
+            assert!(!copy.exists());
+
+            std::fs::write(&copy, "{}").expect("write");
+            save_recipe(&id, &EditRecipe::default()).expect("a sync brings an edit");
+            assert!(!shown.delete_other_versions(1).expect("another edit"));
+            assert!(copy.exists());
         }
     }
 

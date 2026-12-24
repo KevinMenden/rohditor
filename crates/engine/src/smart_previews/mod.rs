@@ -16,7 +16,6 @@ use rohditor_core::{
     CancellationToken, CpuPipeline, PipelineError, RenderOptions, unedited_recipe, upstream_hash,
     with_default_noise_reduction,
 };
-use rohditor_demosaic::DemosaicAlgorithm;
 use rohditor_edit::EditRecipe;
 use rohditor_raw::{RawDecoder, RawError, RawFrame};
 use rohditor_sidecar::{PhotoId, SidecarError, load_recipe};
@@ -49,7 +48,9 @@ pub enum RefreshError {
 pub struct SmartPreviews {
     pub pipeline: CpuPipeline,
     pub decoder: Arc<dyn RawDecoder>,
-    pub demosaic: DemosaicAlgorithm,
+    /// The editor's options. Only the demosaic changes the file; the rest finds the photo's estimate
+    /// in the noise cache.
+    pub render_options: RenderOptions,
     /// Whether a photo without a saved edit starts with automatic noise reduction, as in the editor.
     pub automatic_noise_reduction: bool,
     pub noise_cache: Option<NoiseCache>,
@@ -75,7 +76,10 @@ impl SmartPreviews {
             }
             None => unedited_recipe(metadata.starting_chroma),
         };
-        let expected = upstream_hash(&recipe, &self.pipeline.demosaic_key(self.demosaic));
+        let expected = upstream_hash(
+            &recipe,
+            &self.pipeline.demosaic_key(self.render_options.demosaic),
+        );
         Ok(metadata.upstream_hash == expected)
     }
 
@@ -112,19 +116,19 @@ impl SmartPreviews {
         let starting_chroma = (saved.is_none() && self.automatic_noise_reduction)
             .then(|| self.automatic_chroma(raw_file, &frame));
         let recipe = saved.unwrap_or_else(|| unedited_recipe(starting_chroma));
-        let preview =
-            (self.pipeline).develop_smart_preview(&frame, &recipe, self.demosaic, cancellation)?;
+        let preview = (self.pipeline).develop_smart_preview(
+            &frame,
+            &recipe,
+            self.render_options.demosaic,
+            cancellation,
+        )?;
         Ok(preview.with_starting_chroma(starting_chroma))
     }
 
     /// The color noise reduction that the editor starts this photo with.
     fn automatic_chroma(&self, raw_file: &Path, frame: &RawFrame) -> f32 {
-        let options = RenderOptions {
-            demosaic: self.demosaic,
-            ..RenderOptions::default()
-        };
         let cache = self.noise_cache.as_ref();
-        let profile = noise_profile(cache, &self.pipeline, raw_file, frame, options);
+        let profile = noise_profile(cache, &self.pipeline, raw_file, frame, self.render_options);
         with_default_noise_reduction(EditRecipe::default(), profile.as_ref())
             .noise_reduction
             .chroma

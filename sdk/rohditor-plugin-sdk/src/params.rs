@@ -6,8 +6,9 @@ use crate::{Param, ParamValue};
 /// contribution, with the value the user chose or the declared default, already checked against the
 /// declared bounds.
 ///
-/// The lookups return an error (which the host reports as a plugin fault) when the id is missing
-/// or has another kind, which means the code and the manifest disagree.
+/// The lookups return an error when the id is missing or has another kind, which means the code and
+/// the manifest disagree. The host treats it as a plugin fault for an adjustment, and as a
+/// declined photo for an export format.
 #[derive(Clone, Copy, Debug)]
 pub struct Params<'a> {
     params: &'a [Param],

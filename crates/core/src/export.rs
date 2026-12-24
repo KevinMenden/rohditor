@@ -55,7 +55,7 @@ pub enum ExportError {
     #[error("invalid export image layout: {reason}")]
     InvalidImageLayout { reason: String },
 
-    #[error("output {path} already exists; explicitly enable overwrite to replace it")]
+    #[error("output {path} already exists")]
     AlreadyExists { path: PathBuf },
 
     #[error("could not {operation} export path {path}: {source}")]

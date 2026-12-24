@@ -33,13 +33,14 @@ rohditor-catalog = { path = "../../crates/catalog" }
 rohditor-core = { path = "../../crates/core" }
 rohditor-demosaic = { path = "../../crates/demosaic" }
 rohditor-edit = { path = "../../crates/edit" }
-rohditor-plugin = { path = "../../crates/plugin" }
 rohditor-image = { path = "../../crates/image" }
 rohditor-engine = { path = "../../crates/engine" }
 rohditor-gpu = { path = "../../crates/gpu" }
 rohditor-mcp = { path = "../../crates/mcp" }
 rohditor-merge = { path = "../../crates/merge" }
 rohditor-neural = { path = "../../crates/neural" }
+# The declared controls of plugin adjustments.
+rohditor-plugin = { path = "../../crates/plugin" }
 rohditor-raw = { path = "../../crates/raw" }
 rohditor-sidecar = { path = "../../crates/sidecar" }
 # Tool call arguments in the agent panel.
