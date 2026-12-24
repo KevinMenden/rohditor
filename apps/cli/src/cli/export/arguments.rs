@@ -95,7 +95,7 @@ pub(in crate::cli) struct ExportArguments {
     format: CliFormat,
 
     /// An option of a plugin's format as ID=VALUE; can be repeated. A slider takes a number, a
-    /// toggle true or false, and a choice the name of one of its options.
+    /// toggle true or false, and a choice the name of an option or its position, counted from 0.
     #[arg(long, value_name = "ID=VALUE")]
     format_option: Vec<String>,
 

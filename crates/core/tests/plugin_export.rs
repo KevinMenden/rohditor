@@ -15,9 +15,10 @@ use rohditor_edit::PluginParamValue;
 use rohditor_image::{
     CameraColorMatrix, CameraMatrixOrigin, DisplayColorSpace, DisplayRgbImage, Orientation,
 };
-use rohditor_plugin::PluginHost;
+use rohditor_plugin::{Manifest, PluginHost};
 use rohditor_raw::{
     CaptureMetadata, CfaPattern, LevelPattern, PhotometricInterpretation, RawFileInfo,
+    SUPPORTED_EXTENSIONS, UNSUPPORTED_RAW_EXTENSIONS,
 };
 
 fn plugins() -> PluginSet {
@@ -147,6 +148,34 @@ fn choices_the_plugin_cannot_take_are_refused() {
         Err(ExportError::PluginFormatUnavailable { .. })
     ));
     assert_eq!(fs::read_dir(folder.path()).unwrap().count(), 0);
+}
+
+#[test]
+fn no_format_can_have_the_extension_of_a_raw_file_or_a_sidecar() {
+    let manifest = |extension: &str| {
+        Manifest::parse(&format!(
+            r#"
+            id = "p"
+            name = "P"
+            version = "1"
+            api_version = "0.1"
+
+            [[export]]
+            id = "e"
+            label = "E"
+            extensions = ["{extension}"]
+            bit_depths = [8]
+            "#
+        ))
+    };
+    assert!(manifest("webp").is_ok());
+    let raw = SUPPORTED_EXTENSIONS
+        .iter()
+        .chain(UNSUPPORTED_RAW_EXTENSIONS);
+    for extension in raw.chain(&["rohdit", "xmp"]) {
+        let error = manifest(extension).unwrap_err().to_string();
+        assert!(error.contains("reserved"), "{extension}: {error}");
+    }
 }
 
 fn source_info() -> RawFileInfo {

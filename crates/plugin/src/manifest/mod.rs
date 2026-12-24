@@ -32,6 +32,15 @@ const MAX_ID_LEN: usize = 64;
 const MAX_LABEL_LEN: usize = 80;
 /// Longest file name extension of an export format in bytes.
 const MAX_EXTENSION_LEN: usize = 16;
+
+/// Extensions no export format may have, because an export that replaces files could then destroy
+/// a RAW file or its saved edits: every camera RAW extension (a test in `rohditor-core` compares
+/// them with `rohditor-raw`, which this crate must not depend on) and those of sidecars.
+const RESERVED_EXTENSIONS: &[&str] = &[
+    "3fr", "arw", "cr2", "cr3", "crw", "dcr", "dng", "erf", "fff", "iiq", "kdc", "mef", "mos",
+    "mrw", "nef", "nrw", "orf", "pef", "raf", "rohdit", "rw2", "rwl", "sr2", "srf", "srw", "x3f",
+    "xmp",
+];
 /// Longest plugin `version` string in bytes.
 const MAX_VERSION_LEN: usize = 32;
 
@@ -505,7 +514,8 @@ impl RawExport {
     }
 }
 
-/// Check file name extensions: at least one, each 1 to 16 lowercase ASCII letters and digits.
+/// Check file name extensions: at least one, each 1 to 16 lowercase ASCII letters and digits, and
+/// none of a file an export must not replace.
 fn check_extensions(field: &str, extensions: &[String]) -> Result<(), ManifestError> {
     if extensions.is_empty() {
         return Err(invalid(field, "a format needs at least one extension"));
@@ -516,6 +526,14 @@ fn check_extensions(field: &str, extensions: &[String]) -> Result<(), ManifestEr
                 .bytes()
                 .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
     };
+    if let Some(extension) =
+        (extensions.iter()).find(|extension| RESERVED_EXTENSIONS.contains(&extension.as_str()))
+    {
+        return Err(invalid(
+            field,
+            format!("{extension:?} is reserved for RAW files and saved edits"),
+        ));
+    }
     match extensions.iter().find(|extension| !valid(extension)) {
         None => Ok(()),
         Some(extension) => Err(invalid(

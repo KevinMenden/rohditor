@@ -147,6 +147,7 @@ default = true
 
 - **Samples**: interleaved RGB, row-major and without padding, `rgb8` or `rgb16` as the user chose from `bit_depths`, already encoded with the transfer function of `color-space`. Color space, size and output sharpening are done.
 - **Metadata**: `icc-profile` always describes the samples. `exif` (a TIFF structure) and `xmp` (a packet) are present only when the user's export settings allow them. Embed what the format can carry.
+- **Extensions**: those of RAW files and of sidecars (`rohdit`, `xmp`) are rejected at load time, so an export cannot replace a photo or its edits.
 - **Parameters**: as in [Parameters](#6-parameters).
 - **Files**: the plugin never sees the destination. The host writes the returned bytes to a temporary file and renames it when it is complete, so a failure or cancellation leaves no partial file.
 - **`err(message)`**: the photo cannot be written in this format, for example because it is too large. That export fails with the message and the plugin **stays enabled**, unlike an `err` from `process-tile`. An empty file counts as `err`.

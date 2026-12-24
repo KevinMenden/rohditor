@@ -21,6 +21,13 @@ order. If a plugin has more than one adjustment, name it after a slash: `some.pl
 | Toggle | `true` or `false` |
 | Choice | The name of the option, or its position counted from 0 |
 
+To export in a [plugin's format](using-plugins.md#export-formats), name the plugin and the format, and
+set its options with `--format-option`, once for each:
+
+```sh
+rohditor-cli export ~/Pictures/Trip --format rohditor.webp-export:webp --format-option smaller=false
+```
+
 Controls you leave out keep their defaults. A wrong name or value stops the command and lists what
 is allowed.
 
