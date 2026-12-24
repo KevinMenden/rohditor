@@ -14,8 +14,8 @@ use crate::base_render::{
     LocalWork, dimension_overflow, output_geometry, render_output, validate_working_set,
 };
 use crate::cpu::{
-    DisplayOutput, Rendition, apply_adjustments_with_local, apply_effects, render_display,
-    render_sharpened_export,
+    DisplayOutput, PresenceOffsets, Rendition, apply_adjustments_with_local, apply_effects,
+    render_display, render_sharpened_export,
 };
 use crate::export_resize::crop_and_resize;
 use crate::loaded_assets::{LoadedAssets, LutSet};
@@ -289,11 +289,14 @@ impl CpuPipeline {
         } else {
             base.local_work(recipe, &self.assets.plugins, cancellation)?
         };
-        // The two frames a plugin cache can hold.
-        let kept_bytes = match plugin_cache {
-            Some(_) => retained_base_bytes.saturating_mul(2),
-            None => 0,
-        };
+        // The two frames a plugin cache can hold, and the Presence planes it already does. When
+        // this render fills it, `local` counts those.
+        let kept_bytes = plugin_cache.as_ref().map_or(0, |cache| {
+            let presence = cache.local_presence().map_or(0, PresenceOffsets::bytes);
+            retained_base_bytes
+                .saturating_mul(2)
+                .saturating_add(presence)
+        });
         let mut memory = memory_estimate(
             base,
             size_of::<u8>(),
