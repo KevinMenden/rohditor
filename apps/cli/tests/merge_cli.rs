@@ -249,6 +249,39 @@ fn a_bracket_becomes_one_photo_with_its_highlights() -> TestResult {
 }
 
 #[test]
+fn the_darkest_photo_as_the_base_promises_no_highlights() -> TestResult {
+    let bracket = bracket()?;
+    let output = bracket.merge(&["bright.dng", "dark.dng", "--mode", "hdr"])?;
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(output.status.success());
+    assert!(stdout.contains("dark-merged.dng"), "{stdout}");
+    assert!(!stdout.contains("more highlights"), "{stdout}");
+    Ok(())
+}
+
+#[test]
+fn a_photo_that_does_not_belong_to_the_chosen_base_is_the_one_refused() -> TestResult {
+    let bracket = bracket()?;
+    bracket.write("other.dng", 7, WIDTH - 2, |frame| {
+        frame.info.capture.exposure_time = Some(ratio(1, 800));
+    })?;
+    let message = bracket.refusal(&[
+        "other.dng",
+        "*k.dng",
+        "middle.dng",
+        "--mode",
+        "hdr",
+        "--base",
+        "middle.dng",
+    ])?;
+    assert!(
+        message.contains("other.dng cannot be merged with middle.dng"),
+        "{message}"
+    );
+    Ok(())
+}
+
+#[test]
 fn photos_that_are_no_bracket_are_refused() -> TestResult {
     let burst = Burst::new(2)?;
     let message = burst.refusal(&["a.dng", "b.dng", "--mode", "hdr"])?;

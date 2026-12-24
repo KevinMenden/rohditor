@@ -129,6 +129,11 @@ impl EditSession {
         self.recipe != self.saved_recipe
     }
 
+    /// The current recipe could not be saved: `on_disk` is what the sidecar still has.
+    pub fn mark_unsaved(&mut self, on_disk: EditRecipe) {
+        self.saved_recipe = on_disk;
+    }
+
     /// Mark a background save clean only when it wrote this exact revision.
     /// A completion for an older snapshot must not hide newer edits.
     pub fn mark_saved_if_current(&mut self, revision: u64, recipe: &EditRecipe) -> bool {

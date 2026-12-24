@@ -36,7 +36,7 @@ pub(super) fn run(
             burst.check(request.base.unwrap_or(0))?;
             Vec::new()
         }
-        MergeMode::Hdr => burst.check_bracket()?,
+        MergeMode::Hdr => burst.check_bracket(request.base.unwrap_or(0))?,
     };
     let base = match (request.base, request.mode) {
         (Some(base), _) => base,

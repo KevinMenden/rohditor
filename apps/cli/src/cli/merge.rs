@@ -90,7 +90,7 @@ pub(super) fn merge(arguments: &MergeArguments) -> Result<()> {
             burst.check(chosen.unwrap_or(0))?;
             Vec::new()
         }
-        MergeMode::Hdr => burst.check_bracket()?,
+        MergeMode::Hdr => burst.check_bracket(chosen.unwrap_or(0))?,
     };
 
     let base = match (chosen, arguments.mode) {
@@ -132,9 +132,12 @@ pub(super) fn merge(arguments: &MergeArguments) -> Result<()> {
         // The base photo may have a baseline exposure of its own.
         let own = decoder.probe(&photos[base])?.baseline_exposure;
         let stops = (baseline_gain(merged.info.baseline_exposure) / baseline_gain(own)).log2();
-        write_stdout(&format!(
-            "It has {stops:.1} stops more highlights than the base photo. Lower its exposure to see them"
-        ))?;
+        // None with the darkest photo as the base, the default for two.
+        if stops >= 0.05 {
+            write_stdout(&format!(
+                "It has {stops:.1} stops more highlights than the base photo. Lower its exposure to see them"
+            ))?;
+        }
     }
     Ok(())
 }

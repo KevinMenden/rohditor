@@ -76,6 +76,7 @@ impl LiveApp for TestLiveApp {
                 defaults,
                 has_edits,
                 info: doc.info.clone(),
+                read_only: doc.read_only,
                 frame: doc.frame.clone(),
             }
         }))
@@ -551,6 +552,24 @@ async fn set_exposure(
         }),
     )
     .await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_open_photo_with_a_newer_versions_edit_is_not_copied_from() {
+    let shoot = Shoot::new();
+    let (app, host) = live_host(&shoot);
+    let active = shoot.root.join("a.ARW");
+    let photo = rohditor_sidecar::PhotoId::original(&active);
+    let sidecar = rohditor_sidecar::save_recipe(&photo, &EditRecipe::default()).unwrap();
+    let ours = std::fs::read_to_string(&sidecar).unwrap();
+    let newer = ours.replacen("\"format_version\": ", "\"format_version\": 9", 1);
+    std::fs::write(&sidecar, newer).unwrap();
+    let mut document = app.document.lock().unwrap();
+    document.as_mut().unwrap().mark_read_only();
+    drop(document);
+
+    let cancel = rohditor_core::CancellationToken::new();
+    assert!(host.edits(&active, &cancel).is_err());
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -5,31 +5,41 @@ use std::path::Path;
 
 use rohditor_edit::{EDIT_RECIPE_SCHEMA_VERSION, EditRecipe};
 use serde::Deserialize;
+use serde::de::IgnoredAny;
 use serde_json::Value;
 
 use super::{PROJECT_FORMAT_VERSION, SavedEdit, SidecarError};
 
-/// The versions a sidecar was written with.
+/// The versions a sidecar was written with. What is not a version number is left as it is: a newer
+/// format may have moved the recipe's.
 #[derive(Deserialize)]
 struct Versions {
-    format_version: u32,
+    format_version: u64,
     #[serde(default)]
     recipe: Option<RecipeVersion>,
 }
 
 #[derive(Deserialize)]
-struct RecipeVersion {
-    schema_version: u32,
+#[serde(untagged)]
+enum RecipeVersion {
+    Known { schema_version: u64 },
+    Unknown(IgnoredAny),
 }
 
 /// Whether a newer version wrote the sidecar with these `bytes`: its format or its recipe's schema
 /// is one this version does not know. A file that is no sidecar at all is not newer.
 pub(super) fn is_newer(bytes: &[u8]) -> bool {
-    serde_json::from_slice::<Versions>(bytes).is_ok_and(|versions| {
-        versions.format_version > PROJECT_FORMAT_VERSION
-            || (versions.recipe)
-                .is_some_and(|recipe| recipe.schema_version > EDIT_RECIPE_SCHEMA_VERSION)
-    })
+    // An array would be taken for the fields of an object.
+    let is_object = bytes.trim_ascii_start().starts_with(b"{");
+    is_object
+        && serde_json::from_slice::<Versions>(bytes).is_ok_and(|versions| {
+            let schema = match versions.recipe {
+                Some(RecipeVersion::Known { schema_version }) => schema_version,
+                Some(RecipeVersion::Unknown(_)) | None => 0,
+            };
+            versions.format_version > u64::from(PROJECT_FORMAT_VERSION)
+                || schema > u64::from(EDIT_RECIPE_SCHEMA_VERSION)
+        })
 }
 
 /// Refuse to go on with a sidecar that a newer version wrote.
@@ -134,6 +144,22 @@ mod tests {
         let edit = load_edit(&id).expect("load");
         assert!(edit.read_only);
         assert_eq!(edit.recipe, None);
+    }
+
+    #[test]
+    fn a_newer_format_is_told_without_a_recipe_version() {
+        assert!(is_newer(
+            br#" {"format_version": 9999, "recipe": {"glow": 1}}"#
+        ));
+        assert!(is_newer(
+            br#"{"format_version": 9999, "recipe": "a.recipe"}"#
+        ));
+        assert!(!is_newer(
+            br#"{"format_version": 1, "recipe": {"glow": 1}}"#
+        ));
+        for damaged in ["[9999]", "9999", "", "{\"format_version\": "] {
+            assert!(!is_newer(damaged.as_bytes()), "{damaged}");
+        }
     }
 
     #[test]

@@ -78,8 +78,8 @@ pub use merge::{MergeChoices, MergeEnded, MergeProgress};
 pub use presets::PresetEntry;
 use presets::Presets;
 use renderer::Renderer;
-pub use saving::EditChangedOnDisk;
 use saving::Saves;
+pub use saving::{EditChangedOnDisk, SaveFailed};
 use settings::SettingsFile;
 pub use settings::{ModelInstall, StartupChoices, StartupSettings};
 pub use snapshots::{SnapshotChangeFailed, SnapshotEntry};
@@ -412,6 +412,9 @@ impl Session {
         if edit.read_only {
             document.mark_read_only();
         }
+        if self.saves.failure(&document.photo_id()).is_some() {
+            document.mark_unsaved();
+        }
         document
     }
 
@@ -456,15 +459,37 @@ impl Session {
         }
     }
 
+    /// Delete a **Virtual copy** and close it if it is open. Its unsaved edits go with it: saving
+    /// them would bring it back.
+    pub fn delete_copy(
+        &mut self,
+        id: &rohditor_sidecar::PhotoId,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        self.saves.check_idle(id)?;
+        rohditor_sidecar::delete_copy(id).map_err(|error| error.to_string())?;
+        self.saves.forget(id);
+        if (self.document.as_ref()).is_some_and(|open| open.photo_id() == *id) {
+            self.unload_document(cx);
+        }
+        self.close_tab(id, cx);
+        Ok(())
+    }
+
     /// Unload the open photo, saving its edits. Its tab stays.
     pub fn close_document(&mut self, cx: &mut Context<Self>) {
-        self.end_photo_comparison(cx);
         if let Some(document) = self.document.as_mut() {
             // Nothing is shown any more, so nothing has to be rendered.
             let _ = self.tool.apply(document);
         }
-        self.tool = ActiveTool::default();
         self.save_now();
+        self.unload_document(cx);
+    }
+
+    /// Unload the open photo without saving its edits.
+    fn unload_document(&mut self, cx: &mut Context<Self>) {
+        self.end_photo_comparison(cx);
+        self.tool = ActiveTool::default();
         self.sidecar_watcher.stop_watching();
         self.display.clear();
         self.mask_tint.clear();

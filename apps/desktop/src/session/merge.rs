@@ -59,6 +59,7 @@ impl Session {
         // The merged photo gets the latest edits of the base photo, which may be the open one.
         self.apply_tool(cx);
         self.save_now();
+        self.saves.retry();
         self.merge = Some(ActiveMerge {
             progress: MergeProgress {
                 step: None,
@@ -90,6 +91,13 @@ impl Session {
         };
         if merge.progress.cancelling {
             return self.end_merge(MergeOutcome::Cancelled, cx);
+        }
+        // Only the edits of the base photo matter, which may not be chosen yet.
+        let bases = request.base.map_or(request.photos.as_slice(), |base| {
+            &request.photos[base..=base]
+        });
+        if let Err(reason) = self.saves.check_saved(bases.iter()) {
+            return self.end_merge(MergeOutcome::Failed(reason), cx);
         }
         let decoder = Arc::new(RawlerDecoder::default());
         match PhotoMerge::start(request, decoder, self.wake.clone()) {
