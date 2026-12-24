@@ -38,7 +38,7 @@ pub(super) fn develop_gain_map(
         report.height,
         settings.color_space.description(),
         settings.format.description(),
-        format_quality(settings.format),
+        format_quality(&settings.format),
         output.display(),
         report.bytes_written,
         if report.metadata_embedded {

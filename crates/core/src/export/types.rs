@@ -4,7 +4,7 @@ use rohditor_image::{DisplayColorSpace, DisplayRgbImage};
 use rohditor_neural::UpscaleFactor;
 use serde::{Deserialize, Serialize};
 
-use super::{ExportError, OutputSharpening};
+use super::{ExportError, OutputSharpening, PluginFormat};
 use crate::DitherMode;
 
 pub const JPEG_QUALITY_MIN: u8 = 1;
@@ -17,7 +17,7 @@ pub const HDR_HEADROOM_STOPS_MIN: u8 = 1;
 pub const HDR_HEADROOM_STOPS_MAX: u8 = 4;
 
 /// Encoded file format and format-specific settings.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ExportFormat {
     Jpeg {
@@ -37,11 +37,13 @@ pub enum ExportFormat {
         quality: u8,
         headroom_stops: u8,
     },
+    /// A format that an installed plugin encodes.
+    Plugin(PluginFormat),
 }
 
 impl ExportFormat {
     #[must_use]
-    pub const fn bit_depth(self) -> OutputBitDepth {
+    pub const fn bit_depth(&self) -> OutputBitDepth {
         match self {
             Self::Jpeg { .. }
             | Self::GainMapJpeg { .. }
@@ -51,32 +53,35 @@ impl ExportFormat {
             Self::Png {
                 bit_depth: PngBitDepth::Sixteen,
             } => OutputBitDepth::Sixteen,
-            Self::Tiff { bit_depth, .. } => bit_depth,
+            Self::Tiff { bit_depth, .. } => *bit_depth,
+            Self::Plugin(format) => format.bit_depth,
         }
     }
 
     #[must_use]
-    pub const fn description(self) -> &'static str {
+    pub fn description(&self) -> &str {
         match self {
             Self::Jpeg { .. } => "JPEG",
             Self::GainMapJpeg { .. } => "HDR gain-map JPEG",
             Self::Png { .. } => "PNG",
             Self::Tiff { .. } => "TIFF",
+            Self::Plugin(format) => &format.label,
         }
     }
 
     /// The extension generated file names get.
     #[must_use]
-    pub const fn file_extension(self) -> &'static str {
+    pub fn file_extension(&self) -> &str {
         match self {
             Self::Jpeg { .. } | Self::GainMapJpeg { .. } => "jpg",
             Self::Png { .. } => "png",
             Self::Tiff { .. } => "tif",
+            Self::Plugin(format) => format.extensions.first().map_or("", String::as_str),
         }
     }
 
     #[must_use]
-    pub fn accepts_extension(self, extension: &str) -> bool {
+    pub fn accepts_extension(&self, extension: &str) -> bool {
         match self {
             Self::Jpeg { .. } | Self::GainMapJpeg { .. } => {
                 extension.eq_ignore_ascii_case("jpg") || extension.eq_ignore_ascii_case("jpeg")
@@ -85,6 +90,10 @@ impl ExportFormat {
             Self::Tiff { .. } => {
                 extension.eq_ignore_ascii_case("tif") || extension.eq_ignore_ascii_case("tiff")
             }
+            Self::Plugin(format) => format
+                .extensions
+                .iter()
+                .any(|accepted| extension.eq_ignore_ascii_case(accepted)),
         }
     }
 }
@@ -274,7 +283,7 @@ impl CollisionPolicy {
 }
 
 /// Stable export choices, independent of any CLI or UI widgets.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ExportSettings {
     pub format: ExportFormat,
     pub dithering: DitherMode,
@@ -319,24 +328,27 @@ impl Default for ExportSettings {
 }
 
 impl ExportSettings {
-    pub fn validate(self) -> Result<(), ExportError> {
+    pub fn validate(&self) -> Result<(), ExportError> {
         self.size.validate()?;
-        match self.format {
-            ExportFormat::Jpeg { quality } => validate_jpeg_quality(quality),
+        match &self.format {
+            ExportFormat::Jpeg { quality } => validate_jpeg_quality(*quality),
             ExportFormat::GainMapJpeg {
                 quality,
                 headroom_stops,
             } => {
-                validate_jpeg_quality(quality)?;
-                self.validate_gain_map(headroom_stops)
+                validate_jpeg_quality(*quality)?;
+                self.validate_gain_map(*headroom_stops)
             }
-            ExportFormat::Png { .. } | ExportFormat::Tiff { .. } => Ok(()),
+            // Whether the plugin still takes these choices is `PluginSet::check_format`.
+            ExportFormat::Png { .. } | ExportFormat::Tiff { .. } | ExportFormat::Plugin(_) => {
+                Ok(())
+            }
         }
     }
 
     /// Gain-map limits of v1: the HDR rendition has neither output sharpening nor AI
     /// upscaling, so a base with either would no longer match the map computed against it.
-    fn validate_gain_map(self, headroom_stops: u8) -> Result<(), ExportError> {
+    fn validate_gain_map(&self, headroom_stops: u8) -> Result<(), ExportError> {
         let reason = if !(HDR_HEADROOM_STOPS_MIN..=HDR_HEADROOM_STOPS_MAX).contains(&headroom_stops)
         {
             format!(
@@ -352,7 +364,7 @@ impl ExportSettings {
         Err(ExportError::InvalidSettings { reason })
     }
 
-    pub fn validate_destination(self, destination: &Path) -> Result<(), ExportError> {
+    pub fn validate_destination(&self, destination: &Path) -> Result<(), ExportError> {
         self.validate()?;
         let extension = destination
             .extension()

@@ -1,4 +1,4 @@
-//! The plugins under `sdk/` (the starter template and the reference Black & White Channel Mixer)
+//! The plugins under `sdk/` (the starter template and the reference plugins)
 //! build with the plugin SDK, load in the plugin host and compute what they promise.
 //!
 //! Ignored by default: it builds `sdk/` for `wasm32-wasip2`, which needs that target
@@ -11,9 +11,10 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::OnceLock;
 
-use rohditor_image::{LinearRgbImage, LinearRgbSpace};
+use rohditor_image::{DisplayColorSpace, DisplayRgbImage, LinearRgbImage, LinearRgbSpace};
 use rohditor_plugin::{
-    COMPONENT_FILE, Limits, MANIFEST_FILE, ParamValue, Plugin, PluginHost, RunOptions,
+    COMPONENT_FILE, ExportInput, ExportSamples, Limits, MANIFEST_FILE, ParamValue, Plugin,
+    PluginHost, RunOptions,
 };
 
 fn sdk_dir() -> PathBuf {
@@ -213,4 +214,38 @@ fn bw_mixer_applies_contrast_without_normalizing() {
             assert_close(px(&output, x, y), [expected; 3], (x, y));
         }
     }
+}
+
+#[test]
+#[ignore = "builds sdk/ for wasm32-wasip2; scripts/check.sh runs it with the target installed"]
+fn the_webp_export_writes_a_file_and_declines_an_image_webp_cannot_hold() {
+    let bundle = tempfile::tempdir().unwrap();
+    let host = PluginHost::new(None).unwrap();
+    let plugin = load(
+        &host,
+        bundle.path(),
+        "webp-export",
+        "rohditor_plugin_webp_export.wasm",
+    );
+    let encode = |width: usize| {
+        let data = (0..width * 6).map(|index| index as u8).collect();
+        let image =
+            DisplayRgbImage::new(width, 2, width * 3, DisplayColorSpace::SRGB, data).unwrap();
+        let input = ExportInput {
+            samples: ExportSamples::Rgb8(&image),
+            icc_profile: b"profile",
+            exif: Some(b"exif data"),
+            xmp: Some(b"<xmp/>"),
+        };
+        plugin.encode("webp", &input, &BTreeMap::new(), None, &|| false)
+    };
+    let file = encode(40).unwrap();
+    assert!(file.starts_with(b"RIFF") && &file[8..12] == b"WEBP");
+    for part in [&b"profile"[..], b"exif data", b"<xmp/>"] {
+        assert!(file.windows(part.len()).any(|window| window == part));
+    }
+
+    let error = encode(16_385).unwrap_err();
+    assert!(error.to_string().contains("16384"), "{error}");
+    assert!(encode(40).is_ok(), "declining a photo keeps the plugin on");
 }

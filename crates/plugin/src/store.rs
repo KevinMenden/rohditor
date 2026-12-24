@@ -10,7 +10,7 @@ use thiserror::Error;
 use wasmtime::{ResourceLimiter, UpdateDeadline};
 
 use crate::asset;
-use crate::bindings::rohditor::plugin::{host, types};
+use crate::bindings::{export_types, host, types};
 use crate::snapshot::BundleSnapshot;
 
 /// Default per-call time limit for one tile.
@@ -27,7 +27,7 @@ const LOG_BUDGET_PER_RUN: u32 = 32;
 /// (an export plugin may need more memory than a preview tile).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Limits {
-    /// How long one `process-tile` call may run before it counts as hung.
+    /// How long one `process-tile` or `encode` call may run before it counts as hung.
     pub call_timeout: Duration,
     /// The most linear memory one instance may grow to, in bytes, including its initial
     /// memory. The cap is per instance, so a run can use up to `threads` times this.
@@ -42,6 +42,25 @@ impl Default for Limits {
             call_timeout: DEFAULT_CALL_TIMEOUT,
             memory_bytes: DEFAULT_MEMORY_BYTES,
             max_asset_bytes: asset::DEFAULT_MAX_ASSET_BYTES,
+        }
+    }
+}
+
+impl Limits {
+    /// Limits for encoding an image of `image_bytes` bytes of samples. An encoder holds the
+    /// whole image, its own working copies and the file, and takes much longer than one tile;
+    /// both grow with the image.
+    #[must_use]
+    pub fn for_export(image_bytes: usize) -> Self {
+        const MEBIBYTE: usize = 1024 * 1024;
+        Self {
+            call_timeout: Duration::from_secs(60 + 2 * (image_bytes / MEBIBYTE) as u64),
+            // At most what 32-bit WebAssembly can address.
+            memory_bytes: image_bytes
+                .saturating_mul(4)
+                .saturating_add(DEFAULT_MEMORY_BYTES)
+                .min(u32::MAX as usize),
+            ..Self::default()
         }
     }
 }
@@ -166,6 +185,7 @@ impl host::Host for StoreState {
 }
 
 impl types::Host for StoreState {}
+impl export_types::Host for StoreState {}
 
 /// `text` cut to at most `max` bytes on a character boundary.
 fn truncate(text: &str, max: usize) -> &str {
@@ -188,6 +208,18 @@ mod tests {
         assert_eq!(truncate("abc", 5), "abc");
         assert_eq!(truncate("aé", 2), "a");
         assert_eq!(truncate("aé", 3), "aé");
+    }
+
+    #[test]
+    fn export_limits_grow_with_the_image_up_to_what_wasm_can_address() {
+        // 45 MP at 16 bits.
+        let large = Limits::for_export(45_000_000 * 6);
+        assert!(large.memory_bytes > 1024 * 1024 * 1024);
+        assert!(large.call_timeout > Limits::for_export(1024).call_timeout);
+        assert_eq!(
+            Limits::for_export(usize::MAX / 2).memory_bytes,
+            u32::MAX as usize
+        );
     }
 
     #[test]

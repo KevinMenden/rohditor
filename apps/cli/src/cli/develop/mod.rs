@@ -83,7 +83,7 @@ pub(super) fn develop(arguments: &DevelopArguments) -> Result<()> {
             demosaic: arguments.demosaic.into(),
             output_policy: arguments.output_gamut.into(),
         },
-        settings,
+        settings: &settings,
     };
     if let ExportFormat::GainMapJpeg { headroom_stops, .. } = settings.format {
         return gain_map::develop_gain_map(request, headroom_stops, output, decode_time);
@@ -99,10 +99,10 @@ pub(super) fn develop(arguments: &DevelopArguments) -> Result<()> {
             capabilities,
         } => {
             let encode_started = Instant::now();
-            let report = encode(output, &result.image, &frame.info, settings)?;
+            let report = encode(output, &result.image, &frame.info, &settings)?;
             let written = Written {
                 output,
-                settings,
+                settings: &settings,
                 report: &report,
                 decode_time,
                 encode_time: encode_started.elapsed(),
@@ -115,10 +115,10 @@ pub(super) fn develop(arguments: &DevelopArguments) -> Result<()> {
     let source_info = frame.info.clone();
     drop(frame);
     let encode_started = Instant::now();
-    let report = encode(output, &result.image, &source_info, settings)?;
+    let report = encode(output, &result.image, &source_info, &settings)?;
     let written = Written {
         output,
-        settings,
+        settings: &settings,
         report: &report,
         decode_time,
         encode_time: encode_started.elapsed(),
@@ -229,7 +229,7 @@ fn encode(
     output: &Path,
     image: &ExportImage,
     source: &RawFileInfo,
-    settings: ExportSettings,
+    settings: &ExportSettings,
 ) -> Result<ExportReport> {
     export_image(output, image, source, settings)
         .with_context(|| format!("could not export developed image to {}", output.display()))

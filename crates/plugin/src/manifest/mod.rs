@@ -1,8 +1,8 @@
 //! The **Plugin manifest** (`rohditor-plugin.toml`): parsing and validation.
 //!
 //! A manifest names the plugin, the WIT API version it targets, the **Capabilities** it asks
-//! for and its **Plugin contributions**: `[[adjustment]]` code and `[[models]]` and
-//! `[[presets]]` data packs.
+//! for and its **Plugin contributions**: `[[adjustment]]` and `[[export]]` code, and
+//! `[[models]]` and `[[presets]]` data packs.
 //! Unknown keys and tables are rejected, so a typo never silently drops a control.
 
 mod param;
@@ -30,6 +30,17 @@ pub const MAX_TILE_MARGIN: u32 = 64;
 const MAX_ID_LEN: usize = 64;
 /// Longest display text (plugin name, labels, choice options) in bytes.
 const MAX_LABEL_LEN: usize = 80;
+/// Longest file name extension of an export format in bytes.
+const MAX_EXTENSION_LEN: usize = 16;
+
+/// Extensions no export format may have, because an export that replaces files could then destroy
+/// a RAW file or its saved edits: every camera RAW extension (a test in `rohditor-core` compares
+/// them with `rohditor-raw`, which this crate must not depend on) and those of sidecars.
+const RESERVED_EXTENSIONS: &[&str] = &[
+    "3fr", "arw", "cr2", "cr3", "crw", "dcr", "dng", "erf", "fff", "iiq", "kdc", "mef", "mos",
+    "mrw", "nef", "nrw", "orf", "pef", "raf", "rohdit", "rw2", "rwl", "sr2", "srf", "srw", "x3f",
+    "xmp",
+];
 /// Longest plugin `version` string in bytes.
 const MAX_VERSION_LEN: usize = 32;
 
@@ -129,6 +140,27 @@ impl AdjustmentContribution {
     }
 }
 
+/// Integer sample depth of an exported image.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum SampleDepth {
+    Eight,
+    Sixteen,
+}
+
+/// One validated `[[export]]` contribution: a file format the plugin encodes.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ExportContribution {
+    pub id: String,
+    pub label: String,
+    /// File name extensions of the format, lowercase and without a dot. Generated file names get
+    /// the first one.
+    pub extensions: Vec<String>,
+    /// The sample depths the format can hold, in manifest order; the first is the default.
+    pub bit_depths: Vec<SampleDepth>,
+    /// Declared controls, in manifest order (the order the host passes them in).
+    pub params: Vec<ParamSpec>,
+}
+
 /// A data-only `[[models]]` contribution. `path` is relative to the plugin folder,
 /// naming a `.dtmodel` archive or an unpacked model package directory.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -157,6 +189,7 @@ pub struct Manifest {
     pub api_version: ApiVersion,
     pub capabilities: BTreeSet<Capability>,
     pub adjustments: Vec<AdjustmentContribution>,
+    pub exports: Vec<ExportContribution>,
     pub models: Vec<ModelContribution>,
     pub presets: Vec<PresetContribution>,
 }
@@ -208,6 +241,19 @@ impl Manifest {
         self.adjustments
             .iter()
             .find(|adjustment| adjustment.id == id)
+    }
+
+    /// The export format contribution with `id`.
+    #[must_use]
+    pub fn export(&self, id: &str) -> Option<&ExportContribution> {
+        self.exports.iter().find(|export| export.id == id)
+    }
+
+    /// Whether a contribution runs code, so that the plugin needs a component. Data packs alone
+    /// do not.
+    #[must_use]
+    pub fn has_code(&self) -> bool {
+        !self.adjustments.is_empty() || !self.exports.is_empty()
     }
 }
 
@@ -277,6 +323,8 @@ struct RawManifest {
     #[serde(default)]
     adjustment: Vec<RawAdjustment>,
     #[serde(default)]
+    export: Vec<RawExport>,
+    #[serde(default)]
     models: Vec<ModelContribution>,
     #[serde(default)]
     presets: Vec<PresetContribution>,
@@ -290,6 +338,17 @@ struct RawAdjustment {
     stage: String,
     #[serde(default)]
     margin: u32,
+    #[serde(default)]
+    param: Vec<param::RawParam>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawExport {
+    id: String,
+    label: String,
+    extensions: Vec<String>,
+    bit_depths: Vec<u8>,
     #[serde(default)]
     param: Vec<param::RawParam>,
 }
@@ -331,7 +390,11 @@ impl RawManifest {
             }
         }
 
-        if self.adjustment.is_empty() && self.models.is_empty() && self.presets.is_empty() {
+        if self.adjustment.is_empty()
+            && self.export.is_empty()
+            && self.models.is_empty()
+            && self.presets.is_empty()
+        {
             return Err(invalid(
                 "adjustment",
                 "a plugin must declare at least one contribution",
@@ -348,6 +411,17 @@ impl RawManifest {
                 ));
             }
             adjustments.push(adjustment);
+        }
+        let mut exports = Vec::with_capacity(self.export.len());
+        for (index, raw) in self.export.into_iter().enumerate() {
+            let export = raw.validate(index)?;
+            if !ids.insert(export.id.clone()) {
+                return Err(invalid(
+                    format!("export[{index}].id"),
+                    format!("contribution id {:?} is used twice", export.id),
+                ));
+            }
+            exports.push(export);
         }
 
         let data_packs = self
@@ -380,6 +454,7 @@ impl RawManifest {
             api_version,
             capabilities,
             adjustments,
+            exports,
             models: self.models,
             presets: self.presets,
         })
@@ -412,18 +487,7 @@ impl RawAdjustment {
                 format!("{} exceeds the maximum of {MAX_TILE_MARGIN}", self.margin),
             ));
         }
-        let mut ids = BTreeSet::new();
-        let mut params = Vec::with_capacity(self.param.len());
-        for (param_index, raw) in self.param.into_iter().enumerate() {
-            let param = raw.validate(&format!("adjustment[{index}].param[{param_index}]"))?;
-            if !ids.insert(param.id.clone()) {
-                return Err(invalid(
-                    format!("adjustment[{index}].param[{param_index}].id"),
-                    format!("parameter id {:?} is used twice", param.id),
-                ));
-            }
-            params.push(param);
-        }
+        let params = validate_params(&format!("adjustment[{index}]"), self.param)?;
         Ok(AdjustmentContribution {
             id: self.id,
             label: self.label,
@@ -432,6 +496,94 @@ impl RawAdjustment {
             params,
         })
     }
+}
+
+impl RawExport {
+    fn validate(self, index: usize) -> Result<ExportContribution, ManifestError> {
+        let field = |name: &str| format!("export[{index}].{name}");
+        check_id(&field("id"), &self.id)?;
+        check_label(&field("label"), &self.label)?;
+        check_extensions(&field("extensions"), &self.extensions)?;
+        Ok(ExportContribution {
+            bit_depths: sample_depths(&field("bit_depths"), &self.bit_depths)?,
+            params: validate_params(&format!("export[{index}]"), self.param)?,
+            id: self.id,
+            label: self.label,
+            extensions: self.extensions,
+        })
+    }
+}
+
+/// Check file name extensions: at least one, each 1 to 16 lowercase ASCII letters and digits, and
+/// none of a file an export must not replace.
+fn check_extensions(field: &str, extensions: &[String]) -> Result<(), ManifestError> {
+    if extensions.is_empty() {
+        return Err(invalid(field, "a format needs at least one extension"));
+    }
+    let valid = |extension: &String| {
+        (1..=MAX_EXTENSION_LEN).contains(&extension.len())
+            && extension
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+    };
+    if let Some(extension) =
+        (extensions.iter()).find(|extension| RESERVED_EXTENSIONS.contains(&extension.as_str()))
+    {
+        return Err(invalid(
+            field,
+            format!("{extension:?} is reserved for RAW files and saved edits"),
+        ));
+    }
+    match extensions.iter().find(|extension| !valid(extension)) {
+        None => Ok(()),
+        Some(extension) => Err(invalid(
+            field,
+            format!(
+                "{extension:?} must be 1 to {MAX_EXTENSION_LEN} lowercase letters or digits, \
+                 without a dot"
+            ),
+        )),
+    }
+}
+
+/// The declared sample depths: 8, 16 or both.
+fn sample_depths(field: &str, bits: &[u8]) -> Result<Vec<SampleDepth>, ManifestError> {
+    let mut depths = Vec::with_capacity(bits.len());
+    for bits in bits {
+        let depth = match bits {
+            8 => SampleDepth::Eight,
+            16 => SampleDepth::Sixteen,
+            _ => return Err(invalid(field, format!("{bits} must be 8 or 16"))),
+        };
+        if depths.contains(&depth) {
+            return Err(invalid(field, format!("{bits} is listed twice")));
+        }
+        depths.push(depth);
+    }
+    if depths.is_empty() {
+        return Err(invalid(field, "a format needs at least one bit depth"));
+    }
+    Ok(depths)
+}
+
+/// Validate the controls of the contribution at `field`, whose ids must differ.
+fn validate_params(
+    field: &str,
+    raw: Vec<param::RawParam>,
+) -> Result<Vec<ParamSpec>, ManifestError> {
+    let mut ids = BTreeSet::new();
+    let mut params = Vec::with_capacity(raw.len());
+    for (index, raw) in raw.into_iter().enumerate() {
+        let param = raw.validate(&format!("{field}.param[{index}]"))?;
+        if !ids.insert(param.id.clone()) {
+            return Err(invalid(
+                format!("{field}.param[{index}].id"),
+                format!("parameter id {:?} is used twice", param.id),
+            ));
+        }
+        params.push(param);
+    }
+    Ok(params)
 }
 
 #[cfg(test)]

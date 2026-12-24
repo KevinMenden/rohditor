@@ -372,12 +372,16 @@ The installed **Plugins** the app runtime found in the plugins folder (`<data di
 _Avoid_: plugin list, plugin manager
 
 **Plugin SDK**:
-The Rust library plugin authors build **Plugins** with (`sdk/rohditor-plugin-sdk`, `rohditor-plugin-sdk`): bindings for the WIT contract, tile and parameter helpers, and `export_plugin!`, which dispatches each call to an adjustment by its **Plugin contribution** id. It lives in its own `wasm32-wasip2` workspace under `sdk/` with the starter template and the reference plugins, outside the host workspace.
+The Rust library plugin authors build **Plugins** with (`sdk/rohditor-plugin-sdk`, `rohditor-plugin-sdk`): bindings for the WIT contract, tile and parameter helpers, `export_plugin!`, which dispatches each call to an adjustment by its **Plugin contribution** id, and `export_formats!`, which does the same for an **Export format plugin**. It lives in its own `wasm32-wasip2` workspace under `sdk/` with the starter template and the reference plugins, outside the host workspace.
 _Avoid_: guest library, plugin API crate
 
 **Plugin contribution**:
 One extension point a **Plugin** provides, declared as a table in its **Plugin manifest** with its own `id`: an adjustment, command, export format, preset pack or model pack. One plugin can make several.
 _Avoid_: plugin feature, hook
+
+**Export format plugin**:
+A **Plugin** with an `[[export]]` contribution: a file format for **Export** beyond the built-in ones, with a label, file extensions, bit depths and declared controls. It gets the finished image, the ICC profile and the metadata the user allows, and returns the bytes of the file (`Plugin::encode` in `rohditor-plugin`); Rohditor writes them, so the plugin never touches the disk and a failed or cancelled export leaves no file. It can decline a photo with a message without being switched off. Export settings and presets keep the plugin's id, the contribution and the option values (`PluginFormat` in `rohditor-core`), and an export whose plugin is missing, off or has changed the format does not start.
+_Avoid_: export plugin, encoder plugin, codec
 
 **Plugin edit**:
 One use of a plugin adjustment in a **Recipe**: its instance id (unique in the recipe, so the same adjustment can be used twice), the plugin's id, the **Plugin contribution**, the plugin version it was made with, whether it is on, and its parameter values (`PluginEdit` in `rohditor-edit`). The recipe keeps them in execution order and never drops one: an edit whose plugin is missing, not running, of another version or unable to use the stored values stays as it is, and the engine warns about it (`PluginEditWarning`, `PluginRegistry::check_recipe` in `rohditor-engine`). The Develop panel shows each one as a section with the declared controls, in the **Plugins** group. Together they are the Plugins **Section**; a blend mixes the numbers of the same instance and switches everything else at half strength. The **Before** takes them from the baseline.

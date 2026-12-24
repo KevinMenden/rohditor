@@ -7,11 +7,12 @@ use std::collections::BTreeMap;
 use std::str::FromStr;
 
 use anyhow::{Context, Result, anyhow, bail};
-use rohditor_edit::{EditRecipe, PluginEdit, PluginParamValue};
+use rohditor_edit::{EditRecipe, PluginEdit};
 use rohditor_engine::plugins::PluginRegistry;
-use rohditor_plugin::{AdjustmentContribution, Manifest, ParamKind};
+use rohditor_plugin::{AdjustmentContribution, Manifest};
 
 use crate::cli::plugin::describe_status;
+use crate::cli::plugin_params::{id_list, param_value};
 
 /// One `--plugin` option as typed. Its names and values are checked against the plugin's
 /// manifest by [`append`].
@@ -108,7 +109,12 @@ fn plugin_edit(
     let params = request
         .values
         .iter()
-        .map(|(id, text)| Ok((id.clone(), param_value(adjustment, id, text)?)))
+        .map(|(id, text)| {
+            Ok((
+                id.clone(),
+                param_value(&adjustment.id, &adjustment.params, id, text)?,
+            ))
+        })
         .collect::<Result<_>>()?;
     Ok(PluginEdit {
         instance_id,
@@ -140,53 +146,11 @@ fn find_adjustment<'a>(
     }
 }
 
-/// Read `text` as a value of the control `id`.
-fn param_value(
-    adjustment: &AdjustmentContribution,
-    id: &str,
-    text: &str,
-) -> Result<PluginParamValue> {
-    let spec = adjustment.param(id).with_context(|| {
-        let known = id_list(adjustment.params.iter().map(|param| &param.id));
-        format!("{} has no control {id:?}; it has {known}", adjustment.id)
-    })?;
-    match &spec.kind {
-        ParamKind::Slider(slider) => text
-            .parse()
-            .ok()
-            .filter(|number| (slider.min..=slider.max).contains(number))
-            .map(PluginParamValue::Number)
-            .with_context(|| {
-                let (min, max) = (slider.min, slider.max);
-                format!("{id} must be a number from {min} to {max}, not {text:?}")
-            }),
-        ParamKind::Toggle(_) => text
-            .parse()
-            .map(PluginParamValue::Toggle)
-            .map_err(|_| anyhow!("{id} must be true or false, not {text:?}")),
-        ParamKind::Choice(choice) => choice
-            .options
-            .iter()
-            .position(|option| option.eq_ignore_ascii_case(text))
-            .or_else(|| text.parse().ok())
-            .filter(|&index| index < choice.options.len())
-            .and_then(|index| u32::try_from(index).ok())
-            .map(PluginParamValue::Choice)
-            .with_context(|| {
-                let options = choice.options.join(", ");
-                format!("{id} must be one of {options}, not {text:?}")
-            }),
-    }
-}
-
-fn id_list<'a>(ids: impl Iterator<Item = &'a String>) -> String {
-    ids.map(String::as_str).collect::<Vec<_>>().join(", ")
-}
-
 #[cfg(test)]
 mod tests {
     use std::path::Path;
 
+    use rohditor_edit::PluginParamValue;
     use rohditor_engine::settings::AppSettings;
 
     use super::*;
@@ -248,7 +212,7 @@ options = ["Soft", "Hard", "0"]
     #[test]
     fn values_are_read_as_the_kind_of_their_control() {
         let manifest = Manifest::parse(MANIFEST).expect("manifest");
-        let value = |id, text| param_value(&manifest.adjustments[0], id, text);
+        let value = |id, text| param_value("a", &manifest.adjustments[0].params, id, text);
         for (id, text, expected) in [
             ("gain", "-0.5", PluginParamValue::Number(-0.5)),
             ("on", "true", PluginParamValue::Toggle(true)),

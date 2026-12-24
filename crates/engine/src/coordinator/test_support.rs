@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use rohditor_core::PluginSet;
+use rohditor_core::{PluginFormat, PluginSet};
 use rohditor_edit::{EditRecipe, PluginEdit, PluginParamValue};
 use rohditor_image::{CameraColorMatrix, Orientation};
 use rohditor_plugin::PluginHost;
@@ -62,6 +62,18 @@ pub(crate) fn fixture_plugin() -> Arc<rohditor_plugin::Plugin> {
         .load(&dir)
         .expect("test plugin loads");
     Arc::new(plugin)
+}
+
+/// The fixture plugin with export formats, and its format `id` with the declared defaults.
+pub(crate) fn fixture_export_format(id: &str) -> (PluginSet, PluginFormat) {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../plugin/tests/fixtures/export-plugin");
+    let plugin = PluginHost::new(None)
+        .expect("plugin host starts")
+        .load(&dir)
+        .expect("export plugin loads");
+    let export = plugin.manifest().export(id).expect("declared format");
+    let format = PluginFormat::new(&plugin.manifest().id, export);
+    (PluginSet::default().with_plugin(Arc::new(plugin)), format)
 }
 
 pub(crate) fn fixture_plugin_set() -> PluginSet {

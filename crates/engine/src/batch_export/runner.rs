@@ -8,9 +8,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 use rohditor_core::{
-    CpuPipeline, DescriptiveMetadata, ExportReport, ExportSettings, ExportSource, PipelineError,
-    PlannedExport, RenderOptions, StartingWhiteBalance, export_gain_map_image, export_image,
-    paths_refer_to_same_file, starting_recipe,
+    CpuPipeline, DescriptiveMetadata, ExportError, ExportReport, ExportSettings, ExportSource,
+    PipelineError, PlannedExport, RenderOptions, StartingWhiteBalance, export_gain_map_image,
+    export_image_with_plugins, paths_refer_to_same_file, starting_recipe,
 };
 use rohditor_edit::EditRecipe;
 use rohditor_gpu::{ExportBackend, ExportRenderError, ExportRequest, FallbackExporter};
@@ -195,6 +195,11 @@ impl BatchRunner {
             ));
         }
 
+        // A plugin that faulted on an earlier photo is off now; say so before developing.
+        (self.pipeline.plugins())
+            .check_format(&self.settings.format)
+            .map_err(|error| Stop::Failed(error.to_string()))?;
+
         progress(BatchStage::Decoding);
         let frame = self
             .decoder
@@ -236,7 +241,7 @@ impl BatchRunner {
             frame: &frame,
             recipe: &recipe,
             options: self.render_options,
-            settings: self.settings,
+            settings: &self.settings,
         };
         if let Some(headroom_stops) = gain_map_headroom(&self.settings) {
             let (image, processor) = render_gain_map(
@@ -252,7 +257,7 @@ impl BatchRunner {
             // The HDR render cannot be cancelled part way; stop before touching the destination.
             running()?;
             progress(BatchStage::Encoding);
-            let report = export_gain_map_image(destination, &image, export_source, self.settings)
+            let report = export_gain_map_image(destination, &image, export_source, &self.settings)
                 .map_err(|error| Stop::failed("could not write the file", error))?;
             return Ok(Written {
                 report,
@@ -281,8 +286,18 @@ impl BatchRunner {
         running()?;
 
         progress(BatchStage::Encoding);
-        let report = export_image(destination, &image, export_source, self.settings)
-            .map_err(|error| Stop::failed("could not write the file", error))?;
+        let report = export_image_with_plugins(
+            destination,
+            &image,
+            export_source,
+            &self.settings,
+            pipeline.plugins(),
+            &|| cancel.load(Ordering::Relaxed),
+        )
+        .map_err(|error| match error {
+            ExportError::Cancelled => Stop::Cancelled,
+            error => Stop::failed("could not write the file", error),
+        })?;
         Ok(Written {
             report,
             recipe: origin,

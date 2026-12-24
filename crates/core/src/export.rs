@@ -2,7 +2,8 @@
 //!
 //! The quantized [`ExportImage`] and format settings live in `types.rs` so the
 //! CPU pipeline can produce a codec-independent result. This module owns only
-//! format dispatch (JPEG, PNG, TIFF) and transactional destination writes.
+//! format dispatch (JPEG, PNG, TIFF, and the formats of plugins in `plugin_format.rs`) and
+//! transactional destination writes.
 //! Metadata construction lives in `exif.rs` and `descriptive.rs`, TIFF encoding in
 //! `tiff_output.rs`, and gain-map JPEG assembly in `gain_map_jpeg/`.
 
@@ -14,6 +15,7 @@ use image::codecs::png::PngEncoder;
 use image::{ExtendedColorType, ImageEncoder};
 use thiserror::Error;
 
+use crate::PluginSet;
 use crate::output::{WriteSeek, write_transactionally};
 
 mod descriptive;
@@ -22,6 +24,7 @@ mod gain_map_jpeg;
 mod icc;
 mod jpeg_segments;
 mod naming;
+mod plugin_format;
 mod png_chunks;
 mod sharpening;
 mod tiff_output;
@@ -33,6 +36,7 @@ use exif::EmbeddedMetadata;
 pub use gain_map_jpeg::{GainMapExportImage, export_gain_map_image};
 use icc::icc_profile;
 pub use naming::*;
+pub use plugin_format::PluginFormat;
 pub use rohditor_neural::UpscaleFactor;
 pub use sharpening::*;
 pub use types::*;
@@ -89,6 +93,24 @@ pub enum ExportError {
         #[source]
         source: rohditor_raw::DngWriteError,
     },
+
+    #[error("the export format {format} of the plugin {plugin_id} is not available: {reason}")]
+    PluginFormatUnavailable {
+        format: String,
+        plugin_id: String,
+        reason: String,
+    },
+
+    #[error("could not encode {format} output: {source}")]
+    PluginEncoding {
+        format: String,
+        #[source]
+        source: rohditor_plugin::RunError,
+    },
+
+    /// Only a plugin format can be cancelled while it encodes.
+    #[error("the export was cancelled")]
+    Cancelled,
 }
 
 /// Encode an already quantized display image, embedding the ICC profile of its color space, and commit it transactionally.
@@ -98,11 +120,33 @@ pub enum ExportError {
 ///
 /// Pixels are first written to a uniquely created sibling file. The destination
 /// is changed only after encoding, flushing, and file synchronization succeed.
+///
+/// A plugin format needs [`export_image_with_plugins`].
 pub fn export_image<'a>(
     destination: &Path,
     image: &ExportImage,
     source: impl Into<ExportSource<'a>>,
-    settings: ExportSettings,
+    settings: &ExportSettings,
+) -> Result<ExportReport, ExportError> {
+    export_image_with_plugins(
+        destination,
+        image,
+        source,
+        settings,
+        &PluginSet::default(),
+        &|| false,
+    )
+}
+
+/// As [`export_image`], with `plugins` to encode the formats they provide. `cancelled` is polled
+/// while a plugin encodes; cancelling ends with [`ExportError::Cancelled`] and writes nothing.
+pub fn export_image_with_plugins<'a>(
+    destination: &Path,
+    image: &ExportImage,
+    source: impl Into<ExportSource<'a>>,
+    settings: &ExportSettings,
+    plugins: &PluginSet,
+    cancelled: &(dyn Fn() -> bool + Sync),
 ) -> Result<ExportReport, ExportError> {
     settings.validate_destination(destination)?;
     if let ExportFormat::GainMapJpeg { .. } = settings.format {
@@ -111,22 +155,33 @@ pub fn export_image<'a>(
                 .to_owned(),
         });
     }
-    validate_image(image, settings.format)?;
+    validate_image(image, &settings.format)?;
 
     let width = output_dimension("width", image.width())?;
     let height = output_dimension("height", image.height())?;
     let icc_profile = icc_profile(image.color_space());
-    let metadata = EmbeddedMetadata::new(source.into(), &settings, width, height);
+    let metadata = EmbeddedMetadata::new(source.into(), settings, width, height);
 
     let bytes_written = write_transactionally(
         destination,
         settings.collision.replaces_existing(),
         |writer| {
+            if let ExportFormat::Plugin(format) = &settings.format {
+                let file = plugin_format::encode(
+                    format,
+                    image,
+                    &icc_profile,
+                    metadata.as_ref(),
+                    plugins,
+                    cancelled,
+                )?;
+                return write_file(writer, destination, &file);
+            }
             encode(
                 writer,
                 destination,
                 image,
-                settings.format,
+                &settings.format,
                 width,
                 height,
                 &icc_profile,
@@ -151,7 +206,7 @@ fn output_dimension(axis: &str, value: usize) -> Result<u32, ExportError> {
     })
 }
 
-fn validate_image(image: &ExportImage, format: ExportFormat) -> Result<(), ExportError> {
+fn validate_image(image: &ExportImage, format: &ExportFormat) -> Result<(), ExportError> {
     // The color space is part of the image type and every `DisplayColorSpace`
     // has an embeddable ICC profile, so only layout and depth need checking.
     let required = format.bit_depth();
@@ -185,7 +240,7 @@ fn encode(
     writer: &mut dyn WriteSeek,
     destination: &Path,
     image: &ExportImage,
-    format: ExportFormat,
+    format: &ExportFormat,
     width: u32,
     height: u32,
     icc_profile: &[u8],
@@ -198,7 +253,7 @@ fn encode(
         (ExportFormat::Jpeg { quality }, ExportImage::Rgb8(image)) => {
             // In memory first: the encoder cannot write XMP, so it is spliced in.
             let mut jpeg = Vec::new();
-            let mut encoder = JpegEncoder::new_with_quality(&mut jpeg, quality);
+            let mut encoder = JpegEncoder::new_with_quality(&mut jpeg, *quality);
             configure_metadata(&mut encoder, "JPEG", icc_profile, exif)?;
             encoder
                 .write_image(image.data(), width, height, ExtendedColorType::Rgb8)
@@ -212,13 +267,7 @@ fn encode(
                 let position = jpeg_segments::app_insertion_point(&jpeg)?;
                 jpeg = jpeg_segments::insert(&jpeg, position, &[&segment]);
             }
-            writer
-                .write_all(&jpeg)
-                .map_err(|source| ExportError::DestinationIo {
-                    operation: "write",
-                    path: destination.to_owned(),
-                    source,
-                })
+            write_file(writer, destination, &jpeg)
         }
         (
             ExportFormat::Png {
@@ -257,7 +306,7 @@ fn encode(
             image,
             width,
             height,
-            compression,
+            *compression,
             &icc_profile,
             metadata,
         )
@@ -270,6 +319,21 @@ fn encode(
             actual: image.bit_depth().bits(),
         }),
     }
+}
+
+/// Write an encoded `file` in one piece.
+fn write_file(
+    writer: &mut dyn WriteSeek,
+    destination: &Path,
+    file: &[u8],
+) -> Result<(), ExportError> {
+    writer
+        .write_all(file)
+        .map_err(|source| ExportError::DestinationIo {
+            operation: "write",
+            path: destination.to_owned(),
+            source,
+        })
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -298,13 +362,7 @@ fn encode_png(
     if let Some(descriptive) = metadata.and_then(|metadata| metadata.descriptive) {
         png = png_chunks::insert_xmp(&png, &descriptive.xmp_packet())?;
     }
-    writer
-        .write_all(&png)
-        .map_err(|source| ExportError::DestinationIo {
-            operation: "write",
-            path: destination.to_owned(),
-            source,
-        })
+    write_file(writer, destination, &png)
 }
 
 fn configure_metadata<E: ImageEncoder>(

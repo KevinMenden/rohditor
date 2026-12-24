@@ -7,6 +7,7 @@
 //! - [`Plugin`]: one loaded plugin. [`Plugin::run`] splits a **Working space** frame into
 //!   padded tiles, runs them in parallel on a pool of instances under time and memory limits,
 //!   and disables the plugin for the session when it faults.
+//!   [`Plugin::encode`] turns a finished photo into the bytes of an export format's file.
 //!
 //! This is a building-block crate: it knows nothing about recipes, the default pipeline, the
 //! app runtime or a UI, and the caller passes every directory in.
@@ -16,6 +17,7 @@
 mod asset;
 mod bindings;
 mod error;
+mod export;
 mod host;
 mod manifest;
 mod param;
@@ -55,11 +57,12 @@ impl fmt::Debug for PluginBundle {
 
 pub use asset::{DEFAULT_MAX_ASSET_BYTES, read_asset, resolve_bundle_path};
 pub use error::{HostError, LoadError, PluginFault, RunError};
+pub use export::{ExportInput, ExportSamples};
 pub use host::PluginHost;
 pub use manifest::{
-    AdjustmentContribution, ApiVersion, Capability, ChoiceSpec, MANIFEST_FILE, MAX_MANIFEST_BYTES,
-    MAX_TILE_MARGIN, Manifest, ManifestError, ModelContribution, ParamKind, ParamSpec, PluginStage,
-    PresetContribution, SliderSpec, ToggleSpec,
+    AdjustmentContribution, ApiVersion, Capability, ChoiceSpec, ExportContribution, MANIFEST_FILE,
+    MAX_MANIFEST_BYTES, MAX_TILE_MARGIN, Manifest, ManifestError, ModelContribution, ParamKind,
+    ParamSpec, PluginStage, PresetContribution, SampleDepth, SliderSpec, ToggleSpec,
 };
 pub use param::{ParamError, ParamValue, resolve_params};
 pub use plugin::{COMPONENT_FILE, MAX_COMPONENT_BYTES, Plugin, RunOptions};

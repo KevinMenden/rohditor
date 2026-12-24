@@ -12,8 +12,8 @@ use crate::ui::test_id::TestId as _;
 
 /// A row of buttons of which `current` is pressed. `id` names the group and its options.
 pub fn choice<T: Copy + PartialEq + 'static, N: AsRef<str>>(
-    id: &'static str,
-    label: &'static str,
+    id: impl Into<SharedString>,
+    label: impl Into<SharedString>,
     options: &[(T, N)],
     current: T,
     on_select: impl Fn(T, &mut Window, &mut App) + 'static,
@@ -23,13 +23,14 @@ pub fn choice<T: Copy + PartialEq + 'static, N: AsRef<str>>(
 
 /// As [`choice`], with the options in `unavailable` shown but not selectable.
 pub fn choice_except<T: Copy + PartialEq + 'static, N: AsRef<str>>(
-    id: &'static str,
-    label: &'static str,
+    id: impl Into<SharedString>,
+    label: impl Into<SharedString>,
     options: &[(T, N)],
     unavailable: &[T],
     current: T,
     on_select: impl Fn(T, &mut Window, &mut App) + 'static,
 ) -> Stateful<Div> {
+    let id: SharedString = id.into();
     let theme = theme();
     let on_select = Rc::new(on_select);
     let segments = options.iter().map(|(value, name)| {
@@ -72,9 +73,9 @@ pub fn choice_except<T: Copy + PartialEq + 'static, N: AsRef<str>>(
             .on_click(move |_, window, cx| on_select(value, window, cx))
     });
     div()
-        .id(id)
+        .id(id.clone())
         .role(Role::RadioGroup)
-        .aria_label(label)
+        .aria_label(label.into())
         .flex()
         .flex_wrap()
         .gap_1()

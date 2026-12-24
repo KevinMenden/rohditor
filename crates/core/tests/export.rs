@@ -41,7 +41,7 @@ fn png8_and_jpeg_embed_srgb_and_orientation_safe_exif() -> Result<(), Box<dyn Er
             &path,
             &image,
             &source,
-            ExportSettings {
+            &ExportSettings {
                 format,
                 dithering: DitherMode::None,
                 metadata: ExportMetadataPolicy::Safe,
@@ -131,7 +131,7 @@ fn descriptive_metadata_is_written_as_xmp_and_exif() -> Result<(), Box<dyn Error
             collision: CollisionPolicy::Overwrite,
             ..ExportSettings::default()
         };
-        export_image(&path, &image, source, settings)?;
+        export_image(&path, &image, source, &settings)?;
         let (xmp, exif) = embedded_metadata(&path)?;
         assert_eq!(xmp.is_some(), has_xmp, "{name}");
         if let Some(xmp) = xmp {
@@ -162,7 +162,7 @@ fn descriptive_metadata_is_written_as_xmp_and_exif() -> Result<(), Box<dyn Error
             metadata: ExportMetadataPolicy::None,
             ..settings
         };
-        assert!(export_image(&path, &image, source, only_words)?.metadata_embedded);
+        assert!(export_image(&path, &image, source, &only_words)?.metadata_embedded);
         let bytes = fs::read(&path)?;
         assert!(contains_bytes(&bytes, "© Zoë".as_bytes()));
         assert!(!contains_bytes(&bytes, b"ILCE-6400"));
@@ -171,7 +171,7 @@ fn descriptive_metadata_is_written_as_xmp_and_exif() -> Result<(), Box<dyn Error
             descriptive_metadata: false,
             ..only_words
         };
-        assert!(!export_image(&path, &image, source, neither)?.metadata_embedded);
+        assert!(!export_image(&path, &image, source, &neither)?.metadata_embedded);
         assert!(!contains_bytes(&fs::read(&path)?, "Zoë".as_bytes()));
     }
     Ok(())
@@ -216,7 +216,7 @@ fn png_xmp_round_trips_both_bit_depths_without_changing_existing_data() -> Resul
             format: ExportFormat::Png { bit_depth },
             ..ExportSettings::default()
         };
-        export_image(&path, &image, source, settings)?;
+        export_image(&path, &image, source, &settings)?;
 
         let (xmp, exif) = embedded_metadata(&path)?;
         let xmp = xmp.ok_or("missing PNG XMP")?;
@@ -261,12 +261,12 @@ fn png_xmp_round_trips_both_bit_depths_without_changing_existing_data() -> Resul
         // With descriptive metadata off, source words cannot change even one output byte.
         let plain = outputs.path().join(format!("plain-{bit_depth:?}.png"));
         let disabled = outputs.path().join(format!("disabled-{bit_depth:?}.png"));
-        export_image(&plain, &image, &info, settings)?;
+        export_image(&plain, &image, &info, &settings)?;
         export_image(
             &disabled,
             &image,
             source,
-            ExportSettings {
+            &ExportSettings {
                 descriptive_metadata: false,
                 ..settings
             },
@@ -291,7 +291,7 @@ fn a_tiff_has_the_words_in_their_standard_tags() -> Result<(), Box<dyn Error>> {
             info: &info,
             descriptive: Some(&words),
         },
-        ExportSettings {
+        &ExportSettings {
             format: ExportFormat::Tiff {
                 bit_depth: OutputBitDepth::Eight,
                 compression: TiffCompression::None,
@@ -329,7 +329,7 @@ fn a_caption_too_long_for_a_jpeg_fails_without_a_file() -> Result<(), Box<dyn Er
             info: &info,
             descriptive: Some(&words),
         },
-        ExportSettings {
+        &ExportSettings {
             format: ExportFormat::Jpeg { quality: 90 },
             ..ExportSettings::default()
         },
@@ -368,7 +368,7 @@ fn display_p3_image_embeds_the_p3_profile_not_srgb() -> Result<(), Box<dyn Error
             &path,
             &image,
             &source_info(),
-            ExportSettings {
+            &ExportSettings {
                 format,
                 metadata: ExportMetadataPolicy::None,
                 ..ExportSettings::default()
@@ -413,7 +413,7 @@ fn gain_map_jpeg_keeps_p3_profile_and_safe_exif_on_its_base() -> Result<(), Box<
         ..ExportSettings::default()
     };
     let path = outputs.path().join("hdr.jpg");
-    let report = export_gain_map_image(&path, &image, &source_info(), settings)?;
+    let report = export_gain_map_image(&path, &image, &source_info(), &settings)?;
     assert_eq!((report.width, report.height), (96, 64));
     assert!(report.metadata_embedded);
     let bytes = fs::read(&path)?;
@@ -446,16 +446,16 @@ fn gain_map_jpeg_keeps_p3_profile_and_safe_exif_on_its_base() -> Result<(), Box<
         collision: CollisionPolicy::Overwrite,
         ..settings
     };
-    assert!(export_gain_map_image(&path, &image, &source_info(), other_headroom).is_err());
+    assert!(export_gain_map_image(&path, &image, &source_info(), &other_headroom).is_err());
 
     // The existing file is kept unless overwriting is asked for.
-    assert!(export_gain_map_image(&path, &image, &source_info(), settings).is_err());
+    assert!(export_gain_map_image(&path, &image, &source_info(), &settings).is_err());
     let without_exif = ExportSettings {
         metadata: ExportMetadataPolicy::None,
         collision: CollisionPolicy::Overwrite,
         ..settings
     };
-    let report = export_gain_map_image(&path, &image, &source_info(), without_exif)?;
+    let report = export_gain_map_image(&path, &image, &source_info(), &without_exif)?;
     assert!(!report.metadata_embedded);
     assert!(contains_bytes(&fs::read(&path)?, b"hdrgm:GainMapMax"));
     Ok(())
@@ -474,7 +474,7 @@ fn gain_map_settings_are_checked_against_the_writer_used() -> Result<(), Box<dyn
     // A plain SDR image cannot silently become a "gain-map" JPEG without its map.
     let sdr = ExportImage::Rgb8(rgb8_pattern(8, 6)?);
     let path = outputs.path().join("sdr.jpg");
-    assert!(export_image(&path, &sdr, &source_info(), gain_map).is_err());
+    assert!(export_image(&path, &sdr, &source_info(), &gain_map).is_err());
     assert!(!path.exists());
 
     for headroom_stops in [0, 5] {
@@ -483,7 +483,7 @@ fn gain_map_settings_are_checked_against_the_writer_used() -> Result<(), Box<dyn
                 quality: 90,
                 headroom_stops,
             },
-            ..gain_map
+            ..gain_map.clone()
         };
         assert!(settings.validate().is_err(), "{headroom_stops} stops");
     }
@@ -492,7 +492,7 @@ fn gain_map_settings_are_checked_against_the_writer_used() -> Result<(), Box<dyn
             medium: OutputMedium::Screen,
             strength: OutputSharpeningStrength::Standard,
         }),
-        ..gain_map
+        ..gain_map.clone()
     };
     assert!(sharpened.validate().is_err());
     assert!(
@@ -528,7 +528,7 @@ fn png16_contains_native_sixteen_bit_samples() -> Result<(), Box<dyn Error>> {
         &path,
         &image,
         &source_info(),
-        ExportSettings {
+        &ExportSettings {
             format: ExportFormat::Png {
                 bit_depth: PngBitDepth::Sixteen,
             },
@@ -604,7 +604,7 @@ fn tiff_round_trips_pixels_profile_and_metadata_for_every_depth_and_compression(
                     &path,
                     &image,
                     &source,
-                    ExportSettings {
+                    &ExportSettings {
                         format: ExportFormat::Tiff {
                             bit_depth,
                             compression,
@@ -689,7 +689,7 @@ fn tiff_uses_the_destination_extension_and_the_requested_depth() -> Result<(), B
 
     // An 8-bit image cannot satisfy a 16-bit TIFF, and nothing is written.
     let path = outputs.path().join("wrong-depth.tif");
-    assert!(export_image(&path, &image, &source_info(), tiff).is_err());
+    assert!(export_image(&path, &image, &source_info(), &tiff).is_err());
     assert!(!path.exists());
     Ok(())
 }
@@ -707,7 +707,7 @@ fn jpeg_quality_changes_size_and_decoded_pixels() -> Result<(), Box<dyn Error>> 
             path,
             &image,
             &source,
-            ExportSettings {
+            &ExportSettings {
                 format: ExportFormat::Jpeg { quality },
                 metadata: ExportMetadataPolicy::None,
                 ..ExportSettings::default()
@@ -742,7 +742,7 @@ fn failed_encoding_preserves_destination_and_removes_temporary_file() -> Result<
         &destination,
         &image,
         &source_info(),
-        ExportSettings {
+        &ExportSettings {
             format: ExportFormat::Jpeg { quality: 90 },
             collision: CollisionPolicy::Overwrite,
             ..ExportSettings::default()
@@ -763,7 +763,7 @@ fn overwrite_must_be_explicit() -> Result<(), Box<dyn Error>> {
         &destination,
         &ExportImage::Rgb8(rgb8_pattern(2, 2)?),
         &source_info(),
-        ExportSettings::default(),
+        &ExportSettings::default(),
     );
     assert!(result.is_err());
     assert_eq!(fs::read(destination)?, b"keep me");
@@ -785,7 +785,7 @@ fn padded_rows_are_rejected_without_creating_a_destination() -> Result<(), Box<d
         &destination,
         &padded,
         &source_info(),
-        ExportSettings::default(),
+        &ExportSettings::default(),
     );
     assert!(result.is_err());
     assert!(!destination.exists());

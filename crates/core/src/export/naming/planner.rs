@@ -75,14 +75,14 @@ pub enum PlannedExport {
 pub struct BatchPlanner {
     naming: ExportNaming,
     subfolder: Option<String>,
-    extension: &'static str,
+    extension: String,
     next_sequence: u64,
     claimed: HashSet<String>,
 }
 
 impl BatchPlanner {
     /// Fails when the subfolder is not a single plain folder name.
-    pub fn new(naming: ExportNaming, format: ExportFormat) -> Result<Self, NamingError> {
+    pub fn new(naming: ExportNaming, format: &ExportFormat) -> Result<Self, NamingError> {
         let subfolder = naming
             .destination
             .subfolder
@@ -93,7 +93,7 @@ impl BatchPlanner {
             next_sequence: naming.sequence_start,
             naming,
             subfolder,
-            extension: format.file_extension(),
+            extension: format.file_extension().to_owned(),
             claimed: HashSet::new(),
         })
     }
@@ -276,7 +276,7 @@ mod tests {
     fn sequence_counts_from_the_start_value_in_batch_order() {
         let mut settings = naming("{seq:3}-{name}", CollisionPolicy::Skip);
         settings.sequence_start = 40;
-        let mut planner = BatchPlanner::new(settings, PNG).expect("planner");
+        let mut planner = BatchPlanner::new(settings, &PNG).expect("planner");
         assert_eq!(
             plan_all(&mut planner, &["/a/one.ARW", "/b/two.ARW"]),
             [write("/out/040-one.png"), write("/out/041-two.png")]
@@ -285,8 +285,8 @@ mod tests {
 
     #[test]
     fn duplicates_in_a_batch_are_renamed_before_any_file_exists() {
-        let mut planner =
-            BatchPlanner::new(naming("{name}", CollisionPolicy::AutoRename), PNG).expect("planner");
+        let mut planner = BatchPlanner::new(naming("{name}", CollisionPolicy::AutoRename), &PNG)
+            .expect("planner");
         assert_eq!(
             plan_all(&mut planner, &["/a/IMG.ARW", "/b/IMG.ARW", "/c/img.ARW"]),
             [
@@ -300,7 +300,7 @@ mod tests {
     #[test]
     fn overwrite_still_keeps_a_batch_from_replacing_its_own_output() {
         let mut planner =
-            BatchPlanner::new(naming("{name}", CollisionPolicy::Overwrite), PNG).expect("planner");
+            BatchPlanner::new(naming("{name}", CollisionPolicy::Overwrite), &PNG).expect("planner");
         assert_eq!(
             plan_all(&mut planner, &["/a/IMG.ARW", "/b/IMG.ARW"]),
             [write("/out/IMG.png"), write("/out/IMG-1.png")]
@@ -314,7 +314,7 @@ mod tests {
         let real = photo("/a/IMG-copy-2.ARW");
 
         for policy in [CollisionPolicy::AutoRename, CollisionPolicy::Overwrite] {
-            let mut planner = BatchPlanner::new(naming("{name}", policy), PNG).expect("planner");
+            let mut planner = BatchPlanner::new(naming("{name}", policy), &PNG).expect("planner");
             assert_eq!(
                 [
                     planner.plan(&copy).expect("copy"),
@@ -328,7 +328,7 @@ mod tests {
     #[test]
     fn skip_drops_a_later_duplicate_but_keeps_counting() {
         let mut planner =
-            BatchPlanner::new(naming("{name}", CollisionPolicy::Skip), PNG).expect("planner");
+            BatchPlanner::new(naming("{name}", CollisionPolicy::Skip), &PNG).expect("planner");
         assert_eq!(
             plan_all(&mut planner, &["/a/IMG.ARW", "/b/IMG.ARW", "/c/OTHER.ARW"]),
             [
@@ -354,21 +354,21 @@ mod tests {
         let target = |name: &str| dir.0.join(name);
 
         let mut skip_planner =
-            BatchPlanner::new(in_dir(CollisionPolicy::Skip), PNG).expect("planner");
+            BatchPlanner::new(in_dir(CollisionPolicy::Skip), &PNG).expect("planner");
         assert_eq!(
             plan_all(&mut skip_planner, &["/a/IMG.ARW"]),
             [PlannedExport::Skip(target("IMG.png"))]
         );
 
         let mut overwrite =
-            BatchPlanner::new(in_dir(CollisionPolicy::Overwrite), PNG).expect("planner");
+            BatchPlanner::new(in_dir(CollisionPolicy::Overwrite), &PNG).expect("planner");
         assert_eq!(
             plan_all(&mut overwrite, &["/a/IMG.ARW"]),
             [PlannedExport::Write(target("IMG.png"))]
         );
 
         let mut rename =
-            BatchPlanner::new(in_dir(CollisionPolicy::AutoRename), PNG).expect("planner");
+            BatchPlanner::new(in_dir(CollisionPolicy::AutoRename), &PNG).expect("planner");
         assert_eq!(
             plan_all(&mut rename, &["/a/IMG.ARW", "/a/NEW.ARW"]),
             [
@@ -385,7 +385,7 @@ mod tests {
             ..naming("{name}-edited", CollisionPolicy::Skip)
         };
         let jpeg = ExportFormat::Jpeg { quality: 90 };
-        let mut planner = BatchPlanner::new(settings, jpeg).expect("planner");
+        let mut planner = BatchPlanner::new(settings, &jpeg).expect("planner");
         assert_eq!(
             plan_all(&mut planner, &["/a/one.ARW", "/b/two.ARW", "three.ARW"]),
             [
@@ -400,7 +400,7 @@ mod tests {
     fn subfolders_nest_below_the_destination() {
         let mut settings = naming("{name}", CollisionPolicy::Skip);
         settings.destination.subfolder = Some(" web: small ".to_owned());
-        let mut planner = BatchPlanner::new(settings, PNG).expect("planner");
+        let mut planner = BatchPlanner::new(settings, &PNG).expect("planner");
         assert_eq!(
             plan_all(&mut planner, &["/a/one.ARW"]),
             [write("/out/web_ small/one.png")]
@@ -414,7 +414,7 @@ mod tests {
             settings.destination.subfolder = Some(bad.to_owned());
             assert!(
                 matches!(
-                    BatchPlanner::new(settings, PNG),
+                    BatchPlanner::new(settings, &PNG),
                     Err(NamingError::InvalidSubfolder { .. })
                 ),
                 "{bad:?}"
@@ -425,7 +425,7 @@ mod tests {
     #[test]
     fn exhausting_the_rename_budget_is_an_error() {
         let mut planner =
-            BatchPlanner::new(naming("same", CollisionPolicy::AutoRename), PNG).expect("planner");
+            BatchPlanner::new(naming("same", CollisionPolicy::AutoRename), &PNG).expect("planner");
         // Pretend every candidate was handed out already. Join the names as the
         // planner does, so the keys use the platform's separator.
         let out = Path::new("/out");

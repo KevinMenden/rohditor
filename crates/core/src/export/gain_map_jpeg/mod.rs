@@ -54,7 +54,7 @@ pub fn export_gain_map_image<'a>(
     destination: &Path,
     image: &GainMapExportImage,
     source: impl Into<ExportSource<'a>>,
-    settings: ExportSettings,
+    settings: &ExportSettings,
 ) -> Result<ExportReport, ExportError> {
     let source = source.into();
     settings.validate_destination(destination)?;
@@ -90,7 +90,7 @@ pub fn export_gain_map_image<'a>(
     }
     let width = output_dimension("width", base.width())?;
     let height = output_dimension("height", base.height())?;
-    let metadata = EmbeddedMetadata::new(source, &settings, width, height);
+    let metadata = EmbeddedMetadata::new(source, settings, width, height);
     let primary = encode_jpeg(
         base.data(),
         width,

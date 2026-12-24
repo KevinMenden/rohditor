@@ -16,7 +16,10 @@ use rmcp::model::{
 };
 use rmcp::service::{RequestContext, RunningService, serve_directly};
 use rmcp::{ClientHandler, RoleClient, RoleServer, ServiceExt as _};
-use rohditor_core::{CancellationToken, CollisionPolicy, ExportColorSpace, UpscaleFactor};
+use rohditor_core::{
+    CancellationToken, CollisionPolicy, ExportColorSpace, ExportFormat, ExportSettings,
+    OutputBitDepth, PluginFormat, UpscaleFactor,
+};
 use rohditor_engine::batch_export::BatchNaming;
 use rohditor_engine::export_choices::{ExportChoices, save_last};
 use rohditor_engine::export_options::{ExportKind, ExportOptions, SizeMode};
@@ -356,6 +359,28 @@ fn a_cancelled_export_stops_before_decoding() {
         Err(HostError::Cancelled)
     ));
     assert!(!shoot.root.join("a-edited.jpg").exists());
+}
+
+#[test]
+fn a_format_whose_plugin_is_missing_is_refused_before_the_user_is_asked() {
+    let shoot = Shoot::new();
+    let request = ExportRequest {
+        photos: vec!["a.ARW".into()],
+        settings: ExportSettings {
+            format: ExportFormat::Plugin(PluginFormat {
+                plugin_id: "gone.webp".to_owned(),
+                contribution: "webp".to_owned(),
+                label: "WebP".to_owned(),
+                extensions: vec!["webp".to_owned()],
+                bit_depth: OutputBitDepth::Eight,
+                params: BTreeMap::new(),
+            }),
+            ..ExportSettings::default()
+        },
+        naming: BatchNaming::default(),
+    };
+    let error = shoot.host().check_export(&request).unwrap_err();
+    assert!(error.to_string().contains("gone.webp"), "{error}");
 }
 
 /// The server over `shoot`'s host with the editor's configuration folder, which may allow

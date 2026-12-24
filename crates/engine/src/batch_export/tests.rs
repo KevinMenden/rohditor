@@ -22,6 +22,7 @@ use rohditor_sidecar::photo_metadata::PhotoMetadata;
 
 use super::runner::BatchRunner;
 use super::*;
+use crate::coordinator::test_support::fixture_export_format;
 use crate::export_metadata::ExportCredits;
 
 static NEXT_DIRECTORY: AtomicU64 = AtomicU64::new(0);
@@ -232,7 +233,7 @@ fn run_with_settings(
         credits: ExportCredits::default(),
         luts: LutStore::default(),
     };
-    let prepared = Prepared::new(&request).unwrap();
+    let prepared = Prepared::new(&request, &PluginSet::default()).unwrap();
     let runner = BatchRunner::new(
         decoder.clone(),
         CpuPipeline::default(),
@@ -348,7 +349,7 @@ fn exports_carry_the_sidecars_words_and_the_default_credits() {
             },
             luts: LutStore::default(),
         };
-        let prepared = Prepared::new(&request).unwrap();
+        let prepared = Prepared::new(&request, &PluginSet::default()).unwrap();
         let runner = BatchRunner::new(
             Arc::new(FakeDecoder::default()),
             CpuPipeline::default(),
@@ -378,7 +379,7 @@ fn exports_carry_the_sidecars_words_and_the_default_credits() {
         ..ExportSettings::default()
     };
 
-    let [described_file, bare_file] = export(jpeg);
+    let [described_file, bare_file] = export(jpeg.clone());
     for text in ["Dawn", "heron", "CC BY 4.0", "Zoë"] {
         assert!(described_file.contains(text), "no {text}");
     }
@@ -387,7 +388,7 @@ fn exports_carry_the_sidecars_words_and_the_default_credits() {
 
     let [described_file, bare_file] = export(ExportSettings {
         descriptive_metadata: false,
-        ..jpeg
+        ..jpeg.clone()
     });
     assert!(!described_file.contains("Dawn") && !bare_file.contains("Zoë"));
 }
@@ -803,7 +804,7 @@ fn a_file_that_appears_after_planning_is_not_overwritten() {
         luts: LutStore::default(),
     };
     // Planned while the destination is free ...
-    let prepared = Prepared::new(&request).unwrap();
+    let prepared = Prepared::new(&request, &PluginSet::default()).unwrap();
     // ... and taken by someone else before the photo's turn.
     let taken = directory.output("a-edited.png");
     fs::write(&taken, b"written meanwhile").unwrap();
@@ -867,7 +868,7 @@ fn a_fixed_recipe_replaces_every_sidecar() {
             credits: ExportCredits::default(),
             luts: LutStore::default(),
         };
-        let prepared = Prepared::new(&request).unwrap();
+        let prepared = Prepared::new(&request, &PluginSet::default()).unwrap();
         let summary = BatchRunner::new(
             Arc::new(FakeDecoder::default()),
             CpuPipeline::default(),
@@ -979,7 +980,7 @@ fn an_invalid_fixed_recipe_stops_the_batch_before_it_starts() {
     };
 
     assert!(matches!(
-        Prepared::new(&request),
+        Prepared::new(&request, &PluginSet::default()),
         Err(BatchError::Recipe(_))
     ));
 }
@@ -1111,25 +1112,25 @@ fn batch_upscaling_scales_outputs_validates_settings_and_cancels() {
     let mut missing_model = base_request();
     missing_model.upscaler = None;
     assert!(matches!(
-        Prepared::new(&missing_model),
+        Prepared::new(&missing_model, &PluginSet::default()),
         Err(BatchError::Upscaler(_))
     ));
     let mut disabled = base_request();
     disabled.settings.upscale = None;
     assert!(matches!(
-        Prepared::new(&disabled),
+        Prepared::new(&disabled, &PluginSet::default()),
         Err(BatchError::Upscaler(_))
     ));
     let mut wrong_factor = base_request();
     wrong_factor.settings.upscale = Some(UpscaleFactor::X4);
     assert!(matches!(
-        Prepared::new(&wrong_factor),
+        Prepared::new(&wrong_factor, &PluginSet::default()),
         Err(BatchError::Upscaler(_))
     ));
 
     // Normal 2x batch upscale emits BatchStage::Upscaling and 8x8 PNG.
     let request = base_request();
-    let prepared = Prepared::new(&request).unwrap();
+    let prepared = Prepared::new(&request, &PluginSet::default()).unwrap();
     let mut stages = Vec::new();
     let summary = BatchRunner::new(
         Arc::new(FakeDecoder::default()),
@@ -1192,7 +1193,7 @@ fn batch_upscaling_scales_outputs_validates_settings_and_cancels() {
         credits: ExportCredits::default(),
         luts: LutStore::default(),
     };
-    let prepared_cancel = Prepared::new(&cancel_req).unwrap();
+    let prepared_cancel = Prepared::new(&cancel_req, &PluginSet::default()).unwrap();
     let cancel_summary = BatchRunner::new(
         Arc::new(FakeDecoder::default()),
         CpuPipeline::default(),
@@ -1251,7 +1252,7 @@ fn virtual_copies_export_distinct_names_and_recipes() {
         credits: ExportCredits::default(),
         luts: LutStore::default(),
     };
-    let prepared = Prepared::new(&request).unwrap();
+    let prepared = Prepared::new(&request, &PluginSet::default()).unwrap();
     let summary = BatchRunner::new(
         decoder,
         CpuPipeline::default(),
@@ -1286,4 +1287,112 @@ fn virtual_copies_export_distinct_names_and_recipes() {
     let orig_bytes = fs::read(directory.output("shot.png")).unwrap();
     let copy_bytes = fs::read(directory.output("shot-copy-2.png")).unwrap();
     assert_ne!(orig_bytes, copy_bytes, "copy renders its own recipe");
+}
+
+/// Export `photos` through [`BatchExport`] as the fixture plugin's format `id`, and return how it
+/// ended. The batch is cancelled as soon as the first photo is being encoded when `cancel` is set.
+fn run_plugin_format(id: &str, photos: &[PathBuf], cancel: bool) -> BatchSummary {
+    let (plugins, format) = fixture_export_format(id);
+    let request = plugin_format_request(format, photos);
+    let batch = BatchExport::start(
+        request,
+        CpuPipeline::default().with_plugins(plugins),
+        Arc::new(FakeDecoder::default()),
+        Arc::new(|| {}),
+    )
+    .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        for event in batch.try_events() {
+            match event {
+                BatchEvent::Finished(summary) => return summary,
+                BatchEvent::FileProgress {
+                    stage: BatchStage::Encoding,
+                    ..
+                } if cancel => batch.cancel(),
+                _ => {}
+            }
+        }
+        assert!(Instant::now() < deadline, "the batch did not end");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+fn plugin_format_request(format: rohditor_core::PluginFormat, photos: &[PathBuf]) -> BatchRequest {
+    BatchRequest {
+        photos: (photos.iter())
+            .map(|photo| PhotoNameInfo::from_path(photo))
+            .collect(),
+        settings: ExportSettings {
+            format: ExportFormat::Plugin(format),
+            ..ExportSettings::default()
+        },
+        naming: naming(CollisionPolicy::Skip),
+        render_options: RenderOptions::default(),
+        backend: ExportBackend::Cpu,
+        recipe: RecipeSource::Sidecar,
+        noise_cache: None,
+        upscaler: None,
+        credits: ExportCredits::default(),
+        luts: LutStore::default(),
+    }
+}
+
+#[test]
+fn a_batch_exports_a_plugins_format() {
+    let directory = TestDirectory::new();
+    let photos = ["a.arw", "b.arw"].map(|name| directory.photo(name));
+    let summary = run_plugin_format("dump", &photos, false);
+    assert_eq!(summary.exported(), 2, "{summary:?}");
+    assert_eq!(
+        directory.files_with_extension("dump"),
+        ["a-edited.dump", "b-edited.dump"]
+    );
+    let file = fs::read(directory.output("b-edited.dump")).unwrap();
+    assert!(file.starts_with(b"DUMP 4x4 8 srgb "));
+}
+
+#[test]
+fn a_photo_the_plugin_declines_fails_alone_and_leaves_no_file() {
+    let directory = TestDirectory::new();
+    let photos = ["a.arw", "b.arw"].map(|name| directory.photo(name));
+    let summary = run_plugin_format("refuse", &photos, false);
+    assert_eq!(summary.failed(), 2, "{summary:?}");
+    for file in &summary.files {
+        assert!(
+            matches!(&file.outcome, FileOutcome::Failed { reason } if reason.contains("deliberate refusal")),
+            "{file:?}"
+        );
+    }
+    // Neither an output nor a temporary file.
+    assert_eq!(fs::read_dir(&directory.0).unwrap().count(), 2);
+}
+
+#[test]
+fn cancelling_a_batch_interrupts_a_plugin_that_is_encoding() {
+    let directory = TestDirectory::new();
+    let photos = ["a.arw", "b.arw"].map(|name| directory.photo(name));
+    let summary = run_plugin_format("spin", &photos, true);
+    assert!(summary.cancelled);
+    assert_eq!(summary.files.len(), 1);
+    assert_eq!(summary.files[0].outcome, FileOutcome::Cancelled);
+    assert_eq!(fs::read_dir(&directory.0).unwrap().count(), 2);
+}
+
+#[test]
+fn a_batch_does_not_start_without_the_plugin_of_its_format() {
+    let directory = TestDirectory::new();
+    let (plugins, mut format) = fixture_export_format("dump");
+    let photos = [directory.photo("a.arw")];
+    let request = plugin_format_request(format.clone(), &photos);
+    assert!(Prepared::new(&request, &plugins).is_ok());
+    assert!(matches!(
+        Prepared::new(&request, &PluginSet::default()),
+        Err(BatchError::Settings(
+            ExportError::PluginFormatUnavailable { .. }
+        ))
+    ));
+    // Saved before an update of the plugin changed the format.
+    format.extensions = vec!["old".to_owned()];
+    assert!(Prepared::new(&plugin_format_request(format, &photos), &plugins).is_err());
 }

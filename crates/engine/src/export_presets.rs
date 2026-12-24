@@ -23,7 +23,7 @@ pub enum ExportPresetError {
 }
 
 /// A name and the export choices it stands for.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ExportPreset {
     name: String,
     choices: ExportChoices,

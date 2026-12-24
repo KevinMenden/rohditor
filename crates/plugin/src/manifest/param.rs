@@ -1,4 +1,4 @@
-//! Declared controls of an adjustment (`[[adjustment.param]]`): sliders, toggles and choices.
+//! Declared controls of a contribution (`[[adjustment.param]]`, `[[export.param]]`): sliders, toggles and choices.
 //!
 //! The host draws these with its own widgets; plugins never ship UI code.
 

@@ -89,9 +89,13 @@ fn check_values(manifest: &Manifest, edit: &PluginEdit) -> Result<(), String> {
     let adjustment = adjustments
         .find(|adjustment| adjustment.id == edit.contribution)
         .ok_or_else(|| format!("it has no adjustment {:?}", edit.contribution))?;
-    resolve_params(adjustment, &plugin_host_params(edit))
-        .map(|_| ())
-        .map_err(|error| error.to_string())
+    resolve_params(
+        &adjustment.id,
+        &adjustment.params,
+        &plugin_host_params(edit),
+    )
+    .map(|_| ())
+    .map_err(|error| error.to_string())
 }
 
 impl PluginRegistry {

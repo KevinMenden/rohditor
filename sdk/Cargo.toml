@@ -2,7 +2,7 @@
 # plugins. These build for `wasm32-wasip2` (`cargo build --target wasm32-wasip2 --release`), so
 # they form their own workspace and are not members of the host workspace in the repository root.
 [workspace]
-members = ["rohditor-plugin-sdk", "template", "bw-mixer"]
+members = ["rohditor-plugin-sdk", "template", "bw-mixer", "webp-export"]
 resolver = "3"
 
 [workspace.package]

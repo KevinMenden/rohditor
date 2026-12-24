@@ -2,6 +2,7 @@
 //! engine's batch queue, so scripted batches and the desktop app behave alike.
 
 mod arguments;
+mod format;
 mod report;
 #[cfg(test)]
 mod tests;
@@ -71,7 +72,7 @@ fn run(
         .iter()
         .map(|file| photo_info(decoder.as_ref(), file))
         .collect();
-    let request = arguments.request(photos, config_directory, plugins)?;
+    let request = arguments.request(photos, config_directory, plugins, pipeline.plugins())?;
     let summary = run_batch(request, pipeline, plugins, decoder, log)?;
     write_summary(log, &summary).context("could not write the summary")?;
     if summary.failed() > 0 {

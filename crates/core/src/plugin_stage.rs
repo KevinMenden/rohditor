@@ -144,10 +144,24 @@ impl PluginSet {
         provenance
     }
 
+    /// The loaded plugin `id`, which may have faulted.
+    pub(crate) fn plugin(&self, id: &str) -> Option<&Plugin> {
+        self.plugins.get(id).map(Arc::as_ref)
+    }
+
+    /// The plugins that have not faulted, by id.
+    #[cfg(feature = "raw")]
+    pub(crate) fn runnable_plugins(&self) -> impl Iterator<Item = &Plugin> {
+        self.plugins
+            .values()
+            .map(Arc::as_ref)
+            .filter(|plugin| plugin.fault().is_none())
+    }
+
     /// The plugin that `edit` runs, when it is loaded and has not faulted.
     fn runnable(&self, edit: &PluginEdit) -> Option<&Plugin> {
-        let plugin = self.plugins.get(&edit.plugin_id)?;
-        plugin.fault().is_none().then_some(plugin.as_ref())
+        self.plugin(&edit.plugin_id)
+            .filter(|plugin| plugin.fault().is_none())
     }
 
     /// The switched-on edits of `recipe` that this set can run, in recipe order.
@@ -307,7 +321,7 @@ pub fn plugin_host_params(edit: &PluginEdit) -> BTreeMap<String, ParamValue> {
         .collect()
 }
 
-fn host_value(value: PluginParamValue) -> ParamValue {
+pub(crate) fn host_value(value: PluginParamValue) -> ParamValue {
     match value {
         PluginParamValue::Number(number) => ParamValue::Number(number),
         PluginParamValue::Toggle(on) => ParamValue::Toggle(on),

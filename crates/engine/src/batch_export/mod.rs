@@ -35,7 +35,7 @@ use std::time::Duration;
 
 use rohditor_core::{
     BatchPlanner, CpuPipeline, ExportError, ExportNaming, ExportReport, ExportSettings,
-    NamingError, PhotoNameInfo, PlannedExport, RenderOptions,
+    NamingError, PhotoNameInfo, PlannedExport, PluginSet, RenderOptions,
 };
 use rohditor_edit::{EditError, EditRecipe};
 use rohditor_gpu::ExportBackend;
@@ -230,13 +230,14 @@ struct Prepared {
 }
 
 impl Prepared {
-    fn new(request: &BatchRequest) -> Result<Self, BatchError> {
+    fn new(request: &BatchRequest, plugins: &PluginSet) -> Result<Self, BatchError> {
         if request.photos.is_empty() {
             return Err(BatchError::NoPhotos);
         }
-        let mut settings = request.settings;
+        let mut settings = request.settings.clone();
         settings.collision = request.naming.collision;
         settings.validate()?;
+        plugins.check_format(&settings.format)?;
         match (settings.upscale, request.upscaler.as_ref()) {
             (None, None) => {}
             (Some(factor), None) => {
@@ -260,7 +261,7 @@ impl Prepared {
         if let RecipeSource::Fixed(recipe) = &request.recipe {
             recipe.validate().map_err(BatchError::Recipe)?;
         }
-        let mut planner = BatchPlanner::new(request.naming.clone(), settings.format)?;
+        let mut planner = BatchPlanner::new(request.naming.clone(), &settings.format)?;
         let plans = request
             .photos
             .iter()
@@ -306,7 +307,7 @@ impl BatchExport {
             recipe,
             sources,
             plans,
-        } = Prepared::new(&request)?;
+        } = Prepared::new(&request, pipeline.plugins())?;
 
         let (sender, events) = mpsc::channel();
         let cancel = Arc::new(AtomicBool::new(false));

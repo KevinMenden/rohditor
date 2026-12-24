@@ -232,13 +232,13 @@ pub(super) fn quality_crops(
                 &output.join(&name_100),
                 &ExportImage::Rgb8(cropped),
                 &frame.info,
-                settings,
+                &settings,
             )?;
             export_image(
                 &output.join(&name_200),
                 &ExportImage::Rgb8(enlarged),
                 &frame.info,
-                settings,
+                &settings,
             )?;
             artifacts.push(QualityCropArtifact {
                 source: crop.source.clone(),

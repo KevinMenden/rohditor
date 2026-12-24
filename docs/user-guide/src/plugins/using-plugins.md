@@ -1,6 +1,6 @@
 # Using plugins
 
-Plugins add adjustments, **Model packs** and **Preset packs** without changing Rohditor's own code. Install only plugins you trust.
+Plugins add adjustments, export formats, **Model packs** and **Preset packs** without changing Rohditor's own code. Install only plugins you trust.
 
 ![The Plugins section in Settings](../images/plugins.png)
 
@@ -12,6 +12,10 @@ Plugins add adjustments, **Model packs** and **Preset packs** without changing R
 4. To uninstall, click **Remove** and then **Remove?**. This does not delete edits in your photos.
 
 New installs start enabled. Their adjustments are in the Develop panel: see [Plugin adjustments](plugin-adjustments.md). An update keeps the plugin's current enabled choice.
+
+## Export formats
+
+Formats of enabled plugins appear in the [export](../library/export.md) and batch export dialogs, with the options they offer. If you turn a plugin off or remove it, presets that use its format stay, but you cannot export with them until it is back.
 
 ## Capabilities
 

@@ -380,7 +380,7 @@ pub(super) fn detail_corpus(
                 &output.join(&name),
                 &ExportImage::Rgb8(sheet),
                 &frame.info,
-                png,
+                &png,
             )?;
             sheets.push(SheetReport {
                 name: crop.name.clone(),

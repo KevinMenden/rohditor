@@ -36,7 +36,7 @@ pub enum LoadError {
 pub enum PluginFault {
     #[error("the plugin crashed: {0}")]
     Trap(String),
-    #[error("the plugin took longer than {0:?} for one tile")]
+    #[error("the plugin took longer than {0:?} for one call")]
     TimedOut(Duration),
     #[error("the plugin needed more than {0} bytes of memory")]
     OutOfMemory(usize),
@@ -60,11 +60,14 @@ pub enum RunError {
     /// The plugin faulted in an earlier run and is disabled for the session.
     #[error("the plugin is disabled for this session: {0}")]
     Disabled(PluginFault),
-    #[error("the plugin has no adjustment {0:?}")]
+    #[error("the plugin has no contribution {0:?}")]
     UnknownContribution(String),
     #[error(transparent)]
     Params(#[from] ParamError),
-    /// The frame cannot be processed (wrong color space or too large).
+    /// An export format declined this photo. The plugin stays enabled.
+    #[error("the plugin cannot encode this photo: {0}")]
+    Refused(String),
+    /// The frame cannot be processed (wrong color space, sample depth or layout, or too large).
     #[error("invalid frame: {0}")]
     Frame(String),
 }

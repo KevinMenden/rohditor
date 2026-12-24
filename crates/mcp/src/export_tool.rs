@@ -123,6 +123,9 @@ impl ExportPhotosRequest {
             if options.kind == ExportKind::Jpeg {
                 return Err("a JPEG has 8 bits; bit_depth is for PNG and TIFF".to_owned());
             }
+            if matches!(options.kind, ExportKind::Plugin(_)) {
+                return Err("bit_depth is for PNG and TIFF, not for a plugin's format".to_owned());
+            }
             options.bit_depth = match bits {
                 8 => BitDepth::Eight,
                 16 => BitDepth::Sixteen,
@@ -228,7 +231,8 @@ impl ExportResults {
 
 #[tool_router(router = export_tools, vis = "pub(crate)")]
 impl PhotoServer {
-    /// Export photos with their edits to JPEG, PNG or TIFF files. The user is asked to confirm
+    /// Export photos with their edits to JPEG, PNG or TIFF files, or to a plugin's format that
+    /// the preset or the last export chose. The user is asked to confirm
     /// first; nothing is written when they decline. Existing files are never replaced. What
     /// you leave out is taken from the user's export preset `preset`, or else from their last
     /// export. A full-size export takes a few seconds per photo.
@@ -277,11 +281,15 @@ fn describe(export: &ExportRequest) -> String {
         format!("{count} photos")
     };
     let bits = export.settings.format.bit_depth().bits();
-    let format = match export.settings.format {
+    let format = match &export.settings.format {
         ExportFormat::Jpeg { quality } => format!("JPEG, quality {quality}"),
         ExportFormat::GainMapJpeg { quality, .. } => format!("HDR JPEG, quality {quality}"),
         ExportFormat::Png { .. } => format!("{bits}-bit PNG"),
         ExportFormat::Tiff { .. } => format!("{bits}-bit TIFF"),
+        ExportFormat::Plugin(format) => format!(
+            "{bits}-bit {}, encoded by the plugin {}",
+            format.label, format.plugin_id
+        ),
     };
     let size = match export.settings.size {
         OutputSize::Original => "full size".to_owned(),

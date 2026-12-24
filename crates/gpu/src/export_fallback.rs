@@ -84,7 +84,7 @@ pub struct ExportRequest<'a> {
     pub recipe: &'a EditRecipe,
     pub options: RenderOptions,
     /// Size, dithering, output sharpening, color space and (through the format) bit depth.
-    pub settings: ExportSettings,
+    pub settings: &'a ExportSettings,
 }
 
 /// How a render is quantized and encoded: the export settings, or the clean intermediate an
@@ -174,7 +174,7 @@ impl FallbackExporter {
             return Err(ExportRenderError::Cpu(PipelineError::Cancelled));
         }
 
-        let output = OutputEncoding::of(&request.settings);
+        let output = OutputEncoding::of(request.settings);
         let base_output = if upscaler.is_some() {
             OutputEncoding::UPSCALE_SOURCE
         } else {
@@ -396,7 +396,7 @@ mod tests {
         pipeline: &'a CpuPipeline,
         frame: &'a RawFrame,
         recipe: &'a EditRecipe,
-        settings: ExportSettings,
+        settings: &'a ExportSettings,
     ) -> ExportRequest<'a> {
         ExportRequest {
             backend,
@@ -440,7 +440,7 @@ mod tests {
                     &pipeline,
                     &frame,
                     recipe,
-                    ExportSettings::default(),
+                    &ExportSettings::default(),
                 ),
                 |reason| fallback = Some(reason.to_owned()),
             );
@@ -475,7 +475,7 @@ mod tests {
         let render = |backend| {
             let mut fallback = None;
             let result = FallbackExporter::default().render_gain_map(
-                request(backend, &pipeline, &frame, &recipe, settings),
+                request(backend, &pipeline, &frame, &recipe, &settings),
                 2.0,
                 |reason| fallback = Some(reason.to_owned()),
             );
@@ -523,7 +523,7 @@ mod tests {
                     &pipeline,
                     &frame,
                     &recipe,
-                    settings,
+                    &settings,
                 ),
                 |_| {},
             )
@@ -596,7 +596,7 @@ mod tests {
         let mut upscaled_callback = false;
         let rendered = FallbackExporter::default()
             .render_with_upscale(
-                request(ExportBackend::Cpu, &pipeline, &frame, &recipe, display_p3),
+                request(ExportBackend::Cpu, &pipeline, &frame, &recipe, &display_p3),
                 Some(&upscaler),
                 &|| false,
                 |_| {},
@@ -618,7 +618,7 @@ mod tests {
                 &pipeline,
                 &frame,
                 &recipe,
-                ExportSettings::default(),
+                &ExportSettings::default(),
             ),
             Some(&upscaler),
             &|| cancel.load(Ordering::Relaxed),

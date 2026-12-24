@@ -9,8 +9,8 @@ use crate::export_processor::Processor;
 
 /// The headroom, in stops above diffuse white, when `settings` ask for a gain-map JPEG.
 pub(crate) fn gain_map_headroom(settings: &ExportSettings) -> Option<u8> {
-    match settings.format {
-        ExportFormat::GainMapJpeg { headroom_stops, .. } => Some(headroom_stops),
+    match &settings.format {
+        ExportFormat::GainMapJpeg { headroom_stops, .. } => Some(*headroom_stops),
         _ => None,
     }
 }

@@ -1,0 +1,67 @@
+# Fixture for export formats; its component is built from ../export-guest by ../build.sh.
+id = "test.export"
+name = "Export fixture"
+version = "0.1.0"
+api_version = "0.1"
+
+[[adjustment]]
+id = "double"
+label = "Double"
+stage = "rendered"
+
+[[export]]
+id = "dump"
+label = "Dump"
+extensions = ["dump", "dmp"]
+bit_depths = [8, 16]
+
+[[export.param]]
+id = "level"
+label = "Level"
+kind = "slider"
+min = 0.0
+max = 10.0
+step = 0.5
+default = 2.5
+
+[[export.param]]
+id = "fast"
+label = "Fast"
+kind = "toggle"
+
+[[export.param]]
+id = "mode"
+label = "Mode"
+kind = "choice"
+options = ["Plain", "Fancy"]
+default = 1
+
+[[export]]
+id = "refuse"
+label = "Refuse"
+extensions = ["ref"]
+bit_depths = [8]
+
+[[export]]
+id = "empty"
+label = "Empty"
+extensions = ["emp"]
+bit_depths = [8]
+
+[[export]]
+id = "spin"
+label = "Spin"
+extensions = ["spin"]
+bit_depths = [8]
+
+[[export]]
+id = "grow"
+label = "Grow"
+extensions = ["grow"]
+bit_depths = [8]
+
+[[export]]
+id = "write-file"
+label = "Write a file"
+extensions = ["wrt"]
+bit_depths = [8]

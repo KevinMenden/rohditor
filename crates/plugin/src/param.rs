@@ -1,10 +1,10 @@
-//! Parameter values passed to an adjustment, checked against its declared controls.
+//! Parameter values passed to a contribution, checked against its declared controls.
 
 use std::collections::BTreeMap;
 
 use thiserror::Error;
 
-use crate::manifest::{AdjustmentContribution, ParamKind};
+use crate::manifest::{ParamKind, ParamSpec};
 
 /// A value for one declared control.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -21,7 +21,7 @@ pub enum ParamValue {
 /// does not disable the plugin.
 #[derive(Debug, Clone, PartialEq, Error)]
 pub enum ParamError {
-    #[error("adjustment {contribution:?} has no parameter {id:?}")]
+    #[error("{contribution:?} has no parameter {id:?}")]
     Unknown { contribution: String, id: String },
     #[error("parameter {id:?} has the wrong kind of value")]
     WrongKind { id: String },
@@ -29,21 +29,24 @@ pub enum ParamError {
     OutOfRange { id: String },
 }
 
-/// Every declared parameter of `adjustment`, in manifest order, with the value from `values`
+/// Every parameter in `specs`, the controls `contribution` declares, in manifest order, with the value from `values`
 /// or the declared default. Unknown ids, wrong kinds, non-finite numbers and values outside
 /// the declared bounds are refused.
 pub fn resolve_params(
-    adjustment: &AdjustmentContribution,
+    contribution: &str,
+    specs: &[ParamSpec],
     values: &BTreeMap<String, ParamValue>,
 ) -> Result<Vec<(String, ParamValue)>, ParamError> {
-    if let Some(id) = values.keys().find(|id| adjustment.param(id).is_none()) {
+    if let Some(id) = values
+        .keys()
+        .find(|id| !specs.iter().any(|spec| spec.id == **id))
+    {
         return Err(ParamError::Unknown {
-            contribution: adjustment.id.clone(),
+            contribution: contribution.to_owned(),
             id: id.clone(),
         });
     }
-    adjustment
-        .params
+    specs
         .iter()
         .map(|spec| {
             let id = || spec.id.clone();
@@ -75,7 +78,7 @@ pub fn resolve_params(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::manifest::Manifest;
+    use crate::manifest::{AdjustmentContribution, Manifest};
 
     fn adjustment() -> AdjustmentContribution {
         let manifest = Manifest::parse(
@@ -123,10 +126,16 @@ options = ["x", "y", "z"]
             .collect()
     }
 
+    fn resolve(
+        adjustment: &AdjustmentContribution,
+        values: &BTreeMap<String, ParamValue>,
+    ) -> Result<Vec<(String, ParamValue)>, ParamError> {
+        resolve_params(&adjustment.id, &adjustment.params, values)
+    }
+
     #[test]
     fn fills_defaults_in_manifest_order() {
-        let resolved =
-            resolve_params(&adjustment(), &values(&[("mode", ParamValue::Choice(2))])).unwrap();
+        let resolved = resolve(&adjustment(), &values(&[("mode", ParamValue::Choice(2))])).unwrap();
         assert_eq!(
             resolved,
             [
@@ -140,9 +149,8 @@ options = ["x", "y", "z"]
     #[test]
     fn refuses_unknown_mismatched_and_out_of_range_values() {
         let adjustment = adjustment();
-        let refused = |entries: &[(&str, ParamValue)]| {
-            resolve_params(&adjustment, &values(entries)).unwrap_err()
-        };
+        let refused =
+            |entries: &[(&str, ParamValue)]| resolve(&adjustment, &values(entries)).unwrap_err();
         assert!(matches!(
             refused(&[("other", ParamValue::Toggle(true))]),
             ParamError::Unknown { .. }

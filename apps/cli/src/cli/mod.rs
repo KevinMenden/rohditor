@@ -20,6 +20,7 @@ mod neural_input;
 mod npy;
 mod output;
 mod plugin;
+mod plugin_params;
 mod qualify;
 mod quality_crops;
 mod smart_preview;

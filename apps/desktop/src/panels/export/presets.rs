@@ -51,7 +51,7 @@ impl ExportDialog {
     /// batch, the file naming; otherwise the naming of the last batch.
     fn choices(&self, cx: &Context<Self>) -> Result<ExportChoices, String> {
         let mut options = self.options.clone();
-        self.fields.read_into(&mut options, cx)?;
+        self.read_numbers(&mut options, cx)?;
         let naming = match &self.batch {
             Some(batch) => batch.read(cx)?,
             None => self.session.read(cx).batch_naming().clone(),
@@ -59,28 +59,38 @@ impl ExportDialog {
         Ok(ExportChoices { options, naming })
     }
 
-    /// Fill the dialog with `choices`, as when it opens with them.
-    fn show_choices(&mut self, choices: &ExportChoices, cx: &mut Context<Self>) {
+    /// Fill the dialog with `choices`, as when it opens with them. Fails, with a JPEG chosen
+    /// instead, when they are for a plugin's format that is not available.
+    fn show_choices(
+        &mut self,
+        choices: &ExportChoices,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
         let mut options = choices.options.clone();
+        let available = options
+            .replace_unavailable_format(&self.session.read(cx).plugin_set())
+            .map_err(|error| format!("{error}."));
         Self::without_unsupported_upscale(&self.session, &mut options, cx);
         self.fields.show(&options, cx);
         if let Some(batch) = self.batch.as_mut() {
             batch.show(&choices.naming, cx);
         }
         self.options = options;
+        self.show_plugin_numbers(cx);
+        available
     }
 
     fn select_preset(&mut self, index: usize, cx: &mut Context<Self>) {
         let Some(preset) = self.session.read(cx).export_presets().get(index).cloned() else {
             return;
         };
-        self.show_choices(preset.choices(), cx);
+        let shown = self.show_choices(preset.choices(), cx);
         self.presets.name.update(cx, |input, cx| {
             input.set_text(preset.name().to_owned(), cx);
         });
         self.presets.selected = Some(preset.name().to_owned());
         self.presets.confirm_delete = false;
-        self.error = None;
+        self.error = shown.err();
         cx.notify();
     }
 

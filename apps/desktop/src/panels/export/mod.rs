@@ -3,6 +3,7 @@
 
 mod batch;
 mod fields;
+mod plugin_format;
 mod presets;
 mod summary;
 
@@ -27,6 +28,7 @@ use crate::ui::text_input::TextInput;
 use crate::ui::toggle::toggle;
 use batch::BatchPane;
 use fields::Fields;
+use plugin_format::PluginFormats;
 use presets::PresetPane;
 pub use summary::BatchSummaryDialog;
 
@@ -79,6 +81,7 @@ pub struct ExportDialog {
     focus: FocusHandle,
     options: ExportOptions,
     fields: Fields,
+    plugin_formats: PluginFormats,
     /// Set when the dialog exports several photos.
     batch: Option<BatchPane>,
     presets: PresetPane,
@@ -101,6 +104,8 @@ impl ExportDialog {
         cx: &mut Context<Self>,
     ) -> Self {
         Self::without_unsupported_upscale(&session, &mut options, cx);
+        let plugins = session.read(cx).plugin_set();
+        let unavailable = options.replace_unavailable_format(&plugins).err();
         let fields = Fields::new(
             &options,
             |this: &mut Self, cx| {
@@ -109,11 +114,12 @@ impl ExportDialog {
             },
             cx,
         );
-        Self {
+        let mut dialog = Self {
             session,
             focus: cx.focus_handle(),
             options,
             fields,
+            plugin_formats: PluginFormats::new(&plugins, KINDS.map(|(_, name)| name)),
             batch: None,
             presets: PresetPane::new(
                 |this: &mut Self, cx| {
@@ -123,8 +129,16 @@ impl ExportDialog {
                 },
                 cx,
             ),
-            error: None,
-        }
+            error: unavailable.map(|error| format!("{error}.")),
+        };
+        dialog.show_plugin_numbers(cx);
+        dialog
+    }
+
+    /// Copy the typed numbers that matter for the chosen format and size into `options`.
+    fn read_numbers(&self, options: &mut ExportOptions, cx: &App) -> Result<(), String> {
+        self.fields.read_into(options, cx)?;
+        self.plugin_formats.read_into(options, cx)
     }
 
     /// No upscaling that the active upscale model cannot do.
@@ -149,7 +163,7 @@ impl ExportDialog {
     /// Stays open if a number is wrong, so that it can be put right.
     fn accept(&mut self, cx: &mut Context<Self>) {
         let mut options = self.options.clone();
-        if let Err(error) = self.fields.read_into(&mut options, cx) {
+        if let Err(error) = self.read_numbers(&mut options, cx) {
             self.error = Some(error);
             cx.notify();
             return;
@@ -197,15 +211,29 @@ impl ExportDialog {
     }
 
     fn format(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let kind = self.options.kind;
+        let kind = &self.options.kind;
+        // The built-in formats, then those of the plugins.
+        let names: Vec<(usize, &str)> = (KINDS.iter().map(|(_, name)| *name))
+            .chain(self.plugin_formats.names())
+            .enumerate()
+            .collect();
+        let current = match kind {
+            ExportKind::Plugin(format) => {
+                (self.plugin_formats.position(format)).map(|index| KINDS.len() + index)
+            }
+            kind => KINDS.iter().position(|(built_in, _)| built_in == kind),
+        };
+        let dialog = cx.entity();
         let format = choice(
             "format",
             "Format",
-            &KINDS,
-            kind,
-            self.set(cx, |options, kind| options.kind = kind),
+            &names,
+            // Always one of the names: an unavailable plugin format was replaced.
+            current.unwrap_or_default(),
+            move |index, _, cx| dialog.update(cx, |dialog, cx| dialog.choose_format(index, cx)),
         );
         let detail = match kind {
+            ExportKind::Plugin(format) => self.plugin_detail(format, cx),
             ExportKind::Jpeg => {
                 div().child(row("JPEG quality", number_field(&self.fields.quality)))
             }
@@ -243,6 +271,33 @@ impl ExportDialog {
             .child(row("Format", format))
             .child(detail)
             .child(row("Color space", color_space))
+    }
+
+    /// Choose the format at `index` of the built-in formats followed by those of the plugins. A
+    /// plugin's format starts with its defaults.
+    fn choose_format(&mut self, index: usize, cx: &mut Context<Self>) {
+        let kind = match KINDS.get(index) {
+            Some((kind, _)) => Some(kind.clone()),
+            None => (self.plugin_formats)
+                .default_format(index - KINDS.len())
+                .map(ExportKind::Plugin),
+        };
+        if let Some(kind) = kind.filter(|kind| !self.is_chosen(kind)) {
+            self.options.kind = kind;
+            self.show_plugin_numbers(cx);
+        }
+        self.error = None;
+        cx.notify();
+    }
+
+    /// Whether `kind` is the chosen format, whatever the settings of a plugin's.
+    fn is_chosen(&self, kind: &ExportKind) -> bool {
+        match (&self.options.kind, kind) {
+            (ExportKind::Plugin(chosen), ExportKind::Plugin(format)) => {
+                self.plugin_formats.position(chosen) == self.plugin_formats.position(format)
+            }
+            (chosen, kind) => chosen == kind,
+        }
     }
 
     /// The gain-map JPEG's quality and how far its highlights may rise above diffuse white.

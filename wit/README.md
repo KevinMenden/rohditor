@@ -11,7 +11,8 @@ See [ADR 0001](../docs/decisions/0001-plugin-architecture.md) for the overall ar
 `rohditor:plugin@0.1.0` separates shared types (`interface types`) and host imports (`interface host`) from each **Plugin contribution** kind's `world`:
 
 - `world adjustment` (v0.1): pixel adjustments declared via `[[adjustment]]` tables in the **Plugin manifest** (`rohditor-plugin.toml`).
-- Future worlds (`command`, `export`, etc.) are added alongside `adjustment` while sharing `types` and `host`, so adding a new plugin kind never bumps or breaks existing pixel adjustment plugins.
+- `world export-format` (v0.1): file formats for the finished image, declared via `[[export]]` tables (see [Export Formats](#7-export-formats)). A component that provides both kinds exports both functions.
+- Future worlds (`command`, etc.) are added alongside them while sharing `types` and `host`, so adding a new plugin kind never bumps or breaks existing pixel adjustment plugins.
 
 One component can provide several `[[adjustment]]` contributions. On every call to `process-tile`, the host passes the manifest contribution's `id` as `contribution` so the component can dispatch to the right implementation.
 
@@ -118,13 +119,43 @@ Fitted **Previews** render at an area-reduced size (typically `2560` px on the l
 
 ## 6. Parameters
 
-The host passes every parameter declared for the `[[adjustment]]` contribution in `rohditor-plugin.toml` (in manifest declaration order, using each parameter's declared default if absent from the recipe). Before calling `process-tile`, the host validates that numeric values are finite and within manifest bounds and that choice indices are within range.
+The host passes every parameter declared for the contribution in `rohditor-plugin.toml` (in manifest declaration order, using each parameter's declared default if absent from the recipe). Before calling the plugin, the host validates that numeric values are finite and within manifest bounds and that choice indices are within range.
 
 Guest plugins should look up parameters by `id` rather than positional index and ignore any unrecognized parameter IDs.
 
 ---
 
-## 7. Host Imports, WASI Sandbox Policy, and Fault Isolation
+## 7. Export Formats
+
+An `[[export]]` table offers one file format next to the built-in ones:
+
+```toml
+[[export]]
+id = "webp"
+label = "WebP (lossless)"
+extensions = ["webp"] # the first is used for new files
+bit_depths = [8]      # 8, 16 or both; the first is the default
+
+[[export.param]]      # the same controls as an adjustment's
+id = "smaller"
+label = "Smaller file"
+kind = "toggle"
+default = true
+```
+
+`encode(contribution, input, metadata, params)` gets the finished image and returns the bytes of the whole file:
+
+- **Samples**: interleaved RGB, row-major and without padding, `rgb8` or `rgb16` as the user chose from `bit_depths`, already encoded with the transfer function of `color-space`. Color space, size and output sharpening are done.
+- **Metadata**: `icc-profile` always describes the samples. `exif` (a TIFF structure) and `xmp` (a packet) are present only when the user's export settings allow them. Embed what the format can carry.
+- **Extensions**: those of RAW files and of sidecars (`rohdit`, `xmp`) are rejected at load time, so an export cannot replace a photo or its edits.
+- **Parameters**: as in [Parameters](#6-parameters).
+- **Files**: the plugin never sees the destination. The host writes the returned bytes to a temporary file and renames it when it is complete, so a failure or cancellation leaves no partial file.
+- **`err(message)`**: the photo cannot be written in this format, for example because it is too large. That export fails with the message and the plugin **stays enabled**, unlike an `err` from `process-tile`. An empty file counts as `err`.
+- **Limits**: each call gets a fresh instance. Its time and memory limits grow with the image: 60 s plus 2 s per MiB of samples, and 256 MiB plus 4 times the samples, up to the 4 GiB a 32-bit component can address. Exceeding them is a plugin fault.
+
+---
+
+## 8. Host Imports, WASI Sandbox Policy, and Fault Isolation
 
 ### `host` Interface
 
@@ -140,7 +171,7 @@ Standard `wasm32-wasip2` toolchains (Rust `std`, `wasi-sdk`, TinyGo, etc.) emit 
 
 Therefore, Rohditor uses **strict load-time import validation combined with trap stubs for unused `wasi:*` imports**:
 
-1. **Load-time import validation**: before linking a component, the **Plugin host** inspects every import declared by the `.wasm` component. Each import must either match a host interface provided for the plugin's declared `api_version` and world (in v0.1 for `world adjustment`: `rohditor:plugin/host@0.1.0` and `rohditor:plugin/types@0.1.0`) or belong to the `wasi:*` namespace. Any unrecognized import (including an unsupported `rohditor:plugin/*` version or third-party host interface) causes a non-fatal load failure with a diagnostic message.
+1. **Load-time import validation**: before linking a component, the **Plugin host** inspects every import declared by the `.wasm` component. Each import must either match a host interface provided for the plugin's declared `api_version` and world (in v0.1: `host`, `types` and `export-types` of `rohditor:plugin@0.1.0`) or belong to the `wasi:*` namespace. Any unrecognized import (including an unsupported `rohditor:plugin/*` version or third-party host interface) causes a non-fatal load failure with a diagnostic message.
 2. **Trap stubs for `wasi:*`**: all `wasi:*` imports are satisfied using trap stubs (`Linker::define_unknown_imports_as_traps` scoped strictly to validated `wasi:*` imports), granting **zero** filesystem, network, clock, randomness, environment, or stdio capabilities. Import-free components (those with no `wasi:*` imports) also load cleanly.
 3. **Runtime behavior & author guidance**: if a plugin actually invokes any WASI-backed operation at runtime — including `std::time`, `std::fs`, `std::env`, `println!`/`eprintln!`, or `std::collections::HashMap` (whose default `RandomState` seeds from `wasi:random`) — the stub traps immediately and disables the plugin for the session. Use `BTreeMap` (or a deterministic hasher), `host.log`, and `host.read-asset` instead.
 
@@ -152,7 +183,7 @@ Therefore, Rohditor uses **strict load-time import validation combined with trap
 
 ---
 
-## 8. API Versioning and Compatibility Policy
+## 9. API Versioning and Compatibility Policy
 
 Each `rohditor-plugin.toml` declares `api_version = "<major>.<minor>"` (in v0.1: `api_version = "0.1"`), selecting the `rohditor:plugin@<major>.<minor>.0` WIT contract family. `api_version` is independent of the plugin's own `version` and Rohditor's recipe schema version.
 
@@ -165,13 +196,13 @@ Each `rohditor-plugin.toml` declares `api_version = "<major>.<minor>"` (in v0.1:
 ### How the Contract Evolves Without Unnecessary Breakage
 
 1. **Additive `host` imports**: new functions in `interface host` can be offered by newer hosts to components built against an older minor contract. New plugins requiring the new import bump `api_version` minor so older hosts reject them cleanly at load time.
-2. **Separate worlds per kind**: adding `world command` or `world export` shares `types` and `host` without disturbing `world adjustment`.
+2. **Separate worlds per kind**: adding a world, as `world export-format` was, shares `types` and `host` without disturbing `world adjustment`.
 3. **Optional exports**: future lifecycle hooks — such as a whole-image `prepare(proxy, params) -> state` pass or `migrate-params(from-version, params)` for upgrading recipe parameters — are added as optional exports probed dynamically by the host; plugins that do not export them continue using default behavior.
 4. **Extending `param-value`**: adding new variants (planned: `curve`, `color`, `point`, `region`, `asset`) requires a minor version bump (`0.1` -> `0.2` pre-1.0), while the host keeps the previous minor binding active during the compatibility window so existing plugins continue loading unchanged.
 
 ---
 
-## 9. Licensing
+## 10. Licensing
 
 The WIT definitions and documentation in `wit/` are dual-licensed under **MIT OR Apache-2.0** (see [LICENSE-MIT](LICENSE-MIT) and [LICENSE-APACHE](LICENSE-APACHE)), as decided in [ADR 0001](../docs/decisions/0001-plugin-architecture.md).
 

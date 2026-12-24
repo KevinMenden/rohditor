@@ -96,8 +96,9 @@ pub use export::{
     ExportReport, ExportSettings, ExportSource, FileNameTemplate, GainMapExportImage,
     HDR_HEADROOM_STOPS_MAX, HDR_HEADROOM_STOPS_MIN, JPEG_QUALITY_DEFAULT, JPEG_QUALITY_MAX,
     JPEG_QUALITY_MIN, NamingError, OutputBitDepth, OutputMedium, OutputSharpening,
-    OutputSharpeningStrength, OutputSize, PhotoNameInfo, PlannedExport, PngBitDepth,
-    TiffCompression, UpscaleFactor, export_gain_map_image, export_image, upscale_export_image,
+    OutputSharpeningStrength, OutputSize, PhotoNameInfo, PlannedExport, PluginFormat, PngBitDepth,
+    TiffCompression, UpscaleFactor, export_gain_map_image, export_image, export_image_with_plugins,
+    upscale_export_image,
 };
 pub use geometry::{OutputGeometry, ResolvedCropRect};
 #[cfg(feature = "raw")]

@@ -21,6 +21,25 @@
 //! export_plugin!("exposure" => exposure);
 //! ```
 //!
+//! Each `[[export]]` contribution is a function from the finished [`Image`], its [`Metadata`] and
+//! its [`Params`] to the bytes of a file, listed in [`export_formats!`]. A plugin can use both
+//! macros. The host writes the file; an error declines the photo without disabling the plugin.
+//!
+//! ```ignore
+//! use rohditor_plugin_sdk::{Image, Metadata, Params, Samples, export_formats};
+//!
+//! fn ppm(image: &Image, _: &Metadata, _: &Params) -> Result<Vec<u8>, String> {
+//!     let Samples::Rgb8(samples) = &image.samples else {
+//!         return Err("only 8 bits".to_owned());
+//!     };
+//!     let mut file = format!("P6 {} {} 255\n", image.width, image.height).into_bytes();
+//!     file.extend_from_slice(samples);
+//!     Ok(file)
+//! }
+//!
+//! export_formats!("ppm" => ppm);
+//! ```
+//!
 //! Plugins run without any system access: `std::time`, `std::fs`, `std::env`, `println!` and
 //! `std::collections::HashMap` (its default hasher reads `wasi:random`) trap and disable the
 //! plugin. Use `BTreeMap`, [`log`] and [`read_asset`] instead.
@@ -46,7 +65,23 @@ pub mod bindings {
     });
 }
 
+/// Bindings of `world export-format`, sharing the types of [`bindings`].
+#[doc(hidden)]
+pub mod export_bindings {
+    wit_bindgen::generate!({
+        path: "../../wit",
+        world: "export-format",
+        pub_export_macro: true,
+        export_macro_name: "__export_export_format",
+        with: {
+            "rohditor:plugin/types@0.1.0": crate::bindings::rohditor::plugin::types,
+            "rohditor:plugin/host@0.1.0": crate::bindings::rohditor::plugin::host,
+        },
+    });
+}
+
 pub use bindings::rohditor::plugin::types::{Param, ParamValue, Tile};
+pub use export_bindings::rohditor::plugin::export_types::{ColorSpace, Image, Metadata, Samples};
 
 /// Export the plugin's `[[adjustment]]` contributions, each as `"id" => function`.
 ///
@@ -76,5 +111,39 @@ macro_rules! export_plugin {
         }
 
         $crate::bindings::__export_adjustment!(RohditorPlugin with_types_in $crate::bindings);
+    };
+}
+
+/// Export the plugin's `[[export]]` contributions, each as `"id" => function`.
+///
+/// Every function has the signature
+/// `fn(&Image, &Metadata, &Params) -> Result<Vec<u8>, String>` and returns the complete file.
+/// An error declines this photo: its export fails with the message and the plugin stays enabled.
+/// Use the macro once per plugin crate, next to [`export_plugin!`] when it has adjustments too.
+#[macro_export]
+macro_rules! export_formats {
+    ($($id:literal => $format:path),+ $(,)?) => {
+        struct RohditorExportFormats;
+
+        impl $crate::export_bindings::Guest for RohditorExportFormats {
+            fn encode(
+                contribution: ::std::string::String,
+                input: $crate::Image,
+                metadata: $crate::Metadata,
+                params: ::std::vec::Vec<$crate::Param>,
+            ) -> ::std::result::Result<::std::vec::Vec<u8>, ::std::string::String> {
+                let params = $crate::Params::new(&params);
+                match contribution.as_str() {
+                    $($id => $format(&input, &metadata, &params),)+
+                    other => ::std::result::Result::Err(::std::format!(
+                        "this plugin has no export format {other:?}"
+                    )),
+                }
+            }
+        }
+
+        $crate::export_bindings::__export_export_format!(
+            RohditorExportFormats with_types_in $crate::export_bindings
+        );
     };
 }

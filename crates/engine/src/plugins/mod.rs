@@ -191,12 +191,7 @@ impl PluginRegistry {
             .collect();
         let host = plugins
             .iter()
-            .any(|plugin| {
-                plugin
-                    .manifest
-                    .as_ref()
-                    .is_some_and(|manifest| !manifest.adjustments.is_empty())
-            })
+            .any(|plugin| plugin.manifest.as_ref().is_some_and(Manifest::has_code))
             .then(|| {
                 PluginHost::new(cache_dir).map_err(|error| {
                     warn!("plugins cannot run: {error}");
@@ -240,10 +235,7 @@ impl PluginRegistry {
             }
             if plugin.enabled
                 && self.host.is_none()
-                && plugin
-                    .manifest
-                    .as_ref()
-                    .is_some_and(|manifest| !manifest.adjustments.is_empty())
+                && plugin.manifest.as_ref().is_some_and(Manifest::has_code)
             {
                 self.host = Some(PluginHost::new(self.cache_dir.as_deref()).map_err(|error| {
                     warn!("plugins cannot run: {error}");
@@ -513,7 +505,7 @@ fn load(
     if plugin
         .manifest
         .as_ref()
-        .is_some_and(|manifest| manifest.adjustments.is_empty())
+        .is_some_and(|manifest| !manifest.has_code())
     {
         return match snapshot_bundle(&plugin.dir, cache_dir) {
             Ok(snapshot) => LoadState::DataOnly(Arc::new(snapshot)),

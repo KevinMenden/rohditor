@@ -1,5 +1,6 @@
 //! A loaded **Plugin**: its validated manifest, its compiled component, a pool of instances,
-//! and the tiled, parallel run of one adjustment over a frame.
+//! and the tiled, parallel run of one adjustment over a frame. Export formats run in
+//! [`crate::export`].
 
 use std::collections::BTreeMap;
 use std::io::Read as _;
@@ -12,8 +13,9 @@ use rohditor_image::{LinearRgbImage, LinearRgbSpace};
 use wasmtime::component::{Component, HasSelf, Linker};
 use wasmtime::{Engine, Store};
 
-use crate::bindings::rohditor::plugin::types;
-use crate::bindings::{Adjustment, AdjustmentPre};
+use crate::bindings::adjustment::{Adjustment, AdjustmentPre};
+use crate::bindings::export_format::ExportFormatPre;
+use crate::bindings::{export_types, types};
 use crate::error::{LoadError, PluginFault, RunError};
 use crate::manifest::Manifest;
 use crate::param::{ParamValue, resolve_params};
@@ -28,13 +30,17 @@ pub const COMPONENT_FILE: &str = "plugin.wasm";
 pub const MAX_COMPONENT_BYTES: u64 = 256 * 1024 * 1024;
 
 /// Host interfaces of the v0.1 contract a component may import.
-const HOST_IMPORTS_V0_1: &[&str] = &["rohditor:plugin/host@0.1.0", "rohditor:plugin/types@0.1.0"];
+const HOST_IMPORTS_V0_1: &[&str] = &[
+    "rohditor:plugin/host@0.1.0",
+    "rohditor:plugin/types@0.1.0",
+    "rohditor:plugin/export-types@0.1.0",
+];
 
 /// How often running Wasm is checked for cancellation and timeouts.
-const EPOCH_TICK: Duration = Duration::from_millis(2);
+pub(crate) const EPOCH_TICK: Duration = Duration::from_millis(2);
 
 /// Longest `err(message)` from a plugin kept in a fault, in bytes.
-const MAX_REPORTED_BYTES: usize = 512;
+pub(crate) const MAX_REPORTED_BYTES: usize = 512;
 
 /// Identity of the next loaded runtime. Unlike Wasmtime's byte-keyed compilation cache, this
 /// changes on every load, so a reloaded plugin cannot reuse its predecessor's adjusted frames.
@@ -67,14 +73,17 @@ struct Instance {
     bindings: Adjustment,
 }
 
-/// A loaded plugin, ready to run its adjustments.
+/// A loaded plugin, ready to run its adjustments and export formats.
 pub struct Plugin {
     manifest: Manifest,
     /// Process-unique identity of this load, retained by every `Arc` clone.
     load_generation: u64,
     bundle: Arc<Bundle>,
     engine: Engine,
-    pre: AdjustmentPre<StoreState>,
+    /// The `adjustment` world's entry point, when the manifest declares adjustments.
+    adjustment: Option<AdjustmentPre<StoreState>>,
+    /// The `export-format` world's entry point, when the manifest declares export formats.
+    pub(crate) export_format: Option<ExportFormatPre<StoreState>>,
     /// Instances not in use by a run; reused so an instance compiles and initializes once.
     idle: Mutex<Vec<Instance>>,
     /// Set by the first fault; the plugin is disabled for the rest of the session.
@@ -141,16 +150,25 @@ impl Plugin {
         let mut linker = Linker::new(engine);
         Adjustment::add_to_linker::<StoreState, HasSelf<StoreState>>(&mut linker, |state| state)
             .map_err(|error| LoadError::Incompatible(format!("{error:#}")))?;
+        export_types::add_to_linker::<StoreState, HasSelf<StoreState>>(&mut linker, |state| state)
+            .map_err(|error| LoadError::Incompatible(format!("{error:#}")))?;
         // Toolchains import WASI even when the plugin never uses it. `check_imports` allowed
         // only `wasi:*` beyond the host interfaces, so these stubs are exactly the WASI
         // imports: calling one traps, which disables the plugin. Plugins get no system access.
         linker
             .define_unknown_imports_as_traps(&component)
             .map_err(|error| LoadError::Incompatible(format!("{error:#}")))?;
-        let pre = linker
-            .instantiate_pre(&component)
-            .and_then(AdjustmentPre::new)
-            .map_err(|error| LoadError::Incompatible(format!("{error:#}")))?;
+        let incompatible = |error: wasmtime::Error| LoadError::Incompatible(format!("{error:#}"));
+        let pre = linker.instantiate_pre(&component).map_err(incompatible)?;
+        // The component must export the function of every kind of contribution it declares.
+        let adjustment = (!manifest.adjustments.is_empty())
+            .then(|| AdjustmentPre::new(pre.clone()))
+            .transpose()
+            .map_err(incompatible)?;
+        let export_format = (!manifest.exports.is_empty())
+            .then(|| ExportFormatPre::new(pre))
+            .transpose()
+            .map_err(incompatible)?;
 
         let bundle = Arc::new(Bundle {
             plugin_id: manifest.id.clone(),
@@ -163,7 +181,8 @@ impl Plugin {
             load_generation: NEXT_LOAD_GENERATION.fetch_add(1, Ordering::Relaxed),
             bundle,
             engine: engine.clone(),
-            pre,
+            adjustment,
+            export_format,
             idle: Mutex::new(Vec::new()),
             fault: Mutex::new(None),
         })
@@ -224,7 +243,8 @@ impl Plugin {
             .manifest
             .adjustment(contribution)
             .ok_or_else(|| RunError::UnknownContribution(contribution.to_owned()))?;
-        let params = wit_params(resolve_params(adjustment, params)?);
+        let params = resolve_params(contribution, &adjustment.params, params)?;
+        let params = wit_params(&params);
         let geometry = FrameGeometry::of(frame)?;
         if cancelled() {
             return Err(RunError::Cancelled);
@@ -262,14 +282,19 @@ impl Plugin {
             )
             .map_err(|error| RunError::Frame(error.to_string())),
             Some(RunError::Fault(fault)) => {
-                tracing::warn!(plugin = %self.manifest.id, "plugin disabled: {fault}");
-                *lock(&self.fault) = Some(fault.clone());
-                // A faulty plugin's instances are never reused.
-                lock(&self.idle).clear();
+                self.disable(&fault);
                 Err(RunError::Fault(fault))
             }
             Some(other) => Err(other),
         }
+    }
+
+    /// Turn the plugin off for the rest of the session because of `fault`.
+    pub(crate) fn disable(&self, fault: &PluginFault) {
+        tracing::warn!(plugin = %self.manifest.id, "plugin disabled: {fault}");
+        *lock(&self.fault) = Some(fault.clone());
+        // A faulty plugin's instances are never reused.
+        lock(&self.idle).clear();
     }
 
     /// Run `job` on `threads` workers while this thread ticks the epoch (so timeouts and
@@ -291,7 +316,7 @@ impl Plugin {
                 if !job.stop.load(Ordering::Relaxed) && cancelled() {
                     job.fail(RunError::Cancelled);
                 }
-                self.engine.increment_epoch();
+                self.tick();
             }
         });
     }
@@ -335,18 +360,30 @@ impl Plugin {
                 .begin_run(job.limits, job.stop.clone());
             return Ok(instance);
         }
-        let mut store = Store::new(&self.engine, StoreState::new(self.bundle.clone()));
-        store.limiter(|state| state);
-        store.epoch_deadline_callback(|context| context.data().on_epoch_tick());
-        // The limits already apply while the instance initializes.
-        store.data_mut().begin_run(job.limits, job.stop.clone());
-        store.data_mut().begin_call();
-        store.set_epoch_deadline(1);
-        let bindings = self
-            .pre
+        let Some(pre) = &self.adjustment else {
+            return Err(RunError::UnknownContribution(job.contribution.to_owned()));
+        };
+        let mut store = self.store(job.limits, job.stop.clone());
+        let bindings = pre
             .instantiate(&mut store)
             .map_err(|error| interrupted(&error, job.limits))?;
         Ok(Instance { store, bindings })
+    }
+
+    /// A store for a new instance. The limits already apply while the instance initializes.
+    pub(crate) fn store(&self, limits: Limits, stop: Arc<AtomicBool>) -> Store<StoreState> {
+        let mut store = Store::new(&self.engine, StoreState::new(self.bundle.clone()));
+        store.limiter(|state| state);
+        store.epoch_deadline_callback(|context| context.data().on_epoch_tick());
+        store.data_mut().begin_run(limits, stop);
+        store.data_mut().begin_call();
+        store.set_epoch_deadline(1);
+        store
+    }
+
+    /// Let running calls check for cancellation and timeouts.
+    pub(crate) fn tick(&self) {
+        self.engine.increment_epoch();
     }
 
     /// Process one tile on `instance`; returns the instance and the validated core output.
@@ -366,17 +403,16 @@ impl Plugin {
             full_width: job.geometry.width,
             full_height: job.geometry.height,
             margin: job.margin,
-            pixels: std::mem::take(padded),
+            pixels: padded,
         };
         instance.store.data_mut().begin_call();
         instance.store.set_epoch_deadline(1);
         let result = instance.bindings.call_process_tile(
             &mut instance.store,
             job.contribution,
-            &tile,
+            tile,
             job.params,
         );
-        *padded = tile.pixels;
         let output = result
             .map_err(|error| interrupted(&error, job.limits))?
             .map_err(|message| {
@@ -396,7 +432,7 @@ struct Job<'a> {
     frame: &'a LinearRgbImage<f32>,
     geometry: FrameGeometry,
     margin: u32,
-    params: &'a [types::Param],
+    params: &'a [types::Param<'a>],
     limits: Limits,
     tiles: &'a [TileRect],
     /// Index of the next tile to hand out.
@@ -457,14 +493,14 @@ fn check_imports(engine: &Engine, component: &Component) -> Result<(), LoadError
     Ok(())
 }
 
-/// Whether a v0.1 adjustment may import the interface `name`.
+/// Whether a v0.1 component may import the interface `name`.
 fn is_allowed_import(name: &str) -> bool {
     name.starts_with("wasi:") || HOST_IMPORTS_V0_1.contains(&name)
 }
 
 /// The run error for a failed Wasm call: the host's own interrupts are recognized, anything
 /// else is a trap.
-fn interrupted(error: &wasmtime::Error, limits: Limits) -> RunError {
+pub(crate) fn interrupted(error: &wasmtime::Error, limits: Limits) -> RunError {
     match error.downcast_ref::<Interrupt>() {
         Some(Interrupt::Cancelled) => RunError::Cancelled,
         Some(Interrupt::TimedOut) => RunError::Fault(PluginFault::TimedOut(limits.call_timeout)),
@@ -491,21 +527,21 @@ fn check_output(output: &[f32], rect: TileRect) -> Result<(), RunError> {
     Ok(())
 }
 
-fn wit_params(params: Vec<(String, ParamValue)>) -> Vec<types::Param> {
+pub(crate) fn wit_params(params: &[(String, ParamValue)]) -> Vec<types::Param<'_>> {
     params
-        .into_iter()
+        .iter()
         .map(|(id, value)| types::Param {
             id,
             value: match value {
-                ParamValue::Number(number) => types::ParamValue::Number(number),
-                ParamValue::Toggle(on) => types::ParamValue::Toggle(on),
-                ParamValue::Choice(index) => types::ParamValue::Choice(index),
+                ParamValue::Number(number) => types::ParamValue::Number(*number),
+                ParamValue::Toggle(on) => types::ParamValue::Toggle(*on),
+                ParamValue::Choice(index) => types::ParamValue::Choice(*index),
             },
         })
         .collect()
 }
 
-fn truncated(mut text: String, max: usize) -> String {
+pub(crate) fn truncated(mut text: String, max: usize) -> String {
     if text.len() > max {
         let mut end = max;
         while !text.is_char_boundary(end) {

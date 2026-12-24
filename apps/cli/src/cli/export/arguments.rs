@@ -7,7 +7,7 @@ use clap::{Args, ValueEnum};
 use rohditor_core::{
     CollisionPolicy, DitherMode, ExportDestination, ExportFolder, ExportFormat, ExportNaming,
     ExportSettings, FileNameTemplate, JPEG_QUALITY_DEFAULT, JPEG_QUALITY_MAX, JPEG_QUALITY_MIN,
-    OutputSharpening, OutputSize, PhotoNameInfo, RenderOptions, TiffCompression,
+    OutputSharpening, OutputSize, PhotoNameInfo, PluginSet, RenderOptions, TiffCompression,
 };
 use rohditor_engine::batch_export::{BatchRequest, RecipeSource};
 use rohditor_engine::export_choices::ExportChoices;
@@ -16,6 +16,7 @@ use rohditor_engine::plugins::PluginRegistry;
 use rohditor_engine::settings;
 use rohditor_sidecar::load_recipe_file;
 
+use super::format::{CliFormat, parse_format, plugin_format};
 use crate::cli::args::{parse_fit_box, parse_output_sharpening};
 use crate::cli::model::{NeuralArgs, load_upscaler};
 use crate::cli::plugin::PluginsDirArgs;
@@ -23,14 +24,6 @@ use crate::cli::values::{
     CliBitDepth, CliColorSpace, CliCropPolicy, CliDemosaic, CliMetadata, CliOutputGamut,
     CliTiffCompression, CliUpscale, ExportProcessor,
 };
-
-#[derive(Debug, Clone, Copy, Default, ValueEnum)]
-pub(super) enum CliFormat {
-    #[default]
-    Jpeg,
-    Png,
-    Tiff,
-}
 
 /// What to do when an output file already exists.
 #[derive(Debug, Clone, Copy, Default, ValueEnum)]
@@ -89,16 +82,22 @@ pub(in crate::cli) struct ExportArguments {
         long,
         value_name = "NAME",
         conflicts_with_all = [
-            "format", "name_template", "on_collision", "jpeg_quality", "bit_depth",
+            "format", "format_option", "name_template", "on_collision", "jpeg_quality", "bit_depth",
             "tiff_compression", "long_edge", "fit", "output_sharpen", "dither", "metadata",
             "no_description", "color_space", "upscale",
         ]
     )]
     preset: Option<String>,
 
-    /// Output format.
-    #[arg(long, value_enum, default_value_t = CliFormat::Jpeg)]
+    /// Output format: jpeg, png or tiff, or a format of an installed plugin as
+    /// PLUGIN:FORMAT, such as rohditor.webp-export:webp.
+    #[arg(long, value_name = "FORMAT", value_parser = parse_format, default_value = "jpeg")]
     format: CliFormat,
+
+    /// An option of a plugin's format as ID=VALUE; can be repeated. A slider takes a number, a
+    /// toggle true or false, and a choice the name of an option or its position, counted from 0.
+    #[arg(long, value_name = "ID=VALUE")]
+    format_option: Vec<String>,
 
     /// Folder for the exports (default: next to each source photo).
     #[arg(long, value_name = "DIR")]
@@ -121,7 +120,8 @@ pub(in crate::cli) struct ExportArguments {
     )]
     jpeg_quality: Option<u8>,
 
-    /// Integer sample depth; PNG and TIFF only (default: 8).
+    /// Integer sample depth; PNG, TIFF and plugin formats that offer it (default: 8, or the
+    /// plugin's).
     #[arg(long, value_enum, value_name = "8|16")]
     bit_depth: Option<CliBitDepth>,
 
@@ -198,16 +198,18 @@ pub(in crate::cli) struct ExportArguments {
 impl ExportArguments {
     /// Everything but the photos: format and size, naming, recipe and render
     /// choices. Rejects inconsistent options before any file is touched. `config_directory`
-    /// is where the desktop app keeps its settings and export presets.
+    /// is where the desktop app keeps its settings and export presets, `plugins` provide models,
+    /// and `formats` is their loaded set, which provides more formats.
     pub(super) fn request(
         &self,
         photos: Vec<PhotoNameInfo>,
         config_directory: Option<&Path>,
         plugins: &PluginRegistry,
+        formats: &PluginSet,
     ) -> Result<BatchRequest> {
         let (settings, naming) = match &self.preset {
             Some(name) => self.preset_settings(name, config_directory)?,
-            None => (self.export_settings()?, self.export_naming()?),
+            None => (self.export_settings(formats)?, self.export_naming()?),
         };
         let recipe = match &self.recipe {
             Some(path) => RecipeSource::Fixed(Box::new(
@@ -282,8 +284,8 @@ impl ExportArguments {
         })
     }
 
-    fn export_settings(&self) -> Result<ExportSettings> {
-        let format = match self.format {
+    fn export_settings(&self, plugins: &PluginSet) -> Result<ExportSettings> {
+        let format = match &self.format {
             CliFormat::Jpeg => ExportFormat::Jpeg {
                 quality: self.jpeg_quality.unwrap_or(JPEG_QUALITY_DEFAULT),
             },
@@ -296,16 +298,29 @@ impl ExportArguments {
                     .tiff_compression
                     .map_or_else(TiffCompression::default, Into::into),
             },
+            CliFormat::Plugin {
+                plugin_id,
+                contribution,
+            } => ExportFormat::Plugin(plugin_format(
+                plugin_id,
+                contribution,
+                self.bit_depth.map(Into::into),
+                &self.format_option,
+                plugins,
+            )?),
         };
         let is_jpeg = matches!(self.format, CliFormat::Jpeg);
         if !is_jpeg && self.jpeg_quality.is_some() {
             bail!("--jpeg-quality can only be used with --format jpeg");
         }
         if is_jpeg && self.bit_depth.is_some() {
-            bail!("--bit-depth can only be used with --format png or tiff");
+            bail!("--bit-depth cannot be used with --format jpeg");
         }
         if !matches!(self.format, CliFormat::Tiff) && self.tiff_compression.is_some() {
             bail!("--tiff-compression can only be used with --format tiff");
+        }
+        if !matches!(self.format, CliFormat::Plugin { .. }) && !self.format_option.is_empty() {
+            bail!("--format-option can only be used with a plugin's --format");
         }
         if self.upscale_model.is_some() && self.upscale.is_none() {
             bail!("--upscale-model requires --upscale");

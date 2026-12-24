@@ -7,7 +7,7 @@ use std::time::Instant;
 
 use rohditor_core::{
     CpuPipeline, DescriptiveMetadata, ExportError, ExportImage, ExportReport, ExportSource,
-    GainMapExportImage, export_gain_map_image, export_image,
+    GainMapExportImage, PluginSet, export_gain_map_image, export_image_with_plugins,
 };
 use rohditor_gpu::{
     ExportBackend, ExportRender, ExportRequest, FallbackExporter, GpuCapabilities, GpuExportResult,
@@ -135,15 +135,23 @@ impl DevelopedExport {
         &self,
         job: &ExportJob,
         descriptive: Option<&DescriptiveMetadata>,
+        plugins: &PluginSet,
     ) -> Result<ExportReport, ExportError> {
         let source = ExportSource {
             info: &job.frame.info,
             descriptive,
         };
         match self {
-            Self::Standard(image) => export_image(&job.destination, image, source, job.settings),
+            Self::Standard(image) => export_image_with_plugins(
+                &job.destination,
+                image,
+                source,
+                &job.settings,
+                plugins,
+                &|| false,
+            ),
             Self::GainMap(image) => {
-                export_gain_map_image(&job.destination, image, source, job.settings)
+                export_gain_map_image(&job.destination, image, source, &job.settings)
             }
         }
     }
@@ -169,6 +177,9 @@ fn process_export(
     let started = Instant::now();
     // One immutable request snapshot supplies every CPU/fallback render stage of this export.
     let pipeline = pipeline.clone().with_plugins(job.plugins.clone());
+    if let Err(error) = pipeline.plugins().check_format(&job.settings.format) {
+        return reporter.failure(error.to_string());
+    }
     // Read before the slow part, so a sidecar that cannot be used fails at once.
     let descriptive = match descriptive_metadata(&job.photo, &job.credits, &job.settings) {
         Ok(descriptive) => descriptive,
@@ -189,7 +200,7 @@ fn process_export(
         Err(message) => return reporter.failure(message),
     };
     reporter.progress("Encoding and committing output");
-    match image.write(&job, descriptive.as_ref()) {
+    match image.write(&job, descriptive.as_ref(), pipeline.plugins()) {
         Ok(report) => {
             if let Some(warning) = lut_warning {
                 reporter.warning(format!("Exported without its LUT. {warning}"));
@@ -312,7 +323,7 @@ fn export_request<'a>(job: &'a ExportJob, pipeline: &'a CpuPipeline) -> ExportRe
         frame: &job.frame,
         recipe: &job.recipe,
         options: job.render_options,
-        settings: job.settings,
+        settings: &job.settings,
     }
 }
 

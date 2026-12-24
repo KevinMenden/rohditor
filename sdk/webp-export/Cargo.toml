@@ -1,0 +1,14 @@
+# Reference plugin: lossless WebP as an export format.
+[package]
+name = "rohditor-plugin-webp-export"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+image-webp = "0.2"
+rohditor-plugin-sdk = { path = "../rohditor-plugin-sdk" }
