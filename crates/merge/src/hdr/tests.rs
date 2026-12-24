@@ -69,9 +69,7 @@ fn merge(base: &RawFrame, frames: &[RawFrame]) -> RawFrame {
 
 /// The base with 2 stops less and 2 stops more.
 fn merged_bracket(scene: Scene) -> (RawFrame, RawFrame) {
-    let base = photo(handheld(scene, 0.0), 1.0);
-    let dark = photo(handheld(scene, 1.0), 0.25);
-    let light = photo(handheld(scene, 2.0), 4.0);
+    let [dark, base, light] = bracket_in(scene, Layout::default());
     let merged = merge(&base, &[dark, light]);
     (base, merged)
 }
@@ -158,7 +156,7 @@ fn assert_base_kept_outside(merged: &RawFrame, base: &RawFrame) {
         }
         let black = black_at(&base.info, x, y);
         let light = (f32::from(*sample) - black) / (WHITE - black);
-        // The merged levels are 1024 and 65535; samples below black clip to 0.
+        // The merged levels are 1024 and 65535; the result saturates at 0 and 65535.
         let expected = (1024.0 + light / white * 64_511.0).clamp(0.0, 65_535.0);
         assert!(
             (f32::from(*merged) - expected).abs() <= 1.0,
@@ -300,7 +298,18 @@ fn a_moving_object_leaves_no_ghost() {
 
 #[test]
 fn a_dark_object_does_not_cover_what_clips_in_the_base() {
-    // All colors clip in the base, and none in the dark frame.
+    check_dark_object(Layout::default());
+}
+
+#[test]
+fn a_dark_object_does_not_cover_what_clips_in_the_base_on_an_offset_active_area() {
+    // With an odd offset the colors of the clipped samples are only right if the color filter's
+    // phase is counted from the active area's corner.
+    check_dark_object(offset_layout());
+}
+
+/// All colors clip in the base, and none in the dark frame, which has a dark object in front.
+fn check_dark_object(layout: Layout) {
     let scene = Scene {
         contrast: 0.0,
         light: 8.0,
@@ -313,7 +322,10 @@ fn a_dark_object_does_not_cover_what_clips_in_the_base() {
         disc_light: 0.05,
         ..scene
     };
-    let merged = merge(&photo(scene, 1.0), &[photo(covered, 0.25)]);
+    let merged = merge(
+        &photo_in(scene, 1.0, layout),
+        &[photo_in(covered, 0.25, layout)],
+    );
     let merged = samples(&merged, &scene);
 
     let inside = |s: &Sample| {
@@ -393,7 +405,7 @@ fn every_step_can_be_cancelled() {
 }
 
 /// The three photos of a bracket on a sensor with `layout`: `(dark, middle, light)`, each with its
-/// own hand movement. The middle one is the base of [`merged_bracket`].
+/// own hand movement. The middle one is the usual base.
 fn bracket_in(scene: Scene, layout: Layout) -> [RawFrame; 3] {
     [
         photo_in(handheld(scene, 1.0), 0.25, layout),
