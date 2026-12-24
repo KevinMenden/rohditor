@@ -21,4 +21,6 @@ A manually copied plugin whose capabilities you have not accepted shows **Approv
 
 Updating or removing a plugin keeps its **Plugin edits** in each photo's **Recipe**. Rohditor warns about missing, unapproved or different-version plugins instead of discarding those edits.
 
+With two or more **Plugin edits** switched on, the fitted view looks a little softer while you drag a slider, mask or brush, and blur-like effects can look stronger. It settles when you let go. The 1:1 view and exports are not affected.
+
 A plugin fault stops the current render before a partial frame is cached or exported. Retry to render without the faulted edit; the plugin stays off until Rohditor restarts.

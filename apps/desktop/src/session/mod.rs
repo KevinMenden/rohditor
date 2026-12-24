@@ -560,6 +560,9 @@ impl Session {
             if document.sync_camera_look(&self.renderer.coordinator) {
                 self.renderer.queue_preview(document, &mut self.display);
             }
+            if document.exact_preview_due() {
+                self.renderer.queue_preview(document, &mut self.display);
+            }
             // A mask that waited for a slider gesture to end joins the recipe now.
             if document.sync_ai_mask(self.tool.masks_mut()) {
                 self.renderer.queue_preview(document, &mut self.display);

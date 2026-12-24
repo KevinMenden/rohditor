@@ -239,6 +239,7 @@ impl ComparisonPreview {
             revision,
             options,
             plugins,
+            dragging: false,
             histogram_always: false,
         });
         true
