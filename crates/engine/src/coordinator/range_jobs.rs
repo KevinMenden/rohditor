@@ -68,7 +68,7 @@ impl RangeJobControl {
             .clone()
     }
 
-    /// For a color sample: dropped only if the document closes.
+    /// For a color sample or a noise estimate: dropped only if the document closes.
     pub(super) fn sample(&self, document_id: u64) -> Liveness {
         Liveness {
             cancellation: self.token_for(document_id),

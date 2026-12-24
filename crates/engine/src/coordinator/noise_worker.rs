@@ -15,6 +15,8 @@ pub struct NoiseProfileJob {
     pub(super) render_options: RenderOptions,
     /// Where the estimate is stored for the next open, if the photo can be cached.
     pub(super) cache: Option<NoiseCacheEntry>,
+    /// A full-resolution demosaic is not spent on a photo that was closed meanwhile.
+    pub(super) liveness: range_jobs::Liveness,
 }
 
 pub(super) fn start(
@@ -24,29 +26,39 @@ pub(super) fn start(
     let (requests, receiver) = mpsc::channel::<Box<NoiseProfileJob>>();
     let worker = thread::Builder::new()
         .name("rohditor-noise-worker".to_owned())
-        .spawn(move || {
-            while let Ok(first) = receiver.recv() {
-                let job = newest(first, &receiver);
-                let document_id = job.document_id;
-                let result = catch_unwind(AssertUnwindSafe(|| estimate(&job, &pipeline)))
-                    .unwrap_or_else(|payload| {
-                        Err(format!(
-                            "Noise estimate failed: {}",
-                            panic_message(payload.as_ref())
-                        ))
-                    });
-                sink.send(WorkerEvent::NoiseProfileReady {
-                    document_id,
-                    result,
-                });
-            }
-        });
+        .spawn(move || run(&receiver, &pipeline, &sink));
     match worker {
         Ok(_) => Some(requests),
         Err(error) => {
             tracing::warn!(%error, "could not start noise worker");
             None
         }
+    }
+}
+
+/// Estimate the waiting jobs in order. Several documents can be waiting at once: the open photo
+/// and the candidate it is compared with.
+fn run(
+    receiver: &mpsc::Receiver<Box<NoiseProfileJob>>,
+    pipeline: &CpuPipeline,
+    sink: &EventSink<WorkerEvent>,
+) {
+    while let Ok(job) = receiver.recv() {
+        if job.liveness.is_stale() {
+            continue;
+        }
+        let document_id = job.document_id;
+        let result =
+            catch_unwind(AssertUnwindSafe(|| estimate(&job, pipeline))).unwrap_or_else(|payload| {
+                Err(format!(
+                    "Noise estimate failed: {}",
+                    panic_message(payload.as_ref())
+                ))
+            });
+        sink.send(WorkerEvent::NoiseProfileReady {
+            document_id,
+            result,
+        });
     }
 }
 
@@ -68,14 +80,6 @@ pub(super) fn submit(
     }
 }
 
-/// Skip jobs that queued up behind `first`, keeping the newest. A frontend shows
-/// one document at a time and ignores profiles of any other, so a job that a
-/// later one has overtaken (the user moved on to another photo) would cost a
-/// full-resolution demosaic for a result nobody uses.
-fn newest<T>(first: T, receiver: &mpsc::Receiver<T>) -> T {
-    receiver.try_iter().last().unwrap_or(first)
-}
-
 /// `Ok(None)`: the frame is too small to profile. A result is also stored in the job's cache
 /// entry; a failure is not, so it is tried again on the next open.
 fn estimate(job: &NoiseProfileJob, pipeline: &CpuPipeline) -> Result<Option<NoiseProfile>, String> {
@@ -94,18 +98,34 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_the_newest_queued_job_runs() {
-        let (sender, receiver) = mpsc::channel();
-        for job in [2, 3, 4] {
-            sender.send(job).expect("queue job");
+    fn waiting_jobs_run_in_order_except_those_of_closed_documents() {
+        let documents = range_jobs::RangeJobControl::default();
+        let (requests, receiver) = mpsc::channel();
+        // Such as an open photo, one that was left, and the candidate it is compared with.
+        for document_id in [1, 2, 3] {
+            let job = NoiseProfileJob {
+                document_id,
+                frame: Arc::new(crate::coordinator::fake_frame()),
+                render_options: RenderOptions::default(),
+                cache: None,
+                liveness: documents.sample(document_id),
+            };
+            requests.send(Box::new(job)).expect("queue job");
         }
-        assert_eq!(newest(1, &receiver), 4);
-        assert!(receiver.try_recv().is_err(), "the queue is drained");
-    }
+        documents.cancel_document(2);
+        drop(requests);
 
-    #[test]
-    fn a_lone_job_runs_as_is() {
-        let (_sender, receiver) = mpsc::channel();
-        assert_eq!(newest(1, &receiver), 1);
+        let (events, results) = mpsc::channel();
+        let sink = EventSink::new(events, crate::wake::noop());
+        run(&receiver, &CpuPipeline::default(), &sink);
+        drop(sink);
+        let estimated: Vec<_> = results
+            .iter()
+            .map(|event| match event {
+                WorkerEvent::NoiseProfileReady { document_id, .. } => document_id,
+                _ => panic!("the noise worker only reports estimates"),
+            })
+            .collect();
+        assert_eq!(estimated, [1, 3]);
     }
 }
