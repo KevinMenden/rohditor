@@ -12,6 +12,27 @@ use rohditor_raw::{
 /// Levels of a 14-bit camera.
 pub(crate) const BLACK: f32 = 512.0;
 pub(crate) const WHITE: f32 = 16_383.0;
+/// The raw value of a sample outside the active area. It holds no light and must never reach a merge.
+const MASKED: u16 = 0;
+
+/// Where the active area of a synthetic photo lies and what black level each site has.
+#[derive(Clone, Copy)]
+pub(crate) struct Layout {
+    /// The active area; the whole sensor when `None`.
+    pub(crate) active: Option<ImageRect>,
+    /// The black level of the four sites of a 2x2 block: top left, top right, bottom left and
+    /// bottom right, counted from the sensor's corner.
+    pub(crate) black: [f32; 4],
+}
+
+impl Default for Layout {
+    fn default() -> Self {
+        Self {
+            active: None,
+            black: [BLACK; 4],
+        }
+    }
+}
 
 /// Deterministic Gaussian noise (SplitMix64 and Box-Muller).
 pub(crate) struct Gauss(pub(crate) u64);
@@ -91,19 +112,38 @@ impl Scene {
         ]
     }
 
-    /// The photo as an RGGB mosaic.
+    /// The photo as an RGGB mosaic with the default layout.
     pub(crate) fn frame(&self, width: usize, height: usize) -> RawFrame {
+        self.frame_with(width, height, Layout::default())
+    }
+
+    /// The photo as an RGGB mosaic. Samples outside the active area are masked.
+    pub(crate) fn frame_with(&self, width: usize, height: usize, layout: Layout) -> RawFrame {
+        let active = layout.active.unwrap_or(ImageRect {
+            x: 0,
+            y: 0,
+            width,
+            height,
+        });
         let mut gauss = Gauss(self.seed);
         let mosaic: Arc<[u16]> = self
             .samples(width, height)
-            .map(|light| {
+            .enumerate()
+            .map(|(i, light)| {
+                // The noise is drawn for masked samples too, so that the photo's noise does not
+                // depend on its layout.
                 let noisy = light + self.noise * light.max(0.01).sqrt() * gauss.next();
+                let (x, y) = (i % width, i / width);
+                if !is_active(active, x, y) {
+                    return MASKED;
+                }
+                let black = layout.black[y % 2 * 2 + x % 2];
                 // The sensor clips at white.
-                (BLACK + noisy * (WHITE - BLACK)).round().clamp(0.0, WHITE) as u16
+                (black + noisy * (WHITE - black)).round().clamp(0.0, WHITE) as u16
             })
             .collect();
         RawFrame {
-            info: info(width, height),
+            info: info(width, height, active, layout.black),
             row_stride: width,
             mosaic,
         }
@@ -173,7 +213,27 @@ fn bumps(x: f32, y: f32, seed: u64) -> f32 {
     top * (1.0 - v) + bottom * v
 }
 
-fn info(width: usize, height: usize) -> RawFileInfo {
+fn is_active(area: ImageRect, x: usize, y: usize) -> bool {
+    (area.x..area.x + area.width).contains(&x) && (area.y..area.y + area.height).contains(&y)
+}
+
+fn info(width: usize, height: usize, active: ImageRect, black: [f32; 4]) -> RawFileInfo {
+    // One black level stays one value, as most cameras record it.
+    let black_levels = if black.iter().all(|level| *level == black[0]) {
+        LevelPattern {
+            values: vec![black[0]],
+            repeat_width: 1,
+            repeat_height: 1,
+            components_per_pixel: 1,
+        }
+    } else {
+        LevelPattern {
+            values: black.to_vec(),
+            repeat_width: 2,
+            repeat_height: 2,
+            components_per_pixel: 1,
+        }
+    };
     RawFileInfo {
         format: "TEST".to_owned(),
         make: "Test".to_owned(),
@@ -188,12 +248,7 @@ fn info(width: usize, height: usize) -> RawFileInfo {
         source_bits_per_sample: Some(14),
         decoded_bits_per_sample: 16,
         compression: None,
-        active_area: Some(ImageRect {
-            x: 0,
-            y: 0,
-            width,
-            height,
-        }),
+        active_area: Some(active),
         crop_area: None,
         photometric_interpretation: PhotometricInterpretation::Cfa {
             pattern: CfaPattern {
@@ -202,12 +257,7 @@ fn info(width: usize, height: usize) -> RawFileInfo {
                 height: 2,
             },
         },
-        black_levels: LevelPattern {
-            values: vec![BLACK],
-            repeat_width: 1,
-            repeat_height: 1,
-            components_per_pixel: 1,
-        },
+        black_levels,
         white_levels: vec![WHITE],
         as_shot_white_balance: [Some(2.0), Some(1.0), Some(1.5), None],
         xyz_to_camera: [[0.0; 3]; 4],
