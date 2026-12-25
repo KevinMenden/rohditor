@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 
+import 'about/licenses.dart';
 import 'cloud/background_sync.dart';
 import 'cloud/onedrive_account.dart';
 import 'cloud/photo_sync.dart';
@@ -12,6 +13,7 @@ import 'src/rust/frb_generated.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  registerLicenses();
   await RustLib.init();
   final photos = await _photoFolder();
   final cache = await getApplicationCacheDirectory();

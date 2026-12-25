@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../about/licenses.dart';
 import '../cloud/onedrive_account.dart';
 import '../cloud/onedrive_page.dart';
 import '../cloud/photo_sync.dart';
@@ -178,6 +179,11 @@ class _LibraryPageState extends State<LibraryPage> {
             icon: const Icon(Icons.cloud_outlined),
             tooltip: 'OneDrive',
             onPressed: _openOneDrive,
+          ),
+          IconButton(
+            icon: const Icon(Icons.info_outline),
+            tooltip: 'Licenses',
+            onPressed: () => openLicenses(context),
           ),
         ],
       ),
