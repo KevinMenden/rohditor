@@ -24,13 +24,17 @@ fn recipes() -> [(&'static str, EditRecipe); 3] {
 
 /// A size that does not fit has to say so with a routing answer, on which the caller uses the CPU.
 #[test]
-#[ignore = "requires a hardware GPU adapter; prints local detail times and memory at 24 and 48 MP"]
+#[ignore = "requires a hardware GPU adapter; prints local detail times and memory from 24 to 48 MP"]
 fn hardware_local_detail_export_times_and_memory() {
     let _guard = gpu_test_guard();
     let mut gpu = processors().export;
     let cpu = CpuPipeline::default();
     let depth = OutputBitDepth::Eight;
-    for (size, width, height) in [("24 MP", 6000, 4000), ("48 MP", 8000, 6000)] {
+    for (size, width, height) in [
+        ("24 MP", 6000, 4000),
+        ("26 MP", 6240, 4160),
+        ("48 MP", 8000, 6000),
+    ] {
         let frame = noisy_frame(width, height, Orientation::Normal);
         for (name, recipe) in recipes() {
             let started = Instant::now();

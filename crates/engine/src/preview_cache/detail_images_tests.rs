@@ -31,7 +31,7 @@ fn layer(id: u32, detail: LocalDetail) -> MaskLayer {
 }
 
 /// One layer reduces noise, the other suppresses moiré: two copies.
-fn recipe() -> EditRecipe {
+pub(crate) fn recipe() -> EditRecipe {
     let mut recipe = EditRecipe::default();
     let noise = LocalDetail {
         luminance_noise: 0.5,
@@ -50,6 +50,25 @@ fn options() -> PreviewOptions {
         max_long_edge: 7,
         ..PreviewOptions::default()
     }
+}
+
+/// Source 1:1 of `recipe`: its source and frame. The render refuses a source that lacks a copy.
+pub(crate) fn full(
+    cache: &mut SpatialCache,
+    frame: &RawFrame,
+    recipe: &EditRecipe,
+) -> Result<(GpuSpatialFullSource, GpuPreviewFrame, SpatialMetrics), GpuPreviewError> {
+    let cpu = CpuPipeline::default();
+    let token = CancellationToken::new();
+    let options = PreviewOptions {
+        max_long_edge: frame.info.width.max(frame.info.height),
+        ..PreviewOptions::default()
+    };
+    let keys = PreviewCacheKeys::new(1, frame, recipe, options);
+    let (source, metrics) = cache.prepare_gpu_full(&cpu, frame, recipe, options, &keys, &token)?;
+    let policy = options.render.output_policy;
+    let displayed = cache.render_gpu_full(&cpu, &source, recipe, policy, &token)?;
+    Ok((source, displayed, metrics))
 }
 
 /// Edits of the masks and colors above the developed images.
@@ -96,20 +115,11 @@ fn the_fit_preview_develops_only_the_copy_that_changed() {
 #[ignore = "requires a GPU adapter; which edits develop local detail copies for Source 1:1"]
 fn source_one_to_one_develops_only_the_copy_that_changed() {
     let (mut cache, frame) = setup();
-    let cpu = CpuPipeline::default();
-    let token = CancellationToken::new();
     let full = |cache: &mut SpatialCache, recipe: &EditRecipe| {
-        let options = PreviewOptions {
-            max_long_edge: 13,
-            ..options()
-        };
-        let keys = PreviewCacheKeys::new(1, &frame, recipe, options);
-        let (source, metrics) =
-            cache.prepare_gpu_full(&cpu, &frame, recipe, options, &keys, &token)?;
-        // Refused unless the source holds the copies of exactly this recipe.
-        cache.render_gpu_full(&cpu, &source, recipe, options.render.output_policy, &token)?;
-        assert!(metrics.sensor_gpu);
-        Ok::<_, GpuPreviewError>(metrics.uploaded_bytes)
+        full(cache, &frame, recipe).map(|(_, _, metrics)| {
+            assert!(metrics.sensor_gpu);
+            metrics.uploaded_bytes
+        })
     };
     let mut recipe = recipe();
     assert_eq!(full(&mut cache, &recipe).expect("1:1"), 3 * ONE_IMAGE);

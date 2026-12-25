@@ -500,16 +500,16 @@ mod tests {
         assert!(matches!(result, Err(ExportRenderError::GpuRequired(_))));
     }
 
-    /// An export that does not fit the GPU budget (here 48 MP with the detail stage, see #30)
+    /// An export that does not fit the GPU budget (here 48 MP with defringe, see #30)
     /// renders on the CPU and keeps the device, so the next export does not create a new one.
     #[test]
-    #[ignore = "requires a hardware GPU; renders a 48 MP detail export on the CPU after the GPU refuses it"]
+    #[ignore = "requires a hardware GPU; renders a 48 MP defringe export on the CPU after the GPU refuses it"]
     fn hardware_an_export_over_budget_falls_back_and_keeps_the_device() {
         let _guard = crate::preview::test_support::gpu_test_guard();
         let frame = crate::masks::test_recipes::colored_frame(8000, 6000, Orientation::Normal);
         let mut recipe = EditRecipe::default();
         recipe.noise_reduction.chroma = 0.5;
-        recipe.capture_sharpening.enabled = true;
+        recipe.defringe.purple_amount = 0.5;
         let mut exporter = FallbackExporter::default();
         let pipeline = CpuPipeline::default();
         let settings = ExportSettings {
@@ -533,7 +533,7 @@ mod tests {
             ..
         } = result
         else {
-            panic!("48 MP with the detail stage should not fit the GPU budget");
+            panic!("48 MP with defringe should not fit the GPU budget");
         };
         assert!(reason.contains("does not fit"), "{reason}");
         assert!(

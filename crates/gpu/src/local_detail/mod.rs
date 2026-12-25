@@ -88,6 +88,11 @@ impl<'a> ReducedImages<'a> {
 }
 
 impl GpuPreviewSource {
+    /// Free the copies. The source then only serves recipes without local detail.
+    pub fn drop_detail_copies(&mut self) {
+        self.detail_copies.clear();
+    }
+
     /// Whether the source holds every copy that `recipe` blends in.
     pub(crate) fn has_detail_copies(&self, recipe: &EditRecipe) -> bool {
         copies_for_recipe(&self.detail_copies, recipe, |copy| {
@@ -148,7 +153,7 @@ impl GpuSpatialFullSource {
         copies: Vec<GpuSpatialFullSource>,
     ) -> Result<Self, GpuPreviewError> {
         let same_frame = |copy: &GpuSpatialFullSource| {
-            copy.planes.layout == self.planes.layout
+            copy.planes.layout.same_tiles(&self.planes.layout)
                 && copy.optics_provenance() == self.optics_provenance()
                 && copy.description.optics().execution().is_some()
                     == self.description.optics().execution().is_some()

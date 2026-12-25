@@ -294,6 +294,13 @@ impl PreviewRuntime {
                 ticket.revision,
                 "Queued full-resolution 1:1 inspection".to_owned(),
             ));
+            // The fit frame stays, but its source is not rendered again: make room for copies at
+            // full resolution.
+            if let Some(GpuDocumentSource::Reduced(source)) =
+                preview.gpu.as_mut().map(|resident| &mut resident.source)
+            {
+                source.drop_detail_copies();
+            }
             return match coordinator.source_scale_preview_with_plugins(
                 ticket,
                 frame,

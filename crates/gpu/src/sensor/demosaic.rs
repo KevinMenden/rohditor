@@ -65,12 +65,16 @@ const AMAZE: u32 = 3;
 // Uniforms, validation flag/readback, bind groups, and bounded dispatch overhead.
 const WORK_BYTES: u64 = 64 * 1024;
 
+/// Left free by AMaZE for the in-place detail stage, whose tiles shrink to what they get.
+const DETAIL_STAGE_BYTES: u64 = 16 * 1024 * 1024;
+
 impl GpuSensorProcessor {
     /// Consume a highlighted mosaic with bilinear, MHC, RCD or AMaZE. An active
     /// detail stage receives each halo-expanded RGB tile directly from
     /// bilinear/MHC demosaic; RCD, AMaZE and noise reduction (which profiles
     /// the whole image first) fill the resident planes first and then process
-    /// them in place. There is never a second full RGB image. Unsupported algorithms return before allocating camera planes.
+    /// them in place. There is never a second full RGB image. Unsupported algorithms
+    /// return before allocating camera planes.
     pub fn demosaic(
         &self,
         mosaic: GpuHighlightedMosaic,
@@ -124,7 +128,12 @@ impl GpuSensorProcessor {
         let limits = self.device.limits();
         // RCD and AMaZE run a tiled scratch executor whose memory is reserved
         // beside the planes; AMaZE picks the largest batch that fits.
-        let (layout, amaze_batch) = self.plan_layout(&mosaic, algorithm, &limits)?;
+        let detail_bytes = if capture.is_active() {
+            DETAIL_STAGE_BYTES
+        } else {
+            0
+        };
+        let (layout, amaze_batch) = self.plan_layout(&mosaic, algorithm, detail_bytes, &limits)?;
         let scratch_bytes = match algorithm {
             RCD => RcdExecutor::reserved_bytes(),
             AMAZE => AmazeExecutor::reserved_bytes(amaze_batch),
@@ -285,16 +294,20 @@ impl GpuSensorProcessor {
         &self,
         mosaic: &GpuHighlightedMosaic,
         algorithm: u32,
+        detail_bytes: u64,
         limits: &wgpu::Limits,
     ) -> Result<(ResidentLayout, usize), GpuPreviewError> {
         let (width, height) = mosaic.dimensions();
+        // What other images leave, such as the copies of a recipe with local detail. The layout
+        // counts the mosaic itself, which is already reserved.
+        let available = self.budget.remaining().unwrap_or(0) + mosaic.estimated_bytes();
         let layout = |scratch_bytes| {
             ResidentLayout::new_generated(
                 width,
                 height,
                 mosaic.estimated_bytes(),
                 WORK_BYTES + scratch_bytes,
-                self.budget.limit(),
+                available,
                 limits,
                 self.maximum_tile_edge,
             )
@@ -307,8 +320,10 @@ impl GpuSensorProcessor {
                     if !AmazeExecutor::batch_fits(limits, batch) {
                         continue;
                     }
-                    match layout(AmazeExecutor::reserved_bytes(batch)) {
-                        Ok(layout) => return Ok((layout, batch)),
+                    match layout(AmazeExecutor::reserved_bytes(batch) + detail_bytes) {
+                        Ok(_) => {
+                            return Ok((layout(AmazeExecutor::reserved_bytes(batch))?, batch));
+                        }
                         Err(error) => failure = Some(error),
                     }
                 }

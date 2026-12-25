@@ -166,4 +166,4 @@ impl Request {
 
 #[cfg(test)]
 #[path = "detail_images_tests.rs"]
-mod tests;
+pub(super) mod tests;

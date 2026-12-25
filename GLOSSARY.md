@@ -258,6 +258,10 @@ _Avoid_: sub-mask, element
 **Local adjustments**:
 All **Mask layers** of a **Recipe** with their sliders.
 
+**Local detail**:
+A **Mask layer**'s own noise reduction, moiré suppression and sharpening. The photo is developed once more with those settings, and the layer blends this copy in where it covers the photo; layers with the same settings share one. The **GPU path** takes up to two copies at full resolution (`crates/gpu/src/local_detail/`) and leaves more, or ones that do not fit its memory, to the CPU.
+_Avoid_: local denoise, detail mask
+
 **Range mask**:
 A **Component** selected by luminance or color from the **Working space** pixels.
 
