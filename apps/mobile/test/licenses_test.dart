@@ -20,7 +20,9 @@ void main() {
 
     expect(texts['Rohditor'], contains('Mozilla Public License'));
     expect(texts['AppAuth'], contains('Apache License'));
-    expect(texts['flutter_rust_bridge'], contains('Permission is hereby'));
+    // Not also a Dart package, whose license Flutter would find by itself.
+    expect(texts['wasmtime'], contains('Apache License'));
+    expect(texts['libm'], isNot(contains('<copyright holders>')));
   });
 
   testWidgets('the license page says where the source code is', (tester) async {

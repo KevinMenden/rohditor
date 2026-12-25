@@ -7,6 +7,8 @@
 # With `--check`, only look whether the texts cover the crates the app uses now, which needs no
 # cargo-about. Versions don't count, since the license of a crate rarely changes with them.
 # Writing needs jq and cargo-about (see scripts/third-party-licenses.sh).
+#
+# protobuf.txt is not written here: it is the LICENSE of Protocol Buffers, which Tink contains.
 set -euo pipefail
 
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
@@ -50,9 +52,9 @@ trap 'rm -f "$config"' EXIT
     cat "$script_dir/third-party-licenses/about.toml"
 } >"$config"
 # cargo-about also lists procedural macros, which run at build time only.
-cargo about generate --locked --fail --config "$config" --manifest-path "$manifest" --format json \
+"$script_dir/third-party-licenses/crates.sh" --config "$config" --manifest-path "$manifest" \
     | jq --argjson used "$(used_crates | jq -R . | jq -s .)" '
-        [.licenses[]
-            | { packages: ([.used_by[].crate.name] | unique | map(select(IN($used[])))), text }
+        [.[]
+            | { packages: ([.crates[].name] | unique | map(select(IN($used[])))), text }
             | select(.packages != [])]
         | sort_by(.packages)' >"$out_dir/rust_crates.json"

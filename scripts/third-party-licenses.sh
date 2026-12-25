@@ -39,9 +39,11 @@ add() {
     printf '\n\n' >>"$out_file"
 }
 
-cargo about generate --locked --fail --target "$target" --config "$texts/about.toml" \
-    --manifest-path "$project_root/apps/desktop/Cargo.toml" --output-file "$out_file" \
-    "$texts/crates.hbs"
+"$texts/crates.sh" --target "$target" --config "$texts/about.toml" \
+    --manifest-path "$project_root/apps/desktop/Cargo.toml" \
+    | jq -r '.[] | "=" * 80, .name, "", "Used by:",
+        (.crates[] | "  \(.name) \(.version)" + (if .repository then " (\(.repository))" else "" end)),
+        "", .text, ""' >"$out_file"
 
 # cargo-about skips the vendored renderer, as an unpublished crate, and never sees `std`.
 add 'gpui_renderer_wgpu (from GPUI, modified)' \

@@ -28,6 +28,9 @@ Stream<LicenseEntry> _licenses() async* {
     await load('apache-2.0.txt'),
   );
   yield LicenseEntryWithLineBreaks(['Zstandard'], await load('zstandard.txt'));
+  yield LicenseEntryWithLineBreaks([
+    'Protocol Buffers',
+  ], await load('protobuf.txt'));
   final crates = jsonDecode(await load('rust_crates.json')) as List<Object?>;
   for (final entry in crates.cast<Map<String, Object?>>()) {
     yield LicenseEntryWithLineBreaks(
