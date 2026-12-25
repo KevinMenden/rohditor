@@ -32,6 +32,9 @@ install -Dm644 "$project_root/assets/$desktop_id.desktop" \
 install -Dm644 "$project_root/assets/app-icons/violet.svg" \
     "$install_prefix/share/icons/hicolor/scalable/apps/$desktop_id.svg"
 
+install -Dm644 -t "$install_prefix/share/doc/rohditor" "$project_root/LICENSE" \
+    "$project_root/LICENSE-MPL-2.0" "$project_root/THIRD_PARTY_NOTICES.md"
+
 if command -v update-desktop-database >/dev/null 2>&1; then
     update-desktop-database "$install_prefix/share/applications"
 fi
