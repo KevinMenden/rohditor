@@ -168,13 +168,6 @@ impl GpuSpatialFullSource {
         Ok(self)
     }
 
-    /// This source without its copies, which frees their memory once nothing else holds them.
-    #[must_use]
-    pub fn without_detail_copies(mut self) -> Self {
-        self.detail_copies.clear();
-        self
-    }
-
     /// Whether the source holds every copy that `recipe` blends in.
     pub(crate) fn has_detail_copies(&self, recipe: &EditRecipe) -> bool {
         copies_for_recipe(&self.detail_copies, recipe, |copy| {

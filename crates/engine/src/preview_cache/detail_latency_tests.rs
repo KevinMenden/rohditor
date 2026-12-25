@@ -6,6 +6,8 @@
 //! and do not depend on the detail settings, so they are not included.
 use std::time::Instant;
 
+use rohditor_edit::WhiteBalance;
+
 use super::detail_images::tests::{full, recipe as local_detail_recipe};
 use super::sensor_tests::{prepare, setup};
 use super::*;
@@ -113,7 +115,8 @@ fn noise_reduction_slider_latency_at_24_mp() {
 }
 
 /// Local noise reduction dragged in the fit preview and in Source 1:1. The frames and sources
-/// that the interface holds are kept alive like there, because they take GPU memory too.
+/// that the interface holds are kept alive like there, because they take GPU memory too. The last
+/// 1:1 step changes the white balance, which develops the photo and its copy again.
 #[test]
 #[ignore = "requires a hardware GPU adapter; prints local detail slider latency at 24 MP"]
 fn local_noise_reduction_slider_latency_at_24_mp() {
@@ -133,21 +136,21 @@ fn local_noise_reduction_slider_latency_at_24_mp() {
     }
     let mut shown = None;
     for step in 0..4 {
-        let started = Instant::now();
-        match full(&mut cache, &frame, &recipe) {
-            Ok((source, displayed, metrics)) => {
-                eprintln!(
-                    "1:1, step {step}: {:.0?}, sensor on the GPU: {}",
-                    started.elapsed(),
-                    metrics.sensor_gpu
-                );
-                shown = Some((source.without_detail_copies(), displayed));
-            }
-            Err(error) => {
-                assert!(error.is_routing(), "{error}");
-                eprintln!("1:1, step {step}: left to the CPU: {error}");
-            }
+        if step == 3 {
+            recipe.color.white_balance = WhiteBalance::TemperatureTint {
+                temperature: 4_300.0,
+                tint: 0.05,
+            };
         }
+        let started = Instant::now();
+        let (_, displayed, metrics) = full(&mut cache, &frame, &recipe).expect("one copy fits");
+        eprintln!(
+            "1:1, step {step}: {:.0?}, sensor on the GPU: {}",
+            started.elapsed(),
+            metrics.sensor_gpu
+        );
+        assert!(metrics.sensor_gpu, "left the GPU sensor path");
+        shown = Some(displayed);
         recipe.local.layers[0].settings.detail.luminance_noise = 0.3 + 0.02 * step as f32;
     }
     drop(shown);

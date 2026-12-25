@@ -384,7 +384,7 @@ impl PreviewRuntime {
         let source_scale = preview
             .gpu
             .as_ref()
-            .is_some_and(|resident| matches!(resident.source, GpuDocumentSource::Full(_)));
+            .is_some_and(|resident| matches!(resident.source, GpuDocumentSource::Full));
         if source_scale {
             // Source 1:1 must remain worker-owned even for a downstream-only
             // edit. Keep the current display installed until that ticket
@@ -509,7 +509,7 @@ impl PreviewRuntime {
         let output_policy = request.options.render.output_policy;
         let source = match source {
             GpuDocumentSource::Reduced(source) => source,
-            GpuDocumentSource::Full(_) => {
+            GpuDocumentSource::Full => {
                 return Err(GpuPreviewError::InvalidInput {
                     reason: match render {
                         ResidentRender::Exact => {
@@ -597,9 +597,7 @@ impl PreviewRuntime {
                 }
                 // Source 1:1 development completed on the worker in
                 // cancellable row bands; the UI only adopts its result.
-                PreparedGpuSource::Full { source, frame } => {
-                    Ok((GpuDocumentSource::Full(Box::new(source)), *frame))
-                }
+                PreparedGpuSource::Full { frame, .. } => Ok((GpuDocumentSource::Full, *frame)),
             });
 
         match result {
