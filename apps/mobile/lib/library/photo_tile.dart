@@ -38,6 +38,8 @@ class _PhotoTileState extends State<PhotoTile> {
     SmartPreviewStatus.current || SmartPreviewStatus.outOfDate => true,
     SmartPreviewStatus.inCloud ||
     SmartPreviewStatus.missing ||
+    SmartPreviewStatus.tooOld ||
+    SmartPreviewStatus.tooNew ||
     SmartPreviewStatus.unreadable => false,
   };
 
@@ -78,6 +80,27 @@ class _PhotoTileState extends State<PhotoTile> {
     }
   }
 
+  /// Say why the photo does not open, and what helps.
+  void _explain() {
+    const onComputer =
+        'open the photo in Rohditor on your computer, with “Write smart '
+        'previews” on in its settings.';
+    final text = switch (widget.photo.smartPreview) {
+      SmartPreviewStatus.missing =>
+        'This photo has no smart preview yet. To write it, $onComputer',
+      SmartPreviewStatus.tooNew =>
+        'This smart preview was written by a newer Rohditor. Update this app '
+            'to see it.',
+      SmartPreviewStatus.tooOld =>
+        'This smart preview was written by an older Rohditor. To write it '
+            'again, $onComputer',
+      _ => 'This smart preview is damaged. To write it again, $onComputer',
+    };
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(text)));
+  }
+
   @override
   Widget build(BuildContext context) {
     final photo = widget.photo;
@@ -92,13 +115,15 @@ class _PhotoTileState extends State<PhotoTile> {
             SmartPreviewStatus.outOfDate => 'Out of date',
             SmartPreviewStatus.inCloud => 'In OneDrive',
             SmartPreviewStatus.missing => 'No preview',
+            SmartPreviewStatus.tooOld => 'Preview too old',
+            SmartPreviewStatus.tooNew => 'Preview too new',
             SmartPreviewStatus.unreadable => 'Damaged preview',
           };
     return Semantics(
       label: photo.name,
-      button: _opens,
+      button: true,
       child: InkWell(
-        onTap: _opens ? widget.onOpen : null,
+        onTap: _opens ? widget.onOpen : _explain,
         child: Column(
           children: [
             Expanded(

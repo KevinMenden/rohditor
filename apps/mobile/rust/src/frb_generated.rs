@@ -1155,7 +1155,9 @@ impl CstDecode<crate::api::SmartPreviewStatus> for i32 {
             1 => crate::api::SmartPreviewStatus::OutOfDate,
             2 => crate::api::SmartPreviewStatus::InCloud,
             3 => crate::api::SmartPreviewStatus::Missing,
-            4 => crate::api::SmartPreviewStatus::Unreadable,
+            4 => crate::api::SmartPreviewStatus::TooOld,
+            5 => crate::api::SmartPreviewStatus::TooNew,
+            6 => crate::api::SmartPreviewStatus::Unreadable,
             _ => unreachable!("Invalid variant for SmartPreviewStatus: {}", self),
         }
     }
@@ -1616,7 +1618,9 @@ impl SseDecode for crate::api::SmartPreviewStatus {
             1 => crate::api::SmartPreviewStatus::OutOfDate,
             2 => crate::api::SmartPreviewStatus::InCloud,
             3 => crate::api::SmartPreviewStatus::Missing,
-            4 => crate::api::SmartPreviewStatus::Unreadable,
+            4 => crate::api::SmartPreviewStatus::TooOld,
+            5 => crate::api::SmartPreviewStatus::TooNew,
+            6 => crate::api::SmartPreviewStatus::Unreadable,
             _ => unreachable!("Invalid variant for SmartPreviewStatus: {}", inner),
         };
     }
@@ -2001,7 +2005,9 @@ impl flutter_rust_bridge::IntoDart for crate::api::SmartPreviewStatus {
             Self::OutOfDate => 1.into_dart(),
             Self::InCloud => 2.into_dart(),
             Self::Missing => 3.into_dart(),
-            Self::Unreadable => 4.into_dart(),
+            Self::TooOld => 4.into_dart(),
+            Self::TooNew => 5.into_dart(),
+            Self::Unreadable => 6.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -2448,7 +2454,9 @@ impl SseEncode for crate::api::SmartPreviewStatus {
                 crate::api::SmartPreviewStatus::OutOfDate => 1,
                 crate::api::SmartPreviewStatus::InCloud => 2,
                 crate::api::SmartPreviewStatus::Missing => 3,
-                crate::api::SmartPreviewStatus::Unreadable => 4,
+                crate::api::SmartPreviewStatus::TooOld => 4,
+                crate::api::SmartPreviewStatus::TooNew => 5,
+                crate::api::SmartPreviewStatus::Unreadable => 6,
                 _ => {
                     unimplemented!("");
                 }

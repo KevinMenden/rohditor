@@ -421,7 +421,13 @@ enum SmartPreviewStatus {
   /// The desktop has written none yet.
   missing,
 
-  /// Damaged, or written by a newer version.
+  /// In the format of an older version. The desktop has to write it again.
+  tooOld,
+
+  /// In the format of a newer version, which this app cannot read.
+  tooNew,
+
+  /// Damaged.
   unreadable,
 }
 
