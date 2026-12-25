@@ -219,44 +219,62 @@ mod tests {
     use std::cell::Cell;
     use std::rc::Rc;
 
-    use gpui::{Context, Modifiers, TestAppContext, point, size};
+    use gpui::{Context, FocusHandle, MouseDownEvent, PlatformInput, TestAppContext, point, size};
 
     use super::*;
 
-    /// The caption buttons in a title bar that counts the presses reaching it, as the drag area
-    /// behind the buttons would.
-    struct TitleBar(Rc<Cell<usize>>);
+    /// The title bar as on Windows, in a root that takes the focus when pressed, as the workspace
+    /// does. It counts the presses that reach the drag area.
+    struct TitleBar {
+        focus: FocusHandle,
+        drags: Rc<Cell<usize>>,
+    }
 
     impl Render for TitleBar {
         fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-            let presses = self.0.clone();
-            div()
+            let drags = self.drags.clone();
+            let bar = div()
                 .id("title-bar")
                 .flex()
                 .justify_end()
-                .w(px(400.0))
                 .h(px(36.0))
-                .on_mouse_down(MouseButton::Left, move |_, _, _| {
-                    presses.set(presses.get() + 1);
-                })
-                .child(caption_buttons(false))
+                .on_mouse_down(MouseButton::Left, move |_, _, _| drags.set(drags.get() + 1))
+                .child(caption_buttons(false));
+            div()
+                .id("root")
+                .track_focus(&self.focus)
+                .size_full()
+                .child(WindowControls::Caption.moving_window(bar))
         }
     }
 
     #[gpui::test]
-    fn caption_buttons_end_in_the_corner_and_cover_the_drag_area(cx: &mut TestAppContext) {
-        let presses = Rc::new(Cell::new(0));
-        let counted = presses.clone();
-        let (_, cx) = cx.add_window_view(move |_, _| TitleBar(counted));
+    fn caption_buttons_cover_the_drag_area_and_windows_gets_every_press(cx: &mut TestAppContext) {
+        let drags = Rc::new(Cell::new(0));
+        let counted = drags.clone();
+        let (_, cx) = cx.add_window_view(move |_, cx| TitleBar {
+            focus: cx.focus_handle(),
+            drags: counted,
+        });
         cx.simulate_resize(size(px(400.0), px(300.0)));
+        // GPUI hands a press to Windows when nothing stopped it.
+        let mut reaches_windows = |from_right: f32| {
+            let press = PlatformInput::MouseDown(MouseDownEvent {
+                button: MouseButton::Left,
+                position: point(px(400.0 - from_right), px(1.0)),
+                click_count: 1,
+                ..MouseDownEvent::default()
+            });
+            cx.update(|window, cx| window.dispatch_event(press, cx).propagate)
+        };
 
         // From the right: close, maximize, minimize, each 46 wide, at the very top edge.
         for from_right in [1.0, 47.0, 137.0] {
-            cx.simulate_click(point(px(400.0 - from_right), px(1.0)), Modifiers::none());
+            assert!(reaches_windows(from_right));
         }
-        assert_eq!(presses.get(), 0);
+        assert_eq!(drags.get(), 0);
 
-        cx.simulate_click(point(px(200.0), px(1.0)), Modifiers::none());
-        assert_eq!(presses.get(), 1);
+        assert!(reaches_windows(200.0));
+        assert_eq!(drags.get(), 1);
     }
 }
