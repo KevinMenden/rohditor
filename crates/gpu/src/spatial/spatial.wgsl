@@ -56,15 +56,12 @@ fn mark_spatial_failure() {
     atomicStore(&spatial_failure, 1u);
 }
 
-fn camera_plane_value(coordinate: vec2<u32>, channel: u32) -> f32 {
-    let tile = coordinate / vec2<u32>(optics.tile_width, optics.tile_height);
-    let local = coordinate % vec2<u32>(optics.tile_width, optics.tile_height);
-    let layer = tile.y * optics.tile_columns + tile.x;
-    switch channel {
-        case 0u: { return textureLoad(camera_red, vec2<i32>(local), i32(layer), 0).r; }
-        case 1u: { return textureLoad(camera_green, vec2<i32>(local), i32(layer), 0).r; }
-        default: { return textureLoad(camera_blue, vec2<i32>(local), i32(layer), 0).r; }
-    }
+// Where the sample of a source pixel lies in a plane: x, y and layer. `camera_plane_value`
+// (camera_planes.wgsl or detail_planes.wgsl) reads it.
+fn plane_texel(coordinate: vec2<u32>) -> vec3<i32> {
+    let edge = vec2<u32>(optics.tile_width, optics.tile_height);
+    let tile = coordinate / edge;
+    return vec3<i32>(vec3<u32>(coordinate % edge, tile.y * optics.tile_columns + tile.x));
 }
 
 // The embedded curves at a radius, as `RadialTable::sample` reads them.
@@ -98,8 +95,8 @@ fn vignetting_multiplier(coordinate: vec2<u32>) -> f32 {
     return 1.0 / gain;
 }
 
-fn lattice_value(coordinate: vec2<u32>, channel: u32) -> f32 {
-    let value = camera_plane_value(coordinate, channel) * vignetting_multiplier(coordinate);
+fn lattice_value(coordinate: vec2<u32>, plane: u32) -> f32 {
+    let value = camera_plane_value(coordinate, plane) * vignetting_multiplier(coordinate);
     if !finite_scalar(value) {
         mark_spatial_failure();
         return 0.0;
@@ -233,11 +230,13 @@ fn cubic_weight(distance: f32) -> f32 {
     return 0.0;
 }
 
-fn corrected_channel(output: vec2<u32>, channel: u32) -> f32 {
+// One channel of an output pixel. `plane` is 3 * image + channel, where the images besides the
+// first are local detail copies (detail_planes.wgsl).
+fn corrected_channel(output: vec2<u32>, plane: u32) -> f32 {
     if optics.distortion_model == 0u && optics.tca_model == 0u {
-        return lattice_value(output, channel);
+        return lattice_value(output, plane);
     }
-    let coordinate = mapped_coordinate(output, channel);
+    let coordinate = mapped_coordinate(output, plane % 3u);
     if !finite_scalar(coordinate.x) || !finite_scalar(coordinate.y) {
         mark_spatial_failure();
         return 0.0;
@@ -254,7 +253,7 @@ fn corrected_channel(output: vec2<u32>, channel: u32) -> f32 {
         let wy = cubic_weight(coordinate.y - f32(base.y + oy));
         for (var ox = -1; ox <= 2; ox += 1) {
             let source = vec2<u32>(base + vec2<i32>(ox, oy));
-            value += lattice_value(source, channel)
+            value += lattice_value(source, plane)
                 * wy * cubic_weight(coordinate.x - f32(base.x + ox));
         }
     }

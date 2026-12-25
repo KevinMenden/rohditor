@@ -235,7 +235,7 @@ fn capture_residency_and_exact_reduction_match_cpu_without_camera_readback() {
 
 /// Sony-like embedded curves: knots off radius 0, pincushion distortion,
 /// opposite red and blue ratios, and vignetting brightening the corners.
-pub(super) fn embedded_correction() -> rohditor_raw::EmbeddedLensCorrection {
+pub(crate) fn embedded_correction() -> rohditor_raw::EmbeddedLensCorrection {
     let curve = |value: fn(f32) -> f32| rohditor_raw::RadialCurve {
         knots: (0..16)
             .map(|index| {
@@ -586,6 +586,8 @@ fn qualify_coordinates(
             source: wgpu::ShaderSource::Wgsl(
                 concat!(
                     include_str!("spatial.wgsl"),
+                    "\n",
+                    include_str!("camera_planes.wgsl"),
                     "\n",
                     include_str!("coordinate_qualification.wgsl")
                 )

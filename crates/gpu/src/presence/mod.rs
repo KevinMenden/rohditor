@@ -21,9 +21,10 @@ use rohditor_core::CancellationToken;
 use rohditor_detail::{HazeGrid, PresenceSizes};
 use rohditor_edit::{EditRecipe, MaskShape};
 
+use crate::GpuPreviewError;
+use crate::local_detail::{FullImages, ReducedImages};
 use crate::memory::{MemoryBudget, Reservation};
 use crate::preview::processor::{GpuPreviewProcessor, extent};
-use crate::{GpuPreviewError, GpuSpatialFullSource};
 use passes::Pipelines;
 
 /// Lines of a plane that are blurred at a time, the height of the scratch texture.
@@ -196,9 +197,9 @@ impl PresenceStage {
 #[derive(Clone, Copy)]
 pub(crate) enum PresenceSource<'a> {
     /// One camera-native texture.
-    Reduced(&'a wgpu::TextureView),
+    Reduced(ReducedImages<'a>),
     /// Resident full-resolution planes, whose optics the color pass applies.
-    Full(&'a GpuSpatialFullSource),
+    Full(FullImages<'a>),
 }
 
 impl GpuPreviewProcessor {
@@ -208,7 +209,7 @@ impl GpuPreviewProcessor {
     /// The parameters and tables of `recipe` must be uploaded already.
     pub(crate) fn prepare_fit_presence(
         &self,
-        source: &wgpu::TextureView,
+        source: ReducedImages<'_>,
         frame: (u32, u32),
         recipe: &EditRecipe,
         coverage: Option<&wgpu::TextureView>,

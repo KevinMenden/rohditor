@@ -24,9 +24,6 @@ pub fn cpu_only_stage_reason(recipe: &EditRecipe) -> Option<&'static str> {
     if recipe.plugins.iter().any(|edit| edit.enabled) {
         return Some("plugin adjustments are not available on the GPU");
     }
-    if !crate::local_detail_variants(recipe).is_empty() {
-        return Some("local noise reduction, moiré and sharpening are not available on the GPU");
-    }
     if recipe
         .local
         .layers
@@ -86,12 +83,9 @@ mod tests {
     }
 
     #[test]
-    fn local_detail_runs_on_the_cpu_only_when_it_changes_something() {
+    fn local_detail_has_a_gpu_path() {
         let mut recipe = recipe_with_brushes(1);
         recipe.local.layers[0].settings.detail.luminance_noise = 0.5;
-        assert!(cpu_only_stage_reason(&recipe).is_some());
-        // Taking away noise reduction the global settings don't have is no work at all.
-        recipe.local.layers[0].settings.detail.luminance_noise = -0.5;
         assert_eq!(cpu_only_stage_reason(&recipe), None);
     }
 

@@ -14,7 +14,7 @@ pub use detail_provenance::{
     DetailProvenance, FALSE_COLOR_ALGORITHM_VERSION, NOISE_REDUCTION_ALGORITHM_VERSION,
     detail_is_active,
 };
-pub use local_detail::{LocalDetailImage, local_detail_variants};
+pub use local_detail::{LocalDetailImage, local_detail_variant_index, local_detail_variants};
 pub use smart_preview::{render_from_smart_preview, smart_preview_dimensions};
 pub use working_set::CPU_WORKING_SET_LIMIT_BYTES;
 

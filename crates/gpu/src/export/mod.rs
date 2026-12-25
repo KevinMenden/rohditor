@@ -18,6 +18,7 @@ use rohditor_edit::EditRecipe;
 use rohditor_image::{DisplayColorSpace, DisplayRgbImage, ExtendedLinearRgbImage};
 use rohditor_raw::RawFrame;
 
+use crate::local_detail::FullImages;
 use crate::masks::coverage::BandCoverage;
 use crate::presence::{PresencePlanes, PresenceSource, PresenceViews};
 use crate::preview::parameters::{build_parameters, set_extended_rendition};
@@ -175,7 +176,9 @@ impl GpuExportProcessor {
         )?;
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("rohditor shared color export shader"),
-            source: wgpu::ShaderSource::Wgsl(color_shader!("export/output.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(
+                color_shader!("masks/reduced_detail.wgsl", "export/output.wgsl").into(),
+            ),
         });
         let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
             label: Some("rohditor full-quality GPU color export"),
@@ -191,6 +194,7 @@ impl GpuExportProcessor {
             source: wgpu::ShaderSource::Wgsl(
                 color_shader!(
                     "spatial/spatial.wgsl",
+                    "spatial/detail_planes.wgsl",
                     "spatial/developed_sample.wgsl",
                     "export/spatial_output.wgsl"
                 )
@@ -210,6 +214,7 @@ impl GpuExportProcessor {
             source: wgpu::ShaderSource::Wgsl(
                 color_shader!(
                     "spatial/spatial.wgsl",
+                    "spatial/detail_planes.wgsl",
                     "spatial/developed_sample.wgsl",
                     "export/staged_output.wgsl"
                 )
@@ -312,7 +317,7 @@ impl GpuExportProcessor {
     }
 
     /// Develop `frame` into the resident full-resolution source that every
-    /// export pass of `recipe` renders from. Those passes apply the LUTs of `cpu`.
+    /// export pass of `recipe` renders from, with the copies its mask layers blend in. Those passes apply the LUTs of `cpu`.
     pub(crate) fn develop_full_source(
         &mut self,
         cpu: &CpuPipeline,
@@ -344,6 +349,30 @@ impl GpuExportProcessor {
                 .in_pool(MemoryPool::Export),
             );
         }
+        let variants = crate::full_resolution_detail_variants(recipe)?;
+        let (full, mut metrics) = self.develop_image(cpu, frame, recipe, options, cancellation)?;
+        let mut copies = Vec::new();
+        for settings in variants {
+            let recipe = recipe.with_detail_settings(settings);
+            let resident_bytes = full.estimated_bytes() * (1 + copies.len() as u64);
+            let (copy, copy_metrics) =
+                self.develop_image(cpu, frame, &recipe, options, cancellation)?;
+            metrics.add_detail_copy(&copy_metrics, resident_bytes);
+            copies.push(copy);
+        }
+        Ok((full.with_detail_copies(copies)?, metrics))
+    }
+
+    /// One full-resolution image: `frame` developed with the global detail settings of `recipe`,
+    /// and its retouch spots applied.
+    fn develop_image(
+        &mut self,
+        cpu: &CpuPipeline,
+        frame: &RawFrame,
+        recipe: &EditRecipe,
+        options: RenderOptions,
+        cancellation: &CancellationToken,
+    ) -> Result<(crate::GpuSpatialFullSource, crate::SpatialMetrics), GpuPreviewError> {
         let (resident, mut metrics) = self.sensor.as_ref().expect("sensor initialized").develop(
             cpu,
             frame,
@@ -457,6 +486,7 @@ impl GpuExportProcessor {
             });
         }
         let color = source.render_color(recipe)?;
+        let images = source.images_for(recipe)?;
         let source_dimensions = description.source_dimensions();
         let geometry = OutputGeometry::adjusted(
             source_dimensions,
@@ -499,7 +529,7 @@ impl GpuExportProcessor {
             self.processor.upload_extended_rendering(recipe, headroom)?;
         }
         let presence = self.processor.prepare_presence(
-            PresenceSource::Full(source),
+            PresenceSource::Full(images),
             (source_width, source_height),
             recipe,
             &planes,
@@ -508,7 +538,7 @@ impl GpuExportProcessor {
         let target = size.resolve(width, height);
         if target != (width, height) || sharpening.is_some() {
             return self.render_staged(
-                source,
+                images,
                 geometry,
                 &planes,
                 &presence,
@@ -596,7 +626,7 @@ impl GpuExportProcessor {
         );
         let shared = self.shared_bindings(
             &self.spatial_pipeline,
-            source,
+            images,
             coverage.view(),
             &presence.views,
         );
@@ -661,7 +691,7 @@ impl GpuExportProcessor {
     fn shared_bindings(
         &self,
         pipeline: &wgpu::ComputePipeline,
-        source: &crate::GpuSpatialFullSource,
+        images: FullImages<'_>,
         coverage: Option<&wgpu::TextureView>,
         presence: &PresenceViews,
     ) -> SharedBindings {
@@ -672,7 +702,7 @@ impl GpuExportProcessor {
             layout: &pipeline.get_bind_group_layout(0),
             entries: &self.processor.color_entries(coverage, &lut, presence),
         });
-        let camera = (self.processor).camera_bindings(&pipeline.get_bind_group_layout(2), source);
+        let camera = (self.processor).camera_bindings(&pipeline.get_bind_group_layout(2), images);
         SharedBindings { color, camera }
     }
 
@@ -749,6 +779,7 @@ impl GpuExportProcessor {
             });
         }
         let color = source.resolve_recipe_color(recipe, false)?;
+        let images = source.images_for(recipe)?;
         let geometry = OutputGeometry::adjusted(
             (source.width as usize, source.height as usize),
             source.source_orientation,
@@ -778,7 +809,7 @@ impl GpuExportProcessor {
             source.source_dimensions(),
         )?;
         let presence = self.processor.prepare_presence(
-            PresenceSource::Reduced(&source.view),
+            PresenceSource::Reduced(images),
             source.source_dimensions(),
             recipe,
             &planes,
@@ -815,11 +846,8 @@ impl GpuExportProcessor {
             },
         );
         let lut = self.processor.lut_view();
-        let mut entries = vec![
-            wgpu::BindGroupEntry {
-                binding: 0,
-                resource: wgpu::BindingResource::TextureView(&source.view),
-            },
+        let mut entries = images.entries(&self.processor.empty_detail);
+        entries.extend([
             wgpu::BindGroupEntry {
                 binding: 1,
                 resource: output.as_entire_binding(),
@@ -828,7 +856,7 @@ impl GpuExportProcessor {
                 binding: 2,
                 resource: band_parameters.as_entire_binding(),
             },
-        ];
+        ]);
         entries.extend((self.processor).color_entries(coverage.view(), &lut, &presence.views));
         let bindings = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("rohditor export bindings"),

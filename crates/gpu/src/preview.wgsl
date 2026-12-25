@@ -424,9 +424,9 @@ fn apply_base_rendering_table(pixel: vec3<f32>, table: u32) -> vec3<f32> {
 }
 
 // First word of the tone curve LUT in adjustment_tables (masks/tables.rs).
-const TONE_CURVE_OFFSET: u32 = 151360u;
+const TONE_CURVE_OFFSET: u32 = 151392u;
 // First word of the red channel curve LUT; green and blue follow, one LUT apart.
-const CHANNEL_CURVE_OFFSET: u32 = 155456u;
+const CHANNEL_CURVE_OFFSET: u32 = 155488u;
 const TONE_CURVE_LUT_SIZE: u32 = 4096u;
 
 // rohditor_edit::ToneCurveLut::sample: 4096 entries over linear 0..=1, with
@@ -662,16 +662,16 @@ struct DevelopedPixel {
     presence: vec3<f32>,
 };
 
-// Every per-pixel adjustment. `source` is the pixel's position in the developed frame, which
-// masks live in.
-fn develop_adjustments(camera_native: vec3<f32>, source: vec2<u32>) -> DevelopedPixel {
+// Every per-pixel adjustment. `point` is where the pixel was sampled in the developed frame,
+// which masks live in.
+fn develop_adjustments(camera_native: vec3<f32>, point: vec2<f32>) -> DevelopedPixel {
     let look = camera_to_working(camera_native);
     var developed: DevelopedPixel;
     if parameters.mask_layer_count == 0u {
         let rendered = apply_base_rendering(look * parameters.exposure_gain);
         developed = DevelopedPixel(apply_tone_curves(apply_light_tone(rendered)), vec3<f32>(0.0));
     } else {
-        developed = develop_masked(look, source);
+        developed = develop_masked(look, point);
     }
     developed.color = apply_lut(apply_color_controls(developed.color));
     return developed;
@@ -680,7 +680,7 @@ fn develop_adjustments(camera_native: vec3<f32>, source: vec2<u32>) -> Developed
 // The camera-native color sampled at a developed-frame point, with every adjustment before
 // Effects.
 fn develop_camera_color(camera_native: vec3<f32>, point: vec2<f32>) -> vec3<f32> {
-    let developed = develop_adjustments(camera_native, nearest_developed_pixel(point));
+    let developed = develop_adjustments(camera_native, point);
     return apply_presence(developed.color, developed.presence, point, PRESENCE_ALL);
 }
 

@@ -311,7 +311,11 @@ impl GpuPreviewProcessor {
             PresenceSource::Reduced(_) => pipelines.reduced.get_or_init(|| {
                 DevelopPipelines::new(
                     &self.device,
-                    color_shader!("presence/reduced_source.wgsl", "presence/develop.wgsl"),
+                    color_shader!(
+                        "masks/reduced_detail.wgsl",
+                        "presence/reduced_source.wgsl",
+                        "presence/develop.wgsl"
+                    ),
                 )
             }),
             PresenceSource::Full(_) => pipelines.full.get_or_init(|| {
@@ -319,6 +323,7 @@ impl GpuPreviewProcessor {
                     &self.device,
                     color_shader!(
                         "spatial/spatial.wgsl",
+                        "spatial/detail_planes.wgsl",
                         "spatial/developed_sample.wgsl",
                         "presence/full_source.wgsl",
                         "presence/develop.wgsl",
@@ -398,11 +403,8 @@ impl GpuPreviewProcessor {
         };
         let lut = self.lut_view();
         let mut entries = Vec::from(self.color_entries(coverage_view, &lut, ready));
-        if let PresenceSource::Reduced(view) = frame.source {
-            entries.push(wgpu::BindGroupEntry {
-                binding: 0,
-                resource: wgpu::BindingResource::TextureView(view),
-            });
+        if let PresenceSource::Reduced(images) = frame.source {
+            entries.extend(images.entries(&self.empty_detail));
         }
         let color = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("rohditor presence color bindings"),
@@ -410,8 +412,8 @@ impl GpuPreviewProcessor {
             entries: &entries,
         });
         let camera = match frame.source {
-            PresenceSource::Full(full) => {
-                Some(self.camera_bindings(&pipeline.get_bind_group_layout(2), full))
+            PresenceSource::Full(images) => {
+                Some(self.camera_bindings(&pipeline.get_bind_group_layout(2), images))
             }
             PresenceSource::Reduced(_) => None,
         };

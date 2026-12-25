@@ -104,7 +104,7 @@ impl GpuExportProcessor {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn render_staged(
         &self,
-        source: &crate::GpuSpatialFullSource,
+        images: FullImages<'_>,
         geometry: OutputGeometry,
         planes: &[&rohditor_edit::MaskShape],
         presence: &PresencePlanes,
@@ -116,6 +116,7 @@ impl GpuExportProcessor {
         cancellation: &CancellationToken,
         spatial_metrics: crate::SpatialMetrics,
     ) -> Result<GpuExportResult<BandImage>, GpuPreviewError> {
+        let source = images.source;
         let description = &source.description;
         let device = &self.processor.device;
         let queue = &self.processor.queue;
@@ -286,7 +287,7 @@ impl GpuExportProcessor {
         };
         let shared = self.shared_bindings(
             &self.staged_pipeline,
-            source,
+            images,
             coverage.view(),
             &presence.views,
         );

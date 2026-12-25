@@ -118,6 +118,8 @@ impl DefringePipelines {
                 concat!(
                     include_str!("spatial.wgsl"),
                     "\n",
+                    include_str!("camera_planes.wgsl"),
+                    "\n",
                     include_str!("bake_region.wgsl")
                 )
                 .into(),

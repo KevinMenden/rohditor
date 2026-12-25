@@ -56,7 +56,9 @@ impl RetouchStage {
             label: Some("conversion to the working space"),
             source: wgpu::ShaderSource::Wgsl(
                 color_shader!(
+                    "masks/reduced_detail.wgsl",
                     "spatial/spatial.wgsl",
+                    "spatial/camera_planes.wgsl",
                     "spatial/developed_sample.wgsl",
                     "spatial/bake_region.wgsl",
                     "spatial/working_space.wgsl"
@@ -222,6 +224,7 @@ impl GpuSpatialProcessor {
                 planes,
                 description,
                 working: Some(working),
+                detail_copies: Vec::new(),
             })
         })?;
         let regions = region_count(result.dimensions());
@@ -309,11 +312,12 @@ impl GpuSpatialProcessor {
         // The caller releases the input texture, so it must not be in use anymore.
         self.wait(cancellation)?;
         Ok(GpuSpatialPreview {
-            _memory: memory,
+            _memory: Arc::new(memory),
             texture,
             view,
             description: preview.description.clone(),
             working: None,
+            detail_copies: Vec::new(),
         })
     }
 

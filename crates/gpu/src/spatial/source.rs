@@ -222,14 +222,17 @@ impl GpuCapturedSource {
 }
 
 /// Reduced RGBA32Float source for the existing color processor: camera-native, or the working
-/// base of a recipe with retouch spots.
+/// base of a recipe with retouch spots. A clone shares the texture and its reservation.
+#[derive(Clone)]
 pub struct GpuSpatialPreview {
-    pub(crate) _memory: Reservation,
+    pub(crate) _memory: Arc<Reservation>,
     pub(crate) texture: wgpu::Texture,
     pub(crate) view: wgpu::TextureView,
     pub(crate) description: SpatialCompletionDescription,
     /// Set when the spots are applied and the pixels are in the working space.
     pub(crate) working: Option<WorkingBase>,
+    /// The same image developed with the detail settings of mask layers.
+    pub(crate) detail_copies: Vec<GpuSpatialPreview>,
 }
 
 /// Full-resolution resident source evaluated directly into a display
@@ -241,6 +244,9 @@ pub struct GpuSpatialFullSource {
     pub(crate) description: SpatialCompletionDescription,
     /// Set when the spots are applied and the pixels are in the working space.
     pub(crate) working: Option<WorkingBase>,
+    /// The same image developed with the detail settings of mask layers; see
+    /// [`Self::with_detail_copies`].
+    pub(crate) detail_copies: Vec<GpuSpatialFullSource>,
 }
 
 impl GpuSpatialFullSource {
@@ -251,7 +257,8 @@ impl GpuSpatialFullSource {
 
     #[must_use]
     pub fn estimated_bytes(&self) -> u64 {
-        self.planes.layout.resident_bytes
+        let copies = self.detail_copies.iter().map(Self::estimated_bytes);
+        self.planes.layout.resident_bytes + copies.sum::<u64>()
     }
 
     #[must_use]
@@ -287,8 +294,8 @@ impl GpuSpatialFullSource {
     }
 
     /// Whether the source was developed with `recipe`'s capture, defringe,
-    /// highlight, optics, camera-profile and retouch settings, so that only the
-    /// downstream stages remain. A clipped source also pins the white
+    /// highlight, optics, camera-profile and retouch settings, and holds the
+    /// copies its mask layers need, so that only the downstream stages remain. A clipped source also pins the white
     /// balance its channel ceilings were derived with.
     pub(crate) fn matches_recipe(&self, recipe: &rohditor_edit::EditRecipe) -> bool {
         let description = &self.description;
@@ -304,6 +311,7 @@ impl GpuSpatialFullSource {
             && (description.highlight_adjustments().method != rohditor_edit::HighlightMethod::Clip
                 || description.highlight_white_balance() == recipe.color.white_balance)
             && WorkingBase::matches_recipe(self.working.as_ref(), recipe)
+            && self.has_detail_copies(recipe)
     }
 }
 
@@ -318,6 +326,35 @@ impl std::fmt::Debug for GpuSpatialFullSource {
 }
 
 impl GpuSpatialPreview {
+    /// This preview with `copies` of it, each developed with other detail settings
+    /// ([`rohditor_core::local_detail_variants`]) but otherwise with the same recipe.
+    ///
+    /// # Errors
+    /// [`GpuPreviewError::BaseMismatch`] when a copy has another size or color space.
+    pub fn with_detail_copies(
+        mut self,
+        copies: Vec<GpuSpatialPreview>,
+    ) -> Result<Self, GpuPreviewError> {
+        if copies.iter().any(|copy| {
+            copy.dimensions() != self.dimensions()
+                || copy.optics_provenance() != self.optics_provenance()
+                || copy.working.is_some() != self.working.is_some()
+        }) {
+            return Err(GpuPreviewError::BaseMismatch {
+                reason: "a local detail copy does not match its preview source".into(),
+            });
+        }
+        self.detail_copies = copies;
+        Ok(self)
+    }
+
+    /// GPU bytes of the preview and its copies.
+    #[must_use]
+    pub fn estimated_bytes(&self) -> u64 {
+        let copies = self.detail_copies.iter().map(Self::estimated_bytes);
+        self._memory.bytes() + copies.sum::<u64>()
+    }
+
     #[must_use]
     pub fn dimensions(&self) -> (usize, usize) {
         self.description.target_dimensions()

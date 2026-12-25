@@ -16,7 +16,7 @@ struct PresencePass {
 @group(1) @binding(12) var<storage, read_write> haze_means: array<vec4<f32>>;
 
 fn presence_input(pixel: vec2<u32>) -> vec3<f32> {
-    let developed = develop_adjustments(presence_camera_pixel(pixel), pixel);
+    let developed = develop_adjustments(presence_camera_pixel(pixel), vec2<f32>(pixel));
     return apply_presence(
         developed.color,
         developed.presence,

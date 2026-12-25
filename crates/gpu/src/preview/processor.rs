@@ -21,6 +21,7 @@ use super::upload::{
     upload_dimensions,
 };
 use crate::histogram::{GpuHistogramCounter, GpuHistogramPending};
+use crate::local_detail::{EmptyCopies, FullImages};
 use crate::lut::LutTable;
 use crate::masks::coverage::{self, BandCoverage, FitCoverage};
 use crate::masks::tables::{self, MaskTables};
@@ -57,6 +58,7 @@ pub struct GpuPreviewProcessor {
     pub(crate) adjustment_tables: wgpu::Buffer,
     /// Bound when a recipe has no brushes or raster masks.
     empty_coverage: wgpu::TextureView,
+    pub(crate) empty_detail: EmptyCopies,
     /// Brush planes of the fit preview, kept between renders. `render` takes `&self`.
     fit_coverage: Mutex<FitCoverage>,
     /// The LUTs recipes may name, see [`Self::set_luts`].
@@ -121,6 +123,9 @@ impl GpuPreviewProcessor {
                 compute_entry(9, sampled_plane()),
                 compute_entry(10, sampled_plane()),
                 compute_entry(11, sampled_plane()),
+                compute_entry(12, sampled_plane()),
+                compute_entry(13, sampled_plane()),
+                compute_entry(14, sampled_plane()),
             ],
         });
         let (pipeline, spatial_pipeline) = create_pipelines(device, &bind_group_layout);
@@ -167,6 +172,7 @@ impl GpuPreviewProcessor {
             profile_tables,
             adjustment_tables,
             empty_coverage: coverage::empty_view(device),
+            empty_detail: EmptyCopies::new(device),
             fit_coverage: Mutex::default(),
             luts: LutSet::default(),
             lut_table: Mutex::new(LutTable::new(device)),
@@ -371,7 +377,7 @@ impl GpuPreviewProcessor {
         );
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
         Ok(GpuPreviewSource {
-            _memory: memory,
+            _memory: Arc::new(memory),
             _texture: texture,
             view,
             width,
@@ -386,6 +392,7 @@ impl GpuPreviewProcessor {
             calibration: upload.calibration,
             highlight_camera_profile: upload.highlight_camera_profile,
             spots: upload.spots,
+            detail_copies: Vec::new(),
         })
     }
 
@@ -443,6 +450,7 @@ impl GpuPreviewProcessor {
             calibration,
             highlight_camera_profile: profile,
             spots,
+            detail_copies: preview.detail_copies,
         })
     }
 
@@ -534,6 +542,7 @@ impl GpuPreviewProcessor {
         }
         let description = &source.description;
         let color = source.render_color(recipe)?;
+        let images = source.images_for(recipe)?;
         let orientation = recipe
             .geometry
             .orientation_override
@@ -558,7 +567,7 @@ impl GpuPreviewProcessor {
             &color,
         )?;
         let presence = self.prepare_presence(
-            PresenceSource::Full(source),
+            PresenceSource::Full(images),
             source_dimensions,
             recipe,
             &planes,
@@ -573,7 +582,7 @@ impl GpuPreviewProcessor {
             self.budget,
         )?;
         let bands = self.full_band_bindings(
-            source,
+            images,
             coverage.view(),
             &presence.views,
             &frame.display_view,
@@ -606,11 +615,7 @@ impl GpuPreviewProcessor {
             });
         }
         let output_bytes = u64::from(output_dimensions.0) * u64::from(output_dimensions.1) * 4;
-        if source
-            .planes
-            .layout
-            .resident_bytes
-            .saturating_add(output_bytes)
+        if source.estimated_bytes().saturating_add(output_bytes)
             > self.budget.limit().saturating_sub(64 * 1024)
         {
             return Err(GpuPreviewError::OverBudget {
@@ -624,12 +629,12 @@ impl GpuPreviewProcessor {
     /// The buffers and bind groups every band of a Source 1:1 render shares.
     fn full_band_bindings(
         &self,
-        source: &crate::GpuSpatialFullSource,
+        images: FullImages<'_>,
         coverage: Option<&wgpu::TextureView>,
         presence: &PresenceViews,
         display: &wgpu::TextureView,
     ) -> FullBandBindings {
-        let camera = self.camera_bindings(&self.spatial_pipeline.get_bind_group_layout(2), source);
+        let camera = self.camera_bindings(&self.spatial_pipeline.get_bind_group_layout(2), images);
         let band = self.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("full-resolution GPU display band"),
             size: 8,
@@ -655,13 +660,14 @@ impl GpuPreviewProcessor {
         }
     }
 
-    /// The resident planes of `source` with their optics, for group 2 (`layout`) of a pipeline
-    /// that samples them.
+    /// The resident planes of `images` with their optics, for group 2 (`layout`) of a pipeline
+    /// that develops color from them.
     pub(crate) fn camera_bindings(
         &self,
         layout: &wgpu::BindGroupLayout,
-        source: &crate::GpuSpatialFullSource,
+        images: FullImages<'_>,
     ) -> CameraBindings {
+        let source = images.source;
         let buffer = |label, contents: &[u8], usage| {
             crate::memory::initialized_buffer(
                 &self.device,
@@ -692,17 +698,13 @@ impl GpuPreviewProcessor {
             usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let [red, green, blue] = source.planes.sampled_entries();
+        let mut entries = Vec::from(source.planes.sampled_entries());
+        entries.extend([buffer_entry(3, &optics), buffer_entry(4, &failure)]);
+        entries.extend(images.copy_entries(&self.empty_detail));
         let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("full-resolution resident camera bindings"),
             layout,
-            entries: &[
-                red,
-                green,
-                blue,
-                buffer_entry(3, &optics),
-                buffer_entry(4, &failure),
-            ],
+            entries: &entries,
         });
         CameraBindings {
             group,
@@ -787,6 +789,7 @@ impl GpuPreviewProcessor {
             });
         }
         let color = source.resolve_recipe_color(recipe, allow_stale_clip_white_balance)?;
+        let images = source.images_for(recipe)?;
         let orientation = recipe
             .geometry
             .orientation_override
@@ -833,13 +836,10 @@ impl GpuPreviewProcessor {
             .as_ref()
             .expect("reduced preview frame has a linear working texture");
         let presence =
-            self.prepare_fit_presence(&source.view, source_dimensions, recipe, coverage.as_ref())?;
+            self.prepare_fit_presence(images, source_dimensions, recipe, coverage.as_ref())?;
         let lut = self.lut_view();
-        let mut entries = vec![
-            view_entry(0, &source.view),
-            view_entry(1, working),
-            view_entry(2, &frame.display_view),
-        ];
+        let mut entries = images.entries(&self.empty_detail);
+        entries.extend([view_entry(1, working), view_entry(2, &frame.display_view)]);
         entries.extend(self.color_entries(coverage.as_ref(), &lut, &presence));
         let bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("rohditor GPU preview bind group"),
@@ -1150,7 +1150,9 @@ fn create_pipelines(
     });
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("rohditor GPU preview shader"),
-        source: wgpu::ShaderSource::Wgsl(color_shader!("preview_output.wgsl").into()),
+        source: wgpu::ShaderSource::Wgsl(
+            color_shader!("masks/reduced_detail.wgsl", "preview_output.wgsl").into(),
+        ),
     });
     let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
         label: Some("rohditor GPU downstream preview"),
@@ -1165,6 +1167,7 @@ fn create_pipelines(
         source: wgpu::ShaderSource::Wgsl(
             color_shader!(
                 "spatial/spatial.wgsl",
+                "spatial/detail_planes.wgsl",
                 "spatial/developed_sample.wgsl",
                 "spatial/full_output.wgsl"
             )
@@ -1227,7 +1230,7 @@ fn buffer_entry(binding: u32, buffer: &wgpu::Buffer) -> wgpu::BindGroupEntry<'_>
     }
 }
 
-fn view_entry(binding: u32, view: &wgpu::TextureView) -> wgpu::BindGroupEntry<'_> {
+pub(crate) fn view_entry(binding: u32, view: &wgpu::TextureView) -> wgpu::BindGroupEntry<'_> {
     wgpu::BindGroupEntry {
         binding,
         resource: wgpu::BindingResource::TextureView(view),
