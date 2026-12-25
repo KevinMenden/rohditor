@@ -64,7 +64,7 @@ pub fn build(sources: &DiagnosticsSources<'_>) -> Diagnostics {
             startup_error: sources.runtime.startup_error().map(str::to_owned),
             comparison: document
                 .and_then(OpenDocument::comparison)
-                .and_then(|comparison| comparison_route(comparison.route())),
+                .and_then(|comparison| comparison_fallback(comparison.route())),
             warning: document.and_then(|document| {
                 let warnings = [document.edit_warning(), document.warning.as_deref()];
                 let warnings: Vec<_> = warnings.into_iter().flatten().collect();
@@ -75,12 +75,13 @@ pub fn build(sources: &DiagnosticsSources<'_>) -> Diagnostics {
     }
 }
 
-/// Which processor renders the before, once that is decided. The CPU without a reason is what
-/// is expected there, so it is not worth a message.
-fn comparison_route(route: &ComparisonRoute) -> Option<String> {
+/// Why the CPU renders the before although a GPU could have. The messages are for failures and
+/// fallbacks, so the GPU and a CPU without a reason, both expected, have none.
+fn comparison_fallback(route: &ComparisonRoute) -> Option<String> {
     match route {
-        ComparisonRoute::Awaiting | ComparisonRoute::Cpu { reason: None } => None,
-        ComparisonRoute::Gpu => Some("GPU, from the source of the edit".to_owned()),
+        ComparisonRoute::Awaiting
+        | ComparisonRoute::Gpu
+        | ComparisonRoute::Cpu { reason: None } => None,
         ComparisonRoute::Cpu {
             reason: Some(reason),
         } => Some(format!("CPU: {reason}")),

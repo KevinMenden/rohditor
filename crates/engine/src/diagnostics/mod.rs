@@ -349,7 +349,7 @@ impl GpuDiagnostics {
 pub struct DiagnosticsMessages {
     pub processor_note: Option<String>,
     pub startup_error: Option<String>,
-    /// Which processor renders the before of a comparison, and why.
+    /// Why the CPU, not the GPU, renders the before of a comparison.
     pub comparison: Option<String>,
     pub warning: Option<String>,
     pub error: Option<String>,
