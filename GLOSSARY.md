@@ -35,7 +35,7 @@ An output-ready, display-referred image encoded for a display color space such a
 _Avoid_: display-encoded, output RGB
 
 **Extended linear RGB**:
-A linear, display-referred image whose values may exceed 1.0, used for HDR output.
+A linear, display-referred image whose values may exceed 1.0, used for HDR output. The **GPU path** also renders it for the preview, for a frontend with an HDR surface to show (`GpuExtendedFrame` in `rohditor-gpu`); no app does yet.
 
 ### Merging photos
 

@@ -8,9 +8,10 @@ use rohditor_core::{
 use rohditor_edit::EditRecipe;
 use rohditor_image::Orientation;
 
-use super::tests::{gpu_export, overlapping_layers, processors};
+use super::tests::{gpu_export, overlapping_layers};
 use crate::masks::test_recipes::{noisy_frame, with_unique_ids};
 use crate::preview::test_support::{gpu_test_guard, neutral_recipe};
+use crate::test_support::processors::processors;
 
 /// No local detail, one copy and two.
 fn recipes() -> [(&'static str, EditRecipe); 3] {

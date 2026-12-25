@@ -11,9 +11,11 @@ use rohditor_edit::{
     ChannelCurveLuts, CurveChannel, EditRecipe, LightToneLut, TONE_CURVE_LUT_SIZE, ToneCurveLut,
 };
 
+use super::extended::ExtendedPipelines;
 use super::frame::GpuPreviewFrame;
 use super::parameters::{
-    PARAMETER_WORDS, RenderColor, build_parameters, create_profile_tables, write_profile_tables,
+    PARAMETER_WORDS, RenderColor, build_parameters, create_profile_tables, set_extended_rendition,
+    write_profile_tables,
 };
 use super::readback::{GpuDisplayReadback, GpuDisplayReadbackPending, begin_texture_readback};
 use super::upload::{
@@ -21,7 +23,7 @@ use super::upload::{
     upload_dimensions,
 };
 use crate::histogram::{GpuHistogramCounter, GpuHistogramPending};
-use crate::local_detail::{EmptyCopies, FullImages};
+use crate::local_detail::{EmptyCopies, FullImages, ReducedImages};
 use crate::lut::LutTable;
 use crate::masks::coverage::{self, BandCoverage, FitCoverage};
 use crate::masks::tables::{self, MaskTables};
@@ -39,6 +41,9 @@ pub(crate) const WORKGROUP_EDGE: u32 = 16;
 /// full-resolution intermediate texture.
 const FULL_OUTPUT_BAND_ROWS: u32 = 128;
 
+/// Bytes of one pixel of the `Rgba8Unorm` display texture.
+const DISPLAY_PIXEL_BYTES: u64 = 4;
+
 /// Downstream GPU preview processor using the device and queue created by the
 /// frontend. It intentionally never creates a second adapter or device.
 pub struct GpuPreviewProcessor {
@@ -50,7 +55,7 @@ pub struct GpuPreviewProcessor {
     pub(crate) capabilities: GpuCapabilities,
     pipeline: wgpu::ComputePipeline,
     spatial_pipeline: wgpu::ComputePipeline,
-    bind_group_layout: wgpu::BindGroupLayout,
+    pub(super) extended: ExtendedPipelines,
     pub(crate) parameters: wgpu::Buffer,
     pub(crate) base_rendering_lut: wgpu::Buffer,
     pub(crate) profile_tables: wgpu::Buffer,
@@ -128,7 +133,8 @@ impl GpuPreviewProcessor {
                 compute_entry(14, sampled_plane()),
             ],
         });
-        let (pipeline, spatial_pipeline) = create_pipelines(device, &bind_group_layout);
+        let shaders = PreviewShaders::new(device);
+        let (pipeline, spatial_pipeline) = create_pipelines(device, &bind_group_layout, &shaders);
         let parameters = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("rohditor GPU preview parameters"),
             size: (PARAMETER_WORDS * size_of::<u32>()) as u64,
@@ -141,7 +147,7 @@ impl GpuPreviewProcessor {
             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        // The SDR table, then the extended one of an HDR export (preview.wgsl).
+        // The SDR table, then the extended one of an HDR render (preview.wgsl).
         let base_rendering_lut = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("rohditor shared base-rendering LUTs"),
             size: (2 * BASE_RENDERING_LUT_SIZE * size_of::<f32>()) as u64,
@@ -166,7 +172,7 @@ impl GpuPreviewProcessor {
             capabilities,
             pipeline,
             spatial_pipeline,
-            bind_group_layout,
+            extended: ExtendedPipelines::new(shaders),
             parameters,
             base_rendering_lut,
             profile_tables,
@@ -261,7 +267,7 @@ impl GpuPreviewProcessor {
     }
 
     /// Upload the extended-range base rendering of `recipe` up to the linear `headroom`
-    /// after its SDR table, for an HDR export. Neutral has no table and stays the identity.
+    /// after its SDR table, for an HDR render. Neutral has no table and stays the identity.
     pub(crate) fn upload_extended_rendering(
         &self,
         recipe: &EditRecipe,
@@ -510,12 +516,23 @@ impl GpuPreviewProcessor {
         reusable: Option<GpuPreviewFrame>,
         cancellation: &CancellationToken,
     ) -> Result<GpuPreviewFrame, GpuPreviewError> {
+        self.with_full_error_scopes(cancellation, || {
+            self.render_spatial_full_inner(source, recipe, output_policy, reusable, cancellation)
+        })
+    }
+
+    /// Run a Source 1:1 `render` unless it is cancelled already, turning the errors of the
+    /// device into its result.
+    pub(super) fn with_full_error_scopes<T>(
+        &self,
+        cancellation: &CancellationToken,
+        render: impl FnOnce() -> Result<T, GpuPreviewError>,
+    ) -> Result<T, GpuPreviewError> {
         if cancellation.is_cancelled() {
             return Err(GpuPreviewError::Cancelled);
         }
         let scopes = crate::error_scopes::ErrorScopes::push(&self.device);
-        let result =
-            self.render_spatial_full_inner(source, recipe, output_policy, reusable, cancellation);
+        let result = render();
         let gpu_error = scopes.finish();
         if let Some(error) = gpu_error {
             return Err(GpuPreviewError::Unsupported {
@@ -533,6 +550,33 @@ impl GpuPreviewProcessor {
         reusable: Option<GpuPreviewFrame>,
         cancellation: &CancellationToken,
     ) -> Result<GpuPreviewFrame, GpuPreviewError> {
+        let plan = self.plan_full(source, recipe, DISPLAY_PIXEL_BYTES)?;
+        let mut frame = match reusable {
+            Some(mut frame) if frame.can_reuse_display_only(plan.output_dimensions) => {
+                frame.textures_reused = true;
+                frame
+            }
+            _ => self.create_display_frame(plan.source_dimensions, plan.output_dimensions)?,
+        };
+        let target = RenderTarget {
+            pipeline: &self.spatial_pipeline,
+            textures: &[view_entry(7, &frame.display_view)],
+            headroom: None,
+        };
+        let submitted = self.develop_full(&plan, recipe, output_policy, target, cancellation)?;
+        frame.submission_time = submitted.elapsed();
+        frame.queue_completion_nanos = Arc::new(AtomicU64::new(elapsed_nanos(submitted)));
+        Ok(frame)
+    }
+
+    /// Check a Source 1:1 render of `recipe` and resolve what does not depend on the rendition.
+    /// Its display texture takes `display_pixel_bytes` per pixel.
+    pub(super) fn plan_full<'a>(
+        &self,
+        source: &'a crate::GpuSpatialFullSource,
+        recipe: &EditRecipe,
+        display_pixel_bytes: u64,
+    ) -> Result<RenderPlan<FullImages<'a>>, GpuPreviewError> {
         Self::validate_recipe(recipe)?;
         if !source.matches_recipe(recipe) {
             return Err(GpuPreviewError::BaseMismatch {
@@ -550,25 +594,30 @@ impl GpuPreviewProcessor {
         let (source_width, source_height) = description.source_dimensions();
         let (output_geometry, output_dimensions) =
             self.output_geometry((source_width, source_height), orientation, recipe)?;
-        self.validate_full_output_size(source, output_dimensions)?;
-        let source_dimensions = (source_width as u32, source_height as u32);
-        let mut frame = match reusable {
-            Some(mut frame) if frame.can_reuse_display_only(output_dimensions) => {
-                frame.textures_reused = true;
-                frame
-            }
-            _ => self.create_display_frame(source_dimensions, output_dimensions)?,
-        };
+        self.validate_full_output_size(source, output_dimensions, display_pixel_bytes)?;
+        Ok(RenderPlan {
+            images,
+            color,
+            source_dimensions: (source_width as u32, source_height as u32),
+            output_geometry,
+            output_dimensions,
+        })
+    }
 
-        let planes = self.write_parameters(
-            (source_dimensions, output_geometry),
-            recipe,
-            output_policy,
-            &color,
-        )?;
+    /// Develop a Source 1:1 render into `target`, in bands between which it can be cancelled.
+    /// Returns the time at which its first band was submitted.
+    pub(super) fn develop_full(
+        &self,
+        plan: &RenderPlan<FullImages<'_>>,
+        recipe: &EditRecipe,
+        output_policy: OutputPolicy,
+        target: RenderTarget<'_>,
+        cancellation: &CancellationToken,
+    ) -> Result<Instant, GpuPreviewError> {
+        let planes = self.write_parameters(plan, recipe, output_policy, target.headroom)?;
         let presence = self.prepare_presence(
-            PresenceSource::Full(images),
-            source_dimensions,
+            PresenceSource::Full(plan.images),
+            plan.source_dimensions,
             recipe,
             &planes,
             cancellation,
@@ -576,22 +625,15 @@ impl GpuPreviewProcessor {
         let mut coverage = BandCoverage::new(
             &self.device,
             &planes,
-            source_dimensions,
-            output_geometry,
+            plan.source_dimensions,
+            plan.output_geometry,
             FULL_OUTPUT_BAND_ROWS,
             self.budget,
         )?;
-        let bands = self.full_band_bindings(
-            images,
-            coverage.view(),
-            &presence.views,
-            &frame.display_view,
-        );
+        let bands = self.full_band_bindings(plan.images, coverage.view(), &presence.views, target);
         let submitted = Instant::now();
-        self.run_full_bands(&bands, &mut coverage, output_dimensions, cancellation)?;
-        frame.submission_time = submitted.elapsed();
-        frame.queue_completion_nanos = Arc::new(AtomicU64::new(elapsed_nanos(submitted)));
-        Ok(frame)
+        self.run_full_bands(&bands, &mut coverage, plan.output_dimensions, cancellation)?;
+        Ok(submitted)
     }
 
     /// Check that the Source 1:1 output fits the device: its band dispatches
@@ -601,6 +643,7 @@ impl GpuPreviewProcessor {
         &self,
         source: &crate::GpuSpatialFullSource,
         output_dimensions: (u32, u32),
+        display_pixel_bytes: u64,
     ) -> Result<(), GpuPreviewError> {
         let workgroups_x = output_dimensions.0.div_ceil(WORKGROUP_EDGE);
         let band_workgroups_y = FULL_OUTPUT_BAND_ROWS.div_ceil(WORKGROUP_EDGE);
@@ -614,7 +657,8 @@ impl GpuPreviewProcessor {
                     .into(),
             });
         }
-        let output_bytes = u64::from(output_dimensions.0) * u64::from(output_dimensions.1) * 4;
+        let output_bytes =
+            u64::from(output_dimensions.0) * u64::from(output_dimensions.1) * display_pixel_bytes;
         if source.estimated_bytes().saturating_add(output_bytes)
             > self.budget.limit().saturating_sub(64 * 1024)
         {
@@ -627,14 +671,15 @@ impl GpuPreviewProcessor {
     }
 
     /// The buffers and bind groups every band of a Source 1:1 render shares.
-    fn full_band_bindings(
+    fn full_band_bindings<'a>(
         &self,
         images: FullImages<'_>,
         coverage: Option<&wgpu::TextureView>,
         presence: &PresenceViews,
-        display: &wgpu::TextureView,
-    ) -> FullBandBindings {
-        let camera = self.camera_bindings(&self.spatial_pipeline.get_bind_group_layout(2), images);
+        target: RenderTarget<'a>,
+    ) -> FullBandBindings<'a> {
+        let pipeline = target.pipeline;
+        let camera = self.camera_bindings(&pipeline.get_bind_group_layout(2), images);
         let band = self.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("full-resolution GPU display band"),
             size: 8,
@@ -644,15 +689,16 @@ impl GpuPreviewProcessor {
         let lut = self.lut_view();
         let color = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("full-resolution GPU color bindings"),
-            layout: &self.spatial_pipeline.get_bind_group_layout(0),
+            layout: &pipeline.get_bind_group_layout(0),
             entries: &self.color_entries(coverage, &lut, presence),
         });
         let output = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("full-resolution GPU display binding"),
-            layout: &self.spatial_pipeline.get_bind_group_layout(1),
-            entries: &[view_entry(7, display), buffer_entry(8, &band)],
+            layout: &pipeline.get_bind_group_layout(1),
+            entries: &[target.textures, &[buffer_entry(8, &band)]].concat(),
         });
         FullBandBindings {
+            pipeline,
             band,
             color,
             output,
@@ -717,7 +763,7 @@ impl GpuPreviewProcessor {
     /// each band's failure flag. A cancelled render stops between bands.
     fn run_full_bands(
         &self,
-        bands: &FullBandBindings,
+        bands: &FullBandBindings<'_>,
         coverage: &mut BandCoverage,
         output_dimensions: (u32, u32),
         cancellation: &CancellationToken,
@@ -744,7 +790,7 @@ impl GpuPreviewProcessor {
                     label: Some("full-resolution optics and display band"),
                     timestamp_writes: None,
                 });
-                pass.set_pipeline(&self.spatial_pipeline);
+                pass.set_pipeline(bands.pipeline);
                 pass.set_bind_group(0, &bands.color, &[]);
                 pass.set_bind_group(1, &bands.output, &[]);
                 pass.set_bind_group(2, &bands.camera.group, &[]);
@@ -775,6 +821,45 @@ impl GpuPreviewProcessor {
         reusable: Option<GpuPreviewFrame>,
         allow_stale_clip_white_balance: bool,
     ) -> Result<GpuPreviewFrame, GpuPreviewError> {
+        let plan = self.plan_fit(source, recipe, allow_stale_clip_white_balance)?;
+        let mut frame = match reusable {
+            Some(mut frame) if frame.can_reuse(plan.source_dimensions, plan.output_dimensions) => {
+                frame.textures_reused = true;
+                frame
+            }
+            _ => self.create_frame(plan.source_dimensions, plan.output_dimensions)?,
+        };
+        let working = frame
+            .working_view
+            .as_ref()
+            .expect("reduced preview frame has a linear working texture");
+        let submitted = self.develop_fit(
+            &plan,
+            recipe,
+            output_policy,
+            RenderTarget {
+                pipeline: &self.pipeline,
+                textures: &[view_entry(1, working), view_entry(2, &frame.display_view)],
+                headroom: None,
+            },
+        )?;
+        frame.submission_time = submitted.elapsed();
+        let completion = Arc::new(AtomicU64::new(0));
+        let completion_writer = Arc::clone(&completion);
+        self.queue.on_submitted_work_done(move || {
+            completion_writer.store(elapsed_nanos(submitted).max(1), Ordering::Release);
+        });
+        frame.queue_completion_nanos = completion;
+        Ok(frame)
+    }
+
+    /// Check a fit render of `recipe` and resolve what does not depend on the rendition.
+    pub(super) fn plan_fit<'a>(
+        &self,
+        source: &'a GpuPreviewSource,
+        recipe: &EditRecipe,
+        allow_stale_clip_white_balance: bool,
+    ) -> Result<RenderPlan<ReducedImages<'a>>, GpuPreviewError> {
         Self::validate_recipe(recipe)?;
         if !highlight_adjustments_match(source.highlight_adjustments(), recipe.raw.highlights) {
             return Err(GpuPreviewError::BaseMismatch {
@@ -804,22 +889,27 @@ impl GpuPreviewProcessor {
         );
         let (output_geometry, output_dimensions) =
             self.output_geometry(source_size, orientation, recipe)?;
-        let workgroups = self.preview_workgroups(output_dimensions)?;
-        let source_dimensions = (source.width, source.height);
-        let mut frame = match reusable {
-            Some(mut frame) if frame.can_reuse(source_dimensions, output_dimensions) => {
-                frame.textures_reused = true;
-                frame
-            }
-            _ => self.create_frame(source_dimensions, output_dimensions)?,
-        };
+        self.preview_workgroups(output_dimensions)?;
+        Ok(RenderPlan {
+            images,
+            color,
+            source_dimensions: (source.width, source.height),
+            output_geometry,
+            output_dimensions,
+        })
+    }
 
-        let planes = self.write_parameters(
-            (source_dimensions, output_geometry),
-            recipe,
-            output_policy,
-            &color,
-        )?;
+    /// Submit the one dispatch of a fit render into `target`, without waiting for it. Returns
+    /// the time at which it was submitted.
+    pub(super) fn develop_fit(
+        &self,
+        plan: &RenderPlan<ReducedImages<'_>>,
+        recipe: &EditRecipe,
+        output_policy: OutputPolicy,
+        target: RenderTarget<'_>,
+    ) -> Result<Instant, GpuPreviewError> {
+        let workgroups = self.preview_workgroups(plan.output_dimensions)?;
+        let planes = self.write_parameters(plan, recipe, output_policy, target.headroom)?;
         let coverage = self
             .fit_coverage
             .lock()
@@ -828,22 +918,22 @@ impl GpuPreviewProcessor {
                 &self.device,
                 &self.queue,
                 &planes,
-                source_dimensions,
+                plan.source_dimensions,
                 self.budget,
             )?;
-        let working = frame
-            .working_view
-            .as_ref()
-            .expect("reduced preview frame has a linear working texture");
-        let presence =
-            self.prepare_fit_presence(images, source_dimensions, recipe, coverage.as_ref())?;
+        let presence = self.prepare_fit_presence(
+            plan.images,
+            plan.source_dimensions,
+            recipe,
+            coverage.as_ref(),
+        )?;
         let lut = self.lut_view();
-        let mut entries = images.entries(&self.empty_detail);
-        entries.extend([view_entry(1, working), view_entry(2, &frame.display_view)]);
+        let mut entries = plan.images.entries(&self.empty_detail);
+        entries.extend_from_slice(target.textures);
         entries.extend(self.color_entries(coverage.as_ref(), &lut, &presence));
         let bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("rohditor GPU preview bind group"),
-            layout: &self.bind_group_layout,
+            layout: &target.pipeline.get_bind_group_layout(0),
             entries: &entries,
         });
         let submitted = Instant::now();
@@ -857,19 +947,12 @@ impl GpuPreviewProcessor {
                 label: Some("rohditor GPU downstream preview pass"),
                 timestamp_writes: None,
             });
-            pass.set_pipeline(&self.pipeline);
+            pass.set_pipeline(target.pipeline);
             pass.set_bind_group(0, &bind_group, &[]);
             pass.dispatch_workgroups(workgroups.0, workgroups.1, 1);
         }
         self.queue.submit([encoder.finish()]);
-        frame.submission_time = submitted.elapsed();
-        let completion = Arc::new(AtomicU64::new(0));
-        let completion_writer = Arc::clone(&completion);
-        self.queue.on_submitted_work_done(move || {
-            completion_writer.store(elapsed_nanos(submitted).max(1), Ordering::Release);
-        });
-        frame.queue_completion_nanos = completion;
-        Ok(frame)
+        Ok(submitted)
     }
 
     /// Reject recipes that fail validation or use a stage the GPU lacks.
@@ -920,27 +1003,36 @@ impl GpuPreviewProcessor {
         Ok((workgroups_x, workgroups_y))
     }
 
-    /// Write the parameter block and the recipe's tables for one render.
-    /// Returns the brushes and raster masks that still need coverage planes.
-    fn write_parameters<'recipe>(
+    /// Write the parameter block and the recipe's tables for one render, of the extended
+    /// rendition when it has a `headroom`. Returns the brushes and raster masks that still need
+    /// coverage planes.
+    fn write_parameters<'recipe, Images>(
         &self,
-        (source_dimensions, output_geometry): ((u32, u32), OutputGeometry),
+        plan: &RenderPlan<Images>,
         recipe: &'recipe EditRecipe,
         output_policy: OutputPolicy,
-        color: &RenderColor,
+        headroom: Option<f32>,
     ) -> Result<Vec<&'recipe rohditor_edit::MaskShape>, GpuPreviewError> {
-        let parameters = build_parameters(
-            source_dimensions,
-            output_geometry,
+        let mut parameters = build_parameters(
+            plan.source_dimensions,
+            plan.output_geometry,
             recipe,
             output_policy,
             DisplayColorSpace::SRGB,
-            color,
+            &plan.color,
             self.luts.active(recipe),
         );
+        if let Some(headroom) = headroom {
+            set_extended_rendition(&mut parameters, headroom);
+            self.upload_extended_rendering(recipe, headroom)?;
+        }
         self.queue
             .write_buffer(&self.parameters, 0, bytemuck::cast_slice(&parameters));
-        self.upload_recipe_tables(recipe, color.profile_look.as_ref(), source_dimensions)
+        self.upload_recipe_tables(
+            recipe,
+            plan.color.profile_look.as_ref(),
+            plan.source_dimensions,
+        )
     }
 
     /// Bindings 3 to 11, shared by every pipeline that develops color: parameters, the adjustment,
@@ -1120,8 +1212,26 @@ pub(crate) fn extent((width, height): (u32, u32)) -> wgpu::Extent3d {
     }
 }
 
+/// A checked render, apart from its rendition and the textures it writes.
+pub(super) struct RenderPlan<Images> {
+    images: Images,
+    color: RenderColor,
+    pub(super) source_dimensions: (u32, u32),
+    output_geometry: OutputGeometry,
+    pub(super) output_dimensions: (u32, u32),
+}
+
+/// What a render writes: the pipeline of its rendition, the textures that pipeline binds, and the
+/// linear headroom of the extended rendition (`None` for SDR).
+pub(super) struct RenderTarget<'a> {
+    pub(super) pipeline: &'a wgpu::ComputePipeline,
+    pub(super) textures: &'a [wgpu::BindGroupEntry<'a>],
+    pub(super) headroom: Option<f32>,
+}
+
 /// The buffers and bind groups of one Source 1:1 render, shared by its bands.
-struct FullBandBindings {
+struct FullBandBindings<'a> {
+    pipeline: &'a wgpu::ComputePipeline,
     /// First row and row count of the band being developed.
     band: wgpu::Buffer,
     color: wgpu::BindGroup,
@@ -1137,47 +1247,60 @@ pub(crate) struct CameraBindings {
     pub(crate) failure_staging: wgpu::Buffer,
 }
 
-/// The two preview pipelines: the downstream pass over a reduced source, and
-/// the direct Source 1:1 pass over resident camera planes.
+/// The shaders of the downstream pass over a reduced source, and of the direct Source 1:1 pass
+/// over resident camera planes. Each has an entry point per rendition.
+pub(super) struct PreviewShaders {
+    pub(super) fit: wgpu::ShaderModule,
+    pub(super) full: wgpu::ShaderModule,
+}
+
+impl PreviewShaders {
+    fn new(device: &wgpu::Device) -> Self {
+        let fit = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("rohditor GPU preview shader"),
+            source: wgpu::ShaderSource::Wgsl(
+                color_shader!("masks/reduced_detail.wgsl", "preview_output.wgsl").into(),
+            ),
+        });
+        let full = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("rohditor direct spatial display shader"),
+            source: wgpu::ShaderSource::Wgsl(
+                color_shader!(
+                    "spatial/spatial.wgsl",
+                    "spatial/detail_planes.wgsl",
+                    "spatial/developed_sample.wgsl",
+                    "spatial/full_output.wgsl"
+                )
+                .into(),
+            ),
+        });
+        Self { fit, full }
+    }
+}
+
+/// The two pipelines of the SDR rendition.
 fn create_pipelines(
     device: &wgpu::Device,
     bind_group_layout: &wgpu::BindGroupLayout,
+    shaders: &PreviewShaders,
 ) -> (wgpu::ComputePipeline, wgpu::ComputePipeline) {
     let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("rohditor GPU preview pipeline layout"),
         bind_group_layouts: &[Some(bind_group_layout)],
         immediate_size: 0,
     });
-    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some("rohditor GPU preview shader"),
-        source: wgpu::ShaderSource::Wgsl(
-            color_shader!("masks/reduced_detail.wgsl", "preview_output.wgsl").into(),
-        ),
-    });
     let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
         label: Some("rohditor GPU downstream preview"),
         layout: Some(&pipeline_layout),
-        module: &shader,
+        module: &shaders.fit,
         entry_point: Some("develop_preview"),
         compilation_options: wgpu::PipelineCompilationOptions::default(),
         cache: None,
     });
-    let spatial_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some("rohditor direct spatial display shader"),
-        source: wgpu::ShaderSource::Wgsl(
-            color_shader!(
-                "spatial/spatial.wgsl",
-                "spatial/detail_planes.wgsl",
-                "spatial/developed_sample.wgsl",
-                "spatial/full_output.wgsl"
-            )
-            .into(),
-        ),
-    });
     let spatial_pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
         label: Some("rohditor direct full-resolution spatial display"),
         layout: None,
-        module: &spatial_shader,
+        module: &shaders.full,
         entry_point: Some("develop_spatial_full"),
         compilation_options: Default::default(),
         cache: None,
@@ -1237,7 +1360,7 @@ pub(crate) fn view_entry(binding: u32, view: &wgpu::TextureView) -> wgpu::BindGr
     }
 }
 
-fn invalid_input(error: impl std::fmt::Display) -> GpuPreviewError {
+pub(super) fn invalid_input(error: impl std::fmt::Display) -> GpuPreviewError {
     GpuPreviewError::InvalidInput {
         reason: error.to_string(),
     }

@@ -272,7 +272,7 @@ pub(crate) fn write_profile_tables(queue: &wgpu::Queue, tables: &wgpu::Buffer, l
 
 /// Switch `words` to the extended-range (HDR) rendition up to the linear `headroom`, which
 /// the caller validated: the shaders use the extended base-rendering table and Light tone,
-/// and the export writes linear values gamut-mapped into `0..=headroom`. The second word is
+/// and the output stage writes linear values gamut-mapped into `0..=headroom`. The second word is
 /// the OKLab lightness ceiling the CPU's chroma compression derives from the headroom.
 pub(crate) fn set_extended_rendition(words: &mut [u32; PARAMETER_WORDS], headroom: f32) {
     words[RENDITION_WORD] = headroom.to_bits();
