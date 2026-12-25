@@ -22,7 +22,9 @@ on:
       - "crates/smartpreview/**"
       - "Cargo.lock"
       - "Cargo.toml"
+      - "LICENSE-MPL-2.0"
       - "rust-toolchain.toml"
+      - "scripts/phone-app-licenses.sh"
       - ".github/workflows/mobile.yml"
   pull_request:
     paths: *paths
@@ -65,6 +67,8 @@ jobs:
       - run: flutter analyze
       - run: flutter test
       - run: cargo test --locked -p rohditor-mobile
+      - name: Check that the license page covers the Rust crates in the app
+        run: ../../scripts/phone-app-licenses.sh --check
       - name: Build the debug APK
         run: flutter build apk --debug --target-platform android-arm64,android-x64
 
