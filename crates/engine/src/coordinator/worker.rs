@@ -112,6 +112,8 @@ pub enum PreparedGpuSource {
     /// held next to the frame too, they would leave no memory to develop a changed photo.
     Full {
         description: SpatialCompletionDescription,
+        /// GPU memory of the planes and copies that the worker keeps.
+        resident_bytes: u64,
         frame: Box<GpuPreviewFrame>,
     },
 }
@@ -1788,6 +1790,7 @@ fn process_gpu_base(
                 Ok((
                     PreparedGpuSource::Full {
                         description: source.description().clone(),
+                        resident_bytes: source.estimated_bytes(),
                         frame: Box::new(frame),
                     },
                     metrics,

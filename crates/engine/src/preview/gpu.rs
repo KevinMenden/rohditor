@@ -83,14 +83,17 @@ impl GpuRuntime {
 pub enum GpuDocumentSource {
     Reduced(Box<GpuPreviewSource>),
     /// Source 1:1. The worker keeps the camera planes and renders every frame.
-    Full,
+    /// They still count as GPU memory of this document.
+    Full {
+        resident_bytes: u64,
+    },
 }
 
 impl GpuDocumentSource {
     pub fn estimated_bytes(&self) -> usize {
         match self {
             Self::Reduced(source) => source.estimated_bytes(),
-            Self::Full => 0,
+            Self::Full { resident_bytes } => usize::try_from(*resident_bytes).unwrap_or(usize::MAX),
         }
     }
 
@@ -99,7 +102,7 @@ impl GpuDocumentSource {
             Self::Reduced(source) => source.supports_white_balance_draft(recipe),
             // Source 1:1 is an inspection mode. Rebuild exact clipped pixels
             // after WB edits instead of presenting a knowingly stale draft.
-            Self::Full => false,
+            Self::Full { .. } => false,
         }
     }
 
@@ -107,14 +110,14 @@ impl GpuDocumentSource {
         match self {
             Self::Reduced(source) => source.matches_recipe(recipe),
             // Returning to fit view deliberately rebuilds the reduced source.
-            Self::Full => false,
+            Self::Full { .. } => false,
         }
     }
 
     pub fn optics_matches_recipe(&self, adjustments: &OpticsAdjustments) -> bool {
         match self {
             Self::Reduced(source) => source.optics_matches_recipe(adjustments),
-            Self::Full => false,
+            Self::Full { .. } => false,
         }
     }
 }
