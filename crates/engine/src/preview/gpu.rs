@@ -45,6 +45,11 @@ impl GpuRuntime {
                 capabilities.adapter_name
             ));
         }
+        Self::on_any_adapter(context)
+    }
+
+    /// [`Self::new`], also on a software adapter.
+    pub(super) fn on_any_adapter(context: WgpuContext) -> Result<Self, String> {
         let processor = GpuPreviewProcessor::new(
             &context.adapter,
             &context.device,
@@ -87,6 +92,9 @@ pub enum GpuDocumentSource {
     Full {
         resident_bytes: u64,
     },
+    /// The resident source of the document's edit, which rendered the **Before** too. The edit's
+    /// preview holds it and counts its memory.
+    Shared,
 }
 
 impl GpuDocumentSource {
@@ -94,6 +102,7 @@ impl GpuDocumentSource {
         match self {
             Self::Reduced(source) => source.estimated_bytes(),
             Self::Full { resident_bytes } => usize::try_from(*resident_bytes).unwrap_or(usize::MAX),
+            Self::Shared => 0,
         }
     }
 
@@ -102,7 +111,7 @@ impl GpuDocumentSource {
             Self::Reduced(source) => source.supports_white_balance_draft(recipe),
             // Source 1:1 is an inspection mode. Rebuild exact clipped pixels
             // after WB edits instead of presenting a knowingly stale draft.
-            Self::Full { .. } => false,
+            Self::Full { .. } | Self::Shared => false,
         }
     }
 
@@ -110,14 +119,14 @@ impl GpuDocumentSource {
         match self {
             Self::Reduced(source) => source.matches_recipe(recipe),
             // Returning to fit view deliberately rebuilds the reduced source.
-            Self::Full { .. } => false,
+            Self::Full { .. } | Self::Shared => false,
         }
     }
 
     pub fn optics_matches_recipe(&self, adjustments: &OpticsAdjustments) -> bool {
         match self {
             Self::Reduced(source) => source.optics_matches_recipe(adjustments),
-            Self::Full { .. } => false,
+            Self::Full { .. } | Self::Shared => false,
         }
     }
 }

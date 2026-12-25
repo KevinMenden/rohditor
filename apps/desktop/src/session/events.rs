@@ -12,8 +12,15 @@ use super::display::FrameKind;
 impl Session {
     pub(super) fn process_worker_events(&mut self) {
         let events: Vec<_> = self.renderer.coordinator.try_events().collect();
+        if events.is_empty() {
+            return;
+        }
         for event in events {
             self.process_worker_event(event);
+        }
+        // The before may have waited for the edit's preview, which arrived or failed.
+        if let Some(document) = self.document.as_mut() {
+            self.renderer.follow_comparison(document, &mut self.display);
         }
     }
 

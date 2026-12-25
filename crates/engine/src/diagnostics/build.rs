@@ -13,7 +13,7 @@ use super::{
 use crate::catalog::CatalogState;
 use crate::coordinator::{PreviewBackend, PreviewQueueStats, PreviewResolution};
 use crate::open_document::OpenDocument;
-use crate::preview::{DocumentPreviewDiagnostics, PreviewRuntime};
+use crate::preview::{ComparisonRoute, DocumentPreviewDiagnostics, PreviewRuntime};
 
 /// What a frontend holds that the diagnostics describe.
 pub struct DiagnosticsSources<'a> {
@@ -62,6 +62,9 @@ pub fn build(sources: &DiagnosticsSources<'_>) -> Diagnostics {
         messages: DiagnosticsMessages {
             processor_note: sources.runtime.note().map(str::to_owned),
             startup_error: sources.runtime.startup_error().map(str::to_owned),
+            comparison: document
+                .and_then(OpenDocument::comparison)
+                .and_then(|comparison| comparison_route(comparison.route())),
             warning: document.and_then(|document| {
                 let warnings = [document.edit_warning(), document.warning.as_deref()];
                 let warnings: Vec<_> = warnings.into_iter().flatten().collect();
@@ -69,6 +72,18 @@ pub fn build(sources: &DiagnosticsSources<'_>) -> Diagnostics {
             }),
             error: document.and_then(|document| document.error.clone()),
         },
+    }
+}
+
+/// Which processor renders the before, once that is decided. The CPU without a reason is what
+/// is expected there, so it is not worth a message.
+fn comparison_route(route: &ComparisonRoute) -> Option<String> {
+    match route {
+        ComparisonRoute::Awaiting | ComparisonRoute::Cpu { reason: None } => None,
+        ComparisonRoute::Gpu => Some("GPU, from the source of the edit".to_owned()),
+        ComparisonRoute::Cpu {
+            reason: Some(reason),
+        } => Some(format!("CPU: {reason}")),
     }
 }
 

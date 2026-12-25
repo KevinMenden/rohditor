@@ -349,6 +349,8 @@ impl GpuDiagnostics {
 pub struct DiagnosticsMessages {
     pub processor_note: Option<String>,
     pub startup_error: Option<String>,
+    /// Which processor renders the before of a comparison, and why.
+    pub comparison: Option<String>,
     pub warning: Option<String>,
     pub error: Option<String>,
 }
@@ -359,6 +361,7 @@ impl DiagnosticsMessages {
         [
             ("Processor", self.processor_note.as_deref()),
             ("Startup", self.startup_error.as_deref()),
+            ("Comparison", self.comparison.as_deref()),
             ("Warning", self.warning.as_deref()),
             ("Error", self.error.as_deref()),
         ]

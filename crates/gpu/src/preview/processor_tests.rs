@@ -860,6 +860,21 @@ fn resident_gpu_source_accepts_downstream_edits_without_a_reupload() {
         .expect("resident source should render downstream edits");
     assert!(second.textures_reused());
     assert_gpu_frame_matches_cpu(&processor, &base, &adjusted_recipe, &second);
+
+    // A frame that is only shown keeps its picture and holds no more than that.
+    let (width, height) = second.output_dimensions();
+    let shown = second.into_display_only();
+    assert_eq!(shown._memory.bytes(), u64::from(width * height) * 4);
+    assert_gpu_frame_matches_cpu(&processor, &base, &adjusted_recipe, &shown);
+    let next = processor
+        .render(
+            &source,
+            &adjusted_recipe,
+            OutputPolicy::ClipToSrgb,
+            Some(shown),
+        )
+        .expect("a frame without a working texture is replaced");
+    assert!(!next.textures_reused());
 }
 
 #[test]

@@ -16,6 +16,11 @@ fn compared(session: &Session) -> bool {
             .is_some_and(|comparison| comparison.is_current())
 }
 
+/// Whether the GPU rendered the before that is shown.
+fn gpu_before(session: &Session) -> bool {
+    session.before_display().is_some_and(Display::is_gpu)
+}
+
 fn before_revision(harness: &mut Harness) -> Option<u64> {
     harness.with_session(|session, _| {
         let comparison = session.document()?.comparison()?;
@@ -109,6 +114,8 @@ fn the_split_compares_the_edit_with_its_default_development() {
         )
     });
     println!("before {before:?}, edit {edit:?}");
+    // Both sides come from one GPU source.
+    assert!(harness.with_session(|session, _| gpu_before(session)));
     let (left, right) = quarters(&mut harness);
     let shot = harness.capture("comparison-split");
     assert!(
@@ -213,6 +220,43 @@ fn the_split_compares_the_edit_with_its_default_development() {
     harness.keys("y");
     assert_eq!(mode(&mut harness), None);
     assert!(no_before_left(&mut harness));
+}
+
+/// As on macOS and Windows: the engine renders on a device of its own.
+#[test]
+#[ignore = "requires a wgpu adapter and ROHDITOR_RAW"]
+fn copies_of_gpu_frames_show_the_before_too() {
+    device::ignore_gpuis_device();
+    let Some((mut harness, ..)) = opened("comparison-copies") else {
+        return;
+    };
+    brighten(&mut harness);
+    harness.keys("y");
+    harness.wait_until("the before", compared);
+    assert!(harness.with_session(|session, _| {
+        gpu_before(session) && session.before_display().is_some_and(Display::is_in_atlas)
+    }));
+    let (left, right) = quarters(&mut harness);
+    let shot = harness.capture("comparison-copies");
+    assert!(brightness(&shot, left) + 20.0 < brightness(&shot, right));
+
+    // Clipped highlights depend on the white balance, so the CPU takes over, and back.
+    let clip = |harness: &mut Harness, method| {
+        harness.with_session(|session, cx| session.set_highlight_method(method, cx));
+    };
+    harness.with_session(|session, cx| {
+        session.set_white_balance(rohditor_edit::WhiteBalancePreset::Tungsten, cx);
+    });
+    harness.wait_until("the edit with another white balance", compared);
+    assert!(harness.with_session(|session, _| gpu_before(session)));
+    clip(&mut harness, rohditor_edit::HighlightMethod::Clip);
+    harness.wait_until("the before from the CPU", |session| {
+        compared(session) && !gpu_before(session)
+    });
+    clip(&mut harness, rohditor_edit::HighlightMethod::Opposed);
+    harness.wait_until("the before from the GPU", |session| {
+        compared(session) && gpu_before(session)
+    });
 }
 
 #[test]

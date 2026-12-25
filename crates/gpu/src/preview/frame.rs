@@ -85,6 +85,16 @@ impl GpuPreviewFrame {
         working.saturating_add(display)
     }
 
+    /// Let go of the linear working texture and its memory, for a frame that is only shown. The
+    /// next render of this frame cannot reuse its textures.
+    #[must_use]
+    pub fn into_display_only(mut self) -> Self {
+        self._working_texture = None;
+        self.working_view = None;
+        self._memory.release_to(self.estimated_bytes() as u64);
+        self
+    }
+
     pub(crate) fn can_reuse(
         &self,
         source_dimensions: (u32, u32),

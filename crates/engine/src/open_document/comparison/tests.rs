@@ -12,6 +12,7 @@ use crate::document::PreviewIntent;
 use crate::preview_cache::PreviewCacheHits;
 
 mod candidate;
+mod gpu;
 mod source_scale;
 
 const TIMEOUT: Duration = Duration::from_secs(30);
