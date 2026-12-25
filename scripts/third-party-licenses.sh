@@ -43,6 +43,11 @@ cargo about generate --locked --fail --target "$target" --config "$texts/about.t
     --manifest-path "$project_root/apps/desktop/Cargo.toml" --output-file "$out_file" \
     "$texts/crates.hbs"
 
+# cargo-about skips the vendored renderer, as an unpublished crate, and never sees `std`.
+add 'gpui_renderer_wgpu (from GPUI, modified)' \
+    "$project_root/apps/desktop/vendor/gpui_renderer_wgpu/LICENSE-APACHE"
+add 'Rust standard library' \
+    "$(rustc --print sysroot | tr -d '\r' | tr '\\' '/')/share/doc/rust/licenses/Apache-2.0.txt"
 libjxl="$(crate_dir jpegxl-src)/libjxl"
 add 'libjxl' "$libjxl/LICENSE"
 add 'Highway (part of libjxl)' "$libjxl/third_party/highway/LICENSE-BSD3"

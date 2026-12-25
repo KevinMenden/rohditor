@@ -1,8 +1,9 @@
 name: Dependencies
 
 # Checks the dependency tree against deny.toml: RustSec advisories, licenses, banned
-# crates and allowed sources. The weekly run catches advisories published after the
-# last change to Cargo.lock.
+# crates and allowed sources. Also checks that the license texts for the desktop packages can
+# still be collected, which otherwise only shows when a release is built. The weekly run catches
+# advisories published after the last change to Cargo.lock.
 
 on:
   push:
@@ -12,6 +13,8 @@ on:
       - "Cargo.lock"
       - "deny.toml"
       - "rust-toolchain.toml"
+      - "scripts/third-party-licenses.sh"
+      - "scripts/third-party-licenses/**"
       - ".github/workflows/dependencies.yml"
   pull_request:
     paths: *paths
@@ -39,6 +42,11 @@ jobs:
           rustup toolchain install "$version" --profile minimal
       - uses: taiki-e/install-action@v2
         with:
-          tool: cargo-deny
+          tool: cargo-deny,cargo-about@0.9.3
       - name: Check advisories, bans, licenses and sources
         run: cargo deny --locked check
+      - name: Collect the license texts for the desktop packages
+        run: |
+          for target in x86_64-unknown-linux-gnu aarch64-apple-darwin x86_64-pc-windows-msvc; do
+            scripts/third-party-licenses.sh "$target" "$RUNNER_TEMP/$target.txt"
+          done
