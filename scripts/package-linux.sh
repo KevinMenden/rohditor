@@ -5,6 +5,8 @@
 # The tarball holds a prefix tree (bin/, lib/rohditor/, share/) laid out by
 # scripts/install-desktop.sh, so it can be extracted into ~/.local or /usr/local:
 #   tar -xzf rohditor-<version>-linux-x86_64.tar.gz -C ~/.local --strip-components=1
+#
+# Needs the tools of scripts/third-party-licenses.sh (jq and cargo-about).
 set -euo pipefail
 
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
@@ -31,6 +33,9 @@ ROHDITOR_BINARY="$project_root/target/release/rohditor-desktop" \
 # install-desktop.sh refreshes the desktop database of its prefix; that cache
 # belongs to the system the tarball is extracted on, not in the tarball.
 rm -f "$stage/share/applications/mimeinfo.cache"
+
+"$script_dir/third-party-licenses.sh" x86_64-unknown-linux-gnu \
+    "$stage/share/doc/rohditor/THIRD_PARTY_LICENSES.txt"
 
 tar -czf "$package_dir/$name.tar.gz" -C "$package_dir" "$name"
 printf '%s\n' "$package_dir/$name.tar.gz"
