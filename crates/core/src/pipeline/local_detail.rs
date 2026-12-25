@@ -15,9 +15,13 @@ use rohditor_edit::{DetailSettings, EditRecipe};
 use rohditor_raw::RawFrame;
 
 use super::camera_source::{complete_camera_source, prepare_camera_source};
+use super::detail::MeasuredNoise;
+use super::memory::SpatialWork;
 use super::prepare::{DemosaicedBase, prepare_demosaiced_preview_owned};
 use super::types::PreviewOptions;
-use crate::base_render::{LocalDetailImage, dimension_overflow, validate_working_set};
+use crate::base_render::{
+    LocalDetailImage, dimension_overflow, images_bytes, validate_working_set, working_set_left,
+};
 use crate::cpu::preview_dimensions;
 use crate::{CancellationToken, CpuPipeline, PipelineError};
 
@@ -30,7 +34,8 @@ impl LocalDetailImage {
 }
 
 /// Develops the base of `recipe` together with one copy per entry of `variants`, sharing one
-/// demosaic. The copies are made first, so the base can consume the camera source in place.
+/// demosaic and one noise measurement. The copies are made first, so the base can consume the
+/// camera source in place.
 pub(super) fn prepare_base(
     pipeline: &CpuPipeline,
     frame: &RawFrame,
@@ -39,29 +44,45 @@ pub(super) fn prepare_base(
     variants: &[DetailSettings],
     cancellation: &CancellationToken,
 ) -> Result<DemosaicedBase, PipelineError> {
-    let peak = validate_peak(frame, recipe, options, variants)?;
+    recipe.validate()?;
+    let variants: Vec<EditRecipe> = variants
+        .iter()
+        .map(|settings| recipe.with_detail_settings(*settings))
+        .collect();
+    let peak = validate_peak(frame, recipe, options, &variants)?;
     let source = prepare_camera_source(pipeline, frame, recipe, options, false, cancellation)?;
     let optics = pipeline.optics_service().map(AsRef::as_ref);
 
     let copies_started = Instant::now();
+    let measures_noise = variants
+        .iter()
+        .chain([recipe])
+        .any(|recipe| recipe.noise_reduction.is_active());
+    let noise = if measures_noise {
+        Some(source.measure_noise(cancellation)?)
+    } else {
+        None
+    };
     let mut images = Vec::with_capacity(variants.len());
-    for &settings in variants {
-        let variant = recipe.with_detail_settings(settings);
+    for variant in &variants {
+        let finished = images_bytes(&images);
         let captured = source
             .clone()
-            .with_recipe(&variant, options)?
-            .capture_cpu(cancellation)?;
-        let reconstructed = complete_camera_source(optics, captured, cancellation)?;
+            .with_recipe(variant, options)?
+            .capture_cpu_beside(finished, noise, cancellation)?;
+        let held = finished.saturating_add(captured.bytes_held_by(&source));
+        let reconstructed = complete_camera_source(optics, captured, held, cancellation)?;
         images.push(LocalDetailImage::new(prepare_demosaiced_preview_owned(
             reconstructed,
-            &variant,
+            variant,
             cancellation,
         )?));
     }
     let local_detail = copies_started.elapsed();
 
-    let captured = source.capture_cpu(cancellation)?;
-    let reconstructed = complete_camera_source(optics, captured, cancellation)?;
+    let finished = images_bytes(&images);
+    let captured = source.capture_cpu_beside(finished, noise, cancellation)?;
+    let reconstructed = complete_camera_source(optics, captured, finished, cancellation)?;
     let preparation = reconstructed.timings;
     let mut base = prepare_demosaiced_preview_owned(reconstructed, recipe, cancellation)?;
     let color_conversion = base.timings.color_conversion;
@@ -76,47 +97,63 @@ pub(super) fn prepare_base(
     Ok(base)
 }
 
-/// Checks the working set before anything is allocated, since the stages only see their own
-/// buffers: the finished copies stay alive while the next one is developed.
+/// Checks the working set before anything is allocated, and returns its peak: a photo that does
+/// not fit should not fail only after the first copies.
 ///
-/// At the peak, the last copy is being developed: the other copies at output size, the camera
-/// source, its working copy, and either the detail scratch or the optics output. Developing the
-/// base afterwards needs no more: it consumes the source in place, so it trades the source for
-/// one more finished image, which `preview_dimensions` never makes larger than the source.
+/// Every copy is developed next to the RAW, the finished copies and the camera source, the base
+/// next to the RAW and all copies. The stages choose their scratch by the memory left then.
 fn validate_peak(
     frame: &RawFrame,
     recipe: &EditRecipe,
     options: PreviewOptions,
-    variants: &[DetailSettings],
+    variants: &[EditRecipe],
 ) -> Result<usize, PipelineError> {
     let (width, height) = (frame.info.width, frame.info.height);
     let overflow = || dimension_overflow(width, height);
     let image_bytes =
         |width: usize, height: usize| width.checked_mul(height)?.checked_mul(3 * size_of::<f32>());
-    let (target_width, target_height) = preview_dimensions(width, height, options.max_long_edge)?;
+    let target = preview_dimensions(width, height, options.max_long_edge)?;
     let source = image_bytes(width, height).ok_or_else(overflow)?;
-    let finished = image_bytes(target_width, target_height).ok_or_else(overflow)?;
-    debug_assert!(finished <= source, "the peak below relies on this");
+    let finished = image_bytes(target.0, target.1).ok_or_else(overflow)?;
+    let raw = size_of_val(&*frame.mosaic);
 
-    let mut scratch = source; // The optics output, at least as large as the source.
-    for recipe in std::iter::once(recipe.clone())
-        .chain(variants.iter().map(|s| recipe.with_detail_settings(*s)))
+    let mut peak = 0;
+    for (copies, (recipe, keeps_source)) in variants
+        .iter()
+        .map(|variant| (variant, true))
+        .chain([(recipe, false)])
+        .enumerate()
     {
-        super::detail::validate_working_set(frame, &recipe)?;
-        scratch = scratch.max(super::detail::scratch_bytes(&recipe, width, height)?);
-        scratch = scratch.max(super::defringe::scratch_bytes(&recipe, width, height)?);
+        // The image being developed, next to what is kept.
+        let live = finished
+            .checked_mul(copies)
+            .and_then(|bytes| bytes.checked_add(source))
+            .and_then(|bytes| bytes.checked_add(if keeps_source { source } else { 0 }))
+            .and_then(|bytes| bytes.checked_add(raw))
+            .ok_or_else(overflow)?;
+        let available = working_set_left(live);
+        let spatial = SpatialWork::plan(
+            (width, height),
+            crate::optics::optics_enabled(&recipe.optics),
+            target != (width, height),
+            super::defringe::scratch_bytes(recipe, width, height)?,
+            available,
+        )?;
+        let scratch = super::detail::filter_scratch_bytes(recipe, width, height, available)?
+            .max(spatial.bytes)
+            .max(rohditor_retouch::scratch_bytes(
+                &recipe.retouch.spots,
+                target.0,
+                target.1,
+            ));
+        // The noise is measured on the camera source, before there is any copy.
+        let noise = MeasuredNoise::scratch_bytes(recipe, width, height)?;
+        let measuring = raw.saturating_add(source).saturating_add(noise);
+        peak = peak.max(live.saturating_add(scratch)).max(measuring);
     }
-    let raw = frame
-        .mosaic
-        .len()
-        .checked_mul(size_of::<u16>())
-        .ok_or_else(overflow)?;
-    let peak = finished
-        .checked_mul(variants.len().saturating_sub(1))
-        .and_then(|bytes| bytes.checked_add(source.checked_mul(2)?))
-        .and_then(|bytes| bytes.checked_add(scratch))
-        .and_then(|bytes| bytes.checked_add(raw))
-        .ok_or_else(overflow)?;
     validate_working_set(peak)?;
     Ok(peak)
 }
+
+#[cfg(test)]
+mod tests;

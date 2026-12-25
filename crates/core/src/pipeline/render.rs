@@ -2,7 +2,7 @@
 
 use super::camera_source::prepare_reconstructed_preview;
 use super::local_detail;
-use super::memory::memory_estimate;
+use super::memory::{LocalWorkHeld, memory_estimate};
 use super::prepare::{
     CpuPreviewWorkspace, DemosaicedBase, ReconstructedPreview, prepare_base,
     prepare_demosaiced_preview, validate_base_recipe,
@@ -305,6 +305,7 @@ impl CpuPipeline {
             geometry.output_dimensions(),
             false,
             local.bytes().saturating_add(kept_bytes),
+            LocalWorkHeld::ThroughOutput,
         )?;
         let retained_peak = base
             .decoded_raw_bytes
@@ -393,6 +394,7 @@ impl CpuPipeline {
             geometry.output_dimensions(),
             false,
             local.bytes(),
+            LocalWorkHeld::ThroughOutput,
         )?;
         let rendered = render_output(
             &mut base.image,
@@ -469,6 +471,7 @@ impl CpuPipeline {
             target,
             sharpening.is_some(),
             local.bytes(),
+            LocalWorkHeld::UntilAdjusted,
         )?;
         let adjustments_started = Instant::now();
         apply_adjustments_with_local(
@@ -567,6 +570,7 @@ fn render_base(
         geometry.output_dimensions(),
         false,
         local.bytes(),
+        LocalWorkHeld::ThroughOutput,
     )?;
 
     let rendered = render_output(

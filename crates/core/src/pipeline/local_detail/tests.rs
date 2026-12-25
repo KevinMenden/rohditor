@@ -1,0 +1,187 @@
+use std::sync::Arc;
+
+use rohditor_edit::{LensProfileSelection, NoiseReduction};
+use rohditor_image::{CameraColorMatrix, CameraMatrixOrigin, Orientation};
+use rohditor_raw::{
+    CaptureMetadata, CfaPattern, EmbeddedCorrectionSource, EmbeddedLensCorrection, LevelPattern,
+    PhotometricInterpretation, RadialCurve, RadialFrame, RawFileInfo,
+};
+
+use super::*;
+use crate::CPU_WORKING_SET_LIMIT_BYTES;
+
+/// A Bayer frame with barrel distortion in its embedded lens corrections.
+fn frame_of(width: usize, height: usize, mosaic: Vec<u16>) -> RawFrame {
+    RawFrame {
+        info: RawFileInfo {
+            format: "synthetic".to_owned(),
+            make: "Rohditor".to_owned(),
+            model: "Memory fixture".to_owned(),
+            clean_make: "Rohditor".to_owned(),
+            clean_model: "Memory fixture".to_owned(),
+            source_size_bytes: 0,
+            source_identity: None,
+            width,
+            height,
+            components_per_pixel: 1,
+            source_bits_per_sample: Some(16),
+            decoded_bits_per_sample: 16,
+            compression: None,
+            active_area: None,
+            crop_area: None,
+            photometric_interpretation: PhotometricInterpretation::Cfa {
+                pattern: CfaPattern {
+                    name: "RGGB".to_owned(),
+                    width: 2,
+                    height: 2,
+                },
+            },
+            black_levels: LevelPattern {
+                values: vec![0.0],
+                repeat_width: 1,
+                repeat_height: 1,
+                components_per_pixel: 1,
+            },
+            white_levels: vec![1_000.0],
+            as_shot_white_balance: [Some(1.0), Some(1.0), Some(1.0), None],
+            xyz_to_camera: [[0.0; 3]; 4],
+            color_matrices: vec![CameraColorMatrix {
+                illuminant: "D65".to_owned(),
+                values: vec![1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+                origin: CameraMatrixOrigin::DecoderDatabase,
+            }],
+            orientation: Orientation::Normal,
+            capture: CaptureMetadata::default(),
+            embedded_preview: None,
+            embedded_lens_correction: Some(EmbeddedLensCorrection {
+                source: EmbeddedCorrectionSource::Dng,
+                frame: RadialFrame::FrameCenter,
+                distortion: Some(RadialCurve {
+                    knots: vec![[0.0, 1.0], [1.0, 0.97]],
+                }),
+                chromatic_aberration: None,
+                vignetting: None,
+            }),
+            baseline_exposure: None,
+        },
+        row_stride: width,
+        mosaic: Arc::from(mosaic),
+    }
+}
+
+fn full_size(width: usize, height: usize) -> PreviewOptions {
+    PreviewOptions {
+        max_long_edge: width.max(height),
+        ..PreviewOptions::default()
+    }
+}
+
+/// Noise reduction as on most photos.
+fn recipe(optics: bool) -> EditRecipe {
+    let mut recipe = EditRecipe::default();
+    recipe.noise_reduction = NoiseReduction {
+        chroma: 0.5,
+        luminance: 0.3,
+        ..NoiseReduction::default()
+    };
+    if optics {
+        recipe.optics.profile = LensProfileSelection::Embedded;
+    }
+    recipe
+}
+
+/// `recipe` with other strengths of luminance noise reduction, as its mask layers set them.
+fn variants(recipe: &EditRecipe, count: usize) -> Vec<EditRecipe> {
+    (0..count)
+        .map(|index| {
+            let mut variant = recipe.clone();
+            variant.noise_reduction.luminance = 0.6 + 0.1 * index as f32;
+            variant
+        })
+        .collect()
+}
+
+#[test]
+fn full_size_copies_of_large_photos_fit_the_working_set() {
+    let peak = |(width, height): (usize, usize), optics, copies| {
+        let frame = frame_of(width, height, vec![0; width * height]);
+        let recipe = recipe(optics);
+        let variants = variants(&recipe, copies);
+        validate_peak(&frame, &recipe, full_size(width, height), &variants)
+    };
+    let (mp_48, mp_61) = ((8_000, 6_000), (9_600, 6_376));
+    for (size, copies) in [(mp_48, 1), (mp_48, 2), (mp_61, 1)] {
+        for optics in [false, true] {
+            let peak = peak(size, optics, copies);
+            assert!(
+                peak.as_ref()
+                    .is_ok_and(|peak| *peak <= CPU_WORKING_SET_LIMIT_BYTES),
+                "{size:?}, {copies} copies, optics {optics}: {peak:?}"
+            );
+        }
+    }
+    // The finished images alone are over the limit.
+    assert!(matches!(
+        peak(mp_48, false, 3),
+        Err(PipelineError::WorkingSetLimit { .. })
+    ));
+}
+
+#[test]
+fn a_copy_developed_with_little_memory_left_is_bit_identical() {
+    let (width, height) = (120, 900);
+    let mut state = 0x2545_f491_u32;
+    let mosaic = (0..width * height)
+        .map(|index| {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            let edge = if (index % width / 11 + index / width / 17) % 2 == 0 {
+                250
+            } else {
+                0
+            };
+            300 + edge + (state % 61) as u16
+        })
+        .collect();
+    let frame = frame_of(width, height, mosaic);
+    let mut recipe = recipe(true);
+    recipe.false_color.steps = 1;
+    recipe.capture_sharpening.enabled = true;
+    let token = CancellationToken::new();
+    let source = prepare_camera_source(
+        &CpuPipeline::default(),
+        &frame,
+        &recipe,
+        full_size(width, height),
+        false,
+        &token,
+    )
+    .expect("source");
+    let noise = source.measure_noise(&token).expect("noise");
+
+    let image_bytes = width * height * 3 * size_of::<f32>();
+    let raw_bytes = size_of_val(&*frame.mosaic);
+    // `left` is what remains next to the RAW and the image being developed.
+    let develop = |left: usize, noise| {
+        let held = CPU_WORKING_SET_LIMIT_BYTES - left - raw_bytes - image_bytes;
+        // The capture shares its image with `source` before it writes to its own.
+        let captured = source
+            .clone()
+            .capture_cpu_beside(held - image_bytes, noise, &token)
+            .expect("capture");
+        let scratch = captured.detail_scratch_bytes();
+        let developed = complete_camera_source(None, captured, held, &token).expect("optics");
+        let optics = developed.optics_output_bytes;
+        let base = prepare_demosaiced_preview_owned(developed, &recipe, &token).expect("base");
+        (base.image, scratch, optics)
+    };
+    let (roomy, whole_scratch, whole_optics) = develop(100 * image_bytes, None);
+    let (tight, strip_scratch, plane) = develop(image_bytes, Some(noise));
+    assert!(strip_scratch <= image_bytes && image_bytes < whole_scratch);
+    assert_eq!((whole_optics, plane), (image_bytes, image_bytes / 3));
+    let bits = |image: &rohditor_image::LinearRgbImage<f32>| -> Vec<u32> {
+        image.data().iter().map(|value| value.to_bits()).collect()
+    };
+    assert!(bits(&roomy) == bits(&tight));
+}

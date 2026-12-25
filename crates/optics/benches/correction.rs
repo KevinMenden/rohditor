@@ -1,6 +1,8 @@
 use criterion::{Criterion, criterion_group, criterion_main};
 use rohditor_image::{LinearRgbImage, LinearRgbSpace};
-use rohditor_optics::{CorrectionComponents, OpticsQuery, OpticsService, ProfileRequest};
+use rohditor_optics::{
+    Cancellation, CorrectionComponents, OpticsQuery, OpticsService, ProfileRequest,
+};
 
 fn correction_benchmark(c: &mut Criterion) {
     let service = OpticsService::load_bundled().expect("bundled optics database");
@@ -88,6 +90,28 @@ fn full_size_benchmark(c: &mut Criterion) {
             criterion::BatchSize::LargeInput,
         );
     });
+    // What exports pay when a second image does not fit in memory.
+    c.bench_function("full_size_lens_correction_by_channel", |bencher| {
+        bencher.iter_batched(
+            || image.clone(),
+            |input| {
+                let result = plan
+                    .execution()
+                    .apply_by_channel(input, &NeverCancelled)
+                    .expect("correction");
+                criterion::black_box(result.image)
+            },
+            criterion::BatchSize::LargeInput,
+        );
+    });
+}
+
+struct NeverCancelled;
+
+impl Cancellation for NeverCancelled {
+    fn is_cancelled(&self) -> bool {
+        false
+    }
 }
 
 fn fixture_query() -> OpticsQuery {

@@ -50,6 +50,14 @@ pub(super) fn estimated_highlight_scratch_bytes(
     scratch(width, height).ok_or_else(|| dimension_overflow(width, height))
 }
 
+/// How long a render holds the mask layers' work (planes, local detail copies, presence scratch).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum LocalWorkHeld {
+    /// An export drops it once the adjustments ran, before it makes the output buffers.
+    UntilAdjusted,
+    ThroughOutput,
+}
+
 pub(super) fn memory_estimate(
     base: &DemosaicedBase,
     display_sample_bytes: usize,
@@ -57,6 +65,7 @@ pub(super) fn memory_estimate(
     final_dimensions: (usize, usize),
     output_sharpening: bool,
     local_adjustment_bytes: usize,
+    local_work_held: LocalWorkHeld,
 ) -> Result<MemoryEstimate, PipelineError> {
     let width = base.image.width();
     let height = base.image.height();
@@ -91,13 +100,16 @@ pub(super) fn memory_estimate(
     } else {
         0
     };
-    let output_peak = decoded_raw_bytes
-        .checked_add(linear_rgb_bytes)
-        .and_then(|bytes| bytes.checked_add(output_sharpening_bytes))
-        .and_then(|bytes| bytes.checked_add(export_resize_bytes))
-        .and_then(|bytes| bytes.checked_add(display_rgb_bytes))
-        .and_then(|bytes| bytes.checked_add(local_adjustment_bytes))
-        .ok_or_else(|| dimension_overflow(width, height))?;
+    let output_buffers = live(&[
+        output_sharpening_bytes,
+        export_resize_bytes,
+        display_rgb_bytes,
+    ])?;
+    let beside_the_image = match local_work_held {
+        LocalWorkHeld::UntilAdjusted => local_adjustment_bytes.max(output_buffers),
+        LocalWorkHeld::ThroughOutput => live(&[local_adjustment_bytes, output_buffers])?,
+    };
+    let output_peak = live(&[decoded_raw_bytes, linear_rgb_bytes, beside_the_image])?;
 
     let estimate = MemoryEstimate {
         decoded_raw_bytes,
@@ -235,6 +247,48 @@ pub(super) fn validate_preview_working_set(
         )
         .ok_or_else(|| dimension_overflow(full_width, full_height))?;
     validate_working_set(conservative_peak)
+}
+
+/// What the spatial stage (optics, defringe, reduction) holds next to the image it works on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct SpatialWork {
+    pub(super) bytes: usize,
+    /// Optics corrects one color channel at a time, because a whole second image does not fit.
+    pub(super) optics_by_channel: bool,
+}
+
+impl SpatialWork {
+    /// For a `width` x `height` source when `available` bytes are left next to it. `reduces` is
+    /// whether the result is smaller than the source.
+    pub(super) fn plan(
+        (width, height): (usize, usize),
+        optics: bool,
+        reduces: bool,
+        defringe_scratch: usize,
+        available: usize,
+    ) -> Result<Self, PipelineError> {
+        let overflow = || dimension_overflow(width, height);
+        let plane = width
+            .checked_mul(height)
+            .and_then(|pixels| pixels.checked_mul(size_of::<f32>()))
+            .ok_or_else(overflow)?;
+        let image = plane.checked_mul(3).ok_or_else(overflow)?;
+        let optics_scratch = width
+            .checked_mul(6 * size_of::<f32>())
+            .ok_or_else(overflow)?;
+        let optics_by_channel = optics && live(&[image, optics_scratch])? > available;
+        let optics_bytes = match (optics, optics_by_channel) {
+            (false, _) => 0,
+            (true, false) => live(&[image, optics_scratch])?,
+            (true, true) => live(&[plane, optics_scratch])?,
+        };
+        // The passes of a reduction are at most as large as its source.
+        let reduction = if reduces { image } else { 0 };
+        Ok(Self {
+            bytes: optics_bytes.max(defringe_scratch).max(reduction),
+            optics_by_channel,
+        })
+    }
 }
 
 /// Full-resolution buffers alive while a RAW frame is developed to linear

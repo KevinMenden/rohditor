@@ -192,7 +192,7 @@ pub(crate) fn apply_cancellable(
     cancellation: &CancellationToken,
 ) -> Result<OpticsApplication, PipelineError> {
     let execution = resolve_execution(service, info, adjustments, image.width(), image.height())?;
-    apply_execution_cancellable(execution.as_ref(), image, cancellation)
+    apply_execution_cancellable(execution.as_ref(), image, false, cancellation)
 }
 
 pub(crate) fn resolve_execution(
@@ -214,9 +214,11 @@ pub(crate) fn reduce_execution(
     execution.reduced(width, height).map_err(map_error)
 }
 
+/// `by_channel` needs a third of the output memory and more time, for the same pixels.
 pub(crate) fn apply_execution_cancellable(
     execution: Option<&OpticsExecution>,
     image: LinearRgbImage<f32>,
+    by_channel: bool,
     cancellation: &CancellationToken,
 ) -> Result<OpticsApplication, PipelineError> {
     let Some(execution) = execution else {
@@ -227,9 +229,12 @@ pub(crate) fn apply_execution_cancellable(
             scratch_bytes: 0,
         });
     };
-    let result = execution
-        .apply_cancellable(image, cancellation)
-        .map_err(map_error)?;
+    let result = if by_channel {
+        execution.apply_by_channel(image, cancellation)
+    } else {
+        execution.apply_cancellable(image, cancellation)
+    }
+    .map_err(map_error)?;
     Ok(OpticsApplication {
         image: result.image,
         provenance: Some(result.provenance),

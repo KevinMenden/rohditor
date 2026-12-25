@@ -121,6 +121,10 @@ impl DetailContract {
         super::detail::run_steps(
             image,
             self,
+            super::detail::DetailContext {
+                available: crate::CPU_WORKING_SET_LIMIT_BYTES,
+                noise: None,
+            },
             cancellation,
             &mut super::detail::DetailStage::skipped(),
         )

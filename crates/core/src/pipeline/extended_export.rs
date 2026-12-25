@@ -4,7 +4,7 @@
 //! geometry and resize, with the adjustment stage developing [`Rendition::Extended`]. The result
 //! stays linear and unquantized, relative to diffuse white (1.0) and at most `headroom`.
 
-use super::memory::{MemoryEstimate, memory_estimate};
+use super::memory::{LocalWorkHeld, MemoryEstimate, memory_estimate};
 use super::prepare::prepare_base;
 use super::render::CpuPipeline;
 use super::timings::StageTimings;
@@ -74,6 +74,7 @@ impl CpuPipeline {
             target,
             false,
             local.bytes(),
+            LocalWorkHeld::UntilAdjusted,
         )?;
         let adjustments_started = Instant::now();
         apply_adjustments_with_local(
