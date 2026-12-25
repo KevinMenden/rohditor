@@ -18,7 +18,7 @@ const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R16Uint;
 const BYTES_PER_TEXEL: u64 = 2;
 
 /// A rectangle of the developed frame.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 struct FrameRect {
     x: u32,
     y: u32,
@@ -60,6 +60,20 @@ impl FrameRect {
             width: (right - left + 1) as u32,
             height: (bottom - top + 1) as u32,
         }
+    }
+
+    /// A rectangle that is as wide and as high as that of any `max_rows` output rows. On a
+    /// straightened or keystone-corrected image the bands do not all need the same size.
+    fn largest_band(geometry: OutputGeometry, max_rows: u32) -> Self {
+        let height = geometry.output_dimensions().1 as u32;
+        let rows = max_rows.min(height);
+        (0..=height - rows)
+            .map(|first_row| Self::of_output_rows(geometry, first_row, rows))
+            .fold(Self::default(), |largest, band| Self {
+                width: largest.width.max(band.width),
+                height: largest.height.max(band.height),
+                ..largest
+            })
     }
 
     fn of_area(area: &MaskArea) -> Self {
@@ -323,11 +337,7 @@ impl BandCoverage {
         if shapes.is_empty() {
             return Ok(coverage);
         }
-        let largest = FrameRect::of_output_rows(
-            geometry,
-            0,
-            max_rows.min(geometry.output_dimensions().1 as u32),
-        );
+        let largest = FrameRect::largest_band(geometry, max_rows);
         coverage.planes = Some(Planes::new(
             device,
             (largest.width, largest.height),
@@ -434,6 +444,31 @@ mod tests {
                     (rect.x as usize..(rect.x + rect.width) as usize).contains(&sx)
                         && (rect.y as usize..(rect.y + rect.height) as usize).contains(&sy),
                     "output ({x}, {y}) reads ({sx}, {sy}), outside {rect:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn every_band_of_a_straightened_image_fits_the_largest_one() {
+        for degrees in [-7.0, 0.0, 4.0] {
+            let geometry = OutputGeometry::transformed(
+                (300, 200),
+                Orientation::Normal,
+                Default::default(),
+                degrees,
+                None,
+            )
+            .expect("test fixture");
+            let largest = FrameRect::largest_band(geometry, 16);
+            let height = geometry.output_dimensions().1 as u32;
+            // Exports also ask for bands that start anywhere.
+            for first_row in 0..height {
+                let band =
+                    FrameRect::of_output_rows(geometry, first_row, 16.min(height - first_row));
+                assert!(
+                    band.width <= largest.width && band.height <= largest.height,
+                    "{degrees} degrees, row {first_row}: {band:?} is larger than {largest:?}"
                 );
             }
         }

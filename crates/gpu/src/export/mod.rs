@@ -317,7 +317,8 @@ impl GpuExportProcessor {
     }
 
     /// Develop `frame` into the resident full-resolution source that every
-    /// export pass of `recipe` renders from, with the copies its mask layers blend in. Those passes apply the LUTs of `cpu`.
+    /// export pass of `recipe` renders from, with the copies its mask layers
+    /// blend in. Those passes apply the LUTs of `cpu`.
     pub(crate) fn develop_full_source(
         &mut self,
         cpu: &CpuPipeline,

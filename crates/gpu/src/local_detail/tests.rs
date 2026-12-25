@@ -312,9 +312,7 @@ fn copies_follow_a_straightened_photo() {
     let mut gpu = processors().export;
     let frame = noisy_frame(FIXTURE.0, FIXTURE.1, Orientation::Normal);
     let depth = OutputBitDepth::Eight;
-    let mut layers = overlapping_layers();
-    layers[2] = detail_layer(luminance(), detail(0.0, 0.0, 2, 0.8));
-    let [without, with] = [Vec::new(), layers].map(|layers| {
+    let [without, with] = [Vec::new(), overlapping_layers()].map(|layers| {
         let mut recipe = recipe_with(layers);
         recipe.geometry.straighten_degrees = 3.0;
         let actual = gpu_export(&mut gpu, &frame, &recipe, depth, FULL).expect("GPU export");
