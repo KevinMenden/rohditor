@@ -8,14 +8,14 @@ use rohditor_image::{LinearRgbSpace, WhiteBalanceGains};
 use crate::test_support::tolerances::DETAIL;
 use crate::test_support::{Comparison, Measure};
 
-const BALANCE: WhiteBalanceGains = WhiteBalanceGains {
+pub(super) const BALANCE: WhiteBalanceGains = WhiteBalanceGains {
     red: 2.0,
     green: 1.0,
     blue: 1.5,
 };
 
 /// Asymmetric noisy image with a luma edge, a color speck and a blown pixel.
-fn noisy_image(width: usize, height: usize) -> LinearRgbImage<f32> {
+pub(super) fn noisy_image(width: usize, height: usize) -> LinearRgbImage<f32> {
     let mut state = 0x2545_f491_u32;
     let mut noise = move || {
         // xorshift32 mapped to [-1, 1].
@@ -48,7 +48,7 @@ fn noisy_image(width: usize, height: usize) -> LinearRgbImage<f32> {
         .expect("fixture")
 }
 
-fn contract(configure: impl FnOnce(&mut EditRecipe)) -> DetailContract {
+pub(super) fn contract(configure: impl FnOnce(&mut EditRecipe)) -> DetailContract {
     let mut recipe = EditRecipe::default();
     configure(&mut recipe);
     DetailContract::new(&recipe, BALANCE, WhiteBalanceGains::identity()).expect("contract")

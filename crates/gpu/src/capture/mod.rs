@@ -16,6 +16,9 @@ use std::time::{Duration, Instant};
 mod detail;
 #[cfg(test)]
 mod detail_tests;
+mod in_place;
+#[cfg(test)]
+mod in_place_tests;
 mod noise;
 mod processor;
 #[cfg(test)]
