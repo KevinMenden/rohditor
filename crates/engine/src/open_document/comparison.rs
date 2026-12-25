@@ -4,7 +4,7 @@
 //! edit's GPU source or by the worker behind the edit's own previews. It shows the before of the edit,
 //! or a candidate photo (see [`OpenDocument::set_candidate`]). Every time the
 //! frontend queues the edit's preview it also calls
-//! [`OpenDocument::follow_comparison`], which does nothing unless the other side
+//! [`OpenDocument::follow_comparison_with_plugins`], which does nothing unless the other side
 //! itself changed. The before follows the edit: it is the recipe of a
 //! [`BeforeBaseline`] developed with the edit's framing and detail settings (see
 //! [`before_recipe`]).
@@ -21,7 +21,7 @@ mod candidate;
 use super::OpenDocument;
 use crate::coordinator::{JobKind, RenderCoordinator, WorkerEvent, WorkerImage};
 use crate::document::PreviewLane;
-use crate::preview::{ComparisonPreview, CopyPoll, PreviewRuntime, ProcessorPreference};
+use crate::preview::{ComparisonPreview, CopyPoll, PreviewRuntime};
 
 /// What the before of a comparison shows.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -59,7 +59,7 @@ impl OpenDocument {
     }
 
     /// Start comparing the edit with the before of `baseline`. The caller then
-    /// renders it with [`Self::follow_comparison`]. While a candidate is shown
+    /// renders it with [`Self::follow_comparison_with_plugins`]. While a candidate is shown
     /// the baseline is only remembered.
     pub fn start_comparison(&mut self, baseline: BeforeBaseline) {
         self.before_baseline = baseline;
@@ -69,7 +69,7 @@ impl OpenDocument {
     }
 
     /// Compare with another baseline. Takes effect with the next
-    /// [`Self::follow_comparison`].
+    /// [`Self::follow_comparison_with_plugins`].
     pub fn set_before_baseline(&mut self, baseline: BeforeBaseline) {
         self.before_baseline = baseline;
     }
@@ -144,13 +144,14 @@ impl OpenDocument {
         })
     }
 
-    /// [`Self::follow_comparison_with_plugins`] on the CPU, without plugins.
-    pub fn follow_comparison(
+    /// [`Self::follow_comparison_with_plugins`] on the CPU, without plugins, for the tests.
+    #[cfg(test)]
+    fn follow_comparison(
         &mut self,
         coordinator: &RenderCoordinator,
         options: PreviewOptions,
     ) -> bool {
-        let mut cpu = PreviewRuntime::new(ProcessorPreference::Cpu, None);
+        let mut cpu = PreviewRuntime::new(crate::preview::ProcessorPreference::Cpu, None);
         self.follow_comparison_with_plugins(&mut cpu, coordinator, options, &PluginSet::default())
     }
 

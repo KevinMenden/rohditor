@@ -23,7 +23,7 @@ impl OpenDocument {
     ///
     /// Build `candidate` as when opening a photo ([`Self::opening`], and [`Self::mark_new_photo`]
     /// without saved edits), with a fresh id: ids are never reused, also when a photo becomes the
-    /// candidate again. Render it with [`Self::follow_comparison`], and call that again after
+    /// candidate again. Render it with [`Self::follow_comparison_with_plugins`], and call that again after
     /// every [`ComparisonEvent::Handled`](super::ComparisonEvent::Handled). Call
     /// [`Self::stop_comparison`] before closing the document.
     ///
@@ -64,13 +64,13 @@ impl OpenDocument {
     /// Tell whether the candidate is shown with the edit's zoom and pan, as it is at first, or
     /// with its own ([`ComparisonView::is_linked`](crate::view::ComparisonView::is_linked)).
     /// While linked it is rendered at Source 1:1 when the edit is. Takes effect with the next
-    /// [`Self::follow_comparison`].
+    /// [`Self::follow_comparison_with_plugins`].
     pub fn link_candidate(&mut self, linked: bool) {
         self.candidate_unlinked = self.candidate.is_some() && !linked;
     }
 
     /// Render the unlinked candidate at Source 1:1, or fitted again. Takes effect with the next
-    /// [`Self::follow_comparison`]; a linked candidate follows the edit instead.
+    /// [`Self::follow_comparison_with_plugins`]; a linked candidate follows the edit instead.
     pub fn request_candidate_source_scale(&mut self, source_scale: bool) {
         if let Some(candidate) = self.candidate.as_mut() {
             candidate.preview.source_scale_requested = source_scale;

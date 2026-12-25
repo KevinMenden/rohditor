@@ -209,8 +209,8 @@ impl ComparisonPreview {
 
     /// Show `recipe` as the before, presented like `edited` (with or without
     /// the crop; a candidate also at source scale or fitted). Returns whether it
-    /// must be rendered again: a new request was made that [`Self::queue`] must
-    /// send to the worker.
+    /// must be rendered again: a new request was made, for [`Self::render_before`]
+    /// or, for a candidate, [`Self::queue`].
     pub fn update(
         &mut self,
         edited: &DocumentPreview,
@@ -222,7 +222,7 @@ impl ComparisonPreview {
     }
 
     /// Update the comparison with an immutable plugin snapshot. Returns whether a new request
-    /// must be queued; a reload, disable, removal or fault changes that answer even at one revision.
+    /// must be rendered; a reload, disable, removal or fault changes that answer even at one revision.
     pub fn update_with_plugins(
         &mut self,
         edited: &DocumentPreview,

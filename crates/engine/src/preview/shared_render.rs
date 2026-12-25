@@ -151,7 +151,7 @@ fn edited_source<'a>(
 /// Which setting keeps the `source` of the edit from serving the before.
 fn mismatch(source: &GpuPreviewSource, edited: &EditRecipe, before: &EditRecipe) -> &'static str {
     if !(edited.retouch.active_spots()).eq(before.retouch.active_spots()) {
-        "the retouch spots of the edit are in its GPU source"
+        "the edit and the before have different retouch spots"
     } else if !source.supports_dynamic_white_balance()
         && (edited.color.white_balance != before.color.white_balance
             || edited.color.camera_profile != before.color.camera_profile)
