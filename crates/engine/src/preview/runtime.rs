@@ -199,6 +199,17 @@ impl PreviewRuntime {
         }
     }
 
+    /// A runtime for tests, which also run on a software adapter.
+    #[cfg(test)]
+    pub(crate) fn on_any_adapter(context: WgpuContext) -> Self {
+        Self {
+            gpu: Some(GpuRuntime::on_any_adapter(context).expect("the GPU processor starts")),
+            preference: ProcessorPreference::Auto,
+            note: None,
+            startup_error: None,
+        }
+    }
+
     pub const fn gpu(&self) -> Option<&GpuRuntime> {
         self.gpu.as_ref()
     }
@@ -522,6 +533,11 @@ impl PreviewRuntime {
                     .to_owned(),
                 });
             }
+            GpuDocumentSource::Shared => {
+                return Err(GpuPreviewError::InvalidInput {
+                    reason: "a comparison frame has no source of its own".to_owned(),
+                });
+            }
         };
         match render {
             ResidentRender::Exact => {
@@ -740,11 +756,10 @@ fn processor_gone(doing: &str) -> GpuPreviewError {
     }
 }
 
-/// Diagnostics for a resident re-render that has no earlier worker result.
 /// The worker diagnostics of a frame the resident GPU base rendered in `submission`: those of
 /// the frame before (or a fit-size draft's), marked as served from the decoded and
 /// reconstructed base.
-fn resident_worker_diagnostics(
+pub(super) fn resident_worker_diagnostics(
     previous: Option<WorkerPreviewDiagnostics>,
     algorithm: rohditor_demosaic::DemosaicAlgorithm,
     submission: Duration,

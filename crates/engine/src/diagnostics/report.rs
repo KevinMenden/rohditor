@@ -10,7 +10,7 @@ use serde::Serialize;
 use super::{CatalogDiagnostics, Diagnostics, DiagnosticsMessages, PreviewDiagnostics};
 use crate::coordinator::PreviewQueueStats;
 
-pub const REPORT_FORMAT_VERSION: u8 = 5;
+pub const REPORT_FORMAT_VERSION: u8 = 6;
 
 #[derive(Serialize)]
 struct Report<'a> {

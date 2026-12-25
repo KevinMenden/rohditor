@@ -15,6 +15,7 @@ mod gpu;
 mod histogram;
 mod routing;
 mod runtime;
+mod shared_render;
 mod source;
 mod state;
 

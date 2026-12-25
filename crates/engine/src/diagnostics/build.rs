@@ -13,7 +13,7 @@ use super::{
 use crate::catalog::CatalogState;
 use crate::coordinator::{PreviewBackend, PreviewQueueStats, PreviewResolution};
 use crate::open_document::OpenDocument;
-use crate::preview::{DocumentPreviewDiagnostics, PreviewRuntime};
+use crate::preview::{ComparisonRoute, DocumentPreviewDiagnostics, PreviewRuntime};
 
 /// What a frontend holds that the diagnostics describe.
 pub struct DiagnosticsSources<'a> {
@@ -62,6 +62,9 @@ pub fn build(sources: &DiagnosticsSources<'_>) -> Diagnostics {
         messages: DiagnosticsMessages {
             processor_note: sources.runtime.note().map(str::to_owned),
             startup_error: sources.runtime.startup_error().map(str::to_owned),
+            comparison: document
+                .and_then(OpenDocument::comparison)
+                .and_then(|comparison| comparison_fallback(comparison.route())),
             warning: document.and_then(|document| {
                 let warnings = [document.edit_warning(), document.warning.as_deref()];
                 let warnings: Vec<_> = warnings.into_iter().flatten().collect();
@@ -69,6 +72,19 @@ pub fn build(sources: &DiagnosticsSources<'_>) -> Diagnostics {
             }),
             error: document.and_then(|document| document.error.clone()),
         },
+    }
+}
+
+/// Why the CPU renders the before although a GPU could have. The messages are for failures and
+/// fallbacks, so the GPU and a CPU without a reason, both expected, have none.
+fn comparison_fallback(route: &ComparisonRoute) -> Option<String> {
+    match route {
+        ComparisonRoute::Awaiting
+        | ComparisonRoute::Gpu
+        | ComparisonRoute::Cpu { reason: None } => None,
+        ComparisonRoute::Cpu {
+            reason: Some(reason),
+        } => Some(format!("CPU: {reason}")),
     }
 }
 

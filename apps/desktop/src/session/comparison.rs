@@ -73,7 +73,7 @@ impl Session {
     fn follow_link(&mut self) {
         if let Some(document) = self.document.as_mut() {
             document.link_candidate(self.comparison.is_linked());
-            self.renderer.follow_comparison(document);
+            self.renderer.follow_comparison(document, &mut self.display);
         }
     }
 
@@ -101,7 +101,7 @@ impl Session {
     fn render_candidate_at_source_scale(&mut self, source_scale: bool) {
         if let Some(document) = self.document.as_mut() {
             document.request_candidate_source_scale(source_scale);
-            self.renderer.follow_comparison(document);
+            self.renderer.follow_comparison(document, &mut self.display);
         }
     }
 
@@ -172,9 +172,10 @@ impl Session {
             .filter(|document| document.is_comparing())
         {
             document.set_before_baseline(baseline);
-            self.renderer.follow_comparison(document);
+            self.renderer.follow_comparison(document, &mut self.display);
         }
-        cx.notify();
+        // The GPU may have rendered it already.
+        self.tick(cx);
     }
 
     /// Show `mode`, or stop comparing when it is shown already. The zoom stays as it is: the
@@ -189,7 +190,8 @@ impl Session {
             self.stop_comparison();
             self.remove_retired_images(cx);
         }
-        cx.notify();
+        // The GPU may have rendered the before already.
+        self.tick(cx);
     }
 
     /// Put the split divider through `point` in `viewport`. Nothing is rendered again for it.
@@ -207,7 +209,7 @@ impl Session {
             if !document.is_comparing() {
                 document.start_comparison(self.compared_with);
             }
-            self.renderer.follow_comparison(document);
+            self.renderer.follow_comparison(document, &mut self.display);
         }
     }
 
@@ -234,7 +236,7 @@ impl Session {
                         .show_before_image(image.width, image.height, &image.pixels);
                 }
                 // A candidate that was decoded, or whose look is known now, is rendered.
-                self.renderer.follow_comparison(document);
+                self.renderer.follow_comparison(document, &mut self.display);
                 None
             }
         }

@@ -140,7 +140,6 @@ impl Display {
     }
 
     /// Whether the GPU rendered the frame, shown with or without a copy.
-    #[cfg(test)]
     pub fn is_gpu(&self) -> bool {
         matches!(self.kind, FrameKind::Gpu | FrameKind::GpuCopy)
     }
@@ -160,8 +159,9 @@ pub struct DisplaySlot {
     copies: bool,
     display: Option<Display>,
     synced_generation: u64,
-    /// The comparison's before. It is always a CPU image.
+    /// The comparison's before.
     before: Option<Display>,
+    before_generation: u64,
     pub(super) clipping: Clipping,
     /// Frames in the atlas that are no longer shown.
     retired: RetiredImages,
@@ -193,7 +193,7 @@ impl DisplaySlot {
     pub fn clear(&mut self) {
         self.display = None;
         self.synced_generation = 0;
-        self.before = None;
+        self.clear_before();
         self.clipping.release_gpu();
     }
 
@@ -207,9 +207,42 @@ impl DisplaySlot {
         }
     }
 
+    /// Show a copy of the before's GPU frame.
+    pub fn show_before_copy(&mut self, copy: &DisplayCopy) {
+        self.before = Display::of_copy(copy, &self.retired);
+        if self.before.is_none() {
+            log::error!(
+                "could not show a before frame of {} × {}",
+                copy.width,
+                copy.height
+            );
+        }
+    }
+
+    /// Follow the GPU frame of the comparison's before, like [`Self::sync`] does for the edit.
+    pub fn sync_before(&mut self, before: &DocumentPreview) {
+        let generation = before.display_generation();
+        if std::mem::replace(&mut self.before_generation, generation) == generation {
+            return;
+        }
+        match before.gpu_display() {
+            // The copy of a new frame comes later.
+            Some(_) if self.copies => {}
+            Some(frame) => {
+                let previous = self.before.take();
+                let (view, width, height) = (frame.view.clone(), frame.width, frame.height);
+                let display = Display::of_texture(previous, FrameKind::Gpu, view, width, height);
+                self.before = Some(display);
+            }
+            None if self.before.as_ref().is_some_and(Display::is_gpu) => self.before = None,
+            None => {}
+        }
+    }
+
     /// Drop the comparison's before frame, and its texture with it.
     pub fn clear_before(&mut self) {
         self.before = None;
+        self.before_generation = 0;
     }
 
     /// Show packed 8-bit RGB pixels.

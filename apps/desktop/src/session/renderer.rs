@@ -127,22 +127,28 @@ impl Renderer {
         outcome.error.apply(&mut document.error);
         outcome.warning.apply(&mut document.warning);
         display.sync(&document.preview);
-        self.follow_comparison(document);
+        self.follow_comparison(document, display);
         result
     }
 
-    /// Bring the comparison's before in line with the edit. Cheap while nothing it shows changed,
-    /// so it follows every preview operation of the edit.
-    pub fn follow_comparison(&mut self, document: &mut OpenDocument) {
+    /// Bring the comparison's before in line with the edit, and show it when the GPU rendered it.
+    /// Cheap while nothing it shows changed, so it follows every preview operation of the edit.
+    pub fn follow_comparison(&mut self, document: &mut OpenDocument, display: &mut DisplaySlot) {
+        let options = self.preview_options();
         document.follow_comparison_with_plugins(
+            &mut self.runtime,
             &self.coordinator,
-            self.preview_options(),
+            options,
             &self.plugins,
         );
+        if let Some(comparison) = document.comparison() {
+            display.sync_before(comparison.preview());
+        }
     }
 
     /// Advance the histogram readback and completion tracking of the displayed GPU frame, and
-    /// its copy where GPU frames are shown as copies; returns when to ask again.
+    /// its copy (and the before's) where GPU frames are shown as copies; returns when to ask
+    /// again.
     pub fn poll(
         &mut self,
         document: &mut OpenDocument,
@@ -162,11 +168,15 @@ impl Renderer {
             if let Some(copy) = &poll.copy {
                 display.show_copy(copy);
             }
-            poll.repaint_after
+            let before = document.poll_comparison_copy(&self.runtime);
+            if let Some(copy) = &before.copy {
+                display.show_before_copy(copy);
+            }
+            [poll.repaint_after, before.repaint_after]
         } else {
-            None
+            [None, None]
         };
-        [completion, histogram.repaint_after, copy]
+        [completion, histogram.repaint_after, copy[0], copy[1]]
             .into_iter()
             .flatten()
             .min()

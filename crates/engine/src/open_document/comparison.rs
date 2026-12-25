@@ -1,10 +1,10 @@
 //! The comparison of an open document with another picture.
 //!
-//! The other side is a second preview lane ([`ComparisonPreview`]) rendered by
-//! the worker behind the edit's own previews. It shows the before of the edit,
+//! The other side is a second preview lane ([`ComparisonPreview`]), rendered from the
+//! edit's GPU source or by the worker behind the edit's own previews. It shows the before of the edit,
 //! or a candidate photo (see [`OpenDocument::set_candidate`]). Every time the
 //! frontend queues the edit's preview it also calls
-//! [`OpenDocument::follow_comparison`], which does nothing unless the other side
+//! [`OpenDocument::follow_comparison_with_plugins`], which does nothing unless the other side
 //! itself changed. The before follows the edit: it is the recipe of a
 //! [`BeforeBaseline`] developed with the edit's framing and detail settings (see
 //! [`before_recipe`]).
@@ -21,7 +21,7 @@ mod candidate;
 use super::OpenDocument;
 use crate::coordinator::{JobKind, RenderCoordinator, WorkerEvent, WorkerImage};
 use crate::document::PreviewLane;
-use crate::preview::ComparisonPreview;
+use crate::preview::{ComparisonPreview, CopyPoll, PreviewRuntime};
 
 /// What the before of a comparison shows.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -59,7 +59,7 @@ impl OpenDocument {
     }
 
     /// Start comparing the edit with the before of `baseline`. The caller then
-    /// renders it with [`Self::follow_comparison`]. While a candidate is shown
+    /// renders it with [`Self::follow_comparison_with_plugins`]. While a candidate is shown
     /// the baseline is only remembered.
     pub fn start_comparison(&mut self, baseline: BeforeBaseline) {
         self.before_baseline = baseline;
@@ -69,7 +69,7 @@ impl OpenDocument {
     }
 
     /// Compare with another baseline. Takes effect with the next
-    /// [`Self::follow_comparison`].
+    /// [`Self::follow_comparison_with_plugins`].
     pub fn set_before_baseline(&mut self, baseline: BeforeBaseline) {
         self.before_baseline = baseline;
     }
@@ -91,23 +91,21 @@ impl OpenDocument {
     /// Bring the other side up to date, rendering it when it changed: the before
     /// with the current edit, or the candidate once it is decoded. Cheap while it
     /// is unchanged, so call it after every preview operation of the edit.
-    /// Returns whether a render was queued.
+    /// Returns whether it was rendered or a render was queued.
+    ///
+    /// The before is rendered from the GPU source of the edit when `runtime` has one that can
+    /// serve it. While that is being prepared the before waits, so call this also when the edit's
+    /// preview arrived or failed.
     ///
     /// While the edit is being dragged the before keeps its frame: a drag that
     /// changes it (the crop, say) makes it follow once the drag ends and the
     /// frontend queues the committed preview, and until then it is reported as
     /// not current.
-    pub fn follow_comparison(
-        &mut self,
-        coordinator: &RenderCoordinator,
-        options: PreviewOptions,
-    ) -> bool {
-        self.follow_comparison_with_plugins(coordinator, options, &PluginSet::default())
-    }
-
-    /// Follow the other side with the frontend's immutable plugin snapshot.
+    ///
+    /// `plugins` is the frontend's immutable plugin snapshot.
     pub fn follow_comparison_with_plugins(
         &mut self,
+        runtime: &mut PreviewRuntime,
         coordinator: &RenderCoordinator,
         options: PreviewOptions,
         plugins: &PluginSet,
@@ -123,7 +121,7 @@ impl OpenDocument {
         let Some(comparison) = self.comparison.as_mut() else {
             return false;
         };
-        if self.edits.gesture_active() {
+        let changed = if self.edits.gesture_active() {
             comparison.hold_back_with_plugins(
                 &self.preview,
                 frame.as_ref(),
@@ -131,13 +129,42 @@ impl OpenDocument {
                 options,
                 plugins,
             );
+            false
+        } else {
+            comparison.update_with_plugins(&self.preview, frame, before, options, plugins.clone())
+        };
+        if !changed && !comparison.is_outstanding(runtime) {
             return false;
         }
-        comparison.update_with_plugins(&self.preview, frame, before, options, plugins.clone())
-            && self.queue_comparison(coordinator)
+        let rendered =
+            comparison.render_before(runtime, coordinator, &self.preview, self.edits.recipe());
+        rendered.unwrap_or_else(|error| {
+            self.warn_about_comparison(&error);
+            false
+        })
     }
 
-    /// Send the comparison's new request to the worker. Returns whether it was queued.
+    /// [`Self::follow_comparison_with_plugins`] on the CPU, without plugins, for the tests.
+    #[cfg(test)]
+    fn follow_comparison(
+        &mut self,
+        coordinator: &RenderCoordinator,
+        options: PreviewOptions,
+    ) -> bool {
+        let mut cpu = PreviewRuntime::new(crate::preview::ProcessorPreference::Cpu, None);
+        self.follow_comparison_with_plugins(&mut cpu, coordinator, options, &PluginSet::default())
+    }
+
+    /// Advance the copy of the before's GPU frame, for a frontend that shows copies of the GPU
+    /// frames ([`PreviewRuntime::poll_display_copy`]).
+    pub fn poll_comparison_copy(&mut self, runtime: &PreviewRuntime) -> CopyPoll {
+        self.comparison
+            .as_mut()
+            .map(|comparison| comparison.poll_display_copy(runtime))
+            .unwrap_or_default()
+    }
+
+    /// Send the candidate's new request to the worker. Returns whether it was queued.
     pub(super) fn queue_comparison(&mut self, coordinator: &RenderCoordinator) -> bool {
         let Some(comparison) = self.comparison.as_mut() else {
             return false;
@@ -206,7 +233,7 @@ impl OpenDocument {
             } if document_id == self.id && self.source_scale_failed(revision, &message) => {
                 ComparisonEvent::Handled { image: None }
             }
-            // The comparison is never prepared for the GPU while it renders on the CPU.
+            // The worker never prepares a GPU source for the comparison: it shares the edit's.
             WorkerEvent::GpuUploadReady { ticket, .. }
             | WorkerEvent::GpuSpatialFailed { ticket, .. }
                 if ticket.lane == PreviewLane::Comparison =>

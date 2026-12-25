@@ -6,10 +6,14 @@
 //! what it shows changes (its recipe, the preview options, or the
 //! presentation), not on every edit of the photo.
 //!
-//! It always renders on the CPU worker (see [`ComparisonRoute`]): the worker's
-//! cache keeps a level set for each lane, so a before that shares the edit's
-//! sensor work finds it there and a render of the before never evicts the edit's
-//! levels. A candidate is another photo, which the worker caches separately.
+//! The before is rendered from the resident GPU source of the edit when that can
+//! serve its recipe too (`shared_render.rs`): one more color pass, without any
+//! sensor work. While the edit's source is still being prepared the before waits
+//! for it. Otherwise the CPU worker renders it, and [`ComparisonRoute`] says why:
+//! the worker's cache keeps a level set for each lane, so a before that shares the
+//! edit's sensor work finds it there and a render of the before never evicts the
+//! edit's levels. A candidate is another photo, which always takes the CPU worker
+//! and is cached separately.
 //!
 //! The before is always the fitted preview. A candidate follows Source 1:1 with a
 //! source-scale frame of its own, so that the sharpness of two photos can be
@@ -22,20 +26,24 @@ use rohditor_edit::EditRecipe;
 use rohditor_raw::RawFrame;
 use tracing::info;
 
-use super::{DocumentPreview, DocumentPreviewDiagnostics, PreviewRequest, PreviewSource};
+use super::shared_render::SharedRender;
+use super::{
+    CopyPoll, DocumentPreview, DocumentPreviewDiagnostics, PreviewRequest, PreviewRuntime,
+    PreviewSource,
+};
 use crate::coordinator::{PreviewResolution, RenderCoordinator, WorkerPreviewDiagnostics};
 use crate::document::{PreviewIntent, PreviewLane, PreviewTicket};
 
-/// Why the before is not rendered from the edit's resident GPU source.
-const GPU_SHARING_MISSING: &str = "GPU comparison sharing not implemented yet";
-
-/// Which processor renders the comparison. A GPU route that shares the edit's
-/// resident source joins this later.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Which processor renders the comparison.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ComparisonRoute {
-    /// The CPU worker renders it. `reason` says why a GPU render was not used,
-    /// when one could otherwise have served.
-    Cpu { reason: Option<&'static str> },
+    /// Not decided: the before waits for the GPU source of the edit, or nothing was asked for yet.
+    Awaiting,
+    /// The GPU rendered it from the edit's resident source.
+    Gpu,
+    /// The CPU worker renders it. `reason` says why the edit's GPU source could not serve it;
+    /// `None` where there is none to share: for a candidate, or without a GPU.
+    Cpu { reason: Option<String> },
 }
 
 /// The frame a comparison shows next to the edit and the request behind it.
@@ -46,6 +54,8 @@ pub struct ComparisonPreview {
     /// What the shown or pending before frame was asked for. Its revision
     /// counts the comparison's own changes.
     request: Option<PreviewRequest>,
+    /// Who renders, or rendered, `request`.
+    route: ComparisonRoute,
     /// Provenance when the current request was created. Unlike the request's `Arc<Plugin>`s,
     /// this does not change retroactively when one of them faults.
     plugin_provenance: String,
@@ -75,6 +85,11 @@ impl ComparisonPreview {
             preview: DocumentPreview::for_lane(document_id, PreviewLane::Comparison),
             photo_id,
             request: None,
+            route: if photo_id == document_id {
+                ComparisonRoute::Awaiting
+            } else {
+                ComparisonRoute::Cpu { reason: None }
+            },
             plugin_provenance: String::new(),
             first_revision,
             held_back: false,
@@ -91,12 +106,9 @@ impl ComparisonPreview {
             })
     }
 
-    /// Which processor renders the comparison. Only the before of the same photo could be
-    /// rendered from the edit's GPU source, so only it has a reason why it was not.
-    pub fn route(&self) -> ComparisonRoute {
-        ComparisonRoute::Cpu {
-            reason: (!self.shows_candidate()).then_some(GPU_SHARING_MISSING),
-        }
+    /// Which processor renders the comparison.
+    pub const fn route(&self) -> &ComparisonRoute {
+        &self.route
     }
 
     const fn shows_candidate(&self) -> bool {
@@ -197,8 +209,8 @@ impl ComparisonPreview {
 
     /// Show `recipe` as the before, presented like `edited` (with or without
     /// the crop; a candidate also at source scale or fitted). Returns whether it
-    /// must be rendered again: a new request was made that [`Self::queue`] must
-    /// send to the worker.
+    /// must be rendered again: a new request was made, for [`Self::render_before`]
+    /// or, for a candidate, [`Self::queue`].
     pub fn update(
         &mut self,
         edited: &DocumentPreview,
@@ -210,7 +222,7 @@ impl ComparisonPreview {
     }
 
     /// Update the comparison with an immutable plugin snapshot. Returns whether a new request
-    /// must be queued; a reload, disable, removal or fault changes that answer even at one revision.
+    /// must be rendered; a reload, disable, removal or fault changes that answer even at one revision.
     pub fn update_with_plugins(
         &mut self,
         edited: &DocumentPreview,
@@ -245,6 +257,78 @@ impl ComparisonPreview {
         true
     }
 
+    /// Whether [`Self::render_before`] has to be called although [`Self::update`] changed nothing:
+    /// the before waited for the edit's GPU source, or the GPU that rendered it was switched off.
+    pub fn is_outstanding(&self, runtime: &PreviewRuntime) -> bool {
+        let unrendered = match self.route {
+            ComparisonRoute::Awaiting => true,
+            ComparisonRoute::Gpu => runtime.gpu().is_none(),
+            ComparisonRoute::Cpu { .. } => false,
+        };
+        unrendered && self.request.is_some() && !self.held_back
+    }
+
+    /// Render the latest request of the before: at once on the GPU when the resident source of
+    /// `edited`, whose recipe is `edited_recipe`, can serve it, or on the CPU worker. Returns
+    /// whether it was rendered or queued. It is neither while the edit's source is being prepared:
+    /// then [`Self::is_outstanding`] holds until a later call.
+    pub fn render_before(
+        &mut self,
+        runtime: &mut PreviewRuntime,
+        coordinator: &RenderCoordinator,
+        edited: &DocumentPreview,
+        edited_recipe: &EditRecipe,
+    ) -> Result<bool, String> {
+        let Some(request) = self.request.as_ref() else {
+            return Ok(false);
+        };
+        let request = self.preview.presented(request).into_owned();
+        let rendered = match runtime.render_shared(coordinator, edited, edited_recipe, &request) {
+            SharedRender::Rendered(rendered) => rendered,
+            SharedRender::Awaited => {
+                self.cancel_worker_job(coordinator);
+                self.route = ComparisonRoute::Awaiting;
+                self.preview.status = Some((
+                    request.revision,
+                    "Waiting for the GPU source of the edit".to_owned(),
+                ));
+                return Ok(false);
+            }
+            SharedRender::Unavailable(reason) => {
+                self.route = ComparisonRoute::Cpu { reason };
+                return self.queue(coordinator).map(|()| true);
+            }
+        };
+        self.cancel_worker_job(coordinator);
+        self.route = ComparisonRoute::Gpu;
+        // A new ticket, so that no late result of the worker answers this request.
+        let ticket = self
+            .preview
+            .begin_request(request.revision, PreviewIntent::CommittedFit);
+        info!(
+            document_id = ticket.document_id,
+            revision = ticket.revision,
+            submission_us = rendered.frame.submission_time().as_micros(),
+            "comparison rendered from the edit's GPU source"
+        );
+        self.preview.last_time = Some(rendered.frame.submission_time());
+        self.preview.diagnostics = Some(rendered.diagnostics);
+        self.preview
+            .install_gpu(rendered.into_document_preview(ticket), false);
+        Ok(true)
+    }
+
+    /// Drop what the worker still renders for an earlier request.
+    fn cancel_worker_job(&self, coordinator: &RenderCoordinator) {
+        coordinator.cancel_preview(self.preview.document_id(), self.preview.lane());
+    }
+
+    /// Advance the copy of the before's GPU frame, for a frontend that shows copies
+    /// ([`PreviewRuntime::poll_display_copy`]).
+    pub fn poll_display_copy(&mut self, runtime: &PreviewRuntime) -> CopyPoll {
+        runtime.poll_display_copy(&mut self.preview, None)
+    }
+
     /// Send the latest request to the CPU worker, behind the edit's own work.
     pub fn queue(&mut self, coordinator: &RenderCoordinator) -> Result<(), String> {
         let Some(request) = self.request.clone() else {
@@ -268,7 +352,7 @@ impl ComparisonPreview {
             document_id = ticket.document_id,
             revision = ticket.revision,
             ?resolution,
-            route = ?self.route(),
+            route = ?self.route,
             "comparison queued on the CPU worker"
         );
         let plugins = request.plugins.clone();
@@ -559,20 +643,9 @@ mod tests {
     }
 
     #[test]
-    fn the_route_says_why_the_before_is_not_shared_on_the_gpu() {
-        let comparison = ComparisonPreview::new(1, 0);
-        assert_eq!(
-            comparison.route(),
-            ComparisonRoute::Cpu {
-                reason: Some("GPU comparison sharing not implemented yet")
-            }
-        );
-    }
-
-    #[test]
     fn a_candidate_has_no_gpu_source_to_share() {
         let comparison = ComparisonPreview::of_candidate(1, 2, 0);
-        assert_eq!(comparison.route(), ComparisonRoute::Cpu { reason: None });
+        assert_eq!(comparison.route(), &ComparisonRoute::Cpu { reason: None });
     }
 
     #[test]
