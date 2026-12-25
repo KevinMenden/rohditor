@@ -1,0 +1,105 @@
+# The pictures of the README, as a script for the UI driver
+# (apps/desktop/src/ui_tests/driver.rs). To take them again, put these files in a folder of
+# their own; all are public domain (CC0) from https://raw.pixls.us, renamed as below:
+#
+#   Alps.CR2           Canon EOS 750D           /getfile.php/1982/nice/
+#   Autumn-stream.ARW  Sony ILCE-6000           /getfile.php/1971/nice/
+#   Butterfly.CR2      Canon EOS 550D           /getfile.php/1035/nice/
+#   Cat.ARW            Sony ILCE-3500           /getfile.php/2047/nice/
+#   Daisy.CR2          Canon EOS 760D           /getfile.php/2094/nice/
+#   Dawn-valley.CR2    Canon EOS 650D           /getfile.php/862/nice/
+#   Desert.ARW         Sony ILCE-7R             /getfile.php/846/nice/
+#   Garden.ARW         Sony SLT-A35             /getfile.php/2052/nice/
+#   Lava.ARW           Sony DSC-RX10            /getfile.php/2188/nice/
+#   Leaves.RW2         Panasonic DMC-TZ101      /getfile.php/1698/nice/
+#   Mountain-lake.CR2  Canon EOS Rebel T4i      /getfile.php/2203/nice/
+#   Sunset-tree.CR2    Canon EOS-1D Mark III    /getfile.php/2037/nice/
+#   Tulips.ARW         Sony DSLR-A700           /getfile.php/2521/nice/
+#   Venice.RW2         Panasonic DMC-LF1        /getfile.php/1030/nice/
+#   Waterfall.CR2      Canon PowerShot S95      /getfile.php/1742/nice/
+#
+# Then, with the Noto Sans fonts installed, from the root of the repository:
+#
+#   ROHDITOR_PHOTOS=/path/to/folder ROHDITOR_SCRIPT=$PWD/assets/readme/screenshots.txt \
+#     ROHDITOR_SHOTS=/tmp/shots cargo test --release --locked -p rohditor-desktop \
+#     run_the_script -- --ignored
+#   for shot in library masks grading; do
+#     convert /tmp/shots/$shot.png -resize 2560x png:- |
+#       pngquant --quality 70-95 --output assets/readme/$shot.png --force -
+#   done
+#
+# Take them on a machine with a GPU: the driver waits for a GPU frame, and the status bar names
+# the GPU.
+#
+# before-after.jpg is the photo cut out of the before and after shots (they show it at the same
+# place), the left half from before and the right half from after:
+#
+#   photo=2016x1344+432+180
+#   convert /tmp/shots/before.png -crop $photo +repage /tmp/before.png
+#   convert /tmp/shots/after.png -crop $photo +repage /tmp/after.png
+#   convert /tmp/after.png \( /tmp/before.png -gravity West -crop 50%x100%+0+0 +repage \) \
+#     -gravity West -composite -resize 1800x -gravity NorthWest -fill '#9d8cff' \
+#     -draw 'rectangle 898,0 901,2000' -strip -quality 86 assets/readme/before-after.jpg
+
+window 1440 810
+folder
+keys g
+drag thumbnail-size 26 0
+click thumbnail:Alps.CR2
+keys 4
+click thumbnail:Butterfly.CR2
+keys 5
+click thumbnail:Butterfly.CR2
+keys 8
+click thumbnail:Desert.ARW
+keys 5
+click thumbnail:Lava.ARW
+keys 4
+click thumbnail:Lava.ARW
+keys 6
+click thumbnail:Mountain-lake.CR2
+keys 3
+click thumbnail:Tulips.ARW
+keys 4
+click thumbnail:Tulips.ARW
+keys 7
+click thumbnail:Sunset-tree.CR2
+keys 5
+shot library
+
+open Desert.ARW
+keys e
+click button:tool-masks
+click button:new-mask-radial
+drag viewport 165 0
+drag adjustment:local-Exposure 16 0
+drag adjustment:local-Temperature 18 0
+drag adjustment:local-Contrast 12 0
+drag adjustment:local-Clarity 25 0
+keys o
+shot masks
+
+open Sunset-tree.CR2
+click button:tool-edit
+scroll adjustment:Contrast 0 -500
+click section:ColorGrading
+drag wheel:Shadows -7 13
+drag wheel:Midtones 7 8
+drag wheel:Highlights 13 -4
+shot grading
+
+# The panels are hidden for the two halves of before-after.jpg, so the photo is as large as it gets.
+open Dawn-valley.CR2
+scroll section:ColorGrading 0 5000
+click button:toggle-files
+click button:toggle-filmstrip
+click button:toggle-develop
+shot before
+click button:toggle-develop
+drag adjustment:Exposure 14 0
+drag adjustment:Highlights -30 0
+drag adjustment:Shadows 45 0
+drag adjustment:Contrast 6 0
+drag adjustment:Clarity 12 0
+click button:toggle-develop
+shot after

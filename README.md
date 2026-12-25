@@ -30,7 +30,7 @@ Rohditor is a RAW photo editor for people who want a calm, fast tool. Inspired b
 - **Non-destructive.** Your RAW is never touched. Edits are small, versioned recipes saved next to the photo.
 - **A stack of reusable crates.** Decoding, color, the pipeline and a headless CLI are separate from the UI, so you can build on them.
 
-<p align="center"><img src="assets/rohditor_general.png" alt="Rohditor editing a photo of a blue tit, with the folder browser, filmstrip and develop panel" width="900"></p>
+<p align="center"><img src="assets/rohditor_general.png" alt="Rohditor editing a photo of a bee on pink asters, with the folder browser, filmstrip and develop panel" width="900"></p>
 
 > [!NOTE]
 > Rohditor is early and moving fast. The basics work well, many features are still missing, and nothing is stable yet.
@@ -45,18 +45,15 @@ Rohditor is a RAW photo editor for people who want a calm, fast tool. Inspired b
 - **Responsive.** The RAW is developed once and cached, so slider edits only re-run the adjustment stages on a preview-size image, on the GPU when one is available.
 - **Modular and extensible.** The processing lives in reusable crates, separate from the UI, with a headless CLI using the same pipeline and sandboxed WebAssembly plugin support in progress.
 
-<!-- TODO(screenshots): real app captures, same window size and photo style as assets/rohditor_general.png.
 <p align="center">
-  <img src="assets/readme/masks.png" width="32%" alt="Local adjustments with a brush mask">
-  <img src="assets/readme/grading.png" width="32%" alt="Color grading wheels">
-  <img src="assets/readme/library.png" width="32%" alt="Folder browser and filmstrip">
+  <img src="assets/readme/masks.png" width="32%" alt="A radial gradient mask that brightens and warms red rock towers and their reflection, with its own sliders">
+  <img src="assets/readme/grading.png" width="32%" alt="Color grading wheels for shadows, midtones and highlights on a sunset photo">
+  <img src="assets/readme/library.png" width="32%" alt="The gallery with the folder tree, star ratings and color labels">
 </p>
--->
 
-<!-- TODO(before-after): one split image, the RAW as shot on the left and the edited result on the right,
-divided by a thin #9d8cff line:
-<p align="center"><img src="assets/readme/before-after.jpg" width="900" alt="The same photo as shot and after editing"></p>
--->
+<p align="center"><img src="assets/readme/before-after.jpg" width="900" alt="A valley at low sun, split down the middle: the RAW as opened on the left, after editing on the right"></p>
+
+<p align="center"><sub>Left: the RAW as opened. Right: after a few moves of the Exposure, Contrast, Highlights, Shadows and Clarity sliders.</sub></p>
 
 https://github.com/user-attachments/assets/ee6f9e99-6461-4976-b5ea-7e50fc18d6bc
 
