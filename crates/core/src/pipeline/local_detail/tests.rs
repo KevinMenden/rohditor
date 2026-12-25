@@ -78,11 +78,13 @@ fn full_size(width: usize, height: usize) -> PreviewOptions {
 
 /// Noise reduction as on most photos.
 fn recipe(optics: bool) -> EditRecipe {
-    let mut recipe = EditRecipe::default();
-    recipe.noise_reduction = NoiseReduction {
-        chroma: 0.5,
-        luminance: 0.3,
-        ..NoiseReduction::default()
+    let mut recipe = EditRecipe {
+        noise_reduction: NoiseReduction {
+            chroma: 0.5,
+            luminance: 0.3,
+            ..NoiseReduction::default()
+        },
+        ..EditRecipe::default()
     };
     if optics {
         recipe.optics.profile = LensProfileSelection::Embedded;
