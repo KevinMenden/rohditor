@@ -11,7 +11,7 @@ struct PreviewParameters {
     tone_curve_active: u32,
     // Bit n is set when channel n (red, green, blue) has a curve that is not the identity.
     channel_curves_active: u32,
-    // The rendition (export only): 0 for SDR, otherwise the linear headroom of the
+    // The rendition: 0 for SDR, otherwise the linear headroom of the
     // extended-range (HDR) rendition, and the OKLab lightness of a neutral at it.
     rendition_headroom: f32,
     rendition_lightness_ceiling: f32,
@@ -99,7 +99,7 @@ var<uniform> parameters: PreviewParameters;
 @group(0) @binding(4)
 var<storage, read> adjustment_tables: array<f32>;
 
-// The SDR base-rendering table, then (HDR exports only) the extended one of the rendition;
+// The SDR base-rendering table, then (HDR renders only) the extended one of the rendition;
 // BASE_RENDERING_LUT_SIZE (4096) entries each. Range masks always measure the SDR table.
 @group(0) @binding(5)
 var<storage, read> base_rendering_lut: array<f32, 8192>;
@@ -716,7 +716,7 @@ fn encode_output(adjusted: vec3<f32>) -> vec3<f32> {
 }
 
 // Linear Rec.2020 to the output primaries, gamut-mapped into 0..=headroom and left linear:
-// the extended-range rendition of an HDR export (render_extended_linear_with_geometry).
+// the extended-range rendition (render_extended_linear_with_geometry).
 fn extended_output(adjusted: vec3<f32>) -> vec3<f32> {
     let linear_output = transform_rows(parameters.rec2020_to_output, adjusted);
     let headroom = parameters.rendition_headroom;

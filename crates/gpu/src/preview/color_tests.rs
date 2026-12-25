@@ -1,17 +1,15 @@
 //! Color parity on asymmetric signed/HDR fixtures and a single resident source.
 use super::*;
-use crate::preview::frame::GpuPreviewFrame;
 use crate::preview::parameters::build_parameters;
-use crate::preview::processor::GpuPreviewProcessor;
 use crate::preview::test_support::{
     gpu_control_matrix, gpu_test_guard, gpu_test_processor,
-    gpu_test_processor_with_hardware_requirement, identity_color, neutral_recipe, synthetic_frame,
+    gpu_test_processor_with_hardware_requirement, identity_color, neutral_recipe, read_working,
+    synthetic_frame,
 };
 use crate::preview::upload::GpuPreviewUpload;
 use crate::preview::upload::pack_rgba32f;
 use crate::test_support::tolerances::{COLOR_WORKING_LINEAR, DISPLAY};
 use crate::test_support::{Comparison, rgb_of_rgba};
-use half::f16;
 use rohditor_core::{CancellationToken, CpuPreviewWorkspace};
 use rohditor_core::{CpuPipeline, PreviewOptions, apply_adjustments, render_display_srgb8};
 use rohditor_core::{OutputGeometry, OutputPolicy};
@@ -19,7 +17,6 @@ use rohditor_edit::EditRecipe;
 use rohditor_image::LinearRgbImage;
 use rohditor_image::{LinearRgbSpace, Orientation};
 use rohditor_raw::{RawDecoder, RawlerDecoder};
-use std::sync::mpsc;
 use std::time::Instant;
 
 #[test]
@@ -263,70 +260,6 @@ fn gpu_hsl_grading_matches_cpu_and_reuses_resident_source() {
     eprintln!(
         "HSL/grading 13x7 parity: max linear error={maximum_linear_error}, max encoded error={maximum_code_error} codes; one source upload"
     );
-}
-
-pub(super) fn read_working(processor: &GpuPreviewProcessor, frame: &GpuPreviewFrame) -> Vec<f32> {
-    let (width, height) = frame.source_dimensions;
-    let row_bytes = (width * 8).div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT)
-        * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
-    let buffer = processor.device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("test-only working-linear readback"),
-        size: u64::from(row_bytes) * u64::from(height),
-        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-        mapped_at_creation: false,
-    });
-    let mut encoder = processor.device.create_command_encoder(&Default::default());
-    encoder.copy_texture_to_buffer(
-        wgpu::TexelCopyTextureInfo {
-            texture: frame
-                ._working_texture
-                .as_ref()
-                .expect("ordinary preview frames retain a working texture"),
-            mip_level: 0,
-            origin: wgpu::Origin3d::ZERO,
-            aspect: wgpu::TextureAspect::All,
-        },
-        wgpu::TexelCopyBufferInfo {
-            buffer: &buffer,
-            layout: wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(row_bytes),
-                rows_per_image: Some(height),
-            },
-        },
-        extent((width, height)),
-    );
-    processor.queue.submit([encoder.finish()]);
-    let (sender, receiver) = mpsc::channel();
-    buffer
-        .slice(..)
-        .map_async(wgpu::MapMode::Read, move |result| {
-            sender
-                .send(result)
-                .expect("color parity fixture should succeed")
-        });
-    processor
-        .wait_for_queue()
-        .expect("color parity fixture should succeed");
-    receiver
-        .recv()
-        .expect("color parity fixture should succeed")
-        .expect("color parity fixture should succeed");
-    let bytes = buffer
-        .slice(..)
-        .get_mapped_range()
-        .expect("buffer is mapped");
-    let mut rgb = Vec::new();
-    for row in bytes.chunks_exact(row_bytes as usize) {
-        for pixel in row[..width as usize * 8].as_chunks::<8>().0 {
-            for channel in pixel[..6].as_chunks::<2>().0 {
-                rgb.push(f16::from_bits(u16::from_le_bytes([channel[0], channel[1]])).to_f32());
-            }
-        }
-    }
-    drop(bytes);
-    buffer.unmap();
-    rgb
 }
 
 #[test]

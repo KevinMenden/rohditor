@@ -4,7 +4,7 @@
 use rohditor_core::{
     CancellationToken, CpuPipeline, DitherMode, ExportColorSpace, ExportImage, OutputBitDepth,
     OutputMedium, OutputPolicy, OutputSharpening, OutputSharpeningStrength, OutputSize,
-    PreviewOptions, RenderOptions, local_detail_variants,
+    PreviewOptions, RenderOptions,
 };
 use rohditor_edit::{
     EditRecipe, LensProfileSelection, LocalDetail, LocalSettings, LuminanceRange, MaskLayer,
@@ -14,74 +14,20 @@ use rohditor_image::Orientation;
 use rohditor_raw::RawFrame;
 
 use super::*;
+use crate::GpuExportProcessor;
 use crate::masks::test_recipes::{
     brush, component, layer, linear, luminance, noisy_frame, radial, with_unique_ids,
 };
 use crate::preview::test_support::{gpu_test_guard, neutral_recipe, retouch_spots};
 use crate::test_support::Comparison;
+use crate::test_support::processors::{Processors, processors};
 use crate::test_support::tolerances::{
     DISPLAY, EXPORT_STRAIGHTENED_8_BIT, LOCAL_MATCHES_GLOBAL_DETAIL, export,
 };
-use crate::{GpuExportProcessor, GpuPreviewProcessor, GpuSensorProcessor, GpuSpatialProcessor};
 
 const FIXTURE: (usize, usize) = (301, 197);
 
-/// The processors of a device, as the engine (preview) and an export worker hold them.
-pub(super) struct Processors {
-    pub(super) export: GpuExportProcessor,
-    sensor: GpuSensorProcessor,
-    spatial: GpuSpatialProcessor,
-    preview: GpuPreviewProcessor,
-}
-
-pub(super) fn processors() -> Processors {
-    let adapter = crate::request_hardware_adapter().expect("GPU adapter");
-    let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-        required_limits: wgpu::Limits::default().using_resolution(adapter.limits()),
-        ..Default::default()
-    }))
-    .expect("device");
-    let format = wgpu::TextureFormat::Rgba8Unorm;
-    Processors {
-        export: GpuExportProcessor::new(&adapter, &device, &queue).expect("export"),
-        sensor: GpuSensorProcessor::new(&adapter, &device, &queue).expect("sensor"),
-        spatial: GpuSpatialProcessor::new(&device, &queue).expect("spatial"),
-        preview: GpuPreviewProcessor::new(&adapter, &device, &queue, format).expect("preview"),
-    }
-}
-
 impl Processors {
-    /// The fit preview source of `recipe`, with a copy per local detail setting.
-    fn fit_source(
-        &mut self,
-        frame: &RawFrame,
-        recipe: &EditRecipe,
-        options: PreviewOptions,
-    ) -> crate::GpuPreviewSource {
-        let mut develop = |recipe: &EditRecipe| {
-            let (cpu, token) = (CpuPipeline::default(), CancellationToken::new());
-            let (developed, _) = (self.sensor)
-                .develop(&cpu, frame, recipe, options, &token)
-                .expect("sensor");
-            let description = developed.initial_description().clone();
-            let (preview, mut metrics) = (self.spatial)
-                .reduce_preview(developed.captured(), description, &token)
-                .expect("reduction");
-            (self.spatial)
-                .retouch_preview(preview, recipe, &mut metrics, &token)
-                .expect("retouch")
-        };
-        let base = develop(recipe);
-        let copies = local_detail_variants(recipe)
-            .into_iter()
-            .map(|settings| develop(&recipe.with_detail_settings(settings)))
-            .collect();
-        let source = base.with_detail_copies(copies).expect("copies of the base");
-        (self.preview)
-            .adopt_spatial_preview(source, recipe)
-            .expect("fit source")
-    }
-
     fn fit_display(
         &self,
         source: &crate::GpuPreviewSource,
