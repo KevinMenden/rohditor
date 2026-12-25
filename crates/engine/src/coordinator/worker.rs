@@ -1784,7 +1784,9 @@ fn process_gpu_base(
                 )?;
                 Ok((
                     PreparedGpuSource::Full {
-                        source,
+                        // Never rendered again. Without the copies, a changed one frees its
+                        // memory before the next is developed.
+                        source: source.without_detail_copies(),
                         frame: Box::new(frame),
                     },
                     metrics,
