@@ -9,7 +9,8 @@
 # launch (see the README).
 #
 # Runs in Git Bash (the shell of GitHub's Windows runners), which provides the `sed` and `cp`
-# used here. It needs 7-Zip (`7z`, installed on those runners) to write the zip.
+# used here. It needs 7-Zip (`7z`, installed on those runners) to write the zip,
+# and the tools of scripts/third-party-licenses.sh (jq and cargo-about).
 set -euo pipefail
 
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
@@ -49,6 +50,7 @@ dlls=("$build_dir"/*.dll)
 [[ -e "$build_dir/webgpu_dawn.dll" ]] || fail "Expected webgpu_dawn.dll in $build_dir"
 cp "${dlls[@]}" "$stage/"
 cp LICENSE LICENSE-MPL-2.0 THIRD_PARTY_NOTICES.md README.md "$stage/"
+"$script_dir/third-party-licenses.sh" x86_64-pc-windows-msvc "$stage/THIRD_PARTY_LICENSES.txt"
 
 # Run from the package directory so the archive holds `<name>/...` and no absolute path.
 (cd "$package_dir" && 7z a -tzip -bso0 -bsp0 "$name.zip" "$name")

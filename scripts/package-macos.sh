@@ -6,6 +6,8 @@
 # and an ad-hoc signature needs no developer account. macOS still blocks the downloaded app on
 # first launch until the user allows it (see the README).
 #
+# Needs the tools of scripts/third-party-licenses.sh (jq and cargo-about).
+#
 # assets/app-icons/violet.icns is assets/app-icons/violet.svg drawn at 824 px on a transparent
 # 1024 px canvas (Apple's icon grid), at the sizes Pillow writes into an .icns.
 set -euo pipefail
@@ -130,6 +132,8 @@ cp "$build_dir/$executable" "$app/Contents/MacOS/"
 cp "$project_root/assets/app-icons/violet.icns" "$app/Contents/Resources/Rohditor.icns"
 cp "$project_root/LICENSE" "$project_root/LICENSE-MPL-2.0" "$project_root/THIRD_PARTY_NOTICES.md" \
     "$app/Contents/Resources/"
+"$script_dir/third-party-licenses.sh" aarch64-apple-darwin \
+    "$app/Contents/Resources/THIRD_PARTY_LICENSES.txt"
 copy_frameworks
 write_info_plist "$version"
 sign_app

@@ -1,5 +1,8 @@
 # Third-party notices
 
+The desktop packages contain the license texts of all the libraries in them, in
+`THIRD_PARTY_LICENSES.txt` (written by `scripts/third-party-licenses.sh`).
+
 ## AMaZE and RCD demosaicing (RawTherapee, darktable)
 
 The AMaZE and RCD demosaic algorithms are ports of GPL-3.0-or-later code. The

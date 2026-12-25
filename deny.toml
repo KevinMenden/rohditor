@@ -24,7 +24,8 @@ ignore = [
 ]
 
 [licenses]
-# Licenses that can be combined into a GPL-3.0-or-later program.
+# Licenses that can be combined into a GPL-3.0-or-later program. Keep the list the same as in
+# scripts/third-party-licenses/about.toml.
 allow = [
     "0BSD",
     "Apache-2.0",

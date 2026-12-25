@@ -30,6 +30,8 @@ on:
       - scripts/install-desktop.sh
       - scripts/package-*.sh
       - scripts/sbom.sh
+      - scripts/third-party-licenses.sh
+      - scripts/third-party-licenses/**
 
 permissions:
   contents: read
@@ -105,6 +107,10 @@ jobs:
           sudo apt-get update
           sudo apt-get install --yes libfontconfig-dev libwayland-dev libxcb1-dev \
             libxkbcommon-dev libxkbcommon-x11-dev
+      # For scripts/third-party-licenses.sh, which the package scripts run.
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-about@0.9.3
       - name: Build the package
         run: ./${{ matrix.script }}
       - uses: taiki-e/install-action@v2
