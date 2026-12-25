@@ -483,9 +483,7 @@ impl CpuPipeline {
             &CancellationToken::new(),
         )?;
         base.timings.adjustments = adjustments_started.elapsed();
-        // The local detail copies are blended in; don't hold them through encoding.
-        drop(local);
-        base.local_detail = Vec::new();
+        base.release_local_work(local);
         let output_started = Instant::now();
         // Resize in linear light on the cropped, oriented image; the
         // result is already in output orientation, so encoding uses an

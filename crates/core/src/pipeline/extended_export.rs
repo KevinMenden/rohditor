@@ -86,8 +86,7 @@ impl CpuPipeline {
             &cancellation,
         )?;
         base.timings.adjustments = adjustments_started.elapsed();
-        drop(local);
-        base.local_detail = Vec::new();
+        base.release_local_work(local);
 
         let output_started = Instant::now();
         let mut resized = if target == (output_width, output_height) {

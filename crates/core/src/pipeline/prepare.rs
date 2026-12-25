@@ -397,6 +397,15 @@ impl DemosaicedBase {
         )
     }
 
+    /// Frees `local` and what this base keeps for mask layers (developed copies and refined mask
+    /// planes) once the adjustments ran, so an export does not hold them through its output
+    /// ([`LocalWorkHeld::UntilAdjusted`](super::memory::LocalWorkHeld)).
+    pub(super) fn release_local_work(&mut self, local: LocalWork) {
+        drop(local);
+        self.local_detail = Vec::new();
+        self.refined_masks = RefinedMaskCache::default();
+    }
+
     /// This base with the developed copies its recipe's mask layers blend in.
     #[must_use]
     pub fn with_local_detail(mut self, images: Vec<LocalDetailImage>) -> Self {

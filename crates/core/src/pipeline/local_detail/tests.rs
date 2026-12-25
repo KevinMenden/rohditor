@@ -1,6 +1,9 @@
 use std::sync::Arc;
 
-use rohditor_edit::{LensProfileSelection, NoiseReduction};
+use rohditor_edit::{
+    EdgeRefinement, LensProfileSelection, LinearGradient, MaskComponent, MaskLayer, MaskMode,
+    MaskPoint, MaskShape, NoiseReduction,
+};
 use rohditor_image::{CameraColorMatrix, CameraMatrixOrigin, Orientation};
 use rohditor_raw::{
     CaptureMetadata, CfaPattern, EmbeddedCorrectionSource, EmbeddedLensCorrection, LevelPattern,
@@ -186,4 +189,51 @@ fn a_copy_developed_with_little_memory_left_is_bit_identical() {
         image.data().iter().map(|value| value.to_bits()).collect()
     };
     assert!(bits(&roomy) == bits(&tight));
+}
+
+#[test]
+fn an_export_keeps_no_mask_layer_work_after_the_adjustments() {
+    let (width, height) = (60, 40);
+    let frame = frame_of(width, height, vec![400; width * height]);
+    let mut recipe = recipe(false);
+    let mut layer = MaskLayer {
+        refine: EdgeRefinement {
+            strength: 1.0,
+            ..EdgeRefinement::default()
+        },
+        id: 0,
+        name: String::new(),
+        enabled: true,
+        opacity: 1.0,
+        components: vec![MaskComponent {
+            mode: MaskMode::Add,
+            invert: false,
+            shape: MaskShape::Linear(LinearGradient {
+                start: MaskPoint { x: 0.2, y: 0.5 },
+                end: MaskPoint { x: 0.8, y: 0.5 },
+            }),
+        }],
+        settings: Default::default(),
+    };
+    layer.settings.detail.luminance_noise = 0.4;
+    recipe.local.layers.push(layer);
+
+    let token = CancellationToken::new();
+    let mut base = prepare_base(
+        &CpuPipeline::default(),
+        &frame,
+        &recipe,
+        full_size(width, height),
+        &crate::local_detail_variants(&recipe),
+        &token,
+    )
+    .expect("base");
+    let local = base
+        .local_work(&recipe, &Default::default(), &token)
+        .expect("local work");
+    let plane = width * height * size_of::<f32>();
+    // The image and its copy, and the refined mask plane that the base keeps for other renders.
+    assert_eq!(base.buffer_bytes(), 7 * plane);
+    base.release_local_work(local);
+    assert_eq!(base.buffer_bytes(), 3 * plane);
 }
