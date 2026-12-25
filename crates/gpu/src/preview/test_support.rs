@@ -1,8 +1,9 @@
 //! Fixtures shared by the GPU crate's test modules: the adapter guard and processor, the
 //! control-matrix recipes and the synthetic raw frame.
 
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, mpsc};
 
+use half::f16;
 use rohditor_edit::{HighlightMethod, RenderingProfileSelection, ToneCurve, WhiteBalance};
 use rohditor_image::{CameraColorMatrix, Orientation};
 use rohditor_raw::{
@@ -11,6 +12,7 @@ use rohditor_raw::{
 
 use rohditor_edit::EditRecipe;
 
+use super::frame::GpuPreviewFrame;
 use super::processor::*;
 
 /// The reference RADV stack is reliable for these tests one device at a
@@ -356,4 +358,68 @@ pub(crate) fn retouch_spots() -> Vec<rohditor_edit::RetouchSpot> {
         // Takes its source from where the first spot painted.
         spot(RetouchMode::Clone, &[[0.97, 0.6]], 0.05, [-0.67, -0.2]),
     ]
+}
+
+/// The linear working texture of a fit frame as packed RGB.
+pub(crate) fn read_working(processor: &GpuPreviewProcessor, frame: &GpuPreviewFrame) -> Vec<f32> {
+    let texture = (frame._working_texture.as_ref())
+        .expect("ordinary preview frames retain a working texture");
+    read_rgba16f(processor, texture)
+}
+
+/// The RGB samples of an `Rgba16Float` texture.
+pub(crate) fn read_rgba16f(processor: &GpuPreviewProcessor, texture: &wgpu::Texture) -> Vec<f32> {
+    let (width, height) = (texture.width(), texture.height());
+    let row_bytes = (width * 8).div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT)
+        * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+    let buffer = processor.device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("test-only half-float readback"),
+        size: u64::from(row_bytes) * u64::from(height),
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
+    let mut encoder = processor.device.create_command_encoder(&Default::default());
+    encoder.copy_texture_to_buffer(
+        texture.as_image_copy(),
+        wgpu::TexelCopyBufferInfo {
+            buffer: &buffer,
+            layout: wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(row_bytes),
+                rows_per_image: Some(height),
+            },
+        },
+        texture.size(),
+    );
+    processor.queue.submit([encoder.finish()]);
+    let (sender, receiver) = mpsc::channel();
+    buffer
+        .slice(..)
+        .map_async(wgpu::MapMode::Read, move |result| {
+            sender
+                .send(result)
+                .expect("half-float readback should succeed")
+        });
+    processor
+        .wait_for_queue()
+        .expect("half-float readback should succeed");
+    receiver
+        .recv()
+        .expect("half-float readback should succeed")
+        .expect("half-float readback should succeed");
+    let bytes = buffer
+        .slice(..)
+        .get_mapped_range()
+        .expect("buffer is mapped");
+    let mut rgb = Vec::new();
+    for row in bytes.chunks_exact(row_bytes as usize) {
+        for pixel in row[..width as usize * 8].as_chunks::<8>().0 {
+            for channel in pixel[..6].as_chunks::<2>().0 {
+                rgb.push(f16::from_bits(u16::from_le_bytes([channel[0], channel[1]])).to_f32());
+            }
+        }
+    }
+    drop(bytes);
+    buffer.unmap();
+    rgb
 }

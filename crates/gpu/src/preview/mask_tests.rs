@@ -228,7 +228,7 @@ fn fit_preview_masks_match_cpu_in_linear_light() {
         let frame = processor
             .render(&source, &recipe, OutputPolicy::ClipToSrgb, None)
             .expect("GPU render");
-        let linear = super::color_tests::read_working(&processor, &frame);
+        let linear = crate::preview::test_support::read_working(&processor, &frame);
         let comparison =
             Comparison::new(&linear, cpu.data(), MASK_WORKING_LINEAR.measure).located(WIDTH, 3);
         eprintln!("{}", comparison.report(format_args!("linear {name}")));

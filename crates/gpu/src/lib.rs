@@ -57,8 +57,8 @@ pub use spatial::{
 
 pub use capabilities::GpuCapabilities;
 pub use preview::{
-    GpuDisplayReadback, GpuDisplayReadbackPending, GpuPreviewFrame, GpuPreviewProcessor,
-    GpuPreviewSource, GpuPreviewUpload,
+    GpuDisplayReadback, GpuDisplayReadbackPending, GpuExtendedFrame, GpuPreviewFrame,
+    GpuPreviewProcessor, GpuPreviewSource, GpuPreviewUpload,
 };
 pub use sensor::{
     DemosaicMetrics, GpuDevelopedSource, GpuHighlightedMosaic, GpuNormalizedMosaic,

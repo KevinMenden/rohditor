@@ -607,6 +607,19 @@ pub(crate) const EXPORT_EXTENDED_LINEAR: Tolerance = Tolerance {
     ..Tolerance::BASE
 };
 
+/// The extended-range (HDR) rendition of the preview, in half floats.
+pub(crate) const PREVIEW_EXTENDED_LINEAR: Tolerance = Tolerance {
+    name: "PREVIEW_EXTENDED_LINEAR",
+    measure: Measure::Tolerance {
+        absolute: 1.0e-4,
+        relative: 2.0e-3,
+    },
+    reason: "EXPORT_EXTENDED_LINEAR, plus RGBA16F storage, which rounds by up to about 0.1% \
+             (including device truncation).",
+    source: "#359",
+    ..EXPORT_EXTENDED_LINEAR
+};
+
 /// The gain map of a gain-map export, in 8-bit map codes.
 pub(crate) const GAIN_MAP: Tolerance = Tolerance {
     name: "GAIN_MAP",
