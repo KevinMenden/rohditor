@@ -251,6 +251,7 @@ fn comparison_costs_no_sensor_development_at_24_mp() {
     let mut lanes = Lanes::with_frame(large_frame(fake_frame(), 6000, 4000));
     let edit_with = |exposure: f32| {
         let mut recipe = default_recipe(None);
+        recipe.raw.highlights.method = HighlightMethod::Clip;
         recipe.light.exposure_ev = exposure;
         recipe
     };

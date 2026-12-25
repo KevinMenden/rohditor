@@ -143,7 +143,7 @@ async fn set_parameters_saves_absolute_and_relative_changes() {
             "light.exposure": {"add": 0.3},
             "white-balance.temperature": 6500,
             "light.contrast": 5,
-            "highlight-reconstruction.detection-threshold": 0.9,
+            "highlight-reconstruction.clip-threshold": 0.9,
             "light.sparkle": 1,
         },
     });
@@ -158,10 +158,10 @@ async fn set_parameters_saves_absolute_and_relative_changes() {
         // Clamped to the range.
         assert_eq!(photo["values"]["light.contrast"], 1.0);
         assert_eq!(photo["adjusted"], json!(["light.contrast"]));
-        // The Opposed threshold does nothing while the Clip method is selected.
+        // The Clip threshold does nothing while the Opposed method is selected.
         assert_eq!(
             photo["no_effect"],
-            json!(["highlight-reconstruction.detection-threshold"])
+            json!(["highlight-reconstruction.clip-threshold"])
         );
         assert_eq!(
             photo["ignored"],

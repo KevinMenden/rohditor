@@ -65,7 +65,7 @@ pub(crate) fn fully_edited() -> EditRecipe {
     recipe.rendering.profile = RenderingProfileSelection::MATCHED;
     recipe.rendering.camera_tone = Some(CameraTone::static_fallback());
 
-    recipe.raw.highlights.method = HighlightMethod::Opposed;
+    recipe.raw.highlights.method = HighlightMethod::Clip;
     recipe.raw.highlights.clip.threshold = 0.91;
     recipe.raw.highlights.opposed.detection_threshold = 0.93;
 

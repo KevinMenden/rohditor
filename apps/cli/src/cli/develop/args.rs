@@ -114,7 +114,7 @@ pub(in crate::cli) struct DevelopArguments {
     pub(in crate::cli) lut_amount: f32,
 
     /// RAW-stage highlight handling.
-    #[arg(long, value_enum, default_value_t = CliHighlightMethod::Clip)]
+    #[arg(long, value_enum, default_value_t = CliHighlightMethod::Opposed)]
     pub(in crate::cli) highlight_reconstruction: CliHighlightMethod,
 
     /// Effective normalized white threshold for highlight clipping (0.5 to 1.5);

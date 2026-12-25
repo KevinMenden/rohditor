@@ -439,7 +439,10 @@ mod tests {
             panic!("expected develop command");
         };
         assert!(matches!(demosaic, CliDemosaic::Amaze));
-        assert!(matches!(highlight_reconstruction, CliHighlightMethod::Clip));
+        assert!(matches!(
+            highlight_reconstruction,
+            CliHighlightMethod::Opposed
+        ));
     }
 
     #[test]

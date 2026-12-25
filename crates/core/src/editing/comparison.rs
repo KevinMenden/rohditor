@@ -82,7 +82,7 @@ mod tests {
             temperature: 7_100.0,
             tint: 0.15,
         };
-        recipe.raw.highlights.method = HighlightMethod::Opposed;
+        recipe.raw.highlights.method = HighlightMethod::Clip;
         recipe.noise_reduction.luminance = 0.4;
         recipe.optics.profile = LensProfileSelection::Off;
         recipe.geometry.crop = Some(NormalizedCropRect {

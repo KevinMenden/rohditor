@@ -144,25 +144,25 @@ fn the_highlight_method_is_chosen_and_has_its_own_threshold() {
     const DETECTION: &str = "adjustment:HighlightDetectionThreshold";
     let method = |harness: &mut Harness| recipe(harness).raw.highlights.method;
     harness.click("section:HighlightReconstruction");
-    assert_eq!(method(&mut harness), HighlightMethod::Clip);
-    harness.find(CLIP);
-    assert_eq!(harness.lookup(DETECTION), None);
+    assert_eq!(method(&mut harness), HighlightMethod::Opposed);
+    harness.find(DETECTION);
+    assert_eq!(harness.lookup(CLIP), None);
 
     harness.click("dropdown:highlight-method");
-    harness.click("menu:Reconstruct");
-    assert_eq!(method(&mut harness), HighlightMethod::Opposed);
-    assert_eq!(harness.lookup(CLIP), None);
-    let start = harness.find(DETECTION).center();
+    harness.click("menu:Clip");
+    assert_eq!(method(&mut harness), HighlightMethod::Clip);
+    assert_eq!(harness.lookup(DETECTION), None);
+    let start = harness.find(CLIP).center();
     harness.press(start, 1);
     harness.drag_to(start - point(px(30.0), px(0.0)));
     harness.release(start - point(px(30.0), px(0.0)));
     let highlights = recipe(&mut harness).raw.highlights;
-    assert!(highlights.opposed.detection_threshold < 1.0);
-    assert_eq!(highlights.clip.threshold, 1.0);
+    assert!(highlights.clip.threshold < 1.0);
+    assert_eq!(highlights.opposed.detection_threshold, 1.0);
     harness.wait_until("the edited preview", settled);
     harness.capture("highlights");
     harness.keys("secondary-z secondary-z");
-    assert_eq!(method(&mut harness), HighlightMethod::Clip);
+    assert_eq!(method(&mut harness), HighlightMethod::Opposed);
 
     // By palette, and by keyboard in the panel: it stops at the dropdown.
     harness.keys("secondary-shift-p");
@@ -183,7 +183,7 @@ fn the_highlight_method_is_chosen_and_has_its_own_threshold() {
     harness.keys("secondary-f escape");
     harness.click("toggle:edited-only");
     harness.click("button:reset-HighlightReconstruction");
-    assert_eq!(method(&mut harness), HighlightMethod::Clip);
+    assert_eq!(method(&mut harness), HighlightMethod::Opposed);
 }
 
 #[test]

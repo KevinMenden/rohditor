@@ -65,7 +65,9 @@ fn site_chroma(truth: [f32; 3], channel: usize, value: f32) -> f32 {
 /// This pins how much, measured 2026-12-24.
 #[test]
 fn sites_that_were_not_raised_stay_close_to_the_chroma_of_clip() {
-    for (spec, limit) in [(scenes::SPECULARS, 0.26), (scenes::BORDER_CLIP, 0.001)] {
+    // In the order of `scenes::ALL`.
+    let limits: [f32; scenes::ALL.len()] = [0.005, 0.006, 0.001, 0.23, 0.22, 0.27, 0.001, 0.26];
+    for (spec, limit) in scenes::ALL.into_iter().zip(limits) {
         for sat in scenes::SAT_LEVELS {
             let scene = generator::generate(&spec, sat);
             let mask = rohditor_highlight::detect_opposed(&scene.mosaic, detection_levels(sat))

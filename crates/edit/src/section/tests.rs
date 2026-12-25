@@ -339,7 +339,7 @@ fn blend_mixes_numbers_and_switches_flags_inside_one_section() {
         &[RecipeSection::HighlightReconstruction],
         0.6,
     );
-    assert_eq!(above.raw.highlights.method, HighlightMethod::Opposed);
+    assert_eq!(above.raw.highlights.method, HighlightMethod::Clip);
 }
 
 #[test]

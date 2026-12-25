@@ -9,9 +9,12 @@
 //!
 //! - **local**: clean candidate cells within [`LAST_RADIUS`] cells of the
 //!   site, accurate near the edge of a clipped region;
-//! - **region**: a robust statistic over the clean border ring of the
-//!   site's clipped region (see [`crate::regions`] and
-//!   [`crate::region_correction`]), falling back to an image-wide pool.
+//! - **region**: a robust statistic over the site's clipped region (see
+//!   [`crate::regions`]). With one surviving channel it comes first from the
+//!   band of the region where only one channel is clipped (see
+//!   [`crate::interior_evidence`]); otherwise from the region's clean border
+//!   ring (see [`crate::region_correction`]), falling back to an image-wide
+//!   pool.
 //!
 //! Near the border the local value dominates; deeper inside, where the local
 //! search runs out of candidates, the region value takes over, with a
