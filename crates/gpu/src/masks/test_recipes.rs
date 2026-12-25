@@ -34,6 +34,23 @@ pub(crate) fn colored_frame(width: usize, height: usize, orientation: Orientatio
     frame
 }
 
+/// [`colored_frame`] with noise that the detail stage has something to do on.
+pub(crate) fn noisy_frame(width: usize, height: usize, orientation: Orientation) -> RawFrame {
+    let mut frame = colored_frame(width, height, orientation);
+    let mut state = 0x9e37_79b9_u32;
+    frame.mosaic = (frame.mosaic.iter())
+        .map(|&value| {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            let noise = (state as f32 / u32::MAX as f32 - 0.5) * 60.0 * f32::from(value).sqrt();
+            (f32::from(value) + noise).clamp(0.0, 65_535.0) as u16
+        })
+        .collect::<Vec<_>>()
+        .into();
+    frame
+}
+
 fn point(x: f32, y: f32) -> MaskPoint {
     MaskPoint { x, y }
 }

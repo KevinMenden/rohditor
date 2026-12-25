@@ -8,8 +8,8 @@ use rohditor_core::{
 use rohditor_edit::EditRecipe;
 use rohditor_image::Orientation;
 
-use super::tests::{gpu_export, noisy_frame, overlapping_layers, processors};
-use crate::masks::test_recipes::with_unique_ids;
+use super::tests::{gpu_export, overlapping_layers, processors};
+use crate::masks::test_recipes::{noisy_frame, with_unique_ids};
 use crate::preview::test_support::{gpu_test_guard, neutral_recipe};
 
 /// No local detail, one copy and two.

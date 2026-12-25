@@ -7,19 +7,21 @@ use rohditor_core::{
     PreviewOptions, RenderOptions, local_detail_variants,
 };
 use rohditor_edit::{
-    EditRecipe, LensProfileSelection, LocalDetail, LocalSettings, MaskLayer, MaskMode, MaskShape,
-    NormalizedCropRect,
+    EditRecipe, LensProfileSelection, LocalDetail, LocalSettings, LuminanceRange, MaskLayer,
+    MaskMode, MaskShape, NormalizedCropRect,
 };
 use rohditor_image::Orientation;
 use rohditor_raw::RawFrame;
 
 use super::*;
 use crate::masks::test_recipes::{
-    brush, colored_frame, component, layer, linear, luminance, radial, with_unique_ids,
+    brush, component, layer, linear, luminance, noisy_frame, radial, with_unique_ids,
 };
 use crate::preview::test_support::{gpu_test_guard, neutral_recipe, retouch_spots};
 use crate::test_support::Comparison;
-use crate::test_support::tolerances::{DISPLAY, export};
+use crate::test_support::tolerances::{
+    DISPLAY, EXPORT_STRAIGHTENED_8_BIT, LOCAL_MATCHES_GLOBAL_DETAIL, export,
+};
 use crate::{GpuExportProcessor, GpuPreviewProcessor, GpuSensorProcessor, GpuSpatialProcessor};
 
 const FIXTURE: (usize, usize) = (301, 197);
@@ -90,23 +92,6 @@ impl Processors {
             .expect("fit render");
         self.preview.readback_display(&frame).expect("readback")
     }
-}
-
-/// [`colored_frame`] with noise that the detail stage has something to do on.
-pub(super) fn noisy_frame(width: usize, height: usize, orientation: Orientation) -> RawFrame {
-    let mut frame = colored_frame(width, height, orientation);
-    let mut state = 0x9e37_79b9_u32;
-    frame.mosaic = (frame.mosaic.iter())
-        .map(|&value| {
-            state ^= state << 13;
-            state ^= state >> 17;
-            state ^= state << 5;
-            let noise = (state as f32 / u32::MAX as f32 - 0.5) * 60.0 * f32::from(value).sqrt();
-            (f32::from(value) + noise).clamp(0.0, 65_535.0) as u16
-        })
-        .collect::<Vec<_>>()
-        .into();
-    frame
 }
 
 fn detail(luminance_noise: f32, chroma_noise: f32, moire: i8, sharpening: f32) -> LocalDetail {
@@ -307,19 +292,49 @@ fn exports_with_optics_geometry_and_resizing_match_the_cpu() {
 /// color of the photo and of its copies, so the two differ a little at strong detail.
 #[test]
 #[ignore = "requires a GPU adapter; local detail in a straightened export against the CPU reference"]
-fn copies_follow_a_straightened_photo() {
+fn straightened_exports_stay_close_to_the_cpu() {
     let _guard = gpu_test_guard();
     let mut gpu = processors().export;
     let frame = noisy_frame(FIXTURE.0, FIXTURE.1, Orientation::Normal);
     let depth = OutputBitDepth::Eight;
-    let [without, with] = [Vec::new(), overlapping_layers()].map(|layers| {
-        let mut recipe = recipe_with(layers);
-        recipe.geometry.straighten_degrees = 3.0;
-        let actual = gpu_export(&mut gpu, &frame, &recipe, depth, FULL).expect("GPU export");
-        Comparison::exports(&actual.image, &cpu_export(&frame, &recipe, depth, FULL))
+    let mut recipe = recipe_with(overlapping_layers());
+    recipe.geometry.straighten_degrees = 3.0;
+    let actual = gpu_export(&mut gpu, &frame, &recipe, depth, FULL).expect("GPU export");
+    let comparison = Comparison::exports(&actual.image, &cpu_export(&frame, &recipe, depth, FULL));
+    eprintln!("{}", comparison.report("straightened"));
+    comparison.assert_within("straightened", &EXPORT_STRAIGHTENED_8_BIT);
+}
+
+/// A copy blended in over the whole photo is the photo with that setting, sampled at the same
+/// fractional positions. Comparing two GPU exports leaves out where the CPU resamples.
+#[test]
+#[ignore = "requires a GPU adapter; a straightened copy against the same global noise reduction"]
+fn a_straightened_copy_matches_the_same_global_setting() {
+    let _guard = gpu_test_guard();
+    let mut gpu = processors().export;
+    let frame = noisy_frame(FIXTURE.0, FIXTURE.1, Orientation::Normal);
+    let depth = OutputBitDepth::Sixteen;
+    let everywhere = MaskShape::Luminance(LuminanceRange {
+        low: 0.0,
+        high: 1.0,
+        feather_low: 0.0,
+        feather_high: 0.0,
     });
-    eprintln!("{}\n{}", without.report("without"), with.report("with"));
-    with.assert("straightened", with.mean() < without.mean() + 0.5);
+    let local = recipe_with(vec![detail_layer(everywhere, detail(0.6, 0.0, 0, 0.0))]);
+    let mut global = recipe_with(Vec::new());
+    global.noise_reduction.luminance = 0.6;
+    let untouched = recipe_with(Vec::new());
+    let [local, global, untouched] = [local, global, untouched].map(|mut recipe| {
+        recipe.geometry.straighten_degrees = 3.0;
+        gpu_export(&mut gpu, &frame, &recipe, depth, FULL)
+            .expect("GPU export")
+            .image
+    });
+    let change = Comparison::exports(&global, &untouched);
+    change.assert("noise reduction must act", change.max() >= 2_048.0);
+    let comparison = Comparison::exports(&local, &global);
+    eprintln!("{}", comparison.report("local against global"));
+    comparison.assert_within("local against global", &LOCAL_MATCHES_GLOBAL_DETAIL);
 }
 
 #[test]
