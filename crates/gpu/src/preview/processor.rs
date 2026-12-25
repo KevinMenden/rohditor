@@ -26,6 +26,7 @@ use crate::histogram::{GpuHistogramCounter, GpuHistogramPending};
 use crate::local_detail::{EmptyCopies, FullImages, ReducedImages};
 use crate::lut::LutTable;
 use crate::masks::coverage::{self, BandCoverage, FitCoverage};
+use crate::masks::refine::RefinedMaskStage;
 use crate::masks::tables::{self, MaskTables};
 use crate::presence::{PresenceSource, PresenceStage, PresenceViews};
 use crate::shaders::color_shader;
@@ -62,10 +63,12 @@ pub struct GpuPreviewProcessor {
     /// The global Light tone LUT and the mask tables (`masks.wgsl`).
     pub(crate) adjustment_tables: wgpu::Buffer,
     /// Bound when a recipe has no brushes or raster masks.
-    empty_coverage: wgpu::TextureView,
+    pub(crate) empty_coverage: wgpu::TextureView,
     pub(crate) empty_detail: EmptyCopies,
     /// Brush planes of the fit preview, kept between renders. `render` takes `&self`.
     fit_coverage: Mutex<FitCoverage>,
+    /// Edge-refined mask planes and guided-filter pipelines.
+    pub(crate) refined_masks: RefinedMaskStage,
     /// The LUTs recipes may name, see [`Self::set_luts`].
     luts: LutSet,
     /// The table of the last LUT applied, kept between renders like `fit_coverage`.
@@ -131,6 +134,14 @@ impl GpuPreviewProcessor {
                 compute_entry(12, sampled_plane()),
                 compute_entry(13, sampled_plane()),
                 compute_entry(14, sampled_plane()),
+                compute_entry(
+                    16,
+                    wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2Array,
+                        multisampled: false,
+                    },
+                ),
             ],
         });
         let shaders = PreviewShaders::new(device);
@@ -180,6 +191,7 @@ impl GpuPreviewProcessor {
             empty_coverage: coverage::empty_view(device),
             empty_detail: EmptyCopies::new(device),
             fit_coverage: Mutex::default(),
+            refined_masks: RefinedMaskStage::new(device),
             luts: LutSet::default(),
             lut_table: Mutex::new(LutTable::new(device)),
             presence: PresenceStage::new(device),
@@ -384,6 +396,7 @@ impl GpuPreviewProcessor {
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
         Ok(GpuPreviewSource {
             _memory: Arc::new(memory),
+            id: super::upload::next_source_id(),
             _texture: texture,
             view,
             width,
@@ -442,6 +455,7 @@ impl GpuPreviewProcessor {
             && description.highlight_adjustments().method != rohditor_edit::HighlightMethod::Clip;
         Ok(GpuPreviewSource {
             _memory: preview._memory,
+            id: super::upload::next_source_id(),
             _texture: preview.texture,
             view: preview.view,
             width,
@@ -615,11 +629,20 @@ impl GpuPreviewProcessor {
         cancellation: &CancellationToken,
     ) -> Result<Instant, GpuPreviewError> {
         let planes = self.write_parameters(plan, recipe, output_policy, target.headroom)?;
+        let refined = self.prepare_refined_masks(
+            PresenceSource::Full(plan.images),
+            plan.source_dimensions,
+            recipe,
+            &planes,
+            self.budget,
+            cancellation,
+        )?;
         let presence = self.prepare_presence(
             PresenceSource::Full(plan.images),
             plan.source_dimensions,
             recipe,
             &planes,
+            &refined.view,
             cancellation,
         )?;
         let mut coverage = BandCoverage::new(
@@ -630,7 +653,13 @@ impl GpuPreviewProcessor {
             FULL_OUTPUT_BAND_ROWS,
             self.budget,
         )?;
-        let bands = self.full_band_bindings(plan.images, coverage.view(), &presence.views, target);
+        let bands = self.full_band_bindings(
+            plan.images,
+            coverage.view(),
+            &refined.view,
+            &presence.views,
+            target,
+        );
         let submitted = Instant::now();
         self.run_full_bands(&bands, &mut coverage, plan.output_dimensions, cancellation)?;
         Ok(submitted)
@@ -675,6 +704,7 @@ impl GpuPreviewProcessor {
         &self,
         images: FullImages<'_>,
         coverage: Option<&wgpu::TextureView>,
+        refined: &wgpu::TextureView,
         presence: &PresenceViews,
         target: RenderTarget<'a>,
     ) -> FullBandBindings<'a> {
@@ -690,7 +720,7 @@ impl GpuPreviewProcessor {
         let color = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("full-resolution GPU color bindings"),
             layout: &pipeline.get_bind_group_layout(0),
-            entries: &self.color_entries(coverage, &lut, presence),
+            entries: &self.color_entries(coverage, refined, &lut, presence),
         });
         let output = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("full-resolution GPU display binding"),
@@ -921,16 +951,24 @@ impl GpuPreviewProcessor {
                 plan.source_dimensions,
                 self.budget,
             )?;
+        let refined = self.prepare_fit_refined_masks(
+            plan.images,
+            plan.source_dimensions,
+            &plan.color,
+            recipe,
+            coverage.as_ref(),
+        )?;
         let presence = self.prepare_fit_presence(
             plan.images,
             plan.source_dimensions,
             recipe,
             coverage.as_ref(),
+            &refined,
         )?;
         let lut = self.lut_view();
         let mut entries = plan.images.entries(&self.empty_detail);
         entries.extend_from_slice(target.textures);
-        entries.extend(self.color_entries(coverage.as_ref(), &lut, &presence));
+        entries.extend(self.color_entries(coverage.as_ref(), &refined, &lut, &presence));
         let bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("rohditor GPU preview bind group"),
             layout: &target.pipeline.get_bind_group_layout(0),
@@ -1035,15 +1073,16 @@ impl GpuPreviewProcessor {
         )
     }
 
-    /// Bindings 3 to 11, shared by every pipeline that develops color: parameters, the adjustment,
-    /// base-rendering and profile tables, the mask coverage planes, the LUT ([`Self::lut_view`])
-    /// and the presence textures.
+    /// Bindings 3 to 11 and 16, shared by every pipeline that develops color: parameters, the
+    /// adjustment, base-rendering and profile tables, the mask coverage planes, the LUT
+    /// ([`Self::lut_view`]), the presence textures, and the refined mask planes.
     pub(crate) fn color_entries<'a>(
         &'a self,
         coverage: Option<&'a wgpu::TextureView>,
+        refined: &'a wgpu::TextureView,
         lut: &'a wgpu::TextureView,
         presence: &'a PresenceViews,
-    ) -> [wgpu::BindGroupEntry<'a>; 9] {
+    ) -> [wgpu::BindGroupEntry<'a>; 10] {
         let [haze, clarity, texture] = presence.entries();
         [
             buffer_entry(3, &self.parameters),
@@ -1055,6 +1094,7 @@ impl GpuPreviewProcessor {
             haze,
             clarity,
             texture,
+            view_entry(16, refined),
         ]
     }
 

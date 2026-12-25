@@ -529,11 +529,20 @@ impl GpuExportProcessor {
         if let BandOutput::Extended { headroom } = band_output {
             self.processor.upload_extended_rendering(recipe, headroom)?;
         }
+        let refined = self.processor.prepare_refined_masks(
+            PresenceSource::Full(images),
+            (source_width, source_height),
+            recipe,
+            &planes,
+            MEMORY_BUDGET,
+            cancellation,
+        )?;
         let presence = self.processor.prepare_presence(
             PresenceSource::Full(images),
             (source_width, source_height),
             recipe,
             &planes,
+            &refined.view,
             cancellation,
         )?;
         let target = size.resolve(width, height);
@@ -542,6 +551,7 @@ impl GpuExportProcessor {
                 images,
                 geometry,
                 &planes,
+                &refined,
                 &presence,
                 target,
                 band_output,
@@ -568,6 +578,7 @@ impl GpuExportProcessor {
             .saturating_add(64 * 1024);
         let estimated_gpu_bytes = output_peak
             .saturating_add(coverage.reserved_bytes())
+            .saturating_add(refined.reserved_bytes())
             .saturating_add(presence.reserved_bytes())
             .max(spatial_metrics.estimated_gpu_bytes)
             .max(spatial_metrics.capture.estimated_gpu_bytes);
@@ -629,6 +640,7 @@ impl GpuExportProcessor {
             &self.spatial_pipeline,
             images,
             coverage.view(),
+            &refined.view,
             &presence.views,
         );
         let output_bindings = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -694,6 +706,7 @@ impl GpuExportProcessor {
         pipeline: &wgpu::ComputePipeline,
         images: FullImages<'_>,
         coverage: Option<&wgpu::TextureView>,
+        refined: &wgpu::TextureView,
         presence: &PresenceViews,
     ) -> SharedBindings {
         let device = &self.processor.device;
@@ -701,7 +714,9 @@ impl GpuExportProcessor {
         let color = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("resident export color bindings"),
             layout: &pipeline.get_bind_group_layout(0),
-            entries: &self.processor.color_entries(coverage, &lut, presence),
+            entries: &self
+                .processor
+                .color_entries(coverage, refined, &lut, presence),
         });
         let camera = (self.processor).camera_bindings(&pipeline.get_bind_group_layout(2), images);
         SharedBindings { color, camera }
@@ -809,11 +824,20 @@ impl GpuExportProcessor {
             color.profile_look.as_ref(),
             source.source_dimensions(),
         )?;
+        let refined = self.processor.prepare_refined_masks(
+            PresenceSource::Reduced(images),
+            source.source_dimensions(),
+            recipe,
+            &planes,
+            MEMORY_BUDGET,
+            cancellation,
+        )?;
         let presence = self.processor.prepare_presence(
             PresenceSource::Reduced(images),
             source.source_dimensions(),
             recipe,
             &planes,
+            &refined.view,
             cancellation,
         )?;
         let mut coverage = BandCoverage::new(
@@ -858,7 +882,12 @@ impl GpuExportProcessor {
                 resource: band_parameters.as_entire_binding(),
             },
         ]);
-        entries.extend((self.processor).color_entries(coverage.view(), &lut, &presence.views));
+        entries.extend((self.processor).color_entries(
+            coverage.view(),
+            &refined.view,
+            &lut,
+            &presence.views,
+        ));
         let bindings = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("rohditor export bindings"),
             layout: &self.layout,

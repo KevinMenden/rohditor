@@ -242,6 +242,7 @@ struct Frame<'a> {
     size: (u32, u32),
     sizes: PresenceSizes,
     coverage: FrameCoverage<'a>,
+    refined: &'a wgpu::TextureView,
     pipelines: &'a DevelopPipelines,
 }
 
@@ -259,6 +260,7 @@ impl GpuPreviewProcessor {
         source: PresenceSource<'_>,
         planes: &PresencePlanes,
         coverage: Option<&wgpu::TextureView>,
+        refined: &wgpu::TextureView,
     ) -> Result<(), GpuPreviewError> {
         let mut recorder = Recorder::new(self);
         self.record(
@@ -266,6 +268,7 @@ impl GpuPreviewProcessor {
             source,
             planes,
             FrameCoverage::Whole(coverage),
+            refined,
         )?;
         recorder.submit();
         Ok(())
@@ -277,6 +280,7 @@ impl GpuPreviewProcessor {
         source: PresenceSource<'_>,
         planes: &PresencePlanes,
         shapes: &[&MaskShape],
+        refined: &wgpu::TextureView,
         cancellation: &CancellationToken,
     ) -> Result<(), GpuPreviewError> {
         check_cancel(cancellation)?;
@@ -302,6 +306,7 @@ impl GpuPreviewProcessor {
             source,
             planes,
             FrameCoverage::Bands(&mut coverage),
+            refined,
         )
     }
 
@@ -341,6 +346,7 @@ impl GpuPreviewProcessor {
         source: PresenceSource<'_>,
         planes: &PresencePlanes,
         coverage: FrameCoverage<'_>,
+        refined: &wgpu::TextureView,
     ) -> Result<(), GpuPreviewError> {
         let size = planes.frame;
         let mut frame = Frame {
@@ -348,6 +354,7 @@ impl GpuPreviewProcessor {
             size,
             sizes: PresenceSizes::new(size.0 as usize, size.1 as usize),
             coverage,
+            refined,
             pipelines: self.develop_pipelines(source),
         };
         let sliders = planes.sliders;
@@ -402,7 +409,7 @@ impl GpuPreviewProcessor {
             FrameCoverage::Bands(coverage) => coverage.view(),
         };
         let lut = self.lut_view();
-        let mut entries = Vec::from(self.color_entries(coverage_view, &lut, ready));
+        let mut entries = Vec::from(self.color_entries(coverage_view, frame.refined, &lut, ready));
         if let PresenceSource::Reduced(images) = frame.source {
             entries.extend(images.entries(&self.empty_detail));
         }

@@ -1,6 +1,7 @@
 //! Typed CPU-to-GPU upload preparation and source provenance.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use rohditor_core::{
     CameraProfileKey, CancellationToken, CorrectionComponents, DemosaicedBase, OpticsProvenance,
@@ -14,6 +15,12 @@ use rohditor_image::{CameraCalibration, LinearRgbSpace, Orientation};
 use super::parameters::RenderColor;
 use crate::{GpuPreviewError, GpuSpatialPreview};
 
+static NEXT_SOURCE_ID: AtomicU64 = AtomicU64::new(1);
+
+pub(crate) fn next_source_id() -> u64 {
+    NEXT_SOURCE_ID.fetch_add(1, Ordering::Relaxed)
+}
+
 /// One uploaded, immutable camera-native preview source. White balance and the
 /// camera transform are applied by the downstream shader when the retained
 /// source's RAW-stage semantics allow it; clipped sources pin white balance to
@@ -21,6 +28,8 @@ use crate::{GpuPreviewError, GpuSpatialPreview};
 pub struct GpuPreviewSource {
     // Conservatively retain the upload staging reservation with the source.
     pub(crate) _memory: Arc<crate::memory::Reservation>,
+    /// Monotonic identity for caches keyed by uploaded source contents.
+    pub(crate) id: u64,
     // A texture view does not make the source's ownership explicit. Keep the
     // texture alongside it so the source remains valid for every later edit.
     pub(crate) _texture: wgpu::Texture,
