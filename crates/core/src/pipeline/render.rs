@@ -2,7 +2,7 @@
 
 use super::camera_source::prepare_reconstructed_preview;
 use super::local_detail;
-use super::memory::memory_estimate;
+use super::memory::{LocalWorkHeld, memory_estimate};
 use super::prepare::{
     CpuPreviewWorkspace, DemosaicedBase, ReconstructedPreview, prepare_base,
     prepare_demosaiced_preview, validate_base_recipe,
@@ -305,6 +305,7 @@ impl CpuPipeline {
             geometry.output_dimensions(),
             false,
             local.bytes().saturating_add(kept_bytes),
+            LocalWorkHeld::ThroughOutput,
         )?;
         let retained_peak = base
             .decoded_raw_bytes
@@ -393,6 +394,7 @@ impl CpuPipeline {
             geometry.output_dimensions(),
             false,
             local.bytes(),
+            LocalWorkHeld::ThroughOutput,
         )?;
         let rendered = render_output(
             &mut base.image,
@@ -469,6 +471,7 @@ impl CpuPipeline {
             target,
             sharpening.is_some(),
             local.bytes(),
+            LocalWorkHeld::UntilAdjusted,
         )?;
         let adjustments_started = Instant::now();
         apply_adjustments_with_local(
@@ -480,9 +483,7 @@ impl CpuPipeline {
             &CancellationToken::new(),
         )?;
         base.timings.adjustments = adjustments_started.elapsed();
-        // The local detail copies are blended in; don't hold them through encoding.
-        drop(local);
-        base.local_detail = Vec::new();
+        base.release_local_work(local);
         let output_started = Instant::now();
         // Resize in linear light on the cropped, oriented image; the
         // result is already in output orientation, so encoding uses an
@@ -567,6 +568,7 @@ fn render_base(
         geometry.output_dimensions(),
         false,
         local.bytes(),
+        LocalWorkHeld::ThroughOutput,
     )?;
 
     let rendered = render_output(

@@ -25,4 +25,6 @@ pub(crate) use output::{output_geometry, render_output};
 pub(crate) use retouch::apply as apply_retouch;
 #[cfg(feature = "raw")]
 pub(crate) use smart_preview::developed_long_edge;
+#[cfg(feature = "raw")]
+pub(crate) use working_set::working_set_left;
 pub(crate) use working_set::{dimension_overflow, validate_working_set};

@@ -396,7 +396,7 @@ fn working_set_counts_the_copies() -> Result<(), Box<dyn Error>> {
 
 #[test]
 fn an_export_that_cannot_hold_its_copies_fails_before_allocating_them() {
-    // 48 MP with two copies: 2.3 GiB at the peak, over the 2 GiB limit.
+    // 48 MP with three copies: the finished images alone are over the 2 GiB limit.
     let frame = frame_of(8_000, 6_000);
     let mut recipe = with_layer(
         EditRecipe::default(),
@@ -405,13 +405,15 @@ fn an_export_that_cannot_hold_its_copies_fails_before_allocating_them() {
             ..LocalDetail::default()
         },
     );
-    recipe.local.layers.push(layer(
-        1,
-        LocalDetail {
-            luminance_noise: 0.25,
-            ..LocalDetail::default()
-        },
-    ));
+    for (id, luminance_noise) in [(1, 0.25), (2, 0.75)] {
+        recipe.local.layers.push(layer(
+            id,
+            LocalDetail {
+                luminance_noise,
+                ..LocalDetail::default()
+            },
+        ));
+    }
     assert!(matches!(
         export(&frame, &recipe),
         Err(PipelineError::WorkingSetLimit { .. })

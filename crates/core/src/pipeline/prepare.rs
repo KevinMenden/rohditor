@@ -10,7 +10,7 @@ use super::timings::StageTimings;
 use super::types::{PreviewOptions, RawCropPolicy, RenderOptions};
 use crate::base_render::{
     LocalDetailImage, LocalWork, apply_retouch, dimension_overflow, images_bytes,
-    local_detail_variants, matches_recipe,
+    local_detail_variants, matches_recipe, working_set_left,
 };
 use crate::color::{CameraProfileKey, camera_profile_key, resolve_camera_color};
 use crate::cpu::{
@@ -397,6 +397,15 @@ impl DemosaicedBase {
         )
     }
 
+    /// Frees `local` and what this base keeps for mask layers (developed copies and refined mask
+    /// planes) once the adjustments ran, so an export does not hold them through its output
+    /// ([`LocalWorkHeld::UntilAdjusted`](super::memory::LocalWorkHeld)).
+    pub(super) fn release_local_work(&mut self, local: LocalWork) {
+        drop(local);
+        self.local_detail = Vec::new();
+        self.refined_masks = RefinedMaskCache::default();
+    }
+
     /// This base with the developed copies its recipe's mask layers blend in.
     #[must_use]
     pub fn with_local_detail(mut self, images: Vec<LocalDetailImage>) -> Self {
@@ -700,11 +709,16 @@ fn develop_full_linear(
     let highlight_scratch = developed.highlight_scratch_bytes;
     let demosaic = developed.demosaic;
     let mut linear = developed.demosaiced.at_strength(strength)?;
+    let live = size_of_val(linear.data()).saturating_add(size_of_val(&*frame.mosaic));
     let capture = super::detail::apply(
         &mut linear,
         recipe,
         sensor.demosaic_balance(),
         gains,
+        super::detail::DetailContext {
+            available: working_set_left(live),
+            noise: None,
+        },
         cancellation,
     )?;
 

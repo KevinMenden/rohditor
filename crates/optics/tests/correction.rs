@@ -163,6 +163,57 @@ fn combined_correction_is_bit_identical_across_thread_counts() {
 }
 
 #[test]
+fn correcting_by_channel_gives_the_same_bits_with_a_third_of_the_output() {
+    let service = OpticsService::load_bundled().expect("bundled Lensfun data should load");
+    // The second size is large enough for the table of radial multipliers.
+    for (width, height) in [(16, 12), (640, 426)] {
+        let plan = service
+            .resolve_plan(
+                &query(),
+                ProfileRequest::Automatic,
+                CorrectionComponents {
+                    distortion: true,
+                    vignetting: true,
+                    chromatic_aberration: true,
+                },
+                width,
+                height,
+            )
+            .expect("all-components profile should resolve");
+        // Padded rows, and another pattern in every channel.
+        let row_stride = width * 3 + 2;
+        let pixels = (0..row_stride * height)
+            .map(|index| ((index * 7_919) % 1_009) as f32 / 1_009.0)
+            .collect::<Vec<_>>();
+        let image = LinearRgbImage::new(
+            width,
+            height,
+            row_stride,
+            LinearRgbSpace::CameraNative,
+            pixels,
+        )
+        .expect("test image dimensions should be valid");
+        let whole = plan.clone().apply(image.clone()).expect("correction");
+        let by_channel = plan
+            .execution()
+            .apply_by_channel(image, &NeverCancelled)
+            .expect("correction by channel");
+        for y in 0..height {
+            for x in 0..width {
+                let bits = |image: &LinearRgbImage<f32>| {
+                    image
+                        .pixel(x, y)
+                        .map(|pixel| [0, 1, 2].map(|channel| pixel[channel].to_bits()))
+                };
+                assert_eq!(bits(&by_channel.image), bits(&whole.image), "({x}, {y})");
+            }
+        }
+        assert_eq!(by_channel.output_bytes * 3, whole.output_bytes);
+        assert_eq!(by_channel.provenance, whole.provenance);
+    }
+}
+
+#[test]
 fn cancellation_drops_a_remap_without_publishing_partial_output() {
     let service = OpticsService::load_bundled().expect("bundled Lensfun data should load");
     let plan = service
@@ -203,6 +254,14 @@ fn query() -> OpticsQuery {
         focal_length_mm: Some(35.0),
         aperture_f_number: Some(2.8),
         focus_distance_m: Some(10.0),
+    }
+}
+
+struct NeverCancelled;
+
+impl Cancellation for NeverCancelled {
+    fn is_cancelled(&self) -> bool {
+        false
     }
 }
 

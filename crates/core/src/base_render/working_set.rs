@@ -16,6 +16,12 @@ pub(crate) fn validate_working_set(estimated_bytes: usize) -> Result<(), Pipelin
     }
 }
 
+/// Bytes left for the scratch of a step that runs next to `held_bytes` of live buffers.
+#[cfg(feature = "raw")]
+pub(crate) const fn working_set_left(held_bytes: usize) -> usize {
+    CPU_WORKING_SET_LIMIT_BYTES.saturating_sub(held_bytes)
+}
+
 pub(crate) fn dimension_overflow(width: usize, height: usize) -> PipelineError {
     PipelineError::InvalidDimensions {
         width,

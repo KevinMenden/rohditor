@@ -29,6 +29,14 @@ pub struct CorrectionResult {
     pub scratch_bytes: usize,
 }
 
+/// What a correction that moves pixels holds next to its input.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum OutputBuffer {
+    Image,
+    /// One color channel at a time.
+    Channel,
+}
+
 impl LensCorrectionPlan {
     /// Apply a plan without cancellation.
     pub fn apply(self, image: LinearRgbImage<f32>) -> Result<CorrectionResult, OpticsError> {
@@ -52,7 +60,18 @@ impl crate::OpticsExecution {
         image: LinearRgbImage<f32>,
         cancellation: &dyn Cancellation,
     ) -> Result<CorrectionResult, OpticsError> {
-        self.apply_inner(image, cancellation, None)
+        self.apply_inner(image, cancellation, None, OutputBuffer::Image)
+    }
+
+    /// [`Self::apply_cancellable`] with a third of its output memory: the image is resampled one
+    /// color channel at a time and written back in place. The result is bit-identical. It is
+    /// slower, because the coordinates are computed again for every channel.
+    pub fn apply_by_channel(
+        &self,
+        image: LinearRgbImage<f32>,
+        cancellation: &dyn Cancellation,
+    ) -> Result<CorrectionResult, OpticsError> {
+        self.apply_inner(image, cancellation, None, OutputBuffer::Channel)
     }
 
     /// Test seam: run one apply with an externally supplied radial table, so
@@ -64,7 +83,7 @@ impl crate::OpticsExecution {
         cancellation: &dyn Cancellation,
         radial: &RadialMultipliers,
     ) -> Result<CorrectionResult, OpticsError> {
-        self.apply_inner(image, cancellation, Some(radial))
+        self.apply_inner(image, cancellation, Some(radial), OutputBuffer::Image)
     }
 
     fn apply_inner(
@@ -72,6 +91,7 @@ impl crate::OpticsExecution {
         mut image: LinearRgbImage<f32>,
         cancellation: &dyn Cancellation,
         forced_radial: Option<&RadialMultipliers>,
+        buffer: OutputBuffer,
     ) -> Result<CorrectionResult, OpticsError> {
         if image.space() != LinearRgbSpace::CameraNative
             || image.width() != self.width
@@ -86,28 +106,9 @@ impl crate::OpticsExecution {
         if self.provenance.applied.vignetting {
             apply_vignetting(&mut image, self, cancellation)?;
         }
+        let mut output_bytes = 0;
+        let mut scratch_bytes = 0;
         if self.provenance.applied.distortion || self.provenance.applied.chromatic_aberration {
-            let elements = self
-                .width
-                .checked_mul(self.height)
-                .and_then(|pixels| pixels.checked_mul(3))
-                .ok_or(OpticsError::Allocation {
-                    elements: usize::MAX,
-                })?;
-            let data =
-                allocate_zeroed_f32(elements).map_err(|_| OpticsError::Allocation { elements })?;
-            let mut output = LinearRgbImage::new(
-                self.width,
-                self.height,
-                self.width * 3,
-                LinearRgbSpace::CameraNative,
-                data,
-            )
-            .map_err(|error| OpticsError::Correction {
-                reason: error.to_string(),
-            })?;
-            let input = image.data();
-            let output_row_stride = output.row_stride();
             // The radial-LUT branch is chosen once per apply, before the row
             // loop, so a partially LUT-applied frame is impossible. An invalid
             // (or forced-invalid) table keeps the authority loop byte-for-byte.
@@ -122,99 +123,157 @@ impl crate::OpticsExecution {
                     built.as_ref().filter(|table| table.guard.is_none())
                 }
             };
-            if let Some(table) = radial {
-                output
-                    .data_mut()
-                    .par_chunks_mut(output_row_stride)
-                    .enumerate()
-                    .try_for_each(|(y, row)| -> Result<(), OpticsError> {
-                        if cancellation.is_cancelled() {
-                            return Err(OpticsError::Cancelled);
-                        }
-                        let input_y = self.input_coordinate_y(y) as f32;
-                        for x in 0..self.width {
-                            let input_x = self.input_coordinate_x(x) as f32;
-                            let multipliers = table.lookup(input_x.hypot(input_y));
-                            for channel in 0..3 {
-                                // The authority's exact post-multiply step
-                                // (shared with it via `source_coordinate`):
-                                // f32 multiply, widen, add center, unscale,
-                                // narrow once.
-                                let (source_x, source_y) = self.source_coordinate(
-                                    input_x * multipliers[channel],
-                                    input_y * multipliers[channel],
-                                );
-                                row[x * 3 + channel] = sample_cubic_hoisted(
-                                    input,
-                                    image.row_stride(),
-                                    self.width,
-                                    self.height,
-                                    channel,
-                                    source_x,
-                                    source_y,
-                                )?;
-                            }
-                        }
-                        Ok(())
-                    })?;
-            } else {
-                let sample = if self.extends_edges {
-                    cubic_sample_extended
-                } else {
-                    cubic_sample
-                };
-                output
-                    .data_mut()
-                    .par_chunks_mut(output_row_stride)
-                    .enumerate()
-                    .try_for_each(|(y, row)| -> Result<(), OpticsError> {
-                        if cancellation.is_cancelled() {
-                            return Err(OpticsError::Cancelled);
-                        }
-                        for x in 0..self.width {
-                            let coordinates = map_coordinates_execution(self, x, y)?;
-                            for channel in 0..3 {
-                                row[x * 3 + channel] = sample(
-                                    input,
-                                    image.row_stride(),
-                                    self.width,
-                                    self.height,
-                                    channel,
-                                    coordinates[channel].0,
-                                    coordinates[channel].1,
-                                )?;
-                            }
-                        }
-                        Ok(())
-                    })?;
-            }
-            image = output;
+            output_bytes = match buffer {
+                OutputBuffer::Image => {
+                    image = self.resample_image(&image, radial, cancellation)?;
+                    size_of_val(image.data())
+                }
+                OutputBuffer::Channel => {
+                    self.resample_channels_in_place(&mut image, radial, cancellation)?
+                }
+            };
+            scratch_bytes = self.width.saturating_mul(6 * size_of::<f32>());
         }
-
-        let output_bytes =
-            if self.provenance.applied.distortion || self.provenance.applied.chromatic_aberration {
-                image
-                    .data()
-                    .len()
-                    .saturating_mul(std::mem::size_of::<f32>())
-            } else {
-                0
-            };
-        let scratch_bytes =
-            if self.provenance.applied.distortion || self.provenance.applied.chromatic_aberration {
-                self.width
-                    .checked_mul(6)
-                    .and_then(|elements| elements.checked_mul(std::mem::size_of::<f32>()))
-                    .unwrap_or(usize::MAX)
-            } else {
-                0
-            };
         Ok(CorrectionResult {
             image,
             provenance: self.provenance.clone(),
             output_bytes,
             scratch_bytes,
         })
+    }
+
+    /// The corrected image, in a buffer next to `image`.
+    fn resample_image(
+        &self,
+        image: &LinearRgbImage<f32>,
+        radial: Option<&RadialMultipliers>,
+        cancellation: &dyn Cancellation,
+    ) -> Result<LinearRgbImage<f32>, OpticsError> {
+        let mut data = self.zeroed_samples(3)?;
+        let row_stride = self.width * 3;
+        data.par_chunks_mut(row_stride)
+            .enumerate()
+            .try_for_each(|(y, row)| {
+                self.resample_row::<3>(image, radial, y, 0, row, cancellation)
+            })?;
+        LinearRgbImage::new(
+            self.width,
+            self.height,
+            row_stride,
+            LinearRgbSpace::CameraNative,
+            data,
+        )
+        .map_err(|error| OpticsError::Correction {
+            reason: error.to_string(),
+        })
+    }
+
+    /// Corrects `image` in place and returns the bytes of the one channel held next to it. This
+    /// works because a corrected channel only reads the same channel of the input.
+    fn resample_channels_in_place(
+        &self,
+        image: &mut LinearRgbImage<f32>,
+        radial: Option<&RadialMultipliers>,
+        cancellation: &dyn Cancellation,
+    ) -> Result<usize, OpticsError> {
+        let mut plane = self.zeroed_samples(1)?;
+        let (width, row_stride) = (self.width, image.row_stride());
+        for channel in 0..3 {
+            plane
+                .par_chunks_mut(width)
+                .enumerate()
+                .try_for_each(|(y, row)| {
+                    self.resample_row::<1>(image, radial, y, channel, row, cancellation)
+                })?;
+            image
+                .data_mut()
+                .par_chunks_mut(row_stride)
+                .zip(plane.par_chunks(width))
+                .for_each(|(row, corrected)| {
+                    for (pixel, value) in row.as_chunks_mut::<3>().0.iter_mut().zip(corrected) {
+                        pixel[channel] = *value;
+                    }
+                });
+        }
+        Ok(size_of_val(plane.as_slice()))
+    }
+
+    fn zeroed_samples(&self, channels: usize) -> Result<Vec<f32>, OpticsError> {
+        let elements = self
+            .width
+            .checked_mul(self.height)
+            .and_then(|pixels| pixels.checked_mul(channels))
+            .ok_or(OpticsError::Allocation {
+                elements: usize::MAX,
+            })?;
+        allocate_zeroed_f32(elements).map_err(|_| OpticsError::Allocation { elements })
+    }
+
+    /// Writes the corrected row `y` of the `N` channels from `first_channel` on, interleaved, to
+    /// `row`.
+    fn resample_row<const N: usize>(
+        &self,
+        image: &LinearRgbImage<f32>,
+        radial: Option<&RadialMultipliers>,
+        y: usize,
+        first_channel: usize,
+        row: &mut [f32],
+        cancellation: &dyn Cancellation,
+    ) -> Result<(), OpticsError> {
+        if cancellation.is_cancelled() {
+            return Err(OpticsError::Cancelled);
+        }
+        let input = image.data();
+        let pixels = row.as_chunks_mut::<N>().0.iter_mut().enumerate();
+        if let Some(table) = radial {
+            let input_y = self.input_coordinate_y(y) as f32;
+            for (x, pixel) in pixels {
+                let input_x = self.input_coordinate_x(x) as f32;
+                let multipliers = table.lookup(input_x.hypot(input_y));
+                for (offset, value) in pixel.iter_mut().enumerate() {
+                    let channel = first_channel + offset;
+                    // The authority's exact post-multiply step
+                    // (shared with it via `source_coordinate`):
+                    // f32 multiply, widen, add center, unscale,
+                    // narrow once.
+                    let (source_x, source_y) = self.source_coordinate(
+                        input_x * multipliers[channel],
+                        input_y * multipliers[channel],
+                    );
+                    *value = sample_cubic_hoisted(
+                        input,
+                        image.row_stride(),
+                        self.width,
+                        self.height,
+                        channel,
+                        source_x,
+                        source_y,
+                    )?;
+                }
+            }
+        } else {
+            let sample = if self.extends_edges {
+                cubic_sample_extended
+            } else {
+                cubic_sample
+            };
+            for (x, pixel) in pixels {
+                let coordinates = map_coordinates_execution(self, x, y)?;
+                for (offset, value) in pixel.iter_mut().enumerate() {
+                    let channel = first_channel + offset;
+                    *value = sample(
+                        input,
+                        image.row_stride(),
+                        self.width,
+                        self.height,
+                        channel,
+                        coordinates[channel].0,
+                        coordinates[channel].1,
+                    )?;
+                }
+            }
+        }
+        Ok(())
     }
 }
 

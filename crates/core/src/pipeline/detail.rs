@@ -18,7 +18,9 @@ use rohditor_raw::RawFrame;
 
 use super::detail_contract::DetailContract;
 use super::strips::StripPlan;
-use crate::base_render::{dimension_overflow, validate_working_set as check_working_set};
+use crate::base_render::{
+    dimension_overflow, validate_working_set as check_working_set, working_set_left,
+};
 use crate::{CancellationToken, CaptureSharpeningContract, PipelineError, sharpening};
 use crate::{DetailProvenance, detail_is_active};
 
@@ -46,32 +48,85 @@ impl DetailStage {
     }
 }
 
-/// Peak scratch bytes of the active steps for a `width` x `height` source.
-pub(crate) fn scratch_bytes(
+/// Noise of the input of the detail stage; `None` for an image too small to profile, whose
+/// noise reduction is skipped.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct MeasuredNoise(Option<NoiseProfiles>);
+
+impl MeasuredNoise {
+    pub(super) fn of(
+        image: &LinearRgbImage<f32>,
+        balance: [f32; 3],
+        cancellation: &CancellationToken,
+    ) -> Result<Self, PipelineError> {
+        estimate_noise_profiles(image, balance, &|| cancellation.is_cancelled())
+            .map(Self)
+            .map_err(noise_reduction_error)
+    }
+
+    /// Scratch bytes of the measurement, zero if `recipe` reduces no noise.
+    pub(super) fn scratch_bytes(
+        recipe: &EditRecipe,
+        width: usize,
+        height: usize,
+    ) -> Result<usize, PipelineError> {
+        if !recipe.noise_reduction.is_active() {
+            return Ok(0);
+        }
+        noise_profiles_scratch_bytes(width, height).ok_or_else(|| dimension_overflow(width, height))
+    }
+}
+
+/// What the caller of the detail stage knows about its input and the memory around it.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct DetailContext {
+    /// Bytes the scratch may take next to the live buffers; the filters run in strips to stay
+    /// within it. The result does not depend on it.
+    pub available: usize,
+    /// Set when the noise was measured before, so the stage does not measure it again.
+    pub noise: Option<MeasuredNoise>,
+}
+
+impl DetailContext {
+    /// Peak scratch bytes of the stage for a `width` x `height` source.
+    pub(super) fn scratch_bytes(
+        &self,
+        recipe: &EditRecipe,
+        width: usize,
+        height: usize,
+    ) -> Result<usize, PipelineError> {
+        let filters = filter_scratch_bytes(recipe, width, height, self.available)?;
+        let noise = match self.noise {
+            Some(_) => 0,
+            None => MeasuredNoise::scratch_bytes(recipe, width, height)?,
+        };
+        Ok(filters.max(noise))
+    }
+}
+
+/// Peak scratch bytes of the active filters for a `width` x `height` source, when they may take
+/// `available` bytes.
+pub(super) fn filter_scratch_bytes(
     recipe: &EditRecipe,
     width: usize,
     height: usize,
+    available: usize,
 ) -> Result<usize, PipelineError> {
     let mut peak = 0;
     if recipe.false_color.is_active() {
-        peak = peak.max(false_color_strips(recipe.false_color, width, height)?.scratch_bytes());
-    }
-    if recipe.noise_reduction.is_active() {
-        peak = peak.max(
-            noise_profiles_scratch_bytes(width, height)
-                .ok_or_else(|| dimension_overflow(width, height))?,
-        );
+        let plan = false_color_strips(recipe.false_color, width, height, available)?;
+        peak = peak.max(plan.scratch_bytes());
     }
     if recipe.noise_reduction.chroma_active() {
-        peak = peak.max(chroma_strips(width, height)?.scratch_bytes());
+        peak = peak.max(chroma_strips(width, height, available)?.scratch_bytes());
     }
     if recipe.noise_reduction.luminance_active() {
-        peak = peak.max(luma_strips(width, height)?.scratch_bytes());
+        peak = peak.max(luma_strips(width, height, available)?.scratch_bytes());
     }
     if recipe.capture_sharpening.is_active() {
         // The ceilings do not change the size of the work.
         let capture = CaptureSharpeningContract::new(recipe.capture_sharpening, [1.0; 3])?;
-        peak = peak.max(capture_strips(&capture, width, height)?.scratch_bytes());
+        peak = peak.max(capture_strips(&capture, width, height, available)?.scratch_bytes());
     }
     Ok(peak)
 }
@@ -80,20 +135,26 @@ fn false_color_strips(
     settings: FalseColorSuppression,
     width: usize,
     height: usize,
+    available: usize,
 ) -> Result<StripPlan, PipelineError> {
-    StripPlan::new(width, height, false_color_halo(settings.steps), |rows| {
+    let halo = false_color_halo(settings.steps);
+    StripPlan::new(width, height, halo, available, |rows| {
         false_color_scratch_bytes(width, rows)
     })
 }
 
-fn chroma_strips(width: usize, height: usize) -> Result<StripPlan, PipelineError> {
-    StripPlan::new(width, height, CHROMA_HALO, |rows| {
+fn chroma_strips(
+    width: usize,
+    height: usize,
+    available: usize,
+) -> Result<StripPlan, PipelineError> {
+    StripPlan::new(width, height, CHROMA_HALO, available, |rows| {
         chroma_scratch_bytes(width, rows)
     })
 }
 
-fn luma_strips(width: usize, height: usize) -> Result<StripPlan, PipelineError> {
-    StripPlan::new(width, height, LUMA_HALO, |rows| {
+fn luma_strips(width: usize, height: usize, available: usize) -> Result<StripPlan, PipelineError> {
+    StripPlan::new(width, height, LUMA_HALO, available, |rows| {
         luma_scratch_bytes(width, rows)
     })
 }
@@ -102,8 +163,9 @@ fn capture_strips(
     capture: &CaptureSharpeningContract,
     width: usize,
     height: usize,
+    available: usize,
 ) -> Result<StripPlan, PipelineError> {
-    StripPlan::new(width, height, capture.halo(), |rows| {
+    StripPlan::new(width, height, capture.halo(), available, |rows| {
         sharpening::scratch_bytes(width, rows).ok()
     })
 }
@@ -116,13 +178,10 @@ pub(super) fn validate_working_set(
     recipe.noise_reduction.validate()?;
     recipe.capture_sharpening.validate()?;
     if detail_is_active(recipe) {
-        let scratch = scratch_bytes(recipe, frame.info.width, frame.info.height)?;
-        let bytes = frame
-            .info
-            .width
-            .checked_mul(frame.info.height)
+        let (width, height) = (frame.info.width, frame.info.height);
+        let live = width
+            .checked_mul(height)
             .and_then(|n| n.checked_mul(3 * size_of::<f32>()))
-            .and_then(|n| n.checked_add(scratch))
             .and_then(|n| {
                 frame
                     .mosaic
@@ -130,8 +189,13 @@ pub(super) fn validate_working_set(
                     .checked_mul(size_of::<u16>())
                     .and_then(|raw| n.checked_add(raw))
             })
-            .ok_or_else(|| dimension_overflow(frame.info.width, frame.info.height))?;
-        check_working_set(bytes)?;
+            .ok_or_else(|| dimension_overflow(width, height))?;
+        let context = DetailContext {
+            available: working_set_left(live),
+            noise: None,
+        };
+        let scratch = context.scratch_bytes(recipe, width, height)?;
+        check_working_set(live.saturating_add(scratch))?;
     }
     Ok(())
 }
@@ -146,6 +210,7 @@ pub(super) fn apply(
     recipe: &EditRecipe,
     balance: WhiteBalanceGains,
     gains: WhiteBalanceGains,
+    context: DetailContext,
     cancellation: &CancellationToken,
 ) -> Result<DetailStage, PipelineError> {
     let provenance = DetailProvenance::for_recipe(recipe);
@@ -155,11 +220,11 @@ pub(super) fn apply(
     }
     let mut stage = DetailStage {
         provenance,
-        scratch_bytes: scratch_bytes(recipe, image.width(), image.height())?,
+        scratch_bytes: context.scratch_bytes(recipe, image.width(), image.height())?,
         ..DetailStage::skipped()
     };
     let contract = DetailContract::new(recipe, balance, gains)?;
-    run_steps(image, &contract, cancellation, &mut stage)?;
+    run_steps(image, &contract, context, cancellation, &mut stage)?;
     Ok(stage)
 }
 
@@ -167,19 +232,23 @@ pub(super) fn apply(
 pub(super) fn run_steps(
     image: &mut LinearRgbImage<f32>,
     contract: &DetailContract,
+    context: DetailContext,
     cancellation: &CancellationToken,
     stage: &mut DetailStage,
 ) -> Result<(), PipelineError> {
     let (balance, levels) = (contract.balance(), contract.ceilings());
     let (width, height) = (image.width(), image.height());
+    let available = context.available;
     let settings = contract.noise_reduction();
     // Profile before any step edits the image, so executors that work on
     // tiles can profile once up front too. Images too small to profile skip
     // noise reduction.
     let noise = if settings.is_active() {
         let started = Instant::now();
-        let noise = estimate_noise_profiles(image, balance, &|| cancellation.is_cancelled())
-            .map_err(noise_reduction_error)?;
+        let noise = match context.noise {
+            Some(noise) => noise,
+            None => MeasuredNoise::of(image, balance, cancellation)?,
+        };
         // The profile serves both steps; its time is booked to the first one.
         let first = if settings.chroma_active() {
             &mut stage.chroma_noise_reduction
@@ -187,7 +256,7 @@ pub(super) fn run_steps(
             &mut stage.luminance_noise_reduction
         };
         *first += started.elapsed();
-        noise
+        noise.0
     } else {
         None
     };
@@ -198,19 +267,28 @@ pub(super) fn run_steps(
             balance,
             ceilings: levels,
         };
-        false_color_strips(contract.false_color(), width, height)?.run(image, |window, _| {
-            suppress_false_color(window, params, &|| cancellation.is_cancelled())
-                .map_err(|error| detail_error("false_color", error))
-        })?;
+        false_color_strips(contract.false_color(), width, height, available)?.run(
+            image,
+            |window, _| {
+                suppress_false_color(window, params, &|| cancellation.is_cancelled())
+                    .map_err(|error| detail_error("false_color", error))
+            },
+        )?;
         stage.false_color = started.elapsed();
     }
     if let Some(noise) = noise {
-        reduce_noise(image, settings, balance, levels, noise, cancellation, stage)?;
+        let work = NoiseWork {
+            settings,
+            balance,
+            ceilings: levels,
+            noise,
+        };
+        reduce_noise(image, work, available, cancellation, stage)?;
     }
     let capture = contract.capture();
     if capture.settings().is_active() {
         let started = Instant::now();
-        capture_strips(capture, width, height)?.run(image, |window, first_row| {
+        capture_strips(capture, width, height, available)?.run(image, |window, first_row| {
             capture
                 .apply_cpu(window, cancellation)
                 .map_err(|error| in_image_rows(error, first_row))
@@ -221,17 +299,29 @@ pub(super) fn run_steps(
     Ok(())
 }
 
-/// Chroma, then luminance noise reduction, both driven by the profiles of
-/// the stage input.
-fn reduce_noise(
-    image: &mut LinearRgbImage<f32>,
+/// The settings and measurements both noise filters run with.
+struct NoiseWork {
     settings: NoiseReduction,
     balance: [f32; 3],
     ceilings: [f32; 3],
     noise: NoiseProfiles,
+}
+
+/// Chroma, then luminance noise reduction, both driven by the profiles of
+/// the stage input.
+fn reduce_noise(
+    image: &mut LinearRgbImage<f32>,
+    work: NoiseWork,
+    available: usize,
     cancellation: &CancellationToken,
     stage: &mut DetailStage,
 ) -> Result<(), PipelineError> {
+    let NoiseWork {
+        settings,
+        balance,
+        ceilings,
+        noise,
+    } = work;
     let is_cancelled = || cancellation.is_cancelled();
     let (width, height) = (image.width(), image.height());
     if settings.chroma_active() {
@@ -242,7 +332,7 @@ fn reduce_noise(
             ceilings,
             noise,
         };
-        chroma_strips(width, height)?.run(image, |window, _| {
+        chroma_strips(width, height, available)?.run(image, |window, _| {
             denoise_chroma(window, params, &is_cancelled).map_err(noise_reduction_error)
         })?;
         stage.chroma_noise_reduction += started.elapsed();
@@ -256,7 +346,7 @@ fn reduce_noise(
             ceilings,
             noise: noise.luma,
         };
-        luma_strips(width, height)?.run(image, |window, _| {
+        luma_strips(width, height, available)?.run(image, |window, _| {
             denoise_luma(window, params, &is_cancelled).map_err(noise_reduction_error)
         })?;
         stage.luminance_noise_reduction += started.elapsed();
@@ -312,6 +402,11 @@ mod tests {
     use rohditor_image::LinearRgbSpace;
 
     use super::*;
+
+    const ROOMY: DetailContext = DetailContext {
+        available: usize::MAX,
+        noise: None,
+    };
 
     /// Noise on a colored ramp with hard edges and a blown patch, so every filter has work.
     fn noisy_image(width: usize, height: usize) -> LinearRgbImage<f32> {
@@ -372,7 +467,7 @@ mod tests {
         let settings = FalseColorSuppression { steps: 3 };
         assert_strips_match(
             "false color",
-            false_color_strips(settings, width, height).expect("plan"),
+            false_color_strips(settings, width, height, usize::MAX).expect("plan"),
             |image| {
                 let params = FalseColor {
                     steps: settings.steps,
@@ -384,7 +479,7 @@ mod tests {
         );
         assert_strips_match(
             "chroma noise reduction",
-            chroma_strips(width, height).expect("plan"),
+            chroma_strips(width, height, usize::MAX).expect("plan"),
             |image| {
                 let params = ChromaDenoise {
                     strength: 1.0,
@@ -397,7 +492,7 @@ mod tests {
         );
         assert_strips_match(
             "luminance noise reduction",
-            luma_strips(width, height).expect("plan"),
+            luma_strips(width, height, usize::MAX).expect("plan"),
             |image| {
                 let params = LumaDenoise {
                     strength: 1.0,
@@ -418,7 +513,7 @@ mod tests {
         let capture = CaptureSharpeningContract::new(sharpening, ceilings).expect("contract");
         assert_strips_match(
             "capture sharpening",
-            capture_strips(&capture, width, height).expect("plan"),
+            capture_strips(&capture, width, height, usize::MAX).expect("plan"),
             |image| capture.apply_cpu(image, &CancellationToken::new()),
         );
     }
@@ -433,7 +528,13 @@ mod tests {
         recipe.noise_reduction.chroma = 0.5;
         recipe.noise_reduction.luminance = 0.5;
         recipe.capture_sharpening.enabled = true;
-        let scratch = scratch_bytes(&recipe, width, height).expect("scratch");
+        let context = DetailContext {
+            available: working_set_left(live),
+            noise: None,
+        };
+        let scratch = context
+            .scratch_bytes(&recipe, width, height)
+            .expect("scratch");
         assert!(live + scratch <= crate::CPU_WORKING_SET_LIMIT_BYTES);
     }
 
@@ -470,14 +571,21 @@ mod tests {
 
         // Steps = 0 does no work and leaves the image bit-identical.
         let mut image = input.clone();
-        let stage =
-            apply(&mut image, &EditRecipe::default(), balance, balance, &token).expect("apply");
+        let stage = apply(
+            &mut image,
+            &EditRecipe::default(),
+            balance,
+            balance,
+            ROOMY,
+            &token,
+        )
+        .expect("apply");
         assert!(stage.provenance.is_none());
         assert_eq!(image, input);
 
         let mut recipe = EditRecipe::default();
         recipe.false_color.steps = 1;
-        let stage = apply(&mut image, &recipe, balance, balance, &token).expect("apply");
+        let stage = apply(&mut image, &recipe, balance, balance, ROOMY, &token).expect("apply");
         assert_eq!(
             stage.provenance.and_then(|p| p.false_color),
             Some(recipe.false_color)

@@ -1,7 +1,7 @@
 //! Typed full-resolution camera-native preparation, capture, and CPU completion.
 
-use super::memory::DevelopmentBuffers;
-use super::memory::validate_preview_working_set;
+use super::detail::{DetailContext, MeasuredNoise};
+use super::memory::{DevelopmentBuffers, SpatialWork, validate_preview_working_set};
 use super::neural_frame::NeuralFrame;
 use super::prepare::{
     DemosaicedBase, ReconstructedPreview, highlight_adjustments_match,
@@ -14,7 +14,7 @@ use super::types::{
     CameraSourceIdentity, PreviewOptions, RenderOptions, SpatialCompletionDescription,
     SpatialOptics,
 };
-use crate::base_render::{dimension_overflow, validate_working_set};
+use crate::base_render::{dimension_overflow, validate_working_set, working_set_left};
 use crate::color::{camera_profile_key, resolve_camera_color};
 use crate::cpu::preview_dimensions;
 use crate::demosaic::Demosaiced;
@@ -148,12 +148,38 @@ impl DemosaicedCameraSource {
         })
     }
 
+    /// The noise the detail stage works with. It depends on the demosaiced image alone, so
+    /// sources that differ in their detail settings share it.
+    pub(super) fn measure_noise(
+        &self,
+        cancellation: &CancellationToken,
+    ) -> Result<MeasuredNoise, PipelineError> {
+        let balance = self.demosaic_balance;
+        MeasuredNoise::of(
+            &self.image,
+            [balance.red, balance.green, balance.blue],
+            cancellation,
+        )
+    }
+
     pub fn capture_cpu(
-        mut self,
+        self,
         cancellation: &CancellationToken,
     ) -> Result<CapturedCameraSource, PipelineError> {
-        if crate::detail_is_active(&self.recipe) {
-            let bytes = self
+        self.capture_cpu_beside(0, None, cancellation)
+    }
+
+    /// [`Self::capture_cpu`] while `held_bytes` of other buffers are alive, besides the RAW and
+    /// an image this source shares. `noise` is what [`Self::measure_noise`] found, if it ran.
+    pub(super) fn capture_cpu_beside(
+        mut self,
+        held_bytes: usize,
+        noise: Option<MeasuredNoise>,
+        cancellation: &CancellationToken,
+    ) -> Result<CapturedCameraSource, PipelineError> {
+        let stage = if crate::detail_is_active(&self.recipe) {
+            let (width, height) = (self.image.width(), self.image.height());
+            let live = self
                 .decoded_raw_bytes
                 .checked_add(
                     self.buffer_bytes()
@@ -163,25 +189,20 @@ impl DemosaicedCameraSource {
                             1
                         },
                 )
-                .and_then(|n| {
-                    n.checked_add(
-                        super::detail::scratch_bytes(
-                            &self.recipe,
-                            self.image.width(),
-                            self.image.height(),
-                        )
-                        .ok()?,
-                    )
-                })
-                .ok_or_else(|| dimension_overflow(self.image.width(), self.image.height()))?;
-            validate_working_set(bytes)?;
-        }
-        let stage = if crate::detail_is_active(&self.recipe) {
+                .and_then(|n| n.checked_add(held_bytes))
+                .ok_or_else(|| dimension_overflow(width, height))?;
+            let context = DetailContext {
+                available: working_set_left(live),
+                noise,
+            };
+            let scratch = context.scratch_bytes(&self.recipe, width, height)?;
+            validate_working_set(live.saturating_add(scratch))?;
             super::detail::apply(
                 Arc::make_mut(&mut self.image),
                 &self.recipe,
                 self.demosaic_balance,
                 self.gains,
+                context,
                 cancellation,
             )?
         } else {
@@ -236,6 +257,22 @@ impl CapturedCameraSource {
     pub fn buffer_bytes(&self) -> usize {
         self.source.buffer_bytes()
     }
+
+    #[cfg(test)]
+    pub(super) fn detail_scratch_bytes(&self) -> usize {
+        self.stage.scratch_bytes
+    }
+
+    /// Bytes `source`, which this was captured from, holds next to it. Zero while both share one
+    /// image: completing this capture counts that itself.
+    pub(super) fn bytes_held_by(&self, source: &DemosaicedCameraSource) -> usize {
+        if Arc::ptr_eq(&self.source.image, &source.image) {
+            0
+        } else {
+            source.buffer_bytes()
+        }
+    }
+
     pub fn with_recipe(
         mut self,
         recipe: &EditRecipe,
@@ -291,6 +328,7 @@ impl CpuPipeline {
         complete_camera_source(
             self.optics_service().map(AsRef::as_ref),
             captured,
+            0,
             cancellation,
         )
     }
@@ -508,13 +546,16 @@ pub(super) fn prepare_reconstructed_preview(
     complete_camera_source(
         pipeline.optics_service().map(AsRef::as_ref),
         source.capture_cpu(cancellation)?,
+        0,
         cancellation,
     )
 }
 
+/// `held_bytes` are other live buffers, besides the RAW and an image `captured` shares.
 pub(super) fn complete_camera_source(
     optics: Option<&OpticsService>,
     captured: CapturedCameraSource,
+    held_bytes: usize,
     cancellation: &CancellationToken,
 ) -> Result<ReconstructedPreview, PipelineError> {
     cancellation.checkpoint()?;
@@ -542,9 +583,7 @@ pub(super) fn complete_camera_source(
     } = source;
     // Its full-strength frame may share the image, which would force a copy below.
     drop(neural);
-    // Validate before copy-on-write, optics, or reduction allocate. Two image
-    // buffers cover either optics input/output or a reduction pass. Defringe runs
-    // in place between the two, with one image and its scratch. A retained
+    // Validate before copy-on-write, optics, or reduction allocate. A retained
     // capture cache adds a buffer at the same lifetime.
     let image_bytes = std::mem::size_of_val(full_linear.data());
     let retained_bytes = if Arc::strong_count(&full_linear) > 1 {
@@ -553,17 +592,22 @@ pub(super) fn complete_camera_source(
         0
     };
     let overflow = || dimension_overflow(full_linear.width(), full_linear.height());
-    let optics_scratch = full_linear.width().checked_mul(24).ok_or_else(overflow)?;
-    let defringe_scratch =
-        super::defringe::scratch_bytes(&recipe, full_linear.width(), full_linear.height())?;
-    let completion_peak = image_bytes
-        .checked_add(optics_scratch)
-        .map(|optics| optics.max(defringe_scratch))
-        .and_then(|n| n.checked_add(image_bytes))
-        .and_then(|n| n.checked_add(retained_bytes))
+    let live = image_bytes
+        .checked_add(retained_bytes)
         .and_then(|n| n.checked_add(decoded_raw_bytes))
+        .and_then(|n| n.checked_add(held_bytes))
         .ok_or_else(overflow)?;
-    validate_working_set(completion_peak)?;
+    let source_dimensions = (full_linear.width(), full_linear.height());
+    let defringe_scratch_bytes =
+        super::defringe::scratch_bytes(&recipe, source_dimensions.0, source_dimensions.1)?;
+    let spatial = SpatialWork::plan(
+        source_dimensions,
+        description.optics.execution().is_some(),
+        description.target_dimensions != source_dimensions,
+        defringe_scratch_bytes,
+        working_set_left(live),
+    )?;
+    validate_working_set(live.saturating_add(spatial.bytes))?;
     let full_linear = match Arc::try_unwrap(full_linear) {
         Ok(image) => image,
         Err(image) => {
@@ -583,10 +627,7 @@ pub(super) fn complete_camera_source(
         }
     };
     let recipe = &recipe;
-    let source_width = full_linear.width();
-    let source_height = full_linear.height();
-    let defringe_scratch_bytes =
-        super::defringe::scratch_bytes(recipe, source_width, source_height)?;
+    let (source_width, source_height) = source_dimensions;
     let StageTimings {
         metadata,
         normalization,
@@ -599,6 +640,7 @@ pub(super) fn complete_camera_source(
     let optics_result = crate::optics::apply_execution_cancellable(
         description.optics.execution(),
         full_linear,
+        spatial.optics_by_channel,
         cancellation,
     )?;
     let mut optics = optics_result.image;

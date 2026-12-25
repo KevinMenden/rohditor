@@ -11,7 +11,7 @@ use rayon::prelude::*;
 use rohditor_edit::EditRecipe;
 use rohditor_image::RgbPrimaries;
 
-use super::memory::memory_estimate;
+use super::memory::{LocalWorkHeld, memory_estimate};
 use super::prepare::{CpuPreviewWorkspace, DemosaicedBase, validate_base_recipe};
 use super::render::CpuPipeline;
 use crate::OutputPolicy;
@@ -74,6 +74,7 @@ impl CpuPipeline {
             geometry.output_dimensions(),
             false,
             local.bytes(),
+            LocalWorkHeld::ThroughOutput,
         )?;
         let retained_peak = base
             .decoded_raw_bytes

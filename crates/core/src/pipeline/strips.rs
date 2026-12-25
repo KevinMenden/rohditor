@@ -14,8 +14,7 @@ use crate::PipelineError;
 use crate::base_render::dimension_overflow;
 
 /// Scratch up to which a filter runs over the whole image at once, which is up to a third faster
-/// than strips. Every step then still fits [`crate::CPU_WORKING_SET_LIMIT_BYTES`] next to
-/// its image and the RAW.
+/// than strips, if the working-set limit leaves that much.
 const WHOLE_IMAGE_SCRATCH_BYTES: usize = 1_024 * 1_024 * 1_024;
 /// Scratch of a filter that runs in strips. It leaves room for the image of a 61 MP photo, while
 /// strips stay thick enough that filtering their halos twice costs little.
@@ -31,12 +30,14 @@ pub(super) struct StripPlan {
 }
 
 impl StripPlan {
-    /// `filter_scratch` gives the bytes the filter allocates for an image of that many rows
-    /// (`None` on overflow).
+    /// `available` are the bytes the working-set limit leaves next to the live buffers: less
+    /// memory means strips earlier, and thinner ones. `filter_scratch` gives the bytes the filter
+    /// allocates for an image of that many rows (`None` on overflow).
     pub(super) fn new(
         width: usize,
         height: usize,
         halo: usize,
+        available: usize,
         filter_scratch: impl Fn(usize) -> Option<usize>,
     ) -> Result<Self, PipelineError> {
         Self::with_limits(
@@ -44,8 +45,8 @@ impl StripPlan {
             height,
             halo,
             filter_scratch,
-            WHOLE_IMAGE_SCRATCH_BYTES,
-            STRIP_SCRATCH_BYTES,
+            WHOLE_IMAGE_SCRATCH_BYTES.min(available),
+            STRIP_SCRATCH_BYTES.min(available),
         )
     }
 
@@ -230,6 +231,6 @@ mod tests {
         assert_eq!(plan(20_000, limit(100)), strips);
         // A limit too small for the halo still makes progress.
         assert_eq!(plan(201, 1).rows, 10);
-        assert!(StripPlan::new(usize::MAX, 2, 10, |_| None).is_err());
+        assert!(StripPlan::new(usize::MAX, 2, 10, usize::MAX, |_| None).is_err());
     }
 }
