@@ -14,6 +14,7 @@ mod peek;
 mod retouch;
 mod tools;
 mod views;
+mod window_controls;
 
 #[cfg(test)]
 pub use peek::{HOLD as PEEK_HOLD, REPEAT_GAP as PEEK_REPEAT_GAP};
@@ -976,7 +977,7 @@ impl Render for Workspace {
             )
             .child(self.status_bar(window, cx))
             .child(self.overlays.clone())
-            .children(chrome::resize_edges(window))
+            .children(window_controls::resize_edges(window))
     }
 }
 

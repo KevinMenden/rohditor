@@ -1,9 +1,6 @@
-//! The bars around the content, and the window controls where the desktop leaves them to us.
+//! The bars around the content.
 
-use gpui::{
-    Context, CursorStyle, Decorations, Div, Hsla, IntoElement, MouseButton, ResizeEdge, Role,
-    SharedString, Window, div, img, prelude::*, px,
-};
+use gpui::{Context, Hsla, IntoElement, Role, SharedString, Window, div, img, prelude::*, px};
 use rohditor_core::{HDR_HEADROOM_STOPS_MAX, HDR_HEADROOM_STOPS_MIN};
 use rohditor_engine::catalog::CatalogSource;
 use rohditor_engine::open_document::{BeforeBaseline, OpenDocument, file_name};
@@ -11,8 +8,9 @@ use rohditor_engine::view::ComparisonMode;
 
 use super::Workspace;
 use super::views::MainView;
+use super::window_controls::WindowControls;
 use crate::actions::{
-    ActualPixels, ComparePhotos, CompareWith, Export, OpenSettings, Quit, Redo, SetHdrHeadroom,
+    ActualPixels, ComparePhotos, CompareWith, Export, OpenSettings, Redo, SetHdrHeadroom,
     SwitchComparedPhoto, ToggleAgentPanel, ToggleClipping, ToggleCommandPalette, ToggleComparison,
     ToggleDevelop, ToggleFiles, ToggleFilmstrip, ToggleHdrHeadroom, ToggleLinkedZoom, Undo,
     ZoomToFit,
@@ -29,8 +27,6 @@ use crate::ui::menu::MenuEntry;
 use crate::ui::test_id::TestId as _;
 use crate::viewport::Zoom;
 
-const RESIZE_MARGIN: gpui::Pixels = px(5.0);
-
 impl Workspace {
     pub(super) fn title_bar(
         &self,
@@ -43,9 +39,8 @@ impl Workspace {
         let edits = session.document().map(|document| &document.edits);
         let can_undo = edits.is_some_and(|edits| edits.can_undo()) || session.tool().is_modified();
         let can_redo = edits.is_some_and(|edits| edits.can_redo()) && !session.tool().is_modified();
-        // macOS reports server decorations and draws the traffic lights at the left, except in
-        // full screen, where they are hidden.
-        let own_controls = matches!(window.window_decorations(), Decorations::Client { .. });
+        let controls = WindowControls::of(window);
+        // macOS draws the traffic lights at the left, except in full screen, where they are hidden.
         let traffic_lights = cfg!(target_os = "macos") && !window.is_fullscreen();
         div()
             .id("title-bar")
@@ -56,19 +51,11 @@ impl Workspace {
             .h(TITLE_BAR_HEIGHT)
             .px_2()
             .when(traffic_lights, |bar| bar.pl(TRAFFIC_LIGHTS_WIDTH))
+            .when(controls == WindowControls::Caption, |bar| bar.pr_0())
             .bg(theme.title_bar)
             .border_b_1()
             .border_color(theme.border)
-            .on_mouse_down(MouseButton::Left, |event, window, _| {
-                if event.click_count == 2 && cfg!(target_os = "macos") {
-                    // Zooms or minimizes, as the user chose in the system settings.
-                    window.titlebar_double_click();
-                } else if event.click_count == 2 {
-                    window.zoom_window();
-                } else {
-                    window.start_window_move();
-                }
-            })
+            .map(|bar| controls.moving_window(bar))
             .child(
                 div()
                     .flex()
@@ -92,6 +79,7 @@ impl Workspace {
             .child(
                 div()
                     .flex()
+                    .h_full()
                     .items_center()
                     .gap_1()
                     .child(self.view_switch())
@@ -110,7 +98,7 @@ impl Workspace {
                         Export,
                         session.export_ready() || self.library.read(cx).selected_count() > 1,
                     ))
-                    .when(own_controls, |bar| bar.child(window_controls())),
+                    .children(controls.buttons(window)),
             )
     }
 
@@ -426,75 +414,4 @@ impl Workspace {
             (warnings.join(" "), theme.warning)
         }
     }
-}
-
-fn window_controls() -> impl IntoElement {
-    div()
-        .flex()
-        .items_center()
-        .gap_1()
-        .pl_2()
-        .child(icon_button(
-            "minimize",
-            Icon::Minimize,
-            "Minimize",
-            true,
-            |_, window, _| {
-                window.minimize_window();
-            },
-        ))
-        .child(icon_button(
-            "maximize",
-            Icon::Maximize,
-            "Maximize",
-            true,
-            |_, window, _| {
-                window.zoom_window();
-            },
-        ))
-        .child(command_button("close-window", Icon::Close, Quit, true))
-}
-
-/// Grab areas along the window border, where the desktop does not provide them.
-pub(super) fn resize_edges(window: &Window) -> Vec<Div> {
-    let client = matches!(window.window_decorations(), Decorations::Client { .. });
-    if !client || window.is_maximized() || window.is_fullscreen() {
-        return Vec::new();
-    }
-    let edge = |edge: ResizeEdge, cursor: CursorStyle| {
-        div()
-            .absolute()
-            .cursor(cursor)
-            .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-                window.start_window_resize(edge);
-                cx.stop_propagation();
-            })
-    };
-    let m = RESIZE_MARGIN;
-    vec![
-        edge(ResizeEdge::Top, CursorStyle::ResizeUpDown)
-            .top_0()
-            .left_0()
-            .right_0()
-            .h(m),
-        edge(ResizeEdge::Bottom, CursorStyle::ResizeUpDown)
-            .bottom_0()
-            .left_0()
-            .right_0()
-            .h(m),
-        edge(ResizeEdge::Left, CursorStyle::ResizeLeftRight)
-            .left_0()
-            .top_0()
-            .bottom_0()
-            .w(m),
-        edge(ResizeEdge::Right, CursorStyle::ResizeLeftRight)
-            .right_0()
-            .top_0()
-            .bottom_0()
-            .w(m),
-        edge(ResizeEdge::BottomRight, CursorStyle::ResizeUpLeftDownRight)
-            .right_0()
-            .bottom_0()
-            .size(m * 2.0),
-    ]
 }
