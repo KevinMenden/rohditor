@@ -1,5 +1,7 @@
 //! Typed CPU-to-GPU upload preparation and source provenance.
 
+use std::sync::Arc;
+
 use rohditor_core::{
     CameraProfileKey, CancellationToken, CorrectionComponents, DemosaicedBase, OpticsProvenance,
     ReconstructedPreview, camera_profile_key, resolve_camera_color,
@@ -10,7 +12,7 @@ use rohditor_edit::{
 use rohditor_image::{CameraCalibration, LinearRgbSpace, Orientation};
 
 use super::parameters::RenderColor;
-use crate::GpuPreviewError;
+use crate::{GpuPreviewError, GpuSpatialPreview};
 
 /// One uploaded, immutable camera-native preview source. White balance and the
 /// camera transform are applied by the downstream shader when the retained
@@ -18,7 +20,7 @@ use crate::GpuPreviewError;
 /// the selection used to derive their channel ceilings.
 pub struct GpuPreviewSource {
     // Conservatively retain the upload staging reservation with the source.
-    pub(crate) _memory: crate::memory::Reservation,
+    pub(crate) _memory: Arc<crate::memory::Reservation>,
     // A texture view does not make the source's ownership explicit. Keep the
     // texture alongside it so the source remains valid for every later edit.
     pub(crate) _texture: wgpu::Texture,
@@ -36,6 +38,8 @@ pub struct GpuPreviewSource {
     pub(crate) highlight_camera_profile: CameraProfileKey,
     /// The visible retouch spots already applied to the pixels.
     pub(crate) spots: Vec<RetouchSpot>,
+    /// The same image developed with the detail settings of mask layers.
+    pub(crate) detail_copies: Vec<GpuSpatialPreview>,
 }
 
 impl GpuPreviewSource {
@@ -103,6 +107,7 @@ impl GpuPreviewSource {
         if self.detail != rohditor_core::DetailProvenance::for_recipe(recipe)
             || !rohditor_core::neural_denoise_matches(self.neural_denoise, recipe)
             || !self.spots.iter().eq(recipe.retouch.active_spots())
+            || !self.has_detail_copies(recipe)
         {
             return false;
         }
@@ -162,12 +167,14 @@ impl GpuPreviewSource {
         }
     }
 
-    /// Estimated bytes occupied by the retained RGBA32Float source texture.
+    /// Estimated bytes occupied by the retained RGBA32Float source texture and its local detail
+    /// copies.
     #[must_use]
     pub fn estimated_bytes(&self) -> usize {
         (self.width as usize)
             .saturating_mul(self.height as usize)
             .saturating_mul(16)
+            .saturating_mul(1 + self.detail_copies.len())
     }
 }
 

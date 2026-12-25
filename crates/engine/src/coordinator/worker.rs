@@ -12,11 +12,12 @@ use image::RgbImage;
 use rohditor_core::{
     CancellationToken, CpuPipeline, ExportReport, ExportSettings, HighlightDiagnostics, Histogram,
     MemoryEstimate, OpticsProvenance, OpticsService, PipelineError, PluginSet, PreviewOptions,
-    RenderOptions, StageTimings, embedded_lens_profile, optics_query_from_info,
+    RenderOptions, SpatialCompletionDescription, StageTimings, embedded_lens_profile,
+    optics_query_from_info,
 };
 use rohditor_demosaic::DemosaicAlgorithm;
 use rohditor_edit::EditRecipe;
-use rohditor_gpu::{GpuPreviewError, GpuPreviewFrame, GpuSpatialFullSource, GpuSpatialPreview};
+use rohditor_gpu::{GpuPreviewError, GpuPreviewFrame, GpuSpatialPreview};
 use rohditor_image::{DisplayRgbImage, Orientation, OrientationMap};
 use rohditor_neural::{Backend, UpscaleFactor, Upscaler};
 use rohditor_raw::{RawDecoder, RawFileInfo, RawFrame, RawSession, RawlerDecoder};
@@ -107,8 +108,10 @@ pub enum PreviewResolution {
 #[derive(Debug)]
 pub enum PreparedGpuSource {
     Reduced(GpuSpatialPreview),
+    /// The finished frame. Its camera planes stay with the worker, which alone renders from them:
+    /// held next to the frame too, they would leave no memory to develop a changed photo.
     Full {
-        source: GpuSpatialFullSource,
+        description: SpatialCompletionDescription,
         frame: Box<GpuPreviewFrame>,
     },
 }
@@ -117,21 +120,21 @@ impl PreparedGpuSource {
     fn dimensions(&self) -> (usize, usize) {
         match self {
             Self::Reduced(source) => source.dimensions(),
-            Self::Full { source, .. } => source.dimensions(),
+            Self::Full { description, .. } => description.source_dimensions(),
         }
     }
 
-    fn description(&self) -> &rohditor_core::SpatialCompletionDescription {
+    fn description(&self) -> &SpatialCompletionDescription {
         match self {
             Self::Reduced(source) => source.description(),
-            Self::Full { source, .. } => source.description(),
+            Self::Full { description, .. } => description,
         }
     }
 
     fn optics_provenance(&self) -> Option<&OpticsProvenance> {
         match self {
             Self::Reduced(source) => source.optics_provenance(),
-            Self::Full { source, .. } => source.optics_provenance(),
+            Self::Full { description, .. } => description.optics().provenance(),
         }
     }
 }
@@ -1784,7 +1787,7 @@ fn process_gpu_base(
                 )?;
                 Ok((
                     PreparedGpuSource::Full {
-                        source,
+                        description: source.description().clone(),
                         frame: Box::new(frame),
                     },
                     metrics,

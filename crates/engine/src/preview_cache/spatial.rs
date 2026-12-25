@@ -9,6 +9,10 @@ use rohditor_gpu::{
 };
 use rohditor_neural::ModelId;
 
+#[path = "detail_images.rs"]
+mod detail_images;
+use detail_images::DetailImage;
+
 const CACHE_BUDGET: usize = 768 * 1024 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -97,6 +101,8 @@ pub(super) struct SpatialCache {
     sensor_source: Option<(CaptureKey, rohditor_gpu::GpuDevelopedSource)>,
     /// Never kept next to `gpu_captured` or `sensor_source`: see [`Self::retouch_full`].
     retouched: Option<RetouchedSource>,
+    /// Only filled for a recipe with local detail.
+    detail_images: Vec<DetailImage>,
     sensor: Option<rohditor_gpu::GpuSensorProcessor>,
     gpu: Option<GpuSpatialProcessor>,
     gpu_display: Option<GpuPreviewProcessor>,
@@ -135,12 +141,14 @@ impl SpatialCache {
         self.gpu_captured = None;
         self.sensor_source = None;
         self.retouched = None;
+        self.detail_images.clear();
         self.recovery = None;
     }
     pub fn release_gpu_images(&mut self) {
         self.gpu_captured = None;
         self.sensor_source = None;
         self.retouched = None;
+        self.detail_images.clear();
         self.gpu_display = None;
         self.recovery = None;
     }
@@ -194,6 +202,7 @@ impl SpatialCache {
         self.gpu = None;
         self.sensor_source = None;
         self.retouched = None;
+        self.detail_images.clear();
         let key = PreCaptureKey::new(keys, options, recipe);
         if self.source.as_ref().is_some_and(|(k, _)| k != &key) {
             self.source = None;
@@ -278,7 +287,8 @@ impl SpatialCache {
         keys: &PreviewCacheKeys,
         cancellation: &CancellationToken,
     ) -> Result<(GpuSpatialPreview, SpatialMetrics), GpuPreviewError> {
-        let result = self.prepare_gpu_inner(cpu, frame, recipe, options, keys, cancellation, false);
+        let result =
+            self.prepare_gpu_images(cpu, frame, recipe, options, keys, cancellation, false);
         self.record_gpu_result(&result);
         result.map(|(source, metrics)| match source {
             PreparedSpatial::Preview(preview) => (preview, metrics),
@@ -296,7 +306,7 @@ impl SpatialCache {
         keys: &PreviewCacheKeys,
         cancellation: &CancellationToken,
     ) -> Result<(GpuSpatialFullSource, SpatialMetrics), GpuPreviewError> {
-        let result = self.prepare_gpu_inner(cpu, frame, recipe, options, keys, cancellation, true);
+        let result = self.prepare_gpu_images(cpu, frame, recipe, options, keys, cancellation, true);
         self.record_gpu_result(&result);
         result.map(|(source, metrics)| match source {
             PreparedSpatial::Full(source) => (source, metrics),
@@ -351,6 +361,8 @@ impl SpatialCache {
         result
     }
 
+    /// The source for `recipe` without the copies that mask layers blend in, see
+    /// [`Self::prepare_gpu_images`].
     #[allow(clippy::too_many_arguments)]
     fn prepare_gpu_inner(
         &mut self,
@@ -661,6 +673,7 @@ impl SpatialCache {
             self.gpu_captured = None;
             self.sensor_source = None;
             self.retouched = None;
+            self.detail_images.clear();
             if !error.is_routing() {
                 self.sensor = None;
                 self.gpu = None;
@@ -670,9 +683,49 @@ impl SpatialCache {
     }
 }
 
+/// A clone shares the pixels on the GPU.
+#[derive(Clone)]
 enum PreparedSpatial {
     Preview(GpuSpatialPreview),
     Full(GpuSpatialFullSource),
+}
+
+impl PreparedSpatial {
+    const fn is_full_resolution(&self) -> bool {
+        matches!(self, Self::Full(_))
+    }
+
+    fn estimated_bytes(&self) -> u64 {
+        match self {
+            Self::Preview(preview) => preview.estimated_bytes(),
+            Self::Full(source) => source.estimated_bytes(),
+        }
+    }
+
+    /// This image with `copies` of the same kind, see [`GpuSpatialPreview::with_detail_copies`].
+    fn with_detail_copies(
+        self,
+        copies: impl Iterator<Item = Self>,
+    ) -> Result<Self, GpuPreviewError> {
+        match self {
+            Self::Preview(preview) => {
+                let copies = copies.filter_map(|copy| match copy {
+                    Self::Preview(copy) => Some(copy),
+                    Self::Full(_) => None,
+                });
+                preview
+                    .with_detail_copies(copies.collect())
+                    .map(Self::Preview)
+            }
+            Self::Full(source) => {
+                let copies = copies.filter_map(|copy| match copy {
+                    Self::Full(copy) => Some(copy),
+                    Self::Preview(_) => None,
+                });
+                source.with_detail_copies(copies.collect()).map(Self::Full)
+            }
+        }
+    }
 }
 
 fn gpu_error(error: PipelineError) -> GpuPreviewError {

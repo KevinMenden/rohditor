@@ -34,6 +34,8 @@ pub use memory::{GpuMemoryReservations, gpu_memory_reservations};
 mod capture;
 mod clipping;
 mod histogram;
+mod local_detail;
+pub use local_detail::full_resolution_detail_variants;
 mod lut;
 mod masks;
 pub use capture::{CaptureMetrics, GpuCaptureProcessor, GpuCaptureResult};

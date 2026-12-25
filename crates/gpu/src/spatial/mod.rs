@@ -18,7 +18,7 @@ mod retouch;
 mod retouch_tests;
 pub(crate) mod source;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 pub(crate) mod working_base;
 
 pub use source::{GpuCapturedSource, GpuSpatialFullSource, GpuSpatialPreview};
@@ -35,6 +35,22 @@ pub struct SpatialMetrics {
     pub readback_bytes: u64,
     pub estimated_gpu_bytes: u64,
     pub submissions: u32,
+}
+
+impl SpatialMetrics {
+    /// Add the cost of a local detail copy, developed while `resident_bytes` of the source it
+    /// belongs to and of earlier copies stayed on the GPU.
+    pub fn add_detail_copy(&mut self, copy: &Self, resident_bytes: u64) {
+        self.capture.total += copy.capture.total;
+        self.upload += copy.upload;
+        self.spatial += copy.spatial;
+        self.retouch += copy.retouch;
+        self.uploaded_bytes += copy.uploaded_bytes;
+        self.readback_bytes += copy.readback_bytes;
+        self.submissions += copy.submissions;
+        self.estimated_gpu_bytes =
+            (self.estimated_gpu_bytes).max(resident_bytes.saturating_add(copy.estimated_gpu_bytes));
+    }
 }
 
 /// Ordered executor for capture residency, optics, and exact preview reduction.
@@ -57,7 +73,14 @@ impl GpuSpatialProcessor {
         let scopes = crate::error_scopes::ErrorScopes::push(device);
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("GPU optics and exact area reduction"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("spatial.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(
+                concat!(
+                    include_str!("spatial.wgsl"),
+                    "\n",
+                    include_str!("camera_planes.wgsl")
+                )
+                .into(),
+            ),
         });
         let horizontal_pipeline =
             device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
@@ -240,6 +263,7 @@ impl GpuSpatialProcessor {
             planes: std::sync::Arc::clone(&source.planes),
             description,
             working: None,
+            detail_copies: Vec::new(),
         })
     }
 }

@@ -9,9 +9,7 @@
 use rohditor_core::LutSet;
 use rohditor_demosaic::DemosaicAlgorithm;
 use rohditor_edit::{EditRecipe, OpticsAdjustments};
-use rohditor_gpu::{
-    GpuCapabilities, GpuPreviewFrame, GpuPreviewProcessor, GpuPreviewSource, GpuSpatialFullSource,
-};
+use rohditor_gpu::{GpuCapabilities, GpuPreviewFrame, GpuPreviewProcessor, GpuPreviewSource};
 use tracing::info;
 
 use crate::coordinator::PreviewResolution;
@@ -81,17 +79,18 @@ impl GpuRuntime {
     }
 }
 
-/// The resident GPU source a document renders from.
+/// What a document's displayed GPU frame was rendered from.
 pub enum GpuDocumentSource {
     Reduced(Box<GpuPreviewSource>),
-    Full(Box<GpuSpatialFullSource>),
+    /// Source 1:1. The worker keeps the camera planes and renders every frame.
+    Full,
 }
 
 impl GpuDocumentSource {
     pub fn estimated_bytes(&self) -> usize {
         match self {
             Self::Reduced(source) => source.estimated_bytes(),
-            Self::Full(source) => usize::try_from(source.estimated_bytes()).unwrap_or(usize::MAX),
+            Self::Full => 0,
         }
     }
 
@@ -100,7 +99,7 @@ impl GpuDocumentSource {
             Self::Reduced(source) => source.supports_white_balance_draft(recipe),
             // Source 1:1 is an inspection mode. Rebuild exact clipped pixels
             // after WB edits instead of presenting a knowingly stale draft.
-            Self::Full(_) => false,
+            Self::Full => false,
         }
     }
 
@@ -108,14 +107,14 @@ impl GpuDocumentSource {
         match self {
             Self::Reduced(source) => source.matches_recipe(recipe),
             // Returning to fit view deliberately rebuilds the reduced source.
-            Self::Full(_) => false,
+            Self::Full => false,
         }
     }
 
     pub fn optics_matches_recipe(&self, adjustments: &OpticsAdjustments) -> bool {
         match self {
             Self::Reduced(source) => source.optics_matches_recipe(adjustments),
-            Self::Full(source) => source.optics_matches_recipe(adjustments),
+            Self::Full => false,
         }
     }
 }

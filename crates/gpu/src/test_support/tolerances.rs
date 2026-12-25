@@ -539,6 +539,29 @@ pub(crate) fn export_matrix(depth: OutputBitDepth) -> &'static Tolerance {
     }
 }
 
+/// 8-bit straightened exports with local detail.
+pub(crate) const EXPORT_STRAIGHTENED_8_BIT: Tolerance = Tolerance {
+    name: "EXPORT_STRAIGHTENED_8_BIT",
+    max: 16.0,
+    parity: Parity::Bounded,
+    reason: "Straightening resamples the camera color on the GPU and the finished image on the \
+             CPU, which differ at strong detail: at most 7 codes, mean 0.022, on lavapipe.",
+    source: "#312",
+    ..EXPORT_8_BIT
+};
+
+/// A 16-bit GPU export with a detail setting in a mask over the whole photo, against the GPU
+/// export with the same setting for the photo.
+pub(crate) const LOCAL_MATCHES_GLOBAL_DETAIL: Tolerance = Tolerance {
+    name: "LOCAL_MATCHES_GLOBAL_DETAIL",
+    max: 2.0,
+    mean: None,
+    reason: "The copy is the same developed image, sampled at the same positions; only the \
+             blend's rounding differs.",
+    source: "#312",
+    ..EXPORT_16_BIT
+};
+
 /// The GPU preview display against the GPU 8-bit export of the same frame.
 pub(crate) const PREVIEW_MATCHES_EXPORT: Tolerance = Tolerance {
     name: "PREVIEW_MATCHES_EXPORT",

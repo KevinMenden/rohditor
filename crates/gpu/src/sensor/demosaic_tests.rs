@@ -478,13 +478,6 @@ fn rcd_intermediate_stages_match_signed_partial_tile_cpu_snapshot() {
 }
 
 #[test]
-fn rcd_capture_two_image_floor_exceeds_48mp_budget() {
-    let budget = 768_u64 * 1024 * 1024;
-    assert!(28_u64 * 6000 * 4000 < budget);
-    assert!(28_u64 * 8000 * 6000 > budget);
-}
-
-#[test]
 #[ignore = "requires a GPU adapter; RCD/AMaZE capture allocation fails before camera publication"]
 fn rcd_and_amaze_capture_budget_failure_releases_all_reservations() {
     let _guard = crate::preview::test_support::gpu_test_guard();

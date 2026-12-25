@@ -294,7 +294,7 @@ fn preparing_presence_honours_cancellation() {
         .expect("resident source");
     token.cancel();
     let result = gpu.processor.prepare_presence(
-        super::PresenceSource::Full(&full),
+        super::PresenceSource::Full(full.images_for(&recipe).expect("no copies")),
         (FIXTURE.0 as u32, FIXTURE.1 as u32),
         &recipe,
         &[],

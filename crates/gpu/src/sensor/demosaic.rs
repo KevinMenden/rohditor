@@ -65,12 +65,16 @@ const AMAZE: u32 = 3;
 // Uniforms, validation flag/readback, bind groups, and bounded dispatch overhead.
 const WORK_BYTES: u64 = 64 * 1024;
 
+/// Left free by AMaZE for the in-place detail stage, whose tiles shrink to what they get.
+const DETAIL_STAGE_BYTES: u64 = 16 * 1024 * 1024;
+
 impl GpuSensorProcessor {
     /// Consume a highlighted mosaic with bilinear, MHC, RCD or AMaZE. An active
     /// detail stage receives each halo-expanded RGB tile directly from
-    /// bilinear/MHC demosaic, never a second full RGB image; RCD, AMaZE and
-    /// noise reduction (which profiles the whole image first) fill resident
-    /// planes first. Unsupported algorithms return before allocating camera planes.
+    /// bilinear/MHC demosaic; RCD, AMaZE and noise reduction (which profiles
+    /// the whole image first) fill the resident planes first and then process
+    /// them in place. There is never a second full RGB image. Unsupported algorithms
+    /// return before allocating camera planes.
     pub fn demosaic(
         &self,
         mosaic: GpuHighlightedMosaic,
@@ -124,7 +128,12 @@ impl GpuSensorProcessor {
         let limits = self.device.limits();
         // RCD and AMaZE run a tiled scratch executor whose memory is reserved
         // beside the planes; AMaZE picks the largest batch that fits.
-        let (layout, amaze_batch) = self.plan_layout(&mosaic, algorithm, &limits)?;
+        let detail_bytes = if capture.is_active() {
+            DETAIL_STAGE_BYTES
+        } else {
+            0
+        };
+        let (layout, amaze_batch) = self.plan_layout(&mosaic, algorithm, detail_bytes, &limits)?;
         let scratch_bytes = match algorithm {
             RCD => RcdExecutor::reserved_bytes(),
             AMAZE => AmazeExecutor::reserved_bytes(amaze_batch),
@@ -143,28 +152,19 @@ impl GpuSensorProcessor {
         // must profile the whole image before any tile is filtered, so it
         // takes the same two-step route.
         let resident_executor = algorithm >= RCD || capture.noise_reduction().is_active();
-        let captured_planes = if resident_executor && capture.is_active() {
-            Some(ResidentCameraPlanes::with_budget(
-                &self.device,
-                layout,
-                self.budget,
-            )?)
-        } else {
-            None
-        };
         let remaining = self
             .budget
             .remaining()
             .ok_or_else(|| GpuPreviewError::OverBudget {
                 reason: "sensor camera planes exceed the operation budget".into(),
             })?;
-        let mut prepared_capture = if captured_planes.is_some() {
+        let mut prepared_capture = if resident_executor && capture.is_active() {
             let mut processor =
                 GpuCaptureProcessor::new(&self.device, &self.queue)?.in_pool(self.budget.pool());
             processor.set_remaining_budget(remaining);
             #[cfg(test)]
             processor.force_maximum_tile_edge(self.maximum_tile_edge as usize);
-            let reservation = processor.reserve_generated(capture, (width, height))?;
+            let reservation = processor.reserve_in_place(capture, (width, height))?;
             Some((processor, reservation))
         } else {
             None
@@ -259,13 +259,8 @@ impl GpuSensorProcessor {
                 amaze.run(self, &mosaic, &view, &planes, &validation, cancellation)? as u32;
         }
         if let Some((processor, reservation)) = prepared_capture.take() {
-            metrics.capture = processor.process_resident_from_resident(
-                capture,
-                &planes,
-                captured_planes.as_ref().expect("reserved capture target"),
-                reservation,
-                cancellation,
-            )?;
+            metrics.capture =
+                processor.process_in_place(capture, &planes, reservation, cancellation)?;
         }
         metrics.submissions += metrics.capture.submissions;
         self.validate_demosaic(&validation, cancellation)?;
@@ -275,9 +270,6 @@ impl GpuSensorProcessor {
             + layout.resident_bytes
             + WORK_BYTES
             + scratch_bytes
-            + captured_planes
-                .as_ref()
-                .map_or(0, |_| layout.resident_bytes)
             + metrics
                 .capture
                 .estimated_gpu_bytes
@@ -286,13 +278,6 @@ impl GpuSensorProcessor {
         drop(mosaic);
         metrics.resident_gpu_bytes = layout.resident_bytes;
         metrics.total = started.elapsed();
-        let planes = match captured_planes {
-            Some(captured) => {
-                drop(planes);
-                captured
-            }
-            None => planes,
-        };
         Ok((
             GpuSensorCameraSource {
                 planes,
@@ -309,16 +294,20 @@ impl GpuSensorProcessor {
         &self,
         mosaic: &GpuHighlightedMosaic,
         algorithm: u32,
+        detail_bytes: u64,
         limits: &wgpu::Limits,
     ) -> Result<(ResidentLayout, usize), GpuPreviewError> {
         let (width, height) = mosaic.dimensions();
+        // What other images leave, such as the copies of a recipe with local detail. The layout
+        // counts the mosaic itself, which is already reserved.
+        let available = self.budget.remaining().unwrap_or(0) + mosaic.estimated_bytes();
         let layout = |scratch_bytes| {
             ResidentLayout::new_generated(
                 width,
                 height,
                 mosaic.estimated_bytes(),
                 WORK_BYTES + scratch_bytes,
-                self.budget.limit(),
+                available,
                 limits,
                 self.maximum_tile_edge,
             )
@@ -331,8 +320,10 @@ impl GpuSensorProcessor {
                     if !AmazeExecutor::batch_fits(limits, batch) {
                         continue;
                     }
-                    match layout(AmazeExecutor::reserved_bytes(batch)) {
-                        Ok(layout) => return Ok((layout, batch)),
+                    match layout(AmazeExecutor::reserved_bytes(batch) + detail_bytes) {
+                        Ok(_) => {
+                            return Ok((layout(AmazeExecutor::reserved_bytes(batch))?, batch));
+                        }
                         Err(error) => failure = Some(error),
                     }
                 }

@@ -286,11 +286,12 @@ impl super::GpuSpatialProcessor {
         read_failure(&self.device, &failure_staging, cancellation)?;
         Ok((
             GpuSpatialPreview {
-                _memory: memory,
+                _memory: std::sync::Arc::new(memory),
                 texture: output,
                 view: output_view,
                 description,
                 working: None,
+                detail_copies: Vec::new(),
             },
             super::SpatialMetrics {
                 estimated_gpu_bytes: source.estimated_bytes() + estimated_bytes,
@@ -328,11 +329,12 @@ impl super::GpuSpatialProcessor {
         };
         Ok((
             GpuSpatialPreview {
-                _memory: memory,
+                _memory: std::sync::Arc::new(memory),
                 texture: resources.output,
                 view: resources.output_view,
                 description,
                 working: None,
+                detail_copies: Vec::new(),
             },
             metrics,
         ))

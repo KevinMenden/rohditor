@@ -8,7 +8,8 @@
 //   MASK_LAYERS_OFFSET      one record per layer, MASK_LAYER_WORDS each:
 //                           opacity, exposure, temperature, tint,
 //                           saturation scale, has tone, component count,
-//                           texture, clarity, dehaze
+//                           texture, clarity, dehaze, and the local detail copy
+//                           it blends in (0 for none, else 1 + the copy's index)
 //   MASK_COMPONENTS_OFFSET  MASK_COMPONENTS_PER_LAYER records per layer,
 //                           MASK_COMPONENT_WORDS each:
 //                           shape, combine mode, invert, then the shape's
@@ -18,8 +19,9 @@
 // The storage buffer is shared because the staged export already uses every
 // storage binding a shader stage is guaranteed.
 const MASK_LAYERS_OFFSET: u32 = 135168u;
-const MASK_LAYER_WORDS: u32 = 10u;
-const MASK_COMPONENTS_OFFSET: u32 = 135488u;
+const MASK_LAYER_WORDS: u32 = 11u;
+const MASK_DETAIL_WORD: u32 = 10u;
+const MASK_COMPONENTS_OFFSET: u32 = 135520u;
 const MASK_COMPONENT_WORDS: u32 = 31u;
 const MASK_COMPONENTS_PER_LAYER: u32 = 16u;
 const MASK_MAX_LAYERS: u32 = 32u;
@@ -271,14 +273,16 @@ fn mask_presence(alphas: ptr<function, array<f32, MASK_MAX_LAYERS>>) -> vec3<f32
 // The color chain up to the global color controls, with every local term. Its
 // state lives in this function, not in private variables: those are initialized
 // for every invocation, which would slow recipes without masks.
-fn develop_masked(look: vec3<f32>, source: vec2<u32>) -> DevelopedPixel {
+fn develop_masked(look: vec3<f32>, point: vec2<f32>) -> DevelopedPixel {
+    let source = nearest_developed_pixel(point);
     let reference = measure_mask_reference(look);
     var alphas: array<f32, MASK_MAX_LAYERS>;
     for (var layer = 0u; layer < parameters.mask_layer_count; layer += 1u) {
         alphas[layer] = mask_layer_alpha(layer, source, reference)
             * mask_word(MASK_LAYERS_OFFSET + layer * MASK_LAYER_WORDS);
     }
-    let rendered = apply_base_rendering(apply_mask_exposure(look, &alphas));
+    let detailed = blend_local_detail(look, &alphas, point);
+    let rendered = apply_base_rendering(apply_mask_exposure(detailed, &alphas));
     let color = apply_mask_display(apply_tone_curves(apply_light_tone(rendered)), &alphas);
     if parameters.presence_active == 0u {
         return DevelopedPixel(color, vec3<f32>(0.0));

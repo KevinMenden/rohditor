@@ -511,6 +511,14 @@ mod tests {
         clearer.presence.clarity = 0.7;
         assert_eq!(preview.gpu_refusal_reason(&clearer), Some("too big"));
         assert_eq!(preview.gpu_refusal_reason(&recipe), None);
+
+        // So does the slider of a local detail setting, which has its own copy of the photo.
+        let mut denoised = brushed.clone();
+        denoised.local.layers[0].settings.detail.luminance_noise = 0.5;
+        preview.gpu_refusal = Some((GpuRefusal::new(&denoised, false), "too big".to_owned()));
+        assert_eq!(preview.gpu_refusal_reason(&brushed), None);
+        denoised.local.layers[0].settings.detail.luminance_noise = 0.7;
+        assert_eq!(preview.gpu_refusal_reason(&denoised), Some("too big"));
     }
 
     #[test]

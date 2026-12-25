@@ -47,6 +47,35 @@ impl TilePlan {
         Self::new_with_cost(width, height, contract, budget, limits, maximum, 12, 0)
     }
 
+    /// Tiles that are written back over their own input: a second RGB buffer keeps the previous
+    /// tile's result, `saved_rows_bytes` hold input rows, and a tile is never smaller than the
+    /// halo.
+    pub(crate) fn new_in_place(
+        width: usize,
+        height: usize,
+        contract: &DetailContract,
+        saved_rows_bytes: u64,
+        budget: u64,
+        limits: &wgpu::Limits,
+        maximum: usize,
+    ) -> Result<Self, GpuPreviewError> {
+        let mut plan = Self::new_with_cost(
+            width,
+            height,
+            contract,
+            budget.saturating_sub(saved_rows_bytes),
+            limits,
+            maximum.max(contract.halo()),
+            24,
+            0,
+        )?;
+        if plan.edge < contract.halo() {
+            return Err(over_budget());
+        }
+        plan.gpu_bytes += saved_rows_bytes;
+        Ok(plan)
+    }
+
     /// `gpu_bytes_per_pixel` excludes the scratch planes, which depend on
     /// the contract.
     #[allow(clippy::too_many_arguments)]
@@ -106,7 +135,13 @@ impl TilePlan {
             }
             edge /= 2;
         }
-        Err(GpuPreviewError::OverBudget { reason: "capture cannot fit a minimum tile and its iterative halo within the remaining budget/device limits".into() })
+        Err(over_budget())
+    }
+}
+
+fn over_budget() -> GpuPreviewError {
+    GpuPreviewError::OverBudget {
+        reason: "capture cannot fit a minimum tile and its iterative halo within the remaining budget/device limits".into(),
     }
 }
 
@@ -136,6 +171,11 @@ impl Resources {
         Self::with_readback(device, queue, pixels, contract, false)
     }
 
+    /// Another RGB buffer like [`Self::rgb`].
+    pub fn new_rgb(&self, device: &wgpu::Device) -> wgpu::Buffer {
+        rgb_buffer(device, self.rgb.size())
+    }
+
     fn with_readback(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
@@ -162,13 +202,7 @@ impl Resources {
             queue.write_buffer(&weights, 0, bytemuck::cast_slice(capture.weights()));
         }
         Self {
-            rgb: buffer(
-                "capture RGB",
-                pixels as u64 * 12,
-                wgpu::BufferUsages::STORAGE
-                    | wgpu::BufferUsages::COPY_DST
-                    | wgpu::BufferUsages::COPY_SRC,
-            ),
+            rgb: rgb_buffer(device, pixels as u64 * 12),
             planes: buffer(
                 "capture scratch f32 planes",
                 pixels as u64 * contract.scratch_planes() as u64 * 4,
@@ -184,6 +218,17 @@ impl Resources {
             }),
         }
     }
+}
+
+fn rgb_buffer(device: &wgpu::Device, size: u64) -> wgpu::Buffer {
+    device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("capture RGB"),
+        size,
+        usage: wgpu::BufferUsages::STORAGE
+            | wgpu::BufferUsages::COPY_DST
+            | wgpu::BufferUsages::COPY_SRC,
+        mapped_at_creation: false,
+    })
 }
 
 #[cfg(test)]

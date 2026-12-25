@@ -17,6 +17,21 @@ pub(crate) struct ResidentLayout {
 }
 
 impl ResidentLayout {
+    /// Whether every pixel is in the same place in planes of both layouts. The memory it took to
+    /// fill them may differ.
+    pub(crate) fn same_tiles(&self, other: &Self) -> bool {
+        let tiles = |layout: &Self| {
+            [
+                layout.width,
+                layout.height,
+                layout.tile_width,
+                layout.tile_height,
+                layout.columns,
+            ]
+        };
+        tiles(self) == tiles(other)
+    }
+
     pub(crate) fn new_bounded(
         width: usize,
         height: usize,
@@ -169,6 +184,19 @@ fn dimensions(width: usize, height: usize, reason: &str) -> GpuPreviewError {
 mod tests {
     use super::*;
     use crate::memory::POOL_BYTES;
+
+    #[test]
+    fn planes_filled_with_other_scratch_have_the_same_tiles() {
+        let limits = wgpu::Limits::default();
+        let layout = |width, work_bytes| {
+            let edge = limits.max_texture_dimension_2d;
+            ResidentLayout::new_generated(width, 40, 0, work_bytes, POOL_BYTES, &limits, edge)
+                .expect("small planes")
+        };
+        assert_ne!(layout(60, 1), layout(60, 2));
+        assert!(layout(60, 1).same_tiles(&layout(60, 2)));
+        assert!(!layout(60, 1).same_tiles(&layout(61, 1)));
+    }
 
     #[test]
     fn generated_rgb_accounts_for_retained_mosaic_without_upload_staging() {

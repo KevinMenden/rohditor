@@ -22,7 +22,6 @@ impl GpuCaptureProcessor {
             resident,
             scatter,
             cancellation,
-            None,
             |_encoder, buffer, x0, y0, width, height| {
                 packed.clear();
                 for y in y0..y0 + height {
@@ -52,7 +51,6 @@ impl GpuCaptureProcessor {
         resident: &crate::spatial::source::ResidentCameraPlanes,
         scatter: &crate::spatial::CaptureScatter,
         cancellation: &CancellationToken,
-        reservation: Option<crate::memory::Reservation>,
         mut fill: impl FnMut(
             &mut wgpu::CommandEncoder,
             &wgpu::Buffer,
@@ -63,10 +61,8 @@ impl GpuCaptureProcessor {
         ) -> Result<u64, GpuPreviewError>,
     ) -> Result<CaptureMetrics, GpuPreviewError> {
         let started = Instant::now();
-        let _reservation = match reservation {
-            Some(held) => held,
-            None => crate::memory::Reservation::try_new(plan.gpu_bytes, self.budget.whole_pool())?,
-        };
+        let _reservation =
+            crate::memory::Reservation::try_new(plan.gpu_bytes, self.budget.whole_pool())?;
         let resources = Resources::new_resident(&self.device, &self.queue, plan.pixels, contract);
         let halo = contract.halo();
         let mut metrics = CaptureMetrics {
@@ -174,70 +170,7 @@ impl GpuCaptureProcessor {
             resident,
             &scatter,
             cancellation,
-            None,
             fill,
-        )
-    }
-
-    /// Hold capture's bounded scratch before the preceding RCD work begins.
-    pub(crate) fn reserve_generated(
-        &self,
-        contract: &DetailContract,
-        dimensions: (usize, usize),
-    ) -> Result<crate::memory::Reservation, GpuPreviewError> {
-        let plan = TilePlan::new_generated(
-            dimensions.0,
-            dimensions.1,
-            contract,
-            self.budget.limit(),
-            &self.device.limits(),
-            self.maximum_tile_edge,
-        )?;
-        crate::memory::Reservation::try_new(plan.gpu_bytes, self.budget.whole_pool())
-    }
-
-    /// Load each halo-expanded input tile from resident demosaic planes.
-    /// No camera RGB crosses the CPU boundary.
-    pub(crate) fn process_resident_from_resident(
-        &self,
-        contract: &DetailContract,
-        source: &crate::spatial::source::ResidentCameraPlanes,
-        destination: &crate::spatial::source::ResidentCameraPlanes,
-        reservation: crate::memory::Reservation,
-        cancellation: &CancellationToken,
-    ) -> Result<CaptureMetrics, GpuPreviewError> {
-        let dimensions = (source.layout.width as usize, source.layout.height as usize);
-        let plan = TilePlan::new_generated(
-            dimensions.0,
-            dimensions.1,
-            contract,
-            self.budget.limit(),
-            &self.device.limits(),
-            self.maximum_tile_edge,
-        )?;
-        let noise = self.estimate_noise_from_resident(source, contract, cancellation)?;
-        let loader = ResidentLoader::new(&self.device);
-        let scatter = crate::spatial::CaptureScatter::new(&self.device);
-        self.process_resident_tiles(
-            dimensions,
-            contract,
-            &plan,
-            noise,
-            destination,
-            &scatter,
-            cancellation,
-            Some(reservation),
-            |encoder, buffer, x, y, width, height| {
-                loader.encode(
-                    &self.device,
-                    &self.queue,
-                    encoder,
-                    source,
-                    buffer,
-                    [x, y, width, height],
-                );
-                Ok(0)
-            },
         )
     }
 
@@ -363,7 +296,7 @@ impl GpuCaptureProcessor {
 
     /// Every pass for one tile, in one submission's worth of encoding: the
     /// detail steps, then capture sharpening if it is on.
-    fn encode_tile(
+    pub(super) fn encode_tile(
         &self,
         encoder: &mut wgpu::CommandEncoder,
         resources: &Resources,

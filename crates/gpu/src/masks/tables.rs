@@ -2,6 +2,7 @@
 //!
 //! `masks.wgsl` documents the word layout and repeats its constants; a test keeps them equal.
 
+use rohditor_core::local_detail_variant_index;
 use rohditor_edit::{
     EditRecipe, LIGHT_TONE_LUT_SIZE, LightToneLut, MAX_COLOR_SAMPLES, MAX_MASK_COMPONENTS,
     MAX_MASK_LAYERS, MaskLayer, MaskMode, MaskShape, TONE_CURVE_LUT_SIZE,
@@ -11,7 +12,7 @@ use rohditor_mask::{MaskFrame, ResolvedShape, reads_coverage_plane, resolve_comp
 use crate::GpuPreviewError;
 
 const LAYERS_OFFSET: usize = LIGHT_TONE_LUT_SIZE * (1 + MAX_MASK_LAYERS);
-const LAYER_WORDS: usize = 10;
+const LAYER_WORDS: usize = 11;
 const COMPONENTS_OFFSET: usize = LAYERS_OFFSET + MAX_MASK_LAYERS * LAYER_WORDS;
 /// Parameter words come after the shape, combine mode and invert words.
 const PARAMETERS: usize = 3;
@@ -94,7 +95,8 @@ impl<'recipe> MaskTables<'recipe> {
                 + count * MAX_MASK_COMPONENTS * COMPONENT_WORDS
         ];
         for (index, layer) in active_layers(recipe).enumerate() {
-            tables.pack_layer(index, layer, frame)?;
+            let detail_copy = local_detail_variant_index(recipe, layer);
+            tables.pack_layer(index, layer, detail_copy, frame)?;
         }
         Ok(tables)
     }
@@ -103,6 +105,7 @@ impl<'recipe> MaskTables<'recipe> {
         &mut self,
         index: usize,
         layer: &'recipe MaskLayer,
+        detail_copy: Option<usize>,
         frame: MaskFrame,
     ) -> Result<(), GpuPreviewError> {
         let settings = &layer.settings;
@@ -126,6 +129,7 @@ impl<'recipe> MaskTables<'recipe> {
             settings.presence.texture,
             settings.presence.clarity,
             settings.presence.dehaze,
+            detail_copy.map_or(0.0, |index| (1 + index) as f32),
         ]);
         for (position, component) in layer.components.iter().enumerate() {
             let resolved = resolve_component(component, frame).map_err(|error| {

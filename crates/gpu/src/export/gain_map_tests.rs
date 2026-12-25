@@ -5,12 +5,12 @@ use std::time::Instant;
 
 use super::tests::processor;
 use super::*;
-use crate::masks::test_recipes::{colored_frame, component, layer, with_unique_ids};
+use crate::masks::test_recipes::{colored_frame, component, layer, noisy_frame, with_unique_ids};
 use crate::preview::test_support::{gpu_test_guard, retouch_spots, standard_dynamic_recipe};
 use crate::test_support::Comparison;
 use crate::test_support::tolerances::{EXPORT_8_BIT, EXPORT_EXTENDED_LINEAR, GAIN_MAP};
 use rohditor_edit::{
-    LocalSettings, LuminanceRange, MaskMode, MaskShape, RenderingProfileSelection,
+    LocalDetail, LocalSettings, LuminanceRange, MaskMode, MaskShape, RenderingProfileSelection,
 };
 use rohditor_image::Orientation;
 
@@ -81,16 +81,65 @@ fn hdr_frame() -> RawFrame {
     colored_frame(46, 31, Orientation::Normal)
 }
 
+/// Noise reduction in the brighter part of the photo, which reaches above diffuse white.
+fn local_detail_recipe() -> EditRecipe {
+    let mut recipe = standard_dynamic_recipe();
+    recipe.light.exposure_ev = 1.5;
+    let bright = MaskShape::Luminance(LuminanceRange {
+        low: 0.4,
+        high: 1.0,
+        feather_low: 0.2,
+        feather_high: 0.0,
+    });
+    recipe.local.layers = with_unique_ids(vec![layer(
+        vec![component(MaskMode::Add, false, bright)],
+        LocalSettings {
+            detail: LocalDetail {
+                luminance_noise: 0.8,
+                chroma_noise: 0.6,
+                ..LocalDetail::default()
+            },
+            ..LocalSettings::default()
+        },
+    )]);
+    recipe
+}
+
+/// Fails unless the local detail of `recipe` changes the CPU's HDR rendition of `frame`.
+fn assert_local_detail_acts(frame: &RawFrame, recipe: &EditRecipe) {
+    let mut without = recipe.clone();
+    without.local.layers.clear();
+    let [with, without] = [recipe, &without].map(|recipe| {
+        CpuPipeline::default()
+            .render_extended_export(
+                frame,
+                recipe,
+                RenderOptions::default(),
+                ExportColorSpace::DisplayP3.display().primaries,
+                HEADROOM_STOPS.exp2(),
+                OutputSize::Original,
+            )
+            .expect("CPU HDR rendition")
+            .image
+    });
+    let change = Comparison::new(with.data(), without.data(), EXPORT_EXTENDED_LINEAR.measure);
+    change.assert("local detail must act", change.max() >= 20.0);
+}
+
 #[test]
 #[ignore = "requires a GPU adapter; HDR rendition and gain map against the CPU reference"]
 fn extended_rendition_and_gain_map_match_cpu_on_direct_and_staged_paths() {
     let _guard = gpu_test_guard();
     let mut gpu = processor(false).expect("gain-map export device");
     let cpu = CpuPipeline::default();
-    let frame = hdr_frame();
     let token = CancellationToken::new();
     let headroom = HEADROOM_STOPS.exp2();
-    for (name, recipe) in hdr_recipes() {
+    let noisy = noisy_frame(46, 31, Orientation::Normal);
+    assert_local_detail_acts(&noisy, &local_detail_recipe());
+    let cases = (hdr_recipes().into_iter())
+        .map(|(name, recipe)| (name, hdr_frame(), recipe))
+        .chain([("local detail", noisy, local_detail_recipe())]);
+    for (name, frame, recipe) in cases {
         for size in [OutputSize::Original, OutputSize::LongEdge { pixels: 29 }] {
             for color_space in [ExportColorSpace::DisplayP3, ExportColorSpace::Srgb] {
                 for output_policy in [OutputPolicy::ChromaCompressToSrgb, OutputPolicy::ClipToSrgb]

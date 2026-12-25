@@ -45,7 +45,7 @@ fn gpu_samples(homography: Homography, outputs: &[[u32; 2]]) -> Vec<[f32; 3]> {
     let (device, queue) =
         pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))
             .expect("device");
-    let source = color_shader!().to_owned() + ENTRY;
+    let source = color_shader!("masks/reduced_detail.wgsl").to_owned() + ENTRY;
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("geometry seam test"),
         source: wgpu::ShaderSource::Wgsl(source.into()),
