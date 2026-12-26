@@ -13,13 +13,11 @@ use crate::base_render::output_geometry;
 use crate::cpu::{
     Rendition, apply_adjustments_with_local, apply_effects, render_extended_linear_with_geometry,
 };
-use crate::export_resize::crop_and_resize;
+use crate::export_resize::resize_for_export;
 use crate::highlight::HighlightDiagnostics;
-use crate::{
-    CancellationToken, GamutMappingDiagnostics, OutputGeometry, OutputSize, PipelineError,
-};
+use crate::{CancellationToken, GamutMappingDiagnostics, OutputSize, PipelineError};
 use rohditor_edit::EditRecipe;
-use rohditor_image::{ExtendedLinearRgbImage, Orientation, RgbPrimaries};
+use rohditor_image::{ExtendedLinearRgbImage, RgbPrimaries};
 use rohditor_optics::OpticsProvenance;
 use rohditor_raw::RawFrame;
 use std::mem::size_of;
@@ -63,7 +61,7 @@ impl CpuPipeline {
         let total_started = Instant::now();
         let cancellation = CancellationToken::new();
         let mut base = prepare_base(self, frame, recipe, options, &CancellationToken::new())?;
-        let mut geometry = output_geometry(&base.image, base.source_orientation, recipe)?;
+        let geometry = output_geometry(&base.image, base.source_orientation, recipe)?;
         let (output_width, output_height) = geometry.output_dimensions();
         let target = size.resolve(output_width, output_height);
         let local = base.local_work(recipe, &self.assets.plugins, &cancellation)?;
@@ -89,19 +87,12 @@ impl CpuPipeline {
         base.release_local_work(local);
 
         let output_started = Instant::now();
-        let mut resized = if target == (output_width, output_height) {
-            None
-        } else {
-            let resized = crop_and_resize(&base.image, geometry, target, &cancellation)?;
-            geometry = OutputGeometry::new(target.0, target.1, Orientation::Normal, None)?;
-            Some(resized)
-        };
+        let (mut source, mut geometry) =
+            resize_for_export(base.image, geometry, target, &cancellation)?;
         // Effects follow the output, so they run on the resized image.
-        let source = resized.as_mut().unwrap_or(&mut base.image);
-        apply_effects(source, &mut geometry, &recipe.effects, &cancellation)?;
-        let source = &*source;
+        apply_effects(&mut source, &mut geometry, &recipe.effects, &cancellation)?;
         let (image, output_gamut_diagnostics) = render_extended_linear_with_geometry(
-            source,
+            &source,
             geometry,
             primaries,
             headroom,

@@ -5,7 +5,7 @@
 //! that keep the original size skip this module and use the fused path.
 
 use rayon::prelude::*;
-use rohditor_image::{LinearRgbImage, allocate_zeroed_f32};
+use rohditor_image::{LinearRgbImage, Orientation, allocate_zeroed_f32};
 
 use crate::resample::{AreaReductionPlan, resize_area_with_plan_cancellable};
 use crate::{CancellationToken, OutputGeometry, PipelineError};
@@ -22,10 +22,29 @@ pub(crate) fn resize_bytes(cropped: (usize, usize), target: (usize, usize)) -> O
         .checked_add(resized)
 }
 
+/// The image an export of size `target` encodes, and the geometry to encode it with.
+///
+/// That is `image` itself when `target` is the geometry's output size, which keeps the fused
+/// crop-and-encode path. Otherwise it is the resized image, already in output orientation, and
+/// `image` is freed.
+pub(crate) fn resize_for_export(
+    image: LinearRgbImage<f32>,
+    geometry: OutputGeometry,
+    target: (usize, usize),
+    cancellation: &CancellationToken,
+) -> Result<(LinearRgbImage<f32>, OutputGeometry), PipelineError> {
+    if target == geometry.output_dimensions() {
+        return Ok((image, geometry));
+    }
+    let resized = crop_and_resize(&image, geometry, target, cancellation)?;
+    let geometry = OutputGeometry::new(target.0, target.1, Orientation::Normal, None)?;
+    Ok((resized, geometry))
+}
+
 /// Crop and orient `image` through `geometry`, then area-reduce it to `target`.
 ///
 /// `target` must not exceed the geometry's output size on either axis.
-pub(crate) fn crop_and_resize(
+fn crop_and_resize(
     image: &LinearRgbImage<f32>,
     geometry: OutputGeometry,
     target: (usize, usize),
@@ -75,7 +94,7 @@ fn overflow(width: usize, height: usize) -> PipelineError {
 #[cfg(test)]
 mod tests {
     use rohditor_edit::NormalizedCropRect;
-    use rohditor_image::{LinearRgbSpace, Orientation};
+    use rohditor_image::LinearRgbSpace;
 
     use super::*;
 

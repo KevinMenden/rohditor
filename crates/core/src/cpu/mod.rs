@@ -71,9 +71,7 @@ pub(crate) use refined_masks::{
 };
 pub(crate) use rendition::Rendition;
 #[cfg(feature = "raw")]
-pub(crate) use sharpened_output::{
-    quantize_u8, quantize_u16, render_sharpened_export, sharpened_output_bytes,
-};
+pub(crate) use sharpened_output::{quantize_u8, quantize_u16, render_sharpened_export};
 pub(crate) use white_balance::{
     apply_camera_color_transform_cancellable, apply_white_balance_cancellable,
 };

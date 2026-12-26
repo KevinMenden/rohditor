@@ -16,9 +16,12 @@ use crate::{
 };
 
 /// Encode `image` to `color_space` floats, sharpen, and quantize to `bit_depth`.
+///
+/// Takes `image` to free it once it is encoded, so it is never held next to the sharpening
+/// planes or the output (`OutputBuffers` in `pipeline::memory` counts on that).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn render_sharpened_export(
-    image: &LinearRgbImage<f32>,
+    image: LinearRgbImage<f32>,
     geometry: OutputGeometry,
     color_space: DisplayColorSpace,
     output_policy: OutputPolicy,
@@ -28,7 +31,7 @@ pub(crate) fn render_sharpened_export(
     cancellation: &CancellationToken,
 ) -> Result<(ExportImage, GamutMappingDiagnostics), PipelineError> {
     let (mut encoded, diagnostics) = render_display::<f32>(
-        image,
+        &image,
         &DisplayOutput {
             geometry,
             color_space,
@@ -37,6 +40,7 @@ pub(crate) fn render_sharpened_export(
         },
         cancellation,
     )?;
+    drop(image);
     sharpen_output(&mut encoded, sharpening, &|| cancellation.is_cancelled()).map_err(|error| {
         match error {
             DetailError::Cancelled => PipelineError::Cancelled,
@@ -51,17 +55,6 @@ pub(crate) fn render_sharpened_export(
         OutputBitDepth::Sixteen => ExportImage::Rgb16(quantize_u16(&encoded, dithering)?),
     };
     Ok((image, diagnostics))
-}
-
-/// Bytes of the transfer-encoded float buffer plus the sharpening planes.
-/// `None` on overflow.
-pub(crate) fn sharpened_output_bytes(width: usize, height: usize) -> Option<usize> {
-    let encoded = width
-        .checked_mul(height)?
-        .checked_mul(3 * size_of::<f32>())?;
-    encoded.checked_add(rohditor_detail::output_sharpen_scratch_bytes(
-        width, height,
-    )?)
 }
 
 pub(crate) fn quantize_u8(
@@ -152,7 +145,7 @@ mod tests {
 
         for color_space in [DisplayColorSpace::SRGB, DisplayColorSpace::DISPLAY_P3] {
             let (sharpened, diagnostics) = render_sharpened_export(
-                &image,
+                image.clone(),
                 geometry,
                 color_space,
                 policy,
@@ -180,7 +173,7 @@ mod tests {
             assert_eq!(diagnostics, fused_diagnostics);
 
             let (sharpened, _) = render_sharpened_export(
-                &image,
+                image.clone(),
                 geometry,
                 color_space,
                 policy,
@@ -214,7 +207,7 @@ mod tests {
         token.cancel();
         let geometry = OutputGeometry::new(5, 3, Orientation::Normal, None).unwrap();
         let result = render_sharpened_export(
-            &test_image(),
+            test_image(),
             geometry,
             DisplayColorSpace::SRGB,
             OutputPolicy::ClipToSrgb,
