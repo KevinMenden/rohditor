@@ -28,6 +28,13 @@ set its options with `--format-option`, once for each:
 rohditor-cli export ~/Pictures/Trip --format rohditor.webp-export:webp --format-option smaller=false
 ```
 
+To run a [plugin command](plugin-commands.md) on photos and save the result as their edits, name the
+plugin and its command:
+
+```sh
+rohditor-cli command rohditor.auto-exposure/midtones ~/Pictures/Trip
+```
+
 Controls you leave out keep their defaults. A wrong name or value stops the command and lists what
 is allowed.
 
@@ -36,7 +43,8 @@ is allowed.
 - `develop --recipe River.ARW.rohdit` starts from saved edits instead of the edit options.
   `--plugin` adds to them.
 - `--plugins-dir FOLDER` uses the plugins in another folder, which holds one folder per plugin,
-  named after its id. It works with `plugin list`, `develop` and `export`.
+  named after its id. It works with `plugin list`, `develop`,
+  `export` and `command`.
 - Plugins you turned off in the app, or whose capabilities you have not accepted, do not run here
   either. See [Using plugins](using-plugins.md).
 - If a plugin that saved edits need is missing, the photo is exported without it and a warning says so.

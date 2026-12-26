@@ -379,7 +379,7 @@ The installed **Plugins** the app runtime found in the plugins folder (`<data di
 _Avoid_: plugin list, plugin manager
 
 **Plugin SDK**:
-The Rust library plugin authors build **Plugins** with (`sdk/rohditor-plugin-sdk`, `rohditor-plugin-sdk`): bindings for the WIT contract, tile and parameter helpers, `export_plugin!`, which dispatches each call to an adjustment by its **Plugin contribution** id, and `export_formats!`, which does the same for an **Export format plugin**. It lives in its own `wasm32-wasip2` workspace under `sdk/` with the starter template and the reference plugins, outside the host workspace.
+The Rust library plugin authors build **Plugins** with (`sdk/rohditor-plugin-sdk`, `rohditor-plugin-sdk`): bindings for the WIT contract, tile and parameter helpers, `export_plugin!`, which dispatches each call to an adjustment by its **Plugin contribution** id, and `export_formats!` and `export_commands!`, which do the same for an **Export format plugin** and a **Command plugin**. It lives in its own `wasm32-wasip2` workspace under `sdk/` with the starter template and the reference plugins, outside the host workspace.
 _Avoid_: guest library, plugin API crate
 
 **Plugin contribution**:
@@ -389,6 +389,14 @@ _Avoid_: plugin feature, hook
 **Export format plugin**:
 A **Plugin** with an `[[export]]` contribution: a file format for **Export** beyond the built-in ones, with a label, file extensions, bit depths and declared controls. It gets the finished image, the ICC profile and the metadata the user allows, and returns the bytes of the file (`Plugin::encode` in `rohditor-plugin`); Rohditor writes them, so the plugin never touches the disk and a failed or cancelled export leaves no file. It can decline a photo with a message without being switched off. Export settings and presets keep the plugin's id, the contribution and the option values (`PluginFormat` in `rohditor-core`), and an export whose plugin is missing, off or has changed the format does not start.
 _Avoid_: export plugin, encoder plugin, codec
+
+**Command plugin**:
+A **Plugin** with a `[[command]]` contribution: a named action that looks at a photo and changes its settings, never its pixels. It gets the photo's **Named parameters**, its capture data and a **Scene proxy**, and returns a patch of named parameters (`Plugin::run_command` in `rohditor-plugin`). The patch is applied as a whole or not at all, on top of edits made while the command ran, as one undo step (`command_photo` and `apply_changes` in `rohditor-engine`). It runs in the background from the command palette, or over several photos with `rohditor-cli command`, one photo per call, and can decline a photo with a message without being switched off.
+_Avoid_: macro, script, action plugin
+
+**Scene proxy**:
+The small picture a **Command plugin** measures: the whole photo upright and uncropped, at most 1024 px on the long edge, **Scene-linear** in the **Working space** with the edit's white balance and RAW settings but no later one (`render_scene_proxy` in `rohditor-core`).
+_Avoid_: thumbnail, preview
 
 **Plugin edit**:
 One use of a plugin adjustment in a **Recipe**: its instance id (unique in the recipe, so the same adjustment can be used twice), the plugin's id, the **Plugin contribution**, the plugin version it was made with, whether it is on, and its parameter values (`PluginEdit` in `rohditor-edit`). The recipe keeps them in execution order and never drops one: an edit whose plugin is missing, not running, of another version or unable to use the stored values stays as it is, and the engine warns about it (`PluginEditWarning`, `PluginRegistry::check_recipe` in `rohditor-engine`). The Develop panel shows each one as a section with the declared controls, in the **Plugins** group. Together they are the Plugins **Section**; a blend mixes the numbers of the same instance and switches everything else at half strength. The **Before** takes them from the baseline.

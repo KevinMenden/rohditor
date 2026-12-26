@@ -1,6 +1,6 @@
 # Using plugins
 
-Plugins add adjustments, export formats, **Model packs** and **Preset packs** without changing Rohditor's own code. Install only plugins you trust.
+Plugins add adjustments, [commands](plugin-commands.md), export formats, **Model packs** and **Preset packs** without changing Rohditor's own code. Install only plugins you trust.
 
 ![The Plugins section in Settings](../images/plugins.png)
 

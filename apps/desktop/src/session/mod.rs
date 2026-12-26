@@ -22,6 +22,7 @@ mod models;
 mod object_selection;
 mod optics;
 mod picking;
+mod plugin_commands;
 mod plugin_edits;
 mod plugins;
 mod presets;
@@ -76,6 +77,7 @@ pub use editing::EditPhase;
 pub use luts::{LutMessage, LutsChanged};
 pub use mask_tint::TINT_BORDER;
 pub use merge::{MergeChoices, MergeEnded, MergeProgress};
+pub use plugin_commands::PluginCommandFailed;
 pub use plugin_edits::UsedPlugin;
 pub use presets::PresetEntry;
 use presets::Presets;
@@ -348,6 +350,7 @@ impl Session {
                     .candidate()
                     .is_some_and(|candidate| candidate.open_status.is_some())
                 || document.export_status.is_some()
+                || document.running_command().is_some()
                 || document
                     .ai_mask_status()
                     .is_some_and(|status| status.is_running())
@@ -571,6 +574,7 @@ impl Session {
                 self.renderer.queue_preview(document, &mut self.display);
             }
         }
+        self.sync_plugin_command(cx);
         if self.sync_placed_spots() {
             self.queue_preview();
         }

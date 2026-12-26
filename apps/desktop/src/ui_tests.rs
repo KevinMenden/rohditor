@@ -30,6 +30,7 @@ mod merge_photos;
 mod metadata;
 mod optics;
 mod photo_pair;
+mod plugin_commands;
 mod plugin_models;
 mod plugins;
 mod presets;

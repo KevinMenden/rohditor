@@ -251,6 +251,11 @@ impl Session {
                     self.queue_preview();
                 }
             }
+            WorkerEvent::CommandFinished {
+                document_id,
+                run,
+                result,
+            } => self.plugin_command_finished(document_id, run, result),
             WorkerEvent::Warning {
                 document_id,
                 message,
