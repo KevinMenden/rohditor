@@ -391,7 +391,7 @@ A **Plugin** with an `[[export]]` contribution: a file format for **Export** bey
 _Avoid_: export plugin, encoder plugin, codec
 
 **Command plugin**:
-A **Plugin** with a `[[command]]` contribution: a named action that looks at a photo and changes its settings, never its pixels. It gets the photo's **Named parameters**, its capture data and a **Scene proxy**, and returns a patch of named parameters (`Plugin::run_command` in `rohditor-plugin`). The patch is applied as a whole or not at all, on top of edits made while the command ran, as one undo step (`command_photo` and `apply_changes` in `rohditor-engine`). It runs in the background from the command palette, or over several photos with `rohditor-cli command`, one photo per call, and can decline a photo with a message without being switched off.
+A **Plugin** with a `[[command]]` contribution: a named action that looks at a photo and changes its settings, never its pixels. It gets the values of the photo's numbers by **Parameter name**, its capture data and a **Scene proxy**, and returns a patch of `(name, value)` pairs (`Plugin::run_command` in `rohditor-plugin`). The patch is applied as a whole or not at all, on top of edits made while the command ran, as one undo step (`command_photo` and `apply_changes` in `rohditor-engine`). It runs in the background from the command palette, or over several photos with `rohditor-cli command`, one photo per call, and can decline a photo with a message without being switched off.
 _Avoid_: macro, script, action plugin
 
 **Scene proxy**:

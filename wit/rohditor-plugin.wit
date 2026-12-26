@@ -113,7 +113,7 @@ interface export-types {
 /// Data types of the `command` world.
 interface command-types {
     /// One number of the photo's edit, as it is now. Names, units and ranges are those of the
-    /// named parameters listed in `wit/README.md`, and never follow the layout of saved edits.
+    /// named parameters listed in `wit/named-parameters.md`, and never follow the layout of saved edits.
     record setting {
         /// Stable name, such as `light.exposure`.
         name: string,

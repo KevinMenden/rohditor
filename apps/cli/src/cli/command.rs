@@ -12,7 +12,9 @@ use rohditor_core::{
 use rohditor_edit::{CameraProfileSelection, EditRecipe};
 use rohditor_engine::noise_cache::{NoiseCache, noise_profile};
 use rohditor_engine::pipeline::session_pipeline;
-use rohditor_engine::plugins::{PluginCommand, PluginRegistry, apply_changes, command_photo};
+use rohditor_engine::plugins::{
+    PluginCommand, PluginRegistry, PluginStatus, apply_changes, command_photo,
+};
 use rohditor_engine::settings::{self, AppSettings};
 use rohditor_raw::{RawDecoder, RawFrame, RawlerDecoder};
 use rohditor_sidecar::{PhotoId, load_recipe, save_recipe};
@@ -68,10 +70,14 @@ pub(super) fn command(arguments: &CommandArguments) -> Result<()> {
         eprintln!("[{}/{total}] {outcome} {}", index + 1, file.display());
         // It would refuse every other photo.
         if runner.command.is_faulted() {
-            bail!("the plugin stopped working, so the photos after this one were left alone");
+            break;
         }
     }
+    let left = total - changed - unchanged - failed;
     eprintln!("Changed {changed}, unchanged {unchanged}, failed {failed} of {total} photos.");
+    if left > 0 {
+        bail!("the plugin stopped working, so {left} of {total} photos were left alone");
+    }
     if failed > 0 {
         bail!("{failed} of {total} photos failed");
     }
@@ -87,7 +93,8 @@ fn find_command(plugins: &PluginRegistry, text: &str) -> Result<PluginCommand> {
     let installed = plugins
         .get(plugin_id)
         .with_context(|| format!("no plugin {plugin_id:?} is installed"))?;
-    if installed.enabled_plugin().is_none() {
+    // A plugin that only has data (presets, models) is enabled without running.
+    if installed.status() != PluginStatus::Enabled {
         bail!("{plugin_id}: {}", describe_status(&installed.status()));
     }
     let mut commands = plugins.commands();

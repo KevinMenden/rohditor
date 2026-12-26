@@ -1,7 +1,7 @@
 //! Plugin commands: what a command is told about a photo, and what its answer does to the
 //! **Recipe**.
 //!
-//! A command knows a photo by its **Named parameters** (`rohditor_edit::Parameter`) and a small
+//! A command knows a photo by its **Parameter names** (`rohditor_edit::Parameter`) and a small
 //! **Scene-linear** picture, never by its recipe. The steps are separate, because a frontend
 //! renders the picture, runs the plugin and changes the recipe on different threads:
 //! [`command_photo`], [`PluginCommand::run`], [`apply_changes`].

@@ -115,8 +115,11 @@ fn a_photo_the_command_does_not_change_gets_no_sidecar() -> TestResult {
     // A crash is not tried again on the next photo.
     let output = shoot.run("test.command/trap", &["photos"])?;
     assert_says(&output, "[1/2] FAILED");
-    assert_says(&output, "were left alone");
+    assert_says(&output, "Changed 0, unchanged 0, failed 1 of 2 photos.");
+    assert_says(&output, "1 of 2 photos were left alone");
     assert!(!output.status.success());
+    let output = shoot.run("test.command/trap", &["photos/a.dng"])?;
+    assert_says(&output, "1 of 1 photos failed");
     for name in ["a.dng", "b.dng"] {
         assert_eq!(shoot.recipe(name)?, None);
     }
@@ -126,7 +129,16 @@ fn a_photo_the_command_does_not_change_gets_no_sidecar() -> TestResult {
 #[test]
 fn an_unknown_command_is_refused_with_the_known_ones() -> TestResult {
     let shoot = Shoot::new()?;
+    // Data only, so it is enabled but never runs.
+    let presets = shoot.0.path().join("plugins/test.presets");
+    fs::create_dir_all(presets.join("presets"))?;
+    fs::write(
+        presets.join(MANIFEST_FILE),
+        "id = \"test.presets\"\nname = \"Presets\"\nversion = \"1\"\napi_version = \"0.1\"\n\
+         [[presets]]\nid = \"pack\"\npath = \"presets\"\n",
+    )?;
     for (command, reason) in [
+        ("test.presets", "test.presets has no commands"),
         ("missing.plugin", "no plugin \"missing.plugin\""),
         ("test.command", "name one of its commands"),
         ("test.command/nope", "it has"),
