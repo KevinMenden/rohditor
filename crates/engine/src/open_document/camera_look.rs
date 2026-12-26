@@ -62,8 +62,11 @@ impl OpenDocument {
     /// Why the photo is shown with the typical camera look instead of its own. Kept apart from
     /// `warning`, which the next preview clears.
     pub fn camera_look_warning(&self) -> Option<String> {
+        // A look saved with the edit is still used when fitting it again fails.
+        let typical =
+            self.wants_camera_look() && self.edits.recipe().rendering.camera_tone.is_none();
         match &self.camera_look {
-            CameraLookState::Unavailable(_, reason) if self.wants_camera_look() => Some(format!(
+            CameraLookState::Unavailable(_, reason) if typical => Some(format!(
                 "Matched look: {reason}. Using the typical camera look."
             )),
             _ => None,
@@ -316,8 +319,12 @@ mod tests {
         assert!(!document.sync_camera_look(&coordinator));
         let warning = document.camera_look_warning().expect("says why");
         assert!(warning.contains("too small"), "{warning}");
-        // It only concerns the Matched look.
+        // It only concerns the Matched look, and not a photo that has a saved one.
         let mut recipe = document.edits.recipe().clone();
+        recipe.rendering.camera_tone = Some(look(0.6).tone.tone);
+        document.edits.set_discrete(recipe.clone());
+        assert_eq!(document.camera_look_warning(), None);
+        recipe.rendering.camera_tone = None;
         recipe.rendering.profile = RenderingProfileSelection::NEUTRAL;
         document.edits.set_discrete(recipe);
         assert_eq!(document.camera_look_warning(), None);
