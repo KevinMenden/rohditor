@@ -96,4 +96,7 @@ jobs:
           unzip -q flutter.zip
           echo "$PWD/flutter/bin" >> "$GITHUB_PATH"
       - run: flutter pub get --enforce-lockfile
-      - run: flutter build ios --no-codesign
+      # What testflight.yml signs and uploads.
+      - run: flutter build ipa --release --no-codesign
+      - name: Check the app in the archive
+        run: ios/check-archive.sh build/ios/archive/Runner.xcarchive
