@@ -4,6 +4,8 @@ use std::cell::OnceCell;
 use rohditor_core::SensorCameraMetadata;
 use rohditor_detail::NoiseProfiles;
 
+use crate::GpuPreviewError;
+
 /// Filled when noise reduction first needs the noise; `None` inside for an image too small to
 /// profile.
 pub(crate) type NoiseSlot = OnceCell<Option<NoiseProfiles>>;
@@ -36,6 +38,22 @@ impl GpuSensorNoise {
             };
         }
         &self.slot
+    }
+
+    /// Run `develop` with the slot for `source`. What a failed or cancelled run measured is dropped,
+    /// because the camera image is only validated at its end; an earlier measurement stays.
+    pub(super) fn develop_with<T>(
+        &mut self,
+        source: &SensorCameraMetadata,
+        develop: impl FnOnce(&NoiseSlot) -> Result<T, GpuPreviewError>,
+    ) -> Result<T, GpuPreviewError> {
+        let slot = self.slot(source);
+        let measured_before = slot.get().is_some();
+        let result = develop(slot);
+        if result.is_err() && !measured_before {
+            self.slot = NoiseSlot::new();
+        }
+        result
     }
 
     /// Whether the noise of a photo has been measured.

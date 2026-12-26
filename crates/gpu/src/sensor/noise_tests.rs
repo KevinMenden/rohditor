@@ -9,6 +9,7 @@ use rohditor_raw::RawFrame;
 use super::demosaic_tests::{frame, readback_planes};
 use super::tests::processor;
 use super::{GpuSensorNoise, GpuSensorProcessor};
+use crate::GpuPreviewError;
 
 fn options(demosaic: DemosaicAlgorithm) -> PreviewOptions {
     PreviewOptions {
@@ -69,6 +70,26 @@ fn the_noise_is_kept_for_the_same_camera_image_only() {
         noise.slot(&source(frame, &recipe, demosaic));
         assert_eq!(noise.is_measured(), kept, "{name}");
     }
+}
+
+#[test]
+fn a_failed_development_leaves_no_measurement_but_keeps_an_earlier_one() {
+    let photo = frame("GRBG", 61, 47, 6);
+    let source =
+        SensorCameraMetadata::new(&photo, &recipe(0.3, 0.0), options(DemosaicAlgorithm::Rcd))
+            .expect("metadata");
+    let mut noise = GpuSensorNoise::default();
+    let measure = |noise: &mut GpuSensorNoise, result| {
+        noise.develop_with(&source, |slot| {
+            slot.get_or_init(|| None);
+            result
+        })
+    };
+    assert!(measure(&mut noise, Err(GpuPreviewError::Cancelled)).is_err());
+    assert!(!noise.is_measured());
+    measure(&mut noise, Ok(())).expect("development");
+    assert!(measure(&mut noise, Err(GpuPreviewError::Cancelled)).is_err());
+    assert!(noise.is_measured());
 }
 
 fn develop(

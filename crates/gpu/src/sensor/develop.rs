@@ -106,13 +106,15 @@ impl GpuSensorProcessor {
         )?;
         let (highlighted, diagnostics, highlight) =
             self.apply_highlight(normalized, metadata.sensor(), cancellation)?;
-        let (camera, demosaic) = self.demosaic_with_noise(
-            highlighted,
-            metadata.sensor(),
-            &contract,
-            noise.slot(&metadata),
-            cancellation,
-        )?;
+        let (camera, demosaic) = noise.develop_with(&metadata, |noise| {
+            self.demosaic_with_noise(
+                highlighted,
+                metadata.sensor(),
+                &contract,
+                noise,
+                cancellation,
+            )
+        })?;
         // Generated capture tiles record their demosaic dispatch into the same
         // submission, so that time is reported under capture, not demosaic.
         let capture = demosaic.capture;
