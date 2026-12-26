@@ -1,0 +1,23 @@
+# Test component for commands. Not a workspace member: it builds for wasm32-wasip2 only.
+# Rebuild tests/fixtures/command-plugin/plugin.wasm with ../build.sh after changing it, the plugin
+# SDK or wit/.
+[workspace]
+
+[package]
+name = "rohditor-plugin-command-guest"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+rohditor-plugin-sdk = { path = "../../../../../sdk/rohditor-plugin-sdk" }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

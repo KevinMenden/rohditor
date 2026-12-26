@@ -13,8 +13,8 @@ use std::sync::OnceLock;
 
 use rohditor_image::{DisplayColorSpace, DisplayRgbImage, LinearRgbImage, LinearRgbSpace};
 use rohditor_plugin::{
-    COMPONENT_FILE, ExportInput, ExportSamples, Limits, MANIFEST_FILE, ParamValue, Plugin,
-    PluginHost, RunOptions,
+    COMPONENT_FILE, CaptureInfo, CommandPhoto, ExportInput, ExportSamples, Limits, MANIFEST_FILE,
+    ParamValue, Plugin, PluginHost, RunOptions, SettingChange,
 };
 
 fn sdk_dir() -> PathBuf {
@@ -248,4 +248,40 @@ fn the_webp_export_writes_a_file_and_declines_an_image_webp_cannot_hold() {
     let error = encode(16_385).unwrap_err();
     assert!(error.to_string().contains("16384"), "{error}");
     assert!(encode(40).is_ok(), "declining a photo keeps the plugin on");
+}
+
+#[test]
+#[ignore = "builds sdk/ for wasm32-wasip2; scripts/check.sh runs it with the target installed"]
+fn the_auto_exposure_commands_measure_the_photo() {
+    let bundle = tempfile::tempdir().unwrap();
+    let plugin = load(
+        &PluginHost::new(None).unwrap(),
+        bundle.path(),
+        "auto-exposure",
+        "rohditor_plugin_auto_exposure.wasm",
+    );
+    // Three gray pixels: the median is two stops under middle gray, the brightest a stop over
+    // diffuse white.
+    let levels = [2.0_f32, 0.01, 0.045];
+    let proxy = LinearRgbImage::new(
+        3,
+        1,
+        9,
+        LinearRgbSpace::Rec2020D65,
+        levels.iter().flat_map(|&level| [level; 3]).collect(),
+    )
+    .unwrap();
+    let photo = CommandPhoto {
+        settings: Vec::new(),
+        capture: CaptureInfo::default(),
+        proxy,
+    };
+    for (command, stops) in [("midtones", 2.0), ("highlights", -1.0)] {
+        let changes = plugin.run_command(command, &photo, None, &|| false);
+        let expected = SettingChange {
+            name: "light.exposure".to_owned(),
+            value: stops,
+        };
+        assert_eq!(changes, Ok(vec![expected]));
+    }
 }

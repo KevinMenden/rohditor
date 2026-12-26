@@ -1,6 +1,6 @@
 //! A loaded **Plugin**: its validated manifest, its compiled component, a pool of instances,
 //! and the tiled, parallel run of one adjustment over a frame. Export formats run in
-//! [`crate::export`].
+//! [`crate::export`] and commands in [`crate::command`].
 
 use std::collections::BTreeMap;
 use std::io::Read as _;
@@ -14,8 +14,9 @@ use wasmtime::component::{Component, HasSelf, Linker};
 use wasmtime::{Engine, Store};
 
 use crate::bindings::adjustment::{Adjustment, AdjustmentPre};
+use crate::bindings::command::CommandPre;
 use crate::bindings::export_format::ExportFormatPre;
-use crate::bindings::{export_types, types};
+use crate::bindings::{command_types, export_types, types};
 use crate::error::{LoadError, PluginFault, RunError};
 use crate::manifest::Manifest;
 use crate::param::{ParamValue, resolve_params};
@@ -34,10 +35,11 @@ const HOST_IMPORTS_V0_1: &[&str] = &[
     "rohditor:plugin/host@0.1.0",
     "rohditor:plugin/types@0.1.0",
     "rohditor:plugin/export-types@0.1.0",
+    "rohditor:plugin/command-types@0.1.0",
 ];
 
 /// How often running Wasm is checked for cancellation and timeouts.
-pub(crate) const EPOCH_TICK: Duration = Duration::from_millis(2);
+const EPOCH_TICK: Duration = Duration::from_millis(2);
 
 /// Longest `err(message)` from a plugin kept in a fault, in bytes.
 pub(crate) const MAX_REPORTED_BYTES: usize = 512;
@@ -73,7 +75,7 @@ struct Instance {
     bindings: Adjustment,
 }
 
-/// A loaded plugin, ready to run its adjustments and export formats.
+/// A loaded plugin, ready to run its adjustments, export formats and commands.
 pub struct Plugin {
     manifest: Manifest,
     /// Process-unique identity of this load, retained by every `Arc` clone.
@@ -84,6 +86,8 @@ pub struct Plugin {
     adjustment: Option<AdjustmentPre<StoreState>>,
     /// The `export-format` world's entry point, when the manifest declares export formats.
     pub(crate) export_format: Option<ExportFormatPre<StoreState>>,
+    /// The `command` world's entry point, when the manifest declares commands.
+    pub(crate) command: Option<CommandPre<StoreState>>,
     /// Instances not in use by a run; reused so an instance compiles and initializes once.
     idle: Mutex<Vec<Instance>>,
     /// Set by the first fault; the plugin is disabled for the rest of the session.
@@ -152,6 +156,8 @@ impl Plugin {
             .map_err(|error| LoadError::Incompatible(format!("{error:#}")))?;
         export_types::add_to_linker::<StoreState, HasSelf<StoreState>>(&mut linker, |state| state)
             .map_err(|error| LoadError::Incompatible(format!("{error:#}")))?;
+        command_types::add_to_linker::<StoreState, HasSelf<StoreState>>(&mut linker, |state| state)
+            .map_err(|error| LoadError::Incompatible(format!("{error:#}")))?;
         // Toolchains import WASI even when the plugin never uses it. `check_imports` allowed
         // only `wasi:*` beyond the host interfaces, so these stubs are exactly the WASI
         // imports: calling one traps, which disables the plugin. Plugins get no system access.
@@ -166,7 +172,11 @@ impl Plugin {
             .transpose()
             .map_err(incompatible)?;
         let export_format = (!manifest.exports.is_empty())
-            .then(|| ExportFormatPre::new(pre))
+            .then(|| ExportFormatPre::new(pre.clone()))
+            .transpose()
+            .map_err(incompatible)?;
+        let command = (!manifest.commands.is_empty())
+            .then(|| CommandPre::new(pre))
             .transpose()
             .map_err(incompatible)?;
 
@@ -183,6 +193,7 @@ impl Plugin {
             engine: engine.clone(),
             adjustment,
             export_format,
+            command,
             idle: Mutex::new(Vec::new()),
             fault: Mutex::new(None),
         })
@@ -382,8 +393,37 @@ impl Plugin {
     }
 
     /// Let running calls check for cancellation and timeouts.
-    pub(crate) fn tick(&self) {
+    fn tick(&self) {
         self.engine.increment_epoch();
+    }
+
+    /// Run `call` on its own thread while this one lets it notice timeouts and polls
+    /// `cancelled`, which sets the flag `call` is given.
+    pub(crate) fn call_interruptibly<T: Send>(
+        &self,
+        cancelled: &(dyn Fn() -> bool + Sync),
+        call: impl FnOnce(Arc<AtomicBool>) -> Result<T, RunError> + Send,
+    ) -> Result<T, RunError> {
+        let stop = Arc::new(AtomicBool::new(false));
+        let coordinator = std::thread::current();
+        std::thread::scope(|scope| {
+            let flag = Arc::clone(&stop);
+            let worker = scope.spawn(move || {
+                let result = call(flag);
+                coordinator.unpark();
+                result
+            });
+            while !worker.is_finished() {
+                std::thread::park_timeout(EPOCH_TICK);
+                if cancelled() {
+                    stop.store(true, Ordering::Relaxed);
+                }
+                self.tick();
+            }
+            worker
+                .join()
+                .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+        })
     }
 
     /// Process one tile on `instance`; returns the instance and the validated core output.

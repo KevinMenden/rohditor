@@ -376,3 +376,28 @@ fn unusable_export_formats_are_rejected_with_the_field() {
     let error = Manifest::parse(&twice).unwrap_err().to_string();
     assert!(error.contains("used twice"), "{error}");
 }
+
+#[test]
+fn commands_declare_a_label_and_need_code() {
+    let manifest = |tables: &str| {
+        Manifest::parse(&format!(
+            "id = \"p\"\nname = \"P\"\nversion = \"1\"\napi_version = \"0.1\"\n{tables}"
+        ))
+    };
+    let command = "[[command]]\nid = \"expose\"\nlabel = \"Expose\"\n";
+    let parsed = manifest(command).unwrap();
+    assert_eq!(parsed.command("expose").unwrap().label, "Expose");
+    assert_eq!(parsed.command("other"), None);
+    assert!(parsed.has_code());
+
+    for (tables, field) in [
+        (format!("{command}{command}"), "command[1].id"),
+        (command.replace("Expose", " "), "command[0].label"),
+        (command.replace("\"expose\"", "\"Bad Id\""), "command[0].id"),
+    ] {
+        let error = manifest(&tables).unwrap_err().to_string();
+        assert!(error.starts_with(field), "{error}");
+    }
+    // Commands take no controls.
+    assert!(manifest(&format!("{command}[[command.param]]\nid = \"a\"\n")).is_err());
+}

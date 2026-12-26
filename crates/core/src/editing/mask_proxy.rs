@@ -56,9 +56,7 @@ pub fn render_mask_proxy(
     long_edge: usize,
     cancellation: &CancellationToken,
 ) -> Result<MaskProxy, PipelineError> {
-    let (width, height) = proxy_size((base.width(), base.height()), long_edge);
-    let plan = AreaReductionPlan::new(base.width(), base.height(), width, height)?;
-    let mut reduced = resize_area_borrowed_cancellable(base, &plan, cancellation)?;
+    let mut reduced = reduce_base(base, long_edge, cancellation)?;
     cancellation.checkpoint()?;
     apply_adjustments(&mut reduced, &EditRecipe::default())?;
     cancellation.checkpoint()?;
@@ -66,8 +64,19 @@ pub fn render_mask_proxy(
     Ok(MaskProxy {
         image: Arc::new(image),
         orientation: source_orientation,
-        developed: (width, height),
+        developed: (reduced.width(), reduced.height()),
     })
+}
+
+/// `base` reduced by area to at most `long_edge` pixels on its long edge, never enlarged.
+pub(super) fn reduce_base(
+    base: &LinearRgbImage<f32>,
+    long_edge: usize,
+    cancellation: &CancellationToken,
+) -> Result<LinearRgbImage<f32>, PipelineError> {
+    let (width, height) = proxy_size((base.width(), base.height()), long_edge);
+    let plan = AreaReductionPlan::new(base.width(), base.height(), width, height)?;
+    resize_area_borrowed_cancellable(base, &plan, cancellation)
 }
 
 /// The size `frame` is reduced to for a proxy with `long_edge` on its long side: the same aspect

@@ -110,6 +110,56 @@ interface export-types {
     }
 }
 
+/// Data types of the `command` world.
+interface command-types {
+    /// One number of the photo's edit, as it is now. Names, units and ranges are those of the
+    /// named parameters listed in `wit/README.md`, and never follow the layout of saved edits.
+    record setting {
+        /// Stable name, such as `light.exposure`.
+        name: string,
+        value: f32,
+        /// What a reset gives this photo.
+        default: f32,
+        minimum: f32,
+        maximum: f32,
+    }
+
+    /// What the camera recorded. A value the file does not have is `none`.
+    record capture {
+        make: string,
+        model: string,
+        lens: option<string>,
+        iso: option<u32>,
+        /// Seconds.
+        exposure-time: option<f32>,
+        /// The f-number.
+        aperture: option<f32>,
+        /// Millimetres.
+        focal-length: option<f32>,
+    }
+
+    /// The photo a command looks at.
+    record photo {
+        /// Every named parameter of the photo's edit.
+        settings: list<setting>,
+        capture: capture,
+        /// Width of `pixels` in pixels (>= 1).
+        width: u32,
+        /// Height of `pixels` in pixels (>= 1).
+        height: u32,
+        /// A small upright copy of the whole, uncropped photo: interleaved linear Rec.2020/D65 RGB
+        /// `f32` samples, row-major, with exact length `width * height * 3`. It is scene-linear:
+        /// it has the edit's white balance and RAW settings, but no exposure or later setting.
+        pixels: list<f32>,
+    }
+
+    /// A new value for one named parameter. The host moves it into the parameter's range.
+    record change {
+        name: string,
+        value: f32,
+    }
+}
+
 /// Contract for pixel adjustment plugins (`[[adjustment]]` contributions).
 ///
 /// No WASI interfaces are part of this world; plugins remain pure and deterministic
@@ -148,4 +198,21 @@ world export-format {
         metadata: metadata,
         params: list<param>,
     ) -> result<list<u8>, string>;
+}
+
+/// Contract for command plugins (`[[command]]` contributions).
+///
+/// A command changes the settings of a photo, never its pixels.
+world command {
+    use command-types.{change, photo};
+
+    import host;
+
+    /// Look at one photo as the named `[[command]]` contribution and return the settings to
+    /// change. Settings that are not returned stay as they are. When a command runs on several
+    /// photos, each is a call of its own.
+    ///
+    /// `err(message)` declines this photo: nothing changes, the user sees the message and the
+    /// plugin stays enabled.
+    export run: func(contribution: string, input: photo) -> result<list<change>, string>;
 }
