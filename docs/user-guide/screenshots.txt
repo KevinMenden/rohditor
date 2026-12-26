@@ -8,7 +8,14 @@
 #   Sunset.CR2         Canon EOS Rebel T5       /getfile.php/1411/nice/
 #   Butterfly.RW2      Panasonic DMC-TZ101      /getfile.php/1698/nice/
 #
-# Also copy docs/user-guide/Warm-film.cube there, the LUT of the luts page.
+# Also copy docs/user-guide/Warm-film.cube there, the LUT of the luts page, and make the plugin of
+# the plugin pages, with /path/to/folder as below:
+#
+#   (cd sdk && cargo build --release --locked --target wasm32-wasip2 -p rohditor-plugin-bw-mixer)
+#   mkdir /tmp/bw-mixer
+#   cp sdk/bw-mixer/rohditor-plugin.toml /tmp/bw-mixer
+#   cp sdk/target/wasm32-wasip2/release/rohditor_plugin_bw_mixer.wasm /tmp/bw-mixer/plugin.wasm
+#   (cd /tmp && zip -r /path/to/folder/bw-mixer.zip bw-mixer)
 #
 # Then, with the Noto Sans fonts installed, from the root of the repository:
 #
@@ -198,6 +205,19 @@ drag adjustment:lut-amount -40 0
 shot luts
 
 keys escape
+click button:dismiss-toast
+install-plugin bw-mixer.zip
 keys secondary-,
 click settings-section:Plugins
 shot plugins
+
+keys escape
+click button:toggle-files
+keys secondary-shift-r
+scroll section:WhiteBalance 0 -5000
+click dropdown:add-plugin-adjustment
+keys down enter
+scroll group:Plugins 0 -5000
+scroll adjustment:plugin:bw-mixer:red 0 80
+drag adjustment:plugin:bw-mixer:red 40 0
+shot plugin-adjustments

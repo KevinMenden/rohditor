@@ -9,22 +9,24 @@ Plugins add adjustments, export formats, **Model packs** and **Preset packs** wi
 1. Press <kbd>Ctrl</kbd>+<kbd>,</kbd> and open **Settings → Plugins**.
 2. Click **Install…** and choose a plugin folder, `.zip` or `.tar.gz` archive. Review its name, version and capabilities, then click **Accept & Install**.
 3. To replace an installed plugin, click **Update…** on its card. Review the version change and any new capabilities, then click **Accept Update**.
-4. To uninstall, click **Remove** and then **Remove?**. This does not delete edits in your photos.
+4. To turn a plugin off or on again, click the switch on its card.
+5. To uninstall, click **Remove** and then **Remove?**. This does not delete edits in your photos.
 
-New installs start enabled. Their adjustments are in the Develop panel: see [Plugin adjustments](plugin-adjustments.md). An update keeps the plugin's current enabled choice.
+New installs start switched on, and an update keeps your choice. While a plugin is off, its adjustments, export formats, models and presets are not offered. Photos keep their **Plugin edits**, but are shown and exported without them.
+
+To use a plugin on a photo, see [Plugin adjustments](plugin-adjustments.md) and [Presets](../editing/presets-and-copy-paste.md).
 
 ## Export formats
 
-Formats of enabled plugins appear in the [export](../library/export.md) and batch export dialogs, with the options they offer. If you turn a plugin off or remove it, presets that use its format stay, but you cannot export with them until it is back.
+Plugin formats appear in the [export](../library/export.md) and batch export dialogs, with their options. Export presets that use the format of a plugin that is off or removed stay, but you cannot export with them until it is back.
 
 ## Capabilities
 
-Plugins have no additional capabilities by default. `bundle-read` lets a plugin read files from its own folder; always check the review before accepting.
+Most plugins need no capabilities. `bundle-read` lets a plugin read files from its own folder.
 
 A manually copied plugin whose capabilities you have not accepted shows **Approval required**. Click **Accept capabilities**, then **Accept?**, only if you trust it.
 
-Updating or removing a plugin keeps its **Plugin edits** in each photo's **Recipe**. Rohditor warns about missing, unapproved or different-version plugins instead of discarding those edits.
+## Tips
 
-With two or more **Plugin edits** switched on, the fitted view looks a little softer while you drag a slider, mask or brush, and blur-like effects can look stronger. It settles when you let go. The 1:1 view and exports are not affected.
-
-A plugin fault stops the current render before a partial frame is cached or exported. Retry to render without the faulted edit; the plugin stays off until Rohditor restarts.
+- With two or more plugin adjustments on a photo, the fitted view looks a little softer while you drag a slider, mask or brush, and blur-like effects can look stronger. It settles when you let go. The 1:1 view and exports are not affected.
+- If a plugin fails, its card shows **Off until restart**. Your edits are kept.
