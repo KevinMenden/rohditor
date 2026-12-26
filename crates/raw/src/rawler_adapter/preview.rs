@@ -265,3 +265,94 @@ pub(super) fn decoded_preview(
         .full_image(source, params)
         .map_err(|error| map_rawler_error(path, error))
 }
+
+#[cfg(test)]
+mod tests {
+    use rawler::RawlerError;
+    use rawler::decoders::RawMetadata;
+    use rawler::rawimage::RawImage;
+
+    use super::*;
+
+    const PATH: &str = "fixture.raf";
+
+    fn picture() -> image::DynamicImage {
+        image::DynamicImage::ImageLuma8(image::GrayImage::from_pixel(6, 4, image::Luma([90])))
+    }
+
+    /// A `rawler` decoder whose only answer is [`picture`].
+    struct PictureDecoder;
+
+    impl Decoder for PictureDecoder {
+        fn raw_image(
+            &self,
+            _file: &RawSource,
+            _params: &RawDecodeParams,
+            _dummy: bool,
+        ) -> Result<RawImage, RawlerError> {
+            unreachable!("only the preview is read")
+        }
+
+        fn raw_metadata(
+            &self,
+            _file: &RawSource,
+            _params: &RawDecodeParams,
+        ) -> Result<RawMetadata, RawlerError> {
+            unreachable!("only the preview is read")
+        }
+
+        fn full_image(
+            &self,
+            _file: &RawSource,
+            _params: &RawDecodeParams,
+        ) -> Result<Option<image::DynamicImage>, RawlerError> {
+            Ok(Some(picture()))
+        }
+
+        fn format_dump(&self) -> rawler::analyze::FormatDump {
+            unreachable!("only the preview is read")
+        }
+
+        fn format_hint(&self) -> FormatHint {
+            FormatHint::RAF
+        }
+    }
+
+    #[test]
+    fn a_decoded_preview_is_encoded_only_when_its_bytes_are_asked_for() {
+        let mut preview = LoadedPreview::Decoded(picture());
+        let info = preview.info().expect("there is a preview");
+        assert_eq!((info.width, info.height), (6, 4));
+        assert_eq!(info.color_type, "L8");
+        assert!(matches!(preview, LoadedPreview::Decoded(_)));
+
+        let encoded = preview
+            .encoded(Path::new(PATH), DecoderLimits::default())
+            .expect("a small picture can be encoded")
+            .expect("there is a preview");
+        assert_eq!((encoded.width, encoded.height), (6, 4));
+        assert!(!encoded.is_original_encoding);
+        assert!(matches!(preview, LoadedPreview::Encoded(_)));
+    }
+
+    #[test]
+    fn a_jpeg_with_an_unreadable_header_is_left_to_the_decoder() {
+        // The header of a RAF points at bytes that only start like a JPEG.
+        let mut bytes = vec![0; 200];
+        bytes[84..92].copy_from_slice(&[100_u32, 50].map(u32::to_be_bytes).concat());
+        bytes[100..103].copy_from_slice(&[0xff, 0xd8, 0xff]);
+        let source = RawSource::new_from_slice(&bytes);
+        assert!(embedded_jpeg(&source, FormatHint::RAF).is_some());
+
+        let preview = load_preview(
+            &PictureDecoder,
+            &source,
+            &RawDecodeParams::default(),
+            FormatHint::RAF,
+            Path::new(PATH),
+            DecoderLimits::default(),
+        )
+        .expect("the decoder has a picture");
+        assert!(matches!(preview, LoadedPreview::Decoded(_)));
+    }
+}
