@@ -45,7 +45,7 @@ and puts it into the app as a framework.
 
 ```sh
 open -a Simulator && flutter run          # debug, in the simulator
-flutter build ios --no-codesign           # what CI builds
+flutter build ipa --no-codesign           # what CI builds
 ```
 
 ### On your own iPhone

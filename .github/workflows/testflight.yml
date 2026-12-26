@@ -1,25 +1,20 @@
 name: TestFlight
 
 # Uploads the phone app to TestFlight, which installs it on the iPhones of our testers. Started by
-# hand, and only `main` uploads. A pull request that changes the iOS packaging builds the same
-# archive and stops there. apps/mobile/README.md has the one-time setup at Apple and GitHub.
+# hand, and only on `main`. mobile.yml builds and checks the same archive for pull requests.
+# apps/mobile/README.md has the one-time setup at Apple and GitHub.
 #
 # The two jobs are apart so that the App Store Connect key is never on a machine that ran our build,
 # with all its build scripts and plugins.
 
 on:
   workflow_dispatch:
-  pull_request:
-    paths:
-      - .github/workflows/testflight.yml
-      - apps/mobile/ios/**
 
 permissions:
   contents: read
 
 concurrency:
-  group: testflight-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: testflight
 
 env:
   # As in mobile.yml.
@@ -28,6 +23,7 @@ env:
 
 jobs:
   archive:
+    if: github.ref == 'refs/heads/main'
     runs-on: macos-latest
     defaults:
       run:
@@ -52,16 +48,6 @@ jobs:
         run: flutter build ipa --release --no-codesign --build-number "$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT"
       - name: Check the app in the archive
         run: ios/check-archive.sh build/ios/archive/Runner.xcarchive
-      - name: TEMPORARY dry run with a key that Apple does not know
-        run: |
-          xcodebuild -version
-          xcrun altool --help 2>&1 | grep -iE "upload-app|upload-package|apiKey|api-key|API_PRIVATE" | head -20 || true
-          openssl ecparam -name prime256v1 -genkey -noout | openssl pkcs8 -topk8 -nocrypt > fake.p8
-          export APPLE_TEAM_ID=ABCDE12345 ASC_KEY_ID=ABCDE12345 ASC_ISSUER_ID=00000000-0000-0000-0000-000000000000
-          ASC_API_KEY_P8=$(cat fake.p8) ios/upload-testflight.sh build/ios/archive/Runner.xcarchive || echo "exit $?"
-          mkdir keys && cp fake.p8 keys/AuthKey_ABCDE12345.p8
-          mkdir Payload && cp -R build/ios/archive/Runner.xcarchive/Products/Applications/Runner.app Payload/ && zip -qry fake.ipa Payload
-          API_PRIVATE_KEYS_DIR="$PWD/keys" xcrun altool --upload-app --type ios --file fake.ipa --apiKey ABCDE12345 --apiIssuer "$ASC_ISSUER_ID" || echo "exit $?"
       # As a tar, because artifacts lose symbolic links and permissions.
       - name: Pack the archive
         run: tar czf Runner.xcarchive.tar.gz -C build/ios/archive Runner.xcarchive
@@ -74,7 +60,6 @@ jobs:
 
   upload:
     needs: archive
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     runs-on: macos-latest
     # Holds the secrets, and gives them to `main` only.
     environment: testflight
