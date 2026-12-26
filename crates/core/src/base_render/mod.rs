@@ -2,6 +2,7 @@
 //! not need the RAW. The pipeline (`crate::pipeline`) renders its developed bases with it, and
 //! the phone its smart previews.
 
+mod detail_pixels;
 mod detail_provenance;
 mod local_detail;
 mod local_work;
@@ -18,6 +19,7 @@ pub use local_detail::{LocalDetailImage, local_detail_variant_index, local_detai
 pub use smart_preview::{render_from_smart_preview, smart_preview_dimensions};
 pub use working_set::CPU_WORKING_SET_LIMIT_BYTES;
 
+pub(crate) use detail_pixels::DetailPixels;
 #[cfg(feature = "raw")]
 pub(crate) use local_detail::{images_bytes, matches_recipe};
 pub(crate) use local_work::LocalWork;

@@ -2,20 +2,21 @@
 //! sharpening blend in: which ones a recipe needs, and which one a layer uses. The pipeline
 //! develops them (`pipeline::local_detail`).
 
-use std::mem::size_of;
 use std::sync::Arc;
 
 use rohditor_edit::{DetailSettings, EditRecipe, MaskLayer};
+#[cfg(feature = "raw")]
 use rohditor_image::LinearRgbImage;
 
 use super::DetailProvenance;
+use super::detail_pixels::DetailPixels;
 
 /// One copy of the image developed with other detail settings, at the size and in the color
 /// space of the `DemosaicedBase` it belongs to.
 #[derive(Debug, Clone)]
 pub struct LocalDetailImage {
     provenance: Option<DetailProvenance>,
-    image: Arc<LinearRgbImage<f32>>,
+    pixels: Arc<DetailPixels>,
 }
 
 impl LocalDetailImage {
@@ -27,12 +28,28 @@ impl LocalDetailImage {
     ) -> Self {
         Self {
             provenance,
-            image: Arc::new(image),
+            pixels: Arc::new(DetailPixels::Full(image)),
         }
     }
 
+    /// This copy in half the memory, rounded to 16-bit floats.
+    #[cfg(feature = "raw")]
+    pub(crate) fn into_half(self) -> Result<Self, crate::PipelineError> {
+        let pixels = match Arc::try_unwrap(self.pixels) {
+            Ok(pixels) => Arc::new(pixels.into_half()?),
+            // Halving pixels that somebody else keeps would only add to them.
+            Err(shared) => shared,
+        };
+        Ok(Self { pixels, ..self })
+    }
+
+    #[cfg(all(test, feature = "raw"))]
+    pub(crate) fn pixels(&self) -> &DetailPixels {
+        &self.pixels
+    }
+
     pub(crate) fn bytes(&self) -> usize {
-        self.image.data().len().saturating_mul(size_of::<f32>())
+        self.pixels.bytes()
     }
 }
 
@@ -82,12 +99,12 @@ pub(crate) fn image_for_layer(
     images: &[LocalDetailImage],
     recipe: &EditRecipe,
     layer: &MaskLayer,
-) -> Option<Arc<LinearRgbImage<f32>>> {
+) -> Option<Arc<DetailPixels>> {
     let work = DetailProvenance::for_settings(settings_for_layer(recipe, layer)?);
     images
         .iter()
         .find(|image| image.provenance == work)
-        .map(|image| Arc::clone(&image.image))
+        .map(|image| Arc::clone(&image.pixels))
 }
 
 /// Whether `images` are exactly the copies `recipe` needs.

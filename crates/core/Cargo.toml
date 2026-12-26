@@ -13,6 +13,7 @@ default = ["raw"]
 raw = [
     "dep:bytemuck",
     "dep:crc32fast",
+    "dep:half",
     "dep:image",
     "dep:tiff",
     "dep:rohditor-gainmap",
@@ -26,6 +27,7 @@ raw = [
 [dependencies]
 bytemuck = { workspace = true, optional = true }
 crc32fast = { workspace = true, optional = true }
+half = { workspace = true, optional = true }
 image = { workspace = true, optional = true }
 rayon.workspace = true
 rohditor-camera-profile = { path = "../camera-profile" }

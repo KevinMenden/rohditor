@@ -167,6 +167,18 @@ impl DemosaicedCameraSource {
             .map(MeasuredNoise::profiles)
     }
 
+    /// Where the noise of this source is kept, for [`Self::with_noise`].
+    pub(super) fn noise_slot(&self) -> Arc<NoiseSlot> {
+        Arc::clone(&self.noise)
+    }
+
+    /// This source with the noise measured on another one of the same RAW and reconstruction,
+    /// whose image is identical.
+    pub(super) fn with_noise(mut self, noise: Arc<NoiseSlot>) -> Self {
+        self.noise = noise;
+        self
+    }
+
     pub fn capture_cpu(
         self,
         cancellation: &CancellationToken,

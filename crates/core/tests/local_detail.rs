@@ -396,8 +396,8 @@ fn working_set_counts_the_copies() -> Result<(), Box<dyn Error>> {
 
 #[test]
 fn an_export_that_cannot_hold_its_copies_fails_before_allocating_them() {
-    // 48 MP with three copies: the finished images alone are over the 2 GiB limit.
-    let frame = frame_of(8_000, 6_000);
+    // 61 MP with three copies: too much for the 2 GiB limit, even with compact copies.
+    let frame = frame_of(9_600, 6_376);
     let mut recipe = with_layer(
         EditRecipe::default(),
         LocalDetail {

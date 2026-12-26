@@ -6207,6 +6207,7 @@ dependencies = [
  "bytemuck",
  "crc32fast",
  "criterion 0.5.1",
+ "half",
  "image",
  "rayon",
  "rohditor-camera-profile",

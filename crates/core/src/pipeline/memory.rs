@@ -50,6 +50,19 @@ pub(super) fn estimated_highlight_scratch_bytes(
     scratch(width, height).ok_or_else(|| dimension_overflow(width, height))
 }
 
+/// Scratch bytes of the highlight stage before its input is known: as if something were clipped.
+pub(super) fn highlight_scratch_bytes(
+    method: HighlightMethod,
+    width: usize,
+    height: usize,
+) -> Result<usize, PipelineError> {
+    match method {
+        HighlightMethod::Opposed => rohditor_highlight::opposed_scratch_bytes(width, height)
+            .ok_or_else(|| dimension_overflow(width, height)),
+        HighlightMethod::Off | HighlightMethod::Clip => Ok(0),
+    }
+}
+
 /// How long a render holds the mask layers' work (planes, local detail copies, presence scratch).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum LocalWorkHeld {
@@ -148,13 +161,8 @@ pub(super) fn validate_base_working_set(
     let linear_bytes = full_pixels
         .checked_mul(3 * size_of::<f32>())
         .ok_or_else(|| dimension_overflow(frame.info.width, frame.info.height))?;
-    let highlight_scratch_bytes = match highlight_method {
-        HighlightMethod::Opposed => {
-            rohditor_highlight::opposed_scratch_bytes(frame.info.width, frame.info.height)
-                .ok_or_else(|| dimension_overflow(frame.info.width, frame.info.height))?
-        }
-        HighlightMethod::Off | HighlightMethod::Clip => 0,
-    };
+    let highlight_scratch_bytes =
+        highlight_scratch_bytes(highlight_method, frame.info.width, frame.info.height)?;
     let highlight_peak = normalized_bytes
         .checked_add(highlight_scratch_bytes)
         .ok_or_else(|| dimension_overflow(frame.info.width, frame.info.height))?;
@@ -208,13 +216,8 @@ pub(super) fn validate_preview_working_set(
         .checked_mul(full_height)
         .and_then(|pixels| pixels.checked_mul(3 * size_of::<f32>()))
         .ok_or_else(|| dimension_overflow(target_width, full_height))?;
-    let highlight_scratch_bytes = match highlight_method {
-        HighlightMethod::Opposed => {
-            rohditor_highlight::opposed_scratch_bytes(full_width, full_height)
-                .ok_or_else(|| dimension_overflow(full_width, full_height))?
-        }
-        HighlightMethod::Off | HighlightMethod::Clip => 0,
-    };
+    let highlight_scratch_bytes =
+        highlight_scratch_bytes(highlight_method, full_width, full_height)?;
     let demosaic_peak = normalized_bytes
         .checked_add(full_linear_bytes)
         .ok_or_else(|| dimension_overflow(full_width, full_height))?;
@@ -403,7 +406,7 @@ impl OutputBuffers {
 }
 
 /// The total size of buffers alive at the same time.
-fn live(buffers: &[usize]) -> Result<usize, PipelineError> {
+pub(super) fn live(buffers: &[usize]) -> Result<usize, PipelineError> {
     buffers
         .iter()
         .try_fold(0_usize, |total, &bytes| total.checked_add(bytes))
