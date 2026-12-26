@@ -24,14 +24,6 @@ pub fn cpu_only_stage_reason(recipe: &EditRecipe) -> Option<&'static str> {
     if recipe.plugins.iter().any(|edit| edit.enabled) {
         return Some("plugin adjustments are not available on the GPU");
     }
-    if recipe
-        .local
-        .layers
-        .iter()
-        .any(|layer| layer.is_active() && layer.refine.is_active())
-    {
-        return Some("edge refinement of masks is not available on the GPU");
-    }
     (coverage_plane_components(recipe) > GPU_MAX_PLANE_COMPONENTS)
         .then_some("more than 16 brush and raster mask components are not available on the GPU")
 }
@@ -113,13 +105,9 @@ mod tests {
     }
 
     #[test]
-    fn edge_refinement_runs_on_the_cpu_only_for_an_active_layer() {
+    fn edge_refinement_has_a_gpu_path() {
         let mut recipe = recipe_with_brushes(1);
-        assert_eq!(cpu_only_stage_reason(&recipe), None);
         recipe.local.layers[0].refine.strength = 0.7;
-        assert!(cpu_only_stage_reason(&recipe).is_some_and(|r| r.contains("edge refinement")));
-        // A layer that is switched off does no work.
-        recipe.local.layers[0].enabled = false;
         assert_eq!(cpu_only_stage_reason(&recipe), None);
     }
 

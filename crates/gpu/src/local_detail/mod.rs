@@ -71,11 +71,17 @@ fn missing_copy() -> GpuPreviewError {
 /// A reduced source with the copies one recipe blends in.
 #[derive(Clone, Copy)]
 pub(crate) struct ReducedImages<'a> {
+    pub(crate) source_id: u64,
     base: &'a wgpu::TextureView,
     copies: [Option<&'a wgpu::TextureView>; MAX_LOCAL_DETAIL_VARIANTS],
 }
 
 impl<'a> ReducedImages<'a> {
+    /// The base camera-native texture view.
+    pub(crate) const fn base(&self) -> &'a wgpu::TextureView {
+        self.base
+    }
+
     /// The images' bindings in the color group: the source itself, then its copies.
     pub(crate) fn entries(self, empty: &'a EmptyCopies) -> Vec<wgpu::BindGroupEntry<'a>> {
         let copies = (REDUCED_COPY_BINDING..).zip(self.copies);
@@ -114,6 +120,7 @@ impl GpuPreviewSource {
             *slot = Some(&copy.view);
         }
         Ok(ReducedImages {
+            source_id: self.id,
             base: &self.view,
             copies,
         })

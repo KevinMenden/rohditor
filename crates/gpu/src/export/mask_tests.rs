@@ -285,3 +285,94 @@ fn hardware_eight_brush_layer_export_memory_at_24_and_48_mp() {
         }
     }
 }
+
+#[test]
+#[ignore = "requires a GPU adapter; refined mask parity through full-resolution export paths"]
+fn exported_refined_masks_match_cpu_at_full_resolution() {
+    let _guard = gpu_test_guard();
+    let Some(mut gpu) = processor(false) else {
+        return;
+    };
+    let cpu = CpuPipeline::default();
+    let token = CancellationToken::new();
+    let sharpened = Some(OutputSharpening {
+        medium: OutputMedium::Screen,
+        strength: OutputSharpeningStrength::Standard,
+    });
+    let sizes = [
+        ("full", OutputSize::Original, None),
+        ("reduced", OutputSize::LongEdge { pixels: 130 }, None),
+        ("sharpened", OutputSize::Original, sharpened),
+        (
+            "reduced sharpened",
+            OutputSize::LongEdge { pixels: 170 },
+            sharpened,
+        ),
+    ];
+    let crops = [
+        None,
+        Some(NormalizedCropRect {
+            left: 0.08,
+            top: 0.12,
+            right: 0.8,
+            bottom: 0.95,
+        }),
+    ];
+    for orientation in [Orientation::Normal, Orientation::Rotate90] {
+        let frame = colored_frame(301, 197, orientation);
+        let mut recipe = neutral_recipe();
+        let mut refined = layer(
+            vec![component(MaskMode::Add, false, brush(0.0))],
+            LocalSettings {
+                exposure_ev: 0.9,
+                contrast: 0.25,
+                saturation: 0.2,
+                ..LocalSettings::default()
+            },
+        );
+        refined.refine = rohditor_edit::EdgeRefinement {
+            radius: 0.05,
+            strength: 0.85,
+        };
+        refined.opacity = 0.85;
+        recipe.local.layers = with_unique_ids(vec![refined]);
+
+        for crop in crops {
+            recipe.geometry.crop = crop;
+            for (size_name, size, sharpening) in sizes {
+                for depth in [OutputBitDepth::Eight, OutputBitDepth::Sixteen] {
+                    let expected = cpu
+                        .render_export(
+                            &frame,
+                            &recipe,
+                            RenderOptions::default(),
+                            depth,
+                            DitherMode::None,
+                            size,
+                            sharpening,
+                            ExportColorSpace::Srgb,
+                        )
+                        .expect("CPU export");
+                    let actual = gpu
+                        .render(
+                            &cpu,
+                            &frame,
+                            &recipe,
+                            RenderOptions::default(),
+                            depth,
+                            DitherMode::None,
+                            size,
+                            sharpening,
+                            ExportColorSpace::Srgb,
+                            &token,
+                        )
+                        .expect("GPU export");
+                    Comparison::exports(&actual.image, &expected.image).assert_within(
+                        format_args!("{orientation:?} crop={crop:?} {size_name} {depth:?}"),
+                        tolerances::export_masks(depth),
+                    );
+                }
+            }
+        }
+    }
+}

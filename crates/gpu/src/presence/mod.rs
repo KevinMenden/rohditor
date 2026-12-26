@@ -213,6 +213,7 @@ impl GpuPreviewProcessor {
         frame: (u32, u32),
         recipe: &EditRecipe,
         coverage: Option<&wgpu::TextureView>,
+        refined: &wgpu::TextureView,
     ) -> Result<PresenceViews, GpuPreviewError> {
         let stage = &self.presence;
         let sliders = PresenceSliders::of(recipe);
@@ -234,7 +235,7 @@ impl GpuPreviewProcessor {
             )?);
         }
         let planes = fit.as_ref().expect("the planes were just ensured");
-        self.record_fit_presence(PresenceSource::Reduced(source), planes, coverage)?;
+        self.record_fit_presence(PresenceSource::Reduced(source), planes, coverage, refined)?;
         Ok(planes.views.clone())
     }
 
@@ -243,12 +244,14 @@ impl GpuPreviewProcessor {
     ///
     /// The parameters and tables of `recipe` must be uploaded already. This moves the coverage
     /// origin in the parameters, which every band of the render that follows sets again.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn prepare_presence(
         &self,
         source: PresenceSource<'_>,
         frame: (u32, u32),
         recipe: &EditRecipe,
         shapes: &[&MaskShape],
+        refined: &wgpu::TextureView,
         cancellation: &CancellationToken,
     ) -> Result<PresencePlanes, GpuPreviewError> {
         let planes = PresencePlanes::new(
@@ -259,7 +262,7 @@ impl GpuPreviewProcessor {
             self.budget,
         )?;
         if planes.sliders.any() {
-            self.record_banded_presence(source, &planes, shapes, cancellation)?;
+            self.record_banded_presence(source, &planes, shapes, refined, cancellation)?;
         }
         Ok(planes)
     }

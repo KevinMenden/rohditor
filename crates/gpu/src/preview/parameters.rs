@@ -45,7 +45,7 @@ pub(crate) const PROFILE_LOOK_TABLE_OFFSET_FLOATS: usize = rohditor_core::MAX_TA
 /// The camera color a GPU render applies: white balance, the camera to linear
 /// Rec.2020 matrix, and the DCP look tables. The look is `None` for a source
 /// built from a CPU base, which already applied it.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct RenderColor {
     pub(crate) white_balance_gains: WhiteBalanceGains,
     pub(crate) camera_to_linear_rec2020: Matrix3,

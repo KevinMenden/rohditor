@@ -142,7 +142,7 @@ pub enum LocalSection {
     /// Texture, clarity and dehaze.
     Presence,
     Detail,
-    /// Edge-aware refinement of the mask itself. It uses the CPU.
+    /// Edge-aware refinement of the mask itself.
     Edges,
 }
 

@@ -8,8 +8,9 @@
 //   MASK_LAYERS_OFFSET      one record per layer, MASK_LAYER_WORDS each:
 //                           opacity, exposure, temperature, tint,
 //                           saturation scale, has tone, component count,
-//                           texture, clarity, dehaze, and the local detail copy
-//                           it blends in (0 for none, else 1 + the copy's index)
+//                           texture, clarity, dehaze, the local detail copy
+//                           it blends in (0 for none, else 1 + the copy's index),
+//                           and the refined alpha plane (0 for none, else 1 + the plane's index)
 //   MASK_COMPONENTS_OFFSET  MASK_COMPONENTS_PER_LAYER records per layer,
 //                           MASK_COMPONENT_WORDS each:
 //                           shape, combine mode, invert, then the shape's
@@ -19,9 +20,10 @@
 // The storage buffer is shared because the staged export already uses every
 // storage binding a shader stage is guaranteed.
 const MASK_LAYERS_OFFSET: u32 = 135168u;
-const MASK_LAYER_WORDS: u32 = 11u;
+const MASK_LAYER_WORDS: u32 = 12u;
 const MASK_DETAIL_WORD: u32 = 10u;
-const MASK_COMPONENTS_OFFSET: u32 = 135520u;
+const MASK_REFINED_WORD: u32 = 11u;
+const MASK_COMPONENTS_OFFSET: u32 = 135552u;
 const MASK_COMPONENT_WORDS: u32 = 31u;
 const MASK_COMPONENTS_PER_LAYER: u32 = 16u;
 const MASK_MAX_LAYERS: u32 = 32u;
@@ -43,6 +45,11 @@ const MASK_NEEDS_OKLAB: u32 = 2u;
 // the developed frame starting at `parameters.coverage_origin`.
 @group(0) @binding(7)
 var mask_coverage: texture_2d_array<u32>;
+
+// Edge-refined layer alpha at full opacity: one R32Float plane per layer with
+// active edge refinement, indexed by MASK_REFINED_WORD - 1.
+@group(0) @binding(16)
+var mask_refined: texture_2d_array<f32>;
 
 // What range components select on at the current pixel.
 struct MaskReference {
@@ -154,8 +161,8 @@ fn mask_color_alpha(p: u32, reference: MaskReference) -> f32 {
     return 1.0 - mask_smoothstep(mask_word(p + 2u), mask_word(p + 3u), sqrt(nearest));
 }
 
-// PreparedMask::evaluate_row for one pixel, without the opacity.
-fn mask_layer_alpha(layer: u32, source: vec2<u32>, reference: MaskReference) -> f32 {
+// PreparedMask::evaluate_row for one pixel, without the opacity or edge refinement.
+fn mask_layer_raw_alpha(layer: u32, source: vec2<u32>, reference: MaskReference) -> f32 {
     let pixel = vec2<f32>(source) + vec2<f32>(0.5);
     let count = mask_code(MASK_LAYERS_OFFSET + layer * MASK_LAYER_WORDS + 6u);
     var accumulated = 0.0;
@@ -182,6 +189,15 @@ fn mask_layer_alpha(layer: u32, source: vec2<u32>, reference: MaskReference) -> 
         }
     }
     return accumulated;
+}
+
+// PreparedMask::evaluate_row for one pixel, without the opacity.
+fn mask_layer_alpha(layer: u32, source: vec2<u32>, reference: MaskReference) -> f32 {
+    let refined = mask_code(MASK_LAYERS_OFFSET + layer * MASK_LAYER_WORDS + MASK_REFINED_WORD);
+    if refined != 0u {
+        return textureLoad(mask_refined, vec2<i32>(source), i32(refined - 1u), 0).r;
+    }
+    return mask_layer_raw_alpha(layer, source, reference);
 }
 
 // rohditor_color::local_white_balance_gains.

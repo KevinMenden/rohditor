@@ -13,6 +13,7 @@
 //! overlay output in this pass would add a texture and a readback to every masked render.
 
 pub(crate) mod coverage;
+pub(crate) mod refine;
 pub(crate) mod tables;
 #[cfg(test)]
 pub(crate) mod test_recipes;

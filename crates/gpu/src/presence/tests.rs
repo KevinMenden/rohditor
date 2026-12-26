@@ -298,6 +298,7 @@ fn preparing_presence_honours_cancellation() {
         (FIXTURE.0 as u32, FIXTURE.1 as u32),
         &recipe,
         &[],
+        &gpu.processor.refined_masks.empty,
         &token,
     );
     assert!(matches!(result, Err(crate::GpuPreviewError::Cancelled)));

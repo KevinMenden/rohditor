@@ -12,7 +12,7 @@ use rohditor_mask::{MaskFrame, ResolvedShape, reads_coverage_plane, resolve_comp
 use crate::GpuPreviewError;
 
 const LAYERS_OFFSET: usize = LIGHT_TONE_LUT_SIZE * (1 + MAX_MASK_LAYERS);
-const LAYER_WORDS: usize = 11;
+const LAYER_WORDS: usize = 12;
 const COMPONENTS_OFFSET: usize = LAYERS_OFFSET + MAX_MASK_LAYERS * LAYER_WORDS;
 /// Parameter words come after the shape, combine mode and invert words.
 const PARAMETERS: usize = 3;
@@ -94,9 +94,15 @@ impl<'recipe> MaskTables<'recipe> {
             (COMPONENTS_OFFSET - LAYERS_OFFSET)
                 + count * MAX_MASK_COMPONENTS * COMPONENT_WORDS
         ];
+        let mut refined_count = 0usize;
         for (index, layer) in active_layers(recipe).enumerate() {
             let detail_copy = local_detail_variant_index(recipe, layer);
-            tables.pack_layer(index, layer, detail_copy, frame)?;
+            let refined_plane = layer.refine.is_active().then(|| {
+                let slot = refined_count;
+                refined_count += 1;
+                slot
+            });
+            tables.pack_layer(index, layer, detail_copy, refined_plane, frame)?;
         }
         Ok(tables)
     }
@@ -106,6 +112,7 @@ impl<'recipe> MaskTables<'recipe> {
         index: usize,
         layer: &'recipe MaskLayer,
         detail_copy: Option<usize>,
+        refined_plane: Option<usize>,
         frame: MaskFrame,
     ) -> Result<(), GpuPreviewError> {
         let settings = &layer.settings;
@@ -130,6 +137,7 @@ impl<'recipe> MaskTables<'recipe> {
             settings.presence.clarity,
             settings.presence.dehaze,
             detail_copy.map_or(0.0, |index| (1 + index) as f32),
+            refined_plane.map_or(0.0, |index| (1 + index) as f32),
         ]);
         for (position, component) in layer.components.iter().enumerate() {
             let resolved = resolve_component(component, frame).map_err(|error| {
@@ -397,5 +405,32 @@ mod tests {
         let recipe = EditRecipe::default();
         let tables = MaskTables::resolve(&recipe, (100, 50)).expect("test fixture");
         assert!(tables.records.is_empty() && tables.tones.is_empty());
+    }
+
+    #[test]
+    fn refined_plane_slots_skip_disabled_and_unrefined_layers() {
+        let mut recipe = recipe();
+        // layer 0: disabled, refined (should take no slot)
+        recipe.local.layers[0].refine.strength = 0.5;
+        // layer 1: active, unrefined (word 11 == 0)
+        // layer 2: active, refined (word 11 == 1)
+        recipe.local.layers[2].refine.strength = 0.8;
+        let mut third = layer(
+            true,
+            vec![component(
+                MaskMode::Add,
+                MaskShape::Linear(LinearGradient {
+                    start: MaskPoint { x: 0.0, y: 0.0 },
+                    end: MaskPoint { x: 1.0, y: 0.0 },
+                }),
+            )],
+        );
+        third.refine.strength = 0.4;
+        recipe.local.layers.push(third);
+
+        let tables = MaskTables::resolve(&recipe, (100, 50)).expect("test fixture");
+        assert_eq!(tables.records[11], 0.0);
+        assert_eq!(tables.records[LAYER_WORDS + 11], 1.0);
+        assert_eq!(tables.records[2 * LAYER_WORDS + 11], 2.0);
     }
 }

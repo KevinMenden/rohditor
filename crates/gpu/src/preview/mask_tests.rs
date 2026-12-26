@@ -568,3 +568,287 @@ fn hardware_mask_slider_latency_on_the_fit_preview() {
     report("1 brush layer, painting", latency_layers(1, 1), true);
     report("8 brush layers, painting one", latency_layers(8, 1), true);
 }
+
+/// Sharp vertical guide edge across a smooth color ramp, so soft masks visibly snap to the edge
+/// and range masks select non-uniform regions.
+fn edge_fixture(width: usize, height: usize) -> Vec<f32> {
+    let mut pixels = Vec::with_capacity(width * height * 3);
+    let edge = width / 2;
+    for y in 0..height {
+        let v = (y as f32 + 0.5) / height as f32;
+        for x in 0..width {
+            let base = if x < edge { 0.08 } else { 0.72 };
+            let r = base * (0.8 + 0.3 * v);
+            let g = base * (0.95 - 0.1 * v);
+            let b = base * (0.7 + 0.4 * (x as f32 / width as f32));
+            pixels.extend_from_slice(&[r, g, b]);
+        }
+    }
+    pixels
+}
+
+fn upload_edge_fixture(
+    processor: &GpuPreviewProcessor,
+    width: usize,
+    height: usize,
+) -> (GpuPreviewSource, LinearRgbImage<f32>) {
+    let base = CpuPipeline::default()
+        .prepare_preview_base(
+            &synthetic_frame(Orientation::Normal),
+            &neutral_recipe(),
+            PreviewOptions::default(),
+            &CancellationToken::new(),
+        )
+        .expect("fixture base");
+    let mut upload = GpuPreviewUpload::from_demosaiced_base(&base).expect("fixture upload");
+    let pixels = edge_fixture(width, height);
+    upload.width = width as u32;
+    upload.height = height as u32;
+    upload.texels = pack_rgba32f(&pixels, width, height, width * 3, &CancellationToken::new())
+        .expect("fixture packs");
+    let source = processor.upload_prepared(upload).expect("fixture uploads");
+    let image = LinearRgbImage::new(width, height, width * 3, LinearRgbSpace::Rec2020D65, pixels)
+        .expect("fixture image");
+    (source, image)
+}
+
+fn refined_recipe(base: &EditRecipe, sample: ColorSample) -> Vec<(&'static str, EditRecipe)> {
+    let refine = |radius, strength| rohditor_edit::EdgeRefinement { radius, strength };
+    let settings = LocalSettings {
+        exposure_ev: 1.1,
+        contrast: 0.2,
+        saturation: 0.25,
+        ..LocalSettings::default()
+    };
+    let with_layers = |mut layers: Vec<MaskLayer>| {
+        let mut r = base.clone();
+        r.local.layers = with_unique_ids(std::mem::take(&mut layers));
+        r
+    };
+
+    let mut soft_linear = layer(vec![component(MaskMode::Add, false, linear())], settings);
+    soft_linear.refine = refine(0.05, 0.9);
+    soft_linear.opacity = 0.85;
+
+    let mut radial_layer = layer(
+        vec![component(
+            MaskMode::Add,
+            false,
+            rohditor_edit::MaskShape::Radial(rohditor_edit::RadialGradient {
+                center: rohditor_edit::MaskPoint { x: 0.5, y: 0.5 },
+                radius_x: 0.35,
+                radius_y: 0.35,
+                angle_degrees: 0.0,
+                feather: 0.6,
+            }),
+        )],
+        settings,
+    );
+    radial_layer.refine = refine(0.04, 0.8);
+
+    let mut brush_layer = layer(vec![component(MaskMode::Add, false, brush(0.05))], settings);
+    brush_layer.refine = refine(0.045, 1.0);
+
+    let mut raster_layer = layer(
+        vec![component(
+            MaskMode::Add,
+            false,
+            rohditor_edit::MaskShape::Raster(
+                rohditor_edit::RasterMask::new(
+                    8,
+                    8,
+                    (0..64)
+                        .map(|i| ((i % 8) * 36).min(255) as u8)
+                        .collect::<Vec<u8>>(),
+                )
+                .expect("raster fixture"),
+            ),
+        )],
+        settings,
+    );
+    raster_layer.refine = refine(0.04, 0.9);
+
+    let mut lum_layer = layer(vec![component(MaskMode::Add, false, luminance())], settings);
+    lum_layer.refine = refine(0.035, 0.85);
+
+    let mut color_layer = layer(
+        vec![component(
+            MaskMode::Add,
+            false,
+            rohditor_edit::MaskShape::Color(rohditor_edit::ColorRange {
+                samples: vec![sample],
+                tolerance: 0.45,
+            }),
+        )],
+        settings,
+    );
+    color_layer.refine = refine(0.035, 0.8);
+
+    let mut same_radius_a = soft_linear.clone();
+    same_radius_a.refine = refine(0.04, 0.75);
+    let mut same_radius_b = brush_layer.clone();
+    same_radius_b.refine = refine(0.04, 0.9);
+    let unrefined = layer(vec![component(MaskMode::Add, false, linear())], settings);
+
+    let mut with_presence = soft_linear.clone();
+    with_presence.settings.presence.clarity = 0.4;
+    with_presence.settings.presence.texture = 0.3;
+    with_presence.settings.presence.dehaze = 0.25;
+
+    vec![
+        ("linear refined", with_layers(vec![soft_linear.clone()])),
+        ("radial refined", with_layers(vec![radial_layer])),
+        ("brush refined", with_layers(vec![brush_layer.clone()])),
+        ("raster refined", with_layers(vec![raster_layer])),
+        ("luminance refined", with_layers(vec![lum_layer])),
+        ("color refined", with_layers(vec![color_layer])),
+        (
+            "mixed same radius + unrefined",
+            with_layers(vec![same_radius_a, unrefined.clone(), same_radius_b]),
+        ),
+        (
+            "mixed different radii + unrefined",
+            with_layers(vec![soft_linear, unrefined, brush_layer]),
+        ),
+        ("refined with presence", with_layers(vec![with_presence])),
+    ]
+}
+
+#[test]
+#[ignore = "requires a GPU adapter; checks refined-mask CPU/GPU parity on fit previews"]
+fn refined_masks_match_cpu_on_fit_preview() {
+    let _guard = gpu_test_guard();
+    let Some(processor) = gpu_test_processor() else {
+        return;
+    };
+    let (source, cpu_input) = upload_edge_fixture(&processor, WIDTH, HEIGHT);
+    let base = global_edits();
+    let sample = sample_color_range(&cpu_input, Orientation::Normal, &base, (0.6, 0.4))
+        .expect("edge fixture has color");
+    let cases = refined_recipe(&base, sample);
+    let mut reusable = None;
+
+    for (name, recipe) in cases {
+        let mut unrefined_recipe = recipe.clone();
+        for layer in &mut unrefined_recipe.local.layers {
+            layer.refine = rohditor_edit::EdgeRefinement::default();
+        }
+        let mut cpu_unrefined = cpu_input.clone();
+        apply_adjustments(&mut cpu_unrefined, &unrefined_recipe).expect("CPU unrefined");
+        let cpu_unrefined_display = rohditor_core::render_display_srgb8(
+            &cpu_unrefined,
+            Orientation::Normal,
+            OutputPolicy::ClipToSrgb,
+        )
+        .expect("CPU unrefined display");
+
+        for crop in CROPS {
+            let mut r = recipe.clone();
+            r.geometry.crop = crop;
+            let mut cpu_adjusted = cpu_input.clone();
+            apply_adjustments(&mut cpu_adjusted, &r).expect("CPU refined");
+            let cpu_display = rohditor_core::render_display_srgb8(
+                &cpu_adjusted,
+                Orientation::Normal,
+                OutputPolicy::ClipToSrgb,
+            )
+            .expect("CPU display");
+            let geometry =
+                OutputGeometry::new(WIDTH, HEIGHT, Orientation::Normal, crop).expect("test crop");
+            let (out_w, out_h) = geometry.output_dimensions();
+            let frame = processor
+                .render(&source, &r, OutputPolicy::ClipToSrgb, reusable.take())
+                .expect("GPU refined render");
+            let readback = processor.readback_display(&frame).expect("GPU readback");
+            reusable = Some(frame);
+            assert_eq!(
+                (readback.width as usize, readback.height as usize),
+                (out_w, out_h)
+            );
+            let expected: Vec<u8> = (0..out_h)
+                .flat_map(|y| (0..out_w).map(move |x| (x, y)))
+                .flat_map(|(x, y)| {
+                    let (sx, sy) = geometry.developed_pixel(x, y);
+                    let start = (sy * cpu_display.width() + sx) * 3;
+                    cpu_display.data()[start..start + 3].to_vec()
+                })
+                .collect();
+
+            let display_cmp = Comparison::display(&readback, &expected);
+            display_cmp.assert_within(format_args!("{name} crop={crop:?} display"), &DISPLAY);
+
+            if crop.is_none() {
+                // Verify refinement visibly changed at least some pixels vs unrefined.
+                let diff = Comparison::new(
+                    cpu_display.data(),
+                    cpu_unrefined_display.data(),
+                    crate::test_support::Measure::Absolute,
+                );
+                assert!(
+                    diff.max() >= 1.0,
+                    "{name} refinement must visibly change the output (max diff {})",
+                    diff.max()
+                );
+            }
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires a GPU adapter; checks fit-preview cache reuse for refined masks"]
+fn refined_mask_cache_reuses_planes_when_sliders_move() {
+    let _guard = gpu_test_guard();
+    let Some(processor) = gpu_test_processor() else {
+        return;
+    };
+    let (source, _) = upload_edge_fixture(&processor, WIDTH, HEIGHT);
+    let mut recipe = global_edits();
+    let mut refined = layer(
+        vec![component(MaskMode::Add, false, linear())],
+        LocalSettings {
+            exposure_ev: 0.8,
+            ..LocalSettings::default()
+        },
+    );
+    refined.refine = rohditor_edit::EdgeRefinement {
+        radius: 0.05,
+        strength: 0.7,
+    };
+    recipe.local.layers = with_unique_ids(vec![refined]);
+
+    let count = || {
+        processor
+            .refined_masks
+            .fit_recomputed_slices
+            .load(std::sync::atomic::Ordering::Relaxed)
+    };
+    let before = count();
+    let frame = processor
+        .render(&source, &recipe, OutputPolicy::ClipToSrgb, None)
+        .expect("first render");
+    let after_first = count();
+    assert_eq!(after_first - before, 1, "first render computes 1 slice");
+
+    // Moving global exposure or layer opacity must reuse the cached refined plane.
+    recipe.light.exposure_ev += 0.5;
+    recipe.local.layers[0].opacity = 0.4;
+    let frame = processor
+        .render(&source, &recipe, OutputPolicy::ClipToSrgb, Some(frame))
+        .expect("exposure/opacity render");
+    assert_eq!(
+        count(),
+        after_first,
+        "exposure and opacity changes must reuse cached refined plane"
+    );
+
+    // Changing refinement radius must recompute.
+    recipe.local.layers[0].refine.radius = 0.03;
+    let _frame = processor
+        .render(&source, &recipe, OutputPolicy::ClipToSrgb, Some(frame))
+        .expect("radius change render");
+    assert_eq!(
+        count(),
+        after_first + 1,
+        "radius change must recompute refined plane"
+    );
+}

@@ -158,7 +158,6 @@ pub(crate) fn with_unique_ids(layers: Vec<MaskLayer>) -> Vec<MaskLayer> {
         .into_iter()
         .enumerate()
         .map(|(index, layer)| MaskLayer {
-            refine: Default::default(),
             id: index as u32,
             ..layer
         })

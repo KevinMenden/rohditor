@@ -107,6 +107,7 @@ impl GpuExportProcessor {
         images: FullImages<'_>,
         geometry: OutputGeometry,
         planes: &[&rohditor_edit::MaskShape],
+        refined: &crate::masks::refine::RefinedMaskPlanes,
         presence: &PresencePlanes,
         target: (usize, usize),
         band_output: BandOutput,
@@ -204,6 +205,7 @@ impl GpuExportProcessor {
             .estimated_bytes()
             .saturating_add(working_bytes)
             .saturating_add(coverage.reserved_bytes())
+            .saturating_add(refined.reserved_bytes())
             .saturating_add(presence.reserved_bytes())
             .max(spatial_metrics.estimated_gpu_bytes)
             .max(spatial_metrics.capture.estimated_gpu_bytes);
@@ -289,6 +291,7 @@ impl GpuExportProcessor {
             &self.staged_pipeline,
             images,
             coverage.view(),
+            &refined.view,
             &presence.views,
         );
         let layout = self.staged_pipeline.get_bind_group_layout(1);

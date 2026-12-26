@@ -424,9 +424,9 @@ fn apply_base_rendering_table(pixel: vec3<f32>, table: u32) -> vec3<f32> {
 }
 
 // First word of the tone curve LUT in adjustment_tables (masks/tables.rs).
-const TONE_CURVE_OFFSET: u32 = 151392u;
+const TONE_CURVE_OFFSET: u32 = 151424u;
 // First word of the red channel curve LUT; green and blue follow, one LUT apart.
-const CHANNEL_CURVE_OFFSET: u32 = 155488u;
+const CHANNEL_CURVE_OFFSET: u32 = 155520u;
 const TONE_CURVE_LUT_SIZE: u32 = 4096u;
 
 // rohditor_edit::ToneCurveLut::sample: 4096 entries over linear 0..=1, with
