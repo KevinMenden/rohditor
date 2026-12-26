@@ -77,6 +77,7 @@ fn main() -> Result<ExitCode> {
             neural,
             mask_models,
             directories.noise_cache(),
+            directories.camera_look_cache(),
             &settings.plugins,
             luts.clone(),
         )?,

@@ -238,6 +238,7 @@ fn run_with_settings(
         backend: ExportBackend::Cpu,
         recipe: RecipeSource::Sidecar,
         noise_cache: None,
+        camera_look_cache: None,
         upscaler: None,
         credits: ExportCredits::default(),
         luts: LutStore::default(),
@@ -250,6 +251,7 @@ fn run_with_settings(
         prepared.recipe,
         request.render_options,
         ExportBackend::Cpu,
+        None,
         None,
         None,
         request.credits,
@@ -351,6 +353,7 @@ fn exports_carry_the_sidecars_words_and_the_default_credits() {
             backend: ExportBackend::Cpu,
             recipe: RecipeSource::Sidecar,
             noise_cache: None,
+            camera_look_cache: None,
             upscaler: None,
             credits: ExportCredits {
                 creator: "Zoë".to_owned(),
@@ -366,6 +369,7 @@ fn exports_carry_the_sidecars_words_and_the_default_credits() {
             prepared.recipe,
             request.render_options,
             ExportBackend::Cpu,
+            None,
             None,
             None,
             request.credits,
@@ -607,6 +611,47 @@ fn the_camera_look_is_fitted_where_the_edit_does_not_hold_one() {
 }
 
 #[test]
+fn a_camera_look_goes_into_the_cache_and_is_not_fitted_again() {
+    let directory = TestDirectory::new();
+    let source = directory.photo("a.arw");
+    let (mut frame, preview) = ramp_with_a_bright_preview();
+    frame.info.source_identity = Some(rohditor_raw::SourceIdentity {
+        size_bytes: 4,
+        modified_unix_nanos: Some(1),
+        filesystem_device: Some(1),
+        filesystem_inode: Some(1),
+    });
+    let cache = crate::camera_look_cache::CameraLookCache::new(source.with_extension("looks"));
+    let tone = |photo| {
+        let decoder = Arc::new(FakeDecoder {
+            photo,
+            ..FakeDecoder::default()
+        });
+        let runner = BatchRunner::new(
+            decoder.clone(),
+            CpuPipeline::default(),
+            ExportSettings::default(),
+            RecipeSource::Sidecar,
+            RenderOptions::default(),
+            ExportBackend::Cpu,
+            None,
+            Some(cache.clone()),
+            None,
+            ExportCredits::default(),
+            LutStore::default(),
+        );
+        let mut recipe = rohditor_core::default_recipe(None);
+        let mut session = decoder.open(&source).expect("the fixture opens");
+        runner.fit_missing_look(&source, session.as_mut(), &frame, &mut recipe);
+        recipe.rendering.camera_tone
+    };
+    let fitted = tone(Some((frame.clone(), preview)));
+    assert!(fitted.is_some());
+    // This decoder has no preview, so only the cache can know the look.
+    assert_eq!(tone(None), fitted);
+}
+
+#[test]
 fn an_existing_file_is_skipped_and_left_alone_under_the_skip_policy() {
     let directory = TestDirectory::new();
     let photos = ["a.arw", "b.arw"].map(|name| directory.photo(name));
@@ -779,6 +824,7 @@ fn a_batch_without_photos_or_with_a_bad_subfolder_does_not_start() {
         backend: ExportBackend::Cpu,
         recipe: RecipeSource::Sidecar,
         noise_cache: None,
+        camera_look_cache: None,
         upscaler: None,
         credits: ExportCredits::default(),
         luts: LutStore::default(),
@@ -824,6 +870,7 @@ fn a_started_batch_reports_events_and_wakes_the_frontend() {
         backend: ExportBackend::Cpu,
         recipe: RecipeSource::Sidecar,
         noise_cache: None,
+        camera_look_cache: None,
         upscaler: None,
         credits: ExportCredits::default(),
         luts: LutStore::default(),
@@ -881,6 +928,7 @@ fn a_file_that_appears_after_planning_is_not_overwritten() {
         backend: ExportBackend::Cpu,
         recipe: RecipeSource::Sidecar,
         noise_cache: None,
+        camera_look_cache: None,
         upscaler: None,
         credits: ExportCredits::default(),
         luts: LutStore::default(),
@@ -897,6 +945,7 @@ fn a_file_that_appears_after_planning_is_not_overwritten() {
         prepared.recipe,
         request.render_options,
         ExportBackend::Cpu,
+        None,
         None,
         None,
         request.credits,
@@ -946,6 +995,7 @@ fn a_fixed_recipe_replaces_every_sidecar() {
             backend: ExportBackend::Cpu,
             recipe: recipe.clone(),
             noise_cache: None,
+            camera_look_cache: None,
             upscaler: None,
             credits: ExportCredits::default(),
             luts: LutStore::default(),
@@ -958,6 +1008,7 @@ fn a_fixed_recipe_replaces_every_sidecar() {
             prepared.recipe,
             request.render_options,
             request.backend,
+            None,
             None,
             None,
             ExportCredits::default(),
@@ -1019,6 +1070,7 @@ fn a_photo_is_exported_with_its_lut_or_reported_when_it_is_not_installed() {
             ExportBackend::Cpu,
             None,
             None,
+            None,
             ExportCredits::default(),
             luts,
         );
@@ -1056,6 +1108,7 @@ fn an_invalid_fixed_recipe_stops_the_batch_before_it_starts() {
         backend: ExportBackend::Cpu,
         recipe: RecipeSource::Fixed(Box::new(recipe)),
         noise_cache: None,
+        camera_look_cache: None,
         upscaler: None,
         credits: ExportCredits::default(),
         luts: LutStore::default(),
@@ -1082,6 +1135,7 @@ fn a_photo_without_a_sidecar_uses_and_fills_the_noise_cache() {
             RenderOptions::default(),
             ExportBackend::Cpu,
             cache,
+            None,
             None,
             ExportCredits::default(),
             LutStore::default(),
@@ -1187,6 +1241,7 @@ fn batch_upscaling_scales_outputs_validates_settings_and_cancels() {
         backend: ExportBackend::Cpu,
         recipe: RecipeSource::Sidecar,
         noise_cache: None,
+        camera_look_cache: None,
         upscaler: Some(Arc::clone(&upscaler)),
         credits: ExportCredits::default(),
         luts: LutStore::default(),
@@ -1221,6 +1276,7 @@ fn batch_upscaling_scales_outputs_validates_settings_and_cancels() {
         prepared.recipe,
         request.render_options,
         ExportBackend::Cpu,
+        None,
         None,
         request.upscaler,
         ExportCredits::default(),
@@ -1271,6 +1327,7 @@ fn batch_upscaling_scales_outputs_validates_settings_and_cancels() {
         backend: ExportBackend::Cpu,
         recipe: RecipeSource::Sidecar,
         noise_cache: None,
+        camera_look_cache: None,
         upscaler: Some(cancelling_upscaler),
         credits: ExportCredits::default(),
         luts: LutStore::default(),
@@ -1283,6 +1340,7 @@ fn batch_upscaling_scales_outputs_validates_settings_and_cancels() {
         prepared_cancel.recipe,
         cancel_req.render_options,
         ExportBackend::Cpu,
+        None,
         None,
         cancel_req.upscaler,
         ExportCredits::default(),
@@ -1330,6 +1388,7 @@ fn virtual_copies_export_distinct_names_and_recipes() {
         backend: ExportBackend::Cpu,
         recipe: RecipeSource::Sidecar,
         noise_cache: None,
+        camera_look_cache: None,
         upscaler: None,
         credits: ExportCredits::default(),
         luts: LutStore::default(),
@@ -1342,6 +1401,7 @@ fn virtual_copies_export_distinct_names_and_recipes() {
         prepared.recipe,
         request.render_options,
         ExportBackend::Cpu,
+        None,
         None,
         None,
         ExportCredits::default(),
@@ -1414,6 +1474,7 @@ fn plugin_format_request(format: rohditor_core::PluginFormat, photos: &[PathBuf]
         backend: ExportBackend::Cpu,
         recipe: RecipeSource::Sidecar,
         noise_cache: None,
+        camera_look_cache: None,
         upscaler: None,
         credits: ExportCredits::default(),
         luts: LutStore::default(),

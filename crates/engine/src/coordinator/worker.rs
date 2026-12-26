@@ -23,6 +23,7 @@ use rohditor_neural::{Backend, UpscaleFactor, Upscaler};
 use rohditor_raw::{RawDecoder, RawFileInfo, RawFrame, RawSession, RawlerDecoder};
 use tracing::{info, info_span};
 
+use crate::camera_look_cache::CameraLookCache;
 use crate::document::{PreviewLane, PreviewTicket};
 use crate::export_metadata::ExportCredits;
 use crate::export_processor::Processor;
@@ -500,6 +501,8 @@ pub struct RenderCoordinator {
     worker: Option<JoinHandle<()>>,
     /// Where noise estimates are kept between runs; `None` estimates every open.
     noise_cache: Option<NoiseCache>,
+    /// Where fitted camera looks are kept between runs; `None` fits every open.
+    camera_look_cache: Option<CameraLookCache>,
     /// The installed LUTs, which previews and exports apply.
     luts: LutLibrary,
 }
@@ -514,6 +517,17 @@ impl RenderCoordinator {
     #[must_use]
     pub fn noise_cache(&self) -> Option<&NoiseCache> {
         self.noise_cache.as_ref()
+    }
+
+    /// Keep fitted camera looks in `cache` from now on, so a photo is fitted once.
+    pub fn use_camera_look_cache(&mut self, cache: CameraLookCache) {
+        self.camera_look_cache = Some(cache);
+    }
+
+    /// The camera look cache in use, for work outside the coordinator (a batch export).
+    #[must_use]
+    pub fn camera_look_cache(&self) -> Option<&CameraLookCache> {
+        self.camera_look_cache.as_ref()
     }
 
     /// The installed LUTs that previews and exports apply.
@@ -534,6 +548,22 @@ impl RenderCoordinator {
         self.noise_cache
             .as_ref()?
             .entry(path, &frame.info, render_options)?
+            .load()
+    }
+
+    /// The stored outcome of fitting the camera look of the photo at `path`, read on the
+    /// caller's thread (one small file): `None` when it has to be fitted, an error when the photo
+    /// cannot be.
+    #[must_use]
+    pub fn cached_camera_look(
+        &self,
+        path: &Path,
+        frame: &RawFrame,
+        camera_profile: &rohditor_edit::CameraProfileSelection,
+    ) -> Option<Result<rohditor_core::CameraLook, String>> {
+        self.camera_look_cache
+            .as_ref()?
+            .entry(path, &frame.info, camera_profile)?
             .load()
     }
 
@@ -642,6 +672,7 @@ impl RenderCoordinator {
             headroom_jobs: headroom_job::HeadroomJobControl::default(),
             worker: Some(worker),
             noise_cache: None,
+            camera_look_cache: None,
             luts,
         })
     }
@@ -1071,7 +1102,7 @@ impl RenderCoordinator {
     }
 
     /// Fit the photo's camera look (tone and color) to its embedded JPEG in
-    /// the background. The result arrives as [`WorkerEvent::CameraLookReady`], unless the
+    /// the background, and store it in the camera look cache. The result arrives as [`WorkerEvent::CameraLookReady`], unless the
     /// document is abandoned first.
     pub fn fit_camera_look(
         &self,
@@ -1080,11 +1111,14 @@ impl RenderCoordinator {
         frame: Arc<RawFrame>,
         camera_profile: rohditor_edit::CameraProfileSelection,
     ) -> Result<(), String> {
+        let cache = (self.camera_look_cache.as_ref())
+            .and_then(|cache| cache.entry(&path, &frame.info, &camera_profile));
         self.send(WorkerRequest::FitCameraLook(Box::new(CameraLookJob {
             document_id,
             path,
             frame,
             camera_profile,
+            cache,
             liveness: self.range_jobs.sample(document_id),
         })))
     }

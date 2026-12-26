@@ -7,11 +7,8 @@
 //!
 //! An entry is found by the file's path and identity (size, modification time, device and
 //! inode), the profiling options and [`NOISE_ESTIMATOR_VERSION`]. A changed file or estimator
-//! misses and is estimated again; entries nobody reads any more are left for the user's cache
-//! cleanup, like the thumbnails.
+//! misses and is estimated again. The files are those of `photo_cache`.
 
-use std::fs;
-use std::io;
 use std::path::{Path, PathBuf};
 
 use rohditor_core::{
@@ -22,7 +19,7 @@ use rohditor_edit::EditRecipe;
 use rohditor_raw::{RawFileInfo, RawFrame, SourceIdentity};
 use serde::{Deserialize, Serialize};
 
-use rohditor_sidecar::write_transactionally;
+use crate::photo_cache::{self, KeyHash};
 
 /// The folder of stored noise estimates.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -86,16 +83,13 @@ pub fn noise_profile(
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NoiseCacheEntry {
     file: PathBuf,
-    /// What the estimate depends on; stored with it and compared on load, so a hash collision
-    /// or a stray file is a miss.
+    /// What the estimate depends on.
     inputs: KeyInputs,
 }
 
 /// What an entry holds. `profile: None` records a frame too small to profile.
 #[derive(Debug, Serialize, Deserialize)]
 struct StoredEstimate {
-    version: u32,
-    inputs: KeyInputs,
     profile: Option<StoredProfile>,
 }
 
@@ -112,22 +106,8 @@ impl NoiseCacheEntry {
     /// the frame was too small to profile.
     #[must_use]
     pub fn load(&self) -> Option<Option<NoiseProfile>> {
-        let bytes = match fs::read(&self.file) {
-            Ok(bytes) => bytes,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return None,
-            Err(error) => {
-                tracing::debug!(%error, file = %self.file.display(), "noise estimate unreadable");
-                return None;
-            }
-        };
-        let stored: StoredEstimate = serde_json::from_slice(&bytes)
-            .inspect_err(|error| {
-                tracing::debug!(%error, file = %self.file.display(), "noise estimate corrupt");
-            })
-            .ok()?;
-        if stored.version != NOISE_ESTIMATOR_VERSION || stored.inputs != self.inputs {
-            return None;
-        }
+        let stored: StoredEstimate =
+            photo_cache::load(&self.file, NOISE_ESTIMATOR_VERSION, &self.inputs)?;
         let Some(profile) = stored.profile else {
             return Some(None);
         };
@@ -145,12 +125,9 @@ impl NoiseCacheEntry {
         }))
     }
 
-    /// Store `profile`, replacing what was there. A failure only costs a later estimate, so it
-    /// is logged, not returned.
+    /// Store `profile`, replacing what was there.
     pub fn store(&self, profile: Option<&NoiseProfile>) {
         let stored = StoredEstimate {
-            version: NOISE_ESTIMATOR_VERSION,
-            inputs: self.inputs.clone(),
             profile: profile.map(|profile| StoredProfile {
                 a: profile.a,
                 b: profile.b,
@@ -158,12 +135,7 @@ impl NoiseCacheEntry {
                 confident: profile.confident,
             }),
         };
-        let result = serde_json::to_vec(&stored)
-            .map_err(io::Error::other)
-            .and_then(|bytes| write_transactionally(&self.file, &bytes));
-        if let Err(error) = result {
-            tracing::warn!(%error, file = %self.file.display(), "could not store the noise estimate");
-        }
+        photo_cache::store(&self.file, NOISE_ESTIMATOR_VERSION, &self.inputs, stored);
     }
 }
 
@@ -204,46 +176,24 @@ impl KeyInputs {
         }
     }
 
-    /// A filename-safe hash of the inputs and [`NOISE_ESTIMATOR_VERSION`] (FNV-1a, so it is the
-    /// same in every build).
+    /// A filename-safe hash of the inputs and [`NOISE_ESTIMATOR_VERSION`].
     fn hash(&self) -> String {
-        let mut hash = 0xcbf2_9ce4_8422_2325_u64;
-        let mut add = |bytes: &[u8]| {
-            for byte in bytes {
-                hash ^= u64::from(*byte);
-                hash = hash.wrapping_mul(0x0100_0000_01b3);
-            }
-            // Separator, so adjacent fields cannot run into each other.
-            hash ^= 0xff;
-            hash = hash.wrapping_mul(0x0100_0000_01b3);
-        };
-        add(b"rohditor-noise-estimate");
-        add(&NOISE_ESTIMATOR_VERSION.to_le_bytes());
-        add(self.path.as_bytes());
-        add(&self.identity.size_bytes.to_le_bytes());
-        for value in [
-            self.identity.modified_unix_nanos,
-            self.identity.filesystem_device.map(u128::from),
-            self.identity.filesystem_inode.map(u128::from),
-        ] {
-            match value {
-                Some(value) => {
-                    add(&[1]);
-                    add(&value.to_le_bytes());
-                }
-                None => add(&[0]),
-            }
-        }
-        add(self.raw_crop_policy.as_bytes());
-        add(self.demosaic.as_bytes());
-        add(self.output_policy.as_bytes());
-        format!("{hash:016x}")
+        let mut hash = KeyHash::new("rohditor-noise-estimate", NOISE_ESTIMATOR_VERSION);
+        hash.add(self.path.as_bytes());
+        hash.add_identity(&self.identity);
+        hash.add(self.raw_crop_policy.as_bytes());
+        hash.add(self.demosaic.as_bytes());
+        hash.add(self.output_policy.as_bytes());
+        hash.finish()
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use rohditor_demosaic::DemosaicAlgorithm;
+    use rohditor_sidecar::write_transactionally;
 
     use super::*;
 

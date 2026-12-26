@@ -15,6 +15,11 @@ use thiserror::Error;
 
 use crate::{CpuPipeline, OutputPolicy, PipelineError, PreviewOptions, RenderOptions};
 
+/// The version of [`match_camera_look`]'s result. Stored looks of another version are fitted
+/// again, so bump it whenever the fit of the same photo changes: here, in `rohditor_look`'s tone
+/// fit, or in the neutral render they start from.
+pub const CAMERA_LOOK_VERSION: u32 = 1;
+
 /// Long edge of the neutral render the fit compares against the JPEG. Matching
 /// distributions needs far fewer pixels than a viewing preview.
 const FIT_RENDER_LONG_EDGE: usize = 768;

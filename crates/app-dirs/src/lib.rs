@@ -67,6 +67,12 @@ impl AppDirs {
         self.cache.as_ref().map(|cache| cache.join("noise"))
     }
 
+    /// Where photos' fitted camera looks are kept: `camera-looks` inside the cache directory.
+    #[must_use]
+    pub fn camera_look_cache(&self) -> Option<PathBuf> {
+        self.cache.as_ref().map(|cache| cache.join("camera-looks"))
+    }
+
     /// Where plugins are installed, one folder each: `plugins` inside the data directory.
     #[must_use]
     pub fn plugins(&self) -> Option<PathBuf> {
@@ -195,6 +201,10 @@ mod tests {
         assert_eq!(
             directories.noise_cache(),
             Some(join(expected[2]).join("noise"))
+        );
+        assert_eq!(
+            directories.camera_look_cache(),
+            Some(join(expected[2]).join("camera-looks"))
         );
         assert_eq!(
             directories.catalog_index(),

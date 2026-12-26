@@ -230,6 +230,7 @@ impl Session {
                 },
                 recipe: RecipeSource::Sidecar,
                 noise_cache: self.renderer.coordinator.noise_cache().cloned(),
+                camera_look_cache: self.renderer.coordinator.camera_look_cache().cloned(),
                 upscaler,
                 credits: self.renderer.settings.export_credits().clone(),
                 luts,

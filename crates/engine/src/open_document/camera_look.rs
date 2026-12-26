@@ -5,9 +5,13 @@
 //! that arrives it is stored in the recipe (so it persists in the sidecar) and
 //! the preview refreshes. The fit is derived data: it never enters undo
 //! history. It is redone when the camera profile changes under it, since the
-//! fit renders with the active profile, and once each time the photo is
-//! opened, so a fit stored by an older version of the fitting is replaced.
-//! The fit is deterministic, so an up-to-date stored fit stays as it is.
+//! fit renders with the active profile, and checked once each time the photo is
+//! opened, so a fit saved by an older version of the fitting is replaced.
+//! The fit is deterministic, so an up-to-date saved fit stays as it is.
+//!
+//! Fits are kept in the coordinator's camera look cache. A photo whose look is stored there gets
+//! it before the first preview ([`OpenDocument::use_cached_camera_look`]), so it is neither fitted
+//! again nor shown twice.
 
 use rohditor_core::CameraLook;
 use rohditor_edit::{CameraProfileSelection, RenderingProfileSelection};
@@ -47,18 +51,40 @@ impl OpenDocument {
         matches!(self.camera_look, CameraLookState::Pending(_))
     }
 
+    /// Whether the recipe renders with the photo's own look.
+    fn wants_camera_look(&self) -> bool {
+        matches!(
+            self.edits.recipe().rendering.profile,
+            RenderingProfileSelection::RohditorMatched { .. }
+        )
+    }
+
+    /// Apply the stored outcome of the fit, if there is one and nothing was fitted yet. Call it
+    /// when the RAW frame arrived, before the first preview is queued, so that preview already
+    /// has the look. Returns whether the recipe changed.
+    pub fn use_cached_camera_look(&mut self, coordinator: &RenderCoordinator) -> bool {
+        if !self.wants_camera_look() || !matches!(self.camera_look, CameraLookState::Idle) {
+            return false;
+        }
+        let Some(frame) = self.frame.as_deref() else {
+            return false;
+        };
+        let profile = self.edits.recipe().color.camera_profile.clone();
+        let Some(outcome) = coordinator.cached_camera_look(&self.path, frame, &profile) else {
+            return false;
+        };
+        self.camera_look = CameraLookState::Pending(profile.clone());
+        self.camera_look_ready(coordinator, &profile, outcome.map(Box::new))
+    }
+
     /// Bring the recipe and fit state in line, as needed by the current recipe.
     /// Cheap enough to run every frame. Returns whether the recipe changed, so
     /// the caller must queue a preview.
     pub fn sync_camera_look(&mut self, coordinator: &RenderCoordinator) -> bool {
-        let recipe = self.edits.recipe();
-        if !matches!(
-            recipe.rendering.profile,
-            RenderingProfileSelection::RohditorMatched { .. }
-        ) {
+        if !self.wants_camera_look() {
             return false;
         }
-        let profile = recipe.color.camera_profile.clone();
+        let profile = self.edits.recipe().color.camera_profile.clone();
 
         // A fit made against another camera profile no longer matches its render.
         if self
@@ -67,11 +93,17 @@ impl OpenDocument {
             .is_some_and(|fitted_for| *fitted_for != profile)
         {
             self.camera_look = CameraLookState::Idle;
-            return self.edits.apply_derived(|recipe| {
+            let cleared = self.edits.apply_derived(|recipe| {
                 recipe.rendering.camera_tone = None;
             });
+            return self.use_cached_camera_look(coordinator) || cleared;
         }
-        // A stored fit renders at once; it is still refitted once after opening.
+        if matches!(self.camera_look, CameraLookState::Idle)
+            && self.use_cached_camera_look(coordinator)
+        {
+            return true;
+        }
+        // A saved fit renders at once; it is still checked once after opening.
         let stored = self.edits.recipe().rendering.camera_tone.as_ref();
         let settled = match &self.camera_look {
             CameraLookState::Idle => false,
@@ -200,5 +232,98 @@ mod tests {
         };
         assert!(document.camera_look_ready(&coordinator, &profile, Ok(Box::new(look))));
         assert_eq!(document.edits.recipe().rendering.camera_tone, Some(fresh));
+    }
+
+    /// A new photo whose frame arrived, and a coordinator that keeps camera looks in `root`.
+    fn cached_session(root: &std::path::Path) -> (RenderCoordinator, OpenDocument) {
+        let mut coordinator = RenderCoordinator::new(crate::wake::noop()).expect("worker starts");
+        coordinator.use_camera_look_cache(crate::camera_look_cache::CameraLookCache::new(root));
+        let mut frame = crate::coordinator::fake_frame();
+        frame.info.source_identity = Some(rohditor_raw::SourceIdentity {
+            size_bytes: 4,
+            modified_unix_nanos: Some(1),
+            filesystem_device: Some(1),
+            filesystem_inode: Some(1),
+        });
+        let mut document =
+            OpenDocument::opening(1, PathBuf::from("fixture.arw"), default_recipe(None), None);
+        document.raw_ready(std::sync::Arc::new(frame));
+        (coordinator, document)
+    }
+
+    fn store(
+        coordinator: &RenderCoordinator,
+        document: &OpenDocument,
+        profile: &CameraProfileSelection,
+        outcome: Result<&CameraLook, &str>,
+    ) {
+        let info = &document.frame.as_ref().expect("frame").info;
+        (coordinator.camera_look_cache().expect("cache in use"))
+            .entry(&document.path, info, profile)
+            .expect("identity is known")
+            .store(outcome);
+    }
+
+    fn look(middle: f32) -> CameraLook {
+        CameraLook {
+            tone: ToneFit {
+                tone: CameraTone {
+                    knots: vec![[0.0, 0.0], [0.5, middle], [1.0, 1.0]],
+                },
+                distribution_error: 0.01,
+            },
+        }
+    }
+
+    #[test]
+    fn a_stored_look_is_in_the_first_preview_and_is_not_fitted_again() {
+        let root = tempfile::tempdir().expect("folder");
+        let (coordinator, mut document) = cached_session(root.path());
+        let automatic = CameraProfileSelection::Automatic;
+        store(&coordinator, &document, &automatic, Ok(&look(0.6)));
+
+        assert!(document.use_cached_camera_look(&coordinator));
+        let tone = |document: &OpenDocument| document.edits.recipe().rendering.camera_tone.clone();
+        assert_eq!(tone(&document), Some(look(0.6).tone.tone));
+        assert!(!document.edits.is_dirty() && !document.edits.can_undo());
+        assert!(!document.sync_camera_look(&coordinator));
+        assert!(matches!(document.camera_look, CameraLookState::Ready(..)));
+
+        // Another camera profile takes the look that was fitted with it, in the same step.
+        let matrix = CameraProfileSelection::Matrix(
+            crate::preview_cache::test_support::camera_profile(0.0, 'a'),
+        );
+        store(&coordinator, &document, &matrix, Ok(&look(0.7)));
+        let mut recipe = document.edits.recipe().clone();
+        recipe.color.camera_profile = matrix;
+        document.edits.set_discrete(recipe);
+        assert!(document.sync_camera_look(&coordinator));
+        assert_eq!(tone(&document), Some(look(0.7).tone.tone));
+    }
+
+    #[test]
+    fn a_stored_refusal_is_not_tried_again_but_a_photo_without_an_entry_is_fitted() {
+        let root = tempfile::tempdir().expect("folder");
+        let (coordinator, mut document) = cached_session(root.path());
+        assert!(!document.use_cached_camera_look(&coordinator));
+        assert!(matches!(document.camera_look, CameraLookState::Idle));
+
+        let automatic = CameraProfileSelection::Automatic;
+        store(&coordinator, &document, &automatic, Err("too small"));
+        assert!(!document.sync_camera_look(&coordinator));
+        assert!(matches!(
+            document.camera_look,
+            CameraLookState::Unavailable(_)
+        ));
+        assert!(
+            document
+                .warning
+                .is_some_and(|text| text.contains("too small"))
+        );
+
+        let root = tempfile::tempdir().expect("folder");
+        let (coordinator, mut document) = cached_session(root.path());
+        assert!(!document.sync_camera_look(&coordinator));
+        assert!(document.camera_look_pending());
     }
 }

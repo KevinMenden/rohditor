@@ -268,6 +268,7 @@ impl PhotoHost for HeadlessHost {
             backend: self.export_backend,
             recipe: RecipeSource::Sidecar,
             noise_cache: None,
+            camera_look_cache: None,
             upscaler: None,
             credits: settings::load(self.config_directory.as_deref())
                 .settings

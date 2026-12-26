@@ -43,6 +43,7 @@ use rohditor_neural::Upscaler;
 use rohditor_raw::RawDecoder;
 use thiserror::Error;
 
+use crate::camera_look_cache::CameraLookCache;
 use crate::export_metadata::ExportCredits;
 use crate::export_processor::Processor;
 use crate::luts::{LutStore, LutWarning};
@@ -70,6 +71,9 @@ pub struct BatchRequest {
     /// Where noise estimates are kept: a photo without a sidecar that was opened (or exported)
     /// before is not profiled again. `None` profiles every such photo.
     pub noise_cache: Option<NoiseCache>,
+    /// Where fitted camera looks are kept: a photo that was opened (or exported) before is not
+    /// fitted again. `None` fits every photo whose edit holds no look.
+    pub camera_look_cache: Option<CameraLookCache>,
     /// Pre-loaded AI upscaler matching `settings.upscale`, if upscaling is enabled.
     pub upscaler: Option<Arc<Upscaler>>,
     /// The creator and copyright of photos whose sidecars name none.
@@ -319,6 +323,7 @@ impl BatchExport {
             request.render_options,
             request.backend,
             request.noise_cache.clone(),
+            request.camera_look_cache.clone(),
             request.upscaler,
             request.credits,
             request.luts,
