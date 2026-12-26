@@ -136,7 +136,7 @@ fn validate_peak(
             (width, height),
             crate::optics::optics_enabled(&recipe.optics),
             target != (width, height),
-            super::defringe::scratch_bytes(recipe, width, height)?,
+            super::defringe::scratch_bytes(recipe, width, height, available)?,
             available,
         )?;
         let scratch = super::detail::filter_scratch_bytes(recipe, width, height, available)?

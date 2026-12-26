@@ -108,26 +108,29 @@ fn variants(recipe: &EditRecipe, count: usize) -> Vec<EditRecipe> {
 
 #[test]
 fn full_size_copies_of_large_photos_fit_the_working_set() {
-    let peak = |(width, height): (usize, usize), optics, copies| {
+    let peak = |(width, height): (usize, usize), optics, defringe, copies| {
         let frame = frame_of(width, height, vec![0; width * height]);
-        let recipe = recipe(optics);
+        let mut recipe = recipe(optics);
+        if defringe {
+            recipe.defringe.purple_amount = 0.5;
+        }
         let variants = variants(&recipe, copies);
         validate_peak(&frame, &recipe, full_size(width, height), &variants)
     };
     let (mp_48, mp_61) = ((8_000, 6_000), (9_600, 6_376));
     for (size, copies) in [(mp_48, 1), (mp_48, 2), (mp_61, 1)] {
-        for optics in [false, true] {
-            let peak = peak(size, optics, copies);
+        for (optics, defringe) in [(false, false), (true, false), (false, true), (true, true)] {
+            let peak = peak(size, optics, defringe, copies);
             assert!(
                 peak.as_ref()
                     .is_ok_and(|peak| *peak <= CPU_WORKING_SET_LIMIT_BYTES),
-                "{size:?}, {copies} copies, optics {optics}: {peak:?}"
+                "{size:?}, {copies} copies, optics {optics}, defringe {defringe}: {peak:?}"
             );
         }
     }
     // The finished images alone are over the limit.
     assert!(matches!(
-        peak(mp_48, false, 3),
+        peak(mp_48, false, false, 3),
         Err(PipelineError::WorkingSetLimit { .. })
     ));
 }

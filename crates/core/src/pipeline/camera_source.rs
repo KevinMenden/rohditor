@@ -598,14 +598,20 @@ pub(super) fn complete_camera_source(
         .and_then(|n| n.checked_add(held_bytes))
         .ok_or_else(overflow)?;
     let source_dimensions = (full_linear.width(), full_linear.height());
-    let defringe_scratch_bytes =
-        super::defringe::scratch_bytes(&recipe, source_dimensions.0, source_dimensions.1)?;
+    // Optics is done when defringe runs, so both get what is left next to the same buffers.
+    let available = working_set_left(live);
+    let defringe_scratch_bytes = super::defringe::scratch_bytes(
+        &recipe,
+        source_dimensions.0,
+        source_dimensions.1,
+        available,
+    )?;
     let spatial = SpatialWork::plan(
         source_dimensions,
         description.optics.execution().is_some(),
         description.target_dimensions != source_dimensions,
         defringe_scratch_bytes,
-        working_set_left(live),
+        available,
     )?;
     validate_working_set(live.saturating_add(spatial.bytes))?;
     let full_linear = match Arc::try_unwrap(full_linear) {
@@ -654,6 +660,7 @@ pub(super) fn complete_camera_source(
         &calibration,
         demosaic_balance,
         gains,
+        available,
         cancellation,
     )?;
 

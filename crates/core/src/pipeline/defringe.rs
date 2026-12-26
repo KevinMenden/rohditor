@@ -4,16 +4,19 @@
 //! reduction would smear them).
 //!
 //! Unlike the detail stage it is not cached with the captured source: it sits
-//! behind optics, so a change only re-runs this step and what follows.
+//! behind optics, so a change only re-runs this step and what follows. Like the detail stage it
+//! runs in strips (see [`super::strips`]) when little memory is left, with the same result.
 use std::time::{Duration, Instant};
 
 use rohditor_detail::{
-    DetailError, FringeColor, FringeRemoval, defringe_scratch_bytes, estimate_luma_noise,
-    remove_fringes,
+    DEFRINGE_HALO, DetailError, FringeColor, FringeRemoval, defringe_scratch_bytes,
+    estimate_luma_noise, luma_noise_scratch_bytes, remove_fringes,
 };
 use rohditor_edit::{CameraProfileSelection, Defringe, EditRecipe, WhiteBalance};
 use rohditor_image::{CameraCalibration, LinearRgbImage, WhiteBalanceGains};
 
+use super::strips::StripPlan;
+use crate::base_render::dimension_overflow;
 use crate::color::resolve_camera_color;
 use crate::{CancellationToken, PipelineError};
 
@@ -38,17 +41,26 @@ impl DefringeProvenance {
     }
 }
 
-/// Scratch bytes defringe needs for a `width` x `height` source (0 when off).
-pub(crate) fn scratch_bytes(
+/// Peak scratch bytes of defringe for a `width` x `height` source when it may take `available`
+/// bytes (0 when off).
+pub(super) fn scratch_bytes(
     recipe: &EditRecipe,
     width: usize,
     height: usize,
+    available: usize,
 ) -> Result<usize, PipelineError> {
     if !recipe.defringe.is_active() {
         return Ok(0);
     }
-    defringe_scratch_bytes(width, height)
-        .ok_or_else(|| crate::base_render::dimension_overflow(width, height))
+    let noise =
+        luma_noise_scratch_bytes(width, height).ok_or_else(|| dimension_overflow(width, height))?;
+    Ok(strips(width, height, available)?.scratch_bytes().max(noise))
+}
+
+fn strips(width: usize, height: usize, available: usize) -> Result<StripPlan, PipelineError> {
+    StripPlan::new(width, height, DEFRINGE_HALO, available, |rows| {
+        defringe_scratch_bytes(width, rows)
+    })
 }
 
 /// Everything an independent executor (the GPU) needs to run defringe
@@ -126,6 +138,17 @@ impl DefringeContract {
         image: &mut LinearRgbImage<f32>,
         cancellation: &CancellationToken,
     ) -> Result<Duration, PipelineError> {
+        self.apply_cpu_within(image, usize::MAX, cancellation)
+    }
+
+    /// [`Self::apply_cpu`] with `available` bytes for its scratch. The result does not depend on
+    /// them.
+    fn apply_cpu_within(
+        &self,
+        image: &mut LinearRgbImage<f32>,
+        available: usize,
+        cancellation: &CancellationToken,
+    ) -> Result<Duration, PipelineError> {
         cancellation.checkpoint()?;
         if !self.is_active() {
             return Ok(Duration::ZERO);
@@ -133,22 +156,21 @@ impl DefringeContract {
         let started = Instant::now();
         let is_cancelled = || cancellation.is_cancelled();
         // Edges weaker than the grain are not edges. Too small to profile
-        // means too small to have meaningful fringes.
+        // means too small to have meaningful fringes. Measured once, on the
+        // whole image, so that strips share it.
         let noise =
             estimate_luma_noise(image, self.balance, &is_cancelled).map_err(defringe_error)?;
-        remove_fringes(
-            image,
-            FringeRemoval {
-                purple: self.purple,
-                green: self.green,
-                balance: self.balance,
-                to_rec2020: self.to_rec2020,
-                ceilings: self.ceilings,
-                noise,
-            },
-            &is_cancelled,
-        )
-        .map_err(defringe_error)?;
+        let params = FringeRemoval {
+            purple: self.purple,
+            green: self.green,
+            balance: self.balance,
+            to_rec2020: self.to_rec2020,
+            ceilings: self.ceilings,
+            noise,
+        };
+        strips(image.width(), image.height(), available)?.run(image, |window, _| {
+            remove_fringes(window, params, &is_cancelled).map_err(defringe_error)
+        })?;
         Ok(started.elapsed())
     }
 }
@@ -156,13 +178,14 @@ impl DefringeContract {
 /// Defringe `image` in place; returns the time spent (zero when off).
 ///
 /// `balance` is the as-shot demosaic balance and `gains` the user's white
-/// balance (it only shapes the highlight ceilings).
+/// balance (it only shapes the highlight ceilings). The scratch stays within `available` bytes.
 pub(super) fn apply(
     image: &mut LinearRgbImage<f32>,
     recipe: &EditRecipe,
     calibration: &CameraCalibration,
     balance: WhiteBalanceGains,
     gains: WhiteBalanceGains,
+    available: usize,
     cancellation: &CancellationToken,
 ) -> Result<Duration, PipelineError> {
     DefringeContract::new(
@@ -172,7 +195,7 @@ pub(super) fn apply(
         [balance.red, balance.green, balance.blue],
         super::detail::ceilings(recipe, gains),
     )?
-    .apply_cpu(image, cancellation)
+    .apply_cpu_within(image, available, cancellation)
 }
 
 fn defringe_error(error: DetailError) -> PipelineError {
@@ -201,11 +224,11 @@ mod tests {
         recipe.defringe.green_amount = 0.5;
         assert_ne!(DefringeProvenance::for_recipe(&recipe), Some(purple));
         assert_eq!(
-            scratch_bytes(&EditRecipe::default(), 100, 100).expect("scratch"),
+            scratch_bytes(&EditRecipe::default(), 100, 100, usize::MAX).expect("scratch"),
             0
         );
-        assert!(scratch_bytes(&recipe, 100, 100).expect("scratch") > 0);
-        assert!(scratch_bytes(&recipe, usize::MAX, 2).is_err());
+        assert!(scratch_bytes(&recipe, 100, 100, usize::MAX).expect("scratch") > 0);
+        assert!(scratch_bytes(&recipe, usize::MAX, 2, usize::MAX).is_err());
     }
 
     /// Sony-like calibration: as-shot gains (2.5, 1, 1.85) and a D65 matrix.
@@ -273,8 +296,16 @@ mod tests {
         let input = fringed_edge(balance);
         let run = |recipe: &EditRecipe| {
             let mut image = input.clone();
-            let elapsed =
-                apply(&mut image, recipe, &calibration, balance, balance, &token).expect("apply");
+            let elapsed = apply(
+                &mut image,
+                recipe,
+                &calibration,
+                balance,
+                balance,
+                usize::MAX,
+                &token,
+            )
+            .expect("apply");
             (image, elapsed)
         };
 
@@ -304,6 +335,76 @@ mod tests {
     }
 
     #[test]
+    fn strips_give_the_same_pixels_as_the_whole_image() {
+        let (calibration, balance) = calibration();
+        let token = CancellationToken::new();
+        // Tall enough that the noise is sampled from some rows only. Small patches of random color
+        // and brightness, so that a pixel's result depends on all rows the filter can reach.
+        let (width, height) = (40_usize, 1_100_usize);
+        let gains = [balance.red, balance.green, balance.blue];
+        let mut state = 0x2545_f491_u32;
+        let mut random = || {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            state as usize
+        };
+        let (patch_width, patch_height) = (5, 3);
+        let patches: Vec<[f32; 3]> = (0..width / patch_width * height.div_ceil(patch_height))
+            .map(|_| {
+                let light = 0.03 + 0.9 * (random() % 101) as f32 / 101.0;
+                match random() % 4 {
+                    0 => [light, light * 0.05, light],
+                    1 => [light * 0.8, light, light * 0.8],
+                    _ => [light; 3],
+                }
+            })
+            .collect();
+        let mut data = Vec::new();
+        for y in 0..height {
+            for x in 0..width {
+                let patch = patches[y / patch_height * (width / patch_width) + x / patch_width];
+                data.extend((0..3).map(|c| patch[c] / gains[c]));
+            }
+        }
+        let input =
+            LinearRgbImage::new(width, height, width * 3, LinearRgbSpace::CameraNative, data)
+                .expect("image");
+        let mut recipe = EditRecipe::default();
+        recipe.defringe.purple_amount = 1.0;
+        recipe.defringe.purple_hue = [250.0, 320.0];
+        recipe.defringe.green_amount = 0.7;
+        let run = |available| {
+            let mut image = input.clone();
+            apply(
+                &mut image,
+                &recipe,
+                &calibration,
+                balance,
+                balance,
+                available,
+                &token,
+            )
+            .expect("apply");
+            image
+        };
+        let whole = run(usize::MAX);
+        assert_ne!(whole, input);
+
+        let scratch =
+            |available| scratch_bytes(&recipe, width, height, available).expect("scratch");
+        let half = scratch(usize::MAX) / 2;
+        assert!(scratch(half) <= half);
+        for available in [0, half] {
+            assert_ne!(
+                strips(width, height, available).expect("plan"),
+                strips(width, height, usize::MAX).expect("plan")
+            );
+            assert!(run(available) == whole, "{available} bytes");
+        }
+    }
+
+    #[test]
     fn cancellation_stops_an_active_defringe() {
         let (calibration, balance) = calibration();
         let token = CancellationToken::new();
@@ -312,7 +413,15 @@ mod tests {
         recipe.defringe.purple_amount = 1.0;
         let mut image = fringed_edge(balance);
         assert!(matches!(
-            apply(&mut image, &recipe, &calibration, balance, balance, &token),
+            apply(
+                &mut image,
+                &recipe,
+                &calibration,
+                balance,
+                balance,
+                usize::MAX,
+                &token
+            ),
             Err(PipelineError::Cancelled)
         ));
     }

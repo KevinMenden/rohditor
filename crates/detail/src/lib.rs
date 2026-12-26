@@ -31,8 +31,8 @@ pub use denoise::{
     LUMA_HALO, LUMA_LEVELS, LUMA_MAX_GAIN, LUMA_SIGNAL_FLOOR, LUMA_WINDOW_RADIUS, LumaDenoise,
     LumaLevel, NoiseProfiles, chroma_levels, chroma_scratch_bytes, denoise_chroma, denoise_luma,
     estimate_luma_noise, estimate_luma_noise_sampled, estimate_noise_profiles,
-    estimate_noise_profiles_sampled, luma_levels, luma_scratch_bytes, noise_profiles_scratch_bytes,
-    noise_sample_rows,
+    estimate_noise_profiles_sampled, luma_levels, luma_noise_scratch_bytes, luma_scratch_bytes,
+    noise_profiles_scratch_bytes, noise_sample_rows,
 };
 pub use false_color::{
     FalseColor, false_color_halo, false_color_scratch_bytes, suppress_false_color,
