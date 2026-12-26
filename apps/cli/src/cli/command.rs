@@ -17,7 +17,7 @@ use rohditor_engine::plugins::{
 };
 use rohditor_engine::settings::{self, AppSettings};
 use rohditor_raw::{RawDecoder, RawFrame, RawlerDecoder};
-use rohditor_sidecar::{PhotoId, load_recipe, save_recipe_over};
+use rohditor_sidecar::{CHANGED_EDIT_NAME, PhotoId, load_recipe, save_recipe_over};
 
 use super::inputs::resolve_inputs;
 use super::plugin::{PluginsDirArgs, describe_status};
@@ -162,8 +162,11 @@ impl Runner {
         if next == recipe {
             return Ok(false);
         }
-        // An edit somebody saved while the command ran is kept as a snapshot.
-        save_recipe_over(&photo, &next, saved.as_ref()).context("could not save the edits")?;
+        let written =
+            save_recipe_over(&photo, &next, saved.as_ref()).context("could not save the edits")?;
+        if written.kept_other {
+            eprintln!("an edit saved meanwhile was kept as the snapshot “{CHANGED_EDIT_NAME}”");
+        }
         Ok(true)
     }
 
