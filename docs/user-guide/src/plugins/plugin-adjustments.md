@@ -3,6 +3,8 @@
 An installed plugin can add adjustments of its own. They are in the **Plugins** group of the
 [Develop panel](../editing/develop-panel.md), with the same sliders, switches and lists as the rest.
 
+![A black and white adjustment from a plugin, in the Plugins group](../images/plugin-adjustments.png)
+
 ## How to use it
 
 1. [Install the plugin](using-plugins.md) and open a photo.

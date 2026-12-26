@@ -24,6 +24,7 @@
 //! scroll SEL DX DY        # wheel over SEL; positive DY scrolls up
 //! keys secondary-f m o i r e   # keystrokes, as in the compiled tests
 //! import-lut FILE         # import a .cube file of the scratch folder, as the file dialog does
+//! install-plugin FILE     # install a plugin archive of the scratch folder, and accept it
 //! agent MESSAGE           # open the closed agent panel with the fake agent of
 //!                         # `rohditor-agent`, send it MESSAGE and wait until it asks for
 //!                         # permission
@@ -59,6 +60,7 @@ enum Step {
     Scroll(String, Point<Pixels>),
     Keys(String),
     ImportLut(String),
+    InstallPlugin(String),
     Agent(String),
     Shot(String),
 }
@@ -132,6 +134,7 @@ fn parse_line(line: &str, first: bool) -> Result<Step, String> {
         "keys" if !words.is_empty() => Step::Keys(words.join(" ")),
         "keys" => return Err("keys takes keystrokes".into()),
         "import-lut" => Step::ImportLut(selector(&words)?),
+        "install-plugin" => Step::InstallPlugin(selector(&words)?),
         "agent" if !words.is_empty() => Step::Agent(words.join(" ")),
         "agent" => return Err("agent takes a message".into()),
         "shot" => {
@@ -280,6 +283,10 @@ impl Driver {
                 let file = self.folder()?.join(name);
                 luts::import(&mut self.harness, vec![file]);
             }
+            Step::InstallPlugin(name) => {
+                let file = self.folder()?.join(name);
+                self.install_plugin(file);
+            }
             Step::Agent(message) => {
                 self.harness.use_fake_agent();
                 self.harness.ask_fake_agent(message);
@@ -288,6 +295,20 @@ impl Driver {
         }
         self.harness.draw();
         Ok(())
+    }
+
+    /// As the Install… button of Settings does, with the file chosen and its review accepted.
+    fn install_plugin(&mut self, archive: PathBuf) {
+        self.harness
+            .with_session(|session, cx| session.stage_plugin(archive, None, cx));
+        self.harness.wait_until("the plugin's review", |session| {
+            session.plugin_review().is_some()
+        });
+        self.harness
+            .with_session(|session, cx| session.accept_staged_plugin(cx));
+        self.harness.wait_until("the installed plugin", |session| {
+            !session.plugin_operation_active()
+        });
     }
 
     /// Wait until no photo in view shows a spinner instead of its thumbnail. A shot is still taken
@@ -312,7 +333,7 @@ impl Driver {
             .with_session(|session, _| session.document().is_some());
         if photo_open {
             self.harness.wait_until("the edited preview", |session| {
-                (settled(session) || crop_settled(session))
+                (settled(session) || crop_settled(session) || plugins_settled(session))
                     && before_shown(session)
                     && spots_placed(session)
                     && (session.candidate().is_none() || session.preview_settled())
@@ -348,6 +369,15 @@ fn crop_settled(session: &Session) -> bool {
         && session
             .document()
             .is_some_and(|document| document.preview.status.is_none())
+}
+
+/// [`settled`] for a photo with plugin adjustments, which the CPU renders.
+fn plugins_settled(session: &Session) -> bool {
+    session.document().is_some_and(|document| {
+        !document.edits.recipe().plugins.is_empty()
+            && document.preview.status.is_none()
+            && document.preview.histogram_revision == Some(document.edits.revision())
+    })
 }
 
 /// No retouch spot is still waiting for its source.

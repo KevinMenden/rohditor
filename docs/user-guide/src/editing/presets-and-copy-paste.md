@@ -30,6 +30,8 @@ the open photo to the other selected ones.
 - White balance, crop, masks and lens corrections start switched off in both dialogs, because they
   rarely suit another photo. Switch them on if they do, for example for a series in the same light.
 - Right-click a preset in the **Presets** section to rename or delete it. Photos you used it on keep their edits.
+- Presets with a name on the right come from a [plugin](../plugins/using-plugins.md). You can apply
+  them, but not rename or delete them.
 - Pasting changes only the sections you copied.
 - [Undo](undo-and-compare.md) works on the open photo only, so check the selection before you paste
   or sync.
