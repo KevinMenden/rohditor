@@ -342,3 +342,455 @@ fn dropping_the_service_ends_its_thread() {
         std::thread::sleep(Duration::from_millis(2));
     }
 }
+
+#[test]
+fn set_gpu_and_release_gpu_reload_and_return_cleanly() {
+    let fixture = Fixture::new();
+    // Idle release returns immediately.
+    fixture.service.release_gpu();
+
+    ready(fixture.run(request("a.arw", AiMaskKind::Sky)));
+    assert_eq!(fixture.provider.loads.load(Ordering::SeqCst), 1);
+
+    // Changing GPU state forces the loaded model to be dropped and reloaded.
+    fixture.service.set_gpu(None);
+    ready(fixture.run(request("b.arw", AiMaskKind::Sky)));
+    assert_eq!(fixture.provider.loads.load(Ordering::SeqCst), 2);
+
+    // Releasing after work completes without hanging and invalidates cached model handles.
+    fixture.service.release_gpu();
+    ready(fixture.run(request("c.arw", AiMaskKind::Sky)));
+    assert_eq!(fixture.provider.loads.load(Ordering::SeqCst), 3);
+}
+
+#[test]
+fn release_gpu_does_not_block_on_cpu_load_with_gpu_attached_and_cached_gpu_model() {
+    use rohditor_neural::{CONTRACT_VERSION, ModelId, TileRunner, TileTensor};
+
+    struct SimpleRunner;
+    impl TileRunner for SimpleRunner {
+        fn run_tile(&self, _input: &TileTensor) -> Result<TileTensor, NeuralError> {
+            TileTensor::new(1, 320, 320, vec![0.5; 320 * 320])
+        }
+        fn description(&self) -> String {
+            "fake gpu".to_owned()
+        }
+    }
+
+    struct Provider {
+        entered_subject: mpsc::Sender<()>,
+        release_subject: Mutex<mpsc::Receiver<()>>,
+        sky_alive: Arc<std::sync::atomic::AtomicUsize>,
+    }
+
+    struct DropTracker(Arc<std::sync::atomic::AtomicUsize>);
+    impl Drop for DropTracker {
+        fn drop(&mut self) {
+            self.0.fetch_sub(1, Ordering::SeqCst);
+        }
+    }
+    struct TrackedRunner {
+        _tracker: DropTracker,
+    }
+    impl TileRunner for TrackedRunner {
+        fn run_tile(&self, _input: &TileTensor) -> Result<TileTensor, NeuralError> {
+            TileTensor::new(1, 320, 320, vec![0.5; 320 * 320])
+        }
+        fn description(&self) -> String {
+            "tracked gpu".to_owned()
+        }
+    }
+
+    impl MaskModelProvider for Provider {
+        fn load(&self, _kind: AiMaskKind) -> Result<Segmenter, NeuralError> {
+            let _ = self.entered_subject.send(());
+            let _ = self.release_subject.lock().unwrap().recv();
+            Ok(Segmenter::new(
+                Box::new(SimpleRunner),
+                SegmentationSpec::SUBJECT,
+                ModelId {
+                    contract_version: CONTRACT_VERSION,
+                    sha256: [1; 32],
+                },
+            ))
+        }
+
+        fn load_with_gpu(
+            &self,
+            kind: AiMaskKind,
+            gpu: &MaskGpuAccess<'_>,
+        ) -> Result<LoadedSegmenter, NeuralError> {
+            if kind == AiMaskKind::Sky
+                && let Some(lease) = gpu.borrow_test_slot()
+            {
+                self.sky_alive.fetch_add(1, Ordering::SeqCst);
+                return Ok(LoadedSegmenter::gpu_for_test(
+                    Segmenter::new(
+                        Box::new(TrackedRunner {
+                            _tracker: DropTracker(Arc::clone(&self.sky_alive)),
+                        }),
+                        SegmentationSpec::SKY,
+                        ModelId {
+                            contract_version: rohditor_neural::WGSL_GRAPH_CONTRACT_VERSION,
+                            sha256: [2; 32],
+                        },
+                    ),
+                    lease,
+                ));
+            }
+            self.load(kind).map(LoadedSegmenter::cpu)
+        }
+
+        fn load_interactive(&self, _: Option<&str>) -> Result<InteractiveSegmenter, NeuralError> {
+            Err(NeuralError::ModelMissing {
+                path: "missing.onnx".to_owned(),
+            })
+        }
+    }
+
+    let (entered_tx, entered_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel();
+    let sky_alive = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let provider = Arc::new(Provider {
+        entered_subject: entered_tx,
+        release_subject: Mutex::new(release_rx),
+        sky_alive: Arc::clone(&sky_alive),
+    });
+    let service =
+        MaskService::start(provider, MaskServiceLimits::default(), crate::wake::noop()).unwrap();
+    service.set_fake_gpu_for_test();
+
+    // Cache a GPU-backed Sky model first.
+    let _sky_ticket = service.request(request("sky.arw", AiMaskKind::Sky));
+    let deadline = Instant::now() + TIMEOUT;
+    loop {
+        if service
+            .try_events()
+            .any(|event| matches!(event, MaskEvent::Ready { .. }))
+        {
+            break;
+        }
+        assert!(Instant::now() < deadline, "timed out waiting for sky mask");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert_eq!(sky_alive.load(Ordering::SeqCst), 1);
+
+    // Start a blocking CPU-only Subject load while GPU is attached and Sky is cached.
+    let _subject_ticket = service.request(request("subj.arw", AiMaskKind::Subject));
+    entered_rx.recv_timeout(TIMEOUT).unwrap();
+
+    // Must return immediately AND drop the cached idle GPU Sky runner.
+    let started = Instant::now();
+    service.release_gpu();
+    assert!(started.elapsed() < Duration::from_secs(1));
+    assert_eq!(sky_alive.load(Ordering::SeqCst), 0);
+
+    let _ = release_tx.send(());
+}
+
+#[test]
+fn release_gpu_waits_for_in_flight_gpu_run() {
+    use rohditor_neural::{ModelId, TileRunner, TileTensor};
+
+    struct BlockingGpuRunner {
+        entered: mpsc::Sender<()>,
+        release: Mutex<mpsc::Receiver<()>>,
+    }
+    impl TileRunner for BlockingGpuRunner {
+        fn run_tile(&self, _input: &TileTensor) -> Result<TileTensor, NeuralError> {
+            let _ = self.entered.send(());
+            let _ = self.release.lock().unwrap().recv();
+            TileTensor::new(1, 320, 320, vec![0.5; 320 * 320])
+        }
+        fn description(&self) -> String {
+            "blocking gpu".to_owned()
+        }
+    }
+
+    struct Provider {
+        entered: Mutex<Option<mpsc::Sender<()>>>,
+        release: Mutex<Option<mpsc::Receiver<()>>>,
+    }
+    impl MaskModelProvider for Provider {
+        fn load(&self, _kind: AiMaskKind) -> Result<Segmenter, NeuralError> {
+            unreachable!()
+        }
+        fn load_with_gpu(
+            &self,
+            _kind: AiMaskKind,
+            gpu: &MaskGpuAccess<'_>,
+        ) -> Result<LoadedSegmenter, NeuralError> {
+            let lease = gpu.borrow_test_slot().expect("fake gpu attached");
+            Ok(LoadedSegmenter::gpu_for_test(
+                Segmenter::new(
+                    Box::new(BlockingGpuRunner {
+                        entered: self.entered.lock().unwrap().take().unwrap(),
+                        release: Mutex::new(self.release.lock().unwrap().take().unwrap()),
+                    }),
+                    SegmentationSpec::SKY,
+                    ModelId {
+                        contract_version: rohditor_neural::WGSL_GRAPH_CONTRACT_VERSION,
+                        sha256: [3; 32],
+                    },
+                ),
+                lease,
+            ))
+        }
+        fn load_interactive(&self, _: Option<&str>) -> Result<InteractiveSegmenter, NeuralError> {
+            Err(NeuralError::ModelMissing {
+                path: "missing.onnx".to_owned(),
+            })
+        }
+    }
+
+    let (entered_tx, entered_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel();
+    let provider = Arc::new(Provider {
+        entered: Mutex::new(Some(entered_tx)),
+        release: Mutex::new(Some(release_rx)),
+    });
+    let service =
+        MaskService::start(provider, MaskServiceLimits::default(), crate::wake::noop()).unwrap();
+    service.set_fake_gpu_for_test();
+    let _ticket = service.request(request("sky.arw", AiMaskKind::Sky));
+    entered_rx.recv_timeout(TIMEOUT).unwrap();
+
+    let (done_tx, done_rx) = mpsc::channel();
+    let waiter = std::thread::spawn(move || {
+        service.release_gpu();
+        let _ = done_tx.send(());
+    });
+
+    // Still blocked while the GPU run is in flight.
+    assert!(done_rx.recv_timeout(Duration::from_millis(80)).is_err());
+
+    let _ = release_tx.send(());
+    done_rx.recv_timeout(TIMEOUT).unwrap();
+    waiter.join().unwrap();
+}
+
+#[test]
+fn runtime_wgsl_failure_falls_back_to_cpu_until_models_changed() {
+    use rohditor_neural::{CONTRACT_VERSION, ModelId, TileRunner, TileTensor};
+
+    struct FailingGpuRunner;
+    impl TileRunner for FailingGpuRunner {
+        fn run_tile(&self, _input: &TileTensor) -> Result<TileTensor, NeuralError> {
+            Err(NeuralError::Runtime {
+                reason: "device lost".to_owned(),
+            })
+        }
+        fn description(&self) -> String {
+            "failing gpu".to_owned()
+        }
+    }
+
+    struct WorkingCpuRunner;
+    impl TileRunner for WorkingCpuRunner {
+        fn run_tile(&self, _input: &TileTensor) -> Result<TileTensor, NeuralError> {
+            TileTensor::new(1, 320, 320, vec![0.25; 320 * 320])
+        }
+        fn description(&self) -> String {
+            "cpu fallback".to_owned()
+        }
+    }
+
+    struct Provider {
+        gpu_loads: std::sync::atomic::AtomicUsize,
+        cpu_loads: std::sync::atomic::AtomicUsize,
+    }
+    impl MaskModelProvider for Provider {
+        fn load(&self, _kind: AiMaskKind) -> Result<Segmenter, NeuralError> {
+            unreachable!()
+        }
+        fn load_with_gpu(
+            &self,
+            _kind: AiMaskKind,
+            gpu: &MaskGpuAccess<'_>,
+        ) -> Result<LoadedSegmenter, NeuralError> {
+            if let Some(lease) = gpu.borrow_test_slot() {
+                self.gpu_loads.fetch_add(1, Ordering::SeqCst);
+                Ok(LoadedSegmenter::gpu_for_test(
+                    Segmenter::new(
+                        Box::new(FailingGpuRunner),
+                        SegmentationSpec::SKY,
+                        ModelId {
+                            contract_version: rohditor_neural::WGSL_GRAPH_CONTRACT_VERSION,
+                            sha256: [4; 32],
+                        },
+                    ),
+                    lease,
+                ))
+            } else {
+                self.cpu_loads.fetch_add(1, Ordering::SeqCst);
+                Ok(LoadedSegmenter::cpu(Segmenter::new(
+                    Box::new(WorkingCpuRunner),
+                    SegmentationSpec::SKY,
+                    ModelId {
+                        contract_version: CONTRACT_VERSION,
+                        sha256: [5; 32],
+                    },
+                )))
+            }
+        }
+        fn load_interactive(&self, _: Option<&str>) -> Result<InteractiveSegmenter, NeuralError> {
+            Err(NeuralError::ModelMissing {
+                path: "missing.onnx".to_owned(),
+            })
+        }
+    }
+
+    let provider = Arc::new(Provider {
+        gpu_loads: std::sync::atomic::AtomicUsize::new(0),
+        cpu_loads: std::sync::atomic::AtomicUsize::new(0),
+    });
+    let service = MaskService::start(
+        Arc::clone(&provider) as Arc<dyn MaskModelProvider>,
+        MaskServiceLimits::default(),
+        crate::wake::noop(),
+    )
+    .unwrap();
+    service.set_fake_gpu_for_test();
+
+    let wait_ready = |service: &MaskService| {
+        let deadline = Instant::now() + TIMEOUT;
+        loop {
+            for event in service.try_events() {
+                if let MaskEvent::Ready { result, .. } = event {
+                    return result;
+                }
+                if let MaskEvent::Failed { failure, .. } = event {
+                    panic!("unexpected failure: {failure}");
+                }
+            }
+            assert!(Instant::now() < deadline, "timed out waiting for mask");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    };
+
+    // First request tries GPU, fails at runtime, falls back to CPU and succeeds.
+    service.request(request("one.arw", AiMaskKind::Sky));
+    let first = wait_ready(&service);
+    assert_eq!(first.execution_provider, "cpu fallback");
+    assert_eq!(provider.gpu_loads.load(Ordering::SeqCst), 1);
+    assert_eq!(provider.cpu_loads.load(Ordering::SeqCst), 1);
+
+    // Second request reuses CPU directly without retrying the broken GPU runner.
+    service.request(request("two.arw", AiMaskKind::Sky));
+    let second = wait_ready(&service);
+    assert_eq!(second.execution_provider, "cpu fallback");
+    assert_eq!(provider.gpu_loads.load(Ordering::SeqCst), 1);
+    assert_eq!(provider.cpu_loads.load(Ordering::SeqCst), 1);
+
+    // After models_changed(), GPU is tried again (and falls back cleanly again).
+    service.models_changed();
+    service.request(request("three.arw", AiMaskKind::Sky));
+    let third = wait_ready(&service);
+    assert_eq!(third.execution_provider, "cpu fallback");
+    assert_eq!(provider.gpu_loads.load(Ordering::SeqCst), 2);
+    assert_eq!(provider.cpu_loads.load(Ordering::SeqCst), 2);
+}
+
+#[test]
+fn release_gpu_waits_for_gpu_load_and_drops_runner() {
+    use rohditor_neural::{ModelId, TileRunner, TileTensor};
+
+    struct DropTracker(Arc<std::sync::atomic::AtomicUsize>);
+    impl Drop for DropTracker {
+        fn drop(&mut self) {
+            self.0.fetch_sub(1, Ordering::SeqCst);
+        }
+    }
+    struct TrackedRunner {
+        _tracker: DropTracker,
+        ran: Arc<std::sync::atomic::AtomicBool>,
+    }
+    impl TileRunner for TrackedRunner {
+        fn run_tile(&self, _input: &TileTensor) -> Result<TileTensor, NeuralError> {
+            self.ran.store(true, Ordering::SeqCst);
+            TileTensor::new(1, 320, 320, vec![0.5; 320 * 320])
+        }
+        fn description(&self) -> String {
+            "tracked gpu".to_owned()
+        }
+    }
+
+    struct BlockingGpuLoadProvider {
+        entered: mpsc::Sender<()>,
+        release: Mutex<mpsc::Receiver<()>>,
+        alive: Arc<std::sync::atomic::AtomicUsize>,
+        ran: Arc<std::sync::atomic::AtomicBool>,
+    }
+    impl MaskModelProvider for BlockingGpuLoadProvider {
+        fn load(&self, _kind: AiMaskKind) -> Result<Segmenter, NeuralError> {
+            unreachable!()
+        }
+        fn load_with_gpu(
+            &self,
+            _kind: AiMaskKind,
+            gpu: &MaskGpuAccess<'_>,
+        ) -> Result<LoadedSegmenter, NeuralError> {
+            let lease = gpu.borrow_test_slot().expect("fake gpu attached");
+            let _ = self.entered.send(());
+            let _ = self.release.lock().unwrap().recv();
+            self.alive.fetch_add(1, Ordering::SeqCst);
+            Ok(LoadedSegmenter::gpu_for_test(
+                Segmenter::new(
+                    Box::new(TrackedRunner {
+                        _tracker: DropTracker(Arc::clone(&self.alive)),
+                        ran: Arc::clone(&self.ran),
+                    }),
+                    SegmentationSpec::SKY,
+                    ModelId {
+                        contract_version: rohditor_neural::WGSL_GRAPH_CONTRACT_VERSION,
+                        sha256: [6; 32],
+                    },
+                ),
+                lease,
+            ))
+        }
+        fn load_interactive(&self, _: Option<&str>) -> Result<InteractiveSegmenter, NeuralError> {
+            Err(NeuralError::ModelMissing {
+                path: "missing.onnx".to_owned(),
+            })
+        }
+    }
+
+    let (entered_tx, entered_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel();
+    let alive = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let ran = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let provider = Arc::new(BlockingGpuLoadProvider {
+        entered: entered_tx,
+        release: Mutex::new(release_rx),
+        alive: Arc::clone(&alive),
+        ran: Arc::clone(&ran),
+    });
+    let service =
+        MaskService::start(provider, MaskServiceLimits::default(), crate::wake::noop()).unwrap();
+    service.set_fake_gpu_for_test();
+    let _ticket = service.request(request("sky.arw", AiMaskKind::Sky));
+    entered_rx.recv_timeout(TIMEOUT).unwrap();
+
+    let (done_tx, done_rx) = mpsc::channel();
+    let waiter = std::thread::spawn(move || {
+        service.release_gpu();
+        let _ = done_tx.send(alive.load(Ordering::SeqCst));
+    });
+
+    // Still blocked while the GPU load lease is held.
+    assert!(done_rx.recv_timeout(Duration::from_millis(80)).is_err());
+
+    let _ = release_tx.send(());
+    let alive_after_release = done_rx.recv_timeout(TIMEOUT).unwrap();
+    waiter.join().unwrap();
+
+    assert_eq!(
+        alive_after_release, 0,
+        "runner must be dropped before release_gpu returns"
+    );
+    assert!(
+        !ran.load(Ordering::SeqCst),
+        "inference must not run on a released device"
+    );
+}

@@ -49,7 +49,10 @@ pub use manifest::{
     LinearVariant, MAX_MANIFEST_BYTES, ModelCard, ModelManifest, ModelPackage, ModelTask,
     OutputScale, RawDenoiseSpec, TaskKind, UpscaleSpec, UpscaleVariant, WhiteBalanceNorm,
 };
-pub use model::{CONTRACT_VERSION, ModelFile, ModelId, PACKAGE_CONTRACT_VERSION, hash_file};
+pub use model::{
+    CONTRACT_VERSION, ModelFile, ModelId, PACKAGE_CONTRACT_VERSION, WGSL_GRAPH_CONTRACT_VERSION,
+    hash_file,
+};
 #[cfg(feature = "onnx-runtime")]
 pub use ort_runner::{Backend, BackendChoice, ModelSource, OrtRunner, OrtSession, check_onnx_file};
 pub use pack::Balance;

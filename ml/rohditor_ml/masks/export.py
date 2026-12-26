@@ -6,6 +6,8 @@
 Writes `ml/runs/masks/<id>/`: `model.onnx`, `model.json` (source, revision,
 checksums, licence, contract) and `sample_input.npy` / `sample_output.npy` (a
 CC0 photo, preprocessed, and the probability map onnxruntime gives for it).
+Models with `wgsl_graph=True` (currently `skyseg`) also write `graph.json` and
+`weights.bin` next to `model.onnx` for the optional WGSL runner.
 
 - `birefnet-lite` (subject) is exported from PyTorch at opset 19, the first
   opset with `DeformConv`, so it needs onnxruntime >= 1.25. It is checked
@@ -30,6 +32,7 @@ import numpy as np
 from PIL import Image
 
 from ..paths import ML_ROOT
+from . import graph_export
 from .models import IMAGENET_MEAN, IMAGENET_STD, MODELS, HubFile, MaskModel
 from .preprocess import to_input, to_probability
 
@@ -134,6 +137,8 @@ def export(model: MaskModel, out: Path) -> None:
         max_error = None
     onnx_path = out / "model.onnx"
     part.replace(onnx_path)
+    if model.wgsl_graph:
+        graph_export.convert(onnx_path, out, size=model.size, output_index=model.output_index)
 
     np.save(out / "sample_input.npy", sample)
     np.save(out / "sample_output.npy", run_onnx(onnx_path, sample, model))

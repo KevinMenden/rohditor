@@ -19,7 +19,11 @@ pub const CONTRACT_VERSION: u32 = 1;
 /// Contract namespace for manifest-backed model packages (`.dtmodel`).
 pub const PACKAGE_CONTRACT_VERSION: u32 = 2;
 
+/// Contract namespace for static WGSL graphs (`graph.json` + `weights.bin`).
+pub const WGSL_GRAPH_CONTRACT_VERSION: u32 = 3;
+
 const PACKAGE_HASH_DOMAIN: &[u8] = b"rohditor-model-package-v1\0";
+const WGSL_GRAPH_HASH_DOMAIN: &[u8] = b"rohditor-wgsl-graph-v1\0";
 const HASH_CHUNK_BYTES: usize = 64 * 1024;
 
 /// Identity of a model's numerical behavior: the contract version and the
@@ -46,6 +50,20 @@ impl ModelId {
         }
         Self {
             contract_version: PACKAGE_CONTRACT_VERSION,
+            sha256: hasher.finalize().into(),
+        }
+    }
+
+    /// Identity for a static WGSL graph from the SHA-256 digests of its
+    /// `graph.json` and `weights.bin`.
+    #[must_use]
+    pub fn from_wgsl_graph(graph_sha256: [u8; 32], weights_sha256: [u8; 32]) -> Self {
+        let mut hasher = Sha256::new();
+        hasher.update(WGSL_GRAPH_HASH_DOMAIN);
+        hasher.update(graph_sha256);
+        hasher.update(weights_sha256);
+        Self {
+            contract_version: WGSL_GRAPH_CONTRACT_VERSION,
             sha256: hasher.finalize().into(),
         }
     }
@@ -217,6 +235,24 @@ mod tests {
         assert_ne!(
             base,
             ModelId::from_package(manifest_a, &[("a.onnx", weights_b), ("b.onnx", weights_b)])
+        );
+    }
+
+    #[test]
+    fn wgsl_graph_model_id_is_distinct_and_sensitive_to_both_digests() {
+        let graph_a = [1_u8; 32];
+        let graph_b = [2_u8; 32];
+        let weights_a = [3_u8; 32];
+        let weights_b = [4_u8; 32];
+
+        let base = ModelId::from_wgsl_graph(graph_a, weights_a);
+        assert_eq!(base.contract_version, WGSL_GRAPH_CONTRACT_VERSION);
+        assert_ne!(base, ModelFile::from_bytes(b"abc".to_vec()).id());
+        assert_ne!(base, ModelId::from_wgsl_graph(graph_b, weights_a));
+        assert_ne!(base, ModelId::from_wgsl_graph(graph_a, weights_b));
+        assert_ne!(
+            base,
+            ModelId::from_package(graph_a, &[("weights.bin", weights_a)])
         );
     }
 }

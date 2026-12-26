@@ -40,6 +40,7 @@ pub(crate) mod testing;
 mod tests;
 mod worker;
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, mpsc};
 use std::thread;
@@ -68,11 +69,232 @@ pub const fn spec(kind: AiMaskKind) -> Option<SegmentationSpec> {
     }
 }
 
+/// The frontend's wgpu device and queue, for optional WGSL mask inference.
+#[derive(Clone, Debug)]
+pub struct MaskGpuDevice {
+    pub device: wgpu::Device,
+    pub queue: wgpu::Queue,
+}
+
+enum GpuSlot {
+    Device(MaskGpuDevice),
+    #[cfg(test)]
+    Fake,
+}
+
+/// Keeps `State::gpu_in_flight` incremented until dropped, so `release_gpu()` cannot return
+/// while a runner built from a GPU lease is still alive.
+pub(super) struct GpuLeaseToken {
+    shared: Option<Arc<Shared>>,
+}
+
+impl GpuLeaseToken {
+    pub(super) const fn new(shared: Arc<Shared>) -> Self {
+        Self {
+            shared: Some(shared),
+        }
+    }
+
+    pub(super) const fn empty() -> Self {
+        Self { shared: None }
+    }
+}
+
+impl Drop for GpuLeaseToken {
+    fn drop(&mut self) {
+        if let Some(shared) = self.shared.take() {
+            let mut state = shared.lock();
+            state.gpu_in_flight = state.gpu_in_flight.saturating_sub(1);
+            let done = state.gpu_in_flight == 0;
+            drop(state);
+            if done {
+                shared.released.notify_all();
+            }
+        }
+    }
+}
+
+/// A loaded segmentation model and whether it holds resources on the frontend's wgpu device.
+#[derive(Debug)]
+pub struct LoadedSegmenter {
+    pub segmenter: Segmenter,
+    pub uses_frontend_gpu: bool,
+    // Declared after `segmenter` so the runner drops before `gpu_in_flight` decrements.
+    gpu_token: Option<GpuLeaseToken>,
+}
+
+impl std::fmt::Debug for GpuLeaseToken {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("GpuLeaseToken")
+            .field("active", &self.shared.is_some())
+            .finish()
+    }
+}
+
+impl LoadedSegmenter {
+    #[must_use]
+    pub const fn cpu(segmenter: Segmenter) -> Self {
+        Self {
+            segmenter,
+            uses_frontend_gpu: false,
+            gpu_token: None,
+        }
+    }
+
+    #[must_use]
+    pub fn gpu(segmenter: Segmenter, lease: MaskGpuLease<'_>) -> Self {
+        Self {
+            segmenter,
+            uses_frontend_gpu: true,
+            gpu_token: Some(lease.into_token()),
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn gpu_for_test(segmenter: Segmenter, lease: TestGpuLease) -> Self {
+        Self {
+            segmenter,
+            uses_frontend_gpu: true,
+            gpu_token: Some(lease.token),
+        }
+    }
+
+    pub(super) fn into_parts(self) -> (Segmenter, Option<GpuLeaseToken>) {
+        (self.segmenter, self.gpu_token)
+    }
+}
+
+enum GpuAccessInner<'a> {
+    None,
+    Direct(&'a MaskGpuDevice),
+    Shared(&'a Arc<Shared>),
+}
+
+/// Lazy access to the frontend's wgpu device during model loading.
+///
+/// Providers call [`Self::borrow`] only when they are actually about to load a GPU graph, so
+/// [`MaskService::release_gpu`] never waits on CPU-only ONNX loads.
+pub struct MaskGpuAccess<'a>(GpuAccessInner<'a>);
+
+impl<'a> MaskGpuAccess<'a> {
+    #[must_use]
+    pub const fn none() -> Self {
+        Self(GpuAccessInner::None)
+    }
+
+    #[must_use]
+    pub const fn from_device(device: &'a MaskGpuDevice) -> Self {
+        Self(GpuAccessInner::Direct(device))
+    }
+
+    pub(super) const fn from_shared(shared: &'a Arc<Shared>) -> Self {
+        Self(GpuAccessInner::Shared(shared))
+    }
+
+    /// Borrow the frontend's wgpu device if one is attached. While the returned lease (or any
+    /// [`LoadedSegmenter::gpu`] created from it) is alive, [`MaskService::release_gpu`] waits.
+    #[must_use]
+    pub fn borrow(&self) -> Option<MaskGpuLease<'a>> {
+        match self.0 {
+            GpuAccessInner::None => None,
+            GpuAccessInner::Direct(device) => Some(MaskGpuLease {
+                device: Some(device.clone()),
+                token: Some(GpuLeaseToken::empty()),
+                _marker: std::marker::PhantomData,
+            }),
+            GpuAccessInner::Shared(shared) => {
+                let mut state = shared.lock();
+                match state.gpu.as_ref() {
+                    Some(GpuSlot::Device(device)) => {
+                        let device = device.clone();
+                        state.gpu_in_flight += 1;
+                        Some(MaskGpuLease {
+                            device: Some(device),
+                            token: Some(GpuLeaseToken::new(Arc::clone(shared))),
+                            _marker: std::marker::PhantomData,
+                        })
+                    }
+                    _ => None,
+                }
+            }
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn borrow_test_slot(&self) -> Option<TestGpuLease> {
+        match self.0 {
+            GpuAccessInner::Shared(shared) => {
+                let mut state = shared.lock();
+                if state.gpu.is_some() {
+                    state.gpu_in_flight += 1;
+                    Some(TestGpuLease {
+                        token: GpuLeaseToken::new(Arc::clone(shared)),
+                    })
+                } else {
+                    None
+                }
+            }
+            _ => None,
+        }
+    }
+}
+
+/// Scoped handle to the frontend's wgpu device obtained from [`MaskGpuAccess::borrow`].
+pub struct MaskGpuLease<'a> {
+    // Declared before `token` so device/queue clones drop before `gpu_in_flight` decrements.
+    device: Option<MaskGpuDevice>,
+    token: Option<GpuLeaseToken>,
+    _marker: std::marker::PhantomData<&'a ()>,
+}
+
+impl MaskGpuLease<'_> {
+    #[must_use]
+    pub fn device(&self) -> &wgpu::Device {
+        // Only cleared in `Drop` or `into_token`.
+        &self.device.as_ref().expect("lease is alive").device
+    }
+
+    #[must_use]
+    pub fn queue(&self) -> &wgpu::Queue {
+        // Only cleared in `Drop` or `into_token`.
+        &self.device.as_ref().expect("lease is alive").queue
+    }
+
+    /// Release the temporary device/queue clones while keeping `gpu_in_flight` held until the
+    /// returned token is dropped.
+    pub(super) fn into_token(mut self) -> GpuLeaseToken {
+        self.device = None;
+        self.token.take().unwrap_or_else(GpuLeaseToken::empty)
+    }
+}
+
+impl Drop for MaskGpuLease<'_> {
+    fn drop(&mut self) {
+        self.device = None;
+        self.token = None;
+    }
+}
+
+#[cfg(test)]
+pub(crate) struct TestGpuLease {
+    token: GpuLeaseToken,
+}
+
 /// Where segmentation models come from. Called on the service's thread, so
 /// loading a large model never blocks the caller.
 pub trait MaskModelProvider: Send + Sync {
     /// The model that finds masks of `kind` on its own (Subject, Sky).
     fn load(&self, kind: AiMaskKind) -> Result<Segmenter, NeuralError>;
+
+    /// Like [`Self::load`], with lazy access to the frontend's wgpu device.
+    fn load_with_gpu(
+        &self,
+        kind: AiMaskKind,
+        gpu: &MaskGpuAccess<'_>,
+    ) -> Result<LoadedSegmenter, NeuralError> {
+        let _ = gpu;
+        self.load(kind).map(LoadedSegmenter::cpu)
+    }
 
     /// The interactive model of object selection: the installed one with the id `selected`
     /// if there is one, otherwise the default one.
@@ -207,13 +429,23 @@ struct State {
     active: Option<CancellationToken>,
     /// Loaded models are stale.
     models_changed: bool,
+    /// The frontend's wgpu device, when one is attached.
+    gpu: Option<GpuSlot>,
+    /// Idle GPU-backed runners live here so `release_gpu()` can drop them immediately without
+    /// waiting for the worker thread.
+    gpu_models: HashMap<AiMaskKind, Arc<Segmenter>>,
+    /// Active `MaskGpuLease`s and active GPU `segment()` runs.
+    gpu_in_flight: usize,
+    exited: bool,
     closed: bool,
 }
 
 /// What the service handle and its thread share.
-struct Shared {
+pub(super) struct Shared {
     state: Mutex<State>,
     signal: Condvar,
+    /// Signaled when `gpu_in_flight` drops to 0 or the worker exits.
+    released: Condvar,
     events: mpsc::Sender<MaskEvent>,
     wake: WakeFn,
 }
@@ -251,6 +483,7 @@ impl MaskService {
         let shared = Arc::new(Shared {
             state: Mutex::new(State::default()),
             signal: Condvar::new(),
+            released: Condvar::new(),
             events: sender,
             wake,
         });
@@ -312,6 +545,60 @@ impl MaskService {
     pub fn models_changed(&self) {
         self.shared.lock().models_changed = true;
         self.shared.signal.notify_one();
+    }
+
+    /// Attach (or clear) the frontend's wgpu device for optional WGSL mask inference.
+    /// Existing loaded models are dropped before the next request.
+    pub fn set_gpu(&self, gpu: Option<MaskGpuDevice>) {
+        self.set_gpu_slot(gpu.map(GpuSlot::Device));
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_fake_gpu_for_test(&self) {
+        self.set_gpu_slot(Some(GpuSlot::Fake));
+    }
+
+    fn set_gpu_slot(&self, slot: Option<GpuSlot>) {
+        let mut state = self.shared.lock();
+        state.gpu = slot;
+        let dropped = std::mem::take(&mut state.gpu_models);
+        state.models_changed = true;
+        drop(state);
+        drop(dropped);
+        self.shared.signal.notify_one();
+    }
+
+    /// Detach the wgpu device, drop idle GPU-backed models immediately, and wait only while a
+    /// WGSL load lease or GPU `segment()` run is actively in flight. Returns immediately when
+    /// idle or running CPU-only ONNX work, so quitting never blocks on CPU inference.
+    pub fn release_gpu(&self) {
+        let mut state = self.shared.lock();
+        state.gpu = None;
+        let dropped = std::mem::take(&mut state.gpu_models);
+        state.models_changed = true;
+        if state.gpu_in_flight == 0 {
+            drop(state);
+            drop(dropped);
+            self.shared.signal.notify_one();
+            return;
+        }
+        if let Some(active) = &state.active {
+            active.cancel();
+        }
+        self.shared.signal.notify_one();
+        // Release idle GPU runners without holding the mutex.
+        let mut state = {
+            drop(state);
+            drop(dropped);
+            self.shared.lock()
+        };
+        while !state.exited && state.gpu_in_flight > 0 {
+            state = self
+                .shared
+                .released
+                .wait(state)
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+        }
     }
 
     pub fn try_events(&self) -> impl Iterator<Item = MaskEvent> + '_ {

@@ -55,7 +55,9 @@ use rohditor_engine::export_choices;
 use rohditor_engine::export_options::ExportOptions;
 use rohditor_engine::export_presets::ExportPresetStore;
 use rohditor_engine::luts::LutLibrary;
-use rohditor_engine::mask_inference::{MaskModelProvider, MaskService, MaskServiceLimits};
+use rohditor_engine::mask_inference::{
+    MaskGpuDevice, MaskModelProvider, MaskService, MaskServiceLimits,
+};
 use rohditor_engine::noise_cache::NoiseCache;
 use rohditor_engine::open_document::{BeforeBaseline, OpenDocument};
 use rohditor_engine::plugins::PluginRegistry;
@@ -246,14 +248,22 @@ impl Session {
         let packs = settings_file.plugins.preset_packs();
         Self::open_luts(workers.coordinator.luts().clone(), cx);
         let copies = gpu.is_some() && device::shared_context().is_none();
+        let renderer = Renderer::new(
+            workers.coordinator,
+            settings,
+            workers.plugins,
+            processor,
+            gpu,
+        );
+        if let Some(gpu) = renderer.runtime().gpu() {
+            let wgpu = gpu.context();
+            workers.masks.set_gpu(Some(MaskGpuDevice {
+                device: wgpu.device.clone(),
+                queue: wgpu.queue.clone(),
+            }));
+        }
         Self {
-            renderer: Renderer::new(
-                workers.coordinator,
-                settings,
-                workers.plugins,
-                processor,
-                gpu,
-            ),
+            renderer,
             settings_file,
             document: None,
             tabs: OpenTabs::default(),
@@ -520,6 +530,7 @@ impl Session {
         self.saves.shut_down();
         self.sidecar_watcher.shut_down();
         self.smart_previews.shut_down();
+        self.masks.release_gpu();
         self.renderer.release_gpu();
     }
 

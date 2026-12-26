@@ -6330,6 +6330,7 @@ dependencies = [
  "rohditor-lut",
  "rohditor-merge",
  "rohditor-neural",
+ "rohditor-neural-gpu",
  "rohditor-plugin",
  "rohditor-raw",
  "rohditor-retouch",
@@ -6508,6 +6509,19 @@ dependencies = [
  "thiserror 2.0.21",
  "tracing",
  "tracing-subscriber",
+]
+
+[[package]]
+name = "rohditor-neural-gpu"
+version = "0.16.1"
+dependencies = [
+ "bytemuck",
+ "pollster 0.4.0",
+ "rohditor-neural",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "wgpu",
 ]
 
 [[package]]
