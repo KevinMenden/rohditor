@@ -465,7 +465,7 @@ mod tests {
         assert!(buffers.base_peak().is_err());
     }
 
-    /// Output of a `width` x `height` photo at `output`, with 16-bit samples.
+    /// Output of an uncropped `width` x `height` photo resized to `output`, with 16-bit samples.
     fn output(
         (width, height): (usize, usize),
         output: (usize, usize),
@@ -506,6 +506,20 @@ mod tests {
             let buffers = output((8_000, 6_000), (4_000, 3_000), sharpening);
             assert_eq!(buffers.peak()?, resized);
         }
+        Ok(())
+    }
+
+    #[test]
+    fn a_cropped_export_holds_the_whole_image_while_it_encodes() -> Result<(), PipelineError> {
+        // A crop of 48 MP to 4000x3000 without a resize.
+        let cropped = OutputBuffers {
+            linear: 8_000 * 6_000 * 12,
+            resize: 0,
+            output_dimensions: (4_000, 3_000),
+            display: 4_000 * 3_000 * 6,
+            sharpening: true,
+        };
+        assert_eq!(cropped.peak()?, 576_000_000 + 144_000_000);
         Ok(())
     }
 }
