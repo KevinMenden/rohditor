@@ -46,7 +46,7 @@ impl DetailPixels {
     }
 
     /// The interleaved pixels of row `y`, read through `scratch` if they are not stored as `f32`.
-    #[cfg_attr(not(feature = "raw"), allow(unused_variables))]
+    #[cfg_attr(not(feature = "raw"), allow(unused_variables, clippy::ptr_arg))]
     pub(crate) fn row<'a>(&'a self, y: usize, scratch: &'a mut Vec<f32>) -> &'a [f32] {
         match self {
             Self::Full(image) => {
