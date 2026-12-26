@@ -30,15 +30,15 @@ pub enum CameraLookState {
     /// A fit finished for this camera profile.
     Ready(Box<CameraLook>, CameraProfileSelection),
     /// The fit was refused or failed; the static look stays. Not retried
-    /// until the camera profile changes.
-    Unavailable(CameraProfileSelection),
+    /// until the camera profile changes. The text says why.
+    Unavailable(CameraProfileSelection, String),
 }
 
 impl CameraLookState {
     const fn profile(&self) -> Option<&CameraProfileSelection> {
         match self {
             Self::Idle => None,
-            Self::Pending(profile) | Self::Ready(_, profile) | Self::Unavailable(profile) => {
+            Self::Pending(profile) | Self::Ready(_, profile) | Self::Unavailable(profile, _) => {
                 Some(profile)
             }
         }
@@ -57,6 +57,17 @@ impl OpenDocument {
             self.edits.recipe().rendering.profile,
             RenderingProfileSelection::RohditorMatched { .. }
         )
+    }
+
+    /// Why the photo is shown with the typical camera look instead of its own. Kept apart from
+    /// `warning`, which the next preview clears.
+    pub fn camera_look_warning(&self) -> Option<String> {
+        match &self.camera_look {
+            CameraLookState::Unavailable(_, reason) if self.wants_camera_look() => Some(format!(
+                "Matched look: {reason}. Using the typical camera look."
+            )),
+            _ => None,
+        }
     }
 
     /// Apply the stored outcome of the fit, if there is one and nothing was fitted yet. Call it
@@ -108,7 +119,7 @@ impl OpenDocument {
         let settled = match &self.camera_look {
             CameraLookState::Idle => false,
             CameraLookState::Ready(look, _) => stored == Some(&look.tone.tone),
-            CameraLookState::Pending(_) | CameraLookState::Unavailable(_) => true,
+            CameraLookState::Pending(_) | CameraLookState::Unavailable(..) => true,
         };
         if stored.is_some() && settled {
             return false;
@@ -128,14 +139,11 @@ impl OpenDocument {
                     coordinator.fit_camera_look(self.id, self.path.clone(), frame, profile.clone());
                 self.camera_look = match request {
                     Ok(()) => CameraLookState::Pending(profile),
-                    Err(message) => {
-                        self.warning = Some(message);
-                        CameraLookState::Unavailable(profile)
-                    }
+                    Err(message) => CameraLookState::Unavailable(profile, message),
                 };
                 false
             }
-            CameraLookState::Pending(_) | CameraLookState::Unavailable(_) => false,
+            CameraLookState::Pending(_) | CameraLookState::Unavailable(..) => false,
         }
     }
 
@@ -166,12 +174,7 @@ impl OpenDocument {
         let profile = fitted_for.clone();
         self.camera_look = match result {
             Ok(look) => CameraLookState::Ready(look, profile),
-            Err(message) => {
-                self.warning = Some(format!(
-                    "Matched look: {message}. Using the typical camera look."
-                ));
-                CameraLookState::Unavailable(profile)
-            }
+            Err(message) => CameraLookState::Unavailable(profile, message),
         };
         true
     }
@@ -199,7 +202,7 @@ mod tests {
         let profile = document.edits.recipe().color.camera_profile.clone();
         document.camera_look = CameraLookState::Pending(profile.clone());
         assert!(!document.is_settled(), "a look fit will change the picture");
-        document.camera_look = CameraLookState::Unavailable(profile);
+        document.camera_look = CameraLookState::Unavailable(profile, "too small".to_owned());
         assert!(document.is_settled());
         document.preview.status = Some((2, "Rendering".to_owned()));
         assert!(!document.is_settled(), "a preview is rendering");
@@ -311,15 +314,13 @@ mod tests {
         let automatic = CameraProfileSelection::Automatic;
         store(&coordinator, &document, &automatic, Err("too small"));
         assert!(!document.sync_camera_look(&coordinator));
-        assert!(matches!(
-            document.camera_look,
-            CameraLookState::Unavailable(_)
-        ));
-        assert!(
-            document
-                .warning
-                .is_some_and(|text| text.contains("too small"))
-        );
+        let warning = document.camera_look_warning().expect("says why");
+        assert!(warning.contains("too small"), "{warning}");
+        // It only concerns the Matched look.
+        let mut recipe = document.edits.recipe().clone();
+        recipe.rendering.profile = RenderingProfileSelection::NEUTRAL;
+        document.edits.set_discrete(recipe);
+        assert_eq!(document.camera_look_warning(), None);
 
         let root = tempfile::tempdir().expect("folder");
         let (coordinator, mut document) = cached_session(root.path());

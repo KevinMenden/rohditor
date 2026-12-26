@@ -261,7 +261,8 @@ impl PreviewCache {
     }
 
     /// The CPU levels of the lanes stay: [`Self::prepare`] evicted those of other settings, and a
-    /// tool that reads the developed photo can use the rest again.
+    /// tool that reads the developed photo can use the rest again. A Source 1:1 preview has other
+    /// settings (its size) than the tools, so it still evicts their base.
     pub fn prepare_gpu_spatial(
         &mut self,
         pipeline: &CpuPipeline,
