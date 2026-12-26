@@ -21,7 +21,8 @@ use super::{
     BatchEvent, BatchStage, BatchSummary, FileOutcome, FileReport, Processor, RecipeOrigin,
     RecipeSource,
 };
-use crate::camera_look::fit_camera_look;
+use crate::camera_look::camera_look;
+use crate::camera_look_cache::CameraLookCache;
 use crate::export_metadata::{ExportCredits, descriptive_metadata};
 use crate::gain_map_export::{gain_map_headroom, render_gain_map};
 use crate::luts::{LutStore, LutWarning};
@@ -49,6 +50,7 @@ pub(super) struct BatchRunner {
     render_options: RenderOptions,
     backend: ExportBackend,
     noise_cache: Option<NoiseCache>,
+    camera_look_cache: Option<CameraLookCache>,
     upscaler: Option<Arc<Upscaler>>,
     credits: ExportCredits,
     luts: LutStore,
@@ -73,6 +75,7 @@ impl BatchRunner {
         render_options: RenderOptions,
         backend: ExportBackend,
         noise_cache: Option<NoiseCache>,
+        camera_look_cache: Option<CameraLookCache>,
         upscaler: Option<Arc<Upscaler>>,
         credits: ExportCredits,
         luts: LutStore,
@@ -86,6 +89,7 @@ impl BatchRunner {
             render_options,
             backend,
             noise_cache,
+            camera_look_cache,
             upscaler,
             credits,
             luts,
@@ -235,7 +239,7 @@ impl BatchRunner {
 
         progress(BatchStage::Developing);
         if origin != RecipeOrigin::Fixed {
-            self.fit_missing_look(session.as_mut(), &frame, &mut recipe);
+            self.fit_missing_look(source.path(), session.as_mut(), &frame, &mut recipe);
             running()?;
         }
         drop(session);
@@ -352,9 +356,11 @@ impl BatchRunner {
 
     /// Fit the camera look of a photo whose recipe wants one and does not hold it, as opening
     /// the photo in the editor does. That is every unedited photo, and an edit saved before its
-    /// fit was done. A failed fit leaves the typical camera look.
-    fn fit_missing_look(
+    /// fit was done. The look comes from the camera look cache when the photo was fitted before,
+    /// and goes into it otherwise. A failed fit leaves the typical camera look.
+    pub(super) fn fit_missing_look(
         &self,
+        source: &Path,
         session: &mut dyn RawSession,
         frame: &RawFrame,
         recipe: &mut EditRecipe,
@@ -366,11 +372,15 @@ impl BatchRunner {
         if !matched || recipe.rendering.camera_tone.is_some() {
             return;
         }
-        match fit_camera_look(
+        let camera_profile = &recipe.color.camera_profile;
+        let entry = (self.camera_look_cache.as_ref())
+            .and_then(|cache| cache.entry(source, &frame.info, camera_profile));
+        match camera_look(
+            entry.as_ref(),
             &self.pipeline,
             frame,
-            session.embedded_preview(),
-            &recipe.color.camera_profile,
+            || session.embedded_preview(),
+            camera_profile,
             &CancellationToken::new(),
         ) {
             Ok(look) => look.store_in(&mut recipe.rendering),

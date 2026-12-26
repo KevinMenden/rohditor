@@ -90,8 +90,9 @@ impl Session {
                     (self.document.as_mut()).filter(|open| open.id == document_id)
                 {
                     document.raw_ready(frame);
-                    // A stored estimate goes into the first preview, so it is not rendered twice.
+                    // What is stored goes into the first preview, so it is not rendered twice.
                     document.use_cached_noise_estimate(&self.renderer.coordinator, render_options);
+                    document.use_cached_camera_look(&self.renderer.coordinator);
                     self.queue_preview();
                     if let Some(document) = self.document.as_mut()
                         && document.start_default_noise_estimate(

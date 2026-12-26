@@ -66,7 +66,12 @@ pub fn build(sources: &DiagnosticsSources<'_>) -> Diagnostics {
                 .and_then(OpenDocument::comparison)
                 .and_then(|comparison| comparison_fallback(comparison.route())),
             warning: document.and_then(|document| {
-                let warnings = [document.edit_warning(), document.warning.as_deref()];
+                let camera_look = document.camera_look_warning();
+                let warnings = [
+                    document.edit_warning(),
+                    camera_look.as_deref(),
+                    document.warning.as_deref(),
+                ];
                 let warnings: Vec<_> = warnings.into_iter().flatten().collect();
                 (!warnings.is_empty()).then(|| warnings.join(" "))
             }),

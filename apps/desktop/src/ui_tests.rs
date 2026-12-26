@@ -168,6 +168,7 @@ impl Harness {
                         neural.clone(),
                         mask_models,
                         Some(config.join("noise")),
+                        Some(config.join("camera-looks")),
                         &plugins,
                         luts.clone(),
                     )

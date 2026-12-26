@@ -565,6 +565,63 @@ fn auto_white_balance_estimates_the_neutral_of_the_whole_photo() {
 }
 
 #[test]
+#[ignore = "requires a GPU adapter; a picker next to GPU previews"]
+fn a_white_balance_pick_keeps_what_the_gpu_developed_and_its_own_base() {
+    let adapter = rohditor_gpu::request_hardware_adapter().expect("GPU adapter");
+    let (device, queue) =
+        pollster::block_on(adapter.request_device(&Default::default())).expect("device");
+    let mut cache = PreviewCache::default();
+    cache.configure_capture_device(adapter, device, queue, wgpu::TextureFormat::Rgba8Unorm);
+    let frame = Arc::new(crate::preview_cache::test_support::developable_frame());
+    let pipeline = CpuPipeline::default();
+    let options = PreviewOptions {
+        max_long_edge: 7,
+        ..Default::default()
+    };
+    // With Clip, the camera pixels would depend on the white balance.
+    let mut recipe = EditRecipe::default();
+    recipe.raw.highlights.method = HighlightMethod::Off;
+    let gpu_preview = |cache: &mut PreviewCache, recipe: &EditRecipe| {
+        let keys = PreviewCacheKeys::new_for_pipeline(1, &frame, recipe, options, &pipeline);
+        cache.prepare(&keys, &frame);
+        let token = CancellationToken::new();
+        let (_, metrics) = cache
+            .prepare_gpu_spatial(&pipeline, &frame, recipe, options, &keys, &token)
+            .expect("GPU preview");
+        assert!(metrics.sensor_gpu);
+        metrics.uploaded_bytes
+    };
+    let pick = |cache: &mut PreviewCache, recipe: &EditRecipe| {
+        let job = WhiteBalanceSampleJob {
+            ticket: PreviewTicket::edited(1, 1, 1),
+            frame: Arc::clone(&frame),
+            recipe: recipe.clone(),
+            coordinate: None,
+            options,
+        };
+        sample_white_balance_patch(&job, &pipeline, cache)
+    };
+
+    assert_eq!(gpu_preview(&mut cache, &recipe), 13 * 9 * 2);
+    let first = pick(&mut cache, &recipe);
+    recipe.color.white_balance = WhiteBalance::ManualMultipliers {
+        red: 1.3,
+        green: 1.0,
+        blue: 1.1,
+    };
+    let uploaded = gpu_preview(&mut cache, &recipe);
+    assert_eq!(uploaded, 0, "the sensor data is not developed again");
+
+    let keys = PreviewCacheKeys::new_for_pipeline(1, &frame, &recipe, options, &pipeline);
+    assert!(cache.prepare(&keys, &frame).reconstructed);
+    assert_eq!(pick(&mut cache, &recipe), first);
+
+    // A switch to the CPU still drops what the GPU holds.
+    cache.select_cpu();
+    assert_eq!(gpu_preview(&mut cache, &recipe), 13 * 9 * 2);
+}
+
+#[test]
 fn white_balance_picker_follows_the_crop() {
     let mut frame = fake_frame();
     let width = frame.info.width;

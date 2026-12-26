@@ -404,8 +404,10 @@ impl Workspace {
         } else if let Some(busy) = busy {
             (format!("{busy}…"), theme.muted)
         } else {
+            let camera_look = document.camera_look_warning();
             let warnings: Vec<_> = [
                 document.edit_warning(),
+                camera_look.as_deref(),
                 document.warning.as_deref(),
                 Some(plugin_warnings.as_str()).filter(|warnings| !warnings.is_empty()),
             ]

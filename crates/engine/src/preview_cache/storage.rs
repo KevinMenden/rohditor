@@ -260,6 +260,9 @@ impl PreviewCache {
         )
     }
 
+    /// The CPU levels of the lanes stay: [`Self::prepare`] evicted those of other settings, and a
+    /// tool that reads the developed photo can use the rest again. A Source 1:1 preview has other
+    /// settings (its size) than the tools, so it still evicts their base.
     pub fn prepare_gpu_spatial(
         &mut self,
         pipeline: &CpuPipeline,
@@ -277,7 +280,6 @@ impl PreviewCache {
     > {
         self.workspace = CpuPreviewWorkspace::default();
         self.local_detail.clear();
-        self.lanes = Default::default();
         self.spatial
             .prepare_gpu(pipeline, frame, recipe, options, keys, cancellation)
     }
@@ -299,7 +301,6 @@ impl PreviewCache {
     > {
         self.workspace = CpuPreviewWorkspace::default();
         self.local_detail.clear();
-        self.lanes = Default::default();
         self.spatial
             .prepare_gpu_full(pipeline, frame, recipe, options, keys, cancellation)
     }
@@ -316,6 +317,7 @@ impl PreviewCache {
             .render_gpu_full(pipeline, source, recipe, output_policy, cancellation)
     }
 
+    /// Previews are rendered on the CPU now: drop what the GPU holds.
     pub fn select_cpu(&mut self) {
         self.spatial.release_gpu_images();
     }

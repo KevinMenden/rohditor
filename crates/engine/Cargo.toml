@@ -19,6 +19,7 @@ rohditor-demosaic = { path = "../demosaic" }
 rohditor-edit = { path = "../edit" }
 rohditor-gpu = { path = "../gpu" }
 rohditor-image = { path = "../image" }
+rohditor-look = { path = "../look" }
 rohditor-lut = { path = "../lut" }
 rohditor-merge = { path = "../merge" }
 rohditor-neural = { path = "../neural" }
@@ -42,6 +43,5 @@ zip.workspace = true
 rustix.workspace = true
 
 [dev-dependencies]
-rohditor-look = { path = "../look" }
 pollster.workspace = true
 tempfile = "3"

@@ -14,7 +14,7 @@ fn check(builder: GraphBuilder, output: TensorId, tolerance: f32) {
     let [_, channels, height, width] = graph.input_tensor().shape.map(|d| d as usize);
     let input = Noise::new(3).values(channels * height * width);
     let expected = reference::run(&graph, &weights, &input);
-    let (device, queue) = device();
+    let (_guard, device, queue) = device();
     let runner = WgslRunner::from_graph(&graph, &weights, device, queue).expect("the graph loads");
     let input = TileTensor::new(channels, height, width, input).expect("input tensor");
     let actual = runner.run_tile(&input).expect("the graph runs");

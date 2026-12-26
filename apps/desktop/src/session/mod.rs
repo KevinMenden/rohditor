@@ -45,6 +45,7 @@ use gpui::{App, Context, EventEmitter, Task};
 use rohditor_core::{OutputGeometry, PluginSet, default_recipe};
 use rohditor_engine::WakeFn;
 use rohditor_engine::batch_export::BatchNaming;
+use rohditor_engine::camera_look_cache::CameraLookCache;
 use rohditor_engine::camera_profiles::CameraProfileRegistry;
 use rohditor_engine::catalog::CatalogState;
 use rohditor_engine::coordinator::RenderCoordinator;
@@ -120,16 +121,25 @@ impl SessionWorkers {
         neural: Option<Arc<NeuralDemosaicer>>,
         mask_models: Arc<dyn MaskModelProvider>,
         noise_cache: Option<PathBuf>,
+        camera_look_cache: Option<PathBuf>,
         registry: &PluginRegistry,
         luts: LutLibrary,
     ) -> Result<Self> {
-        Self::start_inner(neural, mask_models, noise_cache, registry, luts)
+        Self::start_inner(
+            neural,
+            mask_models,
+            noise_cache,
+            camera_look_cache,
+            registry,
+            luts,
+        )
     }
 
     fn start_inner(
         neural: Option<Arc<NeuralDemosaicer>>,
         mask_models: Arc<dyn MaskModelProvider>,
         noise_cache: Option<PathBuf>,
+        camera_look_cache: Option<PathBuf>,
         registry: &PluginRegistry,
         luts: LutLibrary,
     ) -> Result<Self> {
@@ -142,6 +152,9 @@ impl SessionWorkers {
         let noise_cache = noise_cache.map(NoiseCache::new);
         if let Some(noise_cache) = &noise_cache {
             coordinator.use_noise_cache(noise_cache.clone());
+        }
+        if let Some(camera_look_cache) = camera_look_cache {
+            coordinator.use_camera_look_cache(CameraLookCache::new(camera_look_cache));
         }
         Ok(Self {
             coordinator,

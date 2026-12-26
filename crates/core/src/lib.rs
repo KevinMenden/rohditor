@@ -56,7 +56,9 @@ pub use base_render::{
     local_detail_variants, render_from_smart_preview, smart_preview_dimensions,
 };
 #[cfg(feature = "raw")]
-pub use camera_look::{CameraLook, CameraLookError, decode_camera_preview, match_camera_look};
+pub use camera_look::{
+    CAMERA_LOOK_VERSION, CameraLook, CameraLookError, decode_camera_preview, match_camera_look,
+};
 pub use cancel::CancellationToken;
 pub use color::{
     CameraColorTransform, CameraProfileKey, CameraProfileProvenance, LINEAR_REC2020_TO_XYZ_D65,

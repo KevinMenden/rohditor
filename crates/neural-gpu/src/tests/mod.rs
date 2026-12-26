@@ -7,8 +7,16 @@ mod kernels;
 mod parity;
 mod reference;
 
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
 /// A device on the preferred adapter, with default limits (what a frontend is guaranteed).
-pub(crate) fn device() -> (wgpu::Device, wgpu::Queue) {
+///
+/// Hold the guard while the device is in use, so that the tests run one at a time: on lavapipe
+/// the Vulkan loader crashes (SIGSEGV) when one thread looks for adapters while another uses its
+/// device.
+pub(crate) fn device() -> (MutexGuard<'static, ()>, wgpu::Device, wgpu::Queue) {
+    static LOCK: Mutex<()> = Mutex::new(());
+    let guard = LOCK.lock().unwrap_or_else(PoisonError::into_inner);
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
         backends: wgpu::Backends::PRIMARY,
         ..wgpu::InstanceDescriptor::new_without_display_handle()
@@ -20,8 +28,10 @@ pub(crate) fn device() -> (wgpu::Device, wgpu::Queue) {
         apply_limit_buckets: false,
     }))
     .expect("a GPU adapter");
-    pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))
-        .expect("a device")
+    let (device, queue) =
+        pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))
+            .expect("a device");
+    (guard, device, queue)
 }
 
 /// Largest difference relative to `max(1, |expected|)`.

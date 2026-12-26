@@ -582,7 +582,7 @@ mod unit_tests {
         ));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("temp dir");
-        let (device, queue) = crate::tests::device();
+        let (_guard, device, queue) = crate::tests::device();
 
         let missing_graph = WgslRunner::load(&dir, device.clone(), queue.clone());
         assert!(matches!(

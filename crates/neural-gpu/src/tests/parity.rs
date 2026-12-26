@@ -58,7 +58,7 @@ fn check_parity(name: &str) {
     };
     let (shape, input) = read_npy(&dir.join("input.npy"));
     let (_, expected) = read_npy(&dir.join("expected.npy"));
-    let (device, queue) = device();
+    let (_guard, device, queue) = device();
     let runner = WgslRunner::load(&dir, device, queue).expect("the converted model loads");
     let input = TileTensor::new(shape[1], shape[2], shape[3], input).expect("input tensor");
     let output = runner.run_tile(&input).expect("the model runs");

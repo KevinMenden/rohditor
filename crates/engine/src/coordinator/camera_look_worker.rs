@@ -3,7 +3,8 @@
 use super::*;
 use rohditor_edit::CameraProfileSelection;
 
-use crate::camera_look::fit_camera_look;
+use crate::camera_look::camera_look;
+use crate::camera_look_cache::CameraLookCacheEntry;
 
 /// Everything the fit needs. The embedded preview is read from `path` on the
 /// worker thread, so the frontend only hands over cheap shared state.
@@ -13,6 +14,8 @@ pub struct CameraLookJob {
     pub(super) path: PathBuf,
     pub(super) frame: Arc<RawFrame>,
     pub(super) camera_profile: CameraProfileSelection,
+    /// Where the fit is stored; `None` does not store it.
+    pub(super) cache: Option<CameraLookCacheEntry>,
     /// The fit of a photo that was closed is not started, or stops.
     pub(super) liveness: range_jobs::Liveness,
 }
@@ -47,10 +50,11 @@ fn run(
             continue;
         }
         let result = catch_unwind(AssertUnwindSafe(|| {
-            fit_camera_look(
+            camera_look(
+                job.cache.as_ref(),
                 pipeline,
                 &job.frame,
-                decoder.embedded_preview(&job.path),
+                || decoder.embedded_preview(&job.path),
                 &job.camera_profile,
                 &job.liveness.cancellation,
             )
@@ -106,6 +110,7 @@ mod tests {
                 path: PathBuf::from("fixture.raw"),
                 frame: Arc::new(crate::coordinator::fake_frame()),
                 camera_profile: CameraProfileSelection::Automatic,
+                cache: None,
                 liveness: documents.sample(document_id),
             };
             requests.send(Box::new(job)).expect("queue job");

@@ -237,8 +237,9 @@ impl ExportArguments {
             },
             backend: self.processor.into(),
             recipe,
-            // The command line does not keep estimates between runs.
+            // The command line does not keep estimates and fits between runs.
             noise_cache: None,
+            camera_look_cache: None,
             upscaler,
             credits: settings::load(config_directory)
                 .settings

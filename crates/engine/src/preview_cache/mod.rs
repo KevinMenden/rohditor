@@ -3,7 +3,7 @@
 mod keys;
 mod storage;
 #[cfg(test)]
-mod test_support;
+pub(crate) mod test_support;
 
 pub use keys::PreviewCacheKeys;
 pub use storage::*;
