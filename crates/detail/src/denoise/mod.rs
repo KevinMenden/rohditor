@@ -42,8 +42,20 @@ pub fn estimate_luma_noise(
     balance: [f32; 3],
     cancellation: &dyn CancellationCheck,
 ) -> Result<Option<NoiseProfile>, DetailError> {
-    let sampled = sample_rows(image)?;
-    estimate_luma_noise_sampled(&sampled, balance, cancellation)
+    // The gathered rows are dropped before the estimate allocates its own planes.
+    let luma = luma_plane(&*sample_rows(image)?, balance)?;
+    profile_or_none(estimate_noise(&luma, &luma, cancellation))
+}
+
+/// Peak heap bytes of [`estimate_luma_noise`] on top of the image itself.
+#[must_use]
+pub fn luma_noise_scratch_bytes(width: usize, height: usize) -> Option<usize> {
+    // Luma, its two smoothings and the scratch of the second. Before that, the three channels of
+    // the gathered rows and the luma, which are as many.
+    const PLANES: usize = 4;
+    width
+        .checked_mul(sampled_row_count(height))?
+        .checked_mul(PLANES * size_of::<f32>())
 }
 
 /// [`estimate_luma_noise`] for rows already gathered with
@@ -74,7 +86,7 @@ pub fn noise_profiles_scratch_bytes(width: usize, height: usize) -> Option<usize
     // Luma and two color differences, then the two smoothings of one plane and the scratch of
     // the second.
     const PLANES: usize = 6;
-    let rows: usize = noise_sample_rows(height).iter().map(Range::len).sum();
+    let rows = sampled_row_count(height);
     // Gathering rows copies their three channels; a small image is read in place.
     let gathered = if rows == height { 0 } else { 3 };
     width
@@ -144,6 +156,10 @@ pub fn noise_sample_rows(height: usize) -> Vec<Range<usize>> {
         .step_by(BAND_PERIOD)
         .map(|start| start..(start + BAND_ROWS).min(height))
         .collect()
+}
+
+fn sampled_row_count(height: usize) -> usize {
+    noise_sample_rows(height).iter().map(Range::len).sum()
 }
 
 /// The [`noise_sample_rows`] of `image`, stacked (borrowed when that is the
