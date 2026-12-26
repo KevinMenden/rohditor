@@ -1,0 +1,84 @@
+name: TestFlight
+
+# Uploads the phone app to TestFlight, which installs it on the iPhones of our testers. Started by
+# hand, and only `main` uploads. A pull request that changes the iOS packaging builds the same
+# archive and stops there. apps/mobile/README.md has the one-time setup at Apple and GitHub.
+#
+# The two jobs are apart so that the App Store Connect key is never on a machine that ran our build,
+# with all its build scripts and plugins.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/testflight.yml
+      - apps/mobile/ios/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: testflight-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # As in mobile.yml.
+  FLUTTER_VERSION: 3.50.4
+  FLUTTER_MACOS_SHA256: 1a2b7f8d79929ac65234d9e779f88be6f7ef94b1244abd694637c371ed72f8ed
+
+jobs:
+  archive:
+    # App Store Connect only takes builds made with a recent iOS SDK, which this image has.
+    runs-on: macos-26
+    defaults:
+      run:
+        working-directory: apps/mobile
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the pinned Rust version with the iOS target
+        run: |
+          version=$(sed -n 's/^channel = "\(.*\)"/\1/p' ../../rust-toolchain.toml)
+          rustup toolchain install "$version" --profile minimal
+          rustup target add aarch64-apple-ios --toolchain "$version"
+      - name: Install Flutter
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL -o flutter.zip "https://storage.googleapis.com/flutter_infra_release/releases/stable/macos/flutter_macos_arm64_${FLUTTER_VERSION}-stable.zip"
+          echo "$FLUTTER_MACOS_SHA256  flutter.zip" | shasum -a 256 --check
+          unzip -q flutter.zip
+          echo "$PWD/flutter/bin" >> "$GITHUB_PATH"
+      - run: flutter pub get --enforce-lockfile
+      # Apple refuses a build number it has seen before, also from a run that is started again.
+      - name: Build the archive, unsigned
+        run: flutter build ipa --release --no-codesign --build-number "$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT"
+      - name: Check the app in the archive
+        run: ios/check-archive.sh build/ios/archive/Runner.xcarchive
+      # As a tar, because artifacts lose symbolic links and permissions.
+      - name: Pack the archive
+        run: tar czf Runner.xcarchive.tar.gz -C build/ios/archive Runner.xcarchive
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Runner.xcarchive
+          path: apps/mobile/Runner.xcarchive.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
+  upload:
+    needs: archive
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: macos-26
+    # Holds the secrets, and gives them to `main` only.
+    environment: testflight
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Runner.xcarchive
+      - run: tar xzf Runner.xcarchive.tar.gz
+      - name: Sign and upload
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_API_KEY_P8: ${{ secrets.ASC_API_KEY_P8 }}
+        run: apps/mobile/ios/upload-testflight.sh Runner.xcarchive

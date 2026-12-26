@@ -69,6 +69,37 @@ a free account can use up to 3 devices.
 5. The first time, trust the developer on the iPhone under Settings > General > VPN & Device
    Management.
 
+### TestFlight, without a Mac
+
+`.github/workflows/testflight.yml` builds the app on GitHub's Macs and uploads it to TestFlight, which
+installs it on your iPhone. Start it under
+[Actions > TestFlight > Run workflow](https://github.com/KevinMenden/rohditor/actions/workflows/testflight.yml),
+from `main`. A build stops opening after 90 days, so upload a new one before that.
+
+Set up once, all in the browser:
+
+1. Join the [Apple Developer Program](https://developer.apple.com/programs/enroll/) (99 € a year). Your
+   team id is at developer.apple.com under Membership details.
+2. Register the app's bundle id, `io.github.kevinmenden.rohditorMobile`, under Certificates, Identifiers &
+   Profiles > Identifiers (App IDs, type App, explicit, no capabilities).
+3. In [App Store Connect](https://appstoreconnect.apple.com/apps), add a new iOS app with that bundle id.
+4. In the app's TestFlight tab, create a group under Internal Testing with automatic distribution, and
+   add yourself. Install the TestFlight app on the iPhone.
+5. Under Users and Access > Integrations > App Store Connect API, create a team key with the Admin role.
+   Apple's signing service [reportedly refuses](https://developer.apple.com/forums/thread/698117) other
+   roles. Download the `.p8` file, which works only once. The key can do nearly everything in your account:
+   keep it nowhere but in the next step, and revoke it on the same page if it leaks.
+6. On GitHub, under Settings > Environments, create `testflight`. Under Deployment branches and tags,
+   allow only `main`. Then add these environment secrets (not repository secrets, which every workflow
+   can read):
+
+   | Secret | Value |
+   | --- | --- |
+   | `APPLE_TEAM_ID` | the team id of step 1 |
+   | `ASC_KEY_ID` | the key's id |
+   | `ASC_ISSUER_ID` | the issuer id above the list of keys |
+   | `ASC_API_KEY_P8` | the whole text of the `.p8` file |
+
 ## Photos to look at
 
 Until you choose a OneDrive folder in the app, it reads smart previews (`.rohsmart`), sidecars (`.rohdit`)
