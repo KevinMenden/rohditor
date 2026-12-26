@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use rohditor_neural::{Backend, InteractiveSegmenter, NeuralError, Segmenter};
 
-use super::{AiMaskKind, MaskGpuDevice, MaskModelProvider, spec};
+use super::{AiMaskKind, LoadedSegmenter, MaskGpuAccess, MaskModelProvider, spec};
 use crate::models::{ModelRegistry, ModelRole, PluginModels};
 
 /// Loads the registry's Subject, Sky and interactive models, on the GPU when possible.
@@ -31,14 +31,15 @@ const fn role(kind: AiMaskKind) -> ModelRole {
 
 impl MaskModelProvider for RegistryMaskModels {
     fn load(&self, kind: AiMaskKind) -> Result<Segmenter, NeuralError> {
-        self.load_with_gpu(kind, None)
+        self.load_with_gpu(kind, &MaskGpuAccess::none())
+            .map(|loaded| loaded.segmenter)
     }
 
     fn load_with_gpu(
         &self,
         kind: AiMaskKind,
-        gpu: Option<&MaskGpuDevice>,
-    ) -> Result<Segmenter, NeuralError> {
+        gpu: &MaskGpuAccess<'_>,
+    ) -> Result<LoadedSegmenter, NeuralError> {
         let no_model = || NeuralError::Runtime {
             reason: format!("there is no model for {} masks", role(kind)),
         };
@@ -48,46 +49,54 @@ impl MaskModelProvider for RegistryMaskModels {
             .rohditor_path(role(kind))
             .ok_or_else(no_model)?;
         if self.backend == Backend::Gpu
-            && let Some(gpu) = gpu
             && let Some(dir) = path.parent()
             && rohditor_neural_gpu::has_graph(dir)
         {
             // Never let a leftover graph override a removed or unreadable model.onnx.
             let digest = rohditor_neural::hash_file(&path)?;
             let source_sha256: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
-            match rohditor_neural_gpu::WgslRunner::load_for_source(
-                dir,
-                &source_sha256,
-                gpu.device.clone(),
-                gpu.queue.clone(),
-            ) {
-                Ok(Some(runner)) => {
-                    let id = runner.model_id();
-                    tracing::info!(
-                        dir = %dir.display(),
-                        backend = %rohditor_neural::TileRunner::description(&runner),
-                        id = %id,
-                        "segmentation model loaded"
-                    );
-                    return Ok(Segmenter::new(Box::new(runner), spec, id));
-                }
-                Ok(None) => {
-                    tracing::warn!(
-                        dir = %dir.display(),
-                        onnx = %path.display(),
-                        "WGSL graph does not match model.onnx checksum; falling back to ONNX Runtime"
-                    );
-                }
-                Err(error) => {
-                    tracing::warn!(
-                        dir = %dir.display(),
-                        %error,
-                        "WGSL mask runner failed to load; falling back to ONNX Runtime"
-                    );
+            if let Some(lease) = gpu.borrow() {
+                let loaded = rohditor_neural_gpu::WgslRunner::load_for_source(
+                    dir,
+                    &source_sha256,
+                    lease.device().clone(),
+                    lease.queue().clone(),
+                );
+                // Drop the device lease before falling back to ONNX Runtime.
+                drop(lease);
+                match loaded {
+                    Ok(Some(runner)) => {
+                        let id = runner.model_id();
+                        tracing::info!(
+                            dir = %dir.display(),
+                            backend = %rohditor_neural::TileRunner::description(&runner),
+                            id = %id,
+                            "segmentation model loaded"
+                        );
+                        return Ok(LoadedSegmenter::gpu(Segmenter::new(
+                            Box::new(runner),
+                            spec,
+                            id,
+                        )));
+                    }
+                    Ok(None) => {
+                        tracing::warn!(
+                            dir = %dir.display(),
+                            onnx = %path.display(),
+                            "WGSL graph does not match model.onnx checksum; falling back to ONNX Runtime"
+                        );
+                    }
+                    Err(error) => {
+                        tracing::warn!(
+                            dir = %dir.display(),
+                            %error,
+                            "WGSL mask runner failed to load; falling back to ONNX Runtime"
+                        );
+                    }
                 }
             }
         }
-        Segmenter::load(&path, spec, self.backend)
+        Segmenter::load(&path, spec, self.backend).map(LoadedSegmenter::cpu)
     }
 
     /// Interactive models only come as packages, so a missing one is reported with the models
@@ -208,7 +217,7 @@ mod tests {
         assert!(provider.load(AiMaskKind::Object).is_err());
     }
 
-    fn optional_gpu_device() -> Option<MaskGpuDevice> {
+    fn optional_gpu_device() -> Option<super::super::MaskGpuDevice> {
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
             backends: wgpu::Backends::PRIMARY,
             ..wgpu::InstanceDescriptor::new_without_display_handle()
@@ -222,7 +231,7 @@ mod tests {
         .ok()?;
         let (device, queue) =
             pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).ok()?;
-        Some(MaskGpuDevice { device, queue })
+        Some(super::super::MaskGpuDevice { device, queue })
     }
 
     #[test]
@@ -234,7 +243,7 @@ mod tests {
         std::fs::write(sky_dir.join(rohditor_neural_gpu::WEIGHTS_FILE), b"").expect("weights");
 
         let provider = installed_mask_models(Some(dir.path()), true);
-        let result = provider.load_with_gpu(AiMaskKind::Sky, None);
+        let result = provider.load_with_gpu(AiMaskKind::Sky, &MaskGpuAccess::none());
         assert!(matches!(result, Err(NeuralError::ModelMissing { .. })));
     }
 
@@ -252,7 +261,7 @@ mod tests {
         std::fs::write(sky_dir.join(rohditor_neural_gpu::WEIGHTS_FILE), b"").expect("weights");
 
         let provider = installed_mask_models(Some(dir.path()), false);
-        let result = provider.load_with_gpu(AiMaskKind::Sky, Some(&gpu));
+        let result = provider.load_with_gpu(AiMaskKind::Sky, &MaskGpuAccess::from_device(&gpu));
         assert!(matches!(result, Err(NeuralError::Runtime { .. })));
     }
 
@@ -271,7 +280,7 @@ mod tests {
             .expect("weights");
 
         let provider = installed_mask_models(Some(dir.path()), false);
-        let result = provider.load_with_gpu(AiMaskKind::Sky, Some(&gpu));
+        let result = provider.load_with_gpu(AiMaskKind::Sky, &MaskGpuAccess::from_device(&gpu));
         assert!(matches!(result, Err(NeuralError::ModelMissing { .. })));
     }
 
@@ -292,7 +301,7 @@ mod tests {
 
         let provider = installed_mask_models(Some(dir.path()), false);
         // Should ignore the stale WGSL graph and try to load `model.onnx` via ORT.
-        let result = provider.load_with_gpu(AiMaskKind::Sky, Some(&gpu));
+        let result = provider.load_with_gpu(AiMaskKind::Sky, &MaskGpuAccess::from_device(&gpu));
         assert!(matches!(result, Err(NeuralError::Runtime { .. })));
     }
 
@@ -317,12 +326,13 @@ mod tests {
             .expect("weights");
 
         let provider = installed_mask_models(Some(dir.path()), false);
-        let segmenter = provider
-            .load_with_gpu(AiMaskKind::Sky, Some(&gpu))
+        let loaded = provider
+            .load_with_gpu(AiMaskKind::Sky, &MaskGpuAccess::from_device(&gpu))
             .expect("loads WGSL runner");
-        assert_eq!(segmenter.execution_provider(), "GPU (WGSL)");
+        assert!(loaded.uses_frontend_gpu);
+        assert_eq!(loaded.segmenter.execution_provider(), "GPU (WGSL)");
         assert_eq!(
-            segmenter.model_id().contract_version,
+            loaded.segmenter.model_id().contract_version,
             rohditor_neural::WGSL_GRAPH_CONTRACT_VERSION
         );
     }

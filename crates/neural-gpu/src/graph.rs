@@ -296,15 +296,18 @@ impl Graph {
                 let [kh, kw] = conv.kernel;
                 let [dh, dw] = conv.dilation;
                 let [top, left, bottom, right] = conv.pads;
-                let size = |size: u32, begin: u32, end: u32, k: u32, d: u32| {
-                    i64::from(size) + i64::from(begin) + i64::from(end)
-                        - i64::from(d) * (i64::from(k) - 1)
+                let size = |size: u32, begin: u32, end: u32, k: u32, d: u32| -> Option<i64> {
+                    let span = i64::from(d).checked_mul(i64::from(k) - 1)?;
+                    i64::from(size)
+                        .checked_add(i64::from(begin))?
+                        .checked_add(i64::from(end))?
+                        .checked_sub(span)
                 };
                 if kh == 0 || kw == 0 || dh == 0 || dw == 0 {
                     return Err("empty kernel or zero dilation".to_owned());
                 }
-                if size(input.height(), top, bottom, kh, dh) != i64::from(output.height())
-                    || size(input.width(), left, right, kw, dw) != i64::from(output.width())
+                if size(input.height(), top, bottom, kh, dh) != Some(i64::from(output.height()))
+                    || size(input.width(), left, right, kw, dw) != Some(i64::from(output.width()))
                 {
                     return Err(format!(
                         "output {:?} does not fit input {:?}",
@@ -456,5 +459,38 @@ mod tests {
         };
         assert!(graph.validate(4).is_err());
         assert_eq!(graph.macs(), u64::from(u32::MAX).saturating_mul(2));
+    }
+
+    #[test]
+    fn validate_rejects_overflowing_dilation_span() {
+        let graph = Graph {
+            format: FORMAT.to_owned(),
+            version: VERSION,
+            sha256: None,
+            input: 0,
+            output: 1,
+            tensors: vec![
+                Tensor {
+                    name: "in".to_owned(),
+                    shape: [1, 1, 1, 1],
+                },
+                Tensor {
+                    name: "out".to_owned(),
+                    shape: [1, 1, 1, 1],
+                },
+            ],
+            ops: vec![Op::Conv(Conv {
+                input: 0,
+                output: 1,
+                residual: None,
+                kernel: [u32::MAX, 1],
+                dilation: [u32::MAX, 1],
+                pads: [0, 0, 0, 0],
+                relu: false,
+                weight: [0, 0],
+                bias: [0, 1],
+            })],
+        };
+        assert!(graph.validate(4).is_err());
     }
 }
