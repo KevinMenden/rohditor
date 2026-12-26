@@ -115,7 +115,13 @@ fn full_size_copies_of_large_photos_fit_the_working_set() {
             recipe.defringe.purple_amount = 0.5;
         }
         let variants = variants(&recipe, copies);
-        CopyPlan::choose(&frame, &recipe, full_size(width, height), &variants)
+        CopyPlan::choose(
+            &frame,
+            &recipe,
+            full_size(width, height),
+            &variants,
+            &Default::default(),
+        )
     };
     let (mp_48, mp_61) = ((8_000, 6_000), (9_600, 6_376));
     for (size, copies, expected) in [
@@ -140,6 +146,28 @@ fn full_size_copies_of_large_photos_fit_the_working_set() {
         choose(mp_61, false, false, 3),
         Err(PipelineError::WorkingSetLimit { .. })
     ));
+}
+
+#[test]
+fn the_plan_leaves_room_for_the_render_after_it() {
+    let (width, height) = (8_256, 5_504);
+    let frame = frame_of(width, height, vec![0; width * height]);
+    let plan = |recipe: &EditRecipe| {
+        CopyPlan::choose(
+            &frame,
+            recipe,
+            full_size(width, height),
+            &variants(recipe, 1),
+            &Default::default(),
+        )
+        .expect("fits")
+        .0
+    };
+    let mut recipe = recipe(false);
+    assert_eq!(plan(&recipe), CopyPlan::KeepSource);
+    // Clarity needs several planes next to the image and its copy.
+    recipe.presence.clarity = 0.5;
+    assert_eq!(plan(&recipe), CopyPlan::Compact);
 }
 
 /// Edges and noise, so that every detail filter changes something.

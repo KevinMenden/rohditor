@@ -46,7 +46,8 @@ pub(super) fn prepare_base(
         .iter()
         .map(|settings| recipe.with_detail_settings(*settings))
         .collect();
-    let (plan, peak) = CopyPlan::choose(frame, recipe, options, &variants)?;
+    let (plan, peak) =
+        CopyPlan::choose(frame, recipe, options, &variants, &pipeline.assets.plugins)?;
     let mut base = develop(
         pipeline,
         frame,
@@ -115,7 +116,7 @@ fn develop(
         )?);
         images.push(match plan {
             CopyPlan::KeepSource => image,
-            CopyPlan::Compact => image.into_half()?,
+            CopyPlan::Compact => image.into_f16()?,
         });
     }
     let local_detail = copies_started.elapsed();

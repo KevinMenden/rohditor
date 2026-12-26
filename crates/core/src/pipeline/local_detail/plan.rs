@@ -7,11 +7,12 @@ use rohditor_edit::EditRecipe;
 use rohditor_raw::RawFrame;
 
 use crate::PipelineError;
-use crate::base_render::{dimension_overflow, validate_working_set, working_set_left};
+use crate::base_render::{LocalWork, dimension_overflow, validate_working_set, working_set_left};
 use crate::cpu::preview_dimensions;
 use crate::pipeline::detail::{MeasuredNoise, filter_scratch_bytes};
 use crate::pipeline::memory::{SpatialWork, highlight_scratch_bytes, live};
 use crate::pipeline::{PreviewOptions, defringe};
+use crate::plugin_stage::PluginSet;
 
 /// What is held while a copy or the base is developed. Every one of them starts from the same
 /// demosaiced image.
@@ -32,15 +33,16 @@ impl CopyPlan {
         recipe: &EditRecipe,
         options: PreviewOptions,
         variants: &[EditRecipe],
+        plugins: &PluginSet,
     ) -> Result<(Self, usize), PipelineError> {
-        let peak = |plan: Self| Ok((plan, plan.peak(frame, recipe, options, variants)?));
+        let peak = |plan: Self| Ok((plan, plan.peak(frame, recipe, options, variants, plugins)?));
         match peak(Self::KeepSource) {
             Err(PipelineError::WorkingSetLimit { .. }) => peak(Self::Compact),
             chosen => chosen,
         }
     }
 
-    /// The highest live total of all steps. Every copy is developed next to the RAW and the
+    /// The highest live total of all steps, the render of the base included. Every copy is developed next to the RAW and the
     /// finished copies, the base next to the RAW and all copies. The stages choose their scratch
     /// by the memory left then.
     fn peak(
@@ -49,6 +51,7 @@ impl CopyPlan {
         recipe: &EditRecipe,
         options: PreviewOptions,
         variants: &[EditRecipe],
+        plugins: &PluginSet,
     ) -> Result<usize, PipelineError> {
         let (width, height) = (frame.info.width, frame.info.height);
         let overflow = || dimension_overflow(width, height);
@@ -111,6 +114,9 @@ impl CopyPlan {
                 ));
             peak = peak.max(live(&[developing, scratch])?);
         }
+        let copies = finished.checked_mul(variants.len()).ok_or_else(overflow)?;
+        let render = LocalWork::planned_render_bytes(recipe, plugins, target, raw, copies);
+        peak = peak.max(render);
         validate_working_set(peak)?;
         Ok(peak)
     }

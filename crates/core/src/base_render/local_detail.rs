@@ -32,12 +32,12 @@ impl LocalDetailImage {
         }
     }
 
-    /// This copy in half the memory, rounded to 16-bit floats.
+    /// This copy with its pixels rounded to 16-bit floats.
     #[cfg(feature = "raw")]
-    pub(crate) fn into_half(self) -> Result<Self, crate::PipelineError> {
+    pub(crate) fn into_f16(self) -> Result<Self, crate::PipelineError> {
         let pixels = match Arc::try_unwrap(self.pixels) {
-            Ok(pixels) => Arc::new(pixels.into_half()?),
-            // Halving pixels that somebody else keeps would only add to them.
+            Ok(pixels) => Arc::new(pixels.into_f16()?),
+            // Rounding pixels that somebody else keeps would only add to them.
             Err(shared) => shared,
         };
         Ok(Self { pixels, ..self })

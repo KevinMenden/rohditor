@@ -1,5 +1,5 @@
-//! The pixels of a finished local detail copy: as developed, or at half the size when a large
-//! photo with several copies would not fit the working set otherwise.
+//! The pixels of a finished local detail copy: as developed, or as 16-bit floats when a
+//! large photo with several copies would not fit the working set otherwise.
 
 use std::mem::size_of;
 
@@ -12,7 +12,7 @@ pub(crate) enum DetailPixels {
     Full(LinearRgbImage<f32>),
     /// Rounded to 16-bit floats, whose 11 significant bits are far finer than the noise of a RAW.
     #[cfg(feature = "raw")]
-    Half {
+    F16 {
         width: usize,
         height: usize,
         values: Vec<f16>,
@@ -24,7 +24,7 @@ impl DetailPixels {
         match self {
             Self::Full(image) => (image.width(), image.height()),
             #[cfg(feature = "raw")]
-            Self::Half { width, height, .. } => (*width, *height),
+            Self::F16 { width, height, .. } => (*width, *height),
         }
     }
 
@@ -32,7 +32,7 @@ impl DetailPixels {
         match self {
             Self::Full(image) => size_of_val(image.data()),
             #[cfg(feature = "raw")]
-            Self::Half { values, .. } => size_of_val(values.as_slice()),
+            Self::F16 { values, .. } => size_of_val(values.as_slice()),
         }
     }
 
@@ -41,7 +41,7 @@ impl DetailPixels {
         match self {
             Self::Full(_) => 0,
             #[cfg(feature = "raw")]
-            Self::Half { width, .. } => width.saturating_mul(3 * size_of::<f32>()),
+            Self::F16 { width, .. } => width.saturating_mul(3 * size_of::<f32>()),
         }
     }
 
@@ -54,7 +54,7 @@ impl DetailPixels {
                 &image.data()[start..start + image.width() * 3]
             }
             #[cfg(feature = "raw")]
-            Self::Half { width, values, .. } => {
+            Self::F16 { width, values, .. } => {
                 let samples = width * 3;
                 scratch.resize(samples, 0.0);
                 values[y * samples..(y + 1) * samples].convert_to_f32_slice(scratch);
@@ -63,9 +63,9 @@ impl DetailPixels {
         }
     }
 
-    /// These pixels at half the size.
+    /// These pixels as 16-bit floats.
     #[cfg(feature = "raw")]
-    pub(crate) fn into_half(self) -> Result<Self, crate::PipelineError> {
+    pub(crate) fn into_f16(self) -> Result<Self, crate::PipelineError> {
         use rayon::prelude::*;
 
         let Self::Full(image) = self else {
@@ -82,7 +82,7 @@ impl DetailPixels {
             .par_chunks_mut(samples)
             .zip(image.data().par_chunks(image.row_stride()))
             .for_each(|(half, full)| half.convert_from_f32_slice(&full[..samples]));
-        Ok(Self::Half {
+        Ok(Self::F16 {
             width,
             height,
             values,
@@ -97,7 +97,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn half_size_pixels_keep_their_place_and_eleven_bits() {
+    fn f16_pixels_keep_their_place_and_eleven_bits() {
         // Padded rows, and another value in every sample.
         let (width, height, stride) = (5, 3, 17);
         let data = (0..stride * height)
@@ -106,7 +106,7 @@ mod tests {
         let image = LinearRgbImage::new(width, height, stride, LinearRgbSpace::Rec2020D65, data)
             .expect("valid test image");
         let full = DetailPixels::Full(image.clone());
-        let half = DetailPixels::Full(image).into_half().expect("fits");
+        let half = DetailPixels::Full(image).into_f16().expect("fits");
         assert_eq!(half.dimensions(), (width, height));
         assert_eq!(half.bytes(), width * height * 3 * size_of::<f16>());
 

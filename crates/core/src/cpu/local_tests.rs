@@ -648,7 +648,7 @@ fn the_detail_copy_is_blended_in_by_alpha_at_the_right_pixel_and_row() {
 
 #[cfg(feature = "raw")]
 #[test]
-fn a_half_size_detail_copy_blends_like_the_full_one() {
+fn an_f16_detail_copy_blends_like_the_full_one() {
     let image = varied_image();
     // Values that 16-bit floats hold exactly, different in every row, column and channel.
     let copy = image_of(|x, y| [x as f32 / 64.0, y as f32 / 32.0, (x + 2 * y) as f32 / 128.0]);
@@ -657,7 +657,7 @@ fn a_half_size_detail_copy_blends_like_the_full_one() {
         .local
         .layers
         .push(layer(3, linear(0.25, 0.75), detail_settings()));
-    let half = DetailPixels::Full(copy.clone()).into_half().expect("fits");
+    let half = DetailPixels::Full(copy.clone()).into_f16().expect("fits");
     assert_eq!(
         adjusted_with_pixels(&image, &recipe, vec![(3, half)]),
         adjusted_with_copy(&image, &recipe, &[(3, copy)])
