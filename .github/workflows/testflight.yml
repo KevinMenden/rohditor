@@ -28,8 +28,7 @@ env:
 
 jobs:
   archive:
-    # App Store Connect only takes builds made with a recent iOS SDK, which this image has.
-    runs-on: macos-26
+    runs-on: macos-latest
     defaults:
       run:
         working-directory: apps/mobile
@@ -76,7 +75,7 @@ jobs:
   upload:
     needs: archive
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
-    runs-on: macos-26
+    runs-on: macos-latest
     # Holds the secrets, and gives them to `main` only.
     environment: testflight
     steps:
