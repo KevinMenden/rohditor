@@ -259,7 +259,7 @@ _Avoid_: sub-mask, element
 All **Mask layers** of a **Recipe** with their sliders.
 
 **Local detail**:
-A **Mask layer**'s own noise reduction, moiré suppression and sharpening. The photo is developed once more with those settings, and the layer blends this copy in where it covers the photo; layers with the same settings share one. The **GPU path** takes up to two copies at full resolution (`crates/gpu/src/local_detail/`) and leaves more, or ones that do not fit its memory, to the CPU. The **CPU path** keeps them as 16-bit floats when they would not fit its memory otherwise.
+A **Mask layer**'s own noise reduction, moiré suppression and sharpening. The photo is developed once more with those settings, and the layer blends this copy in where it covers the photo; layers with the same settings share one. The **GPU path** takes up to two copies at full resolution (`crates/gpu/src/local_detail/`) and leaves more, or ones that do not fit its memory, to the CPU. The **CPU reference** keeps them as 16-bit floats when they would not fit its memory otherwise.
 _Avoid_: local denoise, detail mask
 
 **Range mask**:
