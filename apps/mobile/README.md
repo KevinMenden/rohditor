@@ -159,3 +159,14 @@ which is far slower.
 flutter analyze && flutter test
 cargo test -p rohditor-mobile
 ```
+
+On a Mac, this starts the app in a running simulator with the photos of `integration_test/photos`, and
+writes screenshots. Without a Mac, run the workflow
+[iOS simulator](https://github.com/KevinMenden/rohditor/actions/workflows/ios-simulator.yml) and
+download them from its run.
+
+```sh
+mkdir -p /tmp/screenshots
+flutter test integration_test/screenshots_test.dart -d <simulator> \
+    --dart-define=SAMPLES="$PWD/integration_test/photos" --dart-define=SCREENSHOTS=/tmp/screenshots
+```
