@@ -62,8 +62,6 @@ impl MaskModelProvider for RegistryMaskModels {
                     lease.device().clone(),
                     lease.queue().clone(),
                 );
-                // Drop the device lease before falling back to ONNX Runtime.
-                drop(lease);
                 match loaded {
                     Ok(Some(runner)) => {
                         let id = runner.model_id();
@@ -73,13 +71,14 @@ impl MaskModelProvider for RegistryMaskModels {
                             id = %id,
                             "segmentation model loaded"
                         );
-                        return Ok(LoadedSegmenter::gpu(Segmenter::new(
-                            Box::new(runner),
-                            spec,
-                            id,
-                        )));
+                        // Keep the lease held inside `LoadedSegmenter` until the runner drops.
+                        return Ok(LoadedSegmenter::gpu(
+                            Segmenter::new(Box::new(runner), spec, id),
+                            lease,
+                        ));
                     }
                     Ok(None) => {
+                        drop(lease);
                         tracing::warn!(
                             dir = %dir.display(),
                             onnx = %path.display(),
@@ -87,6 +86,7 @@ impl MaskModelProvider for RegistryMaskModels {
                         );
                     }
                     Err(error) => {
+                        drop(lease);
                         tracing::warn!(
                             dir = %dir.display(),
                             %error,

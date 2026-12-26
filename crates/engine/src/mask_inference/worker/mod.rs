@@ -14,8 +14,8 @@ use tracing::{info, warn};
 
 use super::cache::{EmbeddingCache, MaskCache, MaskKey};
 use super::{
-    AiMaskKind, Job, JobRequest, MaskEvent, MaskFailure, MaskGpuAccess, MaskModelProvider,
-    MaskRequest, MaskResult, MaskServiceLimits, MaskStage, MaskTicket, Shared,
+    AiMaskKind, GpuLeaseToken, Job, JobRequest, MaskEvent, MaskFailure, MaskGpuAccess,
+    MaskModelProvider, MaskRequest, MaskResult, MaskServiceLimits, MaskStage, MaskTicket, Shared,
 };
 
 /// How a job ended, short of a mask.
@@ -49,43 +49,25 @@ impl Drop for ExitGuard {
     }
 }
 
-/// A model checked out for the current job. Dropping `Gpu` releases the runner reference before
-/// decrementing `gpu_in_flight` and waking `release_gpu()`.
+/// A model checked out for the current job. Field order guarantees `segmenter` drops before
+/// `_token` decrements `gpu_in_flight` and wakes `release_gpu()`.
 enum ActiveModel {
     Cpu(Arc<Segmenter>),
     Gpu {
-        shared: Arc<Shared>,
-        segmenter: Option<Arc<Segmenter>>,
+        segmenter: Arc<Segmenter>,
+        _token: GpuLeaseToken,
     },
 }
 
 impl ActiveModel {
     fn segmenter(&self) -> &Segmenter {
         match self {
-            Self::Cpu(segmenter) => segmenter,
-            // Only cleared in `Drop`.
-            Self::Gpu { segmenter, .. } => segmenter.as_ref().expect("active model is alive"),
+            Self::Cpu(segmenter) | Self::Gpu { segmenter, .. } => segmenter,
         }
     }
 
     const fn is_gpu(&self) -> bool {
         matches!(self, Self::Gpu { .. })
-    }
-}
-
-impl Drop for ActiveModel {
-    fn drop(&mut self) {
-        if let Self::Gpu { shared, segmenter } = self {
-            // Drop our runner handle before waking `release_gpu()`.
-            *segmenter = None;
-            let mut state = shared.lock();
-            state.gpu_in_flight = state.gpu_in_flight.saturating_sub(1);
-            let done = state.gpu_in_flight == 0;
-            drop(state);
-            if done {
-                shared.released.notify_all();
-            }
-        }
     }
 }
 
@@ -210,9 +192,10 @@ impl Worker {
                     %error,
                     "WGSL mask inference failed; falling back to ONNX Runtime"
                 );
-                drop(active);
+                // Remove and drop the cached runner before `active`'s token releases `gpu_in_flight`.
                 let removed = self.shared.lock().gpu_models.remove(&request.kind);
                 drop(removed);
+                drop(active);
                 self.gpu_disabled.insert(request.kind);
                 if job.cancellation.is_cancelled() {
                     return Err(Stopped::Cancelled);
@@ -309,8 +292,8 @@ impl Worker {
             if let Some(model) = state.gpu_models.get(&kind).cloned() {
                 state.gpu_in_flight += 1;
                 return Ok(ActiveModel::Gpu {
-                    shared: Arc::clone(&self.shared),
-                    segmenter: Some(model),
+                    segmenter: model,
+                    _token: GpuLeaseToken::new(Arc::clone(&self.shared)),
                 });
             }
         }
@@ -333,17 +316,22 @@ impl Worker {
             }
             Err(error) => return Err(error.into()),
         };
-        let model = Arc::new(loaded.segmenter);
-        if loaded.uses_frontend_gpu {
+        let (segmenter, gpu_token) = loaded.into_parts();
+        let model = Arc::new(segmenter);
+        if let Some(token) = gpu_token {
             let mut state = self.shared.lock();
-            // Do not cache into `gpu_models` if `release_gpu()` ran while we were loading.
-            if state.gpu.is_some() {
-                state.gpu_models.insert(kind, Arc::clone(&model));
+            if state.gpu.is_none() {
+                // `release_gpu()` ran while we were loading: drop the runner before releasing the
+                // token and never run inference on the detached device.
+                drop(state);
+                drop(model);
+                drop(token);
+                return Err(Stopped::Cancelled);
             }
-            state.gpu_in_flight += 1;
+            state.gpu_models.insert(kind, Arc::clone(&model));
             return Ok(ActiveModel::Gpu {
-                shared: Arc::clone(&self.shared),
-                segmenter: Some(model),
+                segmenter: model,
+                _token: token,
             });
         }
         self.models.insert(kind, Arc::clone(&model));

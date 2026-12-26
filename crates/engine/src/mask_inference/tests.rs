@@ -421,19 +421,22 @@ fn release_gpu_does_not_block_on_cpu_load_with_gpu_attached_and_cached_gpu_model
             gpu: &MaskGpuAccess<'_>,
         ) -> Result<LoadedSegmenter, NeuralError> {
             if kind == AiMaskKind::Sky
-                && let Some(_lease) = gpu.borrow_test_slot()
+                && let Some(lease) = gpu.borrow_test_slot()
             {
                 self.sky_alive.fetch_add(1, Ordering::SeqCst);
-                return Ok(LoadedSegmenter::gpu(Segmenter::new(
-                    Box::new(TrackedRunner {
-                        _tracker: DropTracker(Arc::clone(&self.sky_alive)),
-                    }),
-                    SegmentationSpec::SKY,
-                    ModelId {
-                        contract_version: rohditor_neural::WGSL_GRAPH_CONTRACT_VERSION,
-                        sha256: [2; 32],
-                    },
-                )));
+                return Ok(LoadedSegmenter::gpu_for_test(
+                    Segmenter::new(
+                        Box::new(TrackedRunner {
+                            _tracker: DropTracker(Arc::clone(&self.sky_alive)),
+                        }),
+                        SegmentationSpec::SKY,
+                        ModelId {
+                            contract_version: rohditor_neural::WGSL_GRAPH_CONTRACT_VERSION,
+                            sha256: [2; 32],
+                        },
+                    ),
+                    lease,
+                ));
             }
             self.load(kind).map(LoadedSegmenter::cpu)
         }
@@ -517,18 +520,21 @@ fn release_gpu_waits_for_in_flight_gpu_run() {
             _kind: AiMaskKind,
             gpu: &MaskGpuAccess<'_>,
         ) -> Result<LoadedSegmenter, NeuralError> {
-            let _lease = gpu.borrow_test_slot().expect("fake gpu attached");
-            Ok(LoadedSegmenter::gpu(Segmenter::new(
-                Box::new(BlockingGpuRunner {
-                    entered: self.entered.lock().unwrap().take().unwrap(),
-                    release: Mutex::new(self.release.lock().unwrap().take().unwrap()),
-                }),
-                SegmentationSpec::SKY,
-                ModelId {
-                    contract_version: rohditor_neural::WGSL_GRAPH_CONTRACT_VERSION,
-                    sha256: [3; 32],
-                },
-            )))
+            let lease = gpu.borrow_test_slot().expect("fake gpu attached");
+            Ok(LoadedSegmenter::gpu_for_test(
+                Segmenter::new(
+                    Box::new(BlockingGpuRunner {
+                        entered: self.entered.lock().unwrap().take().unwrap(),
+                        release: Mutex::new(self.release.lock().unwrap().take().unwrap()),
+                    }),
+                    SegmentationSpec::SKY,
+                    ModelId {
+                        contract_version: rohditor_neural::WGSL_GRAPH_CONTRACT_VERSION,
+                        sha256: [3; 32],
+                    },
+                ),
+                lease,
+            ))
         }
         fn load_interactive(&self, _: Option<&str>) -> Result<InteractiveSegmenter, NeuralError> {
             Err(NeuralError::ModelMissing {
@@ -602,16 +608,19 @@ fn runtime_wgsl_failure_falls_back_to_cpu_until_models_changed() {
             _kind: AiMaskKind,
             gpu: &MaskGpuAccess<'_>,
         ) -> Result<LoadedSegmenter, NeuralError> {
-            if let Some(_lease) = gpu.borrow_test_slot() {
+            if let Some(lease) = gpu.borrow_test_slot() {
                 self.gpu_loads.fetch_add(1, Ordering::SeqCst);
-                Ok(LoadedSegmenter::gpu(Segmenter::new(
-                    Box::new(FailingGpuRunner),
-                    SegmentationSpec::SKY,
-                    ModelId {
-                        contract_version: rohditor_neural::WGSL_GRAPH_CONTRACT_VERSION,
-                        sha256: [4; 32],
-                    },
-                )))
+                Ok(LoadedSegmenter::gpu_for_test(
+                    Segmenter::new(
+                        Box::new(FailingGpuRunner),
+                        SegmentationSpec::SKY,
+                        ModelId {
+                            contract_version: rohditor_neural::WGSL_GRAPH_CONTRACT_VERSION,
+                            sha256: [4; 32],
+                        },
+                    ),
+                    lease,
+                ))
             } else {
                 self.cpu_loads.fetch_add(1, Ordering::SeqCst);
                 Ok(LoadedSegmenter::cpu(Segmenter::new(
@@ -680,4 +689,108 @@ fn runtime_wgsl_failure_falls_back_to_cpu_until_models_changed() {
     assert_eq!(third.execution_provider, "cpu fallback");
     assert_eq!(provider.gpu_loads.load(Ordering::SeqCst), 2);
     assert_eq!(provider.cpu_loads.load(Ordering::SeqCst), 2);
+}
+
+#[test]
+fn release_gpu_waits_for_gpu_load_and_drops_runner() {
+    use rohditor_neural::{ModelId, TileRunner, TileTensor};
+
+    struct DropTracker(Arc<std::sync::atomic::AtomicUsize>);
+    impl Drop for DropTracker {
+        fn drop(&mut self) {
+            self.0.fetch_sub(1, Ordering::SeqCst);
+        }
+    }
+    struct TrackedRunner {
+        _tracker: DropTracker,
+        ran: Arc<std::sync::atomic::AtomicBool>,
+    }
+    impl TileRunner for TrackedRunner {
+        fn run_tile(&self, _input: &TileTensor) -> Result<TileTensor, NeuralError> {
+            self.ran.store(true, Ordering::SeqCst);
+            TileTensor::new(1, 320, 320, vec![0.5; 320 * 320])
+        }
+        fn description(&self) -> String {
+            "tracked gpu".to_owned()
+        }
+    }
+
+    struct BlockingGpuLoadProvider {
+        entered: mpsc::Sender<()>,
+        release: Mutex<mpsc::Receiver<()>>,
+        alive: Arc<std::sync::atomic::AtomicUsize>,
+        ran: Arc<std::sync::atomic::AtomicBool>,
+    }
+    impl MaskModelProvider for BlockingGpuLoadProvider {
+        fn load(&self, _kind: AiMaskKind) -> Result<Segmenter, NeuralError> {
+            unreachable!()
+        }
+        fn load_with_gpu(
+            &self,
+            _kind: AiMaskKind,
+            gpu: &MaskGpuAccess<'_>,
+        ) -> Result<LoadedSegmenter, NeuralError> {
+            let lease = gpu.borrow_test_slot().expect("fake gpu attached");
+            let _ = self.entered.send(());
+            let _ = self.release.lock().unwrap().recv();
+            self.alive.fetch_add(1, Ordering::SeqCst);
+            Ok(LoadedSegmenter::gpu_for_test(
+                Segmenter::new(
+                    Box::new(TrackedRunner {
+                        _tracker: DropTracker(Arc::clone(&self.alive)),
+                        ran: Arc::clone(&self.ran),
+                    }),
+                    SegmentationSpec::SKY,
+                    ModelId {
+                        contract_version: rohditor_neural::WGSL_GRAPH_CONTRACT_VERSION,
+                        sha256: [6; 32],
+                    },
+                ),
+                lease,
+            ))
+        }
+        fn load_interactive(&self, _: Option<&str>) -> Result<InteractiveSegmenter, NeuralError> {
+            Err(NeuralError::ModelMissing {
+                path: "missing.onnx".to_owned(),
+            })
+        }
+    }
+
+    let (entered_tx, entered_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel();
+    let alive = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let ran = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let provider = Arc::new(BlockingGpuLoadProvider {
+        entered: entered_tx,
+        release: Mutex::new(release_rx),
+        alive: Arc::clone(&alive),
+        ran: Arc::clone(&ran),
+    });
+    let service =
+        MaskService::start(provider, MaskServiceLimits::default(), crate::wake::noop()).unwrap();
+    service.set_fake_gpu_for_test();
+    let _ticket = service.request(request("sky.arw", AiMaskKind::Sky));
+    entered_rx.recv_timeout(TIMEOUT).unwrap();
+
+    let (done_tx, done_rx) = mpsc::channel();
+    let waiter = std::thread::spawn(move || {
+        service.release_gpu();
+        let _ = done_tx.send(alive.load(Ordering::SeqCst));
+    });
+
+    // Still blocked while the GPU load lease is held.
+    assert!(done_rx.recv_timeout(Duration::from_millis(80)).is_err());
+
+    let _ = release_tx.send(());
+    let alive_after_release = done_rx.recv_timeout(TIMEOUT).unwrap();
+    waiter.join().unwrap();
+
+    assert_eq!(
+        alive_after_release, 0,
+        "runner must be dropped before release_gpu returns"
+    );
+    assert!(
+        !ran.load(Ordering::SeqCst),
+        "inference must not run on a released device"
+    );
 }

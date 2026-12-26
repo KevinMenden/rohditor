@@ -82,11 +82,53 @@ enum GpuSlot {
     Fake,
 }
 
+/// Keeps `State::gpu_in_flight` incremented until dropped, so `release_gpu()` cannot return
+/// while a runner built from a GPU lease is still alive.
+pub(super) struct GpuLeaseToken {
+    shared: Option<Arc<Shared>>,
+}
+
+impl GpuLeaseToken {
+    pub(super) const fn new(shared: Arc<Shared>) -> Self {
+        Self {
+            shared: Some(shared),
+        }
+    }
+
+    pub(super) const fn empty() -> Self {
+        Self { shared: None }
+    }
+}
+
+impl Drop for GpuLeaseToken {
+    fn drop(&mut self) {
+        if let Some(shared) = self.shared.take() {
+            let mut state = shared.lock();
+            state.gpu_in_flight = state.gpu_in_flight.saturating_sub(1);
+            let done = state.gpu_in_flight == 0;
+            drop(state);
+            if done {
+                shared.released.notify_all();
+            }
+        }
+    }
+}
+
 /// A loaded segmentation model and whether it holds resources on the frontend's wgpu device.
 #[derive(Debug)]
 pub struct LoadedSegmenter {
     pub segmenter: Segmenter,
     pub uses_frontend_gpu: bool,
+    // Declared after `segmenter` so the runner drops before `gpu_in_flight` decrements.
+    gpu_token: Option<GpuLeaseToken>,
+}
+
+impl std::fmt::Debug for GpuLeaseToken {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("GpuLeaseToken")
+            .field("active", &self.shared.is_some())
+            .finish()
+    }
 }
 
 impl LoadedSegmenter {
@@ -95,22 +137,37 @@ impl LoadedSegmenter {
         Self {
             segmenter,
             uses_frontend_gpu: false,
+            gpu_token: None,
         }
     }
 
     #[must_use]
-    pub const fn gpu(segmenter: Segmenter) -> Self {
+    pub fn gpu(segmenter: Segmenter, lease: MaskGpuLease<'_>) -> Self {
         Self {
             segmenter,
             uses_frontend_gpu: true,
+            gpu_token: Some(lease.into_token()),
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn gpu_for_test(segmenter: Segmenter, lease: TestGpuLease) -> Self {
+        Self {
+            segmenter,
+            uses_frontend_gpu: true,
+            gpu_token: Some(lease.token),
+        }
+    }
+
+    pub(super) fn into_parts(self) -> (Segmenter, Option<GpuLeaseToken>) {
+        (self.segmenter, self.gpu_token)
     }
 }
 
 enum GpuAccessInner<'a> {
     None,
     Direct(&'a MaskGpuDevice),
-    Shared(&'a Shared),
+    Shared(&'a Arc<Shared>),
 }
 
 /// Lazy access to the frontend's wgpu device during model loading.
@@ -130,19 +187,20 @@ impl<'a> MaskGpuAccess<'a> {
         Self(GpuAccessInner::Direct(device))
     }
 
-    pub(super) const fn from_shared(shared: &'a Shared) -> Self {
+    pub(super) const fn from_shared(shared: &'a Arc<Shared>) -> Self {
         Self(GpuAccessInner::Shared(shared))
     }
 
-    /// Borrow the frontend's wgpu device if one is attached. While the returned lease is alive,
-    /// [`MaskService::release_gpu`] waits for it to be dropped.
+    /// Borrow the frontend's wgpu device if one is attached. While the returned lease (or any
+    /// [`LoadedSegmenter::gpu`] created from it) is alive, [`MaskService::release_gpu`] waits.
     #[must_use]
     pub fn borrow(&self) -> Option<MaskGpuLease<'a>> {
         match self.0 {
             GpuAccessInner::None => None,
             GpuAccessInner::Direct(device) => Some(MaskGpuLease {
                 device: Some(device.clone()),
-                shared: None,
+                token: Some(GpuLeaseToken::empty()),
+                _marker: std::marker::PhantomData,
             }),
             GpuAccessInner::Shared(shared) => {
                 let mut state = shared.lock();
@@ -152,7 +210,8 @@ impl<'a> MaskGpuAccess<'a> {
                         state.gpu_in_flight += 1;
                         Some(MaskGpuLease {
                             device: Some(device),
-                            shared: Some(shared),
+                            token: Some(GpuLeaseToken::new(Arc::clone(shared))),
+                            _marker: std::marker::PhantomData,
                         })
                     }
                     _ => None,
@@ -162,13 +221,15 @@ impl<'a> MaskGpuAccess<'a> {
     }
 
     #[cfg(test)]
-    pub(crate) fn borrow_test_slot(&self) -> Option<TestGpuLease<'a>> {
+    pub(crate) fn borrow_test_slot(&self) -> Option<TestGpuLease> {
         match self.0 {
             GpuAccessInner::Shared(shared) => {
                 let mut state = shared.lock();
                 if state.gpu.is_some() {
                     state.gpu_in_flight += 1;
-                    Some(TestGpuLease { shared })
+                    Some(TestGpuLease {
+                        token: GpuLeaseToken::new(Arc::clone(shared)),
+                    })
                 } else {
                     None
                 }
@@ -180,56 +241,43 @@ impl<'a> MaskGpuAccess<'a> {
 
 /// Scoped handle to the frontend's wgpu device obtained from [`MaskGpuAccess::borrow`].
 pub struct MaskGpuLease<'a> {
+    // Declared before `token` so device/queue clones drop before `gpu_in_flight` decrements.
     device: Option<MaskGpuDevice>,
-    shared: Option<&'a Shared>,
+    token: Option<GpuLeaseToken>,
+    _marker: std::marker::PhantomData<&'a ()>,
 }
 
 impl MaskGpuLease<'_> {
     #[must_use]
     pub fn device(&self) -> &wgpu::Device {
-        // Only cleared in `Drop`.
+        // Only cleared in `Drop` or `into_token`.
         &self.device.as_ref().expect("lease is alive").device
     }
 
     #[must_use]
     pub fn queue(&self) -> &wgpu::Queue {
-        // Only cleared in `Drop`.
+        // Only cleared in `Drop` or `into_token`.
         &self.device.as_ref().expect("lease is alive").queue
+    }
+
+    /// Release the temporary device/queue clones while keeping `gpu_in_flight` held until the
+    /// returned token is dropped.
+    pub(super) fn into_token(mut self) -> GpuLeaseToken {
+        self.device = None;
+        self.token.take().unwrap_or_else(GpuLeaseToken::empty)
     }
 }
 
 impl Drop for MaskGpuLease<'_> {
     fn drop(&mut self) {
-        // Drop our device/queue clones before releasing the wait condition.
         self.device = None;
-        if let Some(shared) = self.shared {
-            let mut state = shared.lock();
-            state.gpu_in_flight = state.gpu_in_flight.saturating_sub(1);
-            let done = state.gpu_in_flight == 0;
-            drop(state);
-            if done {
-                shared.released.notify_all();
-            }
-        }
+        self.token = None;
     }
 }
 
 #[cfg(test)]
-pub(crate) struct TestGpuLease<'a> {
-    shared: &'a Shared,
-}
-
-#[cfg(test)]
-impl Drop for TestGpuLease<'_> {
-    fn drop(&mut self) {
-        let mut state = self.shared.lock();
-        state.gpu_in_flight = state.gpu_in_flight.saturating_sub(1);
-        let done = state.gpu_in_flight == 0;
-        drop(state);
-        if done {
-            self.shared.released.notify_all();
-        }
-    }
+pub(crate) struct TestGpuLease {
+    token: GpuLeaseToken,
 }
 
 /// Where segmentation models come from. Called on the service's thread, so
