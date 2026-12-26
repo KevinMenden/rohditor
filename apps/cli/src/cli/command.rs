@@ -17,7 +17,7 @@ use rohditor_engine::plugins::{
 };
 use rohditor_engine::settings::{self, AppSettings};
 use rohditor_raw::{RawDecoder, RawFrame, RawlerDecoder};
-use rohditor_sidecar::{PhotoId, load_recipe, save_recipe};
+use rohditor_sidecar::{PhotoId, load_recipe, save_recipe_over};
 
 use super::inputs::resolve_inputs;
 use super::plugin::{PluginsDirArgs, describe_status};
@@ -146,7 +146,7 @@ impl Runner {
             .map(|recipe| recipe.color.camera_profile.clone())
             .unwrap_or_default();
         let defaults = self.default_recipe(file, &frame, &camera_profile);
-        let recipe = saved.unwrap_or_else(|| defaults.clone());
+        let recipe = saved.clone().unwrap_or_else(|| defaults.clone());
 
         let live = CancellationToken::new();
         let options = PreviewOptions {
@@ -162,7 +162,8 @@ impl Runner {
         if next == recipe {
             return Ok(false);
         }
-        save_recipe(&photo, &next).context("could not save the edits")?;
+        // An edit somebody saved while the command ran is kept as a snapshot.
+        save_recipe_over(&photo, &next, saved.as_ref()).context("could not save the edits")?;
         Ok(true)
     }
 
