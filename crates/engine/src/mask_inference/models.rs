@@ -32,7 +32,7 @@ const fn role(kind: AiMaskKind) -> ModelRole {
 impl MaskModelProvider for RegistryMaskModels {
     fn load(&self, kind: AiMaskKind) -> Result<Segmenter, NeuralError> {
         self.load_with_gpu(kind, &MaskGpuAccess::none())
-            .map(|loaded| loaded.segmenter)
+            .map(|loaded| loaded.into_parts().0)
     }
 
     fn load_with_gpu(
@@ -329,10 +329,11 @@ mod tests {
         let loaded = provider
             .load_with_gpu(AiMaskKind::Sky, &MaskGpuAccess::from_device(&gpu))
             .expect("loads WGSL runner");
-        assert!(loaded.uses_frontend_gpu);
-        assert_eq!(loaded.segmenter.execution_provider(), "GPU (WGSL)");
+        assert!(loaded.uses_frontend_gpu());
+        let segmenter = loaded.into_parts().0;
+        assert_eq!(segmenter.execution_provider(), "GPU (WGSL)");
         assert_eq!(
-            loaded.segmenter.model_id().contract_version,
+            segmenter.model_id().contract_version,
             rohditor_neural::WGSL_GRAPH_CONTRACT_VERSION
         );
     }
