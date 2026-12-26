@@ -17,8 +17,8 @@ use std::time::Instant;
 
 use anyhow::{Context, Result, bail};
 use rohditor_core::{
-    CpuPipeline, OpticsService, SensorLayout, decode_camera_preview, default_recipe,
-    match_camera_look, write_output_bytes,
+    CancellationToken, CpuPipeline, OpticsService, SensorLayout, decode_camera_preview,
+    default_recipe, match_camera_look, write_output_bytes,
 };
 use rohditor_raw::{RawDecoder, RawError, RawFrame, RawlerDecoder};
 
@@ -180,7 +180,14 @@ impl Qualifier<'_> {
             .as_ref()
             .and_then(|preview| decode_camera_preview(preview, info.orientation).ok());
         let look = preview.as_ref().and_then(|preview| {
-            match_camera_look(&self.pipeline, frame, preview, &recipe.color.camera_profile).ok()
+            match_camera_look(
+                &self.pipeline,
+                frame,
+                preview,
+                &recipe.color.camera_profile,
+                &CancellationToken::new(),
+            )
+            .ok()
         });
         if let Some(look) = &look {
             look.store_in(&mut recipe.rendering);

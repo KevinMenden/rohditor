@@ -1,8 +1,9 @@
 //! Camera-look fitting on its own thread, so the one-off CPU render and JPEG
 //! decode never delay interactive previews.
 use super::*;
-use rohditor_core::{CameraLook, match_camera_look};
 use rohditor_edit::CameraProfileSelection;
+
+use crate::camera_look::fit_camera_look;
 
 /// Everything the fit needs. The embedded preview is read from `path` on the
 /// worker thread, so the frontend only hands over cheap shared state.
@@ -12,6 +13,8 @@ pub struct CameraLookJob {
     pub(super) path: PathBuf,
     pub(super) frame: Arc<RawFrame>,
     pub(super) camera_profile: CameraProfileSelection,
+    /// The fit of a photo that was closed is not started, or stops.
+    pub(super) liveness: range_jobs::Liveness,
 }
 
 pub(super) fn start(
@@ -22,30 +25,50 @@ pub(super) fn start(
     let (requests, receiver) = mpsc::channel::<Box<CameraLookJob>>();
     let worker = thread::Builder::new()
         .name("rohditor-camera-look-worker".to_owned())
-        .spawn(move || {
-            while let Ok(job) = receiver.recv() {
-                let document_id = job.document_id;
-                let result =
-                    catch_unwind(AssertUnwindSafe(|| fit(&job, &pipeline, decoder.as_ref())))
-                        .unwrap_or_else(|payload| {
-                            Err(format!(
-                                "Camera look fit failed: {}",
-                                panic_message(payload.as_ref())
-                            ))
-                        });
-                sink.send(WorkerEvent::CameraLookReady {
-                    document_id,
-                    camera_profile: job.camera_profile.clone(),
-                    result: result.map(Box::new),
-                });
-            }
-        });
+        .spawn(move || run(&receiver, &pipeline, decoder.as_ref(), &sink));
     match worker {
         Ok(_) => Some(requests),
         Err(error) => {
             tracing::warn!(%error, "could not start camera look worker");
             None
         }
+    }
+}
+
+/// Fit the waiting jobs in order: the open photo and the candidate it is compared with.
+fn run(
+    receiver: &mpsc::Receiver<Box<CameraLookJob>>,
+    pipeline: &CpuPipeline,
+    decoder: &dyn RawDecoder,
+    sink: &EventSink<WorkerEvent>,
+) {
+    while let Ok(job) = receiver.recv() {
+        if job.liveness.is_stale() {
+            continue;
+        }
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            fit_camera_look(
+                pipeline,
+                &job.frame,
+                decoder.embedded_preview(&job.path),
+                &job.camera_profile,
+                &job.liveness.cancellation,
+            )
+        }))
+        .unwrap_or_else(|payload| {
+            Err(format!(
+                "Camera look fit failed: {}",
+                panic_message(payload.as_ref())
+            ))
+        });
+        if job.liveness.is_stale() {
+            continue;
+        }
+        sink.send(WorkerEvent::CameraLookReady {
+            document_id: job.document_id,
+            camera_profile: job.camera_profile,
+            result: result.map(Box::new),
+        });
     }
 }
 
@@ -68,15 +91,41 @@ pub(super) fn submit(
     }
 }
 
-fn fit(
-    job: &CameraLookJob,
-    pipeline: &CpuPipeline,
-    decoder: &dyn RawDecoder,
-) -> Result<CameraLook, String> {
-    let preview = decoder
-        .embedded_preview(&job.path)
-        .map_err(|error| format!("Could not read the embedded preview: {error}"))?
-        .ok_or_else(|| "The file has no embedded preview to match".to_owned())?;
-    match_camera_look(pipeline, &job.frame, &preview, &job.camera_profile)
-        .map_err(|error| error.to_string())
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::coordinator::test_support::PathDecoder;
+
+    #[test]
+    fn waiting_fits_run_in_order_except_those_of_closed_documents() {
+        let documents = range_jobs::RangeJobControl::default();
+        let (requests, receiver) = mpsc::channel();
+        for document_id in [1, 2, 3] {
+            let job = CameraLookJob {
+                document_id,
+                path: PathBuf::from("fixture.raw"),
+                frame: Arc::new(crate::coordinator::fake_frame()),
+                camera_profile: CameraProfileSelection::Automatic,
+                liveness: documents.sample(document_id),
+            };
+            requests.send(Box::new(job)).expect("queue job");
+        }
+        documents.cancel_document(2);
+        drop(requests);
+
+        let (events, results) = mpsc::channel();
+        let sink = EventSink::new(events, crate::wake::noop());
+        // Its files have no preview, so every fit that runs fails at once.
+        let decoder = PathDecoder::default().with("fixture.raw", crate::coordinator::fake_frame());
+        run(&receiver, &CpuPipeline::default(), &decoder, &sink);
+        drop(sink);
+        let fitted: Vec<_> = results
+            .iter()
+            .map(|event| match event {
+                WorkerEvent::CameraLookReady { document_id, .. } => document_id,
+                _ => panic!("the camera look worker only reports fits"),
+            })
+            .collect();
+        assert_eq!(fitted, [1, 3]);
+    }
 }

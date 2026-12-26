@@ -8,19 +8,20 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 use rohditor_core::{
-    CpuPipeline, DescriptiveMetadata, ExportError, ExportReport, ExportSettings, ExportSource,
-    PipelineError, PlannedExport, RenderOptions, StartingWhiteBalance, export_gain_map_image,
-    export_image_with_plugins, paths_refer_to_same_file, starting_recipe,
+    CancellationToken, CpuPipeline, DescriptiveMetadata, ExportError, ExportReport, ExportSettings,
+    ExportSource, PipelineError, PlannedExport, RenderOptions, StartingWhiteBalance,
+    export_gain_map_image, export_image_with_plugins, paths_refer_to_same_file, starting_recipe,
 };
-use rohditor_edit::EditRecipe;
+use rohditor_edit::{EditRecipe, RenderingProfileSelection};
 use rohditor_gpu::{ExportBackend, ExportRenderError, ExportRequest, FallbackExporter};
 use rohditor_neural::Upscaler;
-use rohditor_raw::RawDecoder;
+use rohditor_raw::{RawDecoder, RawFrame, RawSession};
 
 use super::{
     BatchEvent, BatchStage, BatchSummary, FileOutcome, FileReport, Processor, RecipeOrigin,
     RecipeSource,
 };
+use crate::camera_look::fit_camera_look;
 use crate::export_metadata::{ExportCredits, descriptive_metadata};
 use crate::gain_map_export::{gain_map_headroom, render_gain_map};
 use crate::luts::{LutStore, LutWarning};
@@ -201,13 +202,13 @@ impl BatchRunner {
             .map_err(|error| Stop::Failed(error.to_string()))?;
 
         progress(BatchStage::Decoding);
-        let frame = self
-            .decoder
-            .decode(source.path())
+        let mut session = (self.decoder.open(source.path()))
             .map_err(|error| Stop::failed("could not decode the RAW", error))?;
+        let frame =
+            (session.decode()).map_err(|error| Stop::failed("could not decode the RAW", error))?;
         running()?;
 
-        let (recipe, origin) = match &self.recipe {
+        let (mut recipe, origin) = match &self.recipe {
             RecipeSource::Fixed(recipe) => ((**recipe).clone(), RecipeOrigin::Fixed),
             // A sidecar that exists but cannot be used is a failure, never a
             // silent fall back to defaults that would discard the user's edits.
@@ -233,6 +234,11 @@ impl BatchRunner {
         running()?;
 
         progress(BatchStage::Developing);
+        if origin != RecipeOrigin::Fixed {
+            self.fit_missing_look(session.as_mut(), &frame, &mut recipe);
+            running()?;
+        }
+        drop(session);
         let (luts, lut_warning) = self.luts.load_for(&recipe);
         let pipeline = self.pipeline.clone().with_luts(luts);
         let request = ExportRequest {
@@ -325,18 +331,15 @@ impl BatchRunner {
     }
 
     /// The recipe a newly opened photo without a sidecar starts from, so that
-    /// exporting an unedited photo gives what the editor shows for it.
+    /// exporting an unedited photo gives what the editor shows for it. Its camera look is still
+    /// missing, see [`Self::fit_missing_look`].
     ///
     /// The white balance stays As Shot, which the renderer resolves from the
     /// file (the editor shows the same balance as Temperature/Tint sliders).
     ///
     /// The noise estimate comes from the noise cache when the photo was profiled before, and
     /// goes into it otherwise.
-    pub(super) fn default_recipe(
-        &self,
-        source: &Path,
-        frame: &rohditor_raw::RawFrame,
-    ) -> EditRecipe {
+    pub(super) fn default_recipe(&self, source: &Path, frame: &RawFrame) -> EditRecipe {
         let profile = noise_profile(
             self.noise_cache.as_ref(),
             &self.pipeline,
@@ -345,6 +348,34 @@ impl BatchRunner {
             self.render_options,
         );
         starting_recipe(StartingWhiteBalance::AsShot, profile.as_ref())
+    }
+
+    /// Fit the camera look of a photo whose recipe wants one and does not hold it, as opening
+    /// the photo in the editor does. That is every unedited photo, and an edit saved before its
+    /// fit was done. A failed fit leaves the typical camera look.
+    fn fit_missing_look(
+        &self,
+        session: &mut dyn RawSession,
+        frame: &RawFrame,
+        recipe: &mut EditRecipe,
+    ) {
+        let matched = matches!(
+            recipe.rendering.profile,
+            RenderingProfileSelection::RohditorMatched { .. }
+        );
+        if !matched || recipe.rendering.camera_tone.is_some() {
+            return;
+        }
+        match fit_camera_look(
+            &self.pipeline,
+            frame,
+            session.embedded_preview(),
+            &recipe.color.camera_profile,
+            &CancellationToken::new(),
+        ) {
+            Ok(look) => look.store_in(&mut recipe.rendering),
+            Err(error) => tracing::warn!(%error, "exporting with the typical camera look"),
+        }
     }
 }
 

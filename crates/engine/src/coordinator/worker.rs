@@ -441,6 +441,15 @@ pub struct ExportJob {
     credits: ExportCredits,
 }
 
+/// A photo to open: its metadata, embedded preview and sensor data are read in turn.
+#[derive(Debug)]
+pub struct OpenJob {
+    document_id: u64,
+    path: PathBuf,
+    /// Stale once the document is closed, also while this job still waits.
+    liveness: range_jobs::Liveness,
+}
+
 #[derive(Debug)]
 pub struct WhiteBalanceSampleJob {
     ticket: PreviewTicket,
@@ -460,10 +469,7 @@ pub enum WorkerRequest {
         queue: wgpu::Queue,
         target_format: wgpu::TextureFormat,
     },
-    Open {
-        document_id: u64,
-        path: PathBuf,
-    },
+    Open(OpenJob),
     PreviewAvailable,
     SampleWhiteBalance(Box<WhiteBalanceSampleJob>),
     SampleColorMixer(Box<MixerSampleJob>),
@@ -641,7 +647,12 @@ impl RenderCoordinator {
     }
 
     pub fn open(&self, document_id: u64, path: PathBuf) -> Result<(), String> {
-        self.send(WorkerRequest::Open { document_id, path })
+        let liveness = self.range_jobs.sample(document_id);
+        self.send(WorkerRequest::Open(OpenJob {
+            document_id,
+            path,
+            liveness,
+        }))
     }
 
     pub fn preview(
@@ -1060,7 +1071,8 @@ impl RenderCoordinator {
     }
 
     /// Fit the photo's camera look (tone and color) to its embedded JPEG in
-    /// the background. The result arrives as [`WorkerEvent::CameraLookReady`].
+    /// the background. The result arrives as [`WorkerEvent::CameraLookReady`], unless the
+    /// document is abandoned first.
     pub fn fit_camera_look(
         &self,
         document_id: u64,
@@ -1073,6 +1085,7 @@ impl RenderCoordinator {
             path,
             frame,
             camera_profile,
+            liveness: self.range_jobs.sample(document_id),
         })))
     }
 
@@ -1225,9 +1238,8 @@ fn worker_loop(
                 queue,
                 target_format,
             } => preview_cache.configure_capture_device(adapter, device, queue, target_format),
-            WorkerRequest::Open { document_id, path } => process_open(
-                document_id,
-                &path,
+            WorkerRequest::Open(job) => process_open(
+                &job,
                 &sink,
                 decoder.as_ref(),
                 pipeline.optics_service().map(AsRef::as_ref),
@@ -1371,9 +1383,10 @@ fn request_belongs_to_abandoned_document(
 impl WorkerRequest {
     const fn document_id(&self) -> Option<u64> {
         match self {
-            Self::Open { document_id, .. }
-            | Self::AbandonDocument(document_id)
-            | Self::ReleaseComparison(document_id) => Some(*document_id),
+            Self::Open(job) => Some(job.document_id),
+            Self::AbandonDocument(document_id) | Self::ReleaseComparison(document_id) => {
+                Some(*document_id)
+            }
             Self::Export(job) => Some(job.document_id),
             Self::FitCameraLook(job) => Some(job.document_id),
             Self::EstimateNoise(job) => Some(job.document_id),
@@ -1392,13 +1405,23 @@ impl WorkerRequest {
     }
 }
 
+/// Read the photo at `path` and report each part as soon as it is known. Somebody who pages
+/// through photos closes most of them before their turn comes, so the work stops between its
+/// slow parts once the document is closed.
 fn process_open(
-    document_id: u64,
-    path: &Path,
+    job: &OpenJob,
     sink: &EventSink<WorkerEvent>,
     decoder: &dyn RawDecoder,
     optics: Option<&OpticsService>,
 ) {
+    let OpenJob {
+        document_id,
+        ref path,
+        ref liveness,
+    } = *job;
+    if liveness.is_stale() {
+        return;
+    }
     let file_name = display_file_name(path);
     let span = info_span!("desktop.open", document_id, file = %file_name);
     let _guard = span.enter();
@@ -1462,8 +1485,14 @@ fn process_open(
         profiles,
     });
 
+    if liveness.is_stale() {
+        return;
+    }
     process_embedded_placeholder(document_id, info.orientation, session.as_mut(), sink);
 
+    if liveness.is_stale() {
+        return;
+    }
     sink.progress(
         document_id,
         JobKind::Open,

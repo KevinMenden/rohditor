@@ -179,6 +179,7 @@ fn fitted_camera_tone_matches_the_embedded_jpeg_brightness() -> Result<(), Box<d
             &frame,
             &preview,
             &CameraProfileSelection::Automatic,
+            &CancellationToken::new(),
         )?;
 
         let mut bias = [0.0_f32; 2];
@@ -238,6 +239,7 @@ fn auto_tone_refines_the_camera_rendering_of_every_private_sample() -> Result<()
             &frame,
             &preview,
             &CameraProfileSelection::Automatic,
+            &CancellationToken::new(),
         )?;
         let mut recipe = EditRecipe::default();
         recipe.rendering.profile = RenderingProfileSelection::MATCHED;

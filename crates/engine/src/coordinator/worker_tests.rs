@@ -648,13 +648,18 @@ fn source_scale_request_returns_full_crop_and_marks_one_to_one_diagnostics() {
     assert_eq!(event.2.cache_resident_bytes, 0);
 }
 
+fn open_job(document_id: u64) -> OpenJob {
+    OpenJob {
+        document_id,
+        path: PathBuf::from("fixture.raw"),
+        liveness: range_jobs::RangeJobControl::default().sample(document_id),
+    }
+}
+
 #[test]
 fn abandonment_tracks_exact_document_ids_instead_of_an_ordering_range() {
     let abandoned = HashSet::from([5_u64]);
-    let request = |document_id| WorkerRequest::Open {
-        document_id,
-        path: PathBuf::from("fixture.raw"),
-    };
+    let request = |document_id| WorkerRequest::Open(open_job(document_id));
 
     assert!(!request_belongs_to_abandoned_document(
         &request(4),
@@ -716,6 +721,158 @@ fn abandoning_a_second_document_keeps_the_first_abandoned() {
     )));
 }
 
+/// Notes each step of opening a photo, and closes the document at one of them.
+#[derive(Debug)]
+struct ClosingSession {
+    frame: RawFrame,
+    documents: Arc<range_jobs::RangeJobControl>,
+    close_at: &'static str,
+    steps: Arc<std::sync::Mutex<Vec<&'static str>>>,
+}
+
+impl ClosingSession {
+    fn step(&self, name: &'static str) {
+        self.steps.lock().expect("not poisoned").push(name);
+        if name == self.close_at {
+            self.documents.cancel_document(1);
+        }
+    }
+}
+
+impl RawSession for ClosingSession {
+    fn probe(&mut self) -> Result<RawFileInfo, RawError> {
+        self.step("probe");
+        Ok(self.frame.info.clone())
+    }
+
+    fn decode(&mut self) -> Result<RawFrame, RawError> {
+        self.step("decode");
+        Ok(self.frame.clone())
+    }
+
+    fn embedded_preview(&mut self) -> Result<Option<rohditor_raw::EncodedPreview>, RawError> {
+        self.step("preview");
+        Ok(None)
+    }
+}
+
+#[derive(Debug)]
+struct ClosingDecoder {
+    documents: Arc<range_jobs::RangeJobControl>,
+    close_at: &'static str,
+    steps: Arc<std::sync::Mutex<Vec<&'static str>>>,
+}
+
+impl RawDecoder for ClosingDecoder {
+    fn open(&self, _path: &Path) -> Result<Box<dyn RawSession>, RawError> {
+        let session = ClosingSession {
+            frame: fake_frame(),
+            documents: Arc::clone(&self.documents),
+            close_at: self.close_at,
+            steps: Arc::clone(&self.steps),
+        };
+        session.step("open");
+        Ok(Box::new(session))
+    }
+}
+
+#[test]
+fn opening_stops_between_its_steps_once_the_document_is_closed() {
+    let steps_when_closed_at = |close_at| {
+        let documents = Arc::new(range_jobs::RangeJobControl::default());
+        let steps = Arc::default();
+        let decoder = ClosingDecoder {
+            documents: Arc::clone(&documents),
+            close_at,
+            steps: Arc::clone(&steps),
+        };
+        let job = OpenJob {
+            liveness: documents.sample(1),
+            ..open_job(1)
+        };
+        if close_at == "waiting" {
+            documents.cancel_document(1);
+        }
+        let (sender, _events) = mpsc::channel();
+        let sink = EventSink::new(sender, crate::wake::noop());
+        process_open(&job, &sink, &decoder, None);
+        let steps = steps.lock().expect("not poisoned").clone();
+        steps
+    };
+    assert_eq!(steps_when_closed_at("waiting"), [""; 0]);
+    assert_eq!(steps_when_closed_at("probe"), ["open", "probe"]);
+    assert_eq!(
+        steps_when_closed_at("preview"),
+        ["open", "probe", "preview"]
+    );
+    assert_eq!(
+        steps_when_closed_at("never"),
+        ["open", "probe", "preview", "decode"]
+    );
+}
+
+/// Opens nothing before the test lets it, so that requests pile up behind the first one.
+#[derive(Debug)]
+struct GatedDecoder {
+    gate: std::sync::Mutex<mpsc::Receiver<()>>,
+    opened: Arc<std::sync::Mutex<Vec<PathBuf>>>,
+    frame: RawFrame,
+}
+
+impl RawDecoder for GatedDecoder {
+    fn open(&self, path: &Path) -> Result<Box<dyn RawSession>, RawError> {
+        let mut opened = self.opened.lock().expect("not poisoned");
+        opened.push(path.to_path_buf());
+        if opened.len() == 1 {
+            let gate = self.gate.lock().expect("not poisoned");
+            gate.recv().expect("the test opens the gate");
+        }
+        Ok(Box::new(FailingPreviewSession {
+            path: path.to_path_buf(),
+            frame: self.frame.clone(),
+        }))
+    }
+}
+
+#[test]
+fn photos_left_while_they_wait_are_not_opened() {
+    let (open_gate, gate) = mpsc::channel();
+    let opened = Arc::default();
+    let decoder = GatedDecoder {
+        gate: std::sync::Mutex::new(gate),
+        opened: Arc::clone(&opened),
+        frame: fake_frame(),
+    };
+    let coordinator = RenderCoordinator::new_with_decoder(
+        crate::wake::noop(),
+        Arc::new(decoder),
+        None,
+        LutLibrary::default(),
+    )
+    .expect("worker starts");
+    // Paging: each photo is left for the next one, while the first still holds up the worker.
+    for document_id in 0..5 {
+        if let Some(left) = u64::checked_sub(document_id, 1).filter(|left| *left > 0) {
+            coordinator.abandon(left);
+        }
+        coordinator
+            .open(document_id, PathBuf::from(format!("{document_id}.raw")))
+            .expect("request is accepted");
+    }
+    open_gate.send(()).expect("the decoder waits");
+
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !coordinator
+        .try_events()
+        .any(|event| matches!(event, WorkerEvent::RawReady { document_id: 4, .. }))
+    {
+        assert!(Instant::now() < deadline, "the last photo never opened");
+        thread::sleep(Duration::from_millis(5));
+    }
+    let opened = opened.lock().expect("not poisoned").clone();
+    assert_eq!(opened, [PathBuf::from("0.raw"), PathBuf::from("4.raw")]);
+}
+
 #[test]
 fn embedded_preview_orientation_uses_the_pipeline_coordinate_contract() {
     let mut source = RgbImage::new(2, 3);
@@ -743,8 +900,7 @@ fn desktop_open_reuses_one_session_and_treats_preview_failure_as_optional() {
     };
     let (sender, receiver) = mpsc::channel();
     process_open(
-        41,
-        Path::new("fixture.raw"),
+        &open_job(41),
         &EventSink::new(sender.clone(), crate::wake::noop()),
         &decoder,
         None,
