@@ -421,10 +421,10 @@ fn release_gpu_does_not_block_on_cpu_load_with_gpu_attached_and_cached_gpu_model
             gpu: &MaskGpuAccess<'_>,
         ) -> Result<LoadedSegmenter, NeuralError> {
             if kind == AiMaskKind::Sky
-                && let Some(lease) = gpu.borrow_test_slot()
+                && let Some(lease) = gpu.borrow()
             {
                 self.sky_alive.fetch_add(1, Ordering::SeqCst);
-                return Ok(LoadedSegmenter::gpu_for_test(
+                return Ok(LoadedSegmenter::gpu(
                     Segmenter::new(
                         Box::new(TrackedRunner {
                             _tracker: DropTracker(Arc::clone(&self.sky_alive)),
@@ -520,8 +520,8 @@ fn release_gpu_waits_for_in_flight_gpu_run() {
             _kind: AiMaskKind,
             gpu: &MaskGpuAccess<'_>,
         ) -> Result<LoadedSegmenter, NeuralError> {
-            let lease = gpu.borrow_test_slot().expect("fake gpu attached");
-            Ok(LoadedSegmenter::gpu_for_test(
+            let lease = gpu.borrow().expect("fake gpu attached");
+            Ok(LoadedSegmenter::gpu(
                 Segmenter::new(
                     Box::new(BlockingGpuRunner {
                         entered: self.entered.lock().unwrap().take().unwrap(),
@@ -608,9 +608,9 @@ fn runtime_wgsl_failure_falls_back_to_cpu_until_models_changed() {
             _kind: AiMaskKind,
             gpu: &MaskGpuAccess<'_>,
         ) -> Result<LoadedSegmenter, NeuralError> {
-            if let Some(lease) = gpu.borrow_test_slot() {
+            if let Some(lease) = gpu.borrow() {
                 self.gpu_loads.fetch_add(1, Ordering::SeqCst);
-                Ok(LoadedSegmenter::gpu_for_test(
+                Ok(LoadedSegmenter::gpu(
                     Segmenter::new(
                         Box::new(FailingGpuRunner),
                         SegmentationSpec::SKY,
@@ -717,6 +717,7 @@ fn release_gpu_waits_for_gpu_load_and_drops_runner() {
 
     struct BlockingGpuLoadProvider {
         entered: mpsc::Sender<()>,
+        built: mpsc::Sender<()>,
         release: Mutex<mpsc::Receiver<()>>,
         alive: Arc<std::sync::atomic::AtomicUsize>,
         ran: Arc<std::sync::atomic::AtomicBool>,
@@ -730,11 +731,11 @@ fn release_gpu_waits_for_gpu_load_and_drops_runner() {
             _kind: AiMaskKind,
             gpu: &MaskGpuAccess<'_>,
         ) -> Result<LoadedSegmenter, NeuralError> {
-            let lease = gpu.borrow_test_slot().expect("fake gpu attached");
+            let lease = gpu.borrow().expect("fake gpu attached");
             let _ = self.entered.send(());
             let _ = self.release.lock().unwrap().recv();
             self.alive.fetch_add(1, Ordering::SeqCst);
-            Ok(LoadedSegmenter::gpu_for_test(
+            let loaded = LoadedSegmenter::gpu(
                 Segmenter::new(
                     Box::new(TrackedRunner {
                         _tracker: DropTracker(Arc::clone(&self.alive)),
@@ -747,7 +748,11 @@ fn release_gpu_waits_for_gpu_load_and_drops_runner() {
                     },
                 ),
                 lease,
-            ))
+            );
+            // Stop again: the lease is gone, but the model still holds the device.
+            let _ = self.built.send(());
+            let _ = self.release.lock().unwrap().recv();
+            Ok(loaded)
         }
         fn load_interactive(&self, _: Option<&str>) -> Result<InteractiveSegmenter, NeuralError> {
             Err(NeuralError::ModelMissing {
@@ -757,11 +762,13 @@ fn release_gpu_waits_for_gpu_load_and_drops_runner() {
     }
 
     let (entered_tx, entered_rx) = mpsc::channel();
+    let (built_tx, built_rx) = mpsc::channel();
     let (release_tx, release_rx) = mpsc::channel();
     let alive = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let ran = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let provider = Arc::new(BlockingGpuLoadProvider {
         entered: entered_tx,
+        built: built_tx,
         release: Mutex::new(release_rx),
         alive: Arc::clone(&alive),
         ran: Arc::clone(&ran),
@@ -779,6 +786,11 @@ fn release_gpu_waits_for_gpu_load_and_drops_runner() {
     });
 
     // Still blocked while the GPU load lease is held.
+    assert!(done_rx.recv_timeout(Duration::from_millis(80)).is_err());
+
+    // The handover from the lease to the loaded model keeps the count held.
+    let _ = release_tx.send(());
+    built_rx.recv_timeout(TIMEOUT).unwrap();
     assert!(done_rx.recv_timeout(Duration::from_millis(80)).is_err());
 
     let _ = release_tx.send(());
