@@ -7,20 +7,7 @@ pub(super) fn setup() -> (SpatialCache, RawFrame) {
         pollster::block_on(adapter.request_device(&Default::default())).expect("device");
     let mut cache = SpatialCache::default();
     cache.configure(adapter, device, queue, wgpu::TextureFormat::Rgba8Unorm);
-    let mut frame = crate::preview_cache::test_support::frame();
-    frame.info.width = 13;
-    frame.info.height = 9;
-    frame.row_stride = 13;
-    frame.info.white_levels = vec![65535.0];
-    frame.info.color_matrices = vec![rohditor_image::CameraColorMatrix {
-        illuminant: "D65".into(),
-        values: vec![1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
-        origin: rohditor_image::CameraMatrixOrigin::DecoderDatabase,
-    }];
-    frame.mosaic = (0..117)
-        .map(|i| (1000 + i * 421) as u16)
-        .collect::<Vec<_>>()
-        .into();
+    let frame = crate::preview_cache::test_support::developable_frame();
     (cache, frame)
 }
 

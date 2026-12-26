@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use rohditor_camera_profile::{CalibrationIlluminant, MatrixCalibration, MatrixCameraProfile};
-use rohditor_image::{BayerPattern, Orientation};
+use rohditor_image::{BayerPattern, CameraColorMatrix, CameraMatrixOrigin, Orientation};
 use rohditor_raw::{
     CaptureMetadata, CfaPattern, LevelPattern, PhotometricInterpretation, RawFileInfo, RawFrame,
 };
@@ -76,4 +76,23 @@ pub(crate) fn camera_profile(matrix_offset: f32, digest: char) -> MatrixCameraPr
         look_table: None,
         tone_curve: None,
     }
+}
+
+/// A 13x9 frame with a color matrix and a gradient, which the GPU's sensor stages accept.
+pub(crate) fn developable_frame() -> RawFrame {
+    let mut frame = frame();
+    frame.info.width = 13;
+    frame.info.height = 9;
+    frame.row_stride = 13;
+    frame.info.white_levels = vec![65535.0];
+    frame.info.color_matrices = vec![CameraColorMatrix {
+        illuminant: "D65".into(),
+        values: vec![1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+        origin: CameraMatrixOrigin::DecoderDatabase,
+    }];
+    frame.mosaic = (0..117)
+        .map(|i| (1000 + i * 421) as u16)
+        .collect::<Vec<_>>()
+        .into();
+    frame
 }

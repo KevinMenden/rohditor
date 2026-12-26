@@ -147,8 +147,10 @@ impl SpatialCache {
         self.detail_images.clear();
         self.recovery = None;
     }
+    /// Previews moved to the CPU, by choice or after a GPU failure.
     pub fn release_gpu_images(&mut self) {
         self.gpu_captured = None;
+        self.gpu = None;
         self.sensor_source = None;
         self.retouched = None;
         self.detail_images.clear();
@@ -186,6 +188,9 @@ impl SpatialCache {
             .map(|neural| neural.source.clone().with_recipe(recipe, options))
     }
 
+    /// The reconstruction for `recipe`, developed on the CPU: for a CPU preview, and for a tool
+    /// that reads the developed photo (a picker, a mask overlay) while previews run on the GPU.
+    /// What the GPU holds therefore stays; [`Self::release_gpu_images`] drops it.
     #[allow(clippy::too_many_arguments)]
     pub fn prepare(
         &mut self,
@@ -199,17 +204,11 @@ impl SpatialCache {
         cancellation: &CancellationToken,
     ) -> Result<ReconstructedPreview, PipelineError> {
         cancellation.checkpoint()?;
-        // CPU selection and automatic recovery must release worker-owned GPU
-        // images even when the upstream camera-source key is unchanged.
-        self.gpu_captured = None;
-        self.gpu = None;
-        self.sensor_source = None;
-        self.retouched = None;
-        self.detail_images.clear();
         let key = PreCaptureKey::new(keys, options, recipe);
-        if self.source.as_ref().is_some_and(|(k, _)| k != &key) {
+        if self.source.as_ref().is_none_or(|(k, _)| k != &key) {
             self.source = None;
             self.captured = None;
+            // An upload belongs to the camera source it was made from.
             self.gpu_captured = None;
         }
         let source = if let Some((_, source)) = &self.source {
@@ -245,7 +244,6 @@ impl SpatialCache {
             let captured = captured.clone().with_recipe(recipe, options)?;
             return cpu.complete_camera_source(captured, cancellation);
         }
-        self.recovery = None;
         if retain {
             self.source = Some((key, source.clone()));
         }
