@@ -57,7 +57,7 @@ cat > "$framework/Info.plist" <<EOF
 EOF
 
 # What Apple wants to know about the library: it reads the times and sizes of files in the app's own
-# folders (C617.1) and measures how long things take (35F9.1). check-archive.sh notices other uses.
+# folders (C617.1). check-archive.sh notices other uses.
 cat > "$framework/PrivacyInfo.xcprivacy" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -77,14 +77,6 @@ cat > "$framework/PrivacyInfo.xcprivacy" <<EOF
 			<key>NSPrivacyAccessedAPITypeReasons</key>
 			<array>
 				<string>C617.1</string>
-			</array>
-		</dict>
-		<dict>
-			<key>NSPrivacyAccessedAPIType</key>
-			<string>NSPrivacyAccessedAPICategorySystemBootTime</string>
-			<key>NSPrivacyAccessedAPITypeReasons</key>
-			<array>
-				<string>35F9.1</string>
 			</array>
 		</dict>
 	</array>
