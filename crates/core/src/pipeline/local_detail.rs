@@ -15,6 +15,7 @@ use rohditor_edit::{DetailSettings, EditRecipe};
 use rohditor_raw::RawFrame;
 
 use super::camera_source::{complete_camera_source, prepare_camera_source};
+use super::memory::LocalWorkHeld;
 use super::prepare::{DemosaicedBase, prepare_demosaiced_preview_owned};
 use super::types::PreviewOptions;
 use crate::base_render::{LocalDetailImage, images_bytes};
@@ -39,6 +40,7 @@ pub(super) fn prepare_base(
     recipe: &EditRecipe,
     options: PreviewOptions,
     variants: &[DetailSettings],
+    local_work: LocalWorkHeld,
     cancellation: &CancellationToken,
 ) -> Result<DemosaicedBase, PipelineError> {
     recipe.validate()?;
@@ -46,8 +48,14 @@ pub(super) fn prepare_base(
         .iter()
         .map(|settings| recipe.with_detail_settings(*settings))
         .collect();
-    let (plan, peak) =
-        CopyPlan::choose(frame, recipe, options, &variants, &pipeline.assets.plugins)?;
+    let (plan, peak) = CopyPlan::choose(
+        frame,
+        recipe,
+        options,
+        &variants,
+        &pipeline.assets.plugins,
+        local_work,
+    )?;
     let mut base = develop(
         pipeline,
         frame,

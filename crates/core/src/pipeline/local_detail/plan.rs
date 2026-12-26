@@ -10,9 +10,13 @@ use crate::PipelineError;
 use crate::base_render::{LocalWork, dimension_overflow, validate_working_set, working_set_left};
 use crate::cpu::preview_dimensions;
 use crate::pipeline::detail::{MeasuredNoise, filter_scratch_bytes};
-use crate::pipeline::memory::{SpatialWork, highlight_scratch_bytes, live};
+use crate::pipeline::memory::{LocalWorkHeld, SpatialWork, highlight_scratch_bytes, live};
 use crate::pipeline::{PreviewOptions, defringe};
 use crate::plugin_stage::PluginSet;
+
+/// Room for the parts of a render that its plan leaves out: the prepared masks, their tone tables
+/// and the rows of every thread.
+pub(super) const SMALL_PARTS_BYTES: usize = 16 * 1_024 * 1_024;
 
 /// What is held while a copy or the base is developed. Every one of them starts from the same
 /// demosaiced image.
@@ -34,17 +38,39 @@ impl CopyPlan {
         options: PreviewOptions,
         variants: &[EditRecipe],
         plugins: &PluginSet,
+        local_work: LocalWorkHeld,
     ) -> Result<(Self, usize), PipelineError> {
-        let peak = |plan: Self| Ok((plan, plan.peak(frame, recipe, options, variants, plugins)?));
-        match peak(Self::KeepSource) {
-            Err(PipelineError::WorkingSetLimit { .. }) => peak(Self::Compact),
-            chosen => chosen,
+        let (width, height) =
+            preview_dimensions(frame.info.width, frame.info.height, options.max_long_edge)?;
+        let output = match local_work {
+            LocalWorkHeld::UntilAdjusted => 0,
+            // Eight bits per channel, the only output that is made next to the mask layers' work.
+            LocalWorkHeld::ThroughOutput => width.saturating_mul(height).saturating_mul(3),
+        };
+        let peak = |plan: Self, room| {
+            let peak = plan.peak(frame, recipe, options, variants, plugins, room)?;
+            Ok((plan, peak))
+        };
+        // The room is an upper bound: a crop makes the output smaller. So a photo that only fits
+        // without it still gets its try, and the render checks the exact sizes.
+        let room = output.saturating_add(SMALL_PARTS_BYTES);
+        let tries = [
+            (Self::KeepSource, room),
+            (Self::Compact, room),
+            (Self::KeepSource, 0),
+        ];
+        for (plan, room) in tries {
+            match peak(plan, room) {
+                Err(PipelineError::WorkingSetLimit { .. }) => {}
+                chosen => return chosen,
+            }
         }
+        peak(Self::Compact, 0)
     }
 
-    /// The highest live total of all steps, the render of the base included. Every copy is developed next to the RAW and the
-    /// finished copies, the base next to the RAW and all copies. The stages choose their scratch
-    /// by the memory left then.
+    /// The highest live total of all steps, including the render of the base and `render_room` next
+    /// to it. Every copy is developed next to the RAW and the finished copies, the base next to the
+    /// RAW and all copies. The stages choose their scratch by the memory left then.
     fn peak(
         self,
         frame: &RawFrame,
@@ -52,6 +78,7 @@ impl CopyPlan {
         options: PreviewOptions,
         variants: &[EditRecipe],
         plugins: &PluginSet,
+        render_room: usize,
     ) -> Result<usize, PipelineError> {
         let (width, height) = (frame.info.width, frame.info.height);
         let overflow = || dimension_overflow(width, height);
@@ -116,7 +143,7 @@ impl CopyPlan {
         }
         let copies = finished.checked_mul(variants.len()).ok_or_else(overflow)?;
         let render = LocalWork::planned_render_bytes(recipe, plugins, target, raw, copies);
-        peak = peak.max(render);
+        peak = peak.max(render.saturating_add(render_room));
         validate_working_set(peak)?;
         Ok(peak)
     }
