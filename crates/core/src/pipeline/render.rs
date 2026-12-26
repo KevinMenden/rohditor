@@ -17,15 +17,14 @@ use crate::cpu::{
     DisplayOutput, PresenceOffsets, Rendition, apply_adjustments_with_local, apply_effects,
     render_display, render_sharpened_export,
 };
-use crate::export_resize::crop_and_resize;
+use crate::export_resize::resize_for_export;
 use crate::loaded_assets::{LoadedAssets, LutSet};
 use crate::plugin_stage::{PluginSet, PluginStageCache, has_runnable_edits};
 use crate::{
-    CancellationToken, DitherMode, ExportColorSpace, ExportImage, OutputBitDepth, OutputGeometry,
-    OutputPolicy, OutputSharpening, OutputSize, PipelineError, local_detail_variants,
+    CancellationToken, DitherMode, ExportColorSpace, ExportImage, OutputBitDepth, OutputPolicy,
+    OutputSharpening, OutputSize, PipelineError, local_detail_variants,
 };
 use rohditor_edit::EditRecipe;
-use rohditor_image::Orientation;
 use rohditor_neural::{ModelId, NeuralDemosaicer};
 use rohditor_optics::{OpticsProvenance, OpticsService};
 use rohditor_raw::RawFrame;
@@ -460,7 +459,7 @@ impl CpuPipeline {
         let color_space = color_space.display();
         let total_started = Instant::now();
         let mut base = prepare_base(self, frame, recipe, options, &CancellationToken::new())?;
-        let mut geometry = output_geometry(&base.image, base.source_orientation, recipe)?;
+        let geometry = output_geometry(&base.image, base.source_orientation, recipe)?;
         let (output_width, output_height) = geometry.output_dimensions();
         let target = size.resolve(output_width, output_height);
         let local = base.local_work(recipe, &self.assets.plugins, &CancellationToken::new())?;
@@ -485,26 +484,17 @@ impl CpuPipeline {
         base.timings.adjustments = adjustments_started.elapsed();
         base.release_local_work(local);
         let output_started = Instant::now();
-        // Resize in linear light on the cropped, oriented image; the
-        // result is already in output orientation, so encoding uses an
-        // identity geometry. An unchanged size keeps the fused path.
-        let mut resized = if target == (output_width, output_height) {
-            None
-        } else {
-            let resized =
-                crop_and_resize(&base.image, geometry, target, &CancellationToken::new())?;
-            geometry = OutputGeometry::new(target.0, target.1, Orientation::Normal, None)?;
-            Some(resized)
-        };
+        let highlight_stats = base.highlight_stats();
+        // Resizes in linear light. Takes the image, so it is freed as soon as it is not needed.
+        let (mut source, mut geometry) =
+            resize_for_export(base.image, geometry, target, &CancellationToken::new())?;
         // Effects follow the output, so they run on the resized image.
-        let source = resized.as_mut().unwrap_or(&mut base.image);
         apply_effects(
-            source,
+            &mut source,
             &mut geometry,
             &recipe.effects,
             &CancellationToken::new(),
         )?;
-        let source = &*source;
         let (image, output_gamut_diagnostics) = if let Some(sharpening) = sharpening {
             // Needs the float-encoded image between encode and quantize.
             render_sharpened_export(
@@ -527,11 +517,11 @@ impl CpuPipeline {
             let cancellation = CancellationToken::new();
             match bit_depth {
                 OutputBitDepth::Eight => {
-                    let (image, diagnostics) = render_display(source, &output, &cancellation)?;
+                    let (image, diagnostics) = render_display(&source, &output, &cancellation)?;
                     (ExportImage::Rgb8(image), diagnostics)
                 }
                 OutputBitDepth::Sixteen => {
-                    let (image, diagnostics) = render_display(source, &output, &cancellation)?;
+                    let (image, diagnostics) = render_display(&source, &output, &cancellation)?;
                     (ExportImage::Rgb16(image), diagnostics)
                 }
             }
@@ -545,7 +535,7 @@ impl CpuPipeline {
             highlight_diagnostics: base.highlight_diagnostics,
             detail: base.detail,
             output_gamut_diagnostics,
-            highlight_stats: base.highlight_stats(),
+            highlight_stats,
             optics_provenance: base.optics_provenance,
             memory,
         })

@@ -44,11 +44,11 @@ impl OutputSharpen {
     }
 }
 
-/// Scratch bytes [`sharpen_output`] needs beyond the image itself: the luma,
-/// blur (with its horizontal pass) and delta planes. `None` on overflow.
+/// Scratch bytes [`sharpen_output`] needs beyond the image itself: three planes. The luma and
+/// both passes of its blur, then the luma, the blur and the delta. `None` on overflow.
 #[must_use]
 pub fn output_sharpen_scratch_bytes(width: usize, height: usize) -> Option<usize> {
-    width.checked_mul(height)?.checked_mul(4 * size_of::<f32>())
+    width.checked_mul(height)?.checked_mul(3 * size_of::<f32>())
 }
 
 /// Sharpen `image` in place. Returns an error (leaving the image untouched)

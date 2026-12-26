@@ -93,23 +93,21 @@ pub(super) fn memory_estimate(
         .checked_mul(3)
         .and_then(|elements| elements.checked_mul(display_sample_bytes))
         .ok_or_else(|| dimension_overflow(width, height))?;
-    // Sharpening holds a float-encoded copy and its planes next to the output.
-    let output_sharpening_bytes = if output_sharpening {
-        crate::cpu::sharpened_output_bytes(output_width, output_height)
-            .ok_or_else(|| dimension_overflow(output_width, output_height))?
-    } else {
-        0
-    };
-    let output_buffers = live(&[
-        output_sharpening_bytes,
-        export_resize_bytes,
-        display_rgb_bytes,
-    ])?;
-    let beside_the_image = match local_work_held {
-        LocalWorkHeld::UntilAdjusted => local_adjustment_bytes.max(output_buffers),
+    let output_buffers = OutputBuffers {
+        linear: linear_rgb_bytes,
+        resize: export_resize_bytes,
+        output_dimensions: final_dimensions,
+        display: display_rgb_bytes,
+        sharpening: output_sharpening,
+    }
+    .peak()?;
+    let render_peak = match local_work_held {
+        LocalWorkHeld::UntilAdjusted => {
+            live(&[linear_rgb_bytes, local_adjustment_bytes])?.max(output_buffers)
+        }
         LocalWorkHeld::ThroughOutput => live(&[local_adjustment_bytes, output_buffers])?,
     };
-    let output_peak = live(&[decoded_raw_bytes, linear_rgb_bytes, beside_the_image])?;
+    let output_peak = live(&[decoded_raw_bytes, render_peak])?;
 
     let estimate = MemoryEstimate {
         decoded_raw_bytes,
@@ -364,6 +362,46 @@ impl DevelopmentBuffers {
     }
 }
 
+/// Buffers of the output step, from the adjusted linear image to the display samples, in bytes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct OutputBuffers {
+    /// The adjusted linear image.
+    linear: usize,
+    /// What a resize needs next to `linear`; 0 without one.
+    resize: usize,
+    output_dimensions: (usize, usize),
+    /// The output samples.
+    display: usize,
+    /// Output sharpening, which needs the output as encoded floats first.
+    sharpening: bool,
+}
+
+impl OutputBuffers {
+    /// The highest live total of the steps, each of which frees what the next one does not need:
+    /// the resize frees the linear image, and encoding for sharpening frees its source.
+    fn peak(&self) -> Result<usize, PipelineError> {
+        let (width, height) = self.output_dimensions;
+        let overflow = || dimension_overflow(width, height);
+        let output_floats = width
+            .checked_mul(height)
+            .and_then(|pixels| pixels.checked_mul(3 * size_of::<f32>()))
+            .ok_or_else(overflow)?;
+        let source = if self.resize == 0 {
+            self.linear
+        } else {
+            output_floats
+        };
+        let encoding = if self.sharpening {
+            let planes = rohditor_detail::output_sharpen_scratch_bytes(width, height)
+                .ok_or_else(overflow)?;
+            live(&[source, output_floats])?.max(live(&[output_floats, planes.max(self.display)])?)
+        } else {
+            live(&[source, self.display])?
+        };
+        Ok(live(&[self.linear, self.resize])?.max(encoding))
+    }
+}
+
 /// The total size of buffers alive at the same time.
 fn live(buffers: &[usize]) -> Result<usize, PipelineError> {
     buffers
@@ -374,8 +412,9 @@ fn live(buffers: &[usize]) -> Result<usize, PipelineError> {
 
 #[cfg(test)]
 mod tests {
-    use super::DevelopmentBuffers;
-    use crate::PipelineError;
+    use super::{DevelopmentBuffers, OutputBuffers};
+    use crate::export_resize::resize_bytes;
+    use crate::{CPU_WORKING_SET_LIMIT_BYTES, PipelineError};
 
     // A 6000x4000 frame: u16 RAW, f32 mosaic, f32 RGB, reduced to 3000x2000.
     const RAW: usize = 6_000 * 4_000 * 2;
@@ -424,5 +463,49 @@ mod tests {
         let buffers = buffers(usize::MAX, (0, 0), 0);
         assert!(buffers.peak().is_err());
         assert!(buffers.base_peak().is_err());
+    }
+
+    /// Output of a `width` x `height` photo at `output`, with 16-bit samples.
+    fn output(
+        (width, height): (usize, usize),
+        output: (usize, usize),
+        sharpening: bool,
+    ) -> OutputBuffers {
+        let resize = if output == (width, height) {
+            0
+        } else {
+            resize_bytes((width, height), output).expect("test sizes do not overflow")
+        };
+        OutputBuffers {
+            linear: width * height * 12,
+            resize,
+            output_dimensions: output,
+            display: output.0 * output.1 * 6,
+            sharpening,
+        }
+    }
+
+    #[test]
+    fn a_sharpened_export_holds_two_float_images_at_most() -> Result<(), PipelineError> {
+        // 48 MP: 576 MB linear next to 576 MB encoded, then the encoded image next to its planes.
+        let size = (8_000, 6_000);
+        assert_eq!(output(size, size, true).peak()?, 1_152_000_000);
+        assert_eq!(output(size, size, false).peak()?, 864_000_000);
+        // 61 MP with its RAW fits too.
+        let (width, height) = (9_504, 6_336);
+        let peak = output((width, height), (width, height), true).peak()?;
+        assert!(width * height * 2 + peak <= CPU_WORKING_SET_LIMIT_BYTES);
+        Ok(())
+    }
+
+    #[test]
+    fn sharpening_a_resized_export_needs_no_more_than_the_resize() -> Result<(), PipelineError> {
+        // The linear image, its copy, the horizontal pass and the result.
+        let resized = 576_000_000 + 576_000_000 + 288_000_000 + 144_000_000;
+        for sharpening in [false, true] {
+            let buffers = output((8_000, 6_000), (4_000, 3_000), sharpening);
+            assert_eq!(buffers.peak()?, resized);
+        }
+        Ok(())
     }
 }
