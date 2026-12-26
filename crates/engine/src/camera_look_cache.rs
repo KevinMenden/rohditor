@@ -42,10 +42,10 @@ impl CameraLookCache {
         let inputs = KeyInputs {
             path: path.to_string_lossy().into_owned(),
             identity: info.source_identity?,
-            camera_profile: camera_profile.clone(),
+            camera_profile: profile_name(camera_profile),
         };
         Some(CameraLookCacheEntry {
-            file: self.root.join(format!("{}.json", inputs.hash()?)),
+            file: self.root.join(format!("{}.json", inputs.hash())),
             inputs,
         })
     }
@@ -62,16 +62,28 @@ pub struct CameraLookCacheEntry {
 struct KeyInputs {
     path: String,
     identity: SourceIdentity,
-    camera_profile: CameraProfileSelection,
+    /// See [`profile_name`].
+    camera_profile: String,
+}
+
+/// Names a camera profile by the digest of its DCP file. The profile itself can hold tables of
+/// several megabytes, too much to store and compare with every photo.
+fn profile_name(selection: &CameraProfileSelection) -> String {
+    match selection {
+        CameraProfileSelection::Automatic => "automatic".to_owned(),
+        CameraProfileSelection::Matrix(profile) => {
+            format!("dcp-{}-{}", profile.format_version, profile.source_sha256)
+        }
+    }
 }
 
 impl KeyInputs {
-    fn hash(&self) -> Option<String> {
+    fn hash(&self) -> String {
         let mut hash = KeyHash::new("rohditor-camera-look", CAMERA_LOOK_VERSION);
         hash.add(self.path.as_bytes());
         hash.add_identity(&self.identity);
-        hash.add(&serde_json::to_vec(&self.camera_profile).ok()?);
-        Some(hash.finish())
+        hash.add(self.camera_profile.as_bytes());
+        hash.finish()
     }
 }
 
@@ -176,13 +188,17 @@ mod tests {
             Some(Err("too small".to_owned()))
         );
 
-        let matrix = CameraProfileSelection::Matrix(
-            crate::preview_cache::test_support::camera_profile(0.0, 'a'),
-        );
+        let [first, second] = ['a', 'b'].map(|digest| {
+            CameraProfileSelection::Matrix(crate::preview_cache::test_support::camera_profile(
+                0.0, digest,
+            ))
+        });
+        entry(path, 7, &first).store(Ok(&look()));
+        assert_eq!(entry(path, 7, &first).load(), Some(Ok(look())));
         for other in [
             entry(path, 8, &automatic),
             entry(Path::new("/photos/b.ARW"), 7, &automatic),
-            entry(path, 7, &matrix),
+            entry(path, 7, &second),
         ] {
             assert_eq!(other.load(), None);
         }

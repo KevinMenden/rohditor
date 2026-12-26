@@ -15,9 +15,10 @@ use thiserror::Error;
 
 use crate::{CpuPipeline, OutputPolicy, PipelineError, PreviewOptions, RenderOptions};
 
-/// The version of [`match_camera_look`]'s result. Stored looks of another version are fitted
-/// again, so bump it whenever the fit of the same photo changes: here, in `rohditor_look`'s tone
-/// fit, or in the neutral render they start from.
+/// The version of [`match_camera_look`]'s result. Stored looks and refusals of another version
+/// are fitted again, so bump it whenever the outcome for the same photo can change: here, in
+/// `rohditor_look`'s tone fit, in the neutral render they start from, or in how the embedded
+/// preview or a camera profile is read.
 pub const CAMERA_LOOK_VERSION: u32 = 1;
 
 /// Long edge of the neutral render the fit compares against the JPEG. Matching
