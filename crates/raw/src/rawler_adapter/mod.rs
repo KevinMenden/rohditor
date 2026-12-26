@@ -7,10 +7,11 @@
 //! them again. Every call runs under `catch_decoder_panic`, so a decoder panic becomes a
 //! [`RawError::DecoderPanic`] instead of taking the app down.
 //!
-//! `source` reads what `rawler` leaves out of the file itself, `preview` extracts and
-//! validates the embedded JPEG, and `mapping` translates `rawler`'s types into this crate's.
+//! `source` reads what `rawler` leaves out of the file itself, `preview` loads and validates the
+//! embedded preview, which `embedded_jpeg` finds in the file, and `mapping` translates `rawler`'s types into this crate's.
 //! No `rawler` type leaves this module.
 
+mod embedded_jpeg;
 mod mapping;
 mod preview;
 mod source;
@@ -29,12 +30,12 @@ use tracing::{info_span, warn};
 
 use crate::panasonic::{self, Rw2Tags};
 use crate::{
-    DecoderLimits, EmbeddedPreviewInfo, EncodedPreview, ImageRect, LevelPattern, RawDecoder,
-    RawError, RawFileInfo, RawFrame, RawSession, SourceIdentity,
+    DecoderLimits, EncodedPreview, ImageRect, LevelPattern, RawDecoder, RawError, RawFileInfo,
+    RawFrame, RawSession, SourceIdentity,
 };
 use crate::{dng_encoding, dng_levels, dng_writer, layout, white_level};
 use mapping::{map_file_info, map_rect};
-use preview::encoded_preview;
+use preview::{LoadedPreview, load_preview};
 use source::{
     SourceLensMetadata, baseline_exposure, embedded_lens_correction, map_source_identity,
     open_source, source_encoding, source_lens_metadata, source_metadata,
@@ -77,7 +78,7 @@ impl RawlerDecoder {
             rw2,
             source_identity,
             info: None,
-            preview: PreviewState::default(),
+            preview: None,
         })
     }
 }
@@ -92,15 +93,8 @@ struct RawlerSession {
     rw2: Option<Rw2Tags>,
     source_identity: SourceIdentity,
     info: Option<RawFileInfo>,
-    preview: PreviewState,
-}
-
-#[derive(Debug, Default)]
-enum PreviewState {
-    #[default]
-    Unloaded,
-    Missing,
-    Present(EncodedPreview),
+    /// The embedded preview, once it was asked for.
+    preview: Option<LoadedPreview>,
 }
 
 impl RawlerSession {
@@ -141,12 +135,8 @@ impl RawlerSession {
         if let Some(tags) = &self.rw2 {
             encoding.bits_per_sample = tags.bits_per_sample;
         }
-        let preview = match self.preview_impl() {
-            Ok(preview) => preview.map(|preview| EmbeddedPreviewInfo {
-                width: preview.width,
-                height: preview.height,
-                color_type: preview.color_type,
-            }),
+        let preview = match self.loaded_preview() {
+            Ok(preview) => preview.info(),
             Err(error) => {
                 warn!(error = %error, "ignoring unusable optional embedded preview");
                 None
@@ -279,23 +269,23 @@ impl RawlerSession {
     }
 
     fn preview_impl(&mut self) -> Result<Option<EncodedPreview>, RawError> {
-        match &self.preview {
-            PreviewState::Missing => return Ok(None),
-            PreviewState::Present(preview) => return Ok(Some(preview.clone())),
-            PreviewState::Unloaded => {}
-        }
-        let preview = encoded_preview(
-            self.decoder.as_ref(),
-            &self.source,
-            &self.params,
-            self.decoder.format_hint(),
-            &self.path,
-            self.limits,
-        )?;
-        self.preview = preview.as_ref().map_or(PreviewState::Missing, |preview| {
-            PreviewState::Present(preview.clone())
-        });
-        Ok(preview)
+        let (path, limits) = (self.path.clone(), self.limits);
+        self.loaded_preview()?.encoded(&path, limits)
+    }
+
+    fn loaded_preview(&mut self) -> Result<&mut LoadedPreview, RawError> {
+        let preview = match self.preview.take() {
+            Some(preview) => preview,
+            None => load_preview(
+                self.decoder.as_ref(),
+                &self.source,
+                &self.params,
+                self.decoder.format_hint(),
+                &self.path,
+                self.limits,
+            )?,
+        };
+        Ok(self.preview.insert(preview))
     }
 
     fn validate_dimensions(&self, image: &RawImage) -> Result<usize, RawError> {
