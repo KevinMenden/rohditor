@@ -43,7 +43,7 @@ Rohditor is a RAW photo editor for people who want a calm, fast tool. Inspired b
 - **Non-destructive by design.** Edits are saved as a recipe sidecar, with undo/redo, before/after comparison, copy and paste of settings, and presets.
 - **Built for many photos.** Folder browser, albums, star ratings, color labels, filmstrip and batch export to JPEG, PNG, TIFF (8 or 16 bit), Display P3 and gain-map HDR JPEG (ISO 21496-1 / Ultra HDR).
 - **Responsive.** The RAW is developed once and cached, so slider edits only re-run the adjustment stages on a preview-size image, on the GPU when one is available.
-- **Modular and extensible.** The processing lives in reusable crates, separate from the UI, with a headless CLI using the same pipeline and sandboxed WebAssembly plugin support in progress.
+- **Modular and extensible.** The processing lives in reusable crates, separate from the UI, with a headless CLI using the same pipeline and sandboxed WebAssembly [plugins](docs/plugins/README.md) that add adjustments, commands and export formats.
 
 <p align="center">
   <img src="assets/readme/masks.png" width="32%" alt="A radial gradient mask that brightens and warms red rock towers and their reflection, with its own sliders">
@@ -179,6 +179,6 @@ Rohditor is licensed under the GNU General Public License, version 3 or (at your
 
 The phone app (`apps/mobile`) and the crates it shares with the desktop app are licensed under the Mozilla Public License 2.0 instead. See [LICENSE-MPL-2.0](LICENSE-MPL-2.0). Each of these directories has its own `LICENSE` file that says so: `camera-profile`, `cloud`, `color`, `core`, `detail`, `edit`, `image`, `lut`, `mask`, `neural`, `plugin`, `retouch`, `sidecar` and `smartpreview` in `crates/`. The desktop app and the command line combine them with GPL code, so those programs as a whole are under the GPL.
 
-The plugin interface (`wit/`) and the plugin SDK (`sdk/`) are licensed under MIT or Apache 2.0.
+The plugin interface (`wit/`) and the plugin SDK (`sdk/`) are licensed under MIT or Apache 2.0. See [Compatibility and licensing](docs/plugins/compatibility-and-licensing.md) for plugin authors.
 
 Contributions are licensed under the license of the directory they change.
