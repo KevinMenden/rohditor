@@ -47,7 +47,8 @@ strong in the first and hardly visible in the second. So give sizes as a share o
 ```rust
 use rohditor_plugin_sdk::{Params, Rgb, Tile, export_plugin};
 
-/// Mixes in the average of the pixels around. The manifest declares `margin = 32`.
+/// Mixes in the average of the pixels around. The manifest declares `margin = 32` and two
+/// sliders from 0 to 1, `radius` and `strength`.
 fn soften(tile: &Tile, params: &Params) -> Result<Vec<f32>, String> {
     let long_edge = tile.full_width.max(tile.full_height) as f32;
     let ideal = params.number("radius")? * 0.004 * long_edge;

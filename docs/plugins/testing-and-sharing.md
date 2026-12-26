@@ -39,7 +39,8 @@ RUST_LOG=rohditor_plugin=debug rohditor-cli develop …
 RUST_LOG=rohditor_plugin=debug rohditor-desktop
 ```
 
-Use it for rare events: only the first 32 messages of each thread are kept.
+Use it for rare events: in each render, only the first 32 messages of each thread are
+kept.
 
 ## Faults
 
