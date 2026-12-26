@@ -140,7 +140,8 @@ One plugin can provide any mix of these. Each code kind has its own macro, used 
 ### Commands
 
 A command looks at one photo and returns the settings to change. The user finds it in the command
-palette, and everything it changes is one undo step.
+palette, and everything it changes is one undo step. Declare it with a
+[`[[command]]` table](manifest.md#commands) in the manifest, with the same `id` as in the code.
 
 ```rust
 use rohditor_plugin_sdk::{Change, Photo, export_commands};
@@ -169,5 +170,5 @@ export_commands!("brighten" => brighten);
 
 An export format turns the finished image into the bytes of a file. Color space, size and sharpening
 are already done, and Rohditor writes the file. Embed `image.icc_profile`, or other programs show the
-colors wrong. `Err("why")` declines the photo, for example when it is too large for the format. See
+colors wrong. Declare it with an [`[[export]]` table](manifest.md#export-formats). `Err("why")` declines the photo, for example when it is too large for the format. See
 [Export Formats](../../wit/README.md#7-export-formats).

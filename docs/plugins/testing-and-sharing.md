@@ -22,7 +22,8 @@ rohditor-cli plugin list --plugins-dir plugins
 rohditor-cli develop photo.ARW out.jpg --plugins-dir plugins --plugin your-name.fade:amount=0.8,warm=true
 ```
 
-`plugin list` says why a plugin does not load. For commands and export formats, see
+`plugin list` says why a plugin does not load. A plugin with `capabilities` runs here only after you
+accepted them in the app, so install it there once. For commands and export formats, see
 [Plugins on the command line](../user-guide/src/plugins/command-line.md).
 
 To install by hand, put the folder in the app's own plugins folder and restart. **Settings → Plugins**
@@ -30,11 +31,12 @@ shows where that is; on Linux it is `~/.local/share/rohditor/plugins`.
 
 ## Messages
 
-`log(LogLevel::Info, "…")` writes to the log of the command line, not of the desktop app. Set `RUST_LOG`
-to see it:
+`log(LogLevel::Info, "…")` writes to the log of the command line, and on Linux also of the desktop app.
+Set `RUST_LOG` to see it:
 
 ```sh
 RUST_LOG=rohditor_plugin=debug rohditor-cli develop …
+RUST_LOG=rohditor_plugin=debug rohditor-desktop
 ```
 
 Use it for rare events: only the first 32 messages of each thread are kept.

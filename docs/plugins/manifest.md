@@ -10,7 +10,7 @@ its limits keeps the plugin from loading, and its card in **Settings → Plugins
 | --- | --- |
 | `id` | Unique name of the plugin. Saved edits refer to it, so never change it. Also the name of its folder in the plugins folder. |
 | `name` | The name people see, at most 80 bytes. |
-| `version` | Your version, at most 32 characters. Saved edits remember it, and the app warns when the installed one differs. |
+| `version` | Your version, 1 to 32 ASCII characters without spaces. Saved edits remember it, and the app warns when the installed one differs. |
 | `api_version` | The version of the plugin contract, now `"0.1"`. See [Compatibility](compatibility-and-licensing.md). |
 | `capabilities` | Optional list of extra access, which the user has to accept. Only `"bundle-read"` exists. |
 

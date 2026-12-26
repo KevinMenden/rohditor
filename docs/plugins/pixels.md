@@ -20,7 +20,8 @@ One `NaN` or infinite number in your answer counts as a [fault](testing-and-shar
 
 An HDR export runs your code twice, once for the normal picture and once for the brighter one, with the
 same controls. Below 0.5 both pictures are the same, so your answer has to be the same there too. It is
-if a pixel's result depends only on its colors, its neighborhood and the controls.
+if a pixel's result depends only on its own color and the controls. A blur also reads highlights, which
+differ between the two, so darker pixels next to them can come out differently and get a halo in HDR.
 
 ## Tiles
 
