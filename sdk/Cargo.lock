@@ -145,6 +145,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "rohditor-plugin-auto-exposure"
+version = "0.1.0"
+dependencies = [
+ "rohditor-plugin-sdk",
+]
+
+[[package]]
 name = "rohditor-plugin-bw-mixer"
 version = "0.1.0"
 dependencies = [

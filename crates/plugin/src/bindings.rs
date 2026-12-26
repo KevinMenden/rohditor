@@ -25,5 +25,18 @@ pub(crate) mod export_format {
     });
 }
 
+/// `world command`.
+pub(crate) mod command {
+    wasmtime::component::bindgen!({
+        path: "../../wit",
+        world: "command",
+        ownership: Borrowing { duplicate_if_necessary: false },
+        with: {
+            "rohditor:plugin/host": crate::bindings::adjustment::rohditor::plugin::host,
+        },
+    });
+}
+
 pub(crate) use adjustment::rohditor::plugin::{host, types};
+pub(crate) use command::rohditor::plugin::command_types;
 pub(crate) use export_format::rohditor::plugin::export_types;

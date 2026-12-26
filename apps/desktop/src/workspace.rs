@@ -11,6 +11,7 @@ mod masks;
 mod merge;
 mod notifications;
 mod peek;
+mod plugin_commands;
 mod retouch;
 mod tools;
 mod views;
@@ -67,7 +68,8 @@ use crate::panels::masks::MasksPanel;
 use crate::panels::retouch::RetouchPanel;
 use crate::panels::settings::SettingsDialog;
 use crate::session::{
-    BatchEnded, EditChangedOnDisk, MergeEnded, ModelInstall, SaveFailed, Session, SettingsPasted,
+    BatchEnded, EditChangedOnDisk, MergeEnded, ModelInstall, PluginCommandFailed, SaveFailed,
+    Session, SettingsPasted,
 };
 use crate::theme::{
     AGENT_MAX_WIDTH, AGENT_MIN_WIDTH, AGENT_WIDTH, FILMSTRIP_HEIGHT, UI_FONT_SIZE, theme,
@@ -179,6 +181,10 @@ impl Workspace {
         .detach();
         cx.subscribe(&session, |this, _, change: &EditChangedOnDisk, cx| {
             this.announce_disk_change(change, cx);
+        })
+        .detach();
+        cx.subscribe(&session, |this, _, PluginCommandFailed(text), cx| {
+            this.toast_failure(Err(text.clone()), cx);
         })
         .detach();
         cx.subscribe(&session, |this, _, SaveFailed(text), cx| {
@@ -414,11 +420,12 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let session = self.session.clone();
         self.overlays.update(cx, |overlays, cx| {
             if overlays.dialog::<SearchList>().is_some() {
                 overlays.close(window, cx);
             } else {
-                let palette = cx.new(command_palette);
+                let palette = cx.new(|cx| command_palette(&session, cx));
                 overlays.show_dialog(palette, window, cx);
             }
         });

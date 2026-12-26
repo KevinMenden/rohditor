@@ -7,6 +7,7 @@ use clap::{Parser, Subcommand};
 use rohditor_core::{OutputMedium, OutputSharpening, OutputSharpeningStrength};
 use rohditor_edit::NoiseReduction;
 
+use super::command::CommandArguments;
 use super::detail_compare::DetailStage;
 use super::develop::DevelopArguments;
 use super::export::ExportArguments;
@@ -71,6 +72,10 @@ pub(super) enum Command {
 
     /// Merge several photos of the same scene into one new DNG.
     Merge(MergeArguments),
+
+    /// Run a command of a plugin on photos and save its changes as their edits.
+    #[command(name = "command")]
+    RunPlugin(CommandArguments),
 
     /// Write the smart previews of a folder, which the phone app edits instead of the RAW files.
     SmartPreview(SmartPreviewArguments),

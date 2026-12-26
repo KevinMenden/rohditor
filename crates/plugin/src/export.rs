@@ -5,8 +5,6 @@
 //! kept. The plugin never sees a path: the caller writes the returned bytes.
 
 use std::collections::BTreeMap;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use rohditor_image::{DisplayColorSpace, DisplayRgbImage};
 
@@ -14,7 +12,7 @@ use crate::bindings::export_types;
 use crate::error::RunError;
 use crate::manifest::SampleDepth;
 use crate::param::{ParamValue, resolve_params};
-use crate::plugin::{EPOCH_TICK, MAX_REPORTED_BYTES, Plugin, interrupted, truncated, wit_params};
+use crate::plugin::{MAX_REPORTED_BYTES, Plugin, interrupted, truncated, wit_params};
 use crate::store::Limits;
 
 /// The quantized pixels of an [`ExportInput`], tightly packed.
@@ -167,34 +165,5 @@ impl Plugin {
             }
             result => result,
         }
-    }
-
-    /// Run `call` on its own thread while this one lets it notice timeouts and polls
-    /// `cancelled`, which sets the flag `call` is given.
-    fn call_interruptibly<T: Send>(
-        &self,
-        cancelled: &(dyn Fn() -> bool + Sync),
-        call: impl FnOnce(Arc<AtomicBool>) -> Result<T, RunError> + Send,
-    ) -> Result<T, RunError> {
-        let stop = Arc::new(AtomicBool::new(false));
-        let coordinator = std::thread::current();
-        std::thread::scope(|scope| {
-            let flag = Arc::clone(&stop);
-            let worker = scope.spawn(move || {
-                let result = call(flag);
-                coordinator.unpark();
-                result
-            });
-            while !worker.is_finished() {
-                std::thread::park_timeout(EPOCH_TICK);
-                if cancelled() {
-                    stop.store(true, Ordering::Relaxed);
-                }
-                self.tick();
-            }
-            worker
-                .join()
-                .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
-        })
     }
 }

@@ -27,10 +27,12 @@ use crate::settings::AppSettings;
 use crate::staging;
 
 mod adjustments;
+mod commands;
 mod install;
 mod recipe_check;
 
 pub use adjustments::{PluginAdjustment, default_value, param_value};
+pub use commands::{PluginCommand, apply_changes, command_photo};
 pub use install::{PluginUpdate, StagedPlugin, remove_plugin, remove_plugin_if_unchanged};
 pub use recipe_check::PluginEditWarning;
 

@@ -1,7 +1,8 @@
 //! The **Plugin manifest** (`rohditor-plugin.toml`): parsing and validation.
 //!
 //! A manifest names the plugin, the WIT API version it targets, the **Capabilities** it asks
-//! for and its **Plugin contributions**: `[[adjustment]]` and `[[export]]` code, and
+//! for and its **Plugin contributions**: `[[adjustment]]`, `[[export]]` and
+//! `[[command]]` code, and
 //! `[[models]]` and `[[presets]]` data packs.
 //! Unknown keys and tables are rejected, so a typo never silently drops a control.
 
@@ -161,6 +162,14 @@ pub struct ExportContribution {
     pub params: Vec<ParamSpec>,
 }
 
+/// One validated `[[command]]` contribution: a command that changes a photo's settings.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommandContribution {
+    pub id: String,
+    /// What the command palette shows.
+    pub label: String,
+}
+
 /// A data-only `[[models]]` contribution. `path` is relative to the plugin folder,
 /// naming a `.dtmodel` archive or an unpacked model package directory.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -190,6 +199,7 @@ pub struct Manifest {
     pub capabilities: BTreeSet<Capability>,
     pub adjustments: Vec<AdjustmentContribution>,
     pub exports: Vec<ExportContribution>,
+    pub commands: Vec<CommandContribution>,
     pub models: Vec<ModelContribution>,
     pub presets: Vec<PresetContribution>,
 }
@@ -249,11 +259,17 @@ impl Manifest {
         self.exports.iter().find(|export| export.id == id)
     }
 
+    /// The command contribution with `id`.
+    #[must_use]
+    pub fn command(&self, id: &str) -> Option<&CommandContribution> {
+        self.commands.iter().find(|command| command.id == id)
+    }
+
     /// Whether a contribution runs code, so that the plugin needs a component. Data packs alone
     /// do not.
     #[must_use]
     pub fn has_code(&self) -> bool {
-        !self.adjustments.is_empty() || !self.exports.is_empty()
+        !self.adjustments.is_empty() || !self.exports.is_empty() || !self.commands.is_empty()
     }
 }
 
@@ -325,6 +341,8 @@ struct RawManifest {
     #[serde(default)]
     export: Vec<RawExport>,
     #[serde(default)]
+    command: Vec<RawCommand>,
+    #[serde(default)]
     models: Vec<ModelContribution>,
     #[serde(default)]
     presets: Vec<PresetContribution>,
@@ -351,6 +369,13 @@ struct RawExport {
     bit_depths: Vec<u8>,
     #[serde(default)]
     param: Vec<param::RawParam>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawCommand {
+    id: String,
+    label: String,
 }
 
 impl RawManifest {
@@ -392,6 +417,7 @@ impl RawManifest {
 
         if self.adjustment.is_empty()
             && self.export.is_empty()
+            && self.command.is_empty()
             && self.models.is_empty()
             && self.presets.is_empty()
         {
@@ -422,6 +448,17 @@ impl RawManifest {
                 ));
             }
             exports.push(export);
+        }
+        let mut commands = Vec::with_capacity(self.command.len());
+        for (index, raw) in self.command.into_iter().enumerate() {
+            let command = raw.validate(index)?;
+            if !ids.insert(command.id.clone()) {
+                return Err(invalid(
+                    format!("command[{index}].id"),
+                    format!("contribution id {:?} is used twice", command.id),
+                ));
+            }
+            commands.push(command);
         }
 
         let data_packs = self
@@ -455,6 +492,7 @@ impl RawManifest {
             capabilities,
             adjustments,
             exports,
+            commands,
             models: self.models,
             presets: self.presets,
         })
@@ -510,6 +548,17 @@ impl RawExport {
             id: self.id,
             label: self.label,
             extensions: self.extensions,
+        })
+    }
+}
+
+impl RawCommand {
+    fn validate(self, index: usize) -> Result<CommandContribution, ManifestError> {
+        check_id(&format!("command[{index}].id"), &self.id)?;
+        check_label(&format!("command[{index}].label"), &self.label)?;
+        Ok(CommandContribution {
+            id: self.id,
+            label: self.label,
         })
     }
 }

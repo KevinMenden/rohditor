@@ -13,6 +13,7 @@ mod mixer_sampling;
 mod noise_reduction;
 mod patch;
 mod range_sampling;
+mod scene_proxy;
 mod tone_sampling;
 mod white_balance;
 
@@ -29,6 +30,7 @@ pub use noise_reduction::{
 };
 pub use patch::developed_patch;
 pub use range_sampling::{color_sample_srgb, sample_color_range};
+pub use scene_proxy::render_scene_proxy;
 pub use tone_sampling::{sample_curve_input, sample_light_input};
 pub use white_balance::{
     WhiteBalanceMode, WhiteBalanceModeMemory, white_balance_from_camera_sample,

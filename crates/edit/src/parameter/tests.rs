@@ -440,3 +440,35 @@ fn a_patch_rounds_counts_and_keeps_hue_ranges_valid() {
     assert!(end >= start + crate::DEFRINGE_MIN_HUE_SPAN, "{end}");
     recipe.validate().expect("a pulled hue range is valid");
 }
+
+/// Plugin authors read the names, units and ranges in `wit/named-parameters.md`.
+#[test]
+fn the_plugin_documentation_lists_every_parameter() {
+    let documented = include_str!("../../../../wit/named-parameters.md");
+    let table: String = Parameter::all()
+        .map(|parameter| {
+            let range = parameter.range();
+            let unit = match parameter.unit() {
+                ParameterUnit::Ev => "stops",
+                ParameterUnit::Kelvin => "kelvin",
+                ParameterUnit::Degrees => "degrees",
+                ParameterUnit::Pixels => "source pixels",
+                ParameterUnit::Count => "whole number",
+                ParameterUnit::Unitless => "",
+            };
+            format!(
+                "| `{}` | {} to {} | {unit} | {} |\n",
+                parameter.name(),
+                range.minimum,
+                range.maximum,
+                parameter.description()
+            )
+        })
+        .collect();
+    let rows = documented.lines().filter(|line| line.starts_with("| `"));
+    let rows: String = rows.flat_map(|line| [line, "\n"]).collect();
+    assert_eq!(
+        rows, table,
+        "replace the rows of wit/named-parameters.md with:\n{table}"
+    );
+}

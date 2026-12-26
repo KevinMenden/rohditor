@@ -10,7 +10,7 @@ use thiserror::Error;
 use wasmtime::{ResourceLimiter, UpdateDeadline};
 
 use crate::asset;
-use crate::bindings::{export_types, host, types};
+use crate::bindings::{command_types, export_types, host, types};
 use crate::snapshot::BundleSnapshot;
 
 /// Default per-call time limit for one tile.
@@ -27,7 +27,7 @@ const LOG_BUDGET_PER_RUN: u32 = 32;
 /// (an export plugin may need more memory than a preview tile).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Limits {
-    /// How long one `process-tile` or `encode` call may run before it counts as hung.
+    /// How long one `process-tile`, `encode` or `run` call may run before it counts as hung.
     pub call_timeout: Duration,
     /// The most linear memory one instance may grow to, in bytes, including its initial
     /// memory. The cap is per instance, so a run can use up to `threads` times this.
@@ -60,6 +60,16 @@ impl Limits {
                 .saturating_mul(4)
                 .saturating_add(DEFAULT_MEMORY_BYTES)
                 .min(u32::MAX as usize),
+            ..Self::default()
+        }
+    }
+
+    /// Limits for a command, which looks at a whole (small) photo in one call and which the user
+    /// can cancel.
+    #[must_use]
+    pub fn for_command() -> Self {
+        Self {
+            call_timeout: Duration::from_secs(30),
             ..Self::default()
         }
     }
@@ -186,6 +196,7 @@ impl host::Host for StoreState {
 
 impl types::Host for StoreState {}
 impl export_types::Host for StoreState {}
+impl command_types::Host for StoreState {}
 
 /// `text` cut to at most `max` bytes on a character boundary.
 fn truncate(text: &str, max: usize) -> &str {

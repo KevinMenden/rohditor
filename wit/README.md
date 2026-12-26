@@ -11,8 +11,10 @@ See [ADR 0001](../docs/decisions/0001-plugin-architecture.md) for the overall ar
 `rohditor:plugin@0.1.0` separates shared types (`interface types`) and host imports (`interface host`) from each **Plugin contribution** kind's `world`:
 
 - `world adjustment` (v0.1): pixel adjustments declared via `[[adjustment]]` tables in the **Plugin manifest** (`rohditor-plugin.toml`).
-- `world export-format` (v0.1): file formats for the finished image, declared via `[[export]]` tables (see [Export Formats](#7-export-formats)). A component that provides both kinds exports both functions.
-- Future worlds (`command`, etc.) are added alongside them while sharing `types` and `host`, so adding a new plugin kind never bumps or breaks existing pixel adjustment plugins.
+- `world export-format` (v0.1): file formats for the finished image, declared via `[[export]]` tables (see [Export Formats](#7-export-formats)).
+- `world command` (v0.1): commands that change a photo's settings, declared via `[[command]]` tables (see [Commands](#8-commands)).
+
+A component that provides several kinds exports the function of each. New worlds are added alongside them while sharing `types` and `host`, so adding a new plugin kind never bumps or breaks existing plugins.
 
 One component can provide several `[[adjustment]]` contributions. On every call to `process-tile`, the host passes the manifest contribution's `id` as `contribution` so the component can dispatch to the right implementation.
 
@@ -155,7 +157,30 @@ default = true
 
 ---
 
-## 8. Host Imports, WASI Sandbox Policy, and Fault Isolation
+## 8. Commands
+
+A `[[command]]` table adds an entry to the command palette and to `rohditor-cli command`:
+
+```toml
+[[command]]
+id = "midtones"
+label = "Expose for the midtones"
+```
+
+`run(contribution, input)` looks at one photo and returns the settings to change. It never changes pixels:
+
+- **One photo per call**: a command that runs on several photos is called once for each, with a fresh instance.
+- **Settings**: `input.settings` has every number of the photo's edit under its stable name, with its value, default and range. [named-parameters.md](named-parameters.md) lists them with their units. Look them up by name and ignore names you do not know: new ones are added over time.
+- **Picture**: `input.pixels` is a small copy of the whole photo, at most 1024 px on the long edge, upright and without the edit's crop. It is **Scene-linear** in the [Working space](#working-space-pixel-format), with the edit's white balance and RAW settings but without exposure or any later setting. Measurements on it therefore do not depend on exposure or later settings. They do depend on the white balance and RAW settings, so a command that changes one of those must work out the new value from the current one in `input.settings`, or it drifts on every run.
+- **Changes**: settings that are not returned stay as they are, and an empty list changes nothing. Values outside a setting's range are moved into it. An unknown name or a value that is not finite refuses the whole answer, so a photo never gets a part of it. The rest is one undo step in the app.
+- **`err(message)`**: the command cannot do anything with this photo, for example because it is black. The user sees the message, nothing changes and the plugin **stays enabled**.
+- **Limits**: 30 s and 256 MiB for each call. Exceeding them is a plugin fault. Commands run in the background and the user can cancel them.
+
+Commands have no controls of their own yet, and cannot set masks, curves, crops or the parameters of plugin adjustments.
+
+---
+
+## 9. Host Imports, WASI Sandbox Policy, and Fault Isolation
 
 ### `host` Interface
 
@@ -171,7 +196,7 @@ Standard `wasm32-wasip2` toolchains (Rust `std`, `wasi-sdk`, TinyGo, etc.) emit 
 
 Therefore, Rohditor uses **strict load-time import validation combined with trap stubs for unused `wasi:*` imports**:
 
-1. **Load-time import validation**: before linking a component, the **Plugin host** inspects every import declared by the `.wasm` component. Each import must either match a host interface provided for the plugin's declared `api_version` and world (in v0.1: `host`, `types` and `export-types` of `rohditor:plugin@0.1.0`) or belong to the `wasi:*` namespace. Any unrecognized import (including an unsupported `rohditor:plugin/*` version or third-party host interface) causes a non-fatal load failure with a diagnostic message.
+1. **Load-time import validation**: before linking a component, the **Plugin host** inspects every import declared by the `.wasm` component. Each import must either match a host interface provided for the plugin's declared `api_version` and world (in v0.1: `host`, `types`, `export-types` and `command-types` of `rohditor:plugin@0.1.0`) or belong to the `wasi:*` namespace. Any unrecognized import (including an unsupported `rohditor:plugin/*` version or third-party host interface) causes a non-fatal load failure with a diagnostic message.
 2. **Trap stubs for `wasi:*`**: all `wasi:*` imports are satisfied using trap stubs (`Linker::define_unknown_imports_as_traps` scoped strictly to validated `wasi:*` imports), granting **zero** filesystem, network, clock, randomness, environment, or stdio capabilities. Import-free components (those with no `wasi:*` imports) also load cleanly.
 3. **Runtime behavior & author guidance**: if a plugin actually invokes any WASI-backed operation at runtime — including `std::time`, `std::fs`, `std::env`, `println!`/`eprintln!`, or `std::collections::HashMap` (whose default `RandomState` seeds from `wasi:random`) — the stub traps immediately and disables the plugin for the session. Use `BTreeMap` (or a deterministic hasher), `host.log`, and `host.read-asset` instead.
 
@@ -183,7 +208,7 @@ Therefore, Rohditor uses **strict load-time import validation combined with trap
 
 ---
 
-## 9. API Versioning and Compatibility Policy
+## 10. API Versioning and Compatibility Policy
 
 Each `rohditor-plugin.toml` declares `api_version = "<major>.<minor>"` (in v0.1: `api_version = "0.1"`), selecting the `rohditor:plugin@<major>.<minor>.0` WIT contract family. `api_version` is independent of the plugin's own `version` and Rohditor's recipe schema version.
 
@@ -196,13 +221,13 @@ Each `rohditor-plugin.toml` declares `api_version = "<major>.<minor>"` (in v0.1:
 ### How the Contract Evolves Without Unnecessary Breakage
 
 1. **Additive `host` imports**: new functions in `interface host` can be offered by newer hosts to components built against an older minor contract. New plugins requiring the new import bump `api_version` minor so older hosts reject them cleanly at load time.
-2. **Separate worlds per kind**: adding a world, as `world export-format` was, shares `types` and `host` without disturbing `world adjustment`.
+2. **Separate worlds per kind**: adding a world, as `world export-format` and `world command` were, shares `types` and `host` without disturbing `world adjustment`.
 3. **Optional exports**: future lifecycle hooks — such as a whole-image `prepare(proxy, params) -> state` pass or `migrate-params(from-version, params)` for upgrading recipe parameters — are added as optional exports probed dynamically by the host; plugins that do not export them continue using default behavior.
 4. **Extending `param-value`**: adding new variants (planned: `curve`, `color`, `point`, `region`, `asset`) requires a minor version bump (`0.1` -> `0.2` pre-1.0), while the host keeps the previous minor binding active during the compatibility window so existing plugins continue loading unchanged.
 
 ---
 
-## 10. Licensing
+## 11. Licensing
 
 The WIT definitions and documentation in `wit/` are dual-licensed under **MIT OR Apache-2.0** (see [LICENSE-MIT](LICENSE-MIT) and [LICENSE-APACHE](LICENSE-APACHE)), as decided in [ADR 0001](../docs/decisions/0001-plugin-architecture.md).
 

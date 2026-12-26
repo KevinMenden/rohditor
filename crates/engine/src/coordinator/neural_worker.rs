@@ -71,6 +71,7 @@ routed_jobs!(
     ColorSampleJob,
     MaskOverlayJob,
     MaskProxyJob,
+    CommandJob,
     HeadroomOverlayJob,
     RetouchSourceJob,
 );

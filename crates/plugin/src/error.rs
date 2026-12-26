@@ -64,8 +64,8 @@ pub enum RunError {
     UnknownContribution(String),
     #[error(transparent)]
     Params(#[from] ParamError),
-    /// An export format declined this photo. The plugin stays enabled.
-    #[error("the plugin cannot encode this photo: {0}")]
+    /// An export format or a command declined this photo. The plugin stays enabled.
+    #[error("the plugin declined this photo: {0}")]
     Refused(String),
     /// The frame cannot be processed (wrong color space, sample depth or layout, or too large).
     #[error("invalid frame: {0}")]

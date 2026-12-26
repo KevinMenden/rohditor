@@ -1,6 +1,7 @@
 //! CLI facade: parses the arguments and dispatches to one module per subcommand.
 
 mod args;
+mod command;
 mod demosaic_npy;
 mod detail_compare;
 mod detail_corpus;
@@ -35,6 +36,7 @@ use rohditor_edit::NoiseReduction;
 use tracing_subscriber::EnvFilter;
 
 use args::{Cli, Command};
+use command::command;
 use demosaic_npy::{DemosaicNpy, demosaic_npy};
 use detail_compare::{StageSettings, detail_compare};
 use detail_corpus::detail_corpus;
@@ -75,6 +77,7 @@ pub(crate) fn run() -> Result<()> {
         Command::Develop(arguments) => develop(&arguments),
         Command::Export(arguments) => export(&arguments),
         Command::Merge(arguments) => merge(&arguments),
+        Command::RunPlugin(arguments) => command(&arguments),
         Command::SmartPreview(arguments) => smart_preview(&arguments),
         Command::QualityCrops {
             manifest,

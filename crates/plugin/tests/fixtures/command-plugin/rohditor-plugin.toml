@@ -1,0 +1,33 @@
+# Fixture for commands; its component is built from ../command-guest by ../build.sh.
+id = "test.command"
+name = "Command fixture"
+version = "0.1.0"
+api_version = "0.1"
+
+[[command]]
+id = "echo"
+label = "Echo"
+
+[[command]]
+id = "brighten"
+label = "Brighten"
+
+[[command]]
+id = "nothing"
+label = "Nothing"
+
+[[command]]
+id = "unknown-setting"
+label = "Unknown setting"
+
+[[command]]
+id = "refuse"
+label = "Refuse"
+
+[[command]]
+id = "spin"
+label = "Spin"
+
+[[command]]
+id = "trap"
+label = "Trap"

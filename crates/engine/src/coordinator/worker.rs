@@ -39,6 +39,8 @@ use super::scheduler::{PreviewCompletion, PreviewMailbox, ScheduledPreview};
 
 #[path = "camera_look_worker.rs"]
 mod camera_look_worker;
+#[path = "command_job.rs"]
+mod command_job;
 #[path = "diagnostics.rs"]
 mod diagnostics;
 #[path = "export_worker.rs"]
@@ -63,6 +65,7 @@ mod retouch_source;
 mod tone_sample;
 
 pub use camera_look_worker::CameraLookJob;
+pub use command_job::CommandJob;
 pub use diagnostics::WorkerPreviewDiagnostics;
 pub use headroom_job::HeadroomOverlayJob;
 pub use mask_proxy::{MASK_PROXY_LONG_EDGE, MaskProxyJob};
@@ -334,6 +337,12 @@ pub enum WorkerEvent {
         ticket: PreviewTicket,
         message: String,
     },
+    /// What a plugin command answered: the settings to change, or why it could not.
+    CommandFinished {
+        document_id: u64,
+        run: u64,
+        result: Result<Vec<rohditor_plugin::SettingChange>, String>,
+    },
     /// The luma noise profile of a document's demosaiced frame. `Ok(None)`
     /// means the frame is too small to profile.
     NoiseProfileReady {
@@ -464,6 +473,7 @@ pub enum WorkerRequest {
     RenderMaskOverlay(Box<MaskOverlayJob>),
     RenderHeadroomOverlay(Box<HeadroomOverlayJob>),
     RenderMaskProxy(Box<MaskProxyJob>),
+    RunCommand(Box<CommandJob>),
     FitCameraLook(Box<CameraLookJob>),
     EstimateNoise(Box<NoiseProfileJob>),
     Export(Box<ExportJob>),
@@ -1043,6 +1053,12 @@ impl RenderCoordinator {
         })))
     }
 
+    /// Run a plugin command on a photo. Its answer arrives as [`WorkerEvent::CommandFinished`],
+    /// unless the job's token is cancelled first.
+    pub fn run_command(&self, job: CommandJob) -> Result<(), String> {
+        self.send(WorkerRequest::RunCommand(Box::new(job)))
+    }
+
     /// Fit the photo's camera look (tone and color) to its embedded JPEG in
     /// the background. The result arrives as [`WorkerEvent::CameraLookReady`].
     pub fn fit_camera_look(
@@ -1278,6 +1294,10 @@ fn worker_loop(
                 neural.route_job(&mut *job, &preview_cache, false);
                 mask_proxy::process_mask_proxy(*job, &sink, &pipeline, &mut preview_cache);
             }
+            WorkerRequest::RunCommand(mut job) => {
+                neural.route_job(&mut *job, &preview_cache, false);
+                command_job::process_command(*job, &sink, &pipeline, &mut preview_cache);
+            }
             WorkerRequest::FitCameraLook(job) => {
                 camera_look_worker::submit(&camera_looks, job, &sink)
             }
@@ -1365,6 +1385,7 @@ impl WorkerRequest {
             Self::RenderMaskOverlay(job) => Some(job.ticket.document_id),
             Self::RenderHeadroomOverlay(job) => Some(job.ticket.document_id),
             Self::RenderMaskProxy(job) => Some(job.ticket.document_id),
+            Self::RunCommand(job) => Some(job.ticket.document_id),
             Self::NeuralFinished(result) => Some(result.document_id()),
             Self::PreviewAvailable | Self::Shutdown | Self::CaptureDevice { .. } => None,
         }

@@ -1,0 +1,13 @@
+# Reference plugin: commands that set the exposure from the photo.
+id = "rohditor.auto-exposure"
+name = "Auto Exposure"
+version = "0.1.0"
+api_version = "0.1"
+
+[[command]]
+id = "midtones"
+label = "Expose for the midtones"
+
+[[command]]
+id = "highlights"
+label = "Expose for the highlights"

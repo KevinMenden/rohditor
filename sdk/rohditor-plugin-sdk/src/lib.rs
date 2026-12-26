@@ -40,12 +40,28 @@
 //! export_formats!("ppm" => ppm);
 //! ```
 //!
+//! Each `[[command]]` contribution is a function from a [`Photo`] (its settings, what the camera
+//! recorded and a small copy of the picture) to the [`Change`]s to make, listed in
+//! [`export_commands!`]. An error declines the photo without disabling the plugin.
+//!
+//! ```ignore
+//! use rohditor_plugin_sdk::{Change, Photo, export_commands};
+//!
+//! fn brighten(photo: &Photo) -> Result<Vec<Change>, String> {
+//!     let exposure = photo.setting("light.exposure").ok_or("no exposure setting")?;
+//!     Ok(vec![Change::new("light.exposure", exposure.value + 0.5)])
+//! }
+//!
+//! export_commands!("brighten" => brighten);
+//! ```
+//!
 //! Plugins run without any system access: `std::time`, `std::fs`, `std::env`, `println!` and
 //! `std::collections::HashMap` (its default hasher reads `wasi:random`) trap and disable the
 //! plugin. Use `BTreeMap`, [`log`] and [`read_asset`] instead.
 
 mod host;
 mod params;
+mod photo;
 mod tile;
 
 pub use host::{LogLevel, log, read_asset};
@@ -80,7 +96,22 @@ pub mod export_bindings {
     });
 }
 
+/// Bindings of `world command`, sharing the host interface of [`bindings`].
+#[doc(hidden)]
+pub mod command_bindings {
+    wit_bindgen::generate!({
+        path: "../../wit",
+        world: "command",
+        pub_export_macro: true,
+        export_macro_name: "__export_command",
+        with: {
+            "rohditor:plugin/host@0.1.0": crate::bindings::rohditor::plugin::host,
+        },
+    });
+}
+
 pub use bindings::rohditor::plugin::types::{Param, ParamValue, Tile};
+pub use command_bindings::rohditor::plugin::command_types::{Capture, Change, Photo, Setting};
 pub use export_bindings::rohditor::plugin::export_types::{ColorSpace, Image, Metadata, Samples};
 
 /// Export the plugin's `[[adjustment]]` contributions, each as `"id" => function`.
@@ -144,6 +175,37 @@ macro_rules! export_formats {
 
         $crate::export_bindings::__export_export_format!(
             RohditorExportFormats with_types_in $crate::export_bindings
+        );
+    };
+}
+
+/// Export the plugin's `[[command]]` contributions, each as `"id" => function`.
+///
+/// Every function has the signature `fn(&Photo) -> Result<Vec<Change>, String>` and returns the
+/// settings to change; the others stay as they are. An error declines this photo: nothing changes,
+/// the user sees the message and the plugin stays enabled. Use the macro once per plugin crate,
+/// next to the macros of the other kinds it provides.
+#[macro_export]
+macro_rules! export_commands {
+    ($($id:literal => $command:path),+ $(,)?) => {
+        struct RohditorCommands;
+
+        impl $crate::command_bindings::Guest for RohditorCommands {
+            fn run(
+                contribution: ::std::string::String,
+                input: $crate::Photo,
+            ) -> ::std::result::Result<::std::vec::Vec<$crate::Change>, ::std::string::String> {
+                match contribution.as_str() {
+                    $($id => $command(&input),)+
+                    other => ::std::result::Result::Err(::std::format!(
+                        "this plugin has no command {other:?}"
+                    )),
+                }
+            }
+        }
+
+        $crate::command_bindings::__export_command!(
+            RohditorCommands with_types_in $crate::command_bindings
         );
     };
 }

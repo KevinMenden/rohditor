@@ -10,6 +10,7 @@
 
 mod ai_masks;
 mod camera_look;
+mod commands;
 mod comparison;
 mod disk_change;
 mod headroom_overlay;
@@ -38,6 +39,7 @@ use rohditor_raw::{RawFileInfo, RawFrame};
 
 pub use ai_masks::{AiMaskFailure, AiMaskStatus, AiMaskTarget};
 pub use camera_look::CameraLookState;
+pub use commands::CommandAnswer;
 pub use comparison::{BeforeBaseline, ComparisonEvent};
 pub use headroom_overlay::HeadroomUpdate;
 pub use lens::LensProfiles;
@@ -114,6 +116,8 @@ pub struct OpenDocument {
     ai_mask: ai_masks::AiMaskState,
     /// The object being selected by clicks, while the frontend selects one.
     object_selection: Option<object_selection::ObjectSelection>,
+    /// The plugin command that is running, if any.
+    command: commands::CommandState,
 }
 
 impl OpenDocument {
@@ -154,6 +158,7 @@ impl OpenDocument {
             headroom_overlay: headroom_overlay::HeadroomOverlayState::default(),
             ai_mask: ai_masks::AiMaskState::default(),
             object_selection: None,
+            command: commands::CommandState::default(),
         }
     }
 
