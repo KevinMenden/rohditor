@@ -30,3 +30,4 @@ A manually copied plugin whose capabilities you have not accepted shows **Approv
 
 - With two or more plugin adjustments on a photo, the fitted view looks a little softer while you drag a slider, mask or brush, and blur-like effects can look stronger. It settles when you let go. The 1:1 view and exports are not affected.
 - If a plugin fails, its card shows **Off until restart**. Your edits are kept.
+- To make a plugin of your own, see [Write your first plugin](https://github.com/KevinMenden/rohditor/blob/main/docs/plugins/README.md).

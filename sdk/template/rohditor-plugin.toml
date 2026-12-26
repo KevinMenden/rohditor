@@ -1,4 +1,4 @@
-# Plugin manifest: what the plugin is and the controls each adjustment shows. See wit/README.md.
+# Plugin manifest: what the plugin is and the controls each adjustment shows. See docs/plugins/manifest.md.
 id = "example.template"
 name = "Template"
 version = "0.1.0"

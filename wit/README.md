@@ -2,6 +2,8 @@
 
 This directory defines the WebAssembly Interface Types (WIT) contract between the Rohditor **Plugin host** and sandboxed `wasm32-wasip2` **Plugins** (`rohditor-plugin.wit`, `package rohditor:plugin@0.1.0;`).
 
+New to plugins? Start with [Write your first plugin](../docs/plugins/README.md).
+
 See [ADR 0001](../docs/decisions/0001-plugin-architecture.md) for the overall architecture and [GLOSSARY.md](../GLOSSARY.md) for canonical project terms.
 
 ---
